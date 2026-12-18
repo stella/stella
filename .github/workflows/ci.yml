@@ -1940,6 +1940,7 @@ jobs:
             scripts/prefetch-comparison-objects.sh
             scripts/retry.sh
             packages/collation/src/collation.ts
+            packages/scripts/src/git-objects.ts
             packages/sha256/src/node.ts
 
       # The classification reads .github at the merge base; a sparse checkout

@@ -13,7 +13,7 @@ import {
   CLASSIFICATION_DECISIONS_PATH,
   type ClassificationDecision,
 } from "./inputs";
-import { readFilesAtRevision } from "./revision-files";
+import { NO_LAZY_FETCH, readFilesAtRevision } from "./revision-files";
 import { AdmissionError } from "./yaml";
 
 // Reading and writing the committed job classification decisions file. Kept
@@ -29,7 +29,7 @@ type ReadDecisionsOptions = {
 };
 
 const git = (root: string, args: string[]) => {
-  const result = Bun.spawnSync(["git", "-C", root, ...args], {
+  const result = Bun.spawnSync(["git", NO_LAZY_FETCH, "-C", root, ...args], {
     stdout: "pipe",
     stderr: "pipe",
   });

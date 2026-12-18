@@ -1184,37 +1184,71 @@ test("path inventories across the workspace use the Git path owner for argv and 
   });
 });
 
-test("the production config holds every workspace file to the Git path owner", () => {
-  const ruleId = "confine-owner/confine-owner";
-  const scopes = readScopes(config).filter(({ rules }) =>
-    Object.hasOwn(rules, ruleId),
-  );
-  // The last scope that sets the rule decides its entries for a file.
-  const holdsPathOwner = (file: string): boolean => {
-    const setting = scopes.findLast((scope) => scopeMatches(scope, file))
-      ?.rules[ruleId];
-    if (setting === undefined || ruleIsOff(setting)) {
-      return false;
-    }
-    const [options] = configRuleOptions(setting);
-    const entries =
-      isRecord(options) && Array.isArray(options.entries)
-        ? options.entries
-        : [];
-    return entries.some(
-      (candidate) =>
-        isRecord(candidate) && candidate.id === "git-tracked-paths",
-    );
-  };
-  const workspaceFiles = lintedRepoFiles().filter((file) =>
-    /^(?:apps|packages|scripts)\//u.test(file),
-  );
-  // Real files the guard once had to catch stay in its reach.
-  expect(workspaceFiles).toContain(
-    "packages/docx-utils/scripts/check-office-fixture-metadata.ts",
-  );
-  expect(workspaceFiles).toContain(
-    "packages/property-testing/src/folio-collab-snapshot-owner.test.ts",
-  );
-  expect(workspaceFiles.filter((file) => !holdsPathOwner(file))).toEqual([]);
+test("reads of another commit's content use the Git object owner for argv and shell calls", async () => {
+  const entry = OWNERSHIP.find(({ id }) => id === "git-objects");
+  expect(entry?.owner).toEqual(["packages/scripts/src/git-objects.ts"]);
+  const source = [
+    'Bun.spawnSync(["git", "cat-file", "--batch"]);',
+    'execFileSync("git", ["cat-file", "--batch=%(objectname)"]);',
+    'Bun.spawn(["git", "cat-file", "--batch-command"]);',
+    "await $`git cat-file --batch`;",
+    `await $\`git -C \${root} cat-file --buffer --batch\`;`,
+    'Bun.spawnSync(["git", "cat-file", "--batch-check"]);',
+    'Bun.spawnSync(["git", "cat-file", "-e", object]);',
+    'execSync("git cat-file --batch-check=%(objectname)");',
+  ].join("\n");
+  expect(
+    await lintRuleAcrossFiles(
+      "confine-owner",
+      {
+        "scripts/reader.ts": source,
+        "packages/scripts/src/reader.test.ts": source,
+        "apps/web/scripts/reader.ts": source,
+        "packages/scripts/src/git-objects.ts": source,
+      },
+      { ruleOptions: { entries: [entry] } },
+    ),
+  ).toEqual({
+    "scripts/reader.ts": [1, 2, 3, 4, 5],
+    "packages/scripts/src/reader.test.ts": [1, 2, 3, 4, 5],
+    "apps/web/scripts/reader.ts": [1, 2, 3, 4, 5],
+    "packages/scripts/src/git-objects.ts": [],
+  });
 });
+
+test.each([{ id: "git-tracked-paths" }, { id: "git-objects" }])(
+  "the production config holds every workspace file to the $id owner",
+  ({ id }) => {
+    const ruleId = "confine-owner/confine-owner";
+    const scopes = readScopes(config).filter(({ rules }) =>
+      Object.hasOwn(rules, ruleId),
+    );
+    // The last scope that sets the rule decides its entries for a file.
+    const holdsOwner = (file: string): boolean => {
+      const setting = scopes.findLast((scope) => scopeMatches(scope, file))
+        ?.rules[ruleId];
+      if (setting === undefined || ruleIsOff(setting)) {
+        return false;
+      }
+      const [options] = configRuleOptions(setting);
+      const entries =
+        isRecord(options) && Array.isArray(options.entries)
+          ? options.entries
+          : [];
+      return entries.some(
+        (candidate) => isRecord(candidate) && candidate.id === id,
+      );
+    };
+    const workspaceFiles = lintedRepoFiles().filter((file) =>
+      /^(?:apps|packages|scripts)\//u.test(file),
+    );
+    // Real files the guard once had to catch stay in its reach.
+    expect(workspaceFiles).toContain(
+      "packages/docx-utils/scripts/check-office-fixture-metadata.ts",
+    );
+    expect(workspaceFiles).toContain(
+      "packages/property-testing/src/folio-collab-snapshot-owner.test.ts",
+    );
+    expect(workspaceFiles.filter((file) => !holdsOwner(file))).toEqual([]);
+  },
+);

@@ -1561,10 +1561,13 @@ describe("unusable-answer verdict ownership", () => {
   }, 60_000);
 });
 
-test("shell inventories use the Git path owner", () => {
-  const owner = OWNERSHIP.find(({ id }) => id === "git-tracked-paths");
+test.each([
+  { id: "git-tracked-paths", capability: "inventories" },
+  { id: "git-objects", capability: "object reads" },
+])("shell Git $capability use the $id owner", ({ id }) => {
+  const owner = OWNERSHIP.find((candidate) => candidate.id === id);
   if (owner?.enforcement.kind !== "literal-pattern") {
-    throw new TypeError("Missing Git path inventory ownership");
+    throw new TypeError(`Missing ${id} ownership`);
   }
   const pattern = new RegExp(owner.enforcement.pattern, "u");
   const scripts = trackedPaths(repoRoot, {

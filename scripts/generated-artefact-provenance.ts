@@ -6,6 +6,10 @@ import {
   MODEL_OPERATION_BOUNDARIES,
   MODEL_OPERATION_NAMES,
 } from "../apps/api/src/lib/ai-generation/model-operation-registry.ts";
+import {
+  gitIn,
+  readRevisionFiles,
+} from "../packages/scripts/src/git-objects.ts";
 import { untrackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import {
   ancestorsOf,
@@ -1315,50 +1319,6 @@ const parseLedger = (text: string): Ledger => {
     }),
   );
 };
-const baseSources = (
-  root: string,
-  revision: string,
-  files: readonly string[],
-) => {
-  const result = Bun.spawnSync(["git", "cat-file", "--batch"], {
-    cwd: root,
-    stdin: Buffer.from(files.map((file) => `${revision}:${file}\n`).join("")),
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  if (result.exitCode !== 0) {
-    return panic("Cannot read provenance transition base blobs");
-  }
-  const sources = new Map<string, string>();
-  let offset = 0;
-  for (const file of files) {
-    const lineEnd = result.stdout.indexOf(10, offset);
-    if (lineEnd < offset) {
-      return panic("Incomplete provenance transition blob header");
-    }
-    const header = result.stdout.subarray(offset, lineEnd).toString();
-    offset = lineEnd + 1;
-    if (header === `${revision}:${file} missing`) {
-      continue;
-    }
-    const match = /^[a-f0-9]+ blob ([0-9]+)$/u.exec(header);
-    const sizeText = match?.at(1);
-    if (sizeText === undefined) {
-      return panic("Unexpected provenance transition blob response");
-    }
-    const size = Number(sizeText);
-    if (
-      !Number.isSafeInteger(size) ||
-      size < 0 ||
-      result.stdout[offset + size] !== 10
-    ) {
-      return panic("Invalid provenance transition blob length");
-    }
-    sources.set(file, result.stdout.subarray(offset, offset + size).toString());
-    offset += size + 1;
-  }
-  return sources;
-};
 type CheckOptions = { root?: string; base?: string };
 export const checkArtefactProvenance = ({
   root = ROOT,
@@ -1374,10 +1334,19 @@ export const checkArtefactProvenance = ({
     return panic("Cannot establish provenance transition base");
   }
   const revision = baseResult.stdout.toString().trim();
-  const previousSources = baseSources(root, revision, [
-    LEDGER,
-    ...Object.keys(ledger),
-  ]);
+  const read = readRevisionFiles({
+    revision,
+    files: [LEDGER, ...Object.keys(ledger)],
+    runGit: gitIn(root),
+    missingObjects: "fetch",
+  });
+  if (read.type === "failed") {
+    return panic(`Cannot read provenance transition base: ${read.detail}`);
+  }
+  const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+  const previousSources = new Map(
+    [...read.contents].map(([file, bytes]) => [file, decoder.decode(bytes)]),
+  );
   const previous = previousSources.get(LEDGER);
   const baseLedger = previous === undefined ? undefined : parseLedger(previous);
   const errors: string[] = [];

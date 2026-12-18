@@ -19,6 +19,45 @@ export const gitIn =
       : { type: "failed", detail: result.stderr.toString().trim() };
   };
 
+type TreeEntry = {
+  mode: string;
+  type: "blob" | "tree" | "commit";
+  object: string;
+  file: string;
+};
+
+const TREE_ENTRY = /^(\d+) (blob|tree|commit) ([a-f0-9]+)\t(.+)$/su;
+
+const isTreeEntryType = (type: string | undefined): type is TreeEntry["type"] =>
+  type === "blob" || type === "tree" || type === "commit";
+
+type ParseTreeResult =
+  { type: "ok"; entries: TreeEntry[] } | { type: "failed"; detail: string };
+
+/**
+ * The entries of `git ls-tree -z` output. A row that does not parse fails:
+ * dropped, its path would look absent.
+ */
+const parseTree = (output: Uint8Array): ParseTreeResult => {
+  const entries: TreeEntry[] = [];
+  for (const row of new TextDecoder().decode(output).split("\0")) {
+    if (row === "") {
+      continue;
+    }
+    const [, mode, type, object, file] = TREE_ENTRY.exec(row) ?? [];
+    if (
+      mode === undefined ||
+      !isTreeEntryType(type) ||
+      object === undefined ||
+      file === undefined
+    ) {
+      return { type: "failed", detail: `Invalid git tree entry: ${row}` };
+    }
+    entries.push({ mode, type, object, file });
+  }
+  return { type: "ok", entries };
+};
+
 const REGULAR_FILE_MODE = /^100\d{3}$/u;
 
 export type CommitBlob = {
@@ -41,22 +80,51 @@ export const listCommitBlobs = (
   if (listing.type === "failed") {
     return listing;
   }
-  const blobs: CommitBlob[] = [];
-  for (const row of new TextDecoder().decode(listing.output).split("\0")) {
-    const match = /^(\d+) blob ([a-f0-9]+)\t(.+)$/su.exec(row);
-    const mode = match?.at(1);
-    const object = match?.at(2);
-    const file = match?.at(3);
-    if (mode === undefined || object === undefined || file === undefined) {
-      continue;
-    }
-    blobs.push({
-      file,
-      object,
-      kind: REGULAR_FILE_MODE.test(mode) ? "file" : "symlink",
-    });
+  const tree = parseTree(listing.output);
+  if (tree.type === "failed") {
+    return tree;
   }
-  return { type: "ok", blobs };
+  return {
+    type: "ok",
+    blobs: tree.entries.flatMap(({ mode, type, object, file }) =>
+      type === "blob"
+        ? [
+            {
+              file,
+              object,
+              kind: REGULAR_FILE_MODE.test(mode) ? "file" : "symlink",
+            },
+          ]
+        : [],
+    ),
+  };
+};
+
+type FindMissingObjectsResult =
+  { type: "ok"; missing: string[] } | { type: "failed"; detail: string };
+
+/** The objects the repository does not hold, found without fetching any. */
+const findMissingObjects = (
+  objects: readonly string[],
+  runGit: RunGit,
+): FindMissingObjectsResult => {
+  const check = runGit(
+    ["--no-lazy-fetch", "cat-file", "--batch-check=%(objectname)"],
+    `${objects.join("\n")}\n`,
+  );
+  if (check.type === "failed") {
+    return check;
+  }
+  return {
+    type: "ok",
+    missing: new TextDecoder()
+      .decode(check.output)
+      .split("\n")
+      .flatMap((line) => {
+        const [object, state] = line.split(" ");
+        return state === "missing" && object !== undefined ? [object] : [];
+      }),
+  };
 };
 
 /**
@@ -69,27 +137,13 @@ export const fetchMissingObjects = (
   objects: readonly string[],
   runGit: RunGit,
 ): GitResult => {
-  const input = `${objects.join("\n")}\n`;
-  const batchCheckArgs = ["cat-file", "--batch-check=%(objectname)"];
-  const noLazyCheck = runGit(["--no-lazy-fetch", ...batchCheckArgs], input);
-  // Git < 2.45 (for example Ubuntu 24.04's Git 2.43) rejects --no-lazy-fetch.
-  const check =
-    noLazyCheck.type === "failed" &&
-    noLazyCheck.detail.includes("--no-lazy-fetch")
-      ? runGit(batchCheckArgs, input)
-      : noLazyCheck;
+  const check = findMissingObjects(objects, runGit);
   if (check.type === "failed") {
     return check;
   }
-  const missing = new TextDecoder()
-    .decode(check.output)
-    .split("\n")
-    .flatMap((line) => {
-      const [object, state] = line.split(" ");
-      return state === "missing" && object !== undefined ? [object] : [];
-    });
+  const { missing } = check;
   if (missing.length === 0) {
-    return check;
+    return { type: "ok", output: new Uint8Array() };
   }
   const promisors = runGit([
     "config",
@@ -176,4 +230,90 @@ export const readBlobs = (
     offset = end + 1;
   }
   return { type: "ok", contents };
+};
+
+type ReadRevisionFilesOptions = {
+  revision: string;
+  /** Paths from the repository root. */
+  files: readonly string[];
+  runGit: RunGit;
+  /**
+   * What to do about a file whose content this clone lacks: fetch every such
+   * file in one round trip, or fail without using the network.
+   */
+  missingObjects: "fetch" | "fail";
+};
+
+type ReadRevisionFilesResult =
+  | {
+      type: "ok";
+      contents: Map<string, Uint8Array>;
+      /** The requested paths the revision does not have. */
+      absent: Set<string>;
+    }
+  | { type: "failed"; detail: string };
+
+/**
+ * Reads `<revision>:<path>` for every path. The revision's tree decides which
+ * paths are absent, so a revision that does not resolve, content this clone
+ * lacks and a path that is not a file all fail rather than read as absent.
+ */
+export const readRevisionFiles = ({
+  revision,
+  files,
+  runGit,
+  missingObjects,
+}: ReadRevisionFilesOptions): ReadRevisionFilesResult => {
+  const listing = runGit([
+    ...(missingObjects === "fail" ? ["--no-lazy-fetch"] : []),
+    "ls-tree",
+    "-r",
+    "-t",
+    "-z",
+    "--full-tree",
+    revision,
+  ]);
+  if (listing.type === "failed") {
+    return listing;
+  }
+  const tree = parseTree(listing.output);
+  if (tree.type === "failed") {
+    return tree;
+  }
+  const entries = new Map(tree.entries.map((entry) => [entry.file, entry]));
+  const absent = new Set<string>();
+  const blobs: TreeEntry[] = [];
+  for (const file of new Set(files)) {
+    const entry = entries.get(file);
+    if (entry === undefined) {
+      absent.add(file);
+      continue;
+    }
+    if (entry.type !== "blob") {
+      return {
+        type: "failed",
+        detail: `${file} is not a file at ${revision}`,
+      };
+    }
+    blobs.push(entry);
+  }
+  if (missingObjects === "fail" && blobs.length > 0) {
+    const check = findMissingObjects(
+      blobs.map(({ object }) => object),
+      runGit,
+    );
+    if (check.type === "failed") {
+      return check;
+    }
+    if (check.missing.length > 0) {
+      return {
+        type: "failed",
+        detail: `This clone lacks the content of ${String(check.missing.length)} files at ${revision}, and this read does not fetch; fetch them first`,
+      };
+    }
+  }
+  const read = readBlobs(blobs, runGit);
+  return read.type === "failed"
+    ? read
+    : { type: "ok", contents: read.contents, absent };
 };

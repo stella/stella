@@ -3,7 +3,12 @@ import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { gitIn, listCommitBlobs, readBlobs } from "./git-objects";
+import {
+  gitIn,
+  listCommitBlobs,
+  readBlobs,
+  readRevisionFiles,
+} from "./git-objects";
 import { repositoryGitEnv } from "./git-tracked-paths";
 
 const root = mkdtempSync(path.join(tmpdir(), "git-objects-"));
@@ -97,26 +102,96 @@ test("an object the repository lacks fails the whole read", () => {
   });
 });
 
-test("older Git without --no-lazy-fetch still reads present blobs and reports missing ones", () => {
-  const olderRunGit: typeof runGit = (args, input) =>
-    args.includes("--no-lazy-fetch")
-      ? { type: "failed", detail: "unknown option: --no-lazy-fetch" }
-      : runGit(args, input);
-  const blobs = listed().filter(({ kind }) => kind === "file");
-
-  const read = readBlobs(blobs, olderRunGit);
-  expect(read.type).toBe("ok");
-  expect(read.type === "ok" ? read.contents.size : 0).toBe(
-    Object.keys(FILES).length,
-  );
-
-  const missing = readBlobs(
-    [{ file: "absent.txt", object: "1".repeat(40) }],
-    olderRunGit,
-  );
-  expect(missing).toEqual({
-    type: "failed",
-    detail:
-      "1 source objects are missing and no promisor remote can supply them",
+const readFiles = (
+  files: readonly string[],
+  options: Partial<Parameters<typeof readRevisionFiles>[0]> = {},
+) => {
+  const read = readRevisionFiles({
+    revision: "HEAD",
+    files,
+    runGit,
+    missingObjects: "fail",
+    ...options,
   });
+  const decoder = new TextDecoder();
+  return read.type === "failed"
+    ? read
+    : {
+        type: read.type,
+        contents: Object.fromEntries(
+          [...read.contents].map(([file, bytes]) => [
+            file,
+            decoder.decode(bytes),
+          ]),
+        ),
+        absent: [...read.absent],
+      };
+};
+
+test("a revision's files are read apart from the paths it does not have", () => {
+  expect(
+    readFiles([...Object.keys(FILES), "absent.txt", "nested/absent.txt"]),
+  ).toEqual({
+    type: "ok",
+    contents: FILES,
+    absent: ["absent.txt", "nested/absent.txt"],
+  });
+  expect(readFiles(["absent.txt"])).toEqual({
+    type: "ok",
+    contents: {},
+    absent: ["absent.txt"],
+  });
+});
+
+test("a path that is not a file and a revision that does not resolve fail", () => {
+  expect(readFiles(["a.txt", "nested"])).toEqual({
+    type: "failed",
+    detail: "nested is not a file at HEAD",
+  });
+  expect(readFiles(["a.txt"], { revision: "no-such-revision" }).type).toBe(
+    "failed",
+  );
+});
+
+test("a blobless clone fails without fetching, or fetches, but never reports absent", () => {
+  const clone = path.join(root, "blobless-clone");
+  git("config", "uploadpack.allowFilter", "true");
+  git("config", "uploadpack.allowAnySHA1InWant", "true");
+  git(
+    "clone",
+    "--quiet",
+    "--no-checkout",
+    "--filter=blob:none",
+    `file://${root}`,
+    clone,
+  );
+  const cloneGit = gitIn(clone);
+  const files = ["a.txt", "nested/no-newline.txt", "absent.txt"];
+  const offline = {
+    type: "failed" as const,
+    detail:
+      "This clone lacks the content of 2 files at HEAD, and this read does not fetch; fetch them first",
+  };
+  expect(readFiles(files, { runGit: cloneGit })).toEqual(offline);
+  // The refused read left the clone as it was.
+  expect(readFiles(files, { runGit: cloneGit })).toEqual(offline);
+  // A path the revision lacks is absent without any content.
+  expect(readFiles(["absent.txt"], { runGit: cloneGit })).toEqual({
+    type: "ok",
+    contents: {},
+    absent: ["absent.txt"],
+  });
+
+  const complete = {
+    type: "ok" as const,
+    contents: {
+      "a.txt": FILES["a.txt"],
+      "nested/no-newline.txt": FILES["nested/no-newline.txt"],
+    },
+    absent: ["absent.txt"],
+  };
+  expect(
+    readFiles(files, { runGit: cloneGit, missingObjects: "fetch" }),
+  ).toEqual(complete);
+  expect(readFiles(files, { runGit: cloneGit })).toEqual(complete);
 });

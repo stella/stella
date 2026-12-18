@@ -11,6 +11,7 @@ import {
   CLASSIFICATION_SOURCES_PATH,
   decisionDirectoryForKey,
   decisionPathForKey,
+  isClassificationInput,
 } from "./inputs";
 import {
   deriveJobPrivileges,
@@ -29,7 +30,7 @@ import {
 } from "./references";
 import type { MetadataOrigin, MetadataReferenceKind } from "./references";
 import { isRepositoryWritingJob, ReviewRequiredError } from "./review";
-import { readFilesAtRevision } from "./revision-files";
+import { NO_LAZY_FETCH, readFilesAtRevision } from "./revision-files";
 import { AdmissionError, parseDocument } from "./yaml";
 import type { ParsedDocument } from "./yaml";
 
@@ -115,7 +116,7 @@ export const readClassificationInputs = (
 };
 
 const gitText = (root: string, args: string[]) => {
-  const result = Bun.spawnSync(["git", "-C", root, ...args], {
+  const result = Bun.spawnSync(["git", NO_LAZY_FETCH, "-C", root, ...args], {
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -136,7 +137,8 @@ export const readClassificationInputsAtRevision = (
 ) => {
   // Workflows, local actions and the source manifest all live under .github,
   // so one batched read serves them; anything else falls back to git show.
-  // Decision files are read by readDecisions, so they are left out here.
+  // Decision files are read by readDecisions, so they are left out here, and
+  // so is every file that is not an input: CI's sparse checkout lacks those.
   let githubFiles: Map<string, string> | undefined;
   const prefetched = () => {
     githubFiles ??= readFilesAtRevision(
@@ -146,7 +148,7 @@ export const readClassificationInputsAtRevision = (
         .split("\n")
         .filter(
           (file) =>
-            file.length > 0 &&
+            isClassificationInput(file) &&
             !file.startsWith(`${CLASSIFICATION_DECISIONS_PATH}/`),
         ),
     );
@@ -215,6 +217,7 @@ export const readClassificationInputsAtRevision = (
           const result = Bun.spawnSync(
             [
               "git",
+              NO_LAZY_FETCH,
               "-C",
               root,
               "cat-file",
