@@ -6,6 +6,7 @@ import { useNow, useTranslations } from "use-intl";
 
 import { ORGANIZATION_ROLE_NAMES } from "@stll/auth-model";
 import { compareByLocale } from "@stll/collation";
+import { assignableRoles } from "@stll/permissions";
 import { Button } from "@stll/ui/button";
 import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
 import type { EntityAction } from "@stll/ui/entity-actions";
@@ -123,6 +124,7 @@ export const MembersPage = () => {
     return sorted;
   })();
 
+  const manageableRoles = assignableRoles(currentUserRole);
   const removeMember = useRemoveMember();
   const [twoFactorReset, setTwoFactorReset] = useState<{
     memberId: string;
@@ -210,6 +212,7 @@ export const MembersPage = () => {
       }
       invitations={
         <MembersInvitations
+          manageableRoles={manageableRoles}
           invitations={filteredInvitations}
           now={now}
           resendPending={inviteMember.isPending}
@@ -244,28 +247,29 @@ export const MembersPage = () => {
     >
       {filteredMembers.map((member) => {
         const isSelf = member.userId === userId;
-        const rowActions: readonly EntityAction[] = isSelf
-          ? []
-          : [
-              ...(canResetTwoFactor
-                ? [
-                    {
-                      label: t("settings.organization.twoFactor.resetAction"),
-                      onClick: () =>
-                        setTwoFactorReset({
-                          memberId: member.id,
-                          memberName: member.user.name,
-                        }),
-                    },
-                  ]
-                : []),
-              {
-                label: t("common.removeMember"),
-                variant: "destructive",
-                disabled: removeMember.isPending,
-                onClick: () => removeMember.mutate(member.id),
-              },
-            ];
+        const rowActions: readonly EntityAction[] =
+          isSelf || !manageableRoles.includes(member.role)
+            ? []
+            : [
+                ...(canResetTwoFactor
+                  ? [
+                      {
+                        label: t("settings.organization.twoFactor.resetAction"),
+                        onClick: () =>
+                          setTwoFactorReset({
+                            memberId: member.id,
+                            memberName: member.user.name,
+                          }),
+                      },
+                    ]
+                  : []),
+                {
+                  label: t("common.removeMember"),
+                  variant: "destructive",
+                  disabled: removeMember.isPending,
+                  onClick: () => removeMember.mutate(member.id),
+                },
+              ];
         return (
           <EntityActions
             actions={rowActions}
