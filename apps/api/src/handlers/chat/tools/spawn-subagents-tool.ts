@@ -469,8 +469,22 @@ type SubagentBatchContext = {
   modelTier: ManagedModelTier;
 };
 
+/**
+ * The organization's balance as the batch read it before starting, which
+ * every step of the batch is admitted from (`createSubagentStepLedger`).
+ * `unmetered` is a batch none of whose steps is charged.
+ */
+type SubagentBatchUsage =
+  { type: "unmetered" } | { type: "metered"; balanceAtStart: number };
+
+type PricedSubagentBatch = {
+  subagents: PricedSubagent[];
+  usage: SubagentBatchUsage;
+};
+
 type SubagentExecutionInput = SubagentBatchContext & {
   subagents: readonly PricedSubagent[];
+  usage: SubagentBatchUsage;
   abortSignal: AbortSignal | undefined;
 };
 
@@ -625,19 +639,34 @@ const continuedRunIds = (
       : [],
   );
 
+/** What the first step of every metered subtask costs together. */
+const firstStepUnits = (subagents: readonly PricedSubagent[]): number => {
+  let units = 0;
+  for (const { price } of subagents) {
+    units += price.type === "priced" ? price.stepUnits : 0;
+  }
+  return units;
+};
+
 /**
- * Each subtask's step price, before the batch holds anything: a new run at
- * the effort and model it starts with, a continuation at those its run
- * keeps. A continuation of a run this member cannot see is refused here.
+ * Each subtask's step price, and the balance the batch is admitted from,
+ * before the batch holds anything: a new run is priced at the effort and
+ * model it starts with, a continuation at those its run keeps. A
+ * continuation of a run this member cannot see is refused here. A read that
+ * fails fails the batch closed, as an insufficient balance does.
  */
 const priceSubagentBatch = async (
   context: SubagentBatchContext,
   subagents: SpawnSubagentsInput["subagents"],
-): Promise<Result<PricedSubagent[], string>> => {
+): Promise<Result<PricedSubagentBatch, string>> => {
   if (!env.USAGE_ENFORCEMENT_ENABLED) {
-    return Result.ok(
-      subagents.map((entry) => ({ entry, price: UNMETERED_SUBAGENT })),
-    );
+    return Result.ok({
+      subagents: subagents.map((entry) => ({
+        entry,
+        price: UNMETERED_SUBAGENT,
+      })),
+      usage: { type: "unmetered" },
+    });
   }
   const { props, dependencies, roleModels } = context;
   const continued = await dependencies.runs.peek({
@@ -648,29 +677,48 @@ const priceSubagentBatch = async (
   if (Result.isError(continued)) {
     return Result.err(USAGE_UNVERIFIED_MESSAGE);
   }
-  return Result.ok(
-    subagents.map((entry): PricedSubagent => {
-      if (entry.action !== SUBAGENT_ACTION.continue) {
-        return {
-          entry,
-          price: subagentStepPrice({
-            context,
-            run: startRunModel(entry, roleModels),
-          }),
-        };
-      }
-      const run = continued.value.get(
-        brandRequestedChatSubagentRunId(entry.runId),
-      );
+  const priced = subagents.map((entry): PricedSubagent => {
+    if (entry.action !== SUBAGENT_ACTION.continue) {
       return {
         entry,
-        price:
-          run === undefined
-            ? { type: "refused", message: notFoundMessage(entry.runId) }
-            : subagentStepPrice({ context, run }),
+        price: subagentStepPrice({
+          context,
+          run: startRunModel(entry, roleModels),
+        }),
       };
-    }),
+    }
+    const run = continued.value.get(
+      brandRequestedChatSubagentRunId(entry.runId),
+    );
+    return {
+      entry,
+      price:
+        run === undefined
+          ? { type: "refused", message: notFoundMessage(entry.runId) }
+          : subagentStepPrice({ context, run }),
+    };
+  });
+  const required = firstStepUnits(priced);
+  if (required === 0) {
+    return Result.ok({ subagents: priced, usage: { type: "unmetered" } });
+  }
+  const checked = await props.safeDb(
+    async (tx) =>
+      await dependencies.assertUsageAvailable({
+        tx,
+        organizationId: props.organizationId,
+        required,
+      }),
   );
+  if (Result.isError(checked)) {
+    return Result.err(USAGE_UNVERIFIED_MESSAGE);
+  }
+  return checked.value.ok
+    ? Result.ok({
+        subagents: priced,
+        usage: { type: "metered", balanceAtStart: checked.value.available },
+      })
+    : Result.err(checked.value.error.message);
 };
 
 /**
@@ -682,72 +730,58 @@ const priceSubagentBatch = async (
  * usage ledger, and the metering still charges each step by its tokens. The
  * route-level `requiresUsage` pre-flight only covers the parent `chat` unit;
  * without this, one tool call could dispatch up to `MAX_SUBAGENTS_PER_CALL`
- * metered runs against an organization at its cap. Like a chat turn, each
- * subtask needs its first step's floor up front; every later step checks
- * the balance before it runs (`subagentStepAllowance`), so a long run ends
- * as `budget_exhausted` when the balance no longer covers it.
+ * metered runs against an organization at its cap. Like a chat turn, the
+ * balance read at the start must cover each subtask's first step; every
+ * later step is admitted from what is left of it (`createSubagentStepLedger`).
  */
-const preflightSubagentBatchUsage = async (
-  input: SubagentExecutionInput,
-): Promise<Result<void, string>> => {
-  const { props, dependencies, subagents } = input;
-  let required = 0;
-  for (const { price } of subagents) {
-    required += price.type === "priced" ? price.stepUnits : 0;
+const preflightSubagentBatchUsage = ({
+  subagents,
+  usage,
+}: SubagentExecutionInput): Result<void, string> => {
+  const required = firstStepUnits(subagents);
+  switch (usage.type) {
+    case "unmetered":
+      return required === 0
+        ? Result.ok(undefined)
+        : Result.err(USAGE_UNVERIFIED_MESSAGE);
+    case "metered":
+      return required <= usage.balanceAtStart
+        ? Result.ok(undefined)
+        : Result.err(
+            `Usage limit exceeded: need ${String(required)}, have ${String(usage.balanceAtStart)}`,
+          );
+    default:
+      usage satisfies never;
+      return panic(`Unhandled batch usage: ${String(usage)}`);
   }
-  if (required <= 0) {
-    return Result.ok(undefined);
-  }
-
-  // A DB failure during pre-flight is treated the same as insufficient
-  // balance: fail closed rather than let a billing check we couldn't run
-  // wave the batch through.
-  const checkResult = await props.safeDb(
-    async (tx) =>
-      await dependencies.assertUsageAvailable({
-        tx,
-        organizationId: props.organizationId,
-        required,
-      }),
-  );
-  if (Result.isError(checkResult)) {
-    return Result.err(USAGE_UNVERIFIED_MESSAGE);
-  }
-  const check = checkResult.value;
-  return check.ok ? Result.ok(undefined) : Result.err(check.error.message);
 };
 
 /**
- * Before each further step of a metered run: whether the organization's
- * balance still covers one more step. A check that could not run ends the
- * run too, as the pre-flight fails closed.
+ * Admits the batch's model steps from the balance it read at the start.
+ * Metering debits a step only after it has ended, so reading the balance
+ * again cannot bound a run, nor parallel runs reading it at once. This
+ * counter can: a step is admitted only while everything the batch admitted,
+ * this step included, fits the starting balance, and it is counted as it is
+ * admitted, synchronously, so parallel runs never both take the last units.
+ * A subtask on the organization's own key costs nothing and is not counted.
  */
-const subagentStepAllowance =
-  ({
-    props,
-    dependencies,
-    stepUnits,
-  }: {
-    props: CreateSpawnSubagentsToolProps;
-    dependencies: SpawnSubagentsDependencies;
-    stepUnits: number;
-  }) =>
-  async (): Promise<SubagentStepAllowance> => {
-    const checked = await props.safeDb(
-      async (tx) =>
-        await dependencies.assertUsageAvailable({
-          tx,
-          organizationId: props.organizationId,
-          required: stepUnits,
-        }),
-    );
-    if (Result.isError(checked)) {
-      return SUBAGENT_STEP_ALLOWANCE.usageUnverified;
+const createSubagentStepLedger = (usage: SubagentBatchUsage) => {
+  let admittedUnits = 0;
+  return (price: SubagentStepPrice): SubagentStepAllowance => {
+    if (
+      usage.type === "unmetered" ||
+      price.type !== "priced" ||
+      price.stepUnits === 0
+    ) {
+      return SUBAGENT_STEP_ALLOWANCE.allowed;
     }
-    return checked.value.ok
-      ? SUBAGENT_STEP_ALLOWANCE.allowed
-      : SUBAGENT_STEP_ALLOWANCE.usageExhausted;
+    if (usage.balanceAtStart - admittedUnits < price.stepUnits) {
+      return SUBAGENT_STEP_ALLOWANCE.usageExhausted;
+    }
+    admittedUnits += price.stepUnits;
+    return SUBAGENT_STEP_ALLOWANCE.allowed;
   };
+};
 
 const prepareStart = async ({
   props,
@@ -1125,7 +1159,6 @@ export const subagentResultOf = ({
         case "content_filter":
         case "empty":
         case "length":
-        case "usage_unverified":
           return question === null ? failed(run.message) : asked(question);
         default:
           run.reason satisfies never;
@@ -1156,8 +1189,16 @@ export const runCheckedSubagentBatch = async <N>({
   SubagentExecutionInput,
   N
 >) => {
-  const { props, dependencies, subagents, roleModels, abortSignal } =
+  const { props, dependencies, subagents, roleModels, usage, abortSignal } =
     proof.input.value;
+  const admitStep = createSubagentStepLedger(usage);
+  // Every subtask's first step is admitted before any runs, so a sibling's
+  // later steps never take it; the pre-flight checked they all fit.
+  for (const { price } of subagents) {
+    if (admitStep(price) !== SUBAGENT_STEP_ALLOWANCE.allowed) {
+      panic("The checked batch admits every subtask's first step");
+    }
+  }
   const runOneSubagent = async (
     { entry, price }: PricedSubagent,
     index: number,
@@ -1245,12 +1286,10 @@ export const runCheckedSubagentBatch = async <N>({
         maxSteps: profile.maxSteps,
         stopRequested: () => parentQuestion.question() !== null,
         nextStepAllowance:
-          price.type === "priced" && price.stepUnits > 0
-            ? subagentStepAllowance({
-                props,
-                dependencies,
-                stepUnits: price.stepUnits,
-              })
+          usage.type === "metered" &&
+          price.type === "priced" &&
+          price.stepUnits > 0
+            ? () => admitStep(price)
             : undefined,
         delegationDepth: props.delegationDepth + 1,
         metering: {
@@ -1370,10 +1409,12 @@ export const createSpawnSubagentsTool = (
           kind: SUBAGENT_BATCH_ALLOWED,
           input: {
             ...context,
-            subagents: priced.value,
+            subagents: priced.value.subagents,
+            usage: priced.value.usage,
             abortSignal: ctx?.abortSignal,
           },
-          check: preflightSubagentBatchUsage,
+          check: async (input) =>
+            await Promise.resolve(preflightSubagentBatchUsage(input)),
         });
         if (Result.isError(authorization)) {
           return failAll(authorization.error);

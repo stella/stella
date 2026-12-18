@@ -93,11 +93,12 @@ export type RunSubagentOptions = {
    */
   stopRequested?: (() => boolean) | undefined;
   /**
-   * Asked after each model step that calls tools, before the next step:
-   * anything but `allowed` ends the run after the current tool results.
-   * Absent for a run nothing meters against a balance.
+   * Asked once before each further model step, from the loop strategy that
+   * is the only way to a next step: anything but `allowed` ends the run after
+   * the current tool results. Synchronous, so admitting a step cannot
+   * interleave with a parallel run's. Absent for a run nothing meters.
    */
-  nextStepAllowance?: (() => Promise<SubagentStepAllowance>) | undefined;
+  nextStepAllowance?: (() => SubagentStepAllowance) | undefined;
   delegationDepth: number;
   metering: RunSubagentMetering;
   thirdPartyBoundary: ChatThirdPartyBoundary;
@@ -109,7 +110,6 @@ export type RunSubagentOptions = {
 export const SUBAGENT_STEP_ALLOWANCE = {
   allowed: "allowed",
   usageExhausted: "usage_exhausted",
-  usageUnverified: "usage_unverified",
 } as const;
 
 export type SubagentStepAllowance =
@@ -124,8 +124,8 @@ type SubagentStepRefusal = Exclude<
  * Why a subagent run produced no usable answer. `run-error` is a provider
  * failure the run reported; the finish reasons name a final model step that
  * did not end in a complete answer; `empty` is a run that ended with no
- * assistant message at all; the usage reasons are a run its balance check
- * ended before its next step.
+ * assistant message at all; `usage_exhausted` is a run the balance left
+ * for its batch could not admit a next step for.
  */
 export const SUBAGENT_FAILURE_REASONS = [
   "content_filter",
@@ -134,7 +134,6 @@ export const SUBAGENT_FAILURE_REASONS = [
   "run-error",
   "tool_calls",
   "usage_exhausted",
-  "usage_unverified",
 ] as const;
 
 export type SubagentFailureReason = (typeof SUBAGENT_FAILURE_REASONS)[number];
@@ -249,8 +248,6 @@ const transcriptFromRun = (
 const SUBAGENT_STEP_REFUSAL_MESSAGES = {
   usage_exhausted:
     "The organization's usage balance cannot cover the subagent's next step.",
-  usage_unverified:
-    "The usage balance could not be checked before the subagent's next step.",
 } as const satisfies Record<SubagentStepRefusal, string>;
 
 type RunOutcomeArgs = {
@@ -283,9 +280,9 @@ const runOutcome = ({
       usage,
     };
   }
-  // The check runs only after a step that called tools, so a refusal is
-  // what ended a run whose last step asked for more.
-  if (stepRefusal !== null && finishReason === "tool_calls") {
+  // The allowance is asked only for a step that follows tool calls, so a
+  // refusal is what ended a run whose last step asked for more.
+  if (stepRefusal !== null) {
     return {
       message: SUBAGENT_STEP_REFUSAL_MESSAGES[stepRefusal],
       outcome: "failed",
@@ -481,10 +478,29 @@ export const runSubagent = async (
     model,
     adapter: model.adapter,
     messages: guardedMessages,
-    agentLoopStrategy: (state) =>
-      options.stopRequested?.() !== true &&
-      stepRefusal === null &&
-      stepBudget(state),
+    agentLoopStrategy: (state) => {
+      if (
+        options.stopRequested?.() === true ||
+        stepRefusal !== null ||
+        !stepBudget(state)
+      ) {
+        return false;
+      }
+      // Without tool calls in the last step no further step runs, so there
+      // is nothing to admit.
+      if (
+        state.lastTurnToolCallCount === 0 ||
+        options.nextStepAllowance === undefined
+      ) {
+        return true;
+      }
+      const allowance = options.nextStepAllowance();
+      if (allowance === SUBAGENT_STEP_ALLOWANCE.allowed) {
+        return true;
+      }
+      stepRefusal = allowance;
+      return false;
+    },
     abortController,
     ...chatRequestOptions({
       caching,
@@ -510,17 +526,6 @@ export const runSubagent = async (
     if (chunk.type === EventType.RUN_FINISHED) {
       usage = addTokenUsage(usage, tokenUsageFromTerminalChunk(chunk));
       finishReason = finishReasonOf(chunk);
-      // The loop pulls its next step only after this chunk is consumed, so
-      // the answer is in before the strategy decides.
-      if (
-        finishReason === "tool_calls" &&
-        options.nextStepAllowance !== undefined &&
-        options.stopRequested?.() !== true
-      ) {
-        const allowance = await options.nextStepAllowance();
-        stepRefusal =
-          allowance === SUBAGENT_STEP_ALLOWANCE.allowed ? null : allowance;
-      }
     }
     if (chunk.type === EventType.RUN_ERROR) {
       usage = addTokenUsage(usage, tokenUsageFromTerminalChunk(chunk));

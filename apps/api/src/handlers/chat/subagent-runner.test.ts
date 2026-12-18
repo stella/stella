@@ -624,10 +624,10 @@ describe("a subagent run whose usage balance runs out", () => {
     const { lookups, result } = await runScriptedSubagent(
       [lookupStep, lookupStep, lookupStep, answerStep],
       {
-        nextStepAllowance: async () => {
+        nextStepAllowance: () => {
           const next = answers.at(asked.length) ?? panic("Asked too often");
           asked.push(next);
-          return await Promise.resolve(next);
+          return next;
         },
       },
     );
@@ -640,26 +640,28 @@ describe("a subagent run whose usage balance runs out", () => {
     });
   });
 
-  test("a check that could not run ends the run too", async () => {
+  test("admits each further step once and none past the step budget", async () => {
+    let asked = 0;
+    // Four steps of lookups exhaust a budget of four: the steps after the
+    // first are admitted, a fifth is never asked for.
     const { lookups, result } = await runScriptedSubagent(
-      [lookupStep, answerStep],
+      [lookupStep, lookupStep, lookupStep, lookupStep, lookupStep],
       {
-        nextStepAllowance: async () =>
-          await Promise.resolve(SUBAGENT_STEP_ALLOWANCE.usageUnverified),
+        nextStepAllowance: () => {
+          asked += 1;
+          return SUBAGENT_STEP_ALLOWANCE.allowed;
+        },
       },
     );
 
-    expect(lookups).toHaveLength(1);
-    expect(result).toMatchObject({
-      outcome: "failed",
-      reason: "usage_unverified",
-    });
+    expect(lookups).toHaveLength(4);
+    expect(asked).toBe(3);
+    expect(result).toMatchObject({ outcome: "failed", reason: "tool_calls" });
   });
 
   test("an answer needs no check", async () => {
     const { result } = await runScriptedSubagent([answerStep], {
-      nextStepAllowance: async () =>
-        await Promise.resolve(panic("An answer asks for no next step")),
+      nextStepAllowance: () => panic("An answer asks for no next step"),
     });
 
     expect(result).toMatchObject({ outcome: "completed" });

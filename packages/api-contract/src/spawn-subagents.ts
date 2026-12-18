@@ -1,7 +1,7 @@
 import * as v from "valibot";
 
 export const SUBAGENT_TITLE_MAX_CHARS = 80;
-const MAX_SUBAGENTS_PER_CALL = 8;
+export const MAX_SUBAGENTS_PER_CALL = 8;
 const SUBAGENT_TASK_MAX_CHARS = 4000;
 /** Documents one subagent may be scoped to. */
 export const MAX_SUBAGENT_DOCUMENTS = 20;

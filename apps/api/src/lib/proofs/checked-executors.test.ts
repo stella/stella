@@ -398,6 +398,7 @@ test("checked subagent batches use checked dispatcher and organization", async (
         price: { type: "unmetered" },
       },
     ],
+    usage: { type: "unmetered" },
     roleModels: {
       fast: {
         availability: "available",

@@ -864,7 +864,6 @@ const classifySubagentFailureCode = ({
       return CHAT_CONSULT_ERROR_CODE.providerError;
     // Only a run given a step allowance ends for usage; a consult has none.
     case "usage_exhausted":
-    case "usage_unverified":
       return panic(`Consult run ended for usage: ${result.reason}`);
     default: {
       result.reason satisfies never;

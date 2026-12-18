@@ -1,6 +1,7 @@
 import { toolDefinition } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -8,6 +9,7 @@ import {
   CHAT_TOOL_POLICY_REQUIRES_APPROVAL,
 } from "@stll/api-contract";
 import {
+  MAX_SUBAGENTS_PER_CALL,
   type SpawnSubagentsResult,
   SUBAGENT_EFFORTS,
   SUBAGENT_TITLE_MAX_CHARS,
@@ -17,11 +19,15 @@ import {
   UNTRUSTED_CONTENT_CLOSE,
   unwrapUntrustedContentFence,
 } from "@stll/api-contract/untrusted-content-fence";
+import { assertProperty } from "@stll/property-testing";
 import { createTestState } from "@stll/test-state";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import { env } from "@/api/env";
-import { SUBAGENT_FAILURE_REASONS } from "@/api/handlers/chat/subagent-runner";
+import {
+  SUBAGENT_FAILURE_REASONS,
+  SUBAGENT_STEP_ALLOWANCE,
+} from "@/api/handlers/chat/subagent-runner";
 import type {
   RunSubagentOptions,
   RunSubagentResult,
@@ -894,6 +900,70 @@ const answered = (
   usage: undefined,
 });
 
+const METERED_TASK = /steps:(\d+) pause:(\d+)/u;
+
+/** A task the metered fake runs for `steps` steps, yielding `pause` times. */
+const meteredTask = ({ steps, pause }: { steps: number; pause: number }) =>
+  `steps:${String(steps)} pause:${String(pause)}`;
+
+const yieldTimes = async (times: number): Promise<void> => {
+  if (times > 0) {
+    await Promise.resolve();
+    await yieldTimes(times - 1);
+  }
+};
+
+/**
+ * Runs that meter like the real ones: a step is debited only after it has
+ * ended, later than the run asks to take its next one, and runs interleave
+ * by the pauses their tasks name.
+ */
+const meteredSubagentRuns = (balance: { current: number }) => {
+  let steps = 0;
+  const debits: Promise<void>[] = [];
+  const run = async (
+    options: RunSubagentOptions,
+  ): Promise<RunSubagentResult> => {
+    const [, wanted, pause] =
+      METERED_TASK.exec(JSON.stringify(options.messages)) ??
+      panic("The task names no steps");
+    const step = async (taken: number): Promise<RunSubagentResult> => {
+      steps += 1;
+      debits.push(
+        (async () => {
+          await yieldTimes(Number(pause) + 1);
+          balance.current -= STEP_UNITS;
+        })(),
+      );
+      await yieldTimes(Number(pause));
+      if (taken >= Number(wanted)) {
+        return answered(options, "done");
+      }
+      const allowance =
+        options.nextStepAllowance ?? panic("A metered run asks for each step");
+      const next = await Promise.resolve(allowance());
+      if (next !== SUBAGENT_STEP_ALLOWANCE.allowed) {
+        return {
+          outcome: "failed",
+          reason: next,
+          message: "The balance ran out.",
+          transcript: options.messages,
+          usage: undefined,
+        };
+      }
+      return await step(taken + 1);
+    };
+    return await step(1);
+  };
+  return {
+    run,
+    steps: () => steps,
+    settled: async () => {
+      await Promise.all(debits);
+    },
+  };
+};
+
 const onlyResult = (output: { results: SpawnSubagentsResult[] }) =>
   output.results.at(0) ?? panic("The call returned no result");
 
@@ -1000,9 +1070,6 @@ describe("subagent result status", () => {
       "needs_input",
       // usage_exhausted: the balance ran out, unless asking ended the run
       "budget_exhausted",
-      "needs_input",
-      // usage_unverified: the balance check failed, unless the run asked
-      "failed",
       "needs_input",
     ]);
   });
@@ -1342,28 +1409,10 @@ describe("pricing a batch by its first steps", () => {
     expect(runSubagentCalls).toHaveLength(0);
   });
 
-  test("a run whose balance runs out mid-run ends as budget_exhausted", async () => {
+  test("metering that lands after the next check cannot take a run past the balance", async () => {
     const balance = { current: 2 * STEP_UNITS };
-    const allowances: string[] = [];
-    // Each step is metered as it ends; the run asks before the next one.
-    runSubagentImpl = async (options) => {
-      const allowance =
-        options.nextStepAllowance ?? panic("A metered run checks its balance");
-      for (;;) {
-        balance.current -= STEP_UNITS;
-        const next = await allowance();
-        allowances.push(next);
-        if (next !== "allowed") {
-          return {
-            outcome: "failed",
-            reason: next,
-            message: "The balance ran out.",
-            transcript: options.messages,
-            usage: undefined,
-          };
-        }
-      }
-    };
+    const metered = meteredSubagentRuns(balance);
+    runSubagentImpl = metered.run;
     const runStore = createRunStoreDouble();
 
     const result = onlyResult(
@@ -1371,10 +1420,16 @@ describe("pricing a batch by its first steps", () => {
         runStore,
         turnModel,
         usageBalance: balance,
-      })({ subagents: [{ title: "Lease", task: "Read", effort: "deep" }] }),
+      })({
+        subagents: [
+          { title: "Lease", task: meteredTask({ steps: 6, pause: 0 }) },
+        ],
+      }),
     );
+    await metered.settled();
 
-    expect(allowances).toEqual(["allowed", "usage_exhausted"]);
+    expect(metered.steps()).toBe(2);
+    expect(balance.current).toBe(0);
     expect(result).toMatchObject({
       status: "budget_exhausted",
       error: expect.stringContaining("usage balance"),
@@ -1384,6 +1439,53 @@ describe("pricing a batch by its first steps", () => {
         toSafeId<"chatSubagentRun">(result.runId ?? panic("No run id")),
       )?.status,
     ).toBe("budget_exhausted");
+  });
+
+  test("parallel runs admit exactly the steps the starting balance covers", async () => {
+    await assertProperty(
+      "parallel subagent runs admit exactly the steps the starting balance covers",
+      fc.asyncProperty(
+        fc.array(
+          fc.record({
+            steps: fc.integer({ min: 1, max: 8 }),
+            pause: fc.integer({ min: 0, max: 4 }),
+          }),
+          { minLength: 1, maxLength: MAX_SUBAGENTS_PER_CALL },
+        ),
+        fc.integer({ min: 0, max: 24 }),
+        async (subtasks, spareSteps) => {
+          // The batch starts only when every first step fits.
+          const coveredSteps = subtasks.length + spareSteps;
+          const balance = { current: coveredSteps * STEP_UNITS };
+          const metered = meteredSubagentRuns(balance);
+          runSubagentImpl = metered.run;
+
+          const output = await buildScopedTool({
+            runStore: createRunStoreDouble(),
+            turnModel,
+            usageBalance: balance,
+          })({
+            subagents: subtasks.map((subtask, index) => ({
+              title: `Lease ${String(index)}`,
+              task: meteredTask(subtask),
+            })),
+          });
+          await metered.settled();
+
+          let wanted = 0;
+          for (const { steps } of subtasks) {
+            wanted += steps;
+          }
+          expect(metered.steps()).toBe(Math.min(coveredSteps, wanted));
+          expect(balance.current).toBeGreaterThanOrEqual(0);
+          expect(
+            output.results.every(({ status }) =>
+              ["completed", "budget_exhausted"].includes(status),
+            ),
+          ).toBe(true);
+        },
+      ),
+    );
   });
 
   test("a run on the organization's own key is not priced", async () => {
