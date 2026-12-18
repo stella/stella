@@ -377,17 +377,17 @@ describe("the runtime a surface shows now", () => {
     const queryClient = new QueryClient();
     const data = buildThreadData();
     const file = {
-      entityId: "11111111-1111-4111-8111-111111111111",
+      entityId: toSafeId<"entity">("11111111-1111-4111-8111-111111111111"),
       fileName: "Agreement.docx",
       supportsDocxEdits: true,
     };
     const previous = {
       ...file,
-      fileFieldId: "11111111-1111-4111-8111-111111111112",
+      fileFieldId: toSafeId<"field">("11111111-1111-4111-8111-111111111112"),
     };
     const current = {
       ...file,
-      fileFieldId: "11111111-1111-4111-8111-111111111113",
+      fileFieldId: toSafeId<"field">("11111111-1111-4111-8111-111111111113"),
       docxEditSnapshot: {
         blocks: [
           { id: "FA12BE34", kind: "paragraph" as const, text: "Revised terms" },
