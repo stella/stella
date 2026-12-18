@@ -6,6 +6,7 @@ import { DECISION_READ_RESOLUTION } from "@stll/api-contract/case-law-decision-r
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { WHOLE_DOCUMENT_WINDOW } from "@stll/legal-ast/document-window";
 
+import { amendmentsNotTracked } from "@/__fixtures__/statute-amendments";
 import type { PublicCaseLawDecision } from "@/features/case-law/public-decision";
 import type { PublicStatute } from "@/features/statutes/queries/statutes";
 import type { api } from "@/lib/api";
@@ -15,12 +16,7 @@ import type { Route as CourtBrowseRoute } from "@/routes/law/$country/courts/$";
 import type { Route as JurisdictionHubRoute } from "@/routes/law/$country/index";
 import type { Route as StatuteRoute } from "@/routes/law/$country/statutes/$slug/index";
 
-const AMENDMENTS_NOT_TRACKED = {
-  items: [],
-  observedAt: null,
-  coverage: { type: "not-tracked" },
-  truncated: false,
-} as const;
+const AMENDMENTS_NOT_TRACKED = amendmentsNotTracked();
 
 export const publicRouteExceptions: ReadonlyMap<string, string> = new Map([
   ["/", "RootRedirect immediately navigates according to the audience; it has no stable leaf body. Destination routes are covered separately."],

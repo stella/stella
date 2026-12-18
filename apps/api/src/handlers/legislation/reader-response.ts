@@ -240,7 +240,7 @@ export const AMENDMENTS_NOT_TRACKED = {
 // still pass the closed response schema.
 const projectedCoverageReport = (
   coverage: LegislationAmendmentCoverage,
-): StatuteAmendmentPage["coverage"] => {
+): v.InferOutput<typeof amendmentCoverageSchema> => {
   switch (coverage.type) {
     case "complete":
       return { type: "complete" };

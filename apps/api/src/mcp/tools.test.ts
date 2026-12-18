@@ -983,6 +983,7 @@ const createStatuteVersionsPage = () => ({
       status: "unknown",
       versionValidFrom: "2014-01-01",
       versionValidTo: null,
+      amendedBy: AMENDMENTS_NOT_TRACKED,
       ...EFFECTIVE_LABEL,
     },
     {
@@ -990,6 +991,7 @@ const createStatuteVersionsPage = () => ({
       status: "historical",
       versionValidFrom: "2012-03-22",
       versionValidTo: "2013-12-31",
+      amendedBy: AMENDMENTS_NOT_TRACKED,
       ...EFFECTIVE_LABEL,
     },
   ],

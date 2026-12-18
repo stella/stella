@@ -8,12 +8,9 @@ import {
   historicalStatuteViewerFixture,
 } from "@stll/legal-ast/fixtures/statute-viewer";
 
-const AMENDMENTS_NOT_TRACKED = {
-  items: [],
-  observedAt: null,
-  coverage: { type: "not-tracked" },
-  truncated: false,
-} as const;
+import { amendmentsNotTracked } from "../../src/__fixtures__/statute-amendments";
+
+const AMENDMENTS_NOT_TRACKED = amendmentsNotTracked();
 
 const absentText = {
   reason: "not_published",

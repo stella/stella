@@ -10,6 +10,7 @@ import { createStatuteRouteParams } from "@stll/api-contract/statute-route";
 import { WHOLE_DOCUMENT_WINDOW } from "@stll/legal-ast/document-window";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import { amendmentsNotTracked } from "@/__fixtures__/statute-amendments";
 import { fixtureWordingCheck } from "@/__fixtures__/wording-check";
 import {
   publicStatuteOptions,
@@ -30,12 +31,7 @@ import {
   statuteVersionRouteParams,
 } from "@/routes/law/-statute-detail.logic";
 
-const AMENDMENTS_NOT_TRACKED = {
-  items: [],
-  observedAt: null,
-  coverage: { type: "not-tracked" },
-  truncated: false,
-} as const;
+const AMENDMENTS_NOT_TRACKED = amendmentsNotTracked();
 
 const SLUG = "89-2012-sb-obcansky-zakonik";
 const COUNTRY_SEGMENT = "cze";
