@@ -161,8 +161,8 @@ export const verifyDocumentSave = async ({
     expect((await currentField())?.id).toBe(original.id);
     return;
   }
-  const waitForCheckpoint = () =>
-    page.waitForResponse(
+  const waitForCheckpoint = async () =>
+    await page.waitForResponse(
       (response) =>
         response.request().method() === "POST" &&
         response.url().includes("/desktop-edit-sessions/") &&

@@ -187,7 +187,7 @@ test(
 
     // Optimistic rendering can show the right text even on a failed handoff.
     await expect
-      .poll(() => savedQuestions(secondThread), ready)
+      .poll(async () => await savedQuestions(secondThread), ready)
       .toEqual([question]);
     expect(await savedQuestions(firstThread)).toEqual([original]);
     await page.reload({ waitUntil: "commit" });
