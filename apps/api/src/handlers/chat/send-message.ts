@@ -2589,15 +2589,32 @@ const prepareValidatedIncomingMessage = async ({
       );
     }
 
-    const uploadResult = await uploadMessageFiles({
-      message: stampedValidatedMessage.message,
-      organizationId,
-      recordAuditEvent,
-      safeDb,
-      threadId: thread.data.id,
-      threadState: thread,
-      userId,
-    });
+    const uploadResult = await (async () => {
+      switch (body.turnIntent) {
+        case undefined:
+        case CHAT_TURN_INTENT.edit:
+          return await uploadMessageFiles({
+            message: stampedValidatedMessage.message,
+            organizationId,
+            recordAuditEvent,
+            safeDb,
+            threadId: thread.data.id,
+            threadState: thread,
+            userId,
+          });
+        // A regeneration answers the stored message again: the client's copy
+        // only names it, so none of its file parts is stored. Only a new
+        // message or an edit brings files of its own.
+        case CHAT_TURN_INTENT.regenerate:
+          return Result.ok({
+            message: stampedValidatedMessage.message,
+            uploadedFiles: [],
+          });
+        default:
+          body.turnIntent satisfies never;
+          return panic("Unhandled chat turn intent");
+      }
+    })();
     if (Result.isError(uploadResult)) {
       // The upload helper already cleans a partial upload (and a newly
       // created thread) before returning an error.
