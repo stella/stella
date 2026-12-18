@@ -317,8 +317,8 @@ type MarkReadyArgs = {
 
 /**
  * Mark the export ready and audit it, only if `attempt` still owns the row.
- * Answers false when a newer attempt has taken over, and refuses when the
- * requester lost the export permission.
+ * Skipped when a newer attempt has taken over; failed when the requester
+ * lost the export permission.
  */
 const markReady = async ({
   db,
@@ -326,7 +326,7 @@ const markReady = async ({
   attempt,
   values,
   audit,
-}: MarkReadyArgs) => {
+}: MarkReadyArgs): Promise<DataExportRunOutcome> => {
   const moved = await transactionResult(db, async (tx) => {
     if (!(await readAuthorized(tx, ids))) {
       return Result.err(
@@ -350,8 +350,14 @@ const markReady = async ({
       }),
     );
   });
+  if (moved.isErr()) {
+    await markFailed(db, ids, attempt, moved.error.message);
+    return DATA_EXPORT_RUN_OUTCOME.FAILED;
+  }
   // Stale: superseded by a newer attempt, which owns the row now.
-  return moved.map((transitioned) => transitioned.type === "transitioned");
+  return moved.value.type === "transitioned"
+    ? DATA_EXPORT_RUN_OUTCOME.READY
+    : DATA_EXPORT_RUN_OUTCOME.SKIPPED;
 };
 
 type ClaimedRun = {
@@ -693,7 +699,7 @@ export const runDataExport = async (
     // the bucket's own expiry of the same age never removes a file still
     // offered.
     const firstStart = run.startedAt ?? now;
-    const finished = await markReady({
+    return await markReady({
       db: deps.db,
       ids,
       attempt: run.attempt,
@@ -709,13 +715,6 @@ export const runDataExport = async (
         problems: manifest.problems.length,
       },
     });
-    if (finished.isErr()) {
-      await markFailed(deps.db, ids, run.attempt, finished.error.message);
-      return DATA_EXPORT_RUN_OUTCOME.FAILED;
-    }
-    return finished.value
-      ? DATA_EXPORT_RUN_OUTCOME.READY
-      : DATA_EXPORT_RUN_OUTCOME.SKIPPED;
   } catch (error) {
     // Boundary of a background job: every failure ends in a row state,
     // except a superseded attempt, whose row the newer attempt owns.
