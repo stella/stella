@@ -50,10 +50,26 @@ const SERVER_KEY = "org-server-key-0123456789";
 // to enter, and lists many more ids than a message should carry.
 const NOISY_MODEL_IDS = [
   SERVER_KEY,
-  "x".repeat(10_000),
+  "x".repeat(100_000),
   `model-${"y".repeat(250)}`,
   ...Array.from({ length: 200 }, (_, index) => `served-${String(index)}`),
 ];
+
+// A gateway's list past the 64 KiB metadata cap but under the probe's 1 MB
+// cap, and one past the probe's cap.
+const modelsList = (count: number): string =>
+  JSON.stringify({
+    object: "list",
+    data: [
+      ...SERVED_MODELS,
+      ...Array.from(
+        { length: count },
+        (_, index) => `gateway-vendor/gateway-model-${String(index)}`,
+      ),
+    ].map((id) => ({ id, object: "model", owned_by: "gateway" })),
+  });
+const LARGE_MODELS_LIST = modelsList(2000);
+const OVERSIZED_MODELS_LIST = modelsList(20_000);
 
 const sse = (chunks: readonly unknown[]): Response =>
   new Response(
@@ -163,6 +179,14 @@ const server = Bun.serve({
         return Response.json({
           object: "list",
           data: NOISY_MODEL_IDS.map((id) => ({ id, object: "model" })),
+        });
+      case "/large/v1/models":
+        return new Response(LARGE_MODELS_LIST, {
+          headers: { "content-type": "application/json" },
+        });
+      case "/oversized/v1/models":
+        return new Response(OVERSIZED_MODELS_LIST, {
+          headers: { "content-type": "application/json" },
         });
       case "/slow/v1/models":
         // Never answers: the caller's timeout must end the request.
@@ -479,6 +503,29 @@ describe("validating an OpenAI-compatible server on save", () => {
         body: undefined,
       },
     ]);
+  });
+
+  test("reads a gateway's models list past 64 KiB, within the probe's cap", async () => {
+    expect(Buffer.byteLength(LARGE_MODELS_LIST)).toBeGreaterThan(65_536);
+    expect(Buffer.byteLength(LARGE_MODELS_LIST)).toBeLessThan(1_000_000);
+    expect(
+      await probe({
+        endpoint: `${ORIGIN}/large/v1`,
+        models: ["plain-model", "local-reasoner"],
+      }),
+    ).toEqual({ valid: true });
+  });
+
+  test("refuses a models list past the probe's cap as a failed check, not an outage", async () => {
+    expect(Buffer.byteLength(OVERSIZED_MODELS_LIST)).toBeGreaterThan(1_000_000);
+    const result = await probe({
+      endpoint: `${ORIGIN}/oversized/v1`,
+      models: ["plain-model"],
+    });
+    expect(result).toMatchObject({ valid: false });
+    expect(result).not.toMatchObject({
+      code: PROVIDER_PROBE_UNAVAILABLE.code,
+    });
   });
 
   test("names a model the server does not serve, and what it does serve", async () => {

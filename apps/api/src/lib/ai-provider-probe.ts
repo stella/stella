@@ -11,8 +11,15 @@ import { PROVIDER_SETUP_ERROR_CODE } from "@stll/api-contract/provider-setup";
  * committing the config.
  */
 import type { ProviderSetupErrorCode } from "@stll/api-contract/provider-setup";
+import {
+  BodyByteLimitError,
+  readBodyWithIdleDeadline,
+} from "@stll/fetch/body-reader";
 
-import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
+import {
+  safeOutboundFetchBytes,
+  safeOutboundFetchStreamWithHeadersTimeout,
+} from "@/api/lib/auth/authorized-outbound-fetch";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { azureFoundryResource } from "@/api/lib/azure-foundry";
 import type {
@@ -263,11 +270,11 @@ export type ProbeProviderOptions = {
   /** The Azure AI Foundry deployments to call, each on its family's API. */
   azureDeployments?: readonly AzureFoundryProbeInput[] | undefined;
   timeoutMs?: number;
-  fetchBytes?: ProbeFetch;
 } & (
   | {
       provider: Exclude<ProviderProbeValue, "openai_compatible">;
       apiKey: string;
+      fetchBytes?: ProbeFetch;
     }
   | {
       provider: "openai_compatible";
@@ -304,14 +311,16 @@ export const probeProvider = async (
   options: ProbeProviderOptions,
 ): Promise<ProviderProbeResult> => {
   if (options.provider === "openai_compatible") {
+    const timeoutMs = options.timeoutMs ?? DEFAULT_VALIDATION_TIMEOUT_MS;
     return await probeOpenAICompatible({
       apiKey: options.apiKey,
+      // The check's whole deadline, whatever the server does with its list.
+      deadline: AbortSignal.timeout(timeoutMs),
       endpoint: options.endpoint,
       models: options.openAICompatibleModels,
       network: options.network ?? openAICompatibleNetworkPolicy(),
-      fetchBytes: options.fetchBytes ?? safeOutboundFetchBytes,
       permit: options.permit,
-      timeoutMs: options.timeoutMs ?? DEFAULT_VALIDATION_TIMEOUT_MS,
+      timeoutMs,
     });
   }
   const {
@@ -457,6 +466,24 @@ const servedModelIds = (
 };
 
 /**
+ * A failed body read as the outbound failure it is: an over-cap body is the
+ * policy refusal the transport gives one, a deadline or a dropped connection
+ * a transport failure.
+ */
+const bodyReadFailure = (cause: unknown): SafeOutboundFetchError => {
+  if (SafeOutboundFetchError.is(cause)) {
+    return cause;
+  }
+  if (BodyByteLimitError.is(cause)) {
+    return new SafeOutboundFetchError({ message: cause.message });
+  }
+  return new SafeOutboundFetchError({
+    message: "Outbound request failed",
+    cause,
+  });
+};
+
+/**
  * Validate an organization's OpenAI-compatible server with one cheap
  * request, `GET <base URL>/models`, through the same transport and network
  * policy as its model requests: the endpoint must answer as an OpenAI
@@ -467,15 +494,15 @@ const probeOpenAICompatible = async ({
   endpoint,
   models,
   network,
-  fetchBytes,
   permit,
   timeoutMs,
+  deadline,
 }: {
   apiKey: string | undefined;
+  deadline: AbortSignal;
   endpoint: string | undefined;
   models: readonly Pick<OpenAICompatibleModel, "id">[];
   network: OutboundNetworkPolicy;
-  fetchBytes: ProbeFetch;
   permit: ThirdPartyOutboundPermit;
   timeoutMs: number;
 }): Promise<ProviderProbeResult> => {
@@ -490,29 +517,51 @@ const probeOpenAICompatible = async ({
   if (!normalized.ok) {
     return { valid: false, error: normalized.error };
   }
-  // A models list is finite metadata: a total deadline and the metadata cap
-  // bound the whole check.
-  const response = await fetchBytes({
+  // The check needs the whole list to find every model, and a gateway's list
+  // can be long: the byte cap bounds its size, the headers and idle deadlines
+  // each wait, and `deadline` ends the whole check.
+  const fetched = await safeOutboundFetchStreamWithHeadersTimeout({
     permit,
     url: new URL(`${normalized.baseURL}/models`),
     ...(apiKey === undefined
       ? {}
       : { headers: { Authorization: `Bearer ${apiKey}` } }),
+    maxBytes: PROBE_MAX_BYTES,
     method: "GET",
     network,
-    transfer: { type: "bounded-metadata", totalTimeoutMs: timeoutMs },
+    redirect: "error",
+    signal: deadline,
+    timeout: { type: "headers", ms: timeoutMs },
   });
-  if (Result.isError(response)) {
-    return probeFetchFailure("openai_compatible", response.error);
+  if (Result.isError(fetched)) {
+    return probeFetchFailure("openai_compatible", fetched.error);
   }
-  if (!response.value.ok) {
+  const read = await Result.tryPromise({
+    try: async () =>
+      await readBodyWithIdleDeadline(new Response(fetched.value.body), {
+        idleMs: timeoutMs,
+        maxBytes: PROBE_MAX_BYTES,
+        signal: deadline,
+      }),
+    catch: bodyReadFailure,
+  });
+  if (read.isErr()) {
+    return probeFetchFailure("openai_compatible", read.error);
+  }
+  const response: SafeOutboundFetchResponse = {
+    body: new Uint8Array(read.value).buffer,
+    headers: fetched.value.headers,
+    ok: fetched.value.ok,
+    status: fetched.value.status,
+  };
+  if (!response.ok) {
     return providerProbeFailure({
       secrets: apiKey === undefined ? [] : [apiKey],
       provider: "openai_compatible",
-      response: response.value,
+      response,
     });
   }
-  const served = servedModelIds(response.value);
+  const served = servedModelIds(response);
   if (served === undefined) {
     return {
       valid: false,
