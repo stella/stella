@@ -742,6 +742,60 @@ export type OutboundFetchTarget = {
   url: URL;
 };
 
+/**
+ * Which destinations a request may reach. `public` refuses every private,
+ * loopback, link-local and reserved address. `operator-private-origins`
+ * additionally admits the listed origins (scheme, host and port, as
+ * `URL.origin` prints them) that the operator of a self-hosted deployment
+ * configured in the API environment: such a request may use plain HTTP and
+ * reach a private network (RFC 1918, carrier-grade NAT, IPv6 unique local)
+ * or loopback address, never a link-local, multicast or reserved one. Any
+ * other origin under it is held to `public`.
+ */
+export type OutboundNetworkPolicy =
+  | { type: "public" }
+  | { type: "operator-private-origins"; origins: readonly string[] };
+
+const PUBLIC_NETWORK_POLICY = {
+  type: "public",
+} as const satisfies OutboundNetworkPolicy;
+
+/** Whether `url` is one of the private origins `network` admits. */
+export const isOperatorPrivateOrigin = (
+  url: URL,
+  network: OutboundNetworkPolicy,
+): boolean => {
+  switch (network.type) {
+    case "public":
+      return false;
+    case "operator-private-origins":
+      return network.origins.includes(url.origin);
+    default:
+      network satisfies never;
+      return panic("Unhandled outbound network policy");
+  }
+};
+
+/**
+ * Shape check for an operator-listed origin: HTTP or HTTPS, no credentials,
+ * no fragment. Host and address rules are the resolved-address check's.
+ */
+const parseOperatorOriginUrl = (
+  rawUrl: string,
+  network: OutboundNetworkPolicy,
+): URL | undefined => {
+  const url = URL.parse(rawUrl.trim());
+  return url !== null &&
+    (url.protocol === "http:" || url.protocol === "https:") &&
+    url.username === "" &&
+    url.password === "" &&
+    url.hash === "" &&
+    rawUrl.length <= MAX_OUTBOUND_URL_LENGTH &&
+    isOperatorPrivateOrigin(url, network)
+    ? url
+    : undefined;
+};
+
 type ResolveOutboundAddresses = (
   hostname: string,
 ) => Promise<Result<SafeOutboundAddress[], SafeOutboundFetchError>>;
@@ -757,21 +811,31 @@ type ResolveOutboundAddresses = (
 export const validateOutboundFetchTarget = async (
   rawUrl: string | URL,
   {
+    network = PUBLIC_NETWORK_POLICY,
     protocolPolicy = OUTBOUND_PROTOCOL_POLICY.HTTPS_ONLY,
     resolveAddresses = resolveOutboundAddresses,
     signal,
     timeoutMs = 0,
   }: {
+    network?: OutboundNetworkPolicy | undefined;
     protocolPolicy?: OutboundProtocolPolicy;
     resolveAddresses?: ResolveOutboundAddresses;
     signal?: AbortSignal | undefined;
     timeoutMs?: number;
   } = {},
 ): Promise<Result<OutboundFetchTarget, SafeOutboundFetchError>> => {
-  const parsed = parseOutboundUrl(rawUrl.toString(), protocolPolicy);
+  const operatorOrigin = parseOperatorOriginUrl(rawUrl.toString(), network);
+  const parsed =
+    operatorOrigin === undefined
+      ? parseOutboundUrl(rawUrl.toString(), protocolPolicy)
+      : Result.ok(operatorOrigin);
   if (Result.isError(parsed)) {
     return Result.err(parsed.error);
   }
+  const isAllowedAddress =
+    operatorOrigin === undefined
+      ? (address: string) => !isPrivateResolvedAddress(address)
+      : isOperatorReachableAddress;
 
   const resolution = await Result.tryPromise({
     try: async () =>
@@ -805,7 +869,7 @@ export const validateOutboundFetchTarget = async (
 
   if (
     addresses.value.length === 0 ||
-    addresses.value.some(({ address }) => isPrivateResolvedAddress(address))
+    addresses.value.some(({ address }) => !isAllowedAddress(address))
   ) {
     return Result.err(
       new SafeOutboundFetchError({ message: "URL host is not allowed" }),
@@ -819,6 +883,7 @@ type OutboundBytesRequestOptions = {
   body?: SafeOutboundFetchBody | undefined;
   headers?: SafeOutboundHeaders | undefined;
   method?: string | undefined;
+  network?: OutboundNetworkPolicy | undefined;
   signal?: AbortSignal | undefined;
   url: string | URL;
 } & (
@@ -836,11 +901,12 @@ type OutboundBytesRequestOptions = {
 const executeOutboundBytesRequest = async (
   options: OutboundBytesRequestOptions,
 ): Promise<Result<SafeOutboundFetchResponse, SafeOutboundFetchError>> => {
-  const { body, headers, method, signal, url } = options;
+  const { body, headers, method, network, signal, url } = options;
   const budget = byteTransferBudget(options);
   const durationMs = budget.timeoutMs;
   const startedAt = Temporal.Now.instant().epochMilliseconds;
   const target = await validateOutboundFetchTarget(url, {
+    network,
     signal,
     timeoutMs: durationMs,
   });
@@ -885,6 +951,7 @@ type OutboundStreamRequestOptions = {
   headers?: SafeOutboundHeaders | undefined;
   maxBytes: number;
   method?: string | undefined;
+  network?: OutboundNetworkPolicy | undefined;
   redirect?: SafeOutboundRedirectMode | undefined;
   signal?: AbortSignal | undefined;
   url: string | URL;
@@ -898,6 +965,7 @@ const executeOutboundStreamRequest = async ({
   headers,
   maxBytes,
   method,
+  network,
   redirect,
   signal,
   timeout,
@@ -908,7 +976,11 @@ const executeOutboundStreamRequest = async ({
 > => {
   const timeoutMs = timeout === undefined ? legacyTimeoutMs : timeout.ms;
   const startedAt = Temporal.Now.instant().epochMilliseconds;
-  const target = await validateOutboundFetchTarget(url, { signal, timeoutMs });
+  const target = await validateOutboundFetchTarget(url, {
+    network,
+    signal,
+    timeoutMs,
+  });
   if (Result.isError(target)) {
     return Result.err(target.error);
   }
@@ -1347,6 +1419,56 @@ const resolveOutboundAddresses = async (
       family: family === 6 ? 6 : 4,
     })),
   );
+};
+
+/**
+ * The private ranges an operator-listed origin may resolve into: RFC 1918,
+ * carrier-grade NAT (VPN overlays), loopback, and IPv6 unique local, with
+ * IPv4-mapped IPv6 read as its IPv4 address. Link-local (cloud metadata),
+ * multicast, unspecified and reserved addresses stay refused.
+ */
+const isOperatorPrivateIPv4 = ([a, b]: IPv4): boolean =>
+  a === 10 ||
+  a === 127 ||
+  (a === 172 && b >= 16 && b <= 31) ||
+  (a === 192 && b === 168) ||
+  (a === 100 && b >= 64 && b <= 127);
+
+const IPV6_LOOPBACK = [0, 0, 0, 0, 0, 0, 0, 1] as const;
+/** fc00::/7: first hextets fc00 through fdff. */
+const IPV6_UNIQUE_LOCAL_FIRST = { min: 0xfc_00, max: 0xfd_ff } as const;
+const IPV4_MAPPED_MARKER = 0xff_ff;
+
+const isOperatorPrivateIPv6 = (address: string): boolean => {
+  const expanded = expandIPv6(address);
+  if (expanded === undefined) {
+    return false;
+  }
+  const [first] = expanded;
+  if (
+    expanded.every((part, index) => part === IPV6_LOOPBACK[index]) ||
+    (first >= IPV6_UNIQUE_LOCAL_FIRST.min &&
+      first <= IPV6_UNIQUE_LOCAL_FIRST.max)
+  ) {
+    return true;
+  }
+  return (
+    expanded.slice(0, 5).every((part) => part === 0) &&
+    expanded[5] === IPV4_MAPPED_MARKER &&
+    isOperatorPrivateIPv4(ipv4FromHextets(expanded[6], expanded[7]))
+  );
+};
+
+/** An address an operator-listed origin may reach: public or private. */
+const isOperatorReachableAddress = (address: string): boolean => {
+  if (!isPrivateResolvedAddress(address)) {
+    return true;
+  }
+  if (isIP(address) === 6) {
+    return isOperatorPrivateIPv6(address);
+  }
+  const ipv4 = parseIPv4(address);
+  return ipv4 !== undefined && isOperatorPrivateIPv4(ipv4);
 };
 
 const isPrivateResolvedAddress = (address: string): boolean => {

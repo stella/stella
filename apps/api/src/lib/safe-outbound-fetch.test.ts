@@ -1298,3 +1298,101 @@ describe("outbound request authority", () => {
     );
   });
 });
+
+describe("operator private origins", () => {
+  const LISTED = "http://model-server:8000";
+  const network = {
+    type: "operator-private-origins",
+    origins: [LISTED],
+  } as const;
+  const resolvingTo = (address: string, family: 4 | 6) => async () =>
+    Result.ok([{ address, family }]);
+
+  const PRIVATE_ADDRESSES = [
+    ["10.1.2.3", 4],
+    ["172.20.0.5", 4],
+    ["192.168.1.10", 4],
+    ["100.100.1.1", 4],
+    ["127.0.0.1", 4],
+    ["::1", 6],
+    ["fd12:3456::1", 6],
+    ["::ffff:10.0.0.7", 6],
+  ] as const;
+
+  // Link-local (cloud metadata), unspecified, multicast and reserved
+  // addresses: unreachable whatever the operator listed.
+  const NEVER_REACHABLE = [
+    ["169.254.169.254", 4],
+    ["0.0.0.0", 4],
+    ["224.0.0.1", 4],
+    ["240.0.0.1", 4],
+    ["fe80::1", 6],
+    ["::", 6],
+    ["ff02::1", 6],
+    ["::ffff:169.254.169.254", 6],
+  ] as const;
+
+  test("a listed origin reaches a private or loopback address over HTTP", async () => {
+    for (const [address, family] of PRIVATE_ADDRESSES) {
+      const result = await validateOutboundFetchTarget(`${LISTED}/v1/models`, {
+        network,
+        resolveAddresses: resolvingTo(address, family),
+      });
+      expect(Result.isOk(result)).toBe(true);
+    }
+  });
+
+  test("a listed origin never reaches link-local, multicast or reserved addresses", async () => {
+    for (const [address, family] of NEVER_REACHABLE) {
+      const result = await validateOutboundFetchTarget(`${LISTED}/v1/models`, {
+        network,
+        resolveAddresses: resolvingTo(address, family),
+      });
+      expect(Result.isError(result)).toBe(true);
+    }
+  });
+
+  test("without the policy, the same origin and addresses are refused", async () => {
+    for (const [address, family] of PRIVATE_ADDRESSES) {
+      const result = await validateOutboundFetchTarget(`${LISTED}/v1/models`, {
+        resolveAddresses: resolvingTo(address, family),
+      });
+      expect(Result.isError(result)).toBe(true);
+    }
+  });
+
+  test("an origin the operator did not list is held to public HTTPS", async () => {
+    await assertProperty(
+      "operator private origins: an unlisted origin is held to the public policy",
+      fc.asyncProperty(
+        fc.constantFrom(...PRIVATE_ADDRESSES),
+        fc.constantFrom(
+          "http://model-server:8001",
+          "https://model-server:8000",
+          "http://other-server:8000",
+          "http://model-server.:8000",
+        ),
+        async ([address, family], origin) => {
+          const result = await validateOutboundFetchTarget(
+            `${origin}/v1/models`,
+            { network, resolveAddresses: resolvingTo(address, family) },
+          );
+          expect(Result.isError(result)).toBe(true);
+        },
+      ),
+    );
+  });
+
+  test("a listed origin with credentials or a fragment is refused", async () => {
+    for (const url of [
+      "http://user:secret@model-server:8000/v1",
+      `${LISTED}/v1#fragment`,
+    ]) {
+      const result = await validateOutboundFetchTarget(url, {
+        network,
+        resolveAddresses: resolvingTo("10.0.0.2", 4),
+      });
+      expect(Result.isError(result)).toBe(true);
+    }
+  });
+});
