@@ -122,6 +122,7 @@ export const borrowDependencies = (source: string, target: string): void => {
         cwd: target,
         encoding: "utf-8",
         timeout: 120_000,
+        maxBuffer: 16 * 1024 * 1024,
       },
     );
     if (installed.error) {
