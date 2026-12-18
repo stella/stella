@@ -473,7 +473,7 @@ const buildMediationLists = (
     switch (annotation.role) {
       case "ref": {
         recordRefField({ kind: annotation.kind, path });
-        return;
+        break;
       }
       case "entityRef": {
         recordRefField({
@@ -481,23 +481,23 @@ const buildMediationLists = (
           path,
           workspace: annotation.workspace,
         });
-        return;
+        break;
       }
       case "passthroughId": {
         passthroughIdPaths.add(path);
-        return;
+        break;
       }
       case "publicUrl": {
         publicUrlPaths.add(path);
-        return;
+        break;
       }
       case "strip": {
         stripPaths.add(path);
-        return;
+        break;
       }
       case "json":
       case "contentText": {
-        return;
+        break;
       }
       default: {
         annotation satisfies never;

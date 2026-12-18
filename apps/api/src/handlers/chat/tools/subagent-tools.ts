@@ -26,7 +26,7 @@ import type { ChatTool, ChatToolMap } from "@/api/lib/chat/chat-tool-types";
 // (`spawn-subagents-tool.ts`, tests); the canonical definitions live in
 // `subagent-tool-shared.ts` so this module and `spawn-subagents-tool.ts`
 // don't have to import each other.
-export { createSubagentProposalBuffer, type SubagentProposalSink };
+export { createSubagentProposalBuffer };
 
 const hasServerExecute = (tool: ChatTool): boolean =>
   typeof tool.execute === "function";

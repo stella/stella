@@ -136,7 +136,7 @@ export const SUBAGENT_FAILURE_REASONS = [
   "usage_exhausted",
 ] as const;
 
-export type SubagentFailureReason = (typeof SUBAGENT_FAILURE_REASONS)[number];
+type SubagentFailureReason = (typeof SUBAGENT_FAILURE_REASONS)[number];
 
 /**
  * `usage` is the whole run's, summed over every model step, on both branches:

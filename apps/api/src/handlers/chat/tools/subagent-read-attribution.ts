@@ -118,7 +118,7 @@ type SubagentExecutedChatToolName = Exclude<
  * execute nothing. A tool this map does not name (a connector's) is
  * `unattributable`.
  */
-export const SUBAGENT_TOOL_READ_ATTRIBUTION = {
+const SUBAGENT_TOOL_READ_ATTRIBUTION = {
   "ask-user": none,
   request_secret: none,
   connect_connector: none,
@@ -219,12 +219,12 @@ export const recordSubagentRegistryRead = ({
       for (const target of targets) {
         reads.observe(target);
       }
-      return;
+      break;
     case none:
-      return;
+      break;
     case unattributable:
       reads.markUnattributable();
-      return;
+      break;
     default:
       attribution satisfies never;
       panic(`Unhandled read attribution: ${String(attribution)}`);
