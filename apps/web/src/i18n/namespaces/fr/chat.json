@@ -1260,7 +1260,6 @@
     }
   },
   "skillHistory": {
-    "acceptStale": "Accepter et écraser les modifications récentes",
     "backToCurrent": "Revenir à la version actuelle",
     "basedOnCurrent": "Basée sur la révision actuelle",
     "clearComparison": "Annuler la comparaison",
@@ -1284,7 +1283,7 @@
     "reviewAlreadyDecided": "Quelqu’un d’autre a déjà statué sur cette proposition",
     "reviewAlreadyDecidedDescription": "Son statut actuel est maintenant affiché.",
     "reviewBaseChanged": "La compétence a été modifiée pendant que vous examiniez cette proposition",
-    "reviewBaseChangedDescription": "Vérifiez les modifications récentes, puis acceptez-la à nouveau pour les écraser.",
+    "reviewBaseChangedDescription": "Mettez la proposition à jour vers la version actuelle et vérifiez les modifications récentes avant de l'accepter.",
     "reviewNotSubmitted": "L’auteur a repris cette proposition pour la modifier",
     "reviewNotSubmittedDescription": "Vous pourrez l’examiner une fois qu’elle aura été soumise à nouveau.",
     "revisionLabel": "Révision {number} · {author} · {date}",
@@ -1300,7 +1299,8 @@
     "suggestImprovements": "Suggérer des améliorations",
     "suggestingImprovements": "Suggestion en cours…",
     "summaryLabel": "Résumé",
-    "summaryPlaceholder": "Qu'est-ce qui change ?"
+    "summaryPlaceholder": "Qu'est-ce qui change ?",
+    "updateToCurrent": "Mettre à jour vers la version actuelle"
   },
   "webSearch": {
     "settings": {

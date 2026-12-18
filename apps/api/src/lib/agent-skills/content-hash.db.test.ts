@@ -357,7 +357,8 @@ const MUTATION_PATHS = {
       baseRevisionId: await latestTestSkillRevisionId(testDb, skillId),
       body: REPLACEMENT,
       status: "proposed",
-      authorId: ids.userA1,
+      // Its author cannot accept it, so someone else wrote it.
+      authorId: ids.userA2,
     });
     expectOk(
       await reviewSkillProposal.handler(

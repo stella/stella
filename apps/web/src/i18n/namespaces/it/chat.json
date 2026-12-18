@@ -1260,7 +1260,6 @@
     }
   },
   "skillHistory": {
-    "acceptStale": "Accetta e sovrascrivi le modifiche più recenti",
     "backToCurrent": "Torna alla versione corrente",
     "basedOnCurrent": "Basata sulla revisione corrente",
     "clearComparison": "Annulla il confronto",
@@ -1284,7 +1283,7 @@
     "reviewAlreadyDecided": "Qualcun altro ha già deciso su questa proposta",
     "reviewAlreadyDecidedDescription": "Ora viene mostrato il suo stato attuale.",
     "reviewBaseChanged": "La skill è cambiata mentre esaminavi questa proposta",
-    "reviewBaseChangedDescription": "Controlla le modifiche più recenti, poi accetta di nuovo per sovrascriverle.",
+    "reviewBaseChangedDescription": "Aggiorna la proposta alla versione corrente e controlla le modifiche più recenti prima di accettarla.",
     "reviewNotSubmitted": "L’autore ha ritirato questa proposta per modificarla",
     "reviewNotSubmittedDescription": "Potrai esaminarla quando verrà inviata di nuovo.",
     "revisionLabel": "Revisione {number} · {author} · {date}",
@@ -1300,7 +1299,8 @@
     "suggestImprovements": "Suggerisci miglioramenti",
     "suggestingImprovements": "Elaborazione dei suggerimenti…",
     "summaryLabel": "Sintesi",
-    "summaryPlaceholder": "Che cosa cambia?"
+    "summaryPlaceholder": "Che cosa cambia?",
+    "updateToCurrent": "Aggiorna alla versione corrente"
   },
   "webSearch": {
     "settings": {

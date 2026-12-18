@@ -1,17 +1,14 @@
 import { panic, Result } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { abortableTx, abortTransaction } from "@/api/db/safe-db";
 import { agentSkillProposals } from "@/api/db/schema";
 import type { AgentSkillProposalStatus } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import {
-  canManageSkill,
-  loadVisibleSkill,
-} from "@/api/lib/agent-skills/access";
+import { canManageSkill } from "@/api/lib/agent-skills/access";
 import { auditedSkillBody } from "@/api/lib/agent-skills/audited-body";
 import type { AuditedSkillBody } from "@/api/lib/agent-skills/audited-body";
+import { authorizeProposalWrite } from "@/api/lib/agent-skills/proposal-write-access";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -104,52 +101,14 @@ const updateSkillProposal = createSafeRootHandler(
       );
     }
 
-    // A visible proposal is not necessarily editable. Check the author or
-    // manager before returning any information about its current version.
     const skill = yield* Result.await(
-      abortableTx(safeDb, async (tx) => {
-        const visible = await loadVisibleSkill(tx, {
-          skillId: params.skillId,
-          organizationId: session.activeOrganizationId,
-        });
-        if (
-          !canManageSkill({
-            skill: visible,
-            memberRole,
-            userId: user.id,
-            spends: "update",
-          })
-        ) {
-          const [proposal] = await tx
-            .select({ authorId: agentSkillProposals.authorId })
-            .from(agentSkillProposals)
-            .where(
-              and(
-                eq(agentSkillProposals.id, params.proposalId),
-                eq(agentSkillProposals.skillId, params.skillId),
-                eq(
-                  agentSkillProposals.organizationId,
-                  session.activeOrganizationId,
-                ),
-              ),
-            )
-            .limit(1);
-          if (!proposal) {
-            abortTransaction(
-              new HandlerError({
-                status: 404,
-                code: "not_found",
-                message: "Proposal not found",
-              }),
-            );
-          }
-          if (proposal.authorId !== user.id) {
-            abortTransaction(
-              new HandlerError({ status: 403, message: "Forbidden" }),
-            );
-          }
-        }
-        return visible;
+      authorizeProposalWrite({
+        safeDb,
+        params,
+        organizationId: session.activeOrganizationId,
+        memberRole,
+        userId: user.id,
+        notFoundCode: "not_found",
       }),
     );
     const outcome = yield* Result.await(

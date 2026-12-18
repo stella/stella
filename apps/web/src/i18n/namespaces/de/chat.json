@@ -1260,7 +1260,6 @@
     }
   },
   "skillHistory": {
-    "acceptStale": "Annehmen und neuere Änderungen überschreiben",
     "backToCurrent": "Zurück zur aktuellen Fassung",
     "basedOnCurrent": "Basiert auf der aktuellen Fassung",
     "clearComparison": "Vergleich aufheben",
@@ -1284,7 +1283,7 @@
     "reviewAlreadyDecided": "Über diesen Änderungsvorschlag hat bereits jemand anderes entschieden",
     "reviewAlreadyDecidedDescription": "Sein aktueller Status wird jetzt angezeigt.",
     "reviewBaseChanged": "Der Skill wurde geändert, während Sie diesen Änderungsvorschlag geprüft haben",
-    "reviewBaseChangedDescription": "Prüfen Sie die neueren Änderungen und nehmen Sie den Vorschlag dann erneut an, um sie zu überschreiben.",
+    "reviewBaseChangedDescription": "Aktualisieren Sie den Vorschlag auf die aktuelle Fassung und prüfen Sie die neueren Änderungen, bevor Sie ihn annehmen.",
     "reviewNotSubmitted": "Der Autor hat diesen Änderungsvorschlag zur Bearbeitung zurückgenommen",
     "reviewNotSubmittedDescription": "Sie können ihn prüfen, sobald er erneut eingereicht wird.",
     "revisionLabel": "Fassung {number} · {author} · {date}",
@@ -1300,7 +1299,8 @@
     "suggestImprovements": "Verbesserungen vorschlagen",
     "suggestingImprovements": "Vorschläge werden erstellt…",
     "summaryLabel": "Zusammenfassung",
-    "summaryPlaceholder": "Was ändert sich?"
+    "summaryPlaceholder": "Was ändert sich?",
+    "updateToCurrent": "Auf aktuelle Fassung aktualisieren"
   },
   "webSearch": {
     "settings": {
