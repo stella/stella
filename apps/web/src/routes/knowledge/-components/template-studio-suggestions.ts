@@ -1,3 +1,8 @@
+import {
+  type ChatClientState,
+  parsePartialJSON,
+  type ToolCallPart,
+} from "@tanstack/ai-client";
 import type { Node as PMNode } from "@tiptap/pm/model";
 /**
  * Spec → in-document AISuggestion mapping for the Template Studio chat.
@@ -9,6 +14,7 @@ import type { Node as PMNode } from "@tiptap/pm/model";
  */
 import { panic } from "better-result";
 
+import { docxReviewScopeError } from "@stll/api-contract/chat-docx-suggestions";
 import type {
   FolioAIEditOperation,
   FolioAIEditSeverity,
@@ -48,6 +54,34 @@ export type ReplacementSpec = {
 export type StudioSuggestion = AISuggestion & {
   sourceText: string;
   offset: number;
+  previewCallId?: string;
+};
+
+// Streamed operations can precede batch-level restrictions. They may
+// decorate the document but cannot be accepted until the whole call parses.
+export const isReviewableStudioSuggestion = (item: StudioSuggestion) =>
+  item.previewCallId === undefined;
+
+export const reviewableStudioSuggestions = (items: StudioSuggestion[]) =>
+  items.filter(isReviewableStudioSuggestion);
+
+export const settleStudioPreviews = (
+  items: StudioSuggestion[],
+  call: { id: string; outcome: "validated" | "discarded" },
+) => {
+  if (!items.some((item) => item.previewCallId === call.id)) {
+    return items;
+  }
+  return items.flatMap((item) => {
+    if (item.previewCallId !== call.id) {
+      return [item];
+    }
+    if (call.outcome === "discarded") {
+      return [];
+    }
+    const { previewCallId: _callId, ...ready } = item;
+    return [ready];
+  });
 };
 
 // Canonical edits can recreate the entire paragraph, including its marks.
@@ -433,6 +467,43 @@ export const extractCompletedStreamingOperations = (
     operations.push(normalizeStreamedComment(candidate));
   }
   return operations;
+};
+
+// An incomplete JSON token can temporarily produce no parsed value. Keep
+// earlier previews then, but retire them if a forbidden option appears.
+export const streamedStudioOperations = (
+  {
+    status,
+    turnAbandoned,
+  }: { status: ChatClientState; turnAbandoned: boolean },
+  {
+    state,
+    input,
+    arguments: raw,
+  }: Pick<ToolCallPart, "state" | "input" | "arguments">,
+  waitingForView: boolean,
+) => {
+  if (turnAbandoned || status === "error") {
+    return null;
+  }
+  if (
+    state === "input-complete" &&
+    (status === "streaming" || waitingForView)
+  ) {
+    return [];
+  }
+  if (status !== "streaming" || state !== "input-streaming") {
+    return null;
+  }
+  const payload: unknown = input ?? raw;
+  const partial: unknown =
+    typeof payload === "string" ? parsePartialJSON(payload) : payload;
+  if (partial === undefined) {
+    return [];
+  }
+  return docxReviewScopeError(partial)
+    ? null
+    : extractCompletedStreamingOperations(partial);
 };
 
 /**

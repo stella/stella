@@ -1,4 +1,32 @@
+import { Result } from "better-result";
 import * as v from "valibot";
+
+export const DOCX_REVIEW_OPERATIONS_KEY = "operations";
+
+// The review queues preserve individual body operations only. Never let a
+// header target become body text or silently weaken a batch revision policy.
+export const docxReviewScopeError = (input: unknown) => {
+  // Folio accepts a JSON string envelope too. Keep the original value for
+  // its decoder so it can still report normalizations to the model.
+  const parsed =
+    typeof input === "string"
+      ? Result.try((): unknown => JSON.parse(input))
+      : Result.ok(input);
+  if (
+    parsed.isErr() ||
+    typeof parsed.value !== "object" ||
+    parsed.value === null ||
+    Array.isArray(parsed.value) ||
+    Object.keys(parsed.value).some((key) => key !== DOCX_REVIEW_OPERATIONS_KEY)
+  ) {
+    return {
+      ok: false,
+      error:
+        "Review supports only an operations array targeting the document body. Header and footer edits and batch policies are unavailable. Do not retry an unsupported edit against the body.",
+    } as const;
+  }
+  return null;
+};
 
 /**
  * Per-surface shape of the folio-agents `suggest_changes` tool. The API
