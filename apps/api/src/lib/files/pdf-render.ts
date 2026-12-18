@@ -4,8 +4,8 @@
  * and layout are synchronous work bounded only by the worker's timeout.
  *
  * DOCX needs the whole package for pagination and is subject to the worker
- * memory ceiling. Other renders are bounded by the first part of the file, never all of
- * it, within the `PdfRenderBudget` the parent derived from its container's
+ * memory ceiling. Other renders read a bounded part of the file, within
+ * the `PdfRenderBudget` the parent derived from its container's
  * memory (`pdf-render-budget.ts`):
  *
  * - TIFF: the first `imagePagesMax` pages, decoded one at a time by
@@ -38,7 +38,6 @@ import { panic, Result, TaggedError } from "better-result";
 
 import { exportDocxToPdf } from "@stll/folio-core/export-pdf";
 import { createFontsourceFaces } from "@stll/folio-core/fonts/fontsourceFaces";
-import { getShaper } from "@stll/folio-core/text-shaping";
 import { folioFontFiles } from "@stll/folio-fonts/node";
 import { createHeicDecoder } from "@stll/heic-decoder";
 import { decodeDeclared } from "@stll/mojibake/declared-charset";
@@ -73,8 +72,6 @@ import {
 } from "@/api/lib/files/text-preview-pdf";
 import { readTiffPages } from "@/api/lib/files/tiff-pages";
 import { LIMITS } from "@/api/lib/limits";
-
-import textShaperPath from "#text-shaper.wasm" with { type: "file" };
 
 class PdfRenderInputError extends TaggedError("PdfRenderInputError")<{
   message: string;
@@ -365,11 +362,19 @@ export const renderPdf = async (
   const kind = RENDERED_PDF_MIME_TYPES[mimeType];
   switch (kind) {
     case "docx": {
-      // The worker has no network. Initialise the shared shaper with its
-      // embedded WASM before Folio lays out text that needs shaping.
-      await getShaper({ wasm: await Bun.file(textShaperPath).bytes() });
+      // The stamp faces cover additional scripts and initialise Folio's
+      // shared text shaper with the worker's embedded WASM.
+      const { faces } = await loadStampFonts();
+      const fallback = faces.map(({ font }) => font.bytes);
+      const { source } = createFontsourceFaces(folioFontFiles);
       const exported = await exportDocxToPdf(bytes, {
-        fonts: createFontsourceFaces(folioFontFiles).source,
+        fonts: {
+          load: (request) => {
+            const primary = source.load(request);
+            // Keep an unknown family visible to Folio's substitution logic.
+            return primary.length === 0 ? primary : [...primary, ...fallback];
+          },
+        },
         timestamp: "1970-01-01T00:00:00.000Z",
       });
       if (exported.isErr()) {

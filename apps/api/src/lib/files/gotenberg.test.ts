@@ -239,7 +239,7 @@ describe("PDF conversion routes", () => {
         '<w:commentRangeEnd w:id="1"/><w:r><w:commentReference w:id="1"/></w:r></w:p>',
         "<w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>Příloha</w:t></w:r></w:p>",
         '<w:tbl><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc>',
-        "<w:p><w:r><w:t>25000 Kč</w:t></w:r></w:p></w:tc></w:tr></w:tbl>",
+        "<w:p><w:r><w:t>25000 Kč 東京</w:t></w:r></w:p></w:tc></w:tr></w:tbl>",
       ].join(""),
       '<w:comment w:id="1" w:author="Ema Koutná"><w:p><w:r><w:t>Ověřit datum.</w:t></w:r></w:p></w:comment>',
     );
@@ -260,6 +260,7 @@ describe("PDF conversion routes", () => {
     expect(lease).toContain("Nájemní smlouva");
     expect(annex).toContain("Příloha");
     expect(annex).toContain("25000 Kč");
+    expect(annex?.replace(/\s/gu, "")).toContain("東京");
     expect(pages.at(0)?.getTextAnnotations().at(0)?.contents).toBe(
       "Ověřit datum.",
     );
