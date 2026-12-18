@@ -18,6 +18,7 @@ import {
   twinCandidateSets,
   type TwinClusterInput,
   type TwinDetection,
+  twinDocketSplitPairs,
   twinShingles,
   type TwinShinglesOf,
   type TwinTextFingerprint,
@@ -1692,6 +1693,95 @@ describe("twinCandidateSets", () => {
         docketNumber: null,
       },
     ]);
+  });
+
+  test("two docket sets of sizes a and b split a * b pairs", () => {
+    const inputs = [
+      ...["1", "2", "3"].map((id) => input(id, "No. 03-1001")),
+      ...["4", "5", "6", "7"].map((id) => input(id, "No. 03-1002")),
+      // Another court's block, listed first by code unit.
+      input("8", "No. 1", ["5 So. 2d 1"], "ala"),
+      input("9", "No. 2", ["5 So. 2d 1"], "ala"),
+      // A block with a cluster printing no number splits nothing.
+      input("10", "No. 7", ["9 F.2d 9"], "ca5"),
+      input("11", null, ["9 F.2d 9"], "ca5"),
+    ];
+    const split = twinDocketSplitPairs(inputs);
+    expect(split).toEqual({ byCourt: { ala: 1, scotus: 12 }, total: 13 });
+    expect(Object.keys(split.byCourt)).toEqual(["ala", "scotus"]);
+  });
+
+  test("a docket field holding the reporter page splits the pair", () => {
+    // ca5, 1971: one copy's docket field holds the page of 446 F.2d 22, the
+    // other copy prints the real docket.
+    expect(
+      twinDocketSplitPairs([
+        input("298646", "22", ["446 F.2d 22"], "ca5"),
+        input("298647", "No. 71-1959", ["446 F.2d 22"], "ca5"),
+      ]),
+    ).toEqual({ byCourt: { ca5: 1 }, total: 1 });
+  });
+
+  test("the split count is every pair of a block sharing no candidate set", () => {
+    const row = fc.record({
+      citationKeys: fc.subarray(["k1", "k2", "k3"], { minLength: 1 }),
+      courtFamily: fc.constantFrom("scotus", "ca5"),
+      docketNumber: fc.constantFrom(
+        null,
+        "No. 1",
+        "No. 2",
+        "Nos. 1, 2",
+        "Nos. 2, 3",
+        "No. 3",
+        "1997",
+      ),
+    });
+    assertProperty(
+      "the split count is every pair of a block sharing no candidate set",
+      fc.property(fc.array(row, { minLength: 2, maxLength: 14 }), (rows) => {
+        const inputs = rows.map((fields, index) => ({
+          ...fields,
+          clusterId: String(index + 1),
+        }));
+        const sets = twinCandidateSets(inputs);
+        const together = (left: string, right: string, key: string) =>
+          sets.some(
+            ({ citationKey, clusterIds }) =>
+              citationKey === key &&
+              clusterIds.includes(left) &&
+              clusterIds.includes(right),
+          );
+        const expected = new Map<string, number>();
+        for (const [at, left] of inputs.entries()) {
+          for (const right of inputs.slice(at + 1)) {
+            if (left.courtFamily !== right.courtFamily) {
+              continue;
+            }
+            for (const key of left.citationKeys) {
+              if (
+                right.citationKeys.includes(key) &&
+                !together(left.clusterId, right.clusterId, key)
+              ) {
+                expected.set(
+                  left.courtFamily,
+                  (expected.get(left.courtFamily) ?? 0) + 1,
+                );
+              }
+            }
+          }
+        }
+        const counted = twinDocketSplitPairs(inputs);
+        expect(counted.byCourt).toEqual(
+          Object.fromEntries(
+            [...expected.entries()].toSorted(([a], [b]) => (a < b ? -1 : 1)),
+          ),
+        );
+        expect(counted.total).toBe(
+          [...expected.values()].reduce((sum, n) => sum + n, 0),
+        );
+      }),
+      { numRuns: 300 },
+    );
   });
 
   test("a component's candidate sets are the edition's sets inside it", () => {

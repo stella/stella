@@ -1770,29 +1770,8 @@ export type TwinCandidateSet = {
 export const twinCandidateSets = (
   clusters: Iterable<TwinBlockingInput>,
 ): TwinCandidateSet[] => {
-  const blocks = new Map<
-    string,
-    {
-      courtFamily: string;
-      citationKey: string;
-      members: { clusterId: string; numbers: ReadonlySet<string> | null }[];
-    }
-  >();
-  for (const cluster of clusters) {
-    const numbers = docketNumbersOf(cluster.docketNumber)?.possible ?? null;
-    for (const citationKey of new Set(cluster.citationKeys)) {
-      const key = `${cluster.courtFamily}\u0000${citationKey}`;
-      const block = blocks.get(key) ?? {
-        citationKey,
-        courtFamily: cluster.courtFamily,
-        members: [],
-      };
-      block.members.push({ clusterId: cluster.clusterId, numbers });
-      blocks.set(key, block);
-    }
-  }
   const sets: TwinCandidateSet[] = [];
-  for (const { courtFamily, citationKey, members } of blocks.values()) {
+  for (const { courtFamily, citationKey, members } of twinBlocksOf(clusters)) {
     if (members.length < 2) {
       continue;
     }
@@ -1832,6 +1811,102 @@ export const twinCandidateSets = (
       compareCodeUnit(left.citationKey, right.citationKey) ||
       compareCodeUnit(left.docketNumber ?? "", right.docketNumber ?? ""),
   );
+};
+
+/** Pairs of one court and citation that the candidate sets keep apart. */
+export type TwinDocketSplitPairs = {
+  readonly total: number;
+  /** Courts with at least one such pair, in code-unit order. */
+  readonly byCourt: Readonly<Record<string, number>>;
+};
+
+/**
+ * The docket-split pairs of a set of clusters: pairs sharing a court and a
+ * citation key that share no candidate set (`twinCandidateSets`), because
+ * both copies print docket numbers and no number is common to them. A pair
+ * is counted once per citation key it shares. A block holding a cluster that
+ * prints no number is one set and splits no pair; a pair inside a set whose
+ * numbers still differ under the subset rule is not counted here.
+ *
+ * Counted from sizes alone, with no object per pair: members printing the
+ * same numbers form a class, two classes are together when their numbers
+ * meet, and the split pairs of a block are C(n, 2) less the pairs inside a
+ * class and between classes that are together. With one number per member
+ * this is the sum of `a * b` over every two numbers of the block.
+ */
+export const twinDocketSplitPairs = (
+  clusters: Iterable<TwinBlockingInput>,
+): TwinDocketSplitPairs => {
+  const byCourt = new Map<string, number>();
+  for (const { courtFamily, members } of twinBlocksOf(clusters)) {
+    if (members.length < 2 || members.some(({ numbers }) => numbers === null)) {
+      continue;
+    }
+    const classes = new Map<
+      string,
+      { numbers: ReadonlySet<string>; size: number }
+    >();
+    for (const { numbers } of members) {
+      const all = numbers ?? new Set<string>();
+      const signature = [...all].toSorted(compareCodeUnit).join("\u0000");
+      const entry = classes.get(signature) ?? { numbers: all, size: 0 };
+      entry.size += 1;
+      classes.set(signature, entry);
+    }
+    const list = [...classes.values()];
+    let together = 0;
+    for (const [at, { numbers, size }] of list.entries()) {
+      together += (size * (size - 1)) / 2;
+      for (const other of list.slice(at + 1)) {
+        if ([...numbers].some((number) => other.numbers.has(number))) {
+          together += size * other.size;
+        }
+      }
+    }
+    const split = (members.length * (members.length - 1)) / 2 - together;
+    if (split > 0) {
+      byCourt.set(courtFamily, (byCourt.get(courtFamily) ?? 0) + split);
+    }
+  }
+  const courts = [...byCourt.keys()].toSorted(compareCodeUnit);
+  return {
+    byCourt: Object.fromEntries(
+      courts.map((court) => [court, byCourt.get(court) ?? 0]),
+    ),
+    total: courts.reduce((sum, court) => sum + (byCourt.get(court) ?? 0), 0),
+  };
+};
+
+/** The blocks of one court and one citation key, with each member's numbers. */
+const twinBlocksOf = (
+  clusters: Iterable<TwinBlockingInput>,
+): Iterable<{
+  courtFamily: string;
+  citationKey: string;
+  members: { clusterId: string; numbers: ReadonlySet<string> | null }[];
+}> => {
+  const blocks = new Map<
+    string,
+    {
+      courtFamily: string;
+      citationKey: string;
+      members: { clusterId: string; numbers: ReadonlySet<string> | null }[];
+    }
+  >();
+  for (const cluster of clusters) {
+    const numbers = docketNumbersOf(cluster.docketNumber)?.possible ?? null;
+    for (const citationKey of new Set(cluster.citationKeys)) {
+      const key = `${cluster.courtFamily}\u0000${citationKey}`;
+      const block = blocks.get(key) ?? {
+        citationKey,
+        courtFamily: cluster.courtFamily,
+        members: [],
+      };
+      block.members.push({ clusterId: cluster.clusterId, numbers });
+      blocks.set(key, block);
+    }
+  }
+  return blocks.values();
 };
 
 /**
