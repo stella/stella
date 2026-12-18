@@ -101,7 +101,7 @@ type ChatRuntimeSeedSignal = {
 type ChatRuntimeRegistryEntry = {
   runtime: ChatRuntime;
   surface: { current: ChatThreadOptionsContext | undefined };
-  seed: ChatRuntimeSeedSignal;
+  seed: { current: ChatThreadFetched; queryClient: QueryClient };
   /**
    * Stringified query key of the pure-data query this entry belongs to.
    * The registry key is this string PLUS the context-capability
@@ -153,6 +153,10 @@ const learnedAt = (runtime: ChatRuntime, at: ChatThreadTick): void => {
   }
 };
 
+const knownAt = (runtime: ChatRuntime): ChatThreadTick =>
+  runtimesKnownAt.get(runtime) ??
+  panic("A registered chat runtime has no known thread read");
+
 /**
  * Whether a thread read tells `entry`'s runtime something it does not hold:
  * it differs from the read the runtime was built from (the seed) and did not
@@ -169,10 +173,8 @@ const isNewerThreadRead = ({
   entry: ChatRuntimeRegistryEntry;
   seed: ChatRuntimeSeedSignal;
 }): boolean =>
-  !seedSignalsEqual(entry.seed, seed) &&
-  data.readAt >=
-    (runtimesKnownAt.get(entry.runtime) ??
-      panic("A registered chat runtime has no known thread read"));
+  !seedSignalsEqual(toChatRuntimeSeedSignal(entry.seed.current), seed) &&
+  data.readAt >= knownAt(entry.runtime);
 
 /**
  * What the stored thread still has open for the member, under the keys a
@@ -513,20 +515,39 @@ export const settleRouteHandoff = async (
     : { type: "refused", error: acceptance.error };
 };
 
-const advanceAcknowledgedSeed = ({
-  runtime,
-  seed,
-  threadIdentity,
-}: {
-  runtime: ChatRuntime;
-  seed: ChatRuntimeSeedSignal;
-  threadIdentity: string;
-}): void => {
+// Aliases share the seed holder. Only a read accepted by the registry
+// advances it, never a stream update or a read ignored during a turn.
+const advanceAcknowledgedSeed = (
+  entry: ChatRuntimeRegistryEntry,
+  data: ChatThreadFetched,
+): void => {
+  if (
+    data.readAt >= entry.seed.current.readAt &&
+    data.readAt >= knownAt(entry.runtime)
+  ) {
+    entry.seed.current = data;
+  }
+};
+
+// A delayed render can be the first acquire under another capability set.
+// Reuse only the accepted server read, never the idle surface's getters.
+// The last registry entry's eviction releases the read with it.
+const latestThreadRead = (
+  threadIdentity: string,
+  queryClient: QueryClient,
+  incoming: ChatThreadFetched,
+): ChatThreadFetched => {
+  let latest = incoming;
   for (const entry of chatRuntimeRegistry.values()) {
-    if (entry.runtime === runtime && entry.threadIdentity === threadIdentity) {
-      entry.seed = seed;
+    if (
+      entry.threadIdentity === threadIdentity &&
+      entry.seed.queryClient === queryClient &&
+      entry.seed.current.readAt > latest.readAt
+    ) {
+      latest = entry.seed.current;
     }
   }
+  return latest;
 };
 
 /**
@@ -592,8 +613,8 @@ const findBusyChatRuntimeEntryForThread = ({
     ) {
       continue;
     }
-    if (acknowledgesRefresh(disposition) && hasAuthoritativeRefresh) {
-      advanceAcknowledgedSeed({ runtime: entry.runtime, seed, threadIdentity });
+    if (acknowledgesRefresh(disposition)) {
+      advanceAcknowledgedSeed(entry, data);
     }
     return entry;
   }
@@ -758,7 +779,7 @@ export type AcquireChatRuntimeArgs = {
 export const acquireChatRuntime = ({
   activeOrganizationId,
   context,
-  data,
+  data: incoming,
   key,
   queryClient,
 }: AcquireChatRuntimeArgs): ChatRuntime => {
@@ -768,6 +789,7 @@ export const acquireChatRuntime = ({
   );
   const registryKey = toChatRuntimeRegistryKey(queryKeyString, context);
   const threadIdentity = chatThreadIdentity({ activeOrganizationId, key });
+  const data = latestThreadRead(threadIdentity, queryClient, incoming);
   const seed = toChatRuntimeSeedSignal(data);
   const existing = chatRuntimeRegistry.get(registryKey);
   const existingRefreshed =
@@ -793,13 +815,7 @@ export const acquireChatRuntime = ({
     existingDisposition !== null &&
     acknowledgesRefresh(existingDisposition)
   ) {
-    if (existingRefreshed) {
-      advanceAcknowledgedSeed({
-        runtime: existing.runtime,
-        seed,
-        threadIdentity,
-      });
-    }
+    advanceAcknowledgedSeed(existing, data);
     return existing.runtime;
   }
   // Priority 2: busy runtime under any other registry key for this
@@ -834,6 +850,7 @@ export const acquireChatRuntime = ({
   ) {
     // A handoff can keep the same runtime and transcript while the mounted
     // editor, file field and preferences change together for the next turn.
+    advanceAcknowledgedSeed(existing, data);
     existing.surface.current = context;
     return existing.runtime;
   }
@@ -929,7 +946,7 @@ export const acquireChatRuntime = ({
   chatRuntimeRegistry.set(registryKey, {
     runtime,
     surface,
-    seed,
+    seed: { current: data, queryClient },
     queryKeyString,
     threadIdentity,
   });
