@@ -838,11 +838,13 @@ const DOCKET_LABELS = new Set([
  * month word where the string holds another number ("No. 5, Oct. 1997"), or
  * after an entry labelled with a single "No." ("No. 45, 1997": one number
  * and its date). Beside a month word with no other number ("MAR 1839") it
- * may be a series code or a date. It is a number as the string's first
- * number ("1839", "1839, September Term, 1997") or in a list labelled
- * "Nos.". An unsure run ("MAR 1839"; "1997" in "1839, 1997") is only
- * `possible`: it can still tell two dockets apart, and it keeps them from
- * being called different, but it never proves them one.
+ * may be a series code or a date, and alone ("1999") a number or a year
+ * standing in for one: whole courts file hundreds of dockets as "1999". It
+ * is a number as the string's first number beside more ("1839, September
+ * Term, 1997") or in a list labelled "Nos.". An unsure run ("MAR 1839",
+ * "1999", "1997" in "1839, 1997") is only `possible`: it can still tell two
+ * dockets apart, and it keeps them from being called different, but it
+ * never proves them one.
  * Null when the string holds no number at all.
  */
 type DocketNumbers = {
@@ -902,7 +904,8 @@ const docketNumbersOf = (docket: string | null): DocketNumbers | null => {
     }
     if (
       tokens.some((token) => DOCKET_MONTH_WORDS.has(token)) ||
-      DOCKET_MONTH_WORDS.has(lastBefore)
+      DOCKET_MONTH_WORDS.has(lastBefore) ||
+      (entries.length === 1 && tokens.length === 1)
     ) {
       return DOCKET_ENTRY_ROLE.EITHER;
     }

@@ -780,6 +780,10 @@ describe("compareTwinCandidates", () => {
       ["MAR 1839", "MAR 1839", "no-party-no-docket"],
       ["1839, 1997", "1840, 1997", "no-party-no-docket"],
       ["1839, 1997", "1839, 1998", "twin"],
+      // A bare four-digit docket may be a year standing in for a number.
+      ["1999", "1999", "no-party-no-docket"],
+      ["1999", "2000", "docket-differs"],
+      ["1999", "No. 1999", "no-party-no-docket"],
     ] as const) {
       const verdict = sameDay(left, right);
       expect(verdict.kind === "twin" ? "twin" : verdict.reason).toBe(reason);
