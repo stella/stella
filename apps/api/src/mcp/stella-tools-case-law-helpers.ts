@@ -93,7 +93,10 @@ import {
   SEARCH_CASE_LAW_TOOL,
   searchCaseLawArgsSchema,
 } from "@/api/mcp/case-law-search-input";
-import { statusCodeToErrorCode } from "@/api/mcp/error-codes";
+import {
+  projectMcpRefusal,
+  statusCodeToErrorCode,
+} from "@/api/mcp/error-codes";
 import {
   defaultListCaseLawProvisionDecisions,
   isSearchCaseLawSuccess,
@@ -389,9 +392,11 @@ const caseLawSearchFailedResult = (
   answer: unknown,
 ): InternalToolErrorResult => {
   const status = handlerStatusOf(answer);
-  const code = statusCodeToErrorCode(status?.code ?? 500);
-  return status?.message && code !== "internal_error"
-    ? structuredErrorResult({ code, message: status.message })
+  const code = status?.code ?? 500;
+  return status?.message && statusCodeToErrorCode(code) !== "internal_error"
+    ? structuredErrorResult(
+        projectMcpRefusal({ status: code, message: status.message }),
+      )
     : internalFailureResult(answer, "mcp.searchRefusal");
 };
 

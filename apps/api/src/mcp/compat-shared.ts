@@ -233,10 +233,14 @@ export const compatSearchPageLimitResult = (audience: "tenant" | "law") => {
   if (combinedLimit <= policy.pageSize) {
     return null;
   }
+  const message =
+    "The configured page limit cannot include the combined search page";
   return structuredErrorResult({
     code: "validation_error",
-    message:
-      "The configured page limit cannot include the combined search page",
+    message,
     hint: "Use search_case_law or search_legislation with an explicit smaller limit; search matters separately with search_across_matters.",
+    issues: [
+      { path: "", message, reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted },
+    ],
   });
 };

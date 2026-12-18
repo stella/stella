@@ -28,6 +28,7 @@ import type {
   McpErrorAttachment,
   McpErrorCode,
   McpValidationIssue,
+  McpValidationIssues,
 } from "@/api/mcp/error-codes";
 import type { MCP_INTERNAL_TOOL_FAILURE } from "@/api/mcp/tool-call-outcome";
 import type { TextWindowResult } from "@/api/mcp/tool-utils";
@@ -528,7 +529,6 @@ export type InternalToolStructuredError = {
   type: "structured";
   message: string;
   hint?: string;
-  issues?: readonly McpValidationIssue[];
   /** The files the caller must choose between before retrying. */
   attachments?: readonly McpErrorAttachment[];
   retryable?: boolean;
@@ -536,8 +536,16 @@ export type InternalToolStructuredError = {
   contactUrl?: string;
   requestId?: string;
 } & (
-  | { code: "internal_error"; readonly [MCP_INTERNAL_TOOL_FAILURE]: true }
-  | { code: Exclude<McpErrorCode, "internal_error"> }
+  | {
+      code: "internal_error";
+      issues?: readonly McpValidationIssue[];
+      readonly [MCP_INTERNAL_TOOL_FAILURE]: true;
+    }
+  | { code: "validation_error"; issues: McpValidationIssues }
+  | {
+      code: Exclude<McpErrorCode, "internal_error" | "validation_error">;
+      issues?: readonly McpValidationIssue[];
+    }
 );
 
 type InternalToolTextError = {

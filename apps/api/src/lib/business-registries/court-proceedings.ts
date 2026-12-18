@@ -1,6 +1,8 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import type { AgentInputRefusalReason } from "@stll/agent-input";
+import type { EntityCheckInput } from "@stll/business-registries/entity-checks";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
 
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
@@ -10,6 +12,7 @@ import {
   lookupIsirWithDocket,
 } from "@/api/lib/business-registries/isir-proceeding";
 import {
+  COURT_INPUT_MAX_CHARS,
   infoSoudCourtSchema,
   infoSoudFileNumberSchema,
   lookupInfoSoudCase,
@@ -55,9 +58,9 @@ export const courtProceedingInput = v.strictObject({
         court: v.optional(
           v.pipe(
             v.string(),
-            v.maxLength(16),
+            v.maxLength(COURT_INPUT_MAX_CHARS),
             v.description(
-              "Court code, such as KSPH, if file_number does not start with it.",
+              "Court code (KSPH) or name, unless file_number starts with it.",
             ),
           ),
         ),
@@ -94,6 +97,51 @@ type CourtProceedingInput = {
   signal?: AbortSignal | undefined;
 };
 
+/** Every source's own fields: a union's plain keyof keeps only shared ones. */
+type SourceFields<Source> = Source extends unknown
+  ? keyof Omit<Source, "type">
+  : never;
+
+type RefusedSourceField = SourceFields<CourtProceedingInput["source"]>;
+
+/** A register's refusal of one source field, as the tool's input names it. */
+const refusedSource = (
+  field: RefusedSourceField,
+  {
+    message,
+    hint,
+    reason,
+  }: { message: string; hint: string; reason: AgentInputRefusalReason },
+) =>
+  Result.err({
+    code: "validation_error",
+    message,
+    hint,
+    issues: [{ path: `source.${field}`, message, reason }],
+  } as const);
+
+/** The source field an insolvency lookup's refusal names: its file number
+ *  or its filings cursor; it reads no other input. */
+const ISIR_SOURCE_FIELDS = {
+  fileNumber: "file_number",
+  courtCode: "court",
+  cursor: "cursor",
+  value: null,
+  firstName: null,
+  lastName: null,
+  birthDate: null,
+  asOf: null,
+} as const satisfies Record<
+  EntityCheckInput | "cursor",
+  RefusedSourceField | null
+>;
+
+const isirSourceField = (
+  input: keyof typeof ISIR_SOURCE_FIELDS,
+): RefusedSourceField =>
+  ISIR_SOURCE_FIELDS[input] ??
+  panic(`An insolvency file number refused ${input}`);
+
 export const lookupCourtProceeding = async (
   { source, permit, observer, signal }: CourtProceedingInput,
   {
@@ -114,11 +162,14 @@ export const lookupCourtProceeding = async (
         },
         infoSoudClient,
       );
-      return result.status === "error"
-        ? result
-        : Result.ok({
-            proceeding: { source: source.type, ...result.value },
-          } satisfies v.InferOutput<typeof COURT_PROCEEDING_OUTPUT>);
+      if (result.status === "ok") {
+        return Result.ok({
+          proceeding: { source: source.type, ...result.value },
+        } satisfies v.InferOutput<typeof COURT_PROCEEDING_OUTPUT>);
+      }
+      return result.error.code === "validation_error"
+        ? refusedSource("court", result.error)
+        : Result.err(result.error);
     }
     case "cz-isir": {
       const result = await lookupIsir({
@@ -129,11 +180,14 @@ export const lookupCourtProceeding = async (
         observer,
         signal,
       });
-      return result.status === "error"
-        ? result
-        : Result.ok({
-            proceeding: { source: source.type, ...result.value },
-          } satisfies v.InferOutput<typeof COURT_PROCEEDING_OUTPUT>);
+      if (result.status === "ok") {
+        return Result.ok({
+          proceeding: { source: source.type, ...result.value },
+        } satisfies v.InferOutput<typeof COURT_PROCEEDING_OUTPUT>);
+      }
+      return result.error.code === "validation_error"
+        ? refusedSource(isirSourceField(result.error.input), result.error)
+        : Result.err(result.error);
     }
     default:
       source satisfies never;
