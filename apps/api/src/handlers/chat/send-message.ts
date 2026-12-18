@@ -2181,12 +2181,12 @@ type PrepareValidatedIncomingMessageOptions = {
   };
 };
 
-/** Validates the provider-facing message and adopts thread/file rollback ownership. */
 /** An upload a legal hold refused answers with the shared hold refusal. */
 const uploadRefusal = <UploadError>(
   error: UploadError | LegalHoldActiveError,
 ) => (LegalHoldActiveError.is(error) ? legalHoldRefusal(error) : error);
 
+/** Validates the provider-facing message and adopts thread/file rollback ownership. */
 const prepareValidatedIncomingMessage = async ({
   dependencies: { caseLawDb, loadWebSearchProviders, uploadMessageFiles },
   authorization: {
