@@ -34,7 +34,9 @@ export const skillTreePaths = (nodes: FileTreeNode[], ids: string[]) => {
         } else {
           destinations.push(path);
         }
-        visit(node.children ?? [], `${path}/`, included);
+        if (node.children) {
+          visit(node.children, `${path}/`, included);
+        }
       } else if (included) {
         files.push(path);
       }

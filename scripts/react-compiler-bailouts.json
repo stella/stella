@@ -226,7 +226,7 @@
     ]
   },
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/filesystem/tree-view.tsx::FilesystemView": {
-    "memos": 19,
+    "memos": 18,
     "reasons": ["Use of incompatible library"]
   },
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-column.tsx::KanbanColumn": {
