@@ -4795,6 +4795,8 @@ export type ResolvedIdentity = {
     | "workspace"
     | "billingAccess"
     | "email"
+    | "image"
+    | "name"
     | "emailVerified"
     | "userDeleted"
     | "enrolledFeatureIds"
