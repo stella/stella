@@ -1,9 +1,15 @@
 import { Ajv } from "ajv";
 import addFormats from "ajv-formats";
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import nodePath from "node:path";
 import * as v from "valibot";
 
 import { ZipArchive } from "@stll/docx-core/zip";
+import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/bun";
 
@@ -1240,4 +1246,167 @@ describe("organisation data export builder", () => {
     );
     expect(rejection).toBe(refusal);
   });
+});
+
+type WorldSpec = {
+  matters: {
+    name: string;
+    documents: { name: string; contents: string[] }[];
+  }[];
+};
+
+const worldOf = ({ matters }: WorldSpec): FakeWorld => {
+  const files: FakeWorld["files"] = new Map();
+  return {
+    matters: matters.map((matter, m) =>
+      matterFixture({
+        id: `m-${m}`,
+        name: matter.name,
+        documents: matter.documents.map((document, d) =>
+          documentWithVersions({
+            id: `doc-${m}-${d}`,
+            name: `${document.name}.pdf`,
+            versions: document.contents.map((content, n) => {
+              const fileId = `file-${m}-${d}-${n}`;
+              const file = fakeFile(content);
+              files.set(fileId, file);
+              return { id: `ver-${m}-${d}-${n}`, fileId, file };
+            }),
+          }),
+        ),
+      }),
+    ),
+    files,
+    organization: organizationFixture(),
+    templateFiles: new Map([["tplv-1", encoder.encode("docx")]]),
+  };
+};
+
+const nameArbitrary = fc.stringMatching(/^[A-Za-z0-9ÁČŘŠŽáčřšžß ._-]{1,16}$/u);
+
+const worldSpecArbitrary: fc.Arbitrary<WorldSpec> = fc.record({
+  matters: fc.array(
+    fc.record({
+      name: nameArbitrary,
+      documents: fc.array(
+        fc.record({
+          name: nameArbitrary,
+          contents: fc.array(fc.string({ maxLength: 64 }), {
+            minLength: 1,
+            maxLength: 3,
+          }),
+        }),
+        { minLength: 1, maxLength: 3 },
+      ),
+    }),
+    { minLength: 1, maxLength: 3 },
+  ),
+});
+
+const SHA256SUMS_LINE = /^([0-9a-f]{64}) {2}(.+)$/u;
+
+const byUtf8 = (left: string, right: string) =>
+  Buffer.compare(Buffer.from(left), Buffer.from(right));
+
+/**
+ * The part's SHA256SUMS, checked against hashes recomputed here from the
+ * archive's own entries. Returns the SHA-256 of the SHA256SUMS bytes.
+ */
+const checkSha256Sums = async (zip: ZipArchive): Promise<string> => {
+  const sumsPath =
+    zip.paths().find((path) => path.endsWith("/SHA256SUMS")) ??
+    panic("The part has no SHA256SUMS");
+  const sums = (await zip.entry(sumsPath)?.bytes()) ?? new Uint8Array();
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(sums);
+  expect(text.endsWith("\n")).toBe(true);
+  const listed = text
+    .slice(0, -1)
+    .split("\n")
+    .map((line) => {
+      const match =
+        SHA256SUMS_LINE.exec(line) ?? panic(`Not a sha256sum line: ${line}`);
+      return { sha256: match[1] ?? "", path: match[2] ?? "" };
+    });
+  const others = zip.paths().filter((path) => path !== sumsPath);
+  expect(listed.map(({ path }) => path)).toEqual(others.toSorted(byUtf8));
+  for (const { sha256, path } of listed) {
+    const bytes = await zip.entry(path)?.bytes();
+    expect({ path, sha256 }).toEqual({
+      path,
+      sha256: sha256Hex(bytes ?? panic(`${path} is not in the archive`)),
+    });
+  }
+  return sha256Hex(sums);
+};
+
+describe("organisation data export checksums", () => {
+  test("every part's SHA256SUMS lists each other entry once with its SHA-256", async () => {
+    await assertProperty(
+      "data export SHA256SUMS covers every part entry",
+      fc.asyncProperty(
+        worldSpecArbitrary,
+        fc.integer({ min: 1, max: 4096 }),
+        async (spec, partTargetBytes) => {
+          const { zips, checkpoints } = await run(worldOf(spec), {
+            partTargetBytes,
+          });
+          expect(checkpoints.length).toBe(zips.length);
+          for (const [index, zip] of zips.entries()) {
+            expect(checkpoints.at(index)?.checksumsSha256).toBe(
+              await checkSha256Sums(zip),
+            );
+          }
+        },
+      ),
+      { numRuns: 20 },
+    );
+  });
+
+  const systemChecker = (): string[] | null => {
+    if (Bun.which("sha256sum") !== null) {
+      return ["sha256sum", "-c"];
+    }
+    if (Bun.which("shasum") !== null) {
+      return ["shasum", "-a", "256", "-c"];
+    }
+    return null;
+  };
+  const checker = systemChecker();
+
+  test.skipIf(checker === null)(
+    "an extracted part passes the system checksum tool (skipped when neither sha256sum nor shasum is on PATH)",
+    async () => {
+      const command = checker ?? panic("skipIf excludes a missing tool");
+      const { zips } = await run(basicWorld());
+      const zip = zips.at(0) ?? panic("The export has a part");
+      const sumsPath =
+        zip.paths().find((path) => path.endsWith("/SHA256SUMS")) ??
+        panic("The part has no SHA256SUMS");
+      const directory = await mkdtemp(
+        nodePath.join(tmpdir(), "stella-export-"),
+      );
+      try {
+        for (const path of zip.paths()) {
+          await Bun.write(
+            nodePath.join(directory, path),
+            (await zip.entry(path)?.bytes()) ?? panic(`${path} is unreadable`),
+          );
+        }
+        const check = async () =>
+          await Bun.spawn([...command, sumsPath], {
+            cwd: directory,
+            stdout: "ignore",
+            stderr: "ignore",
+          }).exited;
+        expect(await check()).toBe(0);
+        const changed =
+          zip.paths().find((path) => path.endsWith(".pdf")) ??
+          panic("The part holds a document");
+        await Bun.write(nodePath.join(directory, changed), "changed");
+        expect(await check()).not.toBe(0);
+      } finally {
+        await rm(directory, { recursive: true, force: true });
+      }
+    },
+  );
 });

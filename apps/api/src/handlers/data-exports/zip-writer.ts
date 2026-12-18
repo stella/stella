@@ -19,6 +19,7 @@ import { panic, TaggedError } from "better-result";
 import { promisify } from "node:util";
 import { crc32 as zlibCrc32, deflateRaw } from "node:zlib";
 
+import { createSha256, sha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
 import { archivePathKey } from "@/api/lib/files/archive-path-key";
@@ -187,15 +188,19 @@ const encodeName = (name: string): Uint8Array => {
   return nameBytes;
 };
 
-// The path allocator only produces relative, forward-slash names without parent
-// segments. The writer still refuses any other name, so an entry that would
-// extract outside the archive root can never be written.
+// The path allocator only produces relative, forward-slash names of regular
+// files. The writer still refuses any other name (absolute, a drive, an
+// empty, `.` or `..` segment, a trailing `/`, a backslash or a control
+// character), so no entry extracts outside the archive root or breaks a
+// SHA256SUMS line.
 const isContainedEntryName = (name: string): boolean =>
   name.length > 0 &&
-  !name.startsWith("/") &&
   !name.includes("\\") &&
+  !/\p{Cc}/u.test(name) &&
   !/^[A-Za-z]:/u.test(name) &&
-  !name.split("/").includes("..");
+  name
+    .split("/")
+    .every((segment) => segment !== "" && segment !== "." && segment !== "..");
 
 const deflate = promisify(deflateRaw);
 
@@ -387,6 +392,8 @@ export type WrittenZipEntry = {
   compression: ZipCompression;
   compressedSize: number;
   uncompressedSize: number;
+  /** Lowercase hex SHA-256 of the entry's uncompressed bytes. */
+  sha256: string;
 };
 
 type WriteZipOptions = {
@@ -434,6 +441,7 @@ export const writeZip = async function* (
               : ZIP_COMPRESSION.STORE,
           compressedSize: encoded.compressedSize,
           uncompressedSize: encoded.uncompressedSize,
+          sha256: sha256Hex(source.data),
         });
         break;
       }
@@ -457,8 +465,10 @@ export const writeZip = async function* (
         offset += header.byteLength;
         let crc = 0;
         let sizeBytes = 0;
+        const hasher = createSha256();
         for await (const chunk of source.chunks) {
           crc = zlibCrc32(chunk, crc);
+          hasher.update(chunk);
           sizeBytes += chunk.byteLength;
           yield chunk;
         }
@@ -485,6 +495,7 @@ export const writeZip = async function* (
           compression: ZIP_COMPRESSION.STORE,
           compressedSize: sizeBytes,
           uncompressedSize: sizeBytes,
+          sha256: hasher.digest("hex"),
         });
         break;
       }
