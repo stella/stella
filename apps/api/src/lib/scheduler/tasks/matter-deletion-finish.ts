@@ -79,6 +79,12 @@ const matterDeletionFinishFailed = failureSink({
   expected: [],
 });
 
+/** A failed matter that kept its place: it stays among the next run's first. */
+const matterDeletionMarkFailed = failureSink({
+  event: "legal_holds.matter_deletion_mark_failed",
+  expected: [],
+});
+
 /** Send a matter whose finish rolled back to the back of the line. */
 const markChecked = async (db: SchedulerDb, { workspaceId }: DeletedMatter) => {
   await withAggregateTransaction(db, async (tx) => {
@@ -141,14 +147,19 @@ export const finishMatterDeletions: SchedulerTask = async ({
       finished += outcome.value.finished ? 1 : 0;
       continue;
     }
-    // Before the signal is read: a matter that ran until the run was stopped
-    // must not be the first one the next run takes either.
-    await markChecked(db, matter);
+    const ctx = { organizationId: matter.organizationId };
+    // A matter stopped with its run did not fail, and it gives up its place
+    // all the same: it must not be the first one the next run takes either.
+    if (!signal.aborted) {
+      observeFailure(outcome.error, { sink: matterDeletionFinishFailed, ctx });
+    }
+    const marked = await Result.tryPromise(
+      async () => await markChecked(db, matter),
+    );
+    if (Result.isError(marked)) {
+      observeFailure(marked.error, { sink: matterDeletionMarkFailed, ctx });
+    }
     signal.throwIfAborted();
-    observeFailure(outcome.error, {
-      sink: matterDeletionFinishFailed,
-      ctx: { organizationId: matter.organizationId },
-    });
     failed += 1;
   }
   logger.info("scheduler.matter_deletions_finished", {
