@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import path from "node:path";
 
 import { VerifyError } from "./verify-error";
@@ -10,7 +11,9 @@ export type FastPreflightStep = {
 };
 
 export type FastPreflightContext = {
-  deletedFiles?: ReadonlySet<string>;
+  // Changed paths absent from the working tree. A path git reports deleted
+  // but that was recreated on disk is live and still checked.
+  missingFiles?: ReadonlySet<string>;
   deletedOrRenamedFiles?: ReadonlySet<string>;
   apiTestTopologyChanged?: boolean;
 };
@@ -34,6 +37,7 @@ export type FastPreflightRunner = (
 ) => Promise<FastPreflightStepResult>;
 
 const TS_FILE_RE = /\.tsx?$/u;
+const TEST_FILE_RE = /\.test\.tsx?$/u;
 const API_TEST_FILE_RE = /^apps\/api\/src\/.*\.test\.ts$/u;
 const CASE_LAW_PACKAGE_RE = /^packages\/case-law-[^/]+\//u;
 const PACKAGE_MANIFEST_RE = /^packages\/[^/]+\/package\.json$/u;
@@ -58,7 +62,7 @@ export const planFastPreflightSteps = (
     return [];
   }
 
-  const deletedFiles = context?.deletedFiles;
+  const missingFiles = context?.missingFiles;
   const deletedOrRenamedFiles = context?.deletedOrRenamedFiles;
 
   const steps: FastPreflightStep[] = [];
@@ -69,7 +73,7 @@ export const planFastPreflightSteps = (
     (file) =>
       TS_FILE_RE.test(file) &&
       !file.startsWith(OXLINT_FIXTURES_DIR) &&
-      !(deletedFiles?.has(file) ?? false),
+      !(missingFiles?.has(file) ?? false),
   );
   if (tsFiles.length > 0) {
     steps.push({
@@ -82,6 +86,18 @@ export const planFastPreflightSteps = (
         "--no-error-on-unmatched-pattern",
         ...tsFiles,
       ],
+    });
+  }
+
+  // Install-free CI runs this planner, so the script owns the precise filter.
+  const propertyIdFiles = normalized.filter(
+    (file) => TEST_FILE_RE.test(file) && !(missingFiles?.has(file) ?? false),
+  );
+  if (propertyIdFiles.length > 0) {
+    steps.push({
+      id: "property-ids",
+      name: `property ids match test titles (${propertyIdFiles.length} test ${propertyIdFiles.length === 1 ? "file" : "files"})`,
+      command: ["bun", "scripts/check-property-ids.ts", ...propertyIdFiles],
     });
   }
 
@@ -245,13 +261,11 @@ export const parseNameStatusZ = (
   output: string,
 ): {
   changedFiles: string[];
-  deletedFiles: Set<string>;
   deletedOrRenamedFiles: Set<string>;
   apiTestTopologyChanged: boolean;
 } => {
   const tokens = output.split("\0");
   const changedFiles: string[] = [];
-  const deletedFiles = new Set<string>();
   const deletedOrRenamedFiles = new Set<string>();
   let apiTestTopologyChanged = false;
 
@@ -271,7 +285,6 @@ export const parseNameStatusZ = (
         const normalizedOld = normalizePath(oldPath);
         changedFiles.push(normalizedOld);
         if (kind === "R") {
-          deletedFiles.add(normalizedOld);
           deletedOrRenamedFiles.add(normalizedOld);
           if (API_TEST_FILE_RE.test(normalizedOld)) {
             apiTestTopologyChanged = true;
@@ -298,7 +311,6 @@ export const parseNameStatusZ = (
     const normalizedPath = normalizePath(filePath);
     changedFiles.push(normalizedPath);
     if (kind === "D") {
-      deletedFiles.add(normalizedPath);
       deletedOrRenamedFiles.add(normalizedPath);
       if (API_TEST_FILE_RE.test(normalizedPath)) {
         apiTestTopologyChanged = true;
@@ -310,7 +322,6 @@ export const parseNameStatusZ = (
 
   return {
     changedFiles,
-    deletedFiles,
     deletedOrRenamedFiles,
     apiTestTopologyChanged,
   };
@@ -360,7 +371,9 @@ export const collectFastPreflightDiff = (
     base,
     changedFiles,
     context: {
-      deletedFiles: nameStatus.deletedFiles,
+      missingFiles: new Set(
+        changedFiles.filter((file) => !existsSync(path.join(repo, file))),
+      ),
       deletedOrRenamedFiles: nameStatus.deletedOrRenamedFiles,
       apiTestTopologyChanged:
         nameStatus.apiTestTopologyChanged || untrackedHasApiTest,

@@ -839,7 +839,7 @@ const declarationTokens = (text: string): string[] => {
 
 test("a printed declaration does not depend on the order of any union's members or any type literal's properties", async () => {
   await assertProperty(
-    "package-api-report: union member and property order never reach a printed declaration",
+    "a printed declaration does not depend on the order of any union's members or any type literal's properties",
     fc.asyncProperty(drawnType, async (drawn) => {
       const drawnText = declarationText(drawn, "drawn");
       const printed = await printCanonicalDeclaration("api.d.ts", drawnText);
@@ -900,7 +900,7 @@ const inferredUnionsReport = async (
 test("one module's types never reorder another module's inferred unions or expanded properties", async () => {
   const reference = await inferredUnionsReport(WARM_LITERALS);
   await assertProperty(
-    "package-api-report: another module's type creation order never reorders a report entry",
+    "one module's types never reorder another module's inferred unions or expanded properties",
     fc.asyncProperty(
       fc.shuffledSubarray(WARM_LITERALS, {
         minLength: WARM_LITERALS.length,
