@@ -17,7 +17,11 @@ import { useUiColors } from "@/theme";
  * next successful response.
  */
 export const OfflinePill = () => {
-  const offline = useSyncExternalStore(subscribeConnectivity, isOffline);
+  const offline = useSyncExternalStore(
+    subscribeConnectivity,
+    isOffline,
+    isOffline,
+  );
   const insets = useSafeAreaInsets();
   const ui = useUiColors();
   const t = useTranslations("network");

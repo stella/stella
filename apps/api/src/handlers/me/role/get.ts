@@ -1,5 +1,7 @@
 import { Result } from "better-result";
+import { and, eq } from "drizzle-orm";
 
+import { member, user as userTable } from "@/api/db/auth-schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { roleForDisplay } from "@/api/lib/permission-authorization";
@@ -23,17 +25,28 @@ const config = {
  */
 const readMemberRole = createSafeRootHandler(
   config,
-  async function* ({ memberRole, user }) {
-    // The membership and user the request already resolved: no read of its own.
-    const role = yield* Result.await(
-      Promise.resolve(Result.ok(roleForDisplay(memberRole))),
+  async function* ({ memberRole, safeDb, session, user }) {
+    const [profile] = yield* Result.await(
+      safeDb(async (tx) =>
+        tx
+          .select({ image: userTable.image, name: userTable.name })
+          .from(userTable)
+          .innerJoin(member, eq(member.userId, userTable.id))
+          .where(
+            and(
+              eq(userTable.id, user.id),
+              eq(member.organizationId, session.activeOrganizationId),
+            ),
+          )
+          .limit(1),
+      ),
     );
     return Result.ok({
-      role,
+      role: roleForDisplay(memberRole),
       user: {
-        email: user.email ?? null,
-        image: user.image ?? null,
-        name: user.name ?? null,
+        email: user.email,
+        image: profile?.image ?? null,
+        name: profile?.name ?? null,
       },
     });
   },

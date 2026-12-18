@@ -171,7 +171,7 @@ const Screens = () => {
                 title: "",
               }}
             >
-              <Stack.Toolbar key={`right-${tab ?? "index"}`} placement="right">
+              <Stack.Toolbar key={`right-${tab}`} placement="right">
                 {tab === "more" ? (
                   <Stack.Toolbar.Button
                     key="more-search"
@@ -187,7 +187,7 @@ const Screens = () => {
                 ) : null}
                 {tabAction === undefined ? null : (
                   <Stack.Toolbar.Button
-                    key={`add-${tab ?? "index"}`}
+                    key={`add-${tab}`}
                     onPress={tabAction.onPress}
                   >
                     {barGlyph("plus")}

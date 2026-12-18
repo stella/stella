@@ -38,7 +38,7 @@ export const FlutedBrandBackdrop = () => {
         loop = Animated.loop(
           Animated.timing(phase, {
             duration: BREATH_DURATION_MS,
-            easing: Easing.inOut(Easing.sin),
+            easing: Easing.inOut((t) => Easing.sin(t)),
             toValue: 1,
             useNativeDriver: true,
           }),
