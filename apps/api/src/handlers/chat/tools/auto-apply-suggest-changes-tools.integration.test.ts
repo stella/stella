@@ -225,7 +225,11 @@ const objectReads = () =>
  *  field id the client sent. */
 const suggestChanges = async (
   fileFieldId: SafeId<"field">,
-  target: SeededFile = activeFile,
+  target: Pick<
+    SeededFile,
+    "entityId" | "versionId" | "workspaceId"
+  > = activeFile,
+  edit?: { buffer: ArrayBuffer; find: string; replace: string },
 ) => {
   const scanResult: ScanResult = { findings: [], verdict: "pass" };
   const tools = createAutoApplySuggestChangesTools({
@@ -247,7 +251,7 @@ const suggestChanges = async (
   if (!execute) {
     throw new Error("suggest_changes must be server-executed here");
   }
-  const reviewer = await FolioDocxReviewer.fromBuffer(docx);
+  const reviewer = await FolioDocxReviewer.fromBuffer(edit?.buffer ?? docx);
   const block = reviewer.snapshot().blocks.find(isFolioAIContentBlock);
   if (block === undefined) {
     throw new Error("Expected the fixture DOCX to have a text block");
@@ -260,8 +264,8 @@ const suggestChanges = async (
           operations: [
             {
               blockId: block.id,
-              find: "quick",
-              replace: "slow",
+              find: edit?.find ?? "quick",
+              replace: edit?.replace ?? "slow",
               type: "replaceInBlock",
             },
           ],
@@ -356,6 +360,61 @@ describe("automatic suggest_changes with a client-sent file field", () => {
     expect(reviewer.getContentAsText()).not.toContain("quick");
   });
 
+  test("a second proposal on a replaced field needs a fresh snapshot and version", async () => {
+    const { entityId, workspaceId, fieldId } = activeFile;
+    const first = (await suggestChanges(fieldId)).outcome.unwrap();
+    if (!first.success) {
+      panic(first.message);
+    }
+    const before = fake.requests.length;
+    const stale = await suggestChanges(fieldId);
+    expect(stale.outcome.isErr() ? stale.outcome.error : null).toMatchObject({
+      kind: "invalid-input",
+      cause: expect.objectContaining({
+        status: 409,
+        code: "current_version_changed",
+      }),
+    });
+    expect(fake.requests).toHaveLength(before);
+
+    const refreshed = (
+      await loadEntityVersionDocxBuffer({
+        safeDb,
+        organizationId: ids.orgA,
+        entityId,
+        workspaceId,
+        fileFieldId: toSafeId<"field">(first.fieldId),
+      })
+    ).unwrap();
+    const next = await suggestChanges(
+      toSafeId<"field">(first.fieldId),
+      { entityId, workspaceId, versionId: refreshed.entityVersionId },
+      { buffer: refreshed.buffer, find: "slow", replace: "swift" },
+    );
+    const second = next.outcome.unwrap();
+    if (!second.success) {
+      panic(second.message);
+    }
+    expect(second).toMatchObject({
+      versionNumber: 3,
+      replacedFieldId: first.fieldId,
+      skipped: [],
+    });
+    const saved = (
+      await loadEntityVersionDocxBuffer({
+        safeDb,
+        organizationId: ids.orgA,
+        entityId,
+        workspaceId,
+        fileFieldId: toSafeId<"field">(second.fieldId),
+      })
+    ).unwrap();
+    const reviewer = await FolioDocxReviewer.fromBuffer(saved.buffer);
+    expect(reviewer.getContentAsText()).toContain(
+      "The swift brown fox jumps over the lazy dog.",
+    );
+  });
+
   test.each([
     ["another document in the same matter", () => siblingFile.fieldId],
     ["a document in another matter of the firm", () => otherMatterFile.fieldId],
@@ -365,6 +424,7 @@ describe("automatic suggest_changes with a client-sent file field", () => {
 
     expect(Result.isError(outcome)).toBe(true);
     expect(Result.isError(outcome) ? outcome.error : null).toMatchObject({
+      kind: "invalid-input",
       message: "The active file field is not an editable DOCX file",
     });
     expect(reads).toEqual([]);

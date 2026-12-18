@@ -485,9 +485,27 @@ function* requestSecretCallChunks({
   };
 }
 
+const mockDocxEdits = [
+  {
+    prompt: MOCK_CHAT_PROMPT.editDocument,
+    find: "test document",
+    replace: "revised agreement",
+  },
+  {
+    prompt: MOCK_CHAT_PROMPT.editDocumentAgain,
+    find: "revised agreement",
+    replace: "final contract",
+  },
+] as const;
+
+type MockDocxEdit = (typeof mockDocxEdits)[number];
+
 // Echo only the version and block the model actually received. A missing
 // tool, version pin or editable snapshot must fail the journey before approval.
-const mockDocxEdit = (options: Parameters<AnyTextAdapter["chatStream"]>[0]) => {
+const mockDocxEdit = (
+  options: Parameters<AnyTextAdapter["chatStream"]>[0],
+  edit: MockDocxEdit,
+) => {
   const tool = options.tools?.find(
     ({ name }) => name === FOLIO_AGENT_TOOL_NAMES.suggestChanges,
   );
@@ -522,7 +540,7 @@ const mockDocxEdit = (options: Parameters<AnyTextAdapter["chatStream"]>[0]) => {
     return panic("The mock DOCX edit needs the editable blocks prompt");
   }
   const block = blocks.output.find(
-    ({ text }) => text === "Stella E2E test document.",
+    ({ text }) => text === `Stella E2E ${edit.find}.`,
   );
   if (!block?.blockTextHash) {
     return panic("The mock DOCX edit needs the fixture paragraph and its hash");
@@ -535,8 +553,8 @@ const mockDocxEdit = (options: Parameters<AnyTextAdapter["chatStream"]>[0]) => {
         type: "replaceInBlock",
         blockId: block.blockId,
         precondition: { blockTextHash: block.blockTextHash },
-        find: "test document",
-        replace: "revised agreement",
+        find: edit.find,
+        replace: edit.replace,
       },
     ],
   };
@@ -625,29 +643,30 @@ async function* documentCallChunks({
 const documentToolCall = (
   options: Parameters<AnyTextAdapter["chatStream"]>[0],
   latestUserText: string,
-  editDocument: boolean,
+  edit: MockDocxEdit | undefined,
 ) => {
-  const streamedArguments =
-    !editDocument &&
-    latestUserText.includes(MOCK_CHAT_PROMPT.streamToolArguments);
+  if (edit) {
+    const input = mockDocxEdit(options, edit);
+    return {
+      streamedArguments: false,
+      toolCallId: `mock-docx-edit-${options.runId ?? input.documentVersion}`,
+      toolCallName: FOLIO_AGENT_TOOL_NAMES.suggestChanges,
+      serialized: JSON.stringify(input),
+    };
+  }
+  const streamedArguments = latestUserText.includes(
+    MOCK_CHAT_PROMPT.streamToolArguments,
+  );
   return {
     streamedArguments,
-    toolCallId: editDocument
-      ? "mock-docx-edit-call"
-      : "mock-create-document-call",
-    toolCallName: editDocument
-      ? FOLIO_AGENT_TOOL_NAMES.suggestChanges
-      : E2E_CREATE_DOCUMENT_TOOL_NAME,
-    serialized: JSON.stringify(
-      editDocument
-        ? mockDocxEdit(options)
-        : {
-            name: E2E_CREATE_DOCUMENT_NAME,
-            source: streamedArguments
-              ? E2E_STREAMED_CREATE_DOCUMENT_SOURCE
-              : E2E_CREATE_DOCUMENT_SOURCE,
-          },
-    ),
+    toolCallId: "mock-create-document-call",
+    toolCallName: E2E_CREATE_DOCUMENT_TOOL_NAME,
+    serialized: JSON.stringify({
+      name: E2E_CREATE_DOCUMENT_NAME,
+      source: streamedArguments
+        ? E2E_STREAMED_CREATE_DOCUMENT_SOURCE
+        : E2E_CREATE_DOCUMENT_SOURCE,
+    }),
   };
 };
 
@@ -697,8 +716,9 @@ async function* mockTextChatStream(
   }
 
   const editDocument =
-    latestUserText.includes(MOCK_CHAT_PROMPT.editDocument) &&
-    messages.at(-1)?.role !== "tool";
+    messages.at(-1)?.role === "tool"
+      ? undefined
+      : mockDocxEdits.find(({ prompt }) => latestUserText.includes(prompt));
   if (editDocument || createDocumentPhase === "call") {
     yield* documentCallChunks({
       ...documentToolCall(options, latestUserText, editDocument),

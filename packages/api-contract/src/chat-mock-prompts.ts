@@ -4,6 +4,8 @@ export const MOCK_CHAT_PROMPT = {
   continuous: "Stream continuously please",
   consultPartialFailure: "Combine models with one worker failing please",
   editDocument: "Replace test document with revised agreement in this DOCX",
+  editDocumentAgain:
+    "Replace revised agreement with final contract in this DOCX",
   createDocument: "Draft it as a document please",
   streamToolArguments: "streaming the arguments",
   emptyCompletion: "Return an empty completion please",
