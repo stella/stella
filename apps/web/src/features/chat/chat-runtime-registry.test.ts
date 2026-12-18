@@ -308,15 +308,13 @@ const storedPausedMessages = (
 /** A page whose turn paused on `wait`, and the requests it has made. */
 const pauseOn = async (wait: MemberWait) => {
   const requests: string[] = [];
+  const stream = new TransformStream<Uint8Array, Uint8Array>();
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL) => {
       requests.push(input instanceof Request ? input.url : input.toString());
-      return new Response(
-        pausedRun(wait)
-          .map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`)
-          .join(""),
-        { headers: { "Content-Type": "text/event-stream" } },
-      );
+      return new Response(stream.readable, {
+        headers: { "Content-Type": "text/event-stream" },
+      });
     },
     { preconnect: previousFetch.preconnect },
   );
@@ -328,12 +326,22 @@ const pauseOn = async (wait: MemberWait) => {
     key: threadRef,
     queryClient,
   });
+  const previousReadAt = nextChatThreadTick();
   const started = (
     await runtime.startRouteHandoffMessage({
       content: "Draft the lease",
       id: toSafeId<"chatMessage">("22222222-2222-4222-8222-2222222222d1"),
     })
   ).unwrap();
+  const writer = stream.writable.getWriter();
+  const events = pausedRun(wait).map(
+    (chunk) => `data: ${JSON.stringify(chunk)}\n\n`,
+  );
+  const encoder = new TextEncoder();
+  await writer.write(encoder.encode(events.slice(0, 1).join("")));
+  const streamingReadAt = nextChatThreadTick();
+  await writer.write(encoder.encode(events.slice(1).join("")));
+  await writer.close();
   await started.stream;
   const { localRunQuestion, messages } = runtime.getSnapshot();
   // The fixture reaches the boundary: the turn is over and waits on the
@@ -351,7 +359,7 @@ const pauseOn = async (wait: MemberWait) => {
       key: threadRef,
       queryClient,
     });
-  return { acquire, requests, runtime };
+  return { acquire, previousReadAt, streamingReadAt, requests, runtime };
 };
 
 describe("the runtime a surface shows now", () => {
@@ -668,6 +676,23 @@ describe("the runtime a surface shows now", () => {
 });
 
 describe.each(MEMBER_WAITS)("a runtime waiting on $kind", (wait) => {
+  test("reads started before the pause cannot dismiss the new wait", async () => {
+    const { acquire, previousReadAt, streamingReadAt, runtime } =
+      await pauseOn(wait);
+    // A file-thread seed has no revision. The first transcript fetch
+    // supplies one even when it still holds only the preceding turn.
+    const previous = buildThreadData({
+      readAt: previousReadAt,
+      threadRevision: "revision-before-send",
+    });
+    expect(acquire(previous)).toBe(runtime);
+    expect(acquire({ ...previous, readAt: streamingReadAt })).toBe(runtime);
+    // The same server state read after the pause remains authoritative.
+    expect(acquire({ ...previous, readAt: nextChatThreadTick() })).not.toBe(
+      runtime,
+    );
+  });
+
   test("is kept when the thread read after the pause still holds the wait", async () => {
     const { acquire, requests, runtime } = await pauseOn(wait);
     const waiting = runtime.getSnapshot();
