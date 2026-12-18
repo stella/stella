@@ -41,6 +41,11 @@ import {
 } from "../.oxlint-plugins/retained-promise-sites.ts";
 import { GRADED_HANDLER_CODE_REASON } from "../apps/api/src/lib/errors/graded-handler-codes";
 import * as mimeTypeOwner from "../packages/api-contract/src/mime-types";
+import {
+  gitIn,
+  listCommitBlobs,
+  readBlobs,
+} from "../packages/scripts/src/git-objects";
 import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import {
   type CallExpression,
@@ -4808,7 +4813,6 @@ const readGit = (args: readonly string[]): string => {
 
 type ScanMergeBaseOptions = {
   ref: string;
-  metrics?: readonly RatchetMetric[];
   previous?: TreeScan;
 };
 
@@ -4835,33 +4839,69 @@ const withExportedTree = <T>(ref: string, measure: (root: string) => T): T => {
   }
 };
 
-const scanMergeBase = ({
-  ref,
-  metrics = RATCHET_METRICS,
-  previous,
-}: ScanMergeBaseOptions): Baseline =>
+// Repository metrics may read any file, so the full registry needs the whole
+// tree on disk.
+const scanMergeBase = ({ ref, previous }: ScanMergeBaseOptions): Baseline =>
   withExportedTree(
     ref,
     (root) =>
       scanTree({
         tree: openSourceTree(root, { role: "base" }),
-        metrics,
+        metrics: RATCHET_METRICS,
         previous,
       }).snapshot,
   );
 
+// A disk scan skips hidden entries; `Bun.Glob.match` does not.
+const HIDDEN_PATH = /(?:^|\/)\./u;
+
 // The affected lint planner shares the ratchet's exact debt measurement;
-// no committed allowlist can exempt a newly introduced violation.
+// no committed allowlist can exempt a newly introduced violation. Its metrics
+// count each file alone, so it reads just the files they select from Git's
+// object database instead of writing the base tree to disk.
 export const measureResultBoundaryDebt = (
   base: string,
 ): ReadonlySet<string> => {
-  const snapshot = scanMergeBase({
-    ref: base,
-    metrics: RESULT_BOUNDARY_METRICS,
-  });
-  return new Set(
-    Object.values(snapshot).flatMap(({ files }) => Object.keys(files)),
+  const runGit = gitIn(REPO_ROOT);
+  const listing = listCommitBlobs(base, runGit);
+  if (listing.type === "failed") {
+    return panic(`Cannot list the files of ${base}: ${listing.detail}`);
+  }
+  const visible = listing.blobs.filter(
+    ({ file, kind }) => kind === "file" && !HIDDEN_PATH.test(file),
   );
+  const selections = RESULT_BOUNDARY_METRICS.map((metric) => {
+    const globs = metric.include.map((glob) => new Bun.Glob(glob));
+    const blobs = visible.filter(
+      ({ file }) =>
+        globs.some((glob) => glob.match(file)) && !metric.exclude(file),
+    );
+    if (blobs.length === 0) {
+      panic(`ratchet metric ${metric.id} selects no file of ${base}`);
+    }
+    return { metric, blobs };
+  });
+
+  const wanted = new Map(
+    selections.flatMap(({ blobs }) => blobs.map((blob) => [blob.file, blob])),
+  );
+  const read = readBlobs([...wanted.values()], runGit);
+  if (read.type === "failed") {
+    return panic(`Cannot read the files of ${base}: ${read.detail}`);
+  }
+
+  const debt = new Set<string>();
+  const decoder = new TextDecoder();
+  for (const { metric, blobs } of selections) {
+    for (const { file } of blobs) {
+      const bytes =
+        read.contents.get(file) ?? panic(`${file} of ${base} was not read`);
+      if (metric.count(decoder.decode(bytes)) > 0) {
+        debt.add(file);
+      }
+    }
+  }
+  return debt;
 };
 
 // --- Diffing ----------------------------------------------------------------
