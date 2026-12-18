@@ -3308,7 +3308,7 @@ const walkSlice = async (
   }
   // A record its own read showed excluded was retired by that build. It is
   // not a decision the slice reports, and its row is not one that accounts
-  // for a reported decision either (`accountsForReportedRecord`): never owed,
+  // for a reported decision either (`retiresReportedRecord`): never owed,
   // never read again, never counted on either side.
   const items = listedItems.filter(
     ({ identityKey }) => !refresh.retiredExcludedIdentityKeys.has(identityKey),
