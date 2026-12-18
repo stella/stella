@@ -1,6 +1,6 @@
 import { Result, TaggedError } from "better-result";
 
-import { dockerCommand, type DockerTarget } from "./dev-docker";
+import { type DockerTarget, runnerDockerCommand } from "./dev-docker";
 import { startupWatch } from "./dev-readiness";
 
 const KEEPER_POLL_MS = 1000;
@@ -41,7 +41,7 @@ export const ensureDockerKeeper = async ({
           cause,
         }),
     });
-  const initial = execute(dockerCommand(dockerTarget, ["info"]).cmd);
+  const initial = execute(runnerDockerCommand(dockerTarget, "info").cmd);
   if (initial.isErr()) {
     return initial;
   }
@@ -63,7 +63,7 @@ export const ensureDockerKeeper = async ({
   }
   const watch = startupWatch(now);
   while (true) {
-    const ready = execute(dockerCommand(dockerTarget, ["info"]).cmd);
+    const ready = execute(runnerDockerCommand(dockerTarget, "info").cmd);
     if (ready.isErr()) {
       return ready;
     }
