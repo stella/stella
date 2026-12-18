@@ -50,9 +50,9 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { typedCharacter } from "@stll/ui/typed-character";
 import { cn } from "@stll/ui/utils";
 
+import { BlockingFields } from "@/components/blocking-form";
 import { useCopyControl } from "@/components/copy-control";
 import { FloatingZoomControls } from "@/components/inspector/zoom-controls";
-import { selectionAnchorsFrom } from "@/components/legal-reader/annotations/selection-anchor";
 import type { SelectionAnchor } from "@/components/legal-reader/annotations/selection-anchor";
 import { LegalReaderAIChat } from "@/components/legal-reader/legal-reader-ai-chat";
 import {
@@ -64,6 +64,10 @@ import { OutlineJumpField } from "@/components/legal-reader/outline-jump-field";
 import { useWebReaderTextScale } from "@/components/legal-reader/use-web-reader-text-scale";
 import { openPublicLawChat } from "@/components/public-law-ask";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import {
+  type CommentWrite,
+  useCommentSubmission,
+} from "@/components/selection-comment";
 import { MarkColorSwatches } from "@/components/selection-toolbar-marks";
 import {
   LibraryReaderInspector,
@@ -80,6 +84,10 @@ import {
   librarySectionOptions,
 } from "@/features/library/library-queries";
 import { useLibrarySectionAnnotations } from "@/features/library/use-library-section-annotations";
+import {
+  type FloatingSelectionState,
+  useLibrarySelection,
+} from "@/features/library/use-library-selection";
 import { useFormatter } from "@/i18n/formatting-context";
 import { deviceStorage } from "@/lib/account/browser-storage";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -136,16 +144,12 @@ const buildShardMatchRanges = (
   return { rangesByPieceId, totalMatches };
 };
 
-type FloatingSelectionState = {
-  anchors: SelectionAnchor[];
-  rect: { top: number; left: number };
-};
-
 const FloatingSelectionToolbar = ({
   selection,
   isPending,
   onHighlight,
   onComment,
+  onCompose,
   onCopyCitation,
   onAskAi,
   onDismiss,
@@ -156,7 +160,11 @@ const FloatingSelectionToolbar = ({
     color: ReaderAnnotationColor,
     visibility: ReaderAnnotationVisibility,
   ) => void;
-  onComment: (body: string, visibility: ReaderAnnotationVisibility) => void;
+  onCompose: () => void;
+  onComment: (
+    body: string,
+    visibility: ReaderAnnotationVisibility,
+  ) => CommentWrite;
   onCopyCitation: () => void;
   onAskAi: () => void;
   onDismiss: () => void;
@@ -164,9 +172,15 @@ const FloatingSelectionToolbar = ({
   const t = useTranslations();
   const [visibility, setVisibility] =
     useState<ReaderAnnotationVisibility>("private");
-  const [commentOpen, setCommentOpen] = useState(false);
+  const commentOpen = selection.mode === "comment";
   const [commentBody, setCommentBody] = useState("");
 
+  const submission = useCommentSubmission({
+    body: commentBody,
+    busy: isPending,
+    save: (body) => onComment(body, visibility),
+    onClose: onDismiss,
+  });
   const top = Math.max(56, selection.rect.top - 48);
   const left = Math.max(
     180,
@@ -188,113 +202,104 @@ const FloatingSelectionToolbar = ({
       style={{ top, left }}
       tabIndex={-1}
     >
-      <div className="flex items-center gap-1 px-2 py-1.5">
-        <MarkColorSwatches
-          onPick={(color) => {
-            if (!isPending) {
-              onHighlight(color, visibility);
-              onDismiss();
+      <BlockingFields pending={submission.pending}>
+        <div className="flex items-center gap-1 px-2 py-1.5">
+          {!commentOpen && (
+            <>
+              <MarkColorSwatches
+                onPick={(color) => {
+                  if (!isPending) {
+                    onHighlight(color, visibility);
+                    onDismiss();
+                  }
+                }}
+              />
+
+              <div className="bg-border mx-1 h-4 w-px" />
+
+              <Button onClick={onCompose} size="xs" variant="ghost">
+                <MessageSquareTextIcon className="size-3.5" />
+                {t("internalLibrary.noteAction")}
+              </Button>
+
+              <Button onClick={onCopyCitation} size="xs" variant="ghost">
+                <CopyFromMenuIcon className="size-3.5" />
+                {t("internalLibrary.citeAction")}
+              </Button>
+
+              <CapabilityAction action={{ capability: "ai" }}>
+                {(capabilityProps) => (
+                  <Button
+                    onClick={onAskAi}
+                    size="xs"
+                    variant="ghost"
+                    {...capabilityProps}
+                  >
+                    <SparklesIcon className="size-3.5" />
+                    {t("internalLibrary.askAiAction")}
+                  </Button>
+                )}
+              </CapabilityAction>
+            </>
+          )}
+
+          <Button
+            aria-label={t("internalLibrary.toggleAnnotationVisibility")}
+            onClick={() =>
+              setVisibility((prev) =>
+                prev === "shared" ? "private" : "shared",
+              )
             }
-          }}
-        />
-
-        <div className="bg-border mx-1 h-4 w-px" />
-
-        <Button
-          onClick={() => setCommentOpen((prev) => !prev)}
-          size="xs"
-          variant={commentOpen ? "secondary" : "ghost"}
-        >
-          <MessageSquareTextIcon className="size-3.5" />
-          {t("internalLibrary.noteAction")}
-        </Button>
-
-        <Button onClick={onCopyCitation} size="xs" variant="ghost">
-          <CopyFromMenuIcon className="size-3.5" />
-          {t("internalLibrary.citeAction")}
-        </Button>
-
-        <CapabilityAction action={{ capability: "ai" }}>
-          {(capabilityProps) => (
-            <Button
-              onClick={onAskAi}
-              size="xs"
-              variant="ghost"
-              {...capabilityProps}
-            >
-              <SparklesIcon className="size-3.5" />
-              {t("internalLibrary.askAiAction")}
-            </Button>
-          )}
-        </CapabilityAction>
-
-        <Button
-          aria-label={t("internalLibrary.toggleAnnotationVisibility")}
-          onClick={() =>
-            setVisibility((prev) => (prev === "shared" ? "private" : "shared"))
-          }
-          size="xs"
-          variant="ghost"
-        >
-          {visibility === "shared" ? (
-            <GlobeIcon className="size-3.5" />
-          ) : (
-            <LockIcon className="size-3.5" />
-          )}
-        </Button>
-      </div>
-
-      {commentOpen ? (
-        <div className="w-72 border-t p-2.5">
-          <Form
-            density="compact"
-            layout="stack"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const trimmed = commentBody.trim();
-              if (trimmed.length === 0 || isPending) {
-                return;
-              }
-              onComment(trimmed, visibility);
-              setCommentBody("");
-              setCommentOpen(false);
-              onDismiss();
-            }}
+            size="xs"
+            variant="ghost"
           >
-            <Textarea
-              autoFocus
-              onChange={(event) => setCommentBody(event.target.value)}
-              placeholder={t("internalLibrary.commentPlaceholder")}
-              rows={2}
-              value={commentBody}
-            />
-            <div className="flex items-center justify-between pt-1">
-              <span className="text-muted-foreground text-2xs">
-                {visibility === "shared"
-                  ? t("internalLibrary.visibleToOrgHint")
-                  : t("internalLibrary.privateNoteHint")}
-              </span>
-              <div className="flex items-center gap-1.5">
-                <Button
-                  onClick={() => setCommentOpen(false)}
-                  size="xs"
-                  variant="ghost"
-                >
-                  {t("common.cancel")}
-                </Button>
-                <Button
-                  disabled={isPending || commentBody.trim().length === 0}
-                  disabledReason={t("internalLibrary.commentPlaceholder")}
-                  size="xs"
-                  type="submit"
-                >
-                  {t("common.save")}
-                </Button>
-              </div>
-            </div>
-          </Form>
+            {visibility === "shared" ? (
+              <GlobeIcon className="size-3.5" />
+            ) : (
+              <LockIcon className="size-3.5" />
+            )}
+          </Button>
         </div>
-      ) : null}
+
+        {commentOpen ? (
+          <div className="w-72 border-t p-2.5">
+            <Form density="compact" layout="stack" onSubmit={submission.submit}>
+              <Textarea
+                autoFocus
+                onChange={(event) => setCommentBody(event.target.value)}
+                placeholder={t("internalLibrary.commentPlaceholder")}
+                rows={2}
+                value={commentBody}
+              />
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-muted-foreground text-2xs">
+                  {visibility === "shared"
+                    ? t("internalLibrary.visibleToOrgHint")
+                    : t("internalLibrary.privateNoteHint")}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    onClick={onDismiss}
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                  >
+                    {t("common.cancel")}
+                  </Button>
+                  <Button
+                    disabled={isPending || commentBody.trim().length === 0}
+                    disabledReason={t("internalLibrary.commentPlaceholder")}
+                    size="xs"
+                    type="submit"
+                  >
+                    {t("common.save")}
+                  </Button>
+                </div>
+              </div>
+            </Form>
+          </div>
+        ) : null}
+      </BlockingFields>
     </div>
   );
 };
@@ -892,36 +897,6 @@ const LibraryReaderArticle = ({
   );
 };
 
-const useReaderSelectionObserver = (
-  articleRef: React.RefObject<HTMLElement | null>,
-  onSelectionChange: (next: FloatingSelectionState | null) => void,
-) => {
-  useExternalSyncEffect(() => {
-    const handleSelectionChange = () => {
-      const root = articleRef.current;
-      const selection = window.getSelection();
-      if (!root || !selection || selection.isCollapsed) {
-        onSelectionChange(null);
-        return;
-      }
-      const anchors = selectionAnchorsFrom(selection, root);
-      if (anchors.length === 0) {
-        onSelectionChange(null);
-        return;
-      }
-      const rect = selection.getRangeAt(0).getBoundingClientRect();
-      onSelectionChange({
-        anchors,
-        rect: { top: rect.top, left: rect.left + rect.width / 2 },
-      });
-    };
-    document.addEventListener("selectionchange", handleSelectionChange);
-    return () => {
-      document.removeEventListener("selectionchange", handleSelectionChange);
-    };
-  }, [articleRef, onSelectionChange]);
-};
-
 const prefetchSectionShard = ({
   queryClient,
   organizationId,
@@ -1004,22 +979,6 @@ const useLibraryReaderTextAnchors = ({
     onOpenStatute: openStatute,
     onOpenDecision: openDecision,
   });
-};
-
-const clearDomSelection = () => {
-  window.getSelection()?.removeAllRanges();
-};
-
-const scrollToReaderBlock = (
-  articleRef: React.RefObject<HTMLElement | null>,
-  blockAnchorId: string,
-): void => {
-  const el = articleRef.current?.querySelector(
-    `[data-block-anchor="${blockAnchorId}"]`,
-  );
-  if (el instanceof HTMLElement) {
-    el.scrollIntoView({ behavior: "smooth", block: "center" });
-  }
 };
 
 const isEditableKeyboardTarget = (target: EventTarget | null): boolean => {
@@ -1377,8 +1336,13 @@ const MemberLibraryReaderPage = () => {
   const [activeMatchIndex, setActiveMatchIndex] = useState(0);
   const submittedQuery = searchInput.trim();
 
-  const [selectionState, setSelectionState] =
-    useState<FloatingSelectionState | null>(null);
+  const {
+    selectionState,
+    compose,
+    dismissSelection,
+    resetSelection,
+    jumpToBlock,
+  } = useLibrarySelection(readerArticleRef);
 
   const {
     activeSectionId,
@@ -1393,7 +1357,7 @@ const MemberLibraryReaderPage = () => {
     organizationId,
     sections,
     onSectionChanged: () => {
-      setSelectionState(null);
+      resetSelection();
       setActiveMatchIndex(0);
     },
   });
@@ -1423,17 +1387,11 @@ const MemberLibraryReaderPage = () => {
   );
   const searchView = queryView(searchQuery);
 
-  const dismissSelection = () => {
-    clearDomSelection();
-    setSelectionState(null);
-  };
   const openLeftSearch = () => {
     setFocusMode(false);
     setLeftOpen(true);
     setLeftTab("search");
   };
-
-  useReaderSelectionObserver(readerArticleRef, setSelectionState);
 
   useReaderKeyboardShortcuts({
     rootRef: readerArticleRef,
@@ -1443,7 +1401,9 @@ const MemberLibraryReaderPage = () => {
     onToggleFocus: () => setFocusMode((prev) => !prev),
     onEscape: () => {
       if (selectionState) {
-        dismissSelection();
+        if (!sectionAnnotations.isPending) {
+          dismissSelection();
+        }
       } else if (focusMode) {
         setFocusMode(false);
       }
@@ -1604,6 +1564,7 @@ const MemberLibraryReaderPage = () => {
                 <FloatingSelectionToolbar
                   isPending={sectionAnnotations.isPending}
                   onAskAi={askAiAboutSelection}
+                  onCompose={compose}
                   onComment={(body, visibility) =>
                     sectionAnnotations.createComment({
                       body,
@@ -1651,9 +1612,7 @@ const MemberLibraryReaderPage = () => {
             edition={edition}
             editionId={editionId}
             onDeleteAnnotation={(id) => sectionAnnotations.deleteAnnotation(id)}
-            onJumpToBlock={(blockAnchorId) =>
-              scrollToReaderBlock(readerArticleRef, blockAnchorId)
-            }
+            onJumpToBlock={jumpToBlock}
             onTabChange={setInspectorTab}
             onToggleVisibility={(annotationId, visibility) =>
               sectionAnnotations.toggleVisibility({ annotationId, visibility })

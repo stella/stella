@@ -49,6 +49,28 @@ type ComposerDraft =
 
 export type CommentWrite = Promise<Result<void, unknown>>;
 
+export const useCommentSubmission = ({
+  body,
+  save,
+  onClose,
+  busy,
+}: {
+  body: string;
+  save: (trimmed: string) => CommentWrite;
+  onClose: () => void;
+  busy?: boolean;
+}) =>
+  useBlockingSubmission({
+    busy,
+    validate: () => body.trim() !== "",
+    onSubmit: async () => {
+      const outcome = await save(body.trim());
+      if (Result.isOk(outcome)) {
+        onClose();
+      }
+    },
+  });
+
 const NEW_COMMENT_DRAFT = { type: "new" } as const satisfies ComposerDraft;
 
 /**
@@ -78,18 +100,13 @@ export const SelectionCommentComposer = ({
     draft.type === "edit" ? draft.visibility : "private",
   );
   const empty = body.trim() === "";
-  const submission = useBlockingSubmission({
-    validate: () => !empty,
-    onSubmit: async () => {
-      const trimmed = body.trim();
-      const outcome =
-        item.targetType === "skill"
-          ? await item.onSubmit(trimmed)
-          : await item.onSubmit(trimmed, visibility);
-      if (Result.isOk(outcome)) {
-        item.onClose();
-      }
-    },
+  const submission = useCommentSubmission({
+    body,
+    save: (trimmed) =>
+      item.targetType === "skill"
+        ? item.onSubmit(trimmed)
+        : item.onSubmit(trimmed, visibility),
+    onClose: item.onClose,
   });
 
   return (

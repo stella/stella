@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { panic, Result } from "better-result";
 
 import type {
   ReaderAnnotationColor,
@@ -128,7 +129,7 @@ export const useLibrarySectionAnnotations = ({
           },
     ) => {
       if (sectionId === null) {
-        return;
+        return panic("A library annotation requires an active section");
       }
       const body =
         input.kind === "highlight"
@@ -226,11 +227,14 @@ export const useLibrarySectionAnnotations = ({
       spans: SelectionAnchor[];
       visibility: ReaderAnnotationVisibility;
     }) => createAnnotationMutation.mutate({ kind: "highlight", ...args }),
-    createComment: (args: {
+    createComment: async (args: {
       body: string;
       spans: SelectionAnchor[];
       visibility: ReaderAnnotationVisibility;
-    }) => createAnnotationMutation.mutate({ kind: "comment", ...args }),
+    }) =>
+      Result.tryPromise(async () =>
+        createAnnotationMutation.mutateAsync({ kind: "comment", ...args }),
+      ),
     toggleVisibility: toggleVisibilityMutation.mutate,
     deleteAnnotation: deleteMutation.mutate,
     isPending:
