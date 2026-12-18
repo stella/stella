@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 
 import { safeOutboundFetchStream } from "@/api/lib/auth/authorized-outbound-fetch";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
@@ -48,7 +48,7 @@ export const callWithChatSecret = async ({
   if (target.isErr()) {
     return Result.err("unavailable");
   }
-  let dispatched = false;
+  const dispatch = { started: false };
   const result = await Result.tryPromise(async () => {
     const credential = await decryptMcpSecret({
       ...encrypted,
@@ -75,7 +75,7 @@ export const callWithChatSecret = async ({
         return "tool-unavailable" as const;
       }
       // The connection handles the action; only a fixed receipt can return to chat.
-      dispatched = true;
+      dispatch.started = true;
       const completion = await tool.execute(operation.arguments);
       if (
         completion !== null &&
@@ -92,7 +92,7 @@ export const callWithChatSecret = async ({
   });
   // SDK errors may contain upstream response data; only a fixed error crosses this boundary.
   if (result.isErr()) {
-    return Result.err(dispatched ? "unconfirmed" : "unavailable");
+    return Result.err(dispatch.started ? "unconfirmed" : "unavailable");
   }
   switch (result.value) {
     case "tool-unavailable":
@@ -101,5 +101,8 @@ export const callWithChatSecret = async ({
       return Result.err("reported-error");
     case "completed":
       return Result.ok(undefined);
+    default:
+      result.value satisfies never;
+      return panic("Unexpected connector completion");
   }
 };
