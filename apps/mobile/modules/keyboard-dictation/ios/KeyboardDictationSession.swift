@@ -774,6 +774,11 @@ final class KeyboardCaptureWriter {
   private var pieceFrames: Int64 = 0
   private var totalFrames: Int64 = 0
   private var quietSinceMs: Int64?
+  /// Consecutive buffers above `silenceDb` in the current piece (Hex #4098):
+  /// a single key-click spike does not count as speech.
+  private var consecutiveSpeechBuffers = 0
+  private var heardSpeechInPiece = false
+  private static let requiredSpeechBuffers = 3
 
   init(
     jobId: String, language: String, modelId: String?, folder: URL, format: AVAudioFormat,
@@ -837,8 +842,13 @@ final class KeyboardCaptureWriter {
     }
     guard let level, level < rules.silenceDb else {
       quietSinceMs = nil
+      consecutiveSpeechBuffers += 1
+      if consecutiveSpeechBuffers >= Self.requiredSpeechBuffers {
+        heardSpeechInPiece = true
+      }
       return false
     }
+    consecutiveSpeechBuffers = 0
     let since = quietSinceMs ?? pieceMs
     quietSinceMs = since
     return pieceMs - since >= rules.pauseMs && pieceMs >= rules.minimumMs
@@ -849,6 +859,8 @@ final class KeyboardCaptureWriter {
     index += 1
     pieceFrames = 0
     quietSinceMs = nil
+    consecutiveSpeechBuffers = 0
+    heardSpeechInPiece = false
     do {
       let opened = try Self.open(folder: folder, jobId: jobId, index: index, format: format)
       file = opened.file
@@ -877,9 +889,10 @@ final class KeyboardCaptureWriter {
   }
 
   /// Releasing the file closes it, so the piece is complete once handed over.
+  /// Drops pieces that never heard sustained speech (Hex #4098 noise gate).
   private func piece(last: Bool) -> KeyboardCapturePiece {
     file = nil
-    let empty = pieceFrames == 0
+    let empty = pieceFrames == 0 || !heardSpeechInPiece
     if empty {
       try? FileManager.default.removeItem(at: url)
     }
