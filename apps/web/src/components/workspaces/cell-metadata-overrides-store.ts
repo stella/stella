@@ -197,7 +197,9 @@ export const useCellMetadataOverridesStore = create<State>((set, get) => {
       const locked =
         requestedLock(edit) ?? (previous && requestedLock(previous));
       const refreshing: CellEdit = {
-        flags: new Map([...(previous?.flags ?? []), ...edit.flags]),
+        flags: previous
+          ? new Map([...previous.flags, ...edit.flags])
+          : edit.flags,
         lock:
           locked === undefined
             ? undefined
