@@ -95,7 +95,7 @@ describe("readNextDecisions", () => {
     expect(asked).toEqual(["p2", "p3", "p4"]);
   });
 
-  test("ends at the last page, a failed read, or a cursor that does not move", async () => {
+  test("ends at the last page or a failed read", async () => {
     const last = reader({ p2: { decisions: [], nextCursor: null } });
     expect((await readNextDecisions("p2", last.read)).unwrap()).toEqual({
       decisions: [],
@@ -106,9 +106,22 @@ describe("readNextDecisions", () => {
       true,
     );
     expect(failed.asked).toEqual(["p2", "gone"]);
-    const stuck = reader({ p2: { decisions: [], nextCursor: "p2" } });
-    await readNextDecisions("p2", stuck.read);
-    expect(stuck.asked).toEqual(["p2"]);
+  });
+
+  test("fails, never ends empty, on a cursor already read", async () => {
+    for (const pages of [
+      { p2: { decisions: [], nextCursor: "p2" } },
+      {
+        p2: { decisions: [], nextCursor: "p3" },
+        p3: { decisions: [], nextCursor: "p2" },
+      },
+    ]) {
+      const cycle = reader(pages);
+      expect(Result.isError(await readNextDecisions("p2", cycle.read))).toBe(
+        true,
+      );
+      expect(cycle.asked).toEqual(Object.keys(pages));
+    }
   });
 });
 

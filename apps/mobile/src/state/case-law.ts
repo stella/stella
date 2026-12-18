@@ -27,8 +27,7 @@ import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { UiLocale } from "@stll/locales";
 
 import type { Fetch } from "@/connection/http";
-import { requestPublicApi } from "@/state/api-request";
-import type { ApiRequestError } from "@/state/api-request";
+import { ApiRequestError, requestPublicApi } from "@/state/api-request";
 
 /** The public corpus routes the web's case-law pages read. */
 const DECISIONS_PATH = "/v1/case/decisions";
@@ -169,22 +168,30 @@ export const appendDecisionsPage = (
 /**
  * The next page from `cursor`, read on past pages that hold no decision but
  * continue: an empty page with a cursor is not the end of the list. Stops at
- * a page with decisions, the last page, an error, or a cursor that does not
- * move.
+ * a page with decisions, the last page or an error. A cursor read before
+ * would read the same pages forever, so it fails the read rather than end
+ * the list as empty.
  */
 export const readNextDecisions = async (
   cursor: string,
   read: (cursor: string) => Promise<Result<DecisionsPage, ApiRequestError>>,
 ): Promise<Result<DecisionsPage, ApiRequestError>> => {
-  let at = cursor;
-  let next = await read(at);
+  const visited = new Set([cursor]);
+  let next = await read(cursor);
   while (
     Result.isOk(next) &&
     next.value.decisions.length === 0 &&
-    next.value.nextCursor !== null &&
-    next.value.nextCursor !== at
+    next.value.nextCursor !== null
   ) {
-    at = next.value.nextCursor;
+    const at = next.value.nextCursor;
+    if (visited.has(at)) {
+      return Result.err(
+        new ApiRequestError({
+          message: "The next page of decisions repeats one already read",
+        }),
+      );
+    }
+    visited.add(at);
     next = await read(at);
   }
   return next;
