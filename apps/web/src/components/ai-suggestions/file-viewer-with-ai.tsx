@@ -152,9 +152,7 @@ export const FileViewerWithAI = ({
             overlayKey={overlayKey}
             pending={<DockedComposerPending surface="chat" />}
           >
-            <FileReviewBarEntity
-              value={fileReviewBar ? (activeFile?.entityId ?? null) : null}
-            >
+            <FileReviewBarEntity value={fileReviewBar?.props.entityId ?? null}>
               <LazyFileChatOverlayHost
                 activeSkillFile={activeSkillFile}
                 activeExternal={activeExternal}

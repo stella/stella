@@ -323,6 +323,7 @@ test("projected review keeps AI suggestions actionable until the editor returns 
   const queued = proposal("queued");
   const store = useReviewStore.getState();
   store.appendSuggestions(entityId, [staged, queued]);
+  const warning = jest.spyOn(stellaToast, "add").mockReturnValue("warning");
   const toast = jest.spyOn(stellaToast, "info").mockReturnValue("review");
   try {
     act(() => {
@@ -434,8 +435,41 @@ test("projected review keeps AI suggestions actionable until the editor returns 
     expect(liveChange("server-row").members[0].status).toBe("pending");
     expect(liveChange("bulk").members[0].status).toBe("pending");
     expect(toast).toHaveBeenCalledTimes(6);
+
+    rendered.rerender(surface("all-markup"));
+    const { settleReviewSessionWrites } =
+      await import("@/components/ai-suggestions/review-session-writes");
+    const obsolete = (id: string): ReviewSuggestion => ({
+      ...proposal(id),
+      pendingOperation: {
+        id,
+        blockId,
+        type: "replaceBlock",
+        text: "New text.",
+        precondition: { blockTextHash: "h00000001" },
+      },
+    });
+    warning.mockClear();
+    await act(async () => {
+      store.appendSuggestions(entityId, [
+        obsolete("first"),
+        obsolete("second"),
+      ]);
+      await result.current.acceptAll([
+        liveChange("first"),
+        liveChange("second"),
+      ]);
+      await settleReviewSessionWrites(entityId);
+    });
+    expect(statuses()).toEqual(["rejected", "pending", "pending"]);
+    expect(warning).toHaveBeenCalledTimes(1);
+    expect(warning).toHaveBeenCalledWith({
+      type: "warning",
+      title: "The text changed after this suggestion was made.",
+    });
     client.clear();
   } finally {
+    warning.mockRestore();
     toast.mockRestore();
     store.resetSession(entityId);
   }

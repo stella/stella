@@ -9,6 +9,7 @@ import type {
   DocxEditorRef,
   FolioAIEditApplyMode,
   FolioAIEditOperation,
+  FolioAIEditSkipReason,
 } from "@stll/folio-react";
 
 import { mapReviewChangeMembers } from "@/components/ai-suggestions/review-bar.logic";
@@ -17,6 +18,46 @@ import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store"
 import { folioOperationBlockId } from "@/components/ai-suggestions/review-suggestion-builder";
 
 const DOCUMENT_OPERATION_CONTRACT_VERSION = 1 as const;
+
+// Folio's recovery guidance is broader than obsolescence. For example,
+// overlapping operations also recommend refreshing the document but can
+// succeed when reviewed separately. Never silently retire those peers.
+const SKIP_RESOLUTION = {
+  missingBlock: "outdated",
+  changedBlock: "outdated",
+  ambiguousFind: "outdated",
+  missingFind: "outdated",
+  unsupportedBlock: "retry",
+  unsupportedMode: "retry",
+  atomicBatchRejected: "retry",
+  preconditionFailed: "outdated",
+  staleRange: "outdated",
+  emptyOperation: "retry",
+  pendingParagraphPropertyChange: "retry",
+  pendingRunPropertyChange: "retry",
+  noopOperation: "retry",
+  documentVersionMismatch: "retry",
+  documentNotEditable: "retry",
+  payloadDoesNotFit: "retry",
+  overlappingOperation: "retry",
+  splitsCharacter: "retry",
+  protectedReference: "retry",
+  missingStyle: "retry",
+  missingNumbering: "retry",
+  invalidResult: "retry",
+  pendingDeletion: "retry",
+  pendingParagraphMarkDeletion: "retry",
+  pendingParagraphMarkInsertion: "retry",
+  pendingTableInsertion: "retry",
+  pendingTableChange: "retry",
+  existingRevisionConflict: "retry",
+  contentControlLock: "retry",
+} as const satisfies Record<FolioAIEditSkipReason, "outdated" | "retry">;
+
+export const isOutdatedApply = ({ status, skipReason }: ApplyOutcome) =>
+  status === "skipped" &&
+  skipReason !== undefined &&
+  SKIP_RESOLUTION[skipReason] === "outdated";
 
 export type ApplyOutcome = {
   status: "accepted" | "skipped";
@@ -29,7 +70,7 @@ export type ApplyOutcome = {
    * the picker happens to show now.
    */
   appliedMode: FolioAIEditApplyMode;
-  skipReason?: string;
+  skipReason?: FolioAIEditSkipReason;
 };
 
 type MemberApplyOutcome = {
@@ -58,7 +99,9 @@ export type ReviewChangeApplyEditor = {
 export const skipEveryMember = (
   members: ReviewChangeMembers,
   mode: FolioAIEditApplyMode,
-  skipReason: string,
+  skipReason:
+    | FolioAIEditSkipReason
+    | ((member: ReviewSuggestion) => FolioAIEditSkipReason),
 ): MemberApplyOutcomes =>
   mapReviewChangeMembers(members, (member) => ({
     member,
@@ -67,7 +110,8 @@ export const skipEveryMember = (
       revisionIds: null,
       undoHandle: null,
       appliedMode: mode,
-      skipReason,
+      skipReason:
+        typeof skipReason === "function" ? skipReason(member) : skipReason,
     },
   }));
 
@@ -151,7 +195,7 @@ type ApplyReviewChangeOptions = {
  * Members that target the same block send one operation and share its
  * revision ids. The batch is atomic from the reviewer's side: unless every
  * distinct operation applies, whatever landed is undone and every member is
- * skipped with the first reason the editor gave.
+ * skipped. Only a member whose own operation is outdated can be retired.
  *
  * Resolved against the snapshot the AI saw, NOT a fresh one off the live
  * editor: resolving a queued op against a recomputed snapshot can map its
@@ -182,6 +226,10 @@ export const applyReviewChange = ({
       operationByBlock.set(blockId, operation);
     }
   }
+  const memberOperation = (member: ReviewSuggestion) =>
+    member.pendingOperation === null
+      ? undefined
+      : operationByBlock.get(folioOperationBlockId(member.pendingOperation));
   const operations = [...operationByBlock.values()];
 
   const result = editor.applyDocumentOperations({
@@ -200,18 +248,19 @@ export const applyReviewChange = ({
   );
   if (operations.some((operation) => !appliedById.has(operation.id))) {
     undoLandedOperations(editor, result);
-    return skipEveryMember(
-      members,
-      mode,
-      result.skipped.at(0)?.reason ?? "unsupportedBlock",
+    const reasons = new Map(
+      result.skipped.map(({ id, reason }) => [id, reason]),
     );
+    return skipEveryMember(members, mode, (member) => {
+      const operation = memberOperation(member);
+      return operation === undefined
+        ? "atomicBatchRejected"
+        : (reasons.get(operation.id) ?? "atomicBatchRejected");
+    });
   }
 
   return mapReviewChangeMembers(members, (member) => {
-    const operation =
-      member.pendingOperation === null
-        ? undefined
-        : operationByBlock.get(folioOperationBlockId(member.pendingOperation));
+    const operation = memberOperation(member);
     const applied =
       operation === undefined ? undefined : appliedById.get(operation.id);
     if (applied === undefined) {

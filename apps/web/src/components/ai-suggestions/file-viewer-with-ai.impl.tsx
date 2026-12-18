@@ -141,7 +141,7 @@ export type FileViewerWithAIProps = {
   /** Request editable DOCX mode before applying a confirmed AI edit. */
   requestDocxEditMode?: (() => Promise<DocxEditModeResult>) | undefined;
   /** The file's review controls, mounted even before the first proposal. */
-  fileReviewBar?: ReactElement;
+  fileReviewBar?: ReactElement<{ entityId: string }>;
   /** The actual file viewer component. */
   children: ReactNode;
 };
