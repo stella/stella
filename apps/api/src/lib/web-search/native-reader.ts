@@ -1,3 +1,4 @@
+import { panic, Result } from "better-result";
 /**
  * The built-in page reader behind `fetch_url`: fetches one page through the
  * SSRF-checked outbound transport and turns it into text for the model.
@@ -5,7 +6,12 @@
  * goes through main-content extraction. Every outcome is a `FetchUrlOutput`
  * branch; nothing a page does throws.
  */
-import { panic, Result } from "better-result";
+import {
+  brotliDecompressSync,
+  gunzipSync,
+  inflateSync,
+  zstdDecompressSync,
+} from "node:zlib";
 
 import { decodeDeclared } from "@stll/mojibake/declared-charset";
 
@@ -34,7 +40,7 @@ import type {
 
 const PROVIDER = "native";
 
-/** A page, PDF included, larger than this is not read. */
+/** A page, PDF included, larger than this (sent or decoded) is not read. */
 const NATIVE_READER_MAX_BYTES = 8 * 1024 * 1024;
 const MAX_REDIRECT_HOPS = 5;
 /** Per request; the tool's own deadline bounds the whole read. */
@@ -88,6 +94,10 @@ const HINT = {
     "The PDF has no text layer (it is likely a scan). Tell the user its text could not be read.",
   pdfUnreadable:
     "The PDF could not be opened. Tell the user its text could not be read.",
+  pageWithoutText:
+    "The page holds no readable text. Use another result, or tell the user it could not be read.",
+  undecodable: (coding: string): string =>
+    `The site sent the page compressed as "${coding}", which this reader cannot decode. Use another result.`,
   busy: "The reader is busy. Try again shortly, or continue without this page.",
 } as const;
 
@@ -125,6 +135,72 @@ const readPdfTextInWorker: ReadPdfText = async (bytes, signal) => {
   return Result.isError(worked.value)
     ? { type: "unreadable" }
     : { type: "text", text: worked.value.value.join("\n") };
+};
+
+type DecodeOptions = { maxOutputLength: number };
+
+/**
+ * Decoders for the content codings a server may send even when asked for
+ * `identity`, each bounded to the reader's byte cap.
+ */
+type ContentDecoder = (bytes: Uint8Array, options: DecodeOptions) => Uint8Array;
+
+const CONTENT_DECODER_ENTRIES: readonly (readonly [string, ContentDecoder])[] =
+  [
+    ["gzip", gunzipSync],
+    ["x-gzip", gunzipSync],
+    ["deflate", inflateSync],
+    ["br", brotliDecompressSync],
+    ["zstd", zstdDecompressSync],
+  ];
+
+const CONTENT_DECODERS = new Map(CONTENT_DECODER_ENTRIES);
+
+type DecodedBody =
+  | { type: "bytes"; bytes: Uint8Array }
+  | { type: "too_large" }
+  | { type: "undecodable"; coding: string };
+
+const isDecodedOutputTooLarge = (error: unknown): boolean =>
+  error instanceof RangeError &&
+  "code" in error &&
+  error.code === "ERR_BUFFER_TOO_LARGE";
+
+const undoCoding = (bytes: Uint8Array, coding: string): DecodedBody => {
+  const decoder = CONTENT_DECODERS.get(coding);
+  if (decoder === undefined) {
+    return { type: "undecodable", coding };
+  }
+  const decoded = Result.try(() =>
+    decoder(bytes, {
+      maxOutputLength: NATIVE_READER_MAX_BYTES,
+    }),
+  );
+  if (Result.isError(decoded)) {
+    return isDecodedOutputTooLarge(decoded.error.cause)
+      ? { type: "too_large" }
+      : { type: "undecodable", coding };
+  }
+  return { type: "bytes", bytes: decoded.value };
+};
+
+/** The body with its content codings undone, last applied first. */
+const decodeContent = (
+  body: Uint8Array,
+  contentEncoding: string | null,
+): DecodedBody => {
+  const codings = (contentEncoding ?? "")
+    .split(",")
+    .map((coding) => coding.trim().toLowerCase())
+    .filter((coding) => coding !== "" && coding !== "identity");
+  let decoded: DecodedBody = { type: "bytes", bytes: body };
+  for (const coding of codings.toReversed()) {
+    if (decoded.type !== "bytes") {
+      break;
+    }
+    decoded = undoCoding(decoded.bytes, coding);
+  }
+  return decoded;
 };
 
 /** The media type, and the raw header the charset owner reads its charset from. */
@@ -207,22 +283,19 @@ const readPdf = async ({
 
 const readHtml = (context: ReadContext): FetchUrlOutput => {
   const { url, maxChars } = context;
-  const html = decodeText(context);
-  const extracted = Result.try(() =>
-    extractMainContent({ html, pageUrl: url }),
-  );
-  // A document nested deeper than the walk's stack can hold is as unreadable
-  // as one past the DOM budget.
-  if (Result.isError(extracted) || extracted.value.type === "too_complex") {
-    return {
-      status: FETCH_URL_STATUS.tooLarge,
-      url,
-      provider: PROVIDER,
-      hint: HINT.tooLarge,
-    };
-  }
-  const extraction = extracted.value;
+  const extraction = extractMainContent({
+    html: decodeText(context),
+    pageUrl: url,
+    maxChars,
+  });
   switch (extraction.type) {
+    case "too_complex":
+      return {
+        status: FETCH_URL_STATUS.tooLarge,
+        url,
+        provider: PROVIDER,
+        hint: HINT.tooLarge,
+      };
     case "requires_browser":
       return {
         status: FETCH_URL_STATUS.requiresBrowser,
@@ -234,13 +307,23 @@ const readHtml = (context: ReadContext): FetchUrlOutput => {
           : { title: extraction.metadata.title }),
       };
     case "content": {
+      if (extraction.markdown.trim() === "") {
+        return {
+          status: FETCH_URL_STATUS.unreadable,
+          url,
+          provider: PROVIDER,
+          hint: HINT.pageWithoutText,
+        };
+      }
       const { title, canonicalUrl, publishedAt, language } =
         extraction.metadata;
+      const { content, truncated } = bounded(extraction.markdown, maxChars);
       return {
         status: FETCH_URL_STATUS.ok,
         url,
         provider: PROVIDER,
-        ...bounded(extraction.markdown, maxChars),
+        content,
+        truncated: truncated || extraction.truncated,
         ...(title === undefined ? {} : { title }),
         ...(canonicalUrl === undefined ? {} : { canonicalUrl }),
         ...(publishedAt === undefined ? {} : { publishedAt }),
@@ -385,10 +468,35 @@ export const createNativeUrlFetcher = ({
         hint: HINT.httpError(status),
       };
     }
+    const decoded = decodeContent(
+      new Uint8Array(body),
+      headers.get("content-encoding"),
+    );
+    switch (decoded.type) {
+      case "too_large":
+        return {
+          status: FETCH_URL_STATUS.tooLarge,
+          url: finalUrl,
+          provider: PROVIDER,
+          hint: HINT.tooLarge,
+        };
+      case "undecodable":
+        return {
+          status: FETCH_URL_STATUS.unreadable,
+          url: finalUrl,
+          provider: PROVIDER,
+          hint: HINT.undecodable(decoded.coding),
+        };
+      case "bytes":
+        break;
+      default:
+        decoded satisfies never;
+        return panic("unhandled content decoding outcome");
+    }
     return await readBody({
       url: finalUrl,
       maxChars,
-      bytes: new Uint8Array(body),
+      bytes: decoded.bytes,
       contentType: parseContentType(headers.get("content-type")),
       signal,
       readPdfText,

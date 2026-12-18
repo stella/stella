@@ -1,7 +1,8 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
+import { brotliCompressSync, gzipSync } from "node:zlib";
 
-import type { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
+import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { SafeOutboundFetchError } from "@/api/lib/safe-outbound-fetch";
 import type { SafeOutboundFetchResponse } from "@/api/lib/safe-outbound-fetch";
@@ -253,5 +254,107 @@ describe("native page reader", () => {
         }),
       }),
     ).toMatchObject({ status: "requires_browser", title: "Portál" });
+  });
+
+  test("a page the server compressed anyway is decoded, within the byte cap", async () => {
+    const text = "Text článku o výkladu smluv.";
+    for (const [coding, bytes] of [
+      ["gzip", gzipSync(new TextEncoder().encode(text))],
+      ["br", brotliCompressSync(new TextEncoder().encode(text))],
+    ] as const) {
+      expect(
+        await read({
+          exchange: serve({
+            [PAGE]: response(
+              200,
+              { "content-type": "text/plain", "content-encoding": coding },
+              bytes,
+            ),
+          }),
+        }),
+      ).toMatchObject({ status: "ok", content: text });
+    }
+    const bomb = gzipSync(new Uint8Array(9 * 1024 * 1024));
+    expect(
+      await read({
+        exchange: serve({
+          [PAGE]: response(
+            200,
+            { "content-type": "text/plain", "content-encoding": "gzip" },
+            bomb,
+          ),
+        }),
+      }),
+    ).toMatchObject({ status: "too_large" });
+  });
+
+  test("a coding the reader cannot undo is unreadable, never passed on as text", async () => {
+    for (const [coding, body] of [
+      ["compress", "\u001f\u009d binary"],
+      ["gzip", "not gzip at all"],
+    ] as const) {
+      const result = await read({
+        exchange: serve({
+          [PAGE]: response(
+            200,
+            { "content-type": "text/plain", "content-encoding": coding },
+            body,
+          ),
+        }),
+      });
+      expect(result).toMatchObject({ status: "unreadable" });
+      expect(result.status === "ok" ? "" : result.hint).toContain(coding);
+    }
+  });
+
+  test("a redirect to a private address or to plain HTTP is refused", async () => {
+    for (const target of [
+      "https://10.0.0.1/admin",
+      "https://[::1]/admin",
+      "http://pravni-clanky.invalid/vyklad",
+    ]) {
+      const result = await createNativeUrlFetcher({
+        // The first hop is served here; the redirect target goes through the
+        // real transport, which validates every hop.
+        fetchBytes: async (options) =>
+          String(options.url) === PAGE
+            ? Result.ok(response(302, { location: target }))
+            : await safeOutboundFetchBytes(options),
+      }).fetch({
+        url: PAGE,
+        maxChars: 5000,
+        signal: new AbortController().signal,
+        permit: grantThirdPartyOutboundPermit(),
+      });
+      expect(result).toMatchObject({
+        status: "blocked",
+        reason: "unsafe_destination",
+      });
+    }
+  });
+
+  test("a busy PDF reader says when to retry", async () => {
+    expect(
+      await read({
+        exchange: serve({
+          [PAGE]: response(200, { "content-type": "application/pdf" }, "%PDF-"),
+        }),
+        pdfText: async () => ({ type: "busy", retryAfterMs: 2500 }),
+      }),
+    ).toMatchObject({ status: "busy", retryAfterMs: 2500 });
+  });
+
+  test("a page with no text at all is unreadable, not an empty success", async () => {
+    expect(
+      await read({
+        exchange: serve({
+          [PAGE]: response(
+            200,
+            { "content-type": "text/html" },
+            "<html><body><img src=/scan.png></body></html>",
+          ),
+        }),
+      }),
+    ).toMatchObject({ status: "unreadable" });
   });
 });

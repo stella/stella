@@ -11,8 +11,11 @@
  * its text is link text, wins, together with siblings that hold text of the
  * same kind. Legal texts depend on tables, ordered and nested lists, headings,
  * block quotes and footnotes, so those survive into the Markdown.
+ *
+ * Every walk is linear in the document: what an element holds is measured
+ * once, bottom-up, and reused.
  */
-import { Result, TaggedError } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 
 import { htmlToMarkdown } from "@stll/chat/html-to-markdown";
 import { loadWithAllocationBudget } from "@stll/html/bounded";
@@ -24,15 +27,33 @@ import type { PageMetadata } from "@/api/lib/web-search/page-reader/page-metadat
 
 /** Bounds the DOM one page may build; a page past it is refused as too large. */
 const MAX_DOM_ALLOCATIONS = 3_000_000;
+/**
+ * Deepest element nesting read. Chromium's HTML parser stops nesting elements
+ * at 512 levels, so no page a browser shows is deeper. The walks below that
+ * recurse per level (analysis, serialization, Markdown conversion) take a few
+ * stack frames per level, so this keeps them far inside the stack.
+ */
+const MAX_DOM_DEPTH = 512;
+/**
+ * HTML read per page once script and style text is set aside. Parsing and
+ * measuring take about 100 ms of CPU per MiB of text-dense HTML, all of it on
+ * the request's thread, so this keeps a page near 50 ms; it still holds far
+ * more text than a read returns. Past it the rest of the document is left
+ * unread and the result is marked truncated.
+ */
+const MAX_HTML_CHARS = 512 * 1024;
 
-/** Below this many characters of extracted text the fallbacks are tried. */
+/** Below this much extracted text the fallbacks are tried. */
 const MIN_CONTENT_CHARS = 250;
 /** A semantic `main`/`article` container is preferred once it holds this much. */
 const MIN_SEMANTIC_CHARS = 500;
 /** A paragraph shorter than this scores nothing. */
 const MIN_PARAGRAPH_CHARS = 25;
-/** A page whose whole body holds less text than this may be an app shell. */
-const APP_SHELL_MAX_BODY_CHARS = 200;
+/**
+ * A CJK, kana or Hangul character carries about as much text as three Latin
+ * letters, so each counts three towards every length threshold here.
+ */
+const WIDE_CHAR_WEIGHT = 3;
 
 /**
  * The scored container and its siblings stand for a semantic container when
@@ -44,6 +65,8 @@ const SEMANTIC_COVERAGE = 0.6;
 const CLASS_WEIGHT = 25;
 const LINK_DENSITY_SIBLING_MAX = 0.25;
 const SIBLING_PARAGRAPH_MIN_CHARS = 80;
+/** A note reference is a short marker: `1`, `[2]`, `(a)`, `*`. */
+const NOTE_REFERENCE_MAX_CHARS = 6;
 
 export const MAIN_CONTENT_SOURCE = {
   semanticContainer: "semantic-container",
@@ -59,6 +82,8 @@ export type MainContentExtraction =
   | {
       type: "content";
       markdown: string;
+      /** The page holds more text than `markdown`. */
+      truncated: boolean;
       source: MainContentSource;
       metadata: PageMetadata;
     }
@@ -117,12 +142,66 @@ const FOOTNOTE_ROLES: ReadonlySet<string> = new Set([
   "doc-endnote",
 ]);
 
+const FOOTNOTE_EPUB_TYPES: ReadonlySet<string> = new Set([
+  "footnote",
+  "footnotes",
+  "endnote",
+  "endnotes",
+  "rearnote",
+  "rearnotes",
+]);
+
+/** Tables marked as presentation lay out the page rather than hold data. */
+const LAYOUT_TABLE_ROLES: ReadonlySet<string> = new Set([
+  "presentation",
+  "none",
+]);
+
 const NEGATIVE_TOKEN =
   /^(?:comments?|commentlist|cookies?|consent|gdpr|banners?|sidebars?|footers?|navs?|navbar|navigation|menus?|breadcrumbs?|related|share|sharing|social|promo|promos|promotion|subscribe|subscription|newsletter|paywall|ads?|advert|adverts|advertisement|sponsored|sponsor|popup|modal|overlay|outbrain|taboola|masthead|toolbar|pagination|pager|tags?|byline|author|skip|gallery|carousel|slideshow|slider|lightbox|credits?|captions?|photos?)$/u;
+/**
+ * Furniture words a content word next to them does not redeem:
+ * `related-posts`, `share-content` and `sidebar-content` are still furniture.
+ */
+const FURNITURE_TOKEN =
+  /^(?:related|share|sharing|social|cookies?|consent|gdpr|breadcrumbs?|newsletter|popup|modal|outbrain|taboola)$/u;
 const POSITIVE_TOKEN =
   /^(?:articles?|body|content|contents|entry|main|posts?|text|story|prose|judgment|judgement|decision|statute|law)$/u;
+/**
+ * Class and id words of note containers. Markup names its classes in English
+ * whatever the page's language; notes a page links to are found by those
+ * links instead (`noteBlocks`).
+ */
 const FOOTNOTE_TOKEN =
   /^(?:footnotes?|endnotes?|fn|fns|notes?|reflist|references)$/u;
+/** The text of a link to a note: a number, a letter or a mark, maybe bracketed. */
+const NOTE_REFERENCE_TEXT = /^[[(]?[\p{L}\p{N}*†‡§]{1,4}[\])]?$/u;
+
+/** Commas and semicolons, Latin, fullwidth, ideographic and Arabic. */
+const CLAUSE_PUNCTUATION: ReadonlySet<number> = new Set([
+  0x2c, // ,
+  0x3b, // ;
+  0xff_0c, // ，
+  0xff_1b, // ；
+  0x30_01, // 、
+  0x06_0c, // ،
+  0x06_1b, // ؛
+]);
+
+/** Sentence ends, Latin, fullwidth, ideographic, Arabic, Urdu and Devanagari. */
+const SENTENCE_ENDS: ReadonlySet<string> = new Set([
+  ".",
+  "!",
+  "?",
+  "。",
+  "．",
+  "！",
+  "？",
+  "؟",
+  "۔",
+  "।",
+  "॥",
+]);
 
 const HEADING_TAGS: ReadonlySet<string> = new Set([
   "h1",
@@ -215,6 +294,30 @@ const STRUCTURAL_TAGS: ReadonlySet<string> = new Set([
   "dd",
 ]);
 
+/** Tags whose content is text even inside a figure. */
+const FIGURE_TEXT_TAGS: ReadonlySet<string> = new Set([
+  "table",
+  "blockquote",
+  "pre",
+  "code",
+]);
+
+/** Tags that mark a table as holding data. */
+const TABLE_HEADER_TAGS: ReadonlySet<string> = new Set([
+  "th",
+  "thead",
+  "caption",
+]);
+
+/** `<ol type>` values Markdown conversion numbers by. */
+const ORDERED_LIST_TYPES: ReadonlySet<string> = new Set([
+  "1",
+  "a",
+  "A",
+  "i",
+  "I",
+]);
+
 const APP_SHELL_IDS: ReadonlySet<string> = new Set([
   "root",
   "app",
@@ -233,34 +336,49 @@ const APP_SHELL_ATTRIBUTES = [
   "data-server-rendered",
 ] as const;
 
-const SENTENCE_PUNCTUATION = /[,;，、；]/gu;
-const SENTENCE_END = /[.!?。]\s*$/u;
-
 type NodeStats = {
-  /** Text length with whitespace runs counted once. */
+  /** Text weight with whitespace runs counted once (`measureText`). */
   text: number;
   /** The part of `text` inside links. */
   linkText: number;
+  /** Clause punctuation marks in the text. */
+  punctuation: number;
   /** Contains the page's main region or its heading. */
   holdsMainMarker: boolean;
   /** Contains an element that starts a block. */
   holdsBlock: boolean;
+  /** Contains a table, a block quotation, preformatted text or code. */
+  holdsFigureText: boolean;
+  holdsTable: boolean;
+  holdsHeading: boolean;
+  /** Contains a header cell, a table head or a caption. */
+  holdsTableHeader: boolean;
 };
 
-const EMPTY_STATS: NodeStats = {
+const emptyStats = (): NodeStats => ({
   text: 0,
   linkText: 0,
+  punctuation: 0,
   holdsMainMarker: false,
   holdsBlock: false,
-};
+  holdsFigureText: false,
+  holdsTable: false,
+  holdsHeading: false,
+  holdsTableHeader: false,
+});
+
+const EMPTY_STATS: Readonly<NodeStats> = emptyStats();
 
 const tagOf = (el: Element): string => el.tagName.toLowerCase();
+
+const roleOf = (el: Element): string =>
+  (el.attribs["role"] ?? "").toLowerCase();
 
 /** Lowercase class and id words: `entry-content` gives `entry`, `content`. */
 const nameTokens = (el: Element): string[] =>
   `${el.attribs["class"] ?? ""} ${el.attribs["id"] ?? ""}`
     .toLowerCase()
-    .split(/[^a-z0-9]+/u)
+    .split(/[^\p{L}\p{N}]+/u)
     .filter((token) => token !== "");
 
 const classWeight = (el: Element): number => {
@@ -276,7 +394,11 @@ const classWeight = (el: Element): number => {
 };
 
 const isFootnoteHost = (el: Element): boolean =>
-  FOOTNOTE_ROLES.has((el.attribs["role"] ?? "").toLowerCase()) ||
+  FOOTNOTE_ROLES.has(roleOf(el)) ||
+  (el.attribs["epub:type"] ?? "")
+    .toLowerCase()
+    .split(/\s+/u)
+    .some((type) => FOOTNOTE_EPUB_TYPES.has(type)) ||
   nameTokens(el).some((token) => FOOTNOTE_TOKEN.test(token));
 
 const isHiddenByMarkup = (el: Element): boolean => {
@@ -292,14 +414,14 @@ const isHiddenByMarkup = (el: Element): boolean => {
 
 /** The page's own main region; an `article` may be a comment or a teaser. */
 const isPageMain = (el: Element): boolean =>
-  tagOf(el) === "main" || (el.attribs["role"] ?? "").toLowerCase() === "main";
+  tagOf(el) === "main" || roleOf(el) === "main";
 
 const isSemanticMain = (el: Element): boolean => {
   const tag = tagOf(el);
   return (
     tag === "main" ||
     tag === "article" ||
-    (el.attribs["role"] ?? "").toLowerCase() === "main" ||
+    roleOf(el) === "main" ||
     isMarkedArticleBody(el)
   );
 };
@@ -311,31 +433,63 @@ const isMarkedArticleBody = (el: Element): boolean =>
     .split(/\s+/u)
     .includes("articlebody");
 
-/** Text length with each whitespace run counted as one character. */
-const collapsedLength = (text: string): number => {
-  let length = 0;
+const isWhitespace = (code: number): boolean =>
+  code === 32 || code === 9 || code === 10 || code === 13 || code === 12;
+
+/** Hangul Jamo, CJK and kana blocks, Hangul syllables, fullwidth forms. */
+const isWideChar = (code: number): boolean =>
+  (code >= 0x11_00 && code <= 0x11_ff) ||
+  (code >= 0x2e_80 && code <= 0x9f_ff) ||
+  (code >= 0xa9_60 && code <= 0xa9_7f) ||
+  (code >= 0xac_00 && code <= 0xd7_af) ||
+  (code >= 0xf9_00 && code <= 0xfa_ff) ||
+  (code >= 0xff_00 && code <= 0xff_60) ||
+  (code >= 0x2_00_00 && code <= 0x3_13_4f);
+
+type TextMeasure = {
+  /** Characters with each whitespace run counted once. */
+  chars: number;
+  /** `chars` with wide characters weighted (`WIDE_CHAR_WEIGHT`). */
+  weight: number;
+  punctuation: number;
+};
+
+const measureText = (text: string): TextMeasure => {
+  let chars = 0;
+  let weight = 0;
+  let punctuation = 0;
   let inSpace = true;
   for (let index = 0; index < text.length; index += 1) {
-    const code = text.codePointAt(index);
-    const space =
-      code === 32 || code === 9 || code === 10 || code === 13 || code === 12;
-    if (space) {
+    const code = text.codePointAt(index) ?? 0;
+    if (code > 0xff_ff) {
+      index += 1;
+    }
+    if (isWhitespace(code)) {
       if (!inSpace) {
-        length += 1;
+        chars += 1;
+        weight += 1;
       }
       inSpace = true;
-    } else {
-      length += 1;
-      inSpace = false;
+      continue;
+    }
+    inSpace = false;
+    chars += 1;
+    weight += isWideChar(code) ? WIDE_CHAR_WEIGHT : 1;
+    if (CLAUSE_PUNCTUATION.has(code)) {
+      punctuation += 1;
     }
   }
-  return length;
+  return { chars, weight, punctuation };
 };
+
+const endsSentence = (text: string): boolean =>
+  SENTENCE_ENDS.has(text.trimEnd().at(-1) ?? "");
 
 type Analysis = {
   removed: Set<Element>;
   stats: Map<Element, NodeStats>;
   semanticContainers: Element[];
+  layoutTables: Set<Element>;
   appShellMarker: boolean;
   noscriptMentionsScript: boolean;
 };
@@ -348,27 +502,6 @@ const textOf = (node: AnyNode, removed: ReadonlySet<Element>): string => {
     return node.children.map((child) => textOf(child, removed)).join("");
   }
   return "";
-};
-
-const FIGURE_TEXT_TAGS: ReadonlySet<string> = new Set([
-  "table",
-  "blockquote",
-  "pre",
-  "code",
-]);
-
-const holdsFigureText = (figure: Element, analysis: Analysis): boolean => {
-  const pending = figure.children.filter(isTag);
-  for (let el = pending.pop(); el !== undefined; el = pending.pop()) {
-    if (analysis.removed.has(el)) {
-      continue;
-    }
-    if (FIGURE_TEXT_TAGS.has(tagOf(el))) {
-      return true;
-    }
-    pending.push(...el.children.filter(isTag));
-  }
-  return false;
 };
 
 /** Records the markers of a page that renders its content with JavaScript. */
@@ -393,7 +526,7 @@ const isDroppedByMarkup = (el: Element): boolean => {
   return (
     (DROPPED_TAGS.has(tag) &&
       !(FOOTNOTE_HOST_TAGS.has(tag) && isFootnoteHost(el))) ||
-    DROPPED_ROLES.has((el.attribs["role"] ?? "").toLowerCase()) ||
+    DROPPED_ROLES.has(roleOf(el)) ||
     isHiddenByMarkup(el)
   );
 };
@@ -401,14 +534,14 @@ const isDroppedByMarkup = (el: Element): boolean => {
 /** Elements dropped for what their names and contents say they are. */
 const isFurniture = (
   el: Element,
-  { text, holdsMainMarker }: NodeStats,
-  analysis: Analysis,
+  { text, holdsMainMarker, holdsFigureText }: NodeStats,
 ): boolean => {
   const tag = tagOf(el);
   const tokens = nameTokens(el);
   const negative =
-    tokens.some((token) => NEGATIVE_TOKEN.test(token)) &&
-    !tokens.some((token) => POSITIVE_TOKEN.test(token));
+    tokens.some((token) => FURNITURE_TOKEN.test(token)) ||
+    (tokens.some((token) => NEGATIVE_TOKEN.test(token)) &&
+      !tokens.some((token) => POSITIVE_TOKEN.test(token)));
   if (
     negative &&
     !isFootnoteHost(el) &&
@@ -426,81 +559,118 @@ const isFurniture = (
   }
   // A figure is an image with its caption unless it frames a table, a
   // quotation or code, which are text.
-  return tag === "figure" && !holdsFigureText(el, analysis);
+  return tag === "figure" && !holdsFigureText;
 };
 
 /**
- * One post-order walk: decides which elements are boilerplate and measures
- * the text of every kept element. A removal decided at an element depends
+ * A table lays out the page rather than holding data when it says so, nests
+ * another table, or holds headings without any header cell or caption. Its
+ * cells are read as blocks instead of a Markdown table.
+ */
+const isLayoutTable = (table: Element, stats: NodeStats): boolean =>
+  LAYOUT_TABLE_ROLES.has(roleOf(table)) ||
+  stats.holdsTable ||
+  (stats.holdsHeading && !stats.holdsTableHeader);
+
+const addText = (stats: NodeStats, text: string, insideLink: boolean): void => {
+  const measured = measureText(text);
+  stats.text += measured.weight;
+  stats.punctuation += measured.punctuation;
+  if (insideLink) {
+    stats.linkText += measured.weight;
+  }
+};
+
+const addChild = (
+  stats: NodeStats,
+  child: Element,
+  held: Readonly<NodeStats>,
+): void => {
+  const tag = tagOf(child);
+  stats.text += held.text;
+  stats.linkText += held.linkText;
+  stats.punctuation += held.punctuation;
+  stats.holdsMainMarker ||=
+    held.holdsMainMarker || isPageMain(child) || tag === "h1";
+  stats.holdsBlock ||= held.holdsBlock || BLOCK_TAGS.has(tag);
+  stats.holdsFigureText ||= held.holdsFigureText || FIGURE_TEXT_TAGS.has(tag);
+  stats.holdsTable ||= held.holdsTable || tag === "table";
+  stats.holdsHeading ||= held.holdsHeading || HEADING_TAGS.has(tag);
+  stats.holdsTableHeader ||=
+    held.holdsTableHeader || TABLE_HEADER_TAGS.has(tag);
+};
+
+/** Visits an element's children and sums what the kept ones hold. */
+const measureChildren = (
+  el: Element,
+  insideLink: boolean,
+  analysis: Analysis,
+): NodeStats => {
+  const stats = emptyStats();
+  for (const child of el.children) {
+    if (isText(child)) {
+      addText(stats, child.data, insideLink);
+    } else if (isTag(child)) {
+      const held = visit(child, insideLink, analysis);
+      if (!analysis.removed.has(child)) {
+        addChild(stats, child, held);
+      }
+    }
+  }
+  return stats;
+};
+
+const record = (el: Element, stats: NodeStats, analysis: Analysis): void => {
+  if (tagOf(el) === "table" && isLayoutTable(el, stats)) {
+    analysis.layoutTables.add(el);
+  }
+  analysis.stats.set(el, stats);
+};
+
+/**
+ * One post-order step: decides whether the element is boilerplate and
+ * measures what a kept one holds. A removal decided at an element depends
  * only on its own subtree, so the walk is order-independent.
  */
+const visit = (
+  el: Element,
+  insideLink: boolean,
+  analysis: Analysis,
+): NodeStats => {
+  noteScriptMarkers(el, analysis);
+  if (isDroppedByMarkup(el)) {
+    analysis.removed.add(el);
+    return EMPTY_STATS;
+  }
+  const stats = measureChildren(el, insideLink || tagOf(el) === "a", analysis);
+  if (isFurniture(el, stats)) {
+    analysis.removed.add(el);
+    return EMPTY_STATS;
+  }
+  if (isSemanticMain(el)) {
+    analysis.semanticContainers.push(el);
+  }
+  record(el, stats, analysis);
+  return stats;
+};
+
 const analyze = (body: Element): Analysis => {
   const analysis: Analysis = {
     removed: new Set(),
     stats: new Map(),
     semanticContainers: [],
+    layoutTables: new Set(),
     appShellMarker: false,
     noscriptMentionsScript: false,
   };
-
-  const visit = (el: Element, insideLink: boolean): NodeStats => {
-    const tag = tagOf(el);
-    noteScriptMarkers(el, analysis);
-    if (isDroppedByMarkup(el)) {
-      analysis.removed.add(el);
-      return EMPTY_STATS;
-    }
-
-    const isLink = tag === "a";
-    let text = 0;
-    let linkText = 0;
-    let holdsMainMarker = false;
-    let holdsBlock = false;
-    for (const child of el.children) {
-      if (isText(child)) {
-        const length = collapsedLength(child.data);
-        text += length;
-        if (insideLink || isLink) {
-          linkText += length;
-        }
-        continue;
-      }
-      if (!isTag(child)) {
-        continue;
-      }
-      const childStats = visit(child, insideLink || isLink);
-      if (analysis.removed.has(child)) {
-        continue;
-      }
-      text += childStats.text;
-      linkText += childStats.linkText;
-      holdsMainMarker ||=
-        childStats.holdsMainMarker ||
-        isPageMain(child) ||
-        tagOf(child) === "h1";
-      holdsBlock ||= childStats.holdsBlock || BLOCK_TAGS.has(tagOf(child));
-    }
-
-    const stats = { text, linkText, holdsMainMarker, holdsBlock };
-    if (isFurniture(el, stats, analysis)) {
-      analysis.removed.add(el);
-      return EMPTY_STATS;
-    }
-    if (isSemanticMain(el)) {
-      analysis.semanticContainers.push(el);
-    }
-    analysis.stats.set(el, stats);
-    return stats;
-  };
-
-  visit(body, false);
+  visit(body, false, analysis);
   return analysis;
 };
 
-const statsOf = (analysis: Analysis, el: Element): NodeStats =>
+const statsOf = (analysis: Analysis, el: Element): Readonly<NodeStats> =>
   analysis.stats.get(el) ?? EMPTY_STATS;
 
-const linkDensity = (stats: NodeStats): number =>
+const linkDensity = (stats: Readonly<NodeStats>): number =>
   stats.text === 0 ? 0 : stats.linkText / stats.text;
 
 const tagBaseScore = (tag: string): number => {
@@ -555,39 +725,31 @@ const isParagraphLike = (el: Element, analysis: Analysis): boolean => {
 
 type Scores = Map<Element, number>;
 
-const contentScore = (text: string, length: number): number =>
-  1 +
-  (text.match(SENTENCE_PUNCTUATION)?.length ?? 0) +
-  Math.min(Math.floor(length / 100), 3);
+const contentScore = ({
+  text,
+  punctuation,
+}: Pick<NodeStats, "text" | "punctuation">): number =>
+  1 + punctuation + Math.min(Math.floor(text / 100), 3);
 
-/** Text and inline elements between an element's block children. */
-const inlineRuns = (el: Element, analysis: Analysis): AnyNode[][] => {
-  const runs: AnyNode[][] = [];
-  let run: AnyNode[] = [];
+/** Text and inline elements between an element's block children, measured. */
+const inlineRuns = (el: Element, analysis: Analysis): NodeStats[] => {
+  const runs: NodeStats[] = [];
+  let run = emptyStats();
   for (const child of el.children) {
-    if (isTag(child) && analysis.removed.has(child)) {
-      continue;
+    if (isText(child)) {
+      addText(run, child.data, false);
+    } else if (isTag(child) && !analysis.removed.has(child)) {
+      if (BLOCK_TAGS.has(tagOf(child))) {
+        runs.push(run);
+        run = emptyStats();
+      } else {
+        addChild(run, child, statsOf(analysis, child));
+      }
     }
-    if (isTag(child) && BLOCK_TAGS.has(tagOf(child))) {
-      runs.push(run);
-      run = [];
-      continue;
-    }
-    run.push(child);
   }
   runs.push(run);
-  return runs.filter((nodes) => nodes.length > 0);
+  return runs;
 };
-
-const nodeLength = (node: AnyNode, analysis: Analysis): number => {
-  if (isText(node)) {
-    return collapsedLength(node.data);
-  }
-  return isTag(node) ? statsOf(analysis, node).text : 0;
-};
-
-const runLength = (run: readonly AnyNode[], analysis: Analysis): number =>
-  run.reduce((sum, node) => sum + nodeLength(node, analysis), 0);
 
 const scoreCandidates = (body: Element, analysis: Analysis): Scores => {
   const scores: Scores = new Map();
@@ -617,10 +779,7 @@ const scoreCandidates = (body: Element, analysis: Analysis): Scores => {
         parent !== null &&
         isTag(parent)
       ) {
-        creditParagraph(
-          parent,
-          contentScore(textOf(el, analysis.removed), stats.text),
-        );
+        creditParagraph(parent, contentScore(stats));
       }
       // Lists and tables inside a paragraph-like block still score below it.
       if (!SCORED_TAGS.has(tagOf(el)) || tagOf(el) === "li") {
@@ -631,10 +790,8 @@ const scoreCandidates = (body: Element, analysis: Analysis): Scores => {
     // Text written straight into a container, between its blocks, reads as
     // paragraphs of that container.
     for (const run of inlineRuns(el, analysis)) {
-      const length = runLength(run, analysis);
-      if (length >= MIN_PARAGRAPH_CHARS) {
-        const text = run.map((node) => textOf(node, analysis.removed)).join("");
-        creditParagraph(el, contentScore(text, length));
+      if (run.text >= MIN_PARAGRAPH_CHARS) {
+        creditParagraph(el, contentScore(run));
       }
     }
     pending.push(...children.toReversed());
@@ -713,7 +870,7 @@ const mergeSiblings = (
     return (
       stats.text > 0 &&
       density === 0 &&
-      SENTENCE_END.test(textOf(sibling, analysis.removed))
+      endsSentence(textOf(sibling, analysis.removed))
     );
   });
 };
@@ -748,6 +905,112 @@ const contains = (ancestor: Element, node: Element): boolean => {
   return false;
 };
 
+// --- Notes ------------------------------------------------------------------
+
+const fragmentId = (href: string): string | undefined => {
+  if (!href.startsWith("#") || href.length < 2) {
+    return undefined;
+  }
+  const raw = href.slice(1);
+  const decoded = Result.try(() => decodeURIComponent(raw));
+  return Result.isOk(decoded) ? decoded.value : raw;
+};
+
+/** Ids the content links to with a note marker (`<a href="#fn1">1</a>`). */
+const noteReferenceIds = (
+  roots: readonly Element[],
+  analysis: Analysis,
+): Set<string> => {
+  const ids = new Set<string>();
+  const pending = [...roots];
+  for (let el = pending.pop(); el !== undefined; el = pending.pop()) {
+    if (analysis.removed.has(el)) {
+      continue;
+    }
+    if (tagOf(el) !== "a") {
+      pending.push(...el.children.filter(isTag));
+      continue;
+    }
+    const id = fragmentId((el.attribs["href"] ?? "").trim());
+    if (
+      id !== undefined &&
+      (roleOf(el) === "doc-noteref" ||
+        (statsOf(analysis, el).text <= NOTE_REFERENCE_MAX_CHARS &&
+          NOTE_REFERENCE_TEXT.test(textOf(el, analysis.removed).trim())))
+    ) {
+      ids.add(id);
+    }
+  }
+  return ids;
+};
+
+/** The block a note target belongs to: its list when it is a list item. */
+const noteBlockOf = (target: Element): Element | undefined => {
+  let block = target;
+  while (!BLOCK_TAGS.has(tagOf(block))) {
+    const parent = block.parent;
+    if (parent === null || !isTag(parent)) {
+      return undefined;
+    }
+    block = parent;
+  }
+  const parent = block.parent;
+  if (
+    (tagOf(block) === "li" || tagOf(block) === "dt" || tagOf(block) === "dd") &&
+    parent !== null &&
+    isTag(parent)
+  ) {
+    return parent;
+  }
+  return ["body", "main", "article"].includes(tagOf(block)) ? undefined : block;
+};
+
+/**
+ * The notes the content refers to that sit outside it (a footnote list after
+ * the article, in an aside or the page footer), in document order. Found by
+ * the content's own links, so they are kept whatever language the page
+ * names them in.
+ */
+const noteBlocks = (
+  body: Element,
+  roots: readonly Element[],
+  analysis: Analysis,
+): Element[] => {
+  const ids = noteReferenceIds(roots, analysis);
+  if (ids.size === 0) {
+    return [];
+  }
+  const blocks: Element[] = [];
+  const pending: Element[] = [body];
+  for (let el = pending.pop(); el !== undefined; el = pending.pop()) {
+    const id = el.attribs["id"];
+    const block = id !== undefined && ids.has(id) ? noteBlockOf(el) : undefined;
+    if (
+      block !== undefined &&
+      !blocks.includes(block) &&
+      !blocks.some((kept) => contains(kept, block)) &&
+      !roots.some(
+        (root) =>
+          root === block || contains(root, block) || contains(block, root),
+      )
+    ) {
+      blocks.push(block);
+      continue;
+    }
+    pending.push(...el.children.filter(isTag).toReversed());
+  }
+  return blocks;
+};
+
+/** Measures a note block the main walk dropped, keeping the block itself. */
+const analyzeNote = (block: Element, analysis: Analysis): void => {
+  if (analysis.stats.has(block)) {
+    return;
+  }
+  analysis.removed.delete(block);
+  record(block, measureChildren(block, false, analysis), analysis);
+};
+
 // --- Serialization -----------------------------------------------------------
 
 const escapeHtmlText = (text: string): string =>
@@ -768,35 +1031,23 @@ const resolveHref = (href: string, pageUrl: string): string | undefined => {
   return url.href;
 };
 
-/**
- * A table is laid out for the page, not for data, when it nests another
- * table or its cells hold headings or several paragraphs. Its cells are read
- * as blocks instead of a Markdown table.
- */
-const isLayoutTable = (table: Element, analysis: Analysis): boolean => {
-  const pending = keptChildElements(table, analysis);
-  for (let el = pending.pop(); el !== undefined; el = pending.pop()) {
-    const tag = tagOf(el);
-    if (tag === "table" || HEADING_TAGS.has(tag)) {
-      return true;
-    }
-    if (tag === "td" || tag === "th") {
-      const paragraphs = keptChildElements(el, analysis).filter((child) =>
-        ["p", "div", "ul", "ol"].includes(tagOf(child)),
-      );
-      if (paragraphs.length >= 2) {
-        return true;
-      }
-    }
-    pending.push(...keptChildElements(el, analysis));
-  }
-  return false;
-};
-
 type SerializeContext = {
   analysis: Analysis;
   pageUrl: string;
   out: string[];
+  /** Characters still wanted; once spent, further blocks are left out. */
+  remaining: number;
+  /** A block was left out for the character budget. */
+  cut: boolean;
+};
+
+/** Whether the budget is spent; records that content was left out. */
+const budgetSpent = (context: SerializeContext): boolean => {
+  if (context.remaining > 0) {
+    return false;
+  }
+  context.cut = true;
+  return true;
 };
 
 const serializeInlineChildren = (
@@ -810,6 +1061,7 @@ const serializeInlineChildren = (
 
 const serializeInline = (node: AnyNode, context: SerializeContext): void => {
   if (isText(node)) {
+    context.remaining -= measureText(node.data).chars;
     context.out.push(escapeHtmlText(node.data));
     return;
   }
@@ -869,6 +1121,9 @@ const serializeFlow = (
     }
     if (isTag(node) && BLOCK_TAGS.has(tagOf(node))) {
       flush();
+      if (budgetSpent(context)) {
+        return;
+      }
       serializeBlock(node, context);
       continue;
     }
@@ -881,19 +1136,45 @@ const serializeTableCells = (el: Element, context: SerializeContext): void => {
   for (const child of keptChildElements(el, context.analysis)) {
     const tag = tagOf(child);
     if (["thead", "tbody", "tfoot", "tr"].includes(tag)) {
+      if (tag === "tr" && budgetSpent(context)) {
+        return;
+      }
       context.out.push(`<${tag}>`);
       serializeTableCells(child, context);
       context.out.push(`</${tag}>`);
-    } else if (tag === "td" || tag === "th") {
+    } else if (tag === "td" || tag === "th" || tag === "caption") {
       context.out.push(`<${tag}>`);
       serializeInlineChildren(child.children, context);
       context.out.push(`</${tag}>`);
-    } else if (tag === "caption") {
-      context.out.push("<caption>");
-      serializeInlineChildren(child.children, context);
-      context.out.push("</caption>");
     }
   }
+};
+
+const serializeList = (el: Element, context: SerializeContext): void => {
+  const tag = tagOf(el);
+  const start = el.attribs["start"]?.trim();
+  const type = el.attribs["type"]?.trim();
+  const attributes =
+    tag === "ol"
+      ? [
+          start !== undefined && /^\d{1,9}$/u.test(start)
+            ? ` start="${start}"`
+            : "",
+          type !== undefined && ORDERED_LIST_TYPES.has(type)
+            ? ` type="${type}"`
+            : "",
+        ].join("")
+      : "";
+  context.out.push(`<${tag}${attributes}>`);
+  for (const child of keptChildElements(el, context.analysis)) {
+    if (budgetSpent(context)) {
+      break;
+    }
+    context.out.push("<li>");
+    serializeFlow(tagOf(child) === "li" ? child.children : [child], context);
+    context.out.push("</li>");
+  }
+  context.out.push(`</${tag}>`);
 };
 
 const serializeBlock = (el: Element, context: SerializeContext): void => {
@@ -911,9 +1192,9 @@ const serializeBlock = (el: Element, context: SerializeContext): void => {
       context.out.push(`</${tag}>`);
       return;
     case "pre": {
-      context.out.push("<pre>");
-      context.out.push(escapeHtmlText(textOf(el, context.analysis.removed)));
-      context.out.push("</pre>");
+      const text = textOf(el, context.analysis.removed);
+      context.remaining -= measureText(text).chars;
+      context.out.push(`<pre>${escapeHtmlText(text)}</pre>`);
       return;
     }
     case "hr":
@@ -925,26 +1206,11 @@ const serializeBlock = (el: Element, context: SerializeContext): void => {
       context.out.push("</blockquote>");
       return;
     case "ul":
-    case "ol": {
-      const start = el.attribs["start"];
-      const startAttribute =
-        tag === "ol" && start !== undefined && /^\d{1,9}$/u.test(start.trim())
-          ? ` start="${start.trim()}"`
-          : "";
-      context.out.push(`<${tag}${startAttribute}>`);
-      for (const child of keptChildElements(el, context.analysis)) {
-        context.out.push("<li>");
-        serializeFlow(
-          tagOf(child) === "li" ? child.children : [child],
-          context,
-        );
-        context.out.push("</li>");
-      }
-      context.out.push(`</${tag}>`);
+    case "ol":
+      serializeList(el, context);
       return;
-    }
     case "table":
-      if (isLayoutTable(el, context.analysis)) {
+      if (context.analysis.layoutTables.has(el)) {
         serializeLayoutTable(el, context);
         return;
       }
@@ -968,48 +1234,132 @@ const serializeContainer = (el: Element, context: SerializeContext): void => {
   serializeFlow(el.children, context);
 };
 
+/** A layout table's cells and caption, each read as a block of its own. */
 const serializeLayoutTable = (el: Element, context: SerializeContext): void => {
   for (const child of keptChildElements(el, context.analysis)) {
     const tag = tagOf(child);
-    if (tag === "td" || tag === "th") {
+    if (tag === "td" || tag === "th" || tag === "caption") {
       serializeFlow(child.children, context);
-    } else if (tag !== "caption") {
+    } else {
       serializeLayoutTable(child, context);
     }
   }
 };
 
+type Serialized = { markdown: string; cut: boolean };
+
 const toMarkdown = (
   elements: readonly Element[],
   analysis: Analysis,
-  pageUrl: string,
-): string => {
-  const context: SerializeContext = { analysis, pageUrl, out: [] };
+  { pageUrl, maxChars }: { pageUrl: string; maxChars: number },
+): Serialized => {
+  const context: SerializeContext = {
+    analysis,
+    pageUrl,
+    out: [],
+    remaining: maxChars,
+    cut: false,
+  };
   for (const el of elements) {
+    if (budgetSpent(context)) {
+      break;
+    }
     if (BLOCK_TAGS.has(tagOf(el))) {
       serializeBlock(el, context);
     } else {
       serializeFlow([el], context);
     }
   }
-  return htmlToMarkdown(context.out.join("")).trim();
+  return {
+    markdown: htmlToMarkdown(context.out.join("")).trim(),
+    cut: context.cut,
+  };
 };
 
-/** Scripts anywhere in the document, head included. */
-const countScripts = (roots: readonly AnyNode[]): number => {
-  let count = 0;
-  const pending = roots.toReversed();
-  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if (!isTag(node)) {
-      continue;
+// --- Document ---------------------------------------------------------------
+
+const RAW_TEXT_TAGS = ["script", "style"] as const;
+type RawTextTag = (typeof RAW_TEXT_TAGS)[number];
+
+/** Where the next `<script` or `<style` start tag begins, from `from` on. */
+const nextRawTextStart = (
+  lower: string,
+  tag: RawTextTag,
+  from: number,
+): number => {
+  for (
+    let at = lower.indexOf(`<${tag}`, from);
+    at !== -1;
+    at = lower.indexOf(`<${tag}`, at + 1)
+  ) {
+    const after = lower.charAt(at + tag.length + 1);
+    if (after === ">" || after === "/" || /\s/u.test(after)) {
+      return at;
     }
-    if (tagOf(node) === "script") {
-      count += 1;
-      continue;
-    }
-    pending.push(...node.children);
   }
-  return count;
+  return -1;
+};
+
+/**
+ * The document without the text of its scripts and style sheets, which hold
+ * most of a large page's characters and none of its content. JSON-LD stays
+ * for the metadata. As in the HTML parser, raw text ends at the first
+ * matching end tag. Linear: each search resumes where the last one ended.
+ */
+const withoutScriptText = (html: string): string => {
+  const lower = html.toLowerCase();
+  const kept: string[] = [];
+  const next = new Map(
+    RAW_TEXT_TAGS.map((tag) => [tag, nextRawTextStart(lower, tag, 0)]),
+  );
+  const startOf = (tag: RawTextTag) => next.get(tag) ?? -1;
+  let from = 0;
+  for (;;) {
+    for (const tag of RAW_TEXT_TAGS) {
+      if (startOf(tag) !== -1 && startOf(tag) < from) {
+        next.set(tag, nextRawTextStart(lower, tag, from));
+      }
+    }
+    const candidates = RAW_TEXT_TAGS.filter((tag) => startOf(tag) !== -1);
+    const tag = candidates.toSorted((a, b) => startOf(a) - startOf(b)).at(0);
+    if (tag === undefined) {
+      break;
+    }
+    const start = startOf(tag);
+    const openEnd = lower.indexOf(">", start);
+    if (openEnd === -1) {
+      break;
+    }
+    const close = lower.indexOf(`</${tag}`, openEnd);
+    const end = close === -1 ? html.length : close;
+    kept.push(html.slice(from, openEnd + 1));
+    if (tag === "script" && lower.slice(start, openEnd).includes("ld+json")) {
+      kept.push(html.slice(openEnd + 1, end));
+    }
+    from = end;
+  }
+  kept.push(html.slice(from));
+  return kept.join("");
+};
+
+/** Whether any element sits deeper than `limit`, without recursing. */
+const deeperThan = (roots: readonly AnyNode[], limit: number): boolean => {
+  const pending: { node: AnyNode; depth: number }[] = roots.map((node) => ({
+    node,
+    depth: 1,
+  }));
+  for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
+    if (!isTag(item.node)) {
+      continue;
+    }
+    if (item.depth > limit) {
+      return true;
+    }
+    for (const child of item.node.children) {
+      pending.push({ node: child, depth: item.depth + 1 });
+    }
+  }
+  return false;
 };
 
 const findBody = (roots: readonly AnyNode[]): Element | undefined => {
@@ -1041,39 +1391,49 @@ const parseBounded = (html: string) =>
           });
         },
       }),
-    catch: (cause) => cause,
+    catch: (cause) =>
+      DomBudgetExceeded.is(cause)
+        ? cause
+        : panic("The HTML parser failed on a page", cause),
   });
 
 type ExtractMainContentOptions = {
   html: string;
   /** The page's final URL; relative links and the canonical URL resolve against it. */
   pageUrl: string;
+  /** Characters of content wanted; the rest is left unserialized. */
+  maxChars: number;
 };
 
 export const extractMainContent = ({
   html,
   pageUrl,
+  maxChars,
 }: ExtractMainContentOptions): MainContentExtraction => {
-  const parsed = parseBounded(html);
-  // Over the allocation budget, or nested past what the parser can hold.
+  const document = withoutScriptText(html);
+  const htmlCut = document.length > MAX_HTML_CHARS;
+  const parsed = parseBounded(
+    htmlCut ? document.slice(0, MAX_HTML_CHARS) : document,
+  );
   if (Result.isError(parsed)) {
     return { type: "too_complex" };
   }
   const roots = parsed.value.root().contents().toArray();
+  if (deeperThan(roots, MAX_DOM_DEPTH)) {
+    return { type: "too_complex" };
+  }
   const metadata = readPageMetadata(roots, pageUrl);
   // A frameset document has no body: its text lives in other documents.
   const body = findBody(roots);
   if (body === undefined) {
     return withFallbacks({
-      markdown: "",
+      serialized: { markdown: "", cut: htmlCut },
       source: MAIN_CONTENT_SOURCE.scoredContainer,
       metadata,
       appShell: true,
-      bodyText: 0,
     });
   }
   const analysis = analyze(body);
-  const bodyText = statsOf(analysis, body).text;
 
   const scores = scoreCandidates(body, analysis);
   const scored = topCandidate(scores);
@@ -1092,66 +1452,96 @@ export const extractMainContent = ({
     ? MAIN_CONTENT_SOURCE.semanticContainer
     : MAIN_CONTENT_SOURCE.scoredContainer;
   const contentRoots = semanticWins ? [semantic] : (merged ?? [body]);
-  const markdown = toMarkdown(contentRoots, analysis, pageUrl);
+  const notes = noteBlocks(body, contentRoots, analysis);
+  for (const note of notes) {
+    analyzeNote(note, analysis);
+  }
+  const serialized = toMarkdown([...contentRoots, ...notes], analysis, {
+    pageUrl,
+    maxChars,
+  });
   return withFallbacks({
-    markdown,
+    serialized: {
+      markdown: serialized.markdown,
+      cut: serialized.cut || htmlCut,
+    },
     source,
     metadata,
-    appShell:
-      analysis.appShellMarker ||
-      analysis.noscriptMentionsScript ||
-      (countScripts(roots) > 0 && bodyText < APP_SHELL_MAX_BODY_CHARS),
-    bodyText,
+    appShell: analysis.appShellMarker || analysis.noscriptMentionsScript,
   });
 };
 
 type WithFallbacksOptions = {
-  markdown: string;
+  serialized: Serialized;
   source: MainContentSource;
   metadata: PageMetadata;
+  /** The page marks itself as rendered by JavaScript. */
   appShell: boolean;
-  bodyText: number;
 };
 
+const weightOf = (text: string): number => measureText(text).weight;
+
+type ContentExtraction = Extract<MainContentExtraction, { type: "content" }>;
+
 /**
- * Too little extracted text: the article body the page's JSON-LD states, a
- * browser for an app shell, then the description with the title.
+ * Too little extracted text: the article body the page's JSON-LD states, then
+ * the description with the title. Only when those hold too little as well
+ * does a page that marks itself as a JavaScript app ask for a browser; any
+ * other page gives the longest text it has.
  */
 const withFallbacks = ({
-  markdown,
+  serialized: { markdown, cut },
   source,
   metadata,
   appShell,
-  bodyText,
 }: WithFallbacksOptions): MainContentExtraction => {
-  if (markdown.length >= MIN_CONTENT_CHARS) {
-    return { type: "content", markdown, source, metadata };
+  const extracted: ContentExtraction = {
+    type: "content",
+    markdown,
+    truncated: cut,
+    source,
+    metadata,
+  };
+  if (weightOf(markdown) >= MIN_CONTENT_CHARS) {
+    return extracted;
   }
+  const fallbacks: ContentExtraction[] = [];
   const structured = metadata.structuredArticleBody;
-  if (structured !== undefined && structured.length > markdown.length) {
-    return {
+  if (structured !== undefined) {
+    fallbacks.push({
       type: "content",
       markdown: structured,
+      truncated: false,
       source: MAIN_CONTENT_SOURCE.structuredData,
       metadata,
-    };
+    });
   }
-  if (appShell || bodyText === 0) {
-    return { type: "requires_browser", metadata };
-  }
-  if (
-    metadata.description !== undefined &&
-    metadata.description.length > markdown.length
-  ) {
-    return {
+  if (metadata.description !== undefined) {
+    fallbacks.push({
       type: "content",
       markdown:
         metadata.title === undefined
           ? metadata.description
           : `${metadata.title}\n\n${metadata.description}`,
+      truncated: false,
       source: MAIN_CONTENT_SOURCE.description,
       metadata,
-    };
+    });
   }
-  return { type: "content", markdown, source, metadata };
+  const sufficient = fallbacks.find(
+    (fallback) => weightOf(fallback.markdown) >= MIN_CONTENT_CHARS,
+  );
+  if (sufficient !== undefined) {
+    return sufficient;
+  }
+  if (appShell) {
+    return { type: "requires_browser", metadata };
+  }
+  let longest = extracted;
+  for (const fallback of fallbacks) {
+    if (weightOf(fallback.markdown) > weightOf(longest.markdown)) {
+      longest = fallback;
+    }
+  }
+  return longest;
 };

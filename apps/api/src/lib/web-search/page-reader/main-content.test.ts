@@ -9,6 +9,11 @@ import type { MainContentExtraction } from "@/api/lib/web-search/page-reader/mai
 
 const PAGE_URL = "https://pravni-clanky.invalid/clanky/2026/najem-bytu";
 
+const MAX_CHARS = 20_000;
+
+const extract = (html: string): MainContentExtraction =>
+  extractMainContent({ html, pageUrl: PAGE_URL, maxChars: MAX_CHARS });
+
 const contentOf = (extraction: MainContentExtraction): string => {
   if (extraction.type !== "content") {
     return panic(`expected content, got ${extraction.type}`);
@@ -19,13 +24,13 @@ const contentOf = (extraction: MainContentExtraction): string => {
 const ARTICLE_PAGE = `<!doctype html>
 <html lang="cs-CZ">
 <head>
-  <title>Nová pravidla pro nájem bytu | Právní zpravodaj</title>
+  <title>Nová pravidla pro nájem bytu | Ukázkový zpravodaj</title>
   <meta property="og:title" content="Nová pravidla pro nájem bytu">
   <meta property="article:published_time" content="2026-03-14T08:30:00+01:00">
   <link rel="canonical" href="/clanky/najem-bytu">
 </head>
 <body>
-  <header><a href="/">Právní zpravodaj</a><nav><a href="/zpravy">Zprávy</a> <a href="/komentare">Komentáře</a></nav></header>
+  <header><a href="/">Ukázkový zpravodaj</a><nav><a href="/zpravy">Zprávy</a> <a href="/komentare">Komentáře</a></nav></header>
   <div class="cookie-consent">We use cookies to improve this site. Accept all cookies or manage your preferences in the settings panel.</div>
   <main>
     <article class="post">
@@ -39,7 +44,7 @@ const ARTICLE_PAGE = `<!doctype html>
     <section class="related-articles"><h3>Související články</h3><ul><li><a href="/a">Kauce a její vrácení po skončení nájmu</a></li><li><a href="/b">Jak zvýšit nájemné podle zákona</a></li></ul></section>
   </main>
   <aside class="sidebar"><h3>Nejčtenější</h3><p><a href="/c">Dědické řízení krok za krokem</a></p></aside>
-  <footer><p>© 2026 Právní zpravodaj. Všechna práva vyhrazena.</p></footer>
+  <footer><p>© 2026 Ukázkový zpravodaj. Všechna práva vyhrazena.</p></footer>
 </body>
 </html>`;
 
@@ -125,6 +130,7 @@ const JSON_LD_PAGE = `<!doctype html>
 describe("main-content extraction", () => {
   test("an article keeps its text and drops navigation, consent banners and related links", () => {
     const extraction = extractMainContent({
+      maxChars: MAX_CHARS,
       html: ARTICLE_PAGE,
       pageUrl: PAGE_URL,
     });
@@ -153,9 +159,7 @@ describe("main-content extraction", () => {
   });
 
   test("a judgment keeps numbered paragraphs, their numbering and its table", () => {
-    const markdown = contentOf(
-      extractMainContent({ html: JUDGMENT_PAGE, pageUrl: PAGE_URL }),
-    );
+    const markdown = contentOf(extract(JUDGMENT_PAGE));
     expect(markdown).toContain("| Soud | Datum rozhodnutí | Spisová značka |");
     expect(markdown).toContain(
       "| Dovolací soud | 12. 2. 2026 | 99 Cdo 1234/2025 |",
@@ -168,16 +172,14 @@ describe("main-content extraction", () => {
   });
 
   test("a statute keeps nested lists and its endnotes", () => {
-    const markdown = contentOf(
-      extractMainContent({ html: STATUTE_PAGE, pageUrl: PAGE_URL }),
-    );
+    const markdown = contentOf(extract(STATUTE_PAGE));
     expect(markdown).toContain("## § 5 Informačné povinnosti predávajúceho");
     expect(markdown).toMatch(
       /^1\. Predávajúci je povinný pred uzavretím zmluvy/mu,
     );
     // The nested list sits under its parent item, indented past its marker.
     expect(markdown).toMatch(
-      /^ {3,}1\. o hlavných vlastnostiach tovaru alebo povahe služby,$/mu,
+      /^ {3,}- a\. o hlavných vlastnostiach tovaru alebo povahe služby,$/mu,
     );
     expect(markdown).toMatch(/^2\. Informácie podľa odseku 1/mu);
     expect(markdown).toContain("Smernica Európskeho parlamentu a Rady");
@@ -185,18 +187,14 @@ describe("main-content extraction", () => {
   });
 
   test("an app shell that renders with JavaScript asks for a browser", () => {
-    expect(
-      extractMainContent({ html: APP_SHELL_PAGE, pageUrl: PAGE_URL }),
-    ).toMatchObject({
+    expect(extract(APP_SHELL_PAGE)).toMatchObject({
       type: "requires_browser",
       metadata: { title: "Matter portal" },
     });
   });
 
   test("a page with only a teaser reads the article body its JSON-LD states", () => {
-    expect(
-      extractMainContent({ html: JSON_LD_PAGE, pageUrl: PAGE_URL }),
-    ).toMatchObject({
+    expect(extract(JSON_LD_PAGE)).toMatchObject({
       type: "content",
       markdown: JSON_LD_BODY,
       source: MAIN_CONTENT_SOURCE.structuredData,
@@ -206,7 +204,7 @@ describe("main-content extraction", () => {
 
   test("a short page falls back to its description with the title", () => {
     const html = `<html><head><title>Notary fees 2026</title><meta name="description" content="The chamber of notaries published the fee schedule for 2026, including the fees for certified copies, signature verification and the custody of deeds."></head><body><p>Short teaser.</p></body></html>`;
-    expect(extractMainContent({ html, pageUrl: PAGE_URL })).toMatchObject({
+    expect(extract(html)).toMatchObject({
       type: "content",
       source: MAIN_CONTENT_SOURCE.description,
       markdown:
@@ -216,11 +214,80 @@ describe("main-content extraction", () => {
 
   test("relative links resolve against the page and links to other schemes are dropped", () => {
     const html = `<html><body><article><p>The full reasoning of the ruling is in <a href="../rozhodnuti/99-cdo-1234-2025">the published decision</a>, and the court also summarised the case for the press in a short note that <a href="data:text/html,note">opens a dialog</a> on the court's own website.</p><p>The decision binds only the parties, but lower courts are expected to follow its reading of the written-form requirement in comparable lease disputes across the country.</p></article></body></html>`;
-    const markdown = contentOf(extractMainContent({ html, pageUrl: PAGE_URL }));
+    const markdown = contentOf(extract(html));
     expect(markdown).toContain(
       "[the published decision](https://pravni-clanky.invalid/clanky/rozhodnuti/99-cdo-1234-2025)",
     );
     expect(markdown).toContain("opens a dialog");
     expect(markdown).not.toContain("data:text");
+  });
+
+  test("a server-rendered app page with its text is read, not sent to a browser", () => {
+    const html = `<html><head><title>Lease guide</title><script src="/_next/static/main.js"></script></head><body><div id="__next"><main><h1>Ending a lease early</h1><p>A tenant who wants to leave before the agreed date has to give written notice, and the lease ends three months after the landlord receives it unless the agreement says otherwise.</p><p>The landlord may keep the deposit only for unpaid rent or damage beyond ordinary wear, and has to return the rest within a month of the tenant moving out.</p></main></div></body></html>`;
+    expect(extract(html)).toMatchObject({
+      type: "content",
+      metadata: { title: "Lease guide" },
+    });
+  });
+
+  test("a short page with analytics and JSON-LD scripts is a page, not an app shell", () => {
+    const html = `<html><head><title>Office hours</title><script>window.dataLayer = [];</script><script type="application/ld+json">{"@type":"Organization","name":"Example office"}</script></head><body><p>Open on weekdays from 9 to 17.</p><script src="/analytics.js"></script></body></html>`;
+    expect(extract(html)).toMatchObject({
+      type: "content",
+      markdown: "Open on weekdays from 9 to 17.",
+    });
+  });
+
+  test("a data table keeps its caption and stays a table when cells hold paragraphs", () => {
+    const html = `<html><body><article><p>The schedule below lists the court fees that apply to the most common filings in civil proceedings from the first of January.</p><table><caption>Court fees</caption><tr><th>Filing</th><th>Fee</th></tr><tr><td><p>Statement of claim</p><p>up to the value of the claim</p></td><td>5 %</td></tr><tr><td><p>Appeal</p><p>against a judgment</p></td><td>the same as the claim</td></tr></table></article></body></html>`;
+    const markdown = contentOf(extract(html));
+    expect(markdown).toContain("**Court fees**");
+    expect(markdown).toContain("| Filing | Fee |");
+    expect(markdown).toMatch(
+      /^\| Statement of claim .*up to the value of the claim.*\| 5 % \|$/mu,
+    );
+  });
+
+  test("a layout table is read as blocks and keeps its caption", () => {
+    const html = `<html><body><table><caption>Notice of the district office</caption><tr><td><table><tr><td><a href="/">Home</a></td></tr></table></td><td><p>The district office announces that the land register will be closed on the last working day of the month for the annual reconciliation of records.</p><p>Applications filed on that day will be processed in the order received on the next working day.</p></td></tr></table></body></html>`;
+    const markdown = contentOf(extract(html));
+    expect(markdown).toContain("Notice of the district office");
+    expect(markdown).toMatch(/^The district office announces/mu);
+    expect(markdown).toMatch(/^Applications filed on that day/mu);
+  });
+
+  test("notes the article links to are kept wherever the page puts them", () => {
+    const html = `<html><body><article><h1>Výklad § 2235</h1><p>Nájemce je povinen platit nájemné včas a řádně, jinak se vystavuje riziku výpovědi z nájmu ze strany pronajímatele<sup><a href="#pozn-1">1</a></sup>, a to i bez výpovědní doby.</p><p>Soudy tuto povinnost vykládají přísně, ale přihlížejí k důvodům prodlení a k tomu, zda nájemce dluh uhradil dříve, než mu výpověď došla.</p></article><footer class="paticka"><ol class="poznamky"><li id="pozn-1">Srov. rozsudek dovolacího soudu sp. zn. 99 Cdo 1234/2025.</li></ol><p>Kontakt a podmínky užití</p></footer></body></html>`;
+    const markdown = contentOf(extract(html));
+    expect(markdown).toContain("Srov. rozsudek dovolacího soudu");
+    expect(markdown).not.toContain("Kontakt a podmínky");
+  });
+
+  test("CJK prose counts by what it says, not by its character count", () => {
+    const prose =
+      "租赁合同解除时，出租人应当在承租人搬离后一个月内返还押金，但可以扣除未付的租金和超出正常损耗的损坏费用。承租人提前解除合同的，应当提前三个月书面通知出租人，否则应当赔偿出租人因此遭受的损失。";
+    const description =
+      "A summary in another language of how a residential lease ends early: the notice the tenant has to give, the period after which the lease ends, what the landlord may keep from the deposit, and when the rest of the deposit has to be returned to the tenant.";
+    const html = `<html><head><title>租赁合同</title><meta name="description" content="${description}"></head><body><article><p>${prose}</p></article></body></html>`;
+    expect(extract(html)).toMatchObject({ type: "content", markdown: prose });
+  });
+
+  test("a document nested past what a browser builds is refused, not walked", () => {
+    const html = `<html><body>${"<div>".repeat(50_000)}text</body></html>`;
+    expect(extract(html)).toEqual({ type: "too_complex" });
+  });
+
+  test("content past the requested length is left out and marked truncated", () => {
+    const paragraph =
+      "<p>Soud přezkoumal napadené rozhodnutí v rozsahu, který vymezil dovolatel, a dospěl k závěru, že odvolací soud posoudil otázku platnosti výpovědi správně.</p>";
+    const html = `<html><body><article>${paragraph.repeat(400)}</article></body></html>`;
+    const extraction = extractMainContent({
+      html,
+      pageUrl: PAGE_URL,
+      maxChars: 1000,
+    });
+    expect(extraction).toMatchObject({ type: "content", truncated: true });
+    expect(contentOf(extraction).length).toBeLessThan(2000);
+    expect(contentOf(extract(html)).length).toBeGreaterThan(20_000);
   });
 });

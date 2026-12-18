@@ -70,7 +70,11 @@ for (const file of readdirSync(dir).toSorted()) {
   const gold = readFileSync(path.join(dir, `${id}.txt`), "utf-8");
   const html = readHtml(file);
   const started = Temporal.Now.instant().epochNanoseconds;
-  const extraction = extractMainContent({ html, pageUrl: PAGE_URL });
+  const extraction = extractMainContent({
+    html,
+    pageUrl: PAGE_URL,
+    maxChars: Number.MAX_SAFE_INTEGER,
+  });
   const ms =
     Number(Temporal.Now.instant().epochNanoseconds - started) / 1_000_000;
   const predicted =

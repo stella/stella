@@ -69,21 +69,49 @@ const contentBlock: fc.Arbitrary<string> = fc.oneof(
   sentence.map((text) => `<blockquote><p>${text}</p></blockquote>`),
 );
 
+const linkList = (links: readonly string[]): string =>
+  `<ul>${links.map((link) => `<li><a href="/${encodeURIComponent(link)}">${link}</a></li>`).join("")}</ul>`;
+
+const furnitureLinks = fc.array(words(FURNITURE_WORDS, 1, 2), {
+  minLength: 1,
+  maxLength: 5,
+});
+
+/**
+ * Boilerplate in plain `div`s, named only by class, as page builders emit it:
+ * the scorer, not a tag list, has to tell it from content.
+ */
 const furnitureBlock: fc.Arbitrary<string> = fc.oneof(
+  furnitureLinks.map(
+    (links) => `<div class="sidebar">${linkList(links)}</div>`,
+  ),
   fc
-    .array(words(FURNITURE_WORDS, 1, 2), { minLength: 1, maxLength: 5 })
+    .record({ heading: words(FURNITURE_WORDS, 1, 3), links: furnitureLinks })
     .map(
-      (links) =>
-        `<nav>${links.map((link) => `<a href="/${encodeURIComponent(link)}">${link}</a>`).join("")}</nav>`,
+      ({ heading, links }) =>
+        `<div class="related-posts"><h3>${heading}</h3>${linkList(links)}</div>`,
     ),
   words(FURNITURE_WORDS, 3, 20).map(
-    (text) => `<aside><p>${text}</p><a href="/archiv">${text}</a></aside>`,
+    (text) =>
+      `<div class="share-buttons"><p>${text}</p><a href="/archiv">${text}</a></div>`,
+  ),
+  furnitureLinks.map(
+    (links) => `<div class="breadcrumbs">${links.join(" › ")}</div>`,
   ),
 );
 
-/** A page as content blocks, each optionally preceded by furniture. */
+/** A bare link list after the content, with no name to give it away. */
+const trailingLinkList: fc.Arbitrary<string> = furnitureLinks.map(
+  (links) => `<div>${linkList(links)}</div>`,
+);
+
+/**
+ * A page as content blocks, each optionally preceded by furniture. It opens
+ * with a paragraph: a page with no prose has no main content to tell apart.
+ */
 const page = fc.record({
   title: words(CONTENT_WORDS, 1, 5),
+  lead: sentence,
   blocks: fc.array(
     fc.record({
       furniture: fc.option(furnitureBlock, { nil: undefined }),
@@ -91,16 +119,18 @@ const page = fc.record({
     }),
     { minLength: 1, maxLength: 12 },
   ),
-  trailingFurniture: fc.option(furnitureBlock, { nil: undefined }),
+  trailingFurniture: fc.option(fc.oneof(furnitureBlock, trailingLinkList), {
+    nil: undefined,
+  }),
 });
 
 type Page = typeof page extends fc.Arbitrary<infer T> ? T : never;
 
 const render = (
-  { title, blocks, trailingFurniture }: Page,
+  { title, lead, blocks, trailingFurniture }: Page,
   withFurniture: boolean,
 ) =>
-  `<!doctype html><html lang="cs"><head><title>${title}</title></head><body><div class="wrapper">${blocks
+  `<!doctype html><html lang="cs"><head><title>${title}</title></head><body><div class="wrapper"><p>${lead}</p>${blocks
     .map(
       ({ furniture, content }) =>
         `${withFurniture ? (furniture ?? "") : ""}${content}`,
@@ -110,7 +140,7 @@ const render = (
     )}</div>${withFurniture ? (trailingFurniture ?? "") : ""}</body></html>`;
 
 const extract = (html: string) =>
-  extractMainContent({ html, pageUrl: PAGE_URL });
+  extractMainContent({ html, pageUrl: PAGE_URL, maxChars: 100_000 });
 
 /** Words of extracted Markdown, without link targets and list numbers. */
 const extractedWords = (markdown: string): string[] =>
@@ -144,9 +174,9 @@ test("extraction is deterministic", () => {
   );
 });
 
-test("removing navigation and aside blocks never changes the extracted text", () => {
+test("removing boilerplate blocks never changes the extracted text", () => {
   assertProperty(
-    "removing navigation and aside blocks never changes the extracted text",
+    "removing boilerplate blocks never changes the extracted text",
     fc.property(page, (generated) => {
       const withFurniture = render(generated, true);
       const without = render(generated, false);
