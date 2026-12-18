@@ -16,9 +16,9 @@ import {
   twinBodyOfAst,
   twinBodyText,
   twinCandidateSets,
+  twinCandidatesOf,
   type TwinClusterInput,
   type TwinDetection,
-  twinDocketSplitPairs,
   twinShingles,
   type TwinShinglesOf,
   type TwinTextFingerprint,
@@ -892,11 +892,9 @@ describe("compareTwinCandidates", () => {
       ["CR 96-123", "CA 96-123"],
       // Separators keep their place.
       ["No. 1-234", "No. 12-34"],
-      // A trailing counter is part of the number: across a whole edition it
-      // separates more distinct dockets than it marks copies.
-      ["16374_1", "No. 16374"],
+      // Two counters of one number.
       ["16374_1", "16374_2"],
-      ["96-5612_1 (GK)", "No. 96-5612"],
+      ["96-5612_1 (GK)", "No. 96-5612_2"],
     ] as const) {
       expect(pair(left, right)).toMatchObject({ reason: "docket-differs" });
     }
@@ -1015,13 +1013,10 @@ describe("compareTwinCandidates", () => {
       "two printings of one docket number are one docket",
       fc.property(docketNumber, printing, printing, (number, left, right) => {
         fc.pre(printable(left) && printable(right) && notTheYear(number));
-        // A year before the number reads as a number of its own, so both
-        // printings carry the same one; a term range ("1997-98") too.
-        fc.pre(left.lead === right.lead);
-        fc.pre(
-          left.date === right.date ||
-            !(left.date.endsWith("-98") || right.date.endsWith("-98")),
-        );
+        // A bare year before the number reads as a number of its own, so both
+        // printings carry it; a term before or after the number is none.
+        const bareYear = `${YEAR}, `;
+        fc.pre((left.lead === bareYear) === (right.lead === bareYear));
         expect(dockets(print(number, left), print(number, right)).kind).toBe(
           "twin",
         );
@@ -1039,7 +1034,18 @@ describe("compareTwinCandidates", () => {
         printing,
         printing,
         (one, other, left, right) => {
-          fc.pre(one.join("|") !== other.join("|"));
+          // Other digits, or one number in two series ("CR 5", "Misc. 5"); a
+          // number printed with and without its series may be one docket.
+          const seriesOf = ([series]: typeof one) =>
+            series.toLowerCase().replace("civ", "cv");
+          fc.pre(
+            one.slice(1).join("|") !== other.slice(1).join("|") ||
+              (one[0] !== "" &&
+                other[0] !== "" &&
+                seriesOf(one) !== seriesOf(other)),
+          );
+          // "Nos. 45-46" may name two dockets, 45 and 46.
+          fc.pre(left.label !== "Nos. " && right.label !== "Nos. ");
           fc.pre(printable(left) && printable(right));
           fc.pre(notTheYear(one) && notTheYear(other));
           // Both sides print the same year before, after or around the
@@ -1055,6 +1061,149 @@ describe("compareTwinCandidates", () => {
       ),
       { numRuns: 100 },
     );
+  });
+
+  test("forms that may be one docket make a candidate and never evidence", () => {
+    const unnamed = opinion(5, 900).replace("metropolitan ", "");
+    for (const [left, right] of [
+      ["Civ. A. No. 95-123", "95-123"],
+      ["1:96-cv-01234", "96-cv-1234"],
+      ["Misc. No. 12", "12"],
+      ["Nos. 45-46", "No. 45"],
+      ["Nos. 76-1214 to 76-1221", "76-1218"],
+      ["Nos. 1214-16", "1215"],
+      ["30630_1", "No. 160, Docket 30630"],
+      ["16374_1", "No. 16374"],
+      ["No. 160, Docket 30630", "160"],
+      ["2003-5120", "03-5120"],
+      ["97-3150WA", "97-3150"],
+      ["Crim. No. 943", "943"],
+      ["No. 18,935", "18935"],
+      ["529CD16", "529 CD 2016"],
+      ["Consol. 91-11-00825", "Consolidated Court No. 91-11-00825"],
+      ["Civil No. 11-cv-388-JL", "CV-11-388-JL"],
+      [
+        "Bankruptcy No. 07 C 396; Adversary No. 03 A 03888",
+        "Bankruptcy No. 07 C 396. Adversary No. 03 A 03888",
+      ],
+    ] as const) {
+      const pair = (text: string) =>
+        [
+          cluster("1", { docketNumber: left, text }),
+          cluster("2", { docketNumber: right, publisherSource: "U", text }),
+        ] as const;
+      const both = pair(unnamed);
+      expect([left, right, twinCandidateSets(both).length > 0]).toEqual([
+        left,
+        right,
+        true,
+      ]);
+      const verdict = compareTwinCandidates(...both);
+      // The two bankruptcy captions print the same numbers, so they are
+      // evidence; the rest differ as printed.
+      expect([left, verdict.kind === "twin" ? "twin" : verdict.reason]).toEqual(
+        [left, left.startsWith("Bankr") ? "twin" : "no-party-no-docket"],
+      );
+      // A party named in both texts still proves the case.
+      expect(compareTwinCandidates(...pair(LONG)).kind).toBe("twin");
+    }
+    for (const [left, right] of [
+      ["1:96-cv-01234", "2:96-cv-01234"],
+      ["CR 96-123", "CA 96-123"],
+      ["Misc. No. 12", "Orig. No. 12"],
+      ["No. 160, Docket 30630", "No. 160, Docket 30655"],
+      ["Nos. 76-1214 to 76-1221", "76-1222"],
+      ["1997-45", "1998-45"],
+      ["529 CD 2016", "529 CD 2015"],
+      ["96-2016", "96-16"],
+    ] as const) {
+      expect(dockets(left, right)).toMatchObject({ reason: "docket-differs" });
+    }
+  });
+
+  test("a term without a number is no docket", () => {
+    const unnamed = opinion(5, 900).replace("metropolitan ", "");
+    for (const term of [
+      "Jan. T., 1921",
+      "A.D. 1997",
+      "O.T. 1997",
+      "October Term, 1997-98",
+      "October Term 1997-98",
+      "September Term, 1997",
+    ]) {
+      const pair = [
+        cluster("1", { docketNumber: term, text: unnamed }),
+        cluster("2", {
+          docketNumber: term,
+          publisherSource: "U",
+          text: unnamed,
+        }),
+      ] as const;
+      expect([term, compareTwinCandidates(...pair)]).toMatchObject([
+        term,
+        { kind: "refused", reason: "no-party-no-docket" },
+      ]);
+    }
+  });
+
+  test("captions alike but for the private party are two cases", () => {
+    const caption = (name: string) =>
+      `In re Disciplinary Proceedings Against ${name}`;
+    const pair = (left: string, right: string, text: string, days = "05") =>
+      compareTwinCandidates(
+        cluster("1", { caseName: left, text }),
+        cluster("2", {
+          caseName: right,
+          dateFiled: `1997-11-${days}`,
+          docketNumber: null,
+          publisherSource: "U",
+          text,
+        }),
+      );
+    const text = `disciplinary proceedings against Smith and Jones ${LONG}`;
+    for (const days of ["05", "28"]) {
+      expect(
+        pair(caption("Smith"), caption("Jones"), text, days),
+      ).toMatchObject({ kind: "refused", reason: "party-differs" });
+      expect(pair(caption("Smith"), caption("Smith"), text, days).kind).toBe(
+        "twin",
+      );
+    }
+    // Surnames that are common words prove no case, and still tell two apart.
+    expect(
+      pair(caption("Price"), caption("Long"), `price and long ${LONG}`),
+    ).toMatchObject({ kind: "refused", reason: "party-differs" });
+    // One caption naming fewer of the same parties is no conflict, nor is a
+    // party abbreviated in a two-sided caption.
+    for (const [left, right] of [
+      [caption("Smith"), caption("Smith and Harlan")],
+      ["Smith v. Jones Faculty Association", "Smith v. Jones Faculty Ass'n"],
+    ] as const) {
+      expect(pair(left, right, text).kind).toBe("twin");
+    }
+    // A common word names no case, in its long form and its abbreviation.
+    for (const word of [
+      "Against",
+      "Case",
+      "Disciplinary",
+      "Duces",
+      "Education",
+      "Federal",
+      "First",
+      "General",
+      "Nat",
+      "National",
+      "Price",
+      "Sealed Case",
+    ]) {
+      expect([
+        word,
+        pair(`In re ${word}`, `In re ${word}`, `${word} ${LONG}`),
+      ]).toMatchObject([
+        word,
+        { kind: "refused", reason: "no-party-no-docket" },
+      ]);
+    }
   });
 
   test("a pair whose dockets do not differ always shares a candidate set", () => {
@@ -1702,75 +1851,142 @@ describe("twinCandidateSets", () => {
       // Another court's block, listed first by code unit.
       input("8", "No. 1", ["5 So. 2d 1"], "ala"),
       input("9", "No. 2", ["5 So. 2d 1"], "ala"),
-      // A block with a cluster printing no number splits nothing.
+      // A copy printing no number is a candidate of every other.
       input("10", "No. 7", ["9 F.2d 9"], "ca5"),
       input("11", null, ["9 F.2d 9"], "ca5"),
     ];
-    const split = twinDocketSplitPairs(inputs);
+    const split = twinCandidatesOf(inputs).docketSplitPairs;
     expect(split).toEqual({ byCourt: { ala: 1, scotus: 12 }, total: 13 });
     expect(Object.keys(split.byCourt)).toEqual(["ala", "scotus"]);
+  });
+
+  test("a pair skipped inside a set is counted like a pair no set holds", () => {
+    const splitOf = (...printed: (string | null)[]) =>
+      twinCandidatesOf(
+        printed.map((docketNumber, at) => input(String(at + 1), docketNumber)),
+      ).docketSplitPairs.total;
+    // A copy without a number links the block; the numbered pair still differs.
+    expect(splitOf("71-1352", "22", null)).toBe(1);
+    expect(splitOf("71-1352", "22", "23", null, null)).toBe(3);
+    // A shared year beside two numbers.
+    expect(splitOf("1997, No. 45", "1997, No. 46")).toBe(1);
+    expect(splitOf("Nos. 1, 2", "Nos. 1, 3")).toBe(1);
   });
 
   test("a docket field holding the reporter page splits the pair", () => {
     // ca5, 1971: one copy's docket field holds the page of 446 F.2d 22, the
     // other copy prints the real docket.
     expect(
-      twinDocketSplitPairs([
+      twinCandidatesOf([
         input("298076", "71-1352", ["446 F.2d 22"], "ca5"),
         input("298077", "22", ["446 F.2d 22"], "ca5"),
-      ]),
+      ]).docketSplitPairs,
     ).toEqual({ byCourt: { ca5: 1 }, total: 1 });
   });
 
-  test("the split count is every pair of a block sharing no candidate set", () => {
-    const row = fc.record({
-      citationKeys: fc.subarray(["k1", "k2", "k3"], { minLength: 1 }),
-      courtFamily: fc.constantFrom("scotus", "ca5"),
-      docketNumber: fc.constantFrom(
-        null,
-        "No. 1",
-        "No. 2",
-        "Nos. 1, 2",
-        "Nos. 2, 3",
-        "No. 3",
-        "1997",
-      ),
-    });
-    assertProperty(
-      "the split count is every pair of a block sharing no candidate set",
-      fc.property(fc.array(row, { minLength: 2, maxLength: 14 }), (rows) => {
-        const inputs = rows.map((fields, index) => ({
+  /** Dockets that differ, agree, agree only in form, or print no number. */
+  const blockRow = fc.record({
+    citationKeys: fc.subarray(["k1", "k2", "k3"], { minLength: 1 }),
+    courtFamily: fc.constantFrom("scotus", "ca5"),
+    docketNumber: fc.constantFrom(
+      null,
+      "October Term, 1997",
+      "No. 1",
+      "No. 2",
+      "No. 3",
+      "Nos. 1, 2",
+      "Nos. 2, 3",
+      "Nos. 1-3",
+      "Misc. No. 1",
+      "Orig. No. 1",
+      "1997",
+      "1997, No. 1",
+      "1997, No. 2",
+      "No. 1, Docket 30630",
+      "30630_1",
+      "1:96-cv-0001",
+      "2:96-cv-0001",
+      "96-1",
+    ),
+  });
+  // One text for every generated cluster, fingerprinted and shingled once.
+  const sharedText = twinTextFingerprint(LONG, LONG);
+  const sharedShingles = twinShingles(LONG, LONG);
+  const blockClusters = fc
+    .array(blockRow, { minLength: 2, maxLength: 14 })
+    .map((rows) =>
+      rows.map((fields, index) =>
+        cluster(String(index + 1), {
           ...fields,
-          clusterId: String(index + 1),
-        }));
-        const sets = twinCandidateSets(inputs);
-        const together = (left: string, right: string, key: string) =>
-          sets.some(
-            ({ citationKey, clusterIds }) =>
-              citationKey === key &&
-              clusterIds.includes(left) &&
-              clusterIds.includes(right),
+          publisherSource: index % 2 === 0 ? "R" : "U",
+          text: sharedText,
+        }),
+      ),
+    );
+  /** Every pair sharing a court and a citation, with how many citations. */
+  const blockPairsOf = (inputs: readonly TwinClusterInput[]) =>
+    inputs.flatMap((left, at) =>
+      inputs.slice(at + 1).flatMap((right) => {
+        const shared = left.citationKeys.filter((key) =>
+          right.citationKeys.includes(key),
+        ).length;
+        return left.courtFamily === right.courtFamily && shared > 0
+          ? [{ left, right, shared }]
+          : [];
+      }),
+    );
+  /** The verdict's own word on two dockets: every other field is alike. */
+  const areDifferentDockets = (
+    left: TwinClusterInput,
+    right: TwinClusterInput,
+  ) => {
+    const verdict = compareWith(left, right, () => sharedShingles);
+    return verdict.kind === "refused" && verdict.reason === "docket-differs";
+  };
+
+  test("no pair of a block leaves it without a line, a group or a count", () => {
+    assertProperty(
+      "no pair of a block leaves it without a line, a group or a count",
+      fc.property(blockClusters, (inputs) => {
+        const detection = detectWith(inputs, () => sharedShingles);
+        const named = [
+          ...detection.refusedPairs.map(({ left, right }) => [left, right]),
+          ...detection.refusedGroups.map(({ clusterIds }) => clusterIds),
+          ...detection.groups.map((group) => [
+            group.canonicalClusterId,
+            ...group.retiredClusterIds,
+          ]),
+        ];
+        let counted = 0;
+        for (const { left, right, shared } of blockPairsOf(inputs)) {
+          const isNamed = named.some(
+            (ids) =>
+              ids.includes(left.clusterId) && ids.includes(right.clusterId),
           );
+          const differs = areDifferentDockets(left, right);
+          expect(isNamed || differs).toBe(true);
+          counted += differs ? shared : 0;
+        }
+        expect(twinCandidatesOf(inputs).docketSplitPairs.total).toBe(counted);
+      }),
+      { numRuns: 300 },
+    );
+  });
+
+  test("the split count is every pair of a block whose dockets differ", () => {
+    assertProperty(
+      "the split count is every pair of a block whose dockets differ",
+      fc.property(blockClusters, (inputs) => {
         const expected = new Map<string, number>();
-        for (const [at, left] of inputs.entries()) {
-          for (const right of inputs.slice(at + 1)) {
-            if (left.courtFamily !== right.courtFamily) {
-              continue;
-            }
-            for (const key of left.citationKeys) {
-              if (
-                right.citationKeys.includes(key) &&
-                !together(left.clusterId, right.clusterId, key)
-              ) {
-                expected.set(
-                  left.courtFamily,
-                  (expected.get(left.courtFamily) ?? 0) + 1,
-                );
-              }
-            }
+        for (const { left, right, shared } of blockPairsOf(inputs)) {
+          if (areDifferentDockets(left, right)) {
+            expected.set(
+              left.courtFamily,
+              (expected.get(left.courtFamily) ?? 0) + shared,
+            );
           }
         }
-        const counted = twinDocketSplitPairs(inputs);
+        const counted = twinCandidatesOf(inputs).docketSplitPairs;
         expect(counted.byCourt).toEqual(
           Object.fromEntries(
             [...expected.entries()].toSorted(([a], [b]) => (a < b ? -1 : 1)),
@@ -2037,6 +2253,29 @@ describe("detectCourtListenerTwins", () => {
     expect(plain(detection)).toMatchObject({
       groups: [{ canonicalClusterId: "1", retiredClusterIds: ["2"] }],
     });
+  });
+
+  test("a checkpoint can stop one detection while its pairs are compared", () => {
+    const clusters = Array.from({ length: 6 }, (_, at) =>
+      cluster(String(at + 1), { text: opinion(at + 1, 300) }),
+    );
+    let calls = 0;
+    const detect = (stopAt: number) =>
+      detectWith(
+        clusters,
+        (input) => shinglesOf(input),
+        () => {
+          calls += 1;
+          if (calls === stopAt) {
+            throw new RangeError("stop");
+          }
+        },
+      );
+    // Once per cluster read, then once per cluster compared.
+    expect(detect(0).refusedPairs).not.toEqual([]);
+    expect(calls).toBeGreaterThanOrEqual(2 * clusters.length);
+    calls = 0;
+    expect(() => detect(clusters.length + 3)).toThrow("stop");
   });
 
   test("a cluster passed twice stops the run", () => {

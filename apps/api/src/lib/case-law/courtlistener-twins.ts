@@ -22,7 +22,7 @@
  * front matter, since every copy prints its own caption; and a sovereign, a
  * public office or body, or an unnamed party ("State of Texas", "Warden",
  * "John Doe", "NLRB") is a party of many cases and names none
- * (`partyWordsOf`). A long opinion contained in its copy, filed on the same day in the
+ * (`Caption.parties`). A long opinion contained in its copy, filed on the same day in the
  * same court, may instead show its case by a docket number both copies print.
  * Companion and consolidated cases publish one opinion or order under
  * several dockets, so where both copies print a docket number they merge
@@ -51,6 +51,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 import { foldSearchMatchText } from "@stll/text-normalize";
 import { Temporal } from "@stll/time";
 
+import { COMMON_CAPTION_WORDS_TEXT } from "@/api/lib/case-law/courtlistener-caption-words";
 import {
   estimateSimilarity,
   minHashSeeds,
@@ -59,7 +60,7 @@ import {
 } from "@/api/lib/uploads/near-duplicates/minhash";
 
 /** Bumped whenever a verdict can change; an audit binds to one version. */
-export const TWIN_DETECTOR_VERSION = 8;
+export const TWIN_DETECTOR_VERSION = 9;
 
 /** Public data: the key only fixes the permutations, it hides nothing. */
 const SEEDS = minHashSeeds("case-law-courtlistener-twins-v1");
@@ -182,7 +183,7 @@ class TwinShingles {
     return this.#textDigest === fingerprint.textDigest;
   }
 
-  /** True when the body names a private party of `caption` (`partyWordsOf`). */
+  /** True when the body names a private party of `caption` (`Caption.parties`). */
   bodyNamesPartyOf(caption: Caption | null): boolean {
     return bodyNamesParty(caption, this.#bodyWords);
   }
@@ -378,6 +379,8 @@ const TWIN_REFUSALS = [
   "court-differs",
   "name-absent",
   "name-differs",
+  /** Alike one-sided captions naming different private parties (`partiesDiffer`). */
+  "party-differs",
   "date-absent",
   "date-gap",
   "same-source-date-differs",
@@ -624,11 +627,24 @@ type Caption = {
   readonly sides: readonly [ReadonlySet<string>, ReadonlySet<string>] | null;
   /**
    * The words that can name this case and no other on its page: the words
-   * of its private parties. A sovereign, a public office or body, and an
-   * unnamed or in-rem party name none (`partyWordsOf`).
+   * of its private parties, common words left out. A sovereign, a public
+   * office or body, and an unnamed or in-rem party name none
+   * (`privateWordsOf`).
    */
   readonly parties: ReadonlySet<string>;
+  /** The same with the common words: enough to tell two parties apart. */
+  readonly privateWords: ReadonlySet<string>;
 };
+
+/**
+ * A fixed list of caption words, in the form `captionTokens` gives them: a
+ * list word is abbreviated as a caption's is, so "national" names the token
+ * "nat".
+ */
+const captionWordList = (words: readonly string[]): ReadonlySet<string> =>
+  new Set(
+    words.flatMap((word) => [word, NAME_ABBREVIATIONS.get(word) ?? word]),
+  );
 
 const captionTokens = (words: readonly string[]): Set<string> =>
   new Set(
@@ -646,7 +662,7 @@ const captionTokens = (words: readonly string[]): Set<string> =>
  * ("Texas", "Chicago", "Internal Revenue") goes with it. Abbreviated forms
  * are those `NAME_ABBREVIATIONS` gives.
  */
-const PUBLIC_SIDE_HEADS = new Set([
+const PUBLIC_SIDE_HEADS = captionWordList([
   // Sovereigns, and places that are parties.
   "america",
   "borough",
@@ -739,7 +755,7 @@ const IN_REM_FIRST_WORDS = new Set([
 /**
  * Agencies a caption names by initials alone. A word of capitals in a caption
  * that also has small letters is read as such initials whatever it is
- * (`partyWordsOf`); this list covers captions printed all in capitals.
+ * (`privateWordsOf`); this list covers captions printed all in capitals.
  */
 const AGENCY_INITIALS = new Set([
   "atf",
@@ -783,7 +799,7 @@ const AGENCY_INITIALS = new Set([
  * States, territories and their name words: a sovereign party is often
  * printed by its name alone ("Texas v. Smith").
  */
-const SOVEREIGN_NAMES = new Set([
+const SOVEREIGN_NAMES = captionWordList([
   "alabama",
   "alaska",
   "arizona",
@@ -853,7 +869,7 @@ const SOVEREIGN_NAMES = new Set([
  * United States Currency"), grand jury and warrant matters, and the words of
  * public institutions a private side can carry ("National Labor Relations").
  */
-const UNNAMED_PARTY_WORDS = new Set([
+const UNNAMED_PARTY_WORDS = captionWordList([
   "affairs",
   "another",
   "approximately",
@@ -955,8 +971,12 @@ const UNNAMED_PARTY_WORDS = new Set([
   "workers",
 ]);
 
+const COMMON_CAPTION_WORDS = captionWordList(
+  COMMON_CAPTION_WORDS_TEXT.trim().split(/\s+/u),
+);
+
 /** Parties so common that a text naming them does not name its case. */
-const GENERIC_PARTIES = new Set([
+const GENERIC_PARTIES = captionWordList([
   "adoption",
   "america",
   "appeal",
@@ -1034,9 +1054,14 @@ const SMALL_LETTER_RE = /\p{Ll}/u;
  *   `INITIALS_RE`) give none wherever they stand;
  * - a word shorter than 3 letters, or of digits, gives none.
  * So "State v. John Doe", "In re Grand Jury Proceedings" and "NLRB v. Local
- * 3" give none, and "Smith v. Warden" gives only "smith".
+ * 3" give none, and "Smith v. Warden" gives only "smith". A common word
+ * (`COMMON_CAPTION_WORDS`) is kept here: "Price" and "Long" are two parties,
+ * though a text holding "price" names neither (`Caption.parties`).
  */
-const partyWordsOf = (name: string, words: readonly string[]): Set<string> => {
+const privateWordsOf = (
+  name: string,
+  words: readonly string[],
+): Set<string> => {
   const initials = SMALL_LETTER_RE.test(name)
     ? new Set(
         Array.from(name.matchAll(INITIALS_RE), ([word]) =>
@@ -1109,15 +1134,19 @@ const captionOf = (name: string | null): Caption | null => {
   if (tokens.size === 0) {
     return null;
   }
-  const parties = partyWordsOf(name, words);
+  const privateWords = privateWordsOf(name, words);
+  const parties = new Set(
+    [...privateWords].filter((word) => !COMMON_CAPTION_WORDS.has(word)),
+  );
   const split = words.findIndex((word) => CAPTION_SIDES.has(word));
   if (split === -1) {
-    return { parties, sides: null, tokens };
+    return { parties, privateWords, sides: null, tokens };
   }
   const first = captionTokens(words.slice(0, split));
   const second = captionTokens(words.slice(split + 1));
   return {
     parties,
+    privateWords,
     sides: first.size > 0 && second.size > 0 ? [first, second] : null,
     tokens,
   };
@@ -1135,6 +1164,20 @@ const sharedCount = (
   }
   return shared;
 };
+
+/**
+ * Both captions name private parties, at least one caption has no two sides,
+ * and neither caption's parties are all among the other's: "In re
+ * Proceedings Against Smith" and "... Against Jones" share every other word.
+ * Two-sided captions are compared side by side (`captionOverlap`), where one
+ * copy often abbreviates a party or lists more of them. A caption naming
+ * none says nothing either way.
+ */
+const partiesDiffer = (left: Caption, right: Caption): boolean =>
+  (left.sides === null || right.sides === null) &&
+  left.privateWords.size > 0 &&
+  right.privateWords.size > 0 &&
+  !oneHoldsTheOther(left.privateWords, right.privateWords);
 
 const smallerSideOverlap = (
   left: ReadonlySet<string>,
@@ -1256,7 +1299,8 @@ type Prepared = {
  * 96-5614"). A comma between two digits is a thousands separator ("No.
  * 18,935"), not a second docket.
  */
-const DOCKET_SEPARATOR_RE = /[;&]|(?<!\p{N}),|,(?!\p{N})|\band\b/u;
+const DOCKET_SEPARATOR_RE =
+  /[;&]|(?<!\p{N}),|,(?!\p{N})|\band\b|(?<=\p{N})\.\s+(?=(?:\p{L}+\.?\s+){1,2}nos?\b)/u;
 
 /** A judge's or division's initials after the number: "99-2496 (GK)". */
 const DOCKET_SUFFIX_RE = /\([^)]*\)/gu;
@@ -1274,6 +1318,9 @@ const FOUR_DIGITS_RE = /^\p{N}{4}$/u;
  * hide real numbers: 1600 to 2099 are live dockets.
  */
 const DOCKET_SITTING_WORDS = new Set([
+  // "A.D. 1997" and "O.T. 1997", read as one word each (`sittingTokens`).
+  "ad",
+  "ot",
   "term",
   "terms",
   "session",
@@ -1351,12 +1398,209 @@ const DOCKET_LABELS = new Set([
  * "1999", "1997" in "1839, 1997") is only `possible`: it can still tell two
  * dockets apart, and it keeps them from being called different, but it
  * never proves them one.
- * Null when the string holds no number at all.
+ * A term alone ("Jan. T., 1921", "A.D. 1997", "October Term, 1997-98") is no
+ * number. Null when the string holds no number at all.
  */
 type DocketNumbers = {
   readonly certain: ReadonlySet<string>;
   /** `certain` and the runs that could be a number or a year. */
   readonly possible: ReadonlySet<string>;
+  /** Each possible number's loose form: what may name the same docket. */
+  readonly printed: readonly DocketForm[];
+  /**
+   * `printed` and every other number the string may stand for: a calendar
+   * number, each docket of a range, a division or copy mark read as digits.
+   */
+  readonly readings: readonly DocketForm[];
+};
+
+/**
+ * One docket number without the marks publishers print or leave out: its
+ * digit runs (`core`), the division before a colon ("1:96-cv-01234"), the
+ * counter after an underscore ("30630_1") and its letters ("Civ.", "cv", a
+ * judge's initials). Two forms may be one docket
+ * when their cores are equal and what both print beside them does not
+ * conflict (`mayBeOneDocket`). That makes a pair a candidate and nothing
+ * more: a miscellaneous and a regular number, or two divisions' numbers, can
+ * be two cases, so only equal numbers as printed (`docketsMatch`) are
+ * evidence of one.
+ */
+type DocketForm = {
+  readonly core: string;
+  readonly division: string | null;
+  readonly counter: string | null;
+  readonly letters: ReadonlySet<string>;
+};
+
+/** Letters publishers print in several ways for one series. */
+const DOCKET_LETTER_FORMS: ReadonlyMap<string, string> = new Map([
+  ["civ", "cv"],
+  ["civil", "cv"],
+  ["consolidated", "consol"],
+  ["crim", "cr"],
+  ["criminal", "cr"],
+  ["original", "orig"],
+]);
+
+/** A division before its colon: "1:96-cv-01234". */
+const DOCKET_DIVISION_RE = /(?<![\p{L}\p{N}])(\p{N}{1,2}):(?=\p{N})/u;
+/** A counter after a number: "30630_1". */
+const DOCKET_COUNTER_RE = /_(\p{N}{1,2})\s*$/u;
+/** A comma between thousands: "18,935". */
+const DOCKET_THOUSANDS_RE = /(?<=\p{N}),(?=\p{N}{3}(?!\p{N}))/gu;
+const DOCKET_RANGE_WORD_RE = /\b(?:to|through|thru)\b/u;
+const DOCKET_RANGE_WORDS = new Set(["to", "through", "thru"]);
+/** The most dockets one printed range is read as; a wider one is no range. */
+const DOCKET_RANGE_MAX = 50;
+/** A year that closes a number after its letters: "529 CD 2016" is also printed "529CD16". */
+const DOCKET_CLOSING_YEAR_RE =
+  /(?<=\p{N}\s*\p{L}+\s*)(?:18|19|20)(?=\p{N}{2}\s*\.?\s*$)/u;
+/** A year that opens a number: "2003-5120" is also printed "03-5120". */
+const DOCKET_YEAR_RUN_RE = /^(?:18|19|20)\p{N}{2}$/u;
+
+const withoutLeadingZeros = (run: string): string =>
+  run.replace(/^0+(?=\p{N})/u, "");
+
+const docketCoreOf = (runs: readonly string[]): string =>
+  runs
+    .map((run, at) =>
+      withoutLeadingZeros(
+        at === 0 && runs.length > 1 && DOCKET_YEAR_RUN_RE.test(run)
+          ? run.slice(2)
+          : run,
+      ),
+    )
+    .join("-");
+
+const docketRunsOf = (text: string): string[] => text.match(/\p{N}+/gu) ?? [];
+
+/** The dockets a range names ("Nos. 76-1214 to 76-1221", "Nos. 45-46"). */
+const docketRangeOf = (entry: string): string[][] => {
+  const split = entry.split(DOCKET_RANGE_WORD_RE).map(docketRunsOf);
+  const [from = [], to = []] = split;
+  const words: readonly string[] = entry.match(/\p{L}+/gu) ?? [];
+  const isPlural = words.includes("nos") || words.includes("numbers");
+  const runs = docketRunsOf(entry);
+  const ends =
+    split.length === 2
+      ? { first: from, last: to.at(-1) }
+      : { first: isPlural ? runs.slice(0, -1) : [], last: runs.at(-1) };
+  const start = ends.first.at(-1);
+  if (start === undefined || ends.last === undefined) {
+    return [];
+  }
+  // "1214-16" is 1214 to 1216; "90-5" is the fifth docket of 1990.
+  const end =
+    start.length > 2 && ends.last.length < start.length
+      ? start.slice(0, -ends.last.length) + ends.last
+      : ends.last;
+  const span = Number(end) - Number(start);
+  if (!(span > 0 && span <= DOCKET_RANGE_MAX)) {
+    return split.length === 2 ? [from, to] : [];
+  }
+  const prefix = ends.first.slice(0, -1);
+  return Array.from({ length: span + 1 }, (_, at) => [
+    ...prefix,
+    String(Number(start) + at),
+  ]);
+};
+
+/** The forms of one entry: as printed first, then what else it may stand for. */
+const docketFormsOf = (entry: string): [DocketForm, ...DocketForm[]] => {
+  const letters = new Set(
+    (entry.match(/\p{L}+/gu) ?? [])
+      .filter(
+        (word) => !DOCKET_LABELS.has(word) && !DOCKET_RANGE_WORDS.has(word),
+      )
+      .map((word) => DOCKET_LETTER_FORMS.get(word) ?? word),
+  );
+  const markOf = (mark: RegExp): string | null => {
+    const digits = mark.exec(entry)?.[1];
+    return digits === undefined ? null : withoutLeadingZeros(digits);
+  };
+  const division = markOf(DOCKET_DIVISION_RE);
+  const counter = markOf(DOCKET_COUNTER_RE);
+  const formOf = (runs: readonly string[]): DocketForm => ({
+    core: docketCoreOf(runs),
+    counter,
+    division,
+    letters,
+  });
+  const bare = entry
+    .replace(DOCKET_DIVISION_RE, " ")
+    .replace(DOCKET_COUNTER_RE, " ");
+  return [
+    formOf(docketRunsOf(bare)),
+    formOf(docketRunsOf(entry)),
+    formOf(docketRunsOf(bare.replaceAll(DOCKET_THOUSANDS_RE, ""))),
+    formOf(docketRunsOf(bare.replace(DOCKET_CLOSING_YEAR_RE, ""))),
+    ...docketRangeOf(bare).map(formOf),
+  ];
+};
+
+const isSubsetOf = (
+  part: ReadonlySet<string>,
+  whole: ReadonlySet<string>,
+): boolean => sharedCount(part, whole) === part.size;
+
+/** One copy's numbers are all among the other's. */
+const oneHoldsTheOther = (
+  left: ReadonlySet<string>,
+  right: ReadonlySet<string>,
+): boolean => isSubsetOf(left, right) || isSubsetOf(right, left);
+
+const mayBeOneDocket = (left: DocketForm, right: DocketForm): boolean => {
+  const agree = (mark: "counter" | "division"): boolean =>
+    left[mark] === null || right[mark] === null || left[mark] === right[mark];
+  return (
+    left.core === right.core &&
+    agree("division") &&
+    agree("counter") &&
+    oneHoldsTheOther(left.letters, right.letters)
+  );
+};
+
+/**
+ * Both copies print a docket number, and on neither side may every number
+ * printed be one the other copy stands for: two dockets. Sharing one number
+ * is not enough: a term or year printed before the number ("1997, No. 45")
+ * reads as a number of its own, and every case of that term shares it.
+ * Blocking, its count of the pairs it keeps apart and the verdict all ask
+ * this one question.
+ */
+const numbersDiffer = (
+  left: DocketNumbers | null,
+  right: DocketNumbers | null,
+): boolean => {
+  const within = (part: DocketNumbers, whole: DocketNumbers): boolean =>
+    part.printed.every((form) =>
+      whole.readings.some((reading) => mayBeOneDocket(form, reading)),
+    );
+  return (
+    left !== null &&
+    right !== null &&
+    !within(left, right) &&
+    !within(right, left)
+  );
+};
+
+/** "A.D." and "O.T." as one word, and "Jan. T." as a month and a term. */
+const sittingTokens = (tokens: readonly string[]): string[] => {
+  const read: string[] = [];
+  for (const token of tokens) {
+    const before = read.at(-1) ?? "";
+    if (
+      (before === "a" && token === "d") ||
+      (before === "o" && token === "t")
+    ) {
+      read[read.length - 1] = `${before}${token}`;
+    } else if (token === "t" && DOCKET_MONTH_WORDS.has(before)) {
+      read.push("term");
+    } else {
+      read.push(token);
+    }
+  }
+  return read;
 };
 
 const DOCKET_ENTRY_ROLE = {
@@ -1371,17 +1615,15 @@ const docketNumbersOf = (docket: string | null): DocketNumbers | null => {
   if (docket === null) {
     return null;
   }
-  const entries = foldSearchMatchText(docket.replaceAll(DASH_RE, "-"))
+  const written = foldSearchMatchText(docket.replaceAll(DASH_RE, "-"))
     .replaceAll(DOCKET_SUFFIX_RE, " ")
-    .split(DOCKET_SEPARATOR_RE)
-    .map((entry) =>
-      Array.from(
-        entry
-          .replaceAll(DOCKET_LEADING_ZEROS_RE, "")
-          .matchAll(/[\p{L}\p{N}]+/gu),
-        ([token]) => token,
-      ),
-    );
+    .split(DOCKET_SEPARATOR_RE);
+  const entries = written.map((entry) =>
+    sittingTokens(
+      entry.replaceAll(DOCKET_LEADING_ZEROS_RE, "").match(/[\p{L}\p{N}]+/gu) ??
+        [],
+    ),
+  );
   const runsOf = (tokens: readonly string[]) =>
     tokens.join(" ").match(/\p{N}+/gu) ?? [];
   const numberedCount = entries.filter(
@@ -1389,14 +1631,30 @@ const docketNumbersOf = (docket: string | null): DocketNumbers | null => {
   ).length;
   const roleOf = (tokens: readonly string[], at: number): DocketEntryRole => {
     const runs = runsOf(tokens);
+    const lastBefore = entries[at - 1]?.at(-1) ?? "";
+    const isLabelled = tokens.some((token) => DOCKET_LABELS.has(token));
+    // "October Term, 1997-98": the term's two years, and no other word.
+    if (
+      !isLabelled &&
+      runs.length === 2 &&
+      FOUR_DIGITS_RE.test(runs[0] ?? "") &&
+      tokens.every(
+        (token) =>
+          runs.includes(token) ||
+          DOCKET_SITTING_WORDS.has(token) ||
+          DOCKET_MONTH_WORDS.has(token),
+      ) &&
+      [lastBefore, ...tokens].some((token) => DOCKET_SITTING_WORDS.has(token))
+    ) {
+      return DOCKET_ENTRY_ROLE.YEAR;
+    }
     if (
       runs.length !== 1 ||
       !FOUR_DIGITS_RE.test(runs[0] ?? "") ||
-      tokens.some((token) => DOCKET_LABELS.has(token))
+      isLabelled
     ) {
       return DOCKET_ENTRY_ROLE.NUMBER;
     }
-    const lastBefore = entries[at - 1]?.at(-1) ?? "";
     const earlier = entries.slice(0, at);
     if (
       tokens.some((token) => DOCKET_SITTING_WORDS.has(token)) ||
@@ -1425,11 +1683,24 @@ const docketNumbersOf = (docket: string | null): DocketNumbers | null => {
   const labelled = entries.filter((tokens) => tokens.includes("docket"));
   const certain = new Set<string>();
   const possible = new Set<string>();
-  for (const tokens of labelled.length > 0 ? labelled : entries) {
+  const printed: DocketForm[] = [];
+  const readings: DocketForm[] = [];
+  for (const [at, tokens] of entries.entries()) {
     if (runsOf(tokens).length === 0) {
       continue;
     }
-    const role = roleOf(tokens, entries.indexOf(tokens));
+    const role = roleOf(tokens, at);
+    const [form, ...others] = docketFormsOf(written[at] ?? "");
+    if (role !== DOCKET_ENTRY_ROLE.YEAR) {
+      readings.push(form, ...others);
+    }
+    // A calendar number beside a labelled docket is only a reading.
+    if (labelled.length > 0 && !labelled.includes(tokens)) {
+      continue;
+    }
+    if (role !== DOCKET_ENTRY_ROLE.YEAR) {
+      printed.push(form);
+    }
     const number = tokens
       .filter((token) => !DOCKET_LABELS.has(token))
       .join("-");
@@ -1448,7 +1719,7 @@ const docketNumbersOf = (docket: string | null): DocketNumbers | null => {
         return panic("Unknown docket entry role");
     }
   }
-  return possible.size === 0 ? null : { certain, possible };
+  return possible.size === 0 ? null : { certain, possible, printed, readings };
 };
 
 const prepare = (input: TwinClusterInput): Prepared => {
@@ -1473,33 +1744,16 @@ const prepare = (input: TwinClusterInput): Prepared => {
   };
 };
 
-const isSubsetOf = (
-  part: ReadonlySet<string>,
-  whole: ReadonlySet<string>,
-): boolean => sharedCount(part, whole) === part.size;
-
-/** One copy's numbers are all among the other's. */
-const oneHoldsTheOther = (
-  left: ReadonlySet<string>,
-  right: ReadonlySet<string>,
-): boolean => isSubsetOf(left, right) || isSubsetOf(right, left);
-
-/**
- * Both copies print a docket number and neither copy's numbers, unsure runs
- * included, are all among the other's: two dockets. Sharing one number is
- * not enough: a term or year printed before the number ("1997, No. 45",
- * "Jan. T., 1921, No. 123") reads as a number of its own, and every case of
- * that term shares it.
- */
+/** See `numbersDiffer`. */
 const docketsDiffer = (left: Prepared, right: Prepared): boolean =>
-  left.dockets !== null &&
-  right.dockets !== null &&
-  !oneHoldsTheOther(left.dockets.possible, right.dockets.possible);
+  numbersDiffer(left.dockets, right.dockets);
 
 /**
  * Positive evidence: both copies print a certain docket number, one copy's
  * certain numbers are all among the other's, and so are its unsure runs. A
- * shared year beside two different numbers is none.
+ * shared year beside two different numbers is none. The numbers are compared
+ * as printed: forms that may be one docket ("Misc. No. 12" and "12") are
+ * candidates, never evidence.
  */
 const docketsMatch = (left: Prepared, right: Prepared): boolean =>
   left.dockets !== null &&
@@ -1507,7 +1761,7 @@ const docketsMatch = (left: Prepared, right: Prepared): boolean =>
   left.dockets.certain.size > 0 &&
   right.dockets.certain.size > 0 &&
   oneHoldsTheOther(left.dockets.certain, right.dockets.certain) &&
-  !docketsDiffer(left, right);
+  oneHoldsTheOther(left.dockets.possible, right.dockets.possible);
 
 const comparePrepared = (
   left: Prepared,
@@ -1546,6 +1800,13 @@ const comparePrepared = (
   }
   if (!(base.nameOverlap >= TWIN_THRESHOLDS.nameOverlap)) {
     return refuse("name-differs");
+  }
+  if (
+    left.caption !== null &&
+    right.caption !== null &&
+    partiesDiffer(left.caption, right.caption)
+  ) {
+    return refuse("party-differs");
   }
   if (base.dateGapDays === null) {
     return refuse("date-absent");
@@ -1738,24 +1999,46 @@ export type TwinBlockingInput = Pick<
 
 /**
  * Clusters of one court and one citation key that may be copies of one
- * decision: those printing one docket number, or, where a cluster of the
- * block prints none, every cluster of the block (`docketNumber` null).
+ * decision: those whose dockets may be one number, or, where a cluster of
+ * the block prints none, every cluster of the block (`docketNumber` null).
  */
 export type TwinCandidateSet = {
   readonly courtFamily: string;
   readonly citationKey: string;
-  /** The number every member prints; null for a whole block. */
+  /**
+   * The digits every member's docket can be read as (`DocketForm`'s core);
+   * null for a whole block.
+   */
   readonly docketNumber: string | null;
   /** At least two, sorted. */
   readonly clusterIds: readonly string[];
 };
 
 /**
- * The candidate sets of a set of clusters. Two clusters are candidates when
- * they share a court and a citation key and their dockets do not differ
- * (`docketsDiffer`): every twin verdict refuses a pair whose dockets differ,
- * so leaving it out loses no twin. A pair whose dockets do not differ shares
- * a number or has a copy printing none, so it lies in one set.
+ * Pairs of one court and one citation whose dockets differ
+ * (`numbersDiffer`): no verdict and no refusal line names them. A pair is
+ * counted once per citation key it shares.
+ */
+export type TwinDocketSplitPairs = {
+  readonly total: number;
+  /** Courts with at least one such pair, in code-unit order. */
+  readonly byCourt: Readonly<Record<string, number>>;
+};
+
+export type TwinCandidates = {
+  readonly sets: readonly TwinCandidateSet[];
+  readonly docketSplitPairs: TwinDocketSplitPairs;
+};
+
+/**
+ * The candidate sets of a set of clusters, and the count of the pairs kept
+ * out. Two clusters are candidates when they share a court and a citation
+ * key and their dockets do not differ (`numbersDiffer`): every twin verdict
+ * refuses a pair whose dockets differ, so leaving it out loses no twin. A
+ * pair whose dockets do not differ shares a number or has a copy printing
+ * none, so it lies in one set; every other pair of the block is counted in
+ * `docketSplitPairs`, inside a set or not. The count is the block's, so it
+ * is read over every cluster at once, never summed over components.
  *
  * The number is what tells the orders of an order list apart: the U.S.,
  * S. Ct. and L. Ed. pages of one list each hold dozens of orders, never the
@@ -1767,142 +2050,160 @@ export type TwinCandidateSet = {
  * are linked: over the clusters of any union of whole sets (a component)
  * this gives the same sets as over the edition.
  */
-export const twinCandidateSets = (
+export const twinCandidatesOf = (
   clusters: Iterable<TwinBlockingInput>,
-): TwinCandidateSet[] => {
+): TwinCandidates => {
   const sets: TwinCandidateSet[] = [];
+  const byCourt = new Map<string, number>();
   for (const { courtFamily, citationKey, members } of twinBlocksOf(clusters)) {
     if (members.length < 2) {
       continue;
     }
-    if (members.some(({ numbers }) => numbers === null)) {
-      sets.push({
-        citationKey,
-        clusterIds: members
-          .map(({ clusterId }) => clusterId)
-          .toSorted(compareClusterIds),
-        courtFamily,
-        docketNumber: null,
-      });
-      continue;
+    const { linked, splitPairs } = splitBlock(members);
+    for (const { docketNumber, clusterIds } of linked) {
+      sets.push({ citationKey, clusterIds, courtFamily, docketNumber });
     }
-    const byNumber = new Map<string, string[]>();
-    for (const { clusterId, numbers } of members) {
-      for (const number of numbers ?? []) {
-        const ids = byNumber.get(number) ?? [];
-        ids.push(clusterId);
-        byNumber.set(number, ids);
-      }
-    }
-    for (const [docketNumber, clusterIds] of byNumber) {
-      if (clusterIds.length > 1) {
-        sets.push({
-          citationKey,
-          clusterIds: clusterIds.toSorted(compareClusterIds),
-          courtFamily,
-          docketNumber,
-        });
-      }
-    }
-  }
-  return sets.toSorted(
-    (left, right) =>
-      compareCodeUnit(left.courtFamily, right.courtFamily) ||
-      compareCodeUnit(left.citationKey, right.citationKey) ||
-      compareCodeUnit(left.docketNumber ?? "", right.docketNumber ?? ""),
-  );
-};
-
-/** Pairs of one court and citation that the candidate sets keep apart. */
-export type TwinDocketSplitPairs = {
-  readonly total: number;
-  /** Courts with at least one such pair, in code-unit order. */
-  readonly byCourt: Readonly<Record<string, number>>;
-};
-
-/**
- * The docket-split pairs of a set of clusters: pairs sharing a court and a
- * citation key that share no candidate set (`twinCandidateSets`), because
- * both copies print docket numbers and no number is common to them. A pair
- * is counted once per citation key it shares. A block holding a cluster that
- * prints no number is one set and splits no pair; a pair inside a set whose
- * numbers still differ under the subset rule is not counted here.
- *
- * Counted from sizes alone, with no object per pair: members printing the
- * same numbers form a class, two classes are together when their numbers
- * meet, and the split pairs of a block are C(n, 2) less the pairs inside a
- * class and between classes that are together. With one number per member
- * this is the sum of `a * b` over every two numbers of the block.
- */
-export const twinDocketSplitPairs = (
-  clusters: Iterable<TwinBlockingInput>,
-): TwinDocketSplitPairs => {
-  const byCourt = new Map<string, number>();
-  for (const { courtFamily, members } of twinBlocksOf(clusters)) {
-    if (members.length < 2 || members.some(({ numbers }) => numbers === null)) {
-      continue;
-    }
-    const classes = new Map<
-      string,
-      { numbers: ReadonlySet<string>; size: number }
-    >();
-    for (const { numbers } of members) {
-      const all = numbers ?? new Set<string>();
-      const signature = [...all].toSorted(compareCodeUnit).join("\u0000");
-      const entry = classes.get(signature) ?? { numbers: all, size: 0 };
-      entry.size += 1;
-      classes.set(signature, entry);
-    }
-    const list = [...classes.values()];
-    let together = 0;
-    for (const [at, { numbers, size }] of list.entries()) {
-      together += (size * (size - 1)) / 2;
-      for (const other of list.slice(at + 1)) {
-        if ([...numbers].some((number) => other.numbers.has(number))) {
-          together += size * other.size;
-        }
-      }
-    }
-    const split = (members.length * (members.length - 1)) / 2 - together;
-    if (split > 0) {
-      byCourt.set(courtFamily, (byCourt.get(courtFamily) ?? 0) + split);
+    if (splitPairs > 0) {
+      byCourt.set(courtFamily, (byCourt.get(courtFamily) ?? 0) + splitPairs);
     }
   }
   const courts = [...byCourt.keys()].toSorted(compareCodeUnit);
   return {
-    byCourt: Object.fromEntries(
-      courts.map((court) => [court, byCourt.get(court) ?? 0]),
+    docketSplitPairs: {
+      byCourt: Object.fromEntries(
+        courts.map((court) => [court, byCourt.get(court) ?? 0]),
+      ),
+      total: courts.reduce((sum, court) => sum + (byCourt.get(court) ?? 0), 0),
+    },
+    sets: sets.toSorted(
+      (left, right) =>
+        compareCodeUnit(left.courtFamily, right.courtFamily) ||
+        compareCodeUnit(left.citationKey, right.citationKey) ||
+        compareCodeUnit(left.docketNumber ?? "", right.docketNumber ?? "") ||
+        compareClusterIds(left.clusterIds[0] ?? "", right.clusterIds[0] ?? ""),
     ),
-    total: courts.reduce((sum, court) => sum + (byCourt.get(court) ?? 0), 0),
   };
 };
 
-/** The blocks of one court and one citation key, with each member's numbers. */
+/** The sets alone (`twinCandidatesOf`). */
+export const twinCandidateSets = (
+  clusters: Iterable<TwinBlockingInput>,
+): readonly TwinCandidateSet[] => twinCandidatesOf(clusters).sets;
+
+type BlockMember = {
+  readonly clusterId: string;
+  readonly docketNumber: string | null;
+};
+/** The members of one block that print one docket string. */
+type DocketClass = {
+  readonly numbers: DocketNumbers | null;
+  readonly clusterIds: string[];
+};
+
+/**
+ * One block's candidate sets, and the count of its other pairs. Members
+ * printing one docket string form a class, so every pair is judged once per
+ * two classes and no pair is ever held. Each two classes are either linked,
+ * and their pairs lie in a set, or their dockets differ (`numbersDiffer`)
+ * and all their pairs are counted: there is no third way out of a block.
+ */
+const splitBlock = (
+  members: readonly BlockMember[],
+): {
+  linked: { docketNumber: string | null; clusterIds: string[] }[];
+  splitPairs: number;
+} => {
+  const classes = Map.groupBy(members, ({ docketNumber }) => docketNumber)
+    .entries()
+    .map(([docketNumber, printing]): DocketClass => ({
+      clusterIds: printing.map(({ clusterId }) => clusterId),
+      numbers: docketNumbersOf(docketNumber),
+    }))
+    .toArray();
+  let splitPairs = 0;
+  // Per class, the later classes its dockets may be one with.
+  const partners = classes.map((one, at) => {
+    const linked = new Set<DocketClass>();
+    for (const other of classes.slice(at + 1)) {
+      if (numbersDiffer(one.numbers, other.numbers)) {
+        splitPairs += one.clusterIds.length * other.clusterIds.length;
+      } else {
+        linked.add(other);
+      }
+    }
+    return linked;
+  });
+  const idsOf = (group: readonly DocketClass[]): string[] =>
+    group.flatMap(({ clusterIds }) => clusterIds).toSorted(compareClusterIds);
+  // A copy printing no number may be one with any other: the block is one set.
+  if (classes.some(({ numbers }) => numbers === null)) {
+    return {
+      linked: [{ clusterIds: idsOf(classes), docketNumber: null }],
+      splitPairs,
+    };
+  }
+  const byCore = new Map<string, number[]>();
+  for (const [at, { numbers }] of classes.entries()) {
+    for (const core of new Set(numbers?.readings.map((form) => form.core))) {
+      byCore.set(core, [...(byCore.get(core) ?? []), at]);
+    }
+  }
+  const linked = new Map<
+    string,
+    { docketNumber: string; clusterIds: string[] }
+  >();
+  for (const core of [...byCore.keys()].toSorted(compareCodeUnit)) {
+    const waiting = new Set(byCore.get(core));
+    for (const start of waiting) {
+      // Classes of one core joined by links: "CR 12" and "CV 12" share a set
+      // only where a third copy prints "12".
+      waiting.delete(start);
+      const group = [start];
+      for (const at of group) {
+        for (const other of waiting) {
+          const [first, second] = at < other ? [at, other] : [other, at];
+          const partner = classes[second];
+          if (partner !== undefined && partners[first]?.has(partner)) {
+            waiting.delete(other);
+            group.push(other);
+          }
+        }
+      }
+      const clusterIds = idsOf(
+        group.flatMap((at) => classes.slice(at, at + 1)),
+      );
+      // One set per membership, however many numbers its clusters share.
+      const key = clusterIds.join(" ");
+      if (clusterIds.length > 1 && !linked.has(key)) {
+        linked.set(key, { clusterIds, docketNumber: core });
+      }
+    }
+  }
+  return { linked: [...linked.values()], splitPairs };
+};
+
+/** The clusters of each court and citation key. */
 const twinBlocksOf = (
   clusters: Iterable<TwinBlockingInput>,
 ): Iterable<{
   courtFamily: string;
   citationKey: string;
-  members: { clusterId: string; numbers: ReadonlySet<string> | null }[];
+  members: BlockMember[];
 }> => {
   const blocks = new Map<
     string,
-    {
-      courtFamily: string;
-      citationKey: string;
-      members: { clusterId: string; numbers: ReadonlySet<string> | null }[];
-    }
+    { courtFamily: string; citationKey: string; members: BlockMember[] }
   >();
   for (const cluster of clusters) {
-    const numbers = docketNumbersOf(cluster.docketNumber)?.possible ?? null;
+    const { clusterId, courtFamily, docketNumber } = cluster;
     for (const citationKey of new Set(cluster.citationKeys)) {
-      const key = `${cluster.courtFamily}\u0000${citationKey}`;
+      const key = `${courtFamily}\u0000${citationKey}`;
       const block = blocks.get(key) ?? {
         citationKey,
-        courtFamily: cluster.courtFamily,
+        courtFamily,
         members: [],
       };
-      block.members.push({ clusterId: cluster.clusterId, numbers });
+      block.members.push({ clusterId, docketNumber });
       blocks.set(key, block);
     }
   }
@@ -1932,13 +2233,19 @@ const scopedShingles = (source: TwinShinglesOf): TwinShinglesOf => {
  * group is accepted only when every pair in it is a
  * twin, so A~B and B~C never merge an unrelated A and C. The result depends
  * only on the set of clusters, never on their order.
+ *
+ * One call never yields, so `checkpoint` runs before each cluster is read
+ * and before each is compared with the rest of its set or group: a caller
+ * that must stop (a memory limit) throws from it.
  */
 export const detectCourtListenerTwins = (
   clusters: readonly TwinClusterInput[],
   source: TwinShinglesOf,
+  checkpoint: () => void = () => undefined,
 ): TwinDetection => {
   const byId = new Map<string, Prepared>();
   for (const cluster of clusters) {
+    checkpoint();
     if (byId.has(cluster.clusterId)) {
       panic(
         `Cluster ${cluster.clusterId} appears twice; pass each cluster once`,
@@ -1965,6 +2272,7 @@ export const detectCourtListenerTwins = (
     }
     const shinglesOf = scopedShingles(source);
     for (let leftIndex = 0; leftIndex < members.length; leftIndex++) {
+      checkpoint();
       for (
         let rightIndex = leftIndex + 1;
         rightIndex < members.length;
@@ -1978,7 +2286,8 @@ export const detectCourtListenerTwins = (
         const left = preparedOf(leftId);
         const right = preparedOf(rightId);
         // Two numbers shared by a set can still name two dockets
-        // ("Nos. 1, 2" and "Nos. 1, 3"): not a candidate pair.
+        // ("Nos. 1, 2" and "Nos. 1, 3"): not a candidate pair, and counted
+        // where the sets are built (`TwinCandidates.docketSplitPairs`).
         if (verdicts.has(key) || docketsDiffer(left, right)) {
           continue;
         }
@@ -2027,6 +2336,7 @@ export const detectCourtListenerTwins = (
     const pairs: TwinPair[] = [];
     const shinglesOf = scopedShingles(source);
     for (let leftIndex = 0; leftIndex < ids.length; leftIndex++) {
+      checkpoint();
       for (
         let rightIndex = leftIndex + 1;
         rightIndex < ids.length;
