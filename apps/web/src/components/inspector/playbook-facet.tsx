@@ -195,6 +195,7 @@ import {
 } from "@/components/chat-editor-source";
 import type { ComposerSource } from "@/components/chat-editor-source";
 import { DocumentIcon } from "@/components/document-icon";
+import { captureDocxEditor } from "@/components/docx/capture-docx-editor";
 import { reportCounterpartyNote } from "@/components/inspector/counterparty-note.logic";
 import type { CounterpartyNoteOutcome } from "@/components/inspector/counterparty-note.logic";
 import { DOCUMENT_PANE } from "@/components/inspector/document-pane";
@@ -650,16 +651,27 @@ export const PlaybookFacet = ({
     blockId: string,
     note: string,
   ): Promise<boolean> => {
-    const editor = registration?.editorRef.current;
-    if (registration === undefined || !editor) {
+    if (!registration?.editorRef.current) {
       return reportNote({ type: "failed" }, blockId);
     }
+    const getEditor = captureDocxEditor(registration.editorRef);
     const application = await Result.tryPromise(async () => {
       if (!registration.editable) {
         const editMode = await registration.requestEditMode();
         if (editMode.type === "blocked") {
           return { type: "blocked", reason: editMode.reason } as const;
         }
+      }
+      const active =
+        useActiveDocxStore.getState().byKey[
+          activeDocxKey(entityId, fileFieldId)
+        ];
+      const editor = getEditor();
+      if (
+        !editor ||
+        active?.registration.editorRef !== registration.editorRef
+      ) {
+        return { type: "failed" } as const;
       }
       const snapshot = editor.createAIEditSnapshot();
       if (!snapshot) {
