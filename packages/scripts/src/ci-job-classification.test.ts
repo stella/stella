@@ -303,10 +303,20 @@ test("the quick checks invoke classification after a successful install", () => 
   );
   expect(policy.at(checkout)?.with?.["persist-credentials"]).toBe(false);
   expect(policy.at(checkout)?.with?.["fetch-depth"]).toBe(0);
-  // The tooling checkout holds exactly what the classification reads.
+  // The tooling checkout holds exactly what the classification reads, and the
+  // scripts that fetch the comparison blobs it reads.
   expect(
-    String(policy.at(checkout)?.with?.["sparse-checkout"]).trim().split("\n"),
-  ).toEqual([...CLASSIFICATION_INPUT_PATHS]);
+    String(policy.at(checkout)?.with?.["sparse-checkout"])
+      .trim()
+      .split("\n")
+      .toSorted(),
+  ).toEqual(
+    [
+      ...CLASSIFICATION_INPUT_PATHS,
+      "scripts/prefetch-comparison-objects.sh",
+      "scripts/retry.sh",
+    ].toSorted(),
+  );
   for (const index of [checkout, check]) {
     const step = policy.at(index);
     expect(step?.if).toBe(
