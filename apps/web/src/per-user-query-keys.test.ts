@@ -691,6 +691,7 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     files: ["lib/account/queries.ts"],
     keys: () => [pendingDeletionTasksOptions(USER).queryKey],
   },
+  "me/role/get.ts": { kind: "no-web-caller", calls: [] },
   "memories/get.ts": {
     kind: "keyed",
     calls: ["fetchMemoryById"],

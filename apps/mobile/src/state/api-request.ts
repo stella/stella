@@ -8,6 +8,7 @@ import type { TokenError } from "@/connection/errors";
 import { fetchWithTimeout } from "@/connection/http";
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource, StoredSession } from "@/connection/session";
+import { reportConnectivity } from "@/state/connectivity";
 
 export class ApiRequestError extends TaggedError("ApiRequestError")<{
   message: string;
@@ -197,8 +198,10 @@ const requestJson = async <TSchema extends v.GenericSchema>(
       new ApiRequestError({ message: `The request to ${url} failed`, cause }),
   });
   if (Result.isError(answered)) {
+    reportConnectivity(false);
     return Result.err(answered.error);
   }
+  reportConnectivity(true);
   const { status, json, insufficientScope, detail, code, refusal } =
     answered.value;
   if (json === undefined) {

@@ -3,6 +3,8 @@ import type { Href } from "expo-router";
 import { Platform } from "react-native";
 import { useTranslations } from "use-intl";
 
+import { Button } from "@stll/ui/button";
+
 import { ActiveChatRunsProvider } from "@/components/active-chat-runs";
 import { stopActiveTurn } from "@/components/active-turn-stop";
 import { ChangesProvider } from "@/components/changes";
@@ -15,10 +17,11 @@ import { KeptDictationsProvider } from "@/components/kept-dictations";
 import { KeyboardDictationHost } from "@/components/keyboard-dictation-host";
 import { MattersViewProvider, useMattersView } from "@/components/matters-view";
 import { useNewChat } from "@/components/new-chat";
+import { OfflinePill } from "@/components/offline-pill";
 import { PushRegistration } from "@/components/push-registration";
 import { QuickActionsHost } from "@/components/quick-actions-host";
 import { QuickDictationSync } from "@/components/quick-dictation-sync";
-import { RoleProvider, useCan } from "@/components/role";
+import { RoleProvider, useCan, useCurrentUser } from "@/components/role";
 import { RunBanners } from "@/components/run-banner";
 import { SelectionProvider, useSelection } from "@/components/selection";
 import {
@@ -28,6 +31,8 @@ import {
 } from "@/components/tasks-view";
 import { TimerActivitySync } from "@/components/timer-activity-sync";
 import { barGlyph } from "@/components/ui/bar-glyph";
+import { UndoToastProvider } from "@/components/undo-toast";
+import { UserAvatar } from "@/components/user-avatar";
 import { useSession } from "@/connection/session-provider";
 import { KeyCommands } from "@/native/key-commands";
 import type { KeyCommand } from "@/native/key-commands";
@@ -50,14 +55,17 @@ export const ProtectedScreens = () => {
                 <SelectionProvider>
                   <ActiveChatRunsProvider>
                     <KeptDictationsProvider>
-                      <TimerActivitySync />
-                      <QuickDictationSync />
-                      <QuickActionsHost />
-                      <PushRegistration />
-                      <KeyboardDictationHost />
-                      <Screens />
-                      <RunBanners />
-                      <DeviceLockGate />
+                      <UndoToastProvider>
+                        <TimerActivitySync />
+                        <QuickDictationSync />
+                        <QuickActionsHost />
+                        <PushRegistration />
+                        <KeyboardDictationHost />
+                        <Screens />
+                        <RunBanners />
+                        <OfflinePill />
+                        <DeviceLockGate />
+                      </UndoToastProvider>
                     </KeptDictationsProvider>
                   </ActiveChatRunsProvider>
                 </SelectionProvider>
@@ -92,6 +100,7 @@ const Screens = () => {
   const matters = useTranslations("matters");
   const signedIn = state.status === "signed-in";
   const router = useRouter();
+  const currentUser = useCurrentUser();
   const { searchBar, setQuery, setSearching, tab } = useHeaderSearch();
   const { groupBy, setGroupBy } = useMattersView();
   const tasksFilterMenu = useTasksFilterMenu(useTasksView());
@@ -119,6 +128,19 @@ const Screens = () => {
             <Stack.Screen
               name="(tabs)"
               options={{
+                headerLeft: () => (
+                  <Button
+                    accessibilityLabel={tabs("settings")}
+                    className="border-0 p-0"
+                    hitSlop={8}
+                    onPress={() => {
+                      router.push("/settings");
+                    }}
+                    variant="plain"
+                  >
+                    <UserAvatar size={30} user={currentUser} />
+                  </Button>
+                ),
                 headerShadowVisible: false,
                 headerShown: true,
                 headerTintColor: colors.text,
@@ -149,19 +171,10 @@ const Screens = () => {
                 title: "",
               }}
             >
-              <Stack.Toolbar placement="left">
-                <Stack.Toolbar.Button
-                  onPress={() => {
-                    router.push("/settings");
-                  }}
-                >
-                  {barGlyph("circle-user-round")}
-                  <Stack.Toolbar.Label>{tabs("settings")}</Stack.Toolbar.Label>
-                </Stack.Toolbar.Button>
-              </Stack.Toolbar>
-              <Stack.Toolbar placement="right">
+              <Stack.Toolbar key={`right-${tab}`} placement="right">
                 {tab === "more" ? (
                   <Stack.Toolbar.Button
+                    key="more-search"
                     onPress={() => {
                       router.push("/search");
                     }}
@@ -173,14 +186,20 @@ const Screens = () => {
                   </Stack.Toolbar.Button>
                 ) : null}
                 {tabAction === undefined ? null : (
-                  <Stack.Toolbar.Button onPress={tabAction.onPress}>
+                  <Stack.Toolbar.Button
+                    key={`add-${tab}`}
+                    onPress={tabAction.onPress}
+                  >
                     {barGlyph("plus")}
                     <Stack.Toolbar.Label>{tabAction.label}</Stack.Toolbar.Label>
                   </Stack.Toolbar.Button>
                 )}
                 {tab === "tasks" ? tasksFilterMenu : null}
                 {tab === "matters" ? (
-                  <Stack.Toolbar.Menu title={matters("groupBy")}>
+                  <Stack.Toolbar.Menu
+                    key="matters-group"
+                    title={matters("groupBy")}
+                  >
                     {barGlyph("sliders-horizontal")}
                     <Stack.Toolbar.MenuAction
                       isOn={groupBy === "client"}

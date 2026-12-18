@@ -946,6 +946,9 @@
   "more": {
     "timers": "Timer"
   },
+  "network": {
+    "offline": "Offline · Änderungen werden bei Verbindung synchronisiert"
+  },
   "palette": {
     "noResults": "Nichts passt zu „{query}“",
     "placeholder": "Akten und Chats suchen oder einen Befehl ausführen"
@@ -1186,6 +1189,7 @@
     "loadMoreFailed": "Weitere Aufgaben konnten nicht geladen werden.",
     "loadOneFailed": "Diese Aufgabe konnte nicht geladen werden.",
     "markDone": "Als erledigt markieren",
+    "markedDone": "Aufgabe erledigt",
     "matterTitle": "Akte",
     "mattersFailed": "Ihre Akten konnten nicht geladen werden.",
     "membersFailed": "Die Mitglieder der Akte konnten nicht geladen werden.",
@@ -1205,6 +1209,7 @@
     "priorityTitle": "Priorität",
     "readOnly": "Diese Aufgabe stammt aus einem verbundenen Kalender und kann hier nicht geändert werden.",
     "reopen": "Wieder öffnen",
+    "reopened": "Aufgabe wieder geöffnet",
     "retry": "Erneut versuchen",
     "saveFailed": "Die Änderung konnte nicht gespeichert werden. Versuchen Sie es erneut.",
     "show": {
@@ -1241,6 +1246,10 @@
     "startTimer": "Timer starten",
     "title": "Timer",
     "unavailable": "Die Zeiterfassung ist für Ihre Organisation nicht aktiviert."
+  },
+  "updates": {
+    "ready": "Ein Update ist bereit",
+    "restart": "Neu starten"
   },
   "writes": {
     "consentNeeded": "Damit die App Änderungen vornehmen kann, braucht stella Ihre Erlaubnis. Melden Sie sich erneut an, um sie zu erteilen.",

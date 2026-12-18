@@ -946,6 +946,9 @@
   "more": {
     "timers": "Timer"
   },
+  "network": {
+    "offline": "Offline · le modifiche si sincronizzeranno online"
+  },
   "palette": {
     "noResults": "Nessuna corrispondenza per «{query}»",
     "placeholder": "Cerca pratiche e chat, o esegui un comando"
@@ -1186,6 +1189,7 @@
     "loadMoreFailed": "Non è stato possibile caricare altre attività.",
     "loadOneFailed": "Non è stato possibile caricare questa attività.",
     "markDone": "Segna come completata",
+    "markedDone": "Attività completata",
     "matterTitle": "Pratica",
     "mattersFailed": "Non è stato possibile caricare le tue pratiche.",
     "membersFailed": "Non è stato possibile caricare i membri della pratica.",
@@ -1205,6 +1209,7 @@
     "priorityTitle": "Priorità",
     "readOnly": "Questa attività proviene da un calendario connesso e non può essere modificata qui.",
     "reopen": "Riapri",
+    "reopened": "Attività riaperta",
     "retry": "Riprova",
     "saveFailed": "Non è stato possibile salvare la modifica. Riprova.",
     "show": {
@@ -1241,6 +1246,10 @@
     "startTimer": "Avvia un timer",
     "title": "Timer",
     "unavailable": "Il rilevamento dei tempi non è attivo per la tua organizzazione."
+  },
+  "updates": {
+    "ready": "Un aggiornamento è pronto",
+    "restart": "Riavvia"
   },
   "writes": {
     "consentNeeded": "Per apportare modifiche dall’app, stella ha bisogno del tuo permesso. Accedi di nuovo per concederlo.",

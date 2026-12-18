@@ -946,6 +946,9 @@
   "more": {
     "timers": "Časovače"
   },
+  "network": {
+    "offline": "Offline · změny se synchronizují po připojení"
+  },
   "palette": {
     "noResults": "Nic neodpovídá „{query}“",
     "placeholder": "Hledejte spisy a konverzace, nebo spusťte příkaz"
@@ -1186,6 +1189,7 @@
     "loadMoreFailed": "Další úkoly se nepodařilo načíst.",
     "loadOneFailed": "Úkol se nepodařilo načíst.",
     "markDone": "Označit jako hotové",
+    "markedDone": "Úkol dokončen",
     "matterTitle": "Spis",
     "mattersFailed": "Vaše spisy se nepodařilo načíst.",
     "membersFailed": "Členy spisu se nepodařilo načíst.",
@@ -1205,6 +1209,7 @@
     "priorityTitle": "Priorita",
     "readOnly": "Tento úkol pochází z propojeného kalendáře a zde jej nelze měnit.",
     "reopen": "Znovu otevřít",
+    "reopened": "Úkol znovu otevřen",
     "retry": "Zkusit znovu",
     "saveFailed": "Změnu se nepodařilo uložit. Zkuste to znovu.",
     "show": {
@@ -1241,6 +1246,10 @@
     "startTimer": "Spustit časovač",
     "title": "Časovače",
     "unavailable": "Vaše organizace nemá zapnuté vykazování času."
+  },
+  "updates": {
+    "ready": "Aktualizace je připravena",
+    "restart": "Restartovat"
   },
   "writes": {
     "consentNeeded": "Aby aplikace mohla provádět změny, potřebuje stella vaše svolení. Přihlaste se znovu a udělte ho.",

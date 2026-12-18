@@ -124,32 +124,34 @@ const DevicePrivacySwitches = ({
   }
 
   return (
-    <View className="gap-2">
-      {biometricsAvailable ? (
-        <View className="border-border bg-card flex-row items-center gap-3 rounded-xl border p-4">
+    <View className="gap-1.5">
+      <View className="border-border/60 bg-card overflow-hidden rounded-2xl border">
+        {biometricsAvailable ? (
+          <View className="border-border/60 min-h-14 flex-row items-center gap-3 border-b px-4 py-3">
+            <View className="flex-1 gap-0.5">
+              <Text variant="rowTitle">{t("appLock")}</Text>
+              <Text variant="caption">{t("appLockHint")}</Text>
+            </View>
+            <Switch
+              accessibilityLabel={t("appLock")}
+              checked={prefs.appLock}
+              disabled={disabled}
+              onCheckedChange={onAppLock}
+            />
+          </View>
+        ) : null}
+        <View className="min-h-14 flex-row items-center gap-3 px-4 py-3">
           <View className="flex-1 gap-0.5">
-            <Text>{t("appLock")}</Text>
-            <Text variant="caption">{t("appLockHint")}</Text>
+            <Text variant="rowTitle">{t("privacyBlur")}</Text>
+            <Text variant="caption">{t("privacyBlurHint")}</Text>
           </View>
           <Switch
-            accessibilityLabel={t("appLock")}
-            checked={prefs.appLock}
-            disabled={disabled}
-            onCheckedChange={onAppLock}
+            accessibilityLabel={t("privacyBlur")}
+            checked={effectivePrivacyBlur(prefs)}
+            disabled={disabled || prefs.appLock}
+            onCheckedChange={onPrivacyBlur}
           />
         </View>
-      ) : null}
-      <View className="border-border bg-card flex-row items-center gap-3 rounded-xl border p-4">
-        <View className="flex-1 gap-0.5">
-          <Text>{t("privacyBlur")}</Text>
-          <Text variant="caption">{t("privacyBlurHint")}</Text>
-        </View>
-        <Switch
-          accessibilityLabel={t("privacyBlur")}
-          checked={effectivePrivacyBlur(prefs)}
-          disabled={disabled || prefs.appLock}
-          onCheckedChange={onPrivacyBlur}
-        />
       </View>
     </View>
   );

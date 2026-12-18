@@ -946,6 +946,9 @@
   "more": {
     "timers": "Stopery"
   },
+  "network": {
+    "offline": "Offline · zmiany zsynchronizują się po połączeniu"
+  },
   "palette": {
     "noResults": "Nic nie pasuje do „{query}”",
     "placeholder": "Szukaj spraw i rozmów lub uruchom polecenie"
@@ -1186,6 +1189,7 @@
     "loadMoreFailed": "Nie udało się wczytać kolejnych zadań.",
     "loadOneFailed": "Nie udało się wczytać tego zadania.",
     "markDone": "Oznacz jako wykonane",
+    "markedDone": "Zadanie ukończone",
     "matterTitle": "Sprawa",
     "mattersFailed": "Nie udało się wczytać Twoich spraw.",
     "membersFailed": "Nie udało się wczytać członków sprawy.",
@@ -1205,6 +1209,7 @@
     "priorityTitle": "Priorytet",
     "readOnly": "To zadanie pochodzi z połączonego kalendarza i nie można go tu zmienić.",
     "reopen": "Otwórz ponownie",
+    "reopened": "Zadanie otwarte ponownie",
     "retry": "Spróbuj ponownie",
     "saveFailed": "Nie udało się zapisać zmiany. Spróbuj ponownie.",
     "show": {
@@ -1241,6 +1246,10 @@
     "startTimer": "Uruchom licznik",
     "title": "Liczniki czasu",
     "unavailable": "Rejestrowanie czasu nie jest włączone w Twojej organizacji."
+  },
+  "updates": {
+    "ready": "Aktualizacja jest gotowa",
+    "restart": "Uruchom ponownie"
   },
   "writes": {
     "consentNeeded": "Aby wprowadzać zmiany z aplikacji, stella potrzebuje Twojej zgody. Zaloguj się ponownie, aby jej udzielić.",
