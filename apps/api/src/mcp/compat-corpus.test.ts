@@ -1127,8 +1127,11 @@ describe("compat search reaching the public corpus", () => {
     );
   });
 
-  /** Every country answers a full quota, so no tier is ever thin. */
-  const answerFullQuotas = () => {
+  /**
+   * Every country answers a full quota, so no tier is ever thin. A country
+   * whose full page is its last answers with no cursor.
+   */
+  const answerFullQuotas = (nextCursor: string | null = "more") => {
     searchDecisionsHandlerMock.mockImplementation(
       async ({ body }: { body: unknown }) =>
         await Promise.resolve({
@@ -1137,7 +1140,7 @@ describe("compat search reaching the public corpus", () => {
             { length: asTestRaw<{ limit: number }>(body).limit },
             () => decisionHit,
           ),
-          nextCursor: "more",
+          nextCursor,
         }),
     );
     searchLegislationHandlerMock.mockImplementation(
@@ -1148,7 +1151,7 @@ describe("compat search reaching the public corpus", () => {
             { length: asTestRaw<{ limit: number }>(input).limit },
             () => statuteHit,
           ),
-          nextCursor: "more",
+          nextCursor,
         }),
     );
   };
@@ -1256,25 +1259,7 @@ describe("compat search reaching the public corpus", () => {
 
   test("a first tier that ends on a full page still offers the rest a page", async () => {
     await withCorpus(async () => {
-      answerFullQuotas();
-      const ended = { nextCursor: null };
-      const decisions = searchDecisionsHandlerMock.getMockImplementation();
-      const statutes = searchLegislationHandlerMock.getMockImplementation();
-      if (decisions === undefined || statutes === undefined) {
-        throw new Error("the full-quota corpus has no implementation");
-      }
-      searchDecisionsHandlerMock.mockImplementation(
-        async (options: unknown) => ({
-          ...(await decisions(options)),
-          ...ended,
-        }),
-      );
-      searchLegislationHandlerMock.mockImplementation(
-        async (input: unknown) => ({
-          ...(await statutes(input)),
-          ...ended,
-        }),
-      );
+      answerFullQuotas(null);
       const payload = await run({
         context: createContext({ practiceJurisdictions: czechPractice }),
         mode: "law",
