@@ -201,7 +201,7 @@ const beginPendingSend = (controller: ChatEditorController) => {
   const result = Promise.withResolvers<ChatSendOutcome>();
   let pending: Promise<void> | undefined;
   act(() => {
-    pending = controller.submit(() => result.promise);
+    pending = controller.submit(async () => await result.promise);
   });
   expect(controller.editor?.isEmpty).toBe(true);
   return { result, finished: pending ?? panic("Send did not start") };
