@@ -538,9 +538,9 @@ type PersistQueuedSuggestionsOptions = {
  * server ids so a later accept / reject / revert writes the audit trail.
  *
  * Fire-and-forget and non-blocking: the in-memory review flow works
- * without this. On any failure it swallows (telemetry only) and leaves
- * the suggestions client-only with `persisted` false, so no resolve/
- * revert call ever fires for them — the graceful-degradation guarantee.
+ * without this. Only acknowledged server ids can be resolved or reverted.
+ * A lost acknowledgement triggers a bounded replay and a warning if
+ * the outcome remains unknown.
  * Client ids are echoed as `ref`; `reconcileServerIds` maps them back.
  */
 const persistQueuedSuggestions = async ({
@@ -568,6 +568,12 @@ const persistQueuedSuggestions = async ({
         notifyUserError(
           result.error,
           getTranslator()("docxReview.pendingLimitReached"),
+        );
+        return;
+      case CREATE_DOCX_SUGGESTIONS_ERROR.uncertain:
+        notifyUserProblem(
+          "reported",
+          getTranslator()("docxReview.persistFailed"),
         );
         return;
       case CREATE_DOCX_SUGGESTIONS_ERROR.failed:
