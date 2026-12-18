@@ -270,6 +270,7 @@ import {
   resolveReconciliationItem,
   resolveReconciliationItems,
   retireReconciliationItem,
+  retireReconciliationItems,
   selectDueReconciliationItems,
 } from "@/api/lib/legal-search/reconciliation-store";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -3281,31 +3282,64 @@ const walkSlice = async (
   summary.unidentifiable = listing.unidentifiable;
   summary.duplicate = listing.duplicate;
 
-  const items = identifyListedItems(keyed, slice);
+  const listedItems = identifyListedItems(keyed, slice);
+  // A record the source rule keeps out of the corpus is retired on every
+  // walk, never owed: the retry unit builds an owed row from its stored
+  // payload, which no longer says the record is excluded.
+  const excluded = listedItems.flatMap(({ identity, identityKey, payload }) =>
+    identity.type === "excluded"
+      ? [{ slice, identityKey, payload, errorTag: identity.reason }]
+      : [],
+  );
+  const items = listedItems.filter(
+    ({ identity }) => identity.type !== "excluded",
+  );
   summary.keyable = items.length;
-  await lease.beforeDatabaseMark();
-  const refresh = await refreshTrackedReconciliationItems(lease.fencedDb, {
-    revisionOf: reconciliation.revisionOf,
-    revisionCompatibility: reconciliation.revisionCompatibility,
-    sourceId,
-    leaseToken: lease.leaseToken,
-    items,
-    now: now(),
-    listingObservedAt,
-  });
-  turn.progress();
-  if (refresh.outcome === "superseded") {
-    summary.deferred = items.length;
+  const superseded = async () => {
+    summary.deferred = listedItems.length;
     if (walk !== undefined) {
       await discardReconciliationWalk(lease.fencedDb, {
         walkId: walk.id,
         reason: "observation-superseded",
       });
     }
-    return Result.ok({ type: "worked", summary });
+    return Result.ok({ type: "worked" as const, summary });
+  };
+  await lease.beforeDatabaseMark();
+  // Excluded records too, so a changed revision is the one retired below.
+  const refresh = await refreshTrackedReconciliationItems(lease.fencedDb, {
+    revisionOf: reconciliation.revisionOf,
+    revisionCompatibility: reconciliation.revisionCompatibility,
+    sourceId,
+    leaseToken: lease.leaseToken,
+    items: listedItems,
+    now: now(),
+    listingObservedAt,
+  });
+  turn.progress();
+  if (refresh.outcome === "superseded") {
+    return await superseded();
   }
   if (refresh.outcome === "revision-conflict") {
     return Result.err(refresh.error);
+  }
+  if (excluded.length > 0) {
+    await lease.beforeDatabaseMark();
+    const retired = await retireReconciliationItems(lease.fencedDb, {
+      revisionOf: reconciliation.revisionOf,
+      revisionCompatibility: reconciliation.revisionCompatibility,
+      sourceId,
+      leaseToken: lease.leaseToken,
+      items: excluded,
+      now: now(),
+      listingObservedAt,
+    });
+    turn.progress();
+    if (retired.outcome === "superseded") {
+      return await superseded();
+    }
+    summary.terminal += excluded.length - retired.superseded.length;
+    summary.deferred += retired.superseded.length;
   }
   const tracked = refresh.trackedIdentityKeys;
   const held =
@@ -3354,7 +3388,9 @@ const walkSlice = async (
     publisherScope,
     adapterKey,
     lease,
-    listedIdentityKeys: items.map(({ identityKey }) => identityKey),
+    // Excluded records stay listed: their retired rows account for them, and
+    // a prune of the unlisted must keep those rows.
+    listedIdentityKeys: listedItems.map(({ identityKey }) => identityKey),
     now,
     reason,
     scopedDb,

@@ -23,6 +23,7 @@ import { DECISION_SUPPLEMENT_KIND } from "@stll/case-law-ingestion-core/decision
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   EMPTY_AST,
+  LISTING_EXCLUSION_REASON,
   listingIdentityKey,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type {
@@ -4312,6 +4313,78 @@ test("a listing-only row is not held where the source requires detail", async ()
   });
   // The stub row was hunted again; the row carrying detail was left alone.
   expect(builds).toHaveLength(1);
+});
+
+test("a listed record the source excludes is retired with its reason and never built", async () => {
+  const sourceId = await seedSource();
+  await seedWalkableSlice(sourceId);
+  const [excludedItem, keptItem] = LISTING_ITEMS;
+  const excludedId =
+    excludedItem.odkaz.split("/").at(-1) ?? panic("Fixture needs an id");
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    listSlicePage: async (options): Promise<ReconciliationSlicePage> => {
+      listed.push(options);
+      return await Promise.resolve({
+        items: [
+          {
+            identity: {
+              type: "excluded",
+              sourceDocumentId: excludedId,
+              reason: LISTING_EXCLUSION_REASON.NON_COURT_LISTING,
+            },
+            payload: excludedItem,
+          },
+          {
+            identity: {
+              type: "document",
+              sourceDocumentId: keptItem.odkaz.split("/").at(-1) ?? "",
+            },
+            payload: keptItem,
+          },
+        ],
+        totalPages: 1,
+      });
+    },
+  };
+
+  // The walk retires the excluded record and owes the kept one; the next
+  // unit builds what is owed.
+  expect(await runUnit(sourceId, reconciliation)).toMatchObject({
+    type: "worked",
+    summary: { unit: "slice", keyable: 1, scheduled: 1, terminal: 1 },
+  });
+  expect(await runUnit(sourceId, reconciliation)).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries" },
+  });
+
+  expect(builds).toEqual([keptItem]);
+  const excludedKey =
+    listingIdentityKey({
+      type: "excluded",
+      sourceDocumentId: excludedId,
+      reason: LISTING_EXCLUSION_REASON.NON_COURT_LISTING,
+    }) ?? panic("An excluded record keys on its publisher id");
+  expect(
+    await db
+      .select({
+        status: caseLawReconciliationItems.status,
+        lastError: caseLawReconciliationItems.lastError,
+      })
+      .from(caseLawReconciliationItems)
+      .where(
+        and(
+          eq(caseLawReconciliationItems.sourceId, sourceId),
+          eq(caseLawReconciliationItems.identityKey, excludedKey),
+        ),
+      ),
+  ).toEqual([
+    {
+      status: RECONCILIATION_ITEM_STATUS.TERMINAL,
+      lastError: LISTING_EXCLUSION_REASON.NON_COURT_LISTING,
+    },
+  ]);
 });
 
 test("without the declaration both rows count as held, whatever they carry", async () => {
