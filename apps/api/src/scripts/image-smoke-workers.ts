@@ -33,8 +33,8 @@ import { createOcrSearchablePdf } from "@/api/lib/ocr-searchable-pdf";
 import { openRecordingReader } from "@/api/lib/recording-transcription/recording-reader";
 import { toneWav } from "@/api/lib/recording-transcription/tone-wav.test-helper";
 import {
+  resolveRuntimeWorkerPath,
   RUNTIME_WORKER_FILES,
-  runtimeWorkerDir,
   type RuntimeWorkerKey,
 } from "@/api/lib/runtime-worker-path";
 import { STANDALONE_ATTACHMENT_MODE } from "@/api/lib/search/extraction-worker-attachments";
@@ -48,10 +48,6 @@ export const IMAGE_SMOKE_SAMPLES = {
   dataBox: "/tmp/image-smoke.zfo",
   workbook: "/tmp/image-smoke.xlsx",
 } as const;
-
-const workerDir = () =>
-  runtimeWorkerDir() ??
-  panic("STELLA_WORKER_DIR must be set for the image smoke");
 
 const toArrayBuffer = (bytes: Uint8Array): ArrayBuffer => bytes.slice().buffer;
 
@@ -76,7 +72,11 @@ const checkExtractionWorker = async () => {
     },
   ]) {
     const result = await spawnWorker({
-      workerPath: path.join(workerDir(), RUNTIME_WORKER_FILES.extraction),
+      workerPath: resolveRuntimeWorkerPath({
+        outputFile: RUNTIME_WORKER_FILES.extraction,
+        sourceDir: import.meta.dir,
+        sourceFile: "../lib/search/extraction-worker.ts",
+      }),
       args,
       stdin,
       timeoutMs: 30_000,
@@ -111,7 +111,11 @@ const checkLocalOcrWorker = async () => {
     [
       "bun",
       "run",
-      path.join(workerDir(), RUNTIME_WORKER_FILES.ocrLocal),
+      resolveRuntimeWorkerPath({
+        outputFile: RUNTIME_WORKER_FILES.ocrLocal,
+        sourceDir: import.meta.dir,
+        sourceFile: "../lib/ocr-local/ocr-local-worker.ts",
+      }),
       modelDir,
     ],
     {
