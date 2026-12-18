@@ -1726,6 +1726,8 @@ export const lockLeasedDispatchSource = async (
 };
 
 type AggregateEntityBatchOptions = {
+  /** Recheck a filtered selection under the same lock as the snapshot. */
+  eligibility?: SQL | undefined;
   tx: Transaction;
   ids: readonly AggregateIdentities["entity"][];
   mode: RowLockMode;
@@ -1804,6 +1806,7 @@ const withWorkspaceRowBatch = async <
 
 /** Bounded entity snapshots keep one ordered acquisition for a repair batch. */
 export const withAggregateEntityBatch = async ({
+  eligibility,
   tx,
   ids,
   mode,
@@ -1827,11 +1830,14 @@ export const withAggregateEntityBatch = async ({
         })
         .from(entities)
         .where(
-          or(
-            ...ordered.map((id) =>
-              and(
-                eq(entities.id, id.id),
-                eq(entities.workspaceId, id.workspaceId),
+          and(
+            eligibility,
+            or(
+              ...ordered.map((id) =>
+                and(
+                  eq(entities.id, id.id),
+                  eq(entities.workspaceId, id.workspaceId),
+                ),
               ),
             ),
           ),

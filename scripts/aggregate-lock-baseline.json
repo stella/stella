@@ -1005,12 +1005,6 @@
     "reason": "builder-for in apps/api/src/handlers/fields/column-flag/update.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
-    "file": "apps/api/src/handlers/fields/column-flag/update.ts",
-    "fingerprint": "c5a27f4d26cc77f65c3b57158847b2b621637837024fe76d1a7ffcb82823e90a",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/fields/column-flag/update.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
     "file": "apps/api/src/handlers/hosted-usage-webhook/dispatch.ts",
     "fingerprint": "314c5a3686fc06ef95fe3673ae2e80117eed8dfb6303bf6f28726ee77d73bd81",
     "count": 1,
