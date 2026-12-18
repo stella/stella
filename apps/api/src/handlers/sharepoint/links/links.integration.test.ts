@@ -380,16 +380,13 @@ describe("reading a document's link", () => {
     });
   });
 
-  test("a document without a link is refused with a way to link it", async () => {
+  test("a document without a link has an explicit empty link", async () => {
     const entityId = await seedDocument();
     await testDb
       .delete(sharepointFileLinks)
       .where(eq(sharepointFileLinks.entityId, entityId));
 
-    expect(refusalOf(await getLink(entityId))).toMatchObject({
-      status: 404,
-      body: { code: SHAREPOINT_REFUSAL_CODE.notLinked },
-    });
+    expect(await getLink(entityId)).toEqual({ link: null });
   });
 });
 
@@ -601,15 +598,13 @@ describe("who reaches a document's link", () => {
     const answers = await changeEveryWay((body) =>
       callFromMatterA2(entityId, body),
     );
-    answers.push(
-      await getSharepointLink.handler(
-        createTestHandlerContext<
-          Parameters<typeof getSharepointLink.handler>[0]
-        >(callFromMatterA2(entityId)),
+    const read = await getSharepointLink.handler(
+      createTestHandlerContext<Parameters<typeof getSharepointLink.handler>[0]>(
+        callFromMatterA2(entityId),
       ),
     );
 
-    expect(answers.map(refusalOf)).toMatchObject([
+    expect([...answers, read].map(refusalOf)).toMatchObject([
       { status: 404 },
       { status: 404 },
       { status: 404 },
@@ -702,7 +697,7 @@ describe("unlinking a document", () => {
     expect(await storedLink(entityId)).toBeUndefined();
     expect(await documentVersionCount(fixture, entityId)).toBe(1);
     expect(operations()).toEqual(["sharepoint_link_removed"]);
-    expect(refusalOf(await getLink(entityId))).toMatchObject({ status: 404 });
+    expect(await getLink(entityId)).toEqual({ link: null });
   });
 
   test("a document unlinked already is answered as having no link", async () => {

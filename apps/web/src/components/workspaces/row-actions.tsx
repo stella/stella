@@ -122,6 +122,8 @@ import type {
   DesktopActionStatus,
   DesktopSetupStep,
 } from "@/features/desktop/desktop-action-gate.logic";
+import { SharepointSaveMenuItem } from "@/features/sharepoint/sharepoint-menu-item";
+import { SharepointSaveDialog } from "@/features/sharepoint/sync/sharepoint-save-dialog";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -375,6 +377,47 @@ const offerWhen = (
   condition: boolean,
 ): boolean => sections.has(section) && condition;
 
+const useSharepointRowActions = ({
+  entity,
+  workspaceId,
+  sections,
+  file,
+  isBulk,
+}: Pick<RowActionsProps, "entity" | "workspaceId"> & {
+  sections: RowMenuSections;
+  file: ReturnType<typeof getFirstFile>;
+  isBulk: boolean;
+}) => {
+  const [open, setOpen] = useState(false);
+  if (
+    !sections.has("file-operations") ||
+    isBulk ||
+    entity.kind !== "document" ||
+    entity.readOnly ||
+    !file
+  ) {
+    return { menuItem: null, dialog: null };
+  }
+  const target = { entityId: entity.entityId, workspaceId };
+  return {
+    menuItem: (
+      <SharepointSaveMenuItem
+        {...target}
+        currentFileName={file.fileName}
+        onSelect={() => setOpen(true)}
+      />
+    ),
+    dialog: open && (
+      <SharepointSaveDialog
+        {...target}
+        fileName={file.fileName}
+        onOpenChange={setOpen}
+        open
+      />
+    ),
+  };
+};
+
 export const RowActions = ({
   selectionActions,
   duplicatePresentation = "menu-only",
@@ -433,6 +476,13 @@ export const RowActions = ({
     rowFilePropertyId: file?.propertyId ?? null,
   });
   const sections = getRowMenuSections(menuSubject);
+  const sharepoint = useSharepointRowActions({
+    entity,
+    workspaceId,
+    sections,
+    file,
+    isBulk,
+  });
   const rowActionContext = ROW_MENU_ACTION_CONTEXT[menuSubject];
   const translationTarget = getTranslationTarget({
     cellMetadataTarget,
@@ -1188,6 +1238,7 @@ export const RowActions = ({
           onUploadVersion={handleUploadVersionSelect}
           uploadVersionPending={uploadVersion.isPending}
         />
+        {sharepoint.menuItem}
         <RowOcrMenuActions
           canRunOcr={offerWhen(sections, "run-ocr", canRunOcr)}
           isPending={isOcrPending}
@@ -1315,6 +1366,7 @@ export const RowActions = ({
           />,
         )}
       </MenuPopup>
+      {sharepoint.dialog}
       <CopyToMatterDialog
         entities={copyToMatterEntities}
         onOpenChange={handleCopyToMatterOpenChange}
