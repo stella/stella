@@ -6,10 +6,7 @@ import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { SafeOutboundFetchError } from "@/api/lib/safe-outbound-fetch";
 import type { SafeOutboundFetchResponse } from "@/api/lib/safe-outbound-fetch";
-import {
-  createNativeUrlFetcher,
-  NATIVE_READER_ACCEPT,
-} from "@/api/lib/web-search/native-reader";
+import { createNativeUrlFetcher } from "@/api/lib/web-search/native-reader";
 import type { PdfTextOutcome } from "@/api/lib/web-search/native-reader";
 
 type FetchBytes = typeof safeOutboundFetchBytes;
@@ -105,7 +102,8 @@ describe("native page reader", () => {
     expect(result.status === "ok" ? result.content : "").not.toContain("Start");
     expect(exchange.requests).toHaveLength(1);
     expect(exchange.requests.at(0)?.headers).toMatchObject({
-      Accept: NATIVE_READER_ACCEPT,
+      Accept:
+        "text/markdown, text/plain;q=0.9, text/html;q=0.8, application/pdf;q=0.7",
     });
     expect(exchange.requests.at(0)?.redirect).toBe("manual");
   });

@@ -13,6 +13,12 @@ import {
   zstdDecompressSync,
 } from "node:zlib";
 
+import {
+  MARKDOWN_MIME_TYPE,
+  OCTET_STREAM_MIME_TYPE,
+  PDF_MIME_TYPE,
+  PLAIN_TEXT_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 import { decodeDeclared } from "@stll/mojibake/declared-charset";
 
 import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
@@ -48,19 +54,18 @@ const REQUEST_TIMEOUT_MS = 15_000;
 const PDF_TEXT_TIMEOUT_MS = 15_000;
 const PDF_WORKER_RSS_BYTES = 512 * 1024 * 1024;
 
-export const NATIVE_READER_ACCEPT =
-  "text/markdown, text/plain;q=0.9, text/html;q=0.8, application/pdf;q=0.7";
-
 const MEDIA_TYPE = {
-  markdown: "text/markdown",
-  plain: "text/plain",
+  markdown: MARKDOWN_MIME_TYPE,
+  plain: PLAIN_TEXT_MIME_TYPE,
   html: "text/html",
   xhtml: "application/xhtml+xml",
-  pdf: "application/pdf",
-  octetStream: "application/octet-stream",
+  pdf: PDF_MIME_TYPE,
+  octetStream: OCTET_STREAM_MIME_TYPE,
 } as const;
 
-const PDF_MAGIC = "%PDF-";
+const NATIVE_READER_ACCEPT = `${MEDIA_TYPE.markdown}, ${MEDIA_TYPE.plain};q=0.9, ${MEDIA_TYPE.html};q=0.8, ${MEDIA_TYPE.pdf};q=0.7`;
+
+const PDF_MAGIC = new TextEncoder().encode("%PDF-");
 
 const HINT = {
   blocked:
@@ -216,8 +221,7 @@ const decodeText = ({ bytes, contentType }: ReadContext): string =>
   decodeDeclared(bytes, { contentType: contentType.header }).text;
 
 const startsWithPdfMagic = (bytes: Uint8Array): boolean =>
-  new TextDecoder("latin1").decode(bytes.subarray(0, PDF_MAGIC.length)) ===
-  PDF_MAGIC;
+  PDF_MAGIC.every((byte, index) => bytes[index] === byte);
 
 const bounded = (
   text: string,
