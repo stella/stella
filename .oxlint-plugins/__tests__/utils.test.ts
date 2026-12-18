@@ -2,9 +2,13 @@ import { describe, expect, test } from "bun:test";
 
 import {
   canonicalModuleId,
+  getCalleeName,
+  getPropertyName,
+  isMemberAccess,
   isTestFile,
   memberPropertyName,
   moduleMatches,
+  staticStringValue,
 } from "../utils.ts";
 
 const IMPORTER = "apps/api/src/lib/entities/query-entities.ts";
@@ -110,5 +114,48 @@ describe("memberPropertyName", () => {
     expect(
       memberPropertyName(member({ type: "Identifier", name: "key" }, true)),
     ).toBeNull();
+  });
+});
+
+describe("wrapper-aware AST helpers", () => {
+  const range: [number, number] = [0, 0];
+  const ident = (name: string) => ({ type: "Identifier", name, range });
+  const lit = (value: string) => ({ type: "Literal", value, range });
+  const wrap = (type: string, expression: object) => ({
+    type,
+    expression,
+    range,
+  });
+
+  test("staticStringValue and getPropertyName unwrap transparent wrappers and templates", () => {
+    const asConst = wrap("TSAsExpression", lit("jsonb"));
+    const template = {
+      type: "TemplateLiteral",
+      range,
+      expressions: [],
+      quasis: [
+        {
+          type: "TemplateElement",
+          range,
+          value: { cooked: "items", raw: "items" },
+        },
+      ],
+    };
+    expect(staticStringValue(asConst)).toBe("jsonb");
+    expect(getPropertyName(asConst)).toBe("jsonb");
+    expect(getPropertyName(template)).toBe("items");
+  });
+
+  test("isMemberAccess and getCalleeName unwrap chains, assertions, and static computed keys", () => {
+    const member = {
+      type: "MemberExpression",
+      range,
+      computed: true,
+      object: wrap("TSNonNullExpression", ident("Result")),
+      property: lit("tryPromise"),
+    };
+    const chained = wrap("ChainExpression", member);
+    expect(isMemberAccess(chained, "Result", "tryPromise")).toBe(true);
+    expect(getCalleeName(chained)).toBe("Result.tryPromise");
   });
 });
