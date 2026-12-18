@@ -134,6 +134,12 @@ const KeyboardSetupScreen = () => {
         <HapticsSetting haptics={status.haptics} onChange={refresh} />
       )}
       {status === null ? null : (
+        <ModeSetting mode={status.mode} onChange={refresh} />
+      )}
+      {status === null ? null : (
+        <HapticsSetting haptics={status.haptics} onChange={refresh} />
+      )}
+      {status === null ? null : (
         <LayoutSetting layout={status.layout} onChange={refresh} />
       )}
       {isAndroid || status === null ? null : (
