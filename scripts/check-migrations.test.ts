@@ -152,7 +152,7 @@ test("the coverage script lints a migration that is not committed yet", () => {
   mkdirSync(bin, { recursive: true });
   writeFileSync(
     path.join(bin, "bun"),
-    '#!/usr/bin/env bash\necho "$*" >> "$CALLS"\n',
+    `#!/usr/bin/env bash\ncase "$1" in\n  */git-path-list.ts) exec "${process.execPath}" "$@" ;;\nesac\necho "$*" >> "$CALLS"\n`,
   );
   chmodSync(path.join(bin, "bun"), 0o755);
   const result = Bun.spawnSync(
