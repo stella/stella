@@ -91,6 +91,10 @@
               "cache_control": null
             },
             {
+              "name": "read_template",
+              "cache_control": null
+            },
+            {
               "name": "fill_template",
               "cache_control": null
             },
@@ -339,6 +343,10 @@
             },
             {
               "name": "describe_template",
+              "cache_control": null
+            },
+            {
+              "name": "read_template",
               "cache_control": null
             },
             {
