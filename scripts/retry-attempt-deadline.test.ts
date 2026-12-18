@@ -20,6 +20,8 @@ const retry = (command: string[], env: Record<string, string> = {}) =>
       ...process.env,
       GIT_CONFIG_GLOBAL: "/dev/null",
       GIT_TERMINAL_PROMPT: "0",
+      // The runner of this test may itself be a retried command.
+      RETRY_NESTING: "0",
       RETRY_DELAYS_SECONDS: "0",
       RETRY_ATTEMPT_TIMEOUT_SECONDS: "1",
       ...env,
@@ -173,6 +175,7 @@ describe("retry.sh attempt deadline", () => {
         stderr: "pipe",
         env: {
           ...process.env,
+          RETRY_NESTING: "0",
           RETRY_ATTEMPTS: "1",
           RETRY_ATTEMPT_TIMEOUT_SECONDS: "30",
         },
@@ -214,6 +217,19 @@ describe("retry.sh attempt deadline", () => {
       expect(isRunning(pid)).toBe(false);
     },
     TEST_TIMEOUT_MS,
+  );
+
+  test.each(["3", "10", "x"])(
+    "refuses a deadline at nesting %s, which it could not clean up",
+    async (nesting) => {
+      const file = path.join(scratch(), "ran");
+      const result = await finish(
+        retry(["touch", file], { RETRY_NESTING: nesting }),
+      );
+      expect(result.exitCode).toBe(2);
+      expect(result.stderr).toContain("remove an outer retry.sh");
+      expect(existsSync(file)).toBe(false);
+    },
   );
 
   test("rejects a deadline that is not a positive integer", async () => {

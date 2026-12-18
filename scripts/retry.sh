@@ -29,14 +29,10 @@ attempt_timeout="${RETRY_ATTEMPT_TIMEOUT_SECONDS:-}"
 STOP_GRACE_SECONDS=5
 # The same on a signal to this script. A bounded command in a nested retry.sh
 # has a process group this one cannot see, so each level waits less than the one
-# around it and has stopped its own command before it is killed itself.
+# around it and has stopped its own command before it is killed itself. The
+# innermost level kills at once, so a deeper one could not stop its command.
 nesting="${RETRY_NESTING:-0}"
-[[ "$nesting" =~ ^[0-9]$ ]] || nesting=0
-case "$nesting" in
-  0) signal_grace=4 ;;
-  1) signal_grace=1 ;;
-  *) signal_grace=-1 ;;
-esac
+signal_graces=(4 1 -1)
 TIMED_OUT_STATUS=124
 
 if [[ $# -eq 0 ]]; then
@@ -71,6 +67,11 @@ fi
 
 if [[ -n "$attempt_timeout" && ! "$attempt_timeout" =~ ^[1-9][0-9]*$ ]]; then
   echo "RETRY_ATTEMPT_TIMEOUT_SECONDS must be a positive integer" >&2
+  exit 2
+fi
+
+if [[ -n "$attempt_timeout" && ! "$nesting" =~ ^[0-2]$ ]]; then
+  echo "retry.sh: attempt deadlines nest at most ${#signal_graces[@]} deep; remove an outer retry.sh or its RETRY_ATTEMPT_TIMEOUT_SECONDS" >&2
   exit 2
 fi
 
@@ -130,7 +131,7 @@ forward_signal() {
   trap '' TERM INT HUP
   # A signal can arrive after the fork and before the assignment.
   for group in ${attempt_group:-$(jobs -p)}; do
-    stop_group "$group" "$signal_grace"
+    stop_group "$group" "${signal_graces[nesting]}"
   done
   exit "$1"
 }

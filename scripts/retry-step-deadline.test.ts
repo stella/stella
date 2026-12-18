@@ -129,6 +129,8 @@ const PREFETCH_COMMAND = new RegExp(
   String.raw`${BASH}"?[^\s"]*prefetch-comparison-objects\.sh`,
   "u",
 );
+// Assignments right before a command; a separator between them ends the run.
+const INLINE_PREFIX = /(?:[A-Za-z_]\w*=(?:"[^"]*"|[^\s"';&|]*)\s+)*$/u;
 const INLINE_SETTING = /(?:^|\s)(RETRY_[A-Z_]+)=("[^"]*"|\S*)(?=\s)/gu;
 const EXPORTED_SETTING = /^\s*export\s+(RETRY_[A-Z_]+)=("[^"]*"|\S+)\s*$/gmu;
 const REPO_SCRIPT = /(?:^|\/)((?:scripts|\.github\/actions)\/[\w./-]+\.sh)$/u;
@@ -167,12 +169,26 @@ const shellInvocations = ({
   source,
   callers,
 }: ShellText): Invocation[] => {
-  const env = { ...inherited, ...settings(text, EXPORTED_SETTING) };
+  const exported: { indent: number; env: Env }[] = [];
   const lines = text
     .replaceAll(/\\\r?\n\s*/gu, " ")
     .split("\n")
     .filter((line) => !/^\s*#/u.test(line));
   return lines.flatMap((line) => {
+    const indent = line.search(/\S/u);
+    if (indent === -1) {
+      return [];
+    }
+    // An export covers the lines after it, until the block it is in ends.
+    while ((exported.at(-1)?.indent ?? 0) > indent) {
+      exported.pop();
+    }
+    exported.push({ indent, env: settings(line, EXPORTED_SETTING) });
+    const env: Env = Object.assign(
+      {},
+      inherited,
+      ...exported.map((scope) => scope.env),
+    );
     const retried = [...line.matchAll(RETRY_COMMAND)];
     const found: Invocation[] = retried.map((match, index) => ({
       command: line.slice(
@@ -181,7 +197,10 @@ const shellInvocations = ({
       ),
       env: {
         ...env,
-        ...settings(line.slice(0, match.index), INLINE_SETTING),
+        ...settings(
+          INLINE_PREFIX.exec(line.slice(0, match.index))?.at(0) ?? "",
+          INLINE_SETTING,
+        ),
       },
       source,
     }));
@@ -475,6 +494,34 @@ test("each retried command keeps its own settings", () => {
   });
   expect(action.length).toBeGreaterThan(1);
   expect(action.map(({ env }) => attemptDeadline(env))).not.toContain(7);
+});
+
+test.each([
+  {
+    name: "an inline setting stays with its own command",
+    run: `RETRY_ATTEMPT_TIMEOUT_SECONDS=20 ${PREFETCH} && ${PREFETCH}`,
+    expected: [20, undefined],
+  },
+  {
+    name: "a setting before a separator is not the command's",
+    run: `RETRY_ATTEMPT_TIMEOUT_SECONDS=20; ${PREFETCH}`,
+    expected: [undefined],
+  },
+  {
+    name: "an export covers only the lines after it",
+    run: `${PREFETCH}\nexport RETRY_ATTEMPT_TIMEOUT_SECONDS=20\n${PREFETCH}`,
+    expected: [undefined, 20],
+  },
+  {
+    name: "an export in a block ends with the block",
+    run: `if x; then\n  export RETRY_ATTEMPT_TIMEOUT_SECONDS=20\n  ${PREFETCH}\nelse\n  ${PREFETCH}\nfi\n${PREFETCH}`,
+    expected: [20, undefined, undefined],
+  },
+])("$name", ({ run, expected }) => {
+  const deadlines = stepInvocations(example(run, 60)).map(({ env }) =>
+    attemptDeadline(env),
+  );
+  expect(deadlines).toEqual(expected);
 });
 
 test("a matrix deadline is checked on every leg, and other expressions fail", () => {
