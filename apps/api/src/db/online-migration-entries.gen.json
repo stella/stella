@@ -340,6 +340,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-mcp-connection-write-policy-constraint",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-notification-task-assigned-constraints",
     "lifecycle": "finalized",
     "type": "constraints"
@@ -3259,6 +3264,11 @@
   },
   {
     "id": "repairs-matter-visibility-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-mcp-connection-write-policy-constraint-validation",
     "lifecycle": "pending",
     "type": "repairs"
   },

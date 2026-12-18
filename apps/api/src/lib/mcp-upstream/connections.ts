@@ -305,6 +305,50 @@ type LoadMcpConnectionOutcome =
 type CreateMcpClientOutcome =
   { status: "connected"; client: MCPClient } | { status: "unavailable" };
 
+const persistMcpConnectionToolCacheRow = async ({
+  cachedTools,
+  connectionId,
+  organizationId,
+  safeDb,
+  server,
+  userId,
+}: {
+  cachedTools: CachedMcpToolDefinition[];
+  connectionId: SafeId<"mcpUserConnection">;
+  organizationId?: SafeId<"organization"> | undefined;
+  safeDb: SafeDb;
+  server?:
+    { instructions: string | null; version: string | null } | null | undefined;
+  userId?: SafeId<"user"> | undefined;
+}) =>
+  await safeDb((tx) => {
+    const predicate =
+      organizationId !== undefined && userId !== undefined
+        ? and(
+            eq(mcpUserConnections.id, connectionId),
+            eq(mcpUserConnections.organizationId, organizationId),
+            eq(mcpUserConnections.userId, userId),
+          )
+        : eq(mcpUserConnections.id, connectionId);
+    // audit: skip — derived MCP tool-cache metadata, not a user-facing state change
+    return tx
+      .update(mcpUserConnections)
+      .set({
+        cachedTools,
+        cachedToolsRefreshedAt: new Date(),
+        ...(server === undefined
+          ? {}
+          : {
+              // Server-reported metadata, captured with this user's
+              // credentials and kept on their own connection row.
+              serverVersion: server?.version ?? null,
+              instructions: server?.instructions ?? null,
+            }),
+        updatedAt: new Date(),
+      })
+      .where(predicate);
+  });
+
 export const persistCachedMcpToolsForConnection = async ({
   cachedTools,
   organizationId,
@@ -318,22 +362,12 @@ export const persistCachedMcpToolsForConnection = async ({
   userConnectionId: SafeId<"mcpUserConnection">;
   userId: SafeId<"user">;
 }): Promise<void> => {
-  await safeDb(async (tx) => {
-    // audit: skip - derived MCP tool-cache metadata refreshed during discovery
-    await tx
-      .update(mcpUserConnections)
-      .set({
-        cachedTools,
-        cachedToolsRefreshedAt: new Date(),
-        updatedAt: new Date(),
-      })
-      .where(
-        and(
-          eq(mcpUserConnections.id, userConnectionId),
-          eq(mcpUserConnections.organizationId, organizationId),
-          eq(mcpUserConnections.userId, userId),
-        ),
-      );
+  await persistMcpConnectionToolCacheRow({
+    cachedTools,
+    connectionId: userConnectionId,
+    organizationId,
+    safeDb,
+    userId,
   });
 };
 
@@ -889,21 +923,12 @@ export const refreshCachedMcpToolsForConnection = async ({
       safeDb,
       userId,
     });
-    const updated = await safeDb((tx) =>
-      // audit: skip — derived MCP tool-cache metadata, not a user-facing state change
-      tx
-        .update(mcpUserConnections)
-        .set({
-          cachedTools,
-          cachedToolsRefreshedAt: new Date(),
-          // Server-reported metadata, captured with this user's
-          // credentials and kept on their own connection row.
-          serverVersion: server?.version ?? null,
-          instructions: server?.instructions ?? null,
-          updatedAt: new Date(),
-        })
-        .where(eq(mcpUserConnections.id, connectionId)),
-    );
+    const updated = await persistMcpConnectionToolCacheRow({
+      cachedTools,
+      connectionId,
+      safeDb,
+      server,
+    });
     if (Result.isError(updated)) {
       observeFailure(updated.error, { sink: TOOL_CACHE_REFRESH_FAILED });
     }

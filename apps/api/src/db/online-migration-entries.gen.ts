@@ -66,6 +66,7 @@ export { default as constraints_local_run_approval_ceiling_constraints } from ".
 export { default as constraints_local_run_network_policy_constraints } from "./online-migration-entries/constraints-local-run-network-policy-constraints";
 export { default as constraints_matter_time_expense_retention_constraints } from "./online-migration-entries/constraints-matter-time-expense-retention-constraints";
 export { default as constraints_matter_visibility_constraint } from "./online-migration-entries/constraints-matter-visibility-constraint";
+export { default as constraints_mcp_connection_write_policy_constraint } from "./online-migration-entries/constraints-mcp-connection-write-policy-constraint";
 export { default as constraints_notification_task_assigned_constraints } from "./online-migration-entries/constraints-notification-task-assigned-constraints";
 export { default as constraints_organization_access_state_constraints } from "./online-migration-entries/constraints-organization-access-state-constraints";
 export { default as constraints_organization_ai_instructions_constraints } from "./online-migration-entries/constraints-organization-ai-instructions-constraints";
@@ -343,6 +344,7 @@ export { default as repairs_local_run_approval_ceiling_constraint_validations } 
 export { default as repairs_local_run_network_policy_constraint_validations } from "./online-migration-entries/repairs-local-run-network-policy-constraint-validations";
 export { default as repairs_matter_time_expense_retention_validations } from "./online-migration-entries/repairs-matter-time-expense-retention-validations";
 export { default as repairs_matter_visibility_constraint_validation } from "./online-migration-entries/repairs-matter-visibility-constraint-validation";
+export { default as repairs_mcp_connection_write_policy_constraint_validation } from "./online-migration-entries/repairs-mcp-connection-write-policy-constraint-validation";
 export { default as repairs_notification_task_assigned_constraint_validations } from "./online-migration-entries/repairs-notification-task-assigned-constraint-validations";
 export { default as repairs_number_allocation_owner_backfill } from "./online-migration-entries/repairs-number-allocation-owner-backfill";
 export { default as repairs_oauth_granting_session_backfill } from "./online-migration-entries/repairs-oauth-granting-session-backfill";

@@ -71,6 +71,7 @@ export const canGrantExternalMcpTool = ({
 
 type HasAutomaticApprovalOptions = {
   alwaysApprovedTools: ReadonlySet<ToolApprovalGrant>;
+  canAllowInConversation: boolean;
   canAlwaysAllow: boolean;
   conversationApprovedTools: ReadonlySet<ToolApprovalGrant>;
   name: ApprovalToolName;
@@ -78,15 +79,16 @@ type HasAutomaticApprovalOptions = {
 
 export const hasAutomaticApproval = ({
   alwaysApprovedTools,
+  canAllowInConversation,
   canAlwaysAllow,
   conversationApprovedTools,
   name,
 }: HasAutomaticApprovalOptions) =>
   !requiresPerCallChatApproval(name) &&
   !isApprovalOnceChatToolName(name) &&
-  canAlwaysAllow &&
-  (isToolApprovedByGrant(conversationApprovedTools, name) ||
-    isToolApprovedByGrant(alwaysApprovedTools, name));
+  ((canAllowInConversation &&
+    isToolApprovedByGrant(conversationApprovedTools, name)) ||
+    (canAlwaysAllow && isToolApprovedByGrant(alwaysApprovedTools, name)));
 
 /**
  * Stable discriminator for the server-executed `suggest_changes` variant's

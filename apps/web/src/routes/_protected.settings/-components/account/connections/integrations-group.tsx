@@ -47,6 +47,7 @@ import {
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import {
@@ -272,12 +273,17 @@ const IntegrationRow = ({
       if (connection === undefined) {
         return;
       }
-      const response = await api.mcp
-        .connections({
-          connectionId: toSafeId<"mcpUserConnection">(connection.id),
-        })
-        .patch({ writePolicy: nextPolicy });
-      return unwrapApiResponse(response);
+      return await invokeAppOnlyWrite(
+        "mcp.connections.write-policy.update",
+        async () =>
+          unwrapApiResponse(
+            await api.mcp
+              .connections({
+                connectionId: toSafeId<"mcpUserConnection">(connection.id),
+              })
+              .patch({ writePolicy: nextPolicy }),
+          ),
+      );
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({
