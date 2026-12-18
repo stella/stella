@@ -1741,7 +1741,7 @@ jobs:
       input_hash: ${{ steps.generate.outputs.input_hash || steps.cached.outputs.input_hash }}
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
         with:
           persist-credentials: false
           submodules: recursive
@@ -3168,12 +3168,22 @@ jobs:
     steps:
       - name: Checkout
         id: checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
         with:
           fetch-depth: 0
           persist-credentials: false
           submodules: true
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
+
+      # A dispatched run can check out a commit older than the script; any other
+      # run without it fails here.
+      - name: Fetch comparison blobs
+        if: github.event_name != 'workflow_dispatch' || hashFiles('scripts/prefetch-comparison-objects.sh') != ''
+        timeout-minutes: 5
+        env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
+          CI_COMPARISON_BASE: ${{ needs.ci-plan.outputs.target_base_sha }}
+        run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
 
       - name: Download planned API test durations
         if: startsWith(matrix.shard, 'api-') && needs.ci-plan.outputs.api_test_durations_hash != 'missing'
@@ -4778,7 +4788,7 @@ jobs:
       actions: write
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
         with:
           persist-credentials: false
           # The candidate image bundles the template-pack content submodule;
@@ -6191,7 +6201,7 @@ jobs:
       actions: write
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
         with:
           persist-credentials: false
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}

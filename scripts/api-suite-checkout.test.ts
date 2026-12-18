@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import * as v from "valibot";
 
+import { isRepositoryCheckoutAction } from "./ci-job-classification/checkout-actions";
+
 const workflowJobs = (source: string) =>
   v.parse(
     v.object({ jobs: v.record(v.string(), v.unknown()) }),
@@ -10,7 +12,7 @@ const workflowJobs = (source: string) =>
   ).jobs;
 
 /**
- * The history depth an actions/checkout step requests. The action reads the
+ * The history depth a checkout step requests. The action reads the
  * input as a trimmed string, an empty one meaning its default of 1, and floors
  * `Number()` of it, so a quoted "0" fetches full history like a bare 0.
  */
@@ -87,7 +89,7 @@ const apiSuiteJobCheckouts = (
       return [];
     }
     const checkouts = steps.filter((step) =>
-      step.uses?.startsWith("actions/checkout@"),
+      isRepositoryCheckoutAction(step.uses),
     );
     return [
       {

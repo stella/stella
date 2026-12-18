@@ -300,6 +300,7 @@
       "Compute affected flag",
       "Configure flaky-test quarantine",
       "Download planned API test durations",
+      "Fetch comparison blobs",
       "Install dependencies",
       "Install pinned harness CLIs",
       "Prepare environment",
