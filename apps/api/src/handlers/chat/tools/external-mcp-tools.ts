@@ -22,6 +22,7 @@ import { captureError, detached } from "@/api/lib/analytics/capture";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ChatTool, ChatToolMap } from "@/api/lib/chat/chat-tool-types";
+import { registeredChatTool } from "@/api/lib/chat/chat-tool-types";
 import { TimeoutError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -30,7 +31,10 @@ import {
   MCP_TOOL_EXECUTION_REQUEST_TIMEOUT_MS,
 } from "@/api/lib/mcp-upstream/connections";
 import type { LoadedMcpConnection } from "@/api/lib/mcp-upstream/connections";
-import { namespaceMcpToolName } from "@/api/lib/mcp-upstream/namespace";
+import {
+  isExternalMcpToolName,
+  namespaceMcpToolName,
+} from "@/api/lib/mcp-upstream/namespace";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { sanitizePromptLine } from "@/api/lib/prompt-safety";
 import type { NullUnionStrategy } from "@/api/lib/provider-safe-json-schema";
@@ -253,6 +257,34 @@ export const createStellaMcpToolSource = ({
     return await Promise.resolve(discoveredTools.map(stripLazyToolFlag));
   },
 });
+
+// The SDK appends discovered tools to direct tools. Partition the authorized
+// turn once, keeping the complete map for validation and settlement.
+export const partitionConnectorTools = async (
+  tools: ChatToolMap,
+  source: StellaMcpToolSource | undefined,
+) => {
+  if (!source) {
+    return { direct: tools, source };
+  }
+  const discovered = await source.tools({ lazy: true });
+  const allowed = new Map<string, AnyServerTool>();
+  for (const tool of discovered) {
+    const admitted = registeredChatTool(tools, tool.name);
+    if (isExternalMcpToolName(tool.name) && isServerTool(admitted)) {
+      allowed.set(tool.name, admitted);
+    }
+  }
+  return {
+    direct: Object.fromEntries(
+      Object.entries(tools).filter(([name]) => !allowed.has(name)),
+    ),
+    source: createStellaMcpToolSource({
+      sourceTools: Object.fromEntries(allowed),
+      closeClients: source.close,
+    }),
+  };
+};
 
 const copyServerTools = ({
   sourceTools,

@@ -560,6 +560,7 @@ export const createApprovalHarness = ({
           sourceTools: sources.lazyExternalTools ?? {},
         }),
         tools: {
+          ...sources.lazyExternalTools,
           [APPROVAL_TOOL_NAME]: createApprovalTool(),
           ...(withDirectRefTool
             ? { [DIRECT_REF_TOOL_NAME]: directRefTool }
