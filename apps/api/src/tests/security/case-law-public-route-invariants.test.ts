@@ -509,6 +509,13 @@ describe("public case-law route boundary", () => {
       "set_config('transaction_read_only', 'on', true)",
     );
     expect(sharedReadGuards).toContain("set_config('statement_timeout',");
+    // The reader role is taken in the guard statement, transaction-local; a
+    // second spelling of the downgrade would be a path the guards skip.
+    expect(sharedReadGuards).toContain("set_config('role', ");
+    expect(guards).toContain("export const PUBLIC_LAW_READER_ROLE_GUARD = [");
+    expect(guards).toContain("stellaPublicLawReader.name,");
+    expect(source).not.toMatch(/SET\s+(?:LOCAL\s+)?ROLE/iu);
+    expect(publicRead).toContain("publicLawReadGuards(),");
     expect(sharedReadGuards).toContain("set_config('lock_timeout',");
     expect(sharedReadGuards).toContain(
       "set_config('idle_in_transaction_session_timeout',",
