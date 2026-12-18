@@ -197,18 +197,20 @@ const AdvanceDeductionForm = ({
         onClose();
       }
     },
-    onError: (error) => notifyUserError(error, t("billing.failedToSave")),
   });
 
   const submitDeductions = async () => {
     if (result.type === "ok") {
-      await Result.tryPromise(
+      const submitted = await Result.tryPromise(
         async () =>
           await save.mutateAsync({
             workspaceId,
             deductions: result.deductions,
           }),
       );
+      if (submitted.isErr()) {
+        notifyUserError(submitted.error.cause, t("billing.failedToSave"));
+      }
     }
   };
   const submission = useBlockingSubmission({
