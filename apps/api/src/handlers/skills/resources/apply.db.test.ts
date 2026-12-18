@@ -1,12 +1,24 @@
 import { Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
+import * as v from "valibot";
 
-import { agentSkillResources, agentSkills } from "@/api/db/schema";
+import type { SafeDb } from "@/api/db/safe-db-types";
 import {
+  agentSkillResources,
+  agentSkills,
+  billingGuidelineFiles,
+} from "@/api/db/schema";
+import {
+  createRewriteDeadline,
   type FileChange,
   requestSkillChanges,
+  reviewedChangesSchema,
 } from "@/api/lib/agent-skills/file-changes";
+import {
+  readSkillSnapshot,
+  validateSkillPreview,
+} from "@/api/lib/agent-skills/skill-snapshot";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -32,7 +44,7 @@ beforeAll(async () => {
 afterAll(async () => await releaseRlsFixture());
 
 const path = "references/days.md";
-const to = "assets/notice.md";
+const to = "references/notice.md";
 const body = "Read [notice](references/days.md) and `references/term.md`.";
 const files = [
   { path, content: "Days" },
@@ -124,14 +136,34 @@ const setup = async () => {
 test("move and merge update links in the same audited package write", async () => {
   const { changes, events, save, read, skillId } = await setup();
   expect(changes).toHaveLength(3);
+  const [original] = await testDb
+    .select({ id: agentSkillResources.id })
+    .from(agentSkillResources)
+    .where(eq(agentSkillResources.skillId, skillId))
+    .orderBy(agentSkillResources.path);
+  if (!original) {
+    throw new Error("Missing file");
+  }
+  await testDb
+    .insert(billingGuidelineFiles)
+    .values({ organizationId: ids.orgA, resourceId: original.id });
   expect(handlerFailure(await save(changes))).toBeNull();
   expect(await read()).toEqual([{ path: to, content: "Days and term" }]);
+  const attached = await testDb
+    .select({ path: agentSkillResources.path })
+    .from(billingGuidelineFiles)
+    .innerJoin(
+      agentSkillResources,
+      eq(billingGuidelineFiles.resourceId, agentSkillResources.id),
+    )
+    .where(eq(billingGuidelineFiles.resourceId, original.id));
+  expect(attached).toEqual([{ path: to }]);
   const [saved] = await testDb
     .select({ body: agentSkills.body })
     .from(agentSkills)
     .where(eq(agentSkills.id, skillId));
   expect(saved?.body.trim()).toBe(
-    "Read [notice](assets/notice.md) and `assets/notice.md`.",
+    "Read [notice](references/notice.md) and `references/notice.md`.",
   );
   expect(events.slice(1)).toMatchObject(
     ["move", "delete", "edit"].map((operation) => ({
@@ -241,8 +273,125 @@ test("splitting a file rebases encoded links in new files and preserves adjacent
     { path: oldPath, to, content: "Days" },
     {
       path: "other.md",
-      content: "[text](assets/notice.md#days) `x` and `assets/notice.md`",
+      content:
+        "[text](references/notice.md#days) `x` and `references/notice.md`",
     },
-    { path: "SKILL.md", content: "[text](assets/notice.md#days)" },
+    { path: "SKILL.md", content: "[text](references/notice.md#days)" },
   ]);
+});
+
+test("a move rewrites a balanced Markdown destination and preserves its anchor and title", async () => {
+  const source = "references/notice(v1).md";
+  const result = await requestSkillChanges({
+    files: [
+      {
+        path: "SKILL.md",
+        content:
+          '[notice](references/notice(v1).md#terms "Notice") [![image](references/notice(v1).md)](references/notice\\(v1\\).md)',
+        originalMediaType: null,
+      },
+      { path: source, content: "Days", originalMediaType: null },
+    ],
+    path: source,
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    instruction: "Move notice",
+    generate: async () =>
+      Result.ok({
+        text: JSON.stringify({ changes: [{ type: "move", path: source, to }] }),
+      }),
+  });
+  if (Result.isError(result)) {
+    throw result.error;
+  }
+  expect(result.value).toContainEqual(
+    expect.objectContaining({
+      path: "SKILL.md",
+      content:
+        '[notice](references/notice.md#terms "Notice") [![image](references/notice.md)](references/notice.md)',
+    }),
+  );
+});
+
+test("snapshot scope and final package limits are independent of review row count", async () => {
+  const { skillId } = await setup();
+  const access = { organizationId: ids.orgA, userId: ids.userAdmin };
+  const { safeDb } = skillHandlerContext<{ safeDb: SafeDb }>({
+    testDb,
+    ...access,
+  });
+  const single = await readSkillSnapshot(safeDb, {
+    ...access,
+    skillId,
+    resourcePath: path,
+  });
+  if (Result.isError(single)) {
+    throw single.error;
+  }
+  expect(single.value.files.map((file) => file.path)).toEqual([
+    "SKILL.md",
+    path,
+  ]);
+  const full = await readSkillSnapshot(safeDb, { ...access, skillId });
+  if (Result.isError(full)) {
+    throw full.error;
+  }
+  const snapshot = full.value;
+  const expectedUpdatedAt = snapshot.skill.updatedAt.toISOString();
+  const created = {
+    path: "references/new.md",
+    to: "references/new.md",
+    content: "New",
+    expectedUpdatedAt,
+  };
+  for (
+    let index = files.length;
+    index < LIMITS.agentSkillResourcesPerSkill;
+    index++
+  ) {
+    snapshot.files.push({
+      path: `references/appendix-${String(index)}.md`,
+      content: "a",
+      sizeBytes: 1,
+      originalMediaType: null,
+    });
+  }
+  const overflow = validateSkillPreview(snapshot, [created]);
+  if (Result.isOk(overflow)) {
+    throw new Error("Expected file count limit");
+  }
+  expect(overflow.error.status).toBe(413);
+  const batch = [
+    ...snapshot.files.map((file) => ({
+      path: file.path,
+      to: file.path === path ? to : file.path,
+      content: file.content,
+      expectedUpdatedAt,
+    })),
+    created,
+  ].map((change) =>
+    change.path === "references/term.md"
+      ? { ...change, to: null, content: null }
+      : change,
+  );
+  expect(batch).toHaveLength(LIMITS.agentSkillResourcesPerSkill + 2);
+  expect(v.safeParse(reviewedChangesSchema, batch).success).toBe(true);
+  const accepted = validateSkillPreview(snapshot, batch);
+  if (Result.isError(accepted)) {
+    throw accepted.error;
+  }
+  expect(accepted.value).toEqual(batch);
+});
+
+test("file review turns share one deadline and stop before the HTTP idle timeout", () => {
+  let elapsed = 0;
+  const remaining = createRewriteDeadline(() => elapsed);
+  expect(remaining()).toEqual(Result.ok(60_000));
+  elapsed = 40_000;
+  expect(remaining()).toEqual(Result.ok(20_000));
+  elapsed = 60_000;
+  const expired = remaining();
+  if (Result.isOk(expired)) {
+    throw new Error("Expected timeout");
+  }
+  expect(expired.error.code).toBe("ai_deadline_exceeded");
 });

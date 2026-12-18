@@ -218,7 +218,7 @@ const InstalledSkillResourcePanel = ({
   const editor = useSkillFileBuffer(
     tab.skillId,
     tab.target === "resource" ? tab.resourcePath : "",
-    editing ? draft : toEditorMarkdown(tab.content),
+    editing ? draft : tab.content,
   );
   const [saving, setSaving] = useState(false);
 

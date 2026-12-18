@@ -1,27 +1,17 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
-import {
-  isKnownBinaryResourcePath,
-  SKILL_FILE_NAME,
-} from "@stll/skills/format";
-
 import { agentSkills } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { canManageSkill } from "@/api/lib/agent-skills/access";
-import {
-  type FileChange,
-  invalidChanges,
-  isSkillText,
-  reviewedChangesSchema,
-} from "@/api/lib/agent-skills/file-changes";
-import { renderSkillFile } from "@/api/lib/agent-skills/skill-file";
+import { reviewedChangesSchema } from "@/api/lib/agent-skills/file-changes";
 import { prepareSkillPackageWrite } from "@/api/lib/agent-skills/skill-package-store";
 import {
+  buildPackage,
+  packageRefusal,
   readSkillSnapshot,
   type Snapshot,
 } from "@/api/lib/agent-skills/skill-snapshot";
-import { skillConflict } from "@/api/lib/agent-skills/write-base";
 import {
   ACCOUNT_ACCESS,
   createSafeRootHandler,
@@ -69,54 +59,6 @@ const operationFor = (
   }
   return files.some((file) => file.path === path) ? "edit" : "create";
 };
-const buildPackage = (snapshot: Snapshot, changes: FileChange[]) => {
-  const { skill, files } = snapshot;
-  const stored = new Map(files.map((file) => [file.path, file]));
-  const touched = new Set<string>();
-  const resources: { path: string; content: string }[] = [];
-  const deletePaths: string[] = [];
-  let skillMd: string | undefined;
-  for (const { path, to, content, expectedUpdatedAt } of changes) {
-    // The skill row owns all its files' version. The writer checks it again under lock.
-    const conflict = skillConflict(skill.updatedAt, expectedUpdatedAt);
-    if (conflict) {
-      return Result.err(conflict);
-    }
-    const file = stored.get(path);
-    if (
-      touched.has(path) ||
-      (file && !isSkillText(file)) ||
-      (!file && path !== to) ||
-      (to !== null && isKnownBinaryResourcePath(to))
-    ) {
-      return Result.err(invalidChanges());
-    }
-    touched.add(path);
-    if (path === SKILL_FILE_NAME) {
-      if (to !== path || content === null) {
-        return Result.err(invalidChanges());
-      }
-      skillMd = renderSkillFile({ ...skill, body: content });
-      continue;
-    }
-    if (to !== path) {
-      if (to !== null) {
-        if (stored.has(to) || touched.has(to)) {
-          return Result.err(invalidChanges());
-        }
-        touched.add(to);
-      }
-      deletePaths.push(path);
-    }
-    if (to !== null && content !== null) {
-      resources.push({ path: to, content });
-    } else if (to !== null || content !== null) {
-      return Result.err(invalidChanges());
-    }
-  }
-  return Result.ok({ resources, deletePaths, skillMd });
-};
-
 export default createSafeRootHandler(
   config,
   async function* ({
@@ -211,7 +153,7 @@ export default createSafeRootHandler(
     );
     const outcome = yield* result;
     if (outcome.type === "rejected") {
-      return Result.err(invalidChanges());
+      return Result.err(packageRefusal(outcome.check));
     }
     return Result.ok({ skillId, updatedAt: outcome.updatedAt });
   },

@@ -199,6 +199,8 @@ export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
           ? toEditorMarkdown(data.body)
           : before.get(path);
       if (
+        (file.expectedUpdatedAt !== undefined &&
+          file.expectedUpdatedAt !== data.updatedAt) ||
         original !== file.content ||
         !matchesSkillBuffers(skillId, before, new Set([path]))
       ) {
@@ -213,7 +215,7 @@ export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
                 path,
                 prompt: prompt.trim(),
                 preview: {
-                  expectedUpdatedAt: file.expectedUpdatedAt ?? data.updatedAt,
+                  expectedUpdatedAt: data.updatedAt,
                 },
               },
               options,

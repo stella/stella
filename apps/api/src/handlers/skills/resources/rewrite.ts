@@ -7,12 +7,17 @@ import type { OwnedCallsResult } from "@stll/api-contract/ai-execution";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { loadManagedSkill } from "@/api/handlers/skills/managed-skill";
 import {
+  createRewriteDeadline,
   type FileChange,
+  type FileSnapshot,
   requestSkillChanges,
 } from "@/api/lib/agent-skills/file-changes";
 import { stripMarkdownFences } from "@/api/lib/agent-skills/markdown-fences";
 import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
-import { readSkillSnapshot } from "@/api/lib/agent-skills/skill-snapshot";
+import {
+  readSkillSnapshot,
+  validateSkillPreview,
+} from "@/api/lib/agent-skills/skill-snapshot";
 import { resolveCaching } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
@@ -32,6 +37,10 @@ import {
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import {
+  deadlineCutOf,
+  ModelDeadlineExceededError,
+} from "@/api/lib/errors/provider-call-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
@@ -39,7 +48,6 @@ import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
 import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
 
 const REWRITE_PROMPT_MAX_CHARS = 2000;
-const REWRITE_TIMEOUT_MS = 60_000;
 const REWRITE_MAX_OUTPUT_TOKENS = 8192;
 
 const rewriteSkillResourceParamsSchema = v.object({
@@ -85,6 +93,35 @@ const config = {
   requiresUsage: { actionType: "chat", modelTask: "short-text" },
 } satisfies HandlerConfig;
 
+const rewriteResource = (
+  files: FileSnapshot[],
+  path: string,
+): Result<FileSnapshot, HandlerError> => {
+  const resource = files.find((file) => file.path === path);
+  if (!resource) {
+    return Result.err(
+      new HandlerError({
+        status: 404,
+        code: "not_found",
+        message: "Resource not found",
+      }),
+    );
+  }
+  // The model reads the whole file in one prompt, so a file stored past
+  // what a model may hold at once is not rewritten.
+  if (resource.content.length > LIMITS.agentSkillResourceModelContextMaxChars) {
+    return Result.err(
+      new HandlerError({
+        status: 413,
+        code: SKILL_RESOURCE_REFUSAL_CODE.tooLargeForAi,
+        message: "This file is too large to rewrite with AI",
+      }),
+    );
+  }
+
+  return Result.ok(resource);
+};
+
 /**
  * The handler, with where its completion runs supplied: the running service
  * passes `customerCompletionDeps`; a proof passes a fake computer.
@@ -108,6 +145,7 @@ export const createRewriteSkillResource = (
       user,
       getOrgAISettings,
     }) {
+      const remaining = createRewriteDeadline();
       const {
         managedAIResidency,
         orgAIConfig,
@@ -143,33 +181,11 @@ export const createRewriteSkillResource = (
           organizationId: session.activeOrganizationId,
           userId: user.id,
           expectedUpdatedAt: body.preview?.expectedUpdatedAt,
+          resourcePath: body.preview ? undefined : body.path,
         }),
       );
       yield* requireEditableSkillOrigin(snapshot.skill.origin);
-      const resource = snapshot.files.find((file) => file.path === body.path);
-      if (!resource) {
-        return Result.err(
-          new HandlerError({
-            status: 404,
-            code: "not_found",
-            message: "Resource not found",
-          }),
-        );
-      }
-      // The model reads the whole file in one prompt, so a file stored past
-      // what a model may hold at once is not rewritten.
-      if (
-        resource.content.length > LIMITS.agentSkillResourceModelContextMaxChars
-      ) {
-        return Result.err(
-          new HandlerError({
-            status: 413,
-            code: SKILL_RESOURCE_REFUSAL_CODE.tooLargeForAi,
-            message: "This file is too large to rewrite with AI",
-          }),
-        );
-      }
-
+      const resource = yield* rewriteResource(snapshot.files, body.path);
       const aiAnalytics = createTanStackAIAnalyticsCallbacks({
         dataClass: "customer",
         usageMetering: {
@@ -189,15 +205,21 @@ export const createRewriteSkillResource = (
       });
 
       const completion = createCompletionSession();
-      const generate = async (prompt: string) =>
-        await Result.tryPromise({
+      const generate = async (
+        prompt: string,
+      ): Promise<Result<{ text: string }, HandlerError>> => {
+        const budget = remaining();
+        if (Result.isError(budget)) {
+          return budget;
+        }
+        return await Result.tryPromise({
           try: async () =>
             await generateCustomerText(
               {
                 userId: user.id,
                 dataClass: "customer",
                 admission: configuredModelAdmission({ modelAdmission }),
-                deadlineMs: REWRITE_TIMEOUT_MS,
+                deadlineMs: budget.value,
                 finishPolicy: "require-complete",
                 maxOutputTokens: REWRITE_MAX_OUTPUT_TOKENS,
                 task: "short-text",
@@ -223,6 +245,17 @@ export const createRewriteSkillResource = (
               },
             ),
           catch: (cause) => {
+            const timeout =
+              cause instanceof ModelDeadlineExceededError
+                ? cause
+                : deadlineCutOf(cause);
+            if (timeout) {
+              return timeout;
+            }
+            const left = remaining();
+            if (Result.isError(left)) {
+              return left.error;
+            }
             aiAnalytics.captureError(cause);
             return new HandlerError({
               status: 502,
@@ -232,6 +265,7 @@ export const createRewriteSkillResource = (
             });
           },
         });
+      };
       const updatedAt = snapshot.skill.updatedAt;
       if (body.preview) {
         const readPaths = new Set<string>();
@@ -259,7 +293,8 @@ export const createRewriteSkillResource = (
             });
           }),
         );
-        const changes = yield* review;
+        const proposed = yield* review;
+        const changes = yield* validateSkillPreview(snapshot, proposed);
         return Result.ok({
           updatedAt,
           path: resource.path,

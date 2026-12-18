@@ -177,6 +177,7 @@ const reviewed = [
 ];
 type MountOptions = {
   resourcePanel?: boolean;
+  tabVersion?: string;
   withFile?: boolean;
   withOriginal?: boolean;
 
@@ -192,6 +193,7 @@ type MountOptions = {
 
 const mount = ({
   resourcePanel = false,
+  tabVersion = reviewBase,
   withFile = false,
   withOriginal = false,
   ownerUserId = user.id,
@@ -420,7 +422,7 @@ const mount = ({
                     resourcePath: resource.path,
                     mimeType: "text/markdown",
                     content: resource.content,
-                    updatedAt: reviewBase,
+                    updatedAt: tabVersion,
                   }}
                 />
               ) : (
@@ -1198,4 +1200,39 @@ test("file instructions respect mounted drafts and release them when the editor 
   adoptReviewedBody(SKILL_ID, "Later", "t3");
   expect(adopted).toHaveBeenCalledTimes(1);
   expect(matchesSkillBuffers(SKILL_ID, before, paths)).toBe(true);
+});
+
+test("file instructions reject a newer tab paired with stale sibling detail before sending", async () => {
+  await import("@/components/ai-suggestions/file-viewer-with-ai.impl");
+  const { requests } = mount({
+    resourcePanel: true,
+    withFile: true,
+    tabVersion: "2026-01-02T00:00:00.000Z",
+  });
+  const input = await screen.findByPlaceholderText(
+    messages.knowledge.agentSkills.fileInstruction.replace(
+      "{name}",
+      () => resource.path,
+    ),
+  );
+  fireEvent.change(input, { target: { value: "Merge notes" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  await screen.findByText(messages.errors.apiCodes.versionConflict);
+  expect(requests).toEqual([]);
+});
+
+test("file instructions compare raw drafts including frontmatter", async () => {
+  const { useSkillFileBuffer, matchesSkillBuffers } =
+    await import("@/components/inspector/skill-history/skill-file-buffers");
+  const path = "references/config.txt";
+  const stored = "---\nkey: value\n---\n\nbody";
+  const before = new Map([[path, stored]]);
+  const hook = renderHook(
+    (source: string) => useSkillFileBuffer(SKILL_ID, path, source),
+    { initialProps: stored },
+  );
+  expect(matchesSkillBuffers(SKILL_ID, before, new Set([path]))).toBe(true);
+  hook.rerender("body");
+  expect(matchesSkillBuffers(SKILL_ID, before, new Set([path]))).toBe(false);
+  hook.unmount();
 });

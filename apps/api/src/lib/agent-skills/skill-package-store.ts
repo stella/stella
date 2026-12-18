@@ -42,11 +42,14 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { installSkill } from "@/api/lib/skills/install";
 import { parseSkillFiles } from "@/api/lib/skills/skill-package";
+import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 
 const UTF8_ENCODER = new TextEncoder();
 
 /** What one call changes in a package. */
 export type SkillPackageChanges = {
+  /** Move to free paths before applying the destination contents. */
+  moves?: readonly { from: string; to: string }[];
   /** Paths to remove; a path the package does not hold is left alone. */
   deletePaths: readonly string[];
   /** Files to add, or to replace when the package holds the path. */
@@ -171,14 +174,18 @@ type ChangedPackage = {
 };
 
 /** The package a saved one becomes once `changes` apply, checked whole. */
-const applyChanges = (
-  saved: SavedSkillPackage,
+export const checkPackageChanges = (
+  saved: { resources: StoredResource[]; skill: Pick<SavedSkill, "skillMd"> },
   changes: SkillPackageChanges,
 ): ChangedPackage => {
   const written = new Set(changes.resources.map(({ path }) => path));
   const deleting = new Set(changes.deletePaths);
+  const moving = new Set(changes.moves?.map((move) => move.from));
   const kept: SkillPackageEntry[] = saved.resources
-    .filter(({ path }) => !written.has(path) && !deleting.has(path))
+    .filter(
+      ({ path }) =>
+        !written.has(path) && !deleting.has(path) && !moving.has(path),
+    )
     .map(({ chars, path, sizeBytes }) => ({
       chars,
       path,
@@ -226,7 +233,7 @@ export const checkSavedSkillPackage = async ({
         return Result.err(saved.error);
       }
       return Result.ok({
-        check: applyChanges(saved.value, changes).check,
+        check: checkPackageChanges(saved.value, changes).check,
         skill: { id: saved.value.skill.id },
       });
     },
@@ -276,12 +283,40 @@ export const prepareSkillPackageWrite = async ({
         return Result.err(conflict);
       }
     }
-    const { check, deleted } = applyChanges(saved, changes);
+    const { check, deleted } = checkPackageChanges(saved, changes);
     if (blockingSkillPackageDiagnostics(check).length > 0) {
       return Result.ok({ type: "rejected", check });
     }
 
     const storedPaths = new Set(saved.resources.map(({ path }) => path));
+    // Keep references such as billing_guideline_files attached to the row.
+    // Review validation rules out chains, occupied targets and duplicate paths.
+    if (changes.moves && changes.moves.length > 0) {
+      const branches = changes.moves.map(
+        ({ from, to }) => sql`when ${from} then ${to}`,
+      );
+      await innerTx
+        .update(agentSkillResources)
+        .set({
+          path: sqlCaseFragment({
+            branches,
+            operand: sql`${agentSkillResources.path}`,
+            fallback: sql`${agentSkillResources.path}`,
+          }),
+        })
+        .where(
+          and(
+            eq(agentSkillResources.skillId, saved.skill.id),
+            inArray(
+              agentSkillResources.path,
+              changes.moves.map((move) => move.from),
+            ),
+          ),
+        );
+      for (const move of changes.moves) {
+        storedPaths.add(move.to);
+      }
+    }
     const created = changes.resources
       .filter(({ path }) => !storedPaths.has(path))
       .map(({ path }) => path);

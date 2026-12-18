@@ -1,4 +1,5 @@
 import { Result } from "better-result";
+import { fromMarkdown } from "mdast-util-from-markdown";
 import pathUtils from "node:path";
 import * as v from "valibot";
 
@@ -13,8 +14,23 @@ import {
   RESOURCE_PATH_MAX_CHARS,
   RESOURCE_PATH_PATTERN,
 } from "@/api/lib/agent-skills/resource-path";
+import { ModelDeadlineExceededError } from "@/api/lib/errors/provider-call-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
+
+const REWRITE_TIMEOUT_MS = 60_000;
+// All turns share the allowance, leaving 15s before the HTTP idle timeout.
+export const createRewriteDeadline = (now = () => performance.now()) => {
+  const deadline = now() + REWRITE_TIMEOUT_MS;
+  return (): Result<number, HandlerError> => {
+    const remaining = Math.floor(deadline - now());
+    return remaining > 0
+      ? Result.ok(remaining)
+      : Result.err(
+          new ModelDeadlineExceededError({ deadlineMs: REWRITE_TIMEOUT_MS }),
+        );
+  };
+};
 
 const pathSchema = v.pipe(
   v.string(),
@@ -49,12 +65,17 @@ const operationSchema = v.variant("type", [
     redirectTo: v.optional(pathSchema),
   }),
 ]);
+const MAX_OPERATIONS = 64;
 const instructionsSchema = v.union([
   v.strictObject({
     readFiles: v.pipe(v.array(pathSchema), v.minLength(1), v.maxLength(16)),
   }),
   v.strictObject({
-    changes: v.pipe(v.array(operationSchema), v.minLength(1), v.maxLength(64)),
+    changes: v.pipe(
+      v.array(operationSchema),
+      v.minLength(1),
+      v.maxLength(MAX_OPERATIONS),
+    ),
   }),
 ]);
 
@@ -68,7 +89,8 @@ export const reviewedChangesSchema = v.pipe(
     }),
   ),
   v.minLength(1),
-  v.maxLength(SKILL_PACKAGE_LIMITS.resourcesPerSkillMax + 1),
+  // A review can include every existing path plus new files in the batch.
+  v.maxLength(SKILL_PACKAGE_LIMITS.resourcesPerSkillMax + 1 + MAX_OPERATIONS),
 );
 
 type Operation = v.InferOutput<typeof operationSchema>;
@@ -86,6 +108,22 @@ export const invalidChanges = () =>
   });
 export const isSkillText = (file: FileSnapshot) =>
   !file.originalMediaType && !isKnownBinaryResourcePath(file.path);
+
+// CommonMark removes backslashes from escaped punctuation in node.url.
+// Keep source offsets exact, including when a path contains escaped brackets.
+const destinationEnd = (source: string, start: number, href: string) => {
+  let cursor = start;
+  for (const character of href) {
+    if (source[cursor] === "\\") {
+      cursor++;
+    }
+    if (!source.startsWith(character, cursor)) {
+      return undefined;
+    }
+    cursor += character.length;
+  }
+  return cursor;
+};
 
 const updateLinks = (
   content: string,
@@ -137,19 +175,76 @@ const updateLinks = (
       )
       .join("/");
   };
-  return content.replaceAll(
-    /(\]\(<?)([^\s#?)>]+)|(\x60)([^\x60\n]+)\x60/gu,
-    (match: string, ...captures: string[]) => {
-      const [start, link, tick, ref] = captures;
-      if (start && link) {
-        return start + resolve(link);
+  if (!moved.size && from === to) {
+    return content;
+  }
+  if (
+    !content.includes("](") &&
+    !content.includes("]:") &&
+    !content.includes("\x60")
+  ) {
+    return content;
+  }
+  // Use source offsets so titles, anchors, escapes and adjacent Markdown survive.
+  const nodes = fromMarkdown(content).children.toReversed();
+  const edits: { start: number; end: number; text: string }[] = [];
+  for (let node = nodes.pop(); node !== undefined; node = nodes.pop()) {
+    if ("children" in node) {
+      nodes.push(...node.children.toReversed());
+    }
+    const start = node.position?.start.offset;
+    const end = node.position?.end.offset;
+    if (start === undefined || end === undefined) {
+      continue;
+    }
+    if (node.type === "inlineCode") {
+      const next = moved.get(node.value);
+      if (next) {
+        edits.push({ start, end, text: `\x60${next}\x60` });
       }
-      if (tick && ref) {
-        return tick + (moved.get(ref) ?? ref) + tick;
-      }
-      return match;
-    },
-  );
+      continue;
+    }
+    if (
+      node.type !== "link" &&
+      node.type !== "image" &&
+      node.type !== "definition"
+    ) {
+      continue;
+    }
+    const href = node.url.split(/[?#]/u, 1)[0];
+    if (!href) {
+      continue;
+    }
+    const next = resolve(href);
+    if (next === href) {
+      continue;
+    }
+    // A linked image can contain the very same URL as its parent link.
+    const afterLabel =
+      node.type === "link"
+        ? node.children.at(-1)?.position?.end.offset
+        : undefined;
+    const searchStart = afterLabel ?? start;
+    const marker = node.type === "definition" ? "]:" : "](";
+    const labelEnd = content.indexOf(marker, searchStart);
+    if (labelEnd === -1 || labelEnd >= end) {
+      continue;
+    }
+    const destination = content.slice(labelEnd + marker.length, end);
+    const prefix = /^\s*<?/u.exec(destination)?.[0] ?? "";
+    const offset = labelEnd + marker.length + prefix.length;
+    const stop = destinationEnd(content, offset, href);
+    if (stop !== undefined) {
+      edits.push({ start: offset, end: stop, text: next });
+    }
+  }
+  let cursor = 0;
+  let output = "";
+  for (const edit of edits.toSorted((a, b) => a.start - b.start)) {
+    output += content.slice(cursor, edit.start) + edit.text;
+    cursor = edit.end;
+  }
+  return output + content.slice(cursor);
 };
 
 const previewSkillChanges = (

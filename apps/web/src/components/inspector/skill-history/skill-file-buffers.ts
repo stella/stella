@@ -46,11 +46,16 @@ export const useSkillFileBuffer = (
       }
       return;
     }
-    if (
-      request.paths.has(path) &&
-      (editor.current?.currentMarkdown() ?? source) !==
-        toEditorMarkdown(request.before.get(path) ?? "")
-    ) {
+    if (!request.paths.has(path)) {
+      return;
+    }
+    const stored = request.before.get(path) ?? "";
+    // Only the Markdown editor works on text without frontmatter.
+    const expected =
+      editor.current || path === SKILL_FILE_NAME
+        ? toEditorMarkdown(stored)
+        : stored;
+    if ((editor.current?.currentMarkdown() ?? source) !== expected) {
       event.preventDefault();
     }
   });
