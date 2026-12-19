@@ -22,6 +22,7 @@ import * as v from "valibot";
 
 import { ENTITY_NAME_MAX_LENGTH } from "@stll/api-contract/entity-options";
 import { LEGAL_LIST_SOURCE_QUOTE_MAX_LENGTH } from "@stll/api-contract/limits";
+import { PDF_OFFSET_VERSION } from "@stll/api-contract/pdf-page-lines";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { locateQuote } from "@stll/legal-ast/quote-locate";
 
@@ -205,6 +206,7 @@ const ground = (
         }
       : {
           type: "pdf-page",
+          pdfOffsetVersion: PDF_OFFSET_VERSION,
           pageNumber: block.source.pageNumber,
           start: span.start,
           end,

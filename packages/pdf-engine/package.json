@@ -1,0 +1,20 @@
+{
+  "name": "@stll/pdf-engine",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./generated/darkline.js",
+    "./lines": "./lines.ts",
+    "./editor": "./editor/generated/editor.js",
+    "./editor.wasm": "./editor/generated/editor_bg.wasm",
+    "./darkline.wasm": "./generated/darkline_bg.wasm"
+  },
+  "scripts": {
+    "build:editor": "bash editor/build.sh",
+    "build:wasm": "bash build.sh",
+    "lint": "cd ../.. && bun scripts/lint.ts packages/pdf-engine",
+    "typecheck": "bun check --no-pretty --all --project=tsconfig.json"
+  }
+}

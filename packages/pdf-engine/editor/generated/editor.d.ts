@@ -1,0 +1,355 @@
+/* tslint:disable */
+
+/**
+ * Only the OCR layer changes. Preserve the existing page tree and resources.
+ */
+export class OcrPdf {
+  free(): void;
+  [Symbol.dispose](): void;
+  /**
+   * Boxes are normalized to the displayed page, with the origin at top left.
+   */
+  layer(page: number, lines: string[], boxes: Float64Array): void;
+  constructor(bytes: Uint8Array, pages: number);
+  save(): Uint8Array;
+  /**
+   * The caller also checks the raw source for signatures in older revisions.
+   */
+  readonly protected: boolean;
+}
+
+export class PageEditor {
+  private constructor();
+  free(): void;
+  [Symbol.dispose](): void;
+  image(
+    width: number,
+    height: number,
+    binary: boolean,
+    pixels: Uint8Array,
+  ): number;
+  /**
+   * Append an encoded image from the API worker. Placement is page size
+   * followed by the six coefficients of the EXIF display transform.
+   */
+  imagePage(
+    width: number,
+    height: number,
+    grey: boolean,
+    jpeg: boolean,
+    data: Uint8Array,
+    alpha: Uint8Array,
+    placement: Float64Array,
+  ): void;
+  page(
+    source: number,
+    page: number,
+    rotation: number,
+    crop: Float64Array,
+    image: number | null | undefined,
+    placement: Float64Array,
+  ): void;
+  save(): Uint8Array;
+}
+
+export class PdfSources {
+  free(): void;
+  [Symbol.dispose](): void;
+  /**
+   * Displayed dimensions and inherited rotation for a single-page export.
+   */
+  geometry(source: number, page: number): Float64Array;
+  /**
+   * Transient model input. Stamp a new page tree, keeping the source untouched.
+   */
+  labelPages(source: number, labels: string[]): Uint8Array;
+  constructor();
+  output(): PageEditor;
+  pageCount(source: number): number;
+  source(bytes: Uint8Array): number;
+}
+
+export class Properties {
+  private constructor();
+  free(): void;
+  [Symbol.dispose](): void;
+  get author(): string | undefined;
+  set author(value: string | null | undefined);
+  get created(): string | undefined;
+  set created(value: string | null | undefined);
+  get creator(): string | undefined;
+  set creator(value: string | null | undefined);
+  get keywords(): string | undefined;
+  set keywords(value: string | null | undefined);
+  get language(): string | undefined;
+  set language(value: string | null | undefined);
+  get modified(): string | undefined;
+  set modified(value: string | null | undefined);
+  pages: number;
+  get producer(): string | undefined;
+  set producer(value: string | null | undefined);
+  get subject(): string | undefined;
+  set subject(value: string | null | undefined);
+  get title(): string | undefined;
+  set title(value: string | null | undefined);
+}
+
+/**
+ * Only accepts rendered pixels. The source PDF is never opened by this writer.
+ */
+export class RasterPdf {
+  free(): void;
+  [Symbol.dispose](): void;
+  append(
+    width: number,
+    height: number,
+    points_w: number,
+    points_h: number,
+    rgba: Uint8Array,
+  ): void;
+  finish(): Uint8Array;
+  constructor();
+}
+
+/**
+ * Text and CSV previews use the application's existing shaping and subsetting.
+ * Only generated text commands and trusted subset fonts cross this boundary.
+ */
+export class TextPdf {
+  free(): void;
+  [Symbol.dispose](): void;
+  /**
+   * The following pages share one set of subsets until the next run.
+   */
+  beginRun(): void;
+  font(
+    resource: string,
+    name: string,
+    file: Uint8Array,
+    cmap: Uint8Array,
+    metrics: Float64Array,
+    widths: Uint32Array,
+  ): void;
+  constructor();
+  page(width: number, height: number, commands: Uint8Array): void;
+  save(): Uint8Array;
+}
+
+export function properties(bytes: Uint8Array): Properties;
+
+export type InitInput =
+  RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
+
+export interface InitOutput {
+  readonly memory: WebAssembly.Memory;
+  readonly __wbg_get_properties_author: (a: number, b: number) => void;
+  readonly __wbg_get_properties_created: (a: number, b: number) => void;
+  readonly __wbg_get_properties_creator: (a: number, b: number) => void;
+  readonly __wbg_get_properties_keywords: (a: number, b: number) => void;
+  readonly __wbg_get_properties_language: (a: number, b: number) => void;
+  readonly __wbg_get_properties_modified: (a: number, b: number) => void;
+  readonly __wbg_get_properties_pages: (a: number) => number;
+  readonly __wbg_get_properties_producer: (a: number, b: number) => void;
+  readonly __wbg_get_properties_subject: (a: number, b: number) => void;
+  readonly __wbg_get_properties_title: (a: number, b: number) => void;
+  readonly __wbg_ocrpdf_free: (a: number, b: number) => void;
+  readonly __wbg_pageeditor_free: (a: number, b: number) => void;
+  readonly __wbg_pdfsources_free: (a: number, b: number) => void;
+  readonly __wbg_properties_free: (a: number, b: number) => void;
+  readonly __wbg_rasterpdf_free: (a: number, b: number) => void;
+  readonly __wbg_set_properties_author: (
+    a: number,
+    b: number,
+    c: number,
+  ) => void;
+  readonly __wbg_set_properties_created: (
+    a: number,
+    b: number,
+    c: number,
+  ) => void;
+  readonly __wbg_set_properties_creator: (
+    a: number,
+    b: number,
+    c: number,
+  ) => void;
+  readonly __wbg_set_properties_keywords: (
+    a: number,
+    b: number,
+    c: number,
+  ) => void;
+  readonly __wbg_set_properties_language: (
+    a: number,
+    b: number,
+    c: number,
+  ) => void;
+  readonly __wbg_set_properties_modified: (
+    a: number,
+    b: number,
+    c: number,
+  ) => void;
+  readonly __wbg_set_properties_pages: (a: number, b: number) => void;
+  readonly __wbg_set_properties_producer: (
+    a: number,
+    b: number,
+    c: number,
+  ) => void;
+  readonly __wbg_set_properties_subject: (
+    a: number,
+    b: number,
+    c: number,
+  ) => void;
+  readonly __wbg_set_properties_title: (
+    a: number,
+    b: number,
+    c: number,
+  ) => void;
+  readonly __wbg_textpdf_free: (a: number, b: number) => void;
+  readonly ocrpdf_layer: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number,
+  ) => void;
+  readonly ocrpdf_new: (a: number, b: number, c: number, d: number) => void;
+  readonly ocrpdf_protected: (a: number) => number;
+  readonly ocrpdf_save: (a: number, b: number) => void;
+  readonly pageeditor_image: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number,
+  ) => void;
+  readonly pageeditor_imagePage: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number,
+    h: number,
+    i: number,
+    j: number,
+    k: number,
+    l: number,
+  ) => void;
+  readonly pageeditor_page: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number,
+    h: number,
+    i: number,
+    j: number,
+  ) => void;
+  readonly pageeditor_save: (a: number, b: number) => void;
+  readonly pdfsources_geometry: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+  ) => void;
+  readonly pdfsources_labelPages: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+  ) => void;
+  readonly pdfsources_new: (a: number) => void;
+  readonly pdfsources_output: (a: number) => number;
+  readonly pdfsources_pageCount: (a: number, b: number, c: number) => void;
+  readonly pdfsources_source: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+  ) => void;
+  readonly properties: (a: number, b: number, c: number) => void;
+  readonly rasterpdf_append: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number,
+    h: number,
+  ) => void;
+  readonly rasterpdf_finish: (a: number, b: number) => void;
+  readonly rasterpdf_new: (a: number) => void;
+  readonly textpdf_beginRun: (a: number) => void;
+  readonly textpdf_font: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number,
+    h: number,
+    i: number,
+    j: number,
+    k: number,
+    l: number,
+    m: number,
+    n: number,
+  ) => void;
+  readonly textpdf_new: (a: number) => void;
+  readonly textpdf_page: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+  ) => void;
+  readonly textpdf_save: (a: number, b: number) => void;
+  readonly __wbindgen_export: (a: number, b: number) => number;
+  readonly __wbindgen_export2: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+  ) => number;
+  readonly __wbindgen_export3: (a: number) => void;
+  readonly __wbindgen_add_to_stack_pointer: (a: number) => number;
+  readonly __wbindgen_export4: (a: number, b: number, c: number) => void;
+}
+
+export type SyncInitInput = BufferSource | WebAssembly.Module;
+
+/**
+ * Instantiates the given `module`, which can either be bytes or
+ * a precompiled `WebAssembly.Module`.
+ *
+ * @param {{ module: SyncInitInput }} module - Passing `SyncInitInput` directly is deprecated.
+ *
+ * @returns {InitOutput}
+ */
+export function initSync(
+  module: { module: SyncInitInput } | SyncInitInput,
+): InitOutput;
+
+/**
+ * If `module_or_path` is {RequestInfo} or {URL}, makes a request and
+ * for everything else, calls `WebAssembly.instantiate` directly.
+ *
+ * @param {{ module_or_path: InitInput | Promise<InitInput> }} module_or_path - Passing `InitInput` directly is deprecated.
+ *
+ * @returns {Promise<InitOutput>}
+ */
+export default function __wbg_init(
+  module_or_path:
+    | { module_or_path: InitInput | Promise<InitInput> }
+    | InitInput
+    | Promise<InitInput>,
+): Promise<InitOutput>;

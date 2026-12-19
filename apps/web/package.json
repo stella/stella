@@ -103,6 +103,7 @@
     "@stll/markdown-editor": "workspace:*",
     "@stll/mojibake": "workspace:*",
     "@stll/money": "workspace:*",
+    "@stll/pdf-engine": "workspace:*",
     "@stll/permissions": "workspace:*",
     "@stll/portable-path": "workspace:*",
     "@stll/regex-set": "catalog:",

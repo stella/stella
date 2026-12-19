@@ -63,6 +63,7 @@ const DOCUMENT_ANNOTATION_PROJECTION = {
   quote: legalReaderAnnotations.quote,
   quotePrefix: legalReaderAnnotations.quotePrefix,
   quoteSuffix: legalReaderAnnotations.quoteSuffix,
+  pdfOffsetVersion: legalReaderAnnotations.pdfOffsetVersion,
   pageTextSha256: legalReaderAnnotations.pageTextSha256,
   body: legalReaderAnnotations.body,
   createdAt: legalReaderAnnotations.createdAt,

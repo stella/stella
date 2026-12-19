@@ -14,35 +14,32 @@
  * stay bounded however long the file is.
  */
 
-import type { PDF } from "@libpdf/core";
-import { PDF as PdfDocument, PdfDict, PdfName, PdfStream } from "@libpdf/core";
 import { panic } from "better-result";
-import { deflateSync } from "node:zlib";
 
 import {
   CSV_DELIMITERS,
   CSV_PARSE_STATUS,
   parseCSVWithMetadata,
 } from "@/api/lib/csv";
+import { createTextPdf } from "@/api/lib/files/darkline-page-editor";
 import {
   PDF_NEUTRALS,
   pdfFillColor,
   pdfStrokeColor,
 } from "@/api/lib/files/pdf-color";
-import { saveCreatedPdf } from "@/api/lib/files/pdf-signatures";
 import {
   boldStampFonts,
   type StampFace,
   type StampFonts,
 } from "@/api/lib/files/pdf-signing/stamp-font";
 import {
-  drawStampRowGroups,
-  pdfNumber,
-} from "@/api/lib/files/pdf-signing/stamp-glyphs";
-import {
   type PositionedStampRow,
   STAMP_UNITS_PER_EM,
 } from "@/api/lib/files/pdf-signing/stamp-layout";
+import {
+  pdfNumber,
+  prepareTextGroups,
+} from "@/api/lib/files/pdf-text-operators";
 import {
   layoutParagraph,
   paragraphPieces,
@@ -97,35 +94,43 @@ const encoder = new TextEncoder();
  * Collects pages and writes them, in the order they are added, in runs that
  * share their font subsets.
  */
-const pageWriter = (pdf: PDF, pagesPerFontRun: number) => {
+const pageWriter = async (pagesPerFontRun: number) => {
+  const pdf = await createTextPdf();
+  let consumed = false;
   let pending: PreviewPage[] = [];
   let written = 0;
   const flush = () => {
     if (pending.length === 0) {
       return;
     }
-    const { fonts, operators } = drawStampRowGroups({
-      groups: pending.map(({ rows }) => rows),
-      pdf,
-    });
+    const { fonts, operators } = prepareTextGroups(
+      pending.map(({ rows }) => rows),
+    );
+    pdf.beginRun();
+    for (const font of fonts) {
+      pdf.font(
+        font.resource,
+        font.name,
+        font.bytes,
+        font.unicode,
+        new Float64Array([
+          ...font.bbox,
+          font.italicAngle,
+          font.ascent,
+          font.descent,
+          font.capHeight,
+        ]),
+        new Uint32Array(font.widths.flat()),
+      );
+    }
     for (const [index, { size, underlay }] of pending.entries()) {
-      const page = pdf.addPage({ width: size.width, height: size.height });
       const content = [
         ...(underlay.length === 0 ? [] : ["q", ...underlay, "Q"]),
         "BT",
         ...(operators[index] ?? panic("Every pending page has its operators")),
         "ET",
       ].join("\n");
-      page.dict.set(
-        "Contents",
-        pdf.context.registry.register(
-          new PdfStream(
-            PdfDict.of({ Filter: PdfName.of("FlateDecode") }),
-            deflateSync(encoder.encode(content)),
-          ),
-        ),
-      );
-      page.dict.set("Resources", PdfDict.of({ Font: fonts }));
+      pdf.page(size.width, size.height, encoder.encode(content));
     }
     written += pending.length;
     pending = [];
@@ -143,13 +148,18 @@ const pageWriter = (pdf: PDF, pagesPerFontRun: number) => {
     },
     /** Pages added so far. */
     count: () => written + pending.length,
-    flush,
-    finish: async (): Promise<Uint8Array> => {
-      flush();
-      if (pdf.getPageCount() === 0) {
-        pdf.addPage({ width: A4.width, height: A4.height });
+    [Symbol.dispose]: () => {
+      if (!consumed) {
+        pdf.free();
       }
-      return await saveCreatedPdf(pdf);
+    },
+    finish: (): Uint8Array => {
+      flush();
+      if (written === 0) {
+        pdf.page(A4.width, A4.height, new Uint8Array());
+      }
+      consumed = true;
+      return pdf.save();
     },
   };
 };
@@ -239,11 +249,11 @@ const shortenedNotePage = (fonts: StampFonts): PreviewPage => {
   return { rows, size: A4, underlay: [] };
 };
 
-/** Adds the shortened note to `pdf` as its next page. */
-export const addShortenedNotePage = (pdf: PDF, fonts: StampFonts): void => {
-  const writer = pageWriter(pdf, 1);
+/** Standalone last page for a truncated image preview. */
+export const shortenedNotePdf = async (fonts: StampFonts) => {
+  using writer = await pageWriter(1);
   writer.add(shortenedNotePage(fonts));
-  writer.flush();
+  return writer.finish();
 };
 
 /**
@@ -255,7 +265,7 @@ export const plainTextToPdf = async (
   fonts: StampFonts,
   { pagesMax, pagesPerFontRun }: TextPages,
 ): Promise<Uint8Array> => {
-  const writer = pageWriter(PdfDocument.create(), pagesPerFontRun);
+  using writer = await pageWriter(pagesPerFontRun);
   const layout = textLayout(fonts);
   const base = baseFace(fonts);
   const size = TEXT_FONT_SIZE;
@@ -315,7 +325,7 @@ export const plainTextToPdf = async (
   if (shortened || cut) {
     writer.add(shortenedNotePage(fonts));
   }
-  return await writer.finish();
+  return writer.finish();
 };
 
 /**
@@ -598,7 +608,7 @@ export const csvToPdf = async (
   );
   const total = natural.reduce((sum, width) => sum + width, 0);
   const size = total <= A4.width - 2 * TABLE_MARGIN ? A4 : A4_LANDSCAPE;
-  const writer = pageWriter(PdfDocument.create(), pages.pagesPerFontRun);
+  using writer = await pageWriter(pages.pagesPerFontRun);
   const full = () => writer.count() >= pages.pagesMax;
   const bands = columnBands(natural, size.width - 2 * TABLE_MARGIN);
 
@@ -708,5 +718,5 @@ export const csvToPdf = async (
   if (shortened || cut) {
     writer.add(shortenedNotePage(fonts));
   }
-  return await writer.finish();
+  return writer.finish();
 };

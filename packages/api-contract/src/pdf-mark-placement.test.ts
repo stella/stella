@@ -149,6 +149,20 @@ describe("a mark made on a page in columns before it was read in reading order",
   });
   const read = readPdfPageAnchorText(page);
 
+  test.each(["libpdf-reading-utf16-v1", "unknown"])(
+    "does not interpret %s as legacy line order",
+    (pdfOffsetVersion) => {
+      expect(
+        placeMark({
+          anchor: { ...anchorOn("other"), pdfOffsetVersion },
+          page: markPageOf(read),
+          pagesRead: true,
+          viewedFieldId: "this",
+        }).type,
+      ).toBe("detached");
+    },
+  );
+
   test("the page now reads otherwise and the quote is not in it", () => {
     expect(startOffset).toBeGreaterThan(0);
     expect(read.text).not.toBe(legacy);

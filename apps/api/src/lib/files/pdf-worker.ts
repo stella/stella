@@ -2,16 +2,16 @@
  * Sandboxed PDF worker.
  *
  * Runs as a standalone Bun subprocess. Inspects a PDF's encryption, extracts
- * every text line of a PDF in reading order or each page as printed, renders a
- * PDF's first page as a PNG, or renders a file stella lays out itself (an
- * image, plain text, CSV) as a PDF.
+ * every page of PDF text in reading order, renders a PDF's first page as a
+ * PNG, or renders a file stella lays out itself (an image, plain text, CSV) as
+ * a PDF.
  *
- * Usage:  bun run pdf-worker.ts encryption|text-lines|pages|thumbnail|render
+ * Usage:  bun run pdf-worker.ts encryption|text-pages|pages|thumbnail|render
  *         [type budget]
  *   (`render` takes the file's type and a `PdfRenderBudget` as JSON)
  *   stdin  → raw PDF bytes; for `render`, the file of the given type
  *   stdout → "true"/"false" for encryption, a JSON string array for text,
- *            of `PdfPage` for pages,
+ *            printed page details for pages,
  *            PNG bytes for thumbnail, the PDF bytes for render
  *   stderr → error messages (captured by parent)
  *   exit 0 = success, exit 65 (EX_DATAERR) = the parser or decoder refused
@@ -26,12 +26,12 @@ import { panic, Result } from "better-result";
 import { Console } from "node:console";
 import * as v from "valibot";
 
-import {
-  pdfPageLineText,
-  readPdfPageLines,
-} from "@stll/api-contract/pdf-page-lines";
 import { sanitizeErrorForOutput } from "@stll/errors";
 
+import {
+  DARKLINE_ENCRYPTED,
+  openDarklineDocument,
+} from "@/api/lib/files/darkline-document";
 import { renderPdfFirstPagePng } from "@/api/lib/files/pdf-first-page";
 import { readPdfPages } from "@/api/lib/files/pdf-pages";
 import { renderPdf } from "@/api/lib/files/pdf-render";
@@ -66,7 +66,7 @@ globalThis.console.log = (...values: unknown[]) => {
 const operation = v.safeParse(pdfWorkerOperationSchema, process.argv.at(2));
 if (!operation.success) {
   process.stderr.write(
-    "pdf-worker: expected encryption, text-lines, pages, thumbnail or render\n",
+    "pdf-worker: expected encryption, text-pages, pages, thumbnail or render\n",
   );
   process.exit(64);
 }
@@ -118,7 +118,7 @@ if (operationName === PDF_WORKER_OPERATION.render) {
 }
 
 if (operationName === PDF_WORKER_OPERATION.thumbnail) {
-  // PDFium's refusal (or a page with nothing to draw) is the verdict on the
+  // Darkline's refusal (or a page with nothing to draw) is the verdict on the
   // file; anything that throws is a defect here and exits as Bun does (1).
   const png = await renderPdfFirstPagePng(
     new Uint8Array(await Bun.stdin.arrayBuffer()),
@@ -130,32 +130,54 @@ if (operationName === PDF_WORKER_OPERATION.thumbnail) {
   process.exit(0);
 }
 
+// Printed pages need form values, annotations and nested image resources.
+if (operationName === PDF_WORKER_OPERATION.pages) {
+  try {
+    const source = await PDF.load(
+      new Uint8Array(await Bun.stdin.arrayBuffer()),
+    );
+    await writeWorkerStdout(JSON.stringify(readPdfPages(source)));
+    process.exit(0);
+  } catch (error) {
+    refuse(error);
+  }
+}
+
+const opened = await openDarklineDocument(
+  new Uint8Array(await Bun.stdin.arrayBuffer()),
+);
+if (opened.isErr()) {
+  if (
+    operationName === PDF_WORKER_OPERATION.encryption &&
+    opened.error.code === DARKLINE_ENCRYPTED
+  ) {
+    await writeWorkerStdout("true");
+    process.exit(0);
+  }
+  refuse(opened.error);
+}
+const pdf = opened.value;
 try {
-  const fileBytes = new Uint8Array(await Bun.stdin.arrayBuffer());
-  const pdf = await PDF.load(fileBytes);
   switch (operationName) {
     case PDF_WORKER_OPERATION.encryption:
-      await writeWorkerStdout(String(pdf.isEncrypted));
+      await writeWorkerStdout(String(pdf.encrypted));
       break;
-    case PDF_WORKER_OPERATION.textLines:
-      await writeWorkerStdout(
-        JSON.stringify(
-          pdf
-            .getPages()
-            .flatMap((page) =>
-              readPdfPageLines(page.extractText()).lines.map(pdfPageLineText),
-            ),
-        ),
-      );
+    case PDF_WORKER_OPERATION.textPages: {
+      const pages: string[] = [];
+      for (let index = 0; index < pdf.pageCount; index += 1) {
+        const text = pdf.text(index);
+        if (text.isErr()) {
+          refuse(text.error);
+        }
+        pages.push(text.value);
+      }
+      await writeWorkerStdout(JSON.stringify(pages));
       break;
-    case PDF_WORKER_OPERATION.pages:
-      await writeWorkerStdout(JSON.stringify(readPdfPages(pdf)));
-      break;
+    }
     default:
       operationName satisfies never;
       panic("Unhandled PDF worker operation");
   }
-  process.exit(0);
-} catch (error) {
-  refuse(error);
+} finally {
+  pdf.close();
 }

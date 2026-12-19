@@ -1,9 +1,8 @@
 /**
  * Local OCR: reads the source PDF within the run's storage scope, runs
  * `ocr-local-worker.ts` in an isolated subprocess, and revalidates its
- * JSON output before assembling the shared result shape. The worker
- * process lives for exactly one document, so renderer and inference
- * memory is reclaimed by process exit.
+ * JSON output before assembling the shared result shape. The image uses a separate renderer and recognizer for each page,
+ * with one deadline for the document.
  */
 
 import { Result } from "better-result";
@@ -20,7 +19,9 @@ import {
 } from "@/api/lib/document-processing-ocr-result";
 import { withRunSource } from "@/api/lib/document-understanding/run-source";
 import type { FileKey } from "@/api/lib/file-key";
+import { hasNativePdfWorker } from "@/api/lib/files/darkline";
 import { LIMITS } from "@/api/lib/limits";
+import { recognizeNativePages } from "@/api/lib/ocr-local/native-pages";
 import {
   resolveRuntimeWorkerPath,
   RUNTIME_WORKER_FILES,
@@ -45,12 +46,8 @@ const parseWorkerOutput = (raw: string): DocumentOcrPage[] => {
       code: "invalid_response",
       message: "OCR worker returned an invalid result",
     });
-  let value: unknown;
-  try {
-    value = JSON.parse(raw);
-  } catch {
-    throw invalid();
-  }
+  const parsed = Result.try((): unknown => JSON.parse(raw));
+  const value = parsed.isOk() ? parsed.value : null;
   if (!isRecord(value) || !isUnknownArray(value["pages"])) {
     throw invalid();
   }
@@ -101,6 +98,17 @@ export const recognizePdfTextLocally = async ({
           }),
       );
       signal.throwIfAborted();
+      if (hasNativePdfWorker()) {
+        const pages = await recognizeNativePages({
+          source: new Blob([source]),
+          signal,
+          modelDir,
+        });
+        if (pages.isErr()) {
+          throw pages.error;
+        }
+        return validateOcrResult(assembleDocumentOcrResult(pages.value));
+      }
       const output = await runWorker({
         workerPath: WORKER_PATH,
         args: [modelDir],

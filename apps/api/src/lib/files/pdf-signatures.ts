@@ -1,5 +1,5 @@
 /**
- * The one place server code writes PDF bytes that a person will keep.
+ * Signature checks shared by the PDF writers and LibPDF save helpers.
  *
  * A digital signature covers the exact bytes of the revision it was made over.
  * A full save renumbers and re-encodes every object, so the covered ranges no
@@ -15,7 +15,7 @@
  */
 
 import type { PDF, SaveOptions } from "@libpdf/core";
-import { panic, Result, TaggedError } from "better-result";
+import { Result, TaggedError } from "better-result";
 
 /** An appended revision was asked for where only a rewrite is possible. */
 export class PdfRevisionAppendError extends TaggedError(
@@ -45,7 +45,7 @@ const decodeName = (name: string) =>
  * none of which unsigns the earlier bytes, so this reads the source itself
  * rather than the current form. A stray match only keeps a file unchanged.
  */
-const rawBytesCarrySignature = (source: Uint8Array): boolean => {
+export const rawBytesCarrySignature = (source: Uint8Array): boolean => {
   const text = Buffer.from(
     source.buffer,
     source.byteOffset,
@@ -93,7 +93,7 @@ export const carriesSignatureValue = ({ pdf, source }: PdfSource): boolean =>
 type PdfRewriteBlocker = "encrypted" | "signed";
 
 /** Why `pdf` must not be rewritten, or null when a full save is safe. */
-export const findPdfRewriteBlocker = ({
+const findPdfRewriteBlocker = ({
   pdf,
   source,
 }: PdfSource): PdfRewriteBlocker | null => {
@@ -122,27 +122,6 @@ export const savePdfRewrite = async ({
     return { status: blocker };
   }
   return { status: "saved", bytes: await pdf.save(options) };
-};
-
-/**
- * Saves a PDF built here from nothing (`PDF.create()`), which can be
- * neither signed nor encrypted.
- */
-export const saveCreatedPdf = async (pdf: PDF): Promise<Uint8Array> => {
-  const saved = await savePdfRewrite({ pdf, source: new Uint8Array() });
-  switch (saved.status) {
-    case "saved": {
-      return saved.bytes;
-    }
-    case "signed":
-    case "encrypted": {
-      return panic("A created PDF cannot be signed or encrypted");
-    }
-    default: {
-      saved satisfies never;
-      return panic("Unknown created PDF save status");
-    }
-  }
 };
 
 /**
@@ -202,11 +181,3 @@ export const appendAnnotationRevision = async (
   }
   return Result.ok(await pdf.save({ incremental: true }));
 };
-
-/**
- * Serialises a transient copy that only ever goes to a model as input (a
- * Bates-stamped document, a single extracted page). Its bytes are never stored
- * or handed to a person, so the signature rules above do not apply.
- */
-export const savePdfForModelInput = async (pdf: PDF): Promise<Uint8Array> =>
-  await pdf.save();

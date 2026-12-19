@@ -20,6 +20,7 @@ import type {
 } from "./legal-reader-annotations";
 import {
   isUprightGlyph,
+  PDF_OFFSET_VERSION,
   PDF_PAGE_LINE_ORDER,
   pdfPageLinesText,
   readPdfPageLines,
@@ -237,6 +238,7 @@ export type MarkAnchor = {
   endOffset: number;
   quote: string;
   pageTextSha256: string;
+  pdfOffsetVersion?: string | null;
 };
 
 /** A page's glyph text with its digest, in reading order and, where the page
@@ -470,7 +472,15 @@ export const placeMark = ({
         }
       : { type: "reading" };
   }
-  const orders = placingTexts(page);
+  // Only legacy rows may address baseline order. Never guess positions
+  // from a newer extractor, even if a repeated quote happens to match.
+  const version = anchor.pdfOffsetVersion ?? null;
+  if (version !== null && version !== PDF_OFFSET_VERSION) {
+    return { type: "detached", reason: DETACHED_REASON.textChanged };
+  }
+  const orders = placingTexts(
+    version === null ? page : { ...page, lineOrder: null },
+  );
   const sameText = orders.find(
     ({ glyphs }) =>
       glyphs.sha256 === anchor.pageTextSha256 &&

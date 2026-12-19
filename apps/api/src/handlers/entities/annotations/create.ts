@@ -13,6 +13,7 @@ import {
   READER_ANNOTATION_QUOTE_MAX_LENGTH,
   READER_PDF_PAGE_NUMBER_MAX,
 } from "@stll/api-contract/legal-reader-annotations";
+import { PDF_OFFSET_VERSION } from "@stll/api-contract/pdf-page-lines";
 
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
@@ -42,6 +43,7 @@ const documentSpanSchema = v.pipe(
       v.minValue(1),
       v.maxValue(READER_PDF_PAGE_NUMBER_MAX),
     ),
+    pdfOffsetVersion: v.optional(v.literal(PDF_OFFSET_VERSION)),
     startOffset: v.pipe(v.number(), v.integer(), v.minValue(0)),
     endOffset: v.pipe(v.number(), v.integer(), v.minValue(1)),
     quote: v.pipe(

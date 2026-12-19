@@ -32,6 +32,7 @@ import {
 } from "@stll/docx-utils/office-metadata";
 
 import { DocxArchiveError, loadDocxArchive } from "@/api/lib/docx-archive";
+import { readDarklineProperties } from "@/api/lib/files/darkline-page-editor";
 import { savePdfRewrite } from "@/api/lib/files/pdf-signatures";
 import {
   clearXmlElements,
@@ -368,22 +369,35 @@ const readOdfProperties = async (
 const readPdfProperties = async (
   bytes: ArrayBuffer,
 ): Promise<DocumentPropertiesResult> => {
-  const pdf = await PDF.load(new Uint8Array(bytes));
-  if (pdf.isEncrypted) {
-    return { status: "password-protected" };
+  const source = new Uint8Array(bytes);
+  const loaded = await Result.tryPromise({
+    try: async () => await readDarklineProperties(source),
+    catch: (error) => error,
+  });
+  if (loaded.isErr()) {
+    if (loaded.error === "encrypted") {
+      return { status: "password-protected" };
+    }
+    // Darkline returns its parse codes as strings. Report runtime failures.
+    return unreadableDocument(
+      typeof loaded.error === "string"
+        ? new DocumentPropertiesParseError({ message: loaded.error })
+        : loaded.error,
+      "read",
+    );
   }
-
+  using pdf = loaded.value;
   const out = collector();
-  out.text("title", pdf.getTitle());
-  out.text("subject", pdf.getSubject());
-  out.text("keywords", pdf.getKeywords()?.join(", "));
-  out.text("author", pdf.getAuthor());
-  out.text("application", pdf.getCreator());
-  out.text("producer", pdf.getProducer());
-  out.text("language", pdf.getLanguage());
-  out.date("createdAt", pdf.getCreationDate());
-  out.date("modifiedAt", pdf.getModificationDate());
-  out.count("pages", pdf.getPageCount());
+  out.text("title", pdf.title);
+  out.text("subject", pdf.subject);
+  out.text("keywords", pdf.keywords?.trim().split(/\s+/u).join(", "));
+  out.text("author", pdf.author);
+  out.text("application", pdf.creator);
+  out.text("producer", pdf.producer);
+  out.text("language", pdf.language);
+  out.date("createdAt", pdf.created);
+  out.date("modifiedAt", pdf.modified);
+  out.count("pages", pdf.pages);
 
   return { status: "available", properties: out.properties(), editable: false };
 };

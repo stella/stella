@@ -3,9 +3,13 @@ import * as v from "valibot";
 
 import { SubprocessError } from "@/api/lib/errors/tagged-errors";
 import {
+  hasNativePdfWorker,
+  readDarklinePages,
+} from "@/api/lib/files/darkline";
+import {
   PDF_WORKER_OPERATION,
   pdfPagesSchema,
-  pdfTextLinesSchema,
+  pdfTextPagesSchema,
   pdfWorkerPath,
 } from "@/api/lib/files/pdf-worker-protocol";
 import { spawnBinaryWorker } from "@/api/lib/subprocess";
@@ -28,7 +32,7 @@ const invalidAnswer = (cause: unknown) =>
 /** A reader of PDF text, run outside the caller's event loop. */
 const textReader =
   <T>(
-    operation: (typeof PDF_WORKER_OPERATION)["pages" | "textLines"],
+    operation: (typeof PDF_WORKER_OPERATION)["pages" | "textPages"],
     schema: v.GenericSchema<unknown, T>,
   ) =>
   async (
@@ -60,14 +64,38 @@ const textReader =
       : Result.err(invalidAnswer(new v.ValiError(parsed.issues)));
   };
 
-/** Every PDF text line. */
-export const readPdfTextLines = textReader(
-  PDF_WORKER_OPERATION.textLines,
-  pdfTextLinesSchema,
-);
-
 /** Each page as printed, its form entries and annotations included. */
 export const readPdfPages = textReader(
   PDF_WORKER_OPERATION.pages,
   pdfPagesSchema,
 );
+
+const readWorkerTextPages = textReader(
+  PDF_WORKER_OPERATION.textPages,
+  pdfTextPagesSchema,
+);
+
+/** Every PDF page, including empty ones, parsed outside the caller's event loop. */
+export const readIsolatedPdfTextPages = async (
+  bytes: Uint8Array,
+  timeoutMs: number,
+  workerOptions: PdfTextWorkerOptions = {},
+): Promise<Result<string[], SubprocessError>> => {
+  if (hasNativePdfWorker()) {
+    return await readDarklinePages({
+      stdin: new Blob([new Uint8Array(bytes)]),
+      timeoutMs,
+      ...workerOptions,
+    });
+  }
+  return await readWorkerTextPages(bytes, timeoutMs, workerOptions);
+};
+
+export const readPdfTextLines = async (
+  bytes: Uint8Array,
+  timeoutMs: number,
+  workerOptions: PdfTextWorkerOptions = {},
+): Promise<Result<string[], SubprocessError>> =>
+  (await readIsolatedPdfTextPages(bytes, timeoutMs, workerOptions)).map(
+    (pages) => pages.flatMap((page) => (page === "" ? [] : page.split("\n"))),
+  );

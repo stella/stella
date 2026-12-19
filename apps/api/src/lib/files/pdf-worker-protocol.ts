@@ -20,14 +20,14 @@ export const pdfWorkerPath = () =>
 
 export const PDF_WORKER_OPERATION = {
   encryption: "encryption",
-  /** Reads each page as printed: form entries and annotations included. */
+  /** Includes printed form entries and annotations. */
   pages: "pages",
   /**
    * Renders stdin, of the type in the next argument, as a PDF on stdout,
    * within the `PdfRenderBudget` (JSON) in the argument after it.
    */
   render: "render",
-  textLines: "text-lines",
+  textPages: "text-pages",
   /** Renders stdin's first page as a PNG on stdout (`renderPdfFirstPagePng`). */
   thumbnail: "thumbnail",
 } as const;
@@ -36,7 +36,7 @@ export const pdfWorkerOperationSchema = v.picklist(
   Object.values(PDF_WORKER_OPERATION),
 );
 
-export const pdfTextLinesSchema = v.array(v.string());
+export const pdfTextPagesSchema = v.array(v.string());
 
 /**
  * Each page in order: its text lines, the pixels of the images it names, and

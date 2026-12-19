@@ -92,6 +92,7 @@ const generateBoundingBoxes = createSafeHandler(
     }
 
     const preparedData = preparedDataResult.value;
+    using pdf = preparedData.pdf;
 
     // Same rule as chat: an organization's own key answers for real.
     const generateFn = mockAnswersForOrganization(orgAIConfig)
@@ -114,7 +115,7 @@ const generateBoundingBoxes = createSafeHandler(
         promptCachingEnabled,
         workspaceId,
         data: {
-          pdf: preparedData.pdf,
+          pdf,
           pageNumber,
           prompt: preparedData.prompt,
           fieldContent: preparedData.fieldContent,

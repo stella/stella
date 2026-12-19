@@ -6,6 +6,7 @@ import {
   placeMark,
 } from "@stll/api-contract/pdf-mark-placement";
 import type { MarkPlacement } from "@stll/api-contract/pdf-mark-placement";
+import { PDF_OFFSET_VERSION } from "@stll/api-contract/pdf-page-lines";
 import { Temporal } from "@stll/time";
 
 import type {
@@ -164,12 +165,14 @@ export const useDocumentMarks = ({
           body: {
             ...input,
             spans: spans.map(
-              ({ endOffset, pageNumber, quote, startOffset }) => ({
-                endOffset,
-                pageNumber,
-                quote,
-                startOffset,
-              }),
+              ({ endOffset, pageNumber, quote, startOffset }) =>
+                ({
+                  pdfOffsetVersion: PDF_OFFSET_VERSION,
+                  endOffset,
+                  pageNumber,
+                  quote,
+                  startOffset,
+                }) as const,
             ),
           },
           send: routes().field({ fieldId: toSafeId<"field">(fieldId) })
@@ -197,6 +200,7 @@ export const useDocumentMarks = ({
         kind: input.kind,
         mine: true,
         pageNumber: span.pageNumber,
+        pdfOffsetVersion: PDF_OFFSET_VERSION,
         pageTextSha256: span.pageTextSha256,
         quote: span.quote,
         quotePrefix: "",

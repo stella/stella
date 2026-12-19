@@ -132,6 +132,8 @@ export const CAPABILITY_RUNTIME_INPUTS = [
   "packages/*/src/**",
   "packages/*/package.json",
   "packages/api-contract/assets/**",
+  "packages/pdf-engine/generated/**",
+  "packages/pdf-engine/editor/generated/**",
   "packages/catalogue/entries/**",
   "packages/skills/blueprints/**",
   "packages/skills/skills/**",
