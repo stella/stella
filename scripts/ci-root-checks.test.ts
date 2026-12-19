@@ -558,6 +558,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   "ci-checks-rest/Test local workflow verification": [
     "packages/scripts/src/git-tracked-paths.ts",
     "scripts/ci-check-pool-registry.ts",
+    "scripts/generated-files.ts",
     "scripts/prepare-typecheck-base.test.ts",
     "scripts/verify-admission.ts",
     "scripts/verify-fast.ts",
