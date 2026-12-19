@@ -1050,7 +1050,7 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       sourceAttribution: storedCredit,
       ...metadata
     } = publicDateObservationMetadata(storedMetadata);
-    const credit = decisionSourceAttribution({
+    const attribution = decisionSourceAttribution({
       adapterKey: source.adapterKey,
       stored: storedCredit,
       listingOnly:
@@ -1203,7 +1203,9 @@ export const readDecisionHandler = definePublicLawSharedQuery(
         // Where this decision's data is freely available, resolved once here:
         // the reader ends every decision with it, and some courts require the
         // line, so no surface may be left to work it out for itself.
-        ...(credit === undefined ? {} : { sourceAttribution: credit }),
+        ...(attribution.type === "structured" || attribution.type === "legacy"
+          ? { sourceAttribution: attribution.credit }
+          : {}),
         sourceAttributionUrl: decisionSourceAttributionUrl({
           adapterKey: source.adapterKey,
           sourceUrl: decision.sourceUrl,
