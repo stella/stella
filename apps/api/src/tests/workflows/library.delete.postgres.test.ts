@@ -8,6 +8,9 @@ import {
   auditLogs,
   bufferObjectCleanupIntents,
   libraryEditions,
+  libraryRevisionParts,
+  libraryRevisions,
+  librarySourceFiles,
   libraryWorks,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
@@ -25,6 +28,7 @@ import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { testFileKey } from "@/api/tests/helpers/file-key";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
@@ -74,11 +78,12 @@ testPostgresWriteWorkflow(
           sourceObjectKey: key,
         });
         const retained = edition(sibling, sharedKey);
-        const editions = [
-          edition(target, privateKey),
-          edition(target, sharedKey),
-          retained,
-        ];
+        const primary = edition(target, privateKey);
+        const source = {
+          id: createSafeId<"librarySourceFile">(),
+          objectKey: testFileKey(privateKey),
+        };
+        const editions = [primary, edition(target, sharedKey), retained];
         const scope = createScopedDb(
           markRlsDatabase(db),
           [],
@@ -106,6 +111,32 @@ testPostgresWriteWorkflow(
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             })),
           );
+          const revisionId = createSafeId<"libraryRevision">();
+          await tx.insert(libraryRevisions).values({
+            id: revisionId,
+            organizationId,
+            editionId: primary.id,
+            revisionNumber: 1,
+          });
+          await tx.insert(librarySourceFiles).values({
+            ...source,
+            organizationId,
+            createdBy: actorUserId,
+            sha256Hex: "a".repeat(64),
+            filename: "edition.docx",
+            byteSize: 7,
+            mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          });
+          await tx.insert(libraryRevisionParts).values({
+            id: createSafeId<"libraryRevisionPart">(),
+            organizationId,
+            editionId: primary.id,
+            revisionId,
+            sourceFileId: source.id,
+            logicalPartId: "p-001",
+            ordinal: 0,
+            partLabel: "Part one",
+          });
         });
         const winner = openClient({ max: 1 });
         const competitor = openClient({ max: 1 });
@@ -175,6 +206,13 @@ testPostgresWriteWorkflow(
                 .from(libraryEditions)
                 .where(eq(libraryEditions.organizationId, organizationId)),
             ),
+            sources: await tx
+              .select({
+                id: librarySourceFiles.id,
+                objectKey: librarySourceFiles.objectKey,
+              })
+              .from(librarySourceFiles)
+              .where(eq(librarySourceFiles.organizationId, organizationId)),
             events: await tx
               .select({
                 userId: auditLogs.userId,
@@ -202,6 +240,7 @@ testPostgresWriteWorkflow(
         const before = {
           works: new Set([target, sibling]),
           editions: new Set(editions),
+          sources: [source],
           events: [],
           intents: 0,
           objects: new Set([
@@ -228,6 +267,7 @@ testPostgresWriteWorkflow(
           after: {
             works: new Set([sibling]),
             editions: new Set([retained]),
+            sources: [],
             events: [
               {
                 userId: actorUserId,
