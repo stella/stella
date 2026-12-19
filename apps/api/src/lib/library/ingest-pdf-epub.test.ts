@@ -127,6 +127,26 @@ describe("ingestPdfPages", () => {
     );
   });
 
+  test("keeps running heads and index entries in the text without duplicating sections", () => {
+    const pages = [1, 2, 3].map((pageNumber) => ({
+      pageNumber,
+      text: "Article 4\nArticle 8 . . . . 25\nArticle 9 de-\nfines notice.",
+      lineBoxes: [760, 700, 680, 666].map((y) => ({
+        x: pageNumber % 2 === 0 ? 50 : 300,
+        y,
+        width: 140,
+        height: 11,
+      })),
+    }));
+    const book = ingestPdfPages(pages).unwrap();
+    expect(book.sections.map(({ title }) => title)).toEqual(["Article 4"]);
+    const section = book.sections.at(0);
+    expect(section?.plainText.match(/Article 4/gu)).toHaveLength(3);
+    expect(
+      section?.pageProvenance?.map(({ pdfPageIndex }) => pdfPageIndex),
+    ).toEqual([1, 2, 3]);
+  });
+
   test("rejects image-only PDFs without extractable text", () => {
     const res = ingestPdfPages([
       { pageNumber: 1, text: "   \n\n  ", lineBoxes: null },

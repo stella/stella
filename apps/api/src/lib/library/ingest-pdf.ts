@@ -39,11 +39,15 @@ const NUMBERED_HEADING_PATTERN = /^\d+(?:\.\d+){1,2}\.?\s+\p{Lu}/u;
 const RUNNING_HEADER_PROSE_PATTERN =
   /^(?:[Aa]rticle|[Ss]ection|[Čč]l\.|§)\s*\d+[a-z]?\s+\d+\s+\p{Ll}/u;
 
+// Index leaders and unfinished words belong to the page text, not the outline.
+const CONTINUED_OR_INDEX_LINE = /(?:[-\u00ad]$|(?:[.·…]\s*){3})/u;
+
 const detectHeadingLevel = (line: string): HeadingLevel | null => {
   const trimmed = line.trim();
   if (
     trimmed.length === 0 ||
     trimmed.length > 140 ||
+    CONTINUED_OR_INDEX_LINE.test(trimmed) ||
     !isHeadingTitleShape(trimmed) ||
     RUNNING_HEADER_PROSE_PATTERN.test(trimmed)
   ) {
@@ -72,16 +76,34 @@ type PageBlock = {
 const splitPageIntoBlocks = (
   page: PdfPageText,
   nextBlockNumber: () => number,
+  seenHeaders: Set<string>,
 ): PageBlock[] => {
   // Each newline separates printed lines. Keep each page independent
   // so every reconstructed block still has one unambiguous source page.
-  const lines = page.text.split(/\r?\n/u).map((raw) => {
+  const rawLines = page.text.split(/\r?\n/u);
+  const boxes =
+    page.lineBoxes?.length === rawLines.length ? page.lineBoxes : null;
+  const lines = rawLines.map((raw, index) => {
     const text = raw.trim();
-    return { text, headingLevel: detectHeadingLevel(text) };
+    const headingLevel = detectHeadingLevel(text);
+    const box = boxes?.[index];
+    // Facing pages can mirror the same running head horizontally. Keep
+    // the first occurrence and retain subsequent copies as ordinary text.
+    if (headingLevel !== null && index < 2 && box) {
+      const key = JSON.stringify([
+        text,
+        Math.round(box.y),
+        Math.round(box.height),
+      ]);
+      if (seenHeaders.has(key)) {
+        return { text, headingLevel: null };
+      }
+      seenHeaders.add(key);
+    }
+    return { text, headingLevel };
   });
-  const boxes = page.lineBoxes;
   const joins =
-    boxes?.length === lines.length
+    boxes !== null
       ? readPdfLineJoins(
           lines.map(({ text, headingLevel }, index) => {
             const box = boxes[index];
@@ -192,9 +214,10 @@ export const ingestPdfPages = (
   };
 
   const allItems: PageBlock[] = [];
+  const seenHeaders = new Set<string>();
   let nonEmptyPageCount = 0;
   for (const page of pages) {
-    const pageBlocks = splitPageIntoBlocks(page, nextBlockNumber);
+    const pageBlocks = splitPageIntoBlocks(page, nextBlockNumber, seenHeaders);
     if (pageBlocks.length > 0) {
       nonEmptyPageCount += 1;
       allItems.push(...pageBlocks);
