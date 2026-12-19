@@ -5,6 +5,7 @@ import type {
   Document as FolioDocument,
   Endnote,
   Footnote,
+  Paragraph,
   Style,
 } from "@stll/docx-core/model";
 import {
@@ -347,7 +348,32 @@ const planBookOutline = (
   };
 };
 
+// A centered designation can be followed by a bracketed link to the same
+// provision. Keep the link in the text, but use only the designation in the outline.
+const linkedProvisionLabel = (paragraph: Paragraph, text: string) => {
+  if (paragraph.formatting?.alignment !== "center" || !text.endsWith("]")) {
+    return null;
+  }
+  const bracket = text.indexOf("[");
+  if (
+    bracket < 1 ||
+    !paragraph.content.some((item) => item.type === "hyperlink")
+  ) {
+    return null;
+  }
+  const label = text.slice(0, bracket).trim();
+  return isDocxHeadingLabel(label) &&
+    isLegalProvisionHeadingText(label) &&
+    text
+      .slice(bracket + 1, -1)
+      .trim()
+      .endsWith(label)
+    ? label
+    : null;
+};
+
 type ResolveBookHeadingOptions = {
+  paragraph: Paragraph;
   headingResolution: ReturnType<ReturnType<typeof createDocxHeadingResolver>>;
   outline: ReturnType<typeof planBookOutline>;
   index: number;
@@ -357,6 +383,7 @@ type ResolveBookHeadingOptions = {
 };
 
 const resolveBookHeading = ({
+  paragraph,
   headingResolution,
   outline,
   index,
@@ -364,6 +391,12 @@ const resolveBookHeading = ({
   text,
   inlines,
 }: ResolveBookHeadingOptions) => {
+  if (headingResolution.kind === "none") {
+    const label = linkedProvisionLabel(paragraph, text);
+    if (label !== null) {
+      return { sectionLevel: 2, startsSection: true, title: label } as const;
+    }
+  }
   const caption = outline.titles.get(index);
 
   const boldCaption =
@@ -505,6 +538,7 @@ export const ingestDocxDocument = (
       const inlines = extractDocxParagraphInlines(item, noteRefs, noteLabels);
       const text = plainTextOf(inlines).trim();
       const heading = resolveBookHeading({
+        paragraph: item,
         headingResolution,
         outline,
         index,

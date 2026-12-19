@@ -738,3 +738,44 @@ test("binds section parents and outline ids within each occurrence of a book par
   expect(second.rows.at(1)?.sectionIndex).toBe(first.rows.length + 1);
   expect(second.rows.at(1)?.slug).toBe(`volume2--${first.rows.at(1)?.slug}`);
 });
+
+test("centered provision labels can carry linked references without absorbing cross-references", () => {
+  const linked = (target: string): Paragraph => ({
+    type: "paragraph",
+    formatting: { alignment: "center" },
+    content: [
+      ...makeParagraph("§ 42b\u00a0[").content,
+      {
+        type: "hyperlink",
+        href: "https://example.org/law",
+        children: [
+          { type: "run", content: [{ type: "text", text: `Read ${target}` }] },
+        ],
+      },
+      ...makeParagraph("]").content,
+    ],
+  });
+  const content = [
+    makeParagraph("Scope", { styleId: "Heading1" }),
+    linked("§ 42b"),
+    makeParagraph("Notice is required."),
+    linked("§ 43"),
+    { ...linked("§ 42b"), formatting: {} },
+    makeParagraph("§ 43", { styleId: "Heading2" }),
+  ];
+  const book = ingestDocxDocument({ package: { document: { content } } });
+  expect(book.sections.map((section) => section.title)).toEqual([
+    "Scope",
+    "§ 42b",
+    "§ 43",
+  ]);
+  expect(book.sections.at(1)?.blocks.map((block) => block.type)).toEqual([
+    "heading",
+    "paragraph",
+    "paragraph",
+    "paragraph",
+  ]);
+  expect(book.sections.at(1)?.blocks.at(0)?.plainText).toBe(
+    "§ 42b\u00a0[Read § 42b]",
+  );
+});

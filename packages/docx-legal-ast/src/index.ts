@@ -325,35 +325,29 @@ export const extractDocxParagraphInlines = (
 ): Inline[] => {
   const inlines: Inline[] = [];
 
-  const visit = (items: readonly InlineContent[]): void => {
+  const visit = (items: readonly InlineContent[], target: Inline[]): void => {
     for (const item of items) {
       switch (item.type) {
         case "run":
-          inlines.push(...extractRunInlines(item, noteRefs, noteLabels));
+          target.push(...extractRunInlines(item, noteRefs, noteLabels));
           break;
         case "hyperlink": {
           const childInlines: Inline[] = [];
-          for (const child of item.children) {
-            if (child.type === "run") {
-              childInlines.push(
-                ...extractRunInlines(child, noteRefs, noteLabels),
-              );
-            }
-          }
+          visit(item.children, childInlines);
           if (childInlines.length > 0 && item.href) {
-            inlines.push({
+            target.push({
               type: "link",
               href: item.href,
               children: childInlines,
             });
           } else {
-            inlines.push(...childInlines);
+            target.push(...childInlines);
           }
           break;
         }
         case "complexField":
           for (const run of item.fieldResult) {
-            inlines.push(...extractRunInlines(run, noteRefs, noteLabels));
+            target.push(...extractRunInlines(run, noteRefs, noteLabels));
           }
           break;
         case "simpleField":
@@ -361,16 +355,16 @@ export const extractDocxParagraphInlines = (
         case "inlineWrapper":
         case "insertion":
         case "moveTo":
-          visit(item.content);
+          visit(item.content, target);
           break;
         case "mathEquation":
           if (item.plainText) {
-            inlines.push({ type: "text", text: item.plainText });
+            target.push({ type: "text", text: item.plainText });
           }
           break;
         case "preservedInline":
           if (item.text) {
-            inlines.push({ type: "text", text: item.text });
+            target.push({ type: "text", text: item.text });
           }
           break;
         case "deletion":
@@ -392,7 +386,7 @@ export const extractDocxParagraphInlines = (
     }
   };
 
-  visit(paragraph.content);
+  visit(paragraph.content, inlines);
   return inlines;
 };
 
