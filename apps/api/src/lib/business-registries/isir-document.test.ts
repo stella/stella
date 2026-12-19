@@ -503,7 +503,7 @@ describe("readIsirDocument", () => {
       page.drawText("Name of the debtor", { x: 50, y: 700, size: 14 });
       const field = pdf.getOrCreateForm().createTextField("debtor");
       page.drawField(field, { x: 50, y: 650, width: 200, height: 24 });
-      await field.setValue("Bohdana Testovaci");
+      field.setValue("Bohdana Testovaci");
       const { ask } = register(undefined, await pdf.save());
       expect(await documentAnswer(ask(DOCUMENT_URL))).toMatchObject({
         pages: [{ text: "Name of the debtor\nBohdana Testovaci" }],

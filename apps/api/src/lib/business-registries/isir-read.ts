@@ -6,7 +6,7 @@
  */
 import { Result, TaggedError } from "better-result";
 
-import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
+import type { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import { PUBLIC_SITE_ORIGIN } from "@stll/api-contract/public-site";
 import {
   observeRegistryRequest,
@@ -158,6 +158,12 @@ const untilAborted = async <TRead>(
   reading: Promise<Result<TRead, IsirReadError>>,
   signal: AbortSignal,
 ): Promise<Result<TRead, IsirReadError>> => {
+  if (signal.aborted) {
+    return refusedRead(
+      ISIR_READ_FAILURES.UNAVAILABLE,
+      "The register's answer is still being read",
+    );
+  }
   const { promise: stopped, resolve } =
     Promise.withResolvers<Result<TRead, IsirReadError>>();
   const stop = () => {
@@ -181,6 +187,21 @@ const untilAborted = async <TRead>(
  * the time it is kept for. A failed read is not kept, but the file it paid for
  * is when the failure was not the file's.
  */
+const keptChecks = new WeakMap<object, (url: string) => boolean>();
+
+/** Whether a reader still retains a cached answer for `url`, or undefined if unknown. */
+export const isKeptByIsirReader = (
+  reader: object,
+  url: string,
+): boolean | undefined => keptChecks.get(reader)?.(url);
+
+export const registerIsirReaderKeptCheck = (
+  reader: object,
+  check: (url: string) => boolean,
+): void => {
+  keptChecks.set(reader, check);
+};
+
 export const createIsirReader = <TRequest extends IsirReadRequest, TRead>(
   {
     accept,
@@ -313,7 +334,12 @@ export const createIsirReader = <TRequest extends IsirReadRequest, TRead>(
     return read;
   };
 
-  return async (
+  const isKept = (url: string): boolean => {
+    const cached = kept.get(url);
+    return cached !== undefined && cached.expiresAtMs > now().epochMilliseconds;
+  };
+
+  const read = async (
     url: string,
     request: TRequest,
   ): Promise<Result<TRead, IsirReadError>> => {
@@ -341,4 +367,7 @@ export const createIsirReader = <TRequest extends IsirReadRequest, TRead>(
     inFlight.set(url, loading);
     return await untilAborted(loading, wait);
   };
+
+  keptChecks.set(read, isKept);
+  return read;
 };

@@ -12,8 +12,8 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
-import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { CzInsolvencyFileNumber } from "@stll/business-registries/entity-checks";
 import { sha256Base64Url } from "@stll/sha256/bun";
 
@@ -40,8 +40,10 @@ import {
   isirReaderDependencies,
   type IsirReadError,
   type IsirReadRequest,
+  isKeptByIsirReader,
   readIsirCursor,
   refusedRead,
+  registerIsirReaderKeptCheck,
   unavailableRead,
 } from "./isir-read";
 
@@ -135,10 +137,11 @@ const readPage = ({ lines, imagePixels, lacksFilledInText }: PdfPage) => {
   const isText = chars.length * 2 > written(lines.join("\n")).length;
   const enough =
     imagePixels < SCAN_MIN_PIXELS ? PAGE_TEXT_MIN_CHARS : SCAN_TEXT_MIN_CHARS;
+  const hasText = isText && /\p{L}/u.test(chars);
   return {
-    text: isText && /\p{L}/u.test(chars) ? text : "",
+    text: hasText ? text : "",
     isWhole:
-      isText &&
+      hasText &&
       !lacksFilledInText &&
       chars.length >= enough &&
       readable.length === lines.length,
@@ -275,6 +278,12 @@ const readSharedDocument: IsirDocumentReader = async (url, request) => {
   sharedReader ??= createIsirDocumentReader(isirReaderDependencies());
   return await sharedReader(url, request);
 };
+registerIsirReaderKeptCheck(
+  readSharedDocument,
+  (url) =>
+    sharedReader !== undefined &&
+    isKeptByIsirReader(sharedReader, url) === true,
+);
 
 /** Whether an address can be a document of the register at all. */
 export const isIsirDocumentUrl = (url: string): boolean =>
@@ -330,7 +339,11 @@ export const readIsirDocument = async (
     readDocument = readSharedDocument,
   }: Partial<IsirDocumentDependencies> = {},
 ) => {
-  let filing = listedAs;
+  let filing =
+    listedAs !== undefined &&
+    isKeptByIsirReader(readDocument, documentUrl) !== false
+      ? listedAs
+      : undefined;
   if (filing === undefined) {
     const listed = await readDocket(request);
     if (listed.isErr()) {

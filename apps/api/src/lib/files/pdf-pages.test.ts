@@ -98,6 +98,11 @@ describe("readPdfPages", () => {
       { more: [drawing("Former text")] },
     ],
     [
+      "a drawing whose text extends the value",
+      `${TEXT_FIELD} /V (1000) /AP << /N 7 0 R >>`,
+      { more: [drawing("10000")] },
+    ],
+    [
       "a note",
       `/Type /Annot /Subtype /FreeText /Contents (Filled value) ${RECT}`,
       { form: "/Fields []" },

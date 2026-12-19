@@ -78,6 +78,7 @@ export type IsirLookupBudgetDependencies = {
     day: string,
     requests: number,
     limit: number,
+    signal?: AbortSignal,
   ) => Promise<boolean>;
   /** Waits for one request's slot. */
   reserveSlot: (signal?: AbortSignal) => Promise<void>;
@@ -99,8 +100,11 @@ const sharedClient = async (): Promise<PublisherGateClient | null> =>
 
 const defaultDependencies: IsirLookupBudgetDependencies = {
   reserves: publisherGateReserves,
-  takeFromDay: async (day, requests, limit) => {
+  takeFromDay: async (day, requests, limit, signal) => {
     const client = await sharedClient();
+    if (signal?.aborted) {
+      return false;
+    }
     if (client === null) {
       // One process alone in local development keeps its own count.
       const used = (localDays.get(day) ?? 0) + requests;
@@ -143,11 +147,12 @@ const reserveIsirRequests = async (
   const taken = await Result.tryPromise(
     async () =>
       await withTimeout(
-        async () =>
+        async (operationSignal) =>
           await dependencies.takeFromDay(
             dependencies.today(),
             requests,
             ISIR_LOOKUP_DAILY_REQUESTS,
+            operationSignal,
           ),
         {
           label: "isir-lookup-day-count",
