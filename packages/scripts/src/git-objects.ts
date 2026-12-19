@@ -115,31 +115,51 @@ const promisorRemote = (runGit: RunGit): string | undefined => {
     : undefined;
 };
 
+// A setting for one protocol outranks `protocol.allow`, so each is named.
+const REFUSE_EVERY_TRANSPORT = [
+  "protocol.allow",
+  "protocol.file.allow",
+  "protocol.git.allow",
+  "protocol.http.allow",
+  "protocol.https.allow",
+  "protocol.ssh.allow",
+].flatMap((setting) => ["-c", `${setting}=never`]);
+
 /**
- * Only a partial clone fetches on demand, and only Git 2.45 and later know the
- * option, so a complete clone runs without it.
+ * Only a partial clone fetches on demand, so a complete one runs as it is. Git
+ * before 2.45 rejects the option; `olderGitArgs` takes its place there.
  */
 const refusingLazyFetch = (
   runGit: RunGit,
   promisor: string | undefined,
+  olderGitArgs: readonly string[],
 ): RunGit =>
   promisor === undefined
     ? runGit
-    : (args, input) => runGit(["--no-lazy-fetch", ...args], input);
+    : (args, input) => {
+        const result = runGit(["--no-lazy-fetch", ...args], input);
+        return result.type === "failed" &&
+          result.detail.includes("--no-lazy-fetch")
+          ? runGit([...olderGitArgs, ...args], input)
+          : result;
+      };
 
-/** Runs Git so that no command fetches an object this clone lacks. */
+/**
+ * Runs Git so that no command fetches an object this clone lacks. Older Git
+ * still tries to, and fails because it may use no transport.
+ */
 export const withoutLazyFetch = (runGit: RunGit): RunGit =>
-  refusingLazyFetch(runGit, promisorRemote(runGit));
+  refusingLazyFetch(runGit, promisorRemote(runGit), REFUSE_EVERY_TRANSPORT);
 
 type FindMissingObjectsResult =
   { type: "ok"; missing: string[] } | { type: "failed"; detail: string };
 
-/** The objects the repository does not hold; `offlineGit` fetches none. */
+/** The objects the repository does not hold, as `runGit` reports them. */
 const findMissingObjects = (
   objects: readonly string[],
-  offlineGit: RunGit,
+  runGit: RunGit,
 ): FindMissingObjectsResult => {
-  const check = offlineGit(
+  const check = runGit(
     ["cat-file", "--batch-check=%(objectname)"],
     `${objects.join("\n")}\n`,
   );
@@ -169,7 +189,12 @@ export const fetchMissingObjects = (
   runGit: RunGit,
 ): GitResult => {
   const remote = promisorRemote(runGit);
-  const check = findMissingObjects(objects, refusingLazyFetch(runGit, remote));
+  // This read may fetch, so on older Git the check itself fetches what is
+  // missing, one object at a time.
+  const check = findMissingObjects(
+    objects,
+    refusingLazyFetch(runGit, remote, []),
+  );
   if (check.type === "failed") {
     return check;
   }

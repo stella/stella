@@ -172,6 +172,30 @@ test("a read that may not fetch starts no Git command that could", () => {
   ]);
 });
 
+test("older Git without --no-lazy-fetch still reads present blobs and reports missing ones", () => {
+  const olderRunGit: typeof runGit = (args, input) =>
+    args.includes("--no-lazy-fetch")
+      ? { type: "failed", detail: "unknown option: --no-lazy-fetch" }
+      : runGit(args, input);
+  const blobs = listed().filter(({ kind }) => kind === "file");
+
+  const read = readBlobs(blobs, olderRunGit);
+  expect(read.type).toBe("ok");
+  expect(read.type === "ok" ? read.contents.size : 0).toBe(
+    Object.keys(FILES).length,
+  );
+
+  const missing = readBlobs(
+    [{ file: "absent.txt", object: "1".repeat(40) }],
+    olderRunGit,
+  );
+  expect(missing).toEqual({
+    type: "failed",
+    detail:
+      "1 source objects are missing and no promisor remote can supply them",
+  });
+});
+
 test.each(["fetch", "fail"] as const)(
   "a complete clone's revision files read through an older Git (missing objects: %s)",
   (missingObjects) => {
@@ -188,8 +212,8 @@ test.each(["fetch", "fail"] as const)(
   },
 );
 
-test("a blobless clone fails without fetching, or fetches, but never reports absent", () => {
-  const clone = path.join(root, "blobless-clone");
+const bloblessClone = (name: string) => {
+  const clone = path.join(root, name);
   git("config", "uploadpack.allowFilter", "true");
   git("config", "uploadpack.allowAnySHA1InWant", "true");
   git(
@@ -200,6 +224,11 @@ test("a blobless clone fails without fetching, or fetches, but never reports abs
     `file://${root}`,
     clone,
   );
+  return clone;
+};
+
+test("a blobless clone fails without fetching, or fetches, but never reports absent", () => {
+  const clone = bloblessClone("blobless-clone");
   const cloneGit = gitIn(clone);
   const files = ["a.txt", "nested/no-newline.txt", "absent.txt"];
   const offline = {
@@ -229,4 +258,29 @@ test("a blobless clone fails without fetching, or fetches, but never reports abs
     readFiles(files, { runGit: cloneGit, missingObjects: "fetch" }),
   ).toEqual(complete);
   expect(readFiles(files, { runGit: cloneGit })).toEqual(complete);
+});
+
+test("a blobless clone on older Git still fails without fetching, or fetches", () => {
+  const clone = bloblessClone("older-git-clone");
+  const cloneGit = gitIn(clone);
+  // A user may allow a protocol explicitly; the read still refuses it.
+  expect(cloneGit(["config", "protocol.file.allow", "always"]).type).toBe("ok");
+  const olderGit: RunGit = (args, input) =>
+    args.includes("--no-lazy-fetch")
+      ? { type: "failed", detail: "unknown option: --no-lazy-fetch" }
+      : cloneGit(args, input);
+  const files = ["a.txt", "absent.txt"];
+  const complete = {
+    type: "ok" as const,
+    contents: { "a.txt": FILES["a.txt"] },
+    absent: ["absent.txt"],
+  };
+
+  expect(readFiles(files, { runGit: olderGit }).type).toBe("failed");
+  // The current Git confirms that the refused read fetched nothing.
+  expect(readFiles(files, { runGit: cloneGit }).type).toBe("failed");
+  expect(
+    readFiles(files, { runGit: olderGit, missingObjects: "fetch" }),
+  ).toEqual(complete);
+  expect(readFiles(files, { runGit: olderGit })).toEqual(complete);
 });
