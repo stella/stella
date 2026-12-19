@@ -12,6 +12,7 @@ import { sessionOptions } from "@/lib/auth-query-options";
 import { APIError } from "@/lib/errors/api";
 import {
   captureDeleteAttempt,
+  type DeleteEntitiesVars,
   invalidateDeletedEntityQueries,
   offerDeleteUndo,
 } from "@/lib/workspaces/mutations/entities.logic";
@@ -93,8 +94,8 @@ test("a retry keeps the confirmed selection and cannot cross a session change", 
   const attempt = captureDeleteAttempt(client, selection);
   selection.entityIds.length = 0;
   selection.workspaceId = OTHER_WORKSPACE;
-  const submitted: (typeof selection)[] = [];
-  const submit = (request: typeof selection) => submitted.push(request);
+  const submitted: DeleteEntitiesVars[] = [];
+  const submit = (request: DeleteEntitiesVars) => submitted.push(request);
   for (const status of [403, 404, 409]) {
     expect(
       attempt.retryAction(new APIError({ status, message: "Refused" }), submit),
