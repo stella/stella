@@ -9,7 +9,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 GlobalRegistrator.register({ url: "http://localhost:3000" });
 const { act, cleanup, renderHook, waitFor } =
   await import("@testing-library/react");
-const { QueryClient, QueryClientProvider } =
+const { MutationCache, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { useIdempotentMutation } = await import("./use-idempotent-mutation");
 const { useObservedMutationState } =
@@ -294,6 +294,68 @@ test("identical intents capture their shared key before asynchronous onMutate wo
   expect(keys.at(0)).toBe(keys.at(1));
   client.clear();
 });
+
+test.each([
+  { before: true, after: true },
+  { before: true, after: false },
+  { before: false, after: true },
+])(
+  "optimistic work belongs to the submission across a cache delay (onMutate: $before to $after)",
+  async ({ before, after }) => {
+    const started = Promise.withResolvers<undefined>();
+    const release = Promise.withResolvers<undefined>();
+    const client = new QueryClient({
+      mutationCache: new MutationCache({
+        onMutate: async () => {
+          started.resolve(undefined);
+          await release.promise;
+        },
+      }),
+    });
+    const events: string[] = [];
+    const { result, rerender } = renderHook(
+      ({ matter, optimistic }: { matter: string; optimistic: boolean }) =>
+        useIdempotentMutation({
+          mutationKey: ["create-task"],
+          idempotencyScope: matter,
+          mutationFn: async (name: string) => {
+            events.push(`send ${name} in ${matter}`);
+            return name;
+          },
+          ...(optimistic
+            ? {
+                onMutate: (name: string) => {
+                  events.push(`predict ${name} in ${matter}`);
+                  return matter;
+                },
+              }
+            : {}),
+          onSuccess: (_data, name, origin) => {
+            events.push(`saved ${name} in ${matter} from ${String(origin)}`);
+          },
+        }),
+      {
+        initialProps: { matter: "A", optimistic: before },
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      },
+    );
+    const first = result.current.mutateAsync("Task");
+    await started.promise;
+    rerender({ matter: "B", optimistic: after });
+    await act(async () => {
+      release.resolve(undefined);
+      await first;
+    });
+    expect(events).toEqual([
+      ...(before ? ["predict Task in A"] : []),
+      "send Task in A",
+      before ? "saved Task in A from A" : "saved Task in A from undefined",
+    ]);
+    client.clear();
+  },
+);
 
 test.each([true, false])(
   "completion stays with the submitting matter across a scope change (success: %s)",

@@ -9,18 +9,15 @@ import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit"
 type MutationSubmission<TVariables, TData, TError, TContext> = {
   [IDEMPOTENT_SUBMISSION]: TVariables;
   execute: () => Promise<TData>;
-  completion: {
-    [K in "onSuccess" | "onError" | "onSettled"]: UseMutationOptions<
-      TData,
-      TError,
-      TVariables,
-      TContext
-    >[K];
+  lifecycle: {
+    [
+      K in "onMutate" | "onSuccess" | "onError" | "onSettled"
+    ]: UseMutationOptions<TData, TError, TVariables, TContext | undefined>[K];
   };
 };
 
 type IdempotentMutationOptions<TData, TError, TVariables, TContext> = Omit<
-  UseMutationOptions<TData, TError, TVariables, TContext>,
+  UseMutationOptions<TData, TError, TVariables, TContext | undefined>,
   "mutationFn"
 > & {
   idempotencyScope?: string;
@@ -31,18 +28,20 @@ type IdempotentMutationOptions<TData, TError, TVariables, TContext> = Omit<
 };
 
 const callbacksForSubmission = <TData, TError, TVariables, TContext>(
-  callbacks: MutateOptions<TData, TError, TVariables, TContext> | undefined,
+  select: (
+    submission: MutationSubmission<TVariables, TData, TError, TContext>,
+  ) => MutateOptions<TData, TError, TVariables, TContext> | undefined,
 ) =>
   ({
     onSuccess: (data, submission, result, context) =>
-      callbacks?.onSuccess?.(
+      select(submission)?.onSuccess?.(
         data,
         submission[IDEMPOTENT_SUBMISSION],
         result,
         context,
       ),
     onError: (error, submission, result, context) =>
-      callbacks?.onError?.(
+      select(submission)?.onError?.(
         error,
         submission[IDEMPOTENT_SUBMISSION],
         result,
@@ -50,7 +49,7 @@ const callbacksForSubmission = <TData, TError, TVariables, TContext>(
       ),
     onSettled: (...args) => {
       const [data, error, submission, result, context] = args;
-      return callbacks?.onSettled?.(
+      return select(submission)?.onSettled?.(
         data,
         error,
         submission[IDEMPOTENT_SUBMISSION],
@@ -86,38 +85,15 @@ export const useIdempotentMutation = <
     mutationFn: async (
       submission: MutationSubmission<TVariables, TData, TError, TContext>,
     ) => await submission.execute(),
-    ...(onMutate === undefined
-      ? {}
-      : {
-          onMutate: async (
-            submission: MutationSubmission<TVariables, TData, TError, TContext>,
-            context: Parameters<typeof onMutate>[1],
-          ) => await onMutate(submission[IDEMPOTENT_SUBMISSION], context),
-        }),
-    onSuccess: (data, submission, result, context) =>
-      submission.completion.onSuccess?.(
-        data,
+    onMutate: (submission, context) =>
+      submission.lifecycle.onMutate?.(
         submission[IDEMPOTENT_SUBMISSION],
-        result,
         context,
       ),
-    onError: (error, submission, result, context) =>
-      submission.completion.onError?.(
-        error,
-        submission[IDEMPOTENT_SUBMISSION],
-        result,
-        context,
-      ),
-    onSettled: (...args) => {
-      const [data, error, submission, result, context] = args;
-      return submission.completion.onSettled?.(
-        data,
-        error,
-        submission[IDEMPOTENT_SUBMISSION],
-        result,
-        context,
-      );
-    },
+    ...callbacksForSubmission(
+      (submission: MutationSubmission<TVariables, TData, TError, TContext>) =>
+        submission.lifecycle,
+    ),
   });
   const captureSubmission = (variables: TVariables) => {
     const operation = idempotencyScope;
@@ -125,9 +101,9 @@ export const useIdempotentMutation = <
     const request = submit.prepare({ body: variables, operation });
     return {
       [IDEMPOTENT_SUBMISSION]: variables,
-      // Query observers refresh pending options on rerender. The completion
+      // Query observers refresh pending options on rerender. The lifecycle
       // belongs to the same render that captured the request and its target.
-      completion: { onSuccess, onError, onSettled },
+      lifecycle: { onMutate, onSuccess, onError, onSettled },
       execute: async () =>
         await submit.run({ body: variables, operation, request, send }),
     };
@@ -139,7 +115,7 @@ export const useIdempotentMutation = <
     ) => {
       mutation.mutate(
         captureSubmission(variables),
-        callbacksForSubmission(callbacks),
+        callbacksForSubmission(() => callbacks),
       );
     },
     mutateAsync: async (
@@ -148,7 +124,7 @@ export const useIdempotentMutation = <
     ) =>
       await mutation.mutateAsync(
         captureSubmission(variables),
-        callbacksForSubmission(callbacks),
+        callbacksForSubmission(() => callbacks),
       ),
     reset: () => {
       submit.reset();

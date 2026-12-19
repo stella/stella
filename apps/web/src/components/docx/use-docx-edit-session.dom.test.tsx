@@ -30,6 +30,9 @@ const { act, cleanup, render, waitFor } =
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
+const { MEMBER_SESSION } =
+  await import("@/lib/account/auth-session.test-fixtures");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { useSharepointPushAfterPublish } =
@@ -165,7 +168,7 @@ const mount = (finalized: FinalizeAnswer = FINALIZED) => {
             status: "connected",
             scope: "Files.ReadWrite.All",
             capabilities: ["files.read", "files.readwrite"],
-            accountLabel: "lawyer@example.test",
+            accountLabel: MEMBER_SESSION.user.email,
             expiresAt: null,
             lastUsedAt: null,
             createdAt: "2026-10-01T09:00:00Z",
@@ -183,7 +186,7 @@ const mount = (finalized: FinalizeAnswer = FINALIZED) => {
             itemId: "01LETTER",
             webUrl: "https://contoso.sharepoint.com/Engagement%20letter.docx",
             mode: SHAREPOINT_FILE_LINK_MODE.synced,
-            syncUserId: "user",
+            syncUserId: MEMBER_SESSION.user.id,
             status: SHAREPOINT_FILE_LINK_STATUS.inSync,
             seenAt: null,
             observedAt: null,
@@ -205,6 +208,7 @@ const mount = (finalized: FinalizeAnswer = FINALIZED) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
+  queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
   const onClose = mock(() => {});
   const sessionRef: { current: EditSession | null } = { current: null };
   const editor = render(
@@ -212,13 +216,10 @@ const mount = (finalized: FinalizeAnswer = FINALIZED) => {
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <AuthenticatedUserProvider
           user={{
-            activeOrganizationId: "organization-fixture",
-            email: "lawyer@example.test",
-            id: "user",
+            ...MEMBER_SESSION.user,
+            activeOrganizationId: MEMBER_SESSION.session.activeOrganizationId,
             image: null,
-            name: "Lawyer",
             preferredName: null,
-            timezoneId: "Europe/Rome",
             wordEditShortcut: null,
           }}
         >
@@ -303,6 +304,27 @@ test("the version is still written when the editor closes before the save lands"
   expect(await finishing).toBe(true);
 
   await waitFor(() => expect(server.pushes).toHaveLength(1));
+});
+
+test("a late save cannot push to SharePoint after an organization switch", async () => {
+  const server = mount();
+  const session = await server.opened();
+  const held = server.holdFinalizeAnswer();
+
+  await act(async () => {
+    const finishing = session().finalize();
+    await held.sent();
+    server.queryClient.setQueryData(sessionOptions.queryKey, {
+      user: MEMBER_SESSION.user,
+      session: { ...MEMBER_SESSION.session, activeOrganizationId: "org_2" },
+    });
+    held.answer();
+    expect(await finishing).toBe(true);
+  });
+
+  await settled(server);
+  expect(server.onClose).toHaveBeenCalledTimes(1);
+  expect(server.pushes).toEqual([]);
 });
 
 test("a save with no changes writes nothing to SharePoint", async () => {
