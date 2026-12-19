@@ -111,7 +111,11 @@ final class KeyboardDictationSession {
     queue.sync {
       if store?.group != group {
         store = KeyboardDictationStore(group: group)
-        if store != nil { observeCommands(group: group) }
+        if let store {
+          // A keyboard grant belongs to the current signed-in app session.
+          _ = store.clearPins()
+          observeCommands(group: group)
+        }
       }
       return store != nil
     }
@@ -321,6 +325,14 @@ final class KeyboardDictationSession {
     queue.sync {
       guard let store else { return false }
       let updated = store.offerPins(json)
+      if updated, json != nil {
+        // Reads enforce expiry even if the app is suspended at the deadline.
+        // Rechecking the current lease leaves a newer grant intact.
+        queue.asyncAfter(deadline: .now() + KeyboardPinLease.duration) { [weak self] in
+          guard let self, self.store?.pins() == nil else { return }
+          DispatchQueue.main.async { [weak self] in self?.onStatus?() }
+        }
+      }
       KeyboardDictationBridge.post(KeyboardDictationBridge.snapshotNotification(group: store.group))
       return updated
     }

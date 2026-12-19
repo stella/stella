@@ -310,6 +310,8 @@ struct KeyboardDictationStore {
 /// A short-lived, device-only copy explicitly offered to the keyboard.
 /// No session tokens or desktop pairing keys enter the shared access group.
 struct KeyboardPinLease: Codable {
+  static let duration: TimeInterval = 300
+
   struct Group: Codable {
     let name: String
     let pins: [String]
@@ -321,7 +323,7 @@ struct KeyboardPinLease: Codable {
   let groups: [Group]
 
   func valid(at date: Date, uptime now: TimeInterval) -> Bool {
-    let lifetime: Range<TimeInterval> = 0..<300
+    let lifetime = 0..<Self.duration
     return lifetime.contains(date.timeIntervalSince(created)) && lifetime.contains(now - uptime)
   }
 }
@@ -351,7 +353,7 @@ extension KeyboardDictationStore {
     let lease = KeyboardPinLease(id: UUID(), created: Date(), uptime: ProcessInfo.processInfo.systemUptime, groups: groups)
     guard let data = try? JSONEncoder().encode(lease) else { return false }
     var item = pinQuery
-    item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+    item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly
     item[kSecValueData as String] = data
     return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
   }

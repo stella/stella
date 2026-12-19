@@ -16,6 +16,7 @@ import { deviceAccountStore } from "@/native/account-store";
 import {
   keyboardPinsActive,
   keyboardPinsAvailable,
+  onKeyboardDictation,
   openPins,
   setKeyboardPins,
 } from "@/native/keyboard-dictation";
@@ -58,6 +59,11 @@ const PinSelection = ({ source }: { source: AccessTokenSource }) => {
   const [canOffer, setCanOffer] = useState(false);
   const [busy, start] = useTransition();
   const [enabled, setEnabled] = useState(keyboardPinsActive);
+  useMountEffect(() =>
+    onKeyboardDictation("onStatus", () => {
+      setEnabled(keyboardPinsActive());
+    }),
+  );
   const [error, setError] = useState<
     "failed" | "unavailable" | "keyboardFailed"
   >();
