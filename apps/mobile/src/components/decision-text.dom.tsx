@@ -47,6 +47,7 @@ const DecisionText = ({
   onLink,
 }: DecisionTextProps) => {
   useDomAppearance(appearance);
+  const [heading, ...details] = page.details;
 
   useExternalSyncEffect(() => {
     document.documentElement.style.fontSize = `${String(16 * textScale)}px`;
@@ -81,10 +82,10 @@ const DecisionText = ({
       <article className="reader">
         <header className="decision">
           <div className="identity">
-            <h1 dir="auto">{page.court}</h1>
-            {page.details.length === 0 ? null : (
+            {heading === undefined ? null : <h1 dir="auto">{heading}</h1>}
+            {details.length === 0 ? null : (
               <p className="caption">
-                {page.details.map((detail, index) => (
+                {details.map((detail, index) => (
                   <Fragment key={detail}>
                     {index === 0 ? null : " · "}
                     <bdi>{detail}</bdi>

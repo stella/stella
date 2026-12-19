@@ -14,8 +14,7 @@ import { isWebUrl } from "@/state/links";
  */
 export type DecisionPage = {
   readonly caseNumber: string;
-  readonly court: string;
-  /** Kind and date, in that order, those the decision has. */
+  /** Court, kind and date, in that order, those the decision has. */
   readonly details: readonly string[];
   readonly ecli: string | null;
   readonly headnote: { readonly label: string; readonly text: string } | null;
@@ -61,8 +60,7 @@ export const decisionPage = ({
       : (labels[UNAVAILABLE_LABEL[reason]] ?? labels.textUnavailable);
   const legacy: DecisionPage = {
     caseNumber: decision.caseNumber,
-    court: decision.court,
-    details: [decision.decisionType, decided].filter(
+    details: [decision.court, decision.decisionType, decided].filter(
       (detail): detail is string => detail !== null && detail !== "",
     ),
     ecli: decision.ecli,

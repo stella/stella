@@ -41,8 +41,7 @@ describe("decisionPage", () => {
     });
     expect(page).toEqual({
       caseNumber: "I. ÚS 1/20",
-      court: "Ústavní soud",
-      details: ["Nález", "4 May 2020"],
+      details: ["Ústavní soud", "Nález", "4 May 2020"],
       ecli: "ECLI:CZ:US:2020:1.US.1.20.1",
       headnote: { label: "Headnote", text: "The court annuls." },
       blocks: [
@@ -99,7 +98,7 @@ describe("decisionPage", () => {
       decided: null,
       labels: LABELS,
     });
-    expect(page.details).toEqual([]);
+    expect(page.details).toEqual(["Ústavní soud"]);
     expect(page.ecli).toBeNull();
     expect(page.headnote).toBeNull();
     expect(page.blocks).toEqual([]);
