@@ -1,11 +1,6 @@
-import type { RegexSet as ThreadedRegexSet } from "@stll/regex-set-wasm";
-import type { RegexSet as SingleThreadRegexSet } from "@stll/regex-set-wasm/single-thread";
-
 import { loadWasmBuild } from "@/lib/platform/wasm-build.logic";
 
-export const RegexSet = await loadWasmBuild<
-  typeof ThreadedRegexSet | typeof SingleThreadRegexSet
->({
+export const RegexSet = await loadWasmBuild({
   isolated: globalThis.crossOriginIsolated,
   threaded: async () => (await import("@stll/regex-set-wasm")).RegexSet,
   singleThread: async () => {

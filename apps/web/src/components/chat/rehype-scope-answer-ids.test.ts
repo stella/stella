@@ -5,6 +5,7 @@ import { defaultRehypePlugins } from "streamdown";
 
 import { assertProperty } from "@stll/property-testing";
 
+import { rehypeMarkdownSourceOffsets } from "@/components/chat/rehype-markdown-source-offsets";
 import {
   ANSWER_ID_PREFIX,
   answerBaseRehypePlugins,
@@ -133,6 +134,21 @@ describe("answer id scoping", () => {
     expect(linked("answer")).toEqual([element("a", { href: "#terms" })]);
     // The target may be in another block of the same answer.
     expect(linked("block")).toEqual([element("a", { href })]);
+  });
+
+  test("editable answers stamp sanitized nodes before hardening and retain every default plugin", () => {
+    const plugins = answerBaseRehypePlugins("answer", true);
+    const stamp = plugins.indexOf(rehypeMarkdownSourceOffsets);
+    expect(stamp).toBeGreaterThan(0);
+    expect(plugins[stamp - 1]).toBe(defaultRehypePlugins["sanitize"]);
+    expect(
+      plugins
+        .slice(stamp + 1)
+        .some((plugin) => plugin === defaultRehypePlugins["harden"]),
+    ).toBe(true);
+    expect(
+      plugins.filter((plugin) => plugin !== rehypeMarkdownSourceOffsets),
+    ).toEqual(answerBaseRehypePlugins("answer"));
   });
 
   test("the answer chain keeps every Streamdown plugin, then scopes answer ids", () => {

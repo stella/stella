@@ -13,7 +13,7 @@ export class DocumentEditor {
    */
   attach(
     name: string,
-    bytes: Uint8Array,
+    bytes: Uint8Array | number[],
     mime: string,
     description: string,
     relationship: string,
@@ -25,13 +25,13 @@ export class DocumentEditor {
     creator: string,
     producer: string,
     date: string,
-    xmp: Uint8Array,
-    profile: Uint8Array,
+    xmp: Uint8Array | number[],
+    profile: Uint8Array | number[],
   ): Uint8Array;
   /**
    * Boxes are normalized to the displayed page, with the origin at top left.
    */
-  layer(page: number, lines: string[], boxes: Float64Array): void;
+  layer(page: number, lines: string[], boxes: Float64Array | number[]): void;
   /**
    * Saved text boxes are in PDF user space. Transform both corners to the
    * displayed crop before handing the rectangles to the annotation writer.
@@ -39,12 +39,12 @@ export class DocumentEditor {
   mark(
     page: number,
     style: string,
-    boxes: Float64Array,
-    color: Float64Array,
+    boxes: Float64Array | number[],
+    color: Float64Array | number[],
     contents?: string | null,
     author?: string | null,
   ): void;
-  constructor(bytes: Uint8Array, pages?: number | null);
+  constructor(bytes: Uint8Array | number[], pages?: number | null);
   save(): Uint8Array;
   scrub(date: string): Uint8Array;
   /**
@@ -57,12 +57,6 @@ export class PageEditor {
   private constructor();
   free(): void;
   [Symbol.dispose](): void;
-  image(
-    width: number,
-    height: number,
-    binary: boolean,
-    pixels: Uint8Array,
-  ): number;
   /**
    * Append an encoded image from the API worker. Placement is page size
    * followed by the six coefficients of the EXIF display transform.
@@ -72,17 +66,23 @@ export class PageEditor {
     height: number,
     grey: boolean,
     jpeg: boolean,
-    data: Uint8Array,
-    alpha: Uint8Array,
-    placement: Float64Array,
+    data: Uint8Array | number[],
+    alpha: Uint8Array | number[],
+    placement: Float64Array | number[],
   ): void;
+  image(
+    width: number,
+    height: number,
+    binary: boolean,
+    pixels: Uint8Array | number[],
+  ): number;
   page(
     source: number,
     page: number,
     rotation: number,
-    crop: Float64Array,
+    crop: Float64Array | number[],
     image: number | null | undefined,
-    placement: Float64Array,
+    placement: Float64Array | number[],
   ): void;
   save(): Uint8Array;
 }
@@ -101,7 +101,7 @@ export class PdfSources {
   constructor();
   output(): PageEditor;
   pageCount(source: number): number;
-  source(bytes: Uint8Array): number;
+  source(bytes: Uint8Array | number[]): number;
 }
 
 export class Properties {
@@ -140,7 +140,7 @@ export class RasterPdf {
     height: number,
     points_w: number,
     points_h: number,
-    rgba: Uint8Array,
+    rgba: Uint8Array | number[],
   ): void;
   finish(): Uint8Array;
   constructor();
@@ -160,17 +160,17 @@ export class TextPdf {
   font(
     resource: string,
     name: string,
-    file: Uint8Array,
-    cmap: Uint8Array,
-    metrics: Float64Array,
-    widths: Uint32Array,
+    file: Uint8Array | number[],
+    cmap: Uint8Array | number[],
+    metrics: Float64Array | number[],
+    widths: Uint32Array | number[],
   ): void;
   constructor();
-  page(width: number, height: number, commands: Uint8Array): void;
+  page(width: number, height: number, commands: Uint8Array | number[]): void;
   save(): Uint8Array;
 }
 
-export function properties(bytes: Uint8Array): Properties;
+export function properties(bytes: Uint8Array | number[]): Properties;
 
 export type InitInput =
   RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
@@ -416,9 +416,14 @@ export interface InitOutput {
     c: number,
     d: number,
   ) => number;
-  readonly __wbindgen_export3: (a: number) => void;
+  readonly __wbindgen_export3: (a: number, b: number, c: number) => void;
+  readonly __wbindgen_export4: (a: number) => void;
+  readonly __wbindgen_export5: () => number;
+  readonly __wbindgen_externrefs: WebAssembly.Table;
   readonly __wbindgen_add_to_stack_pointer: (a: number) => number;
-  readonly __wbindgen_export4: (a: number, b: number, c: number) => void;
+  readonly __wbindgen_export6: (a: number) => void;
+  readonly __wbindgen_export7: (a: number, b: number) => void;
+  readonly __wbindgen_start: () => void;
 }
 
 export type SyncInitInput = BufferSource | WebAssembly.Module;

@@ -6,7 +6,7 @@ import { afterAll, expect, test } from "bun:test";
 import fc from "fast-check";
 import type { Root } from "hast";
 import { fromMarkdown } from "mdast-util-from-markdown";
-import { defaultRehypePlugins, Streamdown } from "streamdown";
+import { Streamdown } from "streamdown";
 
 import { assertProperty } from "@stll/property-testing";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -16,6 +16,7 @@ import {
   normalizeMarkdownSelectionText,
 } from "@/components/chat/markdown-selection.logic";
 import { rehypeMarkdownSourceOffsets } from "@/components/chat/rehype-markdown-source-offsets";
+import { answerBaseRehypePlugins } from "@/components/chat/rehype-scope-answer-ids";
 import { mapAnswerSelection } from "@/features/chat/answer-edit/answer-edit-selection";
 
 GlobalRegistrator.register();
@@ -30,10 +31,7 @@ const renderMarkdown = (source: string) => {
       controls={false}
       parseIncompleteMarkdown={false}
       normalizeHtmlIndentation={false}
-      rehypePlugins={[
-        ...Object.values(defaultRehypePlugins),
-        rehypeMarkdownSourceOffsets,
-      ]}
+      rehypePlugins={answerBaseRehypePlugins("answer", true)}
     >
       {source}
     </Streamdown>,

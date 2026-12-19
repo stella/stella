@@ -5,14 +5,14 @@
  * open (acquire lock + presigned URL) → checkpoint (auto-save) → finalize.
  */
 
-import { useCallback, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { fetchWithTimeout } from "@stll/fetch";
-import { useMountEffect } from "@stll/ui/effects";
+import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { getTranslator } from "@/i18n/translator";
@@ -374,10 +374,10 @@ export const useEditSession = ({
     };
   });
 
-  const markDirty = useCallback(() => {
+  const markDirty = useLatestCallback(() => {
     unsaved.current = true;
     setIsDirty(true);
-  }, []);
+  });
 
   const finishWithConflictDecision = async (
     session: SessionCredentials & { fileName: string },

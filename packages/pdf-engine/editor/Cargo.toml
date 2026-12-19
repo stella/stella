@@ -9,7 +9,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 reader-core = { path = "upstream/crates/core", default-features = false }
 reader-ops = { path = "upstream/crates/ops", default-features = false }
-wasm-bindgen = "=0.2.126"
+wasm-bindgen = "=0.2.130"
 [profile.release]
 panic = "abort"
 strip = true

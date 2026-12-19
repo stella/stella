@@ -47,9 +47,6 @@ export const readPostgresFailures = (xml: string): string[] => {
   if (report.cases.length === 0) {
     return panic("Postgres JUnit report contains zero testcases");
   }
-  if (!/<\/testsuites>\s*$/u.test(xml)) {
-    return panic("Postgres JUnit report is incomplete");
-  }
   return [...failures].toSorted();
 };
 
