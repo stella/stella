@@ -25,12 +25,12 @@
  * (`Caption.parties`). A long opinion contained in its copy, filed on the same day in the
  * same court, may instead show its case by a docket number both copies print.
  * Companion and consolidated cases publish one opinion or order under
- * several dockets, so where both copies print a docket number they merge
- * only when one copy's numbers are all among the other's, long or short. A
- * shared number beside different ones is no match, and neither is one number
- * in two terms, wherever the term stands ("1997, No. 45", "No. 45, 1998").
- * What a docket leaves open is never evidence
- * (`courtlistener-twin-dockets.ts`). Containment alone never merges: a merge
+ * several dockets, and each names the parties of all. So copies that both
+ * print a docket merge only where the dockets prove one, long or short,
+ * whatever else they share. Only a few plain printings prove a
+ * docket (`courtlistener-twin-dockets.ts`), and an equal docket is one gate
+ * beside text, date and party: a case has several decisions under one docket.
+ * Containment alone never merges: a merge
  * also needs positive evidence that both copies are the one case, either each
  * body naming a party as above or the two dockets agreeing as above. A
  * same-day long copy without a docket number on one side and without a party
@@ -55,12 +55,12 @@ import { Temporal } from "@stll/time";
 
 import { COMMON_CAPTION_WORDS_TEXT } from "@/api/lib/case-law/courtlistener-caption-words";
 import {
-  blockCoresOf,
-  type DocketNumbers,
-  docketNumbersOf,
+  areDocketCandidates,
+  docketsForbidMerge,
   docketsProveOne,
-  mayHoldAnyNumber,
-  numbersDiffer,
+  printsNoNumber,
+  type TwinDocket,
+  twinDocketOf,
 } from "@/api/lib/case-law/courtlistener-twin-dockets";
 import {
   estimateSimilarity,
@@ -70,7 +70,7 @@ import {
 } from "@/api/lib/uploads/near-duplicates/minhash";
 
 /** Bumped whenever a verdict can change; an audit binds to one version. */
-export const TWIN_DETECTOR_VERSION = 17;
+export const TWIN_DETECTOR_VERSION = 26;
 
 /** Public data: the key only fixes the permutations, it hides nothing. */
 const SEEDS = minHashSeeds("case-law-courtlistener-twins-v1");
@@ -100,7 +100,7 @@ export const TWIN_THRESHOLDS = {
   /** Filing dates drift between publishers (rehearing, amendment, entry). */
   maxDateGapDays: 180,
   /**
-   * The most clusters whose dockets are joined: by one number they read, or,
+   * The most clusters whose dockets are joined: by one number they print, or,
    * where one of a block prints no number, by the block. More of them are an
    * order list, of which only equal dockets are compared, and those only up
    * to as many (`TwinCandidates.oversized`).
@@ -401,12 +401,11 @@ const TWIN_REFUSALS = [
   "text-mismatch",
   /** A text that names no party of its caption cannot prove its case. */
   "text-names-no-party",
-  /** Companion or consolidated cases: one text, dockets sharing no number. */
+  /** Companion or consolidated cases: one text, two printed dockets that nothing proves one (`docketsForbidMerge`). */
   "docket-differs",
   /**
    * Contained text with no positive evidence of one case: neither text names
-   * a party of its caption and the dockets share no number (one or both
-   * print none).
+   * a party of its caption and the dockets do not prove one.
    */
   "no-party-no-docket",
 ] as const;
@@ -1307,12 +1306,19 @@ const containmentFrom = (
 const textSize = (text: TwinTextFingerprint): number =>
   text.kind === "long" ? text.shingleCount : text.folded.length;
 
+/** The one reading of a cluster's docket, for its candidate sets and its verdicts. */
+const docketOf = ({
+  dateFiled,
+  docketNumber,
+}: Pick<TwinClusterInput, "dateFiled" | "docketNumber">): TwinDocket | null =>
+  twinDocketOf(docketNumber, calendarDay(dateFiled)?.year ?? null);
+
 /** A cluster with everything a comparison reads parsed once. */
 type Prepared = {
   readonly input: TwinClusterInput;
   readonly caption: Caption | null;
   readonly day: Temporal.PlainDate | null;
-  readonly dockets: DocketNumbers | null;
+  readonly docket: TwinDocket | null;
 };
 
 const prepare = (input: TwinClusterInput): Prepared => {
@@ -1332,14 +1338,10 @@ const prepare = (input: TwinClusterInput): Prepared => {
   return {
     caption: captionOf(input.caseName),
     day: calendarDay(input.dateFiled),
-    dockets: docketNumbersOf(input.docketNumber),
+    docket: docketOf(input),
     input,
   };
 };
-
-/** See `numbersDiffer`. */
-const docketsDiffer = (left: Prepared, right: Prepared): boolean =>
-  numbersDiffer(left.dockets, right.dockets);
 
 const comparePrepared = (
   left: Prepared,
@@ -1412,7 +1414,7 @@ const comparePrepared = (
       return refuse("short-text-differs");
     }
     // One order entered on two companion dockets is two cases' orders.
-    if (docketsDiffer(left, right)) {
+    if (docketsForbidMerge(left.docket, right.docket)) {
       return refuse("docket-differs");
     }
     // Each copy's body names a private party of the other copy's caption.
@@ -1501,9 +1503,8 @@ const longTextVerdict = (
   if (!((counted.containmentExact ?? 0) >= required)) {
     return refuse("distinct-text", counted);
   }
-  // Companion and consolidated cases publish one opinion under each docket:
-  // where both copies print a docket number, the numbers must share one.
-  if (docketsDiffer(left.prepared, right.prepared)) {
+  // Companion and consolidated cases publish one opinion under each docket.
+  if (docketsForbidMerge(left.prepared.docket, right.prepared.docket)) {
     return refuse("docket-differs", counted);
   }
   // Each copy's body, outside its caption and front matter, names a private
@@ -1524,7 +1525,7 @@ const longTextVerdict = (
   // named in both texts or a docket number both copies print.
   if (
     !namesParty &&
-    !docketsProveOne(left.prepared.dockets, right.prepared.dockets)
+    !docketsProveOne(left.prepared.docket, right.prepared.docket)
   ) {
     return refuse("no-party-no-docket", counted);
   }
@@ -1575,20 +1576,20 @@ const pairKey = (left: string, right: string): string =>
 /** What a cluster's candidate sets are read from. */
 export type TwinBlockingInput = Pick<
   TwinClusterInput,
-  "clusterId" | "courtFamily" | "citationKeys" | "docketNumber"
+  "clusterId" | "courtFamily" | "citationKeys" | "dateFiled" | "docketNumber"
 >;
 
 /**
  * Clusters of one court and one citation key that may be copies of one
- * decision: those whose dockets may be one number, or, where a cluster of
- * the block prints none, every cluster of the block (`docketNumber` null).
+ * decision: those that print one number, or, where a cluster of the block
+ * prints none, every cluster of the block (`docketNumber` null).
  */
 export type TwinCandidateSet = {
   readonly courtFamily: string;
   readonly citationKey: string;
   /**
-   * The digits every member's docket can be read as (`DocketForm`'s core);
-   * null for a whole block, and for equal dockets without a number.
+   * A number every member's docket prints (`TwinDocket.numbers`); null for a
+   * whole block, and for equal dockets without a number.
    */
   readonly docketNumber: string | null;
   /** At least two and, in a set, at most `maxBlockSize`; sorted. */
@@ -1596,9 +1597,10 @@ export type TwinCandidateSet = {
 };
 
 /**
- * Pairs of one court and one citation whose dockets differ
- * (`numbersDiffer`): no verdict and no refusal line names them. A pair is
- * counted once per citation key it shares. A pair inside one component of
+ * Pairs of one court and one citation whose dockets keep them apart: they
+ * differ, or they print numbers and share none (`areDocketCandidates`). No
+ * verdict and no refusal line names them. A pair is counted once per citation
+ * key it shares. A pair inside one component of
  * `TwinCandidates.oversized` is not counted: its dockets may be unread.
  */
 export type TwinDocketSplitPairs = {
@@ -1612,7 +1614,7 @@ export type TwinCandidates = {
   /**
    * Clusters that one number, or one printing none, would join to more than
    * `maxBlockSize`: one component each, no two of a block sharing a cluster.
-   * Those with equal dockets (up to as many), or joined by a number few read,
+   * Those with equal dockets (up to as many), or joined by a number few print,
    * are in `sets` as well.
    */
   readonly oversized: readonly TwinCandidateSet[];
@@ -1622,10 +1624,11 @@ export type TwinCandidates = {
 /**
  * The candidate sets of a set of clusters, and the count of the pairs kept
  * out. Two clusters are candidates when they share a court and a citation
- * key and their dockets do not differ (`numbersDiffer`): every twin verdict
- * refuses a pair whose dockets differ, so leaving it out loses no twin. A
- * pair whose dockets do not differ shares a number or has a copy printing
- * none, so it lies in one set; every other pair of the block is counted in
+ * key and either print one number and do not differ, or one of them prints
+ * none (`areDocketCandidates`). Every twin verdict refuses dockets that
+ * differ, so leaving those out loses no twin; two printings of one docket
+ * that share no number are a twin this misses. A candidate pair lies in one
+ * set; every other pair of the block is counted in
  * `docketSplitPairs`, inside a set or not. Only a pair of an order list too
  * large to join may have neither: its clusters are in `oversized`
  * (`splitBlock`). The count is the block's, so it is read over every cluster
@@ -1689,56 +1692,46 @@ const compareCandidateSets = (
   compareCodeUnit(left.docketNumber ?? "", right.docketNumber ?? "") ||
   compareClusterIds(left.clusterIds[0] ?? "", right.clusterIds[0] ?? "");
 
-type BlockMember = {
-  readonly clusterId: string;
-  readonly docketNumber: string | null;
-};
-/** The members of one block whose dockets read the same (`DocketNumbers.key`). */
+type BlockMember = Pick<
+  TwinBlockingInput,
+  "clusterId" | "dateFiled" | "docketNumber"
+>;
+/** The members of one block whose dockets read the same (`TwinDocket.key`). */
 type DocketClass = {
   /** Its place among the block's classes. */
   readonly at: number;
   readonly clusterIds: readonly string[];
-  readonly numbers: DocketNumbers | null;
+  readonly docket: TwinDocket | null;
 };
 
-/** A class that prints a number, and all numbers of the block it may read. */
-type NumberedClass = DocketClass & {
-  readonly numbers: DocketNumbers;
-  readonly cores: ReadonlySet<string>;
-};
+/** A class that prints a number. */
+type NumberedClass = DocketClass & { readonly docket: TwinDocket };
 
-const isNumbered = ({ numbers }: DocketClass): boolean =>
-  numbers !== null && !mayHoldAnyNumber(numbers);
-
-const numberedClassesOf = (
-  classes: readonly DocketClass[],
-): NumberedClass[] => {
-  const numbered = classes.flatMap(({ at, clusterIds, numbers }) =>
-    numbers === null || mayHoldAnyNumber(numbers)
-      ? []
-      : [{ at, clusterIds, numbers }],
-  );
-  const cores = blockCoresOf(numbered.map(({ numbers }) => numbers));
-  return numbered.map((one, nth) => ({
-    ...one,
-    cores: cores.at(nth) ?? panic("A docket of the block has no cores"),
-  }));
-};
+const isNumbered = (one: DocketClass): one is NumberedClass =>
+  !printsNoNumber(one.docket);
 
 const docketClassesOf = (members: readonly BlockMember[]): DocketClass[] => {
   const classes = new Map<
     string,
-    { clusterIds: string[]; numbers: DocketNumbers | null }
+    { clusterIds: string[]; docket: TwinDocket | null }
   >();
+  // A docket reads the same for one string and date, so each is parsed once.
   const byString = Map.groupBy(members, ({ docketNumber }) => docketNumber);
-  for (const [docketNumber, printing] of byString) {
-    const numbers = docketNumbersOf(docketNumber);
-    const key = numbers?.key ?? "";
-    const one = classes.get(key) ?? { clusterIds: [], numbers };
-    for (const { clusterId } of printing) {
-      one.clusterIds.push(clusterId);
+  for (const sameString of byString.values()) {
+    const byDate = Map.groupBy(sameString, ({ dateFiled }) => dateFiled);
+    for (const [first, ...others] of byDate.values()) {
+      if (first === undefined) {
+        continue;
+      }
+      const docket = docketOf(first);
+      const key = docket?.key ?? "";
+      const one = classes.get(key) ?? { clusterIds: [], docket };
+      one.clusterIds.push(
+        first.clusterId,
+        ...others.map(({ clusterId }) => clusterId),
+      );
+      classes.set(key, one);
     }
-    classes.set(key, one);
   }
   return Array.from(classes.values(), (one, at) => ({ ...one, at }));
 };
@@ -1799,98 +1792,44 @@ type BlockSplit = {
   splitPairs: number;
 };
 
-/** The numbered classes of a block by each number they read. */
-type CoreReaders = ReadonlyMap<
-  string,
-  { readonly classes: readonly NumberedClass[]; readonly size: number }
->;
+/** The classes of a block by each number they print. */
+type ClassesByNumber = ReadonlyMap<string, readonly NumberedClass[]>;
 
-const coreReadersOf = (numbered: readonly NumberedClass[]): CoreReaders => {
-  const readers = new Map<string, NumberedClass[]>();
-  for (const one of numbered) {
-    for (const core of one.cores) {
-      const sameCore = readers.get(core) ?? [];
-      sameCore.push(one);
-      readers.set(core, sameCore);
-    }
-  }
-  return new Map(
-    Array.from(readers, ([core, classes]) => [
-      core,
-      { classes, size: sizeOf(classes) },
-    ]),
-  );
-};
-
-const readersOfCore = (readers: CoreReaders, core: string) =>
-  readers.get(core) ?? panic(`No docket of the block reads ${core}`);
-
-/**
- * For each class, the cores that all its partners read one of: those of the
- * number it prints that the fewest clusters may stand for. A number is read
- * in one of its alternatives, and an alternative only whole, so one core of
- * each is enough. A wide range is read by both its ends.
- */
-const lookupCoresOf = (
+const classesByNumberOf = (
   numbered: readonly NumberedClass[],
-  readers: CoreReaders,
-): ReadonlyMap<number, ReadonlySet<string>> => {
-  const sizeOfCore = (core: string): number =>
-    readersOfCore(readers, core).size;
-  const lookups = new Map<number, ReadonlySet<string>>();
-  for (const { at, numbers } of numbered) {
-    let fewest = Number.POSITIVE_INFINITY;
-    for (const { alternatives, range } of numbers.printed) {
-      const ends = range === null ? [] : [[range.first, range.last]];
-      const cores = new Set(
-        [...alternatives, ...ends].map((forms) => {
-          const [first = panic("A reading without a docket"), ...others] =
-            forms.map(({ core }) => core);
-          let rarest = first;
-          for (const core of others) {
-            rarest = sizeOfCore(core) < sizeOfCore(rarest) ? core : rarest;
-          }
-          return rarest;
-        }),
-      );
-      let size = 0;
-      for (const core of cores) {
-        size += sizeOfCore(core);
-      }
-      if (size < fewest) {
-        fewest = size;
-        lookups.set(at, cores);
-      }
+): ClassesByNumber => {
+  const byNumber = new Map<string, NumberedClass[]>();
+  for (const one of numbered) {
+    for (const number of one.docket.numbers) {
+      const printing = byNumber.get(number) ?? [];
+      printing.push(one);
+      byNumber.set(number, printing);
     }
   }
-  return lookups;
+  return byNumber;
 };
 
 /**
  * The sets of the numbered classes: those of one number joined by links, so
- * "CR 12" and "CV 12" share a set only where a third copy prints "12".
+ * "CR-12" and "CV-12" share a set only where a third copy prints "12".
  * Nothing joins the classes of an oversized number, so each stands alone with
  * its equal dockets (`isOneSet`). One set per membership, however many
  * numbers its clusters share.
  */
 const numberedSetsOf = (
-  readers: CoreReaders,
+  byNumber: ClassesByNumber,
   groups: ReadonlyMap<string, ReturnType<typeof classGroups>>,
 ): LinkedClusters[] => {
   const linked = new Map<string, LinkedClusters>();
-  for (const core of [...readers.keys()].toSorted(compareCodeUnit)) {
-    const group = groups.get(core);
-    const joined = Map.groupBy(
-      readersOfCore(readers, core).classes,
-      ({ at }) => group?.rootOf(at) ?? at,
-    );
+  for (const [docketNumber, classes] of [...byNumber].toSorted(
+    ([left], [right]) => compareCodeUnit(left, right),
+  )) {
+    const group = groups.get(docketNumber);
+    const joined = Map.groupBy(classes, ({ at }) => group?.rootOf(at) ?? at);
     for (const each of joined.values()) {
       const key = each.map(({ at }) => at).join(" ");
-      if (linked.has(key)) {
-        continue;
-      }
-      if (isOneSet(each)) {
-        linked.set(key, { clusterIds: clusterIdsOf(each), docketNumber: core });
+      if (!linked.has(key) && isOneSet(each)) {
+        linked.set(key, { clusterIds: clusterIdsOf(each), docketNumber });
       }
     }
   }
@@ -1904,38 +1843,40 @@ type OversizedComponent = {
 };
 
 /**
- * The components too large to join: the classes that read one number where
+ * The components too large to join: the classes that print one number where
  * they hold more than `maxBlockSize` clusters, two such numbers one component
- * where a class reads both. More equal dockets than that are one as well:
+ * where a class prints both. More equal dockets than that are one as well:
  * a page of orders under one docket gets this one verdict, not one per pair.
  * The whole block is a component where a member prints no number, since that
  * member may be a copy of any other.
  */
 const oversizedComponentsOf = (
   classes: readonly DocketClass[],
-  readers: CoreReaders,
+  byNumber: ClassesByNumber,
 ): {
-  readonly cores: ReadonlySet<string>;
+  readonly numbers: ReadonlySet<string>;
   readonly components: readonly OversizedComponent[];
 } => {
-  const cores = new Set<string>();
+  const numbers = new Set<string>();
   const joined = classGroups();
   const held = new Map<number, { docketNumber: string; one: DocketClass }>();
-  for (const core of [...readers.keys()].toSorted(compareCodeUnit)) {
-    const reading = readers.get(core);
-    const first = reading?.classes[0];
+  for (const [docketNumber, printing] of byNumber) {
+    const [first] = printing;
     if (
-      reading === undefined ||
       first === undefined ||
-      reading.size <= TWIN_THRESHOLDS.maxBlockSize
+      sizeOf(printing) <= TWIN_THRESHOLDS.maxBlockSize
     ) {
       continue;
     }
-    cores.add(core);
-    for (const one of reading.classes) {
+    numbers.add(docketNumber);
+    for (const one of printing) {
       joined.join(one.at, first.at);
-      if (!held.has(one.at)) {
-        held.set(one.at, { docketNumber: core, one });
+      const known = held.get(one.at);
+      if (
+        known === undefined ||
+        compareCodeUnit(docketNumber, known.docketNumber) < 0
+      ) {
+        held.set(one.at, { docketNumber, one });
       }
     }
   }
@@ -1943,7 +1884,7 @@ const oversizedComponentsOf = (
     !classes.every(isNumbered) &&
     sizeOf(classes) > TWIN_THRESHOLDS.maxBlockSize
   ) {
-    return { components: [{ classes, docketNumber: null }], cores };
+    return { components: [{ classes, docketNumber: null }], numbers };
   }
   const groups = Map.groupBy(held.values(), ({ one }) => joined.rootOf(one.at));
   return {
@@ -1955,7 +1896,7 @@ const oversizedComponentsOf = (
           .toSorted(compareCodeUnit)
           .at(0) ?? null,
     })),
-    cores,
+    numbers,
   };
 };
 
@@ -1963,31 +1904,29 @@ const oversizedComponentsOf = (
  * One block's candidate sets, and the count of its other pairs. Members
  * whose dockets read the same form a class, so every pair is judged once per
  * two classes and no pair is ever held. Each two classes are either linked,
- * and their pairs lie in a set, or their dockets differ (`numbersDiffer`)
- * and all their pairs are counted.
+ * and their pairs lie in a set, or their dockets keep them apart
+ * (`areDocketCandidates`) and all their pairs are counted.
  *
  * Equal dockets are linked without a comparison, also inside a component too
  * large to join, and also where they print a term alone.
- * Classes are joined by number, not each compared with every other: where
- * two do not differ, every number one of them prints is in some reading one
- * of the other's, so a class meets all its partners among the readers of any
- * one number it prints, and looks only at those of its rarest one
- * (`lookupCoresOf`). A number that too many clusters read joins none
- * (`oversizedComponentsOf`): its component is reported, and the rest of the
- * block is joined as without it. So a class is compared with a bounded number
- * of others, however large its block is, and no set is over `maxBlockSize`.
+ * Classes are joined by number, not each compared with every other: two that
+ * share none are no candidates. A number that too many clusters print joins
+ * none (`oversizedComponentsOf`): its component is reported, and the rest of
+ * the block is joined as without it. So for each number it prints a class is
+ * compared with at most `maxBlockSize` others, however large its block is, and
+ * no set is larger than that.
  */
 const splitBlock = (
   members: readonly BlockMember[],
   checkpoint: () => void,
 ): BlockSplit => {
   const classes = docketClassesOf(members);
-  const numbered = numberedClassesOf(classes);
+  const numbered = classes.filter(isNumbered);
   const numberless = classes.filter((one) => !isNumbered(one));
-  const readers = coreReadersOf(numbered);
-  const { components, cores: oversizedCores } = oversizedComponentsOf(
+  const byNumber = classesByNumberOf(numbered);
+  const { components, numbers: oversizedNumbers } = oversizedComponentsOf(
     classes,
-    readers,
+    byNumber,
   );
   const oversized = components.map((component) => ({
     clusterIds: clusterIdsOf(component.classes),
@@ -2006,7 +1945,7 @@ const splitBlock = (
   }
   const isLinked = (one: DocketClass, other: DocketClass): boolean => {
     checkpoint();
-    if (numbersDiffer(one.numbers, other.numbers)) {
+    if (!areDocketCandidates(one.docket, other.docket)) {
       return false;
     }
     const component = componentOf.get(one.at);
@@ -2026,37 +1965,28 @@ const splitBlock = (
       }
     }
   }
-  const lookups = lookupCoresOf(numbered, readers);
-  const joinableCoresOf = ({ at }: NumberedClass): ReadonlySet<string> =>
-    (
-      lookups.get(at) ?? panic("A numbered class has no number to look up")
-    ).difference(oversizedCores);
   const groups = new Map<string, ReturnType<typeof classGroups>>();
   for (const one of numbered) {
-    const met = new Set(
-      Array.from(
-        joinableCoresOf(one),
-        (core) => readersOfCore(readers, core).classes,
-      ).flat(),
-    );
-    for (const other of met) {
-      // The other class may find this one among the readers of its own number.
-      const isFoundByBoth = joinableCoresOf(other)
-        .values()
-        .some((core) => one.cores.has(core));
-      if (
-        one.at === other.at ||
-        (isFoundByBoth && other.at < one.at) ||
-        !isLinked(one, other)
-      ) {
+    // The numbers it shares with each class after it.
+    const shared = new Map<NumberedClass, string[]>();
+    for (const number of one.docket.numbers.difference(oversizedNumbers)) {
+      for (const other of byNumber.get(number) ??
+        panic(`No docket of the block prints ${number}`)) {
+        if (other.at > one.at) {
+          const numbers = shared.get(other) ?? [];
+          numbers.push(number);
+          shared.set(other, numbers);
+        }
+      }
+    }
+    for (const [other, numbers] of shared) {
+      if (!isLinked(one, other)) {
         continue;
       }
-      for (const core of one.cores) {
-        if (other.cores.has(core) && !oversizedCores.has(core)) {
-          const group = groups.get(core) ?? classGroups();
-          group.join(one.at, other.at);
-          groups.set(core, group);
-        }
+      for (const number of numbers) {
+        const group = groups.get(number) ?? classGroups();
+        group.join(one.at, other.at);
+        groups.set(number, group);
       }
     }
   }
@@ -2074,7 +2004,7 @@ const splitBlock = (
   }
   return {
     linked: [
-      ...numberedSetsOf(readers, groups),
+      ...numberedSetsOf(byNumber, groups),
       // Two copies of "September Term 1997" in a block too large to join.
       ...numberless
         .filter((one) => isOneSet([one]))
@@ -2101,7 +2031,7 @@ const twinBlocksOf = (
     { courtFamily: string; citationKey: string; members: BlockMember[] }
   >();
   for (const cluster of clusters) {
-    const { clusterId, courtFamily, docketNumber } = cluster;
+    const { clusterId, courtFamily, dateFiled, docketNumber } = cluster;
     for (const citationKey of new Set(cluster.citationKeys)) {
       const key = `${courtFamily}\u0000${citationKey}`;
       const block = blocks.get(key) ?? {
@@ -2109,7 +2039,7 @@ const twinBlocksOf = (
         courtFamily,
         members: [],
       };
-      block.members.push({ clusterId, docketNumber });
+      block.members.push({ clusterId, dateFiled, docketNumber });
       blocks.set(key, block);
     }
   }
@@ -2135,7 +2065,7 @@ const scopedShingles = (source: TwinShinglesOf): TwinShinglesOf => {
 
 /**
  * Twin groups of one edition. Candidates are clusters of one court family
- * sharing a citation whose dockets do not differ (`twinCandidatesOf`); a
+ * sharing a citation whose dockets may be one (`twinCandidatesOf`); a
  * group is accepted only when every pair in it is a twin, so A~B and B~C never merge an unrelated A and C. The result depends
  * only on the set of clusters, never on their order.
  *
@@ -2186,10 +2116,13 @@ export const detectCourtListenerTwins = (
         const key = pairKey(leftId, rightId);
         const left = preparedOf(leftId);
         const right = preparedOf(rightId);
-        // Two numbers shared by a set can still name two dockets
-        // ("Nos. 1, 2" and "Nos. 1, 3"): not a candidate pair, and counted
-        // where the sets are built (`TwinCandidates.docketSplitPairs`).
-        if (verdicts.has(key) || docketsDiffer(left, right)) {
+        // A third copy can link two dockets that are no candidates of each
+        // other: such a pair is counted where the sets are built
+        // (`TwinCandidates.docketSplitPairs`).
+        if (
+          verdicts.has(key) ||
+          !areDocketCandidates(left.docket, right.docket)
+        ) {
           continue;
         }
         const verdict = comparePrepared(left, right, shinglesOf);
@@ -2245,11 +2178,17 @@ export const detectCourtListenerTwins = (
       ) {
         const left = ids[leftIndex] ?? panic("Group index out of range");
         const right = ids[rightIndex] ?? panic("Group index out of range");
+        const [one, other] = [preparedOf(left), preparedOf(right)];
+        // Two dockets that are no candidates of each other stay apart also
+        // where a copy without a number joins them.
+        if (!areDocketCandidates(one.docket, other.docket)) {
+          continue;
+        }
         // Members joined through a third copy may share no citation, so
         // their pair was never a candidate: compare it now.
         const verdict =
           verdicts.get(pairKey(left, right)) ??
-          comparePrepared(preparedOf(left), preparedOf(right), shinglesOf);
+          comparePrepared(one, other, shinglesOf);
         if (verdict.kind === "twin") {
           pairs.push({ evidence: verdict.evidence, left, right });
         }
