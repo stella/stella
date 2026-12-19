@@ -1,6 +1,10 @@
 import { Result } from "better-result";
 import { parseXmlFragment } from "slimdom";
 
+import {
+  FINDOK_SEGMENT_TEXT,
+  readFindokGroups,
+} from "@stll/api-contract/case-law-findok-fields";
 import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
 // parser-output-unchanged: HTML parser bindings come from their package owner; DOM and serialization behavior are unchanged.
 /**
@@ -44,18 +48,19 @@ const embeddedBodies = (xml: string) => {
   ) {
     return { type: "invalid" } as const;
   }
-  const bodies = root
-    .getElementsByTagNameNS(root.namespaceURI, "Segk")
-    .flatMap((segment) =>
-      segment
-        .getElementsByTagNameNS(root.namespaceURI, "txt")
-        .flatMap((element) => {
-          const xhtml = load(element.textContent ?? "");
-          const body = xhtml("body").first();
-          const markup = body.html() ?? "";
-          return body.text().trim() === "" ? [] : [markup];
-        }),
-    );
+  const entry = readFindokGroups(root);
+  if (entry.type === "invalid") {
+    return entry;
+  }
+  const bodies = entry.segments
+    .flat()
+    .filter((field) => field.localName === FINDOK_SEGMENT_TEXT.text)
+    .flatMap((element) => {
+      const xhtml = load(element.textContent ?? "");
+      const body = xhtml("body").first();
+      const markup = body.html() ?? "";
+      return body.text().trim() === "" ? [] : [markup];
+    });
   return { type: "present", bodies } as const;
 };
 

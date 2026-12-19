@@ -17,6 +17,7 @@
 // parser-output-unchanged: imports ingestion bindings directly from their existing owner.
 import { panic, Result, TaggedError } from "better-result";
 
+import { FINDOK_SEGMENT_TEXT } from "@stll/api-contract/case-law-findok-fields";
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
 import {
   checkPublisherPageRefusalHeader,
@@ -72,7 +73,6 @@ import {
 import { toPlainTextMetadataObject } from "@stll/case-law-ingestion-core/plain-text";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
-  FINDOK_SEGMENT_TEXT,
   listFindokDocumentFields,
   parseFindokFiscalEntry,
   parseFindokHeadnoteXml,
