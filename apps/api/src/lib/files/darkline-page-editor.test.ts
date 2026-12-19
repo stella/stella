@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 
 import { openDarklineDocument } from "@/api/lib/files/darkline-document";
 import {
+  blankPagePdf,
   labelPdfForModel,
   openCitationPdf,
 } from "@/api/lib/files/darkline-page-editor";
@@ -74,5 +75,20 @@ test("model labels appear in all four corners on rotated pages", async () => {
     }
   } finally {
     rendered.close();
+  }
+});
+
+test("worker samples start blank and carry readable model labels", async () => {
+  const bytes = await blankPagePdf(600, 800);
+  const page = (await PDF.load(bytes)).getPage(0);
+  expect(page?.width).toBe(600);
+  expect(page?.height).toBe(800);
+  expect(page?.extractText().text.trim()).toBe("");
+  const sample = await labelPdfForModel(bytes, () => "NativePdfProbe");
+  const document = (await openDarklineDocument(sample.content)).unwrap();
+  try {
+    expect(document.text(0).unwrap().split("NativePdfProbe")).toHaveLength(5);
+  } finally {
+    document.close();
   }
 });

@@ -1,6 +1,11 @@
 import { panic } from "better-result";
 
-import { initSync, PdfSources, properties } from "@stll/pdf-engine/editor";
+import {
+  initSync,
+  PdfSources,
+  properties,
+  RasterPdf,
+} from "@stll/pdf-engine/editor";
 import editorPath from "@stll/pdf-engine/editor.wasm" with { type: "file" };
 
 let initialized = false;
@@ -10,6 +15,14 @@ const initialize = async () => {
     initSync({ module: await Bun.file(editorPath).arrayBuffer() });
     initialized = true;
   }
+};
+
+/** An opaque white page, sized in PDF points. */
+export const blankPagePdf = async (width: number, height: number) => {
+  await initialize();
+  using output = new RasterPdf();
+  output.append(1, 1, width, height, new Uint8Array([255, 255, 255, 255]));
+  return output.finish();
 };
 
 export const readDarklineProperties = async (bytes: Uint8Array) => {

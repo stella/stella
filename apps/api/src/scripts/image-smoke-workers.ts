@@ -8,7 +8,6 @@
  * makes and checks the answer, not only that the process started.
  */
 
-import { PDF } from "@libpdf/core";
 import { panic, Result } from "better-result";
 import path from "node:path";
 
@@ -16,9 +15,12 @@ import { DATA_BOX_FILE_FORMAT } from "@stll/api-contract/legal-file-formats";
 import { PDF_MIME_TYPE, RTF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { OCR_LOCAL_MODEL_FILES } from "@/api/lib/document-processing-contract";
+import {
+  blankPagePdf,
+  labelPdfForModel,
+} from "@/api/lib/files/darkline-page-editor";
 import { extractOfficeEvidence } from "@/api/lib/files/extract-office-evidence";
 import { generateFileThumbnail } from "@/api/lib/files/file-thumbnail";
-import { saveCreatedPdf } from "@/api/lib/files/pdf-signatures";
 import { readPdfTextLines } from "@/api/lib/files/pdf-text-lines";
 import {
   PDF_WORKER_OPERATION,
@@ -50,11 +52,7 @@ const workerDir = () =>
 
 const toArrayBuffer = (bytes: Uint8Array): ArrayBuffer => bytes.slice().buffer;
 
-const blankPagePdf = async (): Promise<Uint8Array> => {
-  const document = PDF.create();
-  document.addPage({ width: 600, height: 800 });
-  return await saveCreatedPdf(document);
-};
+const samplePage = () => blankPagePdf(600, 800);
 
 // RTF needs the native converter; reading an enclosed ZFO member needs YARA.
 const checkExtractionWorker = async () => {
@@ -103,7 +101,7 @@ const checkLocalOcrWorker = async () => {
     panic(`missing OCR models: ${missingModels.join(", ")}`);
   }
   const result = await recognizeNativePages({
-    source: new Blob([await blankPagePdf()]),
+    source: new Blob([await samplePage()]),
     modelDir,
     signal: AbortSignal.timeout(120_000),
   });
@@ -116,7 +114,7 @@ const checkPdfWorker = async () => {
   const result = await spawnWorker({
     workerPath: pdfWorkerPath(),
     args: [PDF_WORKER_OPERATION.encryption],
-    stdin: new Blob([await blankPagePdf()]),
+    stdin: new Blob([await samplePage()]),
     timeoutMs: 30_000,
   });
   if (result.isErr()) {
@@ -125,16 +123,14 @@ const checkPdfWorker = async () => {
   if (result.value !== "false") {
     panic("pdf worker misread a plain PDF's encryption");
   }
-  const sample = PDF.create();
-  sample
-    .addPage({ size: "a4" })
-    .drawText("native PDF probe", { x: 50, y: 700, size: 12 });
-  const lines = await readPdfTextLines(await saveCreatedPdf(sample), 30_000);
-  if (lines.isErr() || !lines.value.includes("native PDF probe")) {
+  const probe = "NativePdfProbe";
+  const sample = await labelPdfForModel(await samplePage(), () => probe);
+  const lines = await readPdfTextLines(sample.content, 30_000);
+  if (lines.isErr() || !lines.value.some((line) => line.includes(probe))) {
     panic("PDF text worker did not read the sample");
   }
   const thumbnail = await generateFileThumbnail({
-    bytes: await blankPagePdf(),
+    bytes: await samplePage(),
     mimeType: PDF_MIME_TYPE,
   });
   if (thumbnail.isErr() || thumbnail.value === null) {
@@ -161,7 +157,7 @@ const checkOfficeEvidenceWorker = async () => {
 // Lays a text layer over a page with the shipped OCR PDF font.
 const checkOcrSearchablePdfWorker = async () => {
   const result = await createOcrSearchablePdf(
-    toArrayBuffer(await blankPagePdf()),
+    toArrayBuffer(await samplePage()),
     {
       version: 1,
       pages: [
