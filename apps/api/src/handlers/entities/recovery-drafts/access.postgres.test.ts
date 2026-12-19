@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -15,6 +15,7 @@ import {
   workspaceMembers,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
+import { envBase } from "@/api/env-base";
 import downloadDraft, {
   createDraftDownload,
 } from "@/api/handlers/entities/recovery-drafts/download";
@@ -26,6 +27,7 @@ import {
   createAuditRecorder,
 } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { hashDesktopEditSessionToken } from "@/api/lib/desktop-edit-sessions";
 import { createFileKey } from "@/api/lib/files/utils";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
@@ -34,6 +36,7 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import {
   seedMemberRemovalMatter,
@@ -41,13 +44,20 @@ import {
 } from "@/api/tests/helpers/member-removal-matter";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
+import {
+  readScalingViolations,
+  writeScalingViolations,
+} from "@/api/tests/read-scaling/measurement";
+import {
+  recoveryDraftDownloadScalingScenario,
+  recoveryDraftListScalingScenario,
+} from "@/api/tests/read-scaling/recovery-drafts";
 
 const databaseUrl = process.env["DATABASE_URL"] ?? "";
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
-test.skipIf(!enabled)(
-  "recovery requires management authority, a recent revocation and live document access at download time",
-  async () => {
+describe.skipIf(!enabled)("recovery drafts (PostgreSQL)", () => {
+  test("recovery requires management authority, a recent revocation and live document access at download time", async () => {
     await withGatedTestClients(databaseUrl, async ({ openClient }) => {
       const { db } = openClient();
       const organizationId = mintAuthProviderId<"organization">();
@@ -149,15 +159,14 @@ test.skipIf(!enabled)(
           };
         };
         const root = `https://example.test/v1/entities/${workspaceId}/entity`;
+        const listInput = (role: keyof typeof actors) =>
+          createTestHandlerContext<Parameters<typeof listDrafts.handler>[0]>({
+            ...context(role, `${root}/${entityId}/recovery-drafts`),
+            route: "/v1/entities/:workspaceId/entity/:entityId/recovery-drafts",
+            params: { workspaceId, entityId },
+          });
         const list = async (role: keyof typeof actors) =>
-          await listDrafts.handler(
-            createTestHandlerContext<Parameters<typeof listDrafts.handler>[0]>({
-              ...context(role, `${root}/${entityId}/recovery-drafts`),
-              route:
-                "/v1/entities/:workspaceId/entity/:entityId/recovery-drafts",
-              params: { workspaceId, entityId },
-            }),
-          );
+          await listDrafts.handler(listInput(role));
         const downloadInput = (
           role: keyof typeof actors,
           documentId: SafeId<"entity">,
@@ -327,6 +336,85 @@ test.skipIf(!enabled)(
           .set({ deletedAt: null, deletedBy: null })
           .where(eq(entityVersions.id, baseVersionId));
         expect(await list("owner")).toEqual(expected);
+        // Grow this same document's eligible history past its list cap.
+        // Keep the original draft newest and download that exact file twice.
+        const measureWithOlderDrafts = async (additional: number) => {
+          await db.insert(desktopEditSessions).values(
+            Array.from({ length: additional }, () => {
+              const id = createSafeId<"desktopEditSession">();
+              return {
+                id,
+                workspaceId,
+                entityId,
+                propertyId,
+                baseVersionId,
+                createdBy: actors.member,
+                fileType: "docx" as const,
+                fileName: "Agreement.docx",
+                sessionTokenHash: hashDesktopEditSessionToken(id),
+                tokenExpiresAt: now,
+                status: "revoked" as const,
+                closedAt: new Date(now.getTime() - DAY_IN_MS),
+                checkpointFileId: createSafeId<"userFile">(),
+                checkpointUpdatedAt: new Date(now.getTime() - DAY_IN_MS),
+                checkpointSizeBytes: session.checkpointSizeBytes,
+                checkpointSha256Hex: session.checkpointSha256Hex,
+              };
+            }),
+          );
+          const page = await recoveryDraftListScalingScenario.measure(
+            listInput("owner"),
+          );
+          const attachment = await recoveryDraftDownloadScalingScenario.measure(
+            downloadInput("owner", entityId),
+          );
+          expect(page.newest).toBe(session.id);
+          expect(page.statements).toBeGreaterThan(0);
+          expect(page.transactionRoundTrips).toBeGreaterThan(0);
+          expect(attachment.transactionRoundTrips).toBeGreaterThan(0);
+          expect(attachment.hash).toBe(session.checkpointSha256Hex);
+          return { page, attachment };
+        };
+        const store = startFakeS3();
+        try {
+          store.put(
+            envBase.S3_BUCKET,
+            createFileKey({
+              organizationId,
+              workspaceId,
+              fileId: session.checkpointFileId,
+              mimeType: DOCX_MIME_TYPE,
+            }),
+            checkpoint,
+            DOCX_MIME_TYPE,
+          );
+          const small = await measureWithOlderDrafts(10 - 1);
+          const large = await measureWithOlderDrafts(200 - 10);
+          expect(small.page.rows).toBe(10);
+          expect(large.page.rows).toBe(50);
+          expect(
+            readScalingViolations({
+              small: small.page,
+              large: large.page,
+              // Scope setup, membership and assignment locks, reach and list.
+              budget: { maxStatements: 6, maxTransactionRoundTrips: 2 },
+            }),
+          ).toEqual([]);
+          expect(
+            writeScalingViolations({
+              small: small.attachment,
+              large: large.attachment,
+              // Two scoped reads around storage, live field read and lock, and audit.
+              budget: { maxStatements: 15, maxTransactionRoundTrips: 4 },
+            }),
+          ).toEqual([]);
+          expect(
+            (await downloads()).filter(({ actor }) => actor === actors.owner),
+          ).toHaveLength(2);
+        } finally {
+          store.stop();
+        }
+
         await db
           .delete(fields)
           .where(eq(fields.entityVersionId, currentVersionId));
@@ -336,5 +424,5 @@ test.skipIf(!enabled)(
         await db.delete(user).where(inArray(user.id, Object.values(actors)));
       }
     });
-  },
-);
+  });
+});

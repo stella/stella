@@ -60,6 +60,7 @@ import { desktopEditMimeTypeForFileType } from "@/api/lib/desktop-edit-file-type
 import { createFileKey } from "@/api/lib/file-key";
 import { executeFlowStep } from "@/api/lib/flows/flow-executor";
 import { completeRequestReceipt } from "@/api/lib/idempotency/request-receipts";
+import { LIMITS } from "@/api/lib/limits";
 import {
   removeOrganizationMemberInTransaction,
   tryLockMemberCleanupWorkspace,
@@ -1085,7 +1086,13 @@ if (!databaseUrl || !runPostgresTests) {
       const workspaceId = createSafeId<"workspace">();
       const taskId = createSafeId<"entity">();
       const versionId = createSafeId<"entityVersion">();
-      const sessionId = createSafeId<"desktopEditSession">();
+      // The lock orders by UUID. Only the overflow row has a saved checkpoint.
+      const sessionIds = Array.from(
+        { length: LIMITS.memberRemovalCleanupBatchSize + 1 },
+        () => createSafeId<"desktopEditSession">(),
+      ).toSorted();
+      const sessionId = sessionIds.at(-1) ?? panic("Expected a second page");
+      const retainedSessionId = createSafeId<"desktopEditSession">();
       const checkpointFileId = createSafeId<"userFile">();
       const handoffId = createSafeId<"desktopEditHandoff">();
       const signingId = createSafeId<"pdfSigningSession">();
@@ -1138,22 +1145,63 @@ if (!databaseUrl || !runPostgresTests) {
           tool: { version: 1, type: "manual-input" },
           status: "fresh",
         });
-        await db.insert(desktopEditSessions).values({
-          id: sessionId,
+        const firstPage = sessionIds.slice(0, -1).map((id) => ({
+          id,
+          entityId: createSafeId<"entity">(),
+          baseVersionId: createSafeId<"entityVersion">(),
+        }));
+        await db.insert(entities).values(
+          firstPage.map(({ entityId }, index) => ({
+            id: entityId,
+            workspaceId,
+            kind: "document" as const,
+            name: `Document ${String(index)}`,
+          })),
+        );
+        await db.insert(entityVersions).values(
+          firstPage.map(({ entityId, baseVersionId }) => ({
+            id: baseVersionId,
+            entityId,
+            workspaceId,
+          })),
+        );
+        const file = {
           workspaceId,
-          entityId: taskId,
           propertyId,
-          baseVersionId: versionId,
-          createdBy: leaver.userId,
           fileType: "xlsx",
           fileName: "fixture.xlsx",
-          checkpointFileId,
-          checkpointSizeBytes: 47,
-          checkpointSha256Hex: "3".repeat(64),
-          checkpointUpdatedAt: new Date(stateClock.now()),
-          sessionTokenHash: "0".repeat(64),
           tokenExpiresAt: new Date(Date.now() + 3_600_000),
-        });
+        } as const;
+        await db.insert(desktopEditSessions).values([
+          ...firstPage.map((edit) => ({
+            ...file,
+            ...edit,
+            createdBy: leaver.userId,
+            sessionTokenHash: edit.id.replaceAll("-", "").repeat(2),
+            checkpointFileId: createSafeId<"userFile">(),
+          })),
+          {
+            ...file,
+            id: sessionId,
+            entityId: taskId,
+            baseVersionId: versionId,
+            createdBy: leaver.userId,
+            sessionTokenHash: sessionId.replaceAll("-", "").repeat(2),
+            checkpointFileId,
+            checkpointSizeBytes: 47,
+            checkpointSha256Hex: "3".repeat(64),
+            checkpointUpdatedAt: new Date(stateClock.now()),
+          },
+          {
+            ...file,
+            id: retainedSessionId,
+            entityId: taskId,
+            baseVersionId: versionId,
+            createdBy: owner.userId,
+            sessionTokenHash: retainedSessionId.replaceAll("-", "").repeat(2),
+            checkpointFileId: createSafeId<"userFile">(),
+          },
+        ]);
         await db.insert(desktopEditHandoffs).values({
           id: handoffId,
           workspaceId,
@@ -1328,6 +1376,37 @@ if (!databaseUrl || !runPostgresTests) {
             .from(workObligations)
             .where(eq(workObligations.entityId, taskId)),
         ).toEqual([{ owner: null, status: "unassigned" }]);
+        expect(
+          await db.$count(
+            desktopEditSessions,
+            and(
+              eq(desktopEditSessions.workspaceId, workspaceId),
+              eq(desktopEditSessions.createdBy, leaver.userId),
+              eq(desktopEditSessions.status, "revoked"),
+            ),
+          ),
+        ).toBe(sessionIds.length);
+        expect(
+          await db.$count(
+            desktopEditSessions,
+            and(
+              eq(desktopEditSessions.id, retainedSessionId),
+              eq(desktopEditSessions.status, "open"),
+            ),
+          ),
+        ).toBe(1);
+        expect(
+          await db.$count(
+            auditLogs,
+            and(
+              eq(auditLogs.workspaceId, workspaceId),
+              eq(
+                auditLogs.resourceType,
+                AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION,
+              ),
+            ),
+          ),
+        ).toBe(sessionIds.length);
         const [revoked] = await db
           .select({
             status: desktopEditSessions.status,
@@ -1465,7 +1544,7 @@ if (!databaseUrl || !runPostgresTests) {
         );
         expect(
           await db.$count(entities, eq(entities.workspaceId, workspaceId)),
-        ).toBe(1);
+        ).toBe(firstPage.length + 1);
         for (const table of [
           mcpUserConnections,
           sharepointConnections,

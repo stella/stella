@@ -1567,7 +1567,7 @@ const cancelMemberDesktopSessions = async ({
     if (sessions.length === 0) {
       break;
     }
-    // db-await-in-loop: transition and audit the held desktop page before consuming the next counted batch.
+    // db-await-in-loop: transition and audit the held desktop page before locking the next page.
     const changed = await transitionBatch({
       tx,
       spec: TRANSITIONS.desktopEditSessions,
