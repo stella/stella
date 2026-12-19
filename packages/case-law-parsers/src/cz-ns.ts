@@ -1,3 +1,4 @@
+// parser-output-unchanged: emit the same caption blocks and only read the following header for centered page numbers.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 // parser-output-unchanged: parser primitives moved to @stll/legal-ast without behavior changes.
@@ -925,18 +926,18 @@ const splitEmbeddedCaption = (
 
       if (caption !== null) {
         // The court's name keeps the block it was stored in.
-        const preamble: Block[] =
-          caption.preamble === ""
-            ? []
-            : [
-                {
-                  id: firstPara.id,
-                  anchorId: firstPara.anchorId,
-                  type: "paragraph",
-                  inlines: [{ type: "text", text: caption.preamble }],
-                  plainText: caption.preamble,
-                },
-              ];
+        const hasPreamble = caption.preamble !== "";
+        if (hasPreamble) {
+          merged[firstParaIdx] = {
+            id: firstPara.id,
+            anchorId: firstPara.anchorId,
+            type: "paragraph",
+            inlines: [{ type: "text", text: caption.preamble }],
+            plainText: caption.preamble,
+          };
+        }
+        const start = hasPreamble ? firstParaIdx + 1 : firstParaIdx;
+        const remove = hasPreamble ? 0 : 1;
         const caseNumberBlock: Block = {
           id: makeBlockId(),
           anchorId: `p-cn`,
@@ -947,24 +948,18 @@ const splitEmbeddedCaption = (
         };
         if (caption.title === "") {
           markCaptionTitleLine(merged, firstParaIdx);
+          merged.splice(start, remove, caseNumberBlock);
+        } else {
+          merged.splice(start, remove, caseNumberBlock, {
+            id: makeBlockId(),
+            anchorId: `p-dt`,
+            type: "heading",
+            level: 1,
+            role: "decision-title",
+            inlines: [{ type: "text", text: caption.title }],
+            plainText: caption.title,
+          });
         }
-        const replacements: Block[] =
-          caption.title === ""
-            ? [...preamble, caseNumberBlock]
-            : [
-                ...preamble,
-                caseNumberBlock,
-                {
-                  id: makeBlockId(),
-                  anchorId: `p-dt`,
-                  type: "heading",
-                  level: 1,
-                  role: "decision-title",
-                  inlines: [{ type: "text", text: caption.title }],
-                  plainText: caption.title,
-                },
-              ];
-        merged.splice(firstParaIdx, 1, ...replacements);
       } else if (
         firstPara.plainText.length < 30 &&
         /^\d+\s+\w+\s+\d+\/\d{4}/u.test(firstPara.plainText)
@@ -1034,7 +1029,11 @@ const mergeBlocks = (
   const TAKTO_RE = /t\s*a\s*k\s*t\s*o\s*(?::\s*)?$/iu;
   let inHolding = false;
 
-  for (const [index, block] of merged.entries()) {
+  for (let index = 0; index < merged.length; index += 1) {
+    const block = merged[index];
+    if (block === undefined) {
+      continue;
+    }
     if (!inHolding) {
       // Enter holding zone when a paragraph or heading
       // ends with "takto" (any spacing variant).
@@ -1103,7 +1102,11 @@ const classifyBlocks = (
     });
   }
 
-  for (const [chunkIndex, chunk] of chunks.entries()) {
+  for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex++) {
+    const chunk = chunks[chunkIndex];
+    if (chunk === undefined) {
+      continue;
+    }
     blockIndex += 1;
     const id = makeBlockId();
     const anchorId = makeAnchorId(blockIndex);
@@ -1124,12 +1127,9 @@ const classifyBlocks = (
     }
 
     const { inlines, centered } = chunk;
-    const plainText = inlinesToPlainText(inlines).trim();
-
+    const rawText = inlinesToPlainText(inlines);
+    const plainText = rawText.trim();
     const nextChunk = chunks[chunkIndex + 1];
-    const followedByHeader =
-      nextChunk?.kind === "inlines" &&
-      isRunningHeaderLine(inlinesToPlainText(nextChunk.inlines));
 
     // The print page keeps every page's running header and page number
     // where the page broke. Without them, the merge pass below joins the
@@ -1138,10 +1138,10 @@ const classifyBlocks = (
       !plainText ||
       isRunningHeaderLine(plainText) ||
       (isPageNumberLine(plainText) &&
-        (/^[\r\n]*[ \t\u00a0]{8,}\d{1,3}\s*$/u.test(
-          inlinesToPlainText(inlines),
-        ) ||
-          (centered && followedByHeader)))
+        (/^[\r\n]*[ \t\u00a0]{8,}\d{1,3}\s*$/u.test(rawText) ||
+          (centered &&
+            nextChunk?.kind === "inlines" &&
+            isRunningHeaderLine(inlinesToPlainText(nextChunk.inlines)))))
     ) {
       continue;
     }
