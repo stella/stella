@@ -1,12 +1,23 @@
+import { panic } from "better-result";
 import { describe, expect, it } from "bun:test";
+import fc from "fast-check";
+import * as v from "valibot";
 
+import {
+  FINDOK_MEMBER_FACTOR,
+  FINDOK_MEMBER_FAILURE_PART,
+  type FindokOccurrence,
+  findokOccurrencePath,
+} from "@stll/api-contract/case-law-findok-fields";
 import { PublisherPageError } from "@stll/case-law-adapters/publisher-page";
 import { readPublisherCooldown } from "@stll/case-law-adapters/publisher-policy";
 import {
   decodeSourceRawEnvelope,
   PUBLISHER_REQUEST,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { listFindokDocumentFields } from "@stll/case-law-parsers/at-findok";
 import { ZipArchive } from "@stll/docx-core/zip";
+import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
 import {
   assembleAtFindokDecision,
@@ -20,6 +31,106 @@ import { toPlainText } from "@/api/lib/case-law/plain-text";
 import { loadDocxArchive } from "@/api/lib/docx-archive";
 import { readOfResponse } from "@/api/tests/helpers/publisher-read";
 
+const storedMemberSchema = v.object({
+  encoding: v.literal("percent"),
+  namespaces: v.array(v.string()),
+  occurrences: v.array(
+    v.object({
+      parent: v.nullable(v.number()),
+      name: v.string(),
+      localName: v.string(),
+      ordinal: v.number(),
+      namespaceIndex: v.nullable(v.number()),
+      attributes: v.array(v.object({ name: v.string(), value: v.string() })),
+      text: v.object({
+        type: v.picklist(["blank", "present"]),
+        runs: v.array(v.object({ beforeChild: v.number(), value: v.string() })),
+      }),
+    }),
+  ),
+});
+
+const fromStored = (member: v.InferOutput<typeof storedMemberSchema>) =>
+  serializeOccurrences(
+    member.occurrences.map((field) => ({
+      ...field,
+      attributes: field.attributes.map(({ name, value }) => ({
+        name,
+        value: decodeURIComponent(value),
+      })),
+      text: {
+        type: field.text.type,
+        runs: field.text.runs.map(({ beforeChild, value }) => ({
+          beforeChild,
+          value: decodeURIComponent(value),
+        })),
+      },
+    })),
+    member.namespaces.map((uri) => decodeURIComponent(uri)),
+  );
+
+// Independent inverse of the flat inventory for bounded generated trees.
+const serializeOccurrences = (
+  entries: FindokOccurrence[],
+  namespaces: readonly string[],
+) => {
+  const expectedNamespaces: string[] = [];
+  const render = (
+    index: number,
+    inherited: ReadonlyMap<string, string>,
+  ): string => {
+    const field = entries.at(index) ?? panic("Missing occurrence");
+    const bindings = new Map(inherited);
+    for (const { name, value } of field.attributes) {
+      if (name === "xmlns" || name.startsWith("xmlns:")) {
+        bindings.set(name.slice("xmlns:".length), value);
+      }
+    }
+    const colon = field.name.indexOf(":");
+    const uri = bindings.get(colon === -1 ? "" : field.name.slice(0, colon));
+    if (uri && !expectedNamespaces.includes(uri)) {
+      expectedNamespaces.push(uri);
+    }
+    expect(field.localName).toBe(field.name.slice(colon + 1));
+    expect(field.namespaceIndex).toBe(
+      uri ? expectedNamespaces.indexOf(uri) : null,
+    );
+    const previous = entries
+      .slice(0, index)
+      .filter(
+        (entry) => entry.parent === field.parent && entry.name === field.name,
+      );
+    expect(field.ordinal).toBe(previous.length + 1);
+    const attributes = field.attributes
+      .map(({ name, value }) => ` ${name}="${Bun.escapeHTML(value)}"`)
+      .join("");
+    const children = entries.flatMap((entry, child) =>
+      entry.parent === index ? [child] : [],
+    );
+    const content = field.text.runs;
+    const runAt = (offset: number) =>
+      Bun.escapeHTML(
+        content.find((run) => run.beforeChild === offset)?.value ?? "",
+      );
+    const body = children
+      .map((child, offset) => `${runAt(offset)}${render(child, bindings)}`)
+      .join("");
+    return `<${field.name}${attributes}>${body}${runAt(children.length)}</${field.name}>`;
+  };
+  const xml = render(0, new Map());
+  expect(namespaces).toEqual(expectedNamespaces);
+  return xml;
+};
+
+const LISTING_CREDIT = {
+  publisher: "Bundesministerium für Finanzen, Findok",
+  licence: "CC-BY-4.0",
+  adaptation: { type: "unmodified" },
+} as const;
+const DECISION_CREDIT = {
+  ...LISTING_CREDIT,
+  adaptation: { type: "adapted" },
+} as const;
 const DOCUMENT_ID = "b68202a0-55e4-4dea-9e93-971f0b71ae32";
 const MANIFEST_ITEM = {
   stammNr: 152_257,
@@ -115,7 +226,7 @@ describe("Austrian Findok adapter", () => {
     );
     const item = manifest.items.at(0);
     if (item === undefined) {
-      throw new TypeError("The manifest fixture must contain a row");
+      panic("The manifest fixture must contain a row");
     }
     const documentXml = await xmlFixture();
     const decision = assembleAtFindokDecision(
@@ -124,11 +235,168 @@ describe("Austrian Findok adapter", () => {
     );
     expect(decision.plainTextOutcome.type).toBe("item_build_failed");
     expect(decision.isListingOnly).toBe(true);
+    expect(
+      Bun.deepEquals(decision.metadata["sourceAttribution"], LISTING_CREDIT),
+    ).toBe(true);
     expect(decision.sourceDocumentId).toBe(DOCUMENT_ID);
     expect(
       decodeSourceRawEnvelope(decision.sourceRaw ?? "")?.["document-xml"],
     ).toBe(documentXml);
   });
+  it("keeps every distinct subject and reference in publisher order", async () => {
+    const { items } = parseFindokManifest(
+      "bfg",
+      JSON.stringify({
+        generierungsdatum: "07.08.2026 06:16",
+        data: [MANIFEST_ITEM],
+      }),
+    );
+    const item = items.at(0);
+    if (item === undefined) {
+      panic("The manifest fixture must contain a row");
+    }
+    const xml = await xmlFixture();
+    for (const references of [
+      ["A", "B", "A"],
+      ["β", "§ 12", "β"],
+    ]) {
+      const fields = references
+        .map((value) => `<vgesamt_erf>${value}</vgesamt_erf>`)
+        .join("");
+      const documentXml = xml.replace(
+        "</Grundk>",
+        () =>
+          `<fachaus_erf_sub><fachaus_erf>Δ</fachaus_erf></fachaus_erf_sub><vgesamt_erf_sub>${fields}</vgesamt_erf_sub></Grundk>`,
+      );
+      const headnoteXml =
+        "<Segmente><Segment><Grundk><behoerde>Ω</behoerde><doktyptxt>H</doktyptxt><gz>H2</gz><stammnr>42</stammnr><gid>H3</gid><appdat>02.01.2014</appdat><appdatbis>31.12.2014</appdatbis><fachaus_erf>Ω</fachaus_erf><vgesamt_erf>Γ</vgesamt_erf></Grundk><Segk><ngesamt>§ 9</ngesamt><txtascii>Ω</txtascii></Segk></Segment></Segmente>";
+      const payload = { collection: "bfg", item } as const;
+      const decision = assembleAtFindokDecision(payload, {
+        documentXml,
+        headnoteXml,
+      });
+      expect(
+        Bun.deepEquals(decision.metadata["references"], [
+          ...new Set(references),
+        ]),
+      ).toBe(true);
+      expect(decision.metadata).toMatchObject({
+        keywords: ["Verwaltungsstrafsachen Wien", "Δ"],
+        headnoteKeywords: ["Ω"],
+        headnoteReferences: ["Γ"],
+        fiscalFields: {
+          decision: {
+            origin: "decision",
+            groups: {
+              type: "present",
+              values: [
+                {
+                  envelope: {
+                    gz: {
+                      type: "present",
+                      values: [{ text: "RV/7500368/2026" }],
+                    },
+                  },
+                  references: {
+                    type: "present",
+                    values: references.map((text) => ({
+                      reference: {
+                        type: "present",
+                        text,
+                        resolution: {
+                          type: "unresolved",
+                          jurisdiction: "AUT",
+                          reason: "no_profile",
+                        },
+                      },
+                      source: { type: "missing" },
+                    })),
+                  },
+                },
+              ],
+            },
+          },
+          headnote: {
+            origin: "headnote",
+            groups: {
+              type: "present",
+              values: [
+                {
+                  envelope: {
+                    behoerde: { values: [{ text: "Ω" }] },
+                    doktyptxt: { values: [{ text: "H" }] },
+                    gz: { values: [{ text: "H2" }] },
+                    stammnr: { values: [{ text: "42" }] },
+                    gid: { values: [{ text: "H3" }] },
+                    appdat: { values: [{ text: "02.01.2014" }] },
+                    appdatbis: { values: [{ text: "31.12.2014" }] },
+                  },
+                },
+              ],
+            },
+            segments: {
+              type: "present",
+              values: [
+                {
+                  statutes: {
+                    type: "present",
+                    values: [
+                      {
+                        type: "present",
+                        text: "§ 9",
+                        resolution: {
+                          type: "unresolved",
+                          jurisdiction: "AUT",
+                          reason: "no_profile",
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        },
+      });
+      for (const [partialXml, type] of [
+        ["<root/>", "empty"],
+        ["<Segmente>", "invalid"],
+      ] as const) {
+        const partial = assembleAtFindokDecision(payload, {
+          documentXml: partialXml,
+          headnoteXml,
+        });
+        expect(partial.isListingOnly).toBe(true);
+        expect(partial.metadata).toMatchObject({
+          headnoteKeywords: ["Ω"],
+          headnoteReferences: ["Γ"],
+          fiscalFields: {
+            decision: { type },
+            headnote: { type: "present", origin: "headnote" },
+          },
+        });
+        expect(
+          decodeSourceRawEnvelope(partial.sourceRaw ?? "")?.["headnote-xml"],
+        ).toBe(headnoteXml);
+        const reverse = assembleAtFindokDecision(payload, {
+          documentXml,
+          headnoteXml: partialXml,
+        });
+        expect(reverse.metadata).toMatchObject({
+          fiscalFields: { decision: { type: "present" }, headnote: { type } },
+        });
+      }
+      expect(
+        assembleAtFindokDecision(payload, { documentXml }).metadata,
+      ).toMatchObject({
+        fiscalFields: { headnote: { type: "missing" } },
+      });
+      expect(
+        decodeSourceRawEnvelope(decision.sourceRaw ?? "")?.["document-xml"],
+      ).toBe(documentXml);
+    }
+  });
+
   for (const fixture of [
     { name: "HTML challenge", body: "<html><form><input></form></html>" },
     { name: "empty JSON", body: "{}" },
@@ -243,79 +511,675 @@ describe("Austrian Findok adapter", () => {
     expect(attempts).toBe(1);
   });
 
-  for (const xml of [
-    "<root/>",
-    "<Segmente><Segment></Segmente>",
-    "<Segmente><Segment>",
-  ]) {
-    it(`isolates malformed or unexpected decision XML ${xml}`, async () => {
-      const zip = new ZipArchive();
-      zip.set("Gesamt/152257.Entscheidungstext.xml", xml);
-      const bytes = await zip.generate({ compression: "store" });
-      let requests = 0;
-      const adapter = createAtFindokAdapter({
-        now: () => new Date("2026-08-12T00:00:00Z"),
-        request: async () =>
-          readOfResponse(
-            ++requests === 1 ? manifestResponse() : new Response(bytes),
-          ),
-        sleep: async () => {},
-      });
-      const result = await adapter.fetchPage(null, {});
-      expect(requests).toBe(2);
-      const page = result.unwrap();
-      expect(page.decisions).toEqual([]);
-      expect(typeof page.nextCursor).toBe("string");
-      expect(page.unreadItemsHoldCursor).toEqual(page.nextCursor ?? undefined);
-      expect(page.orderedDocumentHold).toMatchObject({
-        listing: { sourceDocumentId: DOCUMENT_ID, isListingOnly: true },
-        state: { documentId: DOCUMENT_ID },
-      });
-    });
-  }
-  it.each([
-    { name: "missing XML member", entry: "Rechtssaetze", xml: "<root/>" },
-    {
-      name: "unusable XML member",
-      entry: "Entscheidungstext",
-      xml: "<Segmente><Segment></Segmente>",
-    },
-  ])(
-    "holds an archive with a $name and records Retry-After",
-    async ({ entry, xml }) => {
-      const zip = new ZipArchive();
-      zip.set(`Gesamt/152257.${entry}.xml`, xml);
-      const artifact = await zip.generate({ compression: "store" });
-      let requests = 0;
-      const adapter = createAtFindokAdapter({
-        now: () => new Date("2026-08-12T00:00:00Z"),
-        request: async () =>
-          readOfResponse(
-            ++requests === 1
-              ? manifestResponse()
-              : new Response(artifact, { headers: { "Retry-After": "120" } }),
-          ),
-        sleep: async () => {},
-      });
-      const page = (await adapter.fetchPage(null, {})).unwrap();
-      const cooldown = await readPublisherCooldown("findok-bmf");
-      if (cooldown === null) {
-        expect.unreachable("Expected the archive's publisher cooldown");
-      }
-      expect(requests).toBe(2);
-      expect(page.decisions).toEqual([]);
-      expect(page.orderedDocumentHold).toMatchObject({
-        state: {
-          documentId: DOCUMENT_ID,
-          marker: {
-            stopKind: "publisher_refusal",
-            retryAfter: "120",
-            cooldownUntil: new Date(cooldown).toISOString(),
+  it("uses the first nonblank official values for full and metadata-only decisions", () => {
+    const item =
+      parseFindokManifest(
+        "bfg",
+        JSON.stringify({
+          generierungsdatum: "07.08.2026 06:16",
+          data: [MANIFEST_ITEM],
+        }),
+      ).items.at(0) ?? panic("Missing fiscal listing fixture");
+    const envelope = (value: string) =>
+      `<Grundk><betreff>${value}</betreff><ecli>${value}</ecli><gid>${value}</gid><appdatbis>${value}</appdatbis><av_veroeffentlicht>${value}</av_veroeffentlicht><erstfass>${value}</erstfass><fsgnr>${value}</fsgnr><lastchangedat>${value}</lastchangedat><vadat>${value}</vadat><uebersex_net>${value}</uebersex_net></Grundk>`;
+    for (const text of [
+      "",
+      "<Segk><txt><![CDATA[<body><p>Fiscal decision.</p></body>]]></txt></Segk>",
+    ]) {
+      const documentXml = `<Segmente><Segment>${envelope(" ")}${envelope("A")}${envelope("B")}${text}</Segment></Segmente>`;
+      const decision = assembleAtFindokDecision(
+        { collection: "bfg", item },
+        { documentXml },
+      );
+      expect(decision.isListingOnly === true).toBe(text === "");
+      expect(decision).toMatchObject({
+        ecli: "A",
+        textFields: { summary: { type: "present", text: "A" } },
+        metadata: {
+          ecli: "A",
+          findokGid: "A",
+          validUntil: "A",
+          officiallyPublished: "A",
+          originalCaseNumber: "A",
+          versionNumber: "A",
+          modified: "A",
+          published: "A",
+          fiscalFields: {
+            decision: {
+              groups: {
+                values: [
+                  { headings: { type: "blank" } },
+                  { headings: { values: [{ text: "A" }] } },
+                  { headings: { values: [{ text: "B" }] } },
+                ],
+              },
+            },
           },
         },
       });
+    }
+  });
+
+  const fetchArchive = async ({
+    xml,
+    headnote,
+    unreadable,
+  }: {
+    xml: string | Uint8Array | undefined;
+    headnote: string | Uint8Array | undefined;
+    unreadable?: "decision" | "headnote";
+  }) => {
+    const zip = new ZipArchive();
+    if (xml !== undefined) {
+      zip.set("Gesamt/152257.Entscheidungstext.xml", xml);
+    }
+    if (headnote !== undefined) {
+      zip.set("Gesamt/152257.Rechtssaetze.xml", headnote);
+    }
+    const bytes = await zip.generate({ compression: "store" });
+    if (unreadable) {
+      // Stored members are uncompressed. Alter one payload byte, keeping
+      // the directory and the other member's checksum intact.
+      const content = unreadable === "decision" ? xml : headnote;
+      const offset = Buffer.from(bytes).indexOf(
+        content ?? panic("Missing member"),
+      );
+      if (offset === -1) {
+        return panic("Missing stored payload");
+      }
+      bytes[offset] = 0;
+    }
+    let requests = 0;
+    const adapter = createAtFindokAdapter({
+      now: () => new Date("2026-08-12T00:00:00Z"),
+      request: async () =>
+        readOfResponse(
+          ++requests === 1 ? manifestResponse() : new Response(bytes),
+        ),
+      sleep: async () => {},
+    });
+    const page = (await adapter.fetchPage(null, {})).unwrap();
+    expect(page.orderedDocumentHold).toBeUndefined();
+    const decision = page.decisions.at(0) ?? panic("Missing fiscal decision");
+    return { decision, adapter };
+  };
+
+  it("retains an undecodable member when there is no sibling", async () => {
+    const bytes = Uint8Array.of(0xff, 0xfe);
+    const { decision } = await fetchArchive({
+      xml: bytes,
+      headnote: undefined,
+    });
+    expect(decision.metadata).toMatchObject({
+      fiscalFields: {
+        decision: { type: "invalid", reason: "invalid-utf8" },
+        headnote: { type: "missing" },
+      },
+    });
+    const parts =
+      decodeSourceRawEnvelope(decision.sourceRaw ?? "") ??
+      panic("Missing raw envelope");
+    const detail =
+      parts[FINDOK_MEMBER_FAILURE_PART.decision] ??
+      panic("Missing decode outcome");
+    expect(JSON.parse(detail)).toMatchObject({
+      encoding: "base64",
+      bytes: Buffer.from(bytes).toString("base64"),
+    });
+  });
+
+  it.each(["decision", "headnote"] as const)(
+    "preserves malformed UTF-8 bytes from the %s member",
+    async (origin) => {
+      const invalid = Uint8Array.of(60, 120, 62, 195, 40, 60, 47, 120, 62);
+      const { decision, adapter } = await fetchArchive({
+        xml:
+          origin === "decision"
+            ? invalid
+            : "<Segmente><Segk><txt>&lt;p&gt;Decision&lt;/p&gt;</txt></Segk></Segmente>",
+        headnote:
+          origin === "headnote"
+            ? invalid
+            : "<Segmente><Segk><txtascii>Sentence</txtascii></Segk></Segmente>",
+      });
+      const parts =
+        decodeSourceRawEnvelope(decision.sourceRaw ?? "") ??
+        panic("Missing raw envelope");
+      const failure =
+        parts[FINDOK_MEMBER_FAILURE_PART[origin]] ??
+        panic("Missing byte evidence");
+      expect(JSON.parse(failure)).toEqual({
+        type: "invalid",
+        reason: "invalid-utf8",
+        encoding: "base64",
+        bytes: Buffer.from(invalid).toString("base64"),
+      });
+      expect(decision.sourceRaw).not.toContain("\uFFFD");
+      expect(decision.metadata).toMatchObject({
+        fiscalFields: { [origin]: { type: "invalid", reason: "invalid-utf8" } },
+      });
+      if (origin === "decision") {
+        expect(decision.textFields.legalSentence).toMatchObject({
+          type: "present",
+          text: "Sentence",
+        });
+      } else {
+        expect(decision.fulltext).toBe("Decision");
+      }
+      const rebuilt = await reconciliationOf(adapter).buildDecision({
+        collection: "bfg",
+        item: MANIFEST_ITEM,
+      });
+      expect(rebuilt).toEqual({ type: "built", decision });
     },
   );
+
+  it.each(["decision", "headnote"] as const)(
+    "isolates an unreadable %s ZIP member",
+    async (unreadable) => {
+      const xml =
+        "<Segmente><Segk><txt>&lt;p&gt;Decision paragraph.&lt;/p&gt;</txt></Segk></Segmente>";
+      const headnote =
+        "<Segmente><Segk><txtascii>Sentence</txtascii></Segk></Segmente>";
+      const { decision, adapter } = await fetchArchive({
+        xml,
+        headnote,
+        unreadable,
+      });
+      const absent = await fetchArchive({
+        xml: unreadable === "decision" ? undefined : xml,
+        headnote: unreadable === "headnote" ? undefined : headnote,
+      });
+      const parts =
+        decodeSourceRawEnvelope(decision.sourceRaw ?? "") ??
+        panic("Missing fiscal raw");
+      const failure =
+        parts[FINDOK_MEMBER_FAILURE_PART[unreadable]] ??
+        panic("Missing read outcome");
+      expect(JSON.parse(failure)).toMatchObject({
+        type: "invalid",
+        reason: "archive-read-failed",
+        archiveHash: expect.stringMatching(/^[a-f0-9]{64}$/u),
+      });
+      expect(decision.sourceRaw).not.toBe(absent.decision.sourceRaw);
+      expect(decision.rawHash).not.toBe(absent.decision.rawHash);
+      expect(decision.metadata).toMatchObject({
+        fiscalFields: {
+          [unreadable]: { type: "invalid", reason: "archive-read-failed" },
+        },
+      });
+      if (unreadable === "headnote") {
+        expect(decision.fulltext).toBe("Decision paragraph.");
+        expect(decision.textFields.legalSentence).toMatchObject({
+          type: "absent",
+          reason: "parse_failed",
+        });
+      } else {
+        expect(decision.textFields.legalSentence).toMatchObject({
+          type: "present",
+          text: "Sentence",
+        });
+        expect(decision.isListingOnly).toBe(true);
+      }
+      const rebuilt = await reconciliationOf(adapter).buildDecision({
+        collection: "bfg",
+        item: MANIFEST_ITEM,
+      });
+      expect(rebuilt).toEqual({ type: "built", decision });
+    },
+  );
+
+  it("preserves publisher extensions and attributes through fetch and reconciliation", async () => {
+    const member = (body: string) =>
+      `<Segmente><Grundk><extra>X</extra><vgesamt_erf_sub><vgesamt_erf id="42">R</vgesamt_erf><vgesamt_erf id="43">S</vgesamt_erf></vgesamt_erf_sub><extra/></Grundk><Segk><newField>Y</newField>${body}</Segk></Segmente>`;
+    const { decision, adapter } = await fetchArchive({
+      xml: member(
+        '<txt lang="de">&lt;body&gt;&lt;p&gt;Decision paragraph.&lt;/p&gt;&lt;/body&gt;</txt>',
+      ),
+      headnote: member('<txtascii lang="de">Sentence</txtascii>'),
+    });
+    const fiscal = (field: string) => ({
+      type: "present",
+      occurrences: [
+        { name: "Segmente", parent: null },
+        { name: "Grundk", parent: 0 },
+        {
+          name: "extra",
+          ordinal: 1,
+          parent: 1,
+          text: { type: "present", runs: [{ value: "X" }] },
+        },
+        { name: "vgesamt_erf_sub", parent: 1 },
+        ...["42", "43"].map((value, index) => ({
+          name: "vgesamt_erf",
+          ordinal: index + 1,
+          parent: 3,
+          attributes: [{ name: "id", value }],
+          text: { runs: [{ value: index === 0 ? "R" : "S" }] },
+        })),
+        { name: "extra", ordinal: 2, parent: 1, text: { type: "blank" } },
+        { name: "Segk", parent: 0 },
+        { name: "newField", parent: 7, text: { runs: [{ value: "Y" }] } },
+        { name: field, parent: 7, attributes: [{ name: "lang", value: "de" }] },
+      ],
+    });
+    expect(decision).toMatchObject({
+      fulltext: "Decision paragraph.",
+      textFields: { legalSentence: { type: "present", text: "Sentence" } },
+      metadata: {
+        references: ["R", "S"],
+        fiscalFields: { decision: fiscal("txt"), headnote: fiscal("txtascii") },
+      },
+    });
+    const parts =
+      decodeSourceRawEnvelope(decision.sourceRaw ?? "") ??
+      panic("Missing fiscal envelope");
+    const names = await adapter.sourceFields.listSourceFields(parts);
+    for (const prefix of ["", "headnote/"]) {
+      expect(names).toContain(`${prefix}Grundk/extra`);
+      expect(names).toContain(`${prefix}Grundk/vgesamt_erf/@id`);
+      expect(names).toContain(`${prefix}Segk/newField`);
+    }
+    expect(names).toContain("Segk/txt/@lang");
+    expect(names).toContain("headnote/Segk/txtascii/@lang");
+    const rebuilt = await reconciliationOf(adapter).buildDecision({
+      collection: "bfg",
+      item: MANIFEST_ITEM,
+    });
+    expect(rebuilt).toEqual({ type: "built", decision });
+  });
+
+  it(
+    "Findok occurrence inventory round-trips mixed publisher trees across both reads",
+    async () => {
+      const attribute = fc.constantFrom(
+        "",
+        ' id="42"',
+        ' lang="de" label="A&amp;B"',
+      );
+      const text = fc.constantFrom("", " ", "Ω", "A&amp;B");
+      const layer = fc.record({
+        name: fc.constantFrom(
+          "extra",
+          "code",
+          "matbez_erf_sub",
+          "vgesamt_erf_sub",
+          "Grundk",
+          "Segment",
+          "Segk",
+          "container",
+        ),
+        attribute,
+        before: text,
+        after: text,
+      });
+      await assertProperty(
+        "Findok occurrence inventory round-trips mixed publisher trees across both reads",
+        fc.asyncProperty(
+          fc.array(layer, { maxLength: 5 }),
+          fc.tuple(
+            attribute,
+            attribute,
+            attribute,
+            attribute,
+            attribute,
+            attribute,
+          ),
+          text,
+          async (layers, attrs, value) => {
+            let nested = `<code${attrs[0]}>${value}</code>`;
+            for (const node of layers) {
+              nested = `<${node.name}${node.attribute}>${node.before}${nested}${node.after}</${node.name}>`;
+            }
+            const xml = `<Segmente${attrs[1]}><Grundk></Grundk><Grundk${attrs[2]}><extra xmlns="urn:one" xmlns:q="urn:two"><q:code>Ω</q:code>${nested}<q:code xmlns:q="urn:three">three</q:code><q:code>two</q:code></extra><matbez_erf_sub></matbez_erf_sub><vgesamt_erf_sub${attrs[3]}><vgesamt_erf${attrs[4]}>R</vgesamt_erf></vgesamt_erf_sub></Grundk><Segk><txt${attrs[5]}>&lt;p&gt;Decision paragraph.&lt;/p&gt;</txt><txtascii>Sentence</txtascii></Segk></Segmente>`;
+            const inventory = listFindokDocumentFields(xml);
+            if (inventory.type !== "present") {
+              panic("Missing occurrence inventory");
+            }
+            expect(
+              serializeOccurrences(inventory.occurrences, inventory.namespaces),
+            ).toBe(xml);
+            expect(
+              inventory.occurrences.map((_, index) =>
+                findokOccurrencePath(inventory.occurrences, index),
+              ),
+            ).toContain("Segmente/Grundk[2]/vgesamt_erf_sub[1]/vgesamt_erf[1]");
+            const headnote = xml
+              .replace("urn:one", "urn:headnote")
+              .replace("Decision paragraph.", "Separate note.");
+            const { decision, adapter } = await fetchArchive({ xml, headnote });
+            const stored = v.parse(
+              v.object({
+                decision: storedMemberSchema,
+                headnote: storedMemberSchema,
+              }),
+              decision.metadata["fiscalFields"],
+            );
+            expect(fromStored(stored.decision)).toBe(xml);
+            expect(fromStored(stored.headnote)).toBe(headnote);
+            expect(
+              Buffer.byteLength(JSON.stringify(decision.metadata)),
+            ).toBeLessThanOrEqual(
+              FINDOK_MEMBER_FACTOR *
+                (Buffer.byteLength(xml) + Buffer.byteLength(headnote)),
+            );
+            expect(decision.fulltext).toBe("Decision paragraph.");
+            expect(decision.metadata).toMatchObject({ references: ["R"] });
+            const parts =
+              decodeSourceRawEnvelope(decision.sourceRaw ?? "") ??
+              panic("Missing source XML");
+            expect(parts["document-xml"]).toBe(xml);
+            expect(parts["headnote-xml"]).toBe(headnote);
+            const rebuilt = await reconciliationOf(adapter).buildDecision({
+              collection: "bfg",
+              item: MANIFEST_ITEM,
+            });
+            expect(rebuilt).toEqual({ type: "built", decision });
+          },
+        ),
+      );
+    },
+    propertyTestTimeout(60_000),
+  );
+
+  it.each(["decision", "headnote"] as const)(
+    "isolates an over-budget %s member",
+    async (origin) => {
+      const overBudget = `<Segmente>${"<x/>".repeat(256)}</Segmente>`;
+      const { decision, adapter } = await fetchArchive({
+        xml:
+          origin === "decision"
+            ? overBudget
+            : "<Segmente><Segk><txt>&lt;p&gt;Decision&lt;/p&gt;</txt></Segk></Segmente>",
+        headnote:
+          origin === "headnote"
+            ? overBudget
+            : "<Segmente><Segk><txtascii>Sentence</txtascii></Segk></Segmente>",
+      });
+      expect(decision.metadata).toMatchObject({
+        fiscalFields: { [origin]: { type: "invalid", reason: "over-budget" } },
+      });
+      if (origin === "decision") {
+        expect(decision.textFields.legalSentence).toMatchObject({
+          type: "present",
+          text: "Sentence",
+        });
+      } else {
+        expect(decision.fulltext).toBe("Decision");
+      }
+      const rebuilt = await reconciliationOf(adapter).buildDecision({
+        collection: "bfg",
+        item: MANIFEST_ITEM,
+      });
+      expect(rebuilt).toEqual({ type: "built", decision });
+    },
+  );
+
+  it("keeps a readable headnote when a failing decision uses its full ZIP allowance", async () => {
+    const { decision } = await fetchArchive({
+      xml: "x".repeat(12 * 1024 * 1024),
+      headnote:
+        "<Segmente><Segk><txtascii>Sentence</txtascii></Segk></Segmente>",
+      unreadable: "decision",
+    });
+    expect(decision.textFields.legalSentence).toMatchObject({
+      type: "present",
+      text: "Sentence",
+    });
+    expect(decision.metadata).toMatchObject({
+      fiscalFields: {
+        decision: { type: "invalid", reason: "archive-read-failed" },
+        headnote: { type: "present" },
+      },
+    });
+  });
+
+  it(
+    "Findok bounds stored metadata after projecting empty groups",
+    async () => {
+      const check = async (count: number) => {
+        const xml = `<Segmente>${"<Segk/>".repeat(count)}</Segmente>`;
+        const headnote =
+          "<Segmente><Segk><txtascii>Sentence</txtascii></Segk></Segmente>";
+        const { decision } = await fetchArchive({ xml, headnote });
+        expect(
+          Buffer.byteLength(JSON.stringify(decision.metadata)),
+        ).toBeLessThanOrEqual(
+          FINDOK_MEMBER_FACTOR *
+            (Buffer.byteLength(xml) + Buffer.byteLength(headnote)),
+        );
+        expect(decision.textFields.legalSentence).toMatchObject({
+          type: "present",
+          text: "Sentence",
+        });
+        if (count === 100) {
+          expect(decision.metadata).toMatchObject({
+            fiscalFields: {
+              decision: { type: "invalid", reason: "over-budget" },
+            },
+          });
+        }
+      };
+      await check(100);
+      await assertProperty(
+        "Findok bounds stored metadata after projecting empty groups",
+        fc.asyncProperty(fc.integer({ min: 1, max: 128 }), check),
+      );
+    },
+    propertyTestTimeout(60_000),
+  );
+
+  const metadataXml =
+    "<Segmente><Segment><Grundk><betreff>Fiscal subject</betreff><ecli>ECLI:AT:BFG:2026:TEST.1</ecli><gid>V42</gid><appdatbis>31.12.2026</appdatbis><fachaus_erf>Ω</fachaus_erf><vgesamt_erf>R</vgesamt_erf></Grundk></Segment></Segmente>";
+  const sentenceXml =
+    "<Segmente><Segment><Grundk><fachaus_erf>Ω</fachaus_erf></Grundk><Segk><txtascii>Γ</txtascii></Segk></Segment></Segmente>";
+  it.each([
+    {
+      xml: undefined,
+      headnote: "<root/>",
+      decisionState: "missing",
+      headnoteState: "empty",
+    },
+    {
+      xml: "<S",
+      headnote: sentenceXml,
+      decisionState: "invalid",
+      headnoteState: "present",
+      failure: "too-small",
+    },
+    {
+      xml: "<Segmente><Grundk>",
+      headnote: sentenceXml,
+      decisionState: "invalid",
+      headnoteState: "present",
+      failure: "invalid-syntax",
+    },
+    {
+      xml: "<root/>",
+      headnote: undefined,
+      decisionState: "empty",
+      headnoteState: "missing",
+    },
+    {
+      xml: "<other><Grundk/></other>",
+      headnote: sentenceXml,
+      decisionState: "present",
+      headnoteState: "present",
+    },
+    {
+      xml: "<Segmente></Grundk>",
+      headnote: sentenceXml,
+      decisionState: "invalid",
+      headnoteState: "present",
+      failure: "invalid-syntax",
+    },
+    {
+      xml: "<root/>",
+      headnote: sentenceXml,
+      decisionState: "empty",
+      headnoteState: "present",
+    },
+    {
+      xml: undefined,
+      headnote: sentenceXml,
+      decisionState: "missing",
+      headnoteState: "present",
+    },
+    {
+      xml: metadataXml,
+      headnote: undefined,
+      decisionState: "present",
+      headnoteState: "missing",
+    },
+    {
+      xml: metadataXml,
+      headnote: "<broken>",
+      decisionState: "present",
+      headnoteState: "invalid",
+    },
+  ])(
+    "keeps partial archive through fetch and reconciliation %# ($decisionState, $headnoteState)",
+    async (fixture) => {
+      const { xml, headnote, decisionState, headnoteState } = fixture;
+      const { decision, adapter } = await fetchArchive({ xml, headnote });
+      expect(decision).toMatchObject({
+        isListingOnly: true,
+        metadata: {
+          detailStatus: "detail-partial",
+          fiscalFields: {
+            decision: { type: decisionState },
+            headnote: { type: headnoteState },
+            textFailure: xml === undefined ? "not_published" : "parse_failed",
+          },
+        },
+      });
+      if ("failure" in fixture) {
+        expect(decision.metadata).toMatchObject({
+          fiscalFields: {
+            decision: { type: "invalid", reason: fixture.failure },
+          },
+        });
+      }
+      if (xml === metadataXml) {
+        expect(decision).toMatchObject({
+          ecli: "ECLI:AT:BFG:2026:TEST.1",
+          textFields: { summary: { type: "present", text: "Fiscal subject" } },
+          metadata: {
+            ecli: "ECLI:AT:BFG:2026:TEST.1",
+            findokGid: "V42",
+            validUntil: "31.12.2026",
+          },
+        });
+        expect(decision.metadata).toMatchObject({
+          keywords: ["Ω"],
+          references: ["R"],
+          fiscalFields: {
+            decision: {
+              groups: {
+                values: [
+                  {
+                    terms: { values: [{ text: "Ω" }] },
+                    references: { values: [{ reference: { text: "R" } }] },
+                  },
+                ],
+              },
+            },
+          },
+        });
+      } else if (headnote === sentenceXml) {
+        expect(decision.metadata).toMatchObject({ headnoteKeywords: ["Ω"] });
+      }
+      const parts = decodeSourceRawEnvelope(decision.sourceRaw ?? "");
+      expect(parts?.["document-xml"]).toBe(xml);
+      expect(parts?.["headnote-xml"]).toBe(headnote);
+      const reconciliation = reconciliationOf(adapter);
+      const rebuilt = await reconciliation.buildDecision({
+        collection: "bfg",
+        item: MANIFEST_ITEM,
+      });
+      expect(rebuilt).toEqual({ type: "built", decision });
+    },
+  );
+
+  it.each([
+    {
+      reason: "over-budget",
+      xml: `<Segmente>${"<x/>".repeat(256)}</Segmente>`,
+    },
+    { reason: "invalid-syntax", xml: "<Segmente><Segment></Segmente>" },
+    { reason: "too-small", xml: "<S" },
+    { reason: "doctype-not-allowed", xml: "<!DOCTYPE Segmente><Segmente/>" },
+  ] as const)(
+    "retains $reason evidence without a readable sibling",
+    async ({ xml, reason }) => {
+      for (const placement of ["decision", "headnote", "both"] as const) {
+        const documentXml = placement === "headnote" ? undefined : xml;
+        const headnote =
+          placement === "decision" ? undefined : xml.replaceAll("<x/>", "<y/>");
+        const { decision, adapter } = await fetchArchive({
+          xml: documentXml,
+          headnote,
+        });
+        const invalid = { type: "invalid", reason };
+        expect(decision).toMatchObject({
+          isListingOnly: true,
+          metadata: {
+            detailStatus: "detail-partial",
+            fiscalFields: {
+              decision:
+                documentXml === undefined ? { type: "missing" } : invalid,
+              headnote: headnote === undefined ? { type: "missing" } : invalid,
+            },
+          },
+        });
+        const parts =
+          decodeSourceRawEnvelope(decision.sourceRaw ?? "") ??
+          panic("Missing fiscal evidence");
+        expect(parts["document-xml"]).toBe(documentXml);
+        expect(parts["headnote-xml"]).toBe(headnote);
+        expect(
+          await reconciliationOf(adapter).buildDecision({
+            collection: "bfg",
+            item: MANIFEST_ITEM,
+          }),
+        ).toEqual({ type: "built", decision });
+      }
+    },
+  );
+
+  it("holds an archive without either XML member and records Retry-After", async () => {
+    const zip = new ZipArchive();
+    zip.set("Gesamt/152257.attachment.txt", "other");
+    const artifact = await zip.generate({ compression: "store" });
+    let requests = 0;
+    const adapter = createAtFindokAdapter({
+      now: () => new Date("2026-08-12T00:00:00Z"),
+      request: async () =>
+        readOfResponse(
+          ++requests === 1
+            ? manifestResponse()
+            : new Response(artifact, { headers: { "Retry-After": "120" } }),
+        ),
+      sleep: async () => {},
+    });
+    const page = (await adapter.fetchPage(null, {})).unwrap();
+    const cooldown = await readPublisherCooldown("findok-bmf");
+    if (cooldown === null) {
+      expect.unreachable("Expected the archive's publisher cooldown");
+    }
+    expect(requests).toBe(2);
+    expect(page.decisions).toEqual([]);
+    expect(page.orderedDocumentHold).toMatchObject({
+      state: {
+        documentId: DOCUMENT_ID,
+        marker: {
+          stopKind: "publisher_refusal",
+          retryAfter: "120",
+          cooldownUntil: new Date(cooldown).toISOString(),
+        },
+      },
+    });
+  });
 
   it("holds an unavailable HTTP detail for ordered recovery", async () => {
     const responses: Response[] = [
@@ -337,31 +1201,6 @@ describe("Austrian Findok adapter", () => {
     expect(page.orderedDocumentHold).toMatchObject({
       listing: { sourceDocumentId: DOCUMENT_ID, isListingOnly: true },
       state: { documentId: DOCUMENT_ID, marker: { status: 503 } },
-    });
-  });
-
-  it("holds an entry when a complete archive has no decision XML", async () => {
-    const zip = new ZipArchive();
-    zip.set("Gesamt/152257.Rechtssaetze.xml", "<root/>");
-    const responses = [
-      manifestResponse(),
-      new Response(await zip.generate({ compression: "store" })),
-    ];
-    const adapter = createAtFindokAdapter({
-      now: () => new Date("2026-08-12T00:00:00Z"),
-      request: async () =>
-        readOfResponse(
-          responses.shift() ?? new Response(null, { status: 500 }),
-        ),
-      sleep: async () => {},
-    });
-    const page = (await adapter.fetchPage(null, {})).unwrap();
-    expect(page.decisions).toEqual([]);
-    expect(typeof page.nextCursor).toBe("string");
-    expect(page.unreadItemsHoldCursor).toEqual(page.nextCursor ?? undefined);
-    expect(page.orderedDocumentHold).toMatchObject({
-      listing: { sourceDocumentId: DOCUMENT_ID, isListingOnly: true },
-      state: { documentId: DOCUMENT_ID },
     });
   });
 
@@ -497,6 +1336,14 @@ describe("Austrian Findok adapter", () => {
         type: "item_build_failed",
         count: 1,
       });
+      for (const decision of page.decisions) {
+        expect(
+          Bun.deepEquals(
+            decision.metadata["sourceAttribution"],
+            decision.isListingOnly ? LISTING_CREDIT : DECISION_CREDIT,
+          ),
+        ).toBe(true);
+      }
       const quarantined = page.decisions.find(
         ({ isListingOnly }) => isListingOnly,
       );
@@ -682,6 +1529,9 @@ describe("Austrian Findok adapter", () => {
     );
     expect(decision.metadata["headnoteStatutes"]).not.toEqual([]);
     expect(decision.metadata["subjectCodes"]).not.toEqual([]);
+    expect(
+      Bun.deepEquals(decision.metadata["sourceAttribution"], DECISION_CREDIT),
+    ).toBe(true);
     expect(decision.metadata["findokGid"]).toContain("_");
   });
 });

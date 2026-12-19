@@ -7,7 +7,10 @@ import {
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 
 import { appReaderTextForSource } from "@/api/lib/case-law/app-reader-text";
-import { decisionSourceAttributionUrl } from "@/api/lib/case-law/source-attribution";
+import {
+  decisionSourceAttribution,
+  decisionSourceAttributionUrl,
+} from "@/api/lib/case-law/source-attribution";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 
@@ -119,5 +122,78 @@ describe("decisionSourceAttributionUrl", () => {
     });
 
     expect(analytics.exceptions()).toEqual([]);
+  });
+});
+
+describe("decision source credits", () => {
+  test.each([true, false])(
+    "reads only the historical shapes for listingOnly=%s",
+    (listingOnly) => {
+      const adaptation = listingOnly
+        ? ({ type: "unmodified" } as const)
+        : ({ type: "adapted" } as const);
+      const publisher =
+        "System Informacji Skarbowej EUREKA, Ministerstwo Finansów";
+      expect(
+        decisionSourceAttribution({
+          adapterKey: ADAPTER_KEYS.AT_UVS,
+          stored: "RIS, Austrian Federal Chancellery, CC BY 4.0",
+          listingOnly,
+        }),
+      ).toEqual({
+        type: "legacy",
+        credit: {
+          publisher: "RIS, Austrian Federal Chancellery",
+          licence: "CC-BY-4.0",
+          adaptation,
+        },
+      });
+      expect(
+        decisionSourceAttribution({
+          adapterKey: ADAPTER_KEYS.PL_KIS,
+          stored: publisher,
+          listingOnly,
+        }),
+      ).toEqual({
+        type: "legacy",
+        credit: { publisher, licence: null, adaptation },
+      });
+    },
+  );
+  test.each([
+    { stored: "Archived credit" },
+    { stored: { publisher: "Archiv", licence: "invalid" } },
+    { stored: 4 },
+  ])(
+    "invalid credit %# reports only the adapter and leaves the source link readable",
+    ({ stored }) => {
+      const adapterKey = ADAPTER_KEYS.AT_FINDOK;
+      expect(
+        decisionSourceAttribution({ adapterKey, stored, listingOnly: false }),
+      ).toEqual({ type: "invalid" });
+      const sourceUrl = "https://findok.bmf.gv.at/";
+      expect(decisionSourceAttributionUrl({ adapterKey, sourceUrl })).toBe(
+        sourceUrl,
+      );
+      expect(analytics.exceptions()).toHaveLength(1);
+      expect(JSON.stringify(analytics.exceptions())).not.toContain(
+        "Archived credit",
+      );
+    },
+  );
+  test("retains a stated exception without assigning a default licence", () => {
+    const stored = {
+      publisher: "Archiv",
+      licence: null,
+      adaptation: { type: "unmodified" },
+      exceptionNote: "Keine Freigabe",
+    } as const;
+    expect(
+      decisionSourceAttribution({
+        adapterKey: ADAPTER_KEYS.AT_FINDOK,
+        stored,
+        listingOnly: true,
+      }),
+    ).toEqual({ type: "structured", credit: stored });
   });
 });

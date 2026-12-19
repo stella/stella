@@ -1,9 +1,17 @@
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 
+import {
+  FINDOK_ENVELOPE_FIELDS,
+  FINDOK_FISCAL_FIELDS,
+  FINDOK_SEGMENT_FIELDS,
+} from "@stll/api-contract/case-law-findok-fields";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { encodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
+import { listFindokDocumentFields } from "@stll/case-law-parsers/at-findok";
 import { validateAst } from "@stll/case-law-parsers/validate-ast";
 import { hasUsableAst } from "@stll/legal-ast/document-ast";
+import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
 import {
   assembleAtFindokDecision,
@@ -67,6 +75,20 @@ const expectRetained = async (decision: IngestionResult) => {
 };
 
 describe("Findok retention projection", () => {
+  test("checks direct and wrapped decision paragraphs in publisher order", async () => {
+    const projection = await project(
+      encodeSourceRawEnvelope({
+        listing: "{}",
+        "document-xml":
+          "<Segmente><Segment><Segk><extra>X</extra><?meta > </Segk> ?><txt id='42'><![CDATA[<body><p>First paragraph.</p></body>]]></txt><txt_sub><txt><![CDATA[<body><p>Second paragraph.</p></body>]]></txt></txt_sub></Segk></Segment></Segmente>",
+      }),
+    );
+    expect(projection).toMatchObject({
+      type: "source",
+      source: { paragraphs: ["First paragraph.", "Second paragraph."] },
+    });
+  });
+
   test("the synthetic decision keeps its publisher text", async () => {
     await expectRetained(await atFindokFixture().buildDecision());
   });
@@ -205,4 +227,148 @@ describe("Findok retention projection", () => {
       ),
     ).toEqual({ type: "unreadable", reason: "missing-text-part" });
   });
+});
+
+const headerNames = [
+  ...Object.values(FINDOK_ENVELOPE_FIELDS),
+  ...Object.values(FINDOK_FISCAL_FIELDS),
+];
+const segmentNames = Object.values(FINDOK_SEGMENT_FIELDS);
+
+const wrappedField = (name: string, depth: number) => {
+  const value =
+    name === "txt"
+      ? "&lt;body&gt;&lt;p&gt;Decision paragraph.&lt;/p&gt;&lt;/body&gt;"
+      : name;
+  const open = `<${name}_sub>`.repeat(depth);
+  const close = `</${name}_sub>`.repeat(depth);
+  return `${open}<${name}>${value}</${name}>${close}`;
+};
+
+test(
+  "Findok preserves every field through nested repetition wrappers",
+  async () => {
+    const payload = {
+      collection: "bfg",
+      item: listedItem(MANIFEST_ITEM),
+    } as const;
+    const xmlAt = (depth: number) =>
+      `<Segmente><Segment><Grundk>${headerNames.map((name) => wrappedField(name, depth)).join("")}</Grundk><Segk>${segmentNames.map((name) => wrappedField(name, depth)).join("")}</Segk></Segment></Segmente>`;
+    const baseline = assembleAtFindokDecision(payload, {
+      documentXml: xmlAt(0),
+      headnoteXml: xmlAt(0),
+    });
+    const names = [
+      ...headerNames.map((name) => `Grundk/${name}`),
+      ...segmentNames.map((name) => `Segk/${name}`),
+    ];
+    expect(baseline.metadata).toMatchObject({
+      keywords: ["matbez_erf", "fachaus_erf"],
+      references: ["vgesamt_erf"],
+      statutes: ["ngesamt_erf", "ngesamt"],
+    });
+    await assertProperty(
+      "Findok preserves every field through nested repetition wrappers",
+      fc.asyncProperty(fc.integer({ min: 0, max: 4 }), async (depth) => {
+        const xml = xmlAt(depth);
+        expect(listFindokDocumentFields(xml)).toMatchObject({
+          type: "present",
+          names,
+        });
+        const decision = assembleAtFindokDecision(payload, {
+          documentXml: xml,
+          headnoteXml: xml,
+        });
+        expect(decision.metadata).toMatchObject({
+          keywords: ["matbez_erf", "fachaus_erf"],
+          references: ["vgesamt_erf"],
+          statutes: ["ngesamt_erf", "ngesamt"],
+        });
+        expect(decision.textFields).toEqual(baseline.textFields);
+        expect(decision.fulltext).toBe("Decision paragraph.");
+        expect(await project(decision.sourceRaw ?? "")).toMatchObject({
+          type: "source",
+          source: { paragraphs: ["Decision paragraph."] },
+        });
+      }),
+    );
+  },
+  propertyTestTimeout(30_000),
+);
+
+test("Findok preserves text beside extension subtrees and empty wrappers", async () => {
+  const xml =
+    "<Segmente><Segk><extra><txt>Other</txt></extra><txt_sub/><txt>&lt;p&gt;Decision <b>paragraph</b>.&lt;/p&gt;</txt></Segk></Segmente>";
+  expect(
+    await project(
+      encodeSourceRawEnvelope({ listing: "{}", "document-xml": xml }),
+    ),
+  ).toMatchObject({
+    type: "source",
+    source: { paragraphs: ["Decision paragraph."] },
+  });
+});
+
+test("Findok retention distinguishes an unreadable decision from a missing one", async () => {
+  const payload = {
+    collection: "bfg",
+    item: listedItem(MANIFEST_ITEM),
+  } as const;
+  const failure = {
+    type: "invalid",
+    reason: "archive-read-failed",
+    archiveHash: "a".repeat(64),
+  } as const;
+  const unreadable = assembleAtFindokDecision(payload, {
+    documentXml: failure,
+    headnoteXml: "<root/>",
+  });
+  expect(await project(unreadable.sourceRaw ?? "")).toEqual({
+    type: "unreadable",
+    reason: "unreadable-document",
+  });
+  const absent = assembleAtFindokDecision(payload, { headnoteXml: "<root/>" });
+  expect(await project(absent.sourceRaw ?? "")).toEqual({
+    type: "no-text",
+    reason: "not-published",
+  });
+  const readable = assembleAtFindokDecision(payload, {
+    documentXml:
+      "<Segmente><Segk><txt>&lt;p&gt;Text&lt;/p&gt;</txt></Segk></Segmente>",
+    headnoteXml: failure,
+  });
+  expect(await project(readable.sourceRaw ?? "")).toMatchObject({
+    type: "source",
+    source: { paragraphs: ["Text"] },
+  });
+});
+
+test("Findok retention contains deeply nested HTML serialization failures", async () => {
+  const depth = 4096;
+  const xhtml = `${"<div>".repeat(depth)}<p>Text</p>${"</div>".repeat(depth)}`;
+  const xml = `<Segmente><Segk><txt><![CDATA[${xhtml}]]></txt></Segk></Segmente>`;
+  const result = await project(
+    encodeSourceRawEnvelope({ listing: "{}", "document-xml": xml }),
+  );
+  if (result.type === "source") {
+    expect(result.source).toMatchObject({ paragraphs: ["Text"] });
+  } else {
+    expect(result).toEqual({
+      type: "unreadable",
+      reason: "unreadable-document",
+    });
+  }
+});
+
+test("Findok retention respects the same group reservation as inventory", async () => {
+  const xml = `<Segmente><Segk><txt>&lt;p&gt;Text&lt;/p&gt;</txt></Segk>${"<Segk> </Segk>".repeat(100)}</Segmente>`;
+  expect(listFindokDocumentFields(xml)).toEqual({
+    type: "invalid",
+    reason: "over-budget",
+  });
+  expect(
+    await project(
+      encodeSourceRawEnvelope({ listing: "{}", "document-xml": xml }),
+    ),
+  ).toMatchObject({ type: "unreadable" });
 });

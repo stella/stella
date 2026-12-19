@@ -364,3 +364,86 @@ test(
   },
   propertyTestTimeout(10_000),
 );
+
+test("on-read validation keeps archive limits and isolates entry checksums", async () => {
+  const zip = new ZipArchive();
+  zip.set("first.txt", "first payload");
+  zip.set("second.txt", "second payload");
+  const bytes = await zip.generate({ compression: "store" });
+  const offset = Buffer.from(bytes).indexOf("second payload");
+  expect(offset).toBeGreaterThan(0);
+  bytes[offset] = 0;
+  await expectArchiveError(loadDocxArchive(bytes));
+  await expectArchiveError(
+    loadDocxArchive(bytes, { entryValidation: "on-read", maxEntries: 1 }),
+  );
+  const archive = await loadDocxArchive(bytes, {
+    entryValidation: "on-read",
+    maxTotalBytes: 27,
+  });
+  expect(
+    await rejectionOf(archive.readEntryString("second.txt")),
+  ).toMatchObject({ _tag: "DocxArchiveError" });
+  expect(
+    await rejectionOf(archive.readEntryString("second.txt")),
+  ).toMatchObject({ reason: "total-too-large" });
+  expect(await archive.readEntryString("first.txt")).toBe("first payload");
+  expect(await rejectionOf(archive.readEntryString("first.txt"))).toMatchObject(
+    { reason: "total-too-large" },
+  );
+});
+
+test("on-read limits isolate an oversized entry without exposing an unmetered archive", async () => {
+  const zip = new ZipArchive();
+  zip.set("large.txt", "oversized");
+  zip.set("small.txt", "good");
+  const bytes = await zip.generate({ compression: "store" });
+  const limits = { maxEntryBytes: 4, maxTotalBytes: 4 };
+  await expectArchiveError(loadDocxArchive(bytes, limits));
+  const reader = await loadDocxArchive(bytes, {
+    ...limits,
+    entryValidation: "on-read",
+  });
+  expect("zip" in reader).toBe(false);
+  expect(await rejectionOf(reader.readEntryString("large.txt"))).toMatchObject({
+    reason: "entry-too-large",
+  });
+  expect(await reader.readEntryString("small.txt")).toBe("good");
+  expect(await rejectionOf(reader.readEntryUint8("small.txt"))).toMatchObject({
+    reason: "total-too-large",
+  });
+});
+
+test("on-read accounting charges even an empty member with a failed checksum", async () => {
+  const zip = new ZipArchive();
+  zip.set("empty.txt", "");
+  const bytes = await zip.generate({ compression: "store" });
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  // A single stored entry has its CRC in both the local and central records.
+  const central = view.getUint32(bytes.length - 6, true);
+  view.setUint32(14, 1, true);
+  view.setUint32(central + 16, 1, true);
+  const reader = await loadDocxArchive(bytes, {
+    entryValidation: "on-read",
+    maxTotalBytes: 1,
+  });
+  expect(await rejectionOf(reader.readEntryString("empty.txt"))).toMatchObject({
+    reason: "load-failed",
+  });
+  expect(await rejectionOf(reader.readEntryString("empty.txt"))).toMatchObject({
+    reason: "total-too-large",
+  });
+});
+
+test("independent archive ratio checks isolate the compressed member before inflation", async () => {
+  const zip = new ZipArchive();
+  zip.set("large.xml", "X".repeat(4 * 1024 * 1024 + 1));
+  zip.set("small.xml", "<ok/>");
+  const bytes = await zip.generate({ compression: "deflate" });
+  await expectArchiveError(loadDocxArchive(bytes));
+  const reader = await loadDocxArchive(bytes, { entryValidation: "on-read" });
+  expect(await rejectionOf(reader.readEntryUint8("large.xml"))).toMatchObject({
+    reason: "compression-ratio-exceeded",
+  });
+  expect(await reader.readEntryString("small.xml")).toBe("<ok/>");
+});

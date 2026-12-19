@@ -111,13 +111,15 @@ export const loadDocx = async (
 };
 
 /**
- * Open an archive within the shared limits and inflate every entry once, so
- * a corrupt or mis-declared entry is refused here rather than at a later
- * read. Rejects with `DocxArchiveError`.
+ * Independent members can defer inflation and checksum validation until read.
+ * Validate directory integrity before any read. Independent payload sizes
+ * and ratios are checked at the only boundary allowed to inflate them.
  */
+type EntryValidation = "on-open" | "on-read";
 const loadDocxResult = async (
   buffer: ArrayBuffer | Uint8Array,
   options: ArchiveOptions = {},
+  entryValidation: EntryValidation = "on-open",
 ): Promise<Result<ZipArchive, DocxArchiveError>> => {
   const maxTotalBytes = options.maxTotalBytes ?? DOCX_MAX_TOTAL_BYTES;
   const maxEntryBytes = options.maxEntryBytes ?? DOCX_MAX_ENTRY_BYTES;
@@ -172,16 +174,27 @@ const loadDocxResult = async (
       const zip = await ZipArchive.read(buffer, {
         limits: {
           maxEntries,
-          maxEntryBytes,
-          maxTotalBytes,
+          maxEntryBytes:
+            entryValidation === "on-read"
+              ? Number.MAX_SAFE_INTEGER
+              : maxEntryBytes,
+          maxTotalBytes:
+            entryValidation === "on-read"
+              ? Number.MAX_SAFE_INTEGER
+              : maxTotalBytes,
           maxCompressionRatio: MAX_MARKUP_COMPRESSION_RATIO,
-          compressionRatioGraceBytes: COMPRESSION_RATIO_GRACE_BYTES,
+          compressionRatioGraceBytes:
+            entryValidation === "on-read"
+              ? Number.MAX_SAFE_INTEGER
+              : COMPRESSION_RATIO_GRACE_BYTES,
         },
         isCompressionRatioExempt: (path) => !isMarkup(path),
       });
-      for (const entry of zip.entries()) {
-        // One entry in memory at a time.
-        await entry.bytes();
+      if (entryValidation === "on-open") {
+        for (const entry of zip.entries()) {
+          // One entry in memory at a time.
+          await entry.bytes();
+        }
       }
       return zip;
     },
@@ -190,17 +203,67 @@ const loadDocxResult = async (
   return loaded;
 };
 
+// The public entry API omits compressed lengths. A single-entry clone
+// passes the original compressed span through unchanged, without inflating
+// it. Revalidate its directory under the ratio policy before entry.bytes().
+const validateMemberRatio = async (archive: ZipArchive, path: string) => {
+  const isolated = archive.clone();
+  for (const other of isolated.paths()) {
+    if (other !== path) {
+      isolated.delete(other);
+    }
+  }
+  const checked = ZipArchive.readDirectory(await isolated.generate(), {
+    limits: {
+      maxEntries: 1,
+      maxEntryBytes: DOCX_MAX_ENTRY_BYTES,
+      maxTotalBytes: DOCX_MAX_TOTAL_BYTES,
+      maxCompressionRatio: MAX_MARKUP_COMPRESSION_RATIO,
+      compressionRatioGraceBytes: COMPRESSION_RATIO_GRACE_BYTES,
+    },
+  });
+  if (checked.isErr()) {
+    await Promise.reject(checked.error);
+  }
+};
+
+const openIndependentArchive = async (
+  buffer: ArrayBuffer | Uint8Array,
+  options: ArchiveOptions,
+) => {
+  const result = await loadDocxResult(buffer, options, "on-read");
+  return result.isErr() ? await Promise.reject(result.error) : result.value;
+};
+
 /**
- * Open an archive with {@link loadDocx} and read entries through a running
+ * Open a bounded archive and read entries through a running
  * total, so repeated reads stay within `maxTotalBytes` too.
  */
-export const loadDocxArchive = async (
+type ArchiveReader = Omit<DocxArchive, "zip">;
+export function loadDocxArchive(
   buffer: ArrayBuffer | Uint8Array,
-  options: ArchiveOptions = {},
-): Promise<DocxArchive> => {
+  options: ArchiveOptions & { entryValidation: "on-read" },
+): Promise<ArchiveReader>;
+export function loadDocxArchive(
+  buffer: ArrayBuffer | Uint8Array,
+  options?: ArchiveOptions,
+): Promise<DocxArchive>;
+export async function loadDocxArchive(
+  buffer: ArrayBuffer | Uint8Array,
+  options: ArchiveOptions & { entryValidation?: EntryValidation } = {},
+): Promise<DocxArchive | ArchiveReader> {
   const maxTotalBytes = options.maxTotalBytes ?? DOCX_MAX_TOTAL_BYTES;
   const maxEntryBytes = options.maxEntryBytes ?? DOCX_MAX_ENTRY_BYTES;
-  const zip = await loadDocx(buffer, options);
+  const independent = options.entryValidation === "on-read";
+  const entryLimit = independent
+    ? Math.min(maxEntryBytes, DOCX_MAX_ENTRY_BYTES)
+    : maxEntryBytes;
+  const totalLimit = independent
+    ? Math.min(maxTotalBytes, DOCX_MAX_TOTAL_BYTES)
+    : maxTotalBytes;
+  const zip = independent
+    ? await openIndependentArchive(buffer, options)
+    : await loadDocx(buffer, options);
   let totalRead = 0;
 
   const readEntry = async (path: string): Promise<Uint8Array | null> => {
@@ -208,31 +271,38 @@ export const loadDocxArchive = async (
     if (!entry) {
       return null;
     }
-    if (entry.size > maxEntryBytes || totalRead + entry.size > maxTotalBytes) {
+    const reservedBytes = independent ? Math.max(1, entry.size) : entry.size;
+    if (entry.size > entryLimit || totalRead + reservedBytes > totalLimit) {
       return await Promise.reject(
         new DocxArchiveError({
           message: "DOCX entry exceeds its decompression budget",
           reason:
-            entry.size > maxEntryBytes ? "entry-too-large" : "total-too-large",
+            entry.size > entryLimit ? "entry-too-large" : "total-too-large",
         }),
       );
     }
-    // Reserve before yielding so concurrent reads share one cumulative budget.
-    const reservedBytes = entry.size;
+    // Reserve before yielding. On-read validation can consume the entire
+    // reservation before detecting a failed checksum, even for empty members.
     totalRead += reservedBytes;
     const bytes = await Result.tryPromise({
-      try: async () => await entry.bytes(),
+      try: async () => {
+        if (independent && entry.size > COMPRESSION_RATIO_GRACE_BYTES) {
+          await validateMemberRatio(zip, path);
+        }
+        return await entry.bytes();
+      },
       catch: toArchiveError,
     });
     if (Result.isError(bytes)) {
-      totalRead -= reservedBytes;
+      if (!independent) {
+        totalRead -= reservedBytes;
+      }
       return await Promise.reject(bytes.error);
     }
     return bytes.value;
   };
 
-  return {
-    zip,
+  const reader: ArchiveReader = {
     async readEntryString(path) {
       const bytes = await readEntry(path);
       return bytes === null
@@ -241,4 +311,6 @@ export const loadDocxArchive = async (
     },
     readEntryUint8: readEntry,
   };
-};
+  // The unvalidated directory must never escape the work counter.
+  return independent ? reader : { zip, ...reader };
+}

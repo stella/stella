@@ -28,3 +28,9 @@ Archived response SHA-256: `246771580a4a0daace72dd3a455f3b33906b3df7ac88ee409949
 The private research archive retains the response and request log. A blocked
 request is `unverified`, never `none-found`; no count absence is inferred from
 a landing page. Pass-B reconciliation is tracked in the census scope note.
+
+## Attribution check, 2026-12-19
+
+The download guidance linked above now specifies CC BY 4.0 by default,
+with exceptions where expressly indicated. Credit Bundesministerium für
+Finanzen, Findok, link the licence and disclose adaptations.
