@@ -5334,11 +5334,14 @@ test("Postgres service shards take their matrix and n from the plan", () => {
   expect(job.strategy.matrix.shard).toBe(
     `\${{ fromJSON(needs.ci-plan.outputs.postgres_shards) }}`,
   );
+  // The shard's own work keeps its 15 minutes; the rest of the job's limit
+  // holds one checkout retry and the selector check after a failure.
+  const shardWorkMinutes = 15;
   expect(POSTGRES_SHARD_TEST_BUDGET_SECONDS).toBeLessThanOrEqual(
-    job["timeout-minutes"] * 60 * 0.7,
+    shardWorkMinutes * 60 * 0.7,
   );
   expect(job.strategy["fail-fast"]).toBe(false);
-  expect(job["timeout-minutes"]).toBe(15);
+  expect(job["timeout-minutes"]).toBe(28);
   const steps = jobSteps(ciJobs["postgres-service-suites"]);
   const runner = steps.find(
     (step) => step.name === "Run Postgres-gated API suites",

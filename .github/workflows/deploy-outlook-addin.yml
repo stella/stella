@@ -30,7 +30,7 @@ jobs:
     # can name another ref. The private workflow refuses non-main refs too.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 16
     permissions:
       contents: read
       # Reads this workflow's last successful run as the diff base.
@@ -222,7 +222,7 @@ jobs:
     needs: build
     name: Deploy staging
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 62
     permissions:
       contents: read
     # Release App key lives in this environment (main and v* tags only).
@@ -408,7 +408,7 @@ jobs:
     if: needs.deploy-staging.outputs.covered == 'false'
     name: Deploy production
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 62
     permissions:
       contents: read
     # Release App key lives in this environment (main and v* tags only).

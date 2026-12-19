@@ -3153,8 +3153,9 @@ jobs:
     # Three API shards each run a third of the suite. Derived from the merged
     # shard pair measurements (p95 18.6, p99 27.4, worst 30.9 min) scaled by
     # 2/3, one shard is about p95 12.4, p99 18.3, worst 20.6 min; 25 min keeps
-    # about 20% headroom over that worst case rather than sitting at it.
-    timeout-minutes: 25
+    # about 20% headroom over that worst case rather than sitting at it, and
+    # 6 more hold one checkout retry.
+    timeout-minutes: 31
     permissions:
       contents: read
       actions: write
@@ -3864,7 +3865,7 @@ jobs:
       matrix:
         shard: [lib, handlers, rest]
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 32
     permissions:
       contents: read
       actions: read
@@ -4200,7 +4201,7 @@ jobs:
       && (needs.ci-plan.outputs.trusted == 'true'
           || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 28
     strategy:
       fail-fast: false
       matrix:
@@ -4781,7 +4782,7 @@ jobs:
     # The rehearsal step's budget plus the setup before it (checkout, install,
     # and each setup step's own deadline, image pulls included);
     # scripts/rehearse-migration-upgrade.test.ts derives both.
-    timeout-minutes: 82
+    timeout-minutes: 88
     permissions:
       contents: read
       packages: read # pull the promoted release's API image
@@ -5147,7 +5148,7 @@ jobs:
       )
       )
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 14
     permissions:
       contents: read
       packages: read
@@ -6193,8 +6194,9 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.ci-plan.outputs.api_image_platforms) }}
     runs-on: ${{ matrix.runner }}
-    # The smoke step's 10 min backstop plus the image build before it.
-    timeout-minutes: 16
+    # The smoke step's 10 min backstop plus the image build and one checkout
+    # retry before it.
+    timeout-minutes: 24
     permissions:
       contents: read
       packages: read

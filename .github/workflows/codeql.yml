@@ -60,7 +60,7 @@ jobs:
           && (startsWith(github.event.pull_request.head.ref, 'chore/release-')
               || startsWith(github.event.pull_request.head.ref, 'changeset-release/')))
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 12
     permissions:
       contents: read
     outputs:

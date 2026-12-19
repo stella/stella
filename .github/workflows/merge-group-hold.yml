@@ -25,7 +25,7 @@ jobs:
     # Label changes are for the dequeue job; the check runs once per head.
     if: github.event_name == 'merge_group' || !contains(fromJSON('["labeled", "unlabeled"]'), github.event.action)
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 11
     steps:
       - name: Check out the trusted target-branch resolver
         if: github.event_name == 'merge_group'
@@ -42,7 +42,7 @@ jobs:
       - name: Check out merge-group history for the resolver
         if: github.event_name == 'merge_group'
         uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
-        timeout-minutes: 2
+        timeout-minutes: 8
         with:
           ref: ${{ github.event.merge_group.head_sha }}
           path: .merge-group

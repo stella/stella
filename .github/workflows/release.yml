@@ -241,7 +241,7 @@ jobs:
   smoke:
     name: Smoke test API image
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 20
+    timeout-minutes: 26
     needs: [resolve, build]
     # Runs only when every job it needs succeeded, so it skips with
     # resolve outside the protected ref.

@@ -707,7 +707,7 @@ jobs:
   # reads fails here, through the scheduled-run alert, within a day.
   script-test-declarations:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 57
     permissions:
       contents: read
     env:

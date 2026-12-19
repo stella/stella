@@ -12,6 +12,10 @@ import {
   STEP_HEADROOM_MS,
 } from "./check-ci-network-steps";
 import {
+  CHECKOUT_RETRY_MINUTES,
+  RETRYING_CHECKOUT_ACTION,
+} from "./ci-job-classification/checkout-actions";
+import {
   buildBudgetMs,
   IMAGE_MODE_BUDGET_MS,
   LOCAL_IMAGE_MODES,
@@ -33,7 +37,7 @@ on: pull_request
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
 ${steps}`;
 
@@ -1373,6 +1377,92 @@ jobs:
         compareCodeUnit,
       ),
     );
+  });
+});
+
+describe("checkout retry budget", () => {
+  type CheckoutJob = {
+    limit: number | string | undefined;
+    checkoutLimit?: number;
+    always?: readonly number[];
+    conditional?: readonly number[];
+  };
+
+  const job = ({
+    limit,
+    checkoutLimit,
+    always = [],
+    conditional = [],
+  }: CheckoutJob) => {
+    const steps = [
+      {
+        name: "Checkout",
+        uses: `${RETRYING_CHECKOUT_ACTION}6addb5b2b11b202554eee18beedcc84fadd09fee`,
+        "timeout-minutes": checkoutLimit,
+      },
+      ...always.map((minutes) => ({
+        name: `Always ${String(minutes)}`,
+        run: "true",
+        "timeout-minutes": minutes,
+      })),
+      ...conditional.map((minutes) => ({
+        name: `Conditional ${String(minutes)}`,
+        if: "github.event_name == 'merge_group'",
+        run: "true",
+        "timeout-minutes": minutes,
+      })),
+    ];
+    return check({
+      [WORKFLOW]: JSON.stringify({
+        on: "pull_request",
+        jobs: {
+          build: {
+            "runs-on": "ubuntu-latest",
+            "timeout-minutes": limit,
+            steps,
+          },
+        },
+      }),
+    }).errors;
+  };
+
+  test.each<{
+    name: string;
+    job: Omit<CheckoutJob, "limit">;
+    needed: number;
+  }>([
+    { name: "no other deadline", job: {}, needed: 7 },
+    {
+      name: "every unconditional deadline",
+      job: { always: [5, 20] },
+      needed: 32,
+    },
+    {
+      name: "only the longest conditional deadline",
+      job: { always: [5], conditional: [10, 20] },
+      needed: 32,
+    },
+  ])("a job holds one retry beside $name", ({ job: fixture, needed }) => {
+    expect(CHECKOUT_RETRY_MINUTES).toBe(6);
+    expect(job({ ...fixture, limit: needed })).toEqual([]);
+    expect(job({ ...fixture, limit: needed - 1 })).toEqual([
+      expect.stringContaining(
+        `build: Checkout: the job needs a numeric timeout-minutes of at least ${String(needed)}`,
+      ),
+    ]);
+  });
+
+  test("a deadline on the checkout itself holds the retry too", () => {
+    const limit = 60;
+    expect(job({ limit, checkoutLimit: CHECKOUT_RETRY_MINUTES })).toEqual([]);
+    expect(job({ limit, checkoutLimit: CHECKOUT_RETRY_MINUTES - 1 })).toEqual([
+      expect.stringContaining("drop the step's timeout-minutes"),
+    ]);
+  });
+
+  test("a job without a deadline passes and an expression does not", () => {
+    expect(job({ limit: undefined })).toEqual([]);
+    expect(job({ limit: `\${{ inputs.minutes }}` })).toHaveLength(1);
   });
 });
 

@@ -563,7 +563,7 @@ jobs:
       && github.actor != 'dependabot[bot]'
       && github.actor != 'autofix-ci[bot]'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 11
     permissions:
       # The push scope reads earlier autofix results.
       checks: read

@@ -27,7 +27,7 @@ jobs:
     # The private workflow refuses non-main refs as well.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 16
     permissions:
       contents: read
     outputs:
@@ -82,7 +82,7 @@ jobs:
     if: needs.scope.outputs.affected == 'true'
     name: Build landing
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 21
     permissions:
       contents: read
     outputs:
@@ -139,7 +139,7 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 26
     permissions:
       contents: read
     # Release App key lives in this environment (main and v* tags only).
