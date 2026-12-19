@@ -87,6 +87,7 @@
       "passed": "Patikrinta pagal šaltinius",
       "revised": "Patikrinta pagal šaltinius. Toliau pateikiama pataisyta versija."
     },
+    "draftStorageFailed": "Šiame įrenginyje negalima atkurti juodraščių.",
     "edit": {
       "action": "Redaguoti",
       "cancel": "Atšaukti",

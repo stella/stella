@@ -87,6 +87,7 @@
       "passed": "A források alapján ellenőrizve",
       "revised": "A források alapján ellenőrizve. A javított változat alább következik."
     },
+    "draftStorageFailed": "A piszkozatok visszaállítása nem érhető el ezen az eszközön.",
     "edit": {
       "action": "Szerkesztés",
       "cancel": "Mégse",
