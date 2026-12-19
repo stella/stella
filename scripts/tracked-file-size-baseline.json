@@ -1,5 +1,20 @@
 [
   {
+    "path": "apps/api/src/handlers/case-law/ingestion/adapters/__fixtures__/current/at-courts-page.json.gz",
+    "maxBytes": 1389850,
+    "reason": "Compressed publisher page for offline adapter validation and the nightly freshness check. The original page remains pinned for decision-specific replay."
+  },
+  {
+    "path": "apps/api/src/handlers/case-law/ingestion/adapters/__fixtures__/current/pl-courts-page.json.gz",
+    "maxBytes": 2280264,
+    "reason": "Compressed publisher page for offline adapter validation and the nightly freshness check. The original page remains pinned for decision-specific replay."
+  },
+  {
+    "path": "apps/api/src/handlers/case-law/ingestion/adapters/__fixtures__/current/sk-courts-page.json.gz",
+    "maxBytes": 2910161,
+    "reason": "Compressed publisher page for offline adapter validation and the nightly freshness check. The original page remains pinned for decision-specific replay."
+  },
+  {
     "path": "apps/api/src/handlers/case-law/ingestion/adapters/__fixtures__/pl-courts-page.json.gz",
     "maxBytes": 2192674,
     "reason": "Compressed page recording that the case-law source-surface census replays."
