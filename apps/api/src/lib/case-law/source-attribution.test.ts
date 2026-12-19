@@ -158,12 +158,13 @@ describe("decision source credits", () => {
       });
     },
   );
-  test("invalid credits report only the adapter and leave the source link readable", () => {
-    for (const stored of [
-      "Archived credit",
-      { publisher: "Archiv", licence: "invalid" },
-      4,
-    ]) {
+  test.each([
+    { stored: "Archived credit" },
+    { stored: { publisher: "Archiv", licence: "invalid" } },
+    { stored: 4 },
+  ])(
+    "invalid credit %# reports only the adapter and leaves the source link readable",
+    ({ stored }) => {
       const adapterKey = ADAPTER_KEYS.AT_FINDOK;
       expect(
         decisionSourceAttribution({ adapterKey, stored, listingOnly: false }),
@@ -172,12 +173,12 @@ describe("decision source credits", () => {
       expect(decisionSourceAttributionUrl({ adapterKey, sourceUrl })).toBe(
         sourceUrl,
       );
-    }
-    expect(analytics.exceptions()).toHaveLength(3);
-    expect(JSON.stringify(analytics.exceptions())).not.toContain(
-      "Archived credit",
-    );
-  });
+      expect(analytics.exceptions()).toHaveLength(1);
+      expect(JSON.stringify(analytics.exceptions())).not.toContain(
+        "Archived credit",
+      );
+    },
+  );
   test("retains a stated exception without assigning a default licence", () => {
     const stored = {
       publisher: "Archiv",
