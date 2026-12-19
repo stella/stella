@@ -8,10 +8,9 @@ import type {
   LibraryTocNode,
 } from "@/api/db/schema";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
-import {
-  type PdfPageText,
-  readPdfPageTexts,
-} from "@/api/lib/files/pdf-page-text";
+import type { PdfPageText } from "@/api/lib/files/pdf-page-text";
+import { readPdfTextPages } from "@/api/lib/files/pdf-text-lines";
+import { LIMITS } from "@/api/lib/limits";
 
 import {
   DEFAULT_MAX_BLOCKS_PER_SHARD,
@@ -21,7 +20,7 @@ import {
 } from "./ingest-docx";
 import { claimSectionSlug } from "./section-slug";
 
-export const LIBRARY_PDF_PROCESSOR_VERSION = 1;
+export const LIBRARY_PDF_PROCESSOR_VERSION = 2;
 
 export class IngestPdfError extends TaggedError("IngestPdfError")<{
   message: string;
@@ -278,15 +277,16 @@ export const ingestPdfPages = (
 };
 
 /**
- * Extracts text-native PDF pages via `@libpdf/core` (`readPdfPageTexts`) and
- * shards them into bounded `IngestedLibrarySection`s with page provenance.
+ * Book sections reference page numbers. Keep blank pages in the sequence
+ * so each section still points to the right page in the source file.
  */
 export const ingestPdfBook = async (
   file: ScannedFile,
   options: IngestPdfOptions = {},
 ): Promise<Result<IngestedLibraryBook, IngestPdfError>> => {
-  const loaded = await Result.tryPromise(
-    async () => await readPdfPageTexts({ bytes: new Uint8Array(file.bytes) }),
+  const loaded = await readPdfTextPages(
+    new Uint8Array(file.bytes),
+    LIMITS.extractionTimeoutMs,
   );
   if (Result.isError(loaded)) {
     return Result.err(
@@ -296,5 +296,12 @@ export const ingestPdfBook = async (
       }),
     );
   }
-  return ingestPdfPages(loaded.value, options);
+  return ingestPdfPages(
+    loaded.value.map((text, index) => ({
+      pageNumber: index + 1,
+      text,
+      lineBoxes: null,
+    })),
+    options,
+  );
 };
