@@ -1,0 +1,253 @@
+import { panic } from "better-result";
+import { and, eq } from "drizzle-orm";
+import { deepStrictEqual } from "node:assert";
+import * as v from "valibot";
+
+import { member } from "@/api/db/auth-schema";
+import {
+  auditLogs,
+  bufferObjectCleanupIntents,
+  libraryEditions,
+  libraryWorks,
+} from "@/api/db/schema";
+import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
+import { envBase } from "@/api/env-base";
+import removeWork from "@/api/handlers/library/delete";
+import { unwrapStatus } from "@/api/http/status";
+import {
+  AUDIT_ACTION,
+  AUDIT_RESOURCE_TYPE,
+  type AuditRecorder,
+  createAuditRecorder,
+} from "@/api/lib/audit-log";
+import { createSafeId } from "@/api/lib/branded-types";
+import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
+import { withGatedTestClients } from "@/api/tests/gated-test-database";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
+import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
+import { seedMemberBillingScaling } from "@/api/tests/read-scaling/member-billing-access";
+
+testPostgresWriteWorkflow(
+  removeWork,
+  "library removal owns the audit and object cleanup once and preserves a shared edition source",
+  async (verify, databaseUrl) => {
+    await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+      const observer = openClient();
+      const { db, organizationId, actorUserId, targetMemberId, cleanup } =
+        await seedMemberBillingScaling(observer.db, 2);
+      const store = startFakeS3();
+      const competing: Promise<unknown>[] = [];
+      try {
+        const [intern] = await db
+          .update(member)
+          .set({ role: "intern" })
+          .where(
+            and(
+              eq(member.id, targetMemberId),
+              eq(member.organizationId, organizationId),
+            ),
+          )
+          .returning({ userId: member.userId });
+        if (!intern) {
+          return panic("Missing library intern");
+        }
+        const target = {
+          id: createSafeId<"libraryWork">(),
+          title: "Commentary",
+        };
+        const sibling = {
+          id: createSafeId<"libraryWork">(),
+          title: "Reference",
+        };
+        const privateKey = `${organizationId}/library/first.docx`;
+        const sharedKey = `${organizationId}/library/shared.docx`;
+        const bucket = envBase.S3_BUCKET;
+        for (const key of [privateKey, sharedKey]) {
+          store.put(bucket, key, "edition");
+        }
+        const edition = (work: typeof target, key: string) => ({
+          id: createSafeId<"libraryEdition">(),
+          workId: work.id,
+          sourceObjectKey: key,
+        });
+        const retained = edition(sibling, sharedKey);
+        const editions = [
+          edition(target, privateKey),
+          edition(target, sharedKey),
+          retained,
+        ];
+        const scope = createScopedDb(
+          markRlsDatabase(db),
+          [],
+          organizationId,
+          actorUserId,
+        );
+        await scope(async (tx) => {
+          await tx.insert(libraryWorks).values(
+            [target, sibling].map((work) => ({
+              ...work,
+              organizationId,
+              createdBy: actorUserId,
+            })),
+          );
+          await tx.insert(libraryEditions).values(
+            editions.map((row, index) => ({
+              ...row,
+              organizationId,
+              createdBy: actorUserId,
+              editionLabel: String(index),
+              sourceSha256Hex: "a".repeat(64),
+              sourceFilename: "edition.docx",
+              sourceByteSize: 7,
+              sourceMime:
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            })),
+          );
+        });
+        const winner = openClient({ max: 1 });
+        const competitor = openClient({ max: 1 });
+        const pid = async (client: typeof winner) =>
+          (
+            await client.sql<{ pid: number }[]>`select pg_backend_pid() as pid`
+          ).at(0)?.pid ?? panic("Missing writer backend");
+        const holdingPid = await pid(winner);
+        const waitingPid = await pid(competitor);
+        const input = (
+          role: "owner" | "intern",
+          compete?: () => Promise<unknown>,
+        ) => {
+          const userId =
+            role === "owner"
+              ? actorUserId
+              : brandPersistedUserId(intern.userId);
+          const request = new Request("https://example.test/library", {
+            method: "DELETE",
+          });
+          const database = markRlsDatabase(compete ? winner.db : competitor.db);
+          const record = createAuditRecorder({
+            organizationId,
+            workspaceId: null,
+            userId,
+            request,
+            server: null,
+          });
+          const audit: AuditRecorder = async (tx, event) => {
+            if (compete) {
+              competing.push(compete());
+              await waitForBlockedPid(observer.sql, { holdingPid, waitingPid });
+            }
+            await record(tx, event);
+          };
+          return createTestHandlerContext<
+            Parameters<typeof removeWork.handler>[0]
+          >({
+            memberRole: sessionMemberRole(role),
+            session: { activeOrganizationId: organizationId },
+            user: { id: userId },
+            params: v.parse(removeWork.config.params, { workId: target.id }),
+            request,
+            safeDb: createSafeDb(database, [], organizationId, userId),
+            scopedDb: createScopedDb(database, [], organizationId, userId),
+            audit,
+          });
+        };
+        const read = async () => {
+          const statuses = (await Promise.all(competing)).map(
+            (result) => unwrapStatus(result).code,
+          );
+          return await scope(async (tx) => ({
+            works: new Set(
+              await tx
+                .select({ id: libraryWorks.id, title: libraryWorks.title })
+                .from(libraryWorks)
+                .where(eq(libraryWorks.organizationId, organizationId)),
+            ),
+            editions: new Set(
+              await tx
+                .select({
+                  id: libraryEditions.id,
+                  workId: libraryEditions.workId,
+                  sourceObjectKey: libraryEditions.sourceObjectKey,
+                })
+                .from(libraryEditions)
+                .where(eq(libraryEditions.organizationId, organizationId)),
+            ),
+            events: await tx
+              .select({
+                userId: auditLogs.userId,
+                action: auditLogs.action,
+                id: auditLogs.resourceId,
+              })
+              .from(auditLogs)
+              .where(
+                and(
+                  eq(auditLogs.organizationId, organizationId),
+                  eq(auditLogs.resourceType, AUDIT_RESOURCE_TYPE.LIBRARY_WORK),
+                ),
+              ),
+            intents: await tx.$count(
+              bufferObjectCleanupIntents,
+              eq(bufferObjectCleanupIntents.organizationId, organizationId),
+            ),
+            objects: new Set(store.objects.keys()),
+            removed: store.requests
+              .filter(({ method }) => method === "DELETE")
+              .map(({ key }) => key),
+            statuses,
+          }));
+        };
+        const before = {
+          works: new Set([target, sibling]),
+          editions: new Set(editions),
+          events: [],
+          intents: 0,
+          objects: new Set([
+            `${bucket}/${privateKey}`,
+            `${bucket}/${sharedKey}`,
+          ]),
+          removed: [],
+          statuses: [],
+        };
+        deepStrictEqual(await read(), before);
+        const scenario = {
+          read,
+          before,
+          refused: input("intern"),
+          refusal: {
+            code: 403,
+            response: { code: "forbidden", message: "Forbidden" },
+          },
+          retry: input(
+            "owner",
+            async () => await removeWork.handler(input("owner")),
+          ),
+          success: { deleted: true, id: target.id },
+          after: {
+            works: new Set([sibling]),
+            editions: new Set([retained]),
+            events: [
+              {
+                userId: actorUserId,
+                action: AUDIT_ACTION.DELETE,
+                id: target.id,
+              },
+            ],
+            intents: 0,
+            objects: new Set([`${bucket}/${sharedKey}`]),
+            removed: [privateKey],
+            statuses: [404],
+          },
+        };
+        await verify(scenario);
+      } finally {
+        await Promise.allSettled(competing);
+        store.stop();
+        await cleanup();
+      }
+    });
+  },
+  "STELLA_RUN_POSTGRES_TESTS",
+);

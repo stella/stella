@@ -87,6 +87,9 @@ import {
   invoiceSends,
   legalHolds,
   legislationDocuments,
+  libraryEditions,
+  libraryRevisions,
+  libraryWorks,
   organizationDataExports,
   organizationFileUsage,
   organizationSettings,
@@ -5685,6 +5688,53 @@ export const lockOrganizationObjectIntentFence = async (
   if (result.status !== "locked") {
     panic("Organization object-intent fence was not acquired");
   }
+};
+
+// Follow the FK chain in order. Each locked parent prevents a new child
+// from being committed between discovery and the cascading delete.
+export const lockLibraryWorkForRemoval = async (
+  tx: Transaction,
+  {
+    organizationId,
+    workId,
+  }: {
+    organizationId: SafeId<"organization">;
+    workId: SafeId<"libraryWork">;
+  },
+) => {
+  const [work] = await tx
+    .select({ id: libraryWorks.id })
+    .from(libraryWorks)
+    .where(
+      and(
+        eq(libraryWorks.id, workId),
+        eq(libraryWorks.organizationId, organizationId),
+      ),
+    )
+    .limit(1)
+    .for("update");
+  if (!work) {
+    return null;
+  }
+  const inWork = and(
+    eq(libraryEditions.workId, workId),
+    eq(libraryEditions.organizationId, organizationId),
+  );
+  const editions = await tx
+    .select({ sourceObjectKey: libraryEditions.sourceObjectKey })
+    .from(libraryEditions)
+    .where(inWork)
+    .for("update");
+  await tx
+    .select({ id: libraryRevisions.id })
+    .from(libraryRevisions)
+    .innerJoin(
+      libraryEditions,
+      eq(libraryEditions.id, libraryRevisions.editionId),
+    )
+    .where(inWork)
+    .for("update", { of: libraryRevisions });
+  return editions;
 };
 
 type LockCaseLawSourceIngestionLeaseOptions = {
