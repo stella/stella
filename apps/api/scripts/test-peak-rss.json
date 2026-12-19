@@ -13960,14 +13960,6 @@
         "job": "measure-2"
       }
     },
-    "src/handlers/templates/delete.test.ts": {
-      "peakMb": 232,
-      "baselineMb": 232,
-      "source": {
-        "runId": "49057020868",
-        "job": "measure-3"
-      }
-    },
     "src/handlers/templates/discover.test.ts": {
       "peakMb": 360,
       "baselineMb": 225,
