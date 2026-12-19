@@ -686,7 +686,7 @@
     "deleteFromMatter": "Kustuta toimikust…",
     "deleteItem": "Kustuta element",
     "deleteItems": "Kustuta {count, plural, one {# element} other {# elementi}}",
-    "deleteItemsDescription": "Kas soovite kindlasti kustutada {count, plural, one {# elemendi} other {# elementi}}? Seda toimingut ei saa tagasi võtta.",
+    "deleteUndoHint": "Kustutamise saab tagasi võtta, kuni teade on nähtav. Pärast teate sulgemist on kustutamine lõplik.",
     "deleteWorkspace": "Kustuta toimik",
     "deleteWorkspaceConfirmDescription": "Kas olete kindel, et soovite selle toimiku kustutada? Seda toimingut ei saa tagasi võtta.",
     "deletedItem": "Kustutatud: {name}",

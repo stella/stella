@@ -1956,9 +1956,9 @@ export const MatterActivityList = ({
           <AlertDialogHeader>
             <AlertDialogTitle>{t("workspaces.deleteItem")}</AlertDialogTitle>
             <AlertDialogDescription>
-              {t("common.deleteConfirmDescription", {
-                name: contextTarget?.title ?? "",
-              })}
+              <bdi>{contextTarget?.title}</bdi>
+              <br />
+              {t("workspaces.deleteUndoHint")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1970,9 +1970,10 @@ export const MatterActivityList = ({
                 <Button
                   onClick={() => {
                     if (contextTarget) {
-                      deleteEntities.mutate({
+                      deleteEntities({
                         workspaceId,
                         entityIds: [contextTarget.id],
+                        name: contextTarget.title,
                       });
                     }
                   }}

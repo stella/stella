@@ -686,7 +686,7 @@
     "deleteFromMatter": "حذف من الملف القانوني…",
     "deleteItem": "حذف العنصر",
     "deleteItems": "حذف {count, plural, zero {لا عناصر} one {عنصر واحد} two {عنصرين} few {# عناصر} many {# عنصرًا} other {# عنصر}}",
-    "deleteItemsDescription": "هل أنت متأكد من رغبتك في حذف {count, plural, zero {لا عناصر} one {عنصر واحد} two {عنصرين} few {# عناصر} many {# عنصرًا} other {# عنصر}}؟ لا يمكن التراجع عن هذا الإجراء.",
+    "deleteUndoHint": "يمكنك التراجع عن الحذف ما دام الإشعار ظاهرًا. عند إغلاقه يصبح الحذف نهائيًا.",
     "deleteWorkspace": "حذف الملف القانوني",
     "deleteWorkspaceConfirmDescription": "هل أنت متأكد من رغبتك في حذف هذا الملف القانوني؟ لا يمكن التراجع عن هذا الإجراء.",
     "deletedItem": "تم الحذف: {name}",

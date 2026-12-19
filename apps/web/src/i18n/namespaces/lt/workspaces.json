@@ -686,7 +686,7 @@
     "deleteFromMatter": "Ištrinti iš bylos…",
     "deleteItem": "Ištrinti elementą",
     "deleteItems": "Ištrinti {count, plural, one {# elementą} few {# elementus} other {# elementų} many {# elementų}}",
-    "deleteItemsDescription": "Ar tikrai norite ištrinti {count, plural, one {# elementą} few {# elementus} other {# elementų} many {# elementų}}? Šio veiksmo negalima atšaukti.",
+    "deleteUndoHint": "Kol matomas pranešimas, ištrynimą galima atšaukti. Užvėrus pranešimą, ištrinama visam laikui.",
     "deleteWorkspace": "Ištrinti bylą",
     "deleteWorkspaceConfirmDescription": "Ar tikrai norite ištrinti šią bylą? Šio veiksmo negalima atšaukti.",
     "deletedItem": "Ištrinta: {name}",

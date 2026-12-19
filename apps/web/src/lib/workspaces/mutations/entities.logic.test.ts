@@ -1,8 +1,20 @@
 import { QueryClient } from "@tanstack/react-query";
 import type { QueryKey } from "@tanstack/react-query";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
-import { invalidateDeletedEntityQueries } from "@/lib/workspaces/mutations/entities.logic";
+import { stellaToast } from "@stll/ui/toast";
+
+import {
+  MEMBER_SESSION,
+  memberSessionFor,
+} from "@/lib/account/auth-session.test-fixtures";
+import { sessionOptions } from "@/lib/auth-query-options";
+import { APIError } from "@/lib/errors/api";
+import {
+  captureDeleteAttempt,
+  invalidateDeletedEntityQueries,
+  offerDeleteUndo,
+} from "@/lib/workspaces/mutations/entities.logic";
 import { workspacesKeys } from "@/lib/workspaces/queries.logic";
 import { entitiesKeys } from "@/lib/workspaces/queries/entities.logic";
 import { taskKeys } from "@/lib/workspaces/queries/tasks.logic";
@@ -68,4 +80,89 @@ describe("deleted entity cache invalidation", () => {
     expect(isInvalidated(queryClient, overviewKey)).toBe(true);
     expect(isInvalidated(queryClient, otherWorkspaceKey)).toBe(false);
   });
+});
+
+test("a retry keeps the confirmed selection and cannot cross a session change", () => {
+  const client = new QueryClient();
+  client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+  const selection = {
+    workspaceId: WORKSPACE,
+    entityIds: [ENTITY, OTHER_ENTITY],
+    name: null,
+  };
+  const attempt = captureDeleteAttempt(client, selection);
+  selection.entityIds.length = 0;
+  selection.workspaceId = OTHER_WORKSPACE;
+  const submitted: (typeof selection)[] = [];
+  const submit = (request: typeof selection) => submitted.push(request);
+  for (const status of [403, 404, 409]) {
+    expect(
+      attempt.retryAction(new APIError({ status, message: "Refused" }), submit),
+    ).toBeUndefined();
+  }
+  const retry = attempt.retryAction(
+    new APIError({ status: 503, message: "Unavailable" }),
+    submit,
+  );
+  retry?.();
+  expect(submitted).toEqual([
+    { workspaceId: WORKSPACE, entityIds: [ENTITY, OTHER_ENTITY], name: null },
+  ]);
+  client.setQueryData(
+    sessionOptions.queryKey,
+    memberSessionFor({ userId: "other", locale: "en" }),
+  );
+  retry?.();
+  client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+  retry?.();
+  expect(submitted).toHaveLength(1);
+  client.clear();
+});
+
+test("only closing an uncancelled delete toast submits, once, for the original session", () => {
+  const client = new QueryClient();
+  client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+  const add = spyOn(stellaToast, "add").mockReturnValue("delete");
+  const submitted: string[][] = [];
+  const request = () => {
+    offerDeleteUndo(
+      client,
+      { workspaceId: WORKSPACE, entityIds: [ENTITY, OTHER_ENTITY], name: null },
+      ({ entityIds }) => submitted.push(entityIds),
+    );
+    const toast = add.mock.calls.at(-1)?.[0];
+    if (!toast?.action?.onClick || !toast.onClose) {
+      throw new TypeError("Expected Undo before deletion");
+    }
+    expect(toast.timeout).toBeGreaterThan(0);
+    return { undo: toast.action.onClick, close: toast.onClose };
+  };
+  try {
+    const cancelled = request();
+    expect(submitted).toEqual([]);
+    offerDeleteUndo(
+      client,
+      { workspaceId: WORKSPACE, entityIds: [ENTITY], name: "One" },
+      ({ entityIds }) => submitted.push(entityIds),
+    );
+    expect(add.mock.calls.at(-1)?.[0].action).toBeUndefined();
+    Reflect.apply(cancelled.undo, undefined, []);
+    cancelled.close();
+    expect(submitted).toEqual([]);
+    const confirmed = request();
+    expect(submitted).toEqual([]);
+    confirmed.close();
+    confirmed.close();
+    expect(submitted).toEqual([[ENTITY, OTHER_ENTITY]]);
+    const stale = request();
+    client.setQueryData(
+      sessionOptions.queryKey,
+      memberSessionFor({ userId: "different", locale: "en" }),
+    );
+    stale.close();
+    expect(submitted).toHaveLength(1);
+  } finally {
+    add.mockRestore();
+    client.clear();
+  }
 });
