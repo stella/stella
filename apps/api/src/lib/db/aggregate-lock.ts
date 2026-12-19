@@ -88,6 +88,9 @@ import {
   invoiceSends,
   legalHolds,
   legislationDocuments,
+  libraryEditions,
+  libraryRevisions,
+  libraryWorks,
   organizationDataExports,
   organizationFileUsage,
   organizationSettings,
@@ -5686,6 +5689,54 @@ export const lockOrganizationObjectIntentFence = async (
   if (result.status !== "locked") {
     panic("Organization object-intent fence was not acquired");
   }
+};
+
+// Publication updates the revision before its edition. Match that order.
+export const lockLibraryWorkForRemoval = async (
+  tx: Transaction,
+  {
+    organizationId,
+    workId,
+  }: {
+    organizationId: SafeId<"organization">;
+    workId: SafeId<"libraryWork">;
+  },
+) => {
+  // Last-reference decisions span works. Also wait for imports to finish
+  // inserting revisions before we discover the rows to lock.
+  await lockOrganizationObjectIntentFence(tx, organizationId, "exclusive");
+  const [work] = await tx
+    .select({ id: libraryWorks.id })
+    .from(libraryWorks)
+    .where(
+      and(
+        eq(libraryWorks.id, workId),
+        eq(libraryWorks.organizationId, organizationId),
+      ),
+    )
+    .limit(1)
+    .for("update");
+  if (!work) {
+    return null;
+  }
+  const inWork = and(
+    eq(libraryEditions.workId, workId),
+    eq(libraryEditions.organizationId, organizationId),
+  );
+  await tx
+    .select({ id: libraryRevisions.id })
+    .from(libraryRevisions)
+    .innerJoin(
+      libraryEditions,
+      eq(libraryEditions.id, libraryRevisions.editionId),
+    )
+    .where(inWork)
+    .for("update", { of: libraryRevisions });
+  return await tx
+    .select({ sourceObjectKey: libraryEditions.sourceObjectKey })
+    .from(libraryEditions)
+    .where(inWork)
+    .for("update");
 };
 
 type LockCaseLawSourceIngestionLeaseOptions = {
