@@ -763,16 +763,8 @@ test("rejects Git reads whose failure the shell discards", () => {
     '[[ -n "$(echo "$(git tag)")" ]]',
     'value="$(while read -r a; do :; done < <(git tag))"',
     "while read -r a; do :; done < <(git tag || true)",
-    // Git behind a prefix or a wrapper that returns its status.
-    '[[ -n "$(LC_ALL=C git tag)" ]]',
-    '[[ -n "$(env git tag)" ]]',
-    '[[ -n "$(env -u GIT_DIR LC_ALL=C git tag)" ]]',
-    '[[ -n "$(command git tag)" ]]',
-    '[[ -n "$(command -p git tag)" ]]',
-    '[[ -n "$(2>/dev/null git tag)" ]]',
-    '[[ -n "$(bash scripts/retry.sh git ls-remote origin)" ]]',
-    '[[ -n "$(bash "$GITHUB_WORKSPACE/scripts/retry.sh" git ls-remote)" ]]',
-    '[[ -n "$("$RUNNER_TEMP/retry.sh" git ls-remote)" ]]',
+    '[[ -n "$(git show HEAD:scripts/retry.sh)" ]]',
+    '[[ -n "$(<<EOF git hash-object --stdin\nx\nEOF\n)" ]]',
     // Git anywhere a command starts.
     '[[ -n "$(cd repo && git tag)" ]]',
     '[[ -n "$(cat list; git tag)" ]]',
@@ -789,14 +781,65 @@ test("rejects Git reads whose failure the shell discards", () => {
   }
 });
 
+// What may stand before a command without changing which command runs.
+const COMMAND_PREFIXES = [
+  "",
+  "LC_ALL=C ",
+  "env ",
+  "env LC_ALL=C ",
+  "env -u GIT_DIR ",
+  "command ",
+  "command -p ",
+  "time ",
+  "! ",
+  ">file ",
+  "> file ",
+  "2>/dev/null ",
+  "2> /dev/null ",
+  '2>"$log" ',
+  ">&2 ",
+  "&>/dev/null ",
+  "&> /dev/null ",
+  "&>>file ",
+  "&>> file ",
+  ">|file ",
+  ">| file ",
+  "<file ",
+  "<<<x ",
+  "<<< x ",
+  '<<<"$text" ',
+  "LC_ALL=C <<<x ",
+  "env 2>/dev/null ",
+  "<<<x 2>/dev/null LC_ALL=C ",
+  "scripts/retry.sh ",
+  '"$RUNNER_TEMP/retry.sh" ',
+  "bash scripts/retry.sh ",
+  '"$BASH" "$retry_dir/retry.sh" ',
+  `\${BASH} scripts/retry.sh `,
+  "RETRY_ATTEMPTS=2 bash -e scripts/retry.sh 2>/dev/null ",
+];
+
+test.each(COMMAND_PREFIXES)("finds the command after %j", (prefix) => {
+  const discarded = (command: string) =>
+    [
+      `[[ -n "$(${prefix}${command})" ]]`,
+      `while read -r a; do :; done < <(${prefix}${command})`,
+    ].map((source) => discardedLines("scripts/prefixed.sh", source));
+  for (const command of ["git tag", "git hash-object --stdin"]) {
+    expect(discarded(command), command).toEqual([[1], [1]]);
+  }
+  for (const command of ["command -v git", "grep git file"]) {
+    expect(discarded(command), command).toEqual([[], []]);
+  }
+});
+
 test("accepts commands that only name Git", () => {
   for (const source of [
     '[[ -n "$(command -v git)" ]]',
     '[[ -z "$(command -V git)" ]]',
     '[[ -n "$(which git)" ]]',
-    '[[ -n "$(LC_ALL=C grep git file)" ]]',
-    '[[ -n "$(env grep git file)" ]]',
     '[[ -n "$(env -u git printenv)" ]]',
+    '[[ -n "$(grep git scripts/retry.sh)" ]]',
     '[[ -n "$(echo git)" ]]',
     '[[ -n "$(for git in a b; do echo "$git"; done)" ]]',
     '[[ -n "$(case "$a" in (x) echo x ;; (git) echo y ;; esac)" ]]',

@@ -975,9 +975,11 @@ const earlyExitPipeFindings = ({
   return findings;
 };
 
-const REDIRECTION_WORD = /^\d*[<>]/u;
-const BARE_REDIRECTION = /^\d*[<>]+&?$/u;
-const SHELL_COMMAND = /^(?:bash|sh|\$\{?BASH\}?)$/u;
+const REDIRECTION_WORD = /^(?:\d*|&)[<>]/u;
+// The target is the next word.
+const BARE_REDIRECTION = /^(?:\d*|&)[<>]+&?$/u;
+const HERE_OPERATORS = new Set(["<<<", "<<", "<<-"]);
+const PIPE = new Set(["|"]);
 const RETRY_SCRIPT = /(?:^|\/)retry\.sh$/u;
 const ENV_VALUE_OPTIONS = new Set([
   "-u",
@@ -1000,11 +1002,6 @@ const simpleCommandRunsGit = (words: readonly string[]): boolean => {
   if (ASSIGNMENT_WORD.test(word)) {
     return simpleCommandRunsGit(rest);
   }
-  if (REDIRECTION_WORD.test(word)) {
-    return simpleCommandRunsGit(
-      BARE_REDIRECTION.test(word) ? rest.slice(1) : rest,
-    );
-  }
   if (word === "env") {
     let next = 0;
     while (rest[next]?.startsWith("-") === true) {
@@ -1020,22 +1017,47 @@ const simpleCommandRunsGit = (words: readonly string[]): boolean => {
       simpleCommandRunsGit(rest.slice(first))
     );
   }
-  if (RETRY_SCRIPT.test(word)) {
-    return simpleCommandRunsGit(rest);
+  if (word === "git") {
+    return true;
   }
-  if (SHELL_COMMAND.test(word) && RETRY_SCRIPT.test(rest[0] ?? "")) {
-    return simpleCommandRunsGit(rest.slice(1));
-  }
-  return word === "git";
+  // Whatever shell runs the retry wrapper, the wrapper runs the words after it.
+  const retry = words.findIndex((value) => RETRY_SCRIPT.test(value));
+  return retry !== -1 && simpleCommandRunsGit(words.slice(retry + 1));
 };
 
+// The words of the simple command at `start`, without its redirections, which
+// may stand before, between or after them.
 const simpleCommandWords = (tokens: readonly Token[], start: number) => {
-  const end = tokens.findIndex(
-    ({ type }, index) => index > start && type === "operator",
-  );
-  return tokens
-    .slice(start, end === -1 ? undefined : end)
-    .map(({ value }) => value);
+  const words: string[] = [];
+  let index = start;
+  while (index < tokens.length) {
+    const token = tokens[index];
+    if (
+      isOperator(token, HERE_OPERATORS) ||
+      (token?.type === "word" &&
+        !token.quoted &&
+        BARE_REDIRECTION.test(token.value))
+    ) {
+      // `>|` is lexed as `>` and the operator `|`.
+      const target = isOperator(tokens[index + 1], PIPE)
+        ? index + 2
+        : index + 1;
+      // `<(` opens a process substitution instead.
+      if (tokens[target]?.type !== "word") {
+        break;
+      }
+      index = target + 1;
+      continue;
+    }
+    if (token?.type !== "word") {
+      break;
+    }
+    if (!REDIRECTION_WORD.test(token.value)) {
+      words.push(token.value);
+    }
+    index += 1;
+  }
+  return words;
 };
 
 const anyCommandRunsGit = (tokens: readonly Token[]): boolean => {
@@ -1047,7 +1069,6 @@ const anyCommandRunsGit = (tokens: readonly Token[]): boolean => {
       token.type === "word" && !token.quoted && commandPosition;
     trackCase({ cases, token, next: tokens[index + 1], reserved });
     if (
-      token.type === "word" &&
       commandPosition &&
       cases.at(-1) !== "pattern" &&
       simpleCommandRunsGit(simpleCommandWords(tokens, index))
