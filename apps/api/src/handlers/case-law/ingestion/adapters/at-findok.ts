@@ -1569,10 +1569,7 @@ const FINDOK_SOURCE_FIELDS = {
     target: { type: "metadata", key: "statutes" },
   },
   "Grundk/stammnr": FISCAL_METADATA,
-  "Grundk/uebersex_net": {
-    disposition: "stored",
-    target: { type: "document" },
-  },
+  "Grundk/uebersex_net": FISCAL_METADATA,
   "Grundk/vadat": {
     disposition: "stored",
     target: { type: "metadata", key: "published" },

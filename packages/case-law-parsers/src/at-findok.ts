@@ -101,12 +101,17 @@ const normalizedText = (text: string): string =>
     .replace(/\s+/gu, " ")
     .trim();
 
-const optionalText = (
+const firstNonblankText = (
   $: cheerio.CheerioAPI,
   selector: string,
 ): string | undefined => {
-  const text = normalizedText($(selector).first().text());
-  return text === "" ? undefined : text;
+  for (const element of $(selector).toArray()) {
+    const text = normalizedText($(element).text());
+    if (text !== "") {
+      return text;
+    }
+  }
+  return undefined;
 };
 
 const distinctTexts = ($: cheerio.CheerioAPI, selector: string): string[] => [
@@ -180,10 +185,41 @@ const unresolvedReference = (text: string) =>
 
 const MIN_XML_BYTES = 3;
 const ENTRY_FAILURE = {
+  DTD: "doctype-not-allowed",
   TOO_SMALL: "too-small",
   SYNTAX: "invalid-syntax",
   SHAPE: "invalid-shape",
 } as const;
+
+// A DTD can materialize attributes before the DOM exists. Scan only the
+// prolog, advancing past entire comments and processing instructions.
+const hasXmlDoctype = (xml: string): boolean => {
+  let offset = 0;
+  while (offset < xml.length) {
+    const start = xml.indexOf("<", offset);
+    if (start === -1) {
+      return false;
+    }
+    if (xml.startsWith("<!--", start)) {
+      const end = xml.indexOf("-->", start + 4);
+      if (end === -1) {
+        return false;
+      }
+      offset = end + 3;
+      continue;
+    }
+    if (xml.startsWith("<?", start)) {
+      const end = xml.indexOf("?>", start + 2);
+      if (end === -1) {
+        return false;
+      }
+      offset = end + 2;
+      continue;
+    }
+    return xml.startsWith("<!DOCTYPE", start);
+  }
+  return false;
+};
 
 const entryEnvelope = (xml: string) => {
   if (
@@ -193,19 +229,12 @@ const entryEnvelope = (xml: string) => {
   ) {
     return { type: "invalid", reason: ENTRY_FAILURE.TOO_SMALL } as const;
   }
-  // Allow the predefined escapes in embedded XHTML, but cap expansion
-  // before inspecting the parsed document type. CDATA and comments are data.
-  const parsed = Result.try(() =>
-    parseXmlDocument(xml, {
-      entityExpansionThreshold: 0,
-      entityExpansionMaxAmplification: 2,
-    }),
-  );
+  if (hasXmlDoctype(xml)) {
+    return { type: "invalid", reason: ENTRY_FAILURE.DTD } as const;
+  }
+  const parsed = Result.try(() => parseXmlDocument(xml));
   if (parsed.isErr()) {
     return { type: "invalid", reason: ENTRY_FAILURE.SYNTAX } as const;
-  }
-  if (parsed.value.doctype !== null) {
-    return { type: "invalid", reason: ENTRY_FAILURE.SHAPE } as const;
   }
   const root = parsed.value.documentElement;
   // The XML selectors below match unqualified names. Reject prefixed
@@ -368,8 +397,8 @@ const fiscalProjection = <Origin extends "decision" | "headnote">(
     });
   return {
     envelope: envelopeFields($),
-    ecli: optionalText($, `Grundk ${ENVELOPE_FIELDS.ecli}`),
-    betreff: optionalText($, `Grundk ${ENVELOPE_FIELDS.betreff}`),
+    ecli: firstNonblankText($, `Grundk ${ENVELOPE_FIELDS.ecli}`),
+    betreff: firstNonblankText($, `Grundk ${ENVELOPE_FIELDS.betreff}`),
     keywords: distinctTexts(
       $,
       `Grundk ${FISCAL_FIELDS.subjects}, Grundk ${FISCAL_FIELDS.terms}`,
@@ -450,16 +479,22 @@ export const listFindokDocumentFields = (xml: string): readonly string[] => {
 
 const envelopeFields = ($: cheerio.CheerioAPI): FindokEnvelopeFields => ({
   headings: distinctTexts($, `Grundk ${FISCAL_FIELDS.headings}`),
-  lastChangedAt: optionalText($, `Grundk ${ENVELOPE_FIELDS.lastchangedat}`),
-  officiallyPublished: optionalText(
+  lastChangedAt: firstNonblankText(
+    $,
+    `Grundk ${ENVELOPE_FIELDS.lastchangedat}`,
+  ),
+  officiallyPublished: firstNonblankText(
     $,
     `Grundk ${ENVELOPE_FIELDS.av_veroeffentlicht}`,
   ),
-  originalCaseNumber: optionalText($, `Grundk ${ENVELOPE_FIELDS.erstfass}`),
-  publishedAt: optionalText($, `Grundk ${ENVELOPE_FIELDS.vadat}`),
-  validUntil: optionalText($, `Grundk ${ENVELOPE_FIELDS.appdatbis}`),
-  versionNumber: optionalText($, `Grundk ${ENVELOPE_FIELDS.fsgnr}`),
-  globalId: optionalText($, `Grundk ${ENVELOPE_FIELDS.gid}`),
+  originalCaseNumber: firstNonblankText(
+    $,
+    `Grundk ${ENVELOPE_FIELDS.erstfass}`,
+  ),
+  publishedAt: firstNonblankText($, `Grundk ${ENVELOPE_FIELDS.vadat}`),
+  validUntil: firstNonblankText($, `Grundk ${ENVELOPE_FIELDS.appdatbis}`),
+  versionNumber: firstNonblankText($, `Grundk ${ENVELOPE_FIELDS.fsgnr}`),
+  globalId: firstNonblankText($, `Grundk ${ENVELOPE_FIELDS.gid}`),
 });
 
 /**

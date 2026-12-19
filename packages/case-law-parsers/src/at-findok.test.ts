@@ -74,14 +74,30 @@ describe("Austrian Findok XML parser", () => {
       "<!DOCTYPE Segmente>",
       '<!DOCTYPE Segmente [<!ENTITY label "value">]>',
     ]) {
-      const declared = declaration + xml;
+      const declared = `<?xml version="1.0"?>\n<!-- <!DOCTYPE ignored> --><?meta <!DOCTYPE ignored> ?>  ${declaration}${xml}`;
       expect(parseFindokDecisionXml({ ...input, xml: declared }).isErr()).toBe(
         true,
       );
+      for (const origin of ["decision", "headnote"] as const) {
+        expect(parseFindokFiscalEntry(declared, origin).fiscalFields).toEqual({
+          type: "invalid",
+          reason: "doctype-not-allowed",
+        });
+      }
       expect(parseFindokHeadnoteXml(declared).fiscalFields.type).toBe(
         "invalid",
       );
     }
+  });
+
+  it("reads consecutive predefined escapes without treating them as declared entities", () => {
+    const xml = `<?xml version="1.0"?><?note <!DOCTYPE ignored> ?><!-- <!DOCTYPE ignored> --><Segmente><Segment><Grundk><matbez_erf>S</matbez_erf><vgesamt_erf>R</vgesamt_erf></Grundk><Segk><txtascii>${"&lt;".repeat(200)}</txtascii></Segk></Segment></Segmente>`;
+    expect(parseFindokHeadnoteXml(xml)).toMatchObject({
+      legalSentence: "<".repeat(200),
+      keywords: ["S"],
+      references: ["R"],
+      fiscalFields: { type: "present" },
+    });
   });
 
   it("keeps fiscal fields with the entry that states them, including repeated references", () => {
