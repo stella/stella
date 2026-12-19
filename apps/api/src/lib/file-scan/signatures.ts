@@ -1,13 +1,11 @@
 import { panic } from "better-result";
 
+import {
+  byteString,
+  type PatternOccurrence,
+  type WindowedRuleSet,
+} from "@/api/lib/file-scan/archive";
 import type { Match, Scanner } from "@/api/lib/file-scan/scanner";
-
-// A byte maps to one code unit, including malformed UTF-8. Offsets and
-// evidence lengths therefore refer to the original upload or archive window.
-const byteString = (bytes: Uint8Array) =>
-  Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString(
-    "latin1",
-  );
 
 export const MAX_MATCH_BYTES = 4096;
 
@@ -513,33 +511,15 @@ const evaluate = (rule: Signature, text: string): Match | null =>
 export const signatureScanner: Scanner = {
   async scan(bytes) {
     const text = byteString(bytes);
-    return await Promise.resolve(
-      signatures.flatMap((rule) => evaluate(rule, text) ?? []),
-    );
+    const matches: Match[] = [];
+    for (const rule of signatures) {
+      const match = evaluate(rule, text);
+      if (match !== null) {
+        matches.push(match);
+      }
+    }
+    return await Promise.resolve(matches);
   },
-};
-
-/** One occurrence of one rule pattern within a scanned window. */
-export type PatternOccurrence = {
-  rule: string;
-  pattern: string;
-  offset: number;
-  length: number;
-};
-
-/**
- * The rule set split for content that is too large to scan in one buffer.
- * `occurrences` finds presence or counts for each pattern of every rule in a window regardless of
- * the rule's condition; `evaluate` then runs one rule's real condition over
- * the occurrences collected for it.
- */
-export type WindowedRuleSet = {
-  /** Longest match the engine reports; a longer one is never found at all. */
-  maxMatchBytes: number;
-  /** Rules whose condition counts occurrences, so every one must be kept. */
-  countingRules: ReadonlySet<string>;
-  occurrences: (window: Uint8Array) => PatternOccurrence[];
-  evaluate: (rule: string, evidence: Uint8Array) => Match | null;
 };
 
 export const signatureWindowedRules: WindowedRuleSet = {

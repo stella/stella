@@ -5,7 +5,7 @@ import { ZipArchive } from "@stll/docx-core/zip";
 import { assertProperty } from "@stll/property-testing";
 
 import { createArchiveContentScanner } from "./archive";
-import type { WindowedRuleSet } from "./signatures";
+import type { WindowedRuleSet } from "./archive";
 import { hasZipMagic } from "./zip";
 
 const MARKER = Buffer.from("sample-field-value");
