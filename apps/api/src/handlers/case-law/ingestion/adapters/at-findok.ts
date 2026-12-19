@@ -72,10 +72,11 @@ import {
 import { toPlainTextMetadataObject } from "@stll/case-law-ingestion-core/plain-text";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
+  FINDOK_SEGMENT_TEXT,
   listFindokDocumentFields,
-  parseFindokDecisionXml,
   parseFindokFiscalEntry,
   parseFindokHeadnoteXml,
+  readFindokDecisionEntry,
 } from "@stll/case-law-parsers/at-findok";
 import { AST_CONTENT_LOST } from "@stll/case-law-parsers/validate-ast";
 import { sectionsFromAst } from "@stll/legal-ast/sections-from-ast";
@@ -850,7 +851,9 @@ const fiscalMetadata = (
 const buildListingOnly = (
   payload: FindokListingPayload,
   reason: (typeof DETAIL_STATUS)[keyof typeof DETAIL_STATUS],
-  entries?: AtFindokDecisionPayloads,
+  entries?: AtFindokDecisionPayloads & {
+    projection?: ReturnType<typeof parseFindokFiscalEntry>;
+  },
 ): IngestionResult => {
   const { item, collection } = payload;
   const headnotes =
@@ -860,7 +863,8 @@ const buildListingOnly = (
   const parsed =
     entries === undefined || entries.documentXml === undefined
       ? undefined
-      : parseFindokFiscalEntry(entries.documentXml, "decision");
+      : (entries.projection ??
+        parseFindokFiscalEntry(entries.documentXml, "decision"));
   const fiscal = fiscalMetadata(parsed, headnotes);
   if (item.type === "quarantine") {
     const raw = storedRaw({ item, ...entries });
@@ -1179,7 +1183,7 @@ export const assembleAtFindokDecision = (
     });
   }
   const decisionType = item.dokumenttyp.toLocaleLowerCase("de-AT");
-  const parseResult = parseFindokDecisionXml({
+  const parseResult = readFindokDecisionEntry({
     caseNumber: item.gz,
     court: item.behoerde,
     decisionDate,
@@ -1188,8 +1192,9 @@ export const assembleAtFindokDecision = (
     sourceUrl: artifactUrl(item.pathPdf),
     xml: documentXml,
   });
-  if (Result.isError(parseResult)) {
+  if (parseResult.type === "partial") {
     return buildListingOnly(payload, DETAIL_STATUS.INVALID_XML, {
+      projection: parseResult.value,
       documentXml,
       headnoteXml,
     });
@@ -1439,13 +1444,15 @@ const FINDOK_SOURCE_FIELDS_LIST = [
   "Segk/neuzdat",
   "Segk/ngesamt",
   "headnote/Segk/ngesamt",
+  "Segk/rsnr",
   "headnote/Segk/rsnr",
   "Segk/segbez",
   "Segk/segnr2",
   "Segk/stammnr",
-  "Segk/txt",
+  `Segk/${FINDOK_SEGMENT_TEXT.text}`,
+  `Segk/${FINDOK_SEGMENT_TEXT.sentence}`,
   "Segk/uebersex_net",
-  "headnote/Segk/txtascii",
+  `headnote/Segk/${FINDOK_SEGMENT_TEXT.sentence}`,
 ] as const;
 
 type FindokSourceField = (typeof FINDOK_SOURCE_FIELDS_LIST)[number];
@@ -1595,6 +1602,7 @@ const FINDOK_SOURCE_FIELDS = {
     disposition: "stored",
     target: { type: "metadata", key: "headnoteStatutes" },
   },
+  "Segk/rsnr": FISCAL_METADATA,
   "headnote/Segk/rsnr": {
     disposition: "stored",
     target: { type: "metadata", key: "headnoteNumbers" },
@@ -1602,9 +1610,13 @@ const FINDOK_SOURCE_FIELDS = {
   "Segk/segbez": FISCAL_METADATA,
   "Segk/segnr2": FISCAL_METADATA,
   "Segk/stammnr": FISCAL_METADATA,
-  "Segk/txt": { disposition: "stored", target: { type: "document" } },
+  [`Segk/${FINDOK_SEGMENT_TEXT.sentence}`]: FISCAL_METADATA,
+  [`Segk/${FINDOK_SEGMENT_TEXT.text}`]: {
+    disposition: "stored",
+    target: { type: "document" },
+  },
   "Segk/uebersex_net": FISCAL_METADATA,
-  "headnote/Segk/txtascii": {
+  [`headnote/Segk/${FINDOK_SEGMENT_TEXT.sentence}`]: {
     disposition: "stored",
     target: { type: "textField", key: "legalSentence" },
   },
@@ -1617,8 +1629,7 @@ const HEADNOTE_FIELDS = Object.fromEntries(
   FINDOK_SOURCE_FIELDS_LIST.filter(
     (field) =>
       (field.startsWith("Grundk/") || field.startsWith("Segk/")) &&
-      field !== "Segk/txt" &&
-      field !== "Segk/ngesamt",
+      !Object.hasOwn(FINDOK_SOURCE_FIELDS, `headnote/${field}`),
   ).map((field) => [`headnote/${field}`, FISCAL_METADATA] as const),
 );
 
@@ -1636,7 +1647,12 @@ const listFindokSourceFields = (parts: SourceRawParts): readonly string[] => {
     if (xml === undefined) {
       continue;
     }
-    for (const field of listFindokDocumentFields(xml)) {
+    const inventory = listFindokDocumentFields(xml);
+    // Failed and empty members have a typed outcome in fiscalFields.
+    if (inventory.type !== "present") {
+      continue;
+    }
+    for (const field of inventory.names) {
       names.add(
         part === FINDOK_PART.HEADNOTE_XML ? `headnote/${field}` : field,
       );

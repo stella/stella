@@ -72,7 +72,7 @@ describe("Findok retention projection", () => {
       encodeSourceRawEnvelope({
         listing: "{}",
         "document-xml":
-          "<Segmente><Segment><Segk><txt><![CDATA[<body><p>First paragraph.</p></body>]]></txt><txt_sub><txt><![CDATA[<body><p>Second paragraph.</p></body>]]></txt></txt_sub></Segk></Segment></Segmente>",
+          "<Segmente><Segment><Segk><?meta > </Segk> ?><txt><![CDATA[<body><p>First paragraph.</p></body>]]></txt><txt_sub><txt><![CDATA[<body><p>Second paragraph.</p></body>]]></txt></txt_sub></Segk></Segment></Segmente>",
       }),
     );
     expect(projection).toMatchObject({

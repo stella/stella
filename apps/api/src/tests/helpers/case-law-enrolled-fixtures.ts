@@ -90,6 +90,7 @@ import {
   withSourceRawObjects,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
+import { listFindokDocumentFields } from "@stll/case-law-parsers/at-findok";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { load } from "@stll/html";
@@ -2498,14 +2499,14 @@ const AT_FINDOK_DECISION_XHTML =
 
 const AT_FINDOK_DECISION_XML =
   `<?xml version="1.0" encoding="UTF-8"?><Segmente><Segment>${findokEnvelope("Frist", "RV/1000001/2025")}` +
-  `<Segk>${findokSegmentBookkeeping()}<ngesamt_sub><ngesamt>§ 2 Abs. 1 EKBSG</ngesamt></ngesamt_sub><txt>${AT_FINDOK_DECISION_XHTML}</txt>` +
+  `<Segk>${findokSegmentBookkeeping()}<ngesamt_sub><ngesamt>§ 2 Abs. 1 EKBSG</ngesamt></ngesamt_sub><txt>${AT_FINDOK_DECISION_XHTML}</txt><txtascii>Zusatz</txtascii><rsnr>2</rsnr>` +
   `</Segk></Segment></Segmente>`;
 
 const AT_FINDOK_HEADNOTE_XML =
   `<?xml version="1.0" encoding="UTF-8"?><Segmente><Segment>${findokEnvelope("Antrag", "RV/1000002/2025")}` +
   `<Segk>${findokSegmentBookkeeping()}<rsnr>1</rsnr>` +
   `<ngesamt_sub><ngesamt>§ 3 Abs. 1 EKBSG</ngesamt></ngesamt_sub>` +
-  `<txtascii>Der Energiekrisenbeitrag Strom begegnet keinen verfassungsrechtlichen Bedenken.</txtascii>` +
+  `<txt>Hinweis</txt><txtascii>Der Energiekrisenbeitrag Strom begegnet keinen verfassungsrechtlichen Bedenken.</txtascii>` +
   `</Segk></Segment></Segmente>`;
 
 export const atFindokFixture = (): EnrolledAdapterFixture => ({
@@ -2515,18 +2516,11 @@ export const atFindokFixture = (): EnrolledAdapterFixture => ({
     ...Object.fromEntries(
       [AT_FINDOK_DECISION_XML, AT_FINDOK_HEADNOTE_XML].flatMap((xml) => {
         const prefix = xml === AT_FINDOK_HEADNOTE_XML ? "headnote/" : "";
-        const $ = load(xml, { xml: true });
-        return ["Grundk", "Segk"].flatMap((group) =>
-          $(group)
-            .children()
-            .toArray()
-            .flatMap((node) =>
-              (node.name.endsWith("_sub")
-                ? $(node).children().toArray()
-                : [node]
-              ).map((field) => [`${prefix}${group}/${field.name}`, xml]),
-            ),
-        );
+        const inventory = listFindokDocumentFields(xml);
+        if (inventory.type !== "present") {
+          return panic("Expected a readable fiscal fixture");
+        }
+        return inventory.names.map((name) => [`${prefix}${name}`, xml]);
       }),
     ),
   },

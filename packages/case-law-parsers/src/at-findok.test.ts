@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, test } from "bun:test";
+import fc from "fast-check";
 
 import {
   listFindokDocumentFields,
@@ -8,6 +9,7 @@ import {
   parseFindokHeadnoteXml,
 } from "@stll/case-law-parsers/at-findok";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
+import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
 import { PARSER_FIXTURES_DIR } from "./parser-fixtures-dir";
 
@@ -56,12 +58,10 @@ describe("Austrian Findok XML parser", () => {
       sourceUrl: "https://findok.bmf.gv.at/",
       xml,
     };
-    expect(listFindokDocumentFields(xml)).toEqual([
-      "Grundk/matbez_erf",
-      "Segk/txt",
-      "Segk/txtascii",
-      "Segk/rsnr",
-    ]);
+    expect(listFindokDocumentFields(xml)).toEqual({
+      type: "present",
+      names: ["Grundk/matbez_erf", "Segk/txt", "Segk/txtascii", "Segk/rsnr"],
+    });
     const decision = parseFindokDecisionXml(input).unwrap();
     expect(decision.fulltext).toBe("First paragraph.\n\nSecond paragraph.");
     expect(decision.keywords).toEqual(["α"]);
@@ -423,3 +423,72 @@ it("keeps a line break between the sentences it separates", async () => {
     ),
   ).toBe(true);
 });
+
+test(
+  "Findok comments and processing instructions leave publisher fields and text intact",
+  () => {
+    const read = (xml: string) => ({
+      inventory: listFindokDocumentFields(xml),
+      decision: parseFindokDecisionXml({
+        caseNumber: "RV/1/2026",
+        court: "BFG",
+        decisionDate: "2026-07-14",
+        decisionType: "erkenntnis",
+        sourceDocumentId: "test",
+        sourceUrl: "https://findok.bmf.gv.at/",
+        xml,
+      }).unwrap(),
+      headnote: parseFindokHeadnoteXml(xml),
+    });
+    const sample = (marker: string) =>
+      `<Segmente><Grundk>${marker}<gid>A</gid><matbez_erf>S${marker}ubject</matbez_erf><vgesamt_erf_sub>${marker}<vgesamt_erf>Actual</vgesamt_erf></vgesamt_erf_sub></Grundk><Segk>${marker}<txt_sub><txt>&lt;p&gt;First${marker} paragraph.&lt;/p&gt;</txt><txt/></txt_sub><txtascii/><txtascii>Sen${marker}tence</txtascii></Segk></Segmente>`;
+    const baseline = read(sample(""));
+    expect(baseline.decision.references).toEqual(["Actual"]);
+    expect(baseline.headnote.legalSentence).toBe("Sentence");
+    for (const entry of [baseline.decision, baseline.headnote]) {
+      expect(entry.fiscalFields).toMatchObject({
+        segments: {
+          values: [
+            {
+              txt: {
+                type: "present",
+                values: [{ type: "present" }, { type: "blank" }],
+              },
+              txtascii: {
+                type: "present",
+                values: [{ type: "blank" }, { type: "present" }],
+              },
+            },
+          ],
+        },
+      });
+    }
+    assertProperty(
+      "Findok comments and processing instructions leave publisher fields and text intact",
+      fc.property(
+        fc.array(
+          fc.constantFrom(
+            "Grundk",
+            "vgesamt_erf",
+            "Segk",
+            "txt",
+            "txtascii",
+            "gid",
+            "matbez_erf",
+          ),
+          { minLength: 1, maxLength: 6 },
+        ),
+        (names) => {
+          const markup = names.map((name) => `</${name}>`).join("");
+          for (const marker of [
+            `<?meta > ${markup} ?>`,
+            `<!-- > ${markup} -->`,
+          ]) {
+            expect(read(sample(marker))).toEqual(baseline);
+          }
+        },
+      ),
+    );
+  },
+  propertyTestTimeout(30_000),
+);
