@@ -741,11 +741,18 @@ describe("test subject reachability", () => {
     `;
     const postgres = `
       import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
-      testPostgresWriteWorkflow(subject, "write", async verify => { await verify(seed()); }, "STELLA_RUN_POSTGRES_TESTS");
+      import { withClients } from "@/api/tests/helpers/client";
+      testPostgresWriteWorkflow(subject, "write", async (verify, url) => {
+        await withClients(url, async fixture => { await verify(fixture); });
+      }, "STELLA_RUN_POSTGRES_TESTS");
     `;
     const cases = {
       create: standard,
       "update.postgres": postgres,
+      "detached.postgres": postgres.replace(
+        "withClients(url,",
+        "withClients(otherUrl,",
+      ),
       "archive.postgres": postgres.replace(
         "STELLA_RUN_POSTGRES_TESTS",
         "OTHER",
@@ -780,6 +787,7 @@ describe("test subject reachability", () => {
     });
     expect(findings.map(({ file }) => path.basename(file))).toEqual([
       "tasks.archive.postgres.test.ts",
+      "tasks.detached.postgres.test.ts",
       "tasks.empty.test.ts",
       "tasks.missing.test.ts",
       "tasks.replace.test.ts",

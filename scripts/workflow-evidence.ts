@@ -106,15 +106,60 @@ export const workflowScope = (
   };
 };
 
-const awaitsVerification = (setup: ArrowFunctionExpression) => {
+const postgresFixture = (setup: ArrowFunctionExpression) => {
+  const url = setup.params.at(1);
+  const statements =
+    setup.body.type === "BlockStatement" ? setup.body.body : [];
+  const statement = statements.at(0);
+  if (
+    url?.type !== "Identifier" ||
+    statements.length !== 1 ||
+    statement?.type !== "ExpressionStatement" ||
+    statement.expression.type !== "AwaitExpression"
+  ) {
+    return undefined;
+  }
+  const call = statement.expression.argument;
+  if (call.type !== "CallExpression") {
+    return undefined;
+  }
+  const [database, fixture] = call.arguments;
+  return database?.type === "Identifier" &&
+    database.name === url.name &&
+    fixture?.type === "ArrowFunctionExpression" &&
+    fixture.async
+    ? fixture
+    : undefined;
+};
+
+const awaitsVerification = (
+  setup: ArrowFunctionExpression,
+  postgres: boolean,
+) => {
   const verify = setup.params.at(0);
   if (verify?.type !== "Identifier") {
     return false;
   }
   // Postgres may only run in the merge queue. Require the verification
   // step here too, leaving proof of completion to the runtime helper.
+  const scope = postgres ? postgresFixture(setup) : setup;
+  if (!scope) {
+    return false;
+  }
   let calls = 0;
-  walk(setup.body, (node) => {
+  let shadowed = 0;
+  walk(scope, (node) => {
+    if (
+      node !== setup &&
+      (node.type === "ArrowFunctionExpression" ||
+        node.type === "FunctionExpression" ||
+        node.type === "FunctionDeclaration") &&
+      node.params.some(
+        (param) => param.type === "Identifier" && param.name === verify.name,
+      )
+    ) {
+      shadowed++;
+    }
     if (
       node.type === "AwaitExpression" &&
       node.argument.type === "CallExpression" &&
@@ -125,7 +170,7 @@ const awaitsVerification = (setup: ArrowFunctionExpression) => {
       calls++;
     }
   });
-  return calls === 1;
+  return shadowed === 0 && calls === 1;
 };
 
 export const registeredWorkflow = (
@@ -215,7 +260,7 @@ export const registeredWorkflow = (
   ) {
     return false;
   }
-  return awaitsVerification(setup);
+  return awaitsVerification(setup, register === "testPostgresWriteWorkflow");
 };
 
 type Inventory = {

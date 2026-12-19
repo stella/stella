@@ -17,7 +17,7 @@ import {
   type TransactionOf,
 } from "@/api/db/scoped";
 import { AUDIT_RESOURCE_TYPE, createAuditRecorder } from "@/api/lib/audit-log";
-import { createSafeId } from "@/api/lib/branded-types";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import {
   type GatedTestDb,
@@ -32,8 +32,15 @@ import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-del
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
 
 const resources = {
-  expenses: AUDIT_RESOURCE_TYPE.EXPENSE,
-  "time-entries": AUDIT_RESOURCE_TYPE.TIME_ENTRY,
+  "billing-codes": [AUDIT_RESOURCE_TYPE.BILLING_CODE],
+  expenses: [AUDIT_RESOURCE_TYPE.EXPENSE],
+  invoices: [
+    AUDIT_RESOURCE_TYPE.INVOICE,
+    AUDIT_RESOURCE_TYPE.TIME_ENTRY,
+    AUDIT_RESOURCE_TYPE.EXPENSE,
+  ],
+  "time-entries": [AUDIT_RESOURCE_TYPE.TIME_ENTRY],
+  "time-timers": [AUDIT_RESOURCE_TYPE.TIME_TIMER],
 };
 
 const makeScope = () => ({
@@ -111,12 +118,38 @@ const workflow = (
 ) => {
   const database = markRlsDatabase(db);
   const scope = [workspaceId];
-  const context = (method: "PATCH" | "DELETE", role: keyof typeof actors) => {
+  const context = (
+    method: "PATCH" | "DELETE" | "POST",
+    role: keyof typeof actors,
+    suffix:
+      | ""
+      | "/batch"
+      | { timerId: SafeId<"timeTimer"> }
+      | {
+          invoiceId: SafeId<"invoice">;
+          child?: { path: string; route: string };
+        } = "",
+  ) => {
     const userId = actors[role];
-    const request = new Request(
-      `https://example.test/v1/${resource}/${workspaceId}`,
-      { method },
-    );
+    const target = () => {
+      if (typeof suffix === "string") {
+        return {
+          path: `${workspaceId}${suffix}`,
+          route: `:workspaceId${suffix}`,
+        };
+      }
+      if ("timerId" in suffix) {
+        return { path: suffix.timerId, route: ":id" };
+      }
+      return {
+        path: `${workspaceId}/${suffix.invoiceId}${suffix.child?.path ?? ""}`,
+        route: `:workspaceId/:invoiceId${suffix.child?.route ?? ""}`,
+      };
+    };
+    const { path, route } = target();
+    const request = new Request(`https://example.test/v1/${resource}/${path}`, {
+      method,
+    });
     return {
       workspaceId,
       memberRole: sessionMemberRole(role),
@@ -127,7 +160,7 @@ const workflow = (
         userId,
       }),
       request,
-      route: `/v1/${resource}/:workspaceId`,
+      route: `/v1/${resource}/${route}`,
       safeDb: createSafeDb(database, scope, organizationId, userId),
       scopedDb: createScopedDb(database, scope, organizationId, userId),
       audit: createAuditRecorder({
@@ -160,7 +193,7 @@ const workflow = (
         and(
           eq(auditLogs.organizationId, organizationId),
           eq(auditLogs.workspaceId, workspaceId),
-          eq(auditLogs.resourceType, resources[resource]),
+          inArray(auditLogs.resourceType, resources[resource]),
         ),
       );
   return {
