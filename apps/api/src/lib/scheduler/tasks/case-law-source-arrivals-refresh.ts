@@ -9,10 +9,11 @@ export const REFRESH_CASE_LAW_SOURCE_ARRIVALS_TASK =
   "caseLaw.refreshSourceArrivals" as const;
 
 /**
- * The recount runs in one transaction over the decision table's newest rows,
- * so its snapshot holds back vacuum there for as long as it runs. Two minutes
- * bounds that; a recount that cannot finish in it fails, and the stored rows
- * age into "unknown" rather than holding vacuum back during a bulk ingest.
+ * Each span count is one statement over the decision table's newest rows, so
+ * its snapshot holds back vacuum there for as long as it runs. Two minutes per
+ * statement bounds that; a span that cannot finish in it fails the recount,
+ * and the stored rows age into "unknown" rather than holding vacuum back
+ * during a bulk ingest.
  */
 const REFRESH_STATEMENT_TIMEOUT_MS = 2 * 60_000;
 const REFRESH_LOCK_TIMEOUT_MS = 10_000;
@@ -30,7 +31,7 @@ export const refreshCaseLawSourceArrivalsTask: SchedulerTask = async ({
   // The claim instant, not the slot: the stored week ends when it was counted.
   const now = dueAt.claimedAtDate();
   const started = performance.now();
-  const { sources } = await withLongRunningConnection(
+  const { sources, withheld } = await withLongRunningConnection(
     {
       lockTimeout: REFRESH_LOCK_TIMEOUT_MS,
       statementTimeout: REFRESH_STATEMENT_TIMEOUT_MS,
@@ -46,6 +47,8 @@ export const refreshCaseLawSourceArrivalsTask: SchedulerTask = async ({
   );
   logger.info("scheduler.case_law_source_arrivals_refreshed", {
     "caseLawSourceArrivals.sources": sources,
+    // Sources a removal committed during the count left unknown.
+    "caseLawSourceArrivals.withheld": withheld,
     "caseLawSourceArrivals.durationMs": durationMs,
   });
 };

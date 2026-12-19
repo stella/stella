@@ -124,12 +124,18 @@ import { toPlainTextMetadataObject } from "@stll/case-law-ingestion-core/plain-t
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { readPublisherHold } from "@stll/case-law-ingestion-core/publisher-page";
 import { sourceRawPartPresence } from "@stll/case-law-ingestion-core/source-raw-envelope";
-import type { ParseEcjDecisionInput } from "@stll/case-law-parsers/eu-ecj";
+import type {
+  EcjLoadedDocument,
+  KeywordJoiningDecision,
+  ParseEcjDecisionInput,
+} from "@stll/case-law-parsers/eu-ecj";
 import {
   ecjConverterVersion,
   ecjDocumentHtml,
+  ecjIsSimplifiedHtml,
   ecjKeywordSpacingNeedsVerbatim,
   ecjStatesKeywordChain,
+  loadEcjDocument,
   parseEcjDecisionHtml,
 } from "@stll/case-law-parsers/eu-ecj";
 import {
@@ -146,6 +152,7 @@ import type {
   EcjNoticeManifestation,
 } from "@stll/case-law-parsers/eu-ecj-notice";
 import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
+import { visibleHtmlText } from "@stll/case-law-parsers/shared-inlines";
 // parser-output-unchanged: [eu-ecj] the Formex archive reader keeps the same file entries in the same order.
 import { ZipArchive } from "@stll/docx-core/zip";
 import { sanitizeErrorForOutput } from "@stll/errors";
@@ -153,7 +160,11 @@ import { sanitizeErrorForOutput } from "@stll/errors";
 import { load } from "@stll/html";
 // parser-output-unchanged: error output projection only; parsed decision fields are unchanged.
 // parser-output-unchanged: imports the document AST from its package owner
-import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
+import {
+  type Block,
+  type DocumentAst,
+  hasUsableAst,
+} from "@stll/legal-ast/document-ast";
 import type { DecisionSection } from "@stll/legal-ast/document-types";
 import { sectionsFromAst } from "@stll/legal-ast/sections-from-ast";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
@@ -934,6 +945,7 @@ type FetchManifestationOptions = {
   celex: string;
   lang: EcjLanguage;
   signal: AbortSignal;
+  accept?: (typeof DOCUMENT_MEDIA_TYPES)[number];
 };
 
 /** Shortest plausible decision; below this the response is not a document. */
@@ -948,7 +960,8 @@ const MIN_DOCUMENT_LENGTH = 100;
  * rather than to its size.
  */
 const XHTML_MEDIA_TYPE = "application/xhtml+xml";
-const DOCUMENT_MEDIA_TYPES = [XHTML_MEDIA_TYPE, "text/html"] as const;
+const HTML_MEDIA_TYPE = "text/html";
+const DOCUMENT_MEDIA_TYPES = [XHTML_MEDIA_TYPE, HTML_MEDIA_TYPE] as const;
 
 /**
  * How many of a manifestation's items to try once negotiation has failed.
@@ -1188,6 +1201,7 @@ const fetchManifestation = async ({
   celex,
   lang,
   signal,
+  accept = XHTML_MEDIA_TYPE,
 }: FetchManifestationOptions): Promise<FetchManifestationResult> => {
   const contentUrl = `${CELLAR_CONTENT_BASE}/${manifestationId}`;
   const fetched = await Result.tryPromise({
@@ -1198,7 +1212,7 @@ const fetchManifestation = async ({
         // always the first: older works expose it at a later ordinal, so a
         // fixed item number 404s on documents Cellar does serve.
         addresses: [
-          { resource: manifestationId, accept: XHTML_MEDIA_TYPE },
+          { resource: manifestationId, accept },
           ...Array.from(
             { length: MAX_MANIFESTATION_ITEMS },
             (_unused, index): ManifestationAddress => ({
@@ -1292,6 +1306,10 @@ type ParsedManifestation = {
   sections: DecisionSection[] | undefined;
   fulltext: string | undefined;
   keywords: string[];
+  /** Whether the keyword chain was kept whole at a spaced hyphen-like character. */
+  keywordChainKeptWhole: boolean;
+  /** What the suspended-compound rule decided, where it had to decide. */
+  keywordJoiningDecision: KeywordJoiningDecision | null;
 };
 
 /**
@@ -1365,6 +1383,8 @@ const parseManifestation = (
         sections: ecjSections(parsed.documentAst.blocks),
         fulltext: parsed.fulltext,
         keywords: parsed.keywords,
+        keywordChainKeptWhole: parsed.keywordChainKeptWhole,
+        keywordJoiningDecision: parsed.keywordJoiningDecision,
       };
     }
   } catch (error) {
@@ -1410,6 +1430,8 @@ const parseManifestation = (
       sections: undefined,
       fulltext: undefined,
       keywords: [],
+      keywordChainKeptWhole: false,
+      keywordJoiningDecision: null,
     };
   }
 
@@ -1419,6 +1441,8 @@ const parseManifestation = (
     sections: undefined,
     fulltext: text.length > MIN_DOCUMENT_LENGTH ? text : undefined,
     keywords: [],
+    keywordChainKeptWhole: false,
+    keywordJoiningDecision: null,
   };
 };
 
@@ -1473,7 +1497,14 @@ const buildPendingVariant = async ({
     if (signal.aborted) {
       break;
     }
-    const decision = await buildLiveDecision(binding, signal, partRead);
+    const decision = await buildLiveDecision({
+      binding,
+      signal,
+      partRead,
+      variants: bindings,
+    });
+    // Not counted here: a caller can still discard it, as the crawl and a
+    // named read do with a held part's deferral. Each counts what it keeps.
     if (partRead.pending !== undefined) {
       return decision;
     }
@@ -1554,10 +1585,15 @@ export const readDecisionsByCelex = async (
   const partRead = options.partRead ?? {};
   const decisions = await fetchDecisionsByCelex({ ...options, partRead });
   const failure = partRead.pending?.failure;
-  if (options.partRead === undefined && isHeldPublisherPartDeferral(failure)) {
-    await Promise.reject(failure);
+  if (isHeldPublisherPartDeferral(failure)) {
+    // Rejected here, or discarded by the caller that reads its own part
+    // state: either way nothing of this read is kept, so nothing is counted.
+    if (options.partRead === undefined) {
+      await Promise.reject(failure);
+    }
+    return decisions;
   }
-  return decisions;
+  return decisions.map((decision) => countKeywordChain(decision));
 };
 
 type ListCelexVariantsOptions = {
@@ -1628,6 +1664,8 @@ const RAW_PART = {
   NOTICE_STATE: "notice-state",
   NOTICE_PENDING_CAUSE: "notice-pending-cause",
   DOCUMENT: "document",
+  ALTERNATE_LISTING: "alternate-listing",
+  ALTERNATE_DOCUMENT: "alternate-document",
   FORMEX: "formex",
   FORMEX_ORIGINAL_ZIP: "formex-original-zip",
   FORMEX_STATE: "formex-state",
@@ -1731,11 +1769,19 @@ type EcjDecisionFromPartsOptions = EcjDecisionIdentity & {
    */
   metadata: Record<string, unknown>;
   textFields: DecisionTextFields;
+  /** The manifestation as a check before this build loaded it, parsed without a second load. */
+  loaded?: EcjLoadedDocument | undefined;
+};
+
+type ArchivedAlternateRendition = {
+  binding: SparqlResult;
+  html: string;
 };
 
 type EcjRawPartsOptions = {
   binding: SparqlResult;
   html: string;
+  alternate?: ArchivedAlternateRendition | undefined;
   notice: string | undefined;
   formex: string | undefined;
   formexOriginalZip?: string | undefined;
@@ -1754,12 +1800,19 @@ type EcjRawPartsOptions = {
 export const ecjRawParts = ({
   binding,
   html,
+  alternate,
   notice,
   formex,
   formexOriginalZip,
 }: EcjRawPartsOptions): SourceRawParts => ({
   [RAW_PART.LISTING]: JSON.stringify(binding),
   [RAW_PART.DOCUMENT]: html,
+  ...(alternate === undefined
+    ? {}
+    : {
+        [RAW_PART.ALTERNATE_LISTING]: JSON.stringify(alternate.binding),
+        [RAW_PART.ALTERNATE_DOCUMENT]: alternate.html,
+      }),
   ...(notice === undefined ? {} : { [RAW_PART.NOTICE]: notice }),
   ...(formex === undefined ? {} : { [RAW_PART.FORMEX]: formex }),
   ...(formexOriginalZip === undefined
@@ -1982,6 +2035,68 @@ const formexObservationDetail = (parts: SourceRawParts) => {
   return OBSERVATION_DETAIL.COMPLETE;
 };
 
+type DecidedKeywordChain = {
+  celex: string;
+  language: string;
+  /** Kept whole at a spaced hyphen-like character. */
+  keptWhole: boolean;
+  /** What the suspended-compound rule decided, where it had to. */
+  joining: KeywordJoiningDecision | null;
+};
+
+/**
+ * Built decisions whose keyword chain was read on a judgement call: kept
+ * whole at a spaced hyphen-like character that may be a separator or part of
+ * a keyword, or decided by the suspended-compound rule at a joining word. A
+ * build is not yet a kept document: a manifestation can be passed over for
+ * the next one, and a refresh can be refused on identity. The count is taken
+ * where a decision leaves this adapter accepted.
+ */
+const decidedKeywordChains = new WeakMap<
+  IngestionResult,
+  DecidedKeywordChain
+>();
+
+/** Count a decided keyword chain once, for an accepted decision. */
+const countKeywordChain = <T extends IngestionResult | undefined>(
+  decision: T,
+): T => {
+  const chain =
+    decision === undefined ? undefined : decidedKeywordChains.get(decision);
+  if (
+    decision === undefined ||
+    chain === undefined ||
+    decision.plainTextOutcome.type !== "accepted"
+  ) {
+    return decision;
+  }
+  decidedKeywordChains.delete(decision);
+  const { celex, language, keptWhole, joining } = chain;
+  const fields = { adapterKey: ADAPTER_KEYS.EU_ECJ, celex, language };
+  if (keptWhole) {
+    getIngestionDiagnosticsSink().warn(
+      "case_law.ingestion.keyword_chain_kept_whole",
+      fields,
+    );
+  }
+  if (joining !== null) {
+    getIngestionDiagnosticsSink().warn(
+      "case_law.ingestion.keyword_chain_joining_word",
+      { ...fields, decided: joining },
+    );
+  }
+  return decision;
+};
+
+const countKeywordChainReparse = <T extends StoredRawReparseOutcome>(
+  outcome: T,
+): T => {
+  if (outcome.type === "parsed") {
+    countKeywordChain(outcome.result);
+  }
+  return outcome;
+};
+
 const attachPendingEcjPartOutcome = (
   decision: IngestionResult,
   parts: SourceRawParts,
@@ -2046,6 +2161,7 @@ const ecjDecisionFromParts = ({
   parts,
   metadata,
   textFields,
+  loaded,
 }: EcjDecisionFromPartsOptions): IngestionResult | undefined => {
   const html = parts[RAW_PART.DOCUMENT];
   if (html === undefined) {
@@ -2079,7 +2195,14 @@ const ecjDecisionFromParts = ({
     ...(bibliography === undefined ? [] : bibliography.caseNumber),
     ...(facts === undefined ? [] : facts.caseIdentifier),
   ]);
-  const { documentAst, sections, fulltext, keywords } = parseManifestation({
+  const {
+    documentAst,
+    sections,
+    fulltext,
+    keywords,
+    keywordChainKeptWhole,
+    keywordJoiningDecision,
+  } = parseManifestation({
     caseNumber,
     ecli,
     court: statedCourt,
@@ -2089,6 +2212,7 @@ const ecjDecisionFromParts = ({
     language,
     celex,
     html,
+    loaded,
   });
 
   if (!fulltext) {
@@ -2201,7 +2325,16 @@ const ecjDecisionFromParts = ({
     },
     EU_ECJ_METADATA_URL_SCHEMA,
   );
-  return attachPendingEcjPartOutcome(decision, parts);
+  const built = attachPendingEcjPartOutcome(decision, parts);
+  if (keywordChainKeptWhole || keywordJoiningDecision !== null) {
+    decidedKeywordChains.set(built, {
+      celex,
+      language,
+      keptWhole: keywordChainKeptWhole,
+      joining: keywordJoiningDecision,
+    });
+  }
+  return built;
 };
 
 /**
@@ -2314,11 +2447,14 @@ const reparseStoredRaw = (
   // rows included. An envelope carries the manifestation as a JSON string,
   // which preserves the non-breaking spaces that separate one keyword from the
   // next, and the verbatim type says the bytes never passed through a string.
-  if (
+  // Decided before anything is built, so such a row is refused as it is and
+  // never parsed; the one load serves the parse of a row that passes.
+  const loaded =
     stored.contentType !== SOURCE_RAW_ENVELOPE_CONTENT_TYPE &&
-    stored.contentType !== ECJ_VERBATIM_RAW_CONTENT_TYPE &&
-    ecjKeywordSpacingNeedsVerbatim(html)
-  ) {
+    stored.contentType !== ECJ_VERBATIM_RAW_CONTENT_TYPE
+      ? loadEcjDocument(html)
+      : undefined;
+  if (loaded !== undefined && ecjKeywordSpacingNeedsVerbatim(loaded)) {
     return {
       type: "rejected",
       rejection: STORED_RAW_REPARSE_REJECTION.RAW_FIDELITY_LOST,
@@ -2349,6 +2485,7 @@ const reparseStoredRaw = (
       schema: EU_ECJ_METADATA_URL_SCHEMA,
     }),
     textFields,
+    loaded,
   });
 
   return result === undefined
@@ -2405,15 +2542,17 @@ export const reparseEcjQuarantine = (
     };
   }
   const decisionType = ecjDecisionType(binding);
-  return reparseStoredRaw(
-    {
-      ...stored,
-      ecli,
-      decisionDate,
-      decisionType,
-      metadata: { celex, ecli, decisionDate, decisionType },
-    },
-    parts,
+  return countKeywordChainReparse(
+    reparseStoredRaw(
+      {
+        ...stored,
+        ecli,
+        decisionDate,
+        decisionType,
+        metadata: { celex, ecli, decisionDate, decisionType },
+      },
+      parts,
+    ),
   );
 };
 
@@ -2554,7 +2693,7 @@ export const refreshEcjStoredFormex = async ({
   }
   return {
     type: "refreshed",
-    decision: reparsed.result,
+    decision: countKeywordChain(reparsed.result),
     formexShape: fetched.formex.startsWith(FORMEX_ARCHIVE_PREFIX)
       ? "archive"
       : "xml",
@@ -3293,11 +3432,420 @@ const recordEcjPartResolution = (
     formexPartRead(formex, noticeOmitsFormex).type !== "unavailable";
 };
 
-const buildLiveDecision = async (
+type CourtHtmlMatch =
+  | { type: "none" }
+  | { type: "unique"; binding: SparqlResult }
+  | { type: "multiple" };
+
+const matchingCourtHtmlBinding = (
   binding: SparqlResult,
-  signal: AbortSignal,
-  partRead?: EcjPartRead,
-): Promise<IngestionResult | undefined> => {
+  variants: readonly SparqlResult[],
+  manifestations: readonly EcjNoticeManifestation[] | undefined,
+): CourtHtmlMatch => {
+  // Both items must belong to this exact branch notice. Competing eligible
+  // HTML renditions do not prove which one completes the simplified item.
+  if (
+    !manifestations?.some(
+      ({ uri, type }) =>
+        uri === binding.manifestation.value && type === "xhtml",
+    )
+  ) {
+    return { type: "none" };
+  }
+  const eligible = variants.filter(
+    (variant) =>
+      variant.celex.value === binding.celex.value &&
+      variant.language.value === binding.language.value &&
+      variant.ecli.value === binding.ecli.value &&
+      variant.date.value === binding.date.value &&
+      variant.type.value === binding.type.value &&
+      variant.manifestationType?.value === "html" &&
+      manifestations.some(
+        ({ uri, type }) =>
+          uri === variant.manifestation.value && type === "html",
+      ),
+  );
+  if (eligible.length === 0) {
+    return { type: "none" };
+  }
+  const [unique] = eligible;
+  return eligible.length === 1 && unique !== undefined
+    ? { type: "unique", binding: unique }
+    : { type: "multiple" };
+};
+
+type CompleteManifestationOptions = {
+  original: ManifestationDocument;
+  binding: SparqlResult;
+  variants: readonly SparqlResult[];
+  facts: EcjNoticeFacts | undefined;
+  signal: AbortSignal;
+};
+
+type CompleteManifestationResult = {
+  served: ManifestationDocument;
+  selectedBinding: SparqlResult;
+  alternate?: ArchivedAlternateRendition | undefined;
+};
+
+/**
+ * A simplified XHTML item can omit the title and closing matter of its source
+ * HTML. A named CELEX publisher refetch visits this selection; re-parsing stored
+ * bytes only reads the manifestation already kept in the envelope.
+ */
+const completeCourtManifestation = async ({
+  original,
+  binding,
+  variants,
+  facts,
+  signal,
+}: CompleteManifestationOptions): Promise<
+  Result<CompleteManifestationResult, AdapterFetchError>
+> => {
+  const keep = (
+    archivedAlternate?: ArchivedAlternateRendition,
+  ): Result<CompleteManifestationResult, AdapterFetchError> =>
+    Result.ok({
+      served: original,
+      selectedBinding: binding,
+      ...(archivedAlternate === undefined
+        ? {}
+        : { alternate: archivedAlternate }),
+    });
+  if (variants.length < 2 || !ecjIsSimplifiedHtml(original.html)) {
+    return keep();
+  }
+  const match = matchingCourtHtmlBinding(
+    binding,
+    variants,
+    facts?.manifestations,
+  );
+  if (match.type === "none") {
+    return keep();
+  }
+  const refuse = ({
+    reason,
+    celex,
+    language,
+    archivedAlternate,
+  }: {
+    reason: string;
+    celex: string;
+    language: string;
+    archivedAlternate?: ArchivedAlternateRendition;
+  }) => {
+    getIngestionDiagnosticsSink().warn(
+      "case_law.ingestion.court_html_refused",
+      {
+        adapterKey: ADAPTER_KEYS.EU_ECJ,
+        celex,
+        language,
+        reason,
+      },
+    );
+    return keep(archivedAlternate);
+  };
+  if (match.type === "multiple") {
+    const bindingLang = toEcjLanguage(binding.language.value);
+    return refuse({
+      reason: "multiple",
+      celex: binding.celex.value,
+      language:
+        bindingLang === undefined
+          ? binding.language.value
+          : ecjRowLanguage(bindingLang),
+    });
+  }
+  const alternate = match.binding;
+  const lang = toEcjLanguage(alternate.language.value);
+  const manifestationId = toCellarManifestationId(
+    alternate.manifestation.value,
+  );
+  const court = ecjStatedCourt({
+    ecli: alternate.ecli.value,
+    facts,
+    bibliography: undefined,
+    court: undefined,
+  });
+  if (
+    lang === undefined ||
+    manifestationId === undefined ||
+    court === undefined
+  ) {
+    return keep();
+  }
+  const candidate = await fetchManifestation({
+    manifestationId,
+    celex: alternate.celex.value,
+    lang,
+    accept: HTML_MEDIA_TYPE,
+    signal: AbortSignal.any([
+      signal,
+      AbortSignal.timeout(MANIFESTATION_LOOKUP_TIMEOUT),
+    ]),
+  });
+  signal.throwIfAborted();
+  if (Result.isError(candidate)) {
+    return Result.err(candidate.error);
+  }
+  const rowLanguage = ecjRowLanguage(lang);
+  // A complete text the publisher lists but this read does not take is
+  // counted, so a reader gap shows up instead of the simplified item
+  // quietly standing in for it.
+  if (candidate.value === undefined) {
+    return refuse({
+      reason: "not-served",
+      celex: alternate.celex.value,
+      language: rowLanguage,
+    });
+  }
+  const fetchedAlternate: ArchivedAlternateRendition = {
+    binding: alternate,
+    html: candidate.value.html,
+  };
+  if (ecjIsSimplifiedHtml(candidate.value.html)) {
+    return refuse({
+      reason: "simplified",
+      celex: alternate.celex.value,
+      language: rowLanguage,
+      archivedAlternate: fetchedAlternate,
+    });
+  }
+  const parseInput = {
+    caseNumber: celexToCaseNumber(alternate.celex.value),
+    ecli: alternate.ecli.value,
+    court,
+    decisionDate: alternate.date.value,
+    decisionType: ecjDecisionType(alternate),
+    sourceUrl: eurLexSourceUrl(lang, alternate.celex.value),
+    language: rowLanguage,
+    celex: alternate.celex.value,
+  };
+  const simplified = parseManifestation({ ...parseInput, html: original.html });
+  const full = parseManifestation({
+    ...parseInput,
+    html: candidate.value.html,
+  });
+  if (
+    !hasUsableAst(full.documentAst) ||
+    !hasUsableAst(simplified.documentAst)
+  ) {
+    return refuse({
+      reason: "unparsed",
+      celex: alternate.celex.value,
+      language: rowLanguage,
+      archivedAlternate: fetchedAlternate,
+    });
+  }
+  return isCompleteCourtManifestation(
+    simplified.documentAst.blocks,
+    full.documentAst.blocks,
+    navigationHeadingsOf(original.html),
+  )
+    ? Result.ok({
+        served: candidate.value,
+        selectedBinding: alternate,
+        alternate: { binding, html: original.html },
+      })
+    : refuse({
+        reason: "incomplete",
+        celex: alternate.celex.value,
+        language: rowLanguage,
+        archivedAlternate: fetchedAlternate,
+      });
+};
+
+// The two layouts can space punctuation, inline emphasis, and even split
+// words differently (e.g. `dön téshozatalra` vs `döntéshozatalra` in
+// 62004CJ0144.hu). Require the complete document to cover each published
+// paragraph in order, even where it marks a flat paragraph as a heading.
+const comparableManifestationText = (text: string): string =>
+  text.replaceAll(/\s+/gu, "");
+
+/**
+ * The oldest layout's section codes (`I1` the parties, `MO` the grounds, `CO`
+ * the costs, `VS` the recitals, `DI` the ruling), as its own navigation links
+ * name them: `<a href="#MO">Grounds of the judgment</a>`.
+ */
+const SECTION_LINK = /^#(?<code>I\d+|MO|CO|VS|DI)$/u;
+
+const HEADING_LEVEL_BY_TAG = new Map<string, number>([
+  ["h1", 1],
+  ["h2", 1],
+  ["h3", 2],
+  ["h4", 3],
+  ["h5", 3],
+  ["h6", 3],
+]);
+
+type NavigationHeading = {
+  level: number;
+  text: string;
+};
+
+/**
+ * The generated section headings a simplified item prints at its navigation
+ * anchors (`<a name="MO"></a><h2>Grounds</h2>`). Matching each anchor to its
+ * own heading exempts only the navigation label and never a later substantive
+ * heading that happens to carry the same text.
+ */
+const navigationHeadingsOf = (html: string): readonly NavigationHeading[] => {
+  const $ = load(html);
+  const labelsByCode = new Map<string, string>();
+  for (const link of $("a[href]").toArray()) {
+    const match = SECTION_LINK.exec($(link).attr("href") ?? "");
+    const code = match?.groups?.["code"];
+    if (code !== undefined) {
+      labelsByCode.set(
+        code,
+        comparableManifestationText(visibleHtmlText($(link))),
+      );
+    }
+  }
+  return $("a[name]")
+    .toArray()
+    .flatMap((anchor) => {
+      const $anchor = $(anchor);
+      const code = $anchor.attr("name");
+      const expectedText =
+        code === undefined ? undefined : labelsByCode.get(code);
+      if (expectedText === undefined) {
+        return [];
+      }
+      const firstChild = $anchor.children().first();
+      const nextSibling = $anchor.next();
+      let heading: typeof firstChild | undefined;
+      if (firstChild.is("h1,h2,h3,h4,h5,h6")) {
+        heading = firstChild;
+      } else if (nextSibling.is("h1,h2,h3,h4,h5,h6")) {
+        heading = nextSibling;
+      }
+      if (heading === undefined) {
+        return [];
+      }
+      const level = HEADING_LEVEL_BY_TAG.get(
+        heading.prop("tagName")?.toLowerCase() ?? "",
+      );
+      const headingText = comparableManifestationText(visibleHtmlText(heading));
+      return level !== undefined && headingText === expectedText
+        ? [{ level, text: headingText }]
+        : [];
+    });
+};
+
+const containsPublishedParagraphs = (
+  simplified: readonly Block[],
+  full: readonly Block[],
+  navigationHeadings: readonly NavigationHeading[],
+): boolean => {
+  const remainingNav = [...navigationHeadings];
+  // Every paragraph and every heading, except the navigation headings.
+  const expected = simplified.flatMap((block) => {
+    const text = comparableManifestationText(block.plainText);
+    if (block.type === "paragraph") {
+      return [text];
+    }
+    if (block.type === "heading") {
+      const navIndex = remainingNav.findIndex(
+        (nav) => nav.level === block.level && nav.text === text,
+      );
+      if (navIndex !== -1) {
+        remainingNav.splice(navIndex, 1);
+        return [];
+      }
+      return [text];
+    }
+    return [];
+  });
+  let index = 0;
+  for (const block of full) {
+    if (comparableManifestationText(block.plainText) === expected.at(index)) {
+      index += 1;
+    }
+  }
+  return index === expected.length;
+};
+
+const isCompleteCourtManifestation = (
+  simplified: readonly Block[],
+  full: readonly Block[],
+  navigationHeadings: readonly NavigationHeading[],
+): boolean => {
+  const holdings = (blocks: readonly Block[]) =>
+    blocks.flatMap((block) =>
+      block.type === "paragraph" && block.role === "holding"
+        ? [comparableManifestationText(block.plainText)]
+        : [],
+    );
+  const numbered = (blocks: readonly Block[]) =>
+    blocks.flatMap((block) =>
+      block.type === "paragraph" && block.number !== undefined
+        ? [
+            {
+              number: block.number,
+              text: comparableManifestationText(block.plainText),
+            },
+          ]
+        : [],
+    );
+  const existingHoldings = holdings(simplified);
+  const replacements = holdings(full);
+  const oldNumbered = numbered(simplified);
+  const newNumbered = numbered(full);
+  return (
+    existingHoldings.length > 0 &&
+    existingHoldings.length === replacements.length &&
+    existingHoldings.every(
+      (holding, index) => holding === replacements.at(index),
+    ) &&
+    oldNumbered.length > 0 &&
+    oldNumbered.length === newNumbered.length &&
+    oldNumbered.every(
+      ({ number, text }, index) =>
+        number === newNumbered.at(index)?.number &&
+        text === newNumbered.at(index)?.text,
+    ) &&
+    containsPublishedParagraphs(simplified, full, navigationHeadings) &&
+    !simplified.some(
+      (block) => block.type === "heading" && block.role === "decision-title",
+    ) &&
+    full.some(
+      (block) => block.type === "heading" && block.role === "decision-title",
+    ) &&
+    full.some(
+      (block) => block.type === "paragraph" && block.role === "signature",
+    )
+  );
+};
+
+const capturedNoticeStateParts = (
+  noticeRead: EcjNoticeRead | undefined,
+  noticeFault: ReturnType<typeof pendingEcjPartOutcome> | undefined,
+): SourceRawParts => {
+  if (noticeRead === undefined) {
+    return {
+      [RAW_PART.NOTICE_STATE]: "notice:pending",
+      [RAW_PART.NOTICE_PENDING_CAUSE]: JSON.stringify(noticeFault),
+    };
+  }
+  return noticeRead.type === "refused"
+    ? { [RAW_PART.NOTICE_STATE]: `notice:refused:${noticeRead.status}` }
+    : {};
+};
+
+type BuildLiveDecisionOptions = {
+  binding: SparqlResult;
+  signal: AbortSignal;
+  partRead?: EcjPartRead;
+  variants?: readonly SparqlResult[];
+};
+
+const buildLiveDecision = async ({
+  binding,
+  signal,
+  partRead,
+  variants = [],
+}: BuildLiveDecisionOptions): Promise<IngestionResult | undefined> => {
   const celex = binding.celex.value;
   const ecli = binding.ecli.value;
   const date = binding.date.value;
@@ -3360,10 +3908,19 @@ const buildLiveDecision = async (
       const noticeRead = noticeResult.isOk() ? noticeResult.value : undefined;
       const notice =
         noticeRead?.type === "present" ? noticeRead.xml : undefined;
-      const manifestations =
-        notice === undefined
-          ? undefined
-          : parseEcjNotice(notice).manifestations;
+      const facts = notice === undefined ? undefined : parseEcjNotice(notice);
+      const manifestations = facts?.manifestations;
+      const selection = await completeCourtManifestation({
+        original: served,
+        binding,
+        variants,
+        facts,
+        signal,
+      });
+      if (selection.isErr()) {
+        return Result.err(selection.error);
+      }
+      const selected = selection.value;
       const formexRead =
         manifestations === undefined
           ? undefined
@@ -3403,7 +3960,7 @@ const buildLiveDecision = async (
         manifestations,
       );
       return Result.ok({
-        served,
+        ...selected,
         noticeRead,
         noticeFault: noticeResult.isErr()
           ? pendingEcjPartOutcome(noticeResult.error)
@@ -3437,25 +3994,22 @@ const buildLiveDecision = async (
   if (fetched.value === undefined) {
     return undefined;
   }
-  const { served, noticeRead, notice, noticeFault, formexResult } =
-    fetched.value;
+  const {
+    served,
+    selectedBinding,
+    alternate,
+    noticeRead,
+    notice,
+    noticeFault,
+    formexResult,
+  } = fetched.value;
   const formex =
     formexResult?.type === "fetched" ? formexResult.formex : undefined;
-  const noticePart = ((): SourceRawParts => {
-    if (noticeRead === undefined) {
-      return {
-        [RAW_PART.NOTICE_STATE]: "notice:pending",
-        [RAW_PART.NOTICE_PENDING_CAUSE]: JSON.stringify(noticeFault),
-      };
-    }
-    return noticeRead.type === "refused"
-      ? { [RAW_PART.NOTICE_STATE]: `notice:refused:${noticeRead.status}` }
-      : {};
-  })();
   const parts = {
     ...ecjRawParts({
-      binding,
+      binding: selectedBinding,
       html: served.html,
+      alternate,
       notice,
       formex,
       formexOriginalZip:
@@ -3466,7 +4020,7 @@ const buildLiveDecision = async (
     ...(formexResult?.type === "pending"
       ? { [RAW_PART.FORMEX_PENDING_CAUSE]: JSON.stringify(formexResult.cause) }
       : {}),
-    ...noticePart,
+    ...capturedNoticeStateParts(noticeRead, noticeFault),
     ...(formexResult !== undefined && formexResult.type !== "fetched"
       ? {
           [RAW_PART.FORMEX_STATE]:
@@ -3499,7 +4053,7 @@ export const buildDecision = async (
   binding: SparqlResult,
   signal: AbortSignal,
 ): Promise<IngestionResult | undefined> =>
-  await buildLiveDecision(binding, signal);
+  countKeywordChain(await buildLiveDecision({ binding, signal }));
 
 // -- Date helpers --
 
@@ -3768,7 +4322,7 @@ const buildEcjVariant = async (
     partRead.pending === undefined ? {} : { pendingPart: partRead.pending };
   return decision === undefined
     ? { type: "detail-unavailable", ...pending }
-    : { type: "built", decision, ...pending };
+    : { type: "built", decision: countKeywordChain(decision), ...pending };
 };
 
 // ── Source-field inventory ───────────────────────────────
@@ -4736,7 +5290,7 @@ const crawlEcjVariants = async ({
     extraUnread: PageUnreadListedItem[] = [],
   ): Extract<EcjCrawledVariants, { type: "settled" }> => ({
     type: "settled",
-    decisions,
+    decisions: decisions.map((decision) => countKeywordChain(decision)),
     unreadItems: [...collectedUnread, ...extraUnread],
     deferredParts,
     ...(resolvedPartHold === undefined ? {} : { resolvedPartHold }),
@@ -5158,7 +5712,8 @@ export const euEcjAdapter = defineSourceAdapter({
   pageTimeoutMs: ECJ_PAGE_TIMEOUT,
   // One stored payload is one language variant of one decision, so a stored
   // manifestation maps back to exactly the row it was stored for.
-  reparseStoredRaw,
+  reparseStoredRaw: (stored) =>
+    countKeywordChainReparse(reparseStoredRaw(stored)),
 
   /**
    * The publisher lists a date range independently of the crawl cursor, so
