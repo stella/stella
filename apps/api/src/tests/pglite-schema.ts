@@ -2328,7 +2328,7 @@ export const installPgliteLegalHoldDeleteBackstop = async (
 /** The migrations that define the hold checks' owner-run reads, in order. */
 const LEGAL_HOLD_READ_MIGRATIONS = [
   "20261218191721_chat_subagent_runs",
-  "20261218201500_matter_derived_record_holds",
+  "20261219073719_matter_derived_record_holds",
 ] as const;
 
 /** The statements that define the hold checks' owner-run reads, in order. */
