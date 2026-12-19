@@ -1,0 +1,6 @@
+{
+  "id": "workflow-evidence",
+  "type": "changed-lines",
+  "expiresAt": "2026-12-25T00:00:00.000Z",
+  "check": ["bun", "scripts/workflow-evidence.ts"]
+}

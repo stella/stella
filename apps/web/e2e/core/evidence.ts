@@ -6,58 +6,81 @@ import type {
   TestInfo,
 } from "@playwright/test";
 import { panic, Result } from "better-result";
+import * as v from "valibot";
 
 // Only the product's browser traffic can supply writes. Only direct test
 // reads can supply readback, so a query the UI was already making never counts.
+// Named captures bind the first successful write to its resource across
+// reloads and peer tabs. Setup reads never choose a target for the test.
 const writes = [
-  ["create-list", /^PUT \/v1\/lists\/[^/]+$/u],
-  ["propose", /^PUT \/v1\/docx-suggestions\/[^/]+\/entity\/[^/]+$/u],
+  ["create-list", /^PUT \/v1\/lists\/(?<workspaceId>[^/]+)$/u],
+  [
+    "propose",
+    /^PUT \/v1\/docx-suggestions\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)$/u,
+  ],
   [
     "resolve-proposal",
-    /^PATCH \/v1\/docx-suggestions\/[^/]+\/entity\/[^/]+\/suggestion\/[^/]+\/resolve$/u,
+    /^PATCH \/v1\/docx-suggestions\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/suggestion\/[^/]+\/resolve$/u,
   ],
   ["checkpoint", /^POST \/v1\/desktop-edit-sessions\/[^/]+\/checkpoint$/u],
   ["finalize", /^POST \/v1\/desktop-edit-sessions\/[^/]+\/finalize$/u],
   ["send", /^POST \/v1\/chat$/u],
-  ["rename-chat", /^PATCH \/v1\/chat\/threads\/[^/]+\/title$/u],
-  ["upload", /^POST \/v1\/uploads\/[^/]+\/[^/]+\/finalize$/u],
+  ["rename-chat", /^PATCH \/v1\/chat\/threads\/(?<threadId>[^/]+)\/title$/u],
+  ["upload", /^POST \/v1\/uploads\/(?<workspaceId>[^/]+)\/[^/]+\/finalize$/u],
   [
     "restore",
-    /^POST \/v1\/entities\/[^/]+\/entity\/[^/]+\/versions\/[^/]+\/restore$/u,
+    /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/versions\/[^/]+\/restore$/u,
   ],
-  ["rename-file", /^PATCH \/v1\/entities\/[^/]+\/rename$/u],
-  ["update-matter", /^POST \/v1\/workspaces\/[^/]+$/u],
-  ["save-template", /^POST \/v1\/templates\/[^/]+\/document$/u],
-  ["create-task", /^PUT \/v1\/tasks\/[^/]+$/u],
-  ["update-task", /^PATCH \/v1\/tasks\/[^/]+$/u],
+  ["rename-file", /^PATCH \/v1\/entities\/(?<workspaceId>[^/]+)\/rename$/u],
+  ["update-matter", /^POST \/v1\/workspaces\/(?<workspaceId>[^/]+)$/u],
+  ["save-template", /^POST \/v1\/templates\/(?<templateId>[^/]+)\/document$/u],
+  ["create-task", /^PUT \/v1\/tasks\/(?<workspaceId>[^/]+)$/u],
+  ["update-task", /^PATCH \/v1\/tasks\/(?<workspaceId>[^/]+)$/u],
   ["activate", /^POST \/api\/auth\/organization\/set-active$/u],
   ["accept", /^POST \/v1\/me\/professional-use$/u],
 ] as const;
 
 const reads = [
   ["tasks", /^GET \/v1\/tasks$/u],
-  ["lists", /^GET \/v1\/lists\/[^/]+$/u],
-  ["list-items", /^GET \/v1\/lists\/[^/]+\/[^/]+\/items$/u],
-  ["template", /^GET \/v1\/templates\/[^/]+$/u],
-  ["versions", /^GET \/v1\/entities\/[^/]+\/entity\/[^/]+\/versions$/u],
-  ["entity", /^GET \/v1\/entities\/[^/]+\/entity\/[^/]+$/u],
-  ["tree", /^POST \/v1\/entities\/[^/]+\/filesystem-tree$/u],
-  ["matter", /^GET \/v1\/workspaces\/[^/]+$/u],
-  ["title", /^GET \/v1\/chat\/threads\/[^/]+\/title$/u],
+  ["lists", /^GET \/v1\/lists\/(?<workspaceId>[^/]+)$/u],
+  ["list-items", /^GET \/v1\/lists\/(?<workspaceId>[^/]+)\/[^/]+\/items$/u],
+  ["template", /^GET \/v1\/templates\/(?<templateId>[^/]+)$/u],
+  [
+    "versions",
+    /^GET \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/versions$/u,
+  ],
+  [
+    "entity",
+    /^GET \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)$/u,
+  ],
+  ["tree", /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/filesystem-tree$/u],
+  ["matter", /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)$/u],
+  ["title", /^GET \/v1\/chat\/threads\/(?<threadId>[^/]+)\/title$/u],
   ["messages", /^GET \/v1\/chat\/threads\/[^/]+\/messages$/u],
-  ["task", /^GET \/v1\/tasks\/[^/]+\/[^/]+$/u],
+  ["task", /^GET \/v1\/tasks\/(?<workspaceId>[^/]+)\/(?<taskId>[^/]+)$/u],
   ["acceptance", /^GET \/v1\/me\/professional-use$/u],
 ] as const;
 
-export type WorkflowEvidence =
+type BrowserWriteKind = (typeof writes)[number][0];
+type IndependentRead =
   | (typeof reads)[number][0]
-  | (typeof writes)[number][0]
   | "pending-suggestions"
   | "rejected-suggestions"
   | "session"
-  | "download"
-  | "navigation"
-  | "matter-list";
+  | "download";
+type PageEvent = "navigation" | "matter-list";
+type WorkflowEvidence = BrowserWriteKind | IndependentRead | PageEvent;
+
+// Every registered sequence must end in an independent read after the last
+// browser write, optionally followed by a page transition.
+export type WorkflowSequence =
+  | readonly [BrowserWriteKind, ...WorkflowEvidence[], IndependentRead]
+  | readonly [
+      BrowserWriteKind,
+      ...WorkflowEvidence[],
+      IndependentRead,
+      PageEvent,
+    ];
 
 export const EVIDENCE_ANNOTATION = "core-evidence";
 export const OVERLAPPING_READ_ANNOTATION = "core-overlapping-read";
@@ -66,20 +89,35 @@ export const MOCK_ANNOTATION = "core-mocked-response";
 // A Playwright worker runs one test at a time. A test may have several
 // independently authenticated API contexts, including one created inside
 // the test. The auto fixture owns this subscription until teardown.
-let current:
-  { annotations: TestInfo["annotations"]; boundary: number } | undefined;
+type EvidenceOwner = {
+  annotations: TestInfo["annotations"];
+  boundary: number;
+  targets: Map<string, string>;
+};
+
+let current: EvidenceOwner | undefined;
+
+// Only evidence kinds leave the worker. Never annotate URLs or payloads.
+const matchesTarget = (
+  owner: EvidenceOwner,
+  fields: Record<string, string> = {},
+) =>
+  Object.entries(fields).every(
+    ([key, value]) =>
+      !owner.targets.has(key) || owner.targets.get(key) === value,
+  );
 
 // A request already in flight can return an earlier snapshot after a write
 // or navigation. Only reads wholly inside one observation interval count.
 const withinReadBoundary = async <T>(
   send: () => Promise<T>,
-  classify: (value: T) => WorkflowEvidence | undefined,
+  classify: (value: T, owner: EvidenceOwner) => WorkflowEvidence | undefined,
 ) => {
   const owner = current;
   const boundary = owner?.boundary;
   const value = await send();
   if (owner && current === owner) {
-    const kind = classify(value);
+    const kind = classify(value, owner);
     if (kind !== undefined) {
       owner.annotations.push({
         type:
@@ -100,6 +138,7 @@ const record = (kind: WorkflowEvidence) => {
 const classifyRead = (
   method: "GET" | "POST",
   response: Pick<APIResponse, "url" | "ok">,
+  owner: EvidenceOwner,
 ) => {
   if (!response.ok()) {
     return undefined;
@@ -113,9 +152,14 @@ const classifyRead = (
   ) {
     return "session";
   }
+  const suggestions =
+    /^\/v1\/docx-suggestions\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)$/u.exec(
+      path,
+    );
   if (
     method === "GET" &&
-    /^\/v1\/docx-suggestions\/[^/]+\/entity\/[^/]+$/u.test(path)
+    suggestions &&
+    matchesTarget(owner, suggestions.groups)
   ) {
     const status = url.searchParams.get("status");
     if (status === "pending") {
@@ -124,7 +168,8 @@ const classifyRead = (
     return status === "rejected" ? "rejected-suggestions" : undefined;
   }
   for (const [kind, pattern] of reads) {
-    if (pattern.test(`${method} ${path}`)) {
+    const match = pattern.exec(`${method} ${path}`);
+    if (match && matchesTarget(owner, match.groups)) {
       return kind;
     }
   }
@@ -136,8 +181,8 @@ export const observeRead = async <T>(
   send: () => Promise<{ response: Pick<APIResponse, "ok" | "url">; value: T }>,
 ) =>
   (
-    await withinReadBoundary(send, ({ response }) =>
-      classifyRead(method, response),
+    await withinReadBoundary(send, ({ response }, owner) =>
+      classifyRead(method, response, owner),
     )
   ).value;
 
@@ -176,20 +221,55 @@ export const observeFulfillment = (request: RequestIdentity | undefined) => {
   current.annotations.push({ type: MOCK_ANNOTATION });
 };
 
+// These PATCH routes name only the matter in the URL. Project just the
+// identifier, so no task text or filenames are retained by the observer.
+const patchTargets = {
+  "update-task": v.object({ taskId: v.pipe(v.string(), v.nonEmpty()) }),
+  "rename-file": v.object({ entityId: v.pipe(v.string(), v.nonEmpty()) }),
+} as const;
+
+type BrowserWrite = RequestIdentity & Partial<Pick<Request, "postDataJSON">>;
+
+const writeTarget = (
+  kind: BrowserWriteKind,
+  request: BrowserWrite,
+  match: RegExpExecArray,
+) => {
+  if (kind !== "update-task" && kind !== "rename-file") {
+    return { ...match.groups };
+  }
+  const parsed = Result.try((): unknown => request.postDataJSON?.());
+  if (Result.isError(parsed)) {
+    return undefined;
+  }
+  const target = v.safeParse(patchTargets[kind], parsed.value);
+  return target.success ? { ...match.groups, ...target.output } : undefined;
+};
+
 const observeBrowserResponse = (response: {
   ok: () => boolean;
-  request: () => RequestIdentity;
+  request: () => BrowserWrite;
 }) => {
   if (!current || !response.ok()) {
     return undefined;
   }
-  const key = signature(response.request());
+  const request = response.request();
+  const key = signature(request);
   for (const [kind, pattern] of writes) {
-    if (pattern.test(key)) {
-      current.boundary += 1;
-      record(kind);
-      return kind;
+    const match = pattern.exec(key);
+    if (!match) {
+      continue;
     }
+    // Even an unrelated write invalidates in-flight reads and needs a peer.
+    current.boundary += 1;
+    const target = writeTarget(kind, request, match);
+    if (target && matchesTarget(current, target)) {
+      for (const [name, id] of Object.entries(target)) {
+        current.targets.set(name, id);
+      }
+      record(kind);
+    }
+    return kind;
   }
   return undefined;
 };
@@ -208,13 +288,17 @@ export const startWorkflow = (info: Pick<TestInfo, "tags" | "annotations">) => {
   if (current) {
     return panic("Overlapping core workflow observers");
   }
-  const owner = { annotations: info.annotations, boundary: 0 };
+  const owner = {
+    annotations: info.annotations,
+    boundary: 0,
+    targets: new Map<string, string>(),
+  };
   current = owner;
   const checks: Promise<boolean>[] = [];
   return {
     response: (
       response: Pick<Response, "ok" | "serverAddr"> & {
-        request: () => RequestIdentity;
+        request: () => BrowserWrite;
       },
     ) => {
       if (current === owner && observeBrowserResponse(response)) {

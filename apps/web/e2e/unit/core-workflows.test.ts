@@ -81,6 +81,127 @@ test("each workflow needs its own ordered evidence, even when the browser passes
   }
 });
 
+test.each([
+  {
+    tag: CORE_WORKFLOW.chat,
+    method: "PATCH",
+    write: "/chat/threads/one/title",
+    read: "/chat/threads/one/title",
+    unrelated: ["/chat/threads/two/title"],
+    body: {},
+  },
+  {
+    tag: CORE_WORKFLOW.template,
+    method: "POST",
+    write: "/templates/one/document",
+    read: "/templates/one",
+    unrelated: ["/templates/two"],
+    body: {},
+  },
+  {
+    tag: CORE_WORKFLOW.rename,
+    method: "PATCH",
+    write: "/entities/m/rename",
+    read: "/entities/m/entity/one",
+    unrelated: ["/entities/other/entity/one", "/entities/m/entity/two"],
+    body: { entityId: "one" },
+  },
+  {
+    tag: CORE_WORKFLOW.taskName,
+    method: "PATCH",
+    write: "/tasks/m",
+    read: "/tasks/m/one",
+    unrelated: ["/tasks/other/one", "/tasks/m/two"],
+    body: { taskId: "one" },
+  },
+])(
+  "a different target cannot satisfy the readback for %o",
+  async ({ tag, method, write, read, unrelated, body }) => {
+    const annotations: TestInfo["annotations"] = [];
+    const workflow =
+      startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
+    const ok = () => true;
+    const navigate = () =>
+      workflow.navigation({ ok, url: () => "http://localhost/app" });
+    const check = () =>
+      workflowFailures(
+        passing.map((run) =>
+          run.tags.includes(tag)
+            ? { ...run, results: [{ status: "passed", annotations }] }
+            : run,
+        ),
+      );
+    const verify = async (path: string) => {
+      await observeRead("GET", async () => ({
+        response: { ok, url: () => `http://localhost/v1${path}/?cache=off` },
+        value: undefined,
+      }));
+      if (tag === CORE_WORKFLOW.template || tag === CORE_WORKFLOW.taskName) {
+        navigate();
+      }
+    };
+    try {
+      // A setup read cannot select which resource subsequent writes belong to.
+      await verify(unrelated.at(0) ?? panic("Missing unrelated path"));
+      workflow.response({
+        ok,
+        request: () => ({
+          method: () => method,
+          url: () => `http://localhost/v1${write}`,
+          postDataJSON: () => body,
+        }),
+        serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+      });
+      if (tag === CORE_WORKFLOW.rename) {
+        navigate();
+      }
+      for (const path of unrelated) {
+        await verify(path);
+        expect(check()).toHaveLength(1);
+      }
+      await verify(read);
+    } finally {
+      await workflow.stop();
+    }
+    expect(check()).toEqual([]);
+  },
+);
+
+test("a second matter's write cannot finish the first matter's visibility round trip", async () => {
+  const annotations: TestInfo["annotations"] = [];
+  const tag = CORE_WORKFLOW.visibility;
+  const workflow =
+    startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
+  const ok = () => true;
+  const change = async (id: string) => {
+    const url = () => `http://localhost/v1/workspaces/${id}`;
+    workflow.response({
+      ok,
+      request: () => ({ method: () => "POST", url }),
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+    await observeRead("GET", async () => ({
+      response: { ok, url },
+      value: undefined,
+    }));
+  };
+  try {
+    await change("one");
+    await change("two");
+    expect(annotations.map(({ description }) => description)).toEqual([
+      "update-matter",
+      "matter",
+    ]);
+    await change("one");
+    workflow.navigation({ ok, url: () => "http://localhost/app" });
+  } finally {
+    await workflow.stop();
+  }
+  expect(annotations.map(({ description }) => description)).toEqual(
+    REQUIRED_EVIDENCE[tag],
+  );
+});
+
 test("only real post-write reads and completed downloads count", async () => {
   const annotations: TestInfo["annotations"] = [];
   const workflow =
@@ -176,6 +297,29 @@ test("only real post-write reads and completed downloads count", async () => {
   expect(annotations).toHaveLength(count);
 });
 
+test("a successful PATCH without its target ID cannot prove a task rename", async () => {
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [CORE_WORKFLOW.taskName], annotations }) ??
+    panic("Missing observer");
+  try {
+    for (const body of [null, { taskId: "" }, { entityId: "other" }]) {
+      workflow.response({
+        ok: () => true,
+        request: () => ({
+          method: () => "PATCH",
+          url: () => "http://localhost/v1/tasks/m",
+          postDataJSON: () => body,
+        }),
+        serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+      });
+    }
+  } finally {
+    await workflow.stop();
+  }
+  expect(annotations).toEqual([]);
+});
+
 test("a synthetic browser write cannot count even when the helper is bypassed", async () => {
   const annotations: TestInfo["annotations"] = [];
   const workflow =
@@ -216,6 +360,13 @@ test("an upload reservation alone cannot prove that the file was saved", async (
     post("presign");
     expect(annotations).toEqual([]);
     post("file-id/finalize");
+    await observeRead("POST", async () => ({
+      response: {
+        ok: () => true,
+        url: () => "http://localhost/v1/entities/other/filesystem-tree",
+      },
+      value: undefined,
+    }));
   } finally {
     await workflow.stop();
   }
@@ -237,12 +388,12 @@ test("review evidence distinguishes pending from rejected records and requires s
       serverAddr: async () =>
         await Promise.resolve({ ipAddress: "127.0.0.1", port: 3001 }),
     });
-  const read = async (status: string) =>
+  const read = async (status: string, target = path) =>
     await observeRead("GET", async () => ({
       value: undefined,
       response: {
         ok: () => true,
-        url: () => `${path}?status=${status}`,
+        url: () => `${target}?status=${status}`,
       },
     }));
   try {
@@ -251,6 +402,13 @@ test("review evidence distinguishes pending from rejected records and requires s
     await read("accepted");
     expect(annotations).toEqual([]);
     send("PUT", path, true);
+    for (const other of [path.replace("/m/", "/other/"), `${path}-other`]) {
+      await read("pending", other);
+      send("PATCH", `${other}/suggestion/s/resolve`, true);
+    }
+    expect(annotations.map(({ description }) => description)).toEqual([
+      "propose",
+    ]);
     await read("pending");
     send("PATCH", `${path}/suggestion/s/resolve`, true);
     await read("rejected");
