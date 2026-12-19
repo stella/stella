@@ -1,3 +1,5 @@
+import { Result } from "better-result";
+
 import type { createDetached } from "@stll/errors";
 
 import type { PageViewport, PDFPageProxy } from "./viewer-loader";
@@ -151,12 +153,9 @@ export const mountText = ({
       }
     };
     const refineWhileOpen = async () => {
-      try {
-        await refine();
-      } catch (error) {
-        if (!page.destroyed) {
-          throw error;
-        }
+      const result = await Result.tryPromise(refine);
+      if (result.isErr() && !page.destroyed) {
+        return await Promise.reject(result.error.cause);
       }
     };
     detached(refineWhileOpen(), "pdf-viewer.caret");

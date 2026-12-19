@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 
 import { sha256Hex } from "@stll/sha256/browser";
 
@@ -199,12 +199,12 @@ export const createReader = () => {
       };
     };
     const openOrClose = async () => {
-      try {
-        return await open();
-      } catch (error) {
+      const result = await Result.tryPromise(open);
+      if (result.isErr()) {
         close(aborted());
-        throw error;
+        return await Promise.reject(result.error.cause);
       }
+      return result.value;
     };
     return { promise: openOrClose(), destroy };
   };
