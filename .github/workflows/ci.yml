@@ -418,7 +418,7 @@ jobs:
       # merge group validates the queued tree, so it needs no patch identity.
       - name: Checkout patch-id inputs
         if: (github.event_name == 'pull_request' && github.event.action != 'enqueued') || github.event_name == 'merge_group'
-        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/partial-clone-checkout@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
           fetch-depth: 0
@@ -938,7 +938,7 @@ jobs:
         # blobs a step reads at a comparison commit (a `git show
         # <base>:<file>`, say). Jobs that never look past HEAD keep the
         # default shallow checkout.
-        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/partial-clone-checkout@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -1741,7 +1741,7 @@ jobs:
       input_hash: ${{ steps.generate.outputs.input_hash || steps.cached.outputs.input_hash }}
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: stella/.github/actions/partial-clone-checkout@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           persist-credentials: false
           submodules: recursive
@@ -1841,7 +1841,7 @@ jobs:
       &quick-checks-steps # parser-version-guard reads Git history, so the checkout is full.
       - name: Checkout
         id: checkout
-        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/partial-clone-checkout@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -1922,7 +1922,7 @@ jobs:
         env:
           CI_CHECK_KIND: CONTEXTUAL
           CI_CHECK_CONTEXT: "Reads classification tooling at the workflow revision."
-        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/partial-clone-checkout@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           ref: ${{ github.workflow_sha }}
           path: .workflow-tooling
@@ -2079,7 +2079,7 @@ jobs:
       # Pull helpers follow the workflow revision; Dockerfiles follow the tested source.
       - name: Checkout workflow tooling
         if: needs.ci-plan.outputs.agent_sandbox_docker_required == 'true'
-        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/partial-clone-checkout@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           ref: ${{ github.workflow_sha }}
           path: .workflow-tooling
@@ -2264,13 +2264,13 @@ jobs:
     timeout-minutes: 105
     permissions:
       contents: read
-      actions: write
+      actions: read
     env:
       CI_GENERATED_SOURCES_MANIFEST: ${{ github.workspace }}/.cache/ci-generated-sources/manifest.json
     steps:
       - name: Checkout
         id: checkout
-        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/partial-clone-checkout@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -2580,7 +2580,24 @@ jobs:
           bun test scripts/typecheck-baseline.test.ts scripts/pre-push-policy.test.ts
           bun scripts/typecheck-baseline.ts --check-delta "$RUNNER_TEMP/typecheck-base.json"
 
-      - *merge_group_cancel
+  # Ends a failed merge group from a job that checks nothing out. It starts
+  # once every leg of the job it follows has ended.
+  ci-checks-generated-cancel:
+    needs: ci-checks-generated
+    if: failure() && github.event_name == 'merge_group'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    permissions:
+      actions: write
+    steps:
+      - &merge_group_cancel_after_job
+        name: Cancel merge group after failure in this job
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        env:
+          JOB_STATUS: ${{ job.status }}
+        with:
+          retries: 0
+          script: *merge_group_cancel_script
 
   ci-checks-policy:
     needs: [ci-plan, generated-sources, pr-heavy-gate]
@@ -2617,7 +2634,7 @@ jobs:
           CI_CHECK_KIND: CONTEXTUAL
           CI_CHECK_CONTEXT: "Operational checkout, installation, preparation, reporting or cancellation; depends on runner state or workflow execution."
         id: checkout
-        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/partial-clone-checkout@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -2922,7 +2939,7 @@ jobs:
           CI_CHECK_CONTEXT: "Uses event target or Git base/merge-base rather than only the current input tree."
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (github.event_name == 'pull_request') && steps.policy.outcome == 'success' }}
         # The repository owner publishes this versioned shared contract.
-        uses: stella/.github/.github/actions/changeset-policy@6addb5b2b11b202554eee18beedcc84fadd09fee # v1.8.0
+        uses: stella/.github/.github/actions/changeset-policy@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b # v1.8.0
         with:
           release-paths: ${{ steps.policy.outputs.release_paths }}
           generated-paths: ${{ steps.policy.outputs.generated_paths }}
@@ -3136,8 +3153,9 @@ jobs:
     # Three API shards each run a third of the suite. Derived from the merged
     # shard pair measurements (p95 18.6, p99 27.4, worst 30.9 min) scaled by
     # 2/3, one shard is about p95 12.4, p99 18.3, worst 20.6 min; 25 min keeps
-    # about 20% headroom over that worst case rather than sitting at it.
-    timeout-minutes: 25
+    # about 20% headroom over that worst case rather than sitting at it, and
+    # 6 more hold one checkout retry.
+    timeout-minutes: 31
     permissions:
       contents: read
       actions: write
@@ -3151,12 +3169,22 @@ jobs:
     steps:
       - name: Checkout
         id: checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: stella/.github/actions/partial-clone-checkout@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           fetch-depth: 0
           persist-credentials: false
           submodules: true
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
+
+      # A dispatched run can check out a commit older than the script; any other
+      # run without it fails here.
+      - name: Fetch comparison blobs
+        if: github.event_name != 'workflow_dispatch' || hashFiles('scripts/prefetch-comparison-objects.sh') != ''
+        timeout-minutes: 5
+        env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
+          CI_COMPARISON_BASE: ${{ needs.ci-plan.outputs.target_base_sha }}
+        run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
 
       - name: Download planned API test durations
         if: startsWith(matrix.shard, 'api-') && needs.ci-plan.outputs.api_test_durations_hash != 'missing'
@@ -3548,12 +3576,11 @@ jobs:
     permissions:
       contents: read
       packages: read
-      actions: write
     steps:
       - &full_checkout_input_sha
         id: checkout
         name: Checkout
-        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/partial-clone-checkout@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -3805,7 +3832,15 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-      - *merge_group_cancel
+  ci-browser-cancel:
+    needs: ci-browser
+    if: failure() && github.event_name == 'merge_group'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    permissions:
+      actions: write
+    steps:
+      - *merge_group_cancel_after_job
 
   code-quality-api:
     needs: [ci-plan, generated-sources, pr-heavy-gate]
@@ -3830,16 +3865,16 @@ jobs:
       matrix:
         shard: [lib, handlers, rest]
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 32
     permissions:
       contents: read
-      actions: write
+      actions: read
     env:
       API_LINT_SHARD: ${{ matrix.shard }}
       CI_GENERATED_SOURCES_MANIFEST: ${{ github.workspace }}/.cache/ci-generated-sources/manifest.json
     steps:
       - name: Checkout
-        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/partial-clone-checkout@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -3934,21 +3969,19 @@ jobs:
             bun run check:result-consumption -- --base "origin/$BASE_REF" --leg api
           fi
 
-      - *merge_group_cancel
-
   code-quality-api-cancel:
     needs: code-quality-api
-    if: failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    if: failure() && (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 1
     permissions:
       actions: write
     steps:
-      - name: Cancel pull request run after code quality failure
+      - name: Cancel the run after code quality failure
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           retries: 0
-          script: &pr_code_quality_cancel |
+          script: &code_quality_cancel |
             let diagnostic;
             let failureSummary = "failed-step lookup unavailable";
             let evidenceTimer;
@@ -3985,9 +4018,9 @@ jobs:
                 return;
               }
               failureSummary = failures.length ? failures.join("; ") : "failed steps not yet available from the jobs API";
-              diagnostic = `${context.job}: cancelling the pull request run after a code quality failure; failed steps: ${failures.length ? failures.join("; ") : "not yet available from the jobs API"}`;
+              diagnostic = `${context.job}: cancelling the run after a code quality failure; failed steps: ${failures.length ? failures.join("; ") : "not yet available from the jobs API"}`;
             } catch {
-              diagnostic = `${context.job}: cancelling the pull request run after a code quality failure; failed-step lookup unavailable`;
+              diagnostic = `${context.job}: cancelling the run after a code quality failure; failed-step lookup unavailable`;
             } finally {
               clearTimeout(evidenceTimer);
             }
@@ -4043,12 +4076,12 @@ jobs:
         partition: [1, 2]
     permissions:
       contents: read
-      actions: write
+      actions: read
     env:
       CI_GENERATED_SOURCES_MANIFEST: ${{ github.workspace }}/.cache/ci-generated-sources/manifest.json
     steps:
       - name: Checkout
-        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/partial-clone-checkout@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -4125,21 +4158,19 @@ jobs:
           CI_CHECK_POOL_NEEDS_JSON
           CI_CHECK_POOL_NEEDS_FILE="$needs_file" exec bun scripts/ci-check-pool.ts run code-quality-web-rest
 
-      - *merge_group_cancel
-
   code-quality-web-rest-cancel:
     needs: code-quality-web-rest
-    if: failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    if: failure() && (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 1
     permissions:
       actions: write
     steps:
-      - name: Cancel pull request run after code quality failure
+      - name: Cancel the run after code quality failure
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           retries: 0
-          script: *pr_code_quality_cancel
+          script: *code_quality_cancel
 
   query-perf:
     needs: ci-plan
@@ -4170,7 +4201,7 @@ jobs:
       && (needs.ci-plan.outputs.trusted == 'true'
           || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 28
     strategy:
       fail-fast: false
       matrix:
@@ -4206,7 +4237,7 @@ jobs:
 
       - &checkout_service_tooling
         name: Checkout workflow tooling
-        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/partial-clone-checkout@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           ref: ${{ github.workflow_sha }}
           path: .workflow-tooling
@@ -4555,7 +4586,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/setup-bun-cached@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 
@@ -4612,7 +4643,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/setup-bun-cached@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 
@@ -4751,14 +4782,14 @@ jobs:
     # The rehearsal step's budget plus the setup before it (checkout, install,
     # and each setup step's own deadline, image pulls included);
     # scripts/rehearse-migration-upgrade.test.ts derives both.
-    timeout-minutes: 82
+    timeout-minutes: 88
     permissions:
       contents: read
       packages: read # pull the promoted release's API image
       actions: write
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: stella/.github/actions/partial-clone-checkout@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           persist-credentials: false
           # The candidate image bundles the template-pack content submodule;
@@ -4791,7 +4822,7 @@ jobs:
           echo "ref=${ref}" >> "$GITHUB_OUTPUT"
 
       - name: Checkout workflow tooling
-        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/partial-clone-checkout@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           ref: ${{ github.workflow_sha }}
           path: .workflow-tooling
@@ -5117,7 +5148,7 @@ jobs:
       )
       )
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 14
     permissions:
       contents: read
       packages: read
@@ -5128,14 +5159,14 @@ jobs:
       - *ci_image_mirror_login
       - &setup_bun_cached
         name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/setup-bun-cached@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           bun-version-file: package.json
           save: ${{ github.ref == 'refs/heads/main' }}
 
       - &checkout_workflow_tooling
         name: Checkout workflow tooling
-        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/partial-clone-checkout@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           ref: ${{ github.workflow_sha }}
           path: .workflow-tooling
@@ -6083,13 +6114,7 @@ jobs:
     permissions:
       actions: write
     steps:
-      - name: Cancel merge group after failure in this job
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
-        env:
-          JOB_STATUS: ${{ job.status }}
-        with:
-          retries: 0
-          script: *merge_group_cancel_script
+      - *merge_group_cancel_after_job
 
   # One HTML report from the browser suites' blob reports, when a suite
   # failed. Diagnostic only: ci-result evaluates the suites themselves, so
@@ -6169,15 +6194,16 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.ci-plan.outputs.api_image_platforms) }}
     runs-on: ${{ matrix.runner }}
-    # The smoke step's 10 min backstop plus the image build before it.
-    timeout-minutes: 16
+    # The smoke step's 10 min backstop plus the image build and one checkout
+    # retry before it.
+    timeout-minutes: 24
     permissions:
       contents: read
       packages: read
       actions: write
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: stella/.github/actions/partial-clone-checkout@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           persist-credentials: false
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
@@ -6195,7 +6221,7 @@ jobs:
       - *setup_bun_cached
 
       - name: Checkout workflow tooling
-        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/partial-clone-checkout@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           ref: ${{ github.workflow_sha }}
           path: .workflow-tooling
@@ -6894,7 +6920,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/setup-bun-cached@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
@@ -7764,14 +7790,18 @@ jobs:
               | [.name, .conclusion, (.check_run_url // "missing")] | @tsv
               ' <<< "$cancelled_jobs")
             # A failed job hands its run's cancellation off and keeps its
-            # failure conclusion (its cancel step succeeded); a job the run's
-            # cancellation reached first ends cancelled. Either names the
+            # failure conclusion (its cancel step succeeded), or a separate
+            # -cancel job ends the merge group after it; a job the run's
+            # cancellation reached first ends cancelled. Each names the
             # failed step that ended the run.
-            failed_steps=$(jq -r '
-              .[].jobs[]
+            failed_steps=$(jq -r --arg event "$EVENT" '
+              ($event == "merge_group"
+                and any(.[].jobs[]; (.name | endswith("-cancel")) and .conclusion != "skipped")) as $cancelled_after_job
+              | .[].jobs[]
               | select(.conclusion == "cancelled"
                   or (.conclusion == "failure"
-                    and any((.steps // [])[]; .name == "Cancel merge group after failure in this job" and .conclusion == "success")))
+                    and ($cancelled_after_job
+                      or any((.steps // [])[]; .name == "Cancel merge group after failure in this job" and .conclusion == "success"))))
               | . as $job
               | (.steps // [])[] | select(.conclusion == "failure")
               | "\($job.name) / \(.number): \(.name) (\($job.html_url))"
@@ -8174,7 +8204,7 @@ jobs:
       # Reporting only: the verdict above is unchanged.
       - name: Setup Bun for the failure digest
         if: failure() && steps.outcome.outcome == 'failure'
-        uses: stella/.github/actions/setup-bun-cached@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/setup-bun-cached@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: .workflow-tooling/package.json

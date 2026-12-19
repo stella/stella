@@ -95,6 +95,7 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
       "Typecheck-cost baseline guard": { class: "budget", owner: "ci" },
     },
   },
+  "ci-checks-generated-cancel": { class: "advisory" },
   "ci-checks-policy": {
     class: "correctness",
     steps: {
@@ -136,6 +137,7 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
   "ci-tests": { class: "correctness" },
   "api-test-durations": { class: "advisory" },
   "ci-browser": { class: "correctness" },
+  "ci-browser-cancel": { class: "advisory" },
   "code-quality-api": { class: "correctness" },
   "code-quality-api-cancel": { class: "advisory" },
   "code-quality-web-rest": { class: "correctness" },

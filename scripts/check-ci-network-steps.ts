@@ -35,6 +35,11 @@ import * as v from "valibot";
 //   a call needs its own entry, so a new pull or download cannot hide in a
 //   script, and no workflow may override the download settings the budget
 //   reads.
+//   The shared retrying checkout is budgeted too (CHECKOUT_RETRY_MINUTES). Its
+//   job's deadline holds one retry, the deadlines of the steps that run
+//   unconditionally, the longest deadline of a conditional step, and a minute
+//   for the steps without one. Each of those deadlines is a number on a step
+//   outside a parallel group, so the sum can be read.
 // - prefetch: a blobless clone fetches each blob a later read lacks on its
 //   own, with no retry or deadline. A job whose partial-clone checkout holds
 //   the whole tree and history (no sparse-checkout, a fetch-depth other than
@@ -52,6 +57,10 @@ import * as v from "valibot";
 // entries the base revision does not have.
 import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import { BASELINE_PATHS } from "./baseline-paths";
+import {
+  CHECKOUT_RETRY_MINUTES,
+  RETRYING_CHECKOUT_ACTION,
+} from "./ci-job-classification/checkout-actions";
 import { buildBudgetMs, IMAGE_MODE_BUDGET_MS } from "./ci-service-images";
 import { addedEntries } from "./ledger-membership";
 import { flattenWorkflowSteps } from "./workflow-steps";
@@ -924,6 +933,111 @@ const budgetMessage = (
     : `${retries}; its job needs a numeric timeout-minutes of at least ${minutes} too, since a step deadline never extends the job's`;
 };
 
+const stepMinutes = (step: Record<string, unknown>): number => {
+  const timeout = step["timeout-minutes"];
+  return typeof timeout === "number" ? timeout : 0;
+};
+
+/**
+ * Why a deadline cuts the shared checkout's retry short, on the first checkout
+ * of the job, or undefined when none does. Conditional steps may exclude each
+ * other, so only the longest counts. A job without a deadline has GitHub's
+ * six hours; under one, a step whose time cannot be read here fails the job
+ * instead of counting as none.
+ */
+const checkoutRetryShortfall = (
+  job: Record<string, unknown>,
+): { step: string; message: string } | undefined => {
+  const steps = (Array.isArray(job["steps"]) ? job["steps"] : []).filter(
+    record,
+  );
+  const isCheckout = ({ uses }: Record<string, unknown>) =>
+    typeof uses === "string" && uses.startsWith(RETRYING_CHECKOUT_ACTION);
+  const first = steps.findIndex((step) =>
+    flattenWorkflowSteps([step]).some(isCheckout),
+  );
+  const firstStep = steps[first];
+  if (firstStep === undefined) {
+    return undefined;
+  }
+  const short = (deadline: unknown, minutes: number) =>
+    deadline !== undefined &&
+    (typeof deadline !== "number" || deadline < minutes);
+
+  const shortStep = steps.findIndex((step) =>
+    flattenWorkflowSteps([step]).some(
+      (leaf) =>
+        isCheckout(leaf) &&
+        short(leaf["timeout-minutes"], CHECKOUT_RETRY_MINUTES),
+    ),
+  );
+  const cutStep = steps[shortStep];
+  if (cutStep !== undefined) {
+    return {
+      step: stepName(cutStep, shortStep),
+      message: `one checkout retry takes up to ${String(CHECKOUT_RETRY_MINUTES)} min; drop the step's timeout-minutes or make it a number of at least ${String(CHECKOUT_RETRY_MINUTES)}`,
+    };
+  }
+
+  const unmeasured = steps.findIndex(
+    (step) =>
+      "parallel" in step ||
+      !["undefined", "number"].includes(typeof step["timeout-minutes"]),
+  );
+  const unmeasuredStep = steps[unmeasured];
+  if (job["timeout-minutes"] !== undefined && unmeasuredStep !== undefined) {
+    return {
+      step: stepName(unmeasuredStep, unmeasured),
+      message:
+        "the job's deadline must hold one checkout retry beside this step, whose time cannot be read here; give it a numeric timeout-minutes, and list the steps of a parallel group one by one",
+    };
+  }
+
+  const others = steps.filter((step) => !isCheckout(step));
+  const always = others
+    .filter((step) => step["if"] === undefined)
+    .reduce((total, step) => total + stepMinutes(step), 0);
+  const conditional = Math.max(
+    0,
+    ...others.filter((step) => step["if"] !== undefined).map(stepMinutes),
+  );
+  const needed =
+    CHECKOUT_RETRY_MINUTES +
+    always +
+    conditional +
+    STEP_HEADROOM_MS / MINUTE_MS;
+  return short(job["timeout-minutes"], needed)
+    ? {
+        step: stepName(firstStep, first),
+        message: `the job needs a numeric timeout-minutes of at least ${String(needed)}: ${String(CHECKOUT_RETRY_MINUTES)} for one checkout retry, ${String(always + conditional)} for its other steps' deadlines and a minute for the rest`,
+      }
+    : undefined;
+};
+
+/** Jobs whose deadlines leave no room for one retry of the shared checkout. */
+const checkoutRetryViolations = (
+  repo: Repository,
+  workflows: readonly string[],
+): NetworkViolation[] =>
+  workflows.flatMap((file) => {
+    const parsed: unknown = Bun.YAML.parse(repo.read(file) ?? "");
+    const jobs = record(parsed) && record(parsed["jobs"]) ? parsed["jobs"] : {};
+    return Object.entries(jobs).flatMap(([job, rawJob]) => {
+      const shortfall = record(rawJob)
+        ? checkoutRetryShortfall(rawJob)
+        : undefined;
+      return shortfall === undefined
+        ? []
+        : [
+            {
+              id: violationId(file, job, shortfall.step, "budget"),
+              rule: "budget" as const,
+              message: `${file}: ${job}: ${shortfall.step}: ${shortfall.message}`,
+            },
+          ];
+    });
+  });
+
 const describe = (fetches: readonly NetworkFetch[]): string =>
   [...new Set(fetches.map((fetch) => `${fetch.kind} (${fetch.source})`))].join(
     ", ",
@@ -1227,7 +1341,6 @@ type ActionSummary = {
 };
 
 export const PREFETCH_SCRIPT = "scripts/prefetch-comparison-objects.sh";
-const PARTIAL_CLONE_ACTION = "stella/.github/actions/partial-clone-checkout@";
 const BASE_RESOLVER_SCRIPT = "scripts/merge-target-base.sh";
 const COMPARISON_BASE_VARIABLE = "CI_COMPARISON_BASE";
 const PLANNED_BASE_OUTPUT = /\bneeds\.[\w-]+\.outputs\.target_base_sha\b/u;
@@ -1242,7 +1355,7 @@ const bloblessCheckout = (
   const sparse = inputs["sparse-checkout"];
   if (
     typeof uses !== "string" ||
-    !uses.startsWith(PARTIAL_CLONE_ACTION) ||
+    !uses.startsWith(RETRYING_CHECKOUT_ACTION) ||
     (typeof sparse === "string" && sparse.trim() !== "")
   ) {
     return "none";
@@ -1423,6 +1536,13 @@ const isUnretriedPartialClone = (step: Record<string, unknown>): boolean => {
     record(inputs) &&
     inputs["filter"] === "blob:none"
   );
+};
+
+const byId = (left: NetworkViolation, right: NetworkViolation): number => {
+  if (left.id === right.id) {
+    return 0;
+  }
+  return left.id < right.id ? -1 : 1;
 };
 
 /** Violations across the given workflow and composite action sources. */
@@ -1623,15 +1743,11 @@ export const networkViolations = (
   for (const violation of [
     ...unbudgetedScripts(repo, scripts),
     ...budgetOverrides(repo, [...workflows, ...actions]),
+    ...checkoutRetryViolations(repo, workflows),
   ]) {
     add(violation);
   }
-  return [...violations.values()].toSorted((left, right) => {
-    if (left.id === right.id) {
-      return 0;
-    }
-    return left.id < right.id ? -1 : 1;
-  });
+  return [...violations.values()].toSorted(byId);
 };
 
 const AllowlistSchema = v.array(

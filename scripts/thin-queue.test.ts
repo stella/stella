@@ -13,6 +13,10 @@ import { fileURLToPath } from "node:url";
 import { Script } from "node:vm";
 import * as v from "valibot";
 
+import {
+  CANCEL_JOBS,
+  CODE_QUALITY_CANCEL_JOBS,
+} from "./ci-cancellation-contract";
 import { ciExpressionContext, modelledEvent } from "./ci-expression-context";
 import { renderResultInputs } from "./ci-result-inputs";
 import {
@@ -833,16 +837,14 @@ test("failure-only cancellation jobs resolve both successful and failed dependen
       for (const failed of [false, true]) {
         const value = context({ event, variable: "full", queueDepth: "full" });
         value.failure = () => failed;
-        const pullRequestHelper =
-          id.endsWith("-cancel") && id.startsWith("code-quality-");
+        const cancels =
+          event.event === "merge_group" ||
+          (event.event === "pull_request" &&
+            Object.hasOwn(CODE_QUALITY_CANCEL_JOBS, id));
         expect(selected(job.if, value), `${id}/${event.event}/${failed}`).toBe(
-          failed &&
-            event.event ===
-              (pullRequestHelper ? "pull_request" : "merge_group"),
+          failed && cancels,
         );
-        if (
-          event.event === (pullRequestHelper ? "pull_request" : "merge_group")
-        ) {
+        if (cancels) {
           const unresolved = Object.fromEntries(
             Object.entries(value).filter(([key]) => key !== "failure"),
           );
@@ -959,9 +961,7 @@ test("unset and full preserve historical predicates except declared PR, Postgres
         "generated-sources",
         "postgres-service-suites",
         "pr-heavy-gate",
-        "marketing-screenshots-cancel",
-        "code-quality-api-cancel",
-        "code-quality-web-rest-cancel",
+        ...Object.keys(CANCEL_JOBS),
         "ci-quick-checks",
         "code-quality-web-rest",
         "desktop-rust-tests",

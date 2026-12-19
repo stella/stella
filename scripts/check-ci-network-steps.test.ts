@@ -12,6 +12,10 @@ import {
   STEP_HEADROOM_MS,
 } from "./check-ci-network-steps";
 import {
+  CHECKOUT_RETRY_MINUTES,
+  RETRYING_CHECKOUT_ACTION,
+} from "./ci-job-classification/checkout-actions";
+import {
   buildBudgetMs,
   IMAGE_MODE_BUDGET_MS,
   LOCAL_IMAGE_MODES,
@@ -33,7 +37,7 @@ on: pull_request
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
 ${steps}`;
 
@@ -145,7 +149,7 @@ describe("comparison blob prefetch", () => {
     [PREFETCH]: readFileSync(PREFETCH, "utf-8"),
   });
   const historyCheckout = `      - name: Checkout
-        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/partial-clone-checkout@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           fetch-depth: 0
 `;
@@ -194,9 +198,9 @@ describe("comparison blob prefetch", () => {
   test("a shallow or sparse checkout has no history to prefetch", () => {
     const report = check(
       files(`      - name: Checkout
-        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/partial-clone-checkout@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
       - name: Checkout tooling
-        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/partial-clone-checkout@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           path: .tooling
           fetch-depth: 0
@@ -283,7 +287,7 @@ ${order.map((step) => steps[step]).join("")}`,
 
   test("each clone needs a prefetch of its own", () => {
     const second = `      - name: Checkout tooling
-        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/partial-clone-checkout@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           fetch-depth: 0
           path: .tooling
@@ -1374,6 +1378,154 @@ jobs:
       ),
     );
   });
+});
+
+describe("checkout retry budget", () => {
+  type CheckoutJob = {
+    limit: number | string | undefined;
+    checkoutLimit?: number;
+    always?: readonly number[];
+    conditional?: readonly number[];
+    steps?: readonly Record<string, unknown>[];
+  };
+
+  const CHECKOUT = `${RETRYING_CHECKOUT_ACTION}1213d3f5eba28aa3c223dfc67b94fbd28b90d83b`;
+
+  const job = ({
+    limit,
+    checkoutLimit,
+    always = [],
+    conditional = [],
+    steps: extra = [],
+  }: CheckoutJob) => {
+    const steps = [
+      {
+        name: "Checkout",
+        uses: CHECKOUT,
+        "timeout-minutes": checkoutLimit,
+      },
+      ...always.map((minutes) => ({
+        name: `Always ${String(minutes)}`,
+        run: "true",
+        "timeout-minutes": minutes,
+      })),
+      ...conditional.map((minutes) => ({
+        name: `Conditional ${String(minutes)}`,
+        if: "github.event_name == 'merge_group'",
+        run: "true",
+        "timeout-minutes": minutes,
+      })),
+      ...extra,
+    ];
+    return check({
+      [WORKFLOW]: JSON.stringify({
+        on: "pull_request",
+        jobs: {
+          build: {
+            "runs-on": "ubuntu-latest",
+            "timeout-minutes": limit,
+            steps,
+          },
+        },
+      }),
+    }).errors;
+  };
+
+  test.each<{
+    name: string;
+    job: Omit<CheckoutJob, "limit">;
+    needed: number;
+  }>([
+    { name: "no other deadline", job: {}, needed: 7 },
+    {
+      name: "every unconditional deadline",
+      job: { always: [5, 20] },
+      needed: 32,
+    },
+    {
+      name: "only the longest conditional deadline",
+      job: { always: [5], conditional: [10, 20] },
+      needed: 32,
+    },
+  ])("a job holds one retry beside $name", ({ job: fixture, needed }) => {
+    expect(CHECKOUT_RETRY_MINUTES).toBe(6);
+    expect(job({ ...fixture, limit: needed })).toEqual([]);
+    expect(job({ ...fixture, limit: needed - 1 })).toEqual([
+      expect.stringContaining(
+        `build: Checkout: the job needs a numeric timeout-minutes of at least ${String(needed)}`,
+      ),
+    ]);
+  });
+
+  test("a deadline on the checkout itself holds the retry too", () => {
+    const limit = 60;
+    expect(job({ limit, checkoutLimit: CHECKOUT_RETRY_MINUTES })).toEqual([]);
+    expect(job({ limit, checkoutLimit: CHECKOUT_RETRY_MINUTES - 1 })).toEqual([
+      expect.stringContaining("drop the step's timeout-minutes"),
+    ]);
+  });
+
+  test("a job without a deadline passes and an expression does not", () => {
+    expect(job({ limit: undefined })).toEqual([]);
+    expect(job({ limit: `\${{ inputs.minutes }}` })).toHaveLength(1);
+  });
+
+  test.each([
+    {
+      name: "an expression",
+      step: {
+        name: "Unread",
+        run: "true",
+        "timeout-minutes": `\${{ inputs.minutes }}`,
+      },
+      label: "Unread",
+    },
+    {
+      name: "a conditional expression",
+      step: {
+        name: "Unread",
+        if: "always()",
+        run: "true",
+        "timeout-minutes": `\${{ inputs.minutes }}`,
+      },
+      label: "Unread",
+    },
+    {
+      name: "a parallel group",
+      step: {
+        parallel: [{ name: "Grouped", run: "true", "timeout-minutes": 5 }],
+      },
+      label: "step 2",
+    },
+    {
+      name: "a parallel group with a checkout",
+      step: { parallel: [{ name: "Grouped", uses: CHECKOUT }] },
+      label: "step 2",
+    },
+  ])("a job deadline beside $name cannot be checked", ({ step, label }) => {
+    expect(job({ limit: 300, steps: [step] })).toEqual([
+      expect.stringContaining(
+        `build: ${label}: the job's deadline must hold one checkout retry beside this step`,
+      ),
+    ]);
+    expect(job({ limit: undefined, steps: [step] })).toEqual([]);
+  });
+
+  test.each([2, `\${{ inputs.minutes }}`])(
+    "a grouped checkout's deadline of %p is too short without a job deadline",
+    (minutes) => {
+      const grouped = {
+        name: "Grouped",
+        uses: CHECKOUT,
+        "timeout-minutes": minutes,
+      };
+      expect(
+        job({ limit: undefined, steps: [{ parallel: [grouped] }] }),
+      ).toEqual([
+        expect.stringContaining("build: step 2: one checkout retry takes"),
+      ]);
+    },
+  );
 });
 
 describe("allowlist", () => {
