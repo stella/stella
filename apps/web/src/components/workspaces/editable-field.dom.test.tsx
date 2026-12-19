@@ -171,7 +171,7 @@ test("a late full-text read cannot steal focus and save a different cell mid-edi
 });
 
 for (const initial of [12, null]) {
-  test(`reverting an integer to ${initial} in a reopened cell supersedes a pending save`, async () => {
+  test(`reverting an integer to ${String(initial)} in a reopened cell supersedes a pending save`, async () => {
     const { cell, client, first, second, writes, entityId } = setup();
     const valueOf = (value: number) =>
       ({ type: "int", version: 1, value, currency: null }) as const;

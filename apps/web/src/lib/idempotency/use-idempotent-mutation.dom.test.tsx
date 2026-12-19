@@ -318,13 +318,13 @@ test.each([true, false])(
           },
           onMutate: () => matter,
           onSuccess: (_data, name, origin) => {
-            events.push(`saved ${name} in ${matter} from ${origin}`);
+            events.push(`saved ${name} in ${matter} from ${String(origin)}`);
           },
           onError: (_error, name, origin) => {
-            events.push(`failed ${name} in ${matter} from ${origin}`);
+            events.push(`failed ${name} in ${matter} from ${String(origin)}`);
           },
           onSettled: (_data, _error, name, origin) => {
-            events.push(`settled ${name} in ${matter} from ${origin}`);
+            events.push(`settled ${name} in ${matter} from ${String(origin)}`);
           },
         }),
       {
