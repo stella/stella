@@ -38,7 +38,8 @@ import * as v from "valibot";
 //   The shared retrying checkout is budgeted too (CHECKOUT_RETRY_MINUTES). Its
 //   job's deadline holds one retry, the deadlines of the steps that run
 //   unconditionally, the longest deadline of a conditional step, and a minute
-//   for the steps without one.
+//   for the steps without one. Each of those deadlines is a number on a step
+//   outside a parallel group, so the sum can be read.
 // - prefetch: a blobless clone fetches each blob a later read lacks on its
 //   own, with no retry or deadline. A job whose partial-clone checkout holds
 //   the whole tree and history (no sparse-checkout, a fetch-depth other than
@@ -941,7 +942,8 @@ const stepMinutes = (step: Record<string, unknown>): number => {
  * Why a deadline cuts the shared checkout's retry short, on the first checkout
  * of the job, or undefined when none does. Conditional steps may exclude each
  * other, so only the longest counts. A job without a deadline has GitHub's
- * six hours.
+ * six hours; under one, a step whose time cannot be read here fails the job
+ * instead of counting as none.
  */
 const checkoutRetryShortfall = (
   job: Record<string, unknown>,
@@ -951,7 +953,9 @@ const checkoutRetryShortfall = (
   );
   const isCheckout = ({ uses }: Record<string, unknown>) =>
     typeof uses === "string" && uses.startsWith(RETRYING_CHECKOUT_ACTION);
-  const first = steps.findIndex(isCheckout);
+  const first = steps.findIndex((step) =>
+    flattenWorkflowSteps([step]).some(isCheckout),
+  );
   const firstStep = steps[first];
   if (firstStep === undefined) {
     return undefined;
@@ -970,6 +974,20 @@ const checkoutRetryShortfall = (
     return {
       step: stepName(cutStep, shortStep),
       message: `one checkout retry takes up to ${String(CHECKOUT_RETRY_MINUTES)} min; drop the step's timeout-minutes or make it a number of at least ${String(CHECKOUT_RETRY_MINUTES)}`,
+    };
+  }
+
+  const unmeasured = steps.findIndex(
+    (step) =>
+      "parallel" in step ||
+      !["undefined", "number"].includes(typeof step["timeout-minutes"]),
+  );
+  const unmeasuredStep = steps[unmeasured];
+  if (job["timeout-minutes"] !== undefined && unmeasuredStep !== undefined) {
+    return {
+      step: stepName(unmeasuredStep, unmeasured),
+      message:
+        "the job's deadline must hold one checkout retry beside this step, whose time cannot be read here; give it a numeric timeout-minutes, and list the steps of a parallel group one by one",
     };
   }
 

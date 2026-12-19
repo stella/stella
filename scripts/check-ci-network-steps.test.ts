@@ -1386,18 +1386,22 @@ describe("checkout retry budget", () => {
     checkoutLimit?: number;
     always?: readonly number[];
     conditional?: readonly number[];
+    steps?: readonly Record<string, unknown>[];
   };
+
+  const CHECKOUT = `${RETRYING_CHECKOUT_ACTION}1213d3f5eba28aa3c223dfc67b94fbd28b90d83b`;
 
   const job = ({
     limit,
     checkoutLimit,
     always = [],
     conditional = [],
+    steps: extra = [],
   }: CheckoutJob) => {
     const steps = [
       {
         name: "Checkout",
-        uses: `${RETRYING_CHECKOUT_ACTION}1213d3f5eba28aa3c223dfc67b94fbd28b90d83b`,
+        uses: CHECKOUT,
         "timeout-minutes": checkoutLimit,
       },
       ...always.map((minutes) => ({
@@ -1411,6 +1415,7 @@ describe("checkout retry budget", () => {
         run: "true",
         "timeout-minutes": minutes,
       })),
+      ...extra,
     ];
     return check({
       [WORKFLOW]: JSON.stringify({
@@ -1463,6 +1468,47 @@ describe("checkout retry budget", () => {
   test("a job without a deadline passes and an expression does not", () => {
     expect(job({ limit: undefined })).toEqual([]);
     expect(job({ limit: `\${{ inputs.minutes }}` })).toHaveLength(1);
+  });
+
+  test.each([
+    {
+      name: "an expression",
+      step: {
+        name: "Unread",
+        run: "true",
+        "timeout-minutes": `\${{ inputs.minutes }}`,
+      },
+      label: "Unread",
+    },
+    {
+      name: "a conditional expression",
+      step: {
+        name: "Unread",
+        if: "always()",
+        run: "true",
+        "timeout-minutes": `\${{ inputs.minutes }}`,
+      },
+      label: "Unread",
+    },
+    {
+      name: "a parallel group",
+      step: {
+        parallel: [{ name: "Grouped", run: "true", "timeout-minutes": 5 }],
+      },
+      label: "step 2",
+    },
+    {
+      name: "a parallel group with a checkout",
+      step: { parallel: [{ name: "Grouped", uses: CHECKOUT }] },
+      label: "step 2",
+    },
+  ])("a job deadline beside $name cannot be checked", ({ step, label }) => {
+    expect(job({ limit: 300, steps: [step] })).toEqual([
+      expect.stringContaining(
+        `build: ${label}: the job's deadline must hold one checkout retry beside this step`,
+      ),
+    ]);
+    expect(job({ limit: undefined, steps: [step] })).toEqual([]);
   });
 });
 
