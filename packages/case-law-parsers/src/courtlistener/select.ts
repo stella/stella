@@ -71,9 +71,10 @@ const PREFORMATTED_ROOT = /^<pre[\s>]/iu;
 export const textStructureOf = (
   format: CourtListenerTextFormat,
   text: string,
+  budget: TextBudget = createTextBudget(),
 ): TextStructure => {
   if (format === "plain_text") {
-    return plainTextStructureOf(text);
+    return plainTextStructureOf(text, budget);
   }
   const head = withoutXmlDeclaration(text).trimStart();
   if (format === "xml_harvard" || OPINION_ROOT.test(head)) {
@@ -193,7 +194,7 @@ type ReadColumnOptions = CourtListenerTextOpinion & {
 
 /** One column, read by the parser of the structure it holds. */
 const parseColumn = ({ budget, format, row, type }: ReadColumnOptions) =>
-  parseCandidate(format, textStructureOf(format, row[format]), {
+  parseCandidate(format, textStructureOf(format, row[format], budget), {
     text: row[format],
     prefix: `o${row.id}`,
     rowType: type,
@@ -287,8 +288,9 @@ export const lowerColumnFormats = (
  * One lower column, parsed on a budget of its own: it is compared with the
  * selected text, so one that costs too much says nothing against the opinion.
  * It is never shown, so it skips the checks of shown text; its parser still
- * refuses a column whose text it does not keep. Parsing stops one node past
- * `domNodes`.
+ * refuses a column whose text it does not keep. No tree is built past
+ * `domNodes`, and `domNodes` of the result counts every node built, whatever
+ * the outcome: a refused column has cost its work too.
  */
 export const parseLowerColumn = (
   opinion: CourtListenerTextOpinion,
@@ -302,7 +304,10 @@ export const parseLowerColumn = (
   );
   budget.domNodes = unavailable;
   const { parsed } = parseColumn({ ...opinion, budget, format });
-  return { parsed, domNodes: budget.domNodes - unavailable };
+  return {
+    parsed,
+    domNodes: budget.domNodes - unavailable + budget.probedNodes,
+  };
 };
 
 /**

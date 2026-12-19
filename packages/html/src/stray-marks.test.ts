@@ -1,6 +1,14 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { escapeMarks, OVERLONG_TAG_LENGTH } from "./stray-marks";
+
+const settled = (markup: string) => {
+  const escaped = escapeMarks(markup);
+  return escaped.status === "settled"
+    ? escaped
+    : panic("The stray marks are not settled");
+};
 
 // Generated markup is read in the packages that parse court opinions.
 describe("a < opens a tag where its name is an element's", () => {
@@ -23,7 +31,7 @@ describe("a < opens a tag where its name is an element's", () => {
     "<!-- <by one rule --><p>Text.</p>",
     "a < b, 1<2 and </p>",
   ])("%s is left as it is", (markup) => {
-    expect(escapeMarks(markup).markup).toBe(markup);
+    expect(settled(markup).markup).toBe(markup);
   });
 
   test.each([
@@ -67,53 +75,60 @@ describe("a < opens a tag where its name is an element's", () => {
       "<p>\r\n&lt;by\r\nrule> \u{20000}&lt;by>",
     ],
   ])("%s", (markup, expected) => {
-    expect(escapeMarks(markup).markup).toBe(expected);
+    expect(settled(markup).markup).toBe(expected);
   });
 
   test("a text of stray marks alone holds no tag", () => {
-    expect(escapeMarks("<by one rule> and <by").hasTag).toBe(false);
-    expect(escapeMarks("<title to the land> and more").hasTag).toBe(false);
-    expect(escapeMarks("<by one rule> and <p>").hasTag).toBe(true);
-    expect(escapeMarks("<title>A</title>").hasTag).toBe(true);
+    expect(settled("<by one rule> and <by").hasTag).toBe(false);
+    expect(settled("<title to the land> and more").hasTag).toBe(false);
+    expect(settled("<by one rule> and <p>").hasTag).toBe(true);
+    expect(settled("<title>A</title>").hasTag).toBe(true);
   });
 
   test("however many content elements no end tag closes, their words stay", () => {
     const printed = "Subject <title to the land> held. ".repeat(500);
-    expect(escapeMarks(printed).markup).toBe(
-      printed.replaceAll("<", () => "&lt;"),
-    );
+    expect(settled(printed).markup).toBe(printed.replaceAll("<", () => "&lt;"));
   });
 
   test("tags longer than a tag should be are counted", () => {
     const tagOf = (length: number) =>
       `<p title="${"x".repeat(length - '<p title="">'.length)}">`;
     const long = tagOf(OVERLONG_TAG_LENGTH + 1);
-    const { overlongTags } = escapeMarks(
+    const { overlongTags } = settled(
       `${tagOf(OVERLONG_TAG_LENGTH)}<by>${long}Held.${long}`,
     );
     expect(overlongTags).toBe(2);
-    const imageOf = (data: string) =>
-      escapeMarks(`<img src="data:image/png;base64,${data}">`).overlongTags;
-    expect(imageOf("A".repeat(OVERLONG_TAG_LENGTH))).toBe(0);
-    // An image that lost its quote holds the words up to the next one.
-    expect(imageOf(`A><p>${"Held. ".repeat(OVERLONG_TAG_LENGTH)}`)).toBe(1);
     // A stray mark's words are kept, however many.
     expect(
-      escapeMarks(`<by ${"rule ".repeat(OVERLONG_TAG_LENGTH)}>`).overlongTags,
+      settled(`<by ${"rule ".repeat(OVERLONG_TAG_LENGTH)}>`).overlongTags,
     ).toBe(0);
   });
 
-  test("marks that each run on to the end are read a bounded number of times", () => {
+  const DATA = "A".repeat(OVERLONG_TAG_LENGTH);
+  test.each([
+    ["an embedded image", `<img src="data:image/png;base64,${DATA}">`, 0],
+    ["a set of them", `<img srcset="data:image/png;base64,${DATA} 2x">`, 0],
+    ["other data", `<iframe src="data:text/html,${DATA}"></iframe>`, 1],
+    ["data in a title", `<div title="data:image/png;base64,${DATA}">`, 1],
+    ["words that start so", `<div title="data:${DATA}">`, 1],
+    ["an image named later", `<img src="x data:image/png;${DATA}">`, 1],
+    // An image that lost its quote holds the words up to the next one.
+    [
+      "words after an image",
+      `<img src="data:image/png;base64,A><p>${"Held. ".repeat(OVERLONG_TAG_LENGTH)}">`,
+      1,
+    ],
+  ])("a tag long by %s", (_, markup, count) => {
+    expect(settled(markup).overlongTags).toBe(count);
+  });
+
+  test("marks that each run on to the end are unsettled, not partly escaped", () => {
     for (const printed of [
       "<a".repeat(50_000),
       '<a b=" " c="'.repeat(20_000),
+      `${"<abc".repeat(50)} Disposition affirmed.`,
     ]) {
-      const { markup } = escapeMarks(printed);
-      expect(markup.replaceAll("&lt;", "<")).toBe(printed);
-      // Read without a bound, every mark is escaped.
-      expect(markup.endsWith("<a") || markup.endsWith('<a b=" " c="')).toBe(
-        true,
-      );
+      expect(escapeMarks(printed)).toEqual({ status: "unsettled" });
     }
   });
 });

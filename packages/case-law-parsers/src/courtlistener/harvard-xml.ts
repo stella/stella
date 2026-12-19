@@ -17,7 +17,6 @@ import * as slimdom from "slimdom";
 
 import type { OpinionType } from "@stll/case-law-parsers/courtlistener/vocabulary";
 import { validationParagraphs } from "@stll/case-law-parsers/validate-ast";
-import { load } from "@stll/html";
 import { type Element, isTag } from "@stll/html/nodes";
 
 import {
@@ -31,11 +30,11 @@ import {
   sourceTextOf,
   walkBody,
 } from "./blocks";
+import { depthLimit, loadXml } from "./column-tree";
 import { unitClass } from "./opinion-class";
 import {
   blockAllowance,
   type FormatParse,
-  spendDomNodes,
   TEXT_CANDIDATE_UNUSABLE,
   type TextBudget,
 } from "./outcome";
@@ -210,14 +209,14 @@ export const parseHarvardXml = ({
   }
   // Cheerio's parser does not recurse, so the tree is measured before the
   // well-formedness check or any walk can recurse through it.
-  const $ = load(body, { xml: true });
-  const [root] = $.root().toArray();
-  if (root === undefined) {
-    return { status: "over-limit", limit: "DOM_NODES" };
+  const tree = loadXml(budget, body);
+  if (tree.status === "over-limit") {
+    return tree;
   }
-  const limit = spendDomNodes(budget, root);
-  if (limit !== null) {
-    return { status: "over-limit", limit };
+  const { $, root } = tree;
+  const tooDeep = depthLimit(root);
+  if (tooDeep !== null) {
+    return tooDeep;
   }
   if (!isWellFormedFragment(body)) {
     return {

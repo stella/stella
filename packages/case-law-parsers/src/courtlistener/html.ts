@@ -22,7 +22,6 @@ import {
   visibleHtmlText,
 } from "@stll/case-law-parsers/shared-inlines";
 import { validationParagraphs } from "@stll/case-law-parsers/validate-ast";
-import { load } from "@stll/html";
 import type * as cheerio from "@stll/html";
 import {
   type Element,
@@ -45,13 +44,14 @@ import {
   sourceTextOf,
   walkBody,
 } from "./blocks";
+import { depthLimit, loadHtml } from "./column-tree";
 import type { FormatInput } from "./harvard-xml";
 import { unitClass } from "./opinion-class";
 import {
   blockAllowance,
   type FormatParse,
-  spendDomNodes,
   TEXT_CANDIDATE_UNUSABLE,
+  type TextBudget,
   type TextUnit,
 } from "./outcome";
 import { escapeStrayMarks } from "./stray-marks";
@@ -717,6 +717,25 @@ const decodeReporterSeparators = ($: cheerio.CheerioAPI, source: string) => {
   }
 };
 
+/**
+ * HTML parsing does not recurse, so the tree is measured before any walk can
+ * recurse through it.
+ */
+const loadDocument = (budget: TextBudget, html: string) => {
+  const tree = loadHtml({
+    budget,
+    html,
+    isDocument: true,
+    options: { sourceCodeLocationInfo: true },
+  });
+  if (tree.status === "over-limit") {
+    return tree;
+  }
+  const root =
+    tree.$.root().toArray().at(0) ?? panic("A loaded document has no root");
+  return depthLimit(root) ?? tree;
+};
+
 const parseHtml =
   (
     format: CourtListenerHtmlFormat,
@@ -726,32 +745,32 @@ const parseHtml =
     if (published.trim() === "") {
       return { status: "unusable", reason: TEXT_CANDIDATE_UNUSABLE.BLANK };
     }
-    const text = escapeStrayMarks(published);
-    // HTML parsing does not recurse, so the tree is measured before any walk
-    // can recurse through it.
-    const outer = load(text, { sourceCodeLocationInfo: true });
-    const [document] = outer.root().toArray();
-    const limit =
-      document === undefined ? "DOM_NODES" : spendDomNodes(budget, document);
-    if (limit !== null) {
-      return { status: "over-limit", limit };
+    const escaped = escapeStrayMarks(published);
+    if (escaped.status === "unsettled") {
+      return {
+        status: "unusable",
+        reason: TEXT_CANDIDATE_UNUSABLE.UNSETTLED_MARKUP,
+      };
+    }
+    const text = escaped.markup;
+    const outer = loadDocument(budget, text);
+    if (outer.status === "over-limit") {
+      return outer;
     }
     const wrapped =
       context === "opinion" && text.includes("Return to Decision List")
-        ? wrappedOpinion(outer)
+        ? wrappedOpinion(outer.$)
         : null;
-    const $ =
-      wrapped === null
-        ? outer
-        : load(wrapped, { sourceCodeLocationInfo: true });
-    if (wrapped !== null) {
-      const [inner] = $.root().toArray();
-      const innerLimit =
-        inner === undefined ? "DOM_NODES" : spendDomNodes(budget, inner);
-      if (innerLimit !== null) {
-        return { status: "over-limit", limit: innerLimit };
-      }
-    } else if (context === "opinion" && format === "html_with_citations") {
+    const inner = wrapped === null ? outer : loadDocument(budget, wrapped);
+    if (inner.status === "over-limit") {
+      return inner;
+    }
+    const { $ } = inner;
+    if (
+      wrapped === null &&
+      context === "opinion" &&
+      format === "html_with_citations"
+    ) {
       decodeReporterSeparators($, text);
     }
     const [pageBody] = $("body").toArray();

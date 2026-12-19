@@ -26,16 +26,20 @@ import {
 /** Longer, in characters, than a start tag of a court opinion should be. */
 export const OVERLONG_TAG_LENGTH = 1000;
 
-export type EscapedMarkup = {
-  readonly markup: string;
-  /** Whether any start tag is left. */
-  readonly hasTag: boolean;
-  /**
-   * Start tags left that print more than `OVERLONG_TAG_LENGTH` characters,
-   * embedded data left out.
-   */
-  readonly overlongTags: number;
-};
+export type EscapedMarkup =
+  | {
+      readonly status: "settled";
+      readonly markup: string;
+      /** Whether any start tag is left. */
+      readonly hasTag: boolean;
+      /**
+       * Start tags left that print more than `OVERLONG_TAG_LENGTH` characters,
+       * the data of embedded images left out.
+       */
+      readonly overlongTags: number;
+    }
+  /** Too many marks that each run on: which are stray is not known. */
+  | { readonly status: "unsettled" };
 
 /** Every element the HTML standard names, the obsolete ones included. */
 const HTML_ELEMENTS: ReadonlySet<string> = new Set(
@@ -73,7 +77,7 @@ const CONTENT_MODES: ReadonlyMap<string, Tokenizer["state"]> = new Map([
 /**
  * How often a text may be read again after its stray marks, in lengths of the
  * text. A mark is followed by its own words, so a printed text is read about
- * twice; marks past this are left as an HTML reader takes them.
+ * twice. A text past this is `unsettled`: no part of it is given as read.
  */
 const REREAD_LIMIT = 16;
 
@@ -93,7 +97,7 @@ type MarkupToken = { readonly start: number; readonly end: number } & (
   | {
       readonly type: "start-tag";
       readonly name: string;
-      /** The characters the tag prints, less the data it embeds. */
+      /** The characters the tag prints, less the images it embeds. */
       readonly length: number;
     }
   | { readonly type: "end-tag"; readonly name: string }
@@ -105,14 +109,17 @@ type MarkupToken = { readonly start: number; readonly end: number } & (
   | { readonly type: "stray" }
 );
 
-/** A data URL, as an image embeds. It holds no space and no markup. */
-const EMBEDDED_DATA = /^data:[^\s<]*$/u;
+/** The attributes that may embed an image. */
+const IMAGE_ATTRIBUTES: ReadonlySet<string> = new Set(["src", "srcset"]);
+
+/** An embedded image. Its URL holds no space and no markup. */
+const EMBEDDED_IMAGE = /^data:image\/[^\s<]*/u;
 
 const printedLength = ({ attrs }: Token.TagToken, length: number): number => {
   let printed = length;
-  for (const { value } of attrs) {
-    if (EMBEDDED_DATA.test(value)) {
-      printed -= value.length;
+  for (const { name, value } of attrs) {
+    if (IMAGE_ATTRIBUTES.has(name)) {
+      printed -= EMBEDDED_IMAGE.exec(value)?.[0].length ?? 0;
     }
   }
   return printed;
@@ -255,14 +262,15 @@ const readTokens = ({
 };
 
 /**
- * The tokens of `markup`, rightmost first, its stray marks told apart.
+ * The tokens of `markup`, rightmost first, its stray marks told apart, or null
+ * past `REREAD_LIMIT`.
  *
  * Whether a tag is closed rests on the tokens after it alone, so they are
  * settled from the end of the text. A stray mark may have taken real tags with
  * it: the tokenizer then goes on at the next character, up to a token that is
  * already settled.
  */
-const settleTokens = (markup: string): readonly MarkupToken[] => {
+const settleTokens = (markup: string): readonly MarkupToken[] | null => {
   /** Read and not yet settled, leftmost first. All stand before `settled`. */
   const pending: MarkupToken[] = [];
   const settled: MarkupToken[] = [];
@@ -328,7 +336,10 @@ const settleTokens = (markup: string): readonly MarkupToken[] => {
   let reread = 0;
   readFrom(0);
   for (let token = pending.pop(); token !== undefined; token = pending.pop()) {
-    if (opensNoTag(token) && reread <= markup.length * REREAD_LIMIT) {
+    if (opensNoTag(token)) {
+      if (reread > markup.length * REREAD_LIMIT) {
+        return null;
+      }
       const { start } = token;
       // Below the tokens read after it, so it is settled once they are.
       pending.push({ type: "stray", start, end: start + 1 });
@@ -343,11 +354,15 @@ const settleTokens = (markup: string): readonly MarkupToken[] => {
 
 /** `markup` with each `<` that opens no tag escaped. */
 export const escapeMarks = (markup: string): EscapedMarkup => {
+  const tokens = settleTokens(markup);
+  if (tokens === null) {
+    return { status: "unsettled" };
+  }
   let escaped = "";
   let from = 0;
   let hasTag = false;
   let overlongTags = 0;
-  for (const token of settleTokens(markup).toReversed()) {
+  for (const token of tokens.toReversed()) {
     if (token.type === "stray") {
       escaped += `${markup.slice(from, token.start)}&lt;`;
       from = token.start + 1;
@@ -358,5 +373,10 @@ export const escapeMarks = (markup: string): EscapedMarkup => {
       }
     }
   }
-  return { markup: escaped + markup.slice(from), hasTag, overlongTags };
+  return {
+    status: "settled",
+    markup: escaped + markup.slice(from),
+    hasTag,
+    overlongTags,
+  };
 };

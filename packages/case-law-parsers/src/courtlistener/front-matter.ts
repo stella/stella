@@ -11,7 +11,7 @@ import {
   type PublishedTextDefect,
   publishedTextDefects,
 } from "./source-defects";
-import { holdsTag } from "./stray-marks";
+import { escapeStrayMarks } from "./stray-marks";
 import { courtListenerValidationPolicy } from "./validation-policy";
 
 export type CourtListenerFrontMatter = {
@@ -75,12 +75,15 @@ export const composeFrontMatter = ({
     }
     // The snapshot mixes plain and HTML apparatus within each column. A plain
     // one may print a sign that only looks like a tag.
-    const text =
-      field === "headmatter"
-        ? value
-        : `<${field}>${holdsTag(value) ? value : Bun.escapeHTML(value)}</${field}>`;
+    const escaped = escapeStrayMarks(value);
+    if (escaped.status === "unsettled") {
+      return { status: "held", reason: "no-usable-text" };
+    }
     const parsed = parseHeadmatter({
-      text,
+      text:
+        field === "headmatter"
+          ? value
+          : `<${field}>${escaped.hasTag ? value : Bun.escapeHTML(value)}</${field}>`,
       prefix: `cl-${field}`,
       rowType: "010combined",
       budget,

@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
@@ -7,8 +8,15 @@ import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
 import { escapeStrayMarks } from "./stray-marks";
 
+const settled = (markup: string): string => {
+  const escaped = escapeStrayMarks(markup);
+  return escaped.status === "settled"
+    ? escaped.markup
+    : panic("The stray marks are not settled");
+};
+
 const visible = (markup: string) => {
-  const $ = load(escapeStrayMarks(markup));
+  const $ = load(settled(markup));
   return visibleHtmlText($("body")).replace(/\s+/gu, " ").trim();
 };
 
@@ -56,7 +64,7 @@ describe("a < that opens no tag stays text", () => {
     '<p title="lost<p>Held "yes > end',
     "<p>Text.<p>More.<br/><img src='a.png'>",
   ])("a tag is left as it is: %s", (markup) => {
-    expect(escapeStrayMarks(markup)).toBe(markup);
+    expect(settled(markup)).toBe(markup);
   });
 });
 
@@ -106,7 +114,7 @@ test(
         fc.array(element, { minLength: 1, maxLength: 6 }),
         (elements) => {
           const markup = elements.join(" ");
-          expect(escapeStrayMarks(markup)).toBe(markup);
+          expect(settled(markup)).toBe(markup);
         },
       ),
       { numRuns: 500 },

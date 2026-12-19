@@ -301,6 +301,32 @@ describe("columns of one opinion", () => {
     ]);
   });
 
+  test.each([
+    "The caption of this case",
+    "A caption of this case",
+    "The court and the evidence in its order",
+  ])(
+    "words the opinion shares with the caption %j keep its structure",
+    (headmatter) => {
+      const shown = "The court considered the evidence and entered its order.";
+      const read = compose(
+        {
+          html_with_citations: html(shown),
+          html: html(shown, "Affirmed with costs."),
+        },
+        { headmatter: `<p>${headmatter}</p>` },
+      );
+      expect(read.otherColumns).toMatchObject([
+        {
+          format: "html",
+          status: "differs",
+          missing: { characters: letterCount("Affirmed with costs.") },
+          structure: "same",
+        },
+      ]);
+    },
+  );
+
   test("two versions of the order are both accounted for", () => {
     const read = compose({
       xml_harvard: xml(FACTS, REASONS, ORDER),
@@ -414,6 +440,43 @@ describe("columns of one opinion", () => {
       { format: "html", status: "unread", reason: "requires-assets" },
     ]);
   });
+
+  test("a column of marks past settling is passed over, never shown in part", () => {
+    const unsettled = `${"<abc".repeat(50)} Disposition affirmed.`;
+    const first = compose({
+      html_with_citations: unsettled,
+      html: "<p>Disposition affirmed.</p>",
+    });
+    expect(first.format).toBe("html");
+    expect(first.text).toBe("Disposition affirmed.");
+    const later = compose({
+      html_with_citations: html(FACTS, ORDER),
+      html_lawbox: `<pre>${unsettled}`,
+      html: unsettled,
+    });
+    expect(later.otherColumns).toEqual([
+      { format: "html_lawbox", status: "unread", reason: "unsettled-markup" },
+      { format: "html", status: "unread", reason: "unsettled-markup" },
+    ]);
+  });
+
+  test("a decision whose front matter is past settling is held", () => {
+    for (const field of ["headmatter", "headnotes"] as const) {
+      const composed = composeCourtListenerText(
+        [
+          {
+            row: opinionRow({ html: html(FACTS, ORDER) }),
+            type: "020lead",
+          },
+        ],
+        { [field]: `${"<abc".repeat(50)} Notice held good.` },
+      );
+      expect(composed).toMatchObject({
+        status: "held",
+        reason: "no-usable-text",
+      });
+    }
+  });
 });
 
 /** One opinion as the decision prints it, with the columns behind it. */
@@ -450,6 +513,54 @@ test("opinions whose columns agree cost the same however many there are", () => 
   const front = 2 * costOf(1) - costOf(2);
   expect(front).toBeLessThanOrEqual(1);
   expect(costOf(1000) - front).toBe(1000 * (costOf(1) - front));
+});
+
+describe("a later column is charged for every node it builds", () => {
+  const DIVS = "<div></div>".repeat(10_000);
+  const NESTED = `${"<span>".repeat(300)}x${"</span>".repeat(300)}`;
+  const CITED = { html_with_citations: html(ORDER) } as const;
+  const readWithin = (columns: Columns, limit?: number) => {
+    const work = createColumnWork(limit);
+    const read = otherColumnsOf({
+      frontMatter: [],
+      opinions: [composedOpinion({ ...CITED, ...columns }, "1")],
+      work,
+    });
+    return { columns: [...read.values()].flat(), work };
+  };
+
+  test.each([
+    ["empty elements, then deep ones", { html: DIVS + NESTED }],
+    ["deep elements, then empty ones", { html: NESTED + DIVS }],
+    ["the same in a preformatted body", { html: `<pre>${NESTED}${DIVS}` }],
+    ["the same in plain text", { plain_text: DIVS + NESTED }],
+    ["the same in XML", { html: `<opinion>${DIVS}${NESTED}</opinion>` }],
+  ])("%s end 500 units of work", (_, columns) => {
+    const read = readWithin(columns, 500);
+    expect(read.work.status).toBe("spent");
+    expect(read.columns).toMatchObject([
+      { status: OTHER_COLUMN_STATUS.UNALIGNED, reason: "work-limit" },
+    ]);
+  });
+
+  test.each([
+    ["HTML", (text: string) => ({ html: text })],
+    ["XML", (text: string) => ({ html: `<opinion>${text}</opinion>` })],
+    ["a preformatted body", (text: string) => ({ html: `<pre>${text}</pre>` })],
+  ])("%s nested too deep is unread and has cost its nodes", (_, columnsOf) => {
+    const costOf = (text: string) => {
+      const { columns, work } = readWithin(columnsOf(text));
+      expect(columns).toMatchObject([
+        { status: OTHER_COLUMN_STATUS.UNREAD, reason: "over-limit" },
+      ]);
+      return COLUMN_WORK_LIMIT - work.left;
+    };
+    const deep = costOf(NESTED);
+    expect(deep).toBeGreaterThan(300);
+    // The order of the nodes changes nothing.
+    expect(costOf(DIVS + NESTED)).toBe(deep + 10_000);
+    expect(costOf(NESTED + DIVS)).toBe(deep + 10_000);
+  });
 });
 
 test("every limit on the work leaves complete reports, then unaligned ones only", () => {

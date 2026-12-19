@@ -2,9 +2,11 @@
  * Where two token lists part.
  *
  * The alignment matches as many words as any ordered one can. Among those
- * that do, it has the fewest one-sided runs. So a token added to either list,
- * a page number or a word, never costs another word its match, and a passage
- * only one list prints is one run where its words need not be split.
+ * that do, it matches the fewest words of the holder's front, so a word the
+ * front and the rest both print is matched in the rest. Among those, it has
+ * the fewest one-sided runs. So a token added to either list, a page number or
+ * a word, never costs another word its match, and a passage only one list
+ * prints is one run where its words need not be split.
  *
  * Two searches find it:
  * - From the ends of the lists, how few words of the shorter one must still
@@ -12,7 +14,8 @@
  *   Manber, Myers and Miller: its cost grows with the words skipped and the
  *   difference in length, not with the product of the lengths.
  * - From the starts, the fewest runs, over the steps the first search proves
- *   to lose no match.
+ *   to lose no match, and past the front only where the most words are left to
+ *   match.
  *
  * The work budget is charged for each place either search reads. The
  * allowance, {@link MAX_EDITS}, counts runs, never their words.
@@ -129,19 +132,31 @@ type Matched = {
 /** A place inside a one-sided run, and the words matched before the run. */
 type InRun = { readonly place: Place; readonly after: Matched };
 
+/** The first words of one list, matched only where that loses no match. */
+type Front = { readonly list: keyof Lists; readonly words: number };
+
+type FewestRunsOptions = {
+  readonly lists: Lists;
+  readonly reaches: Reaches;
+  readonly front: Front;
+  readonly work: ColumnWork;
+};
+
 /**
  * The last words matched by the alignment of the fewest runs, or null once
  * the work is spent.
  *
  * Between two matches, the shorter list's words are skipped before the
- * longer's: the order changes nothing. Equal words right after a match are
- * always matched, as skipping to a later match leaves no fewer runs.
+ * longer's: the order changes nothing. Past the front, equal words right after
+ * a match are always matched, as skipping to a later match leaves no fewer
+ * runs. Within it they may be skipped, to be matched past it.
  */
-const fewestRuns = (
-  { longer, shorter }: Lists,
-  reaches: Reaches,
-  work: ColumnWork,
-): Matched | null => {
+const fewestRuns = ({
+  front,
+  lists: { longer, shorter },
+  reaches,
+  work,
+}: FewestRunsOptions): Matched | null => {
   const extra = longer.length - shorter.length;
   /** Whether `place` leaves no more words to skip than it says. */
   const losesNoMatch = (place: Place): boolean => {
@@ -164,29 +179,87 @@ const fewestRuns = (
   const isEnd = (place: Place): boolean =>
     place.shorter === shorter.length && place.longer === longer.length;
 
+  const pastMatch = ({ longer: at, shorter: from, toSkip }: Place): Place => ({
+    shorter: from + 1,
+    longer: at + 1,
+    toSkip,
+  });
+  const pastShorter = (place: Place, words: number): Place => ({
+    shorter: place.shorter + words,
+    longer: place.longer,
+    toSkip: place.toSkip - words,
+  });
+  const pastLonger = (place: Place, words: number): Place => ({
+    shorter: place.shorter,
+    longer: place.longer + words,
+    toSkip: place.toSkip,
+  });
+  const start = { shorter: 0, longer: 0, toSkip: reaches.length - 1 };
+
+  const isInFront = (place: Place): boolean => place[front.list] < front.words;
+  const matchesLeft = (place: Place): number =>
+    shorter.length - place.shorter - place.toSkip;
+  const [skipFront, skipOther] =
+    front.list === "shorter"
+      ? [pastShorter, pastLonger]
+      : [pastLonger, pastShorter];
+  /**
+   * The most matches left past the front, over the steps that lose none.
+   * Reading the least of the other list for each word of the front finds it: a
+   * path that reads more there meets this one, or stays behind it.
+   */
+  const mostMatchesPastFront = (): number => {
+    let place: Place = start;
+    while (isInFront(place) && spendWork(work, 1)) {
+      const skipped = skipFront(place, 1);
+      if (losesNoMatch(skipped)) {
+        place = skipped;
+      } else {
+        place = isEqualAt(place) ? pastMatch(place) : skipOther(place, 1);
+      }
+    }
+    return matchesLeft(place);
+  };
+  const pastFront = mostMatchesPastFront();
+  const leavesFrontWell = (place: Place): boolean =>
+    place[front.list] !== front.words || matchesLeft(place) === pastFront;
+
   const matchedPlaces = new Set<number>();
-  /** Reads equal words from `from`; null where they were read before. */
-  const matchFrom = (from: Place, before: Matched | null): Matched | null => {
+  /**
+   * The equal words read from `from`, at each end a run may open: after every
+   * word of the front, then after the last. Those read before are left out.
+   */
+  const matchFrom = (from: Place, before: Matched | null): Matched[] => {
+    const ends: Matched[] = [];
     let to = from;
     while (isEqualAt(to)) {
-      if (matchedPlaces.has(keyOf(to)) || !spendWork(work, 1)) {
-        return null;
+      const next = pastMatch(to);
+      if (
+        matchedPlaces.has(keyOf(to)) ||
+        !leavesFrontWell(next) ||
+        !spendWork(work, 1)
+      ) {
+        return ends;
       }
       matchedPlaces.add(keyOf(to));
-      to = {
-        shorter: to.shorter + 1,
-        longer: to.longer + 1,
-        toSkip: to.toSkip,
-      };
+      to = next;
+      if (isInFront(to)) {
+        ends.push({ from, to, before });
+      }
     }
-    return { from, to, before };
+    if (!isInFront(to)) {
+      ends.push({ from, to, before });
+    }
+    return ends;
   };
 
   const shorterPlaces = new Set<number>();
   const longerPlaces = new Set<number>();
-  const start = { shorter: 0, longer: 0, toSkip: reaches.length - 1 };
-  const first = matchFrom(start, null);
-  let matched = first === null ? [] : [first];
+  const nothing: Matched = { from: start, to: start, before: null };
+  let matched = matchFrom(start, null);
+  if (isInFront(start)) {
+    matched.push(nothing);
+  }
   let inShorter: InRun[] = [];
   // Each round opens one more run: after words just matched, or after a run
   // of the shorter list for one of the longer.
@@ -201,30 +274,23 @@ const fewestRuns = (
       const { after, place } = run;
       if (
         !losesNoMatch(place) ||
+        !leavesFrontWell(place) ||
         places.has(keyOf(place)) ||
         !spendWork(work, 1)
       ) {
         return false;
       }
       places.add(keyOf(place));
-      const next =
-        isEqualAt(place) || isEnd(place) ? matchFrom(place, after) : null;
-      if (next !== null) {
-        nextMatched.push(next);
+      if (isEqualAt(place) || isEnd(place)) {
+        for (const next of matchFrom(place, after)) {
+          nextMatched.push(next);
+        }
       }
       return true;
     };
     for (const after of matched) {
-      const { longer: at, shorter: from, toSkip } = after.to;
       for (let length = 1; ; length += 1) {
-        const run = {
-          after,
-          place: {
-            shorter: from + length,
-            longer: at,
-            toSkip: toSkip - length,
-          },
-        };
+        const run = { after, place: pastShorter(after.to, length) };
         if (!enter(run, shorterPlaces)) {
           break;
         }
@@ -234,14 +300,7 @@ const fewestRuns = (
     const opening = matched.map((after) => ({ after, place: after.to }));
     for (const { after, place } of [...opening, ...inShorter]) {
       for (let length = 1; ; length += 1) {
-        const run = {
-          after,
-          place: {
-            shorter: place.shorter,
-            longer: place.longer + length,
-            toSkip: place.toSkip,
-          },
-        };
+        const run = { after, place: pastLonger(place, length) };
         if (!enter(run, longerPlaces)) {
           break;
         }
@@ -259,6 +318,8 @@ const fewestRuns = (
 };
 
 type AlignOptions = {
+  /** Words at the start of `holder` that are matched last, if they need be. */
+  readonly frontWords: number;
   readonly holder: Tokens;
   readonly text: Tokens;
   readonly work: ColumnWork;
@@ -266,6 +327,7 @@ type AlignOptions = {
 
 /** Where `holder` and `text` part, or null past {@link MAX_EDITS} or the work. */
 export const partingsOf = ({
+  frontWords,
   holder,
   text,
   work,
@@ -279,7 +341,15 @@ export const partingsOf = ({
       ? { shorter: holder, longer: text }
       : { shorter: text, longer: holder };
   const reaches = reachesFromEnds(lists, work);
-  const last = reaches === null ? null : fewestRuns(lists, reaches, work);
+  const last =
+    reaches === null
+      ? null
+      : fewestRuns({
+          front: { list: listOf.holder, words: frontWords },
+          lists,
+          reaches,
+          work,
+        });
   if (last === null) {
     return null;
   }

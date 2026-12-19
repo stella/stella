@@ -19,7 +19,8 @@ Apache-2.0.
 
 `@stll/html/email` owns the shared scripting-disabled parse and serialization mode
 for email previews. `@stll/html/bounded` limits allocations during initial HTML
-loading, leaving later document edits outside that budget. `@stll/html/stray-marks`
-escapes each `<` of a scanned text from which the tokenizer reads no whole start
-tag of an HTML element or of an element the text closes. `htmlTreeAdapter` is
+loading, or the nodes it builds, leaving later document edits outside that budget.
+`@stll/html/stray-marks` escapes each `<` of a scanned text from which the tokenizer
+reads no whole start tag of an HTML element or of an element the text closes, or
+reports the text as unsettled where too many marks run on. `htmlTreeAdapter` is
 available for adapter instrumentation. Parser dependencies are declared only here.

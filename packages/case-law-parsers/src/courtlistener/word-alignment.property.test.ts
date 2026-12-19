@@ -12,8 +12,12 @@ import {
   type Tokens,
 } from "./word-alignment";
 
-const align = (holder: Tokens, text: Tokens): readonly Parting[] =>
-  partingsOf({ holder, text, work: createColumnWork() }) ??
+const align = (
+  holder: Tokens,
+  text: Tokens,
+  frontWords = 0,
+): readonly Parting[] =>
+  partingsOf({ frontWords, holder, text, work: createColumnWork() }) ??
   panic("The lists are too long to align");
 
 const runsOf = (partings: readonly Parting[]): number =>
@@ -27,17 +31,40 @@ const unmatchedOf = (partings: readonly Parting[]): number =>
     0,
   );
 
-type Cost = { readonly unmatched: number; readonly runs: number };
+/** Words of the holder's front that are matched. */
+const frontMatchesOf = (
+  partings: readonly Parting[],
+  frontWords: number,
+): number => {
+  const [matched = 0] = sharedWordsBefore({
+    partings,
+    side: "holder",
+    places: [frontWords],
+  });
+  return matched;
+};
 
-const NO_ALIGNMENT: Cost = { unmatched: Number.POSITIVE_INFINITY, runs: 0 };
+type Cost = {
+  readonly unmatched: number;
+  readonly frontMatches: number;
+  readonly runs: number;
+};
+
+const NO_ALIGNMENT: Cost = {
+  unmatched: Number.POSITIVE_INFINITY,
+  frontMatches: 0,
+  runs: 0,
+};
 
 const cheapest = (costs: readonly Cost[]): Cost => {
   let least = NO_ALIGNMENT;
   for (const cost of costs) {
-    if (
-      cost.unmatched < least.unmatched ||
-      (cost.unmatched === least.unmatched && cost.runs < least.runs)
-    ) {
+    const difference = [
+      cost.unmatched - least.unmatched,
+      cost.frontMatches - least.frontMatches,
+      cost.runs - least.runs,
+    ].find((more) => more !== 0);
+    if (difference !== undefined && difference < 0) {
       least = cost;
     }
   }
@@ -45,23 +72,29 @@ const cheapest = (costs: readonly Cost[]): Cost => {
 };
 
 /**
- * The least words unmatched, then the fewest runs, over every alignment: each
- * pair of prefixes, by which list the last word was skipped in, if any.
+ * The least words unmatched, then the fewest matched in the front, then the
+ * fewest runs, over every alignment: each pair of prefixes, by which list the
+ * last word was skipped in, if any.
  */
-const leastCost = (holder: Tokens, text: Tokens): Cost => {
+const leastCost = (holder: Tokens, text: Tokens, frontWords: number): Cost => {
   const steps = ["match", "holder", "text"] as const;
   type Step = (typeof steps)[number];
   const costs = new Map<string, Cost>([
-    ["0 0 match", { unmatched: 0, runs: 0 }],
+    ["0 0 match", { unmatched: 0, frontMatches: 0, runs: 0 }],
   ]);
   const before = (holderAt: number, textAt: number, next: Step): Cost =>
     cheapest(
       steps.map((step) => {
         const cost = costs.get(`${holderAt} ${textAt} ${step}`) ?? NO_ALIGNMENT;
         return next === "match"
-          ? cost
+          ? {
+              unmatched: cost.unmatched,
+              frontMatches: cost.frontMatches + (holderAt < frontWords ? 1 : 0),
+              runs: cost.runs,
+            }
           : {
               unmatched: cost.unmatched + 1,
+              frontMatches: cost.frontMatches,
               runs: cost.runs + (step === next ? 0 : 1),
             };
       }),
@@ -100,20 +133,29 @@ const lists = fc.integer({ min: 1, max: WORDS.length }).chain((words) => {
   const list = fc.array(word, { maxLength: 14 });
   return fc.tuple(list, list);
 });
+/** The lists, and how many words of the holder are its front. */
+const listsWithFront = lists.chain(([holder, text]) =>
+  fc.tuple(
+    fc.constant(holder),
+    fc.constant(text),
+    fc.integer({ min: 0, max: holder.length }),
+  ),
+);
 
 test(
-  "an alignment matches the most words any can, in the fewest runs",
+  "an alignment matches the most words any can, the fewest in the front, in the fewest runs",
   () => {
     assertProperty(
-      "an alignment matches the most words any can, in the fewest runs",
-      fc.property(lists, ([holder, text]) => {
-        const partings = align(holder, text);
+      "an alignment matches the most words any can, the fewest in the front, in the fewest runs",
+      fc.property(listsWithFront, ([holder, text, frontWords]) => {
+        const partings = align(holder, text, frontWords);
         expect({
           unmatched: unmatchedOf(partings),
+          frontMatches: frontMatchesOf(partings, frontWords),
           runs: runsOf(partings),
-        }).toEqual(leastCost(holder, text));
+        }).toEqual(leastCost(holder, text, frontWords));
       }),
-      { numRuns: 500 },
+      { numRuns: 1000 },
     );
   },
   propertyTestTimeout(30_000),
@@ -124,8 +166,8 @@ test(
   () => {
     assertProperty(
       "between its partings the two lists print the same words",
-      fc.property(lists, ([holder, text]) => {
-        const partings = align(holder, text);
+      fc.property(listsWithFront, ([holder, text, frontWords]) => {
+        const partings = align(holder, text, frontWords);
         let holderAt = 0;
         let textAt = 0;
         for (const parting of partings) {
