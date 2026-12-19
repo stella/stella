@@ -1,6 +1,9 @@
 import { Result } from "better-result";
 
-import { mergePdfTextBoxes } from "@stll/api-contract/pdf-mark-placement";
+import {
+  mergePdfTextBoxes,
+  unpackPageGlyphs,
+} from "@stll/api-contract/pdf-mark-placement";
 
 import {
   findFileAnonymizationMatches,
@@ -8,7 +11,6 @@ import {
 } from "@/lib/anonymize/file-anonymization-matches.logic";
 import type { PreparedAnonymizationText } from "@/lib/anonymize/file-anonymization-matches.logic";
 import { ClientOperationError } from "@/lib/errors/client";
-import { unpackPageGlyphs } from "@/lib/pdf/pdf-search";
 import type { PDFSearchBox } from "@/lib/pdf/pdf-search";
 import { loadViewer } from "@/lib/pdf/viewer-loader";
 

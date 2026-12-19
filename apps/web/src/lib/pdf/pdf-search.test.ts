@@ -3,10 +3,12 @@ import { Result } from "better-result";
 import { beforeAll, describe, expect, test } from "bun:test";
 
 import { mergePdfTextBoxes } from "@stll/api-contract/pdf-mark-placement";
+import { DARKLINE_OFFSET_VERSION } from "@stll/api-contract/pdf-page-lines";
 import init from "@stll/pdf-engine";
 import enginePath from "@stll/pdf-engine/darkline.wasm" with { type: "file" };
 
 import {
+  extractPDFPageSearchTexts,
   findPDFSearchResults,
   toPDFSearchViewportBox,
 } from "@/lib/pdf/pdf-search";
@@ -412,4 +414,27 @@ describe("PDF search highlight geometry", () => {
       ),
     ).toEqual({ left: 20, top: 950, width: 60, height: 10 });
   });
+});
+
+test("Darkline mark offsets use the untrimmed text and glyphs on the selected page", async () => {
+  const pdf = PDF.create();
+  pdf.addPage();
+  const page = pdf.addPage({ size: "letter" });
+  page.drawText("seller delivers", { x: 35, y: 720, size: 14 });
+  page.drawText("seller signs", { x: 48, y: 610, size: 14 });
+  const pages = await extractPDFPageSearchTexts({
+    bytes: await pdf.save(),
+    pageNumbers: [2, 99, 2],
+    signal: new AbortController().signal,
+    pdfOffsetVersion: DARKLINE_OFFSET_VERSION,
+  });
+  expect(pages).toHaveLength(1);
+  const result = pages[0];
+  expect(result?.text).toBe("seller delivers\nseller signs");
+  expect(result?.boxesByOffset).toHaveLength(
+    "seller delivers\nseller signs".length,
+  );
+  expect(result?.boxesByOffset[15]).toBeNull();
+  expect(result?.boxesByOffset[16]?.x).toBeCloseTo(48, 0);
+  expect(result?.lineOrder).toBeNull();
 });

@@ -353,3 +353,48 @@ describe("a mark whose page now reads differently, on words the page repeats", (
     });
   });
 });
+
+test("a repeated quote and matching digest cannot cross offset versions", () => {
+  const anchor = {
+    fieldId: "f",
+    pageNumber: 1,
+    quote: "x",
+    startOffset: 2,
+    endOffset: 3,
+    pageTextSha256: "same",
+  };
+  const box = { x: 10, y: 15, width: 4, height: 12 };
+  const page = {
+    text: "x x",
+    sha256: "same",
+    boxesByOffset: [box, null, { ...box, x: 90 }],
+    lineOrder: null,
+  };
+  const options = { viewedFieldId: "f", pagesRead: true };
+  const current = "darkline-utf16-v2" as const;
+  const darkline = { ...page, pdfOffsetVersion: current };
+  expect(
+    placeMark({
+      ...options,
+      page: darkline,
+      anchor: { ...anchor, pdfOffsetVersion: current },
+    }),
+  ).toMatchObject({ type: "placed", boxes: [{ ...box, x: 90 }] });
+  expect(
+    placeMark({
+      ...options,
+      page,
+      anchor: { ...anchor, pdfOffsetVersion: current },
+    }).type,
+  ).toBe("detached");
+  expect(placeMark({ ...options, page: darkline, anchor }).type).toBe(
+    "detached",
+  );
+  expect(
+    placeMark({
+      ...options,
+      page: darkline,
+      anchor: { ...anchor, pdfOffsetVersion: "libpdf-reading-utf16-v1" },
+    }).type,
+  ).toBe("detached");
+});

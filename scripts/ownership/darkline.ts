@@ -11,6 +11,7 @@ export default {
     "apps/web/src/lib/pdf/parse-attachments.ts",
     "apps/web/src/lib/pdf/pdf-search.ts",
     "apps/web/src/workers/pdf-page-editor-worker.ts",
+    "apps/web/src/workers/pdf-page-text-worker.ts",
     "apps/web/src/workers/pdf-preview-worker.ts",
     "apps/web/src/workers/pdf-search-worker.ts",
     "apps/web/src/workers/pdf-viewer-worker.ts",

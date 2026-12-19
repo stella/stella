@@ -10,6 +10,8 @@ import { and, eq, isNull } from "drizzle-orm";
 
 import { MATTER_DOCUMENT_ANNOTATION_REFUSALS } from "@stll/api-contract/legal-reader-annotations";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { DARKLINE_OFFSET_VERSION } from "@stll/api-contract/pdf-page-lines";
+import type { PdfOffsetVersion } from "@stll/api-contract/pdf-page-lines";
 
 import { entityVersions, fields } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -17,6 +19,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { readStoredFile } from "@/api/lib/file-scan/stored-file";
 import { readPdfPageTexts } from "@/api/lib/files/pdf-page-text";
+import { readIsolatedMarkPages } from "@/api/lib/files/pdf-text-lines";
 import { displayedPdfFileId } from "@/api/lib/files/read-file";
 import { createFileKey } from "@/api/lib/files/utils";
 import { placeDocumentSpans } from "@/api/lib/legal-search/reader-annotations/matter-document.logic";
@@ -143,6 +146,7 @@ const spanRefusalError = ({
 };
 
 type PlaceMatterDocumentSpansOptions = {
+  pdfOffsetVersion: PdfOffsetVersion;
   field: MarkedDocumentField;
   organizationId: SafeId<"organization">;
   spans: readonly DocumentPageSpan[];
@@ -157,6 +161,7 @@ type PlaceMatterDocumentSpansOptions = {
  * the page the viewer reads, which is what shows the mark as detached.
  */
 export const placeMatterDocumentSpans = async ({
+  pdfOffsetVersion,
   field,
   organizationId,
   spans,
@@ -197,23 +202,24 @@ export const placeMatterDocumentSpans = async ({
   }
   // Bytes that do not parse as a PDF are the file's own fault, not the
   // storage's: the reader can do nothing but mark another file.
-  const pages = await Result.tryPromise({
-    try: async () =>
-      await readPdfPageTexts({
-        bytes: new Uint8Array(stored.value.bytes),
-        pageNumbers: new Set(spans.map((span) => span.pageNumber)),
-      }),
-    catch: (cause) =>
+  const bytes = new Uint8Array(stored.value.bytes);
+  const pageNumbers = new Set(spans.map((span) => span.pageNumber));
+  const pages =
+    pdfOffsetVersion === DARKLINE_OFFSET_VERSION
+      ? await readIsolatedMarkPages(bytes, pageNumbers)
+      : await Result.tryPromise(
+          async () => await readPdfPageTexts({ bytes, pageNumbers }),
+        );
+  if (pages.isErr()) {
+    return Result.err(
       new HandlerError({
         status: 422,
         code: MATTER_DOCUMENT_ANNOTATION_REFUSALS.fileNotPdf,
         message: "This PDF cannot be read, so its words cannot be marked.",
         hint: "Upload a new version of the document, then select the words again.",
-        cause,
+        cause: pages.error,
       }),
-  });
-  if (Result.isError(pages)) {
-    return Result.err(pages.error);
+    );
   }
   const placed = placeDocumentSpans({
     pages: new Map(

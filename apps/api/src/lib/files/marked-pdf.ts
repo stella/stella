@@ -8,7 +8,7 @@
  * `highlightsWithComments` adds comments, their words and author names.
  *
  * Each mark is placed with `placeMark`, the rule the web viewer draws it by,
- * on the page text LibPDF extracts, so the copy carries exactly the marks
+ * on the page text its recorded extractor produced, so the copy carries exactly the marks
  * the viewer shows on this file and at the same glyphs. The annotations are
  * appended as one incremental update: the stored bytes are a byte-for-byte
  * prefix of the copy, so a signature keeps covering its revision.
@@ -40,11 +40,13 @@ import {
   PDF_COMMENT_MARK,
   placeMark,
   readPdfPageAnchorText,
+  unpackPageGlyphs,
 } from "@stll/api-contract/pdf-mark-placement";
 import type {
   MarkAnchor,
   MarkPageText,
 } from "@stll/api-contract/pdf-mark-placement";
+import { DARKLINE_OFFSET_VERSION } from "@stll/api-contract/pdf-page-lines";
 
 import { openPdfEditor } from "@/api/lib/files/darkline-page-editor";
 import { pdfPageTextSha256 } from "@/api/lib/files/pdf-page-text";
@@ -53,6 +55,7 @@ import {
   PdfRevisionAppendError,
 } from "@/api/lib/files/pdf-signatures";
 import { readDocMdpPermission } from "@/api/lib/files/pdf-signing/doc-mdp";
+import { readIsolatedMarkPages } from "@/api/lib/files/pdf-text-lines";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
@@ -288,7 +291,7 @@ type WriteMarksOptions = {
 };
 
 /** The page texts the marks need, read once per page. */
-const readMarkPages = (
+const readLegacyMarkPages = (
   pdf: PDF,
   pageNumbers: ReadonlySet<number>,
 ): Map<number, { page: PDFPage; text: MarkPageText }> => {
@@ -354,10 +357,42 @@ export const writeMarksIntoPdf = async ({
         });
       }
 
-      const pages = readMarkPages(
-        pdf,
-        new Set(written.map(({ mark }) => mark.pageNumber)),
-      );
+      const current = new Set<number>();
+      const legacy = new Set<number>();
+      for (const { mark } of written) {
+        const numbers =
+          mark.pdfOffsetVersion === DARKLINE_OFFSET_VERSION ? current : legacy;
+        numbers.add(mark.pageNumber);
+      }
+      const legacyPages = readLegacyMarkPages(pdf, legacy);
+      const currentPages = new Map<
+        number,
+        { page: PDFPage; text: MarkPageText }
+      >();
+      if (current.size > 0) {
+        const extracted = await readIsolatedMarkPages(source, current);
+        if (extracted.isErr()) {
+          return Result.ok({
+            status: "unchanged",
+            reason: MARKED_PDF_UNCHANGED.unreadable,
+          });
+        }
+        const pages = pdf.getPages();
+        for (const glyphs of extracted.value) {
+          const page = pages.at(glyphs.pageNumber - 1);
+          if (page) {
+            currentPages.set(glyphs.pageNumber, {
+              page,
+              text: {
+                ...unpackPageGlyphs(glyphs),
+                sha256: pdfPageTextSha256(glyphs.text),
+                lineOrder: null,
+                pdfOffsetVersion: DARKLINE_OFFSET_VERSION,
+              },
+            });
+          }
+        }
+      }
       // Keep signed revisions on the same incremental path as signing.
       const writable = await openPdfEditor(source);
       if (writable.isErr() && writable.error !== "signed") {
@@ -369,7 +404,11 @@ export const writeMarksIntoPdf = async ({
       using editor = writable.isOk() ? writable.value : null;
       let annotationCount = 0;
       for (const { mark, annotation } of written) {
-        const read = pages.get(mark.pageNumber);
+        const read = (
+          mark.pdfOffsetVersion === DARKLINE_OFFSET_VERSION
+            ? currentPages
+            : legacyPages
+        ).get(mark.pageNumber);
         const placement = placeMark({
           anchor: mark,
           page: read?.text,

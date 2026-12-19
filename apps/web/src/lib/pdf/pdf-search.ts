@@ -1,12 +1,17 @@
 import {
   mergePdfTextBoxes,
   readPdfPageAnchorText,
+  unpackPageGlyphs,
 } from "@stll/api-contract/pdf-mark-placement";
 import type {
   PdfPageAnchorText,
   PdfPageGlyphText,
 } from "@stll/api-contract/pdf-mark-placement";
-import type { PdfTextBox } from "@stll/api-contract/pdf-page-lines";
+import { DARKLINE_OFFSET_VERSION } from "@stll/api-contract/pdf-page-lines";
+import type {
+  PdfOffsetVersion,
+  PdfTextBox,
+} from "@stll/api-contract/pdf-page-lines";
 import { locateDocumentPassage } from "@stll/legal-ast/passage-locate";
 import type { PdfDocument } from "@stll/pdf-engine";
 import { findSearchMatchRanges } from "@stll/text-normalize";
@@ -149,33 +154,6 @@ const readSearchPage = ({
 }: ViewerSearchPage): PageSearchText => {
   using page = document.searchPage(index);
   return unpackPageGlyphs(page);
-};
-
-export const unpackPageGlyphs = ({
-  text,
-  boxes,
-}: {
-  text: string;
-  boxes: Float32Array;
-}): PageSearchText => {
-  const boxesByOffset: PageSearchText["boxesByOffset"] = [];
-  for (let i = 0; i < boxes.length; i += 4) {
-    const x = boxes[i];
-    const y = boxes[i + 1];
-    const width = boxes[i + 2];
-    const height = boxes[i + 3];
-    boxesByOffset.push(
-      x !== undefined &&
-        y !== undefined &&
-        width !== undefined &&
-        height !== undefined &&
-        width > 0 &&
-        height > 0
-        ? { x, y, width, height }
-        : null,
-    );
-  }
-  return { text, boxesByOffset };
 };
 
 type FindPassageMatchOptions = {
@@ -385,24 +363,39 @@ export const toPDFSearchViewportBox = (
 export type NumberedPageSearchText = PdfPageAnchorText & { pageNumber: number };
 
 type ExtractPDFPageSearchTextsOptions = {
+  pdfOffsetVersion?: PdfOffsetVersion;
   bytes: Uint8Array;
   /** 1-based; a number past the last page is skipped. */
   pageNumbers: readonly number[];
   signal: AbortSignal;
 };
 
-/**
- * The anchor text of the document's own pages, read the way the server reads
- * a PDF for verification (`PDF.load(bytes)`, then each page's
- * `extractText()` in reading order), so a server offset into page N's text
- * indexes the same unit here. Embedded portfolio PDFs are not opened.
- */
+/** Legacy marks and verification ranges keep their original reading order. */
 export const extractPDFPageSearchTexts = async ({
   bytes,
   pageNumbers,
+  pdfOffsetVersion,
   signal,
 }: ExtractPDFPageSearchTextsOptions): Promise<NumberedPageSearchText[]> => {
   signal.throwIfAborted();
+  if (pdfOffsetVersion === DARKLINE_OFFSET_VERSION) {
+    const { PdfDocument } = await import("@stll/pdf-engine");
+    signal.throwIfAborted();
+    using doc = new PdfDocument(bytes);
+    const selected: NumberedPageSearchText[] = [];
+    for (const pageNumber of new Set(pageNumbers)) {
+      signal.throwIfAborted();
+      if (pageNumber >= 1 && pageNumber <= doc.pageCount) {
+        using page = doc.searchPage(pageNumber - 1);
+        selected.push({
+          pageNumber,
+          ...unpackPageGlyphs(page),
+          lineOrder: null,
+        });
+      }
+    }
+    return selected;
+  }
   const { PDF } = await import("@libpdf/core");
   const pdf = await PDF.load(bytes);
   signal.throwIfAborted();

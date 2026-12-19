@@ -36,7 +36,10 @@ export before subsequent offsets can shift.
 The viewer and search share Darkline's attachment inspector for single-page
 portfolios. Keep document name-tree order,
 ignore annotation-only files and open each child without the outer password.
-Saved anchor resolution still uses LibPDF.
+New document marks use `darkline-utf16-v2` in the viewer, API validation and
+marked downloads. The browser and the isolated PDF worker both use searchPage
+on the pinned Wasm reader. Deploy API support before the web client. Older
+clients still submit LibPDF offsets and verification ranges retain that format.
 
 Metadata scrubbing rewrites reachable objects after replacing Info and
 removing catalog XMP. Invoice exports use the same editor to embed the
@@ -69,8 +72,8 @@ Dynamic XFA layouts cannot be rendered by this viewer.
 - **Saved text ranges.** A UTF-16 position is meaningful only in the page
   string used when it was saved. Keep the unversioned placement rules and the
   LibPDF v1 reader until old ranges can be resolved against their original
-  page text. A new version needs identical extraction and glyph placement in
-  the browser and API. Verify placement on both versions of the same file.
+  page text. Do not infer the version from the digest. Repeated words may
+  match in both versions at different physical positions.
 - **Structured records.** Printed forms need field values, annotations and
   image-resource counts. Court parsers use font, span and footnote geometry.
   Compare parsed records and paragraph boundaries before changing these

@@ -1,5 +1,9 @@
 import { PDF, rgb } from "@libpdf/core";
 
+import {
+  DARKLINE_OFFSET_VERSION,
+  PDF_OFFSET_VERSION,
+} from "@stll/api-contract/pdf-page-lines";
 import { createDetached } from "@stll/errors";
 
 import { extractPdfAnonymizationText } from "../../src/lib/anonymize/pdf-anonymization-geometry";
@@ -13,6 +17,7 @@ import type {
   ManualRedactionArea,
   ManualRedactionExport,
 } from "../../src/lib/pdf/manual-redaction.logic";
+import { extractPDFPageSearchTextsInWorker } from "../../src/lib/pdf/pdf-page-text-worker-client";
 import type { PDFSearchBox } from "../../src/lib/pdf/pdf-search";
 import { toPDFSearchViewportBox } from "../../src/lib/pdf/pdf-search";
 import { loadViewer } from "../../src/lib/pdf/viewer-loader";
@@ -82,6 +87,7 @@ type ManualRedactionExportCheck = {
 declare global {
   // oxlint-disable-next-line typescript/consistent-type-definitions -- global Window augmentation requires interface declaration merging
   interface Window {
+    readMarkVersions: () => Promise<number[]>;
     openPortfolio: () => Promise<string[]>;
     showViewerText: (rotation: 0 | 90 | 180 | 270) => Promise<ScreenRect>;
     runAnonymizedExportCheck: () => Promise<AnonymizedExportCheck>;
@@ -666,4 +672,26 @@ window.openPortfolio = async () => {
   } finally {
     await task.destroy();
   }
+};
+
+window.readMarkVersions = async () => {
+  const source = PDF.create();
+  const page = source.addPage({ width: 400, height: 260 });
+  page.drawText("Delivery", { x: 45, y: 180, size: 14 });
+  page.drawText("Delivery", { x: 115, y: 90, size: 14 });
+  const bytes = await source.save();
+  return await Promise.all(
+    [PDF_OFFSET_VERSION, DARKLINE_OFFSET_VERSION].map(
+      async (pdfOffsetVersion) => {
+        const [text] = await extractPDFPageSearchTextsInWorker({
+          bytes: Uint8Array.from(bytes).buffer,
+          pageNumbers: [1],
+          pdfOffsetVersion,
+          signal: new AbortController().signal,
+        });
+        const offset = text?.text.lastIndexOf("Delivery") ?? -1;
+        return Math.round(text?.boxesByOffset[offset]?.x ?? -1);
+      },
+    ),
+  );
 };

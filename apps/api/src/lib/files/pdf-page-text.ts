@@ -1,7 +1,7 @@
 /**
  * A PDF's text page by page, as LibPDF extracts it in reading order
  * (`readPdfPageLines`): each page's `text`, its lines joined by "\n".
- * Anchors into a PDF (a verification claim, a reader's mark) are UTF-16
+ * Verification claims and legacy document marks are UTF-16
  * offsets into exactly this string, and the web viewer reads the same bytes
  * with the same extractor (`extractPDFPageSearchTexts`), so an offset stored
  * here indexes the same unit there.

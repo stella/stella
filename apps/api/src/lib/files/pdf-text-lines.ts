@@ -9,10 +9,12 @@ import {
 import {
   PDF_WORKER_OPERATION,
   pdfLayoutPagesSchema,
+  pdfMarkPagesSchema,
   pdfPagesSchema,
   pdfTextPagesSchema,
   pdfWorkerPath,
 } from "@/api/lib/files/pdf-worker-protocol";
+import { LIMITS } from "@/api/lib/limits";
 import { spawnBinaryWorker } from "@/api/lib/subprocess";
 
 const PDF_TEXT_MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
@@ -36,21 +38,23 @@ const invalidAnswer = (cause: unknown) =>
 const textReader =
   <T>(
     operation: (typeof PDF_WORKER_OPERATION)[
-      "pages" | "textPages" | "layoutPages"],
+      "pages" | "textPages" | "layoutPages" | "markPages"],
     schema: v.GenericSchema<unknown, T>,
   ) =>
   async (
     bytes: Uint8Array,
     timeoutMs: number,
     workerOptions: PdfTextWorkerOptions = {},
+    pageNumbers: readonly number[] = [],
   ): Promise<Result<T, SubprocessError>> => {
     const result = await spawnBinaryWorker({
       workerPath: pdfWorkerPath(),
-      args: [operation],
+      args: [operation, ...pageNumbers.map(String)],
       stdin: new Blob([new Uint8Array(bytes)]),
       timeoutMs,
       maxOutputBytes:
-        operation === PDF_WORKER_OPERATION.layoutPages
+        operation === PDF_WORKER_OPERATION.layoutPages ||
+        operation === PDF_WORKER_OPERATION.markPages
           ? PDF_LAYOUT_MAX_OUTPUT_BYTES
           : PDF_TEXT_MAX_OUTPUT_BYTES,
       ...workerOptions,
@@ -70,6 +74,17 @@ const textReader =
       ? Result.ok(parsed.output)
       : Result.err(invalidAnswer(new v.ValiError(parsed.issues)));
   };
+
+const markPages = textReader(
+  PDF_WORKER_OPERATION.markPages,
+  pdfMarkPagesSchema,
+);
+
+/** Only requested pages, with one rectangle per UTF-16 unit. */
+export const readIsolatedMarkPages = async (
+  bytes: Uint8Array,
+  pageNumbers: ReadonlySet<number>,
+) => await markPages(bytes, LIMITS.extractionTimeoutMs, {}, [...pageNumbers]);
 
 /** Each page as printed, its form entries and annotations included. */
 export const readPdfPages = textReader(

@@ -6,7 +6,7 @@
  * PNG, or renders a file stella lays out itself (an image, plain text, CSV) as
  * a PDF.
  *
- * Usage:  bun run pdf-worker.ts encryption|text-pages|layout-pages|pages|thumbnail|render
+ * Usage:  bun run pdf-worker.ts encryption|text-pages|layout-pages|mark-pages|pages|thumbnail|render
  *         [type budget]
  *   (`render` takes the file's type and a `PdfRenderBudget` as JSON)
  *   stdin  → raw PDF bytes; for `render`, the file of the given type
@@ -66,7 +66,7 @@ globalThis.console.log = (...values: unknown[]) => {
 const operation = v.safeParse(pdfWorkerOperationSchema, process.argv.at(2));
 if (!operation.success) {
   process.stderr.write(
-    "pdf-worker: expected encryption, text-pages, layout-pages, pages, thumbnail or render\n",
+    "pdf-worker: expected encryption, text-pages, layout-pages, mark-pages, pages, thumbnail or render\n",
   );
   process.exit(64);
 }
@@ -162,6 +162,30 @@ try {
     case PDF_WORKER_OPERATION.encryption:
       await writeWorkerStdout(String(pdf.encrypted));
       break;
+    case PDF_WORKER_OPERATION.markPages: {
+      await writeWorkerStdout("[");
+      let separator = "";
+      for (const token of process.argv.slice(3)) {
+        const pageNumber = Number(token);
+        if (
+          !Number.isSafeInteger(pageNumber) ||
+          pageNumber < 1 ||
+          pageNumber > pdf.pageCount
+        ) {
+          continue;
+        }
+        const glyphs = pdf.glyphs(pageNumber - 1);
+        if (glyphs.isErr()) {
+          refuse(glyphs.error);
+        }
+        await writeWorkerStdout(
+          separator + JSON.stringify({ pageNumber, ...glyphs.value }),
+        );
+        separator = ",";
+      }
+      await writeWorkerStdout("]");
+      break;
+    }
     case PDF_WORKER_OPERATION.layoutPages: {
       // Stream one page at a time so the bounded pipe also limits large books.
       await writeWorkerStdout("[");
