@@ -111,17 +111,9 @@
     "kind": "support",
     "qualifier": "Prerequisites follow the workflow's execution conditions."
   },
-  "candidate:.github/workflows/ci.yml/ci-browser": {
-    "kind": "support",
-    "qualifier": "Prerequisites follow the workflow's execution conditions."
-  },
   "candidate:.github/workflows/ci.yml/ci-browser-cancel": {
     "kind": "ordinary",
     "qualifier": "Cancels a merge group after ci-browser fails; no publication or deployment."
-  },
-  "candidate:.github/workflows/ci.yml/ci-checks-generated": {
-    "kind": "support",
-    "qualifier": "Prerequisites follow the workflow's execution conditions."
   },
   "candidate:.github/workflows/ci.yml/ci-checks-generated-cancel": {
     "kind": "ordinary",
@@ -151,17 +143,9 @@
     "kind": "support",
     "qualifier": "Runs scoped package tests and reports quarantined outcomes for the merge verdict."
   },
-  "candidate:.github/workflows/ci.yml/code-quality-api": {
-    "kind": "support",
-    "qualifier": "Runs API code-quality checks required by the merge verdict."
-  },
   "candidate:.github/workflows/ci.yml/code-quality-api-cancel": {
     "kind": "ordinary",
     "qualifier": "Cancels merge groups and same-repository pull-request runs after API code-quality failure; no publication or deployment."
-  },
-  "candidate:.github/workflows/ci.yml/code-quality-web-rest": {
-    "kind": "support",
-    "qualifier": "Runs web and remaining code-quality checks required by the merge verdict."
   },
   "candidate:.github/workflows/ci.yml/code-quality-web-rest-cancel": {
     "kind": "ordinary",
