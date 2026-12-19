@@ -352,7 +352,7 @@
   },
   "scripts": {
     "clean": "git clean -xdf dist .cache .turbo node_modules",
-    "build": "bun --bun tsdown",
+    "build": "rm -rf dist && bun ../../scripts/build-ui-library.ts && cp -R src/styles dist/styles && cp src/components/*.css dist/components/",
     "pack:dry-run": "bun pm pack --dry-run",
     "test": "bun run test:unit",
     "test:unit": "bun test --isolate --path-ignore-patterns '**/*.playwright.spec.ts'",
@@ -391,8 +391,6 @@
     "react": "catalog:react19",
     "react-dom": "catalog:react19",
     "tailwindcss": "catalog:",
-    "tsdown": "catalog:",
-    "tsrs": "catalog:",
     "use-intl": "catalog:",
     "vite": "catalog:"
   },

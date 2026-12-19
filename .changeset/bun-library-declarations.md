@@ -8,6 +8,10 @@
 "@stll/docx-utils": patch
 "@stll/ssr-testkit": patch
 "@stll/template-conditions": patch
+"@stll/chat": patch
+"@stll/start-runtime": patch
+"@stll/ui": patch
+"@stll/workspace-ui": patch
 ---
 
 Build the ESM entry points and their TypeScript declarations with Bun 1.5.

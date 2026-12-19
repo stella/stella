@@ -394,6 +394,25 @@ export const BUNDLED_CONSUMERS = [
     },
   },
   {
+    file: "scripts/build-ui-library.ts",
+    command: "Bun.build(entrypoints: modules.toSorted())",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/start-runtime/package.json",
+    command:
+      "bun build src/runtime.ts src/local-module-loader.ts src/test-request.ts --root=src --outdir=dist --target=bun --packages=external --dts --splitting",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
     file: "packages/agent-input/package.json",
     command:
       "bun build src/index.ts src/country.ts src/date-value.ts src/locale.ts src/numeric-token.ts src/string-list.ts --outdir=dist --target=node --packages=external --dts --splitting",

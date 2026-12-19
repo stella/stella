@@ -58,7 +58,7 @@
   },
   "scripts": {
     "clean": "git clean -xdf dist .cache .turbo node_modules",
-    "build": "bun --bun tsdown",
+    "build": "rm -rf dist && bun ../../scripts/build-ui-library.ts",
     "pack:dry-run": "bun pm pack --dry-run",
     "test": "bun test src",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
@@ -89,9 +89,7 @@
     "fast-check": "catalog:",
     "react": "catalog:react19",
     "react-dom": "catalog:react19",
-    "tailwindcss": "catalog:",
-    "tsdown": "catalog:",
-    "tsrs": "catalog:"
+    "tailwindcss": "catalog:"
   },
   "peerDependencies": {
     "@atlaskit/pragmatic-drag-and-drop": "^4.0.0",

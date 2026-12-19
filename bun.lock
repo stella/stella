@@ -1109,8 +1109,6 @@
         "bun-types": "catalog:",
         "fast-check": "catalog:",
         "react": "catalog:react19",
-        "tsdown": "catalog:",
-        "tsrs": "catalog:",
       },
       "peerDependencies": {
         "@base-ui/react": "^1.7.0",
@@ -1937,8 +1935,6 @@
       "devDependencies": {
         "@stll/typescript-config": "workspace:*",
         "bun-types": "catalog:",
-        "tsdown": "catalog:",
-        "tsrs": "catalog:",
       },
     },
     "packages/template-conditions": {
@@ -2075,8 +2071,6 @@
         "react": "catalog:react19",
         "react-dom": "catalog:react19",
         "tailwindcss": "catalog:",
-        "tsdown": "catalog:",
-        "tsrs": "catalog:",
         "use-intl": "catalog:",
         "vite": "catalog:",
       },
@@ -2168,8 +2162,6 @@
         "react": "catalog:react19",
         "react-dom": "catalog:react19",
         "tailwindcss": "catalog:",
-        "tsdown": "catalog:",
-        "tsrs": "catalog:",
       },
       "peerDependencies": {
         "@atlaskit/pragmatic-drag-and-drop": "^4.0.0",
