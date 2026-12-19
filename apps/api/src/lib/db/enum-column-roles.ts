@@ -120,6 +120,9 @@ export const ENUM_COLUMN_ROLES = {
   case_law_corpus_tombstones: {
     reason: ATTRIBUTE,
   },
+  case_law_decision_aliases: {
+    pair_kind: ATTRIBUTE,
+  },
   case_law_decision_citation_stats: {
     direction: ATTRIBUTE,
     polarity: ATTRIBUTE,

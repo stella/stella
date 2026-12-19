@@ -1,5 +1,4 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { panic } from "better-result";
 import { afterAll, expect, mock, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -14,8 +13,7 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-const FolioButton =
-  folioUIComponents.Button ?? panic("folioUIComponents injects no Button");
+const { Button: FolioButton } = folioUIComponents;
 
 test("a reason-gated folio Button shows its reason and keeps its presses", () => {
   const reason = "Start editing to use this";
@@ -107,8 +105,7 @@ test("a natively disabled folio Button stays inert", () => {
 });
 
 test("a folio popover covers the menu it opens from and lays out its options", () => {
-  const popover =
-    folioUIComponents.Popover ?? panic("folioUIComponents injects no Popover");
+  const popover = folioUIComponents.Popover;
   const options = "flex gap-0.5 p-1";
   const [align, left, right] = ["Align", "Left", "Right"];
   const view = render(
@@ -132,5 +129,25 @@ test("a folio popover covers the menu it opens from and lays out its options", (
   expect(
     view.getByRole("button", { name: left }).parentElement?.className,
   ).toBe(options);
+  view.unmount();
+});
+
+test("a folio dialog keeps a single portal and backdrop around the popup", () => {
+  const { Dialog } = folioUIComponents;
+  const title = "Page setup";
+  const view = render(
+    <Dialog.Root open>
+      <Dialog.Portal>
+        <Dialog.Backdrop />
+        <Dialog.Popup>
+          <Dialog.Title>{title}</Dialog.Title>
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>,
+  );
+  expect(view.getByRole("dialog", { name: title })).toBeDefined();
+  expect(
+    document.querySelectorAll('[data-slot="dialog-backdrop"]'),
+  ).toHaveLength(1);
   view.unmount();
 });

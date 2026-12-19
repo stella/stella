@@ -2,9 +2,8 @@ import { useCallback, useRef } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryKey } from "@tanstack/react-query";
-import { useDebouncedCallback } from "use-debounce";
 
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useDebouncedCallback, useExternalSyncEffect } from "@stll/ui/effects";
 
 import {
   CHAT_MENTION_SOURCE_LABELS,

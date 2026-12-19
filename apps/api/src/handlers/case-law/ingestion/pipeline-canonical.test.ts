@@ -170,10 +170,12 @@ const originalCzNsFetchPage = czNsAdapter.fetchPage;
 
 const testSourceLease = (
   source: typeof caseLawSources.$inferSelect,
+  publisherHeldUntilMs?: number,
 ): CaseLawSourceIngestionLease => ({
   beforeDatabaseMark: async () => undefined,
   beforeRemoteEffect: async (effect) => await effect(),
   leaseToken: createSafeId<"caseLawSourceIngestionLease">(),
+  publisherHeldUntilMs,
   purpose: "ingestion",
   release: async () => undefined,
   source,
@@ -1206,7 +1208,6 @@ test("the HUDOC crawl reports the publisher hold with its persisted deadline", a
   const source = caseLawSourceRow({
     id: SOURCE_ID,
     adapterKey: ADAPTER_KEYS.COE_ECHR,
-    config: { reconciliationPublisherRefusedUntil: heldUntilMs },
   });
   const fetchPage = spyOn(coeEchrAdapter, "fetchPage").mockImplementation(
     async () =>
@@ -1222,7 +1223,7 @@ test("the HUDOC crawl reports the publisher hold with its persisted deadline", a
     const outcome = await runIngestionPipeline({
       checkPublisherProceedings: undefined,
       source,
-      sourceLease: testSourceLease(source),
+      sourceLease: testSourceLease(source, heldUntilMs),
       scopedDb,
     });
     expect(outcome).toMatchObject({

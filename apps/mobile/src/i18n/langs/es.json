@@ -745,10 +745,6 @@
     "micDenied": "stella no puede usar el micrófono. Permítelo en Ajustes.",
     "micFailed": "No se pudo activar el micrófono. Inténtalo de nuevo.",
     "micOff": "El micrófono está apagado. Toca el micrófono del teclado para dictar.",
-    "modeDictationBar": "Barra de dictado",
-    "modeFull": "Teclado completo",
-    "modeHint": "Elige un teclado completo con dictado arriba o una barra de dictado compacta.",
-    "modeTitle": "Modo de teclado",
     "openKeyboardSettings": "Abrir ajustes del teclado",
     "openSettings": "Abrir Ajustes",
     "recordingHere": "Grabando para el teclado stella. Vuelve a la app en la que escribías, con el enlace para volver arriba a la izquierda o deslizando por el borde inferior, y detén el dictado desde el teclado.",
@@ -945,6 +941,9 @@
   },
   "more": {
     "timers": "Temporizadores"
+  },
+  "network": {
+    "offline": "Sin conexión · los cambios se sincronizarán al reconectar"
   },
   "palette": {
     "noResults": "Nada coincide con «{query}»",
@@ -1186,6 +1185,7 @@
     "loadMoreFailed": "No se pudieron cargar más tareas.",
     "loadOneFailed": "No se pudo cargar esta tarea.",
     "markDone": "Marcar como hecha",
+    "markedDone": "Tarea completada",
     "matterTitle": "Asunto",
     "mattersFailed": "No se pudieron cargar sus asuntos.",
     "membersFailed": "No se pudieron cargar los miembros del asunto.",
@@ -1205,6 +1205,7 @@
     "priorityTitle": "Prioridad",
     "readOnly": "Esta tarea procede de un calendario conectado y no se puede cambiar aquí.",
     "reopen": "Reabrir",
+    "reopened": "Tarea reabierta",
     "retry": "Reintentar",
     "saveFailed": "No se pudo guardar el cambio. Inténtelo de nuevo.",
     "show": {
@@ -1241,6 +1242,10 @@
     "startTimer": "Iniciar un temporizador",
     "title": "Temporizadores",
     "unavailable": "El registro de tiempo no está activado en su organización."
+  },
+  "updates": {
+    "ready": "Hay una actualización lista",
+    "restart": "Reiniciar"
   },
   "writes": {
     "consentNeeded": "Para hacer cambios desde la app, stella necesita su permiso. Vuelva a iniciar sesión para concederlo.",

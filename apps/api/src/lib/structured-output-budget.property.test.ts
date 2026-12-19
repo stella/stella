@@ -158,14 +158,35 @@ const TARGETS: readonly BudgetTarget[] = [
   {
     provider: "azure_foundry",
     modelId: "anthropic.claude-prod",
-    deployment: { family: "openai", catalogModelId: undefined },
+    deployment: {
+      provider: "azure_foundry",
+      family: "openai",
+      catalogModelId: undefined,
+    },
     compiler: "openai",
   },
   {
     provider: "azure_foundry",
     modelId: "openai/gpt-prod",
-    deployment: { family: "anthropic", catalogModelId: undefined },
+    deployment: {
+      provider: "azure_foundry",
+      family: "anthropic",
+      catalogModelId: undefined,
+    },
     compiler: "anthropic",
+  },
+  // A model on an OpenAI-compatible server speaks Chat Completions, whatever
+  // vendor its id names.
+  {
+    provider: "openai_compatible",
+    modelId: "anthropic/claude-local",
+    deployment: {
+      provider: "openai_compatible",
+      toolCalling: "supported",
+      replyStart: "answer",
+      contextWindowTokens: 32_768,
+    },
+    compiler: "mistral",
   },
 ];
 

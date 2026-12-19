@@ -6,11 +6,18 @@
 
 import { describe, expect, test } from "bun:test";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
+import {
+  queueChatReview,
+  showReviewInspector,
+} from "@/components/ai-suggestions/review-inspector";
 import {
   findLiveSuggestion,
   useReviewStore,
 } from "@/components/ai-suggestions/review-store";
 import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store";
+import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 
 const stub = (
   id: string,
@@ -126,4 +133,81 @@ describe("reconcileServerIds preserves the op ref", () => {
 
     useReviewStore.getState().resetSession(entityId);
   });
+});
+
+describe("chat proposals in the document inspector", () => {
+  const file = {
+    id: "review-field",
+    entityId: "review-entity",
+    label: "Agreement",
+    fileName: "Agreement.docx",
+    mimeType: DOCX_MIME_TYPE,
+    pdfFileId: null,
+    propertyId: "review-property",
+    workspaceId: "review-workspace",
+  };
+
+  const inspector = () => {
+    const { minimized, tabs } = useInspectorTabsStore.getState();
+    const tab = tabs.find((candidate) => candidate.id === file.id);
+    return { minimized, facet: tab?.type === "pdf" ? tab.facet : undefined };
+  };
+
+  test.each([
+    { facet: "metadata", minimized: false },
+    { facet: "versions", minimized: false },
+    { facet: "versions", minimized: true },
+    { facet: "playbook", minimized: true },
+  ] as const)(
+    "first and later proposals preserve $facet and minimized=$minimized until explicitly opened",
+    ({ facet, minimized }) => {
+      const tabs = useInspectorTabsStore.getState();
+      const { entityId } = file;
+      try {
+        tabs.openFile({ ...file, facet });
+        useInspectorTabsStore.setState({ minimized });
+        for (const id of ["first", "next"]) {
+          queueChatReview({
+            entityId,
+            items: [stub(id, "pending")],
+            barEntityId: entityId,
+          });
+          expect(inspector()).toEqual({ facet, minimized });
+        }
+        expect(
+          useReviewStore.getState().sessions[entityId]?.map((row) => row.id),
+        ).toEqual(["first", "next"]);
+
+        showReviewInspector(entityId);
+        expect(inspector()).toEqual({ facet: "playbook", minimized: false });
+      } finally {
+        useReviewStore.getState().resetSession(entityId);
+        useInspectorTabsStore.setState(tabs, true);
+      }
+    },
+  );
+
+  test.each([{ barEntityId: null }, { barEntityId: "another-file" }])(
+    "without a matching review bar ($barEntityId), only a queued suggestion reveals review",
+    ({ barEntityId }) => {
+      const tabs = useInspectorTabsStore.getState();
+      const { entityId } = file;
+      try {
+        tabs.openFile({ ...file, facet: "metadata" });
+        useInspectorTabsStore.setState({ minimized: true });
+        const before = useInspectorTabsStore.getState();
+        queueChatReview({ entityId, items: [], barEntityId });
+        expect(useInspectorTabsStore.getState()).toBe(before);
+        queueChatReview({
+          entityId,
+          items: [stub("first", "pending")],
+          barEntityId,
+        });
+        expect(inspector()).toEqual({ facet: "playbook", minimized: false });
+      } finally {
+        useReviewStore.getState().resetSession(entityId);
+        useInspectorTabsStore.setState(tabs, true);
+      }
+    },
+  );
 });

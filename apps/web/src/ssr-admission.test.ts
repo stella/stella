@@ -99,21 +99,16 @@ describe("SSR admission limits", () => {
     ).toEqual(ssrAdmissionLimitsFor(DEFAULT_SSR_MAX_IN_FLIGHT));
   });
 
-  test("read a configured bound, keep room for signed-in viewers and queue as many as run", () => {
+  test("a second anonymous batch waits without borrowing the signed-in reserve", () => {
     expect(
       readSsrAdmissionLimits({ [SSR_MAX_IN_FLIGHT_ENV]: " 12 " }).unwrap(),
-    ).toEqual({ total: 12, anonymous: 9, queue: 12, anonymousQueue: 9 });
-    expect(ssrAdmissionLimitsFor(2)).toEqual({
-      total: 2,
-      anonymous: 1,
-      queue: 2,
-      anonymousQueue: 1,
-    });
-    // Signed-in viewers keep at least one slot and one place in the queue.
-    for (let total = 2; total <= 64; total++) {
+    ).toEqual({ total: 12, anonymous: 9, queue: 21, anonymousQueue: 18 });
+    for (let total = 2; total <= 1024; total++) {
       const limits = ssrAdmissionLimitsFor(total);
-      expect(limits.total - limits.anonymous).toBeGreaterThanOrEqual(1);
-      expect(limits.queue - limits.anonymousQueue).toBeGreaterThanOrEqual(1);
+      const reserve = total - limits.anonymous;
+      expect(reserve).toBeGreaterThanOrEqual(1);
+      expect(limits.queue - limits.anonymousQueue).toBe(reserve);
+      expect(limits.anonymousQueue).toBe(limits.anonymous * 2);
     }
   });
 
@@ -127,6 +122,94 @@ describe("SSR admission limits", () => {
 });
 
 describe("SSR admission", () => {
+  test.each([10, 100])(
+    "a burst of %i documents drains two waiting batches with the same render bound",
+    async (count) => {
+      const clock = createManualClock();
+      const limits = ssrAdmissionLimitsFor(5);
+      const admission = createSsrAdmission({
+        limits,
+        schedule: clock.schedule,
+        now: clock.now,
+      });
+      const { started, render } = createRenders();
+      const responses = Array.from({ length: count }, async () =>
+        admission.admit(anonymousRequest(), render),
+      );
+      await flush();
+      const admitted = limits.anonymous + limits.anonymousQueue;
+      expect(admission.state().queued).toBe(limits.anonymousQueue);
+      for (let offset = 0; offset < admitted; offset += limits.anonymous) {
+        expect(started).toHaveLength(offset + limits.anonymous);
+        expect(admission.state().running).toBe(limits.anonymous);
+        clock.advance(600);
+        for (const entry of started.slice(offset)) {
+          entry.loader.resolve(undefined);
+          entry.response.resolve(new Response(null, { status: 204 }));
+        }
+        await flush();
+      }
+      const results = await Promise.all(responses);
+      expect(results.filter((result) => result.ok)).toHaveLength(admitted);
+      expect(results.filter((result) => result.status === 503)).toHaveLength(
+        count - admitted,
+      );
+      expect(admission.state().running).toBe(0);
+    },
+  );
+
+  test("queued crawlers leave space and the next free slot for a viewer", async () => {
+    const clock = createManualClock();
+    const limits = ssrAdmissionLimitsFor(5);
+    const admission = createSsrAdmission({ limits, schedule: clock.schedule });
+    const { started, render } = createRenders();
+    const crawl = async () => {
+      const request = anonymousRequest();
+      request.headers.set(
+        "user-agent",
+        "Googlebot/2.1 (+http://www.google.com/bot.html)",
+      );
+      return await admission.admit(request, render);
+    };
+    const bots = Array.from(
+      { length: limits.anonymous + limits.anonymousQueue - 1 },
+      crawl,
+    );
+    await flush();
+    expect((await crawl()).status).toBe(503);
+    const viewer = admission.admit(
+      anonymousRequest(),
+      async () => new Response(null, { status: 204 }),
+    );
+    const signedIn = admission.admit(
+      signedInRequest(),
+      async () => new Response(null, { status: 204 }),
+    );
+    expect((await signedIn).ok).toBe(true);
+    await flush();
+    expect(started).toHaveLength(limits.anonymous);
+    const finish = (entry: Render) => {
+      entry.loader.resolve(undefined);
+      entry.response.resolve(new Response(null, { status: 204 }));
+    };
+    const first = started.at(0);
+    if (first === undefined) {
+      expect.unreachable("expected an active crawler");
+    }
+    finish(first);
+    await flush();
+    expect((await viewer).ok).toBe(true);
+    clock.advance(SSR_QUEUE_WAIT_MS);
+    for (const entry of started.slice(1)) {
+      finish(entry);
+    }
+    const results = await Promise.all(bots);
+    expect(results.filter((result) => result.ok)).toHaveLength(
+      limits.anonymous + 1,
+    );
+    expect(admission.state().queued).toBe(0);
+  });
+
   test("a slot stays taken after the viewer leaves until the render's loader settles", async () => {
     const clock = createManualClock();
     const admission = createSsrAdmission({
@@ -331,18 +414,27 @@ describe("SSR admission", () => {
       refused: v.number(),
       queueFull: v.number(),
       queueDeadline: v.number(),
+      byTraffic: v.object({
+        credentialed: v.number(),
+        viewer: v.number(),
+        crawler: v.number(),
+      }),
     });
     let refusals = 0;
     for (let second = 0; second < 25; second++) {
       for (let index = 0; index < 7; index++) {
-        record(index % 3 === 0 ? "queue-deadline" : "queue-full", state);
+        record(
+          index % 3 === 0 ? "queue-deadline" : "queue-full",
+          state,
+          index % 2 === 0 ? "viewer" : "crawler",
+        );
         refusals += 1;
       }
       clock.advance(1000);
     }
     // A quiet interval closes the window; the next refusal is written at once.
     clock.advance(20_000);
-    record("queue-full", state);
+    record("queue-full", state, "credentialed");
     refusals += 1;
     clock.advance(20_000);
 
@@ -351,7 +443,17 @@ describe("SSR admission", () => {
     expect(parsed.at(0)?.refused).toBe(1);
     expect(parsed.at(-1)?.refused).toBe(1);
     expect(parsed.reduce((sum, line) => sum + line.refused, 0)).toBe(refusals);
+    expect(parsed.at(-1)?.byTraffic).toEqual({
+      credentialed: 1,
+      viewer: 0,
+      crawler: 0,
+    });
     for (const line of parsed) {
+      expect(
+        line.byTraffic.credentialed +
+          line.byTraffic.viewer +
+          line.byTraffic.crawler,
+      ).toBe(line.refused);
       expect(line.queueFull + line.queueDeadline).toBe(line.refused);
     }
   });

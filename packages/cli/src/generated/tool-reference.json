@@ -23,7 +23,7 @@
   {
     "access": "read",
     "command": ["matter", "lookup-court-proceeding"],
-    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases. Use cz-isir for an insolvency case: status, filings with links and incidental disputes. For published decision texts use search_case_law. To screen a person or company use check_counterparty.",
+    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases. Use cz-isir for insolvency: status, trustee, claims deadline, filings, disputes and, by document_url, filing text. For published decisions use search_case_law. To screen a party use check_counterparty.",
     "name": "lookup_court_proceeding",
     "title": "Look up a Czech court proceeding"
   },
@@ -1497,7 +1497,7 @@
   {
     "access": "write",
     "command": ["capability", "fields", "column-flag-update"],
-    "description": "Set or clear the verified or locked flag on one column's cells across every document a filter selects in a matter, working in batches until the whole selection is covered. Folders and tasks are never touched. Returns how many cells changed plus an addedAt stamp: pass that stamp back as onlyAddedAt with set false to undo exactly this mark and leave flags from other marks alone. Pass groupByPropertyId and groupValue to restrict the batch to one group of a grouped view.",
+    "description": "Set or clear the verified or locked flag on one column's cells across every editable document a filter selects in a matter, in batches until the whole selection is covered. Folders and tasks are never touched. Returns how many cells changed plus an addedAt stamp: pass that stamp back as onlyAddedAt with set false to undo exactly this mark and leave flags from other marks alone. Pass groupByPropertyId and groupValue to restrict the batch to one group of a grouped view.",
     "name": "capability:fields.column-flag.update",
     "title": "fields.column-flag.update"
   },

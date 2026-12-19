@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { desc, eq } from "drizzle-orm";
 
+import { SKILL_PROPOSAL_NOT_FOUND_CODE } from "@stll/api-contract";
 import type { PermissionInput } from "@stll/permissions";
 
 import type { SafeDb } from "@/api/db/safe-db";
@@ -11,6 +12,7 @@ import {
   agentSkills,
 } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
+import { loadWritableProposal } from "@/api/lib/agent-skills/proposal-access";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { LIMITS } from "@/api/lib/limits";
@@ -194,6 +196,107 @@ describe("a member's own proposal on a team skill", () => {
     );
 
     expect(await proposalRow(proposalId)).toEqual([]);
+  });
+});
+
+describe("a proposal deleted before the write", () => {
+  test("answers its not-found code to an edit and to a second deletion", async () => {
+    const { skillId, proposalId } = await insertTeamSkillWithProposal();
+    const context = {
+      scopedDb: NO_DB,
+      audit: auditRecorderDouble(),
+      memberRole: sessionMemberRole("member"),
+      session: { activeOrganizationId: ids.orgA },
+      user: { id: ids.userA1 },
+      safeDb: memberSafeDb(),
+      params: { skillId, proposalId },
+    };
+    await deleteSkillProposal.handler(
+      createTestHandlerContext<
+        Parameters<typeof deleteSkillProposal.handler>[0]
+      >(context),
+    );
+
+    const edited = await updateSkillProposal.handler(
+      createTestHandlerContext<
+        Parameters<typeof updateSkillProposal.handler>[0]
+      >({ ...context, body: { body: "Revised proposal" } }),
+    );
+    const deletedAgain = await deleteSkillProposal.handler(
+      createTestHandlerContext<
+        Parameters<typeof deleteSkillProposal.handler>[0]
+      >(context),
+    );
+
+    for (const result of [edited, deletedAgain]) {
+      expect(handlerFailure(result)).toMatchObject({
+        code: 404,
+        refusal: SKILL_PROPOSAL_NOT_FOUND_CODE,
+      });
+    }
+  });
+
+  test("answers the same code once its skill is no longer visible", async () => {
+    const { skillId, proposalId } = await insertTeamSkillWithProposal();
+    // Private to its owner, an admin: hidden from the member who proposed.
+    await testDb
+      .update(agentSkills)
+      .set({ scope: "private" })
+      .where(eq(agentSkills.id, skillId));
+    const context = {
+      scopedDb: NO_DB,
+      audit: auditRecorderDouble(),
+      memberRole: sessionMemberRole("member"),
+      session: { activeOrganizationId: ids.orgA },
+      user: { id: ids.userA1 },
+      safeDb: memberSafeDb(),
+      params: { skillId, proposalId },
+    };
+
+    const edited = await updateSkillProposal.handler(
+      createTestHandlerContext<
+        Parameters<typeof updateSkillProposal.handler>[0]
+      >({ ...context, body: { body: "Revised proposal" } }),
+    );
+    const deleted = await deleteSkillProposal.handler(
+      createTestHandlerContext<
+        Parameters<typeof deleteSkillProposal.handler>[0]
+      >(context),
+    );
+
+    for (const result of [edited, deleted]) {
+      expect(handlerFailure(result)).toMatchObject({
+        code: 404,
+        refusal: SKILL_PROPOSAL_NOT_FOUND_CODE,
+      });
+    }
+    expect(await proposalRow(proposalId)).toEqual([
+      { body: "Proposed body", status: "draft" },
+    ]);
+  });
+});
+
+describe("the proposal row a write locks", () => {
+  test("holds the id, status and author, not the content", async () => {
+    const { skillId, proposalId } = await insertTeamSkillWithProposal();
+
+    const locked = await memberSafeDb()(
+      async (tx) =>
+        await loadWritableProposal(tx, {
+          skillId,
+          proposalId,
+          organizationId: ids.orgA,
+          userId: ids.userA1,
+          memberRole: sessionMemberRole("member"),
+        }),
+    );
+
+    // The select that takes the lock is the one that answers.
+    expect(locked.isOk() && locked.value.isOk() && locked.value.value).toEqual({
+      id: proposalId,
+      status: "draft",
+      authorId: ids.userA1,
+    });
   });
 });
 

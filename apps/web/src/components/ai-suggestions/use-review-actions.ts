@@ -15,15 +15,21 @@ import { useQueryClient } from "@tanstack/react-query";
  * applied, rolled back and reverted together; the store and the server keep
  * one row per member.
  */
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { sleep } from "@stll/concurrency/sleep";
 import type { DocxEditorRef, FolioAIEditApplyMode } from "@stll/folio-react";
-import { useLatestCallback } from "@stll/ui/effects";
+import {
+  useIsMounted,
+  useKeyedState,
+  useLatest,
+  useLatestCallback,
+} from "@stll/ui/effects";
 import { stellaToast } from "@stll/ui/toast";
 
 import {
+  rejectPendingDocxSuggestionsRequest,
   resolveDocxSuggestionRequest,
   revertDocxSuggestionRequest,
 } from "@/components/ai-suggestions/docx-suggestion-persistence";
@@ -44,13 +50,17 @@ import type {
   ApplyOutcome,
   MemberApplyOutcomes,
 } from "@/components/ai-suggestions/review-change-apply.logic";
-import { settleChangeResolutions } from "@/components/ai-suggestions/review-change-resolution.logic";
+import {
+  settleChangeResolutions,
+  settleSkippedApplies,
+} from "@/components/ai-suggestions/review-change-resolution.logic";
 import type {
   DocxWriteResult,
   MemberResolution,
 } from "@/components/ai-suggestions/review-change-resolution.logic";
 import { findFolioReviewDecoration } from "@/components/ai-suggestions/review-folio-decorations";
 import {
+  earlierReviewSessionWrites,
   serializeSuggestionWrite,
   trackReviewSessionWrite,
 } from "@/components/ai-suggestions/review-session-writes";
@@ -63,6 +73,7 @@ import type {
   ReviewSuggestion,
   ReviewSuggestionStatus,
 } from "@/components/ai-suggestions/review-store";
+import { captureDocxEditor } from "@/components/docx/capture-docx-editor";
 import type {
   DocxEditModeBlockReason,
   DocxEditModeResult,
@@ -151,6 +162,9 @@ export type ReviewActions = {
   navigateTo: (change: ReviewChange) => void;
 };
 
+type ReviewFeedback =
+  DocxWriteResult | Awaited<ReturnType<typeof settleSkippedApplies>>;
+
 type PersistChangeOptions = {
   context: "accept" | "reject" | "revert";
   resolutions: readonly MemberResolution[];
@@ -178,12 +192,29 @@ export const useReviewActions = ({
   // THEMSELVES, not as "AI".
   const user = useAuthenticatedUser();
   const wordAuthor = getWordEditAuthorName(user);
-  const persistedWorkspaceId = useLatestCallback(() => {
+  // A return to the same document is a new visit. Persist writes against
+  // their original scope, but only touch a still-attached editor.
+  const isMounted = useIsMounted();
+  const [visit] = useKeyedState(
+    JSON.stringify([
+      entityId,
+      persistence.type === "workspace" ? persistence.workspaceId : null,
+    ]),
+    () => Symbol("review-visit"),
+  );
+  const current = useLatest({ visit, docxEditorRef });
+  const ownsEditor = (getEditor: ReturnType<typeof captureDocxEditor>) =>
+    isMounted() &&
+    current.current.visit === visit &&
+    current.current.docxEditorRef === docxEditorRef &&
+    getEditor() !== null;
+
+  const persistedWorkspaceId = () => {
     if (persistence.type === "local") {
       return panic("A local DOCX suggestion cannot be persisted");
     }
     return persistence.workspaceId;
-  });
+  };
 
   const setApplyMode = useLatestCallback((mode: FolioAIEditApplyMode) => {
     setApplyModeAction(entityId, mode);
@@ -224,33 +255,29 @@ export const useReviewActions = ({
   // `reconcileServerIds` rename (client ref -> server id) so an in-flight
   // accept/reject that captured the client ref still finds its row after the
   // background persist lands in the gap.
-  const readLive = useLatestCallback(
-    (capturedId: string): ReviewSuggestion | undefined =>
-      findLiveSuggestion(
-        useReviewStore.getState().sessions[entityId],
-        capturedId,
-      ),
-  );
+  const readLive = (capturedId: string): ReviewSuggestion | undefined =>
+    findLiveSuggestion(
+      useReviewStore.getState().sessions[entityId],
+      capturedId,
+    );
 
   // The live rows of a change's members, when every one is in `status`.
-  const readLiveMembers = useLatestCallback(
-    (
-      change: ReviewChange,
-      status: ReviewSuggestionStatus,
-    ): ReviewChangeMembers | null => {
-      const live = mapReviewChangeMembers(change.members, (member) =>
-        readLive(member.id),
-      );
-      const [first, ...rest] = live;
-      if (first?.status !== status) {
-        return null;
-      }
-      const others = rest.filter(
-        (row): row is ReviewSuggestion => row?.status === status,
-      );
-      return others.length === rest.length ? [first, ...others] : null;
-    },
-  );
+  const readLiveMembers = (
+    change: ReviewChange,
+    status: ReviewSuggestionStatus,
+  ): ReviewChangeMembers | null => {
+    const live = mapReviewChangeMembers(change.members, (member) =>
+      readLive(member.id),
+    );
+    const [first, ...rest] = live;
+    if (first?.status !== status) {
+      return null;
+    }
+    const others = rest.filter(
+      (row): row is ReviewSuggestion => row?.status === status,
+    );
+    return others.length === rest.length ? [first, ...others] : null;
+  };
 
   // Atomically claim a still-pending change from the LIVE store, flipping every
   // member to `claimStatus`. Returns the claimed rows (the caller now owns
@@ -258,38 +285,34 @@ export const useReviewActions = ({
   // double-click, or an Accept-all fired from the other surface, already
   // claimed it. The read-check-set runs synchronously with no await between,
   // so only one caller can win the claim.
-  const claimChange = useLatestCallback(
-    (
-      change: ReviewChange,
-      claimStatus: ReviewSuggestionStatus,
-    ): ReviewChangeMembers | null => {
-      const claimed = readLiveMembers(change, "pending");
-      if (claimed === null) {
-        return null;
-      }
-      for (const row of claimed) {
-        updateSuggestion(entityId, row.id, { status: claimStatus });
-      }
-      return claimed;
-    },
-  );
+  const claimChange = (
+    change: ReviewChange,
+    claimStatus: ReviewSuggestionStatus,
+  ): ReviewChangeMembers | null => {
+    const claimed = readLiveMembers(change, "pending");
+    if (claimed === null) {
+      return null;
+    }
+    for (const row of claimed) {
+      updateSuggestion(entityId, row.id, { status: claimStatus });
+    }
+    return claimed;
+  };
 
   // Release a claim back to pending, following any reconcile rename that
   // happened while the claim was held. Only rows still holding the claim move,
   // so a member another handler resolved in the meantime keeps its outcome.
-  const releaseClaim = useLatestCallback(
-    (
-      members: readonly ReviewSuggestion[],
-      claimStatus: ReviewSuggestionStatus,
-    ) => {
-      for (const member of members) {
-        const live = readLive(member.id);
-        if (live?.status === claimStatus) {
-          updateSuggestion(entityId, live.id, { status: "pending" });
-        }
+  const releaseClaim = (
+    members: readonly ReviewSuggestion[],
+    claimStatus: ReviewSuggestionStatus,
+  ) => {
+    for (const member of members) {
+      const live = readLive(member.id);
+      if (live?.status === claimStatus) {
+        updateSuggestion(entityId, live.id, { status: "pending" });
       }
-    },
-  );
+    }
+  };
 
   type RejectStagedSuggestionResult =
     { status: "not-staged" } | { status: "rejected" } | { status: "failed" };
@@ -420,17 +443,15 @@ export const useReviewActions = ({
   // AFTER the accept's resolve completes (server ends accepted, then the
   // revert legitimately flips it back to pending — consistent). Optimistic
   // local state changes stay immediate; only the network calls are ordered.
-  const runSerialized = useLatestCallback(
-    async (
-      id: string,
-      task: () => Promise<DocxWriteResult>,
-    ): Promise<DocxWriteResult> =>
-      await serializeSuggestionWrite({
-        reviewSessionId: entityId,
-        suggestionId: id,
-        write: task,
-      }),
-  );
+  const runSerialized = async (
+    id: string,
+    task: () => Promise<DocxWriteResult>,
+  ): Promise<DocxWriteResult> =>
+    await serializeSuggestionWrite({
+      reviewSessionId: entityId,
+      suggestionId: id,
+      write: task,
+    });
 
   const captureResolveFailure = (context: PersistChangeOptions["context"]) => {
     getAnalytics().captureError(
@@ -445,13 +466,24 @@ export const useReviewActions = ({
   // Surface at most one toast for a batch of resolve results, preferring
   // the transport failure over a stale-row reconcile.
   const surfaceBatchResolveToast = useLatestCallback(
-    (results: readonly DocxWriteResult[]) => {
+    (results: readonly ReviewFeedback[]) => {
       if (results.includes("failed")) {
         notifyUserProblem("reported", t("docxReview.persistFailed"));
         return;
       }
       if (results.includes("pending-limit")) {
         notifyUserProblem("expected", t("docxReview.pendingLimitReached"));
+        return;
+      }
+      if (results.includes("outdated")) {
+        stellaToast.add({
+          title: t("docxReview.suggestionOutOfDate"),
+          type: "warning",
+        });
+        return;
+      }
+      if (results.includes("not-applied")) {
+        stellaToast.add({ title: t("docxReview.notApplied"), type: "warning" });
         return;
       }
       if (results.includes("stale")) {
@@ -470,29 +502,27 @@ export const useReviewActions = ({
    * the server by undoing the members that did sync. Returns every result for
    * the caller's single toast.
    */
-  const persistChange = useLatestCallback(
-    async ({
-      context,
+  const persistChange = async ({
+    context,
+    resolutions,
+    rollback,
+  }: PersistChangeOptions): Promise<readonly DocxWriteResult[]> => {
+    const { results, undone } = await settleChangeResolutions({
       resolutions,
+      standing: ["synced"],
       rollback,
-    }: PersistChangeOptions): Promise<readonly DocxWriteResult[]> => {
-      const { results, undone } = await settleChangeResolutions({
-        resolutions,
-        standing: ["synced"],
-        rollback,
-        run: async (member, write) => await runSerialized(member.id, write),
-      });
-      if (results.includes("failed") || undone.includes("failed")) {
-        captureResolveFailure(context);
-      }
-      return [
-        ...results,
-        ...undone.filter(
-          (result) => result === "failed" || result === "pending-limit",
-        ),
-      ];
-    },
-  );
+      run: async (member, write) => await runSerialized(member.id, write),
+    });
+    if (results.includes("failed") || undone.includes("failed")) {
+      captureResolveFailure(context);
+    }
+    return [
+      ...results,
+      ...undone.filter(
+        (result) => result === "failed" || result === "pending-limit",
+      ),
+    ];
+  };
 
   const revertRequest = (member: ReviewSuggestion) => async () =>
     await revertDocxSuggestionRequest({
@@ -503,57 +533,93 @@ export const useReviewActions = ({
     });
 
   // Undo the editor ops an accept landed and put every member back to pending.
-  const rollbackAcceptedChange = useLatestCallback(
-    (outcomes: MemberApplyOutcomes) => {
-      undoAcceptedMembers(
-        docxEditorRef.current,
-        outcomes.map(({ outcome }) => outcome),
-      );
-      for (const { member } of outcomes) {
-        updateSuggestion(entityId, member.id, {
-          status: "pending",
-          revisionIds: null,
-          undoHandle: null,
-          applyMode: null,
-        });
-      }
-    },
-  );
-
-  // Persist an accept that landed. A skipped apply leaves the rows pending
-  // server-side so they can be retried.
-  const persistAccepted = useLatestCallback(
-    async (
-      outcomes: MemberApplyOutcomes,
-    ): Promise<readonly DocxWriteResult[]> => {
-      if (outcomes.some(({ outcome }) => outcome.status !== "accepted")) {
-        return [];
-      }
-      const resolutions = outcomes
-        .filter(({ member }) => member.persisted === true)
-        .map(({ member, outcome }): MemberResolution => ({
-          member,
-          resolve: async () =>
-            await resolveDocxSuggestionRequest({
-              queryClient,
-              workspaceId: persistedWorkspaceId(),
-              entityId,
-              suggestionId: member.id,
-              status: "accepted",
-              appliedMode: outcome.appliedMode,
-            }),
-          undo: revertRequest(member),
-        }));
-      if (resolutions.length === 0) {
-        return [];
-      }
-      return await persistChange({
-        context: "accept",
-        resolutions,
-        rollback: () => rollbackAcceptedChange(outcomes),
+  const rollbackAcceptedChange = (
+    outcomes: MemberApplyOutcomes,
+    getEditor: ReturnType<typeof captureDocxEditor>,
+  ) => {
+    undoAcceptedMembers(
+      getEditor(),
+      outcomes.map(({ outcome }) => outcome),
+    );
+    for (const { member } of outcomes) {
+      updateSuggestion(entityId, member.id, {
+        status: "pending",
+        revisionIds: null,
+        undoHandle: null,
+        applyMode: null,
       });
-    },
-  );
+    }
+  };
+
+  const persistAccepted = async (
+    outcomes: MemberApplyOutcomes,
+  ): Promise<readonly DocxWriteResult[]> => {
+    const resolutions = outcomes
+      .filter(({ member }) => member.persisted === true)
+      .map(({ member, outcome }): MemberResolution => ({
+        member,
+        resolve: async () =>
+          await resolveDocxSuggestionRequest({
+            queryClient,
+            workspaceId: persistedWorkspaceId(),
+            entityId,
+            suggestionId: member.id,
+            status: "accepted",
+            appliedMode: outcome.appliedMode,
+          }),
+        undo: revertRequest(member),
+      }));
+    if (resolutions.length === 0) {
+      return [];
+    }
+    const getEditor = captureDocxEditor(docxEditorRef);
+    return await persistChange({
+      context: "accept",
+      resolutions,
+      rollback: () => rollbackAcceptedChange(outcomes, getEditor),
+    });
+  };
+
+  const finishApplies = async (
+    changes: readonly MemberApplyOutcomes[],
+    earlierWrites: Promise<void>,
+  ) => {
+    const skipped: MemberApplyOutcomes[] = [];
+    const persisting: Promise<readonly ReviewFeedback[]>[] = [];
+    for (const outcomes of changes) {
+      if (outcomes.some(({ outcome }) => outcome.status === "skipped")) {
+        skipped.push(outcomes);
+      } else {
+        recordOutcomes(outcomes);
+        persisting.push(persistAccepted(outcomes));
+      }
+    }
+    if (skipped.length > 0) {
+      const settlement = settleSkippedApplies({
+        entityId,
+        skipped,
+        earlierWrites,
+        rejectPending: async (suggestionIds) => {
+          if (persistence.type === "local") {
+            return panic("A local DOCX suggestion cannot have a server row");
+          }
+          const result = await rejectPendingDocxSuggestionsRequest({
+            queryClient,
+            workspaceId: persistence.workspaceId,
+            entityId,
+            suggestionIds,
+          });
+          if (Result.isError(result)) {
+            captureResolveFailure("reject");
+            return "failed";
+          }
+          return "synced";
+        },
+      });
+      persisting.push(settlement.then((result) => [result]));
+    }
+    surfaceBatchResolveToast((await Promise.all(persisting)).flat());
+  };
 
   const acceptChange = useLatestCallback(async (change: ReviewChange) => {
     // Claim synchronously from the LIVE store, not the render-time snapshot:
@@ -564,6 +630,8 @@ export const useReviewActions = ({
     if (reviewViewBlocksWrite() || claimChange(change, "applying") === null) {
       return;
     }
+    const getEditor = captureDocxEditor(docxEditorRef);
+    const earlierWrites = earlierReviewSessionWrites(entityId);
     // The claimed rows stay "applying" across the unlock and paint awaits
     // below. Tracking that window makes a session reset wait until the accept
     // lands or releases its claim.
@@ -579,6 +647,10 @@ export const useReviewActions = ({
         // Yield to the macrotask queue so the "applying" status can paint before
         // the synchronous editor apply.
         await sleep(0);
+        if (!ownsEditor(getEditor)) {
+          releaseClaim(change.members, "applying");
+          return;
+        }
         // Re-read the LIVE rows: the background persist can land in the unlock/paint
         // gap and `reconcileServerIds` renames rows (client ref -> server id) and
         // flips `persisted` true. Driving the outcome + the resolve off the
@@ -591,13 +663,10 @@ export const useReviewActions = ({
           return;
         }
         const outcomes = applyMembers(live);
-        recordOutcomes(outcomes);
         detached(
           trackReviewSessionWrite(
             entityId,
-            (async () => {
-              surfaceBatchResolveToast(await persistAccepted(outcomes));
-            })(),
+            finishApplies([outcomes], earlierWrites),
           ),
           "use-review-actions.persist-accept",
         );
@@ -618,10 +687,16 @@ export const useReviewActions = ({
       if (reviewViewBlocksWrite()) {
         return;
       }
-      if (!(await ensureUnlocked()) || reviewViewBlocksWrite()) {
+      const getEditor = captureDocxEditor(docxEditorRef);
+      if (
+        !(await ensureUnlocked()) ||
+        !ownsEditor(getEditor) ||
+        reviewViewBlocksWrite()
+      ) {
         return;
       }
-      const persisting: Promise<readonly DocxWriteResult[]>[] = [];
+      const earlierWrites = earlierReviewSessionWrites(entityId);
+      const applied: MemberApplyOutcomes[] = [];
       for (const change of changes) {
         // Claim each change from the LIVE store as we reach it: the captured
         // array is stale after the unlock await (a concurrent Accept-all from
@@ -634,19 +709,15 @@ export const useReviewActions = ({
         if (claimed === null) {
           continue;
         }
-        const outcomes = applyMembers(claimed);
-        recordOutcomes(outcomes);
-        persisting.push(persistAccepted(outcomes));
+        applied.push(applyMembers(claimed));
       }
-      if (persisting.length === 0) {
+      if (applied.length === 0) {
         return;
       }
       detached(
         trackReviewSessionWrite(
           entityId,
-          (async () => {
-            surfaceBatchResolveToast((await Promise.all(persisting)).flat());
-          })(),
+          finishApplies(applied, earlierWrites),
         ),
         "use-review-actions.persist-accept-all",
       );
@@ -742,6 +813,7 @@ export const useReviewActions = ({
   });
 
   const revertChange = useLatestCallback((change: ReviewChange) => {
+    const getEditor = captureDocxEditor(docxEditorRef);
     const status = reviewChangeStatus(change);
     // Restoring a rejected or skipped proposal can stage it back into Folio.
     if (
@@ -861,6 +933,9 @@ export const useReviewActions = ({
             // ORIGINALLY accepted under, not whatever the picker shows now.
             // The live rows are read again: while the revert was in flight the
             // staging bridge may have re-staged them.
+            if (!ownsEditor(getEditor)) {
+              return false;
+            }
             const live = readLiveMembers(change, "pending");
             if (live === null) {
               return false;

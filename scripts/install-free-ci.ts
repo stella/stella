@@ -38,6 +38,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { checkPoolRegistryPath } from "./ci-check-pool-registry";
+import { isRepositoryCheckoutAction } from "./ci-job-classification/checkout-actions";
 import {
   mergeWorkflowParallelProofs,
   synchronizeWorkflowBackgroundSteps,
@@ -1271,6 +1272,75 @@ const classifyInstall = ({
   };
 };
 
+/**
+ * `bun build <entry> --target=bun --outfile <file>` bundles one entry into
+ * one file. Resolving the bundle needs exactly what running the entry needs,
+ * so it classifies as that entry; any other flag or shape fails closed.
+ */
+const classifyBunBuild = ({
+  args,
+  context,
+  cwd,
+  preloads,
+}: {
+  readonly args: readonly string[];
+  readonly context: ClassifyContext;
+  readonly cwd: string;
+  /** `--preload` flags before `build`, which a bundle never loads. */
+  readonly preloads: readonly string[];
+}): Classification => {
+  if (preloads.length > 0) {
+    return unclassified("bun build takes no --preload");
+  }
+  const entries: string[] = [];
+  const outfiles: string[] = [];
+  let targets = 0;
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index] ?? "";
+    if (arg === "--target=bun") {
+      targets++;
+      continue;
+    }
+    if (arg === "--outfile" || arg.startsWith("--outfile=")) {
+      const value =
+        arg === "--outfile" ? args[++index] : arg.slice("--outfile=".length);
+      outfiles.push(value ?? "");
+      continue;
+    }
+    if (arg.startsWith("-")) {
+      return unclassified(
+        `bun build flag ${arg.replace(/[=].*/su, "")} is not classified`,
+      );
+    }
+    entries.push(arg);
+  }
+  const [entry] = entries;
+  const [outfile] = outfiles;
+  // Only the Bun target resolves node: and bun: imports as built-ins.
+  if (
+    entries.length !== 1 ||
+    entry === undefined ||
+    outfiles.length !== 1 ||
+    outfile === undefined ||
+    outfile === "" ||
+    outfile.startsWith("-") ||
+    targets !== 1
+  ) {
+    return unclassified(
+      "bun build bundles one entry file into one --outfile with --target=bun",
+    );
+  }
+  const file = resolveRepoPath({
+    cwd,
+    root: context.root,
+    checkouts: context.checkouts,
+    target: entry,
+  });
+  return file.type === "invalid"
+    ? unclassified(file.reason)
+    : { cwd, entries: [file.path], type: "files" };
+};
+
 type ClassifyBunOptions = {
   readonly context: ClassifyContext;
   readonly cwd: string;
@@ -1331,6 +1401,11 @@ const classifyBun = ({
   }
   if (!viaRun && subcommand === "test") {
     return single(classifyBunTest({ args: rest, context, cwd: dir, preloads }));
+  }
+  if (!viaRun && subcommand === "build") {
+    return single(
+      classifyBunBuild({ args: rest, context, cwd: dir, preloads }),
+    );
   }
   if (!viaRun && BUN_BUILTIN_SUBCOMMANDS.has(subcommand)) {
     return single(unclassified(`bun ${subcommand} is not classified`));
@@ -1678,7 +1753,7 @@ const updateCheckoutSources = (
   const uses = step["uses"];
   const condition = conditionOperands(step["if"]);
   const checkoutOptions = step["with"];
-  if (typeof uses !== "string" || !/^actions\/checkout@\S+$/u.test(uses)) {
+  if (!isRepositoryCheckoutAction(uses)) {
     return;
   }
   const repository = isRecord(checkoutOptions)
@@ -1705,7 +1780,7 @@ const updateCheckoutSources = (
     }
   }
   if (
-    /^actions\/checkout@[a-f0-9]{40}$/u.test(uses) &&
+    /^[^@]+@[a-f0-9]{40}$/u.test(uses) &&
     (repository === undefined || repository === `\${{ github.repository }}`) &&
     typeof prefix === "string" &&
     !isComputed(prefix) &&

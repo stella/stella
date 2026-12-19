@@ -696,9 +696,10 @@ export const lintRuleAcrossFiles = async (
     plugin = ruleName,
     ruleOptions,
     ruleOptionsForRoot,
+    overrides,
   }: Pick<
     LintSingleRuleOptions,
-    "plugin" | "ruleOptions" | "ruleOptionsForRoot"
+    "plugin" | "ruleOptions" | "ruleOptionsForRoot" | "overrides"
   > = {},
 ): Promise<Record<string, number[]>> => {
   const directory = await mkdtemp(path.join(tmpdir(), `stella-${ruleName}-`));
@@ -719,6 +720,7 @@ export const lintRuleAcrossFiles = async (
               ? "error"
               : ["error", configuredRuleOptions],
         },
+        overrides,
       })}\n`,
     );
     for (const name of names) {

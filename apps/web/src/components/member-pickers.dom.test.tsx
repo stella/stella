@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 import * as v from "valibot";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -16,6 +16,7 @@ GlobalRegistrator.register({ url: "http://localhost:3000/", width: 1280 });
 
 type Write = { method: string; path: string; body: Record<string, unknown> };
 const writes: Write[] = [];
+const writeResponses: Promise<Response>[] = [];
 const readPaths: string[] = [];
 let reads: { pattern: RegExp; body: unknown }[] = [];
 
@@ -42,7 +43,7 @@ globalThis.fetch = Object.assign(
         text === "" ? {} : JSON.parse(text),
       ),
     });
-    return Response.json({});
+    return await (writeResponses.shift() ?? Response.json({}));
   },
   { preconnect: () => undefined },
 );
@@ -65,6 +66,9 @@ const { CorrespondenceAssigneeField } =
   await import("@/routes/_protected.workspaces/$workspaceId/-components/correspondence-assignee-field");
 const { ContactOwnersEditor } =
   await import("@/routes/_protected.contacts/-components/contact-owners-editor");
+const { stellaToast } = await import("@stll/ui/toast");
+const { BillingCodesDialog } =
+  await import("@/components/billing/billing-codes-dialog");
 const { RateManagementDialog } =
   await import("@/components/billing/rate-management-dialog");
 const { toSafeId } = await import("@/lib/safe-id");
@@ -132,6 +136,8 @@ afterEach(() => {
   }
   clients.length = 0;
   writes.length = 0;
+  dismissals.length = 0;
+  writeResponses.length = 0;
   readPaths.length = 0;
   reads = [];
 });
@@ -237,6 +243,49 @@ const sent = async (method: string, path: RegExp) =>
     expect(write).toBeDefined();
     return write?.body ?? {};
   });
+
+const billingCodesRead = {
+  pattern: new RegExp(`/billing-codes/${WORKSPACE}$`, "u"),
+  body: { items: [] },
+};
+
+const dismissals: boolean[] = [];
+const recordDismissal = (open: boolean) => {
+  dismissals.push(open);
+};
+
+const openMatterRates = async () => {
+  reads = [
+    organizationRead,
+    roleRead,
+    billingCodesRead,
+    {
+      pattern: /\/entries$/u,
+      body: { items: [] },
+    },
+    {
+      pattern: new RegExp(`/rates/${WORKSPACE}$`, "u"),
+      body: {
+        items: [
+          {
+            id: RATE_TABLE,
+            name: "Standard",
+            currency: "CZK",
+            isDefault: true,
+            entryCount: 0,
+          },
+        ],
+      },
+    },
+  ];
+  await mount(() => (
+    <RateManagementDialog
+      onOpenChange={recordDismissal}
+      open={true}
+      owner={{ scope: "matter", workspaceId: WORKSPACE }}
+    />
+  ));
+};
 
 describe("member pickers save the chosen member", () => {
   test("adding a matter member: existing members are disabled; Enter picks, Enter adds", async () => {
@@ -427,6 +476,7 @@ describe("member pickers save the chosen member", () => {
     });
 
     writes.length = 0;
+    dismissals.length = 0;
     await choose(input, "unassig");
     expect(await sent("PATCH", /\/correspondence\/[^/]+$/u)).toEqual({
       assigneeId: null,
@@ -447,35 +497,7 @@ describe("member pickers save the chosen member", () => {
   });
 
   test("rate entry holder", async () => {
-    reads = [
-      organizationRead,
-      roleRead,
-      {
-        pattern: /\/entries$/u,
-        body: { items: [] },
-      },
-      {
-        pattern: new RegExp(`/rates/${WORKSPACE}$`, "u"),
-        body: {
-          items: [
-            {
-              id: RATE_TABLE,
-              name: "Standard",
-              currency: "CZK",
-              isDefault: true,
-              entryCount: 0,
-            },
-          ],
-        },
-      },
-    ];
-    await mount(() => (
-      <RateManagementDialog
-        onOpenChange={() => {}}
-        open={true}
-        owner={{ scope: "matter", workspaceId: WORKSPACE }}
-      />
-    ));
+    await openMatterRates();
     const table = await testing.screen.findByText("Standard");
     await testing.act(async () => {
       testing.fireEvent.click(table);
@@ -623,6 +645,172 @@ describe("member pickers save the chosen member", () => {
         "task-1": DVORAK.id,
       }),
     );
+  });
+});
+
+describe("billing editors retain the submitted draft until the write settles", () => {
+  const { screen, fireEvent, waitFor, act } = testing;
+  const { codes, rates } = messages.billing;
+  const button = (name: string) => screen.getByRole("button", { name });
+  const owner = { scope: "matter", workspaceId: WORKSPACE } as const;
+
+  type RetryOptions = {
+    field: HTMLElement;
+    controls: () => HTMLElement[];
+    path: string;
+    initial: string;
+    correction: string;
+    payload: (value: string) => Record<string, unknown>;
+    openPicker?: () => Promise<void>;
+  };
+
+  const checkRetry = async ({
+    field,
+    controls,
+    path,
+    initial,
+    correction,
+    payload,
+    openPicker,
+  }: RetryOptions) => {
+    const form = field.closest("form");
+    if (!form) {
+      throw new TypeError("Missing billing form");
+    }
+    const first = Promise.withResolvers<Response>();
+    const retry = Promise.withResolvers<Response>();
+    writeResponses.push(first.promise, retry.promise);
+    const toast = spyOn(stellaToast, "add").mockReturnValue("failure");
+    const expected = (value: string) => ({
+      method: "PUT",
+      path: expect.stringMatching(new RegExp(`${path}$`, "u")),
+      body: expect.objectContaining(payload(value)),
+    });
+    const checkLock = (locked: boolean) => {
+      // happy-dom does not propagate disabled from fieldsets to their inputs.
+      for (const control of [
+        field,
+        button(messages.common.cancel),
+        button(messages.common.save),
+        ...controls(),
+      ]) {
+        expect(control.isConnected).toBe(true);
+        expect(control.closest("fieldset[disabled]") !== null).toBe(locked);
+        expect(control.closest("fieldset[inert]") !== null).toBe(locked);
+      }
+    };
+    try {
+      fireEvent.change(field, { target: { value: initial } });
+      await openPicker?.();
+      act(() => {
+        fireEvent.submit(form);
+        fireEvent.submit(form);
+      });
+      await waitFor(() => {
+        expect(writes).toEqual([expected(initial)]);
+        checkLock(true);
+      });
+      fireEvent.submit(form);
+      const close = button(messages.common.close);
+      fireEvent.click(close);
+      fireEvent.click(close);
+      expect(dismissals).toEqual([]);
+      first.resolve(Response.json({ message: "Refused" }, { status: 409 }));
+      await waitFor(() => checkLock(false));
+      expect(toast).toHaveBeenCalledTimes(1);
+      expect(writes).toEqual([expected(initial)]);
+      expect(field).toHaveProperty("value", initial);
+      fireEvent.change(field, { target: { value: correction } });
+      fireEvent.click(button(messages.common.save));
+      await waitFor(() => {
+        expect(writes).toEqual([expected(initial), expected(correction)]);
+        checkLock(true);
+      });
+      retry.resolve(Response.json({}));
+      await waitFor(() => expect(form.isConnected).toBe(false));
+      expect(writes).toHaveLength(2);
+      expect(screen.getByRole("dialog").isConnected).toBe(true);
+    } finally {
+      toast.mockRestore();
+    }
+  };
+
+  test("a task code cannot change tabs or discard its label", async () => {
+    reads = [roleRead, organizationRead, billingCodesRead];
+    await mount(() => (
+      <BillingCodesDialog owner={owner} onOpenChange={recordDismissal} open />
+    ));
+    fireEvent.click(
+      await screen.findByRole("button", { name: codes.createCode }),
+    );
+    const code = screen.getByPlaceholderText(codes.codePlaceholder);
+    fireEvent.change(code, { target: { value: "L120" } });
+    await checkRetry({
+      field: screen.getByPlaceholderText(codes.labelPlaceholder),
+      controls: () => [
+        code,
+        button(codes.createCode),
+        screen.getByRole("tab", { name: codes.activity }),
+      ],
+      path: `/billing-codes/${WORKSPACE}`,
+      initial: "Analysis",
+      correction: "Analysis and strategy",
+      payload: (label) => ({ code: "L120", type: "task", label }),
+    });
+  });
+
+  test("a rate table cannot be replaced by another table's entries", async () => {
+    await openMatterRates();
+    fireEvent.click(
+      await screen.findByRole("button", { name: rates.createRateTable }),
+    );
+    await checkRetry({
+      field: screen.getByPlaceholderText(rates.tableNamePlaceholder),
+      controls: () => [
+        button(rates.createRateTable),
+        screen.getByText("Standard"),
+        screen.getByDisplayValue("USD"),
+      ],
+      path: `/rates/${WORKSPACE}`,
+      initial: "Litigation",
+      correction: "Litigation 2027",
+      payload: (name) => ({ name, currency: "USD" }),
+    });
+  });
+
+  test("a rate entry keeps its member and closes the role picker while Back is locked", async () => {
+    await openMatterRates();
+    fireEvent.click(await screen.findByText("Standard"));
+    fireEvent.click(await screen.findByRole("button", { name: rates.addRate }));
+    await choose(await pickerInput(messages.common.user), "dvorak");
+    const role = () =>
+      screen.getByRole("combobox", { name: messages.common.role });
+    await checkRetry({
+      field: screen.getByPlaceholderText("350.00"),
+      controls: () => {
+        expect(role().getAttribute("aria-expanded")).toBe("false");
+        return [
+          button(messages.common.back),
+          button(rates.addRate),
+          role(),
+          screen.getByRole("combobox", { name: messages.common.user }),
+        ];
+      },
+      openPicker: async () => {
+        fireEvent.mouseDown(role(), { button: 0 });
+        await waitFor(() =>
+          expect(role().getAttribute("aria-expanded")).toBe("true"),
+        );
+      },
+      path: `/rates/${WORKSPACE}/${RATE_TABLE}/entries`,
+      initial: "2500",
+      correction: "2750",
+      payload: (value) => ({
+        userId: DVORAK.id,
+        currency: "CZK",
+        hourlyRate: value === "2500" ? 250_000 : 275_000,
+      }),
+    });
   });
 });
 

@@ -745,10 +745,6 @@
     "micDenied": "Programai stella neleidžiama naudoti mikrofono. Leiskite tai nustatymuose.",
     "micFailed": "Mikrofono įjungti nepavyko. Bandykite dar kartą.",
     "micOff": "Mikrofonas išjungtas. Kad diktuotumėte, bakstelėkite klaviatūros mikrofoną.",
-    "modeDictationBar": "Diktavimo juosta",
-    "modeFull": "Pilna klaviatūra",
-    "modeHint": "Pasirinkite pilną klaviatūrą ir diktavimą viršuje arba kompaktišką diktavimo juostą.",
-    "modeTitle": "Klaviatūros režimas",
     "openKeyboardSettings": "Atidaryti klaviatūros nustatymus",
     "openSettings": "Atidaryti nustatymus",
     "recordingHere": "Įrašoma stella klaviatūrai. Grįžkite į programą, kurioje rašėte, grįžimo nuoroda viršuje kairėje arba perbraukdami apatiniu kraštu, ir sustabdykite diktavimą klaviatūroje.",
@@ -945,6 +941,9 @@
   },
   "more": {
     "timers": "Laikmačiai"
+  },
+  "network": {
+    "offline": "Neprisijungus · pakeitimai sinchronizuojami prisijungus"
   },
   "palette": {
     "noResults": "Niekas neatitinka „{query}“",
@@ -1186,6 +1185,7 @@
     "loadMoreFailed": "Daugiau užduočių įkelti nepavyko.",
     "loadOneFailed": "Šios užduoties įkelti nepavyko.",
     "markDone": "Pažymėti kaip atliktą",
+    "markedDone": "Užduotis atlikta",
     "matterTitle": "Byla",
     "mattersFailed": "Nepavyko įkelti jūsų bylų.",
     "membersFailed": "Nepavyko įkelti bylos narių.",
@@ -1205,6 +1205,7 @@
     "priorityTitle": "Prioritetas",
     "readOnly": "Ši užduotis gauta iš prijungto kalendoriaus, todėl čia jos keisti negalima.",
     "reopen": "Atidaryti iš naujo",
+    "reopened": "Užduotis vėl atidaryta",
     "retry": "Bandyti dar kartą",
     "saveFailed": "Pakeitimo išsaugoti nepavyko. Bandykite dar kartą.",
     "show": {
@@ -1241,6 +1242,10 @@
     "startTimer": "Paleisti laikmatį",
     "title": "Laikmačiai",
     "unavailable": "Jūsų organizacijoje laiko apskaita neįjungta."
+  },
+  "updates": {
+    "ready": "Atnaujinimas paruoštas",
+    "restart": "Paleisti iš naujo"
   },
   "writes": {
     "consentNeeded": "Kad galėtumėte keisti duomenis programėlėje, stella reikia jūsų leidimo. Prisijunkite iš naujo, kad jį suteiktumėte.",

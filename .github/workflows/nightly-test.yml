@@ -86,7 +86,6 @@ jobs:
         run: bun scripts/case-law-fixture-freshness.ts
 
   workspace-replay:
-    if: github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 44
     permissions:
@@ -129,9 +128,6 @@ jobs:
       - name: Start docker stack and API server
         id: e2e-stack
         uses: ./.github/actions/setup-e2e-stack
-        with:
-          dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
-          dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Login to GitHub Container Registry for browser images
         if: github.event.pull_request.head.repo.fork != true && github.token != ''
@@ -193,7 +189,7 @@ jobs:
       - name: Explore workspace interactions
         id: workspace-exploration
         timeout-minutes: 15
-        if: ${{ !cancelled() && steps.web-ready.outcome == 'success' }}
+        if: ${{ !cancelled() && github.event_name == 'schedule' && steps.web-ready.outcome == 'success' }}
         env:
           E2E_SOAK_SEED: ${{ github.run_id }}
           E2E_SOAK_STEPS: "200"
@@ -240,6 +236,7 @@ jobs:
       postgres: ${{ steps.images.outputs.postgres }}
       valkey: ${{ steps.images.outputs.valkey }}
       matrix: ${{ steps.plan.outputs.ci_tests_matrix }}
+      postgres_shards: ${{ steps.postgres-plan.outputs.postgres_shards }}
       api-shards: ${{ steps.plan.outputs.api_test_shards }}
 
     steps:
@@ -257,6 +254,10 @@ jobs:
       - name: Plan full test shards
         id: plan
         run: bun scripts/api-test-shard-plan.ts >> "$GITHUB_OUTPUT"
+
+      - name: Plan full Postgres suite
+        id: postgres-plan
+        run: bun scripts/ci-postgres-shard-plan.ts
 
       - name: Login to GitHub Container Registry
         id: registry
@@ -434,6 +435,10 @@ jobs:
     needs: full-test-plan
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.full-test-plan.outputs.postgres_shards) }}
     permissions:
       contents: read
       packages: read
@@ -499,6 +504,7 @@ jobs:
         env:
           DATABASE_URL: postgres://stella_owner:stella@127.0.0.1:5432/stella
           REDIS_URL: redis://127.0.0.1:6379
+          CI_POSTGRES_TEST_SHARD: ${{ matrix.shard }}
           # Clusters a suite starts for itself run the image the service
           # container already pulled.
           STELLA_ISOLATED_POSTGRES_IMAGE: ${{ steps.test-services.outputs.postgres_image }}
@@ -713,6 +719,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
           submodules: true
+
+      - name: Fetch comparison blobs
+        timeout-minutes: 5
+        env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
+        run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
 
       - name: Setup Bun
         uses: stella/.github/actions/setup-bun-cached@6addb5b2b11b202554eee18beedcc84fadd09fee

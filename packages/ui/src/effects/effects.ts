@@ -28,6 +28,14 @@ import type {
 
 import { Temporal } from "temporal-polyfill/full";
 
+import {
+  createDebouncer,
+  type DebounceOptions,
+  type Debouncer,
+} from "./debouncer";
+
+export type { DebounceOptions };
+
 /**
  * Setup/teardown synchronization with an external system, once per mount.
  * Use for DOM imperatives (focus, scroll), third-party widget lifecycles,
@@ -164,31 +172,54 @@ const isInitializer = <T>(initial: T | (() => T)): initial is () => T =>
  * It replaces an effect that resets state when a prop changes. The reset
  * happens during the render that sees the new key, before anything
  * commits, so no stale value is ever shown and no extra commit happens.
- * The setter has one identity for the component's lifetime and bails out
- * when the value does not change.
+ * For a record backed by a replaceable resource, pass [key, stableRef].
+ * The pair is compared by parts. Never allocate a fresh resource per render.
+ * The setter stays stable until the key changes. A retained setter cannot
+ * write into another visit, even after the original key returns. Include
+ * the setter in dependencies of subscriptions that write to this state.
  */
 export const useKeyedState = <T>(
-  key: StateKey,
+  scope: StateKey | readonly [StateKey, RefObject<unknown>],
   initial: T | (() => T),
 ): readonly [T, Dispatch<SetStateAction<T>>] => {
-  const resolve = (): T => (isInitializer(initial) ? initial() : initial);
-  const [slot, setSlot] = useState(() => ({ key, value: resolve() }));
-  const [setValue] = useState(() => (action: SetStateAction<T>): void => {
-    setSlot((current) => {
-      const value = isUpdater(action) ? action(current.value) : action;
-      return Object.is(value, current.value)
-        ? current
-        : { key: current.key, value };
-    });
-  });
-  if (!Object.is(slot.key, key)) {
-    // React discards this render and renders again with the new slot before
-    // committing; the comparison is by `Object.is`, so it settles at once.
-    const next = { key, value: resolve() };
+  const [key, resource] =
+    typeof scope === "object" && scope !== null
+      ? scope
+      : ([scope, undefined] as const);
+  type Slot = {
+    key: StateKey;
+    resource: RefObject<unknown> | undefined;
+    value: T;
+    setValue: Dispatch<SetStateAction<T>>;
+  };
+  const createSlot = (): Slot => {
+    const setValue = (action: SetStateAction<T>) => {
+      setSlot((current) => {
+        // Compare at update time, before invoking even a functional updater.
+        // Key equality alone would accept work from an earlier A in A → B → A.
+        if (current.setValue !== setValue) {
+          return current;
+        }
+        const value = isUpdater(action) ? action(current.value) : action;
+        return Object.is(value, current.value)
+          ? current
+          : { key, resource, value, setValue };
+      });
+    };
+    return {
+      key,
+      resource,
+      value: isInitializer(initial) ? initial() : initial,
+      setValue,
+    };
+  };
+  const [slot, setSlot] = useState(createSlot);
+  if (!Object.is(slot.key, key) || slot.resource !== resource) {
+    const next = createSlot();
     setSlot(next);
-    return [next.value, setValue];
+    return [next.value, next.setValue];
   }
-  return [slot.value, setValue];
+  return [slot.value, slot.setValue];
 };
 
 // One shared clock per interval: every component reading `useNow(ms)` ticks
@@ -284,3 +315,102 @@ export const useNow = (intervalMs: number, serverNow?: number): number =>
     () => readClock(intervalMs),
     () => serverNow ?? readClock(intervalMs),
   );
+
+export type DebouncedCallback<TArgs extends readonly unknown[], TResult> = ((
+  ...args: TArgs
+) => TResult | undefined) & {
+  readonly cancel: () => void;
+  readonly flush: () => TResult | undefined;
+  readonly isPending: () => boolean;
+};
+
+const createDebouncedCallable = <TArgs extends readonly unknown[], TResult>(
+  debouncer: Debouncer<TArgs, TResult>,
+): DebouncedCallback<TArgs, TResult> => {
+  const callable = (...args: TArgs): TResult | undefined =>
+    debouncer.call(...args);
+  callable.cancel = () => debouncer.cancel();
+  callable.flush = () => debouncer.flush();
+  callable.isPending = () => debouncer.isPending();
+  return callable;
+};
+
+/**
+ * Trailing-edge debounced callback with optional `maxWait`, `cancel`, `flush`,
+ * and `isPending`. The returned function identity stays stable across renders
+ * while invoking the latest committed callback, and pending timers are
+ * cancelled on unmount without an implicit flush.
+ */
+export const useDebouncedCallback = <
+  TArgs extends readonly unknown[],
+  TResult = void,
+>(
+  callback: (...args: TArgs) => TResult,
+  wait: number,
+  options?: DebounceOptions,
+): DebouncedCallback<TArgs, TResult> => {
+  const maxWait = options?.maxWait;
+  const leading = options?.leading;
+
+  const stateRef = useRef<{
+    debouncer: Debouncer<TArgs, TResult>;
+    callable: DebouncedCallback<TArgs, TResult>;
+  } | null>(null);
+
+  if (stateRef.current === null) {
+    const debouncer = createDebouncer<TArgs, TResult>({
+      invoke: callback,
+      wait,
+      maxWait,
+      leading,
+    });
+    stateRef.current = {
+      debouncer,
+      callable: createDebouncedCallable(debouncer),
+    };
+  }
+
+  // `effects.ts` is excluded from React Compiler; keeping callback and config
+  // current during render ensures layout-effect cleanups that flush during a
+  // prop transition (before layout setups run) observe the new render's handler.
+  stateRef.current.debouncer.updateConfig(wait, maxWait, leading, callback);
+
+  useEffect(
+    () => () => {
+      stateRef.current?.debouncer.cancel();
+    },
+    [],
+  );
+
+  return stateRef.current.callable;
+};
+
+/**
+ * Returns a debounced mirror of `value` that settles after `wait` ms of quiet.
+ * Returns `value` synchronously on the first render and cancels any pending
+ * update if `value` reverts to the current debounced value (`Object.is`).
+ */
+export const useDebouncedValue = <T>(
+  value: T,
+  wait: number,
+  options?: DebounceOptions,
+): T => {
+  const [debounced, setDebounced] = useState<T>(value);
+  const schedule = useDebouncedCallback(
+    (next: T) => {
+      setDebounced(next);
+    },
+    wait,
+    options,
+  );
+
+  useEffect(() => {
+    if (Object.is(value, debounced)) {
+      schedule.cancel();
+      return;
+    }
+    schedule(value);
+  }, [value, debounced, schedule]);
+
+  return debounced;
+};

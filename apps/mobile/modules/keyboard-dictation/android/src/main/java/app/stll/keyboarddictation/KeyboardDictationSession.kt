@@ -54,7 +54,6 @@ object KeyboardDictationSession {
   private const val KEY_KEEP_WARM = "keepWarmSeconds"
   private const val KEY_LAYOUT = "layout"
   private const val KEY_HAPTICS = "haptics"
-  private const val KEY_MODE = "mode"
   private const val KEY_CLOUD_MODELS = "cloudModels"
   private const val KEY_CLOUD_MODEL_ID = "cloudModelId"
   private const val KEY_LANGUAGE = "language"
@@ -68,7 +67,6 @@ object KeyboardDictationSession {
   val SUPPORTED_LANGUAGES = listOf("auto", "cs", "sk", "en", "de", "pl")
   val SUPPORTED_LAYOUTS = setOf("qwertz", "qwerty")
   val SUPPORTED_HAPTICS = setOf("off", "light", "medium", "strong")
-  val SUPPORTED_MODES = setOf("full", "dictation-bar")
   val SUPPORTED_MICROPHONES = setOf("built-in", "system")
 
   @Volatile var onCapture: (() -> Unit)? = null
@@ -193,21 +191,6 @@ object KeyboardDictationSession {
   fun getHaptics(context: Context): String {
     val saved = prefs(context).getString(KEY_HAPTICS, null)
     return if (saved != null && SUPPORTED_HAPTICS.contains(saved)) saved else "off"
-  }
-
-  @Synchronized
-  fun setMode(context: Context, mode: String): Boolean {
-    if (!SUPPORTED_MODES.contains(mode)) return false
-    appContext = context.applicationContext
-    prefs(context).edit().putString(KEY_MODE, mode).apply()
-    emitStatus()
-    return true
-  }
-
-  @Synchronized
-  fun getMode(context: Context): String {
-    val saved = prefs(context).getString(KEY_MODE, null)
-    return if (saved != null && SUPPORTED_MODES.contains(saved)) saved else "full"
   }
 
   @Synchronized
@@ -456,7 +439,6 @@ object KeyboardDictationSession {
     val seenAt = ctx?.let { prefs(it).getLong(KEY_SEEN_AT, -1L) } ?: -1L
     val layout = ctx?.let { prefs(it).getString(KEY_LAYOUT, null) }
     val haptics = ctx?.let { getHaptics(it) } ?: "off"
-    val mode = ctx?.let { getMode(it) } ?: "full"
     val selectedModelId = ctx?.let { getSelectedCloudModelId(it) }
     return buildMap {
       put("active", active)
@@ -473,7 +455,6 @@ object KeyboardDictationSession {
         put("layout", layout)
       }
       put("haptics", haptics)
-      put("mode", mode)
       if (selectedModelId != null) {
         put("selectedModelId", selectedModelId)
       }

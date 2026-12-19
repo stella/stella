@@ -8,6 +8,7 @@ import type {
   SubprocessError,
 } from "@/api/lib/errors/tagged-errors";
 import { readPdfTextLines } from "@/api/lib/files/pdf-text-lines";
+import { readUntrustedFile } from "@/api/lib/files/read-untrusted-file";
 import { zipNameCodePageFor } from "@/api/lib/files/zip-name-code-page";
 import { LIMITS } from "@/api/lib/limits";
 import { logger } from "@/api/lib/observability/logger";
@@ -17,7 +18,6 @@ import { normalizeMimeType } from "@/api/lib/search/extractable-mime-types";
 export const FILE_DELIVERY_TEXT_MAX_BYTES =
   LIMITS.documentProcessingInlineMaxBytes;
 const FILE_DELIVERY_TEXT_MAX_CHARS = LIMITS.extractedContentMaxChars;
-const FILE_DELIVERY_TEXT_WORKER_RSS_BYTES = 512 * 1024 * 1024;
 const FILE_DELIVERY_TEXT_PAGE_CHARS = 20_000;
 const FILE_DELIVERY_TEXT_DEFERRED_HINT =
   "The text is not read yet. After retryAfterMs, call read_file_delivery_text with this downloadUrl.";
@@ -144,91 +144,60 @@ export const extractFileDeliveryText = async ({
     return unavailable;
   }
   const mimeType = normalizeMimeType(contentType);
-  const extracted = await Result.tryPromise(
-    async (): Promise<FileDeliveryText> => {
-      const { scanUpload } = await import("@/api/lib/file-scan/scan-upload");
-      // Loaded on use, like the scan: admission reads the server environment.
-      const { admitWork, WorkRefusal } =
-        await import("@/api/lib/load/work-admission");
-      const deferred = (refusal: unknown): FileDeliveryText | null => {
-        if (!WorkRefusal.is(refusal) || refusal.reason === "aborted") {
-          return null;
-        }
-        logger.warn("file_delivery.text_extraction_deferred", {
+  const extracted = (
+    await Result.tryPromise(
+      async () =>
+        await readUntrustedFile({
+          bytes,
           mimeType,
-          sizeBytes,
-          reason: refusal.reason,
-        });
-        return {
-          status: "deferred",
-          hint: FILE_DELIVERY_TEXT_DEFERRED_HINT,
-          retryAfterMs: refusal.retryAfterMs,
-        };
-      };
-      const scanned = await scanUpload({
-        bytes,
-        declaredMimeType: mimeType,
-        fileName:
-          fileName ??
-          (mimeType === PDF_MIME_TYPE ? "document.pdf" : "document.docx"),
-      });
-      if (scanned.isErr()) {
-        const scanDeferred = deferred(scanned.error.cause);
-        if (scanDeferred !== null) {
-          return scanDeferred;
-        }
-        logger.warn("file_delivery.text_scan_failed", { mimeType, sizeBytes });
-        return { status: "extraction_failed" };
-      }
-      const worker = await admitWork({
-        pool: "heavy-sidecar",
-        kind: "file-delivery-text",
-        bytes: sizeBytes,
-        run: async ({
-          signal,
-        }): Promise<
-          Result<string | null, ExtractionWorkerError | SubprocessError>
-        > => {
-          const workerOptions = {
-            signal,
-            maxRssBytes: FILE_DELIVERY_TEXT_WORKER_RSS_BYTES,
-          };
-          return mimeType === PDF_MIME_TYPE
-            ? (
-                await readPdfTextLines(
-                  new Uint8Array(scanned.value.bytes),
-                  LIMITS.extractionTimeoutMs,
-                  workerOptions,
-                )
-              ).map((lines) => lines.join("\n"))
-            : await extractFileTextResult(scanned.value, {
-                ...workerOptions,
-                maxChars: FILE_DELIVERY_TEXT_MAX_CHARS + 1,
-                zipNameCodePage: zipNameCodePageFor([]),
-              });
-        },
-      });
-      // A refusal for load is not a failure of the file: the read is put off.
-      const workDeferred = worker.isErr() ? deferred(worker.error) : null;
-      if (workDeferred !== null) {
-        return workDeferred;
-      }
-      if (worker.isErr() || worker.value.isErr()) {
-        logger.warn("file_delivery.text_extraction_failed", {
-          mimeType,
-          sizeBytes,
-        });
-        return { status: "extraction_failed" };
-      }
-      return pageFileDeliveryText(worker.value.value ?? "", cursor);
-    },
-  );
-  if (extracted.isErr()) {
-    logger.warn("file_delivery.text_extraction_failed", {
+          fileName:
+            fileName ??
+            (mimeType === PDF_MIME_TYPE ? "document.pdf" : "document.docx"),
+          kind: "file-delivery-text",
+          read: async (
+            file,
+            workerOptions,
+          ): Promise<
+            Result<string | null, ExtractionWorkerError | SubprocessError>
+          > =>
+            mimeType === PDF_MIME_TYPE
+              ? (
+                  await readPdfTextLines(
+                    new Uint8Array(file.bytes),
+                    LIMITS.extractionTimeoutMs,
+                    workerOptions,
+                  )
+                ).map((lines) => lines.join("\n"))
+              : await extractFileTextResult(file, {
+                  ...workerOptions,
+                  maxChars: FILE_DELIVERY_TEXT_MAX_CHARS + 1,
+                  zipNameCodePage: zipNameCodePageFor([]),
+                }),
+        }),
+    )
+  ).unwrapOr({ status: "failed", stage: "read", isFinal: false } as const);
+  if (extracted.status === "read") {
+    return pageFileDeliveryText(extracted.value ?? "", cursor);
+  }
+  // A refusal for load is not a failure of the file: the read is put off.
+  if (extracted.status === "deferred") {
+    const { reason, retryAfterMs } = extracted;
+    logger.warn("file_delivery.text_extraction_deferred", {
       mimeType,
       sizeBytes,
+      reason,
     });
-    return { status: "extraction_failed" };
+    return {
+      status: "deferred",
+      hint: FILE_DELIVERY_TEXT_DEFERRED_HINT,
+      retryAfterMs,
+    };
   }
-  return extracted.value;
+  logger.warn(
+    extracted.stage === "scan"
+      ? "file_delivery.text_scan_failed"
+      : "file_delivery.text_extraction_failed",
+    { mimeType, sizeBytes },
+  );
+  return { status: "extraction_failed" };
 };

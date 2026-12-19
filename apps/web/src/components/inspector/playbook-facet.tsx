@@ -195,6 +195,7 @@ import {
 } from "@/components/chat-editor-source";
 import type { ComposerSource } from "@/components/chat-editor-source";
 import { DocumentIcon } from "@/components/document-icon";
+import { captureDocxEditor } from "@/components/docx/capture-docx-editor";
 import { reportCounterpartyNote } from "@/components/inspector/counterparty-note.logic";
 import type { CounterpartyNoteOutcome } from "@/components/inspector/counterparty-note.logic";
 import { DOCUMENT_PANE } from "@/components/inspector/document-pane";
@@ -420,7 +421,7 @@ export const PlaybookFacet = ({
   // what one change is.
   const documentBlocks = useFolioDocumentBlocks(
     targetEditorRef,
-    suggestions.length > 0,
+    suggestions.length > 0 ? reviewSessionKey(entityId, fileFieldId) : null,
   );
   const changes = groupReviewChanges(
     orderSuggestionsByDocumentPosition(suggestions, documentBlocks),
@@ -650,16 +651,27 @@ export const PlaybookFacet = ({
     blockId: string,
     note: string,
   ): Promise<boolean> => {
-    const editor = registration?.editorRef.current;
-    if (registration === undefined || !editor) {
+    if (!registration?.editorRef.current) {
       return reportNote({ type: "failed" }, blockId);
     }
+    const getEditor = captureDocxEditor(registration.editorRef);
     const application = await Result.tryPromise(async () => {
       if (!registration.editable) {
         const editMode = await registration.requestEditMode();
         if (editMode.type === "blocked") {
           return { type: "blocked", reason: editMode.reason } as const;
         }
+      }
+      const active =
+        useActiveDocxStore.getState().byKey[
+          activeDocxKey(entityId, fileFieldId)
+        ];
+      const editor = getEditor();
+      if (
+        !editor ||
+        active?.registration.editorRef !== registration.editorRef
+      ) {
+        return { type: "failed" } as const;
       }
       const snapshot = editor.createAIEditSnapshot();
       if (!snapshot) {
@@ -2923,7 +2935,10 @@ const ResultsView = ({
   const marginMode = paneSwap?.pane === DOCUMENT_PANE.margin;
   // The document's own block order, for the clause map and the sidenotes.
   // Nothing to place while the run answered nothing, so nothing is read.
-  const documentBlocks = useFolioDocumentBlocks(editorRef, results.length > 0);
+  const documentBlocks = useFolioDocumentBlocks(
+    editorRef,
+    results.length > 0 ? runId : null,
+  );
   // A sidenote hands its finding back to the list: the note is a pointer, the
   // card is the thing. Local to this view, which survives the pane switch.
   const [focusedFindingId, setFocusedFindingId] = useState<
@@ -5284,7 +5299,7 @@ const ChatSuggestionCard = ({
         ))}
         {status === "skipped" && first.skipReason !== undefined && (
           <p className="text-destructive text-xs">
-            {t("docxReview.skipped", { reason: first.skipReason })}
+            {t("docxReview.notApplied")}
           </p>
         )}
         <section

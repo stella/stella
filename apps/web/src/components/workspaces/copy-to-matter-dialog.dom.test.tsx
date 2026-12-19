@@ -9,6 +9,9 @@ GlobalRegistrator.register({ url: "http://localhost:3000/" });
 const originalFetch = globalThis.fetch;
 let transferResponse = async (): Promise<Response> =>
   Response.json({ message: "No transfer configured" }, { status: 503 });
+let createFolder = async (): Promise<Response> =>
+  Response.json({ message: "No folder configured" }, { status: 503 });
+const transfers: unknown[] = [];
 const urlOf = (input: string | URL | Request) => {
   if (typeof input === "string") {
     return input;
@@ -19,10 +22,14 @@ const urlOf = (input: string | URL | Request) => {
   return input.url;
 };
 globalThis.fetch = Object.assign(
-  async (input: string | URL | Request) => {
+  async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(urlOf(input));
     if (url.pathname.endsWith("/copy-to-workspace")) {
+      transfers.push(await new Request(input, init).json());
       return await transferResponse();
+    }
+    if (url.pathname === "/v1/entities/target-matter") {
+      return await createFolder();
     }
     if (url.pathname.endsWith("/folders")) {
       return Response.json({ items: [], nextCursor: null });
@@ -46,9 +53,13 @@ const { TooltipProvider } = await import("@stll/ui/tooltip");
 const { stellaToast } = await import("@stll/ui/toast");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { roleOptions } = await import("@/lib/auth-queries");
 const { CopyToMatterDialog } = await import("./copy-to-matter-dialog");
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  transfers.length = 0;
+});
 afterAll(async () => {
   cleanup();
   globalThis.fetch = originalFetch;
@@ -195,13 +206,16 @@ test("the mounted move dialog localizes deferred refusals for complete and parti
   }
 });
 
-test("every opening starts over from the preset target matter", async () => {
+const renderTransfer = async (ids: string[]) => {
   const { useState } = await import("react");
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
+  queryClient.setQueryData(roleOptions.queryKey, "owner");
   type Opening = { open: boolean; preset: string | null };
   const Harness = () => {
+    const [selection, setSelection] = useState(ids);
+    const [instance, setInstance] = useState(0);
     const [opening, setOpening] = useState<Opening>({
       open: true,
       preset: "target-matter",
@@ -223,15 +237,24 @@ test("every opening starts over from the preset target matter", async () => {
           data-testid="open-without-preset"
           type="button"
         />
+        <button
+          data-testid="replace-dialog"
+          onClick={() => setInstance((value) => value + 1)}
+          type="button"
+        />
+        <button
+          data-testid="select-second"
+          onClick={() => setSelection(["second-item"])}
+          type="button"
+        />
         <CopyToMatterDialog
-          entities={[
-            {
-              entityId: "first-item",
-              entityName: "first-item",
-              kind: "document",
-              ancestorIds: [],
-            },
-          ]}
+          key={instance}
+          entities={selection.map((entityId) => ({
+            entityId,
+            entityName: entityId,
+            kind: "document",
+            ancestorIds: [],
+          }))}
           initialTargetWorkspaceId={opening.preset}
           onOpenChange={(open) => {
             setOpening({ open, preset: opening.preset });
@@ -278,6 +301,13 @@ test("every opening starts over from the preset target matter", async () => {
     fireEvent.click(view.getByRole("button", { name, hidden: true }));
   };
 
+  return { view, queryClient, click, submit, isDisabled };
+};
+
+test("every opening starts over from the preset target matter", async () => {
+  const { view, queryClient, click, submit, isDisabled } = await renderTransfer(
+    ["first-item"],
+  );
   // The preset is a target, so the transfer can go; Move changes the button.
   await waitFor(() => {
     expect(isDisabled(submit(messages.common.copy))).toBe(false);
@@ -303,43 +333,261 @@ test("every opening starts over from the preset target matter", async () => {
     expect(isDisabled(submit(messages.common.copy))).toBe(true);
   });
 
-  // A transfer still running when the dialog closes keeps the next opening
-  // from starting another one until it ends.
-  const response = Promise.withResolvers<Response>();
-  const started = Promise.withResolvers<undefined>();
+  view.unmount();
+  queryClient.clear();
+});
+
+test.each([false, true])(
+  "transfer leaves the next opening intact (partial=%s)",
+  async (partial) => {
+    const { view, queryClient, click, submit, isDisabled } =
+      await renderTransfer(
+        partial ? ["first-item", "second-item"] : ["first-item"],
+      );
+    const response = Promise.withResolvers<Response>();
+    transferResponse = async () => {
+      if (partial && transfers.length === 1) {
+        return Response.json({ entityId: "copied-item" });
+      }
+      return await response.promise;
+    };
+    const add = spyOn(stellaToast, "add").mockReturnValue("transfer");
+    try {
+      await waitFor(() => {
+        expect(isDisabled(submit(messages.common.copy))).toBe(false);
+      });
+      click(messages.common.copy);
+      await waitFor(() => expect(transfers).toHaveLength(partial ? 2 : 1));
+      fireEvent.click(view.getByTestId("close"));
+      await waitFor(() => {
+        expect(
+          view.queryByText(messages.workspaces.copyToMatter.title) === null,
+        ).toBe(true);
+      });
+      fireEvent.click(view.getByTestId("open-with-preset"));
+      await waitFor(() => {
+        expect(isDisabled(submit(messages.common.loading))).toBe(true);
+      });
+      click(messages.workspaces.copyToMatter.moveOption);
+      click(messages.common.loading);
+      await act(async () => {
+        response.resolve(
+          partial
+            ? Response.json(
+                { code: "entity_transfer_source_in_use" },
+                { status: 409 },
+              )
+            : Response.json({ entityId: "copied-item" }),
+        );
+      });
+      await waitFor(() => {
+        expect(
+          isDisabled(submit(messages.workspaces.copyToMatter.moveButton)),
+        ).toBe(false);
+      });
+      expect(transfers).toHaveLength(partial ? 2 : 1);
+      expect(add).toHaveBeenCalledWith(
+        expect.objectContaining({ type: partial ? "warning" : "success" }),
+      );
+    } finally {
+      add.mockRestore();
+      view.unmount();
+      queryClient.clear();
+    }
+  },
+);
+
+test("a move locks the pending folder and mode through refusal and retries the same folder", async () => {
+  const { view, queryClient, click, submit, isDisabled } = await renderTransfer(
+    ["first-item"],
+  );
+  const labels = messages.workspaces.copyToMatter;
+  const folder = Promise.withResolvers<Response>();
+  let created = 0;
+  createFolder = async () => {
+    created += 1;
+    return await folder.promise;
+  };
+  const transfer = Promise.withResolvers<Response>();
+  transferResponse = async () => await transfer.promise;
+  const add = spyOn(stellaToast, "add").mockReturnValue("transfer");
+  try {
+    await waitFor(() =>
+      expect(submit(messages.workspaces.newFolder)).toBeDefined(),
+    );
+    click(labels.moveOption);
+    click(messages.workspaces.newFolder);
+    const input = view.getByRole("textbox", {
+      name: messages.workspaces.newFolder,
+    });
+    fireEvent.change(input, { target: { value: "Filing" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    click(labels.moveButton);
+    await waitFor(() => expect(created).toBe(1));
+
+    const locked = () => {
+      expect(isDisabled(submit(labels.copyOption))).toBe(true);
+      expect(isDisabled(submit(messages.common.cancel))).toBe(true);
+      expect(submit(labels.rootFolder).closest("[inert]")).not.toBeNull();
+      click(labels.copyOption);
+      click(labels.rootFolder);
+      click(messages.common.cancel);
+      const dialog = view.getByRole("dialog");
+      fireEvent.keyDown(dialog, { key: "Escape" });
+      fireEvent.keyDown(dialog, { key: "Escape" });
+      expect(isDisabled(submit(messages.common.loading))).toBe(true);
+    };
+    locked();
+    expect(transfers).toEqual([]);
+    await act(async () => {
+      folder.resolve(Response.json({ entityId: "filing-folder" }));
+    });
+    await waitFor(() => expect(transfers).toHaveLength(1));
+    locked();
+    await act(async () => {
+      transfer.resolve(
+        Response.json(
+          { code: "entity_transfer_source_in_use" },
+          { status: 409 },
+        ),
+      );
+    });
+    await waitFor(() =>
+      expect(isDisabled(submit(labels.moveButton))).toBe(false),
+    );
+    expect(submit(labels.rootFolder).closest("[inert]")).toBeNull();
+    transferResponse = async () => Response.json({ entityId: "moved-item" });
+    click(labels.moveButton);
+    await waitFor(() =>
+      expect(view.queryByText(labels.title) === null).toBe(true),
+    );
+    expect(created).toBe(1);
+    expect(transfers).toHaveLength(2);
+    for (const body of transfers) {
+      expect(body).toMatchObject({
+        deleteSource: true,
+        targetParentId: "filing-folder",
+        targetWorkspaceId: "target-matter",
+      });
+    }
+  } finally {
+    add.mockRestore();
+    view.unmount();
+    queryClient.clear();
+  }
+});
+
+test("a replacement cannot resubmit a moved source but may transfer a refused sibling", async () => {
+  const { view, queryClient, click, submit, isDisabled } = await renderTransfer(
+    ["first-item", "second-item"],
+  );
+  const labels = messages.workspaces.copyToMatter;
+  const folder = Promise.withResolvers<Response>();
+  let created = 0;
+  createFolder = async () => {
+    created += 1;
+    return await folder.promise;
+  };
   transferResponse = async () => {
-    started.resolve(undefined);
-    return await response.promise;
+    if (transfers.length === 2) {
+      return Response.json(
+        { code: "entity_transfer_source_in_use" },
+        { status: 409 },
+      );
+    }
+    return Response.json({ entityId: "transferred-item" });
   };
   const add = spyOn(stellaToast, "add").mockReturnValue("transfer");
   try {
-    fireEvent.click(view.getByTestId("open-with-preset"));
-    await waitFor(() => {
-      expect(isDisabled(submit(messages.common.copy))).toBe(false);
+    await waitFor(() =>
+      expect(submit(messages.workspaces.newFolder)).toBeDefined(),
+    );
+    click(labels.moveOption);
+    click(messages.workspaces.newFolder);
+    const input = view.getByRole("textbox", {
+      name: messages.workspaces.newFolder,
     });
-    click(messages.common.copy);
-    await started.promise;
-    fireEvent.click(view.getByTestId("close"));
-    await waitFor(() => {
-      expect(
-        view.queryByText(messages.workspaces.copyToMatter.title) === null,
-      ).toBe(true);
-    });
-    fireEvent.click(view.getByTestId("open-with-preset"));
+    fireEvent.change(input, { target: { value: "Filing" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    click(labels.moveButton);
+    await waitFor(() => expect(created).toBe(1));
+
+    // The sidebar can replace the whole dialog while the folder is being created.
+    fireEvent.click(view.getByTestId("replace-dialog"));
     await waitFor(() => {
       expect(isDisabled(submit(messages.common.loading))).toBe(true);
+      expect(isDisabled(submit(messages.common.cancel))).toBe(false);
     });
+    click(messages.common.loading);
     await act(async () => {
-      response.resolve(Response.json({ entityId: "copied-item" }));
+      folder.resolve(Response.json({ entityId: "filing-folder" }));
     });
-    // The finished transfer closes the dialog; the next opening may copy.
-    fireEvent.click(view.getByTestId("open-with-preset"));
     await waitFor(() => {
-      expect(isDisabled(submit(messages.common.copy))).toBe(false);
+      expect(isDisabled(submit(messages.common.copy))).toBe(true);
+    });
+    expect(created).toBe(1);
+    // Losing the completed mutation from the cache cannot revive a moved item.
+    await act(async () => {
+      queryClient.getMutationCache().clear();
+    });
+    expect(isDisabled(submit(messages.common.copy))).toBe(true);
+    expect(transfers).toHaveLength(2);
+    for (const [index, entityId] of ["first-item", "second-item"].entries()) {
+      expect(transfers.at(index)).toMatchObject({
+        entityId,
+        deleteSource: true,
+        targetParentId: "filing-folder",
+      });
+    }
+    click(messages.common.copy);
+    fireEvent.click(view.getByTestId("select-second"));
+    await waitFor(() =>
+      expect(isDisabled(submit(messages.common.copy))).toBe(false),
+    );
+    click(messages.common.copy);
+    await waitFor(() =>
+      expect(view.queryByText(labels.title) === null).toBe(true),
+    );
+    expect(transfers).toHaveLength(3);
+    expect(transfers.at(-1)).toMatchObject({
+      entityId: "second-item",
+      deleteSource: false,
+      targetParentId: null,
     });
   } finally {
     add.mockRestore();
+    view.unmount();
+    queryClient.clear();
   }
-  view.unmount();
-  queryClient.clear();
+});
+
+test("a transfer that started before the subscription renders blocks a still-enabled submit", async () => {
+  const { view, queryClient, submit, isDisabled } = await renderTransfer([
+    "first-item",
+  ]);
+  const pending = Promise.withResolvers<string[]>();
+  const cache = queryClient.getMutationCache();
+  const competing = cache.build(queryClient, {
+    mutationKey: ["copy-to-matter", "source-matter"],
+    mutationFn: async () => await pending.promise,
+  });
+  try {
+    await waitFor(() =>
+      expect(isDisabled(submit(messages.common.copy))).toBe(false),
+    );
+    await act(async () => {
+      const delivery = competing.execute(undefined);
+      const button = submit(messages.common.copy);
+      expect(isDisabled(button)).toBe(false);
+      fireEvent.click(button);
+      expect(queryClient.isMutating()).toBe(1);
+      pending.resolve([]);
+      await delivery;
+    });
+    expect(transfers).toEqual([]);
+  } finally {
+    pending.resolve([]);
+    view.unmount();
+    queryClient.clear();
+  }
 });

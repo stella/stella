@@ -257,6 +257,7 @@ type ReviewActions = {
     id: string,
     patch: Partial<ReviewSuggestion>,
   ) => void;
+  discardOutdated: (entityId: string, ids: readonly string[]) => void;
   setStatusBatch: (
     entityId: string,
     ids: readonly string[],
@@ -267,6 +268,32 @@ type ReviewActions = {
   resetSession: (entityId: string) => void;
   pulseChatInput: (entityId: string) => void;
   setHideAccepted: (value: boolean) => void;
+};
+
+const withoutOutdatedClaims = (
+  state: ReviewState,
+  entityId: string,
+  ids: readonly string[],
+) => {
+  const session = state.sessions[entityId];
+  if (!session) {
+    return state;
+  }
+  const outdated = new Set(ids);
+  const remaining = session.filter(
+    (row) => row.status !== "applying" || !outdated.has(row.id),
+  );
+  if (remaining.length === session.length) {
+    return state;
+  }
+  const focus = state.focusedId[entityId];
+  return {
+    sessions: { ...state.sessions, [entityId]: remaining },
+    ...(focus &&
+      !remaining.some(({ id }) => id === focus) && {
+        focusedId: { ...state.focusedId, [entityId]: null },
+      }),
+  };
 };
 
 export const useReviewStore = create<ReviewState & ReviewActions>()((set) => ({
@@ -422,6 +449,10 @@ export const useReviewStore = create<ReviewState & ReviewActions>()((set) => ({
         sessions: { ...state.sessions, [entityId]: next },
       };
     });
+  },
+
+  discardOutdated: (entityId, ids) => {
+    set((state) => withoutOutdatedClaims(state, entityId, ids));
   },
 
   setStatusBatch: (entityId, ids, status) => {

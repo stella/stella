@@ -156,6 +156,7 @@ export const DOC_SOURCES = {
       "expo-file-system",
       "expo-font",
       "expo-glass-effect",
+      "expo-haptics",
       "expo-notifications",
       "expo-linking",
       "expo-router",
@@ -283,10 +284,6 @@ export const DOC_SOURCES = {
   GeminiAPI: {
     dependencies: ["@google/genai"],
     url: "https://ai.google.dev/gemini-api/docs/llms.txt",
-  },
-  ClassVarianceAuthority: {
-    dependencies: ["class-variance-authority"],
-    url: "https://cva.style/llms.txt",
   },
   Lefthook: {
     dependencies: ["lefthook"],
@@ -539,14 +536,6 @@ export const DOC_SOURCE_EXCLUSIONS = [
   },
   {
     checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "@t3-oss/env-core",
-    explanation:
-      "https://raw.githubusercontent.com/t3-oss/t3-env/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "@tailwindcss/vite",
     explanation:
       "https://tailwindcss.com/llms.txt and https://tailwindcss.com/docs/llms.txt return no llms.txt. Use the project's own documentation directly.",
@@ -627,14 +616,6 @@ export const DOC_SOURCE_EXCLUSIONS = [
   },
   {
     checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "clsx",
-    explanation:
-      "https://raw.githubusercontent.com/lukeed/clsx/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "cobe",
     explanation:
       "https://raw.githubusercontent.com/shuding/cobe/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
@@ -682,6 +663,14 @@ export const DOC_SOURCE_EXCLUSIONS = [
     reason: "no-llms-txt",
   },
   {
+    checkedAt: "2026-12-18T00:00:00.000Z",
+    dependency: "expo-quick-actions",
+    explanation:
+      "https://raw.githubusercontent.com/EvanBacon/expo-quick-actions/main/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-17T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
     checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "franc",
     explanation:
@@ -694,22 +683,6 @@ export const DOC_SOURCE_EXCLUSIONS = [
     dependency: "happy-dom",
     explanation:
       "https://raw.githubusercontent.com/capricorn86/happy-dom/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "immer",
-    explanation:
-      "https://raw.githubusercontent.com/immerjs/immer/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "input-otp",
-    explanation:
-      "https://input-otp.rodz.dev/llms.txt and https://input-otp.rodz.dev/docs/llms.txt return no llms.txt. Use the project's own documentation directly.",
     expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
@@ -955,14 +928,6 @@ export const DOC_SOURCE_EXCLUSIONS = [
   },
   {
     checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "use-debounce",
-    explanation:
-      "https://raw.githubusercontent.com/xnimorz/use-debounce/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "icu-minify",
     explanation:
       "https://raw.githubusercontent.com/amannn/next-intl/HEAD/llms.txt and https://raw.githubusercontent.com/amannn/next-intl/HEAD/packages/icu-minify/llms.txt return no llms.txt. Use the project's own documentation directly.",
@@ -974,14 +939,6 @@ export const DOC_SOURCE_EXCLUSIONS = [
     dependency: "use-intl",
     explanation:
       "https://next-intl.dev/llms.txt and https://next-intl.dev/docs/llms.txt return no llms.txt. Use the project's own documentation directly.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "uuid",
-    explanation:
-      "https://raw.githubusercontent.com/uuidjs/uuid/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
     expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
@@ -1031,22 +988,6 @@ export const DOC_SOURCE_EXCLUSIONS = [
     explanation:
       "https://raw.githubusercontent.com/photopea/UTIF.js/HEAD/llms.txt and https://raw.githubusercontent.com/photopea/UTIF.js/master/llms.txt return 404. Use the README and UTIF.d.ts in https://github.com/photopea/UTIF.js directly.",
     expiresAt: "2027-01-17T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "@dnd-kit/core",
-    explanation:
-      "https://raw.githubusercontent.com/clauderic/dnd-kit/master/llms.txt returns 404; https://dndkit.com/llms.txt and https://docs.dndkit.com/llms.txt reject retrieval with 403. No retrievable index was found. Use the official legacy API reference at https://dndkit.com/legacy/ directly for the retained Kanban consumer contract.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "@dnd-kit/sortable",
-    explanation:
-      "https://raw.githubusercontent.com/clauderic/dnd-kit/master/llms.txt returns 404; https://dndkit.com/llms.txt and https://docs.dndkit.com/llms.txt reject retrieval with 403. No retrievable index was found. Use the official legacy API reference at https://dndkit.com/legacy/ directly for the retained Kanban consumer contract.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {

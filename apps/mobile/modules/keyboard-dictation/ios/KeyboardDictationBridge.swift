@@ -23,8 +23,6 @@ enum KeyboardDictationBridge {
   static let layoutKey = "keyboardDictation.layout"
   /// Key and dictation haptic feedback strength; `off` disables all haptics.
   static let hapticsKey = "keyboardDictation.haptics"
-  /// Full keyboard or compact dictation bar, as picked in Settings.
-  static let modeKey = "keyboardDictation.mode"
   /// Available cloud dictation models synced from the signed-in stella account.
   static let cloudModelsKey = "keyboardDictation.cloudModels"
   /// Active cloud dictation model id (empty or absent means server default).
@@ -90,13 +88,6 @@ enum KeyboardHapticsChoice: String, Codable, CaseIterable {
   case light
   case medium
   case strong
-}
-
-/// Whether the keyboard renders full typing keys or a compact dictation bar.
-/// Pinned to `KEYBOARD_MODES` by its test.
-enum KeyboardModeChoice: String, Codable, CaseIterable {
-  case full
-  case dictationBar = "dictation-bar"
 }
 
 /// One cloud dictation model offered by the signed-in stella server.
@@ -227,11 +218,6 @@ struct KeyboardDictationStore {
   var haptics: KeyboardHapticsChoice {
     read(String.self, KeyboardDictationBridge.hapticsKey)
       .flatMap(KeyboardHapticsChoice.init(rawValue:)) ?? .off
-  }
-
-  var mode: KeyboardModeChoice {
-    read(String.self, KeyboardDictationBridge.modeKey)
-      .flatMap(KeyboardModeChoice.init(rawValue:)) ?? .full
   }
 
   var cloudModels: [KeyboardCloudModel] {

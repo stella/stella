@@ -13,7 +13,6 @@ import {
 } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
-import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import { Temporal } from "@stll/time";
@@ -28,7 +27,7 @@ import {
   ComboboxPopup,
 } from "@stll/ui/combobox";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
-import { useLatestCallback } from "@stll/ui/effects";
+import { useDebouncedCallback, useLatestCallback } from "@stll/ui/effects";
 import {
   AiActionIcon,
   ChevronDownIcon,

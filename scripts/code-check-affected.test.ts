@@ -18,6 +18,7 @@ import {
   CODE_CHECK_LEGS,
   ownsCodeCheckPath,
 } from "../packages/scripts/src/code-quality-partition";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import {
   ALL_WORKSPACE_CACHE_INPUTS,
   cgroupMemoryLimitFiles,
@@ -356,6 +357,7 @@ describe("affected code-check planning", () => {
     expect(oxc?.at(-1)).toBe("scripts/guard.ts");
   });
 
+  // timeout: starts the real type-aware Oxlint on a fixture; 5.3 s measured on CI.
   test("runs the real type-aware lint only for changed root scripts", () => {
     const fixture = "scripts/code-check-affected-type-aware.fixture.ts";
     const unchanged = "scripts/generate-cloud-setup.test.ts";
@@ -899,6 +901,11 @@ describe("Turbo cache input contract", () => {
 });
 
 describe("full and affected code-check parity", () => {
+  // The tracked tree and its full plan are the same for every case here; a
+  // full plan is the slowest step, so the cases share one.
+  let trackedTree: ReturnType<typeof planTrackedTree> | undefined;
+  const trackedTreeCheck = () => (trackedTree ??= planTrackedTree());
+
   test("a stale Bun fingerprint fails before planning or replaying any cached checks", () => {
     const directory = mkdtempSync(path.join(tmpdir(), "code-check-toolchain-"));
     writeFileSync(
@@ -941,8 +948,9 @@ exec "$CHECK_REAL_BUN" "$@"
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
-  }, 30_000);
+  });
 
+  // timeout: starts the full code-check CLI through a git wrapper that runs Bun per call; 5.2 s measured on CI.
   test("an unexpected merge-base failure is surfaced, not read as no base", () => {
     const directory = mkdtempSync(path.join(tmpdir(), "code-check-git-"));
     const git = Bun.which("git");
@@ -985,6 +993,7 @@ process.exit(childExitStatus(result));
     }
   }, 30_000);
 
+  // timeout: starts the full code-check CLI through a git wrapper that runs Bun per call; 5.4 s measured on CI.
   test("a missing origin/main with exit 1 and no signal uses the full-check fallback", () => {
     const directory = mkdtempSync(path.join(tmpdir(), "code-check-git-"));
     const git = Bun.which("git");
@@ -1042,6 +1051,7 @@ process.exit(childExitStatus(result));
     }
   }, 30_000);
 
+  // timeout: starts the full code-check CLI, which exports the merge-base tree to measure result-boundary debt; 13.5 s measured on CI.
   test("the full check lints untracked root source files", () => {
     const file = `.claude/mcp/code-check-untracked-${process.pid}.ts`;
     expect(existsSync(file)).toBe(false);
@@ -1088,15 +1098,7 @@ process.exit(childExitStatus(result));
   });
 
   test("the full check schedules every root check from the tracked tree", () => {
-    const tracked = trackedFiles();
-    const workspaces = new Set(
-      workspaceManifests().map(({ workspace }) => workspace),
-    );
-
-    const planned = planFullCheck({
-      files: tracked,
-      workspacePaths: workspaces,
-    });
+    const { full: planned } = trackedTreeCheck();
 
     expect(planned.rootLintPaths).toContain(".claude/mcp/server.ts");
     expect(scopedCommands(planned)).toContainEqual([
@@ -1117,6 +1119,7 @@ process.exit(childExitStatus(result));
   // A lint-wide input changes what the root lint reports for root sources the
   // pull request leaves untouched, so the affected check must lint the same
   // root paths as the full check, or the change passes and main goes red.
+  // Every case compares with the same plan of the tracked tree, built once.
   test.each([
     "oxlint.config.ts",
     ".oxlint-plugins/test-timing.ts",
@@ -1125,11 +1128,7 @@ process.exit(childExitStatus(result));
     "bun.lock",
     "types/svg.d.ts",
   ])("a change to %s lints every root path the full check lints", (input) => {
-    const tracked = trackedFiles();
-    const workspaces = new Set(
-      workspaceManifests().map(({ workspace }) => workspace),
-    );
-    const full = planFullCheck({ files: tracked, workspacePaths: workspaces });
+    const { tracked, workspaces, full } = trackedTreeCheck();
     const affected = planCheck({
       changedPaths: [input],
       presentChangedPaths: [input],
@@ -1368,11 +1367,19 @@ const taskInputs = (tasks: Record<string, TurboTask>, name: string) =>
 
 const isRootInput = (input: string) => input.startsWith("$TURBO_ROOT$/");
 
-const trackedFiles = (): string[] =>
-  Bun.spawnSync(["git", "ls-files", "-z"])
-    .stdout.toString()
-    .split("\0")
-    .filter(Boolean);
+const trackedFiles = () => trackedPaths(process.cwd());
+
+const planTrackedTree = () => {
+  const tracked = trackedFiles();
+  const workspaces = new Set(
+    workspaceManifests().map(({ workspace }) => workspace),
+  );
+  return {
+    tracked,
+    workspaces,
+    full: planFullCheck({ files: tracked, workspacePaths: workspaces }),
+  };
+};
 
 type WorkspaceManifest = {
   workspace: string;
@@ -1583,6 +1590,7 @@ describe("parallel code-quality legs", () => {
     ).toBe(48 * GiB);
   });
 
+  // timeout: starts the full code-check CLI, which exports the merge-base tree to measure result-boundary debt; 13.2 s measured on CI.
   test("a 16 GiB machine plans the full check with typecheck before lint", () => {
     const result = Bun.spawnSync(
       ["bun", "scripts/code-check-affected.ts", "--all", "--dry-run"],
@@ -2257,7 +2265,11 @@ test("the CLI stops after failure, reports it, and propagates its exit code", ()
       path.join(fixtureScripts, helper),
     );
   }
-  for (const helper of ["child-exit-status.ts", "code-quality-partition.ts"]) {
+  for (const helper of [
+    "child-exit-status.ts",
+    "code-quality-partition.ts",
+    "git-tracked-paths.ts",
+  ]) {
     symlinkSync(
       path.resolve(import.meta.dir, `../packages/scripts/src/${helper}`),
       path.join(fixturePackagesScripts, helper),

@@ -1,3 +1,4 @@
+// parser-output-unchanged: [br-tjdft] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
 // parser-output-unchanged: [br-tjdft] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -907,7 +908,9 @@ const buildRow = async (
 type Collected = Pick<
   SyncPage,
   "decisions" | "itemBuildFailures" | "unreadItems"
-> & { excluded: number };
+> & {
+  excluded: number;
+};
 
 const collectRows = async (
   rows: readonly Record<string, unknown>[],
@@ -1732,12 +1735,18 @@ const totalCount = async (signal: AbortSignal): Promise<SourceTotalCount> => {
       catch: (error) => error,
     });
     if (Result.isError(count)) {
-      return { type: "probe-failed", errorTag: errorTag(count.error) };
+      return sourceTotalProbeFailed(errorTag(count.error), count.error);
     }
     if (Result.isError(count.value)) {
       return count.value.error.httpStatus === undefined
-        ? sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD)
-        : sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS);
+        ? sourceTotalProbeFailed(
+            SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+            count.value.error,
+          )
+        : sourceTotalProbeFailed(
+            SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS,
+            count.value.error,
+          );
     }
     total += query.secretOnly ? -count.value.value : count.value.value;
   }

@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import {
   browserSuiteInputs,
   ciBrowserScopePredicate,
@@ -83,9 +84,8 @@ const configFiles = [
 ];
 
 test("analytics imports stay independent of generated web route projections", () => {
-  const inventory = Bun.spawnSync(["git", "ls-files", "-z"], { cwd: ROOT });
-  expect(inventory.exitCode).toBe(0);
-  const files = inventory.stdout.toString().split("\0").filter(Boolean);
+  const files = trackedPaths(ROOT);
+  expect(files).toContain("apps/web/package.json");
   const tree = new Map(files.map((file) => [`/app/${file}`, file]));
   const routeTree = GENERATORS.find(({ id }) => id === "route-tree");
   expect(routeTree).toBeDefined();
@@ -120,9 +120,8 @@ test("browser scope skips unrelated API implementation and preserves every serve
       changed: ["apps/api/src/handlers/health.ts"],
     }),
   ).toBe(false);
-  const inventory = Bun.spawnSync(["git", "ls-files", "-z"], { cwd: ROOT });
-  expect(inventory.exitCode).toBe(0);
-  const files = inventory.stdout.toString().split("\0").filter(Boolean);
+  const files = trackedPaths(ROOT);
+  expect(files).toContain("apps/web/package.json");
   const tree = new Map(files.map((file) => [`/app/${file}`, file]));
   // Vite starts after this producer restores every declared route projection.
   const routeTree = GENERATORS.find(({ id }) => id === "route-tree");

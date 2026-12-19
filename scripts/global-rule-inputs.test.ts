@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import * as v from "valibot";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import {
   checkPoolJob,
   type ReadCheckPool,
@@ -22,13 +23,7 @@ const STATIC_CHECK_JOB_ROOTS = [
 ] as const;
 const STATIC_CHECK_JOB_PREFIXES = ["code-quality-"] as const;
 
-const trackedFiles = execFileSync("git", ["ls-files", "-z"], {
-  maxBuffer: 2 ** 30,
-  cwd: REPOSITORY_ROOT,
-  encoding: "utf-8",
-})
-  .split("\0")
-  .filter(Boolean);
+const trackedFiles = trackedPaths(fileURLToPath(REPOSITORY_ROOT));
 
 const getRunCommands = (readPool?: ReadCheckPool) => {
   const workflow: unknown = Bun.YAML.parse(

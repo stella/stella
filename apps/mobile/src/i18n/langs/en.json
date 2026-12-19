@@ -745,10 +745,6 @@
     "micDenied": "stella may not use the microphone. Allow it in Settings.",
     "micFailed": "The microphone could not be opened. Try again.",
     "micOff": "The microphone is off. Tap the keyboard’s microphone to dictate.",
-    "modeDictationBar": "Dictation bar",
-    "modeFull": "Full keyboard",
-    "modeHint": "Choose full typing keys with dictation above, or a compact dictation bar.",
-    "modeTitle": "Keyboard mode",
     "openKeyboardSettings": "Open keyboard settings",
     "openSettings": "Open Settings",
     "recordingHere": "Recording for the stella keyboard. Go back to the app you were typing in, with the back link at the top left or a swipe along the bottom edge, and stop the dictation from the keyboard.",
@@ -945,6 +941,9 @@
   },
   "more": {
     "timers": "Timers"
+  },
+  "network": {
+    "offline": "Offline · changes will sync when back online"
   },
   "palette": {
     "noResults": "Nothing matches “{query}”",
@@ -1186,6 +1185,7 @@
     "loadMoreFailed": "More tasks could not be loaded.",
     "loadOneFailed": "This task could not be loaded.",
     "markDone": "Mark as done",
+    "markedDone": "Task completed",
     "matterTitle": "Matter",
     "mattersFailed": "Your matters could not be loaded.",
     "membersFailed": "The matter's members could not be loaded.",
@@ -1205,6 +1205,7 @@
     "priorityTitle": "Priority",
     "readOnly": "This task comes from a connected calendar and cannot be changed here.",
     "reopen": "Reopen",
+    "reopened": "Task reopened",
     "retry": "Try again",
     "saveFailed": "The change could not be saved. Try again.",
     "show": {
@@ -1241,6 +1242,10 @@
     "startTimer": "Start a timer",
     "title": "Timers",
     "unavailable": "Time tracking is not turned on for your organization."
+  },
+  "updates": {
+    "ready": "An update is ready",
+    "restart": "Restart"
   },
   "writes": {
     "consentNeeded": "To make changes from the app, stella needs your permission. Sign in again to give it.",

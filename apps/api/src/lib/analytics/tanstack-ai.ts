@@ -79,7 +79,7 @@ import { incrementLaneCounter } from "@/api/lib/usage/lane-budget";
 import type { ManagedModelTier } from "@/api/lib/usage/managed-model-tier";
 import {
   normalizeProviderPromptTokens,
-  usageUnitsFromTokens,
+  providerUsageFromTokens,
 } from "@/api/lib/usage/unit-model";
 import { recordUsageEvent } from "@/api/lib/usage/usage-ledger";
 
@@ -510,16 +510,21 @@ const recordTanStackConsumption = async ({
     modelInfo,
     serviceTier,
   });
-  const { unitsConsumed, rawUsageMicroUnits } = usageUnitsFromTokens({
+  const usage = providerUsageFromTokens({
     actionType: metering.actionType,
     cacheReadTokens,
     cacheWriteTokens,
     isByok: modelInfo.keySource === "byok",
     modelId: modelInfo.modelId,
     outputTokens: completionTokens,
+    provider: modelInfo.provider,
     serviceTier: effectiveServiceTier,
     uncachedInputTokens,
   });
+  const { unitsConsumed, rawUsageMicroUnits } =
+    usage.type === "priced"
+      ? usage
+      : { unitsConsumed: 0, rawUsageMicroUnits: null };
 
   const lane = metering.lane ?? "pool";
   const result = await metering.safeDb(async (tx) => {
@@ -542,7 +547,12 @@ const recordTanStackConsumption = async ({
     // counter in the SAME transaction as the event, so a crash between
     // the two cannot leave settled work uncounted. Duplicate callbacks
     // dedupe on the event and must not double-increment the counter.
-    if (recorded.status === "recorded" && lane !== "pool") {
+    // An unpriced call spent nothing a lane counter tracks.
+    if (
+      recorded.status === "recorded" &&
+      lane !== "pool" &&
+      rawUsageMicroUnits !== null
+    ) {
       await incrementLaneCounter({
         tx,
         organizationId: metering.organizationId,

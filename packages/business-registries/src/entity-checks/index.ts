@@ -29,6 +29,7 @@ export {
   EntityCheckInputError,
 } from "./result.js";
 export type {
+  EntityCheckInput,
   EntityCheckOutcome,
   EntityCheckSource,
   EntityCheckSourceError,

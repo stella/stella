@@ -61,6 +61,7 @@ const fixture = () => {
   let enabled = true;
   let clock = 0;
   let sourceHoldUntil: number | null = null;
+  let publisherHoldUntil: number | undefined;
   let control: "on" | "off" = "on";
   let ticks = 0;
   let requests = 0;
@@ -76,6 +77,7 @@ const fixture = () => {
         ...initialBatchState(),
         holdUntil: sourceHoldUntil,
       }),
+      loadPublisherHold: async () => publisherHoldUntil,
       getApproval: async () => null,
       readSweepCursor: async () => null,
       reserve: async ({ limit }: { limit: number }) => {
@@ -154,6 +156,9 @@ const fixture = () => {
     hold: () => {
       sourceHoldUntil = 1000;
     },
+    holdPublisher: (untilMs: number | undefined) => {
+      publisherHoldUntil = untilMs;
+    },
   };
 };
 
@@ -175,6 +180,36 @@ describe("bounded EU completion orchestration", () => {
     };
     expect((await state.run()).status).toBe("completed");
     expect(state.admissions()).toBe(state.rows.length);
+  });
+  test("a source its publisher refused is not asked until the hold ends", async () => {
+    const state = fixture();
+    state.holdPublisher(1000);
+    expect(await state.run()).toMatchObject({
+      status: "publisher-refused",
+      publisherCooldownUntil: 1000,
+      attempted: 0,
+      requests: 0,
+    });
+    expect(state.events).toEqual([]);
+    // The store reads the database's clock; this worker's changes nothing.
+    state.setTime(2000);
+    expect(await state.run()).toMatchObject({ status: "publisher-refused" });
+    state.holdPublisher(undefined);
+    expect(await state.run()).toMatchObject({
+      status: "completed",
+      attempted: 2,
+    });
+  });
+  test("a hold stored between two rows stops the rest", async () => {
+    const state = fixture();
+    state.dependencies.runRow = async () => {
+      state.holdPublisher(1000);
+      return Result.ok({ type: "dry-run" });
+    };
+    expect(await state.run()).toMatchObject({
+      status: "publisher-refused",
+      attempted: 1,
+    });
   });
   test.each([
     "off",

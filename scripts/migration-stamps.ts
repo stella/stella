@@ -2,6 +2,7 @@ import { panic } from "better-result";
 
 import { createSha256 } from "@stll/sha256/bun";
 
+import { untrackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { MIGRATION_TIMESTAMP } from "./migration-stamp-order";
 
 export {
@@ -153,19 +154,7 @@ export const readMigrationChanges = ({
       cwd,
     }),
   );
-  const untracked = new TextDecoder().decode(
-    runGit({
-      arguments_: [
-        "ls-files",
-        "--others",
-        "--exclude-standard",
-        "-z",
-        "--",
-        "apps/api/drizzle",
-      ],
-      cwd,
-    }),
-  );
+  const untracked = untrackedPaths(cwd, { pathspecs: ["apps/api/drizzle"] });
   const diffFields = output.split("\0");
   const entries: [string, string][] = [];
   for (let index = 0; index + 1 < diffFields.length; index += 2) {
@@ -175,10 +164,8 @@ export const readMigrationChanges = ({
       entries.push([status, filename]);
     }
   }
-  for (const file of untracked.split("\0")) {
-    if (file !== "") {
-      entries.push(["A", file]);
-    }
+  for (const file of untracked) {
+    entries.push(["A", file]);
   }
   for (const [status, filename] of entries) {
     if (status !== "A" && status !== "D" && status !== "M") {

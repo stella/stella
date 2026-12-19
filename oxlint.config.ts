@@ -36,6 +36,7 @@ import {
   THIRD_PARTY_ARTWORK_FILES,
 } from "./scripts/design-lint-policy.ts";
 import { OWNERSHIP, STATUS_TRANSITION_OWNERSHIP } from "./scripts/ownership.ts";
+import gitPathOwnership from "./scripts/ownership/git-tracked-paths.ts";
 import { withCanonicalDisableRuleIds } from "./scripts/oxlint-disable-rule-ids.ts";
 import { OXLINT_IGNORE_PATTERNS } from "./scripts/oxlint-ignore-patterns.ts";
 import core from "./scripts/oxlint-presets/core.mjs";
@@ -7778,6 +7779,35 @@ const config = defineConfig({
       },
     },
     {
+      // The OpenAI-compatible transport builds that one client, bound to safe
+      // outbound fetch, for the model factory: only its adapter package is
+      // open to it.
+      files: ["apps/api/src/lib/openai-compatible/transport.ts"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            paths: [
+              noZodImport,
+              noFastXmlParserImport,
+              noCheerioImport,
+              noClassicTypeScriptImport,
+              ...noRetiredHttpFrameworkImports,
+              ...noRetiredZipImports,
+              ...noReactEmailImports,
+              apiValibotJsonSchemaImport,
+              apiSafeIdBrandingImport,
+              apiPortableSafeIdBrandingImport,
+              apiDetachedFactoryImport,
+              ...apiProviderAdapterImports.filter(
+                ({ name }) => name !== "@tanstack/ai-openai/compatible",
+              ),
+            ],
+          },
+        ],
+      },
+    },
+    {
       // YARA's compile/scan returns loosely-typed RuleMatch; the local
       // Scanner/Match types are strict but oxlint still infers `any`
       // through the yara-x FFI boundary.
@@ -7954,6 +7984,21 @@ const config = defineConfig({
       ],
       rules: {
         "queue-worker-error-sink/queue-worker-error-sink": "error",
+      },
+    },
+    {
+      // Every workspace file, tests included: a later ownership scope
+      // replaces this one only with entries that still hold the path list.
+      files: [
+        "apps/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+        "packages/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+        "scripts/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+      ],
+      rules: {
+        "confine-owner/confine-owner": [
+          "error",
+          { entries: [gitPathOwnership] },
+        ],
       },
     },
     {

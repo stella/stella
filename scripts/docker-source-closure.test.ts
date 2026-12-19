@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { checkBudgetMinutes, readCheckBudgets } from "./ci-check-pool-registry";
 import { CI_INSTALL_PREINSTALL_FILES } from "./ci-install-preinstall-files";
 import {
@@ -1765,12 +1766,10 @@ describe("Docker source closure", () => {
 
   test("every tracked tsconfig alias and custom alias requires its stage source", () => {
     const repositoryRoot = path.resolve(import.meta.dir, "..");
-    const listed = Bun.spawnSync(
-      ["git", "ls-files", "-z", "--", "*tsconfig*.json"],
-      { cwd: repositoryRoot },
-    );
-    expect(listed.exitCode, listed.stderr.toString()).toBe(0);
-    const configurations = listed.stdout.toString().split("\0").filter(Boolean);
+    const configurations = trackedPaths(repositoryRoot, {
+      pathspecs: ["*tsconfig*.json"],
+    });
+    expect(configurations).toContain("tsconfig.json");
     expect(configurations.length).toBeGreaterThan(0);
     const patterns = new Set<string>();
     for (const configuration of configurations) {

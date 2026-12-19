@@ -16,6 +16,7 @@ import {
 } from "@stll/ui/popover";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { BlockingSubmissionGroup } from "@/components/blocking-form";
 import { toMatterOption } from "@/components/workspaces/matter-combobox";
 import { useTimerMutation } from "@/features/time-timers/mutations";
 import { timeTimersOptions } from "@/features/time-timers/queries";
@@ -28,6 +29,7 @@ import {
   type TimeTimer,
 } from "@/features/time-timers/timer.logic";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -69,6 +71,7 @@ export const GlobalTimerContent = ({
   const t = useTranslations();
   const user = useAuthenticatedUser();
   const analytics = useAnalytics();
+  const editor = useSingleFlight();
   const [open, setOpen] = useState(false);
   const [panel, setPanel] = useState<TimerPanelState>({ type: "list" });
   const timers = useInfiniteQuery(
@@ -118,7 +121,11 @@ export const GlobalTimerContent = ({
     <div className="flex items-center">
       <Popover
         open={open}
-        onOpenChange={(value) => {
+        onOpenChange={(value, details) => {
+          if (editor.isPending()) {
+            details.cancel();
+            return;
+          }
           setOpen(value);
           setPanel({ type: "list" });
           mutation.reset();
@@ -317,21 +324,26 @@ export const GlobalTimerContent = ({
             />
           )}
           {(panel.type === "start" || panel.type === "confirm") && (
-            <TimerForm
-              key={panel.type === "confirm" ? panel.timer.id : "start"}
-              initialMatter={initialMatter}
-              timer={panel.type === "confirm" ? panel.timer : null}
-              onDone={() => setPanel({ type: "list" })}
-            />
+            <BlockingSubmissionGroup owner={editor}>
+              <TimerForm
+                key={panel.type === "confirm" ? panel.timer.id : "start"}
+                initialMatter={initialMatter}
+                timer={panel.type === "confirm" ? panel.timer : null}
+                onDone={() => setPanel({ type: "list" })}
+              />
+            </BlockingSubmissionGroup>
           )}
         </PopoverPanel>
       </Popover>
       {active && canUpdate && (
         <Button
           className="min-h-11"
-          disabled={mutation.isPending}
+          disabled={mutation.isPending || editor.pending}
           disabledReason={t("common.saving")}
           onClick={() => {
+            if (editor.isPending()) {
+              return;
+            }
             setOpen(true);
             mutation.mutate({ type: "pause", id: active.id });
           }}

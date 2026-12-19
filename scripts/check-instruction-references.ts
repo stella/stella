@@ -33,6 +33,8 @@ import { panic } from "better-result";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
+import { workingTreePaths } from "../packages/scripts/src/git-tracked-paths.ts";
+
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const ALLOWLIST_PATH = "scripts/instruction-references-allowlist.json";
 const ROOT_PACKAGE = "package.json";
@@ -641,18 +643,8 @@ export const applyAllowlist = (
 // Ignored local paths (the planning directory) never count as present, so
 // allowlisted references to them stay in use on any machine.
 const checkoutPaths = (): ReadonlySet<string> => {
-  const listed = Bun.spawnSync(
-    ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
-    { cwd: REPO_ROOT, stdout: "pipe", stderr: "pipe" },
-  );
-  if (listed.exitCode !== 0) {
-    panic(`git ls-files failed: ${listed.stderr.toString()}`);
-  }
   const paths = new Set<string>();
-  for (const file of listed.stdout.toString().split("\0")) {
-    if (file === "") {
-      continue;
-    }
+  for (const file of workingTreePaths(REPO_ROOT)) {
     paths.add(file);
     for (let slash = file.indexOf("/"); slash !== -1;) {
       paths.add(file.slice(0, slash));

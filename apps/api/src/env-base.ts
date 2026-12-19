@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 /**
  * Base environment variables shared by all entrypoints
  * (API server, ingestion scripts, CLI tools).
@@ -8,9 +10,7 @@
  * only need DB + S3 should import from here to avoid requiring the full API
  * env.
  */
-import { createEnv } from "@t3-oss/env-core";
-import { panic } from "better-result";
-
+import { createServerEnv } from "@stll/env";
 import { secretExampleInvariantViolation } from "@stll/runtime-mode";
 
 import { authenticationPoolSettings, resolveDatabaseUrl } from "@/api/db-url";
@@ -40,7 +40,7 @@ if (baseRuntimeEnv.violation !== null) {
   panic(baseRuntimeEnv.violation);
 }
 
-export const envBase = createEnv({
+export const envBase = createServerEnv({
   server: envBaseServerSchema,
   emptyStringAsUndefined: true,
   runtimeEnv: {

@@ -1,6 +1,7 @@
 import type { ComponentProps } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { Result } from "better-result";
 import { plugin } from "bun";
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 
@@ -124,8 +125,8 @@ const renderVisitorColumn = () =>
             {
               id: "composer",
               kind: "composer",
-              onCancel: () => undefined,
-              onSubmit: () => undefined,
+              onClose: () => undefined,
+              onSubmit: async () => Result.ok(undefined),
               startAnchorId: "p-3",
               targetType: "decision",
             },

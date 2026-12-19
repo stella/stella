@@ -745,10 +745,6 @@
     "micDenied": "Aplikace stella nesmí používat mikrofon. Povolte ho v Nastavení.",
     "micFailed": "Mikrofon se nepodařilo zapnout. Zkuste to znovu.",
     "micOff": "Mikrofon je vypnutý. Pro diktování klepněte na mikrofon na klávesnici.",
-    "modeDictationBar": "Lišta diktování",
-    "modeFull": "Plná klávesnice",
-    "modeHint": "Vyberte plnou klávesnici s diktováním nahoře, nebo kompaktní lištu diktování.",
-    "modeTitle": "Režim klávesnice",
     "openKeyboardSettings": "Otevřít nastavení klávesnice",
     "openSettings": "Otevřít Nastavení",
     "recordingHere": "Nahrávám pro klávesnici stella. Vraťte se do aplikace, ve které jste psali, odkazem zpět vlevo nahoře nebo přejetím po spodním okraji, a diktát zastavte na klávesnici.",
@@ -945,6 +941,9 @@
   },
   "more": {
     "timers": "Časovače"
+  },
+  "network": {
+    "offline": "Offline · změny se synchronizují po připojení"
   },
   "palette": {
     "noResults": "Nic neodpovídá „{query}“",
@@ -1186,6 +1185,7 @@
     "loadMoreFailed": "Další úkoly se nepodařilo načíst.",
     "loadOneFailed": "Úkol se nepodařilo načíst.",
     "markDone": "Označit jako hotové",
+    "markedDone": "Úkol dokončen",
     "matterTitle": "Spis",
     "mattersFailed": "Vaše spisy se nepodařilo načíst.",
     "membersFailed": "Členy spisu se nepodařilo načíst.",
@@ -1205,6 +1205,7 @@
     "priorityTitle": "Priorita",
     "readOnly": "Tento úkol pochází z propojeného kalendáře a zde jej nelze měnit.",
     "reopen": "Znovu otevřít",
+    "reopened": "Úkol znovu otevřen",
     "retry": "Zkusit znovu",
     "saveFailed": "Změnu se nepodařilo uložit. Zkuste to znovu.",
     "show": {
@@ -1241,6 +1242,10 @@
     "startTimer": "Spustit časovač",
     "title": "Časovače",
     "unavailable": "Vaše organizace nemá zapnuté vykazování času."
+  },
+  "updates": {
+    "ready": "Aktualizace je připravena",
+    "restart": "Restartovat"
   },
   "writes": {
     "consentNeeded": "Aby aplikace mohla provádět změny, potřebuje stella vaše svolení. Přihlaste se znovu a udělte ho.",

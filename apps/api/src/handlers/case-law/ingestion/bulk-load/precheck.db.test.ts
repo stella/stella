@@ -4,6 +4,7 @@ import { drizzle } from "drizzle-orm/pglite";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
 import {
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawDecisionAliases,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
@@ -197,6 +198,7 @@ test("every stored key keeps its record out of the chunk, with the kind that say
   await db.insert(caseLawDecisionAliases).values({
     retiredDecisionId: decisionId(4),
     canonicalDecisionId: decisionId(40),
+    pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
   });
   await db
     .delete(caseLawDecisions)

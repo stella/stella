@@ -1,7 +1,13 @@
 import { QueryClient } from "@tanstack/react-query";
 import { expect, spyOn, test } from "bun:test";
 
-import { createDocxSuggestionsRequest } from "./docx-suggestion-persistence";
+import {
+  createDocxSuggestionsRequest,
+  rejectPendingDocxSuggestionsRequest,
+} from "./docx-suggestion-persistence";
+import { skipEveryMember } from "./review-change-apply.logic";
+import { settleSkippedApplies } from "./review-change-resolution.logic";
+import { useReviewStore } from "./review-store";
 import type { ReviewSuggestion } from "./review-store";
 
 const suggestion = (id: string): ReviewSuggestion => ({
@@ -81,3 +87,131 @@ test("the first persisted suggestion identifies the filtered batch intent", asyn
     queryClient.clear();
   }
 });
+
+test.each(["NetworkError", "TimeoutError"])(
+  "a lost create acknowledgement replays the same batch before retiring a stale proposal (%s)",
+  async (failure) => {
+    const queryClient = new QueryClient();
+    const entityId = "review-ack";
+    const target = { queryClient, entityId, workspaceId: "matter" };
+    const writes: { key: string | null; body: string }[] = [];
+    const pending = new Set<string>();
+    const row = suggestion("pending");
+    const serverId = "11111111-1111-4111-8111-111111111111";
+    const store = useReviewStore.getState();
+    store.appendSuggestions(entityId, [row]);
+    const fetch = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async (...[input, init]: Parameters<typeof globalThis.fetch>) => {
+          const request = new Request(input, init);
+          const body = await request.text();
+          if (request.method === "PUT") {
+            writes.push({ key: request.headers.get("Idempotency-Key"), body });
+            if (writes.length === 1) {
+              pending.add(serverId);
+              throw new DOMException("Response lost", failure);
+            }
+            return Response.json({
+              items: [{ ref: row.id, id: serverId }],
+              createdAt: "2026-10-17T00:00:00.000Z",
+            });
+          }
+          if (
+            request.method === "PATCH" &&
+            request.url.endsWith("/reject-pending") &&
+            body === JSON.stringify({ suggestionIds: [serverId] })
+          ) {
+            pending.delete(serverId);
+            return Response.json({ updated: 1 });
+          }
+          return Response.json({}, { status: 400 });
+        },
+        { preconnect: () => undefined },
+      ),
+    );
+    try {
+      const create = async () => {
+        const result = await createDocxSuggestionsRequest({
+          ...target,
+          chatThreadId: undefined,
+          suggestions: [row],
+        });
+        if (result.isOk() && result.value) {
+          store.reconcileServerIds(entityId, result.value);
+        }
+      };
+      const earlierWrites = create();
+      store.setStatusBatch(entityId, [row.id], "applying");
+      const resolution = await settleSkippedApplies({
+        entityId,
+        earlierWrites,
+        skipped: [skipEveryMember([row], "direct", "changedBlock")],
+        rejectPending: async (suggestionIds) =>
+          (
+            await rejectPendingDocxSuggestionsRequest({
+              ...target,
+              suggestionIds,
+            })
+          ).isOk()
+            ? "synced"
+            : "failed",
+      });
+      expect(resolution).toBe("outdated");
+      expect([...pending]).toEqual([]);
+      expect(writes).toHaveLength(2);
+      expect(writes.at(0)?.key).toBe(row.id);
+      expect(writes.at(1)).toEqual(writes.at(0));
+      expect(useReviewStore.getState().sessions[entityId]).toEqual([]);
+    } finally {
+      fetch.mockRestore();
+      queryClient.clear();
+      store.resetSession(entityId);
+    }
+  },
+);
+
+test.each([
+  { first: "aborted", attempts: 1, outcome: "failed" },
+  { first: "refused", attempts: 1, outcome: "failed" },
+  { first: "timeout", attempts: 2, outcome: "uncertain" },
+] as const)(
+  "create recovery is bounded when the first response is $first",
+  async ({ first, attempts, outcome }) => {
+    const queryClient = new QueryClient();
+    const invalidate = spyOn(queryClient, "invalidateQueries");
+    const fetch = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async (...[input, init]: Parameters<typeof globalThis.fetch>) => {
+          await new Request(input, init).text();
+          if (first === "aborted") {
+            throw new DOMException("Cancelled", "AbortError");
+          }
+          if (first === "timeout") {
+            throw new DOMException("Response lost", "TimeoutError");
+          }
+          return Response.json(
+            { message: "Invalid operation" },
+            { status: 400 },
+          );
+        },
+        { preconnect: () => undefined },
+      ),
+    );
+    try {
+      const result = await createDocxSuggestionsRequest({
+        queryClient,
+        workspaceId: "matter",
+        entityId: "document",
+        chatThreadId: undefined,
+        suggestions: [suggestion("pending")],
+      });
+      expect(result.isErr() && result.error.type).toBe(outcome);
+      expect(fetch).toHaveBeenCalledTimes(attempts);
+      expect(invalidate).toHaveBeenCalledTimes(outcome === "uncertain" ? 1 : 0);
+    } finally {
+      invalidate.mockRestore();
+      fetch.mockRestore();
+      queryClient.clear();
+    }
+  },
+);

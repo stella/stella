@@ -576,7 +576,7 @@ test("a server refusal preserves the draft, reports an error, and leaves sources
   expect(mounted.invalidation).not.toHaveBeenCalled();
   expect(mounted.created).toHaveLength(0);
 });
-test("overlapping source form submissions share one prepared version and replay key", async () => {
+test("overlapping source form submissions prepare and create the selected version once", async () => {
   answer();
   const respond = respondRequest;
   const release = Promise.withResolvers<undefined>();
@@ -608,20 +608,17 @@ test("overlapping source form submissions share one prepared version and replay 
     fireEvent.submit(form);
     release.resolve(undefined);
   });
-  await waitFor(() => expect(mounted.created).toHaveLength(2));
+  await waitFor(() => expect(mounted.created).toEqual([itemEntityId]));
   expect(requests.filter((request) => request.method === "GET")).toHaveLength(
     1,
   );
   const posts = requests.filter((request) => request.method === "POST");
-  expect(posts).toHaveLength(2);
-  const first = posts.at(0) ?? panic("First source request is required");
-  const second = posts.at(1) ?? panic("Overlapping source request is required");
-  expect(first.headers.get("Idempotency-Key")).toBeTruthy();
-  expect(second.headers.get("Idempotency-Key")).toBe(
-    first.headers.get("Idempotency-Key"),
-  );
-  expect(await second.json()).toEqual(await first.json());
+  expect(posts).toHaveLength(1);
+  const post = posts.at(0) ?? panic("Source request is required");
+  expect(post.headers.get("Idempotency-Key")).toBeTruthy();
+  expect(await post.json()).toMatchObject({ sourceEntityVersionId: versionId });
 });
+
 test("a refused document preparation can be retried without changing the draft", async () => {
   answer();
   const respond = respondRequest;

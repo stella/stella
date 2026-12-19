@@ -10,6 +10,7 @@ const journeys = [
     "checkpoints",
     "multiple autosaves and a final edit create one complete version",
   ],
+  ["pageExit", "leaving the page publishes the acknowledged draft once"],
   ["resume", "reopening after interruption resumes the autosaved draft"],
   ["unchanged", "leaving an unchanged document creates no version"],
 ] as const;
@@ -18,13 +19,30 @@ for (const [surface, title] of journeys) {
   test(
     title,
     { tag: CORE_WORKFLOW[surface] },
-    async ({ page, request }, testInfo) => {
+    async ({ page, request, browserErrors }, testInfo) => {
       const workspace = await createTestWorkspace(
         request,
         "document-lifecycle",
       );
       try {
-        await verifyDocumentSave({ page, request, workspace, surface });
+        if (surface === "resume") {
+          const interrupted = await page.context().newPage();
+          const detach = browserErrors.trackPage(interrupted);
+          try {
+            await verifyDocumentSave({
+              page,
+              request,
+              workspace,
+              surface,
+              interrupted,
+            });
+          } finally {
+            detach();
+            await interrupted.close();
+          }
+        } else {
+          await verifyDocumentSave({ page, request, workspace, surface });
+        }
       } finally {
         await deleteTestWorkspace(request, workspace.id, {
           leave: { page, testInfo },

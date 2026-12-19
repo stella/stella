@@ -60,12 +60,12 @@ const API_TEST_PRELOAD_FILES = apiTestPreloadFiles();
 const ENVIRONMENT_HOSTS = new Set(["process", "Bun"]);
 const ENVIRONMENT_HOST_MODULES = new Set(["node:process", "process", "bun"]);
 
-// Validated configuration is what a module builds with t3-env's `createEnv`:
+// Validated configuration is what a module builds with @stll/env builders:
 // such a module's exported non-function constants are the objects
 // `createTestState({ config })` restores, so the guarded set follows the
 // modules that build configuration rather than a list of their names.
-const CONFIG_BUILDER_MODULE = "@t3-oss/env-core";
-const CONFIG_BUILDER = "createEnv";
+const CONFIG_BUILDER_MODULE = "@stll/env";
+const CONFIG_BUILDERS = new Set(["createServerEnv", "createClientEnv"]);
 const SOURCE_EXTENSIONS = [
   ".ts",
   ".tsx",
@@ -115,7 +115,7 @@ const configExportsOfFile = (file: string): ReadonlySet<string> => {
       statement.specifiers.some(
         (specifier) =>
           specifier.type === "ImportSpecifier" &&
-          getPropertyName(specifier.imported) === CONFIG_BUILDER,
+          CONFIG_BUILDERS.has(getPropertyName(specifier.imported) ?? ""),
       ),
   );
   if (!buildsConfig) {

@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic, Result, UnhandledException } from "better-result";
 import type { InferOk } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
@@ -89,6 +89,7 @@ import {
   persistMessage,
   persistStoppedChatTurn,
   persistTerminalAssistantTurn,
+  withoutSettlementRefusal,
 } from "@/api/handlers/chat/chat-message-persistence";
 import type { StoredContinuationAnswers } from "@/api/handlers/chat/chat-message-persistence";
 import {
@@ -136,6 +137,8 @@ import { resolveChatScope } from "@/api/handlers/chat/chat-scope";
 import {
   bindChatTurnRunId,
   CHAT_METERED_PROVIDER_TIMEOUT_MS,
+  ChatTurnNotOwnedError,
+  ChatTurnStopRequestedError,
   claimChatTurnForExecution,
   createChatTurnAcceptance,
   isChatTurnRunIdTaken,
@@ -1176,7 +1179,13 @@ export class ChatSendLifecycle {
       this.countPreflightSettlement("interrupted", null, settlementResult);
       this.claimedTurn = { status: "unclaimed" };
     }
-    return settlementResult;
+    // The request answers a settlement refusal as the unhandled failure it
+    // reached the handler as before the refusal was typed.
+    return settlementResult.mapError((error) =>
+      ChatTurnNotOwnedError.is(error) || ChatTurnStopRequestedError.is(error)
+        ? new UnhandledException({ cause: error })
+        : error,
+    );
   }
 
   async cleanup(): Promise<void> {
@@ -1985,7 +1994,7 @@ const acceptIncomingTurn = async ({
     } else if (turnAcceptance === undefined) {
       const persistenceResult = await persistMessage(persistenceProps);
       if (Result.isError(persistenceResult)) {
-        return Result.err(persistenceResult.error);
+        return Result.err(withoutSettlementRefusal(persistenceResult.error));
       }
       turnExecution = yield* Result.await(
         claimChatTurnForExecution({

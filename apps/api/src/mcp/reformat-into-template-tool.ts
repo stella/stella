@@ -86,6 +86,7 @@ import {
   resolveEntityWorkspace,
 } from "@/api/mcp/document-entity-access";
 import { hasEffectiveAuthority } from "@/api/mcp/effective-authority";
+import { refusalIssues } from "@/api/mcp/error-codes";
 import { nullAsAbsent, uuidInputSchema } from "@/api/mcp/input-schemas";
 import type {
   InternalToolErrorResult,
@@ -526,11 +527,13 @@ const templateChoiceResult = (
         code: "validation_error",
         message: "Several house-style templates fit this document",
         hint: `Ask which template to use, then call ${toolName} again with template_id.`,
-        issues: selection.candidates.map(({ id, name }) => ({
-          path: "template_id",
-          message: `${id} is the "${name}" template`,
-          reason: AGENT_INPUT_REFUSAL_REASON.ambiguous,
-        })),
+        issues: refusalIssues(
+          selection.candidates.map(({ id, name }) => ({
+            path: "template_id",
+            message: `${id} is the "${name}" template`,
+            reason: AGENT_INPUT_REFUSAL_REASON.ambiguous,
+          })),
+        ),
       });
     default: {
       selection satisfies never;
@@ -809,6 +812,13 @@ const renderReformat = async ({
     return structuredErrorResult({
       code: "validation_error",
       message: "The reformatted document did not pass the security scan",
+      issues: [
+        {
+          path: "",
+          message: "The reformatted document did not pass the security scan",
+          reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+        },
+      ],
     });
   }
 

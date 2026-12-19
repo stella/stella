@@ -15,9 +15,8 @@ import { panic } from "better-result";
 // Gecko do not ship yet. The polyfill installs itself only when the API is
 // missing, so Chromium keeps the native path.
 import "@neftaly/editcontext-polyfill";
-import { useDebouncedCallback } from "use-debounce";
 
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useDebouncedCallback, useExternalSyncEffect } from "@stll/ui/effects";
 import { COMMENT_MARK, textMarkBoxClass } from "@stll/ui/text-mark";
 import { useLatest } from "@stll/ui/use-latest";
 import { cn } from "@stll/ui/utils";

@@ -108,6 +108,7 @@ import { HttpStatusResponse } from "@/api/http/status";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { toSafeId } from "@/api/lib/branded-types";
+import { courtProceedingInput } from "@/api/lib/business-registries/court-proceedings";
 import { BUSINESS_REGISTRY_DISPATCH } from "@/api/lib/business-registries/dispatch";
 import type { executeRegistryLookup } from "@/api/lib/business-registries/dispatch";
 import type {
@@ -2437,6 +2438,76 @@ describe("OpenAI-compatible MCP tools", () => {
     });
   });
 
+  test("refuses a court InfoSoud cannot identify on the court field", async () => {
+    const { client } = replayInfoSoudClient(await infoSoudReplayBody());
+    const result = await handleMcpToolCall({
+      args: {
+        source: { ...INFO_SOUD_LOOKUP_ARGS.source, court: "Neexistující soud" },
+      },
+      context: createContext({ testDependencies: { infoSoudClient: client } }),
+      toolName: "lookup_court_proceeding",
+    });
+
+    expect(validationEnvelope(result)["issues"]).toEqual([
+      {
+        path: "source.court",
+        message: "InfoSoud could not identify a single court",
+        reason: "unrecognized",
+      },
+    ]);
+  });
+
+  // A counterparty check reports an insolvency file number without its court
+  // prefix, so a lookup that omits the court is refused on that field.
+  test("refuses an insolvency file number without its court on the court field", async () => {
+    const result = await handleMcpToolCall({
+      args: { source: { type: "cz-isir", file_number: "25 INS 61432/2016" } },
+      context: createContext(),
+      toolName: "lookup_court_proceeding",
+    });
+
+    expect(validationEnvelope(result)["issues"]).toEqual([
+      {
+        path: "source.court",
+        message: "The insolvency file number needs a court code",
+        reason: "missing",
+      },
+    ]);
+  });
+
+  // The court is read through the court directory, so a name without
+  // diacritics or with a comma for the branch dash names the same court:
+  // here it reads as KSOL and so conflicts with the file number's KSPH.
+  test("reads an insolvency court name as the court directory does", async () => {
+    const result = await handleMcpToolCall({
+      args: {
+        source: {
+          type: "cz-isir",
+          court: "Krajsky soud v Ostrave, pobocka v Olomouci",
+          file_number: "KSPH 25 INS 61432/2016",
+        },
+      },
+      context: createContext(),
+      toolName: "lookup_court_proceeding",
+    });
+
+    expect(validationEnvelope(result)["issues"]).toMatchObject([
+      { path: "source.court", reason: "conflict" },
+    ]);
+  });
+
+  test("takes an insolvency court by the full name the register prints", () => {
+    expect(
+      v.safeParse(courtProceedingInput, {
+        source: {
+          type: "cz-isir",
+          court: "Krajský soud v Českých Budějovicích – pobočka v Táboře",
+          file_number: "25 INS 61432/2016",
+        },
+      }).success,
+    ).toBe(true);
+  });
+
   describe("check_counterparty", () => {
     const source = CZ_INSOLVENCY_SOURCE;
     const company = { type: "company-id", value: "99300516" } as const;
@@ -2629,6 +2700,8 @@ describe("OpenAI-compatible MCP tools", () => {
           Result.err(
             new EntityCheckInputError({
               message: "Company ID must be a valid Czech IČO (8 digits)",
+              input: "value",
+              reason: "unrecognized",
             }),
           ),
         {
@@ -2640,6 +2713,13 @@ describe("OpenAI-compatible MCP tools", () => {
         result,
         "Company ID must be a valid Czech IČO (8 digits)",
       );
+      expect(validationEnvelope(result)["issues"]).toEqual([
+        {
+          path: "subject.company_id",
+          message: "Company ID must be a valid Czech IČO (8 digits)",
+          reason: "unrecognized",
+        },
+      ]);
     });
 
     describe("sanctions", () => {

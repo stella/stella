@@ -18,8 +18,9 @@
  * reach `§ 316`: the match is on a whole key, never on a string prefix.
  *
  * A link to `42 U.S.C. 2000e-2` at `s2000e-2/a` cuts on `/`, so its keys never
- * name section `2000e`. A filter's anchor is the Czech profile's (`par_`,
- * `cl_`, `odst_`, `pism_`, `bod_`, joined by `-`).
+ * name section `2000e`. A filter's anchor here is the Czech profile's (`par_`,
+ * `cl_`, `odst_`, `pism_`, `bod_`, joined by `-`); a United States filter's is
+ * minted beside its builder (`us-provision-filter.ts`).
  */
 
 import { statuteAnchorKindPrefix } from "@stll/legal-ast/statute-anchor-scheme";

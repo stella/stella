@@ -745,10 +745,6 @@
     "micDenied": "A stella nem használhatja a mikrofont. Engedélyezze a Beállításokban.",
     "micFailed": "A mikrofont nem sikerült bekapcsolni. Próbálja újra.",
     "micOff": "A mikrofon ki van kapcsolva. A diktáláshoz koppintson a billentyűzet mikrofonjára.",
-    "modeDictationBar": "Diktálási sáv",
-    "modeFull": "Teljes billentyűzet",
-    "modeHint": "Válasszon teljes billentyűzetet felül diktálással, vagy kompakt diktálási sávot.",
-    "modeTitle": "Billentyűzet mód",
     "openKeyboardSettings": "Billentyűzet beállításainak megnyitása",
     "openSettings": "Beállítások megnyitása",
     "recordingHere": "Rögzítés a stella billentyűzet számára. Térjen vissza az alkalmazásba, amelyben gépelt, a bal felső vissza hivatkozással vagy az alsó szélen való legyintéssel, és a diktálást a billentyűzeten állítsa le.",
@@ -945,6 +941,9 @@
   },
   "more": {
     "timers": "Időmérők"
+  },
+  "network": {
+    "offline": "Offline · a módosítások csatlakozáskor szinkronizálódnak"
   },
   "palette": {
     "noResults": "Semmi sem felel meg ennek: „{query}”",
@@ -1186,6 +1185,7 @@
     "loadMoreFailed": "További feladatokat nem sikerült betölteni.",
     "loadOneFailed": "Ezt a feladatot nem sikerült betölteni.",
     "markDone": "Késznek jelölés",
+    "markedDone": "Feladat kész",
     "matterTitle": "Ügy",
     "mattersFailed": "Az ügyeit nem sikerült betölteni.",
     "membersFailed": "Az ügy tagjait nem sikerült betölteni.",
@@ -1205,6 +1205,7 @@
     "priorityTitle": "Prioritás",
     "readOnly": "Ez a feladat egy csatlakoztatott naptárból származik, itt nem módosítható.",
     "reopen": "Újranyitás",
+    "reopened": "Feladat újranyitva",
     "retry": "Újra",
     "saveFailed": "A módosítást nem sikerült menteni. Próbálja újra.",
     "show": {
@@ -1241,6 +1242,10 @@
     "startTimer": "Időzítő indítása",
     "title": "Időzítők",
     "unavailable": "Az időrögzítés nincs bekapcsolva a szervezetében."
+  },
+  "updates": {
+    "ready": "Frissítés áll rendelkezésre",
+    "restart": "Újraindítás"
   },
   "writes": {
     "consentNeeded": "Ahhoz, hogy az alkalmazásból módosíthasson, a stella alkalmazásnak szüksége van az engedélyére. Jelentkezzen be újra a megadásához.",

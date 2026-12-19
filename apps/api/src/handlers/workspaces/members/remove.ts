@@ -5,7 +5,7 @@ import * as v from "valibot";
 import { RESOURCE_TYPE } from "@stll/api-contract";
 
 import type { Transaction } from "@/api/db/root";
-import { abortableTx, abortTransaction } from "@/api/db/safe-db";
+import { resultTx } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   correspondence,
@@ -238,7 +238,12 @@ export const removeWorkspaceMemberHandler = async function* ({
   // FOR UPDATE on the row select (not aggregate) locks
   // member rows so concurrent removals serialize.
   const txResult = yield* Result.await(
-    abortableTx(safeDb, async (tx) => {
+    resultTx(safeDb, async (tx) => {
+      // One answer for a missing workspace, member or row: a non-member
+      // learns nothing about which.
+      const memberNotFound = Result.err(
+        new HandlerError({ status: 404, message: "Member not found" }),
+      );
       const authorityRows = await tx
         .select({ organizationId: workspaces.organizationId })
         .from(workspaces)
@@ -246,7 +251,7 @@ export const removeWorkspaceMemberHandler = async function* ({
         .limit(1);
       const authority = authorityRows.at(0);
       if (!authority) {
-        throw new HandlerError({ status: 404, message: "Member not found" });
+        return memberNotFound;
       }
       await lockChatOwnerStoredContentTransitionOnTx(tx, {
         organizationId: authority.organizationId,
@@ -266,7 +271,7 @@ export const removeWorkspaceMemberHandler = async function* ({
       const workspace = workspaceRows.at(0);
 
       if (!workspace) {
-        throw new HandlerError({ status: 404, message: "Member not found" });
+        return memberNotFound;
       }
 
       const lockedRows = await tx
@@ -281,14 +286,16 @@ export const removeWorkspaceMemberHandler = async function* ({
       // Check membership before the count guard so a non-member
       // gets 404, not 400 "last member".
       if (!lockedRows.some((r) => r.userId === userId)) {
-        throw new HandlerError({ status: 404, message: "Member not found" });
+        return memberNotFound;
       }
 
       if (lockedRows.length <= 1) {
-        throw new HandlerError({
-          status: 400,
-          message: "Cannot remove the last workspace member",
-        });
+        return Result.err(
+          new HandlerError({
+            status: 400,
+            message: "Cannot remove the last workspace member",
+          }),
+        );
       }
 
       if (
@@ -296,7 +303,7 @@ export const removeWorkspaceMemberHandler = async function* ({
         (reassignTo === userId ||
           !lockedRows.some((row) => row.userId === reassignTo))
       ) {
-        abortTransaction(
+        return Result.err(
           new HandlerError({
             status: 400,
             message: "User is not a member of this workspace",
@@ -319,10 +326,12 @@ export const removeWorkspaceMemberHandler = async function* ({
         .for("update");
 
       if (activeTimers.at(0)) {
-        throw new HandlerError({
-          status: 409,
-          message: "Stop the member's active timer before removing them",
-        });
+        return Result.err(
+          new HandlerError({
+            status: 409,
+            message: "Stop the member's active timer before removing them",
+          }),
+        );
       }
 
       const ownedWork = await readMemberWorkToUnassign({
@@ -332,10 +341,12 @@ export const removeWorkspaceMemberHandler = async function* ({
       });
 
       if (ownedWork.length > LIMITS.workspaceMemberRemovalWorkObligationsMax) {
-        throw new HandlerError({
-          status: 409,
-          message: `Cannot remove a member with more than ${LIMITS.workspaceMemberRemovalWorkObligationsMax} owned work obligations. Reassign their work first.`,
-        });
+        return Result.err(
+          new HandlerError({
+            status: 409,
+            message: `Cannot remove a member with more than ${LIMITS.workspaceMemberRemovalWorkObligationsMax} owned work obligations. Reassign their work first.`,
+          }),
+        );
       }
 
       await clearMemberAssignments({
@@ -359,7 +370,7 @@ export const removeWorkspaceMemberHandler = async function* ({
       const deleted = deleteResult.at(0);
 
       if (!deleted) {
-        throw new HandlerError({ status: 404, message: "Member not found" });
+        return memberNotFound;
       }
 
       await tx
@@ -447,10 +458,10 @@ export const removeWorkspaceMemberHandler = async function* ({
         }),
       );
 
-      return {
+      return Result.ok({
         id: deleted.id,
         closedSessionIds: closedSessions.map((session) => session.id),
-      };
+      });
     }),
   );
 

@@ -679,6 +679,45 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           expect(audit.at(1)?.changes).toMatchObject({
             releaseReason: { old: null, new: "Proceed with deletion" },
           });
+          // rawEntityId was removed after the matter hold was released.
+          // The folder and its child still expand to two rows for two inputs.
+          for (const entityIds of [
+            [folderId, rawEntityId],
+            [rawEntityId, entityId],
+            [rawEntityId],
+          ]) {
+            const staleDelete = await Result.gen(() =>
+              deleteEntitiesHandler({
+                enqueueCleanup: async () => {},
+                safeDb,
+                organizationId,
+                workspaceId,
+                recordAuditEvent,
+                body: { entityIds },
+              }),
+            );
+            expect(staleDelete.isErr()).toBe(true);
+            if (staleDelete.isErr()) {
+              expect(resolveHandlerError(staleDelete.error)).toMatchObject({
+                code: "entity_not_found",
+                status: 404,
+              });
+            }
+            expect(
+              await db
+                .select({ id: entities.id })
+                .from(entities)
+                .where(inArray(entities.id, [folderId, entityId])),
+            ).toHaveLength(2);
+            expect(
+              await db
+                .select({ id: entityDeletionCleanupRequests.id })
+                .from(entityDeletionCleanupRequests)
+                .where(
+                  eq(entityDeletionCleanupRequests.workspaceId, workspaceId),
+                ),
+            ).toEqual([{ id: cleanupId }]);
+          }
           const deletedFolder = await Result.gen(() =>
             deleteEntitiesHandler({
               enqueueCleanup: async () => {},

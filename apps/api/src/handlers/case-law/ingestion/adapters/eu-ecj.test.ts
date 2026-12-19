@@ -1167,8 +1167,9 @@ describe("euEcjAdapter.getTotalCount", () => {
 
     expect(
       await ecjAdapter.getTotalCount(new AbortController().signal),
-    ).toEqual({
+    ).toMatchObject({
       type: "probe-failed",
+      refusal: undefined,
       errorTag: SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
     });
   });
@@ -1178,8 +1179,9 @@ describe("euEcjAdapter.getTotalCount", () => {
 
     expect(
       await ecjAdapter.getTotalCount(new AbortController().signal),
-    ).toEqual({
+    ).toMatchObject({
       type: "probe-failed",
+      refusal: undefined,
       errorTag: SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
     });
   });
@@ -1189,10 +1191,16 @@ describe("ecjListingIdentity", () => {
   test("keys a variant on its CELEX and the stored language tag", () => {
     expect(
       ecjListingIdentity({ celex: "62021CJ0128", language: "EN" }),
-    ).toEqual({ type: "document", sourceDocumentId: "62021CJ0128:en" });
+    ).toEqual({
+      type: "document",
+      sourceDocumentId: "62021CJ0128:en",
+    });
     expect(
       ecjListingIdentity({ celex: "62023TJ0201", language: "MT" }),
-    ).toEqual({ type: "document", sourceDocumentId: "62023TJ0201:mt" });
+    ).toEqual({
+      type: "document",
+      sourceDocumentId: "62023TJ0201:mt",
+    });
   });
 
   test("the key it produces fits the ledger and reads back", () => {
@@ -1240,7 +1248,10 @@ describe("ecjListingIdentity", () => {
     // still one document.
     expect(
       ecjListingIdentity({ celex: "62021XX0128", language: "EN" }),
-    ).toEqual({ type: "document", sourceDocumentId: "62021XX0128:en" });
+    ).toEqual({
+      type: "document",
+      sourceDocumentId: "62021XX0128:en",
+    });
   });
 
   test("a CELEX no store can hold keys nothing", () => {

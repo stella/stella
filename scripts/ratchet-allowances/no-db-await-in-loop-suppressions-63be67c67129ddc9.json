@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/handlers/case-law/ingestion/removal-reconciliation.ts",
+  "delta": 1,
+  "reason": "The retry lane writes a publisher refusal's source pause at most once per run: the write is followed by `break` or `return`, so it never repeats per item. The check cannot see that exit, so the site carries a directive."
+}

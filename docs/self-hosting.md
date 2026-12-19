@@ -200,6 +200,31 @@ before contacting any service:
 bun run selfhost:doctor
 ```
 
+#### Model servers on your network
+
+An organization can run stella's AI on its own OpenAI-compatible server
+(Organization settings > AI > OpenAI-compatible server): the API root that
+ends in `/v1`, an optional API key, and the server's model ids, each with its
+context window and whether it calls tools. stella checks the settings on save
+with `GET <API root>/models` and refuses a model id the server does not list.
+
+By default the API reaches such a server only over HTTPS at a public address.
+To let organizations use a server on the deployment's own network, list its
+origins (scheme, host and port, comma-separated) in the API environment:
+
+```bash
+OPENAI_COMPATIBLE_PRIVATE_ORIGINS="http://model-server:8000,https://llm.internal.example:8443"
+```
+
+A listed origin may use plain HTTP and resolve to a private (RFC 1918,
+carrier-grade NAT, IPv6 unique local) or loopback address. Link-local
+addresses and cloud metadata and credential endpoints in any range stay
+refused, every other
+origin is still held to public HTTPS, and no request follows a redirect. The
+API refuses to start with this setting when `HOSTED_USAGE_PROVIDER` bills
+hosted usage. Removing an origin later stops organizations that use it until
+an admin saves a reachable endpoint.
+
 Time billing requires the API deployment flag `FEATURE_TIME_BILLING="true"`
 and each user's enrolment in Settings > Account > Beta. The web follows that server
 response; a web build variable cannot enable it.

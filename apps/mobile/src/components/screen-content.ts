@@ -4,7 +4,7 @@ import type { ViewStyle } from "react-native";
 export const READABLE_MAX_WIDTH = 960;
 
 /** Horizontal margin shared by screen cards and hairline-divided lists. */
-const SCREEN_HORIZONTAL_PADDING = 20;
+export const SCREEN_HORIZONTAL_PADDING = 20;
 
 export const screenContentStyle = {
   alignSelf: "center",

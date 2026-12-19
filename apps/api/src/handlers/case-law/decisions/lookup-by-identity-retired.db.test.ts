@@ -7,6 +7,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
 import {
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawDecisionAliases,
   caseLawDecisionIdentifiers,
   caseLawDecisions,
@@ -169,9 +170,11 @@ const retire = async (
   retiredDecisionId: SafeId<"caseLawDecision">,
   canonicalDecisionId: SafeId<"caseLawDecision">,
 ) => {
-  await db
-    .insert(caseLawDecisionAliases)
-    .values({ retiredDecisionId, canonicalDecisionId });
+  await db.insert(caseLawDecisionAliases).values({
+    retiredDecisionId,
+    canonicalDecisionId,
+    pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+  });
 };
 
 /** Every reader's answer for one docket, as sorted ids. */

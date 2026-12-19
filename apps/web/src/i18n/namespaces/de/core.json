@@ -666,6 +666,7 @@
       "skillFromChatLocalRunThread": "Diese Konversation läuft auf Ihrem Computer, daher wird daraus kein Skill in der Cloud erstellt.",
       "skillFromChatThreadNotFound": "Diese Konversation wurde nicht gefunden.",
       "skillFromChatWithdrawn": "Der Inhalt dieser Konversation wurde zurückgezogen, daher kann daraus kein Skill erstellt werden.",
+      "skillProposalNotFound": "Dieser Änderungsvorschlag wurde gelöscht, oder Sie haben keinen Zugriff mehr auf seinen Skill.",
       "skillSourceUnreachable": "Die Skill-Quelle konnte nicht geladen werden. Prüfen Sie, ob der Link auf ein öffentliches GitHub-Repository verweist, oder versuchen Sie es später erneut.",
       "ssoAlreadyReviewed": "Diese Anfrage wurde bereits genehmigt oder abgelehnt.",
       "ssoDomainAlreadyExists": "Diese Domain ist bereits hinzugefügt.",

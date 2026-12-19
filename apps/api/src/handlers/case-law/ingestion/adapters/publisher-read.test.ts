@@ -101,6 +101,22 @@ describe("readPublisher", () => {
     });
   });
 
+  test("one document's refusal never withholds its source", async () => {
+    for (const status of [401, 403, 451] as const) {
+      serve(() => new Response("refused", { status }));
+      expect(
+        await readPublisher(
+          URL_UNDER_TEST,
+          init({ fetchStage: "document", refusalScope: "source" }),
+        ),
+      ).toMatchObject({ type: "refused", scope: "document" });
+      serve(() => new Response("refused", { status }));
+      expect(
+        await readPublisher(URL_UNDER_TEST, init({ refusalScope: "source" })),
+      ).toMatchObject({ type: "refused", scope: "source" });
+    }
+  });
+
   test("a 5xx, a 204 and other 4xx answers are failures to read", async () => {
     for (const status of [500, 502, 503, 400, 408]) {
       serve(() => new Response("error", { status }));

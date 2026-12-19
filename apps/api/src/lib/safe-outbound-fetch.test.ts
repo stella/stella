@@ -1298,3 +1298,154 @@ describe("outbound request authority", () => {
     );
   });
 });
+
+describe("operator private origins", () => {
+  const LISTED = "http://model-server:8000";
+  const network = {
+    type: "operator-private-origins",
+    origins: [LISTED],
+  } as const;
+  const resolvingTo = (address: string, family: 4 | 6) => async () =>
+    Result.ok([{ address, family }]);
+
+  const PRIVATE_ADDRESSES = [
+    ["10.1.2.3", 4],
+    ["172.20.0.5", 4],
+    ["192.168.1.10", 4],
+    ["100.100.1.1", 4],
+    ["127.0.0.1", 4],
+    ["::1", 6],
+    ["fd12:3456::1", 6],
+    ["::ffff:10.0.0.7", 6],
+  ] as const;
+
+  // Link-local (cloud metadata), unspecified, multicast and reserved
+  // addresses: unreachable whatever the operator listed.
+  const NEVER_REACHABLE = [
+    ["169.254.169.254", 4],
+    ["0.0.0.0", 4],
+    ["224.0.0.1", 4],
+    ["240.0.0.1", 4],
+    ["fe80::1", 6],
+    ["::", 6],
+    ["ff02::1", 6],
+    ["::ffff:169.254.169.254", 6],
+  ] as const;
+
+  test("a listed origin reaches a private or loopback address over HTTP", async () => {
+    for (const [address, family] of PRIVATE_ADDRESSES) {
+      const result = await validateOutboundFetchTarget(`${LISTED}/v1/models`, {
+        network,
+        resolveAddresses: resolvingTo(address, family),
+      });
+      expect(Result.isOk(result)).toBe(true);
+    }
+  });
+
+  test("a listed origin never reaches link-local, multicast or reserved addresses", async () => {
+    for (const [address, family] of NEVER_REACHABLE) {
+      const result = await validateOutboundFetchTarget(`${LISTED}/v1/models`, {
+        network,
+        resolveAddresses: resolvingTo(address, family),
+      });
+      expect(Result.isError(result)).toBe(true);
+    }
+  });
+
+  test("without the policy, the same origin and addresses are refused", async () => {
+    for (const [address, family] of PRIVATE_ADDRESSES) {
+      const result = await validateOutboundFetchTarget(`${LISTED}/v1/models`, {
+        resolveAddresses: resolvingTo(address, family),
+      });
+      expect(Result.isError(result)).toBe(true);
+    }
+  });
+
+  test("an origin the operator did not list is held to public HTTPS", async () => {
+    await assertProperty(
+      "an origin the operator did not list is held to public HTTPS",
+      fc.asyncProperty(
+        fc.constantFrom(...PRIVATE_ADDRESSES),
+        fc.constantFrom(
+          "http://model-server:8001",
+          "https://model-server:8000",
+          "http://other-server:8000",
+          "http://model-server.:8000",
+        ),
+        async ([address, family], origin) => {
+          const result = await validateOutboundFetchTarget(
+            `${origin}/v1/models`,
+            { network, resolveAddresses: resolvingTo(address, family) },
+          );
+          expect(Result.isError(result)).toBe(true);
+        },
+      ),
+    );
+  });
+
+  // Cloud metadata and credential endpoints, in every spelling a resolver
+  // can return: dotted IPv4, IPv4-mapped IPv6 (dotted and hex), and IPv6
+  // with and without zero compression or upper case.
+  const CLOUD_METADATA = [
+    ["169.254.169.254", 4],
+    ["169.254.170.2", 4],
+    ["169.254.170.23", 4],
+    ["100.100.100.200", 4],
+    ["::ffff:169.254.169.254", 6],
+    ["::ffff:a9fe:a9fe", 6],
+    ["::ffff:100.100.100.200", 6],
+    ["fd00:ec2::254", 6],
+    ["fd00:ec2:0:0:0:0:0:254", 6],
+    ["FD00:EC2::23", 6],
+    ["fd00:ec2::23", 6],
+  ] as const;
+
+  test("a listed hostname never reaches a cloud metadata or credential address", async () => {
+    for (const [address, family] of CLOUD_METADATA) {
+      const result = await validateOutboundFetchTarget(`${LISTED}/v1/models`, {
+        network,
+        resolveAddresses: resolvingTo(address, family),
+      });
+      expect(Result.isError(result)).toBe(true);
+    }
+  });
+
+  test("one metadata address among private ones refuses the whole host", async () => {
+    const result = await validateOutboundFetchTarget(`${LISTED}/v1/models`, {
+      network,
+      resolveAddresses: async () =>
+        Result.ok([
+          { address: "10.0.0.5", family: 4 },
+          { address: "fd00:ec2::254", family: 6 },
+        ]),
+    });
+    expect(Result.isError(result)).toBe(true);
+  });
+
+  test("a listed IP-literal origin at a metadata address is refused", async () => {
+    for (const origin of [
+      "http://169.254.169.254",
+      "http://[fd00:ec2::254]",
+      "http://[fd00:ec2::23]",
+      "http://100.100.100.200",
+    ]) {
+      const result = await validateOutboundFetchTarget(`${origin}/latest`, {
+        network: { type: "operator-private-origins", origins: [origin] },
+      });
+      expect(Result.isError(result)).toBe(true);
+    }
+  });
+
+  test("a listed origin with credentials or a fragment is refused", async () => {
+    for (const url of [
+      "http://user:secret@model-server:8000/v1",
+      `${LISTED}/v1#fragment`,
+    ]) {
+      const result = await validateOutboundFetchTarget(url, {
+        network,
+        resolveAddresses: resolvingTo("10.0.0.2", 4),
+      });
+      expect(Result.isError(result)).toBe(true);
+    }
+  });
+});

@@ -28,6 +28,19 @@ export const MODEL_OVERRIDE_GROUPS = [
 ] as const;
 export type ModelOverrideGroup = (typeof MODEL_OVERRIDE_GROUPS)[number];
 
+/**
+ * Roles an organization may leave without a model; their features then say
+ * they are unavailable. Reading PDFs needs a model that takes PDF input,
+ * which an organization's own server may not offer.
+ */
+const OPTIONAL_MODEL_OVERRIDE_GROUPS = [
+  "pdf",
+] as const satisfies readonly ModelOverrideGroup[];
+
+export const isOptionalModelOverrideGroup = (
+  role: ModelOverrideGroup,
+): boolean => OPTIONAL_MODEL_OVERRIDE_GROUPS.some((group) => group === role);
+
 export const MODEL_TASK_OVERRIDE_GROUP = {
   chat: "chat",
   reasoning: "reasoning",
@@ -264,15 +277,7 @@ const CHAT_DEFAULTS = {
     quality: UNMEASURED_SEED_QUALITY,
     rationale: DEFAULT_RATIONALE_BY_GROUP.chat,
   },
-  openai_compatible: {
-    kind: "candidate",
-    candidate: {
-      modelId: "default",
-      mode: PROVIDER_DEFAULT_OMIT_MODE,
-    },
-    quality: UNMEASURED_SEED_QUALITY,
-    rationale: DEFAULT_RATIONALE_BY_GROUP.chat,
-  },
+  openai_compatible: { kind: "organization-deployment" },
   huggingface: {
     kind: "candidate",
     candidate: {
@@ -352,15 +357,7 @@ const REASONING_DEFAULTS = {
     quality: UNMEASURED_SEED_QUALITY,
     rationale: DEFAULT_RATIONALE_BY_GROUP.reasoning,
   },
-  openai_compatible: {
-    kind: "candidate",
-    candidate: {
-      modelId: "default",
-      mode: PROVIDER_DEFAULT_OMIT_MODE,
-    },
-    quality: UNMEASURED_SEED_QUALITY,
-    rationale: DEFAULT_RATIONALE_BY_GROUP.reasoning,
-  },
+  openai_compatible: { kind: "organization-deployment" },
   huggingface: {
     kind: "candidate",
     candidate: {
@@ -422,15 +419,7 @@ const PDF_DEFAULTS = {
     rationale: DEFAULT_RATIONALE_BY_GROUP.pdf,
   },
   mistral: { kind: "unsupported", reason: "document-input-unsupported" },
-  openai_compatible: {
-    kind: "candidate",
-    candidate: {
-      modelId: "default",
-      mode: PROVIDER_DEFAULT_OMIT_MODE,
-    },
-    quality: UNMEASURED_SEED_QUALITY,
-    rationale: DEFAULT_RATIONALE_BY_GROUP.pdf,
-  },
+  openai_compatible: { kind: "organization-deployment" },
   huggingface: {
     kind: "candidate",
     candidate: {
@@ -502,15 +491,7 @@ const FAST_DEFAULTS = {
     quality: UNMEASURED_SEED_QUALITY,
     rationale: DEFAULT_RATIONALE_BY_GROUP.fast,
   },
-  openai_compatible: {
-    kind: "candidate",
-    candidate: {
-      modelId: "default",
-      mode: PROVIDER_DEFAULT_OMIT_MODE,
-    },
-    quality: UNMEASURED_SEED_QUALITY,
-    rationale: DEFAULT_RATIONALE_BY_GROUP.fast,
-  },
+  openai_compatible: { kind: "organization-deployment" },
   huggingface: {
     kind: "candidate",
     candidate: {

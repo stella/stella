@@ -1,5 +1,6 @@
 {
   "ci-checks-rest": {
+    "Fetch comparison blobs": ["**"],
     "Action commit pins": [
       ".github/workflows/**",
       ".github/actions/**",
@@ -14,6 +15,8 @@
     "Check AI verification guards": [
       "scripts/check-ai-skill-sync.test.sh",
       "scripts/check-ai-skill-sync.sh",
+      "scripts/git-path-list.ts",
+      "packages/scripts/src/git-tracked-paths.ts",
       "scripts/check-ai-skill-sources.sh",
       "scripts/verify-step.test.sh",
       "scripts/verify-step.sh"
@@ -43,6 +46,7 @@
       "scripts/**",
       "apps/api/scripts/test-path-filters.ts",
       "packages/scripts/src/child-exit-status.ts",
+      "packages/scripts/src/git-tracked-paths.ts",
       "@stll/api",
       "@stll/case-law-parsers"
     ],
@@ -884,6 +888,7 @@
     "Test depth repository scripts": ["**"]
   },
   "ci-checks-policy": {
+    "Fetch comparison blobs": ["**"],
     "Published package API reports": ["**"],
     "Resolve static check receipts": ["**"],
     "Run policy checks": ["**"],
@@ -937,6 +942,7 @@
     ]
   },
   "code-quality-web-rest": {
+    "Fetch comparison blobs": ["**"],
     "Restore generated sources": ["**"],
     "Download generated sources": ["**"],
     "Prepare environment": ["**"],

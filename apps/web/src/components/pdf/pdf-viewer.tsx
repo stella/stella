@@ -1,6 +1,5 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
-import { produce } from "immer";
 
 import { useExternalSyncEffect } from "@stll/ui/effects";
 
@@ -85,10 +84,10 @@ const FullscreenPdfViewer = () => {
     detached(
       navigate({
         replace: true,
-        search: (prev) =>
-          produce(prev, (s) => {
-            s.pdfPage = page;
-          }),
+        search: (prev) => ({
+          ...prev,
+          pdfPage: page,
+        }),
       }),
       "pdf-viewer.navigate",
     );

@@ -15,6 +15,8 @@ type SingleFlight = {
   runSettled: (start: (settled: () => void) => void) => Promise<void>;
   /** For the submit control's disabled and loading state. */
   pending: boolean;
+  /** Event handlers can run before React commits the pending render. */
+  isPending: () => boolean;
 };
 
 /** One in-flight submit per form: every create form submits through this. */
@@ -44,5 +46,5 @@ export const useSingleFlight = (): SingleFlight => {
     });
   };
 
-  return { run, runSettled, pending };
+  return { run, runSettled, pending, isPending: () => inFlight.current };
 };

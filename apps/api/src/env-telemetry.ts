@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 /**
  * Log export and product analytics settings, apart from the base environment.
  *
@@ -6,9 +8,7 @@
  * few optional variables here keeps such a command bootable. The values are
  * the base schema's own, refused and resolved the same way.
  */
-import { createEnv } from "@t3-oss/env-core";
-import { panic } from "better-result";
-
+import { createServerEnv } from "@stll/env";
 import { secretExampleInvariantViolation } from "@stll/runtime-mode";
 
 import { envBaseServerSchema } from "@/api/env-base-schema";
@@ -40,7 +40,7 @@ if (resolved.violation !== null) {
   panic(resolved.violation);
 }
 
-export const envTelemetry = createEnv({
+export const envTelemetry = createServerEnv({
   server: envTelemetryServerSchema,
   emptyStringAsUndefined: true,
   runtimeEnv: resolved.runtimeEnv,

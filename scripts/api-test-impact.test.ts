@@ -11,6 +11,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { listApiTestPaths } from "../apps/api/scripts/api-test-plan";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import {
   analyzeModule,
   API_ALL_RULES,
@@ -529,20 +530,13 @@ test("prose about globs or directory reads does not make a module a scanner", ()
 });
 
 test("every tracked API and workspace module is scannable by the import graph", () => {
-  const listed = Bun.spawnSync(
-    ["git", "ls-files", "-z", "apps/api", "packages"],
-    {
-      cwd: path.resolve(import.meta.dir, ".."),
-    },
+  const listed = trackedPaths(path.resolve(import.meta.dir, ".."), {
+    pathspecs: ["apps/api", "packages"],
+  });
+  expect(listed).toContain("apps/api/package.json");
+  const modules = listed.filter(
+    (file) => /\.(?:[cm]?[jt]s|[jt]sx)$/u.test(file) && !file.endsWith(".d.ts"),
   );
-  expect(listed.exitCode).toBe(0);
-  const modules = listed.stdout
-    .toString()
-    .split("\0")
-    .filter(
-      (file) =>
-        /\.(?:[cm]?[jt]s|[jt]sx)$/u.test(file) && !file.endsWith(".d.ts"),
-    );
   expect(modules.length).toBeGreaterThan(1000);
   const unscannable = modules.filter((file) => {
     try {
@@ -792,14 +786,13 @@ test("computed template imports and require calls retain their test importers", 
 // Measured p95 is 18.6 s and loaded runners have taken over 40 s; this test
 // must build the complete repository import graph.
 test("the repository graph reaches real handler tests and workspace consumers", () => {
-  const listed = Bun.spawnSync(["git", "ls-files", "-z", "apps/api"], {
-    cwd: path.resolve(import.meta.dir, ".."),
+  const listed = trackedPaths(path.resolve(import.meta.dir, ".."), {
+    pathspecs: ["apps/api"],
   });
-  expect(listed.exitCode).toBe(0);
-  const apiTestCount = listed.stdout
-    .toString()
-    .split("\0")
-    .filter((file) => /\.test\.[cm]?[jt]sx?$/u.test(file)).length;
+  expect(listed).toContain("apps/api/package.json");
+  const apiTestCount = listed.filter((file) =>
+    /\.test\.[cm]?[jt]sx?$/u.test(file),
+  ).length;
   expect(apiTestCount).toBeGreaterThan(100);
   const handler = selectApiTestImpact({
     changed: ["apps/api/src/handlers/case-law/provisions/response.ts"],

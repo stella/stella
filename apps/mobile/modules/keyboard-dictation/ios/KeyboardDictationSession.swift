@@ -151,18 +151,6 @@ final class KeyboardDictationSession {
     }
   }
 
-  /// Full typing keyboard or compact dictation bar.
-  func setMode(_ mode: KeyboardModeChoice) -> Bool {
-    queue.sync {
-      guard let store else {
-        return false
-      }
-      store.write(mode.rawValue, KeyboardDictationBridge.modeKey)
-      KeyboardDictationBridge.post(KeyboardDictationBridge.snapshotNotification(group: store.group))
-      return true
-    }
-  }
-
   /// Syncs the server's cloud dictation models and the active choice into the App Group.
   func setCloudModels(_ models: [KeyboardCloudModel], selectedModelId: String?) -> Bool {
     queue.sync {
@@ -317,7 +305,6 @@ final class KeyboardDictationSession {
         "phase": phase.rawValue,
         "keepWarmSeconds": store?.read(Int.self, KeyboardDictationBridge.keepWarmKey) ?? 0,
         "haptics": store?.haptics.rawValue ?? KeyboardHapticsChoice.off.rawValue,
-        "mode": store?.mode.rawValue ?? KeyboardModeChoice.full.rawValue,
       ]
       if let layout = store?.read(String.self, KeyboardDictationBridge.layoutKey) {
         value["layout"] = layout

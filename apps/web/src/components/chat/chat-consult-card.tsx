@@ -59,6 +59,7 @@ const PROVIDER_VALUES = {
   openrouter: "openrouter",
   bedrock: "bedrock",
   azure_foundry: "azure_foundry",
+  openai_compatible: "openai_compatible",
 } as const satisfies Record<ProviderValue, ProviderValue>;
 
 const providerForWorker = (

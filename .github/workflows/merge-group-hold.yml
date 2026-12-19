@@ -56,6 +56,8 @@ jobs:
         timeout-minutes: 2
         working-directory: .merge-group
         env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: "30"
+          RETRY_DELAYS_SECONDS: 2 5
           EVENT_NAME: ${{ github.event_name }}
           TARGET_REF: ${{ github.event.merge_group.base_ref }}
         run: bash "$GITHUB_WORKSPACE/.workflow-tooling/scripts/merge-target-base.sh"

@@ -123,6 +123,13 @@ const DELIBERATE_NARROWINGS = [
   },
   {
     rule: "no-restricted-imports",
+    scope: "apps/api/src/lib/openai-compatible/transport.ts",
+    drops: ["path:@tanstack/ai-openai/compatible+types"],
+    reason:
+      "The OpenAI-compatible transport builds that one adapter for the model factory, sending it through safe outbound fetch; every other adapter stays closed to it.",
+  },
+  {
+    rule: "no-restricted-imports",
     scope: "apps/web/src/lib/drag-and-drop/element-registration.ts",
     drops: [
       "path:@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter#draggable,dropTargetForElements",

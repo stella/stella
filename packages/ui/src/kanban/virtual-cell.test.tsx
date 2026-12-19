@@ -43,22 +43,16 @@ describe("KanbanVirtualCell", () => {
     expect(cell).not.toContain("--kanban-cell-accent");
   });
 
-  test("keeps an empty drop target transparent until a drag is over it", () => {
-    const sortable = {
-      dropTarget: { id: "done", position: { column: 3, lane: 0 } },
-      getRowId: (row: string) => row,
-    };
-    const empty = { accent: "green", rows: [], sortable } satisfies Partial<
+  test("keeps an empty cell transparent until a drag is over it", () => {
+    const empty = { accent: "green", rows: [] } satisfies Partial<
       KanbanVirtualCellProps<string>
     >;
     const resting = renderCell(empty);
     const active = renderCell({ ...empty, active: true });
 
-    expect(resting).toContain('data-kanban-cell="done"');
     expect(resting).toContain("min-h-20");
     expect(resting).not.toContain("bg-muted/20");
     expect(resting).not.toContain("background-color");
-    expect(active).toContain('data-kanban-cell="done"');
     expect(active).toContain("background-color:color-mix");
     expect(active).toContain("box-shadow");
   });

@@ -12,6 +12,7 @@ import { organization, user } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS,
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawCitationArrivals,
   caseLawCitations,
   caseLawCorpusPackRefs,
@@ -386,6 +387,7 @@ test("a decision an alias names is retired, never removed", async () => {
   await db.insert(caseLawDecisionAliases).values({
     retiredDecisionId: OTHER_DECISION_ID,
     canonicalDecisionId: DECISION_ID,
+    pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
   });
   await erase();
   await settleProjectionErasure();
@@ -399,6 +401,7 @@ test("a decision an alias retires is retired, never removed", async () => {
   await db.insert(caseLawDecisionAliases).values({
     retiredDecisionId: DECISION_ID,
     canonicalDecisionId: OTHER_DECISION_ID,
+    pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
   });
   expect(await remove()).toEqual({ type: "refused", reason: "aliased" });
   expect(await rowExists(DECISION_ID)).toBe(true);

@@ -1,3 +1,4 @@
+// parser-output-unchanged: [pl-kis] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
 // parser-output-unchanged: [pl-kis] a comment names the publisher gate instead of its former interval; code and parsed output are unchanged.
 // parser-output-unchanged: [pl-kis] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -2785,13 +2786,16 @@ const plKisTotalCount = async (
         "total",
         signal,
       ),
-    catch: errorTag,
+    catch: (error: unknown) => error,
   });
   if (Result.isError(listed)) {
-    return { type: "probe-failed", errorTag: listed.error };
+    return sourceTotalProbeFailed(errorTag(listed.error), listed.error);
   }
   return Result.isError(listed.value)
-    ? sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS)
+    ? sourceTotalProbeFailed(
+        SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS,
+        listed.value.error,
+      )
     : sourceTotalRead(listed.value.value.totalHits);
 };
 

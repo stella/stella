@@ -745,10 +745,6 @@
     "micDenied": "stella darf das Mikrofon nicht verwenden. Erlauben Sie es in den Einstellungen.",
     "micFailed": "Das Mikrofon konnte nicht geöffnet werden. Versuchen Sie es erneut.",
     "micOff": "Das Mikrofon ist aus. Tippen Sie zum Diktieren auf das Mikrofon der Tastatur.",
-    "modeDictationBar": "Diktierleiste",
-    "modeFull": "Vollständige Tastatur",
-    "modeHint": "Wählen Sie eine vollständige Tastatur mit Diktat oben oder eine kompakte Diktierleiste.",
-    "modeTitle": "Tastaturmodus",
     "openKeyboardSettings": "Tastatureinstellungen öffnen",
     "openSettings": "Einstellungen öffnen",
     "recordingHere": "Aufnahme für die stella-Tastatur. Kehren Sie zur App zurück, in der Sie getippt haben, über den Zurück-Link oben links oder durch Wischen am unteren Rand, und beenden Sie das Diktat über die Tastatur.",
@@ -945,6 +941,9 @@
   },
   "more": {
     "timers": "Timer"
+  },
+  "network": {
+    "offline": "Offline · Änderungen werden bei Verbindung synchronisiert"
   },
   "palette": {
     "noResults": "Nichts passt zu „{query}“",
@@ -1186,6 +1185,7 @@
     "loadMoreFailed": "Weitere Aufgaben konnten nicht geladen werden.",
     "loadOneFailed": "Diese Aufgabe konnte nicht geladen werden.",
     "markDone": "Als erledigt markieren",
+    "markedDone": "Aufgabe erledigt",
     "matterTitle": "Akte",
     "mattersFailed": "Ihre Akten konnten nicht geladen werden.",
     "membersFailed": "Die Mitglieder der Akte konnten nicht geladen werden.",
@@ -1205,6 +1205,7 @@
     "priorityTitle": "Priorität",
     "readOnly": "Diese Aufgabe stammt aus einem verbundenen Kalender und kann hier nicht geändert werden.",
     "reopen": "Wieder öffnen",
+    "reopened": "Aufgabe wieder geöffnet",
     "retry": "Erneut versuchen",
     "saveFailed": "Die Änderung konnte nicht gespeichert werden. Versuchen Sie es erneut.",
     "show": {
@@ -1241,6 +1242,10 @@
     "startTimer": "Timer starten",
     "title": "Timer",
     "unavailable": "Die Zeiterfassung ist für Ihre Organisation nicht aktiviert."
+  },
+  "updates": {
+    "ready": "Ein Update ist bereit",
+    "restart": "Neu starten"
   },
   "writes": {
     "consentNeeded": "Damit die App Änderungen vornehmen kann, braucht stella Ihre Erlaubnis. Melden Sie sich erneut an, um sie zu erteilen.",

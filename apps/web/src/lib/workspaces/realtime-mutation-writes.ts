@@ -280,6 +280,13 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/tasks/:workspaceId",
     },
   ],
+  transferEntities: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/entities/:workspaceId/copy-to-workspace",
+    },
+  ],
   moveEntity: [
     {
       type: "handler-route",

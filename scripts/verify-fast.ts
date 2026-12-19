@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 
+import { untrackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { VerifyError } from "./verify-error";
 
 export type FastPreflightStep = {
@@ -350,15 +351,7 @@ export const collectFastPreflightDiff = (
   const nameStatus = parseNameStatusZ(
     runGit(repo, ["diff", "--name-status", "-z", base]),
   );
-  const untracked = runGit(repo, [
-    "ls-files",
-    "--others",
-    "--exclude-standard",
-    "-z",
-  ])
-    .split("\0")
-    .map(normalizePath)
-    .filter(Boolean);
+  const untracked = untrackedPaths(repo).map(normalizePath).filter(Boolean);
 
   const untrackedHasApiTest = untracked.some((file) =>
     API_TEST_FILE_RE.test(file),
@@ -383,13 +376,51 @@ export const collectFastPreflightDiff = (
 
 const formatSeconds = (ms: number): string => `${(ms / 1000).toFixed(2)}s`;
 
-export const formatFastPreflightPlan = (
+/** The families whose check is not the command of a planned step. */
+export type CheckedFamilySummary = {
+  id: string;
+  check: readonly string[] | null;
+  checkedWith?: readonly string[];
+  write: readonly string[];
+};
+
+export const uncheckedFamilies = (
+  families: readonly CheckedFamilySummary[],
   steps: readonly FastPreflightStep[],
 ): string[] => {
-  if (steps.length === 0) {
+  const planned = new Set(steps.map(({ command }) => JSON.stringify(command)));
+  return families
+    .filter(({ check, checkedWith, write }) => {
+      const command =
+        check ??
+        checkedWith ??
+        write.map((argument) =>
+          argument === "--write" ? "--check" : argument,
+        );
+      return !planned.has(JSON.stringify(command));
+    })
+    .map(({ id }) => id);
+};
+
+/** Names the affected generated families, whose checks a fast run leaves out. */
+const uncheckedLines = (unchecked: readonly string[]): string[] =>
+  unchecked.length === 0
+    ? []
+    : [
+        `verify --fast: not checked here: ${unchecked.join(", ")}: run bun run verify`,
+      ];
+
+export const formatFastPreflightPlan = (
+  steps: readonly FastPreflightStep[],
+  unchecked: readonly string[],
+): string[] => {
+  if (steps.length === 0 && unchecked.length === 0) {
     return ["verify --fast: no checks needed for current diff"];
   }
-  return steps.map((step) => `fast: ${step.name} — ${step.command.join(" ")}`);
+  return [
+    ...steps.map((step) => `fast: ${step.name} — ${step.command.join(" ")}`),
+    ...uncheckedLines(unchecked),
+  ];
 };
 
 export const createFastPreflightRunner =
@@ -441,14 +472,32 @@ const DEFAULT_FAST_PREFLIGHT_IO: FastPreflightIO = {
   },
 };
 
-export const runFastPreflightSteps = async (
-  steps: readonly FastPreflightStep[],
-  run: FastPreflightRunner,
-  concurrency: number,
-  io: FastPreflightIO = DEFAULT_FAST_PREFLIGHT_IO,
-): Promise<number> => {
+type FastPreflightRun = {
+  steps: readonly FastPreflightStep[];
+  /** Affected generated families; the last line names them, pass or fail. */
+  unchecked: readonly string[];
+  run: FastPreflightRunner;
+  concurrency: number;
+  io?: FastPreflightIO;
+};
+
+export const runFastPreflightSteps = async ({
+  steps,
+  unchecked,
+  run,
+  concurrency,
+  io = DEFAULT_FAST_PREFLIGHT_IO,
+}: FastPreflightRun): Promise<number> => {
+  const logUnchecked = () => {
+    for (const line of uncheckedLines(unchecked)) {
+      io.log(line);
+    }
+  };
   if (steps.length === 0) {
-    io.log("verify --fast: no checks needed for current diff (0.00s)");
+    if (unchecked.length === 0) {
+      io.log("verify --fast: no checks needed for current diff (0.00s)");
+    }
+    logUnchecked();
     return 0;
   }
 
@@ -512,8 +561,7 @@ export const runFastPreflightSteps = async (
         `  - ${failure.step.name} (exit ${failure.exitCode}): ${failure.step.command.join(" ")}`,
       );
     }
-    return 1;
   }
-
-  return 0;
+  logUnchecked();
+  return failures.length > 0 ? 1 : 0;
 };

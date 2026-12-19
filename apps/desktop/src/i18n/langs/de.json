@@ -1645,6 +1645,8 @@
       "offerStart": "Bereinigen",
       "offerTitle": "Transkript mit KI bereinigen",
       "partFailed": "Dieser Teil konnte nicht bereinigt werden und wird daher wie transkribiert angezeigt.",
+      "rememberFailed": "Die Korrektur konnte nicht gespeichert werden.",
+      "rememberFix": "„{from}“ → „{to}“ für künftige Diktate merken?",
       "running": "Wird bereinigt…",
       "saveMarkdown": "Formatierter Text (.md)",
       "saveText": "Nur Text (.txt)",

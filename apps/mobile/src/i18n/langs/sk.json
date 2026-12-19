@@ -745,10 +745,6 @@
     "micDenied": "Aplikácia stella nesmie používať mikrofón. Povoľte ho v Nastaveniach.",
     "micFailed": "Mikrofón sa nepodarilo zapnúť. Skúste to znova.",
     "micOff": "Mikrofón je vypnutý. Na diktovanie ťuknite na mikrofón na klávesnici.",
-    "modeDictationBar": "Lišta diktovania",
-    "modeFull": "Plná klávesnica",
-    "modeHint": "Vyberte plnú klávesnicu s diktovaním hore alebo kompaktnú lištu diktovania.",
-    "modeTitle": "Režim klávesnice",
     "openKeyboardSettings": "Otvoriť nastavenia klávesnice",
     "openSettings": "Otvoriť Nastavenia",
     "recordingHere": "Nahrávam pre klávesnicu stella. Vráťte sa do aplikácie, v ktorej ste písali, odkazom späť vľavo hore alebo potiahnutím po spodnom okraji, a diktát zastavte na klávesnici.",
@@ -945,6 +941,9 @@
   },
   "more": {
     "timers": "Časovače"
+  },
+  "network": {
+    "offline": "Offline · zmeny sa zosynchronizujú po pripojení"
   },
   "palette": {
     "noResults": "Nič nezodpovedá „{query}“",
@@ -1186,6 +1185,7 @@
     "loadMoreFailed": "Ďalšie úlohy sa nepodarilo načítať.",
     "loadOneFailed": "Túto úlohu sa nepodarilo načítať.",
     "markDone": "Označiť ako hotové",
+    "markedDone": "Úloha dokončená",
     "matterTitle": "Spis",
     "mattersFailed": "Vaše spisy sa nepodarilo načítať.",
     "membersFailed": "Členov spisu sa nepodarilo načítať.",
@@ -1205,6 +1205,7 @@
     "priorityTitle": "Priorita",
     "readOnly": "Táto úloha pochádza z prepojeného kalendára a tu ju nemožno meniť.",
     "reopen": "Znova otvoriť",
+    "reopened": "Úloha znovu otvorená",
     "retry": "Skúsiť znova",
     "saveFailed": "Zmenu sa nepodarilo uložiť. Skúste to znova.",
     "show": {
@@ -1241,6 +1242,10 @@
     "startTimer": "Spustiť časovač",
     "title": "Časovače",
     "unavailable": "Vaša organizácia nemá zapnuté vykazovanie času."
+  },
+  "updates": {
+    "ready": "Aktualizácia je pripravená",
+    "restart": "Reštartovať"
   },
   "writes": {
     "consentNeeded": "Aby aplikácia mohla robiť zmeny, stella potrebuje vaše povolenie. Prihláste sa znova a udeľte ho.",

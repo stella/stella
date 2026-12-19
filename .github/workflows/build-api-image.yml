@@ -117,7 +117,7 @@ jobs:
       # run from the workflow revision; the copy is removed before it can enter
       # the build context.
       - name: Checkout workflow tooling
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
         with:
           ref: ${{ github.workflow_sha }}
           path: .workflow-tooling
@@ -128,6 +128,7 @@ jobs:
             scripts/registry-retry.ts
             scripts/ci-service-images.json
             packages/scripts/src/child-exit-status.ts
+            packages/scripts/src/git-tracked-paths.ts
             packages/portable-path/src/index.ts
             scripts/retry.sh
           sparse-checkout-cone-mode: false

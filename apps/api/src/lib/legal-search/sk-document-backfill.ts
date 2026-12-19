@@ -4,6 +4,8 @@
 // parser-output-unchanged: fetch processing uses the atomic claim snapshot; parsing is unchanged.
 // parser-output-unchanged: fetch entry takes an ID and writes require the claimed snapshot; parsing is unchanged.
 // parser-output-unchanged: the PDF download is read under a byte ceiling; a download within it parses as before.
+// parser-output-unchanged: a source its publisher holds is not asked; a fetched document parses as before.
+// parser-output-unchanged: a refused download keeps its refusal; a fetched document parses as before.
 /**
  * Fetch and parse the PDFs behind Slovak court decisions.
  *
@@ -45,6 +47,8 @@ import {
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { releaseRejectedPublisherBody } from "@stll/case-law-adapters/publisher-read";
+import { ingestionStopKindOf } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import type { DeferredDocumentAdapterKey } from "@stll/case-law-ingestion-core/adapter-manifest";
 import {
   recordDocumentStageError,
@@ -54,9 +58,16 @@ import {
   ADAPTER_KEYS,
   PARSER_VERSIONS,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
-import type {
-  ReadOutcome,
-  ReadUnavailableCause,
+import {
+  checkPublisherPageRefusalHeader,
+  type PublisherPageError,
+  readPublisherBytesPage,
+} from "@stll/case-law-ingestion-core/publisher-page";
+import { unreadPublisherError } from "@stll/case-law-ingestion-core/publisher-response";
+import {
+  isLiveReadRefusal,
+  type ReadOutcome,
+  type ReadUnavailableCause,
 } from "@stll/case-law-ingestion-core/read-outcome";
 import { isUnreadablePdfError } from "@stll/case-law-parsers/sk-courts";
 import { sanitizeErrorForOutput } from "@stll/errors";
@@ -66,6 +77,7 @@ import {
   type DocumentFetchOutcome,
   type DocumentStageObserver,
 } from "@stll/legal-atlas/document-fetch-diagnostics";
+import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { skDocumentErrorDiagnostics } from "@stll/legal-atlas/sk-document-fetch-diagnostics";
 import { readCappedBytes } from "@stll/skills/streaming";
 import { Temporal } from "@stll/time";
@@ -136,6 +148,7 @@ import {
   withDeferredDocumentSourceOwnership,
 } from "@/api/lib/legal-search/deferred-document-source-ownership";
 import { writeDeferredDocumentState } from "@/api/lib/legal-search/deferred-document-state";
+import { readSourceRefusalHold } from "@/api/lib/legal-search/publisher-refusal-hold-read";
 import {
   openRawSourceWriteWindow,
   type RawSourceWriteWindow,
@@ -291,6 +304,8 @@ export type PdfFetchResult =
    * where the reader that stopped kept none.
    */
   | { type: "too-large"; limitBytes: number; prefix: Uint8Array | null }
+  /** The publisher refused the request, for this document or for them all. */
+  | { type: "refused"; refusal: Error }
   | {
       type: "failed";
       failure: Exclude<DocumentFetchFailure, "unparseable" | "too-large">;
@@ -362,7 +377,8 @@ const readCappedDocumentBody = async (
  *
  * A failure comes back as `failed` only when it belongs to this document: a
  * client-error status about the request itself, or a body that broke off after
- * the publisher answered. Everything that answers for every document at once
+ * the publisher answered. A refusal comes back as `refused`, for the caller to
+ * hold the source on. Everything else that answers for every document at once
  * throws, so the caller backs off: a connection that never got an answer, any
  * 5xx, and the statuses in `PUBLISHER_WIDE_CLIENT_STATUSES`. A status no rule
  * names throws too; backing off for a document costs a delay, while treating
@@ -389,7 +405,15 @@ export const fetchPdfBytes = async ({
     case "present":
       return await servedPdfBytes(read.value);
     case "refused":
-      return publisherStatusPdf(read.status);
+      return {
+        type: "refused",
+        refusal: unreadPublisherError({
+          outcome: read,
+          message: "Document fetch",
+          adapterKey: ADAPTER_KEYS.SK_COURTS,
+          cursor: null,
+        }),
+      };
     case "unavailable":
       return unavailablePdf(read.cause);
     default:
@@ -400,6 +424,15 @@ export const fetchPdfBytes = async ({
 
 /** The body of a served download, capped, or the failure of reading it. */
 const servedPdfBytes = async (response: Response): Promise<PdfFetchResult> => {
+  const admitted = checkPublisherPageRefusalHeader({
+    adapterKey: ADAPTER_KEYS.SK_COURTS,
+    cursor: null,
+    headers: response.headers,
+  });
+  if (admitted.isErr()) {
+    await releaseRejectedPublisherBody(response);
+    return { type: "refused", refusal: admitted.error };
+  }
   const body = await Result.tryPromise({
     try: async (): Promise<CappedBody> =>
       response.body === null
@@ -1743,15 +1776,23 @@ export const requeueParkedDocuments = async ({
  * A failure that is the decision's own comes back as an outcome rather
  * than a throw, because the caller's only answer to a throw is to slow
  * down, and one document the source keeps refusing must not slow the
- * walk for every document behind it. What still throws is what may affect
- * every document at once: the database, a publisher that is unreachable,
- * failing or refusing this client, a body that is not a PDF, and a parse
- * failure libpdf does not attribute to the bytes.
+ * walk for every document behind it. A publisher's refusal is an outcome
+ * too, for the caller to hold the source on. What still throws is what may
+ * affect every document at once: the database, a publisher that is
+ * unreachable or failing, a body that is not a PDF, and a parse failure
+ * libpdf does not attribute to the bytes.
  */
 export type DecisionDocumentOutcome =
   | { status: "filled"; document: BackfilledDocument }
   | { status: "unavailable" }
   | { status: "claimed" }
+  /** The publisher refused this source; nothing is asked until the hold ends. */
+  | { status: "publisher-held"; untilMs: number }
+  /**
+   * The publisher refused the request. The processor holds the source on it;
+   * a refusal it cannot hold reaches the walk, which backs off.
+   */
+  | { status: "publisher-refused"; refusal: Error }
   | DeferredDocumentOwnershipRefusal
   /** The source moved mid-fetch; the queue's next pass fetches the current version. */
   | { status: "superseded" }
@@ -1806,6 +1847,25 @@ const assertPdfBody = (bytes: Uint8Array): void => {
     skDocumentErrorDiagnostics(sanitizeErrorForOutput(error)),
   );
   throw error;
+};
+
+/** The publisher's refusal, when a bot challenge came in place of the PDF. */
+const challengePageRefusal = (
+  bytes: Uint8Array,
+): PublisherPageError | undefined => {
+  if (declaredMimeMatchesMagic(PDF_MIME_TYPE, bytes)) {
+    return undefined;
+  }
+  const checked = readPublisherBytesPage<null>({
+    body: bytes,
+    adapterKey: ADAPTER_KEYS.SK_COURTS,
+    cursor: null,
+    inspect: () => Result.err({ type: "expected-content-missing" }),
+    isEmpty: () => false,
+  });
+  return checked.isErr() && checked.error.classification === "refusal"
+    ? checked.error
+    : undefined;
 };
 
 type ParseFetchedDocumentResult =
@@ -1875,6 +1935,34 @@ const parseFetchedDocument = async ({
   }
 };
 
+/**
+ * What a refused request counts as. The document's next failure parks it, so
+ * one the publisher never serves cannot hold its source or slow the walk
+ * time after time. Until then it waits out the queue's longest cooldown, and
+ * a refusal of the whole source has days to lift before documents are parked.
+ */
+const REFUSED_DOCUMENT_FETCH_ATTEMPTS = MAX_DOCUMENT_FETCH_ATTEMPTS - 1;
+
+/**
+ * The refusal behind a fetch, for this document or for them all: a returned
+ * `publisher-refused`, the gate's own refusal, or a read the publisher refused.
+ */
+const documentFetchRefusal = (
+  result: Result<DecisionDocumentOutcome, unknown>,
+): Error | undefined => {
+  if (Result.isOk(result)) {
+    return result.value.status === "publisher-refused"
+      ? result.value.refusal
+      : undefined;
+  }
+  const { error } = result;
+  return error instanceof Error &&
+    (ingestionStopKindOf(error) === INGESTION_STOP_KIND.PUBLISHER_REFUSAL ||
+      (error instanceof AdapterFetchError && isLiveReadRefusal(error.cause)))
+    ? error
+    : undefined;
+};
+
 const runDecisionDocumentFetch = async ({
   decisionId,
   fetchDocument,
@@ -1886,6 +1974,11 @@ const runDecisionDocumentFetch = async ({
 }: FetchDecisionDocumentOptions & {
   fence: DeferredDocumentSourceFence;
 }): Promise<DecisionDocumentOutcome> => {
+  // Before the claim: a claim counts an attempt, and none is made here.
+  const heldUntilMs = await readSourceRefusalHold(scopedDb, fence.sourceId);
+  if (heldUntilMs !== undefined) {
+    return { status: "publisher-held", untilMs: heldUntilMs };
+  }
   const claim = await claimDocumentFetchOwned({
     decisionId,
     fence,
@@ -1914,17 +2007,23 @@ const runDecisionDocumentFetch = async ({
   ) {
     throw result.error;
   }
+  const refusal = documentFetchRefusal(result);
+  const countedAttempts =
+    refusal === undefined
+      ? claim.attempts
+      : Math.max(claim.attempts, REFUSED_DOCUMENT_FETCH_ATTEMPTS);
   if (
-    claim.attempts >= MAX_DOCUMENT_FETCH_ATTEMPTS &&
-    (Result.isError(result) ||
-      (result.value.status !== "filled" &&
-        result.value.status !== "unavailable"))
+    refusal !== undefined ||
+    (claim.attempts >= MAX_DOCUMENT_FETCH_ATTEMPTS &&
+      (Result.isError(result) ||
+        (result.value.status !== "filled" &&
+          result.value.status !== "unavailable")))
   ) {
     await scopedDb(
       async (tx) =>
         await writeDeferredDocumentState(tx, {
           set: {
-            documentFetchAttempts: sql`greatest(${caseLawDecisions.documentFetchAttempts}, ${claim.attempts}::int)`,
+            documentFetchAttempts: sql`greatest(${caseLawDecisions.documentFetchAttempts}, ${countedAttempts}::int)`,
           },
           where: and(
             eq(caseLawDecisions.id, claim.decision.id),
@@ -1933,6 +2032,9 @@ const runDecisionDocumentFetch = async ({
           ),
         }),
     );
+  }
+  if (refusal !== undefined) {
+    return { status: "publisher-refused", refusal };
   }
   if (Result.isError(result)) {
     throw result.error;
@@ -1964,14 +2066,26 @@ const settleFetchedDocument = async ({
   fence,
 }: SettleFetchedDocumentOptions): Promise<SettledFetchedDocument> => {
   switch (fetched.type) {
-    case "document":
-      return await parseFetchedDocument({
-        bytes: fetched.bytes,
-        decision,
-        fence,
-      });
+    case "document": {
+      const refusal = challengePageRefusal(fetched.bytes);
+      return refusal === undefined
+        ? await parseFetchedDocument({
+            bytes: fetched.bytes,
+            decision,
+            fence,
+          })
+        : {
+            type: "settled",
+            outcome: { status: "publisher-refused", refusal },
+          };
+    }
     case "absent":
       return { type: "parsed", document: undefined };
+    case "refused":
+      return {
+        type: "settled",
+        outcome: { status: "publisher-refused", refusal: fetched.refusal },
+      };
     case "failed": {
       const { failure, detail } = fetched;
       return {
@@ -1984,6 +2098,13 @@ const settleFetchedDocument = async ({
     }
     case "too-large": {
       if (fetched.prefix !== null) {
+        const refusal = challengePageRefusal(fetched.prefix);
+        if (refusal !== undefined) {
+          return {
+            type: "settled",
+            outcome: { status: "publisher-refused", refusal },
+          };
+        }
         assertPdfBody(fetched.prefix);
       }
       const parked = await parkDocumentFetchOwned({
@@ -2195,7 +2316,8 @@ const ownedDocumentOperation = async <T>({
  * store is conditional on the row still being empty. Running it twice
  * therefore converges. A failure of this decision alone leaves `fulltext`
  * NULL and returns `deferred`, or `parked` once its attempts run out; a
- * failure that may affect every decision throws. The claim has counted the
+ * publisher's refusal returns `publisher-refused`; any other failure that
+ * may affect every decision throws. The claim has counted the
  * attempt either way, so a decision that keeps throwing still reaches its
  * longer cooldowns and, in the end, the parking threshold.
  */
@@ -2228,7 +2350,10 @@ export const fetchDecisionDocument = async (
         case "superseded":
         case "busy":
         case "lost":
+        case "publisher-held":
           return DOCUMENT_FETCH_OUTCOME.ok;
+        case "publisher-refused":
+          return DOCUMENT_FETCH_OUTCOME.publisherRefusal;
         case "deferred":
         case "parked": {
           const outcomes = {

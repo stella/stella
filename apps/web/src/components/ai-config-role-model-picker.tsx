@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { isTanStackDeploymentAIProvider } from "@stll/ai-catalog";
 import { Button } from "@stll/ui/button";
 import {
   Combobox,
@@ -28,7 +29,6 @@ import {
   getRolePickerRows,
   isProviderValue,
   isSourceRoleSupported,
-  PROVIDER_LABELS,
   providerRoleDefault,
 } from "@/components/ai-config-role-models.logic";
 import type {
@@ -41,6 +41,7 @@ import type {
   RoleValue,
 } from "@/components/ai-config-role-models.logic";
 import { matchesComboboxItem } from "@/components/combobox-filter.logic";
+import { useProviderLabel } from "@/components/use-provider-label";
 
 type AIConfigRoleModelPickerProps = {
   compact?: boolean;
@@ -68,6 +69,7 @@ export const AIConfigRoleModelPicker = ({
 }: AIConfigRoleModelPickerProps) => {
   const t = useTranslations("organization");
   const translate = useTranslations();
+  const providerLabel = useProviderLabel();
   const rows =
     roleModels === null ? [] : getRolePickerRows({ providers, roleModels });
 
@@ -133,7 +135,10 @@ export const AIConfigRoleModelPicker = ({
                       const source = providers.find(
                         ({ provider }) => provider === value,
                       );
-                      if (source?.provider === "azure_foundry") {
+                      if (
+                        source !== undefined &&
+                        isTanStackDeploymentAIProvider(source.provider)
+                      ) {
                         // No default deployment: start from the first listed.
                         const modelId = getModelOptionsForRole({
                           source,
@@ -175,7 +180,7 @@ export const AIConfigRoleModelPicker = ({
                     <SelectPopup alignItemWithTrigger={false}>
                       {providerOptions.map((provider) => (
                         <SelectItem key={provider} value={provider}>
-                          {PROVIDER_LABELS[provider]}
+                          {providerLabel(provider)}
                         </SelectItem>
                       ))}
                     </SelectPopup>
@@ -236,7 +241,7 @@ export const AIConfigRoleModelPicker = ({
                   className="text-muted-foreground text-xs wrap-anywhere sm:col-span-3"
                 >
                   {t("aiConfig.roleUnavailable", {
-                    provider: PROVIDER_LABELS[provider],
+                    provider: providerLabel(provider),
                   })}
                 </p>
               ))}

@@ -52,6 +52,7 @@ export const OrganizationStep = ({
       submitValues: "schema-output",
       onSubmit: ({ value }) => {
         onNext({ name: value.name });
+        return "local";
       },
     }),
   );

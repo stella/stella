@@ -114,7 +114,7 @@ export const TaskRow = ({
                   accessibilityLabel={statusLabel}
                   accessibilityRole="checkbox"
                   accessibilityState={{ checked: closed }}
-                  className="-m-0.5 pt-0.5"
+                  className="self-start border-0 pt-0.5"
                   disabled={saving || !canEdit}
                   hitSlop={10}
                   onPress={(event) => {

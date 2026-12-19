@@ -672,74 +672,95 @@ describe("install-free invocation classification", () => {
     ]);
   });
 
-  test("resolves pinned same-repository checkout paths and enforces sparse import availability", () => {
-    const source = (options: string, condition = "") => `jobs:
+  test.each([
+    "actions/checkout",
+    "stella/.github/actions/partial-clone-checkout",
+  ])(
+    "resolves pinned same-repository %s paths and enforces sparse import availability",
+    (action) => {
+      const source = (options: string, condition = "") => `jobs:
   tooling:
     steps:
-      - uses: actions/checkout@${"a".repeat(40)}
+      - uses: ${action}@${"a".repeat(40)}
         ${condition}
         with:
           path: .tooling
           ${options}
       - run: bun .tooling/scripts/check.ts
 `;
-    const complete = repository(source("sparse-checkout: scripts"));
-    const invocations = installFreeInvocations({
-      root: complete,
-      workflow: CI_WORKFLOW,
-    });
-    expect(invocations.at(0)?.classification).toEqual({
-      type: "files",
-      cwd: "",
-      entries: ["scripts/check.ts"],
-    });
-    expect(
-      invocations.flatMap((invocation) =>
-        invocationProblems(complete, invocation),
-      ),
-    ).toEqual(
-      expect.arrayContaining([
-        expect.stringContaining("imports better-result"),
-      ]),
-    );
-    for (const options of [
-      "sparse-checkout: scripts/check.ts",
-      "sparse-checkout: scripts/helper.ts",
-    ]) {
-      const root = repository(source(options));
-      const [invocation] = installFreeInvocations({
-        root,
+      const complete = repository(source("sparse-checkout: scripts"));
+      const invocations = installFreeInvocations({
+        root: complete,
         workflow: CI_WORKFLOW,
       });
-      expect(invocation?.classification).toEqual({
-        type: "unclassified",
-        reason: expect.stringContaining("outside sparse checkout"),
+      expect(invocations.at(0)?.classification).toEqual({
+        type: "files",
+        cwd: "",
+        entries: ["scripts/check.ts"],
       });
-    }
-    for (const options of [
-      "repository: other/repository",
-      `repository: \${{ inputs.repository }}`,
-    ]) {
-      const root = repository(source(options));
       expect(
-        installFreeInvocations({ root, workflow: CI_WORKFLOW }).at(0)
+        invocations.flatMap((invocation) =>
+          invocationProblems(complete, invocation),
+        ),
+      ).toEqual(
+        expect.arrayContaining([
+          expect.stringContaining("imports better-result"),
+        ]),
+      );
+      for (const options of [
+        "sparse-checkout: scripts/check.ts",
+        "sparse-checkout: scripts/helper.ts",
+      ]) {
+        const root = repository(source(options));
+        const [invocation] = installFreeInvocations({
+          root,
+          workflow: CI_WORKFLOW,
+        });
+        expect(invocation?.classification).toEqual({
+          type: "unclassified",
+          reason: expect.stringContaining("outside sparse checkout"),
+        });
+      }
+      // A ref may contain "@" itself, so this one can move.
+      const movable = repository(
+        source("sparse-checkout: scripts").replace(
+          `${action}@`,
+          () => `${action}@v7@`,
+        ),
+      );
+      expect(
+        installFreeInvocations({ root: movable, workflow: CI_WORKFLOW }).at(0)
           ?.classification,
       ).toEqual({
         type: "unclassified",
         reason: ".tooling/scripts/check.ts does not exist",
       });
-    }
-    const conditional = repository(
-      source("sparse-checkout: scripts", "if: inputs.tooling == true"),
-    );
-    expect(
-      installFreeInvocations({ root: conditional, workflow: CI_WORKFLOW }).at(0)
-        ?.classification,
-    ).toEqual({
-      type: "unclassified",
-      reason: ".tooling/scripts/check.ts does not exist",
-    });
-  });
+      for (const options of [
+        "repository: other/repository",
+        `repository: \${{ inputs.repository }}`,
+      ]) {
+        const root = repository(source(options));
+        expect(
+          installFreeInvocations({ root, workflow: CI_WORKFLOW }).at(0)
+            ?.classification,
+        ).toEqual({
+          type: "unclassified",
+          reason: ".tooling/scripts/check.ts does not exist",
+        });
+      }
+      const conditional = repository(
+        source("sparse-checkout: scripts", "if: inputs.tooling == true"),
+      );
+      expect(
+        installFreeInvocations({ root: conditional, workflow: CI_WORKFLOW }).at(
+          0,
+        )?.classification,
+      ).toEqual({
+        type: "unclassified",
+        reason: ".tooling/scripts/check.ts does not exist",
+      });
+    },
+  );
 
   test("checkout mappings cannot survive replacement or leak from parallel steps", () => {
     const checkout = {
@@ -770,52 +791,58 @@ describe("install-free invocation classification", () => {
     }
   });
 
-  test("every checkout form invalidates overlapping recorded source mappings", () => {
-    const trustedCheckout = {
-      uses: `actions/checkout@${"a".repeat(40)}`,
-      with: { path: ".tooling", "sparse-checkout": "scripts" },
-    };
-    const replacementOptions = [
-      undefined,
-      {},
-      { repository: "other/repository" },
-      { path: ".", repository: "other/repository" },
-      { path: ".tooling", repository: "other/repository" },
-      { path: ".tooling/scripts", repository: "other/repository" },
-      { path: `\${{ inputs.path }}`, repository: "other/repository" },
-    ];
-    for (const ref of ["b".repeat(40), "v7"]) {
-      for (const options of replacementOptions) {
-        const replacement =
-          options === undefined
-            ? { uses: `actions/checkout@${ref}` }
-            : { uses: `actions/checkout@${ref}`, with: options };
-        const root = repository(
-          JSON.stringify({
-            jobs: {
-              tooling: {
-                steps: [
-                  trustedCheckout,
-                  { run: "bun .tooling/scripts/check.ts" },
-                  replacement,
-                  { run: "bun .tooling/scripts/check.ts" },
-                ],
+  test.each([
+    "actions/checkout",
+    "stella/.github/actions/partial-clone-checkout",
+  ])(
+    "every %s form invalidates overlapping recorded source mappings",
+    (action) => {
+      const trustedCheckout = {
+        uses: `actions/checkout@${"a".repeat(40)}`,
+        with: { path: ".tooling", "sparse-checkout": "scripts" },
+      };
+      const replacementOptions = [
+        undefined,
+        {},
+        { repository: "other/repository" },
+        { path: ".", repository: "other/repository" },
+        { path: ".tooling", repository: "other/repository" },
+        { path: ".tooling/scripts", repository: "other/repository" },
+        { path: `\${{ inputs.path }}`, repository: "other/repository" },
+      ];
+      for (const ref of ["b".repeat(40), "v7"]) {
+        for (const options of replacementOptions) {
+          const replacement =
+            options === undefined
+              ? { uses: `${action}@${ref}` }
+              : { uses: `${action}@${ref}`, with: options };
+          const root = repository(
+            JSON.stringify({
+              jobs: {
+                tooling: {
+                  steps: [
+                    trustedCheckout,
+                    { run: "bun .tooling/scripts/check.ts" },
+                    replacement,
+                    { run: "bun .tooling/scripts/check.ts" },
+                  ],
+                },
               },
-            },
-          }),
-        );
-        const invocations = installFreeInvocations({
-          root,
-          workflow: CI_WORKFLOW,
-        });
-        expect(invocations.at(0)?.classification.type).toBe("files");
-        expect(invocations.at(1)?.classification).toEqual({
-          type: "unclassified",
-          reason: ".tooling/scripts/check.ts does not exist",
-        });
+            }),
+          );
+          const invocations = installFreeInvocations({
+            root,
+            workflow: CI_WORKFLOW,
+          });
+          expect(invocations.at(0)?.classification.type).toBe("files");
+          expect(invocations.at(1)?.classification).toEqual({
+            type: "unclassified",
+            reason: ".tooling/scripts/check.ts does not exist",
+          });
+        }
       }
-    }
-  });
+    },
+  );
 
   const classify = (run: string, extra: Record<string, string> = {}) => {
     const root = repository(
@@ -836,6 +863,7 @@ describe("install-free invocation classification", () => {
       classify(
         [
           "bun scripts/check.ts --flag",
+          'bun build scripts/check.ts --target=bun --outfile "$RUNNER_TEMP/check.ts"',
           "bun test --timeout 5000 scripts/check.test.ts --preload=./scripts/pre.ts",
           "bun -p 'require(\"./package.json\").name'",
           "bun run check",
@@ -850,6 +878,15 @@ describe("install-free invocation classification", () => {
           type: "files",
         },
         command: "bun scripts/check.ts --flag",
+      },
+      {
+        classification: {
+          cwd: "",
+          entries: ["scripts/check.ts"],
+          type: "files",
+        },
+        command:
+          "bun build scripts/check.ts --target=bun --outfile $RUNNER_TEMP/check.ts",
       },
       {
         classification: {
@@ -914,7 +951,15 @@ describe("install-free invocation classification", () => {
           "bun run lint",
           "bun run absent",
           "bun --filter @fixture/none gen",
-          "bun build scripts/check.ts",
+          "bun build scripts/check.ts --minify --outfile out.ts",
+          "bun build scripts/check.ts --outdir out",
+          "bun build scripts/check.ts scripts/other.ts --target=bun --outfile out.ts",
+          "bun build scripts/check.ts --outfile out.ts",
+          "bun build scripts/check.ts --target=bun --target=bun --outfile out.ts",
+          "bun build scripts/check.ts --target=bun --outfile",
+          "bun build scripts/check.ts --target=bun --outfile=",
+          "bun build scripts/check.ts --target=bun --outfile --minify",
+          "bun --preload ./scripts/pre.ts build scripts/check.ts --target=bun --outfile out.ts",
           "bun - < scripts/check.ts",
           "bash run-in-image.sh bun scripts/check.ts",
           'cd "$TARGET" && bun scripts/check.ts',
@@ -936,7 +981,15 @@ describe("install-free invocation classification", () => {
       "runs oxlint, which the dependency install may provide",
       ".#absent is not a package.json script",
       "--filter @fixture/none names no single workspace package",
-      "bun build is not classified",
+      "bun build flag --minify is not classified",
+      "bun build flag --outdir is not classified",
+      "bun build bundles one entry file into one --outfile with --target=bun",
+      "bun build bundles one entry file into one --outfile with --target=bun",
+      "bun build bundles one entry file into one --outfile with --target=bun",
+      "bun build bundles one entry file into one --outfile with --target=bun",
+      "bun build bundles one entry file into one --outfile with --target=bun",
+      "bun build bundles one entry file into one --outfile with --target=bun",
+      "bun build takes no --preload",
       "reads code from a non-heredoc stdin",
       "bash runs Bun with arguments this check cannot follow",
       "scripts/check.ts is computed at run time",

@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { bunfigTestPreloads } from "../apps/api/scripts/test-preloads";
+import { GIT_LIST_FILES } from "../packages/scripts/src/git-tracked-paths.ts";
 import { buildImportGraph } from "./api-test-impact";
 import { readCiCheckCommandText } from "./ci-check-pool-registry";
 import { comparisonBase } from "./ci-comparison-base";
@@ -1119,7 +1120,7 @@ describe("directory scan coverage", () => {
     });
   });
 
-  test("recognizes a subprocess git ls-files scan", () => {
+  test("recognizes a subprocess Git inventory scan", () => {
     withTrackedFixture(({ root, tracked }) => {
       const trace = [
         `1 openat(AT_FDCWD<${root}>, ".git", O_RDONLY) = 3`,
@@ -1151,17 +1152,17 @@ describe("directory scan coverage", () => {
         "core.quotepath=off",
         "-C",
         "parent",
-        "ls-files",
+        GIT_LIST_FILES,
         "--",
         "data",
       ]),
     ).toEqual({
-      subcommand: "ls-files",
+      subcommand: GIT_LIST_FILES,
       directory: "parent",
       rest: ["--", "data"],
     });
     expect(
-      gitInvocation(["git", "-C", "/repo/sub", "ls-files", "--", "data"])
+      gitInvocation(["git", "-C", "/repo/sub", GIT_LIST_FILES, "--", "data"])
         .directory,
     ).toBe("/repo/sub");
     expect(
@@ -1173,7 +1174,7 @@ describe("directory scan coverage", () => {
         "/repo/sub",
         "-C",
         "child",
-        "ls-files",
+        GIT_LIST_FILES,
       ]).directory,
     ).toBe("/repo/sub/child");
     withTrackedFixture(({ root, tracked }) => {

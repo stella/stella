@@ -26,7 +26,7 @@ import {
 } from "@/api/handlers/chat/chat-schema";
 import {
   type ChatTurnExecution,
-  isChatTurnNotOwned,
+  ChatTurnNotOwnedError,
 } from "@/api/handlers/chat/chat-turn-persistence";
 import type { ChatTurnStoredSettlement } from "@/api/handlers/chat/chat-turn-run";
 import {
@@ -181,7 +181,7 @@ const persistedTurnSettlement = ({
 }): StreamedTurnPersistence => {
   if (
     Result.isError(persistResult) &&
-    isChatTurnNotOwned(persistResult.error)
+    ChatTurnNotOwnedError.is(persistResult.error)
   ) {
     // Another execution or the reaper settled the turn first: its outcome
     // stands, and this run has nothing left to store or count.

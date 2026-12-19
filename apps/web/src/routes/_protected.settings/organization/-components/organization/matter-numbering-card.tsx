@@ -1,12 +1,12 @@
 import { useState } from "react";
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useDebounce } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
 import { documentNamePatternProblem } from "@stll/api-contract/document-name";
 import { Button } from "@stll/ui/button";
+import { useDebouncedValue } from "@stll/ui/effects";
 import { Field, FieldLabel } from "@stll/ui/field";
 import { Input } from "@stll/ui/input";
 import {
@@ -112,8 +112,8 @@ const MatterNumberingCardBody = ({
         (preset) => preset.value === settings.matterNumberPattern,
       ),
   );
-  const [debouncedPattern] = useDebounce(pattern, 300);
-  const [debouncedPadding] = useDebounce(padding, 300);
+  const debouncedPattern = useDebouncedValue(pattern, 300);
+  const debouncedPadding = useDebouncedValue(padding, 300);
   const previewQuery = useResourceQuery({
     resourceReads: {
       resources: [RESOURCE_TYPE.ORGANIZATION, RESOURCE_TYPE.NUMBER_SERIES],

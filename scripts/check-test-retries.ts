@@ -1,7 +1,6 @@
 /** Prevent automated retries from hiding flaky test behavior. */
 
 import { panic } from "better-result";
-import { execFileSync } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { parseSync } from "oxc-parser";
@@ -12,6 +11,7 @@ import {
   devices,
   isDevicePresetName,
 } from "../packages/playwright-tools/src/devices";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import {
   type ArrayExpression,
   type CallExpression,
@@ -1303,20 +1303,14 @@ export const findTestRetryViolations = (
 };
 
 const trackedSources = (root: string): Map<string, string> => {
-  const files = execFileSync("git", ["ls-files", "-z"], {
-    maxBuffer: 2 ** 30,
-    cwd: root,
-    encoding: "utf-8",
-  })
-    .split("\0")
-    .filter(
-      (file) =>
-        isPlaywrightConfig(file) ||
-        isSourceFile(file) ||
-        file.endsWith(".sh") ||
-        PACKAGE_FILE.test(file) ||
-        WORKFLOW_FILE.test(file),
-    );
+  const files = trackedPaths(root).filter(
+    (file) =>
+      isPlaywrightConfig(file) ||
+      isSourceFile(file) ||
+      file.endsWith(".sh") ||
+      PACKAGE_FILE.test(file) ||
+      WORKFLOW_FILE.test(file),
+  );
   const sources = new Map<string, string>();
   for (const file of files) {
     const source = readFileSync(path.join(root, file), "utf-8");

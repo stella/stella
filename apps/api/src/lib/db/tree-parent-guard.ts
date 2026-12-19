@@ -120,6 +120,10 @@ export const SELF_REFERENCE_EXEMPTIONS: ReadonlyMap<string, string> = new Map([
     "Written once, when a credit note is created, to a line of its original, which is a finalized invoice that is not itself a credit note (lib/billing/invoice-create-operation.ts, under the original's lock); no writer changes it later, so the link is one level deep.",
   ],
   [
+    "invoice_lines.amount_credited_line_id",
+    "A partial credit references a finalized original line at creation under the same lock as a full credit. The original cannot be a credit note and the reference is immutable.",
+  ],
+  [
     "invoices.corrects_invoice_id",
     "Written once, when correcting an issued invoice inserts its replacement draft (lib/billing/invoice-removal.ts, under the original's lock), to that existing invoice; a new row has no descendants and no writer changes it later, so it cannot form a loop.",
   ],

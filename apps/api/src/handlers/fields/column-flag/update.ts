@@ -27,6 +27,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { acquireCellLock } from "@/api/lib/cell-lock";
 import { tConditionNode } from "@/api/lib/conditions/contract";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { withAggregateEntityBatch } from "@/api/lib/db/aggregate-lock";
 import {
   buildKanbanGroupCondition,
   tGroupByPropertyId,
@@ -58,7 +59,7 @@ const config = {
   contract: "patch",
   description:
     "Set or clear the verified or locked flag on one column's cells across " +
-    "every document a filter selects in a matter, working in batches until " +
+    "every editable document a filter selects in a matter, in batches until " +
     "the whole selection is covered. Folders and tasks are never touched. " +
     "Returns how many cells changed plus an addedAt stamp: pass that stamp " +
     "back as onlyAddedAt with set false to undo exactly this mark and leave " +
@@ -154,37 +155,34 @@ const processColumnFlagBatch = async ({
     }
 
     const cursorCondition = cursor ? gt(entities.id, cursor) : undefined;
-    const entityRows = await tx
-      .select({
-        entityId: entities.id,
-        entityVersionId: entities.currentVersionId,
-      })
+    const eligibility = and(
+      eq(entities.workspaceId, workspaceId),
+      eq(entities.readOnly, false),
+      isNotNull(entities.currentVersionId),
+      notInArray(entities.kind, TABLE_COLUMN_FLAG_EXCLUDED_ENTITY_KINDS),
+      ...buildFilterConditions(filters),
+      groupCondition ?? undefined,
+    );
+    const candidates = await tx
+      .select({ id: entities.id })
       .from(entities)
-      .where(
-        and(
-          eq(entities.workspaceId, workspaceId),
-          isNotNull(entities.currentVersionId),
-          notInArray(entities.kind, TABLE_COLUMN_FLAG_EXCLUDED_ENTITY_KINDS),
-          ...buildFilterConditions(filters),
-          ...(groupCondition ? [groupCondition] : []),
-          ...(cursorCondition ? [cursorCondition] : []),
-        ),
-      )
+      .where(and(eligibility, cursorCondition))
       .orderBy(asc(entities.id))
-      .limit(COLUMN_FLAG_TARGET_BATCH_SIZE)
-      .for("update");
-    const nextCursor = entityRows.at(-1)?.entityId ?? null;
-    const hasMore = entityRows.length === COLUMN_FLAG_TARGET_BATCH_SIZE;
-
+      .limit(COLUMN_FLAG_TARGET_BATCH_SIZE);
+    // Advance by candidates even when they become ineligible before locking.
+    const nextCursor = candidates.at(-1)?.id ?? null;
+    const hasMore = candidates.length === COLUMN_FLAG_TARGET_BATCH_SIZE;
+    const locked = await withAggregateEntityBatch({
+      tx,
+      ids: candidates.map(({ id }) => ({ id, workspaceId })),
+      eligibility,
+      mode: "update",
+      limit: COLUMN_FLAG_TARGET_BATCH_SIZE,
+    });
     const targets = sortColumnFlagTargetsForLocking(
-      entityRows.flatMap((row) =>
-        row.entityVersionId
-          ? [
-              {
-                entityId: row.entityId,
-                entityVersionId: row.entityVersionId,
-              },
-            ]
+      locked.flatMap(({ id, currentVersionId }) =>
+        currentVersionId
+          ? [{ entityId: id, entityVersionId: currentVersionId }]
           : [],
       ),
     );

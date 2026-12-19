@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import {
   capabilityCatalogFreshness,
   exportCatalogAndStamp,
@@ -249,11 +250,9 @@ test("an export command is told apart from one writing elsewhere", () => {
 // shards stamped by a later, unrelated run.
 test("only the stamping export writes the repository's shard directory", () => {
   const repoRoot = path.resolve(import.meta.dir, "..");
-  const listed = Bun.spawnSync(["git", "ls-files", "-z"], { cwd: repoRoot });
-  expect(listed.exitCode).toBe(0);
-  const exporters = listed.stdout
-    .toString()
-    .split("\0")
+  const listed = trackedPaths(repoRoot);
+  expect(listed).toContain("apps/api/scripts/export-capability-catalog.ts");
+  const exporters = listed
     .filter(
       (file) =>
         /\.(?:ts|json|ya?ml|sh)$/u.test(file) &&

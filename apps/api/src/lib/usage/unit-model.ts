@@ -2,6 +2,7 @@ import { panic } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import {
+  AI_PROVIDER_RUNTIME,
   getModelRate,
   MODEL_RATE_UNITS_PER_USD,
   resolveModelRate,
@@ -15,7 +16,11 @@ import {
  * natural caller because it receives provider usage from TanStack
  * chat middleware.
  */
-import type { AIProvider, ModelRate } from "@stll/ai-catalog";
+import type {
+  AIProvider,
+  ModelRate,
+  OrganizationAIProvider,
+} from "@stll/ai-catalog";
 import {
   TRANSCRIPTION_MODELS,
   type TranscriptionEndpoint,
@@ -385,6 +390,33 @@ export const usageUnitsFromTokens = ({
     serviceTier,
     isByok,
   });
+};
+
+/**
+ * A model's usage: priced from the catalog's rate table, or unpriced when the
+ * model is one of the organization's own deployments, which the catalog
+ * neither offers nor prices. An unpriced call spends nothing of the
+ * platform's, so it consumes no units and has no raw cost.
+ */
+type ProviderUsage =
+  ({ type: "priced" } & UsageUnitsFromTokensResult) | { type: "unpriced" };
+
+export const providerUsageFromTokens = ({
+  provider,
+  ...usage
+}: UsageUnitsFromTokensInput & {
+  provider: OrganizationAIProvider;
+}): ProviderUsage => {
+  const runtime = AI_PROVIDER_RUNTIME[provider];
+  switch (runtime) {
+    case "catalog":
+      return { type: "priced", ...usageUnitsFromTokens(usage) };
+    case "deployment":
+      return { type: "unpriced" };
+    default:
+      runtime satisfies never;
+      return panic(`Unknown runtime for provider ${provider}`);
+  }
 };
 
 type DecisionUsageInput = {

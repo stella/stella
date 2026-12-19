@@ -77,6 +77,7 @@ export const TAGGED_FAILURE_REASON = {
   CaseLawBatchApplyError: "tagged_failure",
   CaseLawBatchBoundsError: "tagged_failure",
   CaseLawPayloadDeniedError: "tagged_failure",
+  CaseLawRouteChangedError: "conflict",
   CaseLawServingFlipClusterMismatchError: "tagged_failure",
   CaseLawServingFlipIncompleteError: "tagged_failure",
   CaseLawServingFlipNoServingGenerationError: "tagged_failure",
@@ -369,13 +370,14 @@ export const TAGGED_FAILURE_REASON = {
   InvalidUuidError: "tagged_failure",
   InvoiceExportUnsupportedError: "conflict",
   InvoicingInputError: "tagged_failure",
-  // The register's filings are left out of the answer, with the reason. A page
-  // whose layout changed is a defect of its reader, reported on its own.
-  IsirDocketError: "upstream_unavailable",
+  // A page whose layout changed is a defect of its reader.
   IsirDocketPageError: "tagged_failure",
   // A lookup the register's request budget cannot pay for: the register is
   // not asked, and the caller is told it is unavailable for now.
   IsirLookupBudgetError: "upstream_unavailable",
+  // The register's filings or document are left out of the answer, with the
+  // reason.
+  IsirReadError: "upstream_unavailable",
   JustificationDataError: "tagged_failure",
   JustificationTextError: "tagged_failure",
   // The caller's own deadline passed before a kept answer was copied.
@@ -514,6 +516,8 @@ export const TAGGED_FAILURE_REASON = {
   ReaderAnswerCorpusError: "tagged_failure",
   ReaderProvisionSpanMismatchError: "tagged_failure",
   ReconciliationPayloadSerializationError: "tagged_failure",
+  // Always unwrapped by the transaction that threw it; one seen is a defect.
+  RefusalBox: "tagged_failure",
   ReconciliationRepeatedInternalFailure: "tagged_failure",
   RecordingReaderWorkerError: "tagged_failure",
   RecordingRefusedError: "request_invalid",
@@ -752,6 +756,7 @@ export const TAGGED_FAILURE_REASON = {
   IngestPdfError: "tagged_failure",
   // A second primary practice jurisdiction is the caller's input to correct.
   MultiplePrimaryJurisdictionsError: "request_invalid",
+  EnvValidationError: "tagged_failure",
 } as const satisfies Record<FailureTag, FailureReason>;
 
 const reasons = new Map<string, FailureReason>(

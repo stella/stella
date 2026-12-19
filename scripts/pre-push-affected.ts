@@ -33,11 +33,10 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
+import { SCRIPT_TEST_TIMEOUT_MS } from "./script-test-timeout";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 const DEFAULT_BASE = "origin/main";
-/** Matches CI's root script test timeout. */
-const SCRIPT_TEST_TIMEOUT_MS = "35000";
 /** Total wall-clock cap for every command together. */
 export const TOTAL_TIME_CAP_MS = 10 * 60_000;
 
@@ -133,7 +132,15 @@ export const prePushCommands = ({
   ],
   ...(scriptTests.length === 0
     ? []
-    : [["bun", "test", "--timeout", SCRIPT_TEST_TIMEOUT_MS, ...scriptTests]]),
+    : [
+        [
+          "bun",
+          "test",
+          "--timeout",
+          String(SCRIPT_TEST_TIMEOUT_MS),
+          ...scriptTests,
+        ],
+      ]),
   ...(knipBudget ? [["bun", "run", "check:knip-exports"]] : []),
 ];
 

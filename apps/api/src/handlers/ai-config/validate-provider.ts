@@ -1,7 +1,10 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
-import { ORGANIZATION_AI_PROVIDERS } from "@stll/ai-catalog";
+import {
+  isTanStackDeploymentAIProvider,
+  ORGANIZATION_AI_PROVIDERS,
+} from "@stll/ai-catalog";
 
 import { consumeValidateProviderRateLimit } from "@/api/handlers/ai-config/validate-provider-rate-limit";
 import { supportsRegion } from "@/api/lib/ai-config";
@@ -20,10 +23,13 @@ import { azureFoundryDeploymentsInputSchema } from "@/api/lib/azure-foundry";
 import { ANTHROPIC_WORKSPACE_ID_PATTERN } from "@/api/lib/chat/anthropic-config";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { logger } from "@/api/lib/observability/logger";
+import { openAICompatibleModelsSchema } from "@/api/lib/openai-compatible/config";
 
 export const validateProviderBody = v.object({
   provider: v.picklist(ORGANIZATION_AI_PROVIDERS),
-  apiKey: v.pipe(v.string(), v.minLength(1), v.maxLength(512)),
+  // Required by every provider but an OpenAI-compatible server, which may
+  // take no key.
+  apiKey: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(512))),
   anthropicWorkspaceId: v.optional(
     v.pipe(
       v.string(),
@@ -33,9 +39,12 @@ export const validateProviderBody = v.object({
     ),
   ),
   region: v.optional(v.picklist(["global", "eu", "ch"])),
-  // Azure AI Foundry only: where the deployments are served and which to call.
+  // Azure AI Foundry and OpenAI-compatible servers: where the models are
+  // served. Azure lists the deployments to call, an OpenAI-compatible server
+  // the models it must serve.
   endpoint: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(2048))),
   deployments: v.optional(azureFoundryDeploymentsInputSchema),
+  models: v.optional(openAICompatibleModelsSchema),
 });
 
 const config = {
@@ -62,8 +71,9 @@ const probeUnavailable = (error: unknown): HandlerError =>
  * makes an outbound request to the vendor with caller-supplied
  * credentials, so it carries its own per-user budget. The provider
  * probe goes through `safeOutboundFetchBytes`, which resolves DNS and
- * pins resolved addresses, so user-supplied Azure/Hugging Face
- * endpoints cannot reach private targets.
+ * pins resolved addresses, so user-supplied Azure, Hugging Face and
+ * OpenAI-compatible endpoints cannot reach private targets beyond the
+ * origins a self-hosted operator listed.
  */
 const validateProvider = createSafeSessionHandler(
   config,
@@ -81,15 +91,38 @@ const validateProvider = createSafeSessionHandler(
       );
     }
     if (
-      body.provider !== "azure_foundry" &&
-      (body.endpoint !== undefined || body.deployments !== undefined)
+      (body.provider !== "azure_foundry" && body.deployments !== undefined) ||
+      (body.provider !== "openai_compatible" && body.models !== undefined) ||
+      (!isTanStackDeploymentAIProvider(body.provider) &&
+        body.endpoint !== undefined)
     ) {
       return Result.err(
         new HandlerError({
           code: "ai_config_provider_invalid",
           status: 400,
           message:
-            "Endpoint and deployments are supported only for Azure AI Foundry",
+            "Endpoints are supported only for Azure AI Foundry and " +
+            "OpenAI-compatible servers, deployments only for Azure AI " +
+            "Foundry, and models only for OpenAI-compatible servers",
+        }),
+      );
+    }
+    if (body.provider === "openai_compatible" && body.models === undefined) {
+      return Result.err(
+        new HandlerError({
+          code: "ai_config_provider_invalid",
+          status: 400,
+          message: "Add at least one model for openai_compatible",
+        }),
+      );
+    }
+    const keyedApiKey = body.apiKey;
+    if (body.provider !== "openai_compatible" && keyedApiKey === undefined) {
+      return Result.err(
+        new HandlerError({
+          code: "ai_config_provider_invalid",
+          status: 400,
+          message: `API key is required for ${body.provider}`,
         }),
       );
     }
@@ -143,18 +176,30 @@ const validateProvider = createSafeSessionHandler(
       );
     }
 
-    const result = await probeProvider({
-      apiKey: body.apiKey,
-      anthropicWorkspaceId: body.anthropicWorkspaceId,
-      ...(body.provider === "azure_foundry"
+    const result = await probeProvider(
+      body.provider === "openai_compatible"
         ? {
+            apiKey: body.apiKey,
             endpoint: body.endpoint,
-            azureDeployments: body.deployments,
+            openAICompatibleModels:
+              body.models ?? panic("Models were checked above"),
+            permit: grantThirdPartyOutboundPermit(),
+            provider: body.provider,
           }
-        : {}),
-      permit: grantThirdPartyOutboundPermit(),
-      provider: body.provider,
-    });
+        : {
+            apiKey:
+              keyedApiKey ?? panic("A keyed provider's key was checked above"),
+            anthropicWorkspaceId: body.anthropicWorkspaceId,
+            ...(body.provider === "azure_foundry"
+              ? {
+                  endpoint: body.endpoint,
+                  azureDeployments: body.deployments,
+                }
+              : {}),
+            permit: grantThirdPartyOutboundPermit(),
+            provider: body.provider,
+          },
+    );
     if (!result.valid && result.code === PROVIDER_PROBE_UNAVAILABLE.code) {
       logger.warn("ai_config.provider_validation_unreachable", {
         provider: body.provider,

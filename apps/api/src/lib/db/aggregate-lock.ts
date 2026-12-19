@@ -93,6 +93,7 @@ import {
 } from "@/api/db/schema";
 import {
   setSharedLockTimeout,
+  sharedLocalLockTimeoutExpression,
   withSharedTransactionTimeoutRestoration,
 } from "@/api/db/shared-pool-timeouts";
 import { terminateReserved } from "@/api/db/sql-close";
@@ -100,7 +101,10 @@ import type { Transaction } from "@/api/db/types";
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import type { SafeId } from "@/api/lib/branded-types";
 import { sameStoredCaseNumberKeySql } from "@/api/lib/case-law/case-number-match-key";
-import { pollAdvisoryLockInLine } from "@/api/lib/db/advisory-lock-poll";
+import {
+  type AdvisoryLockLine,
+  pollAdvisoryLockInLine,
+} from "@/api/lib/db/advisory-lock-poll";
 import { CASE_LAW_BULK_LOAD_RUN } from "@/api/lib/db/case-law-bulk-load-run";
 import {
   CASE_LAW_MAINTENANCE_LANE,
@@ -162,85 +166,308 @@ export type CaseLawMaintenanceLaneSession = {
   ) => PromiseLike<readonly Record<string, unknown>[]>;
 };
 
-const MAINTENANCE_LANE_KEY = [
-  CASE_LAW_MAINTENANCE_LANE.domain,
-  CASE_LAW_MAINTENANCE_LANE.lane,
-];
+/**
+ * One half of an `(int, int)` advisory key: a fixed namespace, or the
+ * `hashtext` of a name. Postgres stores the halves in pg_locks.classid and
+ * objid, with objsubid 2.
+ */
+type AdvisoryKeyHalf =
+  { readonly integer: number } | { readonly hashOf: string };
 
-const MAINTENANCE_LANE_LINE_KEY = [
-  CASE_LAW_MAINTENANCE_LANE_LINE.domain,
-  CASE_LAW_MAINTENANCE_LANE_LINE.lane,
-];
+type AdvisoryPairKey = readonly [AdvisoryKeyHalf, AdvisoryKeyHalf];
 
-const grantedOn = async (
-  session: CaseLawMaintenanceLaneSession,
+/** A session that runs parameterized text (Bun SQL `unsafe`). */
+type AdvisoryLineSession = {
+  unsafe: (statement: string, values: string[]) => PromiseLike<unknown>;
+};
+
+/**
+ * Every line's arrival tickets share this class, the high half of a bigint
+ * advisory key (pg_locks objsubid 1); the low half is the ticket. Tickets are
+ * drawn from one counter per database, so their order is a total arrival
+ * order across all lines, and comparing them within one line is exact.
+ */
+export const ADVISORY_LINE_TICKET_CLASS = 0x0f_10_cd_c0;
+
+/** One half as an int4 expression, its value appended to `values`. */
+const halfExpression = (half: AdvisoryKeyHalf, values: string[]) => {
+  if ("integer" in half) {
+    values.push(String(half.integer));
+    return `$${String(values.length)}::integer`;
+  }
+  values.push(half.hashOf);
+  return `hashtext($${String(values.length)}::text)`;
+};
+
+/** The two arguments of the `(int, int)` lock functions. */
+const pairExpression = (key: AdvisoryPairKey, values: string[]) =>
+  `${halfExpression(key[0], values)}, ${halfExpression(key[1], values)}`;
+
+/** pg_locks predicates naming one `(int, int)` key in this database. */
+const pairLockedBy = (alias: string, key: AdvisoryPairKey, values: string[]) =>
+  `${alias}.locktype = 'advisory'
+            AND ${alias}.granted
+            AND ${alias}.database = (SELECT d.oid FROM pg_catalog.pg_database d WHERE d.datname = current_database())
+            AND ${alias}.classid = (${halfExpression(key[0], values)})::oid
+            AND ${alias}.objid = (${halfExpression(key[1], values)})::oid
+            AND ${alias}.objsubid = 2`;
+
+const grantedRow = async (
+  session: AdvisoryLineSession,
   statement: string,
   values: string[],
 ) =>
-  v.parse(grantedLock, (await session.unsafe(statement, values)).at(0)).granted;
+  v.parse(grantedLock, firstSessionRow(await session.unsafe(statement, values)))
+    .granted;
+
+const ticketRow = v.object({ granted: v.boolean(), ticket: v.number() });
+
+/** A try from the line, and whether it ran on the backend that joined it. */
+const lineTryRow = v.object({
+  granted: v.boolean(),
+  same_backend: v.boolean(),
+});
+
+const joinedRow = v.object({ granted: v.boolean(), pid: v.number() });
 
 /**
- * The maintenance lane, without waiting, from a waiter already in line.
- * Session-level: the session keeps it until `releaseCaseLawMaintenanceLane`
- * or until it ends. Nobody waits inside Postgres for this key, so a waiting
- * session stays idle and the load brakes never count it.
+ * A pooled client replaces a backend that ended, so a waiter whose session
+ * died would otherwise go on polling from a new backend that holds neither
+ * the line key nor its ticket. Its place went with the old backend, so the
+ * wait ends here instead.
  */
-export const tryCaseLawMaintenanceLane = async (
-  session: CaseLawMaintenanceLaneSession,
-) =>
-  await grantedOn(
-    session,
-    "SELECT pg_try_advisory_lock(hashtext($1), hashtext($2)) AS granted",
-    MAINTENANCE_LANE_KEY,
+const lineSessionReplaced = async (): Promise<never> =>
+  await Promise.reject(
+    new Error(
+      "The session standing in this lock's line ended, and its place in line with it; wait again on a new session",
+    ),
   );
+
+/** Drawing a ticket loses only to a concurrent draw of the same number. */
+const MAX_TICKET_DRAWS = 64;
 
 /**
- * An entry's first try at the maintenance lane: refused while another
- * session is in line, so a pass that comes straight back never overtakes a
- * waiter. CASE evaluates the line check first and the volatile try only when
- * the line is empty. The `(int, int)` form stores its halves in classid and
- * objid, with objsubid 2.
+ * The line of waiters beside one session-level advisory lock, in arrival
+ * order. A waiter refused at its first try holds the line key shared and an
+ * arrival ticket; a later try succeeds only while no other session in the
+ * line holds a lower ticket, so the waiter that has stood longest takes the
+ * lock next, as Postgres's own lock queue did. Both keys are session-level:
+ * a waiter whose session ends leaves the line with it, and nobody has to
+ * clean up after it.
  */
-export const tryCaseLawMaintenanceLaneBehindLine = async (
-  session: CaseLawMaintenanceLaneSession,
-) =>
-  await grantedOn(
-    session,
-    `SELECT CASE WHEN EXISTS (
-         SELECT 1 FROM pg_catalog.pg_locks l
-          WHERE l.locktype = 'advisory'
-            AND l.granted
-            AND l.database = (SELECT d.oid FROM pg_catalog.pg_database d WHERE d.datname = current_database())
-            AND l.classid = hashtext($3)::oid
-            AND l.objid = hashtext($4)::oid
-            AND l.objsubid = 2
-            AND l.pid <> pg_backend_pid())
-       THEN false
-       ELSE pg_try_advisory_lock(hashtext($1), hashtext($2))
-       END AS granted`,
-    [...MAINTENANCE_LANE_KEY, ...MAINTENANCE_LANE_LINE_KEY],
-  );
-
-/** Joins the line of waiters. Nobody takes the line key exclusive, so it is
- * always granted. */
-export const joinCaseLawMaintenanceLaneLine = async (
-  session: CaseLawMaintenanceLaneSession,
-) =>
-  await grantedOn(
-    session,
-    "SELECT pg_try_advisory_lock_shared(hashtext($1), hashtext($2)) AS granted",
-    MAINTENANCE_LANE_LINE_KEY,
-  );
-
-/** Leaves the line of waiters this session joined. */
-export const leaveCaseLawMaintenanceLaneLine = async (
-  session: CaseLawMaintenanceLaneSession,
-) => {
-  await session.unsafe(
-    "SELECT pg_advisory_unlock_shared(hashtext($1), hashtext($2))",
-    MAINTENANCE_LANE_LINE_KEY,
-  );
+const advisoryLockLine = (
+  session: AdvisoryLineSession,
+  {
+    lock,
+    line,
+    queueBehindTransactionsMs,
+    retire,
+  }: {
+    lock: AdvisoryPairKey;
+    line: AdvisoryPairKey;
+    /**
+     * For a lock that transactions also take, blocking in Postgres: how long
+     * the first in line may queue there when one of them holds it. Tries
+     * alone lose to overlapping transactions, which hand the lock to each
+     * other and leave no moment it is free. A holder outside a transaction
+     * may keep the lock for long, so nobody ever queues behind that one.
+     */
+    queueBehindTransactionsMs?: number;
+    /** Ends `session` at once; its owner knows how (see `AdvisoryLockLine.retire`). */
+    retire: () => Promise<void>;
+  },
+): AdvisoryLockLine => {
+  // `pid` is the backend that joined the line: the ticket and line key live
+  // only there.
+  const state: { ticket: number | null; pid: number | null } = {
+    ticket: null,
+    pid: null,
+  };
+  const drawTicket = async (): Promise<number> => {
+    for (let draw = 0; draw < MAX_TICKET_DRAWS; draw += 1) {
+      const drawn = v.parse(
+        ticketRow,
+        firstSessionRow(
+          await session.unsafe(
+            `SELECT next.ticket::integer AS ticket,
+                    pg_try_advisory_lock(($1::bigint << 32) | next.ticket) AS granted
+               FROM (SELECT coalesce(max(t.objid::bigint), 0) + 1 AS ticket
+                       FROM pg_catalog.pg_locks t
+                      WHERE t.locktype = 'advisory'
+                        AND t.granted
+                        AND t.database = (SELECT d.oid FROM pg_catalog.pg_database d WHERE d.datname = current_database())
+                        AND t.classid = $1::integer::oid
+                        AND t.objsubid = 1) next`,
+            [String(ADVISORY_LINE_TICKET_CLASS)],
+          ),
+        ),
+      );
+      if (drawn.granted) {
+        return drawn.ticket;
+      }
+    }
+    return panic(
+      `No line ticket after ${String(MAX_TICKET_DRAWS)} draws; another session holds tickets out of order`,
+    );
+  };
+  return {
+    tryBehindLine: async () => {
+      const values: string[] = [];
+      const inLine = pairLockedBy("l", line, values);
+      const target = pairExpression(lock, values);
+      return await grantedRow(
+        session,
+        `SELECT CASE WHEN EXISTS (
+             SELECT 1 FROM pg_catalog.pg_locks l
+              WHERE ${inLine}
+                AND l.pid <> pg_backend_pid())
+           THEN false
+           ELSE pg_try_advisory_lock(${target})
+           END AS granted`,
+        values,
+      );
+    },
+    tryInLine: async () => {
+      const ticket =
+        state.ticket ?? panic("A line try needs the ticket drawn on entry");
+      const pid =
+        state.pid ?? panic("A line try needs the backend that joined");
+      const values: string[] = [];
+      const inLine = pairLockedBy("l", line, values);
+      const target = pairExpression(lock, values);
+      values.push(String(ADVISORY_LINE_TICKET_CLASS), String(ticket));
+      const classParam = `$${String(values.length - 1)}`;
+      const ticketParam = `$${String(values.length)}`;
+      values.push(String(pid));
+      const pidParam = `$${String(values.length)}`;
+      // A session in a transaction holds its virtualxid. The timeout is local
+      // to this statement; nested CASE sets it before the lock is asked for.
+      let queueBranch = "";
+      if (queueBehindTransactionsMs !== undefined) {
+        const heldByHolder = pairLockedBy("h", lock, values);
+        const setLockTimeout = sharedLocalLockTimeoutExpression(
+          queueBehindTransactionsMs,
+          values,
+        );
+        queueBranch = `WHEN EXISTS (
+                 SELECT 1 FROM held h
+                   JOIN held x ON x.pid = h.pid
+                  WHERE ${heldByHolder}
+                    AND x.locktype = 'virtualxid'
+                    AND x.granted)
+               THEN CASE WHEN ${setLockTimeout} IS NULL
+                    THEN false
+                    ELSE pg_advisory_lock(${target}) IS NOT NULL
+                    END`;
+      }
+      // One read of pg_locks; CASE tries the lock only from the backend that
+      // joined, and only when nobody in this line holds a lower ticket.
+      const answer = await Result.tryPromise(
+        async () =>
+          await session.unsafe(
+            `WITH held AS MATERIALIZED (
+                 SELECT * FROM pg_catalog.pg_locks)
+             SELECT pg_backend_pid() = ${pidParam}::integer AS same_backend,
+                    CASE WHEN pg_backend_pid() <> ${pidParam}::integer
+                    THEN false
+                    WHEN EXISTS (
+                 SELECT 1 FROM held l
+                   JOIN held t ON t.pid = l.pid
+                  WHERE ${inLine}
+                    AND l.pid <> pg_backend_pid()
+                    AND t.locktype = 'advisory'
+                    AND t.granted
+                    AND t.database = l.database
+                    AND t.classid = ${classParam}::integer::oid
+                    AND t.objsubid = 1
+                    AND t.objid::bigint < ${ticketParam}::bigint)
+               THEN false
+               ${queueBranch}
+               ELSE pg_try_advisory_lock(${target})
+               END AS granted`,
+            values,
+          ),
+      );
+      if (answer.isErr()) {
+        const { cause } = answer.error;
+        // Its turn in Postgres's queue did not come in time; the waiter keeps
+        // its place in this line and tries again.
+        return queueBehindTransactionsMs !== undefined &&
+          getPgErrorCode(cause) === PG_ERROR.LOCK_NOT_AVAILABLE
+          ? false
+          : await Promise.reject(cause instanceof Error ? cause : answer.error);
+      }
+      const tried = v.parse(lineTryRow, firstSessionRow(answer.value));
+      return tried.same_backend ? tried.granted : await lineSessionReplaced();
+    },
+    enter: async () => {
+      const values: string[] = [];
+      const joined = v.parse(
+        joinedRow,
+        firstSessionRow(
+          await session.unsafe(
+            `SELECT pg_try_advisory_lock_shared(${pairExpression(line, values)}) AS granted,
+                    pg_backend_pid() AS pid`,
+            values,
+          ),
+        ),
+      );
+      state.pid = joined.pid;
+      // Arrival is the ticket: drawn after joining, so a waiter counted in
+      // the line always holds a ticket above every waiter already there. A
+      // ticket drawn on a replaced backend is refused at the first try.
+      state.ticket = await drawTicket();
+      return joined.granted;
+    },
+    leave: async () => {
+      const ticket = state.ticket;
+      state.ticket = null;
+      // On a replaced backend these unlocks find nothing and return false:
+      // the keys already ended with the backend that held them.
+      state.pid = null;
+      if (ticket !== null) {
+        await session.unsafe(
+          "SELECT pg_advisory_unlock(($1::bigint << 32) | $2::bigint)",
+          [String(ADVISORY_LINE_TICKET_CLASS), String(ticket)],
+        );
+      }
+      const values: string[] = [];
+      await session.unsafe(
+        `SELECT pg_advisory_unlock_shared(${pairExpression(line, values)})`,
+        values,
+      );
+    },
+    retire: async () => {
+      state.ticket = null;
+      state.pid = null;
+      await retire();
+    },
+  };
 };
+
+const MAINTENANCE_LANE_PAIR: AdvisoryPairKey = [
+  { hashOf: CASE_LAW_MAINTENANCE_LANE.domain },
+  { hashOf: CASE_LAW_MAINTENANCE_LANE.lane },
+];
+
+/**
+ * The maintenance lane's line. Session-level: a holder keeps the lane until
+ * `releaseCaseLawMaintenanceLane` or until its session ends. Nobody waits
+ * inside Postgres for either key, so a waiting session stays idle and the
+ * load brakes never count it.
+ */
+export const caseLawMaintenanceLaneLine = (
+  session: CaseLawMaintenanceLaneSession,
+  retire: () => Promise<void>,
+): AdvisoryLockLine =>
+  advisoryLockLine(session, {
+    lock: MAINTENANCE_LANE_PAIR,
+    line: [
+      { hashOf: CASE_LAW_MAINTENANCE_LANE_LINE.domain },
+      { hashOf: CASE_LAW_MAINTENANCE_LANE_LINE.lane },
+    ],
+    retire,
+  });
 
 /** Where a release of the maintenance lane is announced to its line. */
 export const CASE_LAW_MAINTENANCE_LANE_CHANNEL = advisoryLineChannel(
@@ -270,8 +497,10 @@ export const releaseCaseLawMaintenanceLane = async (
                     AND l.objid = hashtext($4)::oid
                     AND l.objsubid = 2) AS announced`,
         [
-          ...MAINTENANCE_LANE_KEY,
-          ...MAINTENANCE_LANE_LINE_KEY,
+          CASE_LAW_MAINTENANCE_LANE.domain,
+          CASE_LAW_MAINTENANCE_LANE.lane,
+          CASE_LAW_MAINTENANCE_LANE_LINE.domain,
+          CASE_LAW_MAINTENANCE_LANE_LINE.lane,
           CASE_LAW_MAINTENANCE_LANE_CHANNEL,
         ],
       )
@@ -1726,6 +1955,8 @@ export const lockLeasedDispatchSource = async (
 };
 
 type AggregateEntityBatchOptions = {
+  /** Recheck a filtered selection under the same lock as the snapshot. */
+  eligibility?: SQL | undefined;
   tx: Transaction;
   ids: readonly AggregateIdentities["entity"][];
   mode: RowLockMode;
@@ -1804,6 +2035,7 @@ const withWorkspaceRowBatch = async <
 
 /** Bounded entity snapshots keep one ordered acquisition for a repair batch. */
 export const withAggregateEntityBatch = async ({
+  eligibility,
   tx,
   ids,
   mode,
@@ -1827,11 +2059,14 @@ export const withAggregateEntityBatch = async ({
         })
         .from(entities)
         .where(
-          or(
-            ...ordered.map((id) =>
-              and(
-                eq(entities.id, id.id),
-                eq(entities.workspaceId, id.workspaceId),
+          and(
+            eligibility,
+            or(
+              ...ordered.map((id) =>
+                and(
+                  eq(entities.id, id.id),
+                  eq(entities.workspaceId, id.workspaceId),
+                ),
               ),
             ),
           ),
@@ -2163,6 +2398,13 @@ const firstSessionRow = (rows: unknown): unknown => {
 };
 
 /**
+ * How long a waiting egress queues in Postgres behind writers' transactions
+ * per try. Those are short, so its turn comes well within this; a wait can
+ * outlast its budget by at most this much.
+ */
+const EGRESS_QUEUE_BEHIND_WRITERS_MS = 1000;
+
+/**
  * Hold the thread's stored-content egress fence on one physical session.
  * Transaction writers use the same key through `withAggregateLock`; holding
  * this session lock across provider I/O linearizes raw egress with a thread's
@@ -2179,7 +2421,9 @@ const firstSessionRow = (rows: unknown): unknown => {
  * session waiters: a later egress's first try is refused while one waits, and
  * cannot overtake it by arriving between two of its tries. Transaction
  * writers still block in `withAggregateLock`; they queue inside the server
- * and hold the key only for their transaction.
+ * and hold the key only for their transaction. While one of them holds it,
+ * the first egress in line queues there too, briefly, so writes that overlap
+ * without a gap cannot keep it out until its budget ends.
  */
 export const withChatStoredContentEgressSessionLock = async <T>({
   connection,
@@ -2214,11 +2458,6 @@ export const withChatStoredContentEgressSessionLock = async <T>({
   const ownerKey = chatOwnerStoredContentEgressKey({ organizationId, userId });
   // Once retired, the session holds no key, and nothing is unlocked on it.
   const session = { retired: false };
-  const granted = async (statement: string, params: unknown[]) =>
-    v.parse(
-      grantedLock,
-      firstSessionRow(await connection.unsafe(statement, params)),
-    ).granted;
   const hold = async (
     aggregate: "chatOwnerStoredContentEgress" | "chatStoredContentEgress",
     namespace: number,
@@ -2230,47 +2469,15 @@ export const withChatStoredContentEgressSessionLock = async <T>({
       now,
       sleep,
       captureLineFailure,
-      line: {
-        // The `(int, int)` form stores its halves in classid and objid, with
-        // objsubid 2. CASE reads the line first and tries only when it is empty.
-        tryBehindLine: async () =>
-          await granted(
-            `SELECT CASE WHEN EXISTS (
-                 SELECT 1 FROM pg_catalog.pg_locks l
-                  WHERE l.locktype = 'advisory'
-                    AND l.granted
-                    AND l.database = (SELECT d.oid FROM pg_catalog.pg_database d WHERE d.datname = current_database())
-                    AND l.classid = $3::integer::oid
-                    AND l.objid = hashtext($2::text)::oid
-                    AND l.objsubid = 2
-                    AND l.pid <> pg_backend_pid())
-               THEN false
-               ELSE pg_try_advisory_lock($1::integer, hashtext($2::text))
-               END AS granted`,
-            [namespace, key, lineNamespace],
-          ),
-        tryInLine: async () =>
-          await granted(
-            "SELECT pg_try_advisory_lock($1::integer, hashtext($2::text)) AS granted",
-            [namespace, key],
-          ),
-        // Nobody takes a line key exclusive, so joining is always granted.
-        enter: async () =>
-          await granted(
-            "SELECT pg_try_advisory_lock_shared($1::integer, hashtext($2::text)) AS granted",
-            [lineNamespace, key],
-          ),
-        leave: async () => {
-          await connection.unsafe(
-            "SELECT pg_advisory_unlock_shared($1::integer, hashtext($2::text))",
-            [lineNamespace, key],
-          );
-        },
+      line: advisoryLockLine(connection, {
+        lock: [{ integer: namespace }, { hashOf: key }],
+        line: [{ integer: lineNamespace }, { hashOf: key }],
+        queueBehindTransactionsMs: EGRESS_QUEUE_BEHIND_WRITERS_MS,
         retire: async () => {
           session.retired = true;
           await terminateReserved(connection);
         },
-      },
+      }),
     });
     return outcome.status === "timed-out"
       ? Result.err(

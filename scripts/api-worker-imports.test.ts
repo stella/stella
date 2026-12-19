@@ -30,7 +30,11 @@ import {
 } from "./api-worker-discovery.ts";
 
 const root = path.resolve(import.meta.dir, "..");
-const validators = ["createEnv", "secretExampleInvariantViolation"];
+const validators = [
+  "createServerEnv",
+  "createClientEnv",
+  "secretExampleInvariantViolation",
+];
 
 /** Whether a validator runs at module load: called outside every function. */
 const validatesOnLoad = (file: string, source: string): boolean => {
@@ -272,9 +276,9 @@ const packageLaunches = [
   "packages/scripts/src/model-catalog-snapshot.test.ts:127",
   "packages/scripts/src/process-spawn.ts:138",
   "packages/scripts/src/process-spawn.ts:57",
-  "packages/scripts/src/prepared-generated-sources.test.ts:230",
-  "packages/scripts/src/prepared-generated-sources.test.ts:254",
-  "packages/scripts/src/prepared-generated-sources.test.ts:628",
+  "packages/scripts/src/prepared-generated-sources.test.ts:232",
+  "packages/scripts/src/prepared-generated-sources.test.ts:256",
+  "packages/scripts/src/prepared-generated-sources.test.ts:631",
   "packages/scripts/src/require-billing-cap-crossings.test.ts:41",
   "packages/scripts/src/require-running-entry-guard.test.ts:41",
   "packages/scripts/src/shared-test-postgres.test.ts:295",

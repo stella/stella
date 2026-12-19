@@ -385,6 +385,76 @@ describe("a page that is not the known layout", () => {
     ]);
   });
 
+  test("the details name each trustee with a role and the stated days", async () => {
+    const trustees = [
+      {
+        role: "Insolvenční správce",
+        name: "Mgr. Bohdana Křepelková LL.M., MBA",
+      },
+      { role: "Oddělený správce", name: "Křepelková a Jeřábek, v.o.s." },
+    ];
+    const stated = isirDocketPageHtml(
+      PRINTED_FILE_NUMBER,
+      { A: [first] },
+      { trustees, claimsDeadline: "19.05.2025" },
+    );
+    expect((await read(stated)).unwrap().details).toEqual({
+      trustees,
+      claimsDeadline: "2025-05-19",
+      proceedingEndedOn: null,
+    });
+    const ended = isirDocketPageHtml(
+      PRINTED_FILE_NUMBER,
+      { A: [first] },
+      { endedOn: "30.01.2026" },
+    );
+    expect((await read(ended)).unwrap().details).toEqual({
+      trustees: [],
+      claimsDeadline: null,
+      proceedingEndedOn: "2026-01-30",
+    });
+  });
+
+  test.each([
+    {
+      name: "a renamed label",
+      html: WHOLE.replace("Konec lhůty pro přihlášení", "Lhůta pro přihlášky"),
+    },
+    {
+      name: "a day printed in words",
+      html: isirDocketPageHtml(
+        PRINTED_FILE_NUMBER,
+        { A: [first] },
+        { claimsDeadline: "19. května 2025" },
+      ),
+    },
+  ])("details with $name are no details, beside the filings", async (row) => {
+    const docket = (await read(row.html)).unwrap();
+    expect(docket.details).toBeNull();
+    expect(docket.filings.length).toBeGreaterThan(0);
+  });
+
+  test("a page without the trustees' section states none", async () => {
+    const renamed = WHOLE.replace(
+      "<strong>Insolvenční správce",
+      "<strong>Správci",
+    );
+    expect(renamed).not.toBe(WHOLE);
+    expect((await read(renamed)).unwrap().details?.trustees).toBeNull();
+  });
+
+  test("what is said about a trustee is no trustee", async () => {
+    const trustees = [
+      { role: "Insolvenční správce", name: "Bohdana Křepelková" },
+    ];
+    const stated = isirDocketPageHtml(
+      PRINTED_FILE_NUMBER,
+      { A: [first] },
+      { trustees },
+    ).replace("- kancelář:", "- sídlo:");
+    expect((await read(stated)).unwrap().details?.trustees).toEqual(trustees);
+  });
+
   test("creditors' claims never reach the docket", async () => {
     const docket = await read(
       page({ A: [first], P: [{ ...first, number: "P1 - 1" }] }),

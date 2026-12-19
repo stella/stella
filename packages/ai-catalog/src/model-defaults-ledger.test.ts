@@ -4,8 +4,10 @@ import {
   AI_PROVIDERS,
   type AIProvider,
   BYOK_DEFAULT_MODELS,
+  isTanStackDeploymentAIProvider,
   type ReasoningEffort,
   resolveReasoningEffort,
+  TANSTACK_DEPLOYMENT_AI_PROVIDERS,
   type TanStackDeploymentAIProvider,
 } from "./index";
 import {
@@ -64,12 +66,6 @@ const LEGACY_MODEL_IDS = {
     chat: "mistral-medium-latest",
     reasoning: "mistral-medium-latest",
     pdf: null,
-  },
-  openai_compatible: {
-    fast: "default",
-    chat: "default",
-    reasoning: "default",
-    pdf: "default",
   },
   huggingface: {
     fast: "speakleash/Bielik-1.5B-v3.0-Instruct",
@@ -165,12 +161,6 @@ const LEGACY_MODES = {
     chat: DEFAULT_EMIT,
     reasoning: DEFAULT_EMIT,
     pdf: DEFAULT_EMIT,
-  },
-  openai_compatible: {
-    fast: DEFAULT_OMIT,
-    chat: DEFAULT_OMIT,
-    reasoning: DEFAULT_OMIT,
-    pdf: DEFAULT_OMIT,
   },
   huggingface: {
     fast: DEFAULT_OMIT,
@@ -282,7 +272,11 @@ describe("task default migration", () => {
     }
     expect(unsupported).toEqual(["pdf/mistral"]);
     expect(deploymentPicked).toEqual(
-      MODEL_TASKS.map((task) => `${task}/azure_foundry`),
+      MODEL_TASKS.flatMap((task) =>
+        TANSTACK_DEPLOYMENT_AI_PROVIDERS.map(
+          (provider) => `${task}/${provider}`,
+        ),
+      ),
     );
   });
 
@@ -291,7 +285,7 @@ describe("task default migration", () => {
       const role = SEED_ROLE_BY_TASK[task];
       for (const provider of AI_PROVIDERS) {
         const entry = MODEL_DEFAULTS_LEDGER[task][provider];
-        if (provider === "azure_foundry") {
+        if (isTanStackDeploymentAIProvider(provider)) {
           expect(entry.kind).toBe("organization-deployment");
           continue;
         }

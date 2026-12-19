@@ -15,6 +15,10 @@ import path from "node:path";
 
 import portablePath from "../packages/portable-path/package.json" with { type: "json" };
 import { repoRelativePath } from "../packages/portable-path/src/index";
+import {
+  GIT_LIST_FILES,
+  trackedPaths,
+} from "../packages/scripts/src/git-tracked-paths.ts";
 import textNormalize from "../packages/text-normalize/package.json" with { type: "json" };
 import { SAFE_AUTOFIX_RULES, safeAutofixRuleArgs } from "./autofix-safe-rules";
 import { requiresTauriAlignment } from "./check-tauri-package-alignment";
@@ -205,7 +209,7 @@ describe("Dependabot Bun autofix boundary", () => {
       `git diff --name-only "$HEAD_SHA" -- . ':(exclude)bun.lock' ':(exclude)package.json' ":(exclude)$DEPENDABOT_CHANGESET_PATH"`,
     );
     expect(workflow).toContain(
-      `git ls-files --others --exclude-standard -- . ":(exclude)$DEPENDABOT_CHANGESET_PATH"`,
+      `git ${GIT_LIST_FILES} --others --exclude-standard -- . ":(exclude)$DEPENDABOT_CHANGESET_PATH"`,
     );
     expect(restrictionStep).toBeGreaterThanOrEqual(0);
     expect(trustedSourcesStep).toBeGreaterThanOrEqual(0);
@@ -336,7 +340,7 @@ describe("Dependabot Bun autofix boundary", () => {
       `":(exclude)$DEPENDABOT_CHANGESET_PATH" "\${tauri_excludes[@]}" "\${patch_excludes[@]}" "\${wasm_excludes[@]}")"`,
     );
     expect(restriction).toContain(
-      `git ls-files --others --exclude-standard -- . ":(exclude)$DEPENDABOT_CHANGESET_PATH" "\${patch_excludes[@]}" "\${wasm_excludes[@]}")"`,
+      `git ${GIT_LIST_FILES} --others --exclude-standard -- . ":(exclude)$DEPENDABOT_CHANGESET_PATH" "\${patch_excludes[@]}" "\${wasm_excludes[@]}")"`,
     );
 
     for (const url of PATCH_SCRIPTS.map(
@@ -904,7 +908,7 @@ describe("changed-file autofix boundary", () => {
     );
     expect(job).toContain(`git diff --name-only -- . "\${excludes[@]}"`);
     expect(job).toContain(
-      `git ls-files --others --exclude-standard -- . "\${excludes[@]}"`,
+      `git ${GIT_LIST_FILES} --others --exclude-standard -- . "\${excludes[@]}"`,
     );
     expect(job).not.toContain("inputs='^");
     expect(job).not.toContain("generated=(");
@@ -1420,11 +1424,7 @@ describe("Dependabot Cargo WebAssembly autofix boundary", () => {
   // A crate whose committed output the manifest does not name would never be
   // rebuilt by the autofix, and its Dependabot pull requests would stay red.
   test("the manifest names every Cargo crate that commits generated files", () => {
-    const tracked = Bun.spawnSync(["git", "ls-files", "-z"], {
-      cwd: path.resolve(import.meta.dir, ".."),
-    });
-    expect(tracked.exitCode).toBe(0);
-    const files = tracked.stdout.toString().split("\0").filter(Boolean);
+    const files = trackedPaths(path.resolve(import.meta.dir, ".."));
     const crates = files
       .filter((file) => path.posix.basename(file) === "Cargo.lock")
       .map((file) => path.posix.dirname(file))

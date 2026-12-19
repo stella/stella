@@ -210,6 +210,7 @@ const guardReplaySourceLease = ({
   claimed,
 }: GuardedReplayLeaseOptions): CaseLawSourceIngestionLease => ({
   source: claimed.source,
+  publisherHeldUntilMs: claimed.publisherHeldUntilMs,
   leaseToken: claimed.leaseToken,
   purpose: claimed.purpose,
   release: claimed.release,

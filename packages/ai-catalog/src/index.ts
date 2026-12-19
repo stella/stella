@@ -53,6 +53,7 @@ export {
   MODEL_TASK_OVERRIDE_GROUP,
   MODEL_OVERRIDE_GROUP_TASK,
   inheritedOverrideGroup,
+  isOptionalModelOverrideGroup,
   resolveDefaultModel,
   resolveDefaultOverrideModels,
 } from "./model-defaults-ledger";
@@ -113,10 +114,7 @@ export type AIProvider = (typeof AI_PROVIDERS)[number];
  * gaining a runtime (its row in `AI_PROVIDER_RUNTIME`) or by leaving
  * `AI_PROVIDERS`.
  */
-export const AI_PROVIDERS_WITHOUT_RUNTIME = [
-  "openai_compatible",
-  "huggingface",
-] as const;
+export const AI_PROVIDERS_WITHOUT_RUNTIME = ["huggingface"] as const;
 
 export type AIProviderWithoutRuntime =
   (typeof AI_PROVIDERS_WITHOUT_RUNTIME)[number];
@@ -138,7 +136,7 @@ export const AI_PROVIDER_RUNTIME = {
   anthropic: "catalog",
   bedrock: "catalog",
   mistral: "catalog",
-  openai_compatible: "without-runtime",
+  openai_compatible: "deployment",
   huggingface: "without-runtime",
 } as const satisfies {
   [TProvider in AIProvider]: TProvider extends AIProviderWithoutRuntime
@@ -188,6 +186,7 @@ export type TanStackDeploymentAIProvider = {
 /** Providers whose model ids are the organization's validated deployments. */
 export const TANSTACK_DEPLOYMENT_AI_PROVIDERS = [
   "azure_foundry",
+  "openai_compatible",
 ] as const satisfies readonly TanStackDeploymentAIProvider[];
 
 type MissingTanStackDeploymentAIProvider = Exclude<
@@ -205,6 +204,21 @@ true satisfies MissingTanStackDeploymentAIProvider extends never ? true : never;
 export const AZURE_FOUNDRY_DEPLOYMENT_NAME_PATTERN =
   "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$";
 export const AZURE_FOUNDRY_MAX_DEPLOYMENTS = 16;
+
+/**
+ * OpenAI-compatible server limits the settings form and the API both
+ * enforce: a model id as such servers name models (`qwen3:32b`,
+ * `meta-llama/Llama-3.1-8B-Instruct`, `hf.co/org/model:Q4_K_M`), how many
+ * models one organization registers, and the context window an admin may
+ * declare for one.
+ */
+export const OPENAI_COMPATIBLE_MODEL_ID_PATTERN =
+  "^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,255}$";
+export const OPENAI_COMPATIBLE_MAX_MODELS = 16;
+export const OPENAI_COMPATIBLE_CONTEXT_WINDOW_TOKENS = {
+  min: 2048,
+  max: 10_000_000,
+} as const;
 
 export const isTanStackDeploymentAIProvider = (
   provider: string,

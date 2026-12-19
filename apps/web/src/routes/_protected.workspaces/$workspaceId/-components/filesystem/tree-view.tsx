@@ -15,7 +15,6 @@ import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { panic } from "better-result";
-import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import { Temporal } from "@stll/time";
@@ -27,6 +26,7 @@ import {
 } from "@stll/ui/breadcrumb";
 import { Button } from "@stll/ui/button";
 import {
+  useDebouncedCallback,
   useExternalSyncEffect,
   useLatestCallback,
   useMountEffect,

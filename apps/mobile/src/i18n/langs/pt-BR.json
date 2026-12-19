@@ -745,10 +745,6 @@
     "micDenied": "O stella não tem permissão para usar o microfone. Permita nos Ajustes.",
     "micFailed": "Não foi possível ligar o microfone. Tente novamente.",
     "micOff": "O microfone está desligado. Toque no microfone do teclado para ditar.",
-    "modeDictationBar": "Barra de ditado",
-    "modeFull": "Teclado completo",
-    "modeHint": "Escolha o teclado completo com ditado acima ou uma barra de ditado compacta.",
-    "modeTitle": "Modo do teclado",
     "openKeyboardSettings": "Abrir configurações do teclado",
     "openSettings": "Abrir Ajustes",
     "recordingHere": "Gravando para o teclado stella. Volte ao app em que você estava digitando, pelo link de voltar no canto superior esquerdo ou deslizando pela borda inferior, e pare o ditado pelo teclado.",
@@ -945,6 +941,9 @@
   },
   "more": {
     "timers": "Cronômetros"
+  },
+  "network": {
+    "offline": "Sem conexão · alterações serão sincronizadas ao reconectar"
   },
   "palette": {
     "noResults": "Nada corresponde a “{query}”",
@@ -1186,6 +1185,7 @@
     "loadMoreFailed": "Não foi possível carregar mais tarefas.",
     "loadOneFailed": "Não foi possível carregar esta tarefa.",
     "markDone": "Marcar como concluída",
+    "markedDone": "Tarefa concluída",
     "matterTitle": "Caso",
     "mattersFailed": "Não foi possível carregar seus casos.",
     "membersFailed": "Não foi possível carregar os membros do caso.",
@@ -1205,6 +1205,7 @@
     "priorityTitle": "Prioridade",
     "readOnly": "Esta tarefa vem de um calendário conectado e não pode ser alterada aqui.",
     "reopen": "Reabrir",
+    "reopened": "Tarefa reaberta",
     "retry": "Tentar novamente",
     "saveFailed": "Não foi possível salvar a alteração. Tente novamente.",
     "show": {
@@ -1241,6 +1242,10 @@
     "startTimer": "Iniciar um cronômetro",
     "title": "Cronômetros",
     "unavailable": "O controle de horas não está ativado na sua organização."
+  },
+  "updates": {
+    "ready": "Uma atualização está pronta",
+    "restart": "Reiniciar"
   },
   "writes": {
     "consentNeeded": "Para fazer alterações pelo app, a stella precisa da sua permissão. Entre novamente para concedê-la.",

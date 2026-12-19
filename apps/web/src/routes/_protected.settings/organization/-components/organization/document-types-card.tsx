@@ -308,7 +308,7 @@ type DocumentTypeRowProps = {
   onRequestDelete: () => void;
 };
 
-const DocumentTypeRow = ({
+export const DocumentTypeRow = ({
   type,
   canMoveUp,
   canMoveDown,
@@ -322,10 +322,10 @@ const DocumentTypeRow = ({
   const [rowRef, setRowRef] = useState<HTMLLIElement | null>(null);
   const [gripRef, setGripRef] = useState<HTMLButtonElement | null>(null);
   const [isDropTarget, setIsDropTarget] = useState(false);
-  // The rename draft starts over when the label changes upstream (a refetch
-  // after this or another client renames the type); `type.label` is stable
-  // while the user types, so this never clobbers an in-progress edit.
-  const [draft, setDraft] = useKeyedState(type.label, type.label);
+  // The write can finish before the list refreshes. Only the acknowledged
+  // value follows that refresh. A draft belongs to this row until saved or discarded.
+  const [savedLabel, setSavedLabel] = useKeyedState(type.label, type.label);
+  const [draft, setDraft] = useState<string | null>(null);
   const handleReorder = useLatestCallback(onReorder);
 
   useExternalSyncEffect(() => {
@@ -395,16 +395,19 @@ const DocumentTypeRow = ({
       title: t("errors.actionFailed"),
       description: t("errors.actionFailed"),
     },
-    onError: () => setDraft(type.label),
+    onSuccess: (saved) => {
+      setSavedLabel(saved.label);
+      setDraft((current) => (current?.trim() === saved.label ? null : current));
+    },
   });
 
   const commitRename = () => {
-    const label = draft.trim();
-    if (label.length === 0) {
-      setDraft(type.label);
+    if (draft === null || renameMutation.isPending) {
       return;
     }
-    if (label === type.label) {
+    const label = draft.trim();
+    if (label.length === 0 || label === savedLabel) {
+      setDraft(null);
       return;
     }
     renameMutation.mutate(label);
@@ -454,12 +457,24 @@ const DocumentTypeRow = ({
         onBlur={commitRename}
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={(event) => {
+          if (
+            event.key === "Escape" &&
+            draft !== null &&
+            !renameMutation.isPending
+          ) {
+            event.stopPropagation();
+            setDraft(null);
+          }
           if (event.key === "Enter") {
             event.preventDefault();
             event.currentTarget.blur();
           }
         }}
-        value={draft}
+        aria-invalid={
+          renameMutation.isError && draft?.trim() === renameMutation.variables
+        }
+        readOnly={renameMutation.isPending}
+        value={draft ?? savedLabel}
       />
       <EntityActionsButton />
     </EntityActions>

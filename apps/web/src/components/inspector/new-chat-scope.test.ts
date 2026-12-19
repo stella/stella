@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import path from "node:path";
 import { createStore } from "zustand";
-import { immer } from "zustand/middleware/immer";
 
 import { sourceFileIndex } from "@stll/scripts/src/source-file-index";
 import {
@@ -28,8 +27,8 @@ const NEW_THREAD = toChatThreadId("thread-new");
 
 /** A chat about matter B is open; the user has since navigated to matter A. */
 const storeWithChatInMatterB = () => {
-  const store = createStore<InspectorTabsStore>()(
-    immer((set, get) => createInspectorTabsSlice(set, get)),
+  const store = createStore<InspectorTabsStore>()((set, get) =>
+    createInspectorTabsSlice(set, get),
   );
   store.getState().openChat({
     id: THREAD_IN_B,

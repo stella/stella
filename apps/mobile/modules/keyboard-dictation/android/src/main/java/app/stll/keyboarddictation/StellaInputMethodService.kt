@@ -236,38 +236,6 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
     val actionBg = if (isDark) Color.parseColor("#3F3F46") else Color.parseColor("#E4E4E7")
     val fg = if (isDark) Color.parseColor("#FAFAFA") else Color.parseColor("#18181B")
 
-    if (KeyboardDictationSession.getMode(this) == "dictation-bar") {
-      val utilityRow = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        layoutParams = LinearLayout.LayoutParams(
-          LinearLayout.LayoutParams.MATCH_PARENT,
-          dp(42),
-        )
-      }
-      utilityRow.addView(
-        makeSpacebarButton(keyBg, fg),
-        LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 4f).apply {
-          marginEnd = dp(6)
-        },
-      )
-      utilityRow.addView(
-        makeDeleteButton(actionBg, fg),
-        LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.5f).apply {
-          marginEnd = dp(6)
-        },
-      )
-      utilityRow.addView(
-        makeKeyButton("↵", actionBg, fg) {
-          performHaptic(HapticKind.ACTION)
-          clearUndoState()
-          sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
-        },
-        LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.5f),
-      )
-      container.addView(utilityRow)
-      return
-    }
-
     val layout = KeyboardDictationSession.getLayout(this)
     val row1 = if (layout == "qwertz") {
       listOf("q", "w", "e", "r", "t", "z", "u", "i", "o", "p")

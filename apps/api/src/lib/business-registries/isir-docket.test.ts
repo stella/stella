@@ -12,7 +12,6 @@ import { isirDocketPageHtml } from "./__fixtures__/isir-docket-page";
 import {
   createIsirDocketReader,
   DOCKET_CACHE_MS,
-  DOCKET_READS_AT_ONCE,
   ISIR_FILINGS_PAGE_SIZE,
   isirDocketPageUrl,
   type IsirDocketReader,
@@ -23,6 +22,7 @@ import {
   IsirLookupBudgetError,
 } from "./isir-lookup-budget";
 import { createIsirLookup } from "./isir-proceeding";
+import { ISIR_READS_AT_ONCE } from "./isir-read";
 
 const SOURCE_URL =
   "https://isir.justice.cz/isir/ueu/evidence_upadcu_detail.do?id=00000000000000000000000000000001";
@@ -131,16 +131,16 @@ describe("createIsirDocketReader", () => {
         sourceUrl: `${SOURCE_URL.slice(0, -1)}${String(index)}`,
       });
     const reads = await Promise.all(
-      Array.from({ length: DOCKET_READS_AT_ONCE + 1 }, async (_, index) =>
+      Array.from({ length: ISIR_READS_AT_ONCE + 1 }, async (_, index) =>
         proceeding(index),
       ),
     );
     expect(reads.map((read) => read.isOk())).toEqual([
-      ...Array.from({ length: DOCKET_READS_AT_ONCE }, () => true),
+      ...Array.from({ length: ISIR_READS_AT_ONCE }, () => true),
       false,
     ]);
-    expect(requests).toHaveLength(DOCKET_READS_AT_ONCE);
-    expect((await proceeding(DOCKET_READS_AT_ONCE)).isOk()).toBe(true);
+    expect(requests).toHaveLength(ISIR_READS_AT_ONCE);
+    expect((await proceeding(ISIR_READS_AT_ONCE)).isOk()).toBe(true);
   });
 
   test("who stops waiting is answered, and the read serves the next one", async () => {
@@ -268,7 +268,21 @@ describe("listIsirDocket", () => {
       error: {
         code: "validation_error",
         hint: "Repeat the lookup without a cursor.",
+        input: "cursor",
+        reason: "foreign_cursor",
       },
+    });
+  });
+
+  test("a cursor that does not decode is refused as malformed", async () => {
+    const { readDocket } = register(THREE_FILINGS);
+    const refused = await listIsirDocket(
+      { ...REQUEST, cursor: "not-a-cursor" },
+      readDocket,
+    );
+    expect(refused).toMatchObject({
+      status: "error",
+      error: { input: "cursor", reason: "malformed_cursor" },
     });
   });
 });
@@ -294,6 +308,8 @@ describe("createIsirLookup", () => {
         return await Promise.resolve(Result.ok(STATE));
       },
       listDocket: async (options) => await listIsirDocket(options, readDocket),
+      readDocument: async () =>
+        await Promise.resolve(panic("No document was asked for")),
       now: () => 0,
     });
     const run = async (fileNumber: string, cursor?: string) =>
@@ -348,19 +364,24 @@ describe("createIsirLookup", () => {
       name: "a file number without a court",
       fileNumber: "38 INS 1234/2024",
       cursor: undefined,
+      input: "courtCode",
     },
     {
       name: "a cursor of another tool",
       fileNumber: "KSPH 38 INS 1234/2024",
       cursor: encodePaginationCursor(["a", "b"]),
+      input: "cursor",
     },
-  ])("$name is refused before any request", async ({ fileNumber, cursor }) => {
-    const { requests, readDocket } = register(THREE_FILINGS);
-    const { asked, run } = lookupOver(readDocket);
-    expect(await run(fileNumber, cursor)).toMatchObject({
-      status: "error",
-      error: { code: "validation_error" },
-    });
-    expect([asked, requests]).toEqual([[], []]);
-  });
+  ])(
+    "$name is refused before any request",
+    async ({ fileNumber, cursor, input }) => {
+      const { requests, readDocket } = register(THREE_FILINGS);
+      const { asked, run } = lookupOver(readDocket);
+      expect(await run(fileNumber, cursor)).toMatchObject({
+        status: "error",
+        error: { code: "validation_error", input },
+      });
+      expect([asked, requests]).toEqual([[], []]);
+    },
+  );
 });

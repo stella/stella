@@ -1645,6 +1645,8 @@
       "offerStart": "Sakārtot",
       "offerTitle": "Sakārtot transkripciju ar AI",
       "partFailed": "Šo daļu neizdevās sakārtot, tāpēc tā parādīta, kā transkribēta.",
+      "rememberFailed": "Labojumu neizdevās saglabāt.",
+      "rememberFix": "Vai atcerēties “{from}” → “{to}” turpmākajām diktēšanām?",
       "running": "Kārto…",
       "saveMarkdown": "Formatēts teksts (.md)",
       "saveText": "Vienkāršs teksts (.txt)",

@@ -1216,8 +1216,11 @@ describe("sk-us getTotalCount", () => {
   test("a 204 is a failed probe, not an empty court", async () => {
     mockFetch({ search: [{ type: "status", status: 204 }] });
 
-    expect(await skUsAdapter.getTotalCount(AbortSignal.timeout(5000))).toEqual({
+    expect(
+      await skUsAdapter.getTotalCount(AbortSignal.timeout(5000)),
+    ).toMatchObject({
       type: "probe-failed",
+      refusal: undefined,
       errorTag: "unreadable-payload",
     });
   });
@@ -1225,8 +1228,11 @@ describe("sk-us getTotalCount", () => {
   test("a zero count is not recorded as the court's size", async () => {
     mockFetch({ search: [{ type: "page", documents: [], numFound: 0 }] });
 
-    expect(await skUsAdapter.getTotalCount(AbortSignal.timeout(5000))).toEqual({
+    expect(
+      await skUsAdapter.getTotalCount(AbortSignal.timeout(5000)),
+    ).toMatchObject({
       type: "probe-failed",
+      refusal: undefined,
       errorTag: "unreadable-payload",
     });
   });

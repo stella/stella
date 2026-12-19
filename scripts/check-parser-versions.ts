@@ -1,5 +1,12 @@
 import path from "node:path";
 
+import {
+  fetchMissingObjects,
+  gitIn,
+  type GitResult,
+  listCommitBlobs,
+  readBlobs,
+} from "../packages/scripts/src/git-objects";
 import { canonicalBaseRef } from "./canonical-base";
 import {
   DERIVED_OUTPUT_STREAM,
@@ -2129,102 +2136,22 @@ const unchangedClaimLedger = () => {
   };
 };
 
-type GitResult =
-  { type: "ok"; output: Uint8Array } | { type: "failed"; detail: string };
-
-const gitIn =
-  (repository: string) =>
-  (args: string[], input?: string): GitResult => {
-    const result = Bun.spawnSync(["git", ...args], {
-      cwd: repository,
-      stdin: input === undefined ? "ignore" : new TextEncoder().encode(input),
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    return result.exitCode === 0
-      ? { type: "ok", output: result.stdout }
-      : { type: "failed", detail: result.stderr.toString().trim() };
-  };
-
 export const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..");
 const git = gitIn(REPOSITORY_ROOT);
-
-/**
- * CI checks out a blobless clone (`filter: blob:none`), which holds only the
- * blobs its checkout wrote; `cat-file --batch` would fetch every other one in
- * a round trip of its own, so a large diff spent minutes on base versions.
- * One fetch of every missing blob replaces those round trips.
- */
-const fetchMissingObjects = (
-  objects: readonly string[],
-  runGit: typeof git,
-): GitResult => {
-  const check = runGit(
-    ["--no-lazy-fetch", "cat-file", "--batch-check=%(objectname)"],
-    `${objects.join("\n")}\n`,
-  );
-  if (check.type === "failed") {
-    return check;
-  }
-  const missing = new TextDecoder()
-    .decode(check.output)
-    .split("\n")
-    .flatMap((line) => {
-      const [object, state] = line.split(" ");
-      return state === "missing" && object !== undefined ? [object] : [];
-    });
-  if (missing.length === 0) {
-    return check;
-  }
-  const promisors = runGit([
-    "config",
-    "--get-regexp",
-    String.raw`^remote\..+\.promisor$`,
-  ]);
-  const remote =
-    promisors.type === "ok"
-      ? /^remote\.(.+)\.promisor true$/mu
-          .exec(new TextDecoder().decode(promisors.output))
-          ?.at(1)
-      : undefined;
-  if (remote === undefined) {
-    return {
-      type: "failed",
-      detail: `${String(missing.length)} source objects are missing and no promisor remote can supply them`,
-    };
-  }
-  // Match Git's lazy fetch: object IDs may be blobs, so commit negotiation
-  // must not interpret them as revision tips.
-  return runGit(
-    [
-      "-c",
-      "fetch.negotiationAlgorithm=noop",
-      "fetch",
-      "--no-tags",
-      "--no-write-fetch-head",
-      "--recurse-submodules=no",
-      "--filter=blob:none",
-      "--stdin",
-      remote,
-    ],
-    `${missing.join("\n")}\n`,
-  );
-};
 
 /** Fetches every blob of a commit in one round trip, so it can be checked out. */
 export const prefetchCommit = (
   ref: string,
   runGit: typeof git = git,
 ): GitResult => {
-  const listing = runGit(["ls-tree", "-r", "-z", ref]);
+  const listing = listCommitBlobs(ref, runGit);
   if (listing.type === "failed") {
     return listing;
   }
-  const blobs = new TextDecoder()
-    .decode(listing.output)
-    .split("\0")
-    .flatMap((row) => /^\d+ blob ([a-f0-9]+)\t/u.exec(row)?.slice(1, 2) ?? []);
-  return fetchMissingObjects(blobs, runGit);
+  return fetchMissingObjects(
+    listing.blobs.map(({ object }) => object),
+    runGit,
+  );
 };
 
 type ReadGitTreeResult =
@@ -2240,12 +2167,7 @@ export const readGitTree = (
   { repository = REPOSITORY_ROOT }: ReadGitTreeOptions = {},
 ): ReadGitTreeResult => {
   const runGit = gitIn(repository);
-  const listing = runGit([
-    "ls-tree",
-    "-r",
-    "-z",
-    ref,
-    "--",
+  const listing = listCommitBlobs(ref, runGit, [
     "apps/api/src",
     "packages",
     PATCH_DIRECTORY,
@@ -2256,13 +2178,7 @@ export const readGitTree = (
   }
   const files = new Map<string, string>();
   const sources: { file: string; object: string }[] = [];
-  for (const row of new TextDecoder().decode(listing.output).split("\0")) {
-    const match = /^\d+ blob ([a-f0-9]+)\t(.+)$/u.exec(row);
-    const object = match?.at(1);
-    const file = match?.at(2);
-    if (object === undefined || file === undefined) {
-      continue;
-    }
+  for (const { file, object } of listing.blobs) {
     // Other imports (JSON, wasm, etc.) still enter the dependency graph by
     // object identity; code, package manifests and dependency patches (read
     // to tell declaration-only patches apart) need decoding.
@@ -2279,44 +2195,13 @@ export const readGitTree = (
       sources.push({ file, object });
     }
   }
-  if (sources.length === 0) {
-    return { type: "ok", files };
-  }
-  const wanted = sources.map(({ object }) => object);
-  const fetched = fetchMissingObjects(wanted, runGit);
-  if (fetched.type === "failed") {
-    return fetched;
-  }
-  const objects = runGit(["cat-file", "--batch"], `${wanted.join("\n")}\n`);
-  if (objects.type === "failed") {
-    return objects;
+  const read = readBlobs(sources, runGit);
+  if (read.type === "failed") {
+    return read;
   }
   const decoder = new TextDecoder();
-  let offset = 0;
-  for (const { file, object } of sources) {
-    const headerEnd = objects.output.indexOf(10, offset);
-    if (headerEnd === -1) {
-      return { type: "failed", detail: "Truncated git object batch" };
-    }
-    const header = decoder.decode(objects.output.subarray(offset, headerEnd));
-    const size = Number(header.split(" ").at(2));
-    if (
-      !header.startsWith(`${object} blob `) ||
-      !Number.isSafeInteger(size) ||
-      size < 0
-    ) {
-      return {
-        type: "failed",
-        detail: `Invalid git object header for ${file}`,
-      };
-    }
-    const start = headerEnd + 1;
-    const end = start + size;
-    if (end >= objects.output.length || objects.output.at(end) !== 10) {
-      return { type: "failed", detail: `Truncated git object for ${file}` };
-    }
-    files.set(file, decoder.decode(objects.output.subarray(start, end)));
-    offset = end + 1;
+  for (const [file, bytes] of read.contents) {
+    files.set(file, decoder.decode(bytes));
   }
   return { type: "ok", files };
 };

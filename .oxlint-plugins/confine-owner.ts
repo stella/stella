@@ -140,6 +140,8 @@ type LiteralPatternEntry = {
   owner: string;
   paths: readonly string[];
   pattern: RegExp;
+  within: readonly string[];
+  rollout: string | null;
 };
 
 type TableColumnReadEntry = {
@@ -234,6 +236,9 @@ const importEnforcementOptions = (enforcement: object) => {
   };
 };
 
+/** The cache key of a rule configured without an options object. */
+const NO_OPTIONS = {};
+
 const configuredEntries = (context: {
   options?: readonly unknown[];
 }): ConfiguredEntries => {
@@ -309,7 +314,10 @@ const configuredEntries = (context: {
       if (typeof pattern !== "string") {
         continue;
       }
+      const { within, rollout } = importEnforcementOptions(enforcement);
       literalPatternEntries.push({
+        within,
+        rollout,
         id,
         owner,
         paths,
@@ -1377,6 +1385,12 @@ const createTableDeleteReporter =
       }
     }
     for (const entry of patternsSpanningTemplate(node, activePatterns())) {
+      if (
+        entry.rollout !== null &&
+        !enforcesBinding(context, node, entry.rollout)
+      ) {
+        continue;
+      }
       context.report({
         node,
         messageId: "unownedUse",
@@ -1460,9 +1474,10 @@ export default eslintCompatPlugin({
         ],
       },
       createOnce(context) {
-        // Options are fixed for the rule instance; only the filename gate is
-        // per-file, so the table is parsed once rather than per linted file.
-        let configured: ConfiguredEntries | null = null;
+        // One rule instance serves every configuration scope, and scopes give
+        // it different entries (the Git path list alone on test files), so the
+        // parsed table is kept per options object rather than once.
+        const configuredByOptions = new WeakMap<object, ConfiguredEntries>();
         let activeImports: readonly ImportEntry[] = [];
         let activeGlobalMembers: readonly GlobalMemberEntry[] = [];
         let importerPath = "";
@@ -1495,7 +1510,11 @@ export default eslintCompatPlugin({
             return;
           }
           for (const entry of activeLiteralPatterns) {
-            if (entry.pattern.test(text)) {
+            if (
+              entry.pattern.test(text) &&
+              (entry.rollout === null ||
+                enforcesBinding(context, node, entry.rollout))
+            ) {
               context.report({
                 node,
                 messageId: "unownedUse",
@@ -1514,7 +1533,14 @@ export default eslintCompatPlugin({
           before() {
             const filename = filenameForContext(context);
             importerPath = repoRelativeFilename(context);
-            configured ??= configuredEntries(context);
+            const options = context.options.at(0);
+            const key =
+              typeof options === "object" && options !== null
+                ? options
+                : NO_OPTIONS;
+            const configured =
+              configuredByOptions.get(key) ?? configuredEntries(context);
+            configuredByOptions.set(key, configured);
             const {
               importEntries,
               globalMemberEntries,
@@ -1537,7 +1563,12 @@ export default eslintCompatPlugin({
                   entry.within.some((prefix) => coversFile(prefix, filename))),
             );
             activeGlobalMembers = globalMemberEntries.filter(applies);
-            activeLiteralPatterns = literalPatternEntries.filter(applies);
+            activeLiteralPatterns = literalPatternEntries.filter(
+              (entry) =>
+                applies(entry) &&
+                (entry.within.length === 0 ||
+                  entry.within.some((prefix) => coversFile(prefix, filename))),
+            );
             activeTableColumnReads = tableColumnReadEntries.filter(applies);
             activeTableColumnWrites = tableColumnWriteEntries.filter(applies);
             activeTableDeletes = tableDeleteEntries.filter(applies);

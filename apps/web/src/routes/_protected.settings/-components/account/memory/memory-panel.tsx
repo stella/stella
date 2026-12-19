@@ -6,7 +6,6 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useRouteContext } from "@tanstack/react-router";
-import { useDebounce } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import { MEMORY_SEARCH_MAX_CHARS } from "@stll/api-contract/memory-search";
@@ -14,6 +13,7 @@ import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import { useDebouncedValue } from "@stll/ui/effects";
 import { Field, FieldLabel } from "@stll/ui/field";
 import { MatterOptionLabel } from "@stll/ui/matter-option-label";
 import { ItemRow, RowsEmpty, RowsPanel, RowsSection } from "@stll/ui/rows";
@@ -284,7 +284,7 @@ const MemoryList = ({
   const commonT = useTranslations("common");
   const [view, setView] = useState<MemoryView>(INITIAL_MEMORY_STATUSES.list);
   const [searchText, setSearchText] = useState("");
-  const [debouncedSearchText] = useDebounce(
+  const debouncedSearchText = useDebouncedValue(
     searchText.trim(),
     MEMORY_SEARCH_DEBOUNCE_MS,
   );

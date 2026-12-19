@@ -1394,6 +1394,8 @@ export const invoiceLines = p.pgTable(
     releasedAt: timestamptz("released_at"),
     // The original invoice line a credit-note line credits in full.
     creditedLineId: safeUuid<"invoiceLine">("credited_line_id"),
+    // An amount credit reserves value on this line without releasing its work.
+    amountCreditedLineId: safeUuid<"invoiceLine">("amount_credited_line_id"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     updatedAt: timestamptz("updated_at").notNull().defaultNow(),
   },
@@ -1413,6 +1415,21 @@ export const invoiceLines = p.pgTable(
       .uniqueIndex("invoice_lines_credited_line_uidx")
       .on(table.creditedLineId)
       .where(sql`${table.creditedLineId} IS NOT NULL`),
+    p
+      .foreignKey({
+        columns: [table.amountCreditedLineId],
+        foreignColumns: [table.id],
+        name: "invoice_lines_amount_credited_line_fk",
+      })
+      .onDelete("no action"),
+    p
+      .index("invoice_lines_amount_credited_line_idx")
+      .on(table.amountCreditedLineId)
+      .where(sql`${table.amountCreditedLineId} IS NOT NULL`),
+    p.check(
+      "invoice_lines_amount_credit_source_check",
+      sql`${table.amountCreditedLineId} IS NULL OR ${table.source} = 'manual'`,
+    ),
     invoiceLineOwnerReadPolicy(),
     p.check(
       "invoice_lines_recorded_snapshot_check",
