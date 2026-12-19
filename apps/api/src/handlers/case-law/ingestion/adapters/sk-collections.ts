@@ -1,3 +1,4 @@
+// parser-output-unchanged: [sk-courts] The registered sk-courts adapter disables collection enrichment. The separate collection cache moves to version 6.
 // parser-output-unchanged: Checked collection responses retain the same robots rules and valid document bytes.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: pure helper and publisher-gate hook imports moved to @stll/case-law-ingestion-core; parser output unchanged.

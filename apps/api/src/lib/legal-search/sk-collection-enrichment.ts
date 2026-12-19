@@ -1,3 +1,4 @@
+// parser-output-unchanged: [sk-courts] This version invalidates only the separate collection cache. The sk-courts decision parser does not read it.
 // parser-output-unchanged: the used bindings and local stream version retain their owners.
 export {
   SK_COLLECTION_SERIES,

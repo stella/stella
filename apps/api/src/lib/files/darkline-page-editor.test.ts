@@ -45,7 +45,7 @@ test("model labels appear in all four corners on rotated pages", async () => {
   const rendered = (await openDarklineDocument(labeled.content)).unwrap();
   try {
     for (const [index, page] of pdf.getPages().entries()) {
-      expect(page.rotation).toBe(index * 90);
+      expect<number>(page.rotation).toBe(index * 90);
       const label = `F1-000${index + 1}`;
       const text = rendered.text(index).unwrap();
       // Check the reading order used by the workflow, including vertical
