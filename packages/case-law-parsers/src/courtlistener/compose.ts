@@ -41,11 +41,11 @@ import { stripDangerousChars } from "@stll/legal-ast/text-sanitize";
 import { normalizeWordHyphens } from "@stll/legal-ast/word-hyphens";
 import { normalizeUnicode } from "@stll/text-normalize";
 
+import { withoutCaptions } from "./caption-paragraphs";
 import { createColumnWork } from "./column-work";
 import {
+  composeFrontMatter,
   type CourtListenerFrontMatter,
-  placeFrontMatter,
-  readFrontMatter,
 } from "./front-matter";
 import {
   hasUnprovenBoundaries,
@@ -447,15 +447,6 @@ export const composeCourtListenerText = (
   ) {
     return hold("over-limit");
   }
-  const read = readFrontMatter({ budget, source: frontMatter });
-  if (read.status === "held") {
-    return hold(read.reason);
-  }
-  const otherColumns = otherColumnsOf({
-    frontMatter: read.fields.map(({ visible }) => visible).join("\n\n"),
-    selected,
-    work: createColumnWork(),
-  });
   const choices = choicesFor(selected);
   const rendering = (id: string) =>
     choices.get(id) ?? panic("Missing source outcome");
@@ -464,48 +455,55 @@ export const composeCourtListenerText = (
   );
   const blocks: Block[] = [];
   const sections: DecisionSection[] = [];
-  const front = placeFrontMatter(
-    read.fields,
-    shown.flatMap(({ selection }) =>
+  const front = composeFrontMatter({
+    budget,
+    source: frontMatter,
+    existing: shown.flatMap(({ selection }) =>
       selection.text.units.flatMap((unit) => [...unit.blocks]),
     ),
+  });
+  if (front.status === "held") {
+    return hold(front.reason);
+  }
+  // Only headmatter equality removes a paragraph; repeated body language is
+  // never deduplicated. Scope construction follows removal, so no stale IDs remain.
+  const captionText = new Set(
+    front.blocks
+      .filter((block) => block.id.startsWith("cl-headmatter-"))
+      .map((block) => block.plainText),
   );
+  const composed = [
+    ...shown,
+    ...selected.filter((x) => rendering(x.opinion.row.id).outcome !== "shown"),
+  ].map(({ opinion, selection }) => {
+    const choice = rendering(opinion.row.id);
+    const captions =
+      choice.outcome === "other-edition" ? new Set<string>() : captionText;
+    return {
+      opinion,
+      selection,
+      choice,
+      captions,
+      ...withoutCaptions(selection.text.units, captions),
+    };
+  });
+  const otherColumns = otherColumnsOf({
+    frontMatter: front.blocks,
+    opinions: composed.map(({ captions, opinion, selection, units }) => ({
+      opinion,
+      format: selection.format,
+      units,
+      captions,
+    })),
+    work: createColumnWork(),
+  });
   blocks.push(...front.blocks);
   appendSections(sections, front.blocks, "header");
   const citationScopes: CitationOpinionScope[] = [];
   const principal: TextUnit[] = [];
   const furtherEditions: NonNullable<DocumentAst["furtherEditions"]> = [];
   const reports = new Map<string, OpinionTextReport>();
-  const append = ({ opinion, selection }: (typeof selected)[number]) => {
-    const choice = rendering(opinion.row.id);
-    // Only headmatter equality removes a paragraph; repeated body language is
-    // never deduplicated. Scope construction follows removal, so no stale IDs remain.
-    const captionText = new Set(
-      front.blocks
-        .filter((block) => block.id.startsWith("cl-headmatter-"))
-        .map((block) => block.plainText),
-    );
-    let duplicateCaptionParagraphs = 0;
-    const units = selection.text.units.flatMap((unit) => {
-      const kept = unit.blocks.filter(
-        (block) =>
-          choice.outcome === "other-edition" ||
-          block.type !== "paragraph" ||
-          block.note !== undefined ||
-          !captionText.has(block.plainText),
-      );
-      const [first] = kept;
-      if (
-        first === undefined &&
-        unit.kind === "opinion" &&
-        unit.blocks.length > 0
-      ) {
-        // Without a block the opinion and its boundary would be gone.
-        return [unit];
-      }
-      duplicateCaptionParagraphs += unit.blocks.length - kept.length;
-      return first === undefined ? [] : [{ ...unit, blocks: kept }];
-    });
+  for (const { choice, opinion, removed, selection, units } of composed) {
     const scoped = scopeRow(opinion, units);
     // A damaged note span leaves principal-body membership as unproven too.
     if (selection.text.counts.noteSpanDefects > 0) {
@@ -530,19 +528,16 @@ export const composeCourtListenerText = (
         blocks: units.flatMap((unit) => unit.blocks),
       });
     }
-    return report(opinion, selection, scoped, {
-      duplicateCaptionParagraphs,
-      otherColumns:
-        otherColumns.get(opinion.row.id) ??
-        panic("An opinion's other columns were not read"),
-      rendering: choice,
-    });
-  };
-  for (const item of [
-    ...shown,
-    ...selected.filter((x) => rendering(x.opinion.row.id).outcome !== "shown"),
-  ]) {
-    reports.set(item.opinion.row.id, append(item));
+    reports.set(
+      opinion.row.id,
+      report(opinion, selection, scoped, {
+        duplicateCaptionParagraphs: removed,
+        otherColumns:
+          otherColumns.get(opinion.row.id) ??
+          panic("An opinion's other columns were not read"),
+        rendering: choice,
+      }),
+    );
   }
   const opinionsInOrder = selected.map(
     (x) => reports.get(x.opinion.row.id) ?? panic("Missing row report"),

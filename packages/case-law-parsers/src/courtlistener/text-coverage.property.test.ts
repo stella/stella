@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
@@ -7,13 +8,20 @@ import {
   COLUMN_WORK_LIMIT,
   type ColumnWork,
   createColumnWork,
+  spendWork,
 } from "./column-work";
 import {
   comparableText,
   compareColumnText,
   MISSING_TEXT_KIND,
+  surplusText,
   TEXT_COMPARISON,
 } from "./text-coverage";
+
+/** Reads a text on work of its own, so a test counts the comparison alone. */
+const readText = (text: string) =>
+  comparableText(text, createColumnWork()) ??
+  panic("The text is too long to read");
 
 const compareWithin = (
   work: ColumnWork,
@@ -22,13 +30,19 @@ const compareWithin = (
   ...elsewhere: string[]
 ) =>
   compareColumnText({
-    holder: comparableText(holder),
-    text: comparableText(text),
-    elsewhere: elsewhere.map(comparableText),
+    holder: readText(holder),
+    text: readText(text),
+    elsewhere: elsewhere.map(readText),
     work,
   });
 const compare = (holder: string, text: string, ...elsewhere: string[]) =>
   compareWithin(createColumnWork(), holder, text, ...elsewhere);
+
+/** Letters alone, so a word is one token: 0 is "qaaa", 1 is "qaab". */
+const uniqueWord = (index: number): string =>
+  `q${Array.from({ length: 3 }, (_, place) =>
+    String.fromCodePoint(97 + (Math.floor(index / 26 ** (2 - place)) % 26)),
+  ).join("")}`;
 
 const NOTICE =
   "The carrier gave notice of the shortage to the consignee on the third day after landing.";
@@ -127,25 +141,54 @@ describe("what one text holds that another lacks", () => {
     ).toBe(TEXT_COMPARISON.DIFFERS);
   });
 
-  test("two unrelated long texts are not aligned", () => {
-    const unrelated = (word: string) =>
-      Array.from(
-        { length: 900 },
-        (_, at) => `${word}${"x".repeat(at % 7)}`,
+  test("another text altogether is one run, missing in full", () => {
+    const unrelated = Array.from({ length: 900 }, () => "notice").join(" ");
+    expect(compare(`${COUNT} ${COUNT}`, unrelated)).toEqual({
+      status: TEXT_COMPARISON.DIFFERS,
+      missing: {
+        kind: MISSING_TEXT_KIND.WORDS,
+        characters: 5400,
+        longestRun: 5400,
+      },
+    });
+  });
+
+  test("more scattered edits than the allowance are not aligned", () => {
+    // Every sixth word differs: two edits, five words two lists share.
+    const scattered = (edits: number, other: string) =>
+      Array.from({ length: edits * 3 }, (_, at) =>
+        at % 6 === 5 ? other : uniqueWord(at),
       ).join(" ");
-    expect(compare(unrelated("left"), unrelated("right"))).toEqual({
+    expect(
+      compare(scattered(1000, "left"), scattered(1000, "right")),
+    ).toMatchObject({
+      status: TEXT_COMPARISON.DIFFERS,
+      missing: { characters: 2500, longestRun: 5 },
+    });
+    expect(compare(scattered(1004, "left"), scattered(1004, "right"))).toEqual({
       status: TEXT_COMPARISON.UNALIGNED,
     });
   });
 
-  test("a long passage only one text prints does not hide the words beside it", () => {
-    const headnote = Array.from(
-      { length: 3000 },
-      (_, at) => `note${"x".repeat(at % 9)}`,
+  test("words scattered through a passage only the holder prints are no match", () => {
+    const headnote = Array.from({ length: 60 }, (_, at) =>
+      at % 20 === 10 ? ["fraud", "was", "found"][(at - 10) / 20] : "notice",
     ).join(" ");
-    expect(
-      compare(`${headnote} it did find fraud`, "it did not find fraud"),
-    ).toEqual({
+    expect(compare(headnote, "fraud was found")).toEqual({
+      status: TEXT_COMPARISON.DIFFERS,
+      missing: {
+        kind: MISSING_TEXT_KIND.WORDS,
+        characters: 13,
+        longestRun: 13,
+      },
+    });
+  });
+
+  test("a text is held where it is a word subsequence, whatever the other words say", () => {
+    expect(compare("it did not find fraud", "it did find fraud").status).toBe(
+      TEXT_COMPARISON.HELD,
+    );
+    expect(compare("it did find fraud", "it did not find fraud")).toEqual({
       status: TEXT_COMPARISON.DIFFERS,
       missing: {
         kind: MISSING_TEXT_KIND.WORDS,
@@ -155,10 +198,61 @@ describe("what one text holds that another lacks", () => {
     });
   });
 
-  test("work already spent leaves a comparison unaligned", () => {
-    expect(
-      compareWithin({ spent: COLUMN_WORK_LIMIT }, NOTICE, COUNT).status,
-    ).toBe(TEXT_COMPARISON.UNALIGNED);
+  test.each([1000, 9000, 100_000])(
+    "a passage of %d words only one text prints is one edit",
+    (length) => {
+      const headnote = Array.from(
+        { length },
+        (_, at) => `note${"x".repeat(at % 9)}`,
+      ).join(" ");
+      const doubled = "it did not it did find fraud";
+      const text = "it did not find fraud";
+      expect(compare(`${headnote} ${doubled}`, text)).toEqual(
+        compare(doubled, text),
+      );
+      expect(compare(doubled, `${headnote} ${text}`)).toMatchObject({
+        status: TEXT_COMPARISON.DIFFERS,
+        missing: { characters: headnote.replaceAll(" ", "").length },
+      });
+    },
+  );
+
+  test("a letter outside the basic plane is one character", () => {
+    expect(compare("it is so", "it is so \u{20000}\u{20001}")).toEqual({
+      status: TEXT_COMPARISON.DIFFERS,
+      missing: {
+        kind: MISSING_TEXT_KIND.WORDS,
+        characters: 2,
+        longestRun: 2,
+      },
+    });
+  });
+
+  test("a charge that does not fit ends the work for every later one", () => {
+    const work = createColumnWork(10);
+    expect(spendWork(work, 9)).toBe(true);
+    expect(spendWork(work, 2)).toBe(false);
+    expect(spendWork(work, 1)).toBe(false);
+    expect(spendWork(work, 0)).toBe(false);
+  });
+
+  test("17 units read eight words beside nine and leave no partial answer", () => {
+    const words = "one two three four five six seven eight";
+    const work = createColumnWork(17);
+    expect(compareWithin(work, words, `${words} not`)).toEqual({
+      status: TEXT_COMPARISON.UNALIGNED,
+    });
+    expect(work).toEqual({ left: 0, status: "spent" });
+  });
+
+  test("a stretch too long to align in what is left ends the work", () => {
+    const work = createColumnWork();
+    const unrelated = (word: string) =>
+      Array.from({ length: 4000 }, () => word).join(" ");
+    expect(compareWithin(work, unrelated("held"), unrelated("notice"))).toEqual(
+      { status: TEXT_COMPARISON.UNALIGNED },
+    );
+    expect(work.status).toBe("spent");
   });
 
   test("one word repeated through three texts stays within the limit", () => {
@@ -172,8 +266,8 @@ describe("what one text holds that another lacks", () => {
       repeated(20_000),
     );
     expect(comparison.status).toBe(TEXT_COMPARISON.UNALIGNED);
-    // The last passage compared may run past the limit, never further.
-    expect(work.spent).toBeLessThan(COLUMN_WORK_LIMIT + 50_000);
+    expect(work.status).toBe("spent");
+    expect(work.left).toBeGreaterThanOrEqual(0);
   });
 });
 
@@ -212,6 +306,138 @@ test(
           expect(compare(shorter, text).status).toBe(TEXT_COMPARISON.DIFFERS);
         },
       ),
+      { numRuns: 300 },
+    );
+  },
+  propertyTestTimeout(20_000),
+);
+
+test(
+  "a comparison within its work answers in full and one unit less not at all",
+  () => {
+    assertProperty(
+      "a comparison within its work answers in full and one unit less not at all",
+      fc.property(tokens, tokens, tokens, (held, printed, other) => {
+        const texts = [held, printed, other].map((words) => words.join(" "));
+        const [holder = "", text = "", elsewhere = ""] = texts;
+        const full = createColumnWork();
+        const answer = compareWithin(full, holder, text, elsewhere);
+        const cost = COLUMN_WORK_LIMIT - full.left;
+        expect(
+          compareWithin(createColumnWork(cost - 1), holder, text, elsewhere),
+        ).toEqual({ status: TEXT_COMPARISON.UNALIGNED });
+        expect(
+          compareWithin(createColumnWork(cost), holder, text, elsewhere),
+        ).toEqual(answer);
+      }),
+      { numRuns: 300 },
+    );
+  },
+  propertyTestTimeout(20_000),
+);
+
+/** A run both texts print, and the word one of them prints after it. */
+const printedRun = fc.record({
+  length: fc.integer({ min: 12, max: 30 }),
+  extra: fc.constantFrom("none", "holder", "text"),
+});
+
+test(
+  "a block only one text prints leaves every other difference as it was",
+  () => {
+    assertProperty(
+      "a block only one text prints leaves every other difference as it was",
+      fc.property(
+        fc.array(printedRun, { minLength: 1, maxLength: 6 }),
+        fc.nat(),
+        fc.integer({ min: 1, max: 5000 }),
+        fc.constantFrom("holder", "text"),
+        (runs, draw, length, side) => {
+          const block = Array.from({ length }, () => "syllabus");
+          const blockRun = draw % runs.length;
+          let index = 0;
+          const print = (printed: "holder" | "text", withBlock: boolean) => {
+            index = 0;
+            return runs
+              .flatMap((run, nth) => {
+                const words = Array.from({ length: run.length }, () =>
+                  uniqueWord(index++),
+                );
+                const middle = Math.floor(run.length / 2);
+                return [
+                  ...words.slice(0, middle),
+                  ...(withBlock && nth === blockRun ? block : []),
+                  ...words.slice(middle),
+                  ...(run.extra === printed ? ["added"] : []),
+                ];
+              })
+              .join(" ");
+          };
+          const added = runs.filter(({ extra }) => extra === "text").length;
+          const missing =
+            added * "added".length +
+            (side === "text" ? length * "syllabus".length : 0);
+          const read = compare(
+            print("holder", side === "holder"),
+            print("text", side === "text"),
+          );
+          expect(read).toMatchObject(
+            missing === 0
+              ? { status: TEXT_COMPARISON.HELD }
+              : {
+                  status: TEXT_COMPARISON.DIFFERS,
+                  missing: { characters: missing },
+                },
+          );
+        },
+      ),
+      { numRuns: 200 },
+    );
+  },
+  propertyTestTimeout(20_000),
+);
+
+test(
+  "counting words alone never finds more missing than an alignment does",
+  () => {
+    assertProperty(
+      "counting words alone never finds more missing than an alignment does",
+      fc.property(tokens, tokens, tokens, (held, printed, other) => {
+        const [holder, text, elsewhere] = [held, printed, other].map((words) =>
+          readText(words.join(" ")),
+        );
+        if (
+          holder === undefined ||
+          text === undefined ||
+          elsewhere === undefined
+        ) {
+          return panic("A drawn text is missing");
+        }
+        const options = { holder, text, elsewhere: [elsewhere] };
+        const surplus = surplusText({ ...options, work: createColumnWork() });
+        const full = compareColumnText({
+          ...options,
+          work: createColumnWork(),
+        });
+        const missing =
+          full.status === TEXT_COMPARISON.DIFFERS ? full.missing : null;
+        switch (surplus?.type) {
+          case "order-only":
+            break;
+          case "surplus":
+            expect(surplus.characters).toBeGreaterThan(0);
+            expect(surplus.characters).toBeLessThanOrEqual(
+              missing?.characters ?? 0,
+            );
+            break;
+          case undefined:
+            return panic("The count needs no more than the work");
+          default:
+            surplus satisfies never;
+            return panic("Unhandled surplus");
+        }
+        return undefined;
+      }),
       { numRuns: 300 },
     );
   },

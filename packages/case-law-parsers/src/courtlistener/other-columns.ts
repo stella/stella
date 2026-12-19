@@ -3,22 +3,29 @@
  *
  * Precedence picks the column an opinion shows, the most structured usable
  * one, which proves nothing about its words. Every later column is compared
- * with the whole decision, and one that holds more is reported by kind and
- * size. It is never shown instead: the stored source record keeps every
+ * with the decision as composed, after repeated captions and apparatus are
+ * left out, and one that holds more is reported by kind and size.
+ *
+ * It is never shown instead. A column holds more where the first is a word
+ * subsequence of it, so "did not find" holds more than "did find", and no
+ * count tells which the court wrote. The stored source record keeps every
  * column, so that text is read there.
  */
 
 import { panic } from "better-result";
 
-import { type ColumnWork, spendWork, workLeft } from "./column-work";
-import type { ParsedOpinionText, TextCandidateUnusable } from "./outcome";
+import type { Block } from "@stll/legal-ast/document-ast";
+
+import { withoutCaptions } from "./caption-paragraphs";
+import { type ColumnWork, spendWork } from "./column-work";
+import type { TextCandidateUnusable, TextUnit } from "./outcome";
 import { printedStructure } from "./printed-structure";
 import {
+  columnUsability,
   type CourtListenerTextFormat,
   type CourtListenerTextOpinion,
   lowerColumnFormats,
-  type OpinionTextSelection,
-  readLowerColumn,
+  parseLowerColumn,
 } from "./select";
 import {
   type ComparableText,
@@ -27,8 +34,12 @@ import {
   isSameText,
   joinTexts,
   type MissingText,
+  type SurplusText,
+  surplusText,
   TEXT_COMPARISON,
+  textSize,
 } from "./text-coverage";
+import { COURTLISTENER_TEXT_USABILITY } from "./usability";
 
 export const OTHER_COLUMN_STATUS = {
   /** Holds text the decision lacks, or prints a passage more often. */
@@ -48,6 +59,11 @@ export const OTHER_COLUMN_STRUCTURE = {
 
 type UnreadReason = TextCandidateUnusable | "requires-assets" | "over-limit";
 
+export const UNALIGNED_REASON = {
+  TOO_DIFFERENT: "too-different",
+  WORK_LIMIT: "work-limit",
+} as const;
+
 /**
  * Another text column of an opinion, reported where it adds something to
  * know. A column whose words the decision holds is left out.
@@ -58,84 +74,117 @@ export type OtherTextColumn = { readonly format: CourtListenerTextFormat } & (
       readonly missing: MissingText;
       readonly structure: (typeof OTHER_COLUMN_STRUCTURE)[keyof typeof OTHER_COLUMN_STRUCTURE];
     }
-  | { readonly status: typeof OTHER_COLUMN_STATUS.UNALIGNED }
+  | {
+      readonly status: typeof OTHER_COLUMN_STATUS.UNALIGNED;
+      readonly reason: typeof UNALIGNED_REASON.TOO_DIFFERENT;
+      /** Letters and digits of the column and of the shown opinion. */
+      readonly characters: number;
+      readonly shownCharacters: number;
+      /** The least the column holds beyond the decision. */
+      readonly atLeast: SurplusText;
+    }
+  | {
+      readonly status: typeof OTHER_COLUMN_STATUS.UNALIGNED;
+      readonly reason: typeof UNALIGNED_REASON.WORK_LIMIT;
+      /** The stored columns' lengths, markup included: nothing more is read. */
+      readonly sourceLength: number;
+      readonly shownSourceLength: number;
+    }
   | {
       readonly status: typeof OTHER_COLUMN_STATUS.UNREAD;
       readonly reason: UnreadReason;
     }
 );
 
-type ShownOpinion = {
+/** An opinion as the decision prints it. */
+type ComposedOpinion = {
   readonly opinion: CourtListenerTextOpinion;
-  readonly selection: Extract<OpinionTextSelection, { status: "parsed" }>;
-};
-
-const wordsOf = ({ units }: ParsedOpinionText): ComparableText =>
-  comparableText(
-    units
-      .flatMap(({ blocks }) => blocks.map(({ plainText }) => plainText))
-      .join("\n\n"),
-  );
-
-const isSameStructure = (
-  left: ParsedOpinionText,
-  right: ParsedOpinionText,
-): boolean => {
-  const printed = printedStructure(right);
-  const shown = printedStructure(left);
-  return (
-    shown.length === printed.length &&
-    shown.every((mark, at) => mark === printed[at])
-  );
-};
-
-type ReadOtherColumnOptions = ShownOpinion & {
   readonly format: CourtListenerTextFormat;
+  readonly units: readonly TextUnit[];
+  /** The front matter's paragraphs the opinion does not print again. */
+  readonly captions: ReadonlySet<string>;
+};
+
+/** A column the work ended before or at. */
+const pastTheWork = (
+  { format: shownFormat, opinion: { row } }: ComposedOpinion,
+  format: CourtListenerTextFormat,
+): OtherTextColumn => ({
+  format,
+  status: OTHER_COLUMN_STATUS.UNALIGNED,
+  reason: UNALIGNED_REASON.WORK_LIMIT,
+  sourceLength: row[format].length,
+  shownSourceLength: row[shownFormat].length,
+});
+
+const blocksOf = (units: readonly TextUnit[]): readonly Block[] =>
+  units.flatMap(({ blocks }) => blocks);
+
+const wordsOf = (
+  blocks: readonly Block[],
+  work: ColumnWork,
+): ComparableText | null =>
+  comparableText(blocks.map(({ plainText }) => plainText).join("\n\n"), work);
+
+type ComparedTexts = {
   readonly words: ComparableText;
-  /** The front matter and the shown text, as the decision prints them. */
+  /** The front matter and the opinion, as the decision prints them. */
   readonly holder: ComparableText;
   /** The words of the decision's other opinions. */
   readonly siblings: readonly ComparableText[];
+};
+
+type ReadOtherColumnOptions = {
+  readonly shown: ComposedOpinion;
+  readonly format: CourtListenerTextFormat;
+  readonly texts: ComparedTexts;
   readonly work: ColumnWork;
 };
 
-/** One later column, or null where the decision holds all it prints. */
+/**
+ * One later column, or null where the decision holds all it prints. A charge
+ * that does not fit ends it as `unaligned`, whatever was found before. Only a
+ * column that adds words is asked whether it holds an opinion at all.
+ */
 const readOtherColumn = ({
   format,
-  holder,
-  opinion,
-  selection,
-  siblings,
-  words,
+  shown,
+  texts: { holder, siblings, words },
   work,
 }: ReadOtherColumnOptions): OtherTextColumn | null => {
-  if (workLeft(work) === 0) {
-    return { format, status: OTHER_COLUMN_STATUS.UNALIGNED };
+  const unaligned = pastTheWork(shown, format);
+  const { domNodes, parsed } = parseLowerColumn(
+    shown.opinion,
+    format,
+    work.left,
+  );
+  if (!spendWork(work, domNodes)) {
+    return unaligned;
   }
-  const { budget, reading } = readLowerColumn(opinion, format);
-  spendWork(work, budget.domNodes);
-  switch (reading.status) {
-    case "accepted":
+  switch (parsed.status) {
+    case "parsed":
       break;
     case "unusable":
       return {
         format,
         status: OTHER_COLUMN_STATUS.UNREAD,
-        reason: reading.reason,
+        reason: parsed.reason,
       };
     case "requires-assets":
     case "over-limit":
       return {
         format,
         status: OTHER_COLUMN_STATUS.UNREAD,
-        reason: reading.status,
+        reason: parsed.status,
       };
     default:
-      reading satisfies never;
-      return panic("Unhandled column reading");
+      parsed satisfies never;
+      return panic("Unhandled column outcome");
   }
-  const text = wordsOf(reading.text);
-  spendWork(work, text.tokens.length);
+  const text = wordsOf(blocksOf(parsed.text.units), work);
+  if (text === null || !spendWork(work, text.tokens.length)) {
+    return unaligned;
+  }
   if (isSameText(text, words)) {
     return null;
   }
@@ -145,30 +194,75 @@ const readOtherColumn = ({
     text,
     work,
   });
+  if (comparison.status === TEXT_COMPARISON.HELD) {
+    return null;
+  }
+  if (work.status === "spent") {
+    return unaligned;
+  }
+  const usability = columnUsability(parsed.text.units);
+  if (usability !== COURTLISTENER_TEXT_USABILITY.USABLE) {
+    return { format, status: OTHER_COLUMN_STATUS.UNREAD, reason: usability };
+  }
   switch (comparison.status) {
-    case TEXT_COMPARISON.HELD:
-      return null;
-    case TEXT_COMPARISON.DIFFERS:
+    case TEXT_COMPARISON.DIFFERS: {
+      const composed = withoutCaptions(parsed.text.units, shown.captions);
+      const first = printedStructure(shown.units, work);
+      const other =
+        first === null ? null : printedStructure(composed.units, work);
+      if (first === null || other === null) {
+        return unaligned;
+      }
       return {
         format,
         status: OTHER_COLUMN_STATUS.DIFFERS,
         missing: comparison.missing,
-        structure: isSameStructure(selection.text, reading.text)
-          ? OTHER_COLUMN_STRUCTURE.SAME
-          : OTHER_COLUMN_STRUCTURE.OTHER,
+        structure:
+          first.length === other.length &&
+          first.every((mark, at) => mark === other[at])
+            ? OTHER_COLUMN_STRUCTURE.SAME
+            : OTHER_COLUMN_STRUCTURE.OTHER,
       };
-    case TEXT_COMPARISON.UNALIGNED:
-      return { format, status: OTHER_COLUMN_STATUS.UNALIGNED };
+    }
+    case TEXT_COMPARISON.UNALIGNED: {
+      const atLeast = surplusText({ elsewhere: siblings, holder, text, work });
+      return atLeast === null
+        ? unaligned
+        : {
+            format,
+            status: OTHER_COLUMN_STATUS.UNALIGNED,
+            reason: UNALIGNED_REASON.TOO_DIFFERENT,
+            characters: textSize(text),
+            shownCharacters: textSize(words),
+            atLeast,
+          };
+    }
     default:
       comparison satisfies never;
       return panic("Unhandled text comparison");
   }
 };
 
+/** Each of `blocks` read as one text, or null if the work ends first. */
+const readTexts = (
+  texts: readonly (readonly Block[])[],
+  work: ColumnWork,
+): ComparableText[] | null => {
+  const read: ComparableText[] = [];
+  for (const blocks of texts) {
+    const words = wordsOf(blocks, work);
+    if (words === null) {
+      return null;
+    }
+    read.push(words);
+  }
+  return read;
+};
+
 type OtherColumnsOptions = {
-  readonly selected: readonly ShownOpinion[];
-  /** The cluster's own text above the opinions. */
-  readonly frontMatter: string;
+  readonly opinions: readonly ComposedOpinion[];
+  /** The decision's own blocks above the opinions. */
+  readonly frontMatter: readonly Block[];
   /** What the comparisons of the whole cluster spend together. */
   readonly work: ColumnWork;
 };
@@ -176,30 +270,42 @@ type OtherColumnsOptions = {
 /** What the later columns of every opinion hold, by opinion row. */
 export const otherColumnsOf = ({
   frontMatter,
-  selected,
+  opinions,
   work,
 }: OtherColumnsOptions): ReadonlyMap<string, readonly OtherTextColumn[]> => {
-  const front = comparableText(frontMatter);
-  const texts = selected.map(({ selection }) => wordsOf(selection.text));
-  spendWork(
-    work,
-    texts.reduce((sum, { tokens }) => sum + tokens.length, 0),
-  );
+  const rows = opinions.map((shown) => ({
+    shown,
+    formats: lowerColumnFormats(shown.opinion.row, shown.format),
+  }));
+  const [front, ...texts] = rows.some(({ formats }) => formats.length > 0)
+    ? (readTexts(
+        [frontMatter, ...opinions.map(({ units }) => blocksOf(units))],
+        work,
+      ) ?? [])
+    : [];
+  const comparedTexts = (index: number): ComparedTexts | null => {
+    const words = texts[index];
+    if (front === undefined || words === undefined) {
+      return null;
+    }
+    const holder = joinTexts({ first: front, second: words, work });
+    return holder === null
+      ? null
+      : { words, holder, siblings: texts.toSpliced(index, 1) };
+  };
   return new Map(
-    selected.map(({ opinion, selection }, index) => {
-      const words = texts[index] ?? panic("An opinion has no words");
-      const holder = joinTexts(front, words);
-      const siblings = texts.toSpliced(index, 1);
+    rows.map(({ formats, shown }, index) => {
+      const compared = formats.length === 0 ? null : comparedTexts(index);
       return [
-        opinion.row.id,
-        lowerColumnFormats(opinion.row, selection.format).flatMap((format) => {
+        shown.opinion.row.id,
+        formats.flatMap((format): OtherTextColumn[] => {
+          if (compared === null || work.status === "spent") {
+            return [pastTheWork(shown, format)];
+          }
           const column = readOtherColumn({
             format,
-            holder,
-            opinion,
-            selection,
-            siblings,
-            words,
+            shown,
+            texts: compared,
             work,
           });
           return column === null ? [] : [column];

@@ -26,6 +26,7 @@ import {
 } from "./harvard-xml";
 import { COURTLISTENER_HTML_PARSERS } from "./html";
 import {
+  COURTLISTENER_TEXT_LIMITS,
   type CourtListenerTextLimit,
   createTextBudget,
   type FormatParse,
@@ -43,6 +44,7 @@ import {
 import {
   classifyCourtListenerText,
   COURTLISTENER_TEXT_USABILITY,
+  type CourtListenerTextUsability,
 } from "./usability";
 import { courtListenerValidationPolicy } from "./validation-policy";
 
@@ -184,7 +186,31 @@ export type CourtListenerTextOpinion = {
   readonly type: OpinionType;
 };
 
-/** One column, parsed and checked on its own. */
+type ReadColumnOptions = CourtListenerTextOpinion & {
+  readonly budget: TextBudget;
+  readonly format: CourtListenerTextFormat;
+};
+
+/** One column, read by the parser of the structure it holds. */
+const parseColumn = ({ budget, format, row, type }: ReadColumnOptions) =>
+  parseCandidate(format, textStructureOf(format, row[format]), {
+    text: row[format],
+    prefix: `o${row.id}`,
+    rowType: type,
+    budget,
+  });
+
+/** Whether a parsed column holds an opinion, not a notice in its place. */
+export const columnUsability = (
+  units: ParsedOpinionText["units"],
+): CourtListenerTextUsability =>
+  classifyCourtListenerText(
+    units
+      .flatMap(({ blocks }) => blocks.map(({ plainText }) => plainText))
+      .join("\n\n"),
+  );
+
+/** One column, parsed and held to the checks of shown text. */
 type ColumnReading =
   | {
       readonly status: "accepted";
@@ -199,15 +225,8 @@ type ColumnReading =
     }
   | Exclude<FormatParse, { status: "parsed" | "unusable" }>;
 
-const readColumn = ({
-  budget,
-  format,
-  row,
-  type,
-}: CourtListenerTextOpinion & {
-  readonly budget: TextBudget;
-  readonly format: CourtListenerTextFormat;
-}): ColumnReading => {
+const readColumn = (options: ReadColumnOptions): ColumnReading => {
+  const { budget, format, row } = options;
   const source = row[format];
   if (source.trim() === "") {
     return {
@@ -216,18 +235,10 @@ const readColumn = ({
       reason: TEXT_CANDIDATE_UNUSABLE.BLANK,
     };
   }
-  const { parsed, structure } = parseCandidate(
-    format,
-    textStructureOf(format, source),
-    { text: source, prefix: `o${row.id}`, rowType: type, budget },
-  );
+  const { parsed, structure } = parseColumn(options);
   switch (parsed.status) {
     case "parsed": {
-      const usability = classifyCourtListenerText(
-        parsed.text.units
-          .flatMap(({ blocks }) => blocks.map(({ plainText }) => plainText))
-          .join("\n\n"),
-      );
+      const usability = columnUsability(parsed.text.units);
       if (usability !== COURTLISTENER_TEXT_USABILITY.USABLE) {
         return { status: "unusable", structure, reason: usability };
       }
@@ -273,15 +284,25 @@ export const lowerColumnFormats = (
   ).filter((format) => row[format].trim() !== "");
 
 /**
- * One lower column, read on a budget of its own: it is compared with the
+ * One lower column, parsed on a budget of its own: it is compared with the
  * selected text, so one that costs too much says nothing against the opinion.
+ * It is never shown, so it skips the checks of shown text; its parser still
+ * refuses a column whose text it does not keep. Parsing stops one node past
+ * `domNodes`.
  */
-export const readLowerColumn = (
+export const parseLowerColumn = (
   opinion: CourtListenerTextOpinion,
   format: CourtListenerTextFormat,
+  domNodes: number,
 ) => {
   const budget = createTextBudget();
-  return { budget, reading: readColumn({ ...opinion, budget, format }) };
+  const unavailable = Math.max(
+    0,
+    COURTLISTENER_TEXT_LIMITS.DOM_NODES - domNodes,
+  );
+  budget.domNodes = unavailable;
+  const { parsed } = parseColumn({ ...opinion, budget, format });
+  return { parsed, domNodes: budget.domNodes - unavailable };
 };
 
 /**
