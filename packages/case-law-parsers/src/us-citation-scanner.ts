@@ -1,4 +1,3 @@
-// parser-output-unchanged: [case-law-citations] Citation events keep the same token spans and trailing sentence boundaries.
 /**
  * The reporter references, short forms and authority barriers in one run of
  * text, in source order, with their pins.
@@ -28,6 +27,7 @@ import {
 } from "@stll/api-contract/us-reporter-citation";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { ReporterCitationIdentifier } from "@stll/legal-ast/decision-identifier";
+// parser-output-unchanged: imports the document AST from its package owner
 import { plainTextOf } from "@stll/legal-ast/document-ast";
 import type { Inline } from "@stll/legal-ast/document-ast";
 import {
@@ -643,9 +643,7 @@ export const scanRun = (
 
   const events: RunEvent[] = [];
   let gapStart = 0;
-  // parser-output-unchanged: the final iteration still scans the gap after the last token.
-  for (let index = 0; index <= tokens.length; index += 1) {
-    const token = tokens.at(index);
+  for (const [index, token] of [...tokens, null].entries()) {
     const gapEnd = token?.start ?? text.length;
     let treatiseFrom = gapStart;
     if (index > 0) {
@@ -679,7 +677,7 @@ export const scanRun = (
     for (const at of sentenceEnds(text, sentenceFrom, gapEnd)) {
       events.push({ kind: "sentence-end", at });
     }
-    if (token === undefined) {
+    if (token === null) {
       break;
     }
     events.push({ kind: "token", at: token.start, token });

@@ -1,4 +1,3 @@
-// parser-output-unchanged: read the same ordered chunks by index without allocating iterator pairs.
 // parser-output-unchanged: uses parseIntegerToken/parseDecimalToken from @stll/agent-input/numeric-token; parsed values unchanged.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
@@ -1285,11 +1284,7 @@ const classifyChunks = (chunks: readonly PChunk[]): Block[] => {
     chunks.map(({ plainText }) => plainText),
     new Set(),
   );
-  for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex += 1) {
-    const chunk = chunks[chunkIndex];
-    if (chunk === undefined) {
-      continue;
-    }
+  for (const [chunkIndex, chunk] of chunks.entries()) {
     const { centered, bold, letterSpacing: _letterSpacing } = chunk;
 
     const content = stripPageFurniture(chunk);

@@ -1,4 +1,4 @@
-// parser-output-unchanged: walk the same ordered court markers by index, preserving lookahead positions.
+// parser-output-unchanged: iterate candidate slice by index without changing classification output
 /**
  * The court's own paragraph numbers, read off the start of its paragraphs.
  *
@@ -373,11 +373,7 @@ const walk = (candidates: readonly Candidate[], startingAt: number): Walk => {
   const unassigned: Candidate[] = [];
   let expected = startingAt;
   let nestedNext: number | null = null;
-  for (let index = 0; index < candidates.length; index += 1) {
-    const candidate = candidates[index];
-    if (candidate === undefined) {
-      continue;
-    }
+  for (const [index, candidate] of candidates.entries()) {
     const { number } = candidate;
     if (accepted.length === 0 && number === 1) {
       accepted.push(candidate);
