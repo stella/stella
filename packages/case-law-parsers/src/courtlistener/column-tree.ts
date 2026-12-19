@@ -6,8 +6,8 @@
  * build far more than the markup prints tags, a fragment has helpers outside
  * its tree, and a text may be parsed once only to tell which parser reads it.
  * So each HTML node built on that work is counted before it is built. The XML
- * parser repairs nothing and cannot be stopped, so its text is bounded before
- * it is read.
+ * parser cannot be stopped, but it repairs nothing, so the nodes it may build
+ * are counted from the text before it reads any.
  */
 import { panic, Result } from "better-result";
 
@@ -30,13 +30,6 @@ const OVER_DEPTH = { status: "over-limit", limit: "DOM_DEPTH" } as const;
  * display limit, as a tree within that may have helpers and removed nodes.
  */
 const COMPARED_TREE_NODES = 2 * COURTLISTENER_TEXT_LIMITS.DOM_NODES;
-
-/**
- * The most `<` an XML element prints, one for each of its tags. A well-formed
- * text with more of them for each node still allowed holds more nodes than
- * that, or prints them in comments or CDATA, and is refused either way.
- */
-const XML_MARKS_PER_NODE = 2;
 
 /** The nodes one more tree may build on `work`. */
 const allowanceOf = (work: ColumnWork): number =>
@@ -82,53 +75,43 @@ export const loadHtml = ({
   return { status: "loaded", $ };
 };
 
-const hasMoreMarksThan = (xml: string, most: number): boolean => {
-  let marks = 0;
-  for (let at = xml.indexOf("<"); at !== -1; at = xml.indexOf("<", at + 1)) {
-    marks += 1;
-    if (marks > most) {
-      return true;
-    }
-  }
-  return false;
-};
+/**
+ * The places where the XML parser may start a node: at a `<` that begins no
+ * end tag, and at the text after a `>`, as all markup ends in one.
+ */
+const XML_NODE_START = /<(?!\/\p{L})|>(?=[^<])/gu;
 
-/** The nodes of `root`, or null once those found pass `most`. */
-const nodesWithin = (root: AnyNode, most: number): number | null => {
-  const found: AnyNode[] = [root];
-  for (const node of found) {
-    if (!("children" in node)) {
-      continue;
-    }
-    // Counted before they are held.
-    if (found.length + node.children.length > most) {
+/**
+ * No fewer nodes than the XML parser builds of `xml`, read from the text
+ * alone; null once they pass `most`. It is their number where the text is well
+ * formed and prints no `>` of its own, in an attribute or a comment say.
+ */
+export const xmlNodesWithin = (xml: string, most: number): number | null => {
+  // The root, and the text before any markup.
+  let nodes = xml === "" || xml.startsWith("<") ? 1 : 2;
+  for (const { index } of xml.matchAll(XML_NODE_START)) {
+    // A CDATA section is a node that holds another, its text.
+    nodes += xml.startsWith("<![", index) ? 2 : 1;
+    if (nodes > most) {
       return null;
     }
-    for (const child of node.children) {
-      found.push(child);
-    }
   }
-  return found.length > most ? null : found.length;
+  return nodes > most ? null : nodes;
 };
 
 export const loadXml = (
   { work }: TextBudget,
   xml: string,
 ): LoadedTree | typeof OVER_NODES => {
-  if (work === null) {
-    return { status: "loaded", $: load(xml, { xml: true }) };
+  if (work !== null) {
+    const maxNodes = allowanceOf(work);
+    const nodes = xmlNodesWithin(xml, maxNodes);
+    if (nodes === null) {
+      return refuseTree(work, maxNodes);
+    }
+    spendWork(work, nodes);
   }
-  const maxNodes = allowanceOf(work);
-  if (hasMoreMarksThan(xml, maxNodes * XML_MARKS_PER_NODE)) {
-    return refuseTree(work, maxNodes);
-  }
-  const $ = load(xml, { xml: true });
-  const nodes = nodesWithin(rootOf($), maxNodes);
-  if (nodes === null) {
-    return refuseTree(work, maxNodes);
-  }
-  spendWork(work, nodes);
-  return { status: "loaded", $ };
+  return { status: "loaded", $: load(xml, { xml: true }) };
 };
 
 export const rootOf = ($: CheerioAPI) =>

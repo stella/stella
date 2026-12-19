@@ -536,6 +536,14 @@ describe("a later column is charged for every node it builds", () => {
     ["the same in a preformatted body", { html: `<pre>${NESTED}${DIVS}` }],
     ["the same in plain text", { plain_text: DIVS + NESTED }],
     ["the same in XML", { html: `<opinion>${DIVS}${NESTED}</opinion>` }],
+    [
+      "texts between XML elements",
+      { html: `<opinion>${"<p/>x".repeat(900)}</opinion>` },
+    ],
+    [
+      "CDATA sections",
+      { html: `<opinion>${"<![CDATA[x]]>y".repeat(300)}</opinion>` },
+    ],
   ])("%s end 500 units of work", (_, columns) => {
     const read = readWithin(columns, 500);
     expect(read.work.status).toBe("spent");
