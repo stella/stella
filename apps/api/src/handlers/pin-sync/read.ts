@@ -9,12 +9,26 @@ import {
   safeHandlerResponseSchemas,
 } from "@/api/lib/api-handlers";
 import { userIdSchema } from "@/api/lib/custom-schema";
+import type {
+  UnbackedProjectionKeys,
+  UnprojectedColumns,
+} from "@/api/lib/projection-totality";
 
 const envelope = v.strictObject({
   userId: userIdSchema,
   organizationId: v.string(),
   ciphertext: v.string(),
 });
+
+type Row = typeof clipboardPinEnvelopes.$inferSelect;
+type Envelope = v.InferOutput<typeof envelope>;
+// The replacement timestamp is internal bookkeeping.
+true satisfies UnprojectedColumns<Row, Envelope, "updatedAt"> extends never
+  ? true
+  : never;
+true satisfies UnbackedProjectionKeys<Row, Envelope, "updatedAt"> extends never
+  ? true
+  : never;
 
 export default createSafeRootHandler(
   {

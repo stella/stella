@@ -605,7 +605,7 @@
       "nativeConfirm": "¿Enviar el texto sin formato de los grupos seleccionados a esta cuenta de stella?",
       "publish": "Enviar al teléfono",
       "remove": "Quitar elementos fijados sincronizados",
-      "removeDescription": "¿Eliminar de esta cuenta de stella todos los elementos fijados sincronizados? Los clips originales se conservarán en este ordenador.",
+      "removeDescription": "¿Eliminar tus elementos sincronizados de esta organización? Los clips locales permanecerán en este equipo.",
       "removeFailed": "No se pudieron quitar los elementos fijados sincronizados. Inténtalo de nuevo.",
       "removed": "Se han quitado los elementos fijados sincronizados.",
       "scope": "stella cifra y envía solo el texto sin formato de los grupos seleccionados. Los archivos, las imágenes y el texto con formato se quedan en este ordenador.",

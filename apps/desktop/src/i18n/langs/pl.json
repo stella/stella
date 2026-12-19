@@ -605,7 +605,7 @@
       "nativeConfirm": "Wysłać zwykły tekst z wybranych grup na to konto stella?",
       "publish": "Wyślij na telefon",
       "remove": "Usuń zsynchronizowane przypięte elementy",
-      "removeDescription": "Usunąć wszystkie zsynchronizowane przypięte elementy z tego konta stella? Oryginalne wycinki pozostaną na tym komputerze.",
+      "removeDescription": "Usunąć Twoje zsynchronizowane przypięcia w tej organizacji? Lokalne klipy pozostaną na komputerze.",
       "removeFailed": "Nie udało się usunąć zsynchronizowanych przypiętych elementów. Spróbuj ponownie.",
       "removed": "Usunięto zsynchronizowane przypięte elementy.",
       "scope": "Aplikacja stella szyfruje i wysyła tylko zwykły tekst z wybranych grup. Pliki, obrazy i tekst sformatowany pozostają na tym komputerze.",

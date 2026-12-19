@@ -565,7 +565,7 @@
   "clipboard.pinSync.nativeConfirm": "Send plain text from the selected groups to this stella account?",
   "clipboard.pinSync.publish": "Send to phone",
   "clipboard.pinSync.remove": "Remove synced pins",
-  "clipboard.pinSync.removeDescription": "Delete all synced pins from this stella account? This keeps the original clips on this computer.",
+  "clipboard.pinSync.removeDescription": "Delete your synced pins for this organization? Your local clips will stay on this computer.",
   "clipboard.pinSync.removeFailed": "Couldn’t remove synced pins. Try again.",
   "clipboard.pinSync.removed": "Synced pins removed.",
   "clipboard.pinSync.scope": "stella encrypts and sends only plain text from the groups you select. Files, images and rich text stay on this computer.",

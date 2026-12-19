@@ -605,7 +605,7 @@
       "nativeConfirm": "Siųsti pasirinktų grupių paprastąjį tekstą į šią stella paskyrą?",
       "publish": "Siųsti į telefoną",
       "remove": "Pašalinti sinchronizuotus prisegtus elementus",
-      "removeDescription": "Ištrinti visus sinchronizuotus prisegtus elementus iš šios stella paskyros? Pradinės iškarpos liks šiame kompiuteryje.",
+      "removeDescription": "Ištrinti jūsų sinchronizuotus prisegtus elementus šioje organizacijoje? Vietinės iškarpos liks kompiuteryje.",
       "removeFailed": "Nepavyko pašalinti sinchronizuotų prisegtų elementų. Bandykite dar kartą.",
       "removed": "Sinchronizuoti prisegti elementai pašalinti.",
       "scope": "Programa stella užšifruoja ir išsiunčia tik pasirinktų grupių paprastąjį tekstą. Failai, vaizdai ir formatuotas tekstas lieka šiame kompiuteryje.",

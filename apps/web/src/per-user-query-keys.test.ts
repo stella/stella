@@ -208,6 +208,7 @@ const PER_USER_READS: Record<string, PerUserRead> = {
   "data-exports/list.ts": { kind: "no-web-caller", calls: [] },
   // The phone and the desktop sync learned dictation fixes; the web does not dictate.
   "dictation/learned-fixes/list.ts": { kind: "no-web-caller", calls: [] },
+  "pin-sync/read.ts": { kind: "no-web-caller", calls: [] },
   "dictation/preferences/read.ts": { kind: "no-web-caller", calls: [] },
   "organizations/audit-export/get.ts": {
     kind: "keyed",

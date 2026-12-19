@@ -53,6 +53,7 @@ const PinsScreen = () => {
 };
 
 const PinSelection = ({ source }: { source: AccessTokenSource }) => {
+  const { end } = useSession();
   const t = useTranslations("pinSync");
   const [code, setCode] = useState("");
   const [groups, setGroups] = useState<PinGroups>();
@@ -89,6 +90,10 @@ const PinSelection = ({ source }: { source: AccessTokenSource }) => {
         fetch,
         decrypt: openPins,
       });
+      if (outcome.type === "signedOut") {
+        end(source);
+        return;
+      }
       if (!mounted() || AppState.currentState !== "active") {
         return;
       }

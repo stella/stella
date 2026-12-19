@@ -605,7 +605,7 @@
       "nativeConfirm": "Inviare il testo semplice dei gruppi selezionati a questo account stella?",
       "publish": "Invia al telefono",
       "remove": "Rimuovi elementi fissati sincronizzati",
-      "removeDescription": "Eliminare tutti gli elementi fissati sincronizzati da questo account stella? Gli elementi originali rimarranno su questo computer.",
+      "removeDescription": "Eliminare i tuoi elementi sincronizzati per questa organizzazione? I clip locali resteranno sul computer.",
       "removeFailed": "Impossibile rimuovere gli elementi fissati sincronizzati. Riprova.",
       "removed": "Elementi fissati sincronizzati rimossi.",
       "scope": "stella crittografa e invia solo il testo semplice dei gruppi selezionati. I file, le immagini e il testo formattato rimangono su questo computer.",

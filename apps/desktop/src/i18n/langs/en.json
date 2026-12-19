@@ -605,7 +605,7 @@
       "nativeConfirm": "Send plain text from the selected groups to this stella account?",
       "publish": "Send to phone",
       "remove": "Remove synced pins",
-      "removeDescription": "Delete all synced pins from this stella account? This keeps the original clips on this computer.",
+      "removeDescription": "Delete your synced pins for this organization? Your local clips will stay on this computer.",
       "removeFailed": "Couldn’t remove synced pins. Try again.",
       "removed": "Synced pins removed.",
       "scope": "stella encrypts and sends only plain text from the groups you select. Files, images and rich text stay on this computer.",

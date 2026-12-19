@@ -59,6 +59,9 @@ export const unlockPins = async ({
     source,
   });
   if (result.isErr()) {
+    if (result.error._tag === "SignedOutError") {
+      return { type: "signedOut" } as const;
+    }
     return { type: "failed" } as const;
   }
   const { envelope } = result.value;

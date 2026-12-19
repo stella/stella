@@ -47,6 +47,11 @@ export const createPinPublisher = (
   createSafeBoundedPublicHandler(
     {
       effect: "write",
+      aggregateMutation: {
+        type: "independent",
+        reason:
+          "Replaces or deletes one personal envelope under a membership row lock, with uniqueness enforced by its member key.",
+      },
       contract: "patch",
       accountAccess: ACCOUNT_ACCESS.sandbox,
       mcp: { type: "internal", reason: "auth_plumbing" },

@@ -605,7 +605,7 @@
       "nativeConfirm": "Kas saata valitud rühmade lihttekst sellele stella kontole?",
       "publish": "Saada telefoni",
       "remove": "Eemalda sünkroonitud kinnitused",
-      "removeDescription": "Kas kustutada sellelt stella kontolt kõik sünkroonitud kinnitused? Algsed lõiked jäävad sellesse arvutisse alles.",
+      "removeDescription": "Kas kustutada selle organisatsiooni sünkroonitud kinnitused? Kohalikud klipid jäävad arvutisse.",
       "removeFailed": "Sünkroonitud kinnitusi ei saanud eemaldada. Proovi uuesti.",
       "removed": "Sünkroonitud kinnitused eemaldati.",
       "scope": "stella krüptib ja saadab ainult valitud rühmade lihtteksti. Failid, pildid ja vormindatud tekst jäävad sellesse arvutisse.",

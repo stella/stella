@@ -605,7 +605,7 @@
       "nativeConfirm": "Reinen Text aus den ausgewählten Gruppen an dieses stella-Konto senden?",
       "publish": "An Smartphone senden",
       "remove": "Synchronisierte Pins entfernen",
-      "removeDescription": "Alle synchronisierten Pins aus diesem stella-Konto löschen? Die ursprünglichen Clips bleiben auf diesem Computer.",
+      "removeDescription": "Ihre synchronisierten Pins für diese Organisation löschen? Lokale Clips bleiben auf diesem Computer.",
       "removeFailed": "Die synchronisierten Pins konnten nicht entfernt werden. Versuchen Sie es erneut.",
       "removed": "Synchronisierte Pins entfernt.",
       "scope": "stella verschlüsselt und sendet nur reinen Text aus den ausgewählten Gruppen. Dateien, Bilder und formatierter Text bleiben auf diesem Computer.",

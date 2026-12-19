@@ -605,7 +605,7 @@
       "nativeConfirm": "Envoyer le texte brut des groupes sélectionnés à ce compte stella ?",
       "publish": "Envoyer au téléphone",
       "remove": "Supprimer les épingles synchronisées",
-      "removeDescription": "Supprimer toutes les épingles synchronisées de ce compte stella ? Les extraits d’origine resteront sur cet ordinateur.",
+      "removeDescription": "Supprimer vos épingles synchronisées pour cette organisation ? Les clips locaux resteront sur cet ordinateur.",
       "removeFailed": "Impossible de supprimer les épingles synchronisées. Réessayez.",
       "removed": "Épingles synchronisées supprimées.",
       "scope": "stella chiffre et envoie uniquement le texte brut des groupes sélectionnés. Les fichiers, les images et le texte mis en forme restent sur cet ordinateur.",

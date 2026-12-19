@@ -12,6 +12,7 @@ import {
   DIALOG_MOBILE_LAYOUT,
   DialogClose,
   DialogFooter,
+  DialogFormState,
   DialogHeader,
   DialogPanel,
   DialogPopup,
@@ -54,6 +55,7 @@ export const ClipboardPinDialog = ({
   onClose: () => void;
 }) => {
   const t = useTranslations("clipboard");
+  const dialog = useTranslations("dialog");
   const [phase, setPhase] = useState<Phase>({ status: "checking" });
   const [groupIds, setGroupIds] = useState(() =>
     action.type === "publishPins" ? [action.groupId] : [],
@@ -156,6 +158,15 @@ export const ClipboardPinDialog = ({
         mobileLayout={DIALOG_MOBILE_LAYOUT.centered}
         showCloseButton={false}
       >
+        {action.type === "publishPins" ? (
+          <DialogFormState
+            dirty={
+              phase.status === "ready" &&
+              (groupIds.length !== 1 || groupIds[0] !== action.groupId)
+            }
+            onDiscard={() => setGroupIds([action.groupId])}
+          />
+        ) : null}
         <DialogHeader className="p-5 pb-0">
           <DialogTitle>{label}</DialogTitle>
         </DialogHeader>
@@ -180,6 +191,12 @@ export const ClipboardPinDialog = ({
                 {" · "}
                 <BidiText as="span" direction="ltr">
                   {phase.linked.server}
+                </BidiText>
+              </p>
+              <p>
+                {dialog("organizationName")} ·{" "}
+                <BidiText as="span" direction="ltr">
+                  {phase.linked.identity.organizationId}
                 </BidiText>
               </p>
               {action.type === "removePins" ? (

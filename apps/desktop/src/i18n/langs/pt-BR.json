@@ -605,7 +605,7 @@
       "nativeConfirm": "Enviar o texto simples dos grupos selecionados para esta conta do stella?",
       "publish": "Enviar para o celular",
       "remove": "Remover itens fixados sincronizados",
-      "removeDescription": "Excluir todos os itens fixados sincronizados desta conta do stella? Os recortes originais serão mantidos neste computador.",
+      "removeDescription": "Excluir seus itens sincronizados desta organização? Os clipes locais permanecerão neste computador.",
       "removeFailed": "Não foi possível remover os itens fixados sincronizados. Tente de novo.",
       "removed": "Itens fixados sincronizados removidos.",
       "scope": "O stella criptografa e envia apenas o texto simples dos grupos selecionados. Arquivos, imagens e texto formatado permanecem neste computador.",

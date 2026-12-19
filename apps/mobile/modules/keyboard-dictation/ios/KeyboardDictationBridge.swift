@@ -354,6 +354,7 @@ extension KeyboardDictationStore {
     guard let data = try? JSONEncoder().encode(lease) else { return false }
     var item = pinQuery
     item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly
+    item[kSecAttrGeneric as String] = Data(lease.id.uuidString.utf8)
     item[kSecValueData as String] = data
     return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
   }
@@ -368,7 +369,9 @@ extension KeyboardDictationStore {
       let lease = try? JSONDecoder().decode(KeyboardPinLease.self, from: data)
     else { return nil }
     guard lease.valid(at: Date(), uptime: ProcessInfo.processInfo.systemUptime) else {
-      _ = clearPins()
+      var expired = pinQuery
+      expired[kSecAttrGeneric as String] = Data(lease.id.uuidString.utf8)
+      SecItemDelete(expired as CFDictionary)
       return nil
     }
     return lease

@@ -605,7 +605,7 @@
       "nativeConfirm": "Vai nosūtīt vienkāršo tekstu no atlasītajām grupām uz šo stella kontu?",
       "publish": "Nosūtīt uz tālruni",
       "remove": "Noņemt sinhronizētos piespraustos vienumus",
-      "removeDescription": "Vai dzēst visus sinhronizētos piespraustos vienumus no šī stella konta? Sākotnējie izgriezumi paliks šajā datorā.",
+      "removeDescription": "Vai dzēst jūsu sinhronizētos piespraustos vienumus šajā organizācijā? Vietējie klipi paliks datorā.",
       "removeFailed": "Neizdevās noņemt sinhronizētos piespraustos vienumus. Mēģiniet vēlreiz.",
       "removed": "Sinhronizētie piespraustie vienumi ir noņemti.",
       "scope": "Lietotne stella šifrē un nosūta tikai atlasīto grupu vienkāršo tekstu. Faili, attēli un formatētais teksts paliek šajā datorā.",

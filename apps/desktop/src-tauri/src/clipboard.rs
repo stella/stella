@@ -1715,15 +1715,17 @@ impl ClipboardManager {
           ..
         } = item
           && group == id
+          && !item.is_large_text()
           && !plain_text.trim().is_empty()
         {
           remaining = remaining.checked_sub(plain_text.len())?;
           pins.push(plain_text.as_str());
         }
       }
-      if !pins.is_empty() {
-        groups.push(Group { name, pins });
+      if pins.is_empty() {
+        return None;
       }
+      groups.push(Group { name, pins });
     }
     if groups.is_empty() {
       return None;
@@ -5002,6 +5004,9 @@ mod tests {
       picture.set_group_id(Some(id.into()), now);
       manager.items.push(picture);
     }
+    let mut long = text_item(now, &"x".repeat(MAX_ITEM_TEXT_BYTES + 1));
+    long.set_group_id(Some("first".into()), now);
+    manager.items.push(long);
     manager.items.push(text_item(now, "ungrouped"));
     for mask in 1..8 {
       let ids: Vec<_> = manager
@@ -5024,7 +5029,11 @@ mod tests {
           .is_none()
       );
     }
+    manager
+      .items
+      .retain(|item| item.plain_text() != Some("first"));
     for ids in [
+      vec!["first".into(), "second".into()],
       vec![],
       vec!["first".into(), "first".into()],
       vec!["unknown".into()],

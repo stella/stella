@@ -605,7 +605,7 @@
       "nativeConfirm": "Odeslat prostý text z vybraných skupin do tohoto účtu stella?",
       "publish": "Odeslat na telefon",
       "remove": "Odebrat synchronizované připnuté položky",
-      "removeDescription": "Smazat z tohoto účtu stella všechny synchronizované připnuté položky? Původní klipy na tomto počítači zůstanou.",
+      "removeDescription": "Smazat vaše synchronizované položky v této organizaci? Místní klipy zůstanou v počítači.",
       "removeFailed": "Synchronizované připnuté položky se nepodařilo odebrat. Zkuste to znovu.",
       "removed": "Synchronizované připnuté položky byly odebrány.",
       "scope": "Aplikace stella zašifruje a odešle jen prostý text z vybraných skupin. Soubory, obrázky a formátovaný text zůstanou na tomto počítači.",
