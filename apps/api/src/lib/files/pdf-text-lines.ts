@@ -25,7 +25,7 @@ export const readPdfTextLines = async (
   bytes: Uint8Array,
   timeoutMs: number,
   workerOptions: PdfTextWorkerOptions = {},
-) => {
+): Promise<Result<string[], SubprocessError>> => {
   if (hasNativePdfWorker()) {
     const pages = await readDarklinePages({
       stdin: new Blob([new Uint8Array(bytes)]),

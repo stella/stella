@@ -32,7 +32,7 @@ import {
   OCR_RENDER_MAX_SIDE,
 } from "@/api/lib/document-processing-contract";
 import { buildOcrPage } from "@/api/lib/document-processing-ocr-result";
-import { openPdfiumDocument } from "@/api/lib/files/pdfium";
+import { openDarklineDocument } from "@/api/lib/files/darkline-document";
 import { readPngPixels } from "@/api/lib/files/png-pixels";
 import {
   buildCtcDecodeTable,
@@ -288,9 +288,11 @@ try {
     process.exit(0);
   }
   const pdfBytes = new Uint8Array(await Bun.stdin.arrayBuffer());
-  const opened = await openPdfiumDocument(pdfBytes);
+  const opened = await openDarklineDocument(pdfBytes);
   const document = opened.isErr()
-    ? die(`pdfium ${opened.error.operation} failed (code ${opened.error.code})`)
+    ? die(
+        `darkline ${opened.error.operation} failed (code ${opened.error.code})`,
+      )
     : opened.value;
   const { pageCount } = document;
   if (pageCount < 1 || pageCount > OCR_MAX_PAGES) {
@@ -301,7 +303,7 @@ try {
     const size = document.pageSize(index);
     if (size.isErr()) {
       return die(
-        `pdfium ${size.error.operation} failed (code ${size.error.code})`,
+        `darkline ${size.error.operation} failed (code ${size.error.code})`,
       );
     }
     const { pointHeight, pointWidth } = size.value;
@@ -318,7 +320,7 @@ try {
     });
     if (render.isErr()) {
       return die(
-        `pdfium ${render.error.operation} failed (code ${render.error.code})`,
+        `darkline ${render.error.operation} failed (code ${render.error.code})`,
       );
     }
     const { rgba, width, height } = render.value;

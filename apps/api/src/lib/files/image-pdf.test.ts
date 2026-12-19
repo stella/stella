@@ -1,13 +1,13 @@
 import { PDF } from "@libpdf/core";
 import { describe, expect, test } from "bun:test";
 
+import { openDarklineDocument } from "@/api/lib/files/darkline-document";
 import { readImageHeader } from "@/api/lib/files/image-header";
 import {
   type ImagePage,
   imagePagesToPdf,
   imageToPdf,
 } from "@/api/lib/files/image-pdf";
-import { openPdfiumDocument } from "@/api/lib/files/pdfium";
 import { splitJpeg, splitPng } from "@/api/tests/helpers/image-fixtures";
 
 type Rendered = {
@@ -18,7 +18,7 @@ type Rendered = {
 
 /** Render the only page and sample colours at fractional positions (top-left origin). */
 const renderOnlyPage = async (pdfBytes: Uint8Array): Promise<Rendered> => {
-  const document = (await openPdfiumDocument(pdfBytes)).unwrap();
+  const document = (await openDarklineDocument(pdfBytes)).unwrap();
   expect(document.pageCount).toBe(1);
   const { pointWidth, pointHeight } = document.pageSize(0).unwrap();
   const render = document

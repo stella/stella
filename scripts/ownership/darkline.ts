@@ -1,0 +1,17 @@
+import type { OwnershipEntry } from "../ownership-types.ts";
+
+export default {
+  id: "darkline",
+  capability: "Opening Darkline WebAssembly documents",
+  owner: [
+    "apps/api/src/lib/files/darkline-document.ts",
+    "apps/mobile/src/components/document-viewer/pdf-pages.tsx",
+  ],
+  summary:
+    "The worker and mobile viewer initialize the engine once per runtime and release each document when its consumer finishes.",
+  enforcement: {
+    kind: "import",
+    specifiers: ["@stll/pdf-engine"],
+    allowed: [],
+  },
+} as const satisfies OwnershipEntry;

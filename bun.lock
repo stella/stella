@@ -67,7 +67,6 @@
         "@better-auth/oauth-provider": "catalog:",
         "@better-auth/scim": "catalog:",
         "@better-auth/sso": "catalog:",
-        "@embedpdf/pdfium": "2.15.1",
         "@firecrawl/anydoc": "0.2.5",
         "@gdp-ts/core": "0.1.0",
         "@google/genai": "^3.8.0",
@@ -132,6 +131,7 @@
         "@stll/money": "workspace:*",
         "@stll/normattiva": "workspace:*",
         "@stll/parameter-store": "workspace:*",
+        "@stll/pdf-engine": "workspace:*",
         "@stll/permissions": "workspace:*",
         "@stll/png-encode": "workspace:*",
         "@stll/portable-path": "workspace:*",
@@ -439,6 +439,7 @@
         "@stll/folio-react": "catalog:",
         "@stll/legal-ast": "workspace:*",
         "@stll/locales": "workspace:*",
+        "@stll/pdf-engine": "workspace:*",
         "@stll/permissions": "workspace:*",
         "@stll/text-normalize": "workspace:*",
         "@stll/transcript": "workspace:*",
@@ -467,7 +468,6 @@
         "expo-widgets": "58.0.32",
         "lucide-react-native": "catalog:",
         "lucide-static": "catalog:",
-        "pdfjs-dist": "^6.5.438",
         "prosemirror-commands": "catalog:",
         "prosemirror-dropcursor": "catalog:",
         "prosemirror-gapcursor": "catalog:",
@@ -1691,6 +1691,10 @@
         "bun-types": "catalog:",
       },
     },
+    "packages/pdf-engine": {
+      "name": "@stll/pdf-engine",
+      "version": "0.0.0",
+    },
     "packages/permissions": {
       "name": "@stll/permissions",
       "version": "0.0.0",
@@ -2841,7 +2845,6 @@
 
     "@eloqnt/icu-minify": ["@eloqnt/icu-minify@4.16.1", "", { "dependencies": { "@formatjs/icu-messageformat-parser": "^3.4.0" } }, "sha512-buRqfLzvEWAXT5FFiRqhXOICNzOSsbGk3Iz4yiy0Tb23aDbGjBbPe59/PArAlrC0avpQ4SBYIKyLyEMHwyw8bQ=="],
 
-    "@embedpdf/pdfium": ["@embedpdf/pdfium@2.15.1", "", {}, "sha512-qDH4gEkGSQT0iM+07Hpm3LyvoB7PEFbW3Qyk6+LPkEYLJYfHagkHM1OzYlDq2EDOhJRguykTkzdMOT3/w27x5Q=="],
 
     "@emmetio/abbreviation": ["@emmetio/abbreviation@2.3.3", "", { "dependencies": { "@emmetio/scanner": "^1.0.4" } }, "sha512-mgv58UrU3rh4YgbE/TzgLQwJ3pFsHHhCLqY20aJq+9comytTXUDNGG/SMtSeMJdkpxgXSXunBGLD8Boka3JyVA=="],
 
@@ -3941,6 +3944,7 @@
 
     "@stll/parameter-store": ["@stll/parameter-store@workspace:packages/parameter-store"],
 
+    "@stll/pdf-engine": ["@stll/pdf-engine@workspace:packages/pdf-engine"],
     "@stll/permissions": ["@stll/permissions@workspace:packages/permissions"],
 
     "@stll/playground": ["@stll/playground@workspace:apps/playground"],

@@ -1,6 +1,6 @@
 /**
  * Reads a file's structure from its bytes, inside the extraction worker:
- * PDF pages through PDFium, spreadsheet sheets and office headings through
+ * PDF pages through Darkline, spreadsheet sheets and office headings through
  * anydoc's document model. The worker reads a DOCX's Folio blocks itself
  * (`docxReading`), as the owner of Folio parses of scanned bytes. Untrusted
  * bytes are parsed only in the worker, never in the API process.
@@ -19,9 +19,9 @@ import {
 import type { DocumentStructureReading } from "@/api/lib/document-understanding/layers";
 import { isSpreadsheetMimeType } from "@/api/lib/document-understanding/structure-protocol";
 import {
-  openPdfiumDocument,
-  PDFIUM_PASSWORD_ERROR,
-} from "@/api/lib/files/pdfium";
+  DARKLINE_ENCRYPTED,
+  openDarklineDocument,
+} from "@/api/lib/files/darkline-document";
 import {
   isOfficeDocumentMimeType,
   normalizeMimeType,
@@ -30,10 +30,10 @@ import {
 const readPdf = async (
   bytes: Uint8Array,
 ): Promise<DocumentStructureReading | null> => {
-  const opened = await openPdfiumDocument(bytes);
+  const opened = await openDarklineDocument(bytes);
   if (opened.isErr()) {
     // Any other load failure leaves the text-derived structure in place.
-    return opened.error.code === PDFIUM_PASSWORD_ERROR
+    return opened.error.code === DARKLINE_ENCRYPTED
       ? fileReading("encrypted")
       : null;
   }

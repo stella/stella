@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { openDarklineDocument } from "@/api/lib/files/darkline-document";
 import { readImageHeader } from "@/api/lib/files/image-header";
 import { previewText, renderPdf } from "@/api/lib/files/pdf-render";
 import {
@@ -8,7 +9,6 @@ import {
   pdfRenderBudget,
 } from "@/api/lib/files/pdf-render-budget";
 import { loadStampFonts } from "@/api/lib/files/pdf-signing/stamp-font";
-import { openPdfiumDocument } from "@/api/lib/files/pdfium";
 import {
   csvToPdf,
   plainTextToPdf,
@@ -48,7 +48,7 @@ type RenderedPage = {
 
 /** Every page of `pdf`, rendered at one pixel per point. */
 const renderPages = async (pdf: Uint8Array): Promise<RenderedPage[]> => {
-  const document = (await openPdfiumDocument(pdf)).unwrap();
+  const document = (await openDarklineDocument(pdf)).unwrap();
   const pages: RenderedPage[] = [];
   for (let index = 0; index < document.pageCount; index += 1) {
     const { pointHeight, pointWidth } = document.pageSize(index).unwrap();
@@ -821,7 +821,7 @@ describe("what a text preview lays out is bounded", () => {
 
 /** Every page's size in pixels, at the 96 px per inch a page is sized by. */
 const pagePixels = async (pdf: Uint8Array) => {
-  const document = (await openPdfiumDocument(pdf)).unwrap();
+  const document = (await openDarklineDocument(pdf)).unwrap();
   const sizes = Array.from({ length: document.pageCount }, (_, index) => {
     const { pointHeight, pointWidth } = document.pageSize(index).unwrap();
     return {

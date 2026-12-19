@@ -1,25 +1,18 @@
-// pdf.js runs its worker on this page's thread: Metro cannot emit a separate
-// worker bundle, and pdf.js uses `globalThis.pdfjsWorker` when one is
-// loaded. The legacy build carries the polyfills an older iPhone's WebKit
-// needs (`Map.prototype.getOrInsertComputed` and others the modern build
-// assumes).
-import "pdfjs-dist/legacy/build/pdf.worker.mjs";
 import { useRef, useState } from "react";
 
-import { Result } from "better-result";
-import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
-import type {
-  PDFDocumentProxy,
-  RenderTask,
-} from "pdfjs-dist/legacy/build/pdf.mjs";
+import { panic, Result } from "better-result";
 
 import { NEUTRAL_COLORS } from "@stll/brand";
+import init, { PdfDocument } from "@stll/pdf-engine";
+import engine from "@stll/pdf-engine/darkline.wasm";
 import {
   useExternalSyncEffect,
   useLatestCallback,
   useLayoutSyncEffect,
 } from "@stll/ui/effects";
 import { useComposedRefs } from "@stll/ui/effects-refs";
+
+import { bundledFontUrl } from "@/components/dom-theme";
 
 import { anchoredScroll, canvasScale, scaledScroll } from "./zoom";
 
@@ -29,17 +22,20 @@ const PAGE_GAP = 12;
 /** The web's dark-mode page: inverted, with hues turned back. */
 const DARK_PAGE_FILTER = "invert(1) hue-rotate(180deg)";
 
-/** A page's height over its width. */
-const pageRatio = async (
-  pdf: PDFDocumentProxy,
-  number: number,
-): Promise<number> => {
-  const viewport = (await pdf.getPage(number)).getViewport({ scale: 1 });
-  return viewport.height / viewport.width;
+let loading: ReturnType<typeof init> | undefined;
+const openDocument = async (bytes: Uint8Array) => {
+  const url = bundledFontUrl(engine) ?? panic("Missing PDF engine asset");
+  loading ??= init({ module_or_path: url });
+  const result = await Result.tryPromise(async () => await loading);
+  if (result.isErr()) {
+    loading = undefined;
+    return result;
+  }
+  return Result.try(() => new PdfDocument(bytes));
 };
 
 /**
- * A PDF drawn by pdf.js, each page when it nears the screen, `zoom` times
+ * A PDF drawn by Darkline, each page when it nears the screen, `zoom` times
  * the screen's width.
  */
 export const PdfPages = ({
@@ -60,8 +56,9 @@ export const PdfPages = ({
   onReady: () => void;
   onFailed: (message: string) => void;
 }) => {
-  const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [layout, setLayout] = useState<{
+    source: Uint8Array;
+    pdf: PdfDocument;
     width: number;
     ratios: number[];
   } | null>(null);
@@ -83,75 +80,58 @@ export const PdfPages = ({
   };
 
   useExternalSyncEffect(() => {
-    // pdf.js takes ownership of the bytes it is given.
-    const task = getDocument({ data: bytes.slice() });
+    let current = true;
+    let active: PdfDocument | undefined;
+    const resized = () => {
+      setLayout((previous) =>
+        previous === null
+          ? null
+          : {
+              ...previous,
+              width: document.documentElement.clientWidth - 2 * PAGE_GAP,
+            },
+      );
+    };
+    painted.current = false;
     const open = async () => {
-      const opened = await Result.tryPromise(async () => await task.promise);
-      if (Result.isError(opened)) {
-        failed(opened.error);
+      const opened = await openDocument(bytes);
+      if (opened.isErr()) {
+        if (current) {
+          failed(opened.error);
+        }
         return;
       }
-      setPdf(opened.value);
+      if (!current) {
+        opened.value.free();
+        return;
+      }
+      active = opened.value;
+      const pdf = opened.value;
+      const ratios = Result.try(() =>
+        Array.from(
+          { length: pdf.pageCount },
+          (_, index) => pdf.height(index) / pdf.width(index),
+        ),
+      );
+      if (ratios.isErr() || ratios.value.length === 0) {
+        failed("Cannot measure PDF pages");
+        return;
+      }
+      setLayout({
+        source: bytes,
+        pdf,
+        width: document.documentElement.clientWidth - 2 * PAGE_GAP,
+        ratios: ratios.value,
+      });
+      window.addEventListener("resize", resized);
     };
     void open();
     return () => {
-      void task.destroy();
-    };
-  }, [bytes, failed]);
-
-  useExternalSyncEffect(() => {
-    if (pdf === null) {
-      return undefined;
-    }
-    let current = true;
-    let width = document.documentElement.clientWidth - 2 * PAGE_GAP;
-    let ratios: number[] | null = null;
-    const show = () => {
-      if (current && ratios !== null) {
-        setLayout({ width, ratios });
-      }
-    };
-    // The first page's proportions stand in for every page's until all are
-    // measured, so a long document does not wait on each page to draw.
-    const measure = async () => {
-      const first = await Result.tryPromise(
-        async () => await pageRatio(pdf, 1),
-      );
-      if (Result.isError(first)) {
-        failed(first.error);
-        return;
-      }
-      ratios = Array.from({ length: pdf.numPages }, () => first.value);
-      show();
-      const all = await Result.tryPromise(
-        async () =>
-          await Promise.all(
-            Array.from(
-              { length: pdf.numPages },
-              async (_, index) => await pageRatio(pdf, index + 1),
-            ),
-          ),
-      );
-      if (Result.isError(all)) {
-        failed(all.error);
-        return;
-      }
-      if (all.value.some((ratio) => ratio !== first.value)) {
-        ratios = all.value;
-        show();
-      }
-    };
-    const resized = () => {
-      width = document.documentElement.clientWidth - 2 * PAGE_GAP;
-      show();
-    };
-    void measure();
-    window.addEventListener("resize", resized);
-    return () => {
       current = false;
       window.removeEventListener("resize", resized);
+      active?.free();
     };
-  }, [pdf, failed]);
+  }, [bytes, failed]);
 
   // A new zoom keeps the point at the middle of the screen on the same spot
   // of the same page. The offsets are read as the person scrolls, before a
@@ -185,7 +165,7 @@ export const PdfPages = ({
   }, [layout, zoom]);
   const holdScroller = useComposedRefs(scrolling, setScroller);
 
-  if (pdf === null || layout === null) {
+  if (layout === null || layout.source !== bytes) {
     return null;
   }
   return (
@@ -213,7 +193,7 @@ export const PdfPages = ({
           number={index + 1}
           onFailed={pageFailed}
           onPainted={pagePainted}
-          pdf={pdf}
+          pdf={layout.pdf}
           scroller={scroller}
           width={layout.width * zoom}
         />
@@ -233,7 +213,7 @@ const PdfPage = ({
   onFailed,
 }: {
   invert: boolean;
-  pdf: PDFDocumentProxy;
+  pdf: PdfDocument;
   number: number;
   width: number;
   height: number;
@@ -250,39 +230,36 @@ const PdfPage = ({
     if (element === null || scroller === null) {
       return undefined;
     }
-    const drawing: { task: RenderTask | null } = { task: null };
+    let frame = 0;
     let drawn = false;
-    // Counts releases, so a draw that outlived its page's release stops.
-    let generation = 0;
-    const draw = async () => {
-      const started = generation;
-      const page = await pdf.getPage(number);
-      if (started !== generation) {
-        return;
-      }
-      const base = page.getViewport({ scale: 1 });
-      const viewport = page.getViewport({
-        scale: canvasScale({
-          cssWidth: width,
-          pageWidth: base.width,
-          pageHeight: base.height,
-          pixelRatio: window.devicePixelRatio,
-        }),
+    const draw = () => {
+      const index = number - 1;
+      const pageWidth = pdf.width(index);
+      const pageHeight = pdf.height(index);
+      const scale = canvasScale({
+        cssWidth: width,
+        pageWidth,
+        pageHeight,
+        pixelRatio: window.devicePixelRatio,
       });
-      element.width = Math.floor(viewport.width);
-      element.height = Math.floor(viewport.height);
-      drawing.task = page.render({ canvas: element, viewport });
-      await drawing.task.promise;
+      element.width = Math.max(1, Math.floor(pageWidth * scale));
+      element.height = Math.max(1, Math.floor(pageHeight * scale));
+      const context = element.getContext("2d") ?? panic("Missing PDF canvas");
+      const pixels = pdf.render(index, element.width, element.height);
+      const image = new ImageData(
+        new Uint8ClampedArray(pixels),
+        element.width,
+        element.height,
+      );
+      context.putImageData(image, 0, 0);
       painted();
     };
     // An iPhone page's canvas holds several megabytes, so a page far from the
     // screen gives it back and draws again when it nears. A zero-sized canvas
     // keeps the page's place by its style.
     const release = () => {
-      generation += 1;
       drawn = false;
-      drawing.task?.cancel();
-      drawing.task = null;
+      cancelAnimationFrame(frame);
       element.width = 0;
       element.height = 0;
     };
@@ -292,13 +269,10 @@ const PdfPage = ({
           return;
         }
         drawn = true;
-        draw().catch((error: unknown) => {
-          // A page left before it finished drawing is not a failure.
-          if (!(
-            error instanceof Error &&
-            error.name === "RenderingCancelledException"
-          )) {
-            failed(error);
+        frame = requestAnimationFrame(() => {
+          const result = Result.try(draw);
+          if (result.isErr()) {
+            failed(result.error);
           }
         });
       },
@@ -320,7 +294,7 @@ const PdfPage = ({
     return () => {
       near.disconnect();
       far.disconnect();
-      drawing.task?.cancel();
+      cancelAnimationFrame(frame);
     };
   }, [pdf, number, width, scroller, painted, failed]);
 

@@ -20,17 +20,16 @@
  *   1) is a worker failure, not a verdict on the file.
  */
 
-import { PDF } from "@libpdf/core";
 import { panic, Result } from "better-result";
 import { Console } from "node:console";
 import * as v from "valibot";
 
-import {
-  pdfPageLineText,
-  readPdfPageLines,
-} from "@stll/api-contract/pdf-page-lines";
 import { sanitizeErrorForOutput } from "@stll/errors";
 
+import {
+  DARKLINE_ENCRYPTED,
+  openDarklineDocument,
+} from "@/api/lib/files/darkline-document";
 import { renderPdfFirstPagePng } from "@/api/lib/files/pdf-first-page";
 import { renderPdf } from "@/api/lib/files/pdf-render";
 import { pdfRenderBudgetSchema } from "@/api/lib/files/pdf-render-budget";
@@ -116,7 +115,7 @@ if (operationName === PDF_WORKER_OPERATION.render) {
 }
 
 if (operationName === PDF_WORKER_OPERATION.thumbnail) {
-  // PDFium's refusal (or a page with nothing to draw) is the verdict on the
+  // Darkline's refusal (or a page with nothing to draw) is the verdict on the
   // file; anything that throws is a defect here and exits as Bun does (1).
   const png = await renderPdfFirstPagePng(
     new Uint8Array(await Bun.stdin.arrayBuffer()),
@@ -128,29 +127,45 @@ if (operationName === PDF_WORKER_OPERATION.thumbnail) {
   process.exit(0);
 }
 
+const opened = await openDarklineDocument(
+  new Uint8Array(await Bun.stdin.arrayBuffer()),
+);
+if (opened.isErr()) {
+  if (
+    operationName === PDF_WORKER_OPERATION.encryption &&
+    opened.error.code === DARKLINE_ENCRYPTED
+  ) {
+    await writeWorkerStdout("true");
+    process.exit(0);
+  }
+  refuse(opened.error);
+}
+const pdf = opened.value;
 try {
-  const fileBytes = new Uint8Array(await Bun.stdin.arrayBuffer());
-  const pdf = await PDF.load(fileBytes);
   switch (operationName) {
     case PDF_WORKER_OPERATION.encryption:
-      await writeWorkerStdout(String(pdf.isEncrypted));
+      await writeWorkerStdout(String(pdf.encrypted));
       break;
-    case PDF_WORKER_OPERATION.textLines:
-      await writeWorkerStdout(
-        JSON.stringify(
-          pdf
-            .getPages()
-            .flatMap((page) =>
-              readPdfPageLines(page.extractText()).lines.map(pdfPageLineText),
-            ),
-        ),
-      );
+    case PDF_WORKER_OPERATION.textLines: {
+      const lines: string[] = [];
+      for (let index = 0; index < pdf.pageCount; index += 1) {
+        const text = pdf.text(index);
+        if (text.isErr()) {
+          refuse(text.error);
+        }
+        if (text.value !== "") {
+          for (const line of text.value.split("\n")) {
+            lines.push(line);
+          }
+        }
+      }
+      await writeWorkerStdout(JSON.stringify(lines));
       break;
+    }
     default:
       operationName satisfies never;
       panic("Unhandled PDF worker operation");
   }
-  process.exit(0);
-} catch (error) {
-  refuse(error);
+} finally {
+  pdf.close();
 }
