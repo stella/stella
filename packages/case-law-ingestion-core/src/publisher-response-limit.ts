@@ -1,4 +1,4 @@
-// parser-output-unchanged: responses within the publisher byte ceiling stream through unchanged; a larger body fails the read as too-large.
+// parser-output-unchanged: copying the publisher's header entries preserves repeated fields and leaves the decoded body and byte ceiling unchanged.
 import { TransformStream } from "node:stream/web";
 
 import { BodyByteLimitError } from "@stll/fetch/body-reader";
