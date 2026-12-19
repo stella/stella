@@ -1018,7 +1018,10 @@ jobs:
 
           # Check this literal path independently: neither PR changed paths nor
           # the PR planner's output globs can grant a baseline exception.
-          if ! git diff --quiet HEAD -- scripts/ratchet-baseline.json || [[ -n "$(git ls-files --others --exclude-standard -- scripts/ratchet-baseline.json)" ]]; then
+          # Each listing lands in a file: a command or process substitution in
+          # a test or redirection drops a failure and reads as no changes.
+          git ls-files --others --exclude-standard -- scripts/ratchet-baseline.json > "$RUNNER_TEMP/autofix-retired-baseline"
+          if ! git diff --quiet HEAD -- scripts/ratchet-baseline.json || [[ -s "$RUNNER_TEMP/autofix-retired-baseline" ]]; then
             echo "::error::Autofix cannot recreate the retired ratchet baseline."
             exit 1
           fi
@@ -1043,8 +1046,6 @@ jobs:
             echo "::error::Autofix cannot modify baselines, ledgers, waivers, allowances or changesets."
             exit 1
           }
-          # Each listing lands in a file: a command or process substitution in
-          # a test or redirection drops a failure and reads as no changes.
           git ls-files --others --exclude-standard -z -- "${protected_specs[@]}" > "$RUNNER_TEMP/autofix-protected-new"
           if [[ -s "$RUNNER_TEMP/autofix-protected-new" ]]; then
             refuse_protected

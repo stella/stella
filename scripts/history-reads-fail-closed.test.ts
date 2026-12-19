@@ -2,7 +2,14 @@
 // file or an empty history. Each case runs the real guard in a blobless clone
 // whose remote is unreachable, so the reads it needs fail.
 import { afterAll, describe, expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -15,6 +22,7 @@ import {
 } from "./blobless-clone.test-support";
 import { checkPublishedVersions } from "./check-published-versions";
 import type { GitRunner } from "./promoted-cli-target";
+import { workflowJobSteps, workflowStepByName } from "./workflow-steps";
 
 const SCRIPTS = import.meta.dirname;
 const REPO_ROOT = path.dirname(SCRIPTS);
@@ -309,6 +317,118 @@ test("a push whose commits cannot be listed is refused", () => {
   expect(pushed.exitCode).toBe(1);
   expect(pushed.stderr).toContain(missing);
   expect(pushed.stderr).toContain("git fetch origin");
+});
+
+describe("a listing that fails stops the step that reads it", () => {
+  const GIT = Bun.which("git") ?? "git";
+
+  /** Commands that replace the ones on PATH; git fails one call when told. */
+  const commands = (root: string, bun: string, failing?: string) => {
+    const bin = path.join(root, "bin");
+    mkdirSync(bin, { recursive: true });
+    const refusal =
+      failing === undefined
+        ? ""
+        : `if [[ "$*" == ${JSON.stringify(failing)}* ]]; then echo "injected failure" >&2; exit 128; fi\n`;
+    const write = (name: string, body: string) => {
+      writeFileSync(path.join(bin, name), `#!/usr/bin/env bash\n${body}\n`, {
+        mode: 0o755,
+      });
+    };
+    write("git", `${refusal}exec ${JSON.stringify(GIT)} "$@"`);
+    write("bun", bun);
+    return `${bin}${path.delimiter}${process.env["PATH"] ?? ""}`;
+  };
+
+  test("autofix does not take an unlisted baseline for an absent one", () => {
+    const steps = workflowJobSteps(
+      Bun.YAML.parse(
+        readFileSync(
+          path.join(REPO_ROOT, ".github/workflows/autofix.yml"),
+          "utf-8",
+        ),
+      ),
+      "regenerate-derived-files",
+    );
+    const command = String(
+      workflowStepByName(steps, "Restrict autofix changes")["run"],
+    );
+    const restrict = (failing?: string) => {
+      const root = temporaryRoot();
+      const origin = createOrigin(root);
+      const head = commitFiles(origin, { "file.txt": "kept\n" });
+      writeFileSync(path.join(root, "autofix-changed-paths"), "file.txt\0");
+      return runIn(origin, ["bash", "-c", command], {
+        // The policy names one path; the other callers need no output.
+        PATH: commands(
+          root,
+          `if [[ "$1" == scripts/autofix-protected-paths.ts ]]; then echo protected.json; fi`,
+          failing,
+        ),
+        RUNNER_TEMP: root,
+        GITHUB_WORKSPACE: origin,
+        HEAD_SHA: head,
+        BASE_SHA: head,
+        GENERATOR_ALLOWED: "generated",
+        TAURI_ALLOWED: "tauri",
+        BRIDGE_VERSION_ALLOWED: "bridge",
+      });
+    };
+    const clean = restrict();
+    expect(clean.exitCode, clean.stderr).toBe(0);
+    const unlisted = restrict(
+      "ls-files --others --exclude-standard -- scripts/ratchet-baseline.json",
+    );
+    expect(unlisted.stderr).toContain("injected failure");
+    expect(unlisted.exitCode).not.toBe(0);
+  });
+
+  test("a recording does not skip declarations it cannot list", () => {
+    const action = ".github/actions/prepare-network-baseline";
+    const baseline = "apps/web/e2e/network-baseline.json";
+    const prepare = (failing?: string) => {
+      const root = temporaryRoot();
+      const origin = createOrigin(root);
+      copySources(origin, [
+        `${action}/prepare.sh`,
+        "scripts/retry.sh",
+        "scripts/prefetch-comparison-objects.sh",
+      ]);
+      const recorded = commitFiles(origin, {
+        [baseline]: "{}\n",
+        // Stands in for the recording the API serves.
+        [`${action}/select-recording.sh`]:
+          "recorded=true\nrecorded_source=$RECORDED_SOURCE\n",
+      });
+      const head = commitFiles(origin, {
+        "apps/web/e2e/network-budgets/change.json": "{}\n",
+      });
+      fixtureGit(origin, ["remote", "add", "origin", origin]);
+      const prepared = path.join(root, "prepared");
+      const result = runIn(origin, ["bash", `${action}/prepare.sh`], {
+        PATH: commands(
+          root,
+          `if [[ "$2" == prepare ]]; then echo prepare >> "$PREPARED"; fi`,
+          failing,
+        ),
+        PREPARED: prepared,
+        RECORDED_SOURCE: recorded,
+        BASE_SHA: head,
+        REPOSITORY: "fixture/fixture",
+        NETWORK_BASELINE_PURPOSE: "recording",
+        RUNNER_TEMP: root,
+        GITHUB_STEP_SUMMARY: path.join(root, "summary"),
+      });
+      return { ...result, prepared };
+    };
+    const replayed = prepare();
+    expect(replayed.exitCode, replayed.stderr).toBe(0);
+    // One replayed declaration, then the checked-out tree.
+    expect(readFileSync(replayed.prepared, "utf-8")).toBe("prepare\nprepare\n");
+    const unlisted = prepare("log --reverse");
+    expect(unlisted.stderr).toContain("injected failure");
+    expect(unlisted.exitCode).not.toBe(0);
+  });
 });
 
 describe("prefetch-comparison-objects.sh --history", () => {
