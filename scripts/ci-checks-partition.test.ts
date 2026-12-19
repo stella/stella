@@ -1358,9 +1358,21 @@ const stepFieldsSchema = v.looseObject({
 });
 const stepFields = (step: Step | undefined) =>
   v.parse(stepFieldsSchema, step ?? {});
+const bunLibraryCheck = "Bun library declarations and entry points";
+const bunLibraryScript = "scripts/check-bun-library-outputs.sh";
 // Brings each recorded baseline step up to the current workflow shape.
 const currentBaselineStep = (step: ReturnType<typeof legSteps>[number]) => {
   const fields = stepFields(step);
+  if (
+    step.name === bunLibraryCheck &&
+    fields.if ===
+      `\${{ !cancelled() && steps.install.outcome == 'success' && steps.generated_sources.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true' && needs.ci-plan.outputs.published_exports_required == 'true') }}`
+  ) {
+    return {
+      ...step,
+      if: `${fields.if.slice(0, -3)} && (github.event_name != 'workflow_dispatch' || hashFiles('${bunLibraryScript}') != '') }}`,
+    };
+  }
   if (
     step.name === "Test remaining repository scripts" &&
     isDeepStrictEqual(fields.env, {
@@ -2959,6 +2971,7 @@ test("dependent CI guards require the producing step's successful outcome", () =
 });
 
 type ConditionContextOptions = {
+  files?: ReadonlySet<string>;
   outcomes: Record<
     string,
     { outcome: string; outputs?: Record<string, string> }
@@ -2971,12 +2984,14 @@ type ConditionContextOptions = {
 // Each evaluation must still see that plan's live step outcomes.
 const compiledConditions = new Map<string, Script>();
 const conditionEvaluator = ({
+  files = trackedFiles,
   outcomes,
   scopes,
   event,
   cancelled,
 }: ConditionContextOptions) => {
   const context = createContext({
+    hashFiles: (path: string) => (files.has(path) ? "digest" : ""),
     cancelled: () => cancelled,
     github: { event_name: event },
     // A pull request or merge group run carries no workflow inputs.
@@ -3000,6 +3015,39 @@ const conditionEvaluator = ({
     return v.parse(v.boolean(), script.runInContext(context));
   };
 };
+
+test("only dispatched checkouts predating the Bun library script skip its check", () => {
+  const condition = v.parse(
+    v.string(),
+    stepFields(actualSteps.find(({ name }) => name === bunLibraryCheck)).if,
+  );
+  expect(trackedFiles.has(bunLibraryScript)).toBe(true);
+  for (const event of [
+    "pull_request",
+    "merge_group",
+    "push",
+    "workflow_dispatch",
+  ]) {
+    for (const present of [false, true]) {
+      const evaluate = conditionEvaluator({
+        event,
+        cancelled: false,
+        files: new Set(present ? [bunLibraryScript] : []),
+        outcomes: {
+          install: { outcome: "success" },
+          generated_sources: { outcome: "success" },
+        },
+        scopes: {
+          package_checks_required: "true",
+          published_exports_required: "true",
+        },
+      });
+      expect(evaluate(condition)).toBe(
+        present || event !== "workflow_dispatch",
+      );
+    }
+  }
+});
 
 type SimulateLegOptions = {
   failures: readonly string[];
