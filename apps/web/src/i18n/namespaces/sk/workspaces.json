@@ -686,7 +686,7 @@
     "deleteFromMatter": "Vymazať zo spisu…",
     "deleteItem": "Vymazať položku",
     "deleteItems": "Vymazať {count, plural, one {# položku} few {# položky} other {# položiek} many {# položky}}",
-    "deleteItemsDescription": "Naozaj chcete vymazať {count, plural, one {# položku} few {# položky} other {# položiek} many {# položky}}? Túto akciu nemožno vrátiť späť.",
+    "deleteUndoHint": "Kým sa zobrazuje oznámenie, môžete vymazanie vrátiť späť. Po zatvorení oznámenia je vymazanie trvalé.",
     "deleteWorkspace": "Vymazať spis",
     "deleteWorkspaceConfirmDescription": "Naozaj chcete vymazať tento spis? Túto akciu nemožno vrátiť.",
     "deletedItem": "Odstránené: {name}",

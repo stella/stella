@@ -686,7 +686,7 @@
     "deleteFromMatter": "Supprimer du dossier…",
     "deleteItem": "Supprimer l'élément",
     "deleteItems": "Supprimer {count, plural, one {# élément} other {# éléments} many {# éléments}}",
-    "deleteItemsDescription": "Êtes-vous sûr de vouloir supprimer {count, plural, one {# élément} other {# éléments} many {# éléments}} ? Cette action est irréversible.",
+    "deleteUndoHint": "Vous pouvez annuler la suppression tant que la notification est visible. Une fois la notification fermée, la suppression est définitive.",
     "deleteWorkspace": "Supprimer le dossier",
     "deleteWorkspaceConfirmDescription": "Voulez-vous vraiment supprimer ce dossier ? Cette action est irréversible.",
     "deletedItem": "Supprimé : {name}",

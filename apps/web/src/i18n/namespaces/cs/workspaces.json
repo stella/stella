@@ -686,7 +686,7 @@
     "deleteFromMatter": "Smazat ze spisu…",
     "deleteItem": "Smazat položku",
     "deleteItems": "Smazat {count, plural, one {# položku} few {# položky} other {# položek} many {# položky}}",
-    "deleteItemsDescription": "Opravdu chcete smazat {count, plural, one {# položku} few {# položky} other {# položek} many {# položky}}? Tuto akci nelze vrátit zpět.",
+    "deleteUndoHint": "Dokud je oznámení viditelné, můžete smazání vrátit zpět. Po zavření oznámení je smazání trvalé.",
     "deleteWorkspace": "Smazat spis",
     "deleteWorkspaceConfirmDescription": "Opravdu chcete smazat tento spis? Tuto akci nelze vrátit.",
     "deletedItem": "Smazáno: {name}",

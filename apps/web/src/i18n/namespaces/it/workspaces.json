@@ -686,7 +686,7 @@
     "deleteFromMatter": "Elimina dalla pratica…",
     "deleteItem": "Elimina elemento",
     "deleteItems": "Elimina {count, plural, one {# elemento} many {# elementi} other {# elementi}}",
-    "deleteItemsDescription": "Vuoi davvero eliminare {count, plural, one {# elemento} many {# elementi} other {# elementi}}? Questa azione non può essere annullata.",
+    "deleteUndoHint": "Puoi annullare l’eliminazione finché la notifica è visibile. Quando si chiude, l’eliminazione diventa definitiva.",
     "deleteWorkspace": "Elimina pratica",
     "deleteWorkspaceConfirmDescription": "Vuoi davvero eliminare questa pratica? Questa azione non può essere annullata.",
     "deletedItem": "Eliminato: {name}",
