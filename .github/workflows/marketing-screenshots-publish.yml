@@ -195,7 +195,7 @@ jobs:
       # checked-out head and fails if the branch moved since the capture.
       - name: Push regenerated baselines
         if: steps.select.outputs.branch != ''
-        uses: stella/.github/.github/actions/signed-commit@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
+        uses: stella/.github/.github/actions/signed-commit@d6739b9402251cccdad379788bba6cf57d985ab9
         with:
           token: ${{ steps.app-token.outputs.token }}
           mode: append

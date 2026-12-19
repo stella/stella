@@ -44,7 +44,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
+        uses: stella/.github/actions/setup-bun-cached@d6739b9402251cccdad379788bba6cf57d985ab9
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
