@@ -962,7 +962,7 @@ const UNCHECKED_PUBLISHER_PAGES = [
         "cz-us",
         "czUsAdapter/getTotalCount",
         "readNalusResponseText",
-        3,
+        2,
       ),
       apiReader("cz-us", "readNalusResponseText", "readCappedBytes"),
     ],

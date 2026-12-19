@@ -75,7 +75,10 @@ import type {
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
-import { readPublisherTextPage } from "@stll/case-law-ingestion-core/publisher-page";
+import {
+  checkPublisherPageRefusalHeader,
+  readPublisherTextPage,
+} from "@stll/case-law-ingestion-core/publisher-page";
 import { parseUsDecisionHtml } from "@stll/case-law-parsers/cz-us";
 // parser-output-unchanged: publisher cells read through the shared break-keeping owner, which yields the text the hand-written copy did.
 import { publisherCellText } from "@stll/case-law-parsers/publisher-cell-text";
@@ -3326,18 +3329,15 @@ export const czUsAdapter = defineSourceAdapter({
         );
       }
       if (submit.status !== 302) {
-        const submitHtml = await readNalusResponseText(
-          submit,
-          "source total submit",
-        );
-        const submitChecked = checkTotalChallenge(submit, submitHtml);
-        if (
-          submitChecked.isErr() &&
-          sourceTotalRefusalOf(submitChecked.error) !== undefined
-        ) {
+        const submitHeader = checkPublisherPageRefusalHeader({
+          adapterKey: ADAPTER_KEYS.CZ_US,
+          cursor: null,
+          headers: submit.headers,
+        });
+        if (submitHeader.isErr()) {
           return sourceTotalProbeFailed(
             SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
-            submitChecked.error,
+            submitHeader.error,
           );
         }
       }
