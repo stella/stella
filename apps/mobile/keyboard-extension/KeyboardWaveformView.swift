@@ -27,7 +27,7 @@ final class KeyboardWaveformView: UIView {
       heightAnchor.constraint(equalToConstant: 20),
     ])
     for bar in bars {
-      bar.backgroundColor = .white
+      bar.backgroundColor = .label
       bar.layer.cornerRadius = 1.5
       bar.translatesAutoresizingMaskIntoConstraints = false
       bar.widthAnchor.constraint(equalToConstant: 3).isActive = true

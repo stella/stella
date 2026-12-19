@@ -41,13 +41,6 @@ public class KeyboardDictationModule: Module {
       return KeyboardDictationSession.shared.setHaptics(parsed)
     }
 
-    Function("setMode") { (mode: String) -> Bool in
-      guard let parsed = KeyboardModeChoice(rawValue: mode) else {
-        return false
-      }
-      return KeyboardDictationSession.shared.setMode(parsed)
-    }
-
     Function("setCloudModels") { (models: [CloudModelRecord], selectedModelId: String?) -> Bool in
       KeyboardDictationSession.shared.setCloudModels(
         models.map { KeyboardCloudModel(id: $0.id, label: $0.label) },
