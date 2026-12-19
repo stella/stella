@@ -411,7 +411,7 @@ describe("Austrian Findok adapter", () => {
   });
 
   const metadataXml =
-    "<Segmente><Segment><Grundk><fachaus_erf>Ω</fachaus_erf><vgesamt_erf>R</vgesamt_erf></Grundk></Segment></Segmente>";
+    "<Segmente><Segment><Grundk><betreff>Fiscal subject</betreff><ecli>ECLI:AT:BFG:2026:TEST.1</ecli><gid>V42</gid><appdatbis>31.12.2026</appdatbis><fachaus_erf>Ω</fachaus_erf><vgesamt_erf>R</vgesamt_erf></Grundk></Segment></Segmente>";
   const sentenceXml =
     "<Segmente><Segment><Grundk><fachaus_erf>Ω</fachaus_erf></Grundk><Segk><txtascii>Γ</txtascii></Segk></Segment></Segmente>";
   it.each([
@@ -510,6 +510,15 @@ describe("Austrian Findok adapter", () => {
         });
       }
       if (xml === metadataXml) {
+        expect(decision).toMatchObject({
+          ecli: "ECLI:AT:BFG:2026:TEST.1",
+          textFields: { summary: { type: "present", text: "Fiscal subject" } },
+          metadata: {
+            ecli: "ECLI:AT:BFG:2026:TEST.1",
+            findokGid: "V42",
+            validUntil: "31.12.2026",
+          },
+        });
         expect(decision.metadata).toMatchObject({
           keywords: ["Ω"],
           references: ["R"],

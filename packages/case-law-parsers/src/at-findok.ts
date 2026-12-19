@@ -44,12 +44,7 @@ export type ParseFindokDecisionOutput = ReturnType<
   typeof fiscalProjection<"decision">
 > & {
   documentAst: DocumentAst;
-  /** The one-line subject the ministry prints over the decision. */
-  betreff: string | undefined;
-  ecli: string | undefined;
   fulltext: string;
-  /** The version bookkeeping and the section headings the envelope states. */
-  envelope: FindokEnvelopeFields;
   /** Set when the text read differs from what the publisher printed. */
   textFidelity: DecisionTextFidelity | undefined;
 };
@@ -80,7 +75,6 @@ type FindokEnvelopeFields = {
  * text uses finds nothing.
  */
 type ReadableHeadnotes = ReturnType<typeof fiscalProjection<"headnote">> & {
-  readonly envelope: FindokEnvelopeFields;
   readonly headnoteNumbers: string[];
   readonly legalSentence: string | undefined;
 };
@@ -137,6 +131,8 @@ const SEGMENT_FIELDS = {
   lastchangedat: "lastchangedat",
   neuzdat: "neuzdat",
   rsnr: "rsnr",
+  text: "txt",
+  sentence: "txtascii",
   segbez: "segbez",
   segnr2: "segnr2",
   stammnr: "stammnr",
@@ -197,12 +193,19 @@ const entryEnvelope = (xml: string) => {
   ) {
     return { type: "invalid", reason: ENTRY_FAILURE.TOO_SMALL } as const;
   }
-  if (/<!DOCTYPE\b/iu.test(xml)) {
-    return { type: "invalid", reason: ENTRY_FAILURE.SHAPE } as const;
-  }
-  const parsed = Result.try(() => parseXmlDocument(xml));
+  // Allow the predefined escapes in embedded XHTML, but cap expansion
+  // before inspecting the parsed document type. CDATA and comments are data.
+  const parsed = Result.try(() =>
+    parseXmlDocument(xml, {
+      entityExpansionThreshold: 0,
+      entityExpansionMaxAmplification: 2,
+    }),
+  );
   if (parsed.isErr()) {
     return { type: "invalid", reason: ENTRY_FAILURE.SYNTAX } as const;
+  }
+  if (parsed.value.doctype !== null) {
+    return { type: "invalid", reason: ENTRY_FAILURE.SHAPE } as const;
   }
   const root = parsed.value.documentElement;
   // The XML selectors below match unqualified names. Reject prefixed
@@ -364,6 +367,9 @@ const fiscalProjection = <Origin extends "decision" | "headnote">(
       };
     });
   return {
+    envelope: envelopeFields($),
+    ecli: optionalText($, `Grundk ${ENVELOPE_FIELDS.ecli}`),
+    betreff: optionalText($, `Grundk ${ENVELOPE_FIELDS.betreff}`),
     keywords: distinctTexts(
       $,
       `Grundk ${FISCAL_FIELDS.subjects}, Grundk ${FISCAL_FIELDS.terms}`,
@@ -393,6 +399,9 @@ export const parseFindokFiscalEntry = (
     ? fiscalProjection(load(xml, { xml: true }), origin)
     : {
         fiscalFields: entry,
+        envelope: undefined,
+        ecli: undefined,
+        betreff: undefined,
         keywords: undefined,
         references: undefined,
         subjectCodes: undefined,
@@ -415,28 +424,26 @@ const headingLevel = (element: Element): 1 | 2 | 3 => {
  * children are the fields and the wrapper is not one: what the inventory has
  * to account for is `ngesamt`, not the container it repeats inside.
  */
+const groupFields = ($: cheerio.CheerioAPI, group: "Grundk" | "Segk") =>
+  $(group)
+    .children()
+    .toArray()
+    .flatMap((element) =>
+      element.tagName.endsWith("_sub")
+        ? $(element).children().toArray()
+        : [element],
+    );
+
+const segmentFields = ($: cheerio.CheerioAPI, name: string) =>
+  groupFields($, "Segk").filter((element) => element.tagName === name);
+
 export const listFindokDocumentFields = (xml: string): readonly string[] => {
   const $ = load(xml, { xml: true });
   const names = new Set<string>();
-  for (const group of ["Grundk", "Segk"]) {
-    $(group)
-      .children()
-      .each((_, element) => {
-        if (!isTag(element)) {
-          return;
-        }
-        if (element.tagName.endsWith("_sub")) {
-          $(element)
-            .children()
-            .each((__, child) => {
-              if (isTag(child)) {
-                names.add(`${group}/${child.tagName}`);
-              }
-            });
-          return;
-        }
-        names.add(`${group}/${element.tagName}`);
-      });
+  for (const group of ["Grundk", "Segk"] as const) {
+    for (const element of groupFields($, group)) {
+      names.add(`${group}/${element.tagName}`);
+    }
   }
   return [...names];
 };
@@ -471,13 +478,17 @@ export const parseFindokHeadnoteXml = (
     return { fiscalFields: entry };
   }
   const $ = load(xml, { xml: true });
-  const sentences = $("Segk > txtascii")
-    .toArray()
+  const sentences = segmentFields($, SEGMENT_FIELDS.sentence)
     .map((element) => normalizedText($(element).text()))
     .filter((text) => text !== "");
   return {
-    envelope: envelopeFields($),
-    headnoteNumbers: distinctTexts($, "Segk > rsnr"),
+    headnoteNumbers: [
+      ...new Set(
+        segmentFields($, SEGMENT_FIELDS.rsnr)
+          .map((element) => normalizedText($(element).text()))
+          .filter((text) => text !== ""),
+      ),
+    ],
     legalSentence: sentences.length === 0 ? undefined : sentences.join("\n\n"),
     ...fiscalProjection($, "headnote"),
   };
@@ -499,8 +510,7 @@ export const parseFindokDecisionXml = (
     );
   }
   const envelope = load(input.xml, { xml: true });
-  const xhtmlSegments = envelope("Segk > txt")
-    .toArray()
+  const xhtmlSegments = segmentFields(envelope, SEGMENT_FIELDS.text)
     .map((element) => envelope(element).text())
     .filter((xhtml) => normalizedText(xhtml) !== "");
   if (xhtmlSegments.length === 0) {
@@ -645,12 +655,8 @@ export const parseFindokDecisionXml = (
     printed,
     blocks.map((block) => block.plainText).join(""),
   );
-  const ecli = optionalText(envelope, `Grundk ${ENVELOPE_FIELDS.ecli}`);
   const fiscal = fiscalProjection(envelope, "decision");
-  const betreff = optionalText(envelope, `Grundk ${ENVELOPE_FIELDS.betreff}`);
   return Result.ok({
-    betreff,
-    envelope: envelopeFields(envelope),
     ...fiscal,
     documentAst: {
       version: 1,
@@ -662,7 +668,7 @@ export const parseFindokDecisionXml = (
       },
       metadata: {
         caseNumber: input.caseNumber,
-        ecli: ecli ?? null,
+        ecli: fiscal.ecli ?? null,
         court: input.court,
         decisionDate: input.decisionDate,
         decisionType: input.decisionType,
@@ -671,7 +677,6 @@ export const parseFindokDecisionXml = (
       },
       blocks,
     },
-    ecli,
     fulltext: blocks.map((block) => block.plainText).join("\n\n"),
     textFidelity,
   });

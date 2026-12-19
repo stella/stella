@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { describe, expect, it } from "bun:test";
 
 import {
+  listFindokDocumentFields,
   parseFindokDecisionXml as uncheckedParseFindokDecisionXml,
   parseFindokFiscalEntry,
   parseFindokHeadnoteXml,
@@ -37,6 +38,50 @@ describe("Austrian Findok XML parser", () => {
     });
     expect(parsed.fulltext).toContain("Entscheidungsgründe");
     expect(parsed.fulltext).toContain("Rechtliche Würdigung");
+  });
+
+  it("reads direct and wrapped segments in order and distinguishes embedded doctypes from XML declarations", () => {
+    const xml = `<!-- <!DOCTYPE Segmente> --><Segmente><Segment><Grundk><matbez_erf>α</matbez_erf></Grundk><Segk>
+      <txt><![CDATA[<!DOCTYPE html><html><body><p>First paragraph.</p></body></html>]]></txt>
+      <txt_sub><txt><![CDATA[<body><p>Second paragraph.</p></body>]]></txt></txt_sub>
+      <txtascii><![CDATA[<!DOCTYPE html>Γ]]></txtascii><txtascii_sub><txtascii>Δ</txtascii></txtascii_sub>
+      <rsnr>1</rsnr><rsnr_sub><rsnr>2</rsnr></rsnr_sub>
+    </Segk></Segment></Segmente>`;
+    const input = {
+      caseNumber: "RV/1/2026",
+      court: "BFG",
+      decisionDate: "2026-07-14",
+      decisionType: "erkenntnis",
+      sourceDocumentId: "test",
+      sourceUrl: "https://findok.bmf.gv.at/",
+      xml,
+    };
+    expect(listFindokDocumentFields(xml)).toEqual([
+      "Grundk/matbez_erf",
+      "Segk/txt",
+      "Segk/txtascii",
+      "Segk/rsnr",
+    ]);
+    const decision = parseFindokDecisionXml(input).unwrap();
+    expect(decision.fulltext).toBe("First paragraph.\n\nSecond paragraph.");
+    expect(decision.keywords).toEqual(["α"]);
+    expect(parseFindokHeadnoteXml(xml)).toMatchObject({
+      legalSentence: "<!DOCTYPE html>Γ\n\nΔ",
+      headnoteNumbers: ["1", "2"],
+      keywords: ["α"],
+    });
+    for (const declaration of [
+      "<!DOCTYPE Segmente>",
+      '<!DOCTYPE Segmente [<!ENTITY label "value">]>',
+    ]) {
+      const declared = declaration + xml;
+      expect(parseFindokDecisionXml({ ...input, xml: declared }).isErr()).toBe(
+        true,
+      );
+      expect(parseFindokHeadnoteXml(declared).fiscalFields.type).toBe(
+        "invalid",
+      );
+    }
   });
 
   it("keeps fiscal fields with the entry that states them, including repeated references", () => {
