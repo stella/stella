@@ -1206,12 +1206,6 @@
     "reason": "The same row lock now also reads vat_id and vat_payer so the VAT payer rule is checked against the locked row; no new acquisition."
   },
   {
-    "file": "apps/api/src/handlers/skills/delete.ts",
-    "fingerprint": "be66524f1a87939c8c87b6eb92b8f9ac14258173610829e71ff9b39146132f79",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/handlers/skills/delete.ts: Legacy savepoint on tx; migrate through the aggregate savepoint owner so the parent lock history is retained."
-  },
-  {
     "file": "apps/api/src/handlers/style-sets/delete.ts",
     "fingerprint": "40f72130f05402fe4c92c3e8bbd413c543e4c60654220fad6f858da434d6b6b7",
     "count": 1,

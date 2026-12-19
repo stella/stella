@@ -1,14 +1,19 @@
 import { Result } from "better-result";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { SKILL_PACKAGE_SKILL_NOT_FOUND_CODE } from "@stll/api-contract";
+
+import { resultTx } from "@/api/db/safe-db";
 import { agentSkills } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { loadManagedSkill } from "@/api/handlers/skills/managed-skill";
+import { canManageSkill } from "@/api/lib/agent-skills/access";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const deleteSkillParamsSchema = v.object({
   skillId: resourceIdSchema("agentSkill"),
@@ -43,7 +48,7 @@ const deleteSkill = createSafeRootHandler(
     user,
     recordAuditEvent,
   }) {
-    const existing = yield* Result.await(
+    yield* Result.await(
       loadManagedSkill({
         safeDb,
         skillId: params.skillId,
@@ -55,26 +60,45 @@ const deleteSkill = createSafeRootHandler(
     );
 
     yield* Result.await(
-      safeDb(
-        async (tx) =>
-          await tx.transaction(async (innerTx) => {
-            await innerTx
-              .delete(agentSkills)
-              .where(eq(agentSkills.id, params.skillId));
-
-            await recordAuditEvent(innerTx, {
-              action: AUDIT_ACTION.DELETE,
-              resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
-              resourceId: params.skillId,
-              changes: {
-                deleted: {
-                  old: { scope: existing.scope, slug: existing.slug },
-                  new: null,
-                },
-              },
-            });
-          }),
-      ),
+      resultTx(safeDb, async (tx) => {
+        // The preflight explains a refusal. The delete must still authorize
+        // and audit the row it actually removes after a concurrent edit.
+        const [deleted] = await tx
+          .delete(agentSkills)
+          .where(
+            and(
+              eq(agentSkills.id, params.skillId),
+              eq(agentSkills.organizationId, session.activeOrganizationId),
+              canManageSkill({ type: "query", memberRole, spends: "delete" }),
+            ),
+          )
+          .returning({
+            id: agentSkills.id,
+            scope: agentSkills.scope,
+            slug: agentSkills.slug,
+          });
+        if (!deleted) {
+          return Result.err(
+            new HandlerError({
+              status: 404,
+              code: SKILL_PACKAGE_SKILL_NOT_FOUND_CODE,
+              message: "Skill not found",
+            }),
+          );
+        }
+        await recordAuditEvent(tx, {
+          action: AUDIT_ACTION.DELETE,
+          resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
+          resourceId: deleted.id,
+          changes: {
+            deleted: {
+              old: { scope: deleted.scope, slug: deleted.slug },
+              new: null,
+            },
+          },
+        });
+        return Result.ok();
+      }),
     );
 
     return Result.ok({ id: params.skillId });
