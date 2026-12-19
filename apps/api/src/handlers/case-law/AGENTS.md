@@ -299,7 +299,6 @@ one number, and a case can carry both a judgment and an opinion.
 | `case_law.ingestion.ris_unknown_element`      | WARN  | A RIS document printed an element outside `RIS_ELEMENTS`; its text is kept.                                        |
 | `case_law.retention.unverifiable`             | ERROR | A parsed decision whose retention could not be measured; `reason` says why.                                        |
 | `case_law.retention.unchecked`                | INFO  | Text held in a separately stored document (`separate-document`), a known blind spot.                               |
-| `case_law.retention.suspected`                | INFO  | The stored raw may hide words from the check too; `suspect`: `overlong-tag` or `unsettled-markup`, and `count`.    |
 
 The ERROR events are the ones to act on. Sweep for them to find
 decisions worth re-ingesting after a parser fix; `sourceRaw` in S3
