@@ -11,6 +11,7 @@ import { apiDownloadFileField, apiGet, apiUploadDocx } from "../helpers/api";
 import {
   findFileFieldForProperty,
   plainDocumentText,
+  readDocumentHistory,
   readDocumentVersionIds,
   readDocumentXml,
   readEntity,
@@ -264,117 +265,167 @@ type SuggestionList = ApiOk<
   "get"
 >;
 
-test(
-  "manual DOCX suggestions keep Preview visible and a rejection survives reload",
-  { tag: CORE_WORKFLOW.aiReview },
-  async ({ page, request }, testInfo) => {
-    const workspace = await createTestWorkspace(request, "ai-docx-review");
-    try {
-      const {
-        entityId,
-        expectParagraph,
-        open,
-        pane,
-        runs,
-        sendEdit,
-        history,
-        currentField,
-      } = await openDocxChat({ page, request, workspace, mode: "manual" });
-      const versions = await history();
-      const original = await currentField();
-      const bytes = await apiDownloadFileField(
-        request,
-        workspace.id,
-        original.id,
-      );
-      const suggestionsPath = `/docx-suggestions/${workspace.id}/entity/${entityId}`;
-      const readSuggestions = async (status: "pending" | "rejected") =>
-        (
-          await apiGet<SuggestionList>(
-            request,
-            `${suggestionsPath}?status=${status}`,
-          )
-        ).items;
-      const preview = pane
-        .locator('[data-slot="inspector-facet-bar"]:visible')
-        .getByRole("tab", { name: "Preview", selected: true });
-      const bar = page.getByRole("toolbar", { name: "Suggestion review" });
-      await expect(preview).toBeVisible(ready);
-      await expect(bar).toBeHidden(ready);
+for (const { status, tag, button } of [
+  { status: "accepted", tag: CORE_WORKFLOW.aiAccept, button: /^Accept$/u },
+  { status: "rejected", tag: CORE_WORKFLOW.aiReview, button: /^Reject$/u },
+] as const) {
+  test(
+    `manual DOCX suggestion stays in Preview and remains ${status} after close and reload`,
+    { tag },
+    async ({ page, request }, testInfo) => {
+      const workspace = await createTestWorkspace(request, `ai-docx-${status}`);
+      try {
+        const {
+          entityId,
+          expectParagraph,
+          open,
+          originalText,
+          pane,
+          runs,
+          sendEdit,
+          history,
+          currentField,
+        } = await openDocxChat({ page, request, workspace, mode: "manual" });
+        const versions = await history();
+        const original = await currentField();
+        const bytes = await apiDownloadFileField(
+          request,
+          workspace.id,
+          original.id,
+        );
+        const suggestionsPath = `/docx-suggestions/${workspace.id}/entity/${entityId}`;
+        const readSuggestions = async (
+          filter: "pending" | "accepted" | "rejected",
+        ) =>
+          (
+            await apiGet<SuggestionList>(
+              request,
+              `${suggestionsPath}?status=${filter}`,
+            )
+          ).items;
+        const preview = pane
+          .locator('[data-slot="inspector-facet-bar"]:visible')
+          .getByRole("tab", { name: "Preview", selected: true });
+        const bar = page.getByRole("toolbar", { name: "Suggestion review" });
+        await expect(preview).toBeVisible(ready);
+        await expect(bar).toBeHidden(ready);
 
-      const [created, sent] = await Promise.all([
-        page.waitForResponse(
-          (response) =>
-            response.request().method() === "PUT" &&
-            new URL(response.url()).pathname.replace(/\/$/u, "") ===
-              `/v1${suggestionsPath}`,
-          ready,
-        ),
-        sendEdit(MOCK_CHAT_PROMPT.reviewDocument),
-      ]);
-      expect(created.ok()).toBe(true);
-      const pending = await readSuggestions("pending");
-      expect(pending).toHaveLength(1);
-      const row = pending.at(0) ?? panic("Missing pending DOCX suggestion");
-      const hash = sent.activeFile.docxEditSnapshot.blocks.find(
-        ({ text }) => text === "Stella E2E test document.",
-      )?.blockTextHash;
-      expect(hash).toBeTruthy();
-      expect(row).toMatchObject({
-        origin: "chat",
-        status: "pending",
-        opPayload: {
-          type: "replaceInBlock",
-          find: "test document",
-          replace: "revised agreement",
-          precondition: { blockTextHash: hash },
-        },
-      });
-      // Facet switches keep the editor mounted but hide the document.
-      await expect(bar).toBeVisible(ready);
-      await expect(preview).toBeVisible(ready);
-      await expect(runs.first()).toBeVisible(ready);
+        const [created, sent] = await Promise.all([
+          page.waitForResponse(
+            (response) =>
+              response.request().method() === "PUT" &&
+              new URL(response.url()).pathname.replace(/\/$/u, "") ===
+                `/v1${suggestionsPath}`,
+            ready,
+          ),
+          sendEdit(MOCK_CHAT_PROMPT.reviewDocument),
+        ]);
+        expect(created.ok()).toBe(true);
+        const pending = await readSuggestions("pending");
+        expect(pending).toHaveLength(1);
+        const row = pending.at(0) ?? panic("Missing pending DOCX suggestion");
+        const hash = sent.activeFile.docxEditSnapshot.blocks.find(
+          ({ text }) => text === "Stella E2E test document.",
+        )?.blockTextHash;
+        expect(hash).toBeTruthy();
+        expect(row).toMatchObject({
+          origin: "chat",
+          status: "pending",
+          opPayload: {
+            type: "replaceInBlock",
+            find: "test document",
+            replace: "revised agreement",
+            precondition: { blockTextHash: hash },
+          },
+        });
+        // Facet switches keep the editor mounted but hide the document.
+        await expect(bar).toBeVisible(ready);
+        await expect(preview).toBeVisible(ready);
+        await expect(runs.first()).toBeVisible(ready);
 
-      const [resolved] = await Promise.all([
-        page.waitForResponse(
-          (response) =>
-            response.request().method() === "PATCH" &&
-            new URL(response.url()).pathname.replace(/\/$/u, "") ===
-              `/v1${suggestionsPath}/suggestion/${row.id}/resolve`,
-          ready,
-        ),
-        // Narrow toolbars hide the label visually, leaving the icon clickable.
-        bar
-          .getByRole("button")
-          .filter({ hasText: /^Reject$/u })
-          .click(ready),
-      ]);
-      expect(resolved.ok()).toBe(true);
-      await pane
-        .locator('[data-slot="inspector-panel-header"]')
-        .getByRole("button", { name: "Close", exact: true })
-        .click(ready);
-      await expect(runs).toHaveCount(0, ready);
-      await page.reload({ waitUntil: "domcontentloaded" });
-      await open();
-      await expectParagraph("Stella E2E test document.");
-      expect(await readSuggestions("pending")).toEqual([]);
-      expect(await readSuggestions("rejected")).toEqual([
-        expect.objectContaining({ id: row.id, status: "rejected" }),
-      ]);
-      expect(await history()).toEqual(versions);
-      const current = await currentField();
-      expect(current.id).toBe(original.id);
-      expect(
-        (await apiDownloadFileField(request, workspace.id, current.id)).equals(
-          bytes,
-        ),
-      ).toBe(true);
-      await expect(bar).toBeHidden(ready);
-    } finally {
-      await deleteTestWorkspace(request, workspace.id, {
-        leave: { page, testInfo },
-      });
-    }
-  },
-);
+        expect(await history()).toEqual(versions);
+        if (status === "accepted") {
+          await bar
+            .getByRole("combobox", { name: "as", exact: true })
+            .click(ready);
+          await page
+            .getByRole("option", { name: "Direct", exact: true })
+            .click(ready);
+        }
+        const [resolved] = await Promise.all([
+          page.waitForResponse(
+            (response) =>
+              response.request().method() === "PATCH" &&
+              new URL(response.url()).pathname.replace(/\/$/u, "") ===
+                `/v1${suggestionsPath}/suggestion/${row.id}/resolve`,
+            ready,
+          ),
+          // Narrow toolbars hide the label visually, leaving the icon clickable.
+          bar.getByRole("button").filter({ hasText: button }).click(ready),
+        ]);
+        expect(resolved.ok()).toBe(true);
+        await pane
+          .locator('[data-slot="inspector-panel-header"]')
+          .getByRole("button", { name: "Close", exact: true })
+          .click(ready);
+        await expect(runs).toHaveCount(0, ready);
+        if (status === "accepted") {
+          await expect.poll(history, ready).toHaveLength(versions.length + 1);
+        }
+        const published = await history();
+        if (status === "accepted") {
+          expect(published).toHaveLength(versions.length + 1);
+          expect(published.slice(1)).toEqual(versions);
+        } else {
+          expect(published).toEqual(versions);
+        }
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await open();
+        await expectParagraph(
+          status === "accepted"
+            ? "Stella E2E revised agreement."
+            : "Stella E2E test document.",
+        );
+        expect(await readSuggestions("pending")).toEqual([]);
+        expect(await readSuggestions(status)).toEqual([
+          expect.objectContaining({
+            id: row.id,
+            status,
+            appliedMode: status === "accepted" ? "direct" : null,
+          }),
+        ]);
+        const reopened = await readDocumentHistory(
+          request,
+          `/entities/${workspace.id}/entity/${entityId}`,
+        );
+        expect(reopened.versions.map(({ id }) => id)).toEqual(published);
+        const current = await currentField();
+        const saved = await apiDownloadFileField(
+          request,
+          workspace.id,
+          current.id,
+        );
+        if (status === "accepted") {
+          expect(current.id).not.toBe(original.id);
+          const latest =
+            reopened.versions.at(0) ?? panic("Missing accepted version");
+          expect(reopened.currentVersionId).toBe(latest.id);
+          expect(latest.file?.fieldId).toBe(current.id);
+          const xml = await readDocumentXml(saved);
+          expect(xml).not.toMatch(/<w:(?:ins|del)\b/u);
+          expect(plainDocumentText(xml)).toBe(
+            originalText.replace("test document", "revised agreement"),
+          );
+        } else {
+          expect(current.id).toBe(original.id);
+          expect(saved.equals(bytes)).toBe(true);
+        }
+        await expect(bar).toBeHidden(ready);
+      } finally {
+        await deleteTestWorkspace(request, workspace.id, {
+          leave: { page, testInfo },
+        });
+      }
+    },
+  );
+}
