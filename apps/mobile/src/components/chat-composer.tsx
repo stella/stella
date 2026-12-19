@@ -1,4 +1,9 @@
-import { use, useImperativeHandle, useState } from "react";
+import {
+  use,
+  useImperativeHandle,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { Ref } from "react";
 
 import { GlassView } from "expo-glass-effect";
@@ -24,6 +29,7 @@ import {
 } from "@/components/dictate-button";
 import { useSharedChatRefusalText } from "@/components/shared-chat-refusal";
 import { ThreadMatter } from "@/components/thread-matter";
+import { ThreadSteps } from "@/components/thread-steps";
 import { useChatAttachments } from "@/components/use-chat-attachments";
 import type { AttachmentNotice } from "@/components/use-chat-attachments";
 import { HOLD_TO_TALK_MS, useDictation } from "@/components/use-dictation";
@@ -41,6 +47,7 @@ import {
 } from "@/icons.gen";
 import type { LucideIcon } from "@/icons.gen";
 import { deviceAccountStore } from "@/native/account-store";
+import { getChatDrafts } from "@/native/chat-drafts";
 import { canScan, canTakePhoto } from "@/native/document-scanner";
 import {
   asWrittenGetsPast,
@@ -54,6 +61,7 @@ import type {
   DraftSendMode,
   SendRefusal,
 } from "@/state/chat-attachments";
+import type { DraftSnapshot } from "@/state/chat-drafts";
 import { DICTATION_TOTAL_MAX_MS } from "@/state/dictation-chunks";
 import { readDictationChoice } from "@/state/dictation-preferences";
 import { sizeInUnits } from "@/state/scan-pages";
@@ -86,24 +94,12 @@ export type ChatComposerHandle = {
   readonly handBack: (text: string) => void;
 };
 
-export const ChatComposer = ({
-  busy,
-  canStop,
-  dictated,
-  handle,
-  onQueue,
-  onSend,
-  onSteer,
-  onStop,
-  placeholder,
-  sendError,
-  shareId,
-  steerRefusal,
-}: {
+type ComposerProps = {
+  landing?: boolean;
   busy: boolean;
   canStop: boolean;
   /** Dictated text the box starts with, to read over before sending. */
-  dictated: string | undefined;
+  takeDictated: (() => string | undefined) | undefined;
   /** What the thread may do to the box from outside it. */
   handle?: Ref<ChatComposerHandle> | undefined;
   /**
@@ -132,12 +128,93 @@ export const ChatComposer = ({
   steerRefusal: ChatLocalRunSteerRefusal | undefined;
   /** A share from another app the conversation starts with (`src/app/share`). */
   shareId: string | undefined;
+};
+
+export const ChatComposer = ({ landing, ...props }: ComposerProps) => {
+  const thread = use(ThreadSteps);
+  const session = thread?.source.session();
+  const matterId = use(ThreadMatter);
+  if (!thread || !session) {
+    return null;
+  }
+  const threadId = landing && thread.fresh ? undefined : thread.threadId;
+  return (
+    <DraftComposer
+      key={JSON.stringify([session.signInId, matterId, threadId])}
+      destination={{
+        session: {
+          signInId: session.signInId,
+          serverUrl: session.serverUrl,
+          userId: session.userId,
+        },
+        matterId,
+        threadId,
+      }}
+      {...props}
+    />
+  );
+};
+
+type DraftSession = ReturnType<typeof getChatDrafts>;
+type DraftEditor = ReturnType<DraftSession["open"]>;
+
+const DraftComposer = ({
+  destination,
+  takeDictated,
+  ...props
+}: ComposerProps & { destination: Parameters<DraftSession["open"]>[0] }) => {
+  const [editor] = useState(() => getChatDrafts().open(destination));
+  const saved = useSyncExternalStore(editor.subscribe, editor.snapshot);
+  const loaded = saved !== undefined;
+  useExternalSyncEffect(() => {
+    if (!loaded) {
+      return;
+    }
+    const dictated = takeDictated?.();
+    if (!dictated) {
+      return;
+    }
+    editor.change((text) =>
+      text === "" ? dictated : `${text}\n\n${dictated}`,
+    );
+  }, [editor, loaded, takeDictated]);
+  if (!saved) {
+    return null;
+  }
+  return (
+    <ReadyComposer
+      {...props}
+      draft={saved.text}
+      setDraft={editor.change}
+      storage={saved.storage}
+    />
+  );
+};
+
+const ReadyComposer = ({
+  busy,
+  canStop,
+  handle,
+  onQueue,
+  onSend,
+  onSteer,
+  onStop,
+  placeholder,
+  sendError,
+  shareId,
+  steerRefusal,
+  draft,
+  setDraft,
+  storage,
+}: Omit<ComposerProps, "takeDictated" | "landing"> & {
+  draft: string;
+  setDraft: DraftEditor["change"];
+  storage: DraftSnapshot["storage"];
 }) => {
   const t = useTranslations("chat");
   const dictationEnabled = useDictationEnabled();
   useActiveTurnStopRegistration(busy && canStop, onStop);
   const prompt = placeholder ?? t("composerPlaceholder");
-  const [draft, setDraft] = useState(dictated ?? "");
   useImperativeHandle(handle, () => ({
     handBack: (text: string) => {
       setDraft((typed) => (typed === "" ? text : `${text}\n\n${typed}`));
@@ -180,9 +257,10 @@ export const ChatComposer = ({
     const accepted = onSend(
       { text: message, files: readyFiles(taken) },
       () => {
-        // Handed back only into an empty box, so nothing typed or attached
-        // since is lost.
-        setDraft((typed) => (typed === "" ? message : typed));
+        // A refusal can arrive after the next draft is already underway.
+        setDraft((typed) =>
+          typed === "" ? message : `${message}\n\n${typed}`,
+        );
         files.restore(taken);
       },
       mode,
@@ -263,6 +341,11 @@ export const ChatComposer = ({
 
   return (
     <View className={`${glass ? "" : "bg-background"} gap-1 px-4 pt-1 pb-2`}>
+      {storage !== "available" ? (
+        <Text accessibilityLiveRegion="polite" className="px-1" variant="error">
+          {t("draftStorageFailed")}
+        </Text>
+      ) : null}
       {notice === undefined ? null : (
         <Text accessibilityLiveRegion="polite" className="px-1" variant="error">
           {notice.text}

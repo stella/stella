@@ -87,6 +87,7 @@
       "passed": "Anhand der Quellen geprüft",
       "revised": "Anhand der Quellen geprüft. Eine korrigierte Fassung folgt."
     },
+    "draftStorageFailed": "Entwürfe können auf diesem Gerät nicht wiederhergestellt werden.",
     "edit": {
       "action": "Bearbeiten",
       "cancel": "Abbrechen",

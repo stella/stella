@@ -105,15 +105,7 @@ const EMPTY_PAGE: ChatMessagesPage = {
  * `fresh` thread is one this phone just named; the server creates it with
  * its first message, so there is nothing to load yet.
  */
-export const ChatThreadView = ({
-  dictated,
-  fresh,
-  matterId,
-  shareId,
-  shareInHeader = false,
-  source,
-  threadId,
-}: {
+type ThreadProps = {
   /** Dictated text a new conversation's message starts with (`src/app/dictation.tsx`). */
   dictated: string | undefined;
   fresh: boolean;
@@ -125,8 +117,37 @@ export const ChatThreadView = ({
   shareInHeader?: boolean | undefined;
   source: AccessTokenSource;
   threadId: string;
-}) => {
+};
+
+export const ChatThreadView = (props: ThreadProps) => (
+  <ThreadVisit
+    key={JSON.stringify([
+      props.source.session()?.signInId,
+      props.matterId,
+      props.threadId,
+      props.fresh,
+    ])}
+    {...props}
+  />
+);
+
+const ThreadVisit = ({
+  dictated,
+  fresh,
+  matterId,
+  shareId,
+  shareInHeader = false,
+  source,
+  threadId,
+}: ThreadProps) => {
   const { end } = useSession();
+  // Refreshes and refused first sends can remount the landing composer.
+  const initialText = useRef(dictated);
+  const takeDictated = () => {
+    const text = initialText.current;
+    initialText.current = undefined;
+    return text;
+  };
   const [links] = useState(() =>
     createUserFileLinks({ fetch, now: epochMilliseconds, source }),
   );
@@ -151,10 +172,10 @@ export const ChatThreadView = ({
 
   return (
     <ThreadMatter value={matterId}>
-      <ThreadSteps value={{ source, threadId, links }}>
+      <ThreadSteps value={{ source, threadId, links, fresh }}>
         <Suspense fallback={<Loader style={styles.fill} />}>
           <LoadedThread
-            dictated={dictated}
+            takeDictated={takeDictated}
             load={load}
             matterId={matterId}
             onReload={reload}
@@ -171,7 +192,7 @@ export const ChatThreadView = ({
 };
 
 const LoadedThread = ({
-  dictated,
+  takeDictated,
   load,
   matterId,
   onReload,
@@ -181,7 +202,7 @@ const LoadedThread = ({
   source,
   threadId,
 }: {
-  dictated: string | undefined;
+  takeDictated: () => string | undefined;
   load: Promise<Load<ChatMessagesPage>>;
   matterId: string | undefined;
   onReload: () => void;
@@ -207,7 +228,7 @@ const LoadedThread = ({
 
   return (
     <ThreadMessages
-      dictated={dictated}
+      takeDictated={takeDictated}
       firstPage={result.value}
       // A refresh starts over from the thread's newest page.
       key={loadedAt}
@@ -314,7 +335,7 @@ const ThreadEnd = ({
 };
 
 const ThreadMessages = ({
-  dictated,
+  takeDictated,
   firstPage,
   matterId,
   onReload,
@@ -324,7 +345,7 @@ const ThreadMessages = ({
   source,
   threadId,
 }: {
-  dictated: string | undefined;
+  takeDictated: () => string | undefined;
   firstPage: ChatMessagesPage;
   matterId: string | undefined;
   onReload: () => void;
@@ -539,7 +560,11 @@ const ThreadMessages = ({
     seat.type === "owner"
   ) {
     return (
-      <EmptyThreadLanding dictated={dictated} shareId={shareId} turn={turn} />
+      <EmptyThreadLanding
+        takeDictated={takeDictated}
+        shareId={shareId}
+        turn={turn}
+      />
     );
   }
 
@@ -733,7 +758,7 @@ const ThreadBottom = ({
         <ChatComposer
           busy={turn.busy}
           canStop={turn.canStop}
-          dictated={undefined}
+          takeDictated={undefined}
           handle={composer}
           onQueue={turn.queue}
           onSend={onSend}
@@ -1002,11 +1027,11 @@ const LiveTurnView = ({
 
 /** Centered greeting and composer for a brand-new conversation. */
 const EmptyThreadLanding = ({
-  dictated,
+  takeDictated,
   shareId,
   turn,
 }: {
-  dictated: string | undefined;
+  takeDictated: () => string | undefined;
   shareId: string | undefined;
   turn: ReturnType<typeof useChatTurn>;
 }) => {
@@ -1029,7 +1054,8 @@ const EmptyThreadLanding = ({
         <ChatComposer
           busy={turn.busy}
           canStop={turn.canStop}
-          dictated={dictated}
+          takeDictated={takeDictated}
+          landing
           onSend={turn.send}
           onSteer={undefined}
           onStop={turn.stop}
