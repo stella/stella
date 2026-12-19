@@ -466,10 +466,6 @@
       "persistent": true,
       "cache": false
     },
-    "typegen": {
-      "dependsOn": ["transit"],
-      "cache": false
-    },
     // Successful diagnostic-only tasks cache their logs; no stamp or compiler
     // build-info is needed. Turbo hashes the relevant dependency lock entries.
     "typecheck": {
@@ -1073,14 +1069,6 @@
         "$TURBO_ROOT$/scripts/source-fingerprint-baseline.json",
         "$TURBO_ROOT$/scripts/audit-mutation-ledger-scope.ts"
       ],
-      "cache": false
-    },
-    "i18n:check": {
-      "dependsOn": ["transit"],
-      "cache": false
-    },
-    "i18n:sync": {
-      "dependsOn": ["transit"],
       "cache": false
     },
     "test": {
@@ -2723,11 +2711,6 @@
       ]
     },
     "test:property": {
-      "dependsOn": [],
-      "inputs": ["$TURBO_DEFAULT$"],
-      "cache": false
-    },
-    "test:tear": {
       "dependsOn": [],
       "inputs": ["$TURBO_DEFAULT$"],
       "cache": false

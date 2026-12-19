@@ -19,7 +19,6 @@ import {
   withAnswerLinkIds,
 } from "@/components/ai-elements/message-response-link-ids";
 import { rehypeCitationLeadIn } from "@/components/chat/rehype-citation-lead-in";
-import { rehypeMarkdownSourceOffsets } from "@/components/chat/rehype-markdown-source-offsets";
 import { rehypeNumberAnswerLinks } from "@/components/chat/rehype-number-answer-links";
 import { answerBaseRehypePlugins } from "@/components/chat/rehype-scope-answer-ids";
 
@@ -102,9 +101,11 @@ export const MessageResponseImpl = memo(
       // a caller's `rehypePlugins` only add to it. Replacing it would render
       // raw HTML as literal text and leave link hardening to the components.
       // Ids and names from raw HTML then move into the answer namespace.
-      ...answerBaseRehypePlugins(parsedWhole ? "answer" : "block"),
+      ...answerBaseRehypePlugins(
+        parsedWhole ? "answer" : "block",
+        sourceOffsets,
+      ),
       ...(rehypePlugins ?? EMPTY_REHYPE_PLUGINS),
-      ...(sourceOffsets ? [rehypeMarkdownSourceOffsets] : []),
       rehypeChatLinks,
       rehypeCitationLeadIn,
       rehypeNumberAnswerLinks,

@@ -26,7 +26,7 @@
     "@stll/time": "0.5.2",
     "better-result": "catalog:",
     "crossws": "^0.4.16",
-    "ioredis": "~6.1.1",
+    "ioredis": "~6.2.0",
     "prosemirror-commands": "catalog:",
     "prosemirror-dropcursor": "catalog:",
     "prosemirror-gapcursor": "catalog:",

@@ -449,8 +449,29 @@ const isPromiseLikePluginOption = (
   return typeof value.then === "function";
 };
 
+// The ZIP entry re-exports hashed Bun chunks. Keep its direct local imports
+// with the entry so it cannot become empty or pull shared dependencies into it.
+const docxZipModules = () => {
+  const entry = createRequire(import.meta.url).resolve("@stll/docx-core/zip");
+  const imports = new Bun.Transpiler({ loader: "js" }).scanImports(
+    readFileSync(entry, "utf-8"),
+  );
+  return new Set(
+    [
+      entry,
+      ...imports
+        .filter(
+          (item) =>
+            item.kind === "import-statement" && item.path.startsWith("."),
+        )
+        .map((item) => path.resolve(path.dirname(entry), item.path)),
+    ].map((file) => file.replaceAll("\\", "/")),
+  );
+};
+
 export default defineConfig(({ mode, command }) => {
   const routeOptions = routeTreeOptions(command);
+  const zipModules = docxZipModules();
   const shouldAnalyze = mode === ANALYZE_MODE || process.env["ANALYZE"] === "1";
   const devApiProxyTarget = process.env["DEV_API_PROXY_TARGET"];
   const plugins: PluginOption[] = [
@@ -623,19 +644,11 @@ export default defineConfig(({ mode, command }) => {
                 priority: 70,
                 test: /node_modules\/@stll\/anonymize-data\//u,
               },
-              // The zip entry only re-exports its archive module. Split
-              // apart, with no eager importer holding the archive, the
-              // bundler emits the entry as an empty chunk that the lazy
-              // `import("@stll/docx-core/zip")` still loads, and the
-              // runtime build contract rejects it. Setting
-              // `includeDependenciesRecursively: false` keeps the reader
-              // whole without capturing shared startup deps like
-              // `better-result`, so `docx-zip` stays out of initialChunks.
               {
                 name: "docx-zip",
                 priority: 60,
                 includeDependenciesRecursively: false,
-                test: /node_modules\/@stll\/docx-core\/dist\/(?:zip\/archive\.js|archive-)/u,
+                test: (id) => zipModules.has(id),
               },
               // The browser uses some WASM packages directly (for example the
               // outline and key-term matchers). Let those stay with their lazy
