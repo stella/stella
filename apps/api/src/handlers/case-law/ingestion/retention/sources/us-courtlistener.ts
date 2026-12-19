@@ -4,10 +4,11 @@
  *
  * The envelope keeps each snapshot table of the record as a JSON part. The
  * decision text is the cluster's front matter (`headmatter`, `headnotes`,
- * `syllabus`, `summary`) and, for each opinion row, the first text column
- * that holds anything, in the order CourtListener documents as most to least
- * structured. `xml_scan` is positioned glyphs, never text. The rest of the
- * record (docket, court, citations, judges) is metadata.
+ * `syllabus`, `summary`) and, for each opinion row, its text columns: the
+ * first that holds anything, in the order CourtListener documents as most to
+ * least structured, and what the others hold beyond it. `xml_scan` is
+ * positioned glyphs, never text. The rest of the record (docket, court,
+ * citations, judges) is metadata.
  *
  * Every column is read as what it holds: Harvard XML, HTML, or plain text.
  * Pagination the publisher sets inline (Harvard `page-number`, the
@@ -121,6 +122,16 @@ const HARVARD_ROOT = /^<opinion[\s>/]/u;
 const MARKUP = /<[a-z][^>]*>/iu;
 const BLANK_LINE = /\n[ \t\f]*\n/u;
 
+/**
+ * A `<` before a letter that starts no tag: no element name ends after it, or
+ * another `<` comes before its `>`. Scans print such signs in headnotes, and
+ * a reader of markup would drop the words that follow one.
+ */
+const STRAY_MARK = /<(?=[a-z])(?![a-z][\w:-]*(?:[\s/][^<>]*)?>)/giu;
+
+const withStrayMarksEscaped = (markup: string): string =>
+  markup.replace(STRAY_MARK, "&lt;");
+
 const classesOf = (element: Element): readonly string[] =>
   (element.attribs["class"] ?? "").split(/\s+/u);
 
@@ -210,7 +221,7 @@ const collectParagraphs = (nodes: readonly AnyNode[], paragraphs: string[]) => {
 const markupParagraphs = (markup: string, xml: boolean): string[] => {
   const $ = xml
     ? load(markup.replace(XML_DECLARATION, ""), { xml: true })
-    : load(markup);
+    : load(withStrayMarksEscaped(markup));
   const nodes = xml
     ? $.root().contents().toArray()
     : $("body").first().contents().toArray();
@@ -304,22 +315,89 @@ const holdsOpinionText = (paragraphs: readonly string[]): boolean => {
 };
 
 /**
- * The first column that holds the opinion's text, in the publisher's
- * documented precedence. A blank, placeholder or undecodable column is
- * passed over, as a reader would pass over it.
+ * Every column that holds the opinion's text, in the publisher's documented
+ * precedence. A blank, placeholder or undecodable column is passed over, as
+ * a reader would pass over it.
  */
-const opinionParagraphs = (row: Record<string, unknown>): string[] => {
-  for (const column of TEXT_COLUMNS) {
+const opinionColumns = (row: Record<string, unknown>): string[][] =>
+  TEXT_COLUMNS.flatMap((column) => {
     const text = stringField(row, column);
     if (text.trim() === "") {
-      continue;
+      return [];
     }
     const paragraphs = columnParagraphs(column, text);
-    if (holdsOpinionText(paragraphs)) {
-      return paragraphs;
+    return holdsOpinionText(paragraphs) ? [paragraphs] : [];
+  });
+
+/** Letters of one passage: enough that unrelated prose does not share it. */
+const PASSAGE_LETTERS = 20;
+
+/**
+ * A text's letters and digits alone: columns of one opinion break lines and
+ * space words differently around the same text.
+ */
+const lettersOf = (text: string): string =>
+  text.toLowerCase().replaceAll(/[^\p{L}\p{N}]+/gu, "");
+
+/** A paragraph's letters cut into whole passages, side by side. */
+const passagesOf = (paragraph: string): string[] => {
+  const letters = lettersOf(paragraph);
+  return Array.from(
+    { length: Math.floor(letters.length / PASSAGE_LETTERS) },
+    (_, at) => letters.slice(at * PASSAGE_LETTERS, (at + 1) * PASSAGE_LETTERS),
+  );
+};
+
+/** Those of `wanted` that stand anywhere in `letters`, in one pass over it. */
+const heldPassages = (
+  letters: string,
+  wanted: ReadonlySet<string>,
+): Set<string> => {
+  const held = new Set<string>();
+  for (let at = 0; at + PASSAGE_LETTERS <= letters.length; at += 1) {
+    const passage = letters.slice(at, at + PASSAGE_LETTERS);
+    if (wanted.has(passage)) {
+      held.add(passage);
     }
   }
-  return [];
+  return held;
+};
+
+/**
+ * The opinions' text, read from every column. Each row's first column is
+ * read whole; a paragraph of another column joins it where most of its
+ * passages stand nowhere in the text so far. One that repeats the text in
+ * other typography does not, and a paragraph too short to hold a passage, as
+ * running heads and page numbers are, is not judged.
+ */
+const opinionParagraphs = (
+  front: readonly string[],
+  rows: readonly Record<string, unknown>[],
+): string[] => {
+  const columns = rows.map(opinionColumns);
+  const paragraphs = columns.flatMap((read) => read.slice(0, 1).flat());
+  const others = columns.flatMap((read) => read.slice(1));
+  let known = [...front, ...paragraphs].map(lettersOf).join("");
+  for (const column of others) {
+    const read = column.map((paragraph) => ({
+      paragraph,
+      passages: passagesOf(paragraph),
+    }));
+    const held = heldPassages(
+      known,
+      new Set(read.flatMap(({ passages }) => passages)),
+    );
+    const added = read
+      .filter(
+        ({ passages }) =>
+          passages.filter((passage) => !held.has(passage)).length * 2 >
+          passages.length,
+      )
+      .map(({ paragraph }) => paragraph);
+    paragraphs.push(...added);
+    known += added.map(lettersOf).join("");
+  }
+  return paragraphs;
 };
 
 const frontMatterParagraphs = (cluster: Record<string, unknown>): string[] =>
@@ -329,7 +407,7 @@ const frontMatterParagraphs = (cluster: Record<string, unknown>): string[] =>
       return [];
     }
     // The snapshot mixes plain and HTML apparatus within each column.
-    return column === "headmatter" || MARKUP.test(text)
+    return column === "headmatter" || MARKUP.test(withStrayMarksEscaped(text))
       ? markupParagraphs(text, false)
       : plainParagraphs(text);
   });
@@ -361,9 +439,10 @@ const projectCourtListenerCluster = (
       reason: RETENTION_PROJECTION_FAILURE.MISSING_TEXT_PART,
     };
   }
+  const front = frontMatterParagraphs(cluster);
   const paragraphs = [
-    ...frontMatterParagraphs(cluster),
-    ...opinions.filter(isRecord).flatMap(opinionParagraphs),
+    ...front,
+    ...opinionParagraphs(front, opinions.filter(isRecord)),
   ];
   if (paragraphs.length === 0) {
     return { type: "no-text", reason: RETENTION_TEXT_ABSENCE.NOT_PUBLISHED };

@@ -54,6 +54,7 @@ import {
   TEXT_CANDIDATE_UNUSABLE,
   type TextUnit,
 } from "./outcome";
+import { escapeStrayMarks } from "./stray-marks";
 
 export const COURTLISTENER_HTML_FORMATS = [
   "html_with_citations",
@@ -721,10 +722,11 @@ const parseHtml =
     format: CourtListenerHtmlFormat,
     context: "opinion" | "headmatter" = "opinion",
   ) =>
-  ({ budget, prefix, rowType, text }: FormatInput): FormatParse => {
-    if (text.trim() === "") {
+  ({ budget, prefix, rowType, text: published }: FormatInput): FormatParse => {
+    if (published.trim() === "") {
       return { status: "unusable", reason: TEXT_CANDIDATE_UNUSABLE.BLANK };
     }
+    const text = escapeStrayMarks(published);
     // HTML parsing does not recurse, so the tree is measured before any walk
     // can recurse through it.
     const outer = load(text, { sourceCodeLocationInfo: true });

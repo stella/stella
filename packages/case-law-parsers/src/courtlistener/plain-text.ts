@@ -38,6 +38,7 @@ import {
   spendDomNodes,
   TEXT_CANDIDATE_UNUSABLE,
 } from "./outcome";
+import { escapeStrayMarks } from "./stray-marks";
 
 /**
  * Text with at least as many single blank lines between lines as lines
@@ -225,7 +226,7 @@ export const parsePreformatted = (input: FormatInput): FormatParse | null => {
   if (input.text.trim() === "") {
     return { status: "unusable", reason: TEXT_CANDIDATE_UNUSABLE.BLANK };
   }
-  const $ = load(input.text, null, false);
+  const $ = load(escapeStrayMarks(input.text), null, false);
   const foreign = $.root()
     .children()
     .toArray()
