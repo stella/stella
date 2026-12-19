@@ -717,6 +717,39 @@ describe("Austrian Findok adapter", () => {
     propertyTestTimeout(60_000),
   );
 
+  it.each(["decision", "headnote"] as const)(
+    "isolates an over-budget %s member",
+    async (origin) => {
+      const overBudget = `<Segmente>${"<x/>".repeat(256)}</Segmente>`;
+      const { decision, adapter } = await fetchArchive({
+        xml:
+          origin === "decision"
+            ? overBudget
+            : "<Segmente><Segk><txt>&lt;p&gt;Decision&lt;/p&gt;</txt></Segk></Segmente>",
+        headnote:
+          origin === "headnote"
+            ? overBudget
+            : "<Segmente><Segk><txtascii>Sentence</txtascii></Segk></Segmente>",
+      });
+      expect(decision.metadata).toMatchObject({
+        fiscalFields: { [origin]: { type: "invalid", reason: "over-budget" } },
+      });
+      if (origin === "decision") {
+        expect(decision.textFields.legalSentence).toMatchObject({
+          type: "present",
+          text: "Sentence",
+        });
+      } else {
+        expect(decision.fulltext).toBe("Decision");
+      }
+      const rebuilt = await reconciliationOf(adapter).buildDecision({
+        collection: "bfg",
+        item: MANIFEST_ITEM,
+      });
+      expect(rebuilt).toEqual({ type: "built", decision });
+    },
+  );
+
   const metadataXml =
     "<Segmente><Segment><Grundk><betreff>Fiscal subject</betreff><ecli>ECLI:AT:BFG:2026:TEST.1</ecli><gid>V42</gid><appdatbis>31.12.2026</appdatbis><fachaus_erf>Ω</fachaus_erf><vgesamt_erf>R</vgesamt_erf></Grundk></Segment></Segmente>";
   const sentenceXml =
