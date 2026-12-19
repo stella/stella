@@ -1755,6 +1755,8 @@ const createAdapter = <const TKey extends AtRisAdapterKey>(
         ),
     },
 
+    // Hits covers the listing. Only the first descending page (up to
+    // PAGE_SIZE rows) is sampled for closed-archive date discrepancies.
     async getTotalCount(signal) {
       try {
         const all = await fetchListing({

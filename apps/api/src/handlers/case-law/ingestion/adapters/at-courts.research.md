@@ -129,6 +129,13 @@ introduces an explicit adjudicatory-authority source category.
 
 ## Completeness census
 
+For closed RIS applications the total comes from the publisher’s hit count.
+The date check accompanying that count samples only the first descending
+page (up to 100 rows). It cannot certify every date. For example, the
+AsylGH terminal query returned 267 hits on 2026-12-19. Reconciliation
+checks each terminal page as it is read. A discrepancy on a later page
+produces a diagnostic without retroactively changing the total probe.
+
 Research date: 2026-10-16; pass A.
 
 Registration authority: `adapter-registry.ts` / `ADAPTER_KEYS`; see
