@@ -9,7 +9,10 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { useInlineRename } from "@/hooks/use-inline-rename";
 import { useFormattingLocale } from "@/i18n/formatting-context";
-import { useUpdateContact } from "@/lib/contacts/mutations";
+import {
+  useContactFieldPending,
+  useUpdateContact,
+} from "@/lib/contacts/mutations";
 import type { ContactUpdate } from "@/lib/contacts/mutations";
 import { contactOptions } from "@/lib/contacts/queries";
 import { detached } from "@/lib/detached";
@@ -55,6 +58,7 @@ export const EditableRow = ({
     contactId: contact.id,
   }));
 
+  const pending = useContactFieldPending(scope, field);
   const policy = EDITABLE_FIELD_POLICY[field];
   const inputAttributes = getEditableFieldInputAttributes(field);
 
@@ -167,6 +171,8 @@ export const EditableRow = ({
       ) : (
         <Button
           className="min-w-0 overflow-hidden"
+          disabled={pending}
+          disabledReason={t("common.saving")}
           onClick={() => rename.startEditing()}
           variant="plain"
         >

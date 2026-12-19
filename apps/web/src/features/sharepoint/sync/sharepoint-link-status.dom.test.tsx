@@ -31,6 +31,9 @@ const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { MEMBER_SESSION } =
+  await import("@/lib/account/auth-session.test-fixtures");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { roleOptions } = await import("@/lib/auth-queries");
 const { Menu, MenuTrigger, MenuPopup } = await import("@stll/ui/menu");
 const { SharepointSaveMenuItem } = await import("../sharepoint-menu-item");
@@ -222,6 +225,14 @@ const mount = (
   );
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  queryClient.setQueryData(sessionOptions.queryKey, {
+    user: { ...MEMBER_SESSION.user, id: VIEWER },
+    session: {
+      ...MEMBER_SESSION.session,
+      userId: VIEWER,
+      activeOrganizationId: "organization-fixture",
+    },
   });
   queryClient.setQueryData(roleOptions.queryKey, role);
   const tree = (shownVersionId: string | null) => (
