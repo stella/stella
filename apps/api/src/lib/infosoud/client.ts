@@ -51,7 +51,7 @@ export const infoSoudFileNumberSchema = v.pipe(
     "Enter a spisová značka such as 21 C 123/2024. Put the court in its own field.",
   ),
   v.description(
-    "Spisová značka as one string, for example '21 C 123/2024'. Omit any court suffix.",
+    "Spisová značka, such as '21 C 123/2024', without a court suffix.",
   ),
 );
 
@@ -63,7 +63,7 @@ export const infoSoudCourtSchema = v.pipe(
   v.maxLength(COURT_INPUT_MAX_CHARS),
   v.regex(/\S/u, "Enter a court code or the full Czech court name."),
   v.description(
-    "Official court code, such as 'NS', or the full Czech court name, such as 'Nejvyšší soud'.",
+    "Court code ('NS') or full Czech court name ('Nejvyšší soud').",
   ),
 );
 

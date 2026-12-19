@@ -28,16 +28,13 @@ const INFO_SOUD_LOOKUP_DESCRIPTION =
 
 export const COURT_PROCEEDING_DESCRIPTION =
   `${INFO_SOUD_LOOKUP_DESCRIPTION} ` +
-  "Use cz-isir for an insolvency case: status, filings with links and incidental disputes. " +
-  "For published decision texts use search_case_law. To screen a person or company use check_counterparty.";
+  "Use cz-isir for insolvency: status, trustee, claims deadline, filings, disputes and, by document_url, filing text. " +
+  "For published decisions use search_case_law. To screen a party use check_counterparty.";
 
 export const CASE_LAW_COURT_PROCEEDING_DESCRIPTION = `${INFO_SOUD_LOOKUP_DESCRIPTION} For published decision texts use search_case_law.`;
 
 const infoSoudProceedingSource = v.strictObject({
-  type: v.pipe(
-    v.literal("cz-infosoud"),
-    v.description("Czech courts (InfoSoud)"),
-  ),
+  type: v.literal("cz-infosoud"),
   court: infoSoudCourtSchema,
   file_number: infoSoudFileNumberSchema,
 });
@@ -51,26 +48,29 @@ export const courtProceedingInput = v.strictObject({
     v.variant("type", [
       infoSoudProceedingSource,
       v.strictObject({
-        type: v.pipe(
-          v.literal("cz-isir"),
-          v.description("Czech insolvency register (ISIR)"),
-        ),
+        type: v.literal("cz-isir"),
         court: v.optional(
           v.pipe(
             v.string(),
             v.maxLength(COURT_INPUT_MAX_CHARS),
-            v.description(
-              "Court code (KSPH) or name, unless file_number starts with it.",
-            ),
+            v.description("Court code (KSPH) or name, if not in file_number."),
           ),
         ),
         file_number: v.pipe(
           v.string(),
-          v.minLength(1),
           v.maxLength(64),
           v.description("For example 'KSPH 38 INS 1234/2024'."),
         ),
-        cursor: cursorInput({ description: "nextCursor, for older filings." }),
+        document_url: v.optional(
+          v.pipe(
+            v.string(),
+            v.maxLength(128),
+            v.description("A filing's documentUrl or attachmentUrl, to read."),
+          ),
+        ),
+        cursor: cursorInput({
+          description: "nextCursor, for older filings or more text.",
+        }),
       }),
     ]),
     v.description("Registry and exact court file number."),
@@ -120,19 +120,19 @@ const refusedSource = (
     issues: [{ path: `source.${field}`, message, reason }],
   } as const);
 
-/** The source field an insolvency lookup's refusal names: its file number
- *  or its filings cursor; it reads no other input. */
+/** The source field an insolvency lookup's refusal names. */
 const ISIR_SOURCE_FIELDS = {
   fileNumber: "file_number",
   courtCode: "court",
   cursor: "cursor",
+  document_url: "document_url",
   value: null,
   firstName: null,
   lastName: null,
   birthDate: null,
   asOf: null,
 } as const satisfies Record<
-  EntityCheckInput | "cursor",
+  EntityCheckInput | "cursor" | "document_url",
   RefusedSourceField | null
 >;
 
@@ -175,6 +175,7 @@ export const lookupCourtProceeding = async (
       const result = await lookupIsir({
         fileNumber: source.file_number,
         courtCode: source.court,
+        documentUrl: source.document_url,
         cursor: source.cursor,
         permit,
         observer,

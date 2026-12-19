@@ -5221,7 +5221,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Look up a Czech court proceeding does not change state.",
       "openWorldHint": "Look up a Czech court proceeding can access public or external entities outside the private workspace."
     },
-    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases. Use cz-isir for an insolvency case: status, filings with links and incidental disputes. For published decision texts use search_case_law. To screen a person or company use check_counterparty.",
+    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases. Use cz-isir for insolvency: status, trustee, claims deadline, filings, disputes and, by document_url, filing text. For published decisions use search_case_law. To screen a party use check_counterparty.",
     "annotations": {
       "title": "Look up a Czech court proceeding",
       "destructiveHint": false,
@@ -5245,20 +5245,19 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                   "enum": [
                     "cz-infosoud"
                   ],
-                  "description": "Czech courts (InfoSoud)",
                   "type": "string"
                 },
                 "court": {
                   "type": "string",
                   "maxLength": 160,
                   "pattern": "\\\\S",
-                  "description": "Official court code, such as 'NS', or the full Czech court name, such as 'Nejvyšší soud'."
+                  "description": "Court code ('NS') or full Czech court name ('Nejvyšší soud')."
                 },
                 "file_number": {
                   "type": "string",
                   "maxLength": 64,
                   "pattern": "^(?<cisloSenatu>\\\\d{1,15})\\\\s*(?<druhVeci>[A-Za-z]+)\\\\s*(?<bcVec>\\\\d{1,15})\\\\s*(?:[/_]\\\\s*|\\\\s+)(?<rocnik>[1-9]\\\\d{3})$",
-                  "description": "Spisová značka as one string, for example '21 C 123/2024'. Omit any court suffix."
+                  "description": "Spisová značka, such as '21 C 123/2024', without a court suffix."
                 }
               },
               "required": [
@@ -5275,25 +5274,28 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                   "enum": [
                     "cz-isir"
                   ],
-                  "description": "Czech insolvency register (ISIR)",
                   "type": "string"
                 },
                 "court": {
                   "type": "string",
                   "maxLength": 160,
-                  "description": "Court code (KSPH) or name, unless file_number starts with it."
+                  "description": "Court code (KSPH) or name, if not in file_number."
                 },
                 "file_number": {
                   "type": "string",
-                  "minLength": 1,
                   "maxLength": 64,
                   "description": "For example 'KSPH 38 INS 1234/2024'."
+                },
+                "document_url": {
+                  "type": "string",
+                  "maxLength": 128,
+                  "description": "A filing's documentUrl or attachmentUrl, to read."
                 },
                 "cursor": {
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 512,
-                  "description": "nextCursor, for older filings."
+                  "description": "nextCursor, for older filings or more text."
                 }
               },
               "required": [
@@ -8643,7 +8645,7 @@ exports[`MCP registry quality (advanced surface) output schema digest snapshot 1
   "list_templates": "1e5b1c0433b2abc8",
   "list_time_entries": "04b687d0ccecd3e9",
   "lookup_business_registry": "0c0c26c865a662a5",
-  "lookup_court_proceeding": "1d530db8aac06927",
+  "lookup_court_proceeding": "921795aa073400ee",
   "mint_web_handoff": "33a4fe7b9ececdb1",
   "open_case_law_decision": "b98ee749e3d18b61",
   "open_document_version_upload": "34ae8b20ca1b7fc3",
@@ -13920,7 +13922,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Look up a Czech court proceeding does not change state.",
       "openWorldHint": "Look up a Czech court proceeding can access public or external entities outside the private workspace."
     },
-    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases. Use cz-isir for an insolvency case: status, filings with links and incidental disputes. For published decision texts use search_case_law. To screen a person or company use check_counterparty.",
+    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases. Use cz-isir for insolvency: status, trustee, claims deadline, filings, disputes and, by document_url, filing text. For published decisions use search_case_law. To screen a party use check_counterparty.",
     "annotations": {
       "title": "Look up a Czech court proceeding",
       "destructiveHint": false,
@@ -13944,20 +13946,19 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                   "enum": [
                     "cz-infosoud"
                   ],
-                  "description": "Czech courts (InfoSoud)",
                   "type": "string"
                 },
                 "court": {
                   "type": "string",
                   "maxLength": 160,
                   "pattern": "\\\\S",
-                  "description": "Official court code, such as 'NS', or the full Czech court name, such as 'Nejvyšší soud'."
+                  "description": "Court code ('NS') or full Czech court name ('Nejvyšší soud')."
                 },
                 "file_number": {
                   "type": "string",
                   "maxLength": 64,
                   "pattern": "^(?<cisloSenatu>\\\\d{1,15})\\\\s*(?<druhVeci>[A-Za-z]+)\\\\s*(?<bcVec>\\\\d{1,15})\\\\s*(?:[/_]\\\\s*|\\\\s+)(?<rocnik>[1-9]\\\\d{3})$",
-                  "description": "Spisová značka as one string, for example '21 C 123/2024'. Omit any court suffix."
+                  "description": "Spisová značka, such as '21 C 123/2024', without a court suffix."
                 }
               },
               "required": [
@@ -13974,25 +13975,28 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                   "enum": [
                     "cz-isir"
                   ],
-                  "description": "Czech insolvency register (ISIR)",
                   "type": "string"
                 },
                 "court": {
                   "type": "string",
                   "maxLength": 160,
-                  "description": "Court code (KSPH) or name, unless file_number starts with it."
+                  "description": "Court code (KSPH) or name, if not in file_number."
                 },
                 "file_number": {
                   "type": "string",
-                  "minLength": 1,
                   "maxLength": 64,
                   "description": "For example 'KSPH 38 INS 1234/2024'."
+                },
+                "document_url": {
+                  "type": "string",
+                  "maxLength": 128,
+                  "description": "A filing's documentUrl or attachmentUrl, to read."
                 },
                 "cursor": {
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 512,
-                  "description": "nextCursor, for older filings."
+                  "description": "nextCursor, for older filings or more text."
                 }
               },
               "required": [
@@ -17078,7 +17082,7 @@ exports[`MCP registry quality (default surface) output schema digest snapshot 1`
   "list_templates": "1e5b1c0433b2abc8",
   "list_time_entries": "04b687d0ccecd3e9",
   "lookup_business_registry": "0c0c26c865a662a5",
-  "lookup_court_proceeding": "1d530db8aac06927",
+  "lookup_court_proceeding": "921795aa073400ee",
   "mint_web_handoff": "33a4fe7b9ececdb1",
   "open_case_law_decision": "b98ee749e3d18b61",
   "open_document_version_upload": "34ae8b20ca1b7fc3",
