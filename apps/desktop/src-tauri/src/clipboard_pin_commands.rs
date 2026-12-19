@@ -1,5 +1,5 @@
 use crate::{
-  account::{AccountState, request_account},
+  account::{AccountRequest, AccountState, request_account},
   clipboard::ClipboardAppState,
   i18n::t,
   local_window::ClipboardCaller,
@@ -7,7 +7,7 @@ use crate::{
   types::DesktopAccountIdentity,
 };
 use aes_gcm::{
-  Aes128Gcm, Key, Nonce,
+  Aes256Gcm, Key, Nonce,
   aead::{Aead, Generate, KeyInit, Payload},
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -70,6 +70,37 @@ pub async fn clipboard_remove_pins(
   .await
 }
 
+#[tauri::command]
+pub async fn clipboard_receive_pins(
+  _caller: ClipboardCaller,
+  accounts: State<'_, AccountState>,
+  expected_identity: DesktopAccountIdentity,
+  expected_server: String,
+) -> Result<pin_transport::Snapshot, &'static str> {
+  let account = linked_account(&accounts, &expected_identity, &expected_server).await?;
+  pin_transport::receive(&account)
+    .await
+    .map_err(|_error| FAILED)
+}
+
+async fn linked_account(
+  accounts: &AccountState,
+  expected: &DesktopAccountIdentity,
+  server: &str,
+) -> Result<AccountRequest, &'static str> {
+  let account = request_account(accounts)
+    .await
+    .map_err(|_error| FAILED)?
+    .ok_or(FAILED)?;
+  if account.identity.user_id != expected.user_id
+    || account.identity.organization_id != expected.organization_id
+    || account.web_origin != server
+  {
+    return Err(FAILED);
+  }
+  Ok(account)
+}
+
 async fn sync_pins(
   caller: &ClipboardCaller,
   app: &AppHandle,
@@ -79,19 +110,7 @@ async fn sync_pins(
   server: String,
   selection: Option<Publication>,
 ) -> Result<(), &'static str> {
-  let linked = || async {
-    let account = request_account(accounts)
-      .await
-      .map_err(|_error| FAILED)?
-      .ok_or(FAILED)?;
-    if account.identity.user_id != expected.user_id
-      || account.identity.organization_id != expected.organization_id
-      || account.web_origin != server
-    {
-      return Err(FAILED);
-    }
-    Ok(account)
-  };
+  let linked = || linked_account(accounts, &expected, &server);
   let email = linked().await?.account.email.clone();
   let prompt = if let Some(selected) = &selection {
     let names = state
@@ -148,7 +167,12 @@ async fn sync_pins(
     .message(format!(
       "{}\n\n{}",
       t("clipboard.pinSync.codeHelp"),
-      code.as_str()
+      code
+        .as_bytes()
+        .chunks(8)
+        .map(|part| std::str::from_utf8(part).map_err(|_error| FAILED))
+        .collect::<Result<Vec<_>, _>>()?
+        .join(" ")
     ))
     .title(t("clipboard.pinSync.codeTitle"))
     .show(|_| {});
@@ -159,11 +183,11 @@ fn seal(
   bytes: &[u8],
   owner: &DesktopAccountIdentity,
 ) -> Result<(Change, Zeroizing<String>), &'static str> {
-  let key = Zeroizing::new(<[u8; 16]>::from(Key::<Aes128Gcm>::generate()));
-  let cipher = Aes128Gcm::new_from_slice(key.as_ref()).map_err(|_error| FAILED)?;
+  let key = Zeroizing::new(<[u8; 32]>::from(Key::<Aes256Gcm>::generate()));
+  let cipher = Aes256Gcm::new_from_slice(key.as_ref()).map_err(|_error| FAILED)?;
   let nonce = Nonce::generate();
   let aad =
-    serde_json::to_vec(&("stella-pins-v1", &owner.user_id, &owner.organization_id))
+    serde_json::to_vec(&("stella-pins-v2", &owner.user_id, &owner.organization_id))
       .map_err(|_error| FAILED)?;
   let encrypted = cipher
     .encrypt(

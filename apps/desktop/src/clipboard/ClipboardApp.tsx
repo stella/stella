@@ -1160,6 +1160,7 @@ const ClipboardDialog = ({
   switch (dialog.type) {
     case "closed":
       return null;
+    case "receivePins":
     case "publishPins":
     case "removePins":
       return <ClipboardPinDialog action={dialog} onClose={close} />;
@@ -3938,6 +3939,13 @@ const ClipboardApp = () => {
                         {t("showInRecordings")}
                       </span>
                     </MenuCheckboxItem>
+                    <MenuItem
+                      className="min-h-11 rounded-xl"
+                      onClick={() => setDialog({ type: "receivePins" })}
+                    >
+                      <SmartphoneIcon />
+                      {t("pinSync.receive")}
+                    </MenuItem>
                     <MenuItem
                       className="min-h-11 rounded-xl"
                       onClick={() => setDialog({ type: "removePins" })}

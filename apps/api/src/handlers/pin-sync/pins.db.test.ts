@@ -84,7 +84,7 @@ test(
         middleware: [errorBoundary],
       }),
     );
-    const send = async (body: Record<string, unknown>) => {
+    const send = async (body: Record<string, unknown>, expected?: unknown) => {
       const response = await server.fetch(
         new Request("http://localhost/v1/desktop/pin-sync", {
           method: "POST",
@@ -93,9 +93,7 @@ test(
         }),
       );
       expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({
-        saved: true,
-      });
+      expect(await response.json()).toEqual(expected ?? { saved: true });
     };
     await using api = serveRoutesForTest(pinSyncRoute);
     const load = async () => {
@@ -111,9 +109,14 @@ test(
       return await response.json();
     };
     expect(await load()).toEqual({ envelope: null });
+    await send({ type: "receive" }, { envelope: null });
     for (const size of [29, 65_536]) {
       const ciphertext = Buffer.alloc(size, 17).toString("base64");
       await send({ type: "replace", ciphertext });
+      await send(
+        { type: "receive" },
+        { envelope: { ciphertext, userId, organizationId } },
+      );
       expect(await load()).toEqual({
         envelope: { ciphertext, userId, organizationId },
       });
@@ -121,6 +124,7 @@ test(
     expect(await testDb.select().from(clipboardPinEnvelopes)).toHaveLength(1);
     await send({ type: "remove" });
     expect(await load()).toEqual({ envelope: null });
+    await send({ type: "receive" }, { envelope: null });
   },
   { timeout: 120_000 },
 );
