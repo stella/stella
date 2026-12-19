@@ -89,13 +89,17 @@ const TOKEN_LINK_PAGES: ReadonlySet<string> = new Set([
   "/unsubscribe",
 ]);
 
+type PageRender = {
+  type: "render";
+  hold: HoldRenderWork;
+  startRendering: () => void;
+};
+
 /**
  * What `serveRequest` answers with: a page from the start handler, rendered
  * while holding its admission slot, or a redirect decided before rendering.
  */
-type ServedResponse =
-  | { type: "render"; hold: HoldRenderWork }
-  | { type: "redirect"; response: Response };
+type ServedResponse = PageRender | { type: "redirect"; response: Response };
 
 /**
  * The server's request handler around a render admission. Every page render
@@ -124,11 +128,19 @@ export const createServerFetch =
           async (admitted) =>
             await admission.admit(
               admitted,
-              async (hold) =>
-                await serveRequest(admitted, { type: "render", hold }),
+              async (hold, startRendering) =>
+                await serveRequest(admitted, {
+                  type: "render",
+                  hold,
+                  startRendering,
+                }),
             ),
         )
-      : await serveRequest(request, { type: "render", hold: holdNothing });
+      : await serveRequest(request, {
+          type: "render",
+          hold: holdNothing,
+          startRendering: () => undefined,
+        });
     // Encoded per viewer after the flight: a shared render keeps one copy of
     // its bytes, and its key leaves `Accept-Encoding` out.
     return compressResponse(request, response);
@@ -150,11 +162,11 @@ export default createServerEntry({
 
 const servedResponse = async (
   served: ServedResponse,
-  fetchPageResponse: (hold: HoldRenderWork) => Promise<Response>,
+  fetchPageResponse: (render: PageRender) => Promise<Response>,
 ): Promise<Response> => {
   switch (served.type) {
     case "render":
-      return await fetchPageResponse(served.hold);
+      return await fetchPageResponse(served);
     case "redirect":
       return served.response;
     default:
@@ -199,9 +211,10 @@ const serveRequest = async (request: Request, served: ServedResponse) =>
             cachePolicy(rendered.headers, rendered.status).shared
               ? ("error" as const)
               : ("close" as const);
-          const fetchPageResponse = async (
-            hold: HoldRenderWork,
-          ): Promise<Response> => {
+          const fetchPageResponse = async ({
+            hold,
+            startRendering,
+          }: PageRender): Promise<Response> => {
             if (isSsrDocumentRequest(request)) {
               return await fetchBoundedSsrResponse({
                 request,
@@ -238,6 +251,7 @@ const serveRequest = async (request: Request, served: ServedResponse) =>
                             // the render deadline, as the loaders' stop with
                             // the request.
                             endRouterReadsWith(router, rendererSignal);
+                            startRendering();
                             const rendered = await renderSsrResponse({
                               request: renderRequest,
                               rendererSignal,
