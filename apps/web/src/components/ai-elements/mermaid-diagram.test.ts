@@ -252,7 +252,7 @@ describe("mermaid engine census", () => {
       ],
       { cwd: REPO_ROOT },
     );
-    expect([0, 1]).toContain(grep.exitCode);
+    expect(grep.exitCode === 0 || grep.exitCode === 1).toBe(true);
     const offenders = grep.stdout
       .toString()
       .split("\n")

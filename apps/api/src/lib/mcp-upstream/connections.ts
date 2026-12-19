@@ -987,7 +987,7 @@ const createSafeMcpFetch = (
       }
 
       return new Response(response.value.body, {
-        headers: response.value.headers,
+        headers: [...response.value.headers],
         status: response.value.status,
       });
     },
