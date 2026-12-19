@@ -655,6 +655,7 @@
             "EU",
             "GBR",
             "HUN",
+            "ITA",
             "POL",
             "SVK",
             "USA"
@@ -1008,6 +1009,7 @@
                 "EU",
                 "GBR",
                 "HUN",
+                "ITA",
                 "POL",
                 "SVK",
                 "USA"
@@ -1043,6 +1045,7 @@
             "EU",
             "GBR",
             "HUN",
+            "ITA",
             "POL",
             "SVK",
             "USA"
@@ -2398,6 +2401,42 @@
             },
             "url": {
               "type": ["string", "null"]
+            },
+            "sourceAttribution": {
+              "type": "object",
+              "properties": {
+                "publisher": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512
+                },
+                "licence": {
+                  "anyOf": [
+                    {
+                      "examples": [
+                        "CC0-1.0",
+                        "CC-BY-4.0",
+                        "CC-BY-SA-3.0",
+                        "CC-BY-SA-4.0"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "adaptation": {
+                  "type": "object",
+                  "additionalProperties": true
+                },
+                "exceptionNote": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                }
+              },
+              "required": ["publisher", "licence", "adaptation"]
             }
           },
           "required": [
@@ -3169,6 +3208,7 @@
             "EU",
             "GBR",
             "HUN",
+            "ITA",
             "POL",
             "SVK",
             "USA"

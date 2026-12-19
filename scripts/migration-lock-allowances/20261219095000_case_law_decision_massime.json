@@ -1,0 +1,3 @@
+{
+  "create-table-references": "The child table starts empty. Installing its decision foreign key briefly locks the parent under a one-second lock timeout without scanning or rewriting existing decisions."
+}

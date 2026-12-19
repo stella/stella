@@ -1,3 +1,4 @@
+// parser-output-unchanged: The new ITA entry leaves existing jurisdictions and their outputs unchanged.
 // parser-output-unchanged: listing court identity uses the existing stored-field converter; stored court resolution is unchanged.
 /**
  * How a decision's court is identified at the ingestion boundary.
@@ -45,6 +46,7 @@ export const COURT_IDENTITY_MODE = {
   EU: "no_directory_yet",
   GBR: "no_directory_yet",
   HUN: "no_directory_yet",
+  ITA: "no_directory_yet",
   POL: "no_directory_yet",
   SVK: "printed_directory",
   USA: "id_directory",

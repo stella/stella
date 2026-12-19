@@ -23,6 +23,7 @@ const LANGUAGES = {
   EU: "fr",
   GBR: "en",
   HUN: "hu",
+  ITA: "it",
   POL: "pl",
   SVK: "sk",
   USA: "en",

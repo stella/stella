@@ -1108,6 +1108,22 @@ test("declared Slovak compatibility works even without an index jurisdiction cla
   }
 });
 
+test("Italian questions drop function words while retaining negation and legal terms", () => {
+  const { functionWords } = caseLawCorpusQueryFields({
+    generation: "case_law_v7",
+    jurisdiction: "ITA",
+    language: undefined,
+  });
+  expect(
+    corpusFreeTextClause(
+      "Perché il contratto di locazione non è valido senza la firma",
+      {
+        functionWords,
+      },
+    ),
+  ).toBe(corpusFreeTextClause("contratto locazione non valido senza firma"));
+});
+
 const PROVISION_VARIANT_OPTIONS = {
   queryVariant: "provision-refs",
   stemming: SK_STEMMING,

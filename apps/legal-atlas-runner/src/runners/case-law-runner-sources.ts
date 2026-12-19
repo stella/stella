@@ -1,19 +1,181 @@
-import { isAdapterActive } from "@stll/case-law-ingestion-core/adapter-manifest";
+import { panic } from "better-result";
+
+import {
+  ADAPTER_MANIFESTS,
+  ADAPTER_SCHEDULE,
+  isAdapterActive,
+} from "@stll/case-law-ingestion-core/adapter-manifest";
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import type { SourceAdapter } from "@stll/case-law-ingestion-core/ingestion-types";
+
+import { LEGAL_ATLAS_RUNNER_ENV } from "../env";
 
 type RunnerSourceOptions = {
   adapters: readonly Pick<SourceAdapter, "key" | "name">[];
   disabledAdapters: ReadonlySet<string>;
   optInAdapters: ReadonlySet<string>;
+  filterKey: string | undefined;
 };
 
+/** Activation admits a source. Each daemon operation applies its own schedule. */
 export const selectCaseLawRunnerSources = ({
   adapters,
   disabledAdapters,
   optInAdapters,
-}: RunnerSourceOptions) =>
-  adapters
-    .filter(({ key }) =>
-      isAdapterActive(key, { disabledAdapters, optInAdapters }),
-    )
-    .map(({ key: adapterKey, name }) => ({ adapterKey, name }));
+  filterKey,
+}: RunnerSourceOptions) => {
+  const active = adapters.filter(({ key }) =>
+    isAdapterActive(key, { disabledAdapters, optInAdapters }),
+  );
+  if (filterKey) {
+    const source = active.find(({ key }) => key === filterKey);
+    return source
+      ? ({ type: "manual", source } as const)
+      : ({
+          type: "unknown",
+          key: filterKey,
+          validKeys: active.map(({ key }) => key),
+        } as const);
+  }
+  const sources = active.map(({ key: adapterKey, name }) => ({
+    adapterKey,
+    name,
+  }));
+  const maintenanceSources = (
+    operation: "reconciliation" | "publisherTotals",
+  ) =>
+    sources.filter(({ adapterKey }) => {
+      const manifest = ADAPTER_MANIFESTS[adapterKey];
+      const schedule =
+        "maintenanceSchedule" in manifest
+          ? manifest.maintenanceSchedule[operation]
+          : ADAPTER_SCHEDULE.STANDING;
+      return schedule === ADAPTER_SCHEDULE.STANDING;
+    });
+  return {
+    type: "daemon",
+    cycles: sources.filter(
+      ({ adapterKey }) =>
+        ADAPTER_MANIFESTS[adapterKey].schedule === ADAPTER_SCHEDULE.STANDING,
+    ),
+    reconciliation: maintenanceSources("reconciliation"),
+    publisherTotals: maintenanceSources("publisherTotals"),
+  } as const;
+};
+
+export type RunnableSelection = Exclude<
+  ReturnType<typeof selectCaseLawRunnerSources>,
+  { type: "unknown" }
+>;
+
+const logError = async (message: string) => {
+  await Bun.write(Bun.stderr, `${message}\n`);
+};
+
+const startWorker = async (
+  selection: RunnableSelection,
+  bounds: Omit<IngestCliArgs, "filterKey">,
+) => {
+  const { runSelectedCaseLawSources } = await import("./case-law-ingest.js");
+  return await runSelectedCaseLawSources(selection, bounds);
+};
+
+type StartupOptions = {
+  activation?: typeof LEGAL_ATLAS_RUNNER_ENV.adapterActivation;
+  start?: typeof startWorker;
+};
+
+type IngestCliArgs = {
+  filterKey: string | undefined;
+  maxPages: number | undefined;
+  maxDecisions: number | undefined;
+};
+
+const parseIngestArgs = async (
+  argv: readonly string[],
+): Promise<IngestCliArgs | null> => {
+  const args: IngestCliArgs = {
+    filterKey: undefined,
+    maxPages: undefined,
+    maxDecisions: undefined,
+  };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === "--max-pages" || arg === "--max-decisions") {
+      const parsed = Number(argv[i + 1]);
+      if (!Number.isInteger(parsed) || parsed < 1) {
+        await logError(`${arg} requires a positive integer`);
+        return null;
+      }
+      if (arg === "--max-pages") {
+        args.maxPages = parsed;
+      } else {
+        args.maxDecisions = parsed;
+      }
+      i += 1;
+      continue;
+    }
+    if (arg !== undefined && !arg.startsWith("--") && !args.filterKey) {
+      args.filterKey = arg;
+      continue;
+    }
+    await logError(`Unknown option: ${arg ?? "(missing)"}`);
+    return null;
+  }
+  return args;
+};
+
+export const runCaseLawIngest = async (
+  argv: readonly string[],
+  {
+    activation = LEGAL_ATLAS_RUNNER_ENV.adapterActivation,
+    start = startWorker,
+  }: StartupOptions = {},
+): Promise<number> => {
+  const parsed = await parseIngestArgs(argv);
+  if (parsed === null) {
+    return 64;
+  }
+  const { filterKey, maxPages, maxDecisions } = parsed;
+
+  if ((maxPages !== undefined || maxDecisions !== undefined) && !filterKey) {
+    await logError(
+      "--max-pages/--max-decisions require an adapter key (bounded sample runs are single-adapter)",
+    );
+    return 64;
+  }
+
+  if (activation.disabledAdapters.size) {
+    await Bun.write(
+      Bun.stdout,
+      `Disabled adapters: ${[...activation.disabledAdapters].join(", ")}\n`,
+    );
+  }
+  const selection = selectCaseLawRunnerSources({
+    adapters: Object.values(ADAPTER_KEYS).map((key) => ADAPTER_MANIFESTS[key]),
+    ...activation,
+    filterKey,
+  });
+  switch (selection.type) {
+    case "unknown":
+      await logError(
+        `Unknown adapter: ${selection.key}. ` +
+          `Valid keys: ${selection.validKeys.join(", ")}`,
+      );
+      return 1;
+    case "manual":
+      return await start(selection, { maxPages, maxDecisions });
+    case "daemon":
+      // Maintenance can accompany a scheduled cycle, never start a daemon on its own.
+      if (selection.cycles.length === 0) {
+        await logError(
+          "No standing adapters enabled. Check DISABLED_ADAPTERS env var.",
+        );
+        return 1;
+      }
+      return await start(selection, { maxPages, maxDecisions });
+    default:
+      selection satisfies never;
+      return panic("Unhandled case-law runner mode");
+  }
+};

@@ -74,6 +74,7 @@ const ECLI_COURT_CODES = {
     exact: { C: "CJEU", T: "GC" },
     families: [],
   },
+  IT: { exact: { COST: ECLI_COURT_REGISTRY.IT.COST.shortCode }, families: [] },
   PL: {
     exact: { NSA: "NSA", SN: "SN", TK: "TK" },
     families: [
@@ -161,6 +162,7 @@ export const COURT_NAME_REGISTRY = {
     { pattern: /kúria/iu, shortCode: "Kúria" },
     { pattern: /legfelsőbb\s+bíróság/iu, shortCode: "LB" },
   ],
+  ITA: [],
   POL: [
     { pattern: /trybunał\s+konstytucyjny/iu, shortCode: "TK" },
     { pattern: /naczelny\s+sąd\s+administracyjny/iu, shortCode: "NSA" },
@@ -301,6 +303,7 @@ const registeredCourtNames = new Map<string, ReadonlyMap<string, string>>(
 const ECLI_JURISDICTION_BY_COUNTRY = {
   COE: "CE",
   CZE: "CZ",
+  ITA: "IT",
   SVK: "SK",
   EU: "EU",
 } as const;

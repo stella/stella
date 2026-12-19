@@ -42,6 +42,7 @@ const excluded = (reason: string): MetadataTextDisposition => ({
 });
 
 export const METADATA_TEXT_DISPOSITIONS = {
+  italianArchive: INSPECTED,
   applicationNumbers: INSPECTED,
   articles: INSPECTED,
   citedCases: INSPECTED,

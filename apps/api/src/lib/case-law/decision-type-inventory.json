@@ -145,6 +145,7 @@
     ],
     "EU": ["unknown"],
     "GBR": ["judgment"],
+    "ITA": ["Ordinanza", "Sentenza"],
     "HUN": [
       "jogegységi határozat",
       "kollégiumi vélemény",

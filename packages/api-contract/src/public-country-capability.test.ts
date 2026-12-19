@@ -41,6 +41,10 @@ describe("public country availability contract", () => {
       caseLaw: "admitted",
       legislation: "pending_public",
     });
+    expect(PUBLIC_COUNTRY_CAPABILITIES.ITA).toEqual({
+      caseLaw: "pending_public",
+      legislation: "pending_public",
+    });
     expect(PUBLIC_COUNTRY_CAPABILITIES.CZE.caseLaw).toBe("admitted");
     expect(PUBLIC_COUNTRY_CAPABILITIES.HUN).toEqual({
       caseLaw: "admitted",

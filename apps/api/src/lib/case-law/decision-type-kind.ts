@@ -1,3 +1,4 @@
+// parser-output-unchanged: The new ITA entry leaves existing jurisdictions and their outputs unchanged.
 // parser-output-unchanged: adds the competition authority's printed `příkaz` to the facet table, which no parser reads.
 // parser-output-unchanged: adds the Supreme Court collection's opinion types to the facet table, which no parser reads.
 // parser-output-unchanged: adds the Brazilian decision types to the facet table, which no parser reads.
@@ -183,6 +184,9 @@ export const STATED_DECISION_TYPE_KINDS = {
   "orientação jurisprudencial": "uniformity_decision",
   "orientação jurisprudencial transitória": "uniformity_decision",
   "precedente normativo": "uniformity_decision",
+
+  sentenza: "judgment",
+  ordinanza: "order",
 
   // EU (CDM resource types) and the United States (CourtListener).
   judgment: "judgment",

@@ -69,6 +69,7 @@ const CORPUS_DOCUMENT_LANGUAGES = {
   EU: { primary: null, languages: EU_OFFICIAL_LANGUAGES },
   GBR: { primary: "en", languages: ["en"] },
   HUN: { primary: "hu", languages: ["hu", "en"] },
+  ITA: { primary: "it", languages: ["it", "en"] },
   POL: { primary: "pl", languages: ["pl", "en"] },
   SVK: { primary: "sk", languages: ["sk", "cs", "en"] },
   USA: { primary: "en", languages: ["en"] },

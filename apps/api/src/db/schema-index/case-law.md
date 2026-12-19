@@ -1546,3 +1546,13 @@ case_law_isir_attachment_raw_scans.completed_at    timestamptz  null            
 case_law_isir_attachment_raw_scans.unresolved      integer      default,not null  case-law.ts:6484
 case_law_isir_attachment_raw_scans.revision        bigint       default,not null  case-law.ts:6485
 ```
+
+## case_law_decision_massime · `caseLawDecisionMassime` · case-law.ts:6491 · rls
+
+Publisher headnotes linked by the court to a judgment, never part of its text.
+
+```text
+case_law_decision_massime.decision_id  safeUuid  fk,not null  case-law.ts:6494
+case_law_decision_massime.massima_id   text      not null     case-law.ts:6496  The publisher's massima number within the parent decision.
+case_law_decision_massime.payload      jsonb     not null     case-law.ts:6498  Complete structured massima, including field presence and citations.
+```

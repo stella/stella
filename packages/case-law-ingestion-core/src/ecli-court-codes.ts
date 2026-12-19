@@ -1,3 +1,4 @@
+// parser-output-unchanged: The Italian court map is read only by the Italian archive.
 // parser-output-unchanged: The separate ECHR court table leaves the existing court code tables unchanged.
 // parser-output-unchanged: Registry-derived CZ, SK and EU court-name maps preserve all existing codes and names.
 import {
@@ -112,6 +113,10 @@ export const EU_ECLI_COURTS = {
   C: EU_ECLI_COURT_REGISTRY.C.name,
   T: EU_ECLI_COURT_REGISTRY.T.name,
 } as const satisfies Record<keyof typeof EU_ECLI_COURT_REGISTRY, string>;
+
+export const IT_ECLI_COURTS = {
+  COST: ECLI_COURT_REGISTRY.IT.COST.name,
+} as const satisfies Record<keyof typeof ECLI_COURT_REGISTRY.IT, string>;
 
 export const ECHR_ECLI_COURTS = {
   ECHR: ECLI_COURT_REGISTRY.CE.ECHR.name,

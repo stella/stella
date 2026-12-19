@@ -26,6 +26,7 @@ import { czUohsRetention } from "@/api/handlers/case-law/ingestion/retention/sou
 import { czUsRetention } from "@/api/handlers/case-law/ingestion/retention/sources/cz-us";
 import { euEcjRetention } from "@/api/handlers/case-law/ingestion/retention/sources/eu-ecj";
 import { huBhgyRetention } from "@/api/handlers/case-law/ingestion/retention/sources/hu-bhgy";
+import { itConstitutionalRetention } from "@/api/handlers/case-law/ingestion/retention/sources/it-constitutional";
 import { plCourtsRetention } from "@/api/handlers/case-law/ingestion/retention/sources/pl-courts";
 import { plKioRetention } from "@/api/handlers/case-law/ingestion/retention/sources/pl-kio";
 import { plKisRetention } from "@/api/handlers/case-law/ingestion/retention/sources/pl-kis";
@@ -60,6 +61,7 @@ const RETENTION_POLICIES = {
   [ADAPTER_KEYS.PL_NSA]: plNsaRetention,
   [ADAPTER_KEYS.PL_NCOURT]: plNcourtRetention,
   [ADAPTER_KEYS.AT_COURTS]: atRisRetention,
+  [ADAPTER_KEYS.IT_CONSTITUTIONAL]: itConstitutionalRetention,
   [ADAPTER_KEYS.AT_VFGH]: atRisRetention,
   [ADAPTER_KEYS.AT_VWGH]: atRisRetention,
   [ADAPTER_KEYS.AT_BVWG]: atRisRetention,

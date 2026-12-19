@@ -391,6 +391,11 @@ const ADAPTER_CONFORMANCE = {
       "a pinned dataset revision read shard by shard, each shard checked against its published digest before a row is read, which no stub can answer; pl-nsa.test.ts walks the cursor to its park over a recorded shard and asserts the park reads nothing",
   },
   [ADAPTER_KEYS.AT_COURTS]: AT_RIS_COVERAGE,
+  [ADAPTER_KEYS.IT_CONSTITUTIONAL]: {
+    disposition: "excluded",
+    reason:
+      "The archive advances by complete paired annual ZIP members. An empty HTTP page is a broken archive, never a successful exhausted listing.",
+  },
   [ADAPTER_KEYS.AT_VFGH]: AT_RIS_COVERAGE,
   [ADAPTER_KEYS.AT_VWGH]: AT_RIS_COVERAGE,
   [ADAPTER_KEYS.AT_BVWG]: AT_RIS_COVERAGE,

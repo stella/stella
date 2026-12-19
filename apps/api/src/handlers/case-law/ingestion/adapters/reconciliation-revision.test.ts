@@ -43,6 +43,13 @@ const IDENTITY_REVISION_PAYLOADS = {
     { listingXml: "<row><id>2</id></row>" },
   ],
   [ADAPTER_KEYS.AT_COURTS]: risIdentityPayloads,
+  [ADAPTER_KEYS.IT_CONSTITUTIONAL]: ["1", "2"].map((number) => ({
+    decisionId: `1956:${number}:S`,
+    period: "1956_1980",
+    asOf: "2026-12-19",
+    massimeXml: "",
+    decisionXml: `<elenco_pronunce><pronuncia><pronuncia_testata><anno_pronuncia>1956</anno_pronuncia><numero_pronuncia>${number}</numero_pronuncia><tipologia_pronuncia>S</tipologia_pronuncia></pronuncia_testata><pronuncia_testo><testo>Motivi</testo></pronuncia_testo></pronuncia></elenco_pronunce>`,
+  })),
   [ADAPTER_KEYS.AT_VFGH]: risIdentityPayloads,
   [ADAPTER_KEYS.AT_VWGH]: risIdentityPayloads,
   [ADAPTER_KEYS.AT_BVWG]: risIdentityPayloads,

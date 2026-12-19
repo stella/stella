@@ -497,6 +497,7 @@ const READER_GRANTS_IN_A_LATER_RELEASE: ReadonlySet<string> = new Set([
  * is how a REVOKE goes missing from the harness.
  */
 export const ROLE_GRANT_STATEMENTS = [
+  `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "case_law_decision_massime" TO stella_ingestion`,
   `GRANT SELECT, INSERT ON TABLE "case_law_isir_struck_off_proceedings" TO stella_ingestion`,
   `GRANT INSERT ON TABLE "case_law_removed_decisions" TO stella_ingestion`,
   `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "case_law_isir_attachment_raw" TO stella_ingestion`,

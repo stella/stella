@@ -71,6 +71,7 @@ const LANGUAGE_BY_COUNTRY = {
   FRA: "fr",
   GBR: "en",
   HUN: "hu",
+  ITA: "it",
   LTU: "lt",
   LVA: "lv",
   POL: "pl",

@@ -1,3 +1,4 @@
+// parser-output-unchanged: The new ITA entry leaves existing jurisdictions and their outputs unchanged.
 // parser-output-unchanged: the cz-ns-sbirka adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 // parser-output-unchanged: the br-tjdft adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 // parser-output-unchanged: the TST adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
@@ -62,6 +63,7 @@ export const REPLAY_ENROLMENT = {
   [ADAPTER_KEYS.PL_NSA]: { mode: "off" },
   [ADAPTER_KEYS.PL_NCOURT]: { mode: "dry-run", dailyBudget: 10_000 },
   [ADAPTER_KEYS.AT_COURTS]: { mode: "off" },
+  [ADAPTER_KEYS.IT_CONSTITUTIONAL]: { mode: "dry-run", dailyBudget: 10_000 },
   [ADAPTER_KEYS.AT_VFGH]: { mode: "off" },
   [ADAPTER_KEYS.AT_VWGH]: { mode: "off" },
   [ADAPTER_KEYS.AT_BVWG]: { mode: "off" },

@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { afterAll, expect, test } from "bun:test";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { SelectedFields } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 import * as v from "valibot";
@@ -25,7 +25,8 @@ import { mobilePageOf } from "@/api/tests/helpers/decision-mobile-response";
 const testState = createTestState({ file: import.meta.path, config: envBase });
 testState.setConfig("CORPUS_STORAGE_MODE", "dual-write");
 const { databaseRelations } = await import("@/api/db/database-relations");
-const { caseLawDecisions, caseLawSources } = await import("@/api/db/schema");
+const { caseLawDecisions, caseLawSources, caseLawDecisionMassime } =
+  await import("@/api/db/schema");
 const { resolvedDecisionBodyOf } =
   await import("@/api/handlers/case-law/decisions/body-payload");
 const { readDecisionHandler } =
@@ -649,18 +650,25 @@ test("the decision handler projects only citation storage keys before reader and
         ],
       },
       italianArchive: {
-        decision: {
-          provisionCitations: [
-            { type: "parsed", text: "Art. 8" },
-            span,
-            span,
-            { ...span, leadStart: 10 },
-            { ...span, clauseEnd: 70_000 },
-            span,
-          ],
-          provisionMentions: ["hidden"],
-        },
+        massimaCitationCount: 7,
+        decision: { provisionMentions: ["hidden"] },
       },
+    },
+  });
+  await db.insert(caseLawDecisionMassime).values({
+    decisionId: id,
+    massimaId: "1",
+    payload: {
+      testo: { text: "😀 Art. 7 private tail" },
+      position: 0,
+      provisionCitations: [
+        span,
+        { type: "parsed", text: "Art. 8" },
+        span,
+        { ...span, leadStart: 10 },
+        { ...span, clauseEnd: 70_000 },
+        span,
+      ],
     },
   });
   const expected = {
@@ -674,13 +682,16 @@ test("the decision handler projects only citation storage keys before reader and
       italianArchive: { decision: { provisionMentions: ["hidden"] } },
     },
     provisionQuotations: {
-      items: ["Art. 2", "Art. 8", "Art. 2", "Art. 2"].map((quotation) => ({
-        target: "decision",
-        quotation,
-      })),
+      items: [
+        { target: "decision", quotation: "Art. 2" },
+        ...["Art. 7", "Art. 8", "Art. 7"].map((quotation) => ({
+          target: { massimaId: "1" },
+          quotation,
+        })),
+      ],
       quoted: 4,
       omitted: 1,
-      unavailable: 2,
+      unavailable: 3,
     },
   };
   const { tool, context } = provisionTool();
@@ -707,6 +718,7 @@ test("the decision handler projects only citation storage keys before reader and
   const item = v.parse(READ_CASE_LAW_DECISION_PROJECTION, response.data)
     .items[0];
   expect(item).toMatchObject({ decision: { page: 2, ...expected } });
+  expect(JSON.stringify(item)).not.toContain("private tail");
   expect(JSON.stringify(item)).not.toContain("provisionCitations");
   expect(JSON.stringify(item)).not.toContain("leadStart");
   expect(textGets()).toBe(before + 1);
@@ -724,6 +736,20 @@ test("the decision handler projects only citation storage keys before reader and
   const projected = projectDecisionReader(result);
   expect(projected).toMatchObject(expected);
   expect(JSON.stringify(projected)).not.toContain("provisionCitations");
+  expect(JSON.stringify(projected)).not.toContain("private tail");
+  await db
+    .update(caseLawDecisions)
+    .set({ textWithdrawnAt: new Date("2026-01-01") })
+    .where(eq(caseLawDecisions.id, id));
+  expect(
+    await readPublic(
+      async (tx) =>
+        await tx
+          .select({ id: caseLawDecisionMassime.massimaId })
+          .from(caseLawDecisionMassime)
+          .where(eq(caseLawDecisionMassime.decisionId, id)),
+    ),
+  ).toEqual([]);
 });
 
 test.each([false, true])(
@@ -904,4 +930,17 @@ test("both projections reject split surrogate pairs before and after the quotati
     omitted: 1,
     unavailable: 2,
   });
+});
+
+test("linked headnote visibility matches the reader policy inventory", async () => {
+  const policies = await import("@/api/lib/db/role-policy-census.json");
+  const expected = policies.default.find(
+    ({ table, policy }) =>
+      table === "case_law_decision_massime" &&
+      policy === "public_law_reader_access",
+  );
+  const result = await client.query(
+    "SELECT qual FROM pg_catalog.pg_policies WHERE tablename='case_law_decision_massime' AND policyname='public_law_reader_access'",
+  );
+  expect(result.rows).toEqual([{ qual: expected?.using }]);
 });

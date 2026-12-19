@@ -128,6 +128,24 @@
       }
     },
     {
+      "name": "ITA:primary-first",
+      "title": "ITA 92833/2029 · ECLI:ITA:TEST:2029:92833 · [2029] ITA 92833 — ITA Test Court",
+      "fingerprints": {
+        "case_law_v5": "7cf6bfbde64ecd7cb114874cccd5acebd2a1605bc976a963256121cc29693b5c",
+        "case_law_v7": "b6daaa3a42c09707c2b044a22aa729a5dca8492c024cff07fc586a329d058192",
+        "case_law_v9": "c498d04065b5150462a4d7ce73d940259c48a7d0a1e3c89c88e12367fc8b0c64"
+      }
+    },
+    {
+      "name": "ITA:authority-first",
+      "title": "ITA-92833 · ITA 92833/2029 · ECLI:ITA:TEST:2029:92833 · [2029] ITA 92833 — ITA Test Court",
+      "fingerprints": {
+        "case_law_v5": "a551806892159fc5cc933574922e572ff8e88510218ff9c46d1b4e4cdabad68c",
+        "case_law_v7": "25debc4eb7f71ede7e322d50f885d9566d8bf66c24b95c70a85a450e098c13ff",
+        "case_law_v9": "017daef93842532163aa18873125c58623a8bc70eb3ba50323e288cfdcc4ce6c"
+      }
+    },
+    {
       "name": "POL:primary-first",
       "title": "POL 92833/2029 · ECLI:POL:TEST:2029:92833 · [2029] POL 92833 — POL Test Court",
       "fingerprints": {

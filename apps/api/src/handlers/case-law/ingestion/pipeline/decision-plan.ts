@@ -1,3 +1,4 @@
+// parser-output-unchanged: The linked Italian headnotes are planned after parsing and do not alter existing decision outputs.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 import { panic, Result } from "better-result";
 import type { InferOk } from "better-result";
@@ -35,6 +36,7 @@ import type {
 } from "@/api/handlers/case-law/ingestion/pipeline/corpus-mirror";
 import { planDecisionDerivations } from "@/api/handlers/case-law/ingestion/pipeline/decision-derivations";
 import type { ExistingDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
+import { planDecisionMassime } from "@/api/handlers/case-law/ingestion/pipeline/decision-massime";
 import {
   hasPreparedUsableAst,
   type PendingMirrorPayload,
@@ -747,6 +749,12 @@ export const planDecisionWrite = async ({
   }
   return Result.ok({
     ...derived.value,
+    massime: planDecisionMassime({
+      adapterKey,
+      sourceDocumentId: preparedResult.sourceDocumentId,
+      metadata: preparedResult.metadata,
+      linkedMassime: preparedResult.linkedMassime,
+    }),
     caseNumberType,
     docketColumns,
     preparedMetadata,
