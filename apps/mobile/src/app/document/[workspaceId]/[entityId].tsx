@@ -176,11 +176,15 @@ const DocumentScreen = () => {
     entityId: string;
     name?: string;
   }>();
+  // A late viewer callback must never target another document or sign-in.
+  const { state } = useSession();
+  const signInId =
+    state.status === "signed-in" ? state.source.session()?.signInId : null;
   const [attempt, setAttempt] = useState(0);
   return (
     <OpenedDocument
       entityId={entityId}
-      key={attempt}
+      key={JSON.stringify([workspaceId, entityId, signInId, attempt])}
       name={name}
       onRetry={() => {
         setAttempt((count) => count + 1);

@@ -10,6 +10,8 @@ import {
 } from "@/connection/session";
 import { ExpoFormData } from "@/connection/test-support/expo-form-data";
 
+import type { StreamFetch } from "./chat-stream";
+import { watchEditLease } from "./edit-lease";
 import {
   beginEditCheckpoint,
   checkpointEditSession,
@@ -131,6 +133,7 @@ describe("opening a document for editing", () => {
     ]);
     expect(JSON.parse(String(sent[0]?.body))).toEqual({
       entityId: "entity-1",
+      onExpiry: "finalize",
       propertyId: "property-1",
     });
   });
@@ -375,4 +378,119 @@ describe("closing the session that owns the working copy", () => {
       expect(sent.map(({ url }) => url)).toEqual([finalizeUrl]);
     },
   );
+});
+
+describe("foreground document lease", () => {
+  const follow = (fetch: StreamFetch) => ({
+    fetch,
+    source: sourceFor(async () => Response.json({})),
+    session: EDITING,
+    signal: new AbortController().signal,
+    onOpen: () => {},
+    onInterrupted: () => {},
+    onRequest: () => {},
+    wait: async () => {},
+  });
+
+  test("binds the stream to the edit token and offers a takeover without handing off", async () => {
+    const requests: string[] = [];
+    const at = "2026-01-21T11:00:00.000Z";
+    const seen: string[] = [];
+    const headers: Parameters<StreamFetch>[1][] = [];
+    const frame = JSON.stringify({
+      type: "takeover-requested",
+      data: { requestedBy: "Alex", requestedAt: at },
+    });
+    const result = await watchEditLease({
+      ...follow(async (url, init) => {
+        requests.push(url);
+        headers.push(init);
+        return requests.length === 1
+          ? new Response(`data: ${frame}\n\n`)
+          : new Response(null, { status: 409 });
+      }),
+      onRequest: (requestedAt) => {
+        seen.push(requestedAt);
+      },
+    });
+    expect(result).toBe("takenOver");
+    expect(seen).toEqual([at]);
+    expect(headers.at(0)).toMatchObject({
+      method: "GET",
+      credentials: "omit",
+      redirect: "error",
+      headers: {
+        Authorization: `Bearer ${EDITING.sessionToken}`,
+        Accept: "text/event-stream",
+      },
+    });
+
+    const endpoint = `${SESSION.serverUrl}/v1/desktop-edit-sessions/session-1/events`;
+    expect(requests).toEqual([endpoint, endpoint]);
+  });
+
+  test("a rotated token owns the next connection and retires a delayed old refusal", async () => {
+    const old = new AbortController();
+    const response = Promise.withResolvers<Response>();
+    const tokens: Headers[] = [];
+    const options = follow(async (_url, init) => {
+      tokens.push(new Headers(init.headers));
+      return tokens.length === 1
+        ? await response.promise
+        : new Response(null, { status: 401 });
+    });
+    const pending = watchEditLease({ ...options, signal: old.signal });
+    old.abort();
+    const next = { ...EDITING, sessionToken: "a".repeat(64) };
+    const expired = await watchEditLease({ ...options, session: next });
+    response.resolve(new Response(null, { status: 409 }));
+    expect(await pending).toBe("stopped");
+    expect(expired).toBe("leaseLost");
+    expect(tokens.map((token) => token.get("Authorization"))).toEqual([
+      `Bearer ${EDITING.sessionToken}`,
+      `Bearer ${next.sessionToken}`,
+    ]);
+  });
+
+  test("a closed sign-in cannot reconnect with a credential from its old document", async () => {
+    let calls = 0;
+    let active = true;
+    const options = follow(async () => {
+      calls++;
+      return new Response(null, { status: 503 });
+    });
+    const result = await watchEditLease({
+      ...options,
+      source: {
+        ...options.source,
+        session: () => (active ? SESSION : undefined),
+      },
+      wait: async () => {
+        active = false;
+      },
+    });
+    expect(result).toBe("stopped");
+    expect(calls).toBe(1);
+  });
+
+  test("a missing upload reply can explain a token change without a takeover", async () => {
+    expect(
+      await watchEditLease({
+        ...follow(async () => new Response(null, { status: 409 })),
+        session: beginEditCheckpoint(EDITING),
+      }),
+    ).toBe("leaseLost");
+  });
+
+  test("bounds reconnects even when the server keeps closing just after accepting", async () => {
+    const delays: number[] = [];
+    const result = await watchEditLease({
+      ...follow(async () => new Response(": connected\n\n")),
+      wait: async (delay) => {
+        delays.push(delay);
+      },
+    });
+    expect(result).toBe("leaseLost");
+    expect(delays).toEqual([1000, 2000, 4000, 8000]);
+  });
 });

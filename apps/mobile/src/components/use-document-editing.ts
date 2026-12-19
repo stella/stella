@@ -3,16 +3,18 @@ import { type RefObject, useMemo, useRef, useState } from "react";
 import { panic, Result } from "better-result";
 import { File, Paths } from "expo-file-system";
 import { usePreventRemove } from "expo-router/react-navigation";
-import { Alert } from "react-native";
+import { fetch as streamingFetch } from "expo/fetch";
+import { Alert, AppState } from "react-native";
 import { useTranslations } from "use-intl";
 
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
 import { storeDocumentEdit } from "@/components/document-viewer/edit-transfer";
 import type { EditReceipt } from "@/components/document-viewer/edit-transfer";
 import type { AccessTokenSource } from "@/connection/session";
 import { discardOpenedFile, downloadDocument } from "@/native/document-files";
 import type { OpenedFile } from "@/native/document-files";
+import { watchEditLease } from "@/state/edit-lease";
 import {
   beginEditCheckpoint,
   checkpointEditSession,
@@ -265,11 +267,13 @@ const useInterruptedEditCleanup = ({
   lock,
   aliveRef,
   sessionRef,
+  openingRef,
   workingCopyRef,
 }: {
   lock: { source: AccessTokenSource; target: EditTarget } | null;
   aliveRef: RefObject<boolean>;
   sessionRef: RefObject<EditSession | null>;
+  openingRef: RefObject<Promise<unknown> | null>;
   workingCopyRef: RefObject<OpenedFile | null>;
 }) => {
   // Unexpected unmounts can interrupt a checkpoint before its reply arrives.
@@ -277,6 +281,7 @@ const useInterruptedEditCleanup = ({
     aliveRef.current = true;
     return () => {
       aliveRef.current = false;
+      openingRef.current = null;
       if (sessionRef.current !== null && lock !== null) {
         void closeEditSession({
           fetch,
@@ -291,7 +296,90 @@ const useInterruptedEditCleanup = ({
         workingCopyRef.current = null;
       }
     };
-  }, [aliveRef, lock, sessionRef, workingCopyRef]);
+  }, [aliveRef, lock, sessionRef, openingRef, workingCopyRef]);
+};
+
+type Lease = { session: EditSession; source: AccessTokenSource };
+type Lost = "takenOver" | "leaseLost";
+
+const useForegroundLease = ({
+  lease,
+  session,
+  onRequest,
+  onLost,
+}: {
+  lease: Lease | null;
+  session: RefObject<EditSession | null>;
+  onRequest: (owner: EditSession, at: string) => void;
+  onLost: (reason: Lost) => void;
+}) => {
+  const [paused, setPaused] = useState(false);
+  useExternalSyncEffect(() => {
+    if (!lease || session.current !== lease.session) {
+      return undefined;
+    }
+    let connection: AbortController | null = null;
+    const connect = () => {
+      if (connection || session.current !== lease.session) {
+        return;
+      }
+      const controller = new AbortController();
+      connection = controller;
+      // A checkpoint can rotate the token before the old stream sees its
+      // refusal. Only the exact session that subscribed owns that response.
+      const current = () =>
+        !controller.signal.aborted && session.current === lease.session;
+      const follow = async () => {
+        const result = await watchEditLease({
+          fetch: streamingFetch,
+          source: lease.source,
+          session: lease.session,
+          signal: controller.signal,
+          onOpen: () => {
+            if (current()) {
+              setPaused(false);
+            }
+          },
+          onInterrupted: () => {
+            if (current()) {
+              setPaused(true);
+            }
+          },
+          onRequest: (at) => {
+            if (current()) {
+              onRequest(lease.session, at);
+            }
+          },
+        });
+        if (result !== "stopped" && current()) {
+          onLost(result);
+        }
+      };
+      follow().catch(() => {
+        if (current()) {
+          onLost("leaseLost");
+        }
+      });
+    };
+    const sync = (state: string) => {
+      if (state === "background") {
+        connection?.abort();
+        connection = null;
+        setPaused(true);
+      } else if (state === "active") {
+        connect();
+      }
+    };
+    const subscription = AppState.addEventListener("change", sync);
+    if (AppState.currentState !== "background") {
+      connect();
+    }
+    return () => {
+      subscription.remove();
+      connection?.abort();
+    };
+  }, [lease, session, onRequest, onLost]);
+  return paused;
 };
 
 type DocumentEditingOptions = {
@@ -301,6 +389,201 @@ type DocumentEditingOptions = {
   /** The number of the version on screen, which edits start from. */
   readonly viewedVersion: number | null;
   readonly onFinished: () => void;
+};
+
+const useDocumentSession = ({
+  source,
+  target,
+  viewedVersion,
+}: Omit<DocumentEditingOptions, "onFinished">) => {
+  const t = useTranslations("document.edit");
+  const [phase, setPhase] = useState<EditingPhase>({ status: "viewing" });
+  const [saveState, setSaveState] = useState<SaveState>("saved");
+  // Whether the last open was refused, which leaves the viewer read-only.
+  const [refused, setRefused] = useState(false);
+  // Bumped to reload the viewer, dropping what was typed into it.
+  const [revision, setRevision] = useState(0);
+  const lock = useMemo(
+    () => (source === null || target === null ? null : { source, target }),
+    [source, target],
+  );
+  const session = useRef<EditSession | null>(null);
+  const [lease, setLease] = useState<Lease | null>(null);
+  const lost = useRef<Lost | null>(null);
+  const lastRequest = useRef<string | null>(null);
+  const workingCopy = useRef<OpenedFile | null>(null);
+  // A late open must leave any resumed checkpoint intact.
+  const alive = useRef(true);
+  // The open in flight, which saves wait for.
+  const opening = useRef<Promise<unknown> | null>(null);
+  const saves = useViewerSaves();
+
+  // Reloads the viewer read-only, dropping what was typed into it; a tap
+  // into the text asks to edit again.
+  const reloadReadOnly = () => {
+    setRefused(true);
+    setRevision((count) => count + 1);
+  };
+
+  const toViewing = () => {
+    session.current = null;
+    opening.current = null;
+    setLease(null);
+    saves.clear();
+    setSaveState("saved");
+    setPhase({ status: "viewing" });
+  };
+
+  const requestEdit = async () => {
+    if (
+      phase.status !== "viewing" ||
+      opening.current !== null ||
+      lock === null ||
+      viewedVersion === null
+    ) {
+      return;
+    }
+    lost.current = null;
+    lastRequest.current = null;
+    setPhase({ status: "opening" });
+    setRefused(false);
+    const open: Promise<Opened> = openForEditing({
+      ...lock,
+      viewedVersion,
+      alive: () => alive.current && opening.current === open,
+    });
+    opening.current = open;
+    const opened = await open;
+    if (!alive.current || opening.current !== open) {
+      return;
+    }
+    if (opened.status === "failed") {
+      opening.current = null;
+      reloadReadOnly();
+      setPhase({ status: "viewing" });
+      Alert.alert(t("openFailed"), opened.detail);
+      return;
+    }
+    session.current = opened.session;
+    setLease({ session: opened.session, source: lock.source });
+    const file = opened.replacement?.file ?? null;
+    workingCopy.current = file;
+    if (opened.replacement !== null) {
+      saves.replace();
+      Alert.alert(t(opened.replacement.reason));
+    }
+    setPhase({ status: "editing", file });
+  };
+
+  /** Stores one save as a checkpoint. */
+  const checkpoint = async (
+    bytes: Uint8Array,
+  ): Promise<"stored" | "takenOver" | "failed"> => {
+    const current = session.current;
+    if (current === null || source === null || lost.current !== null) {
+      return "failed";
+    }
+    setSaveState("saving");
+    const pending = beginEditCheckpoint(current);
+    session.current = pending;
+    const stored = await storeCheckpoint({ source, session: pending, bytes });
+    if (session.current !== pending || !alive.current) {
+      return "failed";
+    }
+    if (stored.outcome === "stored") {
+      session.current = stored.session;
+      setLease({ session: stored.session, source });
+      setSaveState("saved");
+    } else {
+      if (stored.outcome === "takenOver") {
+        lost.current = "takenOver";
+        setLease(null);
+        setRefused(true);
+      } else {
+        setLease({ session: pending, source });
+      }
+      setSaveState("notSaved");
+    }
+    return stored.outcome;
+  };
+
+  const onLost = useLatestCallback((reason: Lost) => {
+    if (phase.status === "editing") {
+      lost.current = reason;
+      setLease(null);
+      setRefused(true);
+      Alert.alert(t(reason));
+    }
+  });
+  useInterruptedEditCleanup({
+    lock,
+    aliveRef: alive,
+    sessionRef: session,
+    openingRef: opening,
+    workingCopyRef: workingCopy,
+  });
+
+  const onRequest = useLatestCallback(
+    (owner: EditSession, at: string, finishRequested: () => void) => {
+      if (phase.status !== "editing" || lastRequest.current === at) {
+        return;
+      }
+      lastRequest.current = at;
+      const requested = opening.current;
+      Alert.alert(t("releaseRequest"), undefined, [
+        { style: "cancel", text: t("stay") },
+        {
+          text: t("done"),
+          onPress: () => {
+            if (
+              alive.current &&
+              opening.current === requested &&
+              session.current?.sessionId === owner.sessionId
+            ) {
+              finishRequested();
+            }
+          },
+        },
+      ]);
+    },
+  );
+  const subscription = {
+    lease:
+      phase.status === "editing" && !refused && lease?.source === source
+        ? lease
+        : null,
+    session,
+    onLost,
+  };
+  const beginFinish = () => {
+    if (phase.status !== "editing") {
+      return false;
+    }
+    setPhase({ status: "finishing", file: phase.file });
+    return true;
+  };
+  return {
+    phase,
+    saveState,
+    revision,
+    requestEdit,
+    beginFinish,
+    saves,
+    checkpoint,
+    toViewing,
+    subscription,
+    onRequest,
+    canEdit: target !== null && !refused && phase.status !== "finishing",
+    current: () => session.current,
+    owner: () => opening.current,
+    owns: (owner: Promise<unknown> | null) =>
+      alive.current && opening.current === owner,
+    loss: () => lost.current,
+    failed: () => setSaveState("notSaved"),
+    resume: () => setPhase({ status: "editing", file: workingCopy.current }),
+    block: () => setRefused(true),
+    reloadReadOnly,
+  };
 };
 
 /**
@@ -323,105 +606,23 @@ export const useDocumentEditing = ({
   onFinished,
 }: DocumentEditingOptions) => {
   const t = useTranslations("document.edit");
-  const [phase, setPhase] = useState<EditingPhase>({ status: "viewing" });
-  const [saveState, setSaveState] = useState<SaveState>("saved");
-  // Bumped to ask the viewer for its edits now, to finish.
   const [saveRequest, setSaveRequest] = useState(0);
-  // Whether the last open was refused, which leaves the viewer read-only.
-  const [refused, setRefused] = useState(false);
-  // Bumped to reload the viewer, dropping what was typed into it.
-  const [revision, setRevision] = useState(0);
-  const lock = useMemo(
-    () => (source === null || target === null ? null : { source, target }),
-    [source, target],
-  );
-  const session = useRef<EditSession | null>(null);
-  const workingCopy = useRef<OpenedFile | null>(null);
-  // A late open must leave any resumed checkpoint intact.
-  const alive = useRef(true);
-  // The open in flight, which saves wait for.
-  const opening = useRef<Promise<unknown> | null>(null);
-  const saves = useViewerSaves();
-  // What to do once finishing has settled, such as leaving the screen.
   const afterFinish = useRef<(() => void) | null>(null);
-
-  // Drop unsaved edits when the working copy is no longer ours.
-  const reloadReadOnly = () => {
-    setRefused(true);
-    setRevision((count) => count + 1);
-  };
-
-  const toViewing = () => {
-    session.current = null;
-    saves.clear();
-    setSaveState("saved");
-    setPhase({ status: "viewing" });
-  };
-
-  const requestEdit = async () => {
-    if (phase.status !== "viewing" || lock === null || viewedVersion === null) {
-      return;
-    }
-    setPhase({ status: "opening" });
-    setRefused(false);
-    const open = openForEditing({
-      ...lock,
-      viewedVersion,
-      alive: () => alive.current,
-    });
-    opening.current = open;
-    const opened = await open;
-    if (!alive.current) {
-      return;
-    }
-    if (opened.status === "failed") {
-      reloadReadOnly();
-      setPhase({ status: "viewing" });
-      Alert.alert(t("openFailed"), opened.detail);
-      return;
-    }
-    session.current = opened.session;
-    const file = opened.replacement?.file ?? null;
-    workingCopy.current = file;
-    if (opened.replacement !== null) {
-      saves.replace();
-      Alert.alert(t(opened.replacement.reason));
-    }
-    setPhase({ status: "editing", file });
-  };
-
-  /** Stores one save as a checkpoint. */
-  const checkpoint = async (
-    bytes: Uint8Array,
-  ): Promise<"stored" | "takenOver" | "failed"> => {
-    const current = session.current;
-    if (current === null || source === null) {
-      return "failed";
-    }
-    setSaveState("saving");
-    const pending = beginEditCheckpoint(current);
-    session.current = pending;
-    const stored = await storeCheckpoint({ source, session: pending, bytes });
-    if (session.current !== pending || !alive.current) {
-      return "failed";
-    }
-    if (stored.outcome === "stored") {
-      session.current = stored.session;
-      setSaveState("saved");
-    } else {
-      setSaveState("notSaved");
-    }
-    return stored.outcome;
-  };
-
+  const editor = useDocumentSession({
+    source,
+    target,
+    viewedVersion,
+  });
+  const { phase, saves, saveState, revision, requestEdit, canEdit } = editor;
   /**
    * Finishing did not complete: the editing stays open, or the screen is
    * left anyway without publishing an uncertain upload.
    */
   const stayOrLeave = (message: string) => {
+    const owner = editor.owner();
     const leave = afterFinish.current;
     afterFinish.current = null;
-    setPhase({ status: "editing", file: workingCopy.current });
+    editor.resume();
     askStayOrLeave({
       message,
       stay: t("stay"),
@@ -431,21 +632,24 @@ export const useDocumentEditing = ({
           : {
               text: t("leave"),
               onPress: () => {
-                session.current = null;
-                leave();
+                if (editor.owns(owner)) {
+                  editor.toViewing();
+                  leave();
+                }
               },
             },
     });
   };
 
   const finish = async () => {
-    const current = session.current;
+    const current = editor.current();
+    const owner = editor.owner();
     if (current === null || source === null) {
       stayOrLeave(t("notStored"));
       return;
     }
     const closed = await finishEditSession({ fetch, source, session: current });
-    if (!alive.current || session.current !== current) {
+    if (!editor.owns(owner) || editor.current() !== current) {
       return;
     }
     switch (closed) {
@@ -455,11 +659,11 @@ export const useDocumentEditing = ({
       case "retryFinish":
         // Preserve the saved working copy for a retry, but a lost reply
         // may mean the server has already consumed this token.
-        setRefused(true);
+        editor.block();
         stayOrLeave(t("finishFailed"));
         return;
       case "closeUnconfirmed":
-        reloadReadOnly();
+        editor.reloadReadOnly();
         Alert.alert(t("closeUnconfirmed"));
         break;
       case "finalized":
@@ -469,7 +673,7 @@ export const useDocumentEditing = ({
         closed satisfies never;
         panic("Unknown document close result");
     }
-    toViewing();
+    editor.toViewing();
     afterFinish.current?.();
     if (closed === "finalized") {
       onFinished();
@@ -482,25 +686,43 @@ export const useDocumentEditing = ({
     receipt: EditReceipt,
     final: boolean,
   ): Promise<boolean> => {
-    await opening.current;
+    const owner = editor.owner();
+    await owner;
+    if (!owner || !editor.owns(owner)) {
+      return false;
+    }
+    const loss = editor.loss();
+    if (loss !== null) {
+      saves.clear();
+      if (receipt.type !== "unchanged") {
+        editor.failed();
+      }
+      if (final) {
+        stayOrLeave(t(loss));
+      }
+      return false;
+    }
     // None from a viewer a working copy replaced, also by the open this save
     // waited for: its edits go with it.
     const slices = saves.take();
     if (slices === null) {
       return true;
     }
-    const outcome = await storeDocumentEdit(receipt, slices, checkpoint);
+    const outcome = await storeDocumentEdit(receipt, slices, editor.checkpoint);
+    if (!editor.owns(owner)) {
+      return false;
+    }
     if (outcome !== "stored") {
-      setSaveState("notSaved");
+      editor.failed();
       // The viewer still owns the unsent bytes, even after losing its token.
-      if (final && alive.current) {
+      if (final) {
         stayOrLeave(outcome === "takenOver" ? t("takenOver") : t("notStored"));
       } else if (outcome === "takenOver") {
         Alert.alert(t("takenOver"));
       }
       return false;
     }
-    if (final && session.current !== null) {
+    if (final && editor.current() !== null) {
       await finish();
     }
     return true;
@@ -511,7 +733,14 @@ export const useDocumentEditing = ({
     if (phase.status !== "editing") {
       return;
     }
-    setPhase({ status: "finishing", file: phase.file });
+    const loss = editor.loss();
+    if (loss !== null) {
+      stayOrLeave(t(loss));
+      return;
+    }
+    if (!editor.beginFinish()) {
+      return;
+    }
     if (saves.replacing()) {
       // The working copy's viewer is not on screen yet, so nothing was typed
       // into it and there is nothing to save; it would miss the request.
@@ -521,21 +750,19 @@ export const useDocumentEditing = ({
     setSaveRequest((count) => count + 1);
   };
 
+  const finishRequested = useLatestCallback(requestFinish);
+  const onRequest = useLatestCallback((owner: EditSession, at: string) =>
+    editor.onRequest(owner, at, finishRequested),
+  );
+  const paused = useForegroundLease({ ...editor.subscription, onRequest });
   useFinishOnLeave(phase, afterFinish, requestFinish);
-
-  useInterruptedEditCleanup({
-    lock,
-    aliveRef: alive,
-    sessionRef: session,
-    workingCopyRef: workingCopy,
-  });
 
   return {
     phase,
     saveState,
     saveRequest,
     /** Whether the viewer takes edits: a Word document not refused. */
-    canEdit: target !== null && !refused && phase.status === "editing",
+    canEdit: canEdit && !(phase.status === "editing" && paused),
     /** Part of the viewer's key: a change reloads it. */
     revision,
     requestEdit: () => {

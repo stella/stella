@@ -1,0 +1,145 @@
+import { Result } from "better-result";
+
+import {
+  parseDesktopEditSessionRealtimeEvent,
+  REALTIME_EVENT_TYPE,
+} from "@stll/api-contract";
+import {
+  SSE_HEARTBEAT_FRAME,
+  SSE_SILENCE_BOUND_MS,
+} from "@stll/api-contract/sse-heartbeat";
+import { sleep } from "@stll/concurrency/sleep";
+
+import type { AccessTokenSource } from "@/connection/session";
+import { createSseParser, type StreamFetch } from "@/state/chat-stream";
+import { type EditSession, sessionPath } from "@/state/edit-session";
+
+const CONNECT_MS = 10_000;
+const RETRIES_MS = [1000, 2000, 4000, 8000];
+
+type WatchOptions = {
+  fetch: StreamFetch;
+  source: AccessTokenSource;
+  session: EditSession;
+  signal: AbortSignal;
+  onOpen: () => void;
+  onInterrupted: () => void;
+  onRequest: (requestedAt: string) => void;
+  wait?: typeof sleep;
+};
+
+// The server renews only the token on this connection. The app access token
+// must never be used here, including when a checkpoint rotates the edit token.
+export const watchEditLease = async ({
+  fetch,
+  source,
+  session,
+  signal,
+  onOpen,
+  onInterrupted,
+  onRequest,
+  wait = sleep,
+}: WatchOptions): Promise<"stopped" | "leaseLost" | "takenOver"> => {
+  const identity = source.session();
+  if (!identity) {
+    return "stopped";
+  }
+  const url = identity.serverUrl + sessionPath(session.sessionId, "events");
+  const current = () =>
+    !signal.aborted && source.session()?.signInId === identity.signInId;
+  let retries = 0;
+  while (current()) {
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    signal.addEventListener("abort", abort);
+    let timer = setTimeout(abort, CONNECT_MS);
+    let heartbeat = false;
+    const attempt = await Result.tryPromise(async () => {
+      const init = {
+        method: "GET",
+        redirect: "error",
+        credentials: "omit",
+        signal: controller.signal,
+        headers: {
+          Accept: "text/event-stream",
+          Authorization: `Bearer ${session.sessionToken}`,
+        },
+      } as const;
+      const response = await fetch(url, init);
+      if (response.status === 409) {
+        // A lost checkpoint reply can also explain a rotated token.
+        return session.draft === "uncertain"
+          ? ("leaseLost" as const)
+          : ("takenOver" as const);
+      }
+      if ([401, 403, 404].includes(response.status)) {
+        return "leaseLost" as const;
+      }
+      if (
+        !response.ok ||
+        !response.body ||
+        !current() ||
+        controller.signal.aborted
+      ) {
+        return "retry" as const;
+      }
+      const heard = () => {
+        clearTimeout(timer);
+        timer = setTimeout(abort, SSE_SILENCE_BOUND_MS);
+      };
+      heard();
+      onOpen();
+      const reader = response.body.getReader();
+      const parse = createSseParser();
+      const decoder = new TextDecoder();
+      let tail = "";
+      while (current() && !controller.signal.aborted) {
+        const chunk = await reader.read();
+        if (chunk.done || !current() || controller.signal.aborted) {
+          break;
+        }
+        heard();
+        const text = decoder.decode(chunk.value, { stream: true });
+        // A proxy that flushes only the initial comment must exhaust retries.
+        if ((tail + text).includes(SSE_HEARTBEAT_FRAME)) {
+          heartbeat = true;
+        }
+        tail = (tail + text).slice(1 - SSE_HEARTBEAT_FRAME.length);
+        for (const { data } of parse(text)) {
+          const event = parseDesktopEditSessionRealtimeEvent(JSON.parse(data));
+          if (event?.type === REALTIME_EVENT_TYPE.TAKEOVER_REQUESTED) {
+            onRequest(event.data.requestedAt);
+          } else if (event?.type === REALTIME_EVENT_TYPE.SESSION_TAKEN_OVER) {
+            return "takenOver" as const;
+          }
+        }
+      }
+      return "retry" as const;
+    });
+    clearTimeout(timer);
+    signal.removeEventListener("abort", abort);
+    abort();
+    if (!current()) {
+      return "stopped";
+    }
+    if (attempt.isOk() && attempt.value !== "retry") {
+      return attempt.value;
+    }
+    onInterrupted();
+    if (heartbeat) {
+      retries = 0;
+    }
+    const delay = RETRIES_MS.at(retries);
+    retries++;
+    if (delay === undefined) {
+      return "leaseLost";
+    }
+    const waited = await Result.tryPromise(
+      async () => await wait(delay, { signal }),
+    );
+    if (Result.isError(waited)) {
+      return "stopped";
+    }
+  }
+  return "stopped";
+};

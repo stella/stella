@@ -57,8 +57,10 @@ export type OpenedEditSession = EditSession & {
   readonly baseVersionNumber: number;
 };
 
-const sessionPath = (sessionId: string, action: "checkpoint" | "finalize") =>
-  `/v1/desktop-edit-sessions/${encodeURIComponent(sessionId)}/${action}`;
+export const sessionPath = (
+  sessionId: string,
+  action: "checkpoint" | "finalize" | "events",
+) => `/v1/desktop-edit-sessions/${encodeURIComponent(sessionId)}/${action}`;
 
 /** A checkpoint carries the whole document; the server allows a minute. */
 const CHECKPOINT_TIMEOUT_MS = 60_000;
@@ -74,7 +76,7 @@ export const openEditSession = async ({
     fetch,
     source,
     path: `/v1/entities/${encodeURIComponent(workspaceId)}/desktop-edit-sessions/open`,
-    body: { entityId, propertyId },
+    body: { entityId, propertyId, onExpiry: "finalize" },
     schema: openedSchema,
   });
   return opened.map(
