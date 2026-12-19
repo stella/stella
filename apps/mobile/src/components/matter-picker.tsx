@@ -4,11 +4,11 @@ import { Result } from "better-result";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
 
-import { Button } from "@stll/ui/button";
 import { Input } from "@stll/ui/input";
 import { Text } from "@stll/ui/text";
 
 import { MatterRowLabel } from "@/components/matter-row-label";
+import { PickerRow } from "@/components/picker-row";
 import { CheckIcon } from "@/icons.gen";
 import type { MatterSummary } from "@/state/matters";
 import { useUiColors } from "@/theme";
@@ -63,53 +63,39 @@ export const MatterPicker = ({
       />
       <View className="border-border bg-card rounded-xl border px-3">
         {noneLabel === undefined ? null : (
-          <Button
+          <PickerRow
             accessibilityRole="radio"
             accessibilityState={{ selected: selected === null }}
             onPress={() => {
               onSelect(null);
             }}
-            size="row"
-            variant="ghost"
+            last={shown.length === 0}
           >
-            <View
-              className={`flex-1 flex-row items-center gap-3 ${
-                shown.length === 0 ? "" : "border-border border-b"
-              }`}
-            >
-              <View className="flex-1">
-                <Text numberOfLines={1} variant="rowTitle">
-                  {noneLabel}
-                </Text>
-              </View>
-              {selected === null ? (
-                <CheckIcon color={ui.foreground} size={18} />
-              ) : null}
+            <View className="flex-1">
+              <Text numberOfLines={1} variant="rowTitle">
+                {noneLabel}
+              </Text>
             </View>
-          </Button>
+            {selected === null ? (
+              <CheckIcon color={ui.foreground} size={18} />
+            ) : null}
+          </PickerRow>
         )}
         {shown.map((matter, index) => (
-          <Button
+          <PickerRow
             accessibilityRole="radio"
             accessibilityState={{ selected: matter.id === selected }}
             key={matter.id}
             onPress={() => {
               onSelect(matter.id);
             }}
-            size="row"
-            variant="ghost"
+            last={index === shown.length - 1}
           >
-            <View
-              className={`flex-1 flex-row items-center gap-3 ${
-                index === shown.length - 1 ? "" : "border-border border-b"
-              }`}
-            >
-              <MatterRowLabel matter={matter} />
-              {matter.id === selected ? (
-                <CheckIcon color={ui.foreground} size={18} />
-              ) : null}
-            </View>
-          </Button>
+            <MatterRowLabel matter={matter} />
+            {matter.id === selected ? (
+              <CheckIcon color={ui.foreground} size={18} />
+            ) : null}
+          </PickerRow>
         ))}
       </View>
     </View>

@@ -12,9 +12,9 @@ import { ContactMark } from "@stll/ui/contact-mark";
 import { useMountEffect } from "@stll/ui/effects";
 import { Input } from "@stll/ui/input";
 import { Loader } from "@stll/ui/loader";
-import { Separator } from "@stll/ui/separator";
 import { Text } from "@stll/ui/text";
 
+import { PickerRow } from "@/components/picker-row";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import type { WriteFailure } from "@/components/write-failure";
 import type { AccessTokenSource } from "@/connection/session";
@@ -190,56 +190,38 @@ export const ContactPicker = ({
           ) : null}
           {found.status === "found"
             ? found.contacts.map((contact) => (
-                <Button
+                <PickerRow
                   disabled={busy}
                   key={contact.id}
                   onPress={() => {
                     choose(contact);
                   }}
-                  size="row"
-                  variant="ghost"
+                  last={false}
                 >
-                  <Separator className="absolute inset-x-0 bottom-0" />
-                  <View className="flex-1 flex-row items-center gap-3">
-                    <ContactMark
-                      name={contact.displayName}
-                      type={contact.type}
-                    />
-                    <Text
-                      className="flex-1"
-                      numberOfLines={1}
-                      variant="rowTitle"
-                    >
-                      {contact.displayName}
-                    </Text>
-                  </View>
-                </Button>
+                  <ContactMark name={contact.displayName} type={contact.type} />
+                  <Text className="flex-1" numberOfLines={1} variant="rowTitle">
+                    {contact.displayName}
+                  </Text>
+                </PickerRow>
               ))
             : null}
-          {(["person", "organization"] as const).map((type, index) => (
-            <Button
+          {(["person", "organization"] as const).map((type, index, types) => (
+            <PickerRow
               disabled={busy}
               key={type}
               onPress={() => {
                 add(type);
               }}
-              size="row"
-              variant="ghost"
+              last={index === types.length - 1}
             >
-              <View
-                className={`flex-1 flex-row items-center gap-3 ${
-                  index === 0 ? "border-border border-b" : ""
-                }`}
-              >
-                <PlusIcon color={ui.foreground} size={18} />
-                <Text className="flex-1" numberOfLines={2} variant="rowTitle">
-                  {type === "person"
-                    ? t("addPerson", { name: typed })
-                    : t("addOrganization", { name: typed })}
-                </Text>
-                {adding ? <Loader size="sm" variant="decorative" /> : null}
-              </View>
-            </Button>
+              <PlusIcon color={ui.foreground} size={18} />
+              <Text className="flex-1" numberOfLines={2} variant="rowTitle">
+                {type === "person"
+                  ? t("addPerson", { name: typed })
+                  : t("addOrganization", { name: typed })}
+              </Text>
+              {adding ? <Loader size="sm" variant="decorative" /> : null}
+            </PickerRow>
           ))}
         </View>
       )}
