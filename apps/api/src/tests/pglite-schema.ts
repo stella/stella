@@ -2355,7 +2355,7 @@ export const installPgliteClientContactsRead = async (
   const statements = readMigrationStatements(
     nodePath.join(
       DRIZZLE_DIR,
-      "20261219004500_client_contacts_read",
+      "20261219073349_client_contacts_read",
       "migration.sql",
     ),
   ).filter((statement) =>
