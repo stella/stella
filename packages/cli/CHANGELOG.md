@@ -1,5 +1,11 @@
 # @stll/cli
 
+## 9.11.0
+
+### Minor Changes
+
+- [#11537](https://github.com/stella/stella/pull/11537) [`e852d11`](https://github.com/stella/stella/commit/e852d113d7e048ce35bcd0f14c35a7b2bc45000b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `search` asks the organization's practice jurisdictions and the EU first and widens to the other corpus jurisdictions when those answer thin; `jurisdictionsNotSearched` lists any it left out, with the per-country search to use.
+
 ## 9.10.0
 
 ### Minor Changes
