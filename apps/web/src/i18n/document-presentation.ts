@@ -1,7 +1,8 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { createIsomorphicFn } from "@tanstack/react-start";
 
-import { resolveUiLocale } from "@stll/locales";
+import { BoundedLruCache } from "@stll/collation";
+import { resolveUiLocale, UI_LOCALES } from "@stll/locales";
 
 import {
   initializeRenderedLocale,
@@ -40,27 +41,25 @@ export const documentPresentationSnapshot = (prefs: PresentationPrefs) => ({
 
 // Only static catalogs are shared, bounded by the supported locales. Replace
 // the loading promise so it cannot retain the first request's async context.
-const serverCatalogs = new Map<
+const serverCatalogs = new BoundedLruCache<
   SupportedLanguage,
-  LocaleMessages | Promise<LocaleMessages>
->();
+  LocaleMessages | Promise<LocaleMessages> | undefined
+>(UI_LOCALES.length);
 
 const serverMessages = async (locale: SupportedLanguage) => {
   const cached = serverCatalogs.get(locale);
   if (cached !== undefined) {
     return await cached;
   }
-  const loading = loadLocaleMessages(locale)
-    .then((messages) => {
-      serverCatalogs.set(locale, messages);
-      return messages;
-    })
-    .catch((error: unknown) => {
-      serverCatalogs.delete(locale);
-      throw error;
-    });
+  const loading = loadLocaleMessages(locale);
   serverCatalogs.set(locale, loading);
-  return await loading;
+  let messages: LocaleMessages | undefined;
+  try {
+    messages = await loading;
+    return messages;
+  } finally {
+    serverCatalogs.set(locale, messages);
+  }
 };
 
 // Public SSR is anonymous and must not render an identity-derived locale into
