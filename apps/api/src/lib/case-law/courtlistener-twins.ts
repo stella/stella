@@ -68,7 +68,7 @@ import {
 } from "@/api/lib/uploads/near-duplicates/minhash";
 
 /** Bumped whenever a verdict can change; an audit binds to one version. */
-export const TWIN_DETECTOR_VERSION = 16;
+export const TWIN_DETECTOR_VERSION = 17;
 
 /** Public data: the key only fixes the permutations, it hides nothing. */
 const SEEDS = minHashSeeds("case-law-courtlistener-twins-v1");
@@ -100,8 +100,8 @@ export const TWIN_THRESHOLDS = {
   /**
    * The most clusters whose dockets are joined: by one number they read, or,
    * where one of a block prints no number, by the block. More of them are an
-   * order list, of which only equal dockets are compared
-   * (`TwinCandidates.oversized`).
+   * order list, of which only equal dockets are compared, and those only up
+   * to as many (`TwinCandidates.oversized`).
    */
   maxBlockSize: 400,
   /** CourtListener has at most a few copies of one decision. */
@@ -1586,10 +1586,10 @@ export type TwinCandidateSet = {
   readonly citationKey: string;
   /**
    * The digits every member's docket can be read as (`DocketForm`'s core);
-   * null for a whole block.
+   * null for a whole block, and for equal dockets without a number.
    */
   readonly docketNumber: string | null;
-  /** At least two, sorted. */
+  /** At least two and, in a set, at most `maxBlockSize`; sorted. */
   readonly clusterIds: readonly string[];
 };
 
@@ -1608,9 +1608,10 @@ export type TwinDocketSplitPairs = {
 export type TwinCandidates = {
   readonly sets: readonly TwinCandidateSet[];
   /**
-   * Clusters that more than `maxBlockSize` dockets, not all equal, join: one
-   * component each, no two of a block sharing a cluster. Those with equal
-   * dockets, or joined by a number few read, are in `sets` as well.
+   * Clusters that one number, or one printing none, would join to more than
+   * `maxBlockSize`: one component each, no two of a block sharing a cluster.
+   * Those with equal dockets (up to as many), or joined by a number few read,
+   * are in `sets` as well.
    */
   readonly oversized: readonly TwinCandidateSet[];
   readonly docketSplitPairs: TwinDocketSplitPairs;
@@ -1733,6 +1734,12 @@ const sizeOf = (classes: readonly DocketClass[]): number => {
   return size;
 };
 
+/** Whether the clusters of `classes` are a set: at least a pair, and not too many. */
+const isOneSet = (classes: readonly DocketClass[]): boolean => {
+  const size = sizeOf(classes);
+  return size > 1 && size <= TWIN_THRESHOLDS.maxBlockSize;
+};
+
 const pairCount = (size: number): number => (size * (size - 1)) / 2;
 
 /** Classes joined by links; a class no link names stands alone. */
@@ -1798,31 +1805,52 @@ const coreReadersOf = (numbered: readonly NumberedClass[]): CoreReaders => {
 const readersOfCore = (readers: CoreReaders, core: string) =>
   readers.get(core) ?? panic(`No docket of the block reads ${core}`);
 
-/** For each class, the number it prints that the fewest clusters read. */
-const rarestCoresOf = (
+/**
+ * For each class, the cores that all its partners read one of: those of the
+ * number it prints that the fewest clusters may stand for. A number is read
+ * in one of its alternatives, and an alternative only whole, so one core of
+ * each is enough.
+ */
+const lookupCoresOf = (
   numbered: readonly NumberedClass[],
   readers: CoreReaders,
-): ReadonlyMap<number, string> => {
-  const rarestCores = new Map<number, string>();
+): ReadonlyMap<number, ReadonlySet<string>> => {
+  const sizeOfCore = (core: string): number =>
+    readersOfCore(readers, core).size;
+  const lookups = new Map<number, ReadonlySet<string>>();
   for (const { at, numbers } of numbered) {
     let fewest = Number.POSITIVE_INFINITY;
-    for (const { core } of numbers.printed) {
-      const { size } = readersOfCore(readers, core);
+    for (const { alternatives } of numbers.printed) {
+      const cores = new Set(
+        alternatives.map((forms) => {
+          const [first = panic("A reading without a docket"), ...others] =
+            forms.map(({ core }) => core);
+          let rarest = first;
+          for (const core of others) {
+            rarest = sizeOfCore(core) < sizeOfCore(rarest) ? core : rarest;
+          }
+          return rarest;
+        }),
+      );
+      let size = 0;
+      for (const core of cores) {
+        size += sizeOfCore(core);
+      }
       if (size < fewest) {
         fewest = size;
-        rarestCores.set(at, core);
+        lookups.set(at, cores);
       }
     }
   }
-  return rarestCores;
+  return lookups;
 };
 
 /**
  * The sets of the numbered classes: those of one number joined by links, so
  * "CR 12" and "CV 12" share a set only where a third copy prints "12".
  * Nothing joins the classes of an oversized number, so each stands alone with
- * its equal dockets. One set per membership, however many numbers its
- * clusters share.
+ * its equal dockets (`isOneSet`). One set per membership, however many
+ * numbers its clusters share.
  */
 const numberedSetsOf = (
   readers: CoreReaders,
@@ -1840,9 +1868,8 @@ const numberedSetsOf = (
       if (linked.has(key)) {
         continue;
       }
-      const clusterIds = clusterIdsOf(each);
-      if (clusterIds.length > 1) {
-        linked.set(key, { clusterIds, docketNumber: core });
+      if (isOneSet(each)) {
+        linked.set(key, { clusterIds: clusterIdsOf(each), docketNumber: core });
       }
     }
   }
@@ -1858,9 +1885,10 @@ type OversizedComponent = {
 /**
  * The components too large to join: the classes that read one number where
  * they hold more than `maxBlockSize` clusters, two such numbers one component
- * where a class reads both. Equal dockets alone are no such component. The
- * whole block is one where a member prints no number, since that member may
- * be a copy of any other.
+ * where a class reads both. More equal dockets than that are one as well:
+ * a page of orders under one docket gets this one verdict, not one per pair.
+ * The whole block is a component where a member prints no number, since that
+ * member may be a copy of any other.
  */
 const oversizedComponentsOf = (
   classes: readonly DocketClass[],
@@ -1878,7 +1906,6 @@ const oversizedComponentsOf = (
     if (
       reading === undefined ||
       first === undefined ||
-      reading.classes.length < 2 ||
       reading.size <= TWIN_THRESHOLDS.maxBlockSize
     ) {
       continue;
@@ -1918,15 +1945,16 @@ const oversizedComponentsOf = (
  * and their pairs lie in a set, or their dockets differ (`numbersDiffer`)
  * and all their pairs are counted.
  *
- * Equal dockets are linked without a comparison, however many print them.
+ * Equal dockets are linked without a comparison, also inside a component too
+ * large to join, and also where they print a term alone.
  * Classes are joined by number, not each compared with every other: where
- * two do not differ, every number one of them prints is a reading of the
- * other, so a class meets all its partners among the readers of any one
- * number it prints, and looks only at the readers of its rarest one. A number
- * that too many clusters read joins none (`oversizedComponentsOf`): its
- * component is reported, and the rest of the block is joined as without it.
- * So a class is compared with a bounded number of others, however large its
- * block is.
+ * two do not differ, every number one of them prints is in some reading one
+ * of the other's, so a class meets all its partners among the readers of any
+ * one number it prints, and looks only at those of its rarest one
+ * (`lookupCoresOf`). A number that too many clusters read joins none
+ * (`oversizedComponentsOf`): its component is reported, and the rest of the
+ * block is joined as without it. So a class is compared with a bounded number
+ * of others, however large its block is, and no set is over `maxBlockSize`.
  */
 const splitBlock = (
   members: readonly BlockMember[],
@@ -1977,18 +2005,24 @@ const splitBlock = (
       }
     }
   }
-  const rarestCores = rarestCoresOf(numbered, readers);
+  const lookups = lookupCoresOf(numbered, readers);
+  const joinableCoresOf = ({ at }: NumberedClass): ReadonlySet<string> =>
+    (
+      lookups.get(at) ?? panic("A numbered class has no number to look up")
+    ).difference(oversizedCores);
   const groups = new Map<string, ReturnType<typeof classGroups>>();
   for (const one of numbered) {
-    const rarest = rarestCores.get(one.at) ?? "";
-    for (const other of oversizedCores.has(rarest)
-      ? []
-      : readersOfCore(readers, rarest).classes) {
+    const met = new Set(
+      Array.from(
+        joinableCoresOf(one),
+        (core) => readersOfCore(readers, core).classes,
+      ).flat(),
+    );
+    for (const other of met) {
       // The other class may find this one among the readers of its own number.
-      const otherRarest = rarestCores.get(other.at) ?? "";
-      const isFoundByBoth =
-        !oversizedCores.has(otherRarest) &&
-        one.numbers.readings.has(otherRarest);
+      const isFoundByBoth = joinableCoresOf(other)
+        .values()
+        .some((core) => one.numbers.readings.has(core));
       if (
         one.at === other.at ||
         (isFoundByBoth && other.at < one.at) ||
@@ -2017,7 +2051,20 @@ const splitBlock = (
       splitPairs,
     };
   }
-  return { linked: numberedSetsOf(readers, groups), oversized, splitPairs };
+  return {
+    linked: [
+      ...numberedSetsOf(readers, groups),
+      // Two copies of "September Term 1997" in a block too large to join.
+      ...numberless
+        .filter((one) => isOneSet([one]))
+        .map((one) => ({
+          clusterIds: clusterIdsOf([one]),
+          docketNumber: null,
+        })),
+    ],
+    oversized,
+    splitPairs,
+  };
 };
 
 /** The clusters of each court and citation key. */
@@ -2049,9 +2096,9 @@ const twinBlocksOf = (
 };
 
 /**
- * Shingle sets kept for one candidate set (at most `maxBlockSize` clusters,
- * or those of one docket) or one group: each cluster's text is shingled once
- * per scope, and the memory goes with the scope.
+ * Shingle sets kept for one candidate set (at most `maxBlockSize` clusters)
+ * or one group: each cluster's text is shingled once per scope, and the
+ * memory goes with the scope.
  */
 const scopedShingles = (source: TwinShinglesOf): TwinShinglesOf => {
   const built = new Map<string, TwinShingles | null>();

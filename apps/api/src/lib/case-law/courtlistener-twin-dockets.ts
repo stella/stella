@@ -13,6 +13,8 @@
  * what was read are sorted.
  */
 
+import { panic } from "better-result";
+
 import { compareCodeUnit } from "@stll/collation";
 import { sha256Hex } from "@stll/sha256/bun";
 import { foldSearchMatchText } from "@stll/text-normalize";
@@ -43,10 +45,10 @@ const DASH_RE = /[\u00AD\u2010-\u2015\u2212]/gu;
 /**
  * Between the dockets of a consolidated caption ("Nos. 96-5612, 96-5613 and
  * 96-5614"). A comma between two digits is a thousands separator ("No.
- * 18,935"), not a second docket.
+ * 18,935"), not a second docket. Puerto Rico prints "Nos. 4467 y 4480".
  */
 const DOCKET_SEPARATOR_RE =
-  /[;&]|(?<!\p{N}),|,(?!\p{N})|\band\b|(?<=\p{N})\.\s+(?=(?:\p{L}+\.?\s+){1,2}nos?\b)/u;
+  /[;&]|(?<!\p{N}),|,(?!\p{N})|\band\b|(?<=\p{N}\s)y(?=\s\p{N})|(?<=\p{N})\.\s+(?=(?:\p{L}+\.?\s+){1,2}nos?\b)/u;
 
 /**
  * Parentheses beside the number: a judge's initials ("99-2496 (GK)") or the
@@ -135,6 +137,19 @@ const DOCKET_LETTER_FORMS: ReadonlyMap<string, string> = new Map([
 const DOCKET_DIVISION_RE = /(?<![\p{L}\p{N}])(\p{N}{1,2}):(?=\p{N})/u;
 /** A counter after a number: "30630_1". */
 const DOCKET_COUNTER_RE = /_(\p{N}{1,2})\s*$/u;
+/** Words apart from a number's last digit: "CR" in "13 CR". */
+const DOCKET_TRAILING_WORDS_RE = /\p{N}\s+(\p{L}[^\p{N}]*)$/u;
+/**
+ * Two runs joined by a dash alone, which close a number: "45-46", "45-46 CR".
+ * In "19185-7-II" the second is an inner part.
+ */
+const DOCKET_RANGE_JOINT_RE =
+  /\p{N}\s*-\s*\p{N}+(?:[^\p{L}\p{N}-][^\p{N}]*)?$/u;
+/**
+ * Between two runs that no letter, dash, colon or underscore joins: "45/46",
+ * "45 46", "14807,14808".
+ */
+const DOCKET_LIST_JOINT_RE = /(?<=\p{N})[^\p{L}\p{N}:_-]+(?=\p{N})/u;
 /** A comma between thousands: "18,935". */
 const DOCKET_THOUSANDS_RE = /(?<=\p{N}),(?=\p{N}{3}(?!\p{N}))/gu;
 const DOCKET_RANGE_WORD_RE = /\b(?:to|through|thru)\b/u;
@@ -253,23 +268,30 @@ type NumberDates = {
  * Sitting and month words are one too ("No. 12, January Term", "No. 12,
  * Mar"), unless a year follows them.
  *
+ * A reading with a competitor proves nothing and tells nothing apart: such a
+ * number is not `certain`, and each of its readings is an alternative of
+ * `printed` or, where it may be no number at all, only one of `readings`.
+ *
  * A number of a list takes nothing from its neighbours. The words before a
- * plural label head the list and belong to all of it ("Civil Nos. 12, 13").
- * Any other word belongs to the number it stands beside ("Nos. WD 12, 13",
- * "Nos. 12, 13 (CR)"); whether the others share it is not said, so they are
- * ambiguous. So is a number with fewer parts than another of its list: in
- * "75-7061, 7092" the second may be 75-7092.
+ * plural label head the list and belong to all of it ("Civil Nos. 12, 13");
+ * a number with a lead of its own there ("Civil Nos. 12, A-13") may be under
+ * the heading or not, so it is ambiguous. Any other word belongs to the number
+ * it stands beside ("Nos. WD 12, 13", "Nos. 12, 13 (CR)"); whether the others
+ * share it is not said, so they are ambiguous. So is a number with fewer parts
+ * than another of its list: in "75-7061, 7092" the second may be 75-7092. And
+ * so are two runs under a plural label that may be two dockets: "Nos. 45-46"
+ * and "Nos. 45/46" are number 45-46, or 45 and 46.
  *
  * A term is cut out before the numbers are read, wherever it stands: "No. 45
  * September Term 1997", "No. 45, September Term, 1997" and "1997 Term, No.
  * 45" print one number and one term. A year without a sitting or month word
- * is a term beside a label ("1997, No. 45", "No. 45 1997") and after a list
- * of two or more ("Nos. 45, 46, 1997"). Elsewhere it is a number or a date
- * ("45, 1997", and "1997, Docket No. 45", where it may be a calendar number).
- * Such a year can keep two dockets apart, and no number beside it proves
- * anything, because its term is not known. The same holds for a month and a
- * year with no other number ("MAR 1839"), and for a lone four-digit run
- * ("1999"): whole courts file hundreds of dockets as "1999".
+ * is a term beside a label ("1997, No. 45", "No. 45 1997"). Elsewhere it is a
+ * number or a date ("45, 1997", "Nos. 45, 46, 1997", and "1997, Docket No.
+ * 45", where it may be a calendar number), unless its own label's numbers have
+ * another term ("Nos. 45, 1997, September Term 2001"). The term of the numbers
+ * beside such a year is not known. The same holds for a month and a year with
+ * no other number ("MAR 1839"), and for a lone four-digit run ("1999"): whole
+ * courts file hundreds of dockets as "1999".
  * A term alone ("Jan. T., 1921", "A.D. 1997", "October Term, 1997-98") is no
  * number, while "January Term, 1997-123" is number 123 of 1997 and keeps its
  * term as a mark.
@@ -281,16 +303,28 @@ export type DocketNumbers = {
   readonly certain: ReadonlyMap<string, NumberDates>;
   /** `certain`, the runs that may be a number or a year, and what is ambiguous. */
   readonly possible: ReadonlySet<string>;
-  /** Each possible number's loose form: what may name the same docket. */
-  readonly printed: readonly DocketForm[];
+  /** Each number the string prints for sure, with all it may be read as. */
+  readonly printed: readonly PrintedNumber[];
   /**
-   * By core: `printed` and every other number the string may stand for: a
-   * calendar number, each docket of a range, a division or copy mark read as
-   * digits. At most `DOCKET_FORMS_MAX` for one core.
+   * By core: the forms of `printed` and every other number the string may
+   * stand for: a calendar number, a run that may be a year. At most
+   * `DOCKET_FORMS_MAX` for one core.
    */
   readonly readings: ReadonlyMap<string, ReadonlyMap<string, DocketForm>>;
   /** Every term and date printed, also beside no number. */
   readonly terms: TermIndex;
+  /** The runs that may be a year or a number, as years. */
+  readonly openTerms: TermIndex;
+};
+
+/**
+ * What a printed number may be: one of its alternatives. Each holds one docket,
+ * or all those of a range.
+ */
+type PrintedNumber = {
+  /** Equal for numbers with equal alternatives. */
+  readonly key: string;
+  readonly alternatives: readonly (readonly DocketForm[])[];
 };
 
 /** Words of a docket number split into the number and the terms beside it. */
@@ -489,15 +523,10 @@ const docketEntriesOf = (docket: string): ReadDocket => {
 const ENTRY_ROLE = {
   NUMBER: "number",
   YEAR: "year",
-  /** A year after a list, read as its term. It may be its last number too. */
-  LIST_YEAR: "list-year",
   /** Nothing says which: no number of the string is evidence beside it. */
   EITHER: "either",
 } as const;
 type EntryRole = (typeof ENTRY_ROLE)[keyof typeof ENTRY_ROLE];
-
-const isYearRole = (role: EntryRole | null): boolean =>
-  role === ENTRY_ROLE.YEAR || role === ENTRY_ROLE.LIST_YEAR;
 
 const YEAR_RUNS_ROLE = {
   [YEAR_RUNS.YEARS]: ENTRY_ROLE.YEAR,
@@ -509,53 +538,72 @@ const YEAR_RUNS_ROLE = {
 type EntryContext = {
   /** The last label before it announces one number, or a list of them. */
   readonly lastLabel: "list" | "one" | null;
-  /** The entries with a digit from that label to this one. */
-  readonly listed: { readonly count: number; readonly last: TextEntry | null };
   readonly isFirstNumber: boolean;
-  /** The string prints a term in words. */
+  /** The numbers of its scope have a term in words (`termedScopesOf`). */
   readonly hasTerm: boolean;
-  readonly isAlone: boolean;
   /** The next entry with a digit. */
   readonly next: TextEntry | null;
 };
 
-/** Whether an entry prints one run that may be a year, and no other. */
-const isLoneYearRun = ({ runs }: TextEntry): boolean =>
-  runs.length === 1 && isYearRun(runs[0] ?? "");
+const isNumberedEntry = (entry: DocketEntry): entry is TextEntry =>
+  entry.kind === "text" && entry.runs.length > 0;
+
+/** By entry: its scope, which is all from one label to the next. */
+const scopesOf = (entries: readonly DocketEntry[]): number[] => {
+  let scope = 0;
+  return entries.map((entry) => {
+    if (entry.kind === "text" && entry.labels.length > 0) {
+      scope += 1;
+    }
+    return scope;
+  });
+};
 
 /**
- * What a bare year among the numbers of a plural label is. It closes the list
- * as its term, unless the list goes on, holds such runs as numbers ("Nos.
- * 1839, 1840"), is a calendar's, or prints another term. Like the year that
- * closes a number, it is no year of the 1700s ("Nos. 1491, 1741"). After one
- * number it may be the second that the label promises.
+ * The scopes whose numbers all have one printed term: it stands before the
+ * first of them or after the last. A docket prints its terms before the
+ * numbers they date, or after them, as its first one shows, so in "No. 33
+ * September Term 2001; Nos. 45, 1997" the term is that of 33 alone. One
+ * between two numbers of a scope is not said to date both.
  */
-const listedYearRole = (
-  year: string,
-  { hasTerm, listed, next }: EntryContext,
-): EntryRole => {
-  const isLast =
-    next === null ||
-    (next.labels.length > 0 &&
-      !next.labels.some((label) => DOCKET_NAME_LABELS.has(label)));
-  if (
-    hasTerm ||
-    !isLast ||
-    !DOCKET_YEAR_RUN_RE.test(year) ||
-    listed.last === null ||
-    isLoneYearRun(listed.last)
-  ) {
-    return ENTRY_ROLE.NUMBER;
+const termedScopesOf = (
+  entries: readonly DocketEntry[],
+  scopes: readonly number[],
+): ReadonlySet<number> => {
+  const termed = new Set<number>();
+  const isLeading =
+    entries.findIndex(({ kind }) => kind === "term") <
+    entries.findIndex(isNumberedEntry);
+  let previous: number | null = null;
+  let isTermOpen = false;
+  for (const [at, entry] of entries.entries()) {
+    if (entry.kind === "term") {
+      isTermOpen = true;
+    } else if (isNumberedEntry(entry)) {
+      const scope = scopes[at] ?? panic("An entry has no scope");
+      const dated = isLeading ? scope : previous;
+      if (isTermOpen && scope !== previous && dated !== null) {
+        termed.add(dated);
+      }
+      isTermOpen = false;
+      previous = scope;
+    }
   }
-  return listed.count > 1 ? ENTRY_ROLE.LIST_YEAR : ENTRY_ROLE.EITHER;
+  if (isTermOpen && previous !== null) {
+    termed.add(previous);
+  }
+  return termed;
 };
+
+/** Whether a word names a series, as letters of a number do. */
+const isSeriesWord = (word: string): boolean =>
+  DOCKET_SUFFIX_SERIES.has(word) || DOCKET_LETTER_FORMS.has(word);
 
 /** What an entry's digits are. */
 const roleOf = (
   { isGlued, labels, leadTokens, own, ownTokens, runs }: TextEntry,
-  context: EntryContext,
+  { hasTerm, isFirstNumber, lastLabel, next }: EntryContext,
 ): EntryRole => {
-  const { hasTerm, isAlone, isFirstNumber, lastLabel, next } = context;
   const [first = ""] = runs;
   if (labels.length > 0 || isGlued) {
     return ENTRY_ROLE.NUMBER;
@@ -575,10 +623,16 @@ const roleOf = (
   }
   const isBare = leadTokens.length === 0 && ownTokens.length === 1;
   if (lastLabel === "one") {
-    return ENTRY_ROLE.YEAR;
+    // "No. 45, Boston 1997" prints a date; "No. 45, CR 1997" may be two dockets.
+    return [...leadTokens, ...ownTokens].some(isSeriesWord)
+      ? ENTRY_ROLE.EITHER
+      : ENTRY_ROLE.YEAR;
   }
   if (lastLabel === "list") {
-    return isBare ? listedYearRole(first, context) : ENTRY_ROLE.NUMBER;
+    // Like the year that closes a number, it is none of the 1700s.
+    return isBare && !hasTerm && DOCKET_YEAR_RUN_RE.test(first)
+      ? ENTRY_ROLE.EITHER
+      : ENTRY_ROLE.NUMBER;
   }
   if (!isBare && leadTokens.some(isMonthWord)) {
     return ENTRY_ROLE.EITHER;
@@ -589,36 +643,32 @@ const roleOf = (
   if (!isBare) {
     return ENTRY_ROLE.NUMBER;
   }
-  if (next === null) {
-    return isAlone ? ENTRY_ROLE.EITHER : ENTRY_ROLE.NUMBER;
-  }
-  if (next.labels.length > 0) {
+  if (next !== null && next.labels.length > 0) {
     // "1905, Docket 93-7480" may open with a calendar number or a year.
     return next.labels.some((label) => DOCKET_NAME_LABELS.has(label))
       ? ENTRY_ROLE.EITHER
       : ENTRY_ROLE.YEAR;
   }
-  // "1839, September Term, 1997" and "1839, 1997": the year is the other one.
-  return hasTerm || isYearRun(next.runs[0] ?? "")
-    ? ENTRY_ROLE.NUMBER
-    : ENTRY_ROLE.EITHER;
+  // "1839, September Term, 1997": the term is the other one.
+  return hasTerm ? ENTRY_ROLE.NUMBER : ENTRY_ROLE.EITHER;
 };
 
 /** The role of each entry's digits; null for a term and an entry without any. */
-const rolesOf = (entries: readonly DocketEntry[]): (EntryRole | null)[] => {
-  const hasTerm = entries.some(({ kind }) => kind === "term");
-  const isAlone = entries.length === 1;
+const rolesOf = (
+  entries: readonly DocketEntry[],
+  scopes: readonly number[],
+): (EntryRole | null)[] => {
+  const termedScopes = termedScopesOf(entries, scopes);
   const nextNumbers: (TextEntry | null)[] = [];
   let next: TextEntry | null = null;
   for (const entry of entries.toReversed()) {
     nextNumbers.push(next);
-    if (entry.kind === "text" && entry.runs.length > 0) {
+    if (isNumberedEntry(entry)) {
       next = entry;
     }
   }
   nextNumbers.reverse();
   let lastLabel: EntryContext["lastLabel"] = null;
-  let listed: EntryContext["listed"] = { count: 0, last: null };
   let isFirstNumber = true;
   return entries.map((entry, at) => {
     if (entry.kind === "term") {
@@ -628,19 +678,11 @@ const rolesOf = (entries: readonly DocketEntry[]): (EntryRole | null)[] => {
       entry.runs.length === 0
         ? null
         : roleOf(entry, {
-            hasTerm,
-            isAlone,
+            hasTerm: termedScopes.has(scopes[at] ?? -1),
             isFirstNumber,
             lastLabel,
-            listed,
             next: nextNumbers[at] ?? null,
           });
-    if (entry.labels.length > 0) {
-      listed = { count: 0, last: null };
-    }
-    if (role !== null) {
-      listed = { count: listed.count + 1, last: entry };
-    }
     for (const label of entry.labels) {
       if (DOCKET_ONE_LABELS.has(label)) {
         lastLabel = "one";
@@ -688,7 +730,41 @@ const printedTermOf = (
     return entry.term;
   }
   const [year] = entry.runs;
-  return isYearRole(role) && year !== undefined ? { month: null, year } : null;
+  return role === ENTRY_ROLE.YEAR && year !== undefined
+    ? { month: null, year }
+    : null;
+};
+
+/**
+ * The year a run is that may be a number instead: "1997" in "45, 1997". In
+ * "January Term, 1999-01" only the second run is open: the term is its own
+ * either way (`ReadNumber.ownTerm`).
+ */
+const openTermOf = (
+  entry: DocketEntry,
+  role: EntryRole | null,
+): DocketTerm | null => {
+  if (entry.kind === "term" || role !== ENTRY_ROLE.EITHER) {
+    return null;
+  }
+  const [year, ...others] = entry.runs;
+  return year === undefined || others.length > 0 ? null : { month: null, year };
+};
+
+/**
+ * The scopes whose numbers an open year may date: its own or, where that has
+ * no other number ("1997, Docket No. 45"), any of them.
+ */
+const undatedScopesOf = (
+  roles: readonly (EntryRole | null)[],
+  scopes: readonly number[],
+): ReadonlySet<number> => {
+  const scopesWith = (wanted: EntryRole): ReadonlySet<number> =>
+    new Set(scopes.filter((_, at) => roles[at] === wanted));
+  const open = scopesWith(ENTRY_ROLE.EITHER);
+  return open.isSubsetOf(scopesWith(ENTRY_ROLE.NUMBER))
+    ? open
+    : new Set(scopes);
 };
 
 /**
@@ -748,11 +824,16 @@ type ListKind = (typeof LIST_KIND)[keyof typeof LIST_KIND];
 type ListedNumber = {
   readonly entry: TextEntry;
   readonly date: GroupDate;
+  readonly role: EntryRole;
 };
 
 /** The numbers from one label, or one lead, up to the next. */
 type DocketList = {
   readonly kind: ListKind;
+  /** The label it stands under (`scopesOf`). */
+  readonly scope: number;
+  /** That label announces several numbers. */
+  readonly isPlural: boolean;
   readonly numbers: ListedNumber[];
 };
 
@@ -797,53 +878,39 @@ type DocketLists = {
   readonly beside: ReadonlyMap<DocketList, MarksBeside>;
   /** The marks of the string, those between two numbers included. */
   readonly markCount: number;
+  /** The scopes whose label has a word before it: "Civil" in "Civil Nos. 12, A-13". */
+  readonly headedScopes: ReadonlySet<number>;
 };
 
 type ListsOptions = {
   readonly entries: readonly DocketEntry[];
   readonly roles: readonly (EntryRole | null)[];
+  readonly scopes: readonly number[];
   readonly dates: ReadonlyMap<number, GroupDate>;
 };
 
-const docketListsOf = ({
-  dates,
-  entries,
-  roles,
-}: ListsOptions): DocketLists => {
-  const lists: DocketList[] = [];
-  const loose: { at: number; labelled: DocketList | null; mark: string }[] = [];
-  for (const [at, entry] of entries.entries()) {
-    if (entry.kind === "term") {
-      continue;
-    }
-    const role = roles[at] ?? null;
-    const isNumber = role !== null && !isYearRole(role);
-    const isLabelled = entry.labels.length > 0;
-    const hasLead = entry.leadTokens.some((word) => !isDocketLabel(word));
-    const current = lists.at(-1);
-    let list = current;
-    if (list === undefined || isLabelled || (isNumber && hasLead)) {
-      const inherited =
-        current?.kind === LIST_KIND.DOCKETS
-          ? LIST_KIND.DOCKETS
-          : LIST_KIND.OTHER;
-      list = {
-        kind: isLabelled ? listKindOf(entry.labels) : inherited,
-        numbers: [],
-      };
-      lists.push(list);
-    }
-    if (isNumber) {
-      list.numbers.push({ date: dates.get(at) ?? UNDATED, entry });
-      continue;
-    }
-    for (const mark of marksOf(entry)) {
-      loose.push({ at, labelled: isLabelled ? list : null, mark });
-    }
-  }
-  const numbered = lists.filter(({ numbers }) => numbers.length > 0);
+/** Whether an entry's label has a word or a mark before it. */
+const opensHeading = ({ leadTokens, marksBefore }: TextEntry): boolean =>
+  marksBefore.length > 0 ||
+  leadTokens
+    .slice(0, leadTokens.findLastIndex(isDocketLabel) + 1)
+    .some((word) => !isDocketLabel(word));
+
+/** A mark in an entry without a number, and the list its own label opens. */
+type LooseMark = {
+  readonly at: number;
+  readonly labelled: DocketList | null;
+  readonly mark: string;
+};
+
+/** The marks before the first number, after the last and beside a label, by list. */
+const marksBesideOf = (
+  numbered: readonly DocketList[],
+  loose: readonly LooseMark[],
+  dates: ReadonlyMap<number, GroupDate>,
+): ReadonlyMap<DocketList, MarksBeside> => {
   const numbersAt = [...dates.keys()];
-  const firstNumber = numbersAt.at(0) ?? entries.length;
+  const firstNumber = numbersAt.at(0) ?? Number.POSITIVE_INFINITY;
   const lastNumber = numbersAt.at(-1) ?? -1;
   const beside = new Map<DocketList, { before: string[]; after: string[] }>();
   for (const { at, labelled, mark } of loose) {
@@ -860,7 +927,103 @@ const docketListsOf = ({
       beside.set(list, marks);
     }
   }
-  return { beside, lists: numbered, markCount: loose.length };
+  return beside;
+};
+
+const docketListsOf = ({
+  dates,
+  entries,
+  roles,
+  scopes,
+}: ListsOptions): DocketLists => {
+  const lists: DocketList[] = [];
+  const headedScopes = new Set<number>();
+  const loose: LooseMark[] = [];
+  for (const [at, entry] of entries.entries()) {
+    if (entry.kind === "term") {
+      continue;
+    }
+    const role = roles[at] ?? null;
+    const isNumber = role !== null && role !== ENTRY_ROLE.YEAR;
+    const isLabelled = entry.labels.length > 0;
+    const hasLead = entry.leadTokens.some((word) => !isDocketLabel(word));
+    const scope = scopes[at] ?? panic("An entry has no scope");
+    const current = lists.at(-1);
+    let list = current;
+    if (list === undefined || isLabelled || (isNumber && hasLead)) {
+      const inherited =
+        current?.kind === LIST_KIND.DOCKETS
+          ? LIST_KIND.DOCKETS
+          : LIST_KIND.OTHER;
+      list = {
+        isPlural: isLabelled
+          ? entry.labels.some((label) => DOCKET_PLURAL_LABELS.has(label))
+          : (current?.isPlural ?? false),
+        kind: isLabelled ? listKindOf(entry.labels) : inherited,
+        numbers: [],
+        scope,
+      };
+      lists.push(list);
+    }
+    if (isLabelled && opensHeading(entry)) {
+      headedScopes.add(scope);
+    }
+    if (isNumber) {
+      list.numbers.push({ date: dates.get(at) ?? UNDATED, entry, role });
+      continue;
+    }
+    for (const mark of marksOf(entry)) {
+      loose.push({ at, labelled: isLabelled ? list : null, mark });
+    }
+  }
+  const numbered = lists.filter(({ numbers }) => numbers.length > 0);
+  return {
+    beside: marksBesideOf(numbered, loose, dates),
+    headedScopes,
+    lists: numbered,
+    markCount: loose.length,
+  };
+};
+
+/** A mark or a word of its own after the number: "13 (CR)", "13 CR". */
+const hasTrailingWord = ({ marksAfter, own }: TextEntry): boolean => {
+  const [, words = ""] = DOCKET_TRAILING_WORDS_RE.exec(own) ?? [];
+  return (
+    marksAfter.length > 0 ||
+    letterRunsOf(words).some(
+      (word) => !isDocketLabel(word) && !DOCKET_LIST_WORDS.has(word),
+    )
+  );
+};
+
+/**
+ * The lists of a scope that a word beside another of its lists may reach: one
+ * heading them all ("Civil Nos. 12, A-13"), or one after the last ("Nos. 12,
+ * A-13 (Civil)"), unless a number has its own there.
+ */
+const isInReachOf = ({
+  headedScopes,
+  lists,
+}: DocketLists): ((list: DocketList, number: ListedNumber) => boolean) => {
+  const firsts = new Map<number, DocketList>();
+  const lasts = new Map<number, DocketList>();
+  for (const list of lists) {
+    if (!firsts.has(list.scope)) {
+      firsts.set(list.scope, list);
+    }
+    lasts.set(list.scope, list);
+  }
+  return (list, { entry }) => {
+    const last = lasts.get(list.scope);
+    const closing = last?.numbers.at(-1)?.entry;
+    return (
+      (headedScopes.has(list.scope) && firsts.get(list.scope) !== list) ||
+      (last !== list &&
+        closing !== undefined &&
+        hasTrailingWord(closing) &&
+        !hasTrailingWord(entry))
+    );
+  };
 };
 
 /** The words a number carries; read once for those of a list that carry the same. */
@@ -896,8 +1059,6 @@ const lettersOf = (
     words: letters,
   };
 };
-
-const NO_LETTERS = lettersOf([], []);
 
 const sittingBefore = (
   tokens: readonly string[],
@@ -1032,33 +1193,24 @@ const boundNumbersOf = (
 
 /**
  * The parts each number of a list prints: 2 in "75-7061", 1 in "7092". Both
- * ends of a range ("7092-95", "75-7061 to 75-7063") are one part. "11409-11"
- * is no range beside "27722-11", which cannot be one: there the short run is
- * the suffix that every number of the list carries.
+ * ends of a range ("7092-95", "75-7061 to 75-7063") are one part.
  */
-const partCountsOf = (numbers: readonly ListedNumber[]): number[] => {
-  const printed = numbers.map(({ entry: { own } }) => {
+const partCountsOf = (numbers: readonly ListedNumber[]): number[] =>
+  numbers.map(({ entry: { own } }) => {
     const [from = ""] = own
       .replace(DOCKET_COUNTER_RE, " ")
       .replaceAll(DOCKET_THOUSANDS_RE, "")
       .split(DOCKET_RANGE_WORD_RE);
     const runs = digitRunsOf(from);
-    const [start = "", end = ""] = runs.slice(-2);
+    const [start = ""] = runs.slice(-2);
     // A start of one or two digits, or a year, is a part: "90-95", "1997-98".
-    const mayBeRange = runs.length > 1 && start.length > 2 && !isYearRun(start);
-    return {
-      count: runs.length,
-      hasSuffixShape: mayBeRange && end.length <= 2,
-      isRange: mayBeRange && docketRangeOf(from, true).length > 0,
-    };
+    const isRange =
+      runs.length > 1 &&
+      start.length > 2 &&
+      !isYearRun(start) &&
+      docketRangeOf(from, true).length > 0;
+    return isRange ? runs.length - 1 : runs.length;
   });
-  const isSuffixed = printed.some(
-    ({ hasSuffixShape, isRange }) => hasSuffixShape && !isRange,
-  );
-  return printed.map(({ count, hasSuffixShape, isRange }) =>
-    isRange && !(isSuffixed && hasSuffixShape) ? count - 1 : count,
-  );
-};
 
 const withoutLeadingZeros = (run: string): string =>
   run.replace(/^0+(?=\p{N})/u, "");
@@ -1074,24 +1226,52 @@ const docketCoreOf = (runs: readonly string[]): string =>
     )
     .join("-");
 
+/** "1214-16" ends in 1216; "90-5" is the fifth docket of 1990. */
+const wholeEndOf = (start: string, end: string): string =>
+  start.length > 2 && end.length < start.length
+    ? start.slice(0, -end.length) + end
+    : end;
+
+/**
+ * The dockets that runs of a plural label name where no letter or dash joins
+ * them ("Nos. 45/46", "Nos. 75-7061/7062"), each as it is printed and
+ * with the part it may leave out. None for a single number.
+ */
+const docketListingsOf = (own: string, isPlural: boolean): string[][][] => {
+  const [first = [], ...others] = own
+    .split(DOCKET_LIST_JOINT_RE)
+    .map(digitRunsOf);
+  const start = first.at(-1);
+  if (!isPlural || start === undefined || others.length === 0) {
+    return [];
+  }
+  const whole = others.map((runs) => {
+    const [end = "", ...more] = runs;
+    return more.length > 0
+      ? runs
+      : [...first.slice(0, -1), wholeEndOf(start, end)];
+  });
+  return [
+    [first, ...others],
+    [first, ...whole],
+  ];
+};
+
 /** The dockets a range names ("Nos. 76-1214 to 76-1221", "Nos. 45-46"). */
 const docketRangeOf = (own: string, isPlural: boolean): string[][] => {
   const split = own.split(DOCKET_RANGE_WORD_RE).map(digitRunsOf);
   const [from = [], to = []] = split;
   const runs = digitRunsOf(own);
+  const isJoined = isPlural && DOCKET_RANGE_JOINT_RE.test(own);
   const ends =
     split.length === 2
       ? { first: from, last: to.at(-1) }
-      : { first: isPlural ? runs.slice(0, -1) : [], last: runs.at(-1) };
+      : { first: isJoined ? runs.slice(0, -1) : [], last: runs.at(-1) };
   const start = ends.first.at(-1);
   if (start === undefined || ends.last === undefined) {
     return [];
   }
-  // "1214-16" is 1214 to 1216; "90-5" is the fifth docket of 1990.
-  const end =
-    start.length > 2 && ends.last.length < start.length
-      ? start.slice(0, -ends.last.length) + ends.last
-      : ends.last;
+  const end = wholeEndOf(start, ends.last);
   const span = Number(end) - Number(start);
   if (!(span > 0 && span <= DOCKET_RANGE_MAX)) {
     return split.length === 2 ? [from, to] : [];
@@ -1121,15 +1301,36 @@ const docketFormOf = (
   };
 };
 
-/** The forms of one number: as printed first, then what else it may stand for. */
-const docketFormsOf = (
-  { date, entry }: ListedNumber,
-  { isGlued, letters, sitting }: Naming,
-): {
-  readonly forms: readonly [DocketForm, ...DocketForm[]];
+const printedNumberOf = (
+  alternatives: readonly (readonly DocketForm[])[],
+): PrintedNumber => {
+  const distinct = new Map(
+    alternatives
+      .filter((forms) => forms.length > 0)
+      .map((forms) => [forms.map(({ key }) => key).join(" "), forms]),
+  );
+  return {
+    alternatives: [...distinct.values()],
+    key: [...distinct.keys()].join(";"),
+  };
+};
+
+type ReadNumber = {
+  /** As printed. */
+  readonly form: DocketForm;
+  /** All it may stand for, `form` first. */
+  readonly printed: PrintedNumber;
   /** The term its own words give it: "January Term, 1997-123". */
   readonly ownTerm: DocketTerm | null;
-} => {
+  /** "45-46" or "45/46" under a plural label, which may be two dockets. */
+  readonly mayBeSeveral: boolean;
+};
+
+const readNumberOf = (
+  { date, entry }: ListedNumber,
+  { isGlued, letters, sitting }: Naming,
+  isPlural: boolean,
+): ReadNumber => {
   const { own } = entry;
   const [year = ""] = entry.runs;
   const ownTerm =
@@ -1152,30 +1353,36 @@ const docketFormsOf = (
   const bareRuns = digitRunsOf(bare);
   const closing = DOCKET_CLOSING_YEAR_RE.exec(bare);
   const [, beforeYear = "", closingYear = "", shortYear = ""] = closing ?? [];
+  const form = formOf(bareRuns);
+  const range = docketRangeOf(bare, isPlural);
+  const listings = docketListingsOf(bare, isPlural);
   return {
-    forms: [
-      formOf(bareRuns),
-      formOf(digitRunsOf(own)),
-      formOf(digitRunsOf(bare.replaceAll(DOCKET_THOUSANDS_RE, ""))),
-      ...docketRangeOf(
-        bare,
-        entry.labels.some((label) => DOCKET_LIST_LABELS.has(label)),
-      ).map((runs) => formOf(runs)),
+    form,
+    mayBeSeveral:
+      listings.length > 0 ||
+      (range.length > 0 && !DOCKET_RANGE_WORD_RE.test(bare)),
+    ownTerm,
+    printed: printedNumberOf([
+      [form],
+      [formOf(digitRunsOf(own))],
+      [formOf(digitRunsOf(bare.replaceAll(DOCKET_THOUSANDS_RE, "")))],
+      ...[range, ...listings].map((several) =>
+        several.map((runs) => formOf(runs)),
+      ),
       // "January Term, 1997-123" is also "No. 123, January Term, 1997".
-      ...(ownTerm !== null && bareRuns.length > 1
+      ownTerm !== null && bareRuns.length > 1
         ? [formOf(bareRuns.slice(1), ownTerm)]
-        : []),
+        : [],
       ...(closing === null
         ? []
         : [
-            formOf(digitRunsOf(`${beforeYear}${shortYear}`)),
-            formOf(
-              digitRunsOf(beforeYear),
-              printedTerm ?? { month: null, year: closingYear },
-            ),
-          ]),
-    ],
-    ownTerm,
+            // Both keep the whole year: "2008AP1845" is never "2008AP2045".
+            digitRunsOf(`${beforeYear}${shortYear}`),
+            digitRunsOf(beforeYear),
+          ].map((runs) => [
+            formOf(runs, printedTerm ?? { month: null, year: closingYear }),
+          ])),
+    ]),
   };
 };
 
@@ -1197,15 +1404,27 @@ const printingKeyOf = (entries: readonly DocketEntry[]): string =>
       .join(";"),
   );
 
-type DocketKeyParts = Pick<DocketNumbers, "printed" | "readings" | "terms">;
+type DocketKeyParts = Pick<
+  DocketNumbers,
+  "openTerms" | "printed" | "readings" | "terms"
+>;
 
-const docketKeyOf = ({ printed, readings, terms }: DocketKeyParts): string =>
+const termLinesOf = (terms: TermIndex): string[] =>
+  termsOfIndex(terms).map(({ month, year }) => `${year} ${month ?? ""}`);
+
+const docketKeyOf = ({
+  openTerms,
+  printed,
+  readings,
+  terms,
+}: DocketKeyParts): string =>
   sha256Hex(
     JSON.stringify(
       [
         printed.map(({ key }) => key),
         [...readings.values()].flatMap((forms) => [...forms.keys()]),
-        termsOfIndex(terms).map(({ month, year }) => `${year} ${month ?? ""}`),
+        termLinesOf(terms),
+        termLinesOf(openTerms),
       ].map((part) => [...new Set(part)].toSorted(compareCodeUnit)),
     ),
   );
@@ -1218,15 +1437,20 @@ export const docketNumbersOf = (
     return null;
   }
   const { entries, hasSuffixMark } = docketEntriesOf(docket);
-  const roles = rolesOf(entries);
+  const scopes = scopesOf(entries);
+  const roles = rolesOf(entries, scopes);
   const entryTerms = entries.map((entry, at) =>
     printedTermOf(entry, roles[at] ?? null),
   );
-  const { beside, lists, markCount } = docketListsOf({
+  const docketLists = docketListsOf({
     dates: datesOf(entryTerms, roles),
     entries,
     roles,
+    scopes,
   });
+  const { beside, lists, markCount } = docketLists;
+  const isInReach = isInReachOf(docketLists);
+  const undatedScopes = undatedScopesOf(roles, scopes);
   const firstDocket = lists.findIndex(({ kind }) => kind !== LIST_KIND.OTHER);
   const printing = printingKeyOf(entries);
   const certain = new Map<
@@ -1234,7 +1458,7 @@ export const docketNumbersOf = (
     { terms: DocketTerm[]; isUndated: boolean }
   >();
   const possible = new Set<string>();
-  const printed = new Map<string, DocketForm>();
+  const printed = new Map<string, PrintedNumber>();
   const readings = new Map<string, Map<string, DocketForm>>();
   const addReading = (form: DocketForm): void => {
     const sameCore = readings.get(form.core) ?? new Map<string, DocketForm>();
@@ -1246,28 +1470,20 @@ export const docketNumbersOf = (
   // A run that may date the numbers beside it leaves their term open.
   const hasOpenTerm = roles.includes(ENTRY_ROLE.EITHER);
   const allTerms = entryTerms.filter((term) => term !== null);
-  for (const [at, role] of roles.entries()) {
-    const term = entryTerms[at] ?? null;
-    if (role === ENTRY_ROLE.LIST_YEAR && term !== null) {
-      addReading(
-        docketFormOf([term.year], {
-          counter: null,
-          division: null,
-          letters: NO_LETTERS,
-          term: null,
-        }),
-      );
-    }
-  }
   for (const [listAt, list] of lists.entries()) {
     const marks = beside.get(list) ?? NO_MARKS;
     const isStray = marks.before.length + marks.after.length < markCount;
+    const isUndated = undatedScopes.has(list.scope);
     for (const [nth, bound] of boundNumbersOf(list, marks).entries()) {
       const { naming, number } = bound;
-      const { date, entry } = number;
-      const { forms, ownTerm } = docketFormsOf(number, naming);
-      const [form] = forms;
-      for (const each of forms) {
+      const { date, entry, role } = number;
+      const read = readNumberOf(
+        isUndated ? { ...number, date: UNDATED } : number,
+        naming,
+        list.isPlural,
+      );
+      const { form, ownTerm } = read;
+      for (const each of read.printed.alternatives.flat()) {
         addReading(each);
       }
       if (ownTerm !== null) {
@@ -1277,7 +1493,10 @@ export const docketNumbersOf = (
       if (listAt < firstDocket) {
         continue;
       }
-      printed.set(form.key, form);
+      // So is a run that may be a year.
+      if (role !== ENTRY_ROLE.EITHER) {
+        printed.set(read.printed.key, read.printed);
+      }
       const isAfterDocket =
         firstDocket !== -1 &&
         (list.kind === LIST_KIND.OTHER ||
@@ -1287,6 +1506,8 @@ export const docketNumbersOf = (
       ).number.join("-")}${naming.suffix}`;
       if (
         bound.isAmbiguous ||
+        read.mayBeSeveral ||
+        isInReach(list, number) ||
         isStray ||
         isAfterDocket ||
         (ownTerm === null && date.isConflict) ||
@@ -1313,6 +1534,11 @@ export const docketNumbersOf = (
     return null;
   }
   const parts = {
+    openTerms: termIndexOf(
+      entries
+        .map((entry, at) => openTermOf(entry, roles[at] ?? null))
+        .filter((term) => term !== null),
+    ),
     printed: [...printed.values()],
     readings,
     terms: termIndexOf(allTerms),
@@ -1373,10 +1599,26 @@ const mayBeOneDocket = (
 };
 
 /**
+ * Two copies that print terms and share none, not even as a year that may be
+ * a number.
+ */
+const termsDiffer = (left: DocketNumbers, right: DocketNumbers): boolean => {
+  const sharesNone = (one: TermIndex, other: TermIndex): boolean =>
+    !termsOfIndex(one).some((term) => holdsTerm(other, term));
+  return (
+    left.terms.size > 0 &&
+    right.terms.size > 0 &&
+    sharesNone(left.terms, right.terms) &&
+    sharesNone(left.terms, right.openTerms) &&
+    sharesNone(right.terms, left.openTerms)
+  );
+};
+
+/**
  * Both copies print a docket number, and on neither side may every number
- * printed be one the other copy stands for: two dockets. Sharing one number
- * is not enough: the cases of one list share some of them. Two
- * copies that print terms and share none are two dockets too, also where one
+ * printed be one the other copy stands for, in any of its readings: two
+ * dockets. Sharing one number is not enough: the cases of one list share some
+ * of them. Copies whose terms differ are two dockets too, also where one
  * prints no number.
  * Blocking, its count of the pairs it keeps apart and the verdict all ask
  * this one question.
@@ -1388,20 +1630,19 @@ export const numbersDiffer = (
   if (left === null || right === null || left.key === right.key) {
     return false;
   }
-  if (
-    left.terms.size > 0 &&
-    right.terms.size > 0 &&
-    !termsOfIndex(left.terms).some((term) => holdsTerm(right.terms, term))
-  ) {
+  if (termsDiffer(left, right)) {
     return true;
   }
   const lettersAgree = lettersComparison();
+  const mayHold = (whole: DocketNumbers, form: DocketForm): boolean =>
+    whole.readings
+      .get(form.core)
+      ?.values()
+      .some((reading) => mayBeOneDocket([form, reading], lettersAgree)) ??
+    false;
   const within = (part: DocketNumbers, whole: DocketNumbers): boolean =>
-    part.printed.every((form) =>
-      whole.readings
-        .get(form.core)
-        ?.values()
-        .some((reading) => mayBeOneDocket([form, reading], lettersAgree)),
+    part.printed.every(({ alternatives }) =>
+      alternatives.some((forms) => forms.every((form) => mayHold(whole, form))),
     );
   return !within(left, right) && !within(right, left);
 };
