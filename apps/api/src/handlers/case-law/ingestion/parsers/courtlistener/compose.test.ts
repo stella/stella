@@ -396,6 +396,41 @@ describe("the named text limits", () => {
     expect(outcome).toMatchObject({ status: "held", reason: "over-limit" });
   });
 
+  test("the node limit counts what the tree holds, not what its parser builds", () => {
+    const preformatted = (nodes: number) => {
+      // The root, the body and its words are nodes too.
+      const spans = "<span></span>".repeat(nodes - 3);
+      return `<pre>${spans}Disposition affirmed.</pre>`;
+    };
+    const compose = (columns: Partial<OpinionRow>) =>
+      composeCourtListenerText([
+        {
+          row: opinionRow({ id: "1", xml_harvard: "", ...columns }),
+          type: "020lead",
+        },
+      ]);
+    const limit = COURTLISTENER_TEXT_LIMITS.DOM_NODES;
+    expect(compose({ html_with_citations: preformatted(limit) })).toMatchObject(
+      {
+        status: "parsed",
+        blocks: [{ plainText: "Disposition affirmed." }],
+      },
+    );
+    expect(
+      compose({ html_with_citations: preformatted(limit + 1) }),
+    ).toMatchObject({ status: "held", reason: "over-limit" });
+    // Signs in a comment are no nodes.
+    const comment = `<!-- ${"< ".repeat(2 * limit + 1)}-->`;
+    expect(
+      compose({
+        xml_harvard: `<opinion>${comment}<p>Disposition affirmed.</p></opinion>`,
+      }),
+    ).toMatchObject({
+      status: "parsed",
+      blocks: [{ plainText: "Disposition affirmed." }],
+    });
+  });
+
   test("holds markup nested past the depth limit instead of exhausting the stack", () => {
     const depth = 50_000;
     const nested = `${"<span>".repeat(depth)}x${"</span>".repeat(depth)}`;

@@ -23,6 +23,8 @@ import type {
 
 export type RetentionProjectionContext = {
   readonly sourceRawObjects: NonNullable<IngestionResult["sourceRawObjects"]>;
+  /** The source rows the document stores as further editions, if any. */
+  readonly furtherEditionRowIds?: ReadonlySet<string> | undefined;
 };
 
 /**
@@ -75,10 +77,32 @@ export const RETENTION_PROJECTION_FAILURE = {
    * not open as that format, so no text can be read from it.
    */
   UNREADABLE_DOCUMENT: "unreadable-document",
+  /** No text is read, and some markup could not be told from printed signs. */
+  UNSETTLED_MARKUP: "unsettled-markup",
 } as const;
 
 type RetentionProjectionFailure =
   (typeof RETENTION_PROJECTION_FAILURE)[keyof typeof RETENTION_PROJECTION_FAILURE];
+
+/** What in a stored raw may have hidden words from both readings of it. */
+export const RETENTION_SUSPECT = {
+  /**
+   * A start tag far longer than tags are. One that lost a closing quote holds
+   * the words up to the next quote, for the parser and the projection alike.
+   */
+  OVERLONG_TAG: "overlong-tag",
+  /**
+   * A text printing too many signs that look like tags to tell which are. The
+   * parser and the projection both pass over it.
+   */
+  UNSETTLED_MARKUP: "unsettled-markup",
+} as const;
+
+/** One kind of suspect, and how many of it a stored raw holds. */
+export type RetentionSuspect = {
+  readonly suspect: (typeof RETENTION_SUSPECT)[keyof typeof RETENTION_SUSPECT];
+  readonly count: number;
+};
 
 /**
  * What a projection read from one stored raw. An unreadable raw is an
@@ -88,8 +112,22 @@ type RetentionProjectionFailure =
 export type RetentionProjection =
   | {
       readonly type: "source";
+      /** The text of the document's primary edition. */
       readonly source: ValidationSource;
+      /**
+       * The text of each row the document stores as a further edition. It is
+       * compared with that edition alone, so text missing from the primary
+       * one is a loss wherever else the document holds it.
+       */
+      readonly furtherEditions?:
+        | readonly {
+            readonly sourceRowId: string;
+            readonly source: ValidationSource;
+          }[]
+        | undefined;
       readonly options?: RetentionCheckOptions | undefined;
+      /** Kinds the raw holds at least one of. */
+      readonly suspects?: readonly RetentionSuspect[] | undefined;
     }
   | { readonly type: "no-text"; readonly reason: RetentionTextAbsence }
   | {

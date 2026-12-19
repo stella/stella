@@ -22,7 +22,6 @@ import {
   visibleHtmlText,
 } from "@stll/case-law-parsers/shared-inlines";
 import { validationParagraphs } from "@stll/case-law-parsers/validate-ast";
-import { load } from "@stll/html";
 import type * as cheerio from "@stll/html";
 import {
   type Element,
@@ -45,15 +44,17 @@ import {
   sourceTextOf,
   walkBody,
 } from "./blocks";
+import { loadHtml, rootOf, spendDomNodes } from "./column-tree";
 import type { FormatInput } from "./harvard-xml";
 import { unitClass } from "./opinion-class";
 import {
   blockAllowance,
   type FormatParse,
-  spendDomNodes,
   TEXT_CANDIDATE_UNUSABLE,
+  type TextBudget,
   type TextUnit,
 } from "./outcome";
+import { escapeStrayMarks } from "./stray-marks";
 
 export const COURTLISTENER_HTML_FORMATS = [
   "html_with_citations",
@@ -716,40 +717,57 @@ const decodeReporterSeparators = ($: cheerio.CheerioAPI, source: string) => {
   }
 };
 
+/**
+ * HTML parsing does not recurse, so the tree is measured before any walk can
+ * recurse through it.
+ */
+const loadDocument = (budget: TextBudget, html: string) => {
+  const tree = loadHtml({
+    budget,
+    html,
+    isDocument: true,
+    options: { sourceCodeLocationInfo: true },
+  });
+  return tree.status === "over-limit"
+    ? tree
+    : (spendDomNodes(budget, rootOf(tree.$)) ?? tree);
+};
+
 const parseHtml =
   (
     format: CourtListenerHtmlFormat,
     context: "opinion" | "headmatter" = "opinion",
   ) =>
-  ({ budget, prefix, rowType, text }: FormatInput): FormatParse => {
-    if (text.trim() === "") {
+  ({ budget, prefix, rowType, text: published }: FormatInput): FormatParse => {
+    if (published.trim() === "") {
       return { status: "unusable", reason: TEXT_CANDIDATE_UNUSABLE.BLANK };
     }
-    // HTML parsing does not recurse, so the tree is measured before any walk
-    // can recurse through it.
-    const outer = load(text, { sourceCodeLocationInfo: true });
-    const [document] = outer.root().toArray();
-    const limit =
-      document === undefined ? "DOM_NODES" : spendDomNodes(budget, document);
-    if (limit !== null) {
-      return { status: "over-limit", limit };
+    const escaped = escapeStrayMarks(published);
+    if (escaped.status === "unsettled") {
+      return {
+        status: "unusable",
+        reason: TEXT_CANDIDATE_UNUSABLE.UNSETTLED_MARKUP,
+      };
+    }
+    const text = escaped.markup;
+    const outer = loadDocument(budget, text);
+    if (outer.status === "over-limit") {
+      return outer;
     }
     const wrapped =
       context === "opinion" && text.includes("Return to Decision List")
-        ? wrappedOpinion(outer)
+        ? wrappedOpinion(outer.$)
         : null;
-    const $ =
-      wrapped === null
-        ? outer
-        : load(wrapped, { sourceCodeLocationInfo: true });
-    if (wrapped !== null) {
-      const [inner] = $.root().toArray();
-      const innerLimit =
-        inner === undefined ? "DOM_NODES" : spendDomNodes(budget, inner);
-      if (innerLimit !== null) {
-        return { status: "over-limit", limit: innerLimit };
-      }
-    } else if (context === "opinion" && format === "html_with_citations") {
+    const inner = wrapped === null ? outer : loadDocument(budget, wrapped);
+    if (inner.status === "over-limit") {
+      return inner;
+    }
+    const { $ } = inner;
+    if (
+      wrapped === null &&
+      context === "opinion" &&
+      format === "html_with_citations"
+    ) {
       decodeReporterSeparators($, text);
     }
     const [pageBody] = $("body").toArray();
