@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 
 import { chunksOf, decodeChunkInto, encodeChunk } from "./chunks";
 
@@ -30,7 +30,7 @@ export const transferDocumentEdit = async (
   }
   const transfer = await Result.tryPromise(async () => {
     const buffer = await edit.serialize();
-    if (!buffer?.byteLength) {
+    if (buffer === null || buffer === undefined || buffer.byteLength === 0) {
       return null;
     }
     const bytes = new Uint8Array(buffer);
@@ -76,5 +76,8 @@ export const storeDocumentEdit = async (
       }
       return await checkpoint(decoded.value);
     }
+    default:
+      receipt satisfies never;
+      return panic("Unknown document transfer receipt");
   }
 };
