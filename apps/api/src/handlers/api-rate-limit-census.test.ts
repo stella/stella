@@ -30,8 +30,7 @@ const hasWriteBudget = (stages: readonly Middleware[]) => {
       dedicated.every((stage) => {
         const policy = rateLimitWindowOf(stage);
         return (
-          policy !== undefined &&
-          policy.max !== undefined &&
+          policy?.max !== undefined &&
           Number.isSafeInteger(policy.max) &&
           policy.max > 0 &&
           Number.isSafeInteger(policy.duration) &&
