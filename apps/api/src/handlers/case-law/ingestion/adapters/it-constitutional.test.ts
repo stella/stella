@@ -1040,7 +1040,7 @@ test("Italian line breaks and dal ranges reach the reader through replay", async
       target: "decision" as const,
       quotation,
     }));
-    expect(preview["provisionQuotations"]).toEqual({
+    expect(preview.provisionQuotations).toEqual({
       items: [
         ...items,
         ...items.map(({ quotation }) => ({
