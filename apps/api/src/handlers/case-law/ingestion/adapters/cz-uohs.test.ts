@@ -56,7 +56,6 @@ import { languageIdentityForAdapter } from "@/api/handlers/case-law/ingestion/pi
 import { createSafeId } from "@/api/lib/branded-types";
 import { publishedCaseLawDecisionIndexPredicateSql } from "@/api/lib/case-law/published-decisions-sql";
 import { chunkDocument } from "@/api/lib/corpus-index/chunking";
-import { savePdfRewrite } from "@/api/lib/files/pdf-signatures";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
 import { locateDecisionBlocks } from "@/api/mcp/case-law-decision-outline";
 import { toPlainCorpusText } from "@/api/mcp/tool-utils";
@@ -492,12 +491,8 @@ describe("ÚOHS JSON-LD", () => {
     });
     page.drawText("1", { x: 72, y: 120, size: 7 });
     page.drawText("Source for the first claim.", { x: 72, y: 105, size: 8 });
-    const saved = await savePdfRewrite({ pdf, source: new Uint8Array() });
-    expect(saved.status).toBe("saved");
-    if (saved.status !== "saved") {
-      return;
-    }
-    const extracted = await PDF.load(saved.bytes);
+    const saved = await pdf.save();
+    const extracted = await PDF.load(saved);
     expect(
       extracted
         .getPages()
@@ -506,7 +501,7 @@ describe("ÚOHS JSON-LD", () => {
         .lines.at(0)
         ?.spans.map(({ text }) => text),
     ).toEqual(["first claim", "1", "; second claim"]);
-    const ast = await parseCzUohsDocument(saved.bytes, {
+    const ast = await parseCzUohsDocument(saved, {
       caseNumber: "synthetic-reference",
       sourceUrl: "synthetic-reference",
     });
@@ -565,13 +560,9 @@ describe("ÚOHS JSON-LD", () => {
       y: 590,
       size: 12,
     });
-    const saved = await savePdfRewrite({ pdf, source: new Uint8Array() });
-    expect(saved.status).toBe("saved");
-    if (saved.status !== "saved") {
-      return;
-    }
+    const saved = await pdf.save();
     const separated = await extractPdfBodyAndNotes(
-      saved.bytes,
+      saved,
       PDF_PARAGRAPH_START.INDENT_OR_OUTDENT,
     );
     // The note's number on a line of its own, then its one line of text.
@@ -583,7 +574,7 @@ describe("ÚOHS JSON-LD", () => {
         runs: [{ text: "Note begins on the first page" }],
       },
     ]);
-    const ast = await parseCzUohsDocument(saved.bytes, {
+    const ast = await parseCzUohsDocument(saved, {
       caseNumber: "synthetic-continuation",
       sourceUrl: "synthetic-continuation",
     });

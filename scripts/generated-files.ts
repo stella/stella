@@ -251,6 +251,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
   "cli-registry": [
     "packages/pdf-engine/generated/**",
     "packages/pdf-engine/editor/generated/**",
+    "packages/pdf-engine/lines.ts",
     // The registry imports handlers that embed the derived capability
     // runtime, whose generator derives the catalog from the handler graph.
     "apps/api/scripts/*",
@@ -1431,6 +1432,7 @@ const GENERATOR_DECLARATIONS = [
       "packages/api-contract/assets/*",
       "packages/pdf-engine/generated/**",
       "packages/pdf-engine/editor/generated/**",
+      "packages/pdf-engine/lines.ts",
       "packages/catalogue/entries/**",
       "packages/skills/blueprints/**",
       "packages/skills/skills/**",

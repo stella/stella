@@ -594,16 +594,19 @@ impl TextPdf {
     }
 }
 
-/// Only the OCR layer changes. Preserve the existing page tree and resources.
+/// Edit an existing PDF without reassembling its pages.
 #[wasm_bindgen]
-pub struct OcrPdf(EditDoc);
+pub struct DocumentEditor(EditDoc);
 
 #[wasm_bindgen]
-impl OcrPdf {
+impl DocumentEditor {
     #[wasm_bindgen(constructor)]
-    pub fn new(bytes: Vec<u8>, pages: usize) -> Result<Self, JsValue> {
+    pub fn new(bytes: Vec<u8>, pages: Option<usize>) -> Result<Self, JsValue> {
         let doc = edit::open(Arc::new(Bytes::Owned(bytes)), None, None).map_err(|e| e.code())?;
-        if doc.page_count() != pages {
+        if doc.source(0).trailer.encrypted {
+            return Err("encrypted".into());
+        }
+        if pages.is_some_and(|count| doc.page_count() != count) {
             return Err("invalid_page_count".into());
         }
         Ok(Self(doc))
@@ -643,13 +646,178 @@ impl OcrPdf {
         edit::scan::add_text_layer(&mut self.0, page, &words).map_err(|e| e.code().into())
     }
 
+    pub fn scrub(&mut self, date: &str) -> Result<Vec<u8>, JsValue> {
+        self.metadata(date, Vec::new())?;
+        self.save()
+    }
+
+    /// The attachment writer supplies the name tree, MIME name and relationship.
+    /// PDF/A also needs the file date in Params and the catalog's AF array.
+    pub fn attach(
+        &mut self,
+        name: String,
+        bytes: Vec<u8>,
+        mime: String,
+        description: String,
+        relationship: String,
+        date: &str,
+    ) -> Result<(), JsValue> {
+        use edit::attachments::{AttachmentSpec, add_attachment};
+        let doc = &mut self.0;
+        let spec = add_attachment(
+            doc,
+            &AttachmentSpec {
+                name,
+                bytes: Arc::new(bytes),
+                mime: Some(mime),
+                description: Some(description),
+                relationship: Some(relationship),
+                ..Default::default()
+            },
+        )
+        .map_err(|e| e.code())?;
+        let file = doc
+            .get_dict(spec)
+            .and_then(|fs| fs.get(b"EF")?.as_dict()?.get(b"F")?.as_ref())
+            .ok_or("missing_attachment")?;
+        let Some(Obj::Stream(mut embedded)) = doc.get(file) else {
+            return Err("missing_stream".into());
+        };
+        let Some(Obj::Dict(params)) = embedded.dict.get_mut(b"Params") else {
+            return Err("missing_params".into());
+        };
+        let stamp = Obj::Str(edit::annots::pdf_date(date).into_bytes());
+        params.set("CreationDate", stamp.clone());
+        params.set("ModDate", stamp);
+        doc.set(file, Obj::Stream(embedded));
+        let root = doc.root().ok_or("missing_catalog")?;
+        let mut cat = doc.catalog().ok_or("missing_catalog")?;
+        let mut files = match doc.dget(&cat, b"AF") {
+            Some(Obj::Array(files)) => files,
+            None => Vec::new(),
+            _ => return Err("invalid_associated_files".into()),
+        };
+        files.push(Obj::Ref(spec));
+        cat.set("AF", Obj::Array(files));
+        doc.set(root, Obj::Dict(cat));
+        Ok(())
+    }
+
+    pub fn invoice(
+        &mut self,
+        title: String,
+        lang: String,
+        creator: String,
+        producer: String,
+        date: &str,
+        xmp: Vec<u8>,
+        profile: Vec<u8>,
+    ) -> Result<Vec<u8>, JsValue> {
+        self.metadata(
+            date,
+            vec![
+                ("Title", title),
+                ("Creator", creator),
+                ("Producer", producer),
+            ],
+        )?;
+        let doc = &mut self.0;
+        let root = doc.root().ok_or("missing_catalog")?;
+        let mut cat = doc.catalog().ok_or("missing_catalog")?;
+        cat.set("Lang", Obj::Str(lang.into_bytes()));
+        let mut metadata = Dict::new();
+        metadata.set("Type", Obj::name(b"Metadata"));
+        metadata.set("Subtype", Obj::name(b"XML"));
+        cat.set("Metadata", Obj::Ref(stream(doc, metadata, xmp)));
+        let mut icc = Dict::new();
+        icc.set("N", Obj::Int(3));
+        let mut intent = Dict::new();
+        intent.set("Type", Obj::name(b"OutputIntent"));
+        intent.set("S", Obj::name(b"GTS_PDFA1"));
+        for key in ["OutputConditionIdentifier", "Info"] {
+            intent.set(key, Obj::Str(b"sRGB IEC61966-2.1".to_vec()));
+        }
+        intent.set("DestOutputProfile", Obj::Ref(stream(doc, icc, profile)));
+        cat.set(
+            "OutputIntents",
+            Obj::Array(vec![Obj::Ref(doc.add(Obj::Dict(intent)))]),
+        );
+        doc.set(root, Obj::Dict(cat));
+        self.write(SaveMode::Rewrite, true)
+    }
+
+    /// Saved text boxes are in PDF user space. Transform both corners to the
+    /// displayed crop before handing the rectangles to the annotation writer.
+    pub fn mark(
+        &mut self,
+        page: usize,
+        style: &str,
+        boxes: &[f64],
+        color: &[f64],
+        contents: Option<String>,
+        author: Option<String>,
+    ) -> Result<(), JsValue> {
+        use edit::annots::{self, Markup, Shape};
+        let doc = &mut self.0;
+        let id = doc.page(page).map_err(|e| e.code())?;
+        let [a, b, c, d, e, f] = PageGeom::of(doc, id).to_page().as_coeffs();
+        let point = |x, y| (a * x + c * y + e, b * x + d * y + f);
+        let rects = boxes
+            .chunks_exact(4)
+            .map(|r| {
+                let (x, y) = point(r[0], r[1]);
+                let (u, v) = point(r[0] + r[2], r[1] + r[3]);
+                [x.min(u), y.min(v), x.max(u), y.max(v)]
+            })
+            .collect();
+        let shape = match style {
+            "Highlight" => Shape::Highlight(rects),
+            "Underline" => Shape::Underline(rects),
+            "StrikeOut" => Shape::StrikeOut(rects),
+            "Squiggly" => Shape::Squiggly(rects),
+            _ => return Err("invalid_style".into()),
+        };
+        let markup = Markup {
+            shape,
+            color: color.try_into().map_err(|_| "invalid_color")?,
+            contents,
+            author,
+            ..Default::default()
+        };
+        let (name, date) = annots::stamp();
+        annots::add(doc, page, &markup, &name, &date)
+            .map(|_| ())
+            .map_err(|e| e.code().into())
+    }
+
+    pub fn append(&self) -> Result<Vec<u8>, JsValue> {
+        self.write(SaveMode::Incremental, false)
+    }
+
     pub fn save(&self) -> Result<Vec<u8>, JsValue> {
+        self.write(SaveMode::Rewrite, false)
+    }
+}
+
+impl DocumentEditor {
+    fn metadata(&mut self, date: &str, mut fields: Vec<(&str, String)>) -> Result<(), JsValue> {
+        fields.push(("CreationDate", date.to_owned()));
+        fields.push(("ModDate", date.to_owned()));
+        let changes = fields
+            .into_iter()
+            .map(|(key, value)| (key.to_owned(), Some(value)))
+            .collect::<Vec<_>>();
+        edit::set_metadata(&mut self.0, &changes, true, true).map_err(|e| e.code().into())
+    }
+
+    fn write(&self, mode: SaveMode, pdfa: bool) -> Result<Vec<u8>, JsValue> {
         if self.protected() {
             return Err("protected".into());
         }
         self.0
             .to_bytes(&SaveOptions {
-                mode: SaveMode::Rewrite,
+                mode,
+                pdfa,
                 ..Default::default()
             })
             .map_err(|e| e.code().into())

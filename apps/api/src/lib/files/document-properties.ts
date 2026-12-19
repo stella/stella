@@ -9,7 +9,6 @@
  * the stored version: the file in the matter keeps its metadata, only the
  * bytes that leave do not.
  */
-import { PDF, SecurityError } from "@libpdf/core";
 import { panic, Result, TaggedError } from "better-result";
 import { parseXmlDocument, serializeToWellFormedString } from "slimdom";
 
@@ -32,8 +31,10 @@ import {
 } from "@stll/docx-utils/office-metadata";
 
 import { DocxArchiveError, loadDocxArchive } from "@/api/lib/docx-archive";
-import { readDarklineProperties } from "@/api/lib/files/darkline-page-editor";
-import { savePdfRewrite } from "@/api/lib/files/pdf-signatures";
+import {
+  openPdfEditor,
+  readDarklineProperties,
+} from "@/api/lib/files/darkline-page-editor";
 import {
   clearXmlElements,
   firstXmlElement,
@@ -49,21 +50,8 @@ class DocumentPropertiesParseError extends TaggedError(
   "DocumentPropertiesParseError",
 )<{ message: string; cause?: unknown }> {}
 
-/** libpdf's error names for a file it could not parse, even after recovery. */
-const PDF_PARSE_ERROR_NAMES: ReadonlySet<string> = new Set([
-  "UnrecoverableParseError",
-  "RecoverableParseError",
-  "XRefParseError",
-  "ObjectParseError",
-  "StructureError",
-]);
-
-/** Whether `error` is how a malformed or hostile file is rejected. */
 const isMalformedDocumentError = (error: unknown): boolean =>
-  DocxArchiveError.is(error) ||
-  DocumentPropertiesParseError.is(error) ||
-  error instanceof SecurityError ||
-  (error instanceof Error && PDF_PARSE_ERROR_NAMES.has(error.name));
+  DocxArchiveError.is(error) || DocumentPropertiesParseError.is(error);
 
 const DOCUMENT_PROPERTIES_FAILURE = failureSink({
   event: "document_properties.failed",
@@ -874,48 +862,24 @@ const scrubPdf = async (
   bytes: ArrayBuffer,
   scrubbedAt: Date,
 ): Promise<ScrubDocumentPropertiesResult> => {
-  const source = new Uint8Array(bytes);
-  const pdf = await PDF.load(source);
-  if (pdf.isEncrypted) {
-    return { status: "password-protected" };
-  }
-
-  // Overwrite through the document API rather than deleting the trailer's
-  // Info entry: libpdf rebuilds the trailer on save, so a raw delete is
-  // discarded and the original strings survive into the exported bytes.
-  // The dates cannot be unset, so they become the moment this copy was
-  // produced, which is true of the copy and silent about the drafting.
-  pdf.setMetadata({
-    title: "",
-    author: "",
-    subject: "",
-    keywords: [],
-    creator: "",
-    producer: "",
-    creationDate: scrubbedAt,
-    modificationDate: scrubbedAt,
-  });
-  // Info is only half the story. Most producers write the same author and
-  // title again into an XMP packet hanging off the catalog, so clearing Info
-  // alone would leave the names one `strings` invocation away.
-  pdf.getCatalog().delete("Metadata");
-
-  // A full save, never `{ incremental: true }`: an incremental update appends
-  // the cleared state while the originals stay physically present earlier in
-  // the file, which for a scrub is no removal at all. A signed PDF is
-  // refused rather than rewritten.
-  const saved = await savePdfRewrite({ pdf, source });
-  switch (saved.status) {
-    case "saved":
-      return { status: "scrubbed", bytes: saved.bytes };
-    case "encrypted":
+  const opened = await openPdfEditor(new Uint8Array(bytes));
+  if (opened.isErr()) {
+    if (opened.error === "encrypted") {
       return { status: "password-protected" };
-    case "signed":
+    }
+    if (opened.error === "signed") {
       return { status: "signed" };
-    default:
-      saved satisfies never;
-      return panic(`Unhandled PDF rewrite result: ${String(saved)}`);
+    }
+    return unreadableDocument(
+      typeof opened.error === "string"
+        ? new DocumentPropertiesParseError({ message: opened.error })
+        : opened.error,
+      "scrub",
+    );
   }
+  // Rewrite only reachable objects after replacing Info and dropping catalog XMP.
+  using editor = opened.value;
+  return { status: "scrubbed", bytes: editor.scrub(scrubbedAt.toISOString()) };
 };
 
 type ScrubDocumentPropertiesOptions = {

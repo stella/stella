@@ -1,14 +1,16 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 
 import {
+  DocumentEditor,
   initSync,
-  OcrPdf,
   PdfSources,
   properties,
   RasterPdf,
   TextPdf,
 } from "@stll/pdf-engine/editor";
 import editorPath from "@stll/pdf-engine/editor.wasm" with { type: "file" };
+
+import { rawBytesCarrySignature } from "@/api/lib/files/pdf-signatures";
 
 let initialized = false;
 
@@ -25,9 +27,22 @@ export const createPdfSources = async () => {
   return new PdfSources();
 };
 
-export const openOcrPdf = async (source: Uint8Array, pages: number) => {
+/** Check both prior revisions and the active form before allowing any edit. */
+export const openPdfEditor = async (source: Uint8Array, pages?: number) => {
   await initialize();
-  return new OcrPdf(source, pages);
+  const opened = Result.try({
+    try: () => new DocumentEditor(source, pages),
+    catch: (cause) => cause,
+  });
+  if (opened.isErr()) {
+    return opened;
+  }
+  const editor = opened.value;
+  if (rawBytesCarrySignature(source) || editor.protected) {
+    editor.free();
+    return Result.err("signed");
+  }
+  return opened;
 };
 
 export const createTextPdf = async () => {
