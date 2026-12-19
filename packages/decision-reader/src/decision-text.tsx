@@ -82,6 +82,7 @@ import {
 } from "./provision-anchors";
 import { provisionCardsOf } from "./provision-card.logic";
 import type { ProvisionCardCitations } from "./provision-card.logic";
+import { PublisherCredit } from "./publisher-credit";
 import type { DecisionReaderAdapters } from "./reader-adapters";
 import { useReaderAdapters, useReaderMessages } from "./reader-adapters";
 import { ReaderDisclosure } from "./reader-disclosure";
@@ -185,28 +186,31 @@ const DecisionSourceAttribution = ({
 }) => {
   const messages = useReaderMessages();
   const { CollectionAttribution } = useReaderAdapters();
-  const bodySource = decision.bodySource;
+  const { bodySource, sourceAttribution } = decision;
   let attribution: ReactNode;
   switch (bodySource?.textSource) {
     case undefined:
     case "host": {
       const href = sanitizeHref(decision.sourceAttributionUrl);
-      if (href === undefined) {
+      if (href === undefined && !sourceAttribution) {
         return null;
       }
-      attribution = messages.sourceAttribution(
-        attributionLabel(href, decision.source?.adapterKey),
-        (chunks) => (
-          <a
-            className="hover:text-foreground underline underline-offset-2"
-            href={href}
-            rel="noopener noreferrer"
-            target="_blank"
-          >
-            <BidiText>{chunks}</BidiText>
-          </a>
-        ),
-      );
+      attribution =
+        href === undefined
+          ? null
+          : messages.sourceAttribution(
+              attributionLabel(href, decision.source?.adapterKey),
+              (chunks) => (
+                <a
+                  className="hover:text-foreground underline underline-offset-2"
+                  href={href}
+                  rel="noopener noreferrer"
+                  target="_blank"
+                >
+                  <BidiText>{chunks}</BidiText>
+                </a>
+              ),
+            );
       break;
     }
     case "collection": {
@@ -228,6 +232,7 @@ const DecisionSourceAttribution = ({
       data-reader-chrome=""
     >
       {attribution}
+      {sourceAttribution && <PublisherCredit credit={sourceAttribution} />}
     </footer>
   );
 };

@@ -1,12 +1,29 @@
+import * as v from "valibot";
+
+import {
+  type SourceAttribution,
+  sourceAttributionSchema,
+} from "@stll/api-contract/source-attribution";
+import { AT_RIS_APPLICATIONS } from "@stll/case-law-adapters/at-ris-fields";
+import { publisherCredit } from "@stll/case-law-adapters/publisher-credits";
 import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import {
   ADAPTER_KEYS,
   type AdapterKey,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
 
-import { captureError } from "@/api/lib/analytics/capture";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
-import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
+
+const UNKNOWN_ATTRIBUTION_SOURCE = failureSink({
+  event: "case_law.attribution_source_unregistered",
+  expected: [],
+});
+const INVALID_STORED_CREDIT = failureSink({
+  event: "case_law.attribution_invalid",
+  expected: [],
+});
 
 type DecisionSourceAttributionInput = {
   /** The `case_law_sources.adapter_key` the decision was ingested under. */
@@ -60,14 +77,63 @@ export const decisionSourceAttributionUrl = ({
   if (isAdapterKey(adapterKey)) {
     return ADAPTER_MANIFESTS[adapterKey].publicHomeUrl;
   }
-  captureError(
+  observeFailure(
     new DatabaseError({
       message: "Case-law source names an unregistered adapter key",
     }),
-    handlerErrorContext("caselaw.decisionSourceAttributionUrl", {
-      source: "case-law-source-attribution",
-      adapterKey,
-    }),
+    {
+      sink: UNKNOWN_ATTRIBUTION_SOURCE,
+      ctx: { source: "case-law-source-attribution", adapterKey },
+    },
   );
   return null;
+};
+
+type CreditRead =
+  | { type: "missing" | "invalid" }
+  | { type: "structured" | "legacy"; credit: SourceAttribution };
+
+type CreditReadOptions = {
+  adapterKey: string;
+  stored: unknown;
+  listingOnly: boolean;
+};
+
+export const decisionSourceAttribution = ({
+  adapterKey,
+  stored,
+  listingOnly,
+}: CreditReadOptions): CreditRead => {
+  if (stored === undefined || stored === null) {
+    return { type: "missing" };
+  }
+  // Remove these exact historical strings after PL_KIS replay to parser 45
+  // and verification that no pre-15 RIS rows remain.
+  if (typeof stored === "string") {
+    const adaptation = listingOnly
+      ? ({ type: "unmodified" } as const)
+      : ({ type: "adapted" } as const);
+    if (
+      Object.hasOwn(AT_RIS_APPLICATIONS, adapterKey) &&
+      stored === "RIS, Austrian Federal Chancellery, CC BY 4.0"
+    ) {
+      return { type: "legacy", credit: publisherCredit("ris", adaptation) };
+    }
+    const kis = publisherCredit("kis", adaptation);
+    if (adapterKey === ADAPTER_KEYS.PL_KIS && stored === kis.publisher) {
+      return { type: "legacy", credit: kis };
+    }
+  }
+  const parsed = v.safeParse(sourceAttributionSchema, stored);
+  if (parsed.success) {
+    return { type: "structured", credit: parsed.output };
+  }
+  observeFailure(
+    new DatabaseError({ message: "Invalid stored decision attribution" }),
+    {
+      sink: INVALID_STORED_CREDIT,
+      ctx: { source: "case-law-source-attribution", adapterKey },
+    },
+  );
+  return { type: "invalid" };
 };

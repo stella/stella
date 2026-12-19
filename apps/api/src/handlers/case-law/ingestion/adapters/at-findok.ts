@@ -52,6 +52,7 @@ import {
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type {
   IngestionResult,
+  RawIngestionResult,
   ReconciliationBuildOutcome,
   ReconciliationSlicePage,
   ReconciliationSlicePageOptions,
@@ -69,6 +70,7 @@ import {
   type OrderedDocumentHoldState,
   orderedDocumentHoldState,
 } from "@stll/case-law-ingestion-core/ordered-document-hold";
+import { toPlainTextMetadataObject } from "@stll/case-law-ingestion-core/plain-text";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
   listFindokDocumentFields,
@@ -99,6 +101,28 @@ import { DocxArchiveError, loadDocxArchive } from "@/api/lib/docx-archive";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
 import { isRecord } from "@/api/lib/type-guards";
+
+import { findokAttribution } from "./at-findok-attribution";
+
+// Validation can turn any input into a listing-only quarantine.
+const attributedDecision = (raw: RawIngestionResult): IngestionResult => {
+  const decision = plainTextIngestionResult(raw);
+  const credit = findokAttribution({
+    sourceDocumentId:
+      decision.sourceDocumentId ??
+      panic("Fiscal decision has no publisher identity"),
+    isListingOnly: decision.isListingOnly,
+  });
+  return {
+    ...decision,
+    metadata: {
+      ...decision.metadata,
+      sourceAttribution: toPlainTextMetadataObject(credit).unwrap(
+        "Findok credits contain only plain-text publisher and licence data",
+      ),
+    },
+  };
+};
 
 const FINDOK_ORIGIN = "https://findok.bmf.gv.at";
 const IWG_ROOT = `${FINDOK_ORIGIN}/findok/iwg`;
@@ -799,7 +823,7 @@ const buildListingOnly = (
     const court =
       (isRecord(item.raw) ? optionalString(item.raw["behoerde"]) : undefined) ??
       "";
-    return plainTextIngestionResult({
+    return attributedDecision({
       sourceDocumentId: item.dokumentId,
       caseNumber: caseNumber ?? item.dokumentId,
       caseNumberIsPlaceholder: caseNumber === undefined,
@@ -822,7 +846,7 @@ const buildListingOnly = (
   }
   const decisionDate = parseDate(item.appdat);
   const raw = storedRaw({ item, documentXml: rawXml });
-  return plainTextIngestionResult({
+  return attributedDecision({
     sourceDocumentId: item.dokumentId,
     sourceDocumentIdRepairAliases: item.sourceDocumentIdRepairAliases,
     caseNumber: item.gz,
@@ -847,7 +871,6 @@ const buildListingOnly = (
       validFrom: item.gueltigAb,
       inFindokSince: item.inFindokSeitDate,
       detailStatus: reason,
-      sourceAttribution: "Findok, Austrian Federal Ministry of Finance, CC0",
     },
     rawHash: hashContent(raw.sourceRaw),
     documentAst: EMPTY_AST,
@@ -1102,7 +1125,7 @@ export const assembleAtFindokDecision = (
   const raw = storedRaw({ item, documentXml, headnoteXml });
   const listing = buildListingOnly(payload, "detail-not-fetched");
   if (listing.plainTextOutcome.type === "item_build_failed") {
-    return plainTextIngestionResult({
+    return attributedDecision({
       ...listing,
       ...raw,
       rawHash: hashContent(raw.sourceRaw),
@@ -1141,7 +1164,7 @@ export const assembleAtFindokDecision = (
   }
   const headnotes =
     headnoteXml === undefined ? undefined : parseFindokHeadnoteXml(headnoteXml);
-  return plainTextIngestionResult({
+  return attributedDecision({
     sourceDocumentId: item.dokumentId,
     sourceDocumentIdRepairAliases: item.sourceDocumentIdRepairAliases,
     caseNumber: item.gz,
@@ -1181,7 +1204,6 @@ export const assembleAtFindokDecision = (
       subjectCodes: parsed.subjectCodes,
       headnoteNumbers: headnotes?.headnoteNumbers,
       headnoteStatutes: headnotes?.statutes,
-      sourceAttribution: "Findok, Austrian Federal Ministry of Finance, CC0",
       textFidelity: parsed.textFidelity,
     },
     rawHash: hashContent(raw.sourceRaw),

@@ -5,6 +5,7 @@ import * as v from "valibot";
 import type { DecisionBodySource } from "@stll/api-contract/case-law-body-source";
 import { noDecisionReviewFound } from "@stll/api-contract/case-law-reviews";
 import { PROVISION_LINK_STATUS_TYPES } from "@stll/api-contract/provision-link-status";
+import type { SourceAttribution } from "@stll/api-contract/source-attribution";
 import { blockSchema } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
@@ -252,6 +253,32 @@ describe("decision reader tool contracts", () => {
       const serialized = JSON.stringify(result.data);
       expect(serialized).toContain('"bodySource"');
       expect(serialized).not.toContain('"sourceUrl"');
+    }
+  });
+  test("the opening retains attribution across text access outcomes", async () => {
+    const sourceAttribution = {
+      publisher: "Landesarchiv",
+      licence: "CC-BY-SA-4.0",
+      adaptation: { type: "adapted" },
+      exceptionNote: "Annexes excluded",
+    } as const satisfies SourceAttribution;
+    for (const base of [sourceOf(), sourceOf(astOf(), "withheld")]) {
+      const context = contextWith({
+        readDecisionReaderSource: async () => ({
+          ...base,
+          decision: { ...base.decision, sourceAttribution },
+        }),
+      });
+      const result = await open({ args: { decision_id: id }, context });
+      if (result.status !== "success") {
+        panic("Expected a reader opening");
+      }
+      expect(result.data.metadata.sourceAttribution).toEqual(sourceAttribution);
+      const page = await blocks({ args: { decision_id: id }, context });
+      if (page.status !== "success") {
+        panic("Expected a reader page");
+      }
+      expect(page.data.metadata).not.toHaveProperty("sourceAttribution");
     }
   });
   test("reader output schemas remain within the host schema budget", () => {
