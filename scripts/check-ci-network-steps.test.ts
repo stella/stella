@@ -1510,6 +1510,22 @@ describe("checkout retry budget", () => {
     ]);
     expect(job({ limit: undefined, steps: [step] })).toEqual([]);
   });
+
+  test.each([2, `\${{ inputs.minutes }}`])(
+    "a grouped checkout's deadline of %p is too short without a job deadline",
+    (minutes) => {
+      const grouped = {
+        name: "Grouped",
+        uses: CHECKOUT,
+        "timeout-minutes": minutes,
+      };
+      expect(
+        job({ limit: undefined, steps: [{ parallel: [grouped] }] }),
+      ).toEqual([
+        expect.stringContaining("build: step 2: one checkout retry takes"),
+      ]);
+    },
+  );
 });
 
 describe("allowlist", () => {

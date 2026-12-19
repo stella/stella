@@ -964,10 +964,12 @@ const checkoutRetryShortfall = (
     deadline !== undefined &&
     (typeof deadline !== "number" || deadline < minutes);
 
-  const shortStep = steps.findIndex(
-    (step) =>
-      isCheckout(step) &&
-      short(step["timeout-minutes"], CHECKOUT_RETRY_MINUTES),
+  const shortStep = steps.findIndex((step) =>
+    flattenWorkflowSteps([step]).some(
+      (leaf) =>
+        isCheckout(leaf) &&
+        short(leaf["timeout-minutes"], CHECKOUT_RETRY_MINUTES),
+    ),
   );
   const cutStep = steps[shortStep];
   if (cutStep !== undefined) {
