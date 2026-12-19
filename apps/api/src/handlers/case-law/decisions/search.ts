@@ -4936,11 +4936,25 @@ const answerCorpusIndexSearch = async (
       readTogether,
     });
     pageRowsRead += rows.size;
+    const hasRowFilter =
+      body.court !== undefined ||
+      (body.courts !== undefined && body.courts.length > 0) ||
+      body.decisionType !== undefined ||
+      body.dateFrom !== undefined ||
+      body.dateTo !== undefined ||
+      body.category !== undefined ||
+      body.hasLegalSentence !== undefined ||
+      (body.docketRegisters !== undefined && body.docketRegisters.length > 0) ||
+      body.provision !== undefined;
     const lost =
       rows.size < pageRanked.length ||
       (read === readCaseLawPageDecisionRows &&
-        rows.size === 0 &&
-        rankedCandidateIds.size > 0);
+        rows.size < limit &&
+        (hasRowFilter
+          ? rows.size === 0 && rankedCandidateIds.size > 0
+          : [...rankedCandidateIds].some(
+              (id) => (hydrated.get(id) ?? null) === null,
+            )));
     if (lost && (await servedElsewhere())) {
       return Result.err(
         searchIndexUnavailableError(
