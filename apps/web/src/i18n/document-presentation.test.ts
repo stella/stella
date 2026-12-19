@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { QueryClient } from "@tanstack/react-query";
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 
 import { UI_LOCALES } from "@stll/locales";
 import type { UiLocale } from "@stll/locales";
@@ -10,6 +10,7 @@ import { runInRequest } from "@stll/start-runtime/test-request";
 import { getFirstWeekday } from "@stll/ui/week";
 
 import {
+  folioMessageLoaders,
   getFormattingLocale,
   initializeRenderedLocale,
   loadLocaleMessages,
@@ -23,8 +24,12 @@ import {
   parseVisitorPresentationPrefs,
   serializePresentationPrefs,
 } from "@/lib/account/presentation-prefs/preferences";
+import { withTestServerIsomorphicHalf } from "@/testing/isomorphic-half";
 
-import { documentPresentationSnapshot } from "./document-presentation";
+import {
+  documentPresentationSnapshot,
+  loadServerDocumentPresentation,
+} from "./document-presentation";
 import { withRequestI18n } from "./request-i18n.server";
 
 let initialI18nState = useI18nStore.getState();
@@ -99,9 +104,51 @@ test("cookie-free Czech requests render Czech HTML while an explicit cookie over
   }
 });
 
+test("server renders retry a failed catalog and share only messages across regions", async () => {
+  const render = async (language: string) =>
+    await withTestServerIsomorphicHalf(
+      async () =>
+        await withRequestI18n(async () => {
+          const prefs = parseVisitorPresentationPrefs(undefined, language);
+          await loadServerDocumentPresentation(prefs);
+          const state = useI18nStore.getState();
+          expect(state.region).toBe(prefs.region);
+          return state;
+        }),
+    );
+
+  const failure = new Error("catalog unavailable");
+  const loader = spyOn(folioMessageLoaders, "ar").mockRejectedValueOnce(
+    failure,
+  );
+  try {
+    let thrown: unknown;
+    try {
+      await render("ar-AE");
+    } catch (error: unknown) {
+      thrown = error;
+    }
+    expect(thrown).toBe(failure);
+    const [emirates, saudi] = await Promise.all([
+      render("ar-AE"),
+      render("ar-SA"),
+    ]);
+    const repeat = await render("ar-AE");
+    expect(emirates.region).not.toBe(saudi.region);
+    expect(emirates).not.toBe(repeat);
+    expect(selectRenderedMessages(emirates)).toBe(
+      selectRenderedMessages(saudi),
+    );
+    expect(selectRenderedMessages(emirates)).toBe(
+      selectRenderedMessages(repeat),
+    );
+    expect(loader).toHaveBeenCalledTimes(2);
+  } finally {
+    loader.mockRestore();
+  }
+});
+
 test("public server presentation uses the visitor locale without reading identity", async () => {
-  const { loadServerDocumentPresentation } =
-    await import("./document-presentation");
   const originalFetch = globalThis.fetch;
   const profile = sessionFor({ id: "presentation-user", locale: "cs" });
   let profileReads = 0;
