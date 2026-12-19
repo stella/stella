@@ -84,7 +84,7 @@ import {
 } from "@/api/lib/case-law/decision-text-availability";
 import type { DecisionTextAvailabilityColumns } from "@/api/lib/case-law/decision-text-availability";
 import { decisionPayloadKey } from "@/api/lib/case-law/decision-versioned-payload";
-import { decisionWorkOf } from "@/api/lib/case-law/decision-work";
+import { decisionWorkOf, ownTextScope } from "@/api/lib/case-law/decision-work";
 import { listPublicDecisionLanguageAlternates } from "@/api/lib/case-law/language-alternates";
 import {
   caseLawPayloadOwnerFromRow,
@@ -404,6 +404,7 @@ export const decisionRecordQuery = (
       extractionWarnings: publishedCaseLawDecisions.extractionWarnings,
       citationCount: publishedCaseLawDecisions.citationCount,
       pgAstPresent: sql<boolean>`${publishedCaseLawDecisions.documentAst} IS NOT NULL`,
+      pgSectionsPresent: sql<boolean>`${publishedCaseLawDecisions.sections} IS NOT NULL`,
       sourceUrl: publishedCaseLawDecisions.sourceUrl,
       documentUrl: publishedCaseLawDecisions.documentUrl,
       metadata: publishedCaseLawDecisions.metadata,
@@ -451,10 +452,29 @@ type DecisionPayloadIdentity = Pick<
   "id" | "versionTimestamp" | "contentHash" | "astS3Key"
 >;
 
+// The presence bit and payload come from the same gated snapshot.
+const readRowSections = async (
+  tx: CaseLawPublicReadTransaction,
+  decision: Pick<
+    ResolveDecisionBodyOptions["decision"],
+    "id" | "pgSectionsPresent"
+  >,
+) => {
+  if (!decision.pgSectionsPresent) {
+    return null;
+  }
+  const [row] = await tx
+    .select({ sections: publishedCaseLawDecisions.sections })
+    .from(publishedCaseLawDecisions)
+    .where(eq(publishedCaseLawDecisions.id, decision.id))
+    .limit(1);
+  return row?.sections ?? null;
+};
+
 /** Lazy payload readers share the live row version and its admitted transaction. */
 const decisionPayloadReaders = (
   tx: CaseLawPublicReadTransaction,
-  decision: DecisionPayloadIdentity,
+  decision: ResolveDecisionBodyOptions["decision"],
 ) => ({
   readAst: async () =>
     await readCachedDecisionRowAst({
@@ -473,14 +493,7 @@ const decisionPayloadReaders = (
     await readDecisionSectionIndex({
       key: decisionPayloadKey(decision),
       ast,
-      readSections: async () => {
-        const [row] = await tx
-          .select({ sections: publishedCaseLawDecisions.sections })
-          .from(publishedCaseLawDecisions)
-          .where(eq(publishedCaseLawDecisions.id, decision.id))
-          .limit(1);
-        return row?.sections ?? null;
-      },
+      readSections: async () => await readRowSections(tx, decision),
     }),
 });
 
@@ -515,16 +528,8 @@ const readHostSections = async ({
   decision,
   decisionId,
   readTombstones,
-}: ReadHostSectionsOptions) => {
-  const readRowSections = async () => {
-    const [row] = await tx
-      .select({ sections: publishedCaseLawDecisions.sections })
-      .from(publishedCaseLawDecisions)
-      .where(eq(publishedCaseLawDecisions.id, decisionId))
-      .limit(1);
-    return row?.sections ?? null;
-  };
-  return await containPayloadUnavailable(async () => {
+}: ReadHostSectionsOptions) =>
+  await containPayloadUnavailable(async () => {
     const { normalizedS3Key } = decision;
     if (
       corpusReadEnabled() &&
@@ -547,16 +552,15 @@ const readHostSections = async ({
               await readCorpusSections(normalizedS3Key, { readTombstones }),
           ),
         fallback: async () => {
-          const rowSections = await readRowSections();
+          const rowSections = await readRowSections(tx, decision);
           return rowSections !== null && rowSections.length > 0
             ? rowSections
             : null;
         },
       });
     }
-    return await readRowSections();
+    return await readRowSections(tx, decision);
   }, decisionId);
-};
 
 /** The canonical publisher's stored AST, text and normalized sections resolve once. */
 const readHostDecisionBody = async ({
@@ -578,7 +582,7 @@ const readHostDecisionBody = async ({
   const hostAstIsUsable = hasUsableAst(storedAst);
   const readerAst = hostAstIsUsable ? storedAst : null;
   const sections =
-    hostAstIsUsable && astProjection === "wire"
+    hostAstIsUsable && astProjection === "wire" && decision.pgSectionsPresent
       ? await payloadReaders.readSections(storedAst)
       : null;
   // Preserve the established selection path: a usable AST suppresses text
@@ -1044,8 +1048,12 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       publisherMetadataConflictsSchema,
       storedConflicts,
     );
-    // Both citation streams list the citations of every language version.
-    const work = await decisionWorkOf(subject);
+    // The resolved row and work membership share the gated snapshot. SQL
+    // equality cannot match another version when the group key is null.
+    const work =
+      decision.languageGroupKey === null
+        ? ownTextScope(subject.id)
+        : await decisionWorkOf(subject);
 
     const [
       courtWeights,

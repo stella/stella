@@ -11,7 +11,7 @@
  * as they always did.
  */
 import { panic } from "better-result";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
@@ -27,6 +27,7 @@ import {
   listTopCitingDecisionsHandler,
   summarizeDecisionCitationsHandler,
 } from "@/api/handlers/case-law/decisions/citation-graph";
+import { readDecisionHandler } from "@/api/handlers/case-law/decisions/get";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type {
@@ -42,6 +43,7 @@ import {
 import { readDecisionWork } from "@/api/lib/case-law/decision-work";
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
 import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-subject";
+import { queryCountLogger } from "@/api/lib/db-query-counter";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import {
   createTestPglite,
@@ -153,7 +155,7 @@ const edge = ({
 beforeAll(
   async () => {
     client = await createTestPglite();
-    db = drizzle({ client });
+    db = drizzle({ client, logger: queryCountLogger });
     const readDb = async <T>(
       fn: (tx: CaseLawPublicReadTransaction) => Promise<T>,
     ) =>
@@ -369,7 +371,11 @@ const listAll = async (
   id: SafeId<"caseLawDecision">,
   direction: CitationDirection,
 ) => {
-  const rows: { id: string; related: string | null; text: string }[] = [];
+  const rows: {
+    id: SafeId<"caseLawCitation">;
+    related: string | null;
+    text: string;
+  }[] = [];
   let cursor: string | undefined;
   for (let request = 0; request < 10; request += 1) {
     const pageCursor = cursor;
@@ -567,6 +573,34 @@ describe("a judgment held in several languages", () => {
     expect(counts.get(CITED.en)?.count).toBe(2);
     expect(counts.get(CITED_BY_ENGLISH)?.count).toBe(1);
   });
+});
+
+test("decision details skip membership SQL only for an ungrouped row", async () => {
+  const logged = spyOn(queryCountLogger, "logQuery");
+  try {
+    for (const id of [SINGLE_PARTNER, SINGLE, WORK.de]) {
+      logged.mockClear();
+      const detail = await withSubject(
+        id,
+        async (subject) => await readDecisionHandler({ subject }),
+      );
+      const workQueries = logged.mock.calls.filter(([query]) =>
+        query.includes("AS decision_work"),
+      );
+      expect(workQueries).toHaveLength(id === SINGLE_PARTNER ? 0 : 1);
+      if (!("citationsFrom" in detail)) {
+        expect.unreachable("Expected decision detail");
+      }
+      expect(detail.citationsFrom.map((row) => row.id)).toEqual(
+        (await listAll(id, "outgoing")).map((row) => row.id),
+      );
+      expect(detail.citationsTo.map((row) => row.id)).toEqual(
+        (await listAll(id, "incoming")).map((row) => row.id),
+      );
+    }
+  } finally {
+    logged.mockRestore();
+  }
 });
 
 describe("decisions that are their work's only version", () => {
