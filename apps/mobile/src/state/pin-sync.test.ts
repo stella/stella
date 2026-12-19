@@ -24,14 +24,13 @@ test("only an active owner can open selected groups, and the request never carri
     "changed",
     "different",
     "empty",
+    "failed",
     "extra",
   ]) {
     let active = true;
     const pins =
       scenario === "extra" ? [{ ...groups[0], source: "notes" }] : groups;
-    const bytes = new TextEncoder().encode(
-      JSON.stringify(scenario === "empty" ? [] : pins),
-    );
+    const json = JSON.stringify(scenario === "empty" ? [] : pins);
     const calls: unknown[] = [];
     const outcome = await unlockPins({
       source: {
@@ -58,9 +57,9 @@ test("only an active owner can open selected groups, and the request never carri
         );
       },
       decrypt: async ({ additionalData }) => {
-        calls.push(new TextDecoder().decode(additionalData));
+        calls.push(additionalData);
         active = scenario !== "changed";
-        return await Promise.resolve(bytes);
+        return await Promise.resolve(scenario === "failed" ? null : json);
       },
     });
     const requested = [
@@ -72,7 +71,6 @@ test("only an active owner can open selected groups, and the request never carri
       expect(calls).toEqual([requested]);
     } else {
       expect(calls).toEqual([requested, '["stella-pins-v1","member","firm"]']);
-      expect(bytes.every((byte) => byte === 0)).toBe(true);
     }
     expect(outcome).toEqual(
       scenario === "open"

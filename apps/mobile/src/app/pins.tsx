@@ -1,6 +1,5 @@
 import { useState, useTransition } from "react";
 
-import { aesDecryptAsync, AESEncryptionKey, AESSealedData } from "expo-crypto";
 import { Stack } from "expo-router";
 import { AppState, ScrollView, View } from "react-native";
 import { useTranslations } from "use-intl";
@@ -17,6 +16,7 @@ import { deviceAccountStore } from "@/native/account-store";
 import {
   keyboardPinsActive,
   keyboardPinsAvailable,
+  openPins,
   setKeyboardPins,
 } from "@/native/keyboard-dictation";
 import { readDevicePrivacyPreferences } from "@/state/device-privacy";
@@ -81,14 +81,7 @@ const PinSelection = ({ source }: { source: AccessTokenSource }) => {
         source,
         code,
         fetch,
-        decrypt: async ({ code: keyHex, ciphertext, additionalData }) => {
-          const key = await AESEncryptionKey.import(keyHex, "hex");
-          return await aesDecryptAsync(
-            AESSealedData.fromCombined(ciphertext),
-            key,
-            { additionalData },
-          );
-        },
+        decrypt: openPins,
       });
       if (!mounted() || AppState.currentState !== "active") {
         return;

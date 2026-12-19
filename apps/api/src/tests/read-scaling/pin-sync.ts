@@ -49,7 +49,7 @@ export const pinSyncScalingScenario = {
           },
           memberRole: sessionMemberRole("member"),
           safeDb,
-          request: new Request(new URL(route, "https://example.test")),
+          request: new Request(new URL(route, "https://example.test").href),
           route,
         }),
       );

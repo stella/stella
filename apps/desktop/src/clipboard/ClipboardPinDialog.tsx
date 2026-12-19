@@ -229,7 +229,14 @@ export const ClipboardPinDialog = ({
               disabled={empty}
               disabledReason={t("pinSync.choose")}
               loading={sending}
-              onClick={confirm}
+              onClick={() => {
+                void confirm().catch(() => {
+                  setPhase({
+                    status: "error",
+                    message: remove ? "removeFailed" : "failed",
+                  });
+                });
+              }}
               variant={remove ? "destructive" : "default"}
             >
               {label}

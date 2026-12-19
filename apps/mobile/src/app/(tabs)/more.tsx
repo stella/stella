@@ -19,7 +19,10 @@ import { LucideGlyphs } from "@/components/ui/lucide-glyphs";
 import { useScan } from "@/components/use-scan";
 import { ChevronRightIcon, DictateIcon, KeyboardIcon } from "@/icons.gen";
 import { canScan } from "@/native/document-scanner";
-import { keyboardDictationAvailable } from "@/native/keyboard-dictation";
+import {
+  keyboardDictationAvailable,
+  keyboardPinsAvailable,
+} from "@/native/keyboard-dictation";
 import { QUICK_DICTATION_AVAILABLE } from "@/native/quick-dictation";
 import { useAppColors, useUiColors } from "@/theme";
 
@@ -84,12 +87,16 @@ const MoreScreen = () => {
             } as const,
           ]
         : []),
-      {
-        glyph: "pin",
-        href: "/pins",
-        label: t("keyboard.pins"),
-        tile: "Teal",
-      },
+      ...(keyboardPinsAvailable()
+        ? [
+            {
+              glyph: "pin",
+              href: "/pins",
+              label: t("keyboard.pins"),
+              tile: "Teal",
+            } as const,
+          ]
+        : []),
       ...(keyboardDictationAvailable()
         ? [
             {

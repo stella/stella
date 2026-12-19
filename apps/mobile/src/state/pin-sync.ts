@@ -37,8 +37,8 @@ type PinUnlock = {
   decrypt: (input: {
     code: string;
     ciphertext: string;
-    additionalData: Uint8Array;
-  }) => Promise<Uint8Array>;
+    additionalData: string;
+  }) => Promise<string | null>;
 };
 
 export const unlockPins = async ({
@@ -77,15 +77,15 @@ export const unlockPins = async ({
     const plaintext = await decrypt({
       code,
       ciphertext: envelope.ciphertext,
-      additionalData: new TextEncoder().encode(aad),
+      additionalData: aad,
     });
-    try {
-      return v.parse(groups, JSON.parse(new TextDecoder().decode(plaintext)));
-    } finally {
-      plaintext.fill(0);
-    }
+    return plaintext === null ? null : v.parse(groups, JSON.parse(plaintext));
   });
-  if (opened.isErr() || source.session()?.signInId !== session.signInId) {
+  if (
+    opened.isErr() ||
+    opened.value === null ||
+    source.session()?.signInId !== session.signInId
+  ) {
     return { type: "failed" } as const;
   }
   return { type: "open", groups: opened.value } as const;
