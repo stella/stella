@@ -25,8 +25,14 @@ import type { EditSessionState } from "./use-edit-session.logic";
 
 type UseDocxEditOpeningOptions = {
   canUnlock: boolean;
-  collaboration: DocxBrowserCollaboration;
-  compatibility: DocxCompatibility | null;
+  collaboration: Pick<
+    DocxBrowserCollaboration,
+    | "canEditCollaboratively"
+    | "collaborationEnabled"
+    | "isCollaborativeEditing"
+    | "requestCollaboration"
+  >;
+  compatibility: Pick<DocxCompatibility, "canSafelyEdit"> | null;
   editSession: EditSession;
   fieldId: string;
   isEditing: boolean;
@@ -202,10 +208,12 @@ export const useDocxEditOpening = ({
   ]);
 
   useExternalSyncEffect(() => {
-    if (!isEditing) {
+    // A locked preview can fail before the shell ever enters edit mode.
+    // Re-arm the next explicit unlock when error recovery returns it to idle.
+    if (!isEditing && state.status === "idle") {
       didOpenRef.current = false;
     }
-  }, [isEditing]);
+  }, [isEditing, state.status]);
 
   useDocxOpenErrorToast({ errorToastShownRef, onClose, resetError, state });
 

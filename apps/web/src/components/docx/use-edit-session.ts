@@ -170,16 +170,21 @@ export const useEditSession = ({
       return false;
     }
 
-    const fileResponse = await fetchWithTimeout(downloadUrl, {
-      timeoutMs: 30_000,
-    }).catch((error: unknown) => {
-      getAnalytics().captureError(error, {
+    const download = await Result.tryPromise(async () => {
+      const fileResponse = await fetchWithTimeout(downloadUrl, {
+        timeoutMs: 30_000,
+      });
+      return fileResponse.ok && isMounted()
+        ? await fileResponse.arrayBuffer()
+        : null;
+    });
+    if (Result.isError(download)) {
+      getAnalytics().captureError(download.error, {
         fingerprintKey: "useEditSession.open:failure",
         scope: { type: "handler", handlerId: "useEditSession.open:failure" },
       });
-      return null;
-    });
-    if (!fileResponse?.ok) {
+    }
+    if (Result.isError(download) || !download.value || !isMounted()) {
       await releaseEmptySession();
       if (!isMounted()) {
         return false;
@@ -192,16 +197,7 @@ export const useEditSession = ({
       return false;
     }
 
-    if (!isMounted()) {
-      await releaseEmptySession();
-      return false;
-    }
-
-    const downloadedBuffer = await fileResponse.arrayBuffer();
-    if (!isMounted()) {
-      await releaseEmptySession();
-      return false;
-    }
+    const downloadedBuffer = download.value;
 
     // Checkpoint and pagehide both consume this ref. Neither may act on
     // preview bytes while the authoritative draft is still downloading.
