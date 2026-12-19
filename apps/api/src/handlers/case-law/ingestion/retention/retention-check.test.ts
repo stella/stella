@@ -134,6 +134,29 @@ describe("checkDecisionRetention", () => {
     expect(records.map(({ message }) => message)).toContain(AST_CONTENT_LOST);
   });
 
+  test("text the document keeps as a further edition is not lost", async () => {
+    const edition = { ...paragraph(LOST_PARAGRAPH), id: "p2", anchorId: "p2" };
+    const records = await logged(async () =>
+      checkDecisionRetention({
+        adapterKey: "cz-regional",
+        policy: checked(async () => ({
+          type: "source",
+          source: buildValidationHtml([TEXT, LOST_PARAGRAPH]),
+        })),
+        result: {
+          ...decision("<p>stored</p>"),
+          documentAst: {
+            ...documentAst([paragraph(TEXT)]),
+            furtherEditions: [{ sourceRowId: "2", blocks: [edition] }],
+          },
+        },
+      }),
+    );
+    expect(records.map(({ message }) => message)).not.toContain(
+      AST_CONTENT_LOST,
+    );
+  });
+
   test("text kept in a separate document is logged once, at info", async () => {
     const records = await logged(async () =>
       checkDecisionRetention({

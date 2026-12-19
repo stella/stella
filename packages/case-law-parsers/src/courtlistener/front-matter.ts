@@ -11,6 +11,7 @@ import {
   type PublishedTextDefect,
   publishedTextDefects,
 } from "./source-defects";
+import { escapeStrayMarks } from "./stray-marks";
 import { courtListenerValidationPolicy } from "./validation-policy";
 
 export type CourtListenerFrontMatter = {
@@ -20,19 +21,27 @@ export type CourtListenerFrontMatter = {
   readonly summary?: string;
 };
 
-type FrontMatterOutcome =
-  | {
-      status: "parsed";
-      blocks: Block[];
-      sourceDefects: PublishedTextDefect[];
-      textFields: { headnotes: string; syllabus: string; summary: string };
-    }
+const APPARATUS = ["headnotes", "syllabus", "summary"] as const;
+
+type FrontMatterField = {
+  readonly field: "headmatter" | (typeof APPARATUS)[number];
+  readonly blocks: readonly Block[];
+  readonly sourceDefects: readonly PublishedTextDefect[];
+  readonly visible: string;
+};
+
+type FrontMatterReading =
+  | { status: "parsed"; fields: readonly FrontMatterField[] }
   | {
       status: "held";
       reason: "over-limit" | "requires-assets" | "no-usable-text";
     };
 
-const APPARATUS = ["headnotes", "syllabus", "summary"] as const;
+type PlacedFrontMatter = {
+  blocks: Block[];
+  sourceDefects: PublishedTextDefect[];
+  textFields: Record<(typeof APPARATUS)[number], string>;
+};
 
 /** Semantic runs only: matching body words never suppress publisher apparatus. */
 const semanticTexts = (blocks: readonly Block[], role: string): Set<string> => {
@@ -55,28 +64,26 @@ const semanticTexts = (blocks: readonly Block[], role: string): Set<string> => {
   return texts;
 };
 
-export const composeFrontMatter = ({
+/** The cluster's own text columns, each read on its own. */
+export const readFrontMatter = ({
   budget,
-  existing,
   source,
 }: {
   readonly budget: TextBudget;
-  readonly existing: readonly Block[];
   readonly source: CourtListenerFrontMatter;
-}): FrontMatterOutcome => {
-  const blocks: Block[] = [];
-  const sourceDefects: PublishedTextDefect[] = [];
-  const textFields = { headnotes: "", syllabus: "", summary: "" };
+}): FrontMatterReading => {
+  const fields: FrontMatterField[] = [];
   for (const field of ["headmatter", ...APPARATUS] as const) {
     const value = source[field] ?? "";
     if (value.trim() === "") {
       continue;
     }
-    // The snapshot mixes plain and HTML apparatus within each column.
+    // The snapshot mixes plain and HTML apparatus within each column. A plain
+    // one may print a sign that only looks like a tag.
     const text =
       field === "headmatter"
         ? value
-        : `<${field}>${/<[a-z][^>]*>/iu.test(value) ? value : Bun.escapeHTML(value)}</${field}>`;
+        : `<${field}>${/<[a-z][^>]*>/iu.test(escapeStrayMarks(value)) ? value : Bun.escapeHTML(value)}</${field}>`;
     const parsed = parseHeadmatter({
       text,
       prefix: `cl-${field}`,
@@ -120,26 +127,47 @@ export const composeFrontMatter = ({
     if (defects === null) {
       return { status: "held", reason: "no-usable-text" };
     }
-    if (field !== "headmatter") {
-      const visible = added.map((block) => block.plainText).join("\n\n");
-      switch (field) {
-        case "headnotes":
-          textFields.headnotes = visible;
-          break;
-        case "syllabus":
-          textFields.syllabus = visible;
-          break;
-        case "summary":
-          textFields.summary = visible;
-          break;
-      }
-      if (semanticTexts([...blocks, ...existing], field).has(visible)) {
-        continue;
-      }
-    }
-    sourceDefects.push(...defects);
-    blocks.push(...added);
+    fields.push({
+      field,
+      blocks: added,
+      sourceDefects: defects,
+      visible: added.map((block) => block.plainText).join("\n\n"),
+    });
     budget.blocks += added.length;
   }
-  return { status: "parsed", blocks, textFields, sourceDefects };
+  return { status: "parsed", fields };
+};
+
+/**
+ * The front matter as shown above `existing`, the opinions' own blocks. An
+ * apparatus field the decision already shows under the same role is not
+ * shown again.
+ */
+export const placeFrontMatter = (
+  fields: readonly FrontMatterField[],
+  existing: readonly Block[],
+): PlacedFrontMatter => {
+  const blocks: Block[] = [];
+  const sourceDefects: PublishedTextDefect[] = [];
+  for (const { field, visible, ...read } of fields) {
+    if (
+      field !== "headmatter" &&
+      semanticTexts([...blocks, ...existing], field).has(visible)
+    ) {
+      continue;
+    }
+    sourceDefects.push(...read.sourceDefects);
+    blocks.push(...read.blocks);
+  }
+  const visibleOf = (name: FrontMatterField["field"]): string =>
+    fields.find(({ field }) => field === name)?.visible ?? "";
+  return {
+    blocks,
+    textFields: {
+      headnotes: visibleOf("headnotes"),
+      syllabus: visibleOf("syllabus"),
+      summary: visibleOf("summary"),
+    },
+    sourceDefects,
+  };
 };

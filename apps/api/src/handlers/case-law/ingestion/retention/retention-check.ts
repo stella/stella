@@ -6,7 +6,11 @@ import {
   type ValidationSourcePolicy,
   type ValidationSubject,
 } from "@stll/case-law-parsers/validate-ast";
-import { type Block, hasUsableAst } from "@stll/legal-ast/document-ast";
+import {
+  allDocumentBlocks,
+  type Block,
+  hasUsableAst,
+} from "@stll/legal-ast/document-ast";
 
 import {
   RETENTION_TEXT_ABSENCE,
@@ -246,7 +250,8 @@ const runDecisionRetention = async ({
     await policy.project(sourceRaw, {
       sourceRawObjects: result.sourceRawObjects ?? {},
     }),
-    ast.blocks,
+    // A row kept as a further edition is publisher text the document holds.
+    allDocumentBlocks(ast),
     sourcePolicy,
   );
 };

@@ -27,6 +27,7 @@ import {
 import { COURTLISTENER_HTML_PARSERS } from "./html";
 import {
   type CourtListenerTextLimit,
+  createTextBudget,
   type FormatParse,
   type ParsedOpinionText,
   TEXT_CANDIDATE_UNUSABLE,
@@ -56,7 +57,8 @@ export const COURTLISTENER_TEXT_FORMATS = [
   "plain_text",
 ] as const satisfies readonly (keyof OpinionRow)[];
 
-type CourtListenerTextFormat = (typeof COURTLISTENER_TEXT_FORMATS)[number];
+export type CourtListenerTextFormat =
+  (typeof COURTLISTENER_TEXT_FORMATS)[number];
 
 /** The structure a column holds, which decides its parser. */
 export type TextStructure = "xml" | "pre" | "plain" | "html";
@@ -177,6 +179,112 @@ const validateCandidate = (text: ParsedOpinionText): CandidateValidation => {
   };
 };
 
+export type CourtListenerTextOpinion = {
+  readonly row: OpinionRow;
+  readonly type: OpinionType;
+};
+
+/** One column, parsed and checked on its own. */
+type ColumnReading =
+  | {
+      readonly status: "accepted";
+      readonly structure: TextStructure;
+      readonly text: ParsedOpinionText;
+      readonly sourceDefects: readonly PublishedTextDefect[];
+    }
+  | {
+      readonly status: "unusable";
+      readonly structure: TextStructure;
+      readonly reason: TextCandidateUnusable;
+    }
+  | Exclude<FormatParse, { status: "parsed" | "unusable" }>;
+
+const readColumn = ({
+  budget,
+  format,
+  row,
+  type,
+}: CourtListenerTextOpinion & {
+  readonly budget: TextBudget;
+  readonly format: CourtListenerTextFormat;
+}): ColumnReading => {
+  const source = row[format];
+  if (source.trim() === "") {
+    return {
+      status: "unusable",
+      structure: textStructureOf(format, source),
+      reason: TEXT_CANDIDATE_UNUSABLE.BLANK,
+    };
+  }
+  const { parsed, structure } = parseCandidate(
+    format,
+    textStructureOf(format, source),
+    { text: source, prefix: `o${row.id}`, rowType: type, budget },
+  );
+  switch (parsed.status) {
+    case "parsed": {
+      const usability = classifyCourtListenerText(
+        parsed.text.units
+          .flatMap(({ blocks }) => blocks.map(({ plainText }) => plainText))
+          .join("\n\n"),
+      );
+      if (usability !== COURTLISTENER_TEXT_USABILITY.USABLE) {
+        return { status: "unusable", structure, reason: usability };
+      }
+      const validation = validateCandidate(parsed.text);
+      switch (validation.status) {
+        case "accepted":
+          budget.blocks += parsed.text.units.reduce(
+            (sum, { blocks }) => sum + blocks.length,
+            0,
+          );
+          return {
+            status: "accepted",
+            structure,
+            text: parsed.text,
+            sourceDefects: validation.sourceDefects,
+          };
+        case "refused":
+          return { status: "unusable", structure, reason: validation.reason };
+        default:
+          validation satisfies never;
+          return panic("Unhandled candidate validation");
+      }
+    }
+    case "unusable":
+      return { status: "unusable", structure, reason: parsed.reason };
+    case "requires-assets":
+    case "over-limit":
+      return parsed;
+    default: {
+      parsed satisfies never;
+      return panic(`Unhandled text outcome: ${String(parsed)}`);
+    }
+  }
+};
+
+/**
+ * The columns after `selected` in precedence, each read on a budget of its
+ * own: they are compared with the selected text, so one that costs too much
+ * says nothing against the opinion. Blank columns are left out.
+ */
+export const readLowerColumns = ({
+  row,
+  selected,
+  type,
+}: CourtListenerTextOpinion & { readonly selected: CourtListenerTextFormat }) =>
+  COURTLISTENER_TEXT_FORMATS.slice(
+    COURTLISTENER_TEXT_FORMATS.indexOf(selected) + 1,
+  ).flatMap((format) => {
+    if (row[format].trim() === "") {
+      return [];
+    }
+    const budget = createTextBudget();
+    return [
+      { format, budget, reading: readColumn({ budget, format, row, type }) },
+    ];
+  });
+
 /**
  * The first usable column of `row`, or why there is none. Scan-layout XML
  * holds positioned glyphs, not text: where it is all that is left, the
@@ -186,66 +294,30 @@ export const selectOpinionText = ({
   budget,
   row,
   type,
-}: {
-  readonly row: OpinionRow;
-  readonly type: OpinionType;
+}: CourtListenerTextOpinion & {
   readonly budget: TextBudget;
 }): OpinionTextSelection => {
   const attempts: CandidateAttempt[] = [];
   for (const format of COURTLISTENER_TEXT_FORMATS) {
-    const source = row[format];
-    if (source.trim() === "") {
-      attempts.push({
-        format,
-        structure: textStructureOf(format, source),
-        reason: TEXT_CANDIDATE_UNUSABLE.BLANK,
-      });
-      continue;
-    }
-    const { parsed, structure } = parseCandidate(
-      format,
-      textStructureOf(format, source),
-      { text: source, prefix: `o${row.id}`, rowType: type, budget },
-    );
-    switch (parsed.status) {
-      case "parsed": {
-        const usability = classifyCourtListenerText(
-          parsed.text.units
-            .flatMap(({ blocks }) => blocks.map(({ plainText }) => plainText))
-            .join("\n\n"),
-        );
-        if (usability !== COURTLISTENER_TEXT_USABILITY.USABLE) {
-          attempts.push({ format, structure, reason: usability });
-          break;
-        }
-        const validation = validateCandidate(parsed.text);
-        switch (validation.status) {
-          case "accepted":
-            budget.blocks += parsed.text.units.reduce(
-              (sum, { blocks }) => sum + blocks.length,
-              0,
-            );
-            return {
-              status: "parsed",
-              format,
-              structure,
-              text: parsed.text,
-              sourceDefects: validation.sourceDefects,
-              attempts,
-            };
-          case "refused":
-            attempts.push({ format, structure, reason: validation.reason });
-            break;
-          default:
-            validation satisfies never;
-            return panic("Unhandled candidate validation");
-        }
-        break;
-      }
+    const reading = readColumn({ budget, format, row, type });
+    switch (reading.status) {
+      case "accepted":
+        return {
+          status: "parsed",
+          format,
+          structure: reading.structure,
+          text: reading.text,
+          sourceDefects: reading.sourceDefects,
+          attempts,
+        };
       case "unusable":
-        attempts.push({ format, structure, reason: parsed.reason });
+        attempts.push({
+          format,
+          structure: reading.structure,
+          reason: reading.reason,
+        });
         if (
-          parsed.reason === TEXT_CANDIDATE_UNUSABLE.UNCLASSIFIED_PAGE_CHROME
+          reading.reason === TEXT_CANDIDATE_UNUSABLE.UNCLASSIFIED_PAGE_CHROME
         ) {
           return { status: "no-usable-text", attempts };
         }
@@ -254,14 +326,14 @@ export const selectOpinionText = ({
         return {
           status: "requires-assets",
           format,
-          graphics: parsed.graphics,
+          graphics: reading.graphics,
           attempts,
         };
       case "over-limit":
-        return { status: "over-limit", limit: parsed.limit, attempts };
+        return { status: "over-limit", limit: reading.limit, attempts };
       default: {
-        parsed satisfies never;
-        return panic(`Unhandled text outcome: ${String(parsed)}`);
+        reading satisfies never;
+        return panic(`Unhandled column reading: ${String(reading)}`);
       }
     }
   }
