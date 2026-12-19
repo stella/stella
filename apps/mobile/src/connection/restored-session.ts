@@ -46,7 +46,6 @@ export const createDeviceSessionEnd = (): SessionEndBoundary => {
     if (pending !== null) {
       finishKeyboardTimer(pending, false);
     }
-    return Promise.resolve();
   });
   boundary.register(forgetKeptDictations);
   boundary.register(forgetLearnedFixes(deviceAccountStore));
