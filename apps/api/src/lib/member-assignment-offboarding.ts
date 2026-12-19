@@ -30,6 +30,7 @@ import {
   chatThreadShares,
   chatToolGrants,
   chatTurns,
+  clipboardPinEnvelopes,
   contacts,
   correspondence,
   desktopEditHandoffs,
@@ -1855,6 +1856,40 @@ const validateOrganizationReassignment = async ({
   }
 };
 
+export const clearPersonalDesktopData = async (
+  tx: Transaction,
+  userId: SafeId<"user">,
+  scope: Exclude<AssignmentScope, { type: "workspace" }>,
+) => {
+  // Clear both private desktop datasets in one round trip. PostgreSQL runs
+  // a data-modifying CTE even when its output is not read.
+  // audit: skip - the enclosing member removal or account deletion records the erasure in this transaction.
+  const clearedPins = tx.$with("cleared_member_pins").as(
+    tx
+      .delete(clipboardPinEnvelopes)
+      .where(
+        and(
+          scope.type === "organization"
+            ? eq(clipboardPinEnvelopes.organizationId, scope.organizationId)
+            : undefined,
+          eq(clipboardPinEnvelopes.userId, userId),
+        ),
+      )
+      .returning({ userId: clipboardPinEnvelopes.userId }),
+  );
+  await tx
+    .with(clearedPins)
+    .delete(dictationLearnedFixes)
+    .where(
+      and(
+        scope.type === "organization"
+          ? eq(dictationLearnedFixes.organizationId, scope.organizationId)
+          : undefined,
+        eq(dictationLearnedFixes.userId, userId),
+      ),
+    );
+};
+
 /**
  * Better Auth's permission/owner checks precede this transactional operation.
  * The membership row, its credentials and every assignment leave in the
@@ -1966,15 +2001,10 @@ export const removeOrganizationMemberInTransaction = async (
         eq(searchHistoryEntries.userId, userId),
       ),
     );
-  // The spellings dictation learned from the member; they can name clients.
-  await tx
-    .delete(dictationLearnedFixes)
-    .where(
-      and(
-        eq(dictationLearnedFixes.organizationId, organizationId),
-        eq(dictationLearnedFixes.userId, userId),
-      ),
-    );
+  await clearPersonalDesktopData(tx, userId, {
+    type: "organization",
+    organizationId,
+  });
   await clearMemberConnectorAuthorization({
     tx,
     organizationId,
@@ -2059,6 +2089,7 @@ export const ORGANIZATION_MEMBER_CLEANUP_COLUMNS: readonly (readonly [
   [searchHistoryEntries.userId, "cleared"],
   [searchHistoryCountryClears.userId, "cleared"],
   [searchHistoryOwners.userId, "cleared"],
+  [clipboardPinEnvelopes.userId, "cleared"],
   [dictationLearnedFixes.userId, "cleared"],
   [searchHistoryTombstones.userId, "cleared"],
   [workspaceMembers.userId, "cleared"],

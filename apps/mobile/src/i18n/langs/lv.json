@@ -729,6 +729,8 @@
     "noEmoji": "Nav atbilstošu emocijzīmju",
     "openToDictate": "Pieskarieties, lai diktētu. Atvērsies lietotne stella un ieslēgs mikrofonu.",
     "paste": "Ielīmēt diktēto",
+    "pins": "Sinhronizētie piespraustie vienumi",
+    "pinsExpired": "Atbloķējiet piespraustos vienumus lietotnē stella. → Lietot tastatūrā 5 minūtes",
     "ready": "Pieskarieties, lai diktētu, vai turiet un runājiet",
     "recording": "Klausos… pieskarieties, lai apturētu",
     "searchEmoji": "Meklēt emocijzīmes",
@@ -973,6 +975,18 @@
   "pane": {
     "hideList": "Paslēpt sarakstu",
     "showList": "Rādīt sarakstu"
+  },
+  "pinSync": {
+    "code": "32 rakstzīmju kods",
+    "disable": "Noņemt no tastatūras",
+    "enable": "Lietot tastatūrā 5 minūtes",
+    "enabled": "Šie piespraustie vienumi ir pieejami stella tastatūrā līdz 5 minūtēm.",
+    "failed": "Neizdevās atbloķēt piespraustos vienumus. Pārbaudiet kodu un savu kontu.",
+    "hint": "Datorā atveriet klipu grupas izvēlni, izvēlieties “Nosūtīt uz tālruni”, atlasiet grupas un apstipriniet. Ievadiet parādīto kodu.",
+    "keyboardFailed": "Neizdevās mainīt tastatūras piekļuvi.",
+    "lock": "Bloķēt piespraustos vienumus",
+    "unavailable": "Neviena grupa nav sinhronizēta.",
+    "unlock": "Atbloķēt piespraustos vienumus"
   },
   "quickDictation": {
     "activityReady": "Diktāts ir gatavs",

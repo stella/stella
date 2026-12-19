@@ -34,6 +34,7 @@ import { memoriesRoute } from "@/api/handlers/memories/routes";
 import { notificationsRoute } from "@/api/handlers/notifications/routes";
 import { operatorRoute } from "@/api/handlers/operator/routes";
 import { organizationSettingsRoute } from "@/api/handlers/organization-settings/routes";
+import { pinSyncRoute } from "@/api/handlers/pin-sync/routes";
 import { smokeRoute } from "@/api/handlers/smoke/routes";
 import { syntheticRoute } from "@/api/handlers/synthetic/routes";
 import { timeApprovalQueueRoute } from "@/api/handlers/time-entries/approval-queue/routes";
@@ -136,6 +137,7 @@ const ROOT_ROUTE_TABLES: Readonly<Record<string, readonly RouteEntry[]>> = {
   desktopDictationTranscriptAudioRoute,
   desktopFeatureAccessRoute,
   desktopPresenceRoute,
+  pinSyncRoute,
   desktopRunnerRoute,
   desktopTimeEntriesRoute,
   devPublicRoute,

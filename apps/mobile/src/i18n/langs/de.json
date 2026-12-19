@@ -729,6 +729,8 @@
     "noEmoji": "Keine passenden Emojis",
     "openToDictate": "Tippen, um zu diktieren. stella öffnet sich und startet das Mikrofon.",
     "paste": "Diktat einfügen",
+    "pins": "Synchronisierte Pins",
+    "pinsExpired": "Entsperre die Pins in stella. → 5 Minuten in der Tastatur verwenden",
     "ready": "Tippen zum Diktieren, halten zum Sprechen",
     "recording": "Hört zu… zum Beenden tippen",
     "searchEmoji": "Emojis suchen",
@@ -973,6 +975,18 @@
   "pane": {
     "hideList": "Liste ausblenden",
     "showList": "Liste einblenden"
+  },
+  "pinSync": {
+    "code": "32-stelliger Code",
+    "disable": "Aus der Tastatur entfernen",
+    "enable": "5 Minuten in der Tastatur verwenden",
+    "enabled": "Diese Pins sind bis zu 5 Minuten in der stella-Tastatur verfügbar.",
+    "failed": "Die Pins konnten nicht entsperrt werden. Prüfen Sie den Code und Ihr Konto.",
+    "hint": "Öffnen Sie in Clips am Computer das Gruppenmenü, wählen Sie „An Smartphone senden“, markieren Sie Gruppen und bestätigen Sie. Geben Sie den angezeigten Code ein.",
+    "keyboardFailed": "Der Tastaturzugriff konnte nicht geändert werden.",
+    "lock": "Pins sperren",
+    "unavailable": "Es wurden noch keine Gruppen synchronisiert.",
+    "unlock": "Pins entsperren"
   },
   "quickDictation": {
     "activityReady": "Diktat bereit",

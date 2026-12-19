@@ -75,6 +75,7 @@ export * from "./schema/style-sets";
 export * from "./schema/library-usage";
 export * from "./schema/saved-searches";
 export * from "./schema/search-history";
+export * from "./schema/clipboard-pin-envelopes";
 export * from "./schema/dictation-learned-fixes";
 export * from "./schema/usage";
 export * from "./schema/professional-use";

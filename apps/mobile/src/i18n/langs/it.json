@@ -729,6 +729,8 @@
     "noEmoji": "Nessuna emoji corrispondente",
     "openToDictate": "Tocca per dettare. stella si apre per attivare il microfono.",
     "paste": "Incolla dettatura",
+    "pins": "Elementi fissati sincronizzati",
+    "pinsExpired": "Sblocca gli elementi fissati in stella. → Usa nella tastiera per 5 minuti",
     "ready": "Tocca per dettare, o tieni premuto per parlare",
     "recording": "In ascolto… tocca per fermare",
     "searchEmoji": "Cerca emoji",
@@ -973,6 +975,18 @@
   "pane": {
     "hideList": "Nascondi l’elenco",
     "showList": "Mostra l’elenco"
+  },
+  "pinSync": {
+    "code": "Codice di 32 caratteri",
+    "disable": "Rimuovi dalla tastiera",
+    "enable": "Usa nella tastiera per 5 minuti",
+    "enabled": "Questi elementi fissati sono disponibili nella tastiera di stella per un massimo di 5 minuti.",
+    "failed": "Impossibile sbloccare gli elementi fissati. Controlla il codice e il tuo account.",
+    "hint": "In Clip sul computer, apri il menu di un gruppo, scegli «Invia al telefono», seleziona i gruppi e conferma. Inserisci il codice visualizzato.",
+    "keyboardFailed": "Impossibile modificare l’accesso della tastiera.",
+    "lock": "Blocca elementi fissati",
+    "unavailable": "Nessun gruppo sincronizzato.",
+    "unlock": "Sblocca elementi fissati"
   },
   "quickDictation": {
     "activityReady": "Dettatura pronta",

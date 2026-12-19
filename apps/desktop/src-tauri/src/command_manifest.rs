@@ -133,6 +133,8 @@ macro_rules! with_stella_commands {
       i18n::set_desktop_language => "set_desktop_language",
       appearance::get_desktop_appearance => "get_desktop_appearance",
       appearance::set_desktop_appearance => "set_desktop_appearance",
+      clipboard_pin_commands::clipboard_publish_pins => "clipboard_publish_pins",
+      clipboard_pin_commands::clipboard_remove_pins => "clipboard_remove_pins",
       clipboard_commands::clipboard_get_snapshot => "clipboard_get_snapshot",
       clipboard_commands::clipboard_get_capture_update => "clipboard_get_capture_update",
       clipboard_settings::clipboard_get_settings => "clipboard_get_settings",

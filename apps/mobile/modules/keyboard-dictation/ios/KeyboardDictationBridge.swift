@@ -1,4 +1,5 @@
 import Foundation
+import Security
 
 // What the stella keyboard and the app say to each other. A keyboard may not
 // record, so the app records and transcribes; the two share the App Group's
@@ -303,5 +304,76 @@ struct KeyboardDictationStore {
     return results
       .filter { $0.isOffered(at: now) && !taken.contains($0.jobId) }
       .sorted { $0.finishedAt > $1.finishedAt }
+  }
+}
+
+/// A short-lived, device-only copy explicitly offered to the keyboard.
+/// No session tokens or desktop pairing keys enter the shared access group.
+struct KeyboardPinLease: Codable {
+  static let duration: TimeInterval = 300
+
+  struct Group: Codable {
+    let name: String
+    let pins: [String]
+  }
+
+  let id: UUID
+  let created: Date
+  let uptime: TimeInterval
+  let groups: [Group]
+
+  func valid(at date: Date, uptime now: TimeInterval) -> Bool {
+    let lifetime = 0..<Self.duration
+    return lifetime.contains(date.timeIntervalSince(created)) && lifetime.contains(now - uptime)
+  }
+}
+
+extension KeyboardDictationStore {
+  private var pinQuery: [String: Any] {
+    [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrAccessGroup as String: group,
+      kSecAttrService as String: "app.stll.keyboard-pins",
+      kSecAttrAccount as String: "selection",
+    ]
+  }
+
+  func clearPins() -> Bool {
+    let status = SecItemDelete(pinQuery as CFDictionary)
+    return status == errSecSuccess || status == errSecItemNotFound
+  }
+
+  func offerPins(_ json: String?) -> Bool {
+    guard clearPins() else { return false }
+    guard let json else { return true }
+    guard json.utf8.count <= 65_536,
+      let groups = try? JSONDecoder().decode([KeyboardPinLease.Group].self, from: Data(json.utf8)),
+      (1...24).contains(groups.count), groups.allSatisfy({ !$0.pins.isEmpty })
+    else { return false }
+    let lease = KeyboardPinLease(id: UUID(), created: Date(), uptime: ProcessInfo.processInfo.systemUptime, groups: groups)
+    guard let data = try? JSONEncoder().encode(lease) else { return false }
+    var item = pinQuery
+    item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly
+    item[kSecAttrGeneric as String] = Data(lease.id.uuidString.utf8)
+    item[kSecValueData as String] = data
+    return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+  }
+
+  func pins() -> KeyboardPinLease? {
+    var query = pinQuery
+    query[kSecReturnData as String] = true
+    query[kSecMatchLimit as String] = kSecMatchLimitOne
+    var item: CFTypeRef?
+    guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+      let data = item as? Data,
+      let lease = try? JSONDecoder().decode(KeyboardPinLease.self, from: data)
+    else { return nil }
+    guard lease.valid(at: Date(), uptime: ProcessInfo.processInfo.systemUptime) else {
+      var expired = pinQuery
+      expired[kSecAttrGeneric as String] = Data(lease.id.uuidString.utf8)
+      SecItemDelete(expired as CFDictionary)
+      return nil
+    }
+    return lease
   }
 }

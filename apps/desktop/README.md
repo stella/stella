@@ -23,6 +23,9 @@ automatically so multiple worktrees can coexist without port clashes.
 
 ### Testing
 
+To reuse text on mobile, select pin groups in Clips, confirm the snapshot
+and enter the displayed code in More → Synced pins. Repeat to publish changes.
+
 One search field filters clipboard history locally. The bottom-bar **Search external
 registry…** action explicitly starts registry search in the same panel; typing
 an identifier never switches automatically. The registry defaults to the saved
