@@ -126,6 +126,7 @@ import {
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import { withQueryLogger } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
+import { API_TEST_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 // Every chat request the send path sends a provider, held to what the
 // provider accepts. A conversation goes through the real send handler and
@@ -406,7 +407,6 @@ let ids: TestIds;
 let safeDb: SafeDb;
 let scopedDb: ScopedDb;
 let replay: ProviderWireReplay;
-let fakeS3: FakeS3;
 
 const seededThreadIds: SafeId<"chatThread">[] = [];
 
@@ -986,14 +986,15 @@ export const registerProviderRequestSchemaShard = ({
     owns(target.provider),
   );
 
+  let fakeS3: FakeS3 | undefined;
   registerProviderWireReplay({
     onInstall: (active) => {
       replay = active;
     },
-    options: () => ({
-      passThroughOrigins: [fakeS3.endpoint],
-      profile,
-    }),
+    options: () => {
+      fakeS3 ??= startFakeS3();
+      return { passThroughOrigins: [fakeS3.endpoint], profile };
+    },
   });
 
   testState.beforeAll(
@@ -1013,14 +1014,14 @@ export const registerProviderRequestSchemaShard = ({
           "AWS_ENDPOINT_URL_BEDROCK_RUNTIME",
           "https://bedrock-runtime.us-east-1.amazonaws.com.cassette.invalid",
         );
-        fakeS3 = startFakeS3();
       }),
+    API_TEST_TIMEOUT_MS,
   );
 
   afterAll(async () => {
     try {
       await profile.measure("close", async () => {
-        fakeS3.stop();
+        fakeS3?.stop();
 
         if (seededThreadIds.length > 0) {
           // Uploaded attachments belong to their thread.
@@ -1031,10 +1032,13 @@ export const registerProviderRequestSchemaShard = ({
             .delete(chatThreads)
             .where(inArray(chatThreads.id, seededThreadIds));
         }
-        await releaseRlsFixture();
       });
     } finally {
-      profile.report();
+      try {
+        await releaseRlsFixture();
+      } finally {
+        profile.report();
+      }
     }
   });
 
