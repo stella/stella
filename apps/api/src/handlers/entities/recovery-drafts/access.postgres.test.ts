@@ -43,8 +43,9 @@ import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-del
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 
 const databaseUrl = process.env["DATABASE_URL"] ?? "";
+const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
-test.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
+test.skipIf(!enabled)(
   "recovery requires management authority, a recent revocation and live document access at download time",
   async () => {
     await withGatedTestClients(databaseUrl, async ({ openClient }) => {
