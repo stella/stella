@@ -1,5 +1,17 @@
 # @stll/business-registries
 
+## 0.17.1
+
+### Patch Changes
+
+- [#11654](https://github.com/stella/stella/pull/11654) [`6846584`](https://github.com/stella/stella/commit/6846584e8541b42391a1851afbf77d6b757c6999) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Build the ESM entry points and their TypeScript declarations with Bun 1.5.
+- Updated dependencies [[`6846584`](https://github.com/stella/stella/commit/6846584e8541b42391a1851afbf77d6b757c6999)]:
+  - @stll/text-normalize@0.9.2
+  - @stll/country-codes@0.2.1
+  - @stll/fetch@0.3.1
+  - @stll/html@0.2.1
+  - @stll/agent-input@0.7.1
+
 ## 0.17.0
 
 ### Minor Changes
