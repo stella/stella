@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef } from "react";
+import { useRef } from "react";
 
 import { useQueries, useQuery } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
@@ -59,6 +59,13 @@ export const useSyncJustifications = (
   }, [data, syncJustifications]);
 };
 
+// A stable combine function lets useQueries reuse results across renders.
+const combineResults = (results: UseQueryResult<WorkspaceJustification[]>[]) =>
+  results.map((result) => ({
+    view: queryView(result),
+    dataUpdatedAt: result.dataUpdatedAt,
+  }));
+
 type UseSyncJustificationChunksInput = {
   workspaceId: string;
   entityIdChunks: readonly (readonly string[])[];
@@ -73,43 +80,14 @@ export const useSyncJustificationChunks = (
   );
   const syncedResultsRef = useRef<Set<string> | null>(null);
   syncedResultsRef.current ??= new Set<string>();
-  const normalizedChunks = useMemo(
-    () =>
-      entityIdChunks.flatMap((entityIds) => {
-        const normalized = normalizeEntityIds(entityIds);
-        return normalized.length > 0 ? [normalized] : [];
-      }),
-    [entityIdChunks],
-  );
-  const queries = useMemo(
-    () =>
-      normalizedChunks.map((entityIds) => ({
-        ...justificationsOptions({
-          workspaceId,
-          entityIds,
-        }),
-        enabled,
-      })),
-    [normalizedChunks, workspaceId, enabled],
-  );
-  // useQueries memoizes on the `combine` identity, so it must be stable:
-  // a fresh function each render makes `syncedResults` a new array every
-  // render, which would re-fire the store-sync effect below in a loop.
-  const combineResults = useCallback(
-    (results: UseQueryResult<WorkspaceJustification[]>[]) =>
-      results.map((result, index) => {
-        const entityIds = normalizedChunks.at(index);
-        if (!entityIds) {
-          panic(`Missing justification chunk at index ${index}`);
-        }
-        return {
-          view: queryView(result),
-          dataUpdatedAt: result.dataUpdatedAt,
-          entityIds,
-        };
-      }),
-    [normalizedChunks],
-  );
+  const normalizedChunks = entityIdChunks.flatMap((entityIds) => {
+    const normalized = normalizeEntityIds(entityIds);
+    return normalized.length > 0 ? [normalized] : [];
+  });
+  const queries = normalizedChunks.map((entityIds) => ({
+    ...justificationsOptions({ workspaceId, entityIds }),
+    enabled,
+  }));
 
   const syncedResults = useQueries({
     queries,
@@ -126,15 +104,19 @@ export const useSyncJustificationChunks = (
       return;
     }
 
-    for (const result of syncedResults) {
-      if (result.view.type !== "items" || result.entityIds.length === 0) {
+    for (const [index, result] of syncedResults.entries()) {
+      const entityIds = normalizedChunks.at(index);
+      if (!entityIds) {
+        panic(`Missing justification chunk at index ${index}`);
+      }
+      if (result.view.type !== "items") {
         continue;
       }
 
       const syncKey = [
         workspaceId,
         result.dataUpdatedAt,
-        result.entityIds.join(","),
+        entityIds.join(","),
       ].join(":");
       if (syncedKeys.has(syncKey)) {
         continue;
@@ -143,5 +125,5 @@ export const useSyncJustificationChunks = (
       syncedKeys.add(syncKey);
       syncJustifications(result.view.items);
     }
-  }, [syncJustifications, syncedResults, workspaceId]);
+  }, [normalizedChunks, syncJustifications, syncedResults, workspaceId]);
 };

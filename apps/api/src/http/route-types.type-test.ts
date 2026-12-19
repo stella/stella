@@ -56,3 +56,26 @@ true satisfies {
 } extends ProofHeaders
   ? false
   : true;
+
+// A shared suffix must keep its own answer under every sibling, including
+// when the parent itself also has a method.
+type Collection = "files" | "files-archive" | "folders";
+type CollectionPaths = `/v1/${Collection}${"" | "/:id" | "/:id/history"}`;
+type Collections = RouteTree<{
+  [P in CollectionPaths]: {
+    GET: { config: Record<never, never>; run: () => Promise<P> };
+  };
+}>["v1"];
+
+type ProjectedPaths = {
+  [C in Collection]: [
+    Collections[C]["get"]["response"][200],
+    Collections[C][":id"]["get"]["response"][200],
+    Collections[C][":id"]["history"]["get"]["response"][200],
+  ];
+};
+type ExpectedPaths = {
+  [C in Collection]: [`/v1/${C}`, `/v1/${C}/:id`, `/v1/${C}/:id/history`];
+};
+true satisfies ProjectedPaths extends ExpectedPaths ? true : false;
+true satisfies ExpectedPaths extends ProjectedPaths ? true : false;

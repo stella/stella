@@ -167,11 +167,17 @@ type Head<TPath extends string> = TPath extends `${infer THead}/${string}`
   ? THead
   : TPath;
 
-type Children<TRoutes> = Exclude<Head<keyof TRoutes & string>, "">;
+// Group sibling paths once so each branch only remaps its own paths.
+type PathsByHead<TRoutes> = {
+  [TPath in keyof TRoutes & string as Head<TPath>]: TPath;
+};
+
+type Children<TRoutes> = Exclude<keyof PathsByHead<TRoutes> & string, "">;
 
 type Below<TRoutes, TSegment extends string> = {
   [
-    TPath in keyof TRoutes &
+    TPath in PathsByHead<TRoutes>[TSegment & keyof PathsByHead<TRoutes>] &
+      keyof TRoutes &
       string as TPath extends `${TSegment}/${infer TRest}`
       ? TRest
       : TPath extends TSegment

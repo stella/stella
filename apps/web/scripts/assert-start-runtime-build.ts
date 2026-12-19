@@ -121,6 +121,11 @@ const RUNTIME_ASSET_CONTRACTS = [
   },
   {
     expectedCount: 1,
+    label: "Folio text shaping WASM",
+    pattern: "dist/client/assets/text_shaper_bg-????????.wasm",
+  },
+  {
+    expectedCount: 1,
     label: "XLSX parser WASM",
     pattern: "dist/client/assets/xlsx_parser_bg-????????.wasm",
   },

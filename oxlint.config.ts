@@ -5683,6 +5683,19 @@ const config = defineConfig({
       },
     },
     {
+      files: [
+        "packages/ui/src/components/separator.tsx",
+        "packages/ui/src/inspector/dock.tsx",
+      ],
+      rules: {
+        // These window splitters handle arrow keys and must be focusable.
+        "jsx-a11y/no-noninteractive-tabindex": [
+          "error",
+          { roles: ["tabpanel", "separator"] },
+        ],
+      },
+    },
+    {
       files: ["packages/ui/src/**/*.{ts,tsx}"],
       rules: {
         "no-restricted-imports": [
