@@ -521,6 +521,9 @@ test("the hold reads answer a request about its own organization's holds only", 
       reads,
     ),
   ).toEqual([{ thread: false, contacts: [], matter: false }]);
+  expect(await readAs(testDb, { type: "tenantless" }, reads)).toEqual([
+    { thread: false, contacts: [], matter: false },
+  ]);
   // The connection's setting is empty now, no longer unset.
   expect(await readAs(testDb, { type: "owner" }, reads)).toEqual(held);
 });

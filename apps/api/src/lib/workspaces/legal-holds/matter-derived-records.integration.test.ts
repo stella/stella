@@ -1002,6 +1002,9 @@ describe("a document whose suggestion draws on another matter", () => {
         read,
       ),
     ).toEqual([{ document: false }]);
+    expect(await readAs(testDb, { type: "tenantless" }, read)).toEqual([
+      { document: false },
+    ]);
     await releaseHold(holdId);
   });
 
