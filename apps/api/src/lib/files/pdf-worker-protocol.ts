@@ -29,6 +29,8 @@ export const PDF_WORKER_OPERATION = {
   render: "render",
   textPages: "text-pages",
   layoutPages: "layout-pages",
+  /** Independent font decoding for selected pages only. */
+  glyphPages: "glyph-pages",
   /** Renders stdin's first page as a PNG on stdout (`renderPdfFirstPagePng`). */
   thumbnail: "thumbnail",
 } as const;
@@ -38,6 +40,24 @@ export const pdfWorkerOperationSchema = v.picklist(
 );
 
 export const pdfTextPagesSchema = v.array(v.string());
+
+export const PDF_GLYPH_PAGE_LIMIT = 64;
+const pageNumber = v.pipe(v.number(), v.integer(), v.minValue(1));
+export const pdfGlyphSelectionSchema = v.pipe(
+  v.array(pageNumber),
+  v.minLength(1),
+  v.maxLength(PDF_GLYPH_PAGE_LIMIT),
+);
+export const pdfGlyphPagesSchema = v.pipe(
+  v.array(
+    v.strictObject({
+      pageNumber,
+      text: v.string(),
+      periods: v.pipe(v.number(), v.integer(), v.minValue(0)),
+    }),
+  ),
+  v.maxLength(PDF_GLYPH_PAGE_LIMIT),
+);
 
 export const pdfLayoutPagesSchema = v.array(
   v.strictObject({

@@ -11,7 +11,6 @@ import type {
   AnnotationAnchorSource,
   buildAnnotationAnchors,
 } from "@stll/decision-reader/annotation-anchors";
-import { BlockRenderer } from "@stll/decision-reader/document-ast-text";
 import {
   createReaderSearchIndex,
   searchReaderIndex,
@@ -71,6 +70,7 @@ import {
   type ReaderInspectorTab,
 } from "@/features/library/components/library-reader-inspector";
 import { LibraryReadingCanvas } from "@/features/library/components/library-reading-canvas";
+import { LibrarySectionText } from "@/features/library/components/library-section-text";
 import {
   buildLibraryReaderTextAnchors,
   useOpenLibraryCitation,
@@ -794,7 +794,7 @@ type LibraryReaderArticleProps = {
   isLoading: boolean;
   sectionView: ReturnType<typeof queryView>;
   blocks: Block[];
-  notes: readonly { noteId: string; label: string; blocks: Block[] }[];
+  notes: LibrarySection["notes"];
   hasData: boolean;
   clampedMatchIndex: number;
   annotationAnchorsByPieceId: ReturnType<typeof buildAnnotationAnchors>;
@@ -819,7 +819,6 @@ const LibraryReaderArticle = ({
   onSelectSection,
 }: LibraryReaderArticleProps) => {
   const t = useTranslations();
-  const format = useFormatter();
 
   if (isLoading) {
     return <ReaderParagraphsPending />;
@@ -836,51 +835,13 @@ const LibraryReaderArticle = ({
 
   return (
     <article ref={articleRef} className="flex flex-col">
-      {blocks.map((block) => (
-        <BlockRenderer
-          key={block.id}
-          activeMatchIndex={clampedMatchIndex}
-          anchorsByPieceId={annotationAnchorsByPieceId}
-          block={block}
-          rangesByPieceId={rangesByPieceId}
-          variant="library-book"
-        />
-      ))}
-
-      {notes.length > 0 ? (
-        <section className="mt-6 flex flex-col gap-3 border-t pt-6">
-          <h2 className="text-muted-foreground font-sans text-xs font-semibold tracking-wide uppercase">
-            {t("internalLibrary.footnotesHeading")} (
-            {format.number(notes.length)})
-          </h2>
-          <div className="flex flex-col gap-2.5" role="list">
-            {notes.map((note) => (
-              <div
-                key={note.noteId}
-                className="flex items-baseline gap-2.5"
-                role="listitem"
-              >
-                <span className="text-muted-foreground text-2xs shrink-0 font-mono font-semibold">
-                  [{note.label}]
-                </span>
-                <div className="min-w-0 flex-1">
-                  {note.blocks.map((block) => (
-                    <BlockRenderer
-                      key={block.id}
-                      activeMatchIndex={clampedMatchIndex}
-                      anchorsByPieceId={annotationAnchorsByPieceId}
-                      block={block}
-                      noteHead={false}
-                      rangesByPieceId={rangesByPieceId}
-                      variant="library-book"
-                    />
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      ) : null}
+      <LibrarySectionText
+        blocks={blocks}
+        notes={notes}
+        activeMatchIndex={clampedMatchIndex}
+        anchorsByPieceId={annotationAnchorsByPieceId}
+        rangesByPieceId={rangesByPieceId}
+      />
 
       <footer className="mt-8 flex items-center justify-between gap-4 border-t pt-6 font-sans">
         {prevSection ? (
