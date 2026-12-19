@@ -21,6 +21,13 @@ describe("Spot targets", () => {
         pageNumber: 2,
         start: 0,
         end: 1,
+        pdfOffsetVersion: "darkline-utf16-v2",
+      },
+      {
+        type: "pdf-page",
+        pageNumber: 2,
+        start: 0,
+        end: 1,
         pdfOffsetVersion: "libpdf-reading-utf16-v1",
       },
       {

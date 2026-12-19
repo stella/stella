@@ -169,7 +169,7 @@ const textPagesOf = (pdf: PDF): PdfTextPage[] =>
 export const readPdfTextPages = async (pdfBytes: Uint8Array) =>
   textPagesOf(await PDF.load(pdfBytes));
 
-// parser-output-unchanged: [cz-isir] reuse the same loaded file for the attachment check and the original text extraction.
+// parser-output-unchanged: All readers keep the same glyph and line extraction. Only ISIR reuses the loaded file after checking attachments.
 export const readStandalonePdfTextPages = async (pdfBytes: Uint8Array) => {
   const pdf = await PDF.load(pdfBytes);
   return pdf.getAttachments().size > 0 ? null : textPagesOf(pdf);

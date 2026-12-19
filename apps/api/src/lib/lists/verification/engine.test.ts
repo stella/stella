@@ -115,7 +115,11 @@ const BLOCKS: VerificationBlock[] = [
   {
     id: "P2",
     text: "The payment of “EUR 40,000” was proper.",
-    source: { type: "pdf-page", pageNumber: 2 },
+    source: {
+      type: "pdf-page",
+      pageNumber: 2,
+      pdfOffsetVersion: "darkline-utf16-v2",
+    },
   },
 ];
 
@@ -249,7 +253,7 @@ describe("extractClaims", () => {
       { type: "docx-block", blockId: "b1", start: 0, end: 31 },
       {
         type: "pdf-page",
-        pdfOffsetVersion: "libpdf-reading-utf16-v1",
+        pdfOffsetVersion: "darkline-utf16-v2",
         pageNumber: 2,
         start: 0,
         end: 38,

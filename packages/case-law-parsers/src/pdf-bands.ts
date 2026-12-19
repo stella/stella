@@ -2185,7 +2185,7 @@ export const extractPdfBodyAndNotes = async (
   paragraphStart: PdfParagraphStart,
 ) => bodyAndNotesOf(await readPdfTextPages(pdfBytes), paragraphStart);
 
-// parser-output-unchanged: [cz-isir] portfolios still skip text extraction and all other documents use the same page reading.
+// parser-output-unchanged: All readers use the original body and footnote logic. Only ISIR opts into the existing portfolio exclusion.
 export const extractStandalonePdfBodyAndNotes = async (
   pdfBytes: Uint8Array,
   paragraphStart: PdfParagraphStart,

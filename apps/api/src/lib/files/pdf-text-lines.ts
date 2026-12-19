@@ -37,7 +37,11 @@ const invalidAnswer = (cause: unknown) =>
 const textReader =
   <T>(
     operation: (typeof PDF_WORKER_OPERATION)[
-      "pages" | "textPages" | "layoutPages" | "markPages"],
+      | "pages"
+      | "textPages"
+      | "layoutPages"
+      | "markPages"
+      | "verificationPages"],
     schema: v.GenericSchema<unknown, T>,
   ) =>
   async (
@@ -53,6 +57,7 @@ const textReader =
       timeoutMs,
       maxOutputBytes:
         operation === PDF_WORKER_OPERATION.layoutPages ||
+        operation === PDF_WORKER_OPERATION.verificationPages ||
         operation === PDF_WORKER_OPERATION.markPages
           ? PDF_LAYOUT_MAX_OUTPUT_BYTES
           : PDF_TEXT_MAX_OUTPUT_BYTES,
@@ -89,6 +94,11 @@ export const readPdfPages = textReader(
 // Darkline document worker on every platform for layout-sensitive readers.
 export const readIsolatedPdfLayoutPages = textReader(
   PDF_WORKER_OPERATION.layoutPages,
+  pdfLayoutPagesSchema,
+);
+
+export const readVerificationPages = textReader(
+  PDF_WORKER_OPERATION.verificationPages,
   pdfLayoutPagesSchema,
 );
 

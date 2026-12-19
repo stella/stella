@@ -312,11 +312,19 @@ describe("claimParagraphNumbers", () => {
       {
         id: "P1",
         text: page,
-        source: { type: "pdf-page", pageNumber: 1 },
+        source: {
+          type: "pdf-page",
+          pageNumber: 1,
+          pdfOffsetVersion: "darkline-utf16-v2",
+        },
         structure: { type: "pdf-lines", boxes: null },
       },
     ];
     const paragraphOf = claimParagraphNumbers(blocks);
+    expect(resolveParagraphScope(blocks, { from: 2, to: 2 })).toMatchObject({
+      type: "resolved",
+      scope: { pdfOffsetVersion: "darkline-utf16-v2" },
+    });
     const claimAt = (words: string, pageNumber = 1) => {
       const start = page.indexOf(words);
       return {

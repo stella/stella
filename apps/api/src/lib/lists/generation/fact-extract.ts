@@ -206,7 +206,7 @@ const ground = (
         }
       : {
           type: "pdf-page",
-          pdfOffsetVersion: PDF_OFFSET_VERSION,
+          pdfOffsetVersion: block.source.pdfOffsetVersion ?? PDF_OFFSET_VERSION,
           pageNumber: block.source.pageNumber,
           start: span.start,
           end,

@@ -29,6 +29,7 @@ export const PDF_WORKER_OPERATION = {
   render: "render",
   textPages: "text-pages",
   layoutPages: "layout-pages",
+  verificationPages: "verification-pages",
   markPages: "mark-pages",
   /** Renders stdin's first page as a PNG on stdout (`renderPdfFirstPagePng`). */
   thumbnail: "thumbnail",

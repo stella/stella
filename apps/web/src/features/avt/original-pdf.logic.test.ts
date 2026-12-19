@@ -14,6 +14,7 @@ import {
 } from "@/features/avt/avt.test-fixtures";
 import {
   claimPageNumbers,
+  claimPdfVersion,
   locateClaimsOnPages,
   resolvePdfClaimLocations,
   selectionVisitKey,
@@ -272,6 +273,25 @@ describe("locateClaimsOnPages", () => {
       claimId(3),
       claimId(4),
     ]);
+  });
+
+  test("uses the stored extractor for the run, including unversioned claims", () => {
+    expect(claimPdfVersion([pdfClaim(1, 1, 0, 1)])).toBe(
+      "libpdf-reading-utf16-v1",
+    );
+    expect(
+      claimPdfVersion([
+        {
+          anchor: {
+            type: "pdf-page",
+            pageNumber: 1,
+            start: 0,
+            end: 1,
+            pdfOffsetVersion: "darkline-utf16-v2",
+          },
+        },
+      ]),
+    ).toBe("darkline-utf16-v2");
   });
 
   test("the pages to read are the claims' pages, once each", () => {
