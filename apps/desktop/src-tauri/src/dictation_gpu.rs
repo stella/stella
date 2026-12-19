@@ -1,5 +1,5 @@
 //! Where the speech model runs on Windows: the graphics card through Vulkan
-//! where the driver offers Vulkan 1.2, otherwise the processor.
+//! where the Vulkan 1.2 loader lists a physical device, otherwise the processor.
 //!
 //! A graphics driver that crashes while the model starts on it cannot be
 //! caught, and it takes the worker process down with it. So a marker file
@@ -190,10 +190,68 @@ const fn vulkan_loader_version() -> Option<(u32, u32)> {
 /// Where this launch runs the model; `None` where there is no choice (a
 /// Mac runs it on its graphics card through Metal).
 pub fn shown_backend() -> Option<Backend> {
-  cfg!(target_os = "windows").then(backend)
+  cfg!(target_os = "windows").then(|| lock().backend)
+}
+
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+pub const PROBE_ARG: &str = "--dictation-vulkan-probe";
+
+/// A driver may hang or crash during instance creation. Probe once per
+/// session, on the transcription path only, without holding the settings lock.
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+fn probe_device() -> std::io::Result<bool> {
+  use std::{
+    os::windows::process::CommandExt,
+    process::{Command, Stdio},
+    time::{Duration, Instant},
+  };
+  const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+  let mut child = Command::new(std::env::current_exe()?)
+    .arg(PROBE_ARG)
+    .env(OBS_LAYER_OFF, "1")
+    .creation_flags(CREATE_NO_WINDOW)
+    .stdin(Stdio::null())
+    .stdout(Stdio::null())
+    .stderr(Stdio::null())
+    .spawn()?;
+  let deadline = Instant::now() + Duration::from_secs(3);
+  loop {
+    match child.try_wait() {
+      Ok(Some(status)) => return Ok(status.success()),
+      Ok(None) if Instant::now() < deadline => {
+        std::thread::sleep(Duration::from_millis(10))
+      }
+      result => {
+        if let Err(error) = child.kill() {
+          tracing::warn!(%error, "could not terminate Vulkan probe");
+        } else {
+          child.wait()?;
+        }
+        result?;
+        return Err(std::io::ErrorKind::TimedOut.into());
+      }
+    }
+  }
 }
 
 pub fn backend() -> Backend {
+  #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+  {
+    static HAS_DEVICE: OnceLock<bool> = OnceLock::new();
+    let candidate = lock().backend;
+    if candidate != Backend::Gpu {
+      return candidate;
+    }
+    let has_device = HAS_DEVICE.get_or_init(|| {
+      probe_device().unwrap_or_else(|error| {
+        tracing::warn!(%error, "Vulkan device probe failed");
+        false
+      })
+    });
+    if !has_device {
+      lock().backend = Backend::Cpu;
+    }
+  }
   lock().backend
 }
 
@@ -292,6 +350,22 @@ mod tests {
       build: build.to_string(),
       crashed_starts,
     })
+  }
+
+  #[cfg(target_os = "windows")]
+  #[test]
+  fn every_processor_mode_disables_vulkan_before_worker_start() {
+    for backend in [
+      Backend::Cpu,
+      Backend::CpuAfterGpuCrash,
+      Backend::CpuForThisSession,
+    ] {
+      let mut process = std::process::Command::new("worker");
+      configure_worker(&mut process, backend);
+      assert!(process.get_envs().any(|(key, value)| {
+        key == VULKAN_OFF && value == Some(std::ffi::OsStr::new("1"))
+      }));
+    }
   }
 
   #[test]

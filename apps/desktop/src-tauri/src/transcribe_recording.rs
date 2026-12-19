@@ -2018,6 +2018,11 @@ impl LocalWorker {
     // A console window must not flash up for a background process.
     #[cfg(target_os = "windows")]
     std::os::windows::process::CommandExt::creation_flags(&mut process, 0x0800_0000);
+    #[cfg(target_os = "windows")]
+    crate::dictation_gpu::configure_worker(
+      &mut process,
+      crate::dictation_gpu::backend(),
+    );
     let mut child = process.spawn()?;
     let stdin = child.stdin.take().ok_or(std::io::ErrorKind::BrokenPipe)?;
     let stdout = child.stdout.take().ok_or(std::io::ErrorKind::BrokenPipe)?;
