@@ -47,13 +47,13 @@ export const watchEditLease = async ({
   const url = identity.serverUrl + sessionPath(session.sessionId, "events");
   const current = () =>
     !signal.aborted && source.session()?.signInId === identity.signInId;
-  let retries = 0;
+  const reconnect = { retries: 0 };
   while (current()) {
     const controller = new AbortController();
     const abort = () => controller.abort();
     signal.addEventListener("abort", abort);
     let timer = setTimeout(abort, CONNECT_MS);
-    let heartbeat = false;
+    const connected = () => current() && !controller.signal.aborted;
     const attempt = await Result.tryPromise(async () => {
       const init = {
         method: "GET",
@@ -93,16 +93,16 @@ export const watchEditLease = async ({
       const parse = createSseParser();
       const decoder = new TextDecoder();
       let tail = "";
-      while (current() && !controller.signal.aborted) {
+      while (connected()) {
         const chunk = await reader.read();
-        if (chunk.done || !current() || controller.signal.aborted) {
+        if (chunk.done || !connected()) {
           break;
         }
         heard();
         const text = decoder.decode(chunk.value, { stream: true });
         // A proxy that flushes only the initial comment must exhaust retries.
         if ((tail + text).includes(SSE_HEARTBEAT_FRAME)) {
-          heartbeat = true;
+          reconnect.retries = 0;
         }
         tail = (tail + text).slice(1 - SSE_HEARTBEAT_FRAME.length);
         for (const { data } of parse(text)) {
@@ -126,11 +126,8 @@ export const watchEditLease = async ({
       return attempt.value;
     }
     onInterrupted();
-    if (heartbeat) {
-      retries = 0;
-    }
-    const delay = RETRIES_MS.at(retries);
-    retries++;
+    const delay = RETRIES_MS.at(reconnect.retries);
+    reconnect.retries++;
     if (delay === undefined) {
       return "leaseLost";
     }

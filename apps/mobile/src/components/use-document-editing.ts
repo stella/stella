@@ -575,7 +575,7 @@ const useDocumentSession = ({
     onRequest,
     canEdit: target !== null && !refused && phase.status !== "finishing",
     current: () => session.current,
-    owner: () => opening.current,
+    opening,
     owns: (owner: Promise<unknown> | null) =>
       alive.current && opening.current === owner,
     loss: () => lost.current,
@@ -619,7 +619,7 @@ export const useDocumentEditing = ({
    * left anyway without publishing an uncertain upload.
    */
   const stayOrLeave = (message: string) => {
-    const owner = editor.owner();
+    const owner = editor.opening.current;
     const leave = afterFinish.current;
     afterFinish.current = null;
     editor.resume();
@@ -643,7 +643,7 @@ export const useDocumentEditing = ({
 
   const finish = async () => {
     const current = editor.current();
-    const owner = editor.owner();
+    const owner = editor.opening.current;
     if (current === null || source === null) {
       stayOrLeave(t("notStored"));
       return;
@@ -686,7 +686,7 @@ export const useDocumentEditing = ({
     receipt: EditReceipt,
     final: boolean,
   ): Promise<boolean> => {
-    const owner = editor.owner();
+    const owner = editor.opening.current;
     await owner;
     if (!owner || !editor.owns(owner)) {
       return false;
