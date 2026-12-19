@@ -6,7 +6,7 @@ import { panic } from "better-result";
 import * as v from "valibot";
 
 import { observeRead } from "../core/evidence";
-import { E2E_API_ORIGIN } from "./api";
+import { API_REQUEST_TIMEOUT_MS, E2E_API_ORIGIN } from "./api";
 import { signInWithEmailOtp } from "./sign-in";
 import { expect, test as base } from "./test";
 
@@ -18,15 +18,16 @@ const sessionSchema = v.object({
   session: v.object({ activeOrganizationId: v.string() }),
 });
 
-export const readOrganizationSession = async (api: APIRequestContext) => {
-  const response = await api.get(`${E2E_API_ORIGIN}/api/auth/get-session`, {
-    params: { disableCookieCache: "true" },
+export const readOrganizationSession = async (api: APIRequestContext) =>
+  await observeRead("GET", async () => {
+    const response = await api.get(`${E2E_API_ORIGIN}/api/auth/get-session`, {
+      timeout: API_REQUEST_TIMEOUT_MS,
+      params: { disableCookieCache: "true" },
+    });
+    expect(response.ok()).toBe(true);
+    const session = v.parse(sessionSchema, await response.json());
+    return { response, value: session };
   });
-  expect(response.ok()).toBe(true);
-  const session = v.parse(sessionSchema, await response.json());
-  observeRead("GET", response);
-  return session;
-};
 
 type MemberFixtures = {
   member: { api: APIRequestContext; userId: string };
