@@ -257,12 +257,6 @@ export const REVIEWED_ALLOWLIST: readonly AllowlistEntry[] = [
       'Reached only for Temporal values: the serializer emits them after `typeof Temporal !== "undefined"` and the deserializer only for a Temporal node behind the Temporal feature flag (`features & 64`).',
   },
   {
-    apis: ["Uint8Array.fromBase64", "Uint8Array.prototype.toBase64"],
-    origin: "@scure/base",
-    reason:
-      "Behind `hasBase64Builtin`, which checks `typeof Uint8Array.from([]).toBase64` and `typeof Uint8Array.fromBase64` once at load.",
-  },
-  {
     apis: ["ClipboardItem"],
     origin: "streamdown",
     reason:
