@@ -82,6 +82,7 @@ import {
   uploadEntityVersion,
 } from "@/lib/files/upload-entity-version";
 import { usePDFDocument } from "@/lib/pdf/hooks/use-pdf-document";
+import { pdfDocumentKey } from "@/lib/pdf/manual-redaction.logic";
 import { drawCleanScanPage } from "@/lib/pdf/page-editor/clean-scan-canvas";
 import type { PageCleanScan } from "@/lib/pdf/page-editor/clean-scan-placement";
 import {
@@ -1842,7 +1843,7 @@ export const PDFPageOrganizer = ({
 
   return (
     <MaterializingPDFPageOrganizer
-      key={`${workspaceId}:${props.entityId}:${fieldId}:${sourceDocument.loadingTask.docId}`}
+      key={`${workspaceId}:${props.entityId}:${fieldId}:${pdfDocumentKey(sourceDocument.document.fingerprints)}`}
       {...props}
       fieldId={fieldId}
       matterColor={resolveMatterColor(workspaceId, workspace.color ?? null)}
