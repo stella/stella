@@ -165,13 +165,14 @@ export const useDocumentMarks = ({
           body: {
             ...input,
             spans: spans.map(
-              ({ endOffset, pageNumber, quote, startOffset }) => ({
-                pdfOffsetVersion: PDF_OFFSET_VERSION,
-                endOffset,
-                pageNumber,
-                quote,
-                startOffset,
-              }),
+              ({ endOffset, pageNumber, quote, startOffset }) =>
+                ({
+                  pdfOffsetVersion: PDF_OFFSET_VERSION,
+                  endOffset,
+                  pageNumber,
+                  quote,
+                  startOffset,
+                }) as const,
             ),
           },
           send: routes().field({ fieldId: toSafeId<"field">(fieldId) })
