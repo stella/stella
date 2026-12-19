@@ -34,33 +34,26 @@ const deleteFlowDefinition = createSafeRootHandler(
 
     const deleted = yield* Result.await(
       safeDb(async (tx) => {
-        const definition = await tx.query.flowDefinitions.findFirst({
-          where: {
-            id: { eq: params.flowId },
-            organizationId: { eq: organizationId },
-          },
-          columns: { id: true, name: true, trigger: true, enabled: true },
-        });
-        if (!definition) {
-          return null;
-        }
-
         // Runs outlive their definition: `flow_runs.definition_id` is
         // ON DELETE SET NULL and each run keeps a self-contained snapshot, so
         // deleting the definition never destroys run history.
-        await tx
+        const [definition] = await tx
           .delete(flowDefinitions)
           .where(
             and(
               eq(flowDefinitions.id, params.flowId),
               eq(flowDefinitions.organizationId, organizationId),
             ),
-          );
+          )
+          .returning({ id: flowDefinitions.id, name: flowDefinitions.name });
+        if (!definition) {
+          return null;
+        }
 
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.DELETE,
           resourceType: AUDIT_RESOURCE_TYPE.FLOW_DEFINITION,
-          resourceId: params.flowId,
+          resourceId: definition.id,
           changes: { deleted: { old: { name: definition.name }, new: null } },
         });
 
