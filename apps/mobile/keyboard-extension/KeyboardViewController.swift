@@ -604,6 +604,16 @@ final class KeyboardViewController: UIInputViewController {
     keys.followCursor()
   }
 
+  override func selectionWillChange(_ textInput: UITextInput?) {
+    super.selectionWillChange(textInput)
+    keys.invalidateAccentTarget()
+  }
+
+  override func textWillChange(_ textInput: UITextInput?) {
+    super.textWillChange(textInput)
+    keys.invalidateAccentTarget()
+  }
+
   override func textDidChange(_ textInput: UITextInput?) {
     super.textDidChange(textInput)
     keys.returnKeyType = textDocumentProxy.returnKeyType ?? .default
@@ -773,6 +783,9 @@ final class KeyboardViewController: UIInputViewController {
     }
     keys.adjustCursor = { [weak self] offset in
       self?.textDocumentProxy.adjustTextPosition(byCharacterOffset: offset)
+    }
+    keys.hasSelection = { [weak self] in
+      !(self?.textDocumentProxy.selectedText ?? "").isEmpty
     }
     keys.textBeforeCursor = { [weak self] in
       self?.textDocumentProxy.documentContextBeforeInput ?? ""
