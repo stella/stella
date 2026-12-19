@@ -630,7 +630,11 @@ test(
           const root =
             parseXmlDocument(xml).documentElement ??
             panic("Missing fiscal root");
-          const { entry, usage } = readFindokOccurrences(root, xml, sha256Hex);
+          const { entry, usage } = readFindokOccurrences(
+            () => root,
+            xml,
+            sha256Hex,
+          );
           const limit =
             new TextEncoder().encode(xml).byteLength * FINDOK_MEMBER_FACTOR;
           expect(usage.limit).toBe(limit);
@@ -677,4 +681,39 @@ it("interns long field prefixes once for attribute inventory", () => {
   }
   expect(reordered.names).toContain(stable);
   expect(reordered.names).toContain(`#${sha256Hex(`Grundk/${other}`)}/@a255`);
+});
+
+it("refuses dense group projections before DOM allocation and inventory", () => {
+  const xml = `<Segmente>${"<Segk/>".repeat(100)}</Segmente>`;
+  let reads = 0;
+  const { entry } = readFindokOccurrences(
+    () => {
+      reads++;
+      return parseXmlDocument(xml).documentElement;
+    },
+    xml,
+    sha256Hex,
+  );
+  expect(reads).toBe(0);
+  expect(entry).toEqual({ type: "invalid", reason: "over-budget" });
+  expect(listFindokDocumentFields(xml)).toEqual(entry);
+  expect(parseFindokHeadnoteXml(xml).fiscalFields).toEqual(entry);
+  expect(parseFindokFiscalEntry(xml, "decision").fiscalFields).toEqual(entry);
+});
+
+it("limits group reservations incrementally when the initial shape fits", () => {
+  const xml = `<Segmente>${"<Segk> </Segk>".repeat(100)}</Segmente>`;
+  let reads = 0;
+  const { entry, usage } = readFindokOccurrences(
+    () => {
+      reads++;
+      return parseXmlDocument(xml).documentElement;
+    },
+    xml,
+    sha256Hex,
+  );
+  expect(reads).toBe(1);
+  expect(usage.spent).toBeLessThanOrEqual(usage.limit);
+  expect(entry).toEqual({ type: "invalid", reason: "over-budget" });
+  expect(listFindokDocumentFields(xml)).toEqual(entry);
 });

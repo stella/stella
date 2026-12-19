@@ -359,3 +359,16 @@ test("Findok retention contains deeply nested HTML serialization failures", asyn
     });
   }
 });
+
+test("Findok retention respects the same group reservation as inventory", async () => {
+  const xml = `<Segmente><Segk><txt>&lt;p&gt;Text&lt;/p&gt;</txt></Segk>${"<Segk> </Segk>".repeat(100)}</Segmente>`;
+  expect(listFindokDocumentFields(xml)).toEqual({
+    type: "invalid",
+    reason: "over-budget",
+  });
+  expect(
+    await project(
+      encodeSourceRawEnvelope({ listing: "{}", "document-xml": xml }),
+    ),
+  ).toMatchObject({ type: "unreadable" });
+});

@@ -1,3 +1,5 @@
+import { Result } from "better-result";
+
 export const FINDOK_MEMBER_FAILURE_PART = {
   decision: "document-xml-read-failure",
   headnote: "headnote-xml-read-failure",
@@ -100,14 +102,78 @@ type PendingElement = {
 // before retaining it. Grouping and subtree expansion charge visits directly.
 export const FINDOK_MEMBER_FACTOR = 40;
 const FIELD_PASSES = 64;
+// The root is indexed and inventoried but never selected as a field.
+const ROOT_PASSES = 4;
+const ELEMENT_WORK = 192;
+const INVENTORY_ENVELOPE_BYTES = 64;
 const SHORT_PREFIX_BYTES = 48;
 const OVER_BUDGET = { type: "invalid", reason: "over-budget" } as const;
+
+// A lower-cost admission pass precedes the DOM allocation. Skip markup
+// examples in comments, processing instructions and CDATA. This counts
+// structure only. The XML parser remains the sole source of field values.
+const admitsStructure = (xml: string, limit: number) => {
+  let remaining = limit;
+  let cursor = 0;
+  while (cursor < xml.length) {
+    const start = xml.indexOf("<", cursor);
+    if (start === -1) {
+      break;
+    }
+    cursor = start + 1;
+    const delimiter = sectionEnd(xml, start);
+    if (delimiter) {
+      const end = xml.indexOf(delimiter, cursor + 1);
+      if (end === -1) {
+        break;
+      }
+      cursor = end + delimiter.length;
+      continue;
+    }
+    if (xml[cursor] === "/") {
+      continue;
+    }
+    // Count each element and the extra indexing work for group candidates.
+    remaining -= ELEMENT_WORK;
+    if (xml.startsWith(HEADER, cursor) || xml.startsWith(BODY, cursor)) {
+      remaining -= ELEMENT_WORK;
+    }
+    if (remaining < 0) {
+      return false;
+    }
+  }
+  return true;
+};
+
+const sectionEnd = (xml: string, start: number) => {
+  if (xml.startsWith("<!--", start)) {
+    return "-->";
+  }
+  if (xml.startsWith("<![CDATA[", start)) {
+    return "]]>";
+  }
+  if (xml.startsWith("<?", start)) {
+    return "?>";
+  }
+  return undefined;
+};
+
+const GROUP_BYTES = 640;
+const OCCURRENCE_BYTES = 144;
+const ATTRIBUTE_BYTES = 24;
+const TEXT_RUN_BYTES = 40;
+const FIELD_BYTES = 96;
+// A UTF-8 byte in a stored value expands to at most three percent-encoded
+// characters. Field projections also keep identifiers and searchable text.
+const ENCODED_BYTES = 3;
+const PROJECTED_TEXT_BYTES = 6;
+const RETENTION_BYTES = 8;
 
 const memberBudget = (xml: string, hash: (text: string) => string) => {
   const encoder = new TextEncoder();
   const limit = encoder.encode(xml).byteLength * FINDOK_MEMBER_FACTOR;
   let spent = 0;
-  let occurrenceBytes = 0;
+  let reserved = 0;
   const charge = (units: number) => {
     if (units > limit - spent) {
       return false;
@@ -115,24 +181,44 @@ const memberBudget = (xml: string, hash: (text: string) => string) => {
     spent += units;
     return true;
   };
-  // Each serialized array item includes its separator. Delimiters and
-  // property names are charged once at the start of the member.
-  const emit = (value: unknown) =>
-    charge(encoder.encode(JSON.stringify(value)).byteLength + 1);
-  const occurrence = (value: FindokOccurrence) => {
-    const bytes = encoder.encode(JSON.stringify(value)).byteLength;
-    if (!charge(bytes + 1)) {
+  const reserve = (units: number) => {
+    if (!charge(units)) {
       return false;
     }
-    occurrenceBytes += bytes;
+    reserved += units;
+    return true;
+  };
+  const bytes = (value: string) => encoder.encode(value).byteLength;
+  // XML names cannot contain quotes, controls, or backslashes.
+  const key = (value: string) => charge(bytes(value) + 3);
+  const occurrence = (node: XmlElement) => {
+    if (
+      !reserve(OCCURRENCE_BYTES + bytes(node.tagName) + bytes(node.localName))
+    ) {
+      return false;
+    }
+    for (const attribute of node.attributes) {
+      if (
+        !reserve(
+          ATTRIBUTE_BYTES +
+            bytes(attribute.name) +
+            ENCODED_BYTES * bytes(attribute.value),
+        )
+      ) {
+        return false;
+      }
+    }
     return true;
   };
   return {
     charge,
-    emit,
+    reserve,
     occurrence,
+    key,
+    bytes,
     hash,
-    usage: () => ({ spent, limit, occurrenceBytes }),
+    limit,
+    usage: () => ({ spent, limit, reserved }),
   };
 };
 
@@ -141,9 +227,7 @@ type Budget = ReturnType<typeof memberBudget>;
 // A run's offset counts element children. Comments and instructions neither
 // contribute characters nor split a run. Keep whitespace even on blank nodes.
 const walkMember = (root: XmlElement, budget: Budget) => {
-  if (
-    !budget.emit({ occurrences: [], namespaces: [], names: [], prefixes: [] })
-  ) {
+  if (!budget.charge(INVENTORY_ENVELOPE_BYTES)) {
     return OVER_BUDGET;
   }
   const occurrences: FindokOccurrence[] = [];
@@ -156,7 +240,7 @@ const walkMember = (root: XmlElement, budget: Budget) => {
     if (index !== undefined) {
       return index;
     }
-    if (!budget.emit(uri)) {
+    if (!budget.reserve(ENCODED_BYTES * budget.bytes(uri) + 3)) {
       return undefined;
     }
     const next = namespaces.size;
@@ -172,9 +256,14 @@ const walkMember = (root: XmlElement, budget: Budget) => {
     // text runs each traverse at most one copy of this sibling sequence.
     if (
       !budget.charge(
-        FIELD_PASSES + 5 * childNodes.length + 3 * attributes.length,
+        (parent === null ? ROOT_PASSES : FIELD_PASSES) +
+          5 * childNodes.length +
+          3 * attributes.length,
       )
     ) {
+      return OVER_BUDGET;
+    }
+    if (!budget.occurrence(node)) {
       return OVER_BUDGET;
     }
     const elements = node.children;
@@ -200,6 +289,11 @@ const walkMember = (root: XmlElement, budget: Budget) => {
       } else if (child.nodeType === TEXT || child.nodeType === CDATA) {
         const beforeChild = children.length;
         const value = child.nodeValue ?? "";
+        if (
+          !budget.reserve(TEXT_RUN_BYTES + ENCODED_BYTES * budget.bytes(value))
+        ) {
+          return OVER_BUDGET;
+        }
         const previous = runs.at(-1);
         if (previous?.beforeChild === beforeChild) {
           previous.value += value;
@@ -220,9 +314,6 @@ const walkMember = (root: XmlElement, budget: Budget) => {
         runs,
       },
     };
-    if (!budget.occurrence(occurrence)) {
-      return OVER_BUDGET;
-    }
     occurrences.push(occurrence);
     for (const child of children.toReversed()) {
       pending.push(child);
@@ -291,6 +382,11 @@ const subtreeText = (
       }
       parent.children++;
     }
+    for (const run of field.text.runs) {
+      if (!budget.reserve(PROJECTED_TEXT_BYTES * budget.bytes(run.value))) {
+        return undefined;
+      }
+    }
     stack.push({ index, runs: field.text.runs, next: 0, children: 0 });
   }
   for (const completed of stack.toReversed()) {
@@ -312,13 +408,43 @@ type Context =
   | { type: "root" | "segment" }
   | { type: "group"; group: Group; repeated: string | null };
 
+const projectField = (
+  entries: FindokOccurrence[],
+  index: number,
+  budget: Budget,
+) => {
+  const name = entries[index].name;
+  const reference =
+    name === FINDOK_FISCAL_FIELDS.references ||
+    name === FINDOK_FISCAL_FIELDS.statutes ||
+    name === FINDOK_SEGMENT_FIELDS.ngesamt;
+  // References include the publisher slot and its resolution outcome.
+  if (!budget.reserve(reference ? 2 * FIELD_BYTES : FIELD_BYTES)) {
+    return undefined;
+  }
+  const value = subtreeText(entries, index, budget);
+  if (value === undefined) {
+    return undefined;
+  }
+  // Reserve the independent HTML walk and paragraph slots before the
+  // retention reader can materialize this body.
+  if (
+    name === FINDOK_SEGMENT_TEXT.text &&
+    !budget.charge(FIELD_BYTES + RETENTION_BYTES * budget.bytes(value))
+  ) {
+    return undefined;
+  }
+  return { localName: name, value };
+};
+
 // Only unqualified Segmente/(Segment/)?(Grundk|Segk)/(field_sub/)*field
 // is official. An extension subtree cannot re-enter this grammar.
 const groupFindokOccurrences = (
   occurrences: FindokOccurrence[],
   budget: Budget,
 ) => {
-  if (!budget.charge(occurrences.length)) {
+  // Reserve the parent index pass and the ordered grouping pass.
+  if (!budget.charge(2 * occurrences.length)) {
     return OVER_BUDGET;
   }
   const prefixes = new Map<string, string>();
@@ -331,7 +457,7 @@ const groupFindokOccurrences = (
     }
     let id = prefixes.get(key);
     if (id === undefined) {
-      if (!budget.emit(key)) {
+      if (!budget.key(key)) {
         return undefined;
       }
       id = budget.hash(key);
@@ -349,7 +475,7 @@ const groupFindokOccurrences = (
     if (names.has(name)) {
       return true;
     }
-    if (!budget.emit(name)) {
+    if (!budget.key(name)) {
       return false;
     }
     names.add(name);
@@ -376,9 +502,6 @@ const groupFindokOccurrences = (
   };
   const parents = new Set(occurrences.map((field) => field.parent));
   for (const [index, occurrence] of occurrences.entries()) {
-    if (!budget.charge(1)) {
-      return OVER_BUDGET;
-    }
     const { parent, name, namespaceIndex } = occurrence;
     const owner = parent === null ? undefined : contexts[parent];
     let context: Context | undefined;
@@ -393,6 +516,9 @@ const groupFindokOccurrences = (
         (owner?.type === "root" || owner?.type === "segment") &&
         (name === HEADER || name === BODY)
       ) {
+        if (!budget.reserve(GROUP_BYTES)) {
+          return OVER_BUDGET;
+        }
         const fields: FindokField[] = [];
         const destination = name === HEADER ? groups : segments;
         destination.push(fields);
@@ -414,12 +540,11 @@ const groupFindokOccurrences = (
             context = { type: "group", group, repeated: base };
           }
         } else if (repeated === null || repeated === name) {
-          const value = subtreeText(occurrences, index, budget);
-          official = true;
-          if (value === undefined) {
+          const field = projectField(occurrences, index, budget);
+          if (!field) {
             return OVER_BUDGET;
           }
-          const field = { localName: name, value };
+          official = true;
           group.fields.push(field);
           group.ordered.push(field);
         }
@@ -444,11 +569,21 @@ const groupFindokOccurrences = (
 };
 
 export const readFindokOccurrences = (
-  root: XmlElement,
+  readRoot: () => XmlElement | null,
   xml: string,
   hash: (text: string) => string,
 ) => {
   const budget = memberBudget(xml, hash);
-  const entry = walkMember(root, budget);
+  if (!admitsStructure(xml, budget.limit)) {
+    return { entry: OVER_BUDGET, usage: budget.usage() };
+  }
+  const parsed = Result.try(readRoot);
+  if (parsed.isErr() || !parsed.value) {
+    return {
+      entry: { type: "invalid", reason: "invalid-syntax" } as const,
+      usage: budget.usage(),
+    };
+  }
+  const entry = walkMember(parsed.value, budget);
   return { entry, usage: budget.usage() };
 };

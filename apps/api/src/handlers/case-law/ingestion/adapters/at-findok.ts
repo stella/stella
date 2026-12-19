@@ -559,7 +559,10 @@ const createManifestLoader = (
         ? new Uint8Array()
         : await readStreamBounded(response.body, MAX_MANIFEST_BYTES);
     const decoded = await Result.tryPromise({
-      try: async () => await decompressGzipIfNeeded(responseBytes),
+      try: async () =>
+        new TextDecoder("utf-8", { fatal: true }).decode(
+          await decompressGzipIfNeeded(responseBytes),
+        ),
       catch: (cause) => cause,
     });
     if (decoded.isErr()) {
@@ -580,8 +583,7 @@ const createManifestLoader = (
         await settleCheckedPublisherPage(checked, context, signal),
       );
     }
-    const bytes = decoded.value;
-    const text = new TextDecoder().decode(bytes);
+    const text = decoded.value;
     const pageHeaders = new Headers(response.headers);
     // Compression describes the transport, not the decoded page contract.
     const mime = pageHeaders
@@ -781,8 +783,12 @@ const MEMBER_FAILURE = {
   type: "invalid",
   reason: "archive-read-failed",
 } as const;
+const DECODE_FAILURE = { type: "invalid", reason: "invalid-utf8" } as const;
 type FiscalMember =
-  string | (typeof MEMBER_FAILURE & { archiveHash: string }) | undefined;
+  | string
+  | (typeof MEMBER_FAILURE & { archiveHash: string })
+  | (typeof DECODE_FAILURE & { bytes: Uint8Array })
+  | undefined;
 type FindokStoredParts = AtFindokDecisionPayloads & {
   item: FindokManifestItem;
 };
@@ -799,7 +805,17 @@ const storedMember = (
       role === "decision" ? FINDOK_PART.DOCUMENT_XML : FINDOK_PART.HEADNOTE_XML;
     return { [key]: member };
   }
-  return { [FINDOK_MEMBER_FAILURE_PART[role]]: JSON.stringify(member) };
+  // Invalid UTF-8 is still publisher evidence. Only raw storage carries
+  // the bytes, metadata contains the failure discriminator.
+  const failure =
+    member.reason === DECODE_FAILURE.reason
+      ? {
+          ...DECODE_FAILURE,
+          encoding: "base64",
+          bytes: Buffer.from(member.bytes).toString("base64"),
+        }
+      : member;
+  return { [FINDOK_MEMBER_FAILURE_PART[role]]: JSON.stringify(failure) };
 };
 
 const storedRaw = ({
@@ -842,8 +858,12 @@ const DETAIL_STATUS = {
   NO_PUBLISHER_ID: "publisher-id-unavailable",
 } as const;
 
-const memberAbsence = (member: FiscalMember) =>
-  typeof member === "object" ? member : ({ type: "missing" } as const);
+const memberAbsence = (member: FiscalMember) => {
+  if (typeof member !== "object") {
+    return { type: "missing" } as const;
+  }
+  return member.reason === DECODE_FAILURE.reason ? DECODE_FAILURE : member;
+};
 
 const fiscalMetadata = (
   decision: ReturnType<typeof parseFindokFiscalEntry> | undefined,
@@ -925,9 +945,13 @@ const buildListingOnly = (
     entries !== undefined && entries.documentXml !== undefined
       ? TEXT_ABSENCE_REASON.PARSE_FAILED
       : TEXT_ABSENCE_REASON.NOT_PUBLISHED;
+  // A member whose bytes could not be decoded is still recoverable raw,
+  // even when there is no second member to project.
   const partial =
     reason === DETAIL_STATUS.INVALID_XML &&
-    (fiscal.fiscalFields.decision.type === "present" ||
+    (typeof entries?.documentXml === "object" ||
+      typeof entries?.headnoteXml === "object" ||
+      fiscal.fiscalFields.decision.type === "present" ||
       fiscal.fiscalFields.headnote.type === "present" ||
       fiscal.fiscalFields.decision.type === "empty" ||
       fiscal.fiscalFields.headnote.type === "empty");
@@ -1015,11 +1039,21 @@ const readFiscalArchive = async (compressed: Uint8Array, stammNr: number) =>
       });
       const member = async (path: string): Promise<FiscalMember> => {
         const result = await Result.tryPromise(() =>
-          archive.readEntryString(path),
+          archive.readEntryUint8(path),
         );
-        return result.isErr()
-          ? { ...MEMBER_FAILURE, archiveHash: hashContent(compressed) }
-          : (result.value ?? undefined);
+        if (result.isErr()) {
+          return { ...MEMBER_FAILURE, archiveHash: hashContent(compressed) };
+        }
+        const bytes = result.value;
+        if (bytes === null) {
+          return undefined;
+        }
+        const decoded = Result.try(() =>
+          new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+            bytes,
+          ),
+        );
+        return decoded.isErr() ? { ...DECODE_FAILURE, bytes } : decoded.value;
       };
       return {
         documentXml: await member(`Gesamt/${stammNr}.Entscheidungstext.xml`),

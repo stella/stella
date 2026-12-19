@@ -533,8 +533,8 @@ describe("Austrian Findok adapter", () => {
     headnote,
     unreadable,
   }: {
-    xml: string | undefined;
-    headnote: string | undefined;
+    xml: string | Uint8Array | undefined;
+    headnote: string | Uint8Array | undefined;
     unreadable?: "decision" | "headnote";
   }) => {
     const zip = new ZipArchive();
@@ -570,6 +570,76 @@ describe("Austrian Findok adapter", () => {
     const decision = page.decisions.at(0) ?? panic("Missing fiscal decision");
     return { decision, adapter };
   };
+
+  it("retains an undecodable member when there is no sibling", async () => {
+    const bytes = Uint8Array.of(0xff, 0xfe);
+    const { decision } = await fetchArchive({
+      xml: bytes,
+      headnote: undefined,
+    });
+    expect(decision.metadata).toMatchObject({
+      fiscalFields: {
+        decision: { type: "invalid", reason: "invalid-utf8" },
+        headnote: { type: "missing" },
+      },
+    });
+    const parts =
+      decodeSourceRawEnvelope(decision.sourceRaw ?? "") ??
+      panic("Missing raw envelope");
+    const detail =
+      parts[FINDOK_MEMBER_FAILURE_PART.decision] ??
+      panic("Missing decode outcome");
+    expect(JSON.parse(detail)).toMatchObject({
+      encoding: "base64",
+      bytes: Buffer.from(bytes).toString("base64"),
+    });
+  });
+
+  it.each(["decision", "headnote"] as const)(
+    "preserves malformed UTF-8 bytes from the %s member",
+    async (origin) => {
+      const invalid = Uint8Array.of(60, 120, 62, 195, 40, 60, 47, 120, 62);
+      const { decision, adapter } = await fetchArchive({
+        xml:
+          origin === "decision"
+            ? invalid
+            : "<Segmente><Segk><txt>&lt;p&gt;Decision&lt;/p&gt;</txt></Segk></Segmente>",
+        headnote:
+          origin === "headnote"
+            ? invalid
+            : "<Segmente><Segk><txtascii>Sentence</txtascii></Segk></Segmente>",
+      });
+      const parts =
+        decodeSourceRawEnvelope(decision.sourceRaw ?? "") ??
+        panic("Missing raw envelope");
+      const failure =
+        parts[FINDOK_MEMBER_FAILURE_PART[origin]] ??
+        panic("Missing byte evidence");
+      expect(JSON.parse(failure)).toEqual({
+        type: "invalid",
+        reason: "invalid-utf8",
+        encoding: "base64",
+        bytes: Buffer.from(invalid).toString("base64"),
+      });
+      expect(decision.sourceRaw).not.toContain("\uFFFD");
+      expect(decision.metadata).toMatchObject({
+        fiscalFields: { [origin]: { type: "invalid", reason: "invalid-utf8" } },
+      });
+      if (origin === "decision") {
+        expect(decision.textFields.legalSentence).toMatchObject({
+          type: "present",
+          text: "Sentence",
+        });
+      } else {
+        expect(decision.fulltext).toBe("Decision");
+      }
+      const rebuilt = await reconciliationOf(adapter).buildDecision({
+        collection: "bfg",
+        item: MANIFEST_ITEM,
+      });
+      expect(rebuilt).toEqual({ type: "built", decision });
+    },
+  );
 
   it.each(["decision", "headnote"] as const)(
     "isolates an unreadable %s ZIP member",

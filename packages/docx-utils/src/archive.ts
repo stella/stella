@@ -112,8 +112,8 @@ export const loadDocx = async (
 
 /**
  * Independent members can defer inflation and checksum validation until read.
- * Directory integrity and compression checks always run at open. Apply tighter
- * caller limits to individual reads so one oversized entry stays isolated.
+ * Validate directory integrity before any read. Independent payload sizes
+ * and ratios are checked at the only boundary allowed to inflate them.
  */
 type EntryValidation = "on-open" | "on-read";
 const loadDocxResult = async (
@@ -176,14 +176,17 @@ const loadDocxResult = async (
           maxEntries,
           maxEntryBytes:
             entryValidation === "on-read"
-              ? DOCX_MAX_ENTRY_BYTES
+              ? Number.MAX_SAFE_INTEGER
               : maxEntryBytes,
           maxTotalBytes:
             entryValidation === "on-read"
-              ? DOCX_MAX_TOTAL_BYTES
+              ? Number.MAX_SAFE_INTEGER
               : maxTotalBytes,
           maxCompressionRatio: MAX_MARKUP_COMPRESSION_RATIO,
-          compressionRatioGraceBytes: COMPRESSION_RATIO_GRACE_BYTES,
+          compressionRatioGraceBytes:
+            entryValidation === "on-read"
+              ? Number.MAX_SAFE_INTEGER
+              : COMPRESSION_RATIO_GRACE_BYTES,
         },
         isCompressionRatioExempt: (path) => !isMarkup(path),
       });
@@ -198,6 +201,30 @@ const loadDocxResult = async (
     catch: toArchiveError,
   });
   return loaded;
+};
+
+// The public entry API omits compressed lengths. A single-entry clone
+// passes the original compressed span through unchanged, without inflating
+// it. Revalidate its directory under the ratio policy before entry.bytes().
+const validateMemberRatio = async (archive: ZipArchive, path: string) => {
+  const isolated = archive.clone();
+  for (const other of isolated.paths()) {
+    if (other !== path) {
+      isolated.delete(other);
+    }
+  }
+  const checked = ZipArchive.readDirectory(await isolated.generate(), {
+    limits: {
+      maxEntries: 1,
+      maxEntryBytes: DOCX_MAX_ENTRY_BYTES,
+      maxTotalBytes: DOCX_MAX_TOTAL_BYTES,
+      maxCompressionRatio: MAX_MARKUP_COMPRESSION_RATIO,
+      compressionRatioGraceBytes: COMPRESSION_RATIO_GRACE_BYTES,
+    },
+  });
+  if (checked.isErr()) {
+    return await Promise.reject(checked.error);
+  }
 };
 
 const openIndependentArchive = async (
@@ -228,6 +255,12 @@ export async function loadDocxArchive(
   const maxTotalBytes = options.maxTotalBytes ?? DOCX_MAX_TOTAL_BYTES;
   const maxEntryBytes = options.maxEntryBytes ?? DOCX_MAX_ENTRY_BYTES;
   const independent = options.entryValidation === "on-read";
+  const entryLimit = independent
+    ? Math.min(maxEntryBytes, DOCX_MAX_ENTRY_BYTES)
+    : maxEntryBytes;
+  const totalLimit = independent
+    ? Math.min(maxTotalBytes, DOCX_MAX_TOTAL_BYTES)
+    : maxTotalBytes;
   const zip = independent
     ? await openIndependentArchive(buffer, options)
     : await loadDocx(buffer, options);
@@ -239,15 +272,12 @@ export async function loadDocxArchive(
       return null;
     }
     const reservedBytes = independent ? Math.max(1, entry.size) : entry.size;
-    if (
-      entry.size > maxEntryBytes ||
-      totalRead + reservedBytes > maxTotalBytes
-    ) {
+    if (entry.size > entryLimit || totalRead + reservedBytes > totalLimit) {
       return await Promise.reject(
         new DocxArchiveError({
           message: "DOCX entry exceeds its decompression budget",
           reason:
-            entry.size > maxEntryBytes ? "entry-too-large" : "total-too-large",
+            entry.size > entryLimit ? "entry-too-large" : "total-too-large",
         }),
       );
     }
@@ -255,7 +285,12 @@ export async function loadDocxArchive(
     // reservation before detecting a failed checksum, even for empty members.
     totalRead += reservedBytes;
     const bytes = await Result.tryPromise({
-      try: async () => await entry.bytes(),
+      try: async () => {
+        if (independent && entry.size > COMPRESSION_RATIO_GRACE_BYTES) {
+          await validateMemberRatio(zip, path);
+        }
+        return await entry.bytes();
+      },
       catch: toArchiveError,
     });
     if (Result.isError(bytes)) {

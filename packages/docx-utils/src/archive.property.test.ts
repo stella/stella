@@ -434,3 +434,16 @@ test("on-read accounting charges even an empty member with a failed checksum", a
     reason: "total-too-large",
   });
 });
+
+test("independent archive ratio checks isolate the compressed member before inflation", async () => {
+  const zip = new ZipArchive();
+  zip.set("large.xml", "X".repeat(4 * 1024 * 1024 + 1));
+  zip.set("small.xml", "<ok/>");
+  const bytes = await zip.generate({ compression: "deflate" });
+  await expectArchiveError(loadDocxArchive(bytes));
+  const reader = await loadDocxArchive(bytes, { entryValidation: "on-read" });
+  expect(await rejectionOf(reader.readEntryUint8("large.xml"))).toMatchObject({
+    reason: "compression-ratio-exceeded",
+  });
+  expect(await reader.readEntryString("small.xml")).toBe("<ok/>");
+});
