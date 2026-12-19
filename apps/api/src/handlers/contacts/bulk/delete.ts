@@ -40,7 +40,7 @@ const config = {
   effect: "write",
   contract: "patch",
   description:
-    "Permanently delete up to 500 contacts from the organization address book in one transaction. Contacts used as matter clients are skipped.",
+    "Permanently delete up to 500 contacts from the organization address book in one transaction. Contacts that are clients of matters or invoices are skipped.",
   permissions: { contact: ["delete"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   access: "write",

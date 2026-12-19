@@ -656,7 +656,7 @@
       "value": "Valore del campo"
     },
     "datePrecision": "Precisione della data",
-    "deleteBlockedByMattersCount": "Questo contatto è ancora assegnato come cliente in alcune pratiche. Riassegna o elimina quelle pratiche prima di eliminare il contatto.",
+    "deleteBlockedByMattersCount": "I contatti che sono clienti in pratiche o fatture non possono essere eliminati. Prima riassegna o elimina quelle pratiche ed elimina quelle fatture. Una fattura già inviata al cliente resta conservata, e con essa il suo cliente.",
     "deleteBlockedCount": "Contatti non rimossi: {count}",
     "deleteContact": "Elimina contatto",
     "deleteContactBlockedByMatters": "Questo contatto è ancora assegnato come cliente in alcune pratiche. Riassegna o elimina quelle pratiche prima di eliminare il contatto.",

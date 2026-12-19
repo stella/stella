@@ -656,7 +656,7 @@
       "value": "Välja väärtus"
     },
     "datePrecision": "Kuupäeva täpsus",
-    "deleteBlockedByMattersCount": "See kontakt on endiselt toimikutes kliendiks määratud. Määrake need toimikud ümber või kustutage need enne kontakti kustutamist.",
+    "deleteBlockedByMattersCount": "Kontakte, kes on toimikutes või arvetel kliendiks määratud, ei saa kustutada. Määrake esmalt need toimikud ümber või kustutage need ning kustutage need arved. Kliendile juba saadetud arve jääb alles ja koos sellega ka selle klient.",
     "deleteBlockedCount": "Eemaldamata kontaktid: {count}",
     "deleteContact": "Kustuta kontakt",
     "deleteContactBlockedByMatters": "See kontakt on endiselt toimikutes kliendiks määratud. Määrake need toimikud ümber või kustutage need enne kontakti kustutamist.",

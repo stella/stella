@@ -656,7 +656,7 @@
       "value": "Feldwert"
     },
     "datePrecision": "Datumsgenauigkeit",
-    "deleteBlockedByMattersCount": "Dieser Kontakt ist noch als Klient in Akten zugeordnet. Weisen Sie diese Akten neu zu oder löschen Sie sie, bevor Sie den Kontakt löschen.",
+    "deleteBlockedByMattersCount": "Kontakte, die in Akten oder auf Rechnungen als Klient eingetragen sind, können nicht gelöscht werden. Weisen Sie diese Akten zuerst neu zu oder löschen Sie sie, und löschen Sie diese Rechnungen. Eine bereits an den Klienten gesendete Rechnung bleibt erhalten und mit ihr der Klient.",
     "deleteBlockedCount": "Nicht entfernte Kontakte: {count}",
     "deleteContact": "Kontakt löschen",
     "deleteContactBlockedByMatters": "Dieser Kontakt ist noch als Klient in Akten zugeordnet. Weisen Sie diese Akten neu zu oder löschen Sie sie, bevor Sie den Kontakt löschen.",

@@ -656,7 +656,7 @@
       "value": "Wartość pola"
     },
     "datePrecision": "Dokładność daty",
-    "deleteBlockedByMattersCount": "Ten kontakt nadal jest przypisany jako klient w sprawach. Przypisz te sprawy ponownie albo usuń je przed usunięciem kontaktu.",
+    "deleteBlockedByMattersCount": "Kontaktów, które są klientami w sprawach lub na fakturach, nie można usunąć. Najpierw przypisz te sprawy ponownie albo je usuń, a te faktury usuń. Faktura już wysłana do klienta pozostaje w ewidencji, a wraz z nią jej klient.",
     "deleteBlockedCount": "Nieusunięte kontakty: {count}",
     "deleteContact": "Usuń kontakt",
     "deleteContactBlockedByMatters": "Ten kontakt nadal jest przypisany jako klient w sprawach. Przypisz te sprawy ponownie albo usuń je przed usunięciem kontaktu.",

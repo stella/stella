@@ -656,7 +656,7 @@
       "value": "Hodnota pole"
     },
     "datePrecision": "Přesnost data",
-    "deleteBlockedByMattersCount": "Tento kontakt je stále přiřazen jako klient u spisů. Než kontakt smažete, přeřaďte nebo smažte tyto spisy.",
+    "deleteBlockedByMattersCount": "Kontakty, které jsou klienty u spisů nebo na fakturách, nelze smazat. Nejprve tyto spisy přeřaďte nebo smažte a tyto faktury smažte. Faktura již odeslaná klientovi zůstává v evidenci, a s ní i její klient.",
     "deleteBlockedCount": "Neodebrané kontakty: {count}",
     "deleteContact": "Smazat kontakt",
     "deleteContactBlockedByMatters": "Tento kontakt je stále přiřazen jako klient u spisů. Než kontakt smažete, přeřaďte nebo smažte tyto spisy.",

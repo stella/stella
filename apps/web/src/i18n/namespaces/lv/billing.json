@@ -656,7 +656,7 @@
       "value": "Lauka vērtība"
     },
     "datePrecision": "Datuma precizitāte",
-    "deleteBlockedByMattersCount": "Šī kontaktpersona joprojām ir norādīta kā klients lietās. Pirms kontaktpersonas dzēšanas pārpiešķiriet vai dzēsiet šīs lietas.",
+    "deleteBlockedByMattersCount": "Kontaktpersonas, kuras lietās vai rēķinos ir norādītas kā klienti, nevar dzēst. Vispirms pārpiešķiriet vai dzēsiet šīs lietas un dzēsiet šos rēķinus. Klientam jau nosūtīts rēķins tiek saglabāts, un līdz ar to arī tā klients.",
     "deleteBlockedCount": "Nenoņemtās kontaktpersonas: {count}",
     "deleteContact": "Dzēst kontaktpersonu",
     "deleteContactBlockedByMatters": "Šī kontaktpersona joprojām ir norādīta kā klients lietās. Pirms kontaktpersonas dzēšanas pārpiešķiriet vai dzēsiet šīs lietas.",
