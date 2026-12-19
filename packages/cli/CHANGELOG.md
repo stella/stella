@@ -1,5 +1,15 @@
 # @stll/cli
 
+## 9.11.1
+
+### Patch Changes
+
+- [#11660](https://github.com/stella/stella/pull/11660) [`c6a969d`](https://github.com/stella/stella/commit/c6a969d4563c1cf802c1d77a6a20293206e0fb4b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Include the PDF text offset version in the document annotation contract.
+
+- [#11678](https://github.com/stella/stella/pull/11678) [`966f04d`](https://github.com/stella/stella/commit/966f04d898289983f764d636ef449c6342c4ec86) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The bulk contact deletion tool now says that it skips the clients of invoices as well as those of matters.
+
+- [#11639](https://github.com/stella/stella/pull/11639) [`a4db9aa`](https://github.com/stella/stella/commit/a4db9aa82000546e69d61f94e29d711f25150e13) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The capability catalog marks `flows.create` as supporting replay with an idempotency key. Retrying the same request with the same key returns the original workflow ID.
+
 ## 9.11.0
 
 ### Minor Changes
