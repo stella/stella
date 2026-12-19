@@ -377,6 +377,21 @@ test("the contents after the signatures are publisher notes, not the ruling", ()
   ]);
 });
 
+test("duplicate contents entries at different depths leave the single matching row a paragraph", () => {
+  const blocks = blocksOf(
+    courtPage({
+      body: [row("II.", "General provisions")],
+      contents: [
+        entry(1, "II. General provisions"),
+        entry(2, "II. General provisions"),
+      ],
+    }),
+  );
+  expect(
+    blocks.find((block) => block.plainText === "II. General provisions")?.type,
+  ).toBe("paragraph");
+});
+
 const realPage = async (file: string): Promise<string> =>
   new TextDecoder().decode(
     Bun.gunzipSync(await Bun.file(new URL(file, PARSER_FIXTURES_DIR)).bytes()),

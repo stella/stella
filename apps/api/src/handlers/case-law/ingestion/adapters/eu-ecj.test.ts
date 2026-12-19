@@ -1654,11 +1654,15 @@ describe("euEcjAdapter.reconciliation.buildDecision", () => {
     "confirmed alternate",
     "notice identity mismatch",
     "listing identity disagreement",
+    "multiple html alternates",
     "ruling mismatch",
     "numbered grounds mismatch",
+    "numbered point moved to heading",
+    "word boundary mismatch",
     "unavailable alternate",
     "rate-limited alternate",
     "heading mismatch",
+    "substantive heading matching nav label",
   ])(
     "retains the complete Court HTML only for a verified manifestation (%s)",
     async (scenario) => {
@@ -1677,11 +1681,25 @@ describe("euEcjAdapter.reconciliation.buildDecision", () => {
             ? { ...enBinding.date, value: "2024-01-19" }
             : enBinding.date,
       };
-      const points = ["First point of law.", "Second point.", "Third point."];
+      const secondFullBinding = {
+        ...withManifestation(firstFixtureBinding, {
+          cellarLanguage: "ENG",
+          manifestationId: `${FR_MANIFESTATION_ID.slice(0, -1)}9`,
+        }),
+        manifestationType: { type: "literal", value: "html" },
+      };
+      const points = [
+        "First point of law.",
+        scenario === "word boundary mismatch"
+          ? "The contract is now here."
+          : "Second point.",
+        "Third point.",
+      ];
       const simplified = `<html><head><meta content="html-simplified; charset=utf-8" http-equiv="content-type"></head><body>
       <div class="listNotice"><div class="texte">
       <p><a href="#MO">Grounds</a><br/><a href="#DI">Operative part</a><br/></p>
       <a name="MO"></a><h2>Grounds</h2>
+      ${scenario === "substantive heading matching nav label" ? "<h3>Grounds</h3>" : ""}
       <h3>The questions referred</h3>
       ${points.map((text, index) => `<p>${index + 1}. ${text}</p>`).join("")}
       <a name="DI"></a><h2>Operative part</h2><p>1. Dismisses the action.</p>
@@ -1690,10 +1708,19 @@ describe("euEcjAdapter.reconciliation.buildDecision", () => {
         scenario === "ruling mismatch"
           ? "Allows the action."
           : "Dismisses the action.";
-      const fullPoints =
-        scenario === "numbered grounds mismatch"
-          ? ["First point of law.", "Abridged.", "Third point."]
-          : points;
+      let fullPoints = points;
+      if (
+        scenario === "numbered grounds mismatch" ||
+        scenario === "numbered point moved to heading"
+      ) {
+        fullPoints = ["First point of law.", "Abridged.", "Third point."];
+      } else if (scenario === "word boundary mismatch") {
+        fullPoints = [
+          "First point of law.",
+          "The contract is nowhere.",
+          "Third point.",
+        ];
+      }
       const formattedPoints = fullPoints.map((text) =>
         text.replace("point of law", "<em>point </em>of law"),
       );
@@ -1702,8 +1729,9 @@ describe("euEcjAdapter.reconciliation.buildDecision", () => {
       <p class="C19Centre">18 January 2024 (<a href="#Footnote*" name="Footref*">*</a>)</p>
       <p class="C71Indicateur">(Privacy Shield&#160;‑ ja Safe Harbour&#160;‑järjestely)</p>
       <p class="C75Debutdesmotifs">Judgment</p>
-      <p class="C04Titre1">Grounds</p>
+      ${scenario === "substantive heading matching nav label" ? "" : '<p class="C04Titre1">Grounds</p>'}
       ${scenario === "heading mismatch" ? "" : `<p class="C05Titre2">The questions referred</p>`}
+      ${scenario === "numbered point moved to heading" ? '<p class="C05Titre2">Second point.</p>' : ""}
       ${formattedPoints.map((text, index) => `<p class="C01PointnumeroteAltN"><a name="point${index + 1}">${index + 1}</a> ${text}</p>`).join("")}
       <p class="C48DispositifIntroduction">On those grounds,</p>
       <p class="C08Dispositif">1. ${disposition}</p>
@@ -1716,11 +1744,14 @@ describe("euEcjAdapter.reconciliation.buildDecision", () => {
       <EXPRESSION><URI><IDENTIFIER>expression</IDENTIFIER></URI></EXPRESSION>
       <MANIFESTATION manifestation-type="xhtml"><URI><VALUE>${simplifiedBinding.manifestation.value}</VALUE></URI></MANIFESTATION>
       ${scenario === "notice identity mismatch" ? "" : `<MANIFESTATION manifestation-type="html"><URI><VALUE>${fullBinding.manifestation.value}</VALUE></URI></MANIFESTATION>`}
+      ${scenario === "multiple html alternates" ? `<MANIFESTATION manifestation-type="html"><URI><VALUE>${secondFullBinding.manifestation.value}</VALUE></URI></MANIFESTATION>` : ""}
       </NOTICE>`;
-      const bindings =
-        scenario === "full primary"
-          ? [fullBinding]
-          : [simplifiedBinding, fullBinding];
+      let bindings = [simplifiedBinding, fullBinding];
+      if (scenario === "full primary") {
+        bindings = [fullBinding];
+      } else if (scenario === "multiple html alternates") {
+        bindings = [simplifiedBinding, fullBinding, secondFullBinding];
+      }
       testFetchState.set(
         asFetchMock(
           mock((input: string | URL | Request, init?: RequestInit) => {
@@ -1802,9 +1833,28 @@ describe("euEcjAdapter.reconciliation.buildDecision", () => {
       expect(documentUrl).toContain(
         upgraded ? FR_MANIFESTATION_ID : EN_MANIFESTATION_ID,
       );
-      expect(decodeSourceRawEnvelope(sourceRaw ?? "")?.["document"]).toBe(
-        upgraded ? full : simplified,
-      );
+      const envelope = decodeSourceRawEnvelope(sourceRaw ?? "");
+      expect(envelope?.["document"]).toBe(upgraded ? full : simplified);
+      if (scenario === "confirmed alternate") {
+        expect(envelope?.["alternate-document"]).toBe(simplified);
+        expect(envelope?.["alternate-listing"]).toBe(
+          JSON.stringify(simplifiedBinding),
+        );
+      } else if (
+        scenario === "ruling mismatch" ||
+        scenario === "numbered grounds mismatch" ||
+        scenario === "numbered point moved to heading" ||
+        scenario === "word boundary mismatch" ||
+        scenario === "heading mismatch" ||
+        scenario === "substantive heading matching nav label"
+      ) {
+        expect(envelope?.["alternate-document"]).toBe(full);
+        expect(envelope?.["alternate-listing"]).toBe(
+          JSON.stringify(fullBinding),
+        );
+      } else {
+        expect(envelope?.["alternate-document"]).toBeUndefined();
+      }
       expect(
         documentAst.blocks.some(
           (block) => block.type === "paragraph" && block.role === "signature",
@@ -1869,10 +1919,14 @@ describe("euEcjAdapter.reconciliation.buildDecision", () => {
             : undefined,
         );
       const expectedRefusal: Partial<Record<string, string>> = {
+        "multiple html alternates": "multiple",
         "ruling mismatch": "incomplete",
         "numbered grounds mismatch": "incomplete",
+        "numbered point moved to heading": "incomplete",
+        "word boundary mismatch": "incomplete",
         "unavailable alternate": "not-served",
         "heading mismatch": "incomplete",
+        "substantive heading matching nav label": "incomplete",
       };
       const reason = expectedRefusal[scenario];
       expect(refused).toEqual(reason === undefined ? [] : [reason]);

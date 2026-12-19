@@ -116,7 +116,7 @@ const FIXTURE_ROOTS = [
 
 /** A census row read from one recorded file, which its label opens with. */
 const RECORDED_DOCUMENT_LABEL =
-  /^(?<file>[^\s[\]+]+) \(recorded document; census metadata\)$/u;
+  /^(?<file>[^\s[\]+]+) \(recorded (?:portal )?document; census metadata\)$/u;
 
 type NewFixtureOptions = { repositoryRoot: string; baseRevision: string };
 

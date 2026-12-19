@@ -1664,6 +1664,8 @@ const RAW_PART = {
   NOTICE_STATE: "notice-state",
   NOTICE_PENDING_CAUSE: "notice-pending-cause",
   DOCUMENT: "document",
+  ALTERNATE_LISTING: "alternate-listing",
+  ALTERNATE_DOCUMENT: "alternate-document",
   FORMEX: "formex",
   FORMEX_ORIGINAL_ZIP: "formex-original-zip",
   FORMEX_STATE: "formex-state",
@@ -1771,9 +1773,15 @@ type EcjDecisionFromPartsOptions = EcjDecisionIdentity & {
   loaded?: EcjLoadedDocument | undefined;
 };
 
+type ArchivedAlternateRendition = {
+  binding: SparqlResult;
+  html: string;
+};
+
 type EcjRawPartsOptions = {
   binding: SparqlResult;
   html: string;
+  alternate?: ArchivedAlternateRendition | undefined;
   notice: string | undefined;
   formex: string | undefined;
   formexOriginalZip?: string | undefined;
@@ -1792,12 +1800,19 @@ type EcjRawPartsOptions = {
 export const ecjRawParts = ({
   binding,
   html,
+  alternate,
   notice,
   formex,
   formexOriginalZip,
 }: EcjRawPartsOptions): SourceRawParts => ({
   [RAW_PART.LISTING]: JSON.stringify(binding),
   [RAW_PART.DOCUMENT]: html,
+  ...(alternate === undefined
+    ? {}
+    : {
+        [RAW_PART.ALTERNATE_LISTING]: JSON.stringify(alternate.binding),
+        [RAW_PART.ALTERNATE_DOCUMENT]: alternate.html,
+      }),
   ...(notice === undefined ? {} : { [RAW_PART.NOTICE]: notice }),
   ...(formex === undefined ? {} : { [RAW_PART.FORMEX]: formex }),
   ...(formexOriginalZip === undefined
@@ -3417,11 +3432,16 @@ const recordEcjPartResolution = (
     formexPartRead(formex, noticeOmitsFormex).type !== "unavailable";
 };
 
+type CourtHtmlMatch =
+  | { type: "none" }
+  | { type: "unique"; binding: SparqlResult }
+  | { type: "multiple" };
+
 const matchingCourtHtmlBinding = (
   binding: SparqlResult,
   variants: readonly SparqlResult[],
   manifestations: readonly EcjNoticeManifestation[] | undefined,
-): SparqlResult | undefined => {
+): CourtHtmlMatch => {
   // Both items must belong to this exact branch notice. Competing eligible
   // HTML renditions do not prove which one completes the simplified item.
   if (
@@ -3430,7 +3450,7 @@ const matchingCourtHtmlBinding = (
         uri === binding.manifestation.value && type === "xhtml",
     )
   ) {
-    return undefined;
+    return { type: "none" };
   }
   const eligible = variants.filter(
     (variant) =>
@@ -3445,7 +3465,13 @@ const matchingCourtHtmlBinding = (
           uri === variant.manifestation.value && type === "html",
       ),
   );
-  return eligible.length === 1 ? eligible.at(0) : undefined;
+  if (eligible.length === 0) {
+    return { type: "none" };
+  }
+  const [unique] = eligible;
+  return eligible.length === 1 && unique !== undefined
+    ? { type: "unique", binding: unique }
+    : { type: "multiple" };
 };
 
 type CompleteManifestationOptions = {
@@ -3454,6 +3480,12 @@ type CompleteManifestationOptions = {
   variants: readonly SparqlResult[];
   facts: EcjNoticeFacts | undefined;
   signal: AbortSignal;
+};
+
+type CompleteManifestationResult = {
+  served: ManifestationDocument;
+  selectedBinding: SparqlResult;
+  alternate?: ArchivedAlternateRendition | undefined;
 };
 
 /**
@@ -3468,23 +3500,63 @@ const completeCourtManifestation = async ({
   facts,
   signal,
 }: CompleteManifestationOptions): Promise<
-  Result<
-    { served: ManifestationDocument; selectedBinding: SparqlResult },
-    AdapterFetchError
-  >
+  Result<CompleteManifestationResult, AdapterFetchError>
 > => {
-  const keep = Result.ok({ served: original, selectedBinding: binding });
+  const keep = (
+    archivedAlternate?: ArchivedAlternateRendition,
+  ): Result<CompleteManifestationResult, AdapterFetchError> =>
+    Result.ok({
+      served: original,
+      selectedBinding: binding,
+      ...(archivedAlternate === undefined
+        ? {}
+        : { alternate: archivedAlternate }),
+    });
   if (variants.length < 2 || !ecjIsSimplifiedHtml(original.html)) {
-    return keep;
+    return keep();
   }
-  const alternate = matchingCourtHtmlBinding(
+  const match = matchingCourtHtmlBinding(
     binding,
     variants,
     facts?.manifestations,
   );
-  if (alternate === undefined) {
-    return keep;
+  if (match.type === "none") {
+    return keep();
   }
+  const refuse = ({
+    reason,
+    celex,
+    language,
+    archivedAlternate,
+  }: {
+    reason: string;
+    celex: string;
+    language: string;
+    archivedAlternate?: ArchivedAlternateRendition;
+  }) => {
+    getIngestionDiagnosticsSink().warn(
+      "case_law.ingestion.court_html_refused",
+      {
+        adapterKey: ADAPTER_KEYS.EU_ECJ,
+        celex,
+        language,
+        reason,
+      },
+    );
+    return keep(archivedAlternate);
+  };
+  if (match.type === "multiple") {
+    const bindingLang = toEcjLanguage(binding.language.value);
+    return refuse({
+      reason: "multiple",
+      celex: binding.celex.value,
+      language:
+        bindingLang === undefined
+          ? binding.language.value
+          : ecjRowLanguage(bindingLang),
+    });
+  }
+  const alternate = match.binding;
   const lang = toEcjLanguage(alternate.language.value);
   const manifestationId = toCellarManifestationId(
     alternate.manifestation.value,
@@ -3500,7 +3572,7 @@ const completeCourtManifestation = async ({
     manifestationId === undefined ||
     court === undefined
   ) {
-    return keep;
+    return keep();
   }
   const candidate = await fetchManifestation({
     manifestationId,
@@ -3516,26 +3588,28 @@ const completeCourtManifestation = async ({
   if (Result.isError(candidate)) {
     return Result.err(candidate.error);
   }
+  const rowLanguage = ecjRowLanguage(lang);
   // A complete text the publisher lists but this read does not take is
   // counted, so a reader gap shows up instead of the simplified item
   // quietly standing in for it.
-  const refuse = (reason: string) => {
-    getIngestionDiagnosticsSink().warn(
-      "case_law.ingestion.court_html_refused",
-      {
-        adapterKey: ADAPTER_KEYS.EU_ECJ,
-        celex: alternate.celex.value,
-        language: ecjRowLanguage(lang),
-        reason,
-      },
-    );
-    return keep;
-  };
   if (candidate.value === undefined) {
-    return refuse("not-served");
+    return refuse({
+      reason: "not-served",
+      celex: alternate.celex.value,
+      language: rowLanguage,
+    });
   }
+  const fetchedAlternate: ArchivedAlternateRendition = {
+    binding: alternate,
+    html: candidate.value.html,
+  };
   if (ecjIsSimplifiedHtml(candidate.value.html)) {
-    return refuse("simplified");
+    return refuse({
+      reason: "simplified",
+      celex: alternate.celex.value,
+      language: rowLanguage,
+      archivedAlternate: fetchedAlternate,
+    });
   }
   const parseInput = {
     caseNumber: celexToCaseNumber(alternate.celex.value),
@@ -3544,7 +3618,7 @@ const completeCourtManifestation = async ({
     decisionDate: alternate.date.value,
     decisionType: ecjDecisionType(alternate),
     sourceUrl: eurLexSourceUrl(lang, alternate.celex.value),
-    language: ecjRowLanguage(lang),
+    language: rowLanguage,
     celex: alternate.celex.value,
   };
   const simplified = parseManifestation({ ...parseInput, html: original.html });
@@ -3556,60 +3630,125 @@ const completeCourtManifestation = async ({
     !hasUsableAst(full.documentAst) ||
     !hasUsableAst(simplified.documentAst)
   ) {
-    return refuse("unparsed");
+    return refuse({
+      reason: "unparsed",
+      celex: alternate.celex.value,
+      language: rowLanguage,
+      archivedAlternate: fetchedAlternate,
+    });
   }
   return isCompleteCourtManifestation(
     simplified.documentAst.blocks,
     full.documentAst.blocks,
-    sectionLabelsOf(original.html),
+    navigationHeadingsOf(original.html),
   )
-    ? Result.ok({ served: candidate.value, selectedBinding: alternate })
-    : refuse("incomplete");
+    ? Result.ok({
+        served: candidate.value,
+        selectedBinding: alternate,
+        alternate: { binding, html: original.html },
+      })
+    : refuse({
+        reason: "incomplete",
+        celex: alternate.celex.value,
+        language: rowLanguage,
+        archivedAlternate: fetchedAlternate,
+      });
 };
 
-// The two layouts can space punctuation and inline emphasis
-// differently. Require the complete document to cover each published paragraph
-// in order, even where it marks a flat paragraph as a heading.
+// The two layouts can space punctuation and inline emphasis differently.
+// Collapse whitespace runs without merging words, and normalize spaces
+// adjacent to punctuation so word boundaries stay distinct.
 const comparableManifestationText = (text: string): string =>
-  text.replaceAll(/\s+/gu, "");
+  text
+    .trim()
+    .replaceAll(/\s+/gu, " ")
+    .replaceAll(/\s+([.,;:!?)\]}»”’])/gu, "$1")
+    .replaceAll(/([([{«“‘])\s+/gu, "$1");
 
 /**
  * The oldest layout's section codes (`I1` the parties, `MO` the grounds, `CO`
  * the costs, `VS` the recitals, `DI` the ruling), as its own navigation links
  * name them: `<a href="#MO">Grounds of the judgment</a>`.
  */
-const SECTION_LINK = /^#(?:I\d+|MO|CO|VS|DI)$/u;
+const SECTION_LINK = /^#(?<code>I\d+|MO|CO|VS|DI)$/u;
+
+type NavigationHeading = {
+  level: number;
+  text: string;
+};
 
 /**
- * The section labels a simplified item prints over its sections. They are
- * the publisher's navigation, listed in the item's own links, and the Court's
- * text does not carry them.
+ * The generated section headings a simplified item prints at its navigation
+ * anchors (`<a name="MO"></a><h2>Grounds</h2>`). Matching each anchor to its
+ * own heading exempts only the navigation label and never a later substantive
+ * heading that happens to carry the same text.
  */
-const sectionLabelsOf = (html: string): ReadonlySet<string> => {
+const navigationHeadingsOf = (html: string): readonly NavigationHeading[] => {
   const $ = load(html);
-  return new Set(
-    $("a[href]")
-      .toArray()
-      .flatMap((link) =>
-        SECTION_LINK.test($(link).attr("href") ?? "")
-          ? [comparableManifestationText(visibleHtmlText($(link)))]
-          : [],
-      ),
-  );
+  const labelsByCode = new Map<string, string>();
+  for (const link of $("a[href]").toArray()) {
+    const match = SECTION_LINK.exec($(link).attr("href") ?? "");
+    const code = match?.groups?.["code"];
+    if (code !== undefined) {
+      labelsByCode.set(
+        code,
+        comparableManifestationText(visibleHtmlText($(link))),
+      );
+    }
+  }
+  const headings: NavigationHeading[] = [];
+  for (const anchor of $("a[name]").toArray()) {
+    const $anchor = $(anchor);
+    const code = $anchor.attr("name");
+    const expectedText =
+      code === undefined ? undefined : labelsByCode.get(code);
+    if (expectedText === undefined) {
+      continue;
+    }
+    const firstChild = $anchor.children().first();
+    const nextSibling = $anchor.next();
+    let heading: typeof firstChild | undefined;
+    if (firstChild.is("h1,h2,h3,h4,h5,h6")) {
+      heading = firstChild;
+    } else if (nextSibling.is("h1,h2,h3,h4,h5,h6")) {
+      heading = nextSibling;
+    }
+    if (heading === undefined) {
+      continue;
+    }
+    const tagName = heading.prop("tagName")?.toLowerCase() ?? "";
+    const level = Number(tagName.slice(1));
+    const headingText = comparableManifestationText(visibleHtmlText(heading));
+    if (headingText === expectedText && Number.isInteger(level)) {
+      headings.push({ level, text: headingText });
+    }
+  }
+  return headings;
 };
 
 const containsPublishedParagraphs = (
   simplified: readonly Block[],
   full: readonly Block[],
-  sectionLabels: ReadonlySet<string>,
+  navigationHeadings: readonly NavigationHeading[],
 ): boolean => {
-  // Every paragraph and every heading, except the section labels.
+  const remainingNav = [...navigationHeadings];
+  // Every paragraph and every heading, except the navigation headings.
   const expected = simplified.flatMap((block) => {
     const text = comparableManifestationText(block.plainText);
-    return block.type === "paragraph" ||
-      (block.type === "heading" && !sectionLabels.has(text))
-      ? [text]
-      : [];
+    if (block.type === "paragraph") {
+      return [text];
+    }
+    if (block.type === "heading") {
+      const navIndex = remainingNav.findIndex(
+        (nav) => nav.level === block.level && nav.text === text,
+      );
+      if (navIndex !== -1) {
+        remainingNav.splice(navIndex, 1);
+        return [];
+      }
+      return [text];
+    }
+    return [];
   });
   let index = 0;
   for (const block of full) {
@@ -3623,7 +3762,7 @@ const containsPublishedParagraphs = (
 const isCompleteCourtManifestation = (
   simplified: readonly Block[],
   full: readonly Block[],
-  sectionLabels: ReadonlySet<string>,
+  navigationHeadings: readonly NavigationHeading[],
 ): boolean => {
   const holdings = (blocks: readonly Block[]) =>
     blocks.flatMap((block) =>
@@ -3631,26 +3770,35 @@ const isCompleteCourtManifestation = (
         ? [comparableManifestationText(block.plainText)]
         : [],
     );
-  const numbers = (blocks: readonly Block[]) =>
+  const numbered = (blocks: readonly Block[]) =>
     blocks.flatMap((block) =>
       block.type === "paragraph" && block.number !== undefined
-        ? [block.number]
+        ? [
+            {
+              number: block.number,
+              text: comparableManifestationText(block.plainText),
+            },
+          ]
         : [],
     );
   const existingHoldings = holdings(simplified);
   const replacements = holdings(full);
-  const oldNumbering = numbers(simplified);
-  const newNumbering = numbers(full);
+  const oldNumbered = numbered(simplified);
+  const newNumbered = numbered(full);
   return (
     existingHoldings.length > 0 &&
     existingHoldings.length === replacements.length &&
     existingHoldings.every(
       (holding, index) => holding === replacements.at(index),
     ) &&
-    oldNumbering.length > 0 &&
-    oldNumbering.length === newNumbering.length &&
-    oldNumbering.every((number, index) => number === newNumbering.at(index)) &&
-    containsPublishedParagraphs(simplified, full, sectionLabels) &&
+    oldNumbered.length > 0 &&
+    oldNumbered.length === newNumbered.length &&
+    oldNumbered.every(
+      ({ number, text }, index) =>
+        number === newNumbered.at(index)?.number &&
+        text === newNumbered.at(index)?.text,
+    ) &&
+    containsPublishedParagraphs(simplified, full, navigationHeadings) &&
     !simplified.some(
       (block) => block.type === "heading" && block.role === "decision-title",
     ) &&
@@ -3842,6 +3990,7 @@ const buildLiveDecision = async ({
   const {
     served,
     selectedBinding,
+    alternate,
     noticeRead,
     notice,
     noticeFault,
@@ -3853,6 +4002,7 @@ const buildLiveDecision = async ({
     ...ecjRawParts({
       binding: selectedBinding,
       html: served.html,
+      alternate,
       notice,
       formex,
       formexOriginalZip:
@@ -5133,7 +5283,7 @@ const crawlEcjVariants = async ({
     extraUnread: PageUnreadListedItem[] = [],
   ): Extract<EcjCrawledVariants, { type: "settled" }> => ({
     type: "settled",
-    decisions,
+    decisions: decisions.map((decision) => countKeywordChain(decision)),
     unreadItems: [...collectedUnread, ...extraUnread],
     deferredParts,
     ...(resolvedPartHold === undefined ? {} : { resolvedPartHold }),
@@ -5203,7 +5353,7 @@ const crawlEcjVariants = async ({
         ...(waitingOnPartHold === undefined ? {} : { waitingOnPartHold }),
       });
       if (build?.type === "built" && build.value !== undefined) {
-        decisions.push(countKeywordChain(build.value));
+        decisions.push(build.value);
       }
       if (isHeldPublisherPartDeferral(error)) {
         settledThrough = variant.key;
@@ -5276,7 +5426,7 @@ const crawlEcjVariants = async ({
         itemBuildFailures++;
         decisions.push(built.decision);
       } else if (built.value !== undefined) {
-        decisions.push(countKeywordChain(built.value));
+        decisions.push(built.value);
       }
       settledThrough = variant.key;
     }

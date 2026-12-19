@@ -6,6 +6,7 @@ import path from "node:path";
 import {
   ecjKeywordSpacingNeedsVerbatim,
   type EcjLoadedDocument,
+  ecjStatesKeywordChain,
   KEYWORD_JOINING_WORDS,
   loadEcjDocument,
   parseEcjDecisionHtml as uncheckedParseEcjDecisionHtml,
@@ -77,14 +78,17 @@ const keyword = fc.oneof(
 );
 
 test("the Romanian chain of T-691/14 gives the 24 keywords its Formex lists", () => {
-  // The captured xhtml item through its keyword line; its C71Indicateur line
-  // sets a no-break space, a non-breaking hyphen and a space between keywords.
-  const html = readFileSync(
-    path.join(
-      import.meta.dir,
-      "__fixtures__/eu-ecj-keyword-excerpts/62014TJ0691.ro.keywords.html",
+  // The full recorded xhtml item; its C71Indicateur line sets a no-break
+  // space, a non-breaking hyphen and a space between keywords.
+  const html = new TextDecoder().decode(
+    Bun.gunzipSync(
+      readFileSync(
+        path.join(
+          import.meta.dir,
+          "__fixtures__/eu-ecj/62014TJ0691.ro.html.gz",
+        ),
+      ),
     ),
-    "utf-8",
   );
   // Its spacing survived, so a stored copy needs no verbatim bytes. Checked
   // as a stored reparse checks it, before the parse and on the one load the
@@ -234,5 +238,37 @@ test("an en or em dash splits a chain in either spacing, a hyphen-like character
         });
       },
     ),
+  );
+});
+
+test("joining decision is unset when an en or em dash settled the split", () => {
+  const { keywords, keywordChainKeptWhole, keywordJoiningDecision } = parse(
+    chainDocument("(Topic \u2014 Scope \u2011 et al.)"),
+  );
+  expect(keywords).toEqual(["Topic", "Scope \u2011 et al."]);
+  expect(keywordChainKeptWhole).toBe(true);
+  expect(keywordJoiningDecision).toBeNull();
+});
+
+test("keyword inventory recognises single-quoted and multi-token keyword classes", () => {
+  expect(
+    ecjStatesKeywordChain("<p class='C71Indicateur highlighted'>(Topic)</p>"),
+  ).toBe(true);
+  expect(
+    ecjStatesKeywordChain('<p class="foo coj-index bar">(Topic)</p>'),
+  ).toBe(true);
+  expect(ecjStatesKeywordChain('<p class="coj-index-other">(Topic)</p>')).toBe(
+    false,
+  );
+});
+
+test("stored reparse is allowed when ordinary and no-break spacing keep the compound whole", () => {
+  const html = chainDocument(
+    "(Privacy Shield \u2011 ja Safe Harbour \u2011järjestely)",
+  );
+  expect(ecjKeywordSpacingNeedsVerbatim(loadEcjDocument(html))).toBe(false);
+  const splitWithNbsp = chainDocument("(Topic \u2011 Scope)");
+  expect(ecjKeywordSpacingNeedsVerbatim(loadEcjDocument(splitWithNbsp))).toBe(
+    true,
   );
 });

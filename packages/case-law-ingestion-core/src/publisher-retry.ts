@@ -448,6 +448,107 @@ const reservePublisherDispatch = async (
   return result;
 };
 
+const resolvePublisherRedirect = (
+  adapterKey: AdapterKey,
+  target: string,
+  location: string,
+): string => {
+  const next = new URL(location, target);
+  // Cellar's HTTPS manifestation response can name its item with
+  // an HTTP URI. Keep that item lookup on HTTPS and subject to the
+  // same outbound target validation as every other redirect.
+  if (
+    adapterKey === ADAPTER_KEYS.EU_ECJ &&
+    new URL(target).origin === "https://publications.europa.eu" &&
+    next.origin === "http://publications.europa.eu" &&
+    next.pathname.startsWith("/resource/cellar/")
+  ) {
+    next.protocol = "https:";
+  }
+  return next.href;
+};
+
+type FetchWithoutControlsOptions = {
+  adapterKey: AdapterKey;
+  requestedTarget: string;
+  requestInit: FetchWithTimeoutInit;
+  reserve: () => Promise<Result<void, unknown>>;
+  request: (url: string | URL, init: FetchWithTimeoutInit) => Promise<Response>;
+  redirects: number;
+};
+
+const fetchPublisherWithoutControls = async ({
+  adapterKey,
+  requestedTarget,
+  requestInit,
+  reserve,
+  request,
+  redirects,
+}: FetchWithoutControlsOptions): Promise<Result<Response, unknown>> =>
+  await Result.gen(async function* () {
+    const target = yield* publisherTarget(adapterKey, requestedTarget);
+    yield* Result.await(reserve());
+    const response = yield* Result.await(
+      Result.tryPromise({
+        try: async () =>
+          await request(target, { ...requestInit, redirect: "manual" }),
+        catch: (error) => error,
+      }),
+    );
+    if (
+      requestInit.redirect === "manual" ||
+      ![301, 302, 303, 307, 308].includes(response.status)
+    ) {
+      return Result.ok(response);
+    }
+    const location = response.headers.get("location");
+    yield* Result.await(
+      Result.tryPromise({
+        try: async () => await response.body?.cancel(),
+        catch: (error) => error,
+      }),
+    );
+    if (location === null || redirects === 5) {
+      return Result.err(
+        new AdapterFetchError({
+          message:
+            "Publisher redirect cannot be followed within the request budget",
+          adapterKey,
+          cursor: null,
+        }),
+      );
+    }
+    if (
+      requestInit.method !== undefined &&
+      requestInit.method !== "GET" &&
+      requestInit.method !== "HEAD"
+    ) {
+      return Result.err(
+        new AdapterFetchError({
+          message: "Publisher redirected a non-GET publisher request",
+          adapterKey,
+          cursor: null,
+        }),
+      );
+    }
+    const redirected = yield* Result.try({
+      try: () => resolvePublisherRedirect(adapterKey, target, location),
+      catch: (error) => error,
+    });
+    return Result.ok(
+      yield* Result.await(
+        fetchPublisherWithoutControls({
+          adapterKey,
+          requestedTarget: redirected,
+          requestInit,
+          reserve,
+          request,
+          redirects: redirects + 1,
+        }),
+      ),
+    );
+  });
+
 const fetchPublisherRequest = async (
   url: string | URL,
   init: PublisherFetchInit,
@@ -481,11 +582,18 @@ const fetchPublisherRequest = async (
     attempt,
   });
   if (controls === undefined) {
-    const reservation = await reserve();
-    if (reservation.isErr()) {
-      throw reservation.error;
+    const result = await fetchPublisherWithoutControls({
+      adapterKey,
+      requestedTarget: String(url),
+      requestInit,
+      reserve,
+      request,
+      redirects: 0,
+    });
+    if (result.isErr()) {
+      throw result.error;
     }
-    return await request(url, requestInit);
+    return result.value;
   }
   const fetchTarget = async (
     requestedTarget: string,
@@ -615,21 +723,7 @@ const fetchPublisherRequest = async (
         );
       }
       const redirected = yield* Result.try({
-        try: () => {
-          const next = new URL(location, target);
-          // Cellar's HTTPS manifestation response can name its item with
-          // an HTTP URI. Keep that item lookup on HTTPS and subject to the
-          // same outbound target validation as every other redirect.
-          if (
-            adapterKey === ADAPTER_KEYS.EU_ECJ &&
-            new URL(target).origin === "https://publications.europa.eu" &&
-            next.origin === "http://publications.europa.eu" &&
-            next.pathname.startsWith("/resource/cellar/")
-          ) {
-            next.protocol = "https:";
-          }
-          return next.href;
-        },
+        try: () => resolvePublisherRedirect(adapterKey, target, location),
         catch: (error) => error,
       });
       return Result.ok(

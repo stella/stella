@@ -858,14 +858,14 @@ const keywordSeparatorOf = (
     return {
       separator: KEYWORD_SEPARATOR,
       keptWhole: spaced.length > 0,
-      joinsAtWord,
+      joinsAtWord: false,
     };
   }
   if (LOOSE_KEYWORD_SEPARATOR.test(inner)) {
     return {
       separator: LOOSE_KEYWORD_SEPARATOR,
       keptWhole: spaced.length > 0,
-      joinsAtWord,
+      joinsAtWord: false,
     };
   }
   const [first] = spaced;
@@ -974,19 +974,39 @@ const BARE_NUMBER = /^\d{1,4}$/u;
  * modern one would declare every pre-version-9 document as stating no
  * keywords while the parser reads them.
  */
-export const ecjStatesKeywordChain = (html: string): boolean =>
-  new RegExp(
-    `class="(?:(?:${CLASS_PREFIX})?${CLASS.index}|${COURT_KEYWORD_CLASS})"`,
-    "u",
-  ).test(html);
+const KEYWORD_CLASS_TOKEN = `(?:(?:${CLASS_PREFIX})?${CLASS.index}|${COURT_KEYWORD_CLASS})`;
+const KEYWORD_CLASS_ATTR = new RegExp(
+  `\\bclass\\s*=\\s*(?:"(?:[^"]*\\s)?${KEYWORD_CLASS_TOKEN}(?:\\s[^"]*)?"|'(?:[^']*\\s)?${KEYWORD_CLASS_TOKEN}(?:\\s[^']*)?')`,
+  "u",
+);
 
-const keywordSpacingLost = (raw: string): boolean =>
-  // A hyphen-like separator after a no-break space kept its spacing; one
-  // after an ordinary space may have lost it.
-  raw.length > 0 &&
-  !KEYWORD_SEPARATOR.test(raw) &&
-  (LOOSE_KEYWORD_SEPARATOR.test(raw) ||
-    SPACED_AMBIGUOUS_DASH_AFTER_SPACE.test(raw));
+const RESTORE_AMBIGUOUS_DASH_SPACING = new RegExp(
+  `[^\\S\\u00a0](${AMBIGUOUS_KEYWORD_DASH})\\s`,
+  "gu",
+);
+
+export const ecjStatesKeywordChain = (html: string): boolean =>
+  KEYWORD_CLASS_ATTR.test(html);
+
+const keywordSpacingLost = (raw: string): boolean => {
+  if (raw.length === 0 || KEYWORD_SEPARATOR.test(raw)) {
+    return false;
+  }
+  if (LOOSE_KEYWORD_SEPARATOR.test(raw)) {
+    return true;
+  }
+  if (!SPACED_AMBIGUOUS_DASH_AFTER_SPACE.test(raw)) {
+    return false;
+  }
+  // A flattened chain only lost its boundary when restoring the Court's
+  // no-break spacing would actually split it.
+  const inner = raw.replace(CHAIN_DELIMITERS, "");
+  const restored = inner.replaceAll(
+    RESTORE_AMBIGUOUS_DASH_SPACING,
+    (_match, dash: string) => `${NO_BREAK_SPACE}${dash} `,
+  );
+  return keywordSeparatorOf(restored).separator !== null;
+};
 
 /**
  * Whether a copy whose no-break spaces were flattened lost the chain's
@@ -1565,7 +1585,10 @@ const contentsHeadingsOf = (
   );
   for (const pairs of Map.groupBy(fitting, ({ place }) => place).values()) {
     const [pair] = pairs;
-    if (pair !== undefined && pairs.every(({ row }) => row === pair.row)) {
+    if (
+      pair !== undefined &&
+      pairs.every(({ row, level }) => row === pair.row && level === pair.level)
+    ) {
       headings.set(pair.row, pair.level);
     }
   }
@@ -1950,7 +1973,8 @@ const emitRemainingParagraph = ({
 
   if (
     builder.zone === "footnotes" &&
-    classes.some((name) => COURT_FOOTNOTE_CLASS.test(name))
+    (classes.some((name) => COURT_FOOTNOTE_CLASS.test(name)) ||
+      (tag === "dl" && classes.length === 0))
   ) {
     pushCourtFootnote(builder, $el, inlines);
     return;

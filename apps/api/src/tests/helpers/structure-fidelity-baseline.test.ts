@@ -191,6 +191,8 @@ test("only a page the base does not have brings first findings", () => {
   };
   const label = (file: string) =>
     `${file} (recorded document; census metadata)`;
+  const portalLabel = (file: string) =>
+    `${file} (recorded portal document; census metadata)`;
   const old = label("court/old.html.gz");
   const before: StructureFidelityCensus = { court: { [old]: [finding] } };
   const second = { ...finding, excerpt: "Another line continues" };
@@ -218,6 +220,10 @@ test("only a page the base does not have brings first findings", () => {
     git("update-ref", "refs/remotes/origin/main", "HEAD");
 
     put("parsers/__fixtures__/court/new.html.gz", "a page recorded now");
+    put(
+      "adapters/__fixtures__/court/new-portal.page.html.gz",
+      "a portal page recorded now",
+    );
     put("parsers/__fixtures__/court/renamed.html.gz", "the old page");
     put("adapters/__fixtures__/court/old.html.gz", "the old page, recaptured");
     put("parsers/__fixtures__/court/regzipped.html.gz", storedAgain);
@@ -227,12 +233,19 @@ test("only a page the base does not have brings first findings", () => {
       Bun.gzipSync(new TextEncoder().encode("a compressed page recorded now")),
     );
     const added = label("court/new.html.gz");
+    const addedPortal = portalLabel("court/new-portal.page.html.gz");
 
     // Uncommitted and committed, a new page may bring its findings.
-    expect(check({ [old]: [finding], [added]: [finding] })).not.toThrow();
+    expect(
+      check({ [old]: [finding], [added]: [finding], [addedPortal]: [finding] }),
+    ).not.toThrow();
     commit();
     expect(
-      check({ [old]: [finding], [added]: [finding, second] }),
+      check({
+        [old]: [finding],
+        [added]: [finding, second],
+        [addedPortal]: [finding],
+      }),
     ).not.toThrow();
     expect(
       check({ [label("court/new-gzip.html.gz")]: [finding] }),

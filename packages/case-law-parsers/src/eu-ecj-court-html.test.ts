@@ -417,4 +417,19 @@ test("the published General Court summary has its own heading before the judgmen
   expect(headings.at(1)?.plainText).toBe($(".S48Titre").text());
   expect(parsed.fulltext).toContain("There is no likelihood of confusion");
   expect(parsed.validationIssues).not.toContain("MISSING_WORDS");
+  const footnote = parsed.documentAst.blocks.find(
+    (block) => block.type === "paragraph" && block.note?.noteId === "Footnote1",
+  );
+  expect(footnote?.type === "paragraph" ? footnote.note : undefined).toEqual({
+    type: "footnote",
+    label: "1",
+    noteId: "Footnote1",
+  });
+  expect(footnote?.plainText).toContain("Language of the case: German.");
+  const titleCall = parsed.documentAst.blocks.find(
+    (block) =>
+      block.type === "paragraph" &&
+      JSON.stringify(block.inlines).includes(`"href":"#Footnote1"`),
+  );
+  expect(titleCall).toBeDefined();
 });
