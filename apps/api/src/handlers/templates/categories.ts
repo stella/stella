@@ -408,22 +408,29 @@ export const deleteTemplateCategoryHandler = async ({
 
     // templates.categoryId FK has onDelete: "set null",
     // so no manual nullification needed.
-    await tx
+    const [deleted] = await tx
       .delete(templateCategories)
       .where(
         and(
           eq(templateCategories.id, categoryId),
           eq(templateCategories.organizationId, organizationId),
         ),
-      );
+      )
+      .returning({
+        id: templateCategories.id,
+        parentId: templateCategories.parentId,
+      });
+    if (!deleted || deleted.parentId !== existing.parentId) {
+      return panic("Template category changed while holding the tree lock");
+    }
 
     await recordAuditEvent(tx, {
       action: AUDIT_ACTION.DELETE,
       resourceType: AUDIT_RESOURCE_TYPE.TEMPLATE,
-      resourceId: categoryId,
+      resourceId: deleted.id,
       metadata: {
         kind: "template-category",
-        reparentedTo: existing.parentId ?? null,
+        reparentedTo: deleted.parentId,
       },
     });
 
