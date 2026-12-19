@@ -30,6 +30,11 @@ import { Temporal } from "@stll/time";
 
 import { envBase } from "@/api/env-base";
 import {
+  readCaseLawServingTarget,
+  servedProvisionIndexFilter,
+} from "@/api/handlers/case-law/decisions/search";
+import type { CaseLawSearchCallScope } from "@/api/handlers/case-law/decisions/search-call-scope";
+import {
   SEARCH_INPUT_ROLE,
   searchCallCountry,
   type SearchCallProfile,
@@ -37,7 +42,11 @@ import {
   type SearchInputRoles,
   searchPhrasingClass,
 } from "@/api/handlers/case-law/decisions/search-call-shape";
-import { provisionFilterUnavailableBody } from "@/api/handlers/case-law/decisions/search-provision-key";
+import {
+  type CaseLawProvisionKeyFilter,
+  keyDecidesMembership,
+  provisionFilterUnavailableBody,
+} from "@/api/handlers/case-law/decisions/search-provision-key";
 import {
   SEARCH_CALL_OUTCOME,
   type SearchCallOutcome,
@@ -1024,10 +1033,13 @@ export const caseLawReaderFor = (context: AuthorizedMcpRequestContext) =>
  */
 export const readSearchProvision = async ({
   args,
+  callScope,
   context,
   country,
 }: {
   args: v.InferOutput<typeof searchCaseLawArgs>;
+  /** The call's shared reads, which its phrasings' searches use too. */
+  callScope: CaseLawSearchCallScope;
   context: AuthorizedMcpRequestContext;
   country: string;
 }): Promise<SearchProvisionArgRead> => {
@@ -1082,20 +1094,82 @@ export const readSearchProvision = async ({
         scope,
       ));
   const provisionScope = await readScope({ jurisdiction: country, provision });
+  if (provisionScope.type === "decisions") {
+    return { type: "read", body: { provision, provisionScope }, warnings: [] };
+  }
   return {
     type: "read",
     body: { provision, provisionScope },
-    warnings: provisionScopeWarnings(provisionScope, text),
+    warnings: provisionScopeWarnings(
+      provisionScope,
+      text,
+      await readProvisionIndexFilter({
+        callScope,
+        context,
+        scope: { jurisdiction: country, provision },
+      }),
+    ),
   };
 };
 
+type ReadProvisionIndexFilterOptions = {
+  callScope: CaseLawSearchCallScope;
+  context: AuthorizedMcpRequestContext;
+  scope: { jurisdiction: string; provision: CaseLawProvisionFilter };
+};
+
+/**
+ * How the serving index filters by the provision, as the phrasings' searches
+ * will: null under the database search, which reads no serving target, so
+ * asking for one there would add a statement.
+ */
+const readProvisionIndexFilter = async ({
+  callScope,
+  context,
+  scope,
+}: ReadProvisionIndexFilterOptions): Promise<CaseLawProvisionKeyFilter | null> => {
+  const provider =
+    context.testDependencies?.legalSearchProvider ??
+    envBase.LEGAL_SEARCH_PROVIDER;
+  if (provider !== "corpus-index") {
+    return null;
+  }
+  const readTarget =
+    context.testDependencies?.readCaseLawServingTarget ??
+    (async (country: string) =>
+      await readCaseLawServingTarget(caseLawReaderFor(context), country));
+  // The phrasings' own searches read this target through the call scope, so
+  // asking it here adds no read. A read that throws keeps the warning: every
+  // phrasing awaits the same shared read and answers its failure in its own
+  // typed outcome.
+  const target = await Result.tryPromise(
+    async () =>
+      await callScope.servingTarget(
+        scope.jurisdiction,
+        async () => await readTarget(scope.jurisdiction),
+      ),
+  );
+  return Result.isError(target)
+    ? null
+    : servedProvisionIndexFilter(target.value, scope);
+};
+
+/**
+ * What a search cited too widely for a set tells the caller: nothing where
+ * the serving index filters by the provision itself, so the ranking runs over
+ * its citing decisions only; otherwise that only the best-ranked candidates
+ * are checked against the links, so a citing match ranked past them may be
+ * missing.
+ */
 const provisionScopeWarnings = (
-  scope: CaseLawProvisionScope,
+  scope: Exclude<CaseLawProvisionScope, { type: "decisions" }>,
   provision: string,
+  indexFilter: CaseLawProvisionKeyFilter | null,
 ): AgentCaseLawSearchWarning[] => {
+  if (keyDecidesMembership(indexFilter)) {
+    return [];
+  }
   switch (scope.type) {
-    case "decisions":
-      return [];
     case "broad":
       return [provisionCitedWidelyWarning({ provision })];
     case "unread":
