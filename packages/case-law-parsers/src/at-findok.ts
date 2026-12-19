@@ -142,31 +142,31 @@ const SEGMENT_FIELDS = {
 } as const;
 
 const ENVELOPE_FIELDS = {
-  appdat: "Grundk > appdat",
-  appdatbis: "Grundk > appdatbis",
-  av_veroeffentlicht: "Grundk > av_veroeffentlicht",
-  behoerde: "Grundk > behoerde",
-  betreff: "Grundk > betreff",
-  doktyptxt: "Grundk > doktyptxt",
-  ecli: "Grundk > ecli",
-  erstfass: "Grundk > erstfass",
-  fsgnr: "Grundk > fsgnr",
-  gid: "Grundk > gid",
-  gz: "Grundk > gz",
-  lastchangedat: "Grundk > lastchangedat",
-  stammnr: "Grundk > stammnr",
-  vadat: "Grundk > vadat",
+  appdat: "appdat",
+  appdatbis: "appdatbis",
+  av_veroeffentlicht: "av_veroeffentlicht",
+  behoerde: "behoerde",
+  betreff: "betreff",
+  doktyptxt: "doktyptxt",
+  ecli: "ecli",
+  erstfass: "erstfass",
+  fsgnr: "fsgnr",
+  gid: "gid",
+  gz: "gz",
+  lastchangedat: "lastchangedat",
+  stammnr: "stammnr",
+  vadat: "vadat",
 } as const;
 
 const FISCAL_FIELDS = {
-  subjects: "Grundk matbez_erf",
-  terms: "Grundk fachaus_erf",
-  subjectCodes: "Grundk matnr_erf",
+  subjects: "matbez_erf",
+  terms: "fachaus_erf",
+  subjectCodes: "matnr_erf",
   references: "vgesamt_erf",
   referenceSources: "vquelle_erf",
-  statutes: "Grundk ngesamt_erf",
+  statutes: "ngesamt_erf",
   segmentStatutes: `Segk ${SEGMENT_FIELDS.ngesamt}`,
-  headings: "Grundk uebersex_net",
+  headings: "uebersex_net",
 } as const;
 
 const unresolvedReference = (text: string) =>
@@ -250,9 +250,9 @@ const fiscalProjection = <Origin extends "decision" | "headnote">(
   };
   // Each Grundk restarts the parallel lists. Zip before filtering, retaining
   // both blank slots and an unmatched tail on either side.
-  const references = $("Grundk")
+  const groups = $("Grundk")
     .toArray()
-    .flatMap((element) => {
+    .map((element) => {
       const group = $(element);
       const entries = occurrences(
         group.find(FISCAL_FIELDS.references).toArray(),
@@ -262,13 +262,61 @@ const fiscalProjection = <Origin extends "decision" | "headnote">(
         group.find(FISCAL_FIELDS.referenceSources).toArray(),
         literal,
       );
-      return Array.from(
+      const references = Array.from(
         { length: Math.max(entries.length, labels.length) },
         (_, index) => ({
           reference: entries.at(index) ?? missing,
           source: labels.at(index) ?? missing,
         }),
       );
+      return {
+        envelope: {
+          appdat: read(group.find(ENVELOPE_FIELDS.appdat).toArray(), literal),
+          appdatbis: read(
+            group.find(ENVELOPE_FIELDS.appdatbis).toArray(),
+            literal,
+          ),
+          av_veroeffentlicht: read(
+            group.find(ENVELOPE_FIELDS.av_veroeffentlicht).toArray(),
+            literal,
+          ),
+          behoerde: read(
+            group.find(ENVELOPE_FIELDS.behoerde).toArray(),
+            literal,
+          ),
+          betreff: read(group.find(ENVELOPE_FIELDS.betreff).toArray(), literal),
+          doktyptxt: read(
+            group.find(ENVELOPE_FIELDS.doktyptxt).toArray(),
+            literal,
+          ),
+          ecli: read(group.find(ENVELOPE_FIELDS.ecli).toArray(), literal),
+          erstfass: read(
+            group.find(ENVELOPE_FIELDS.erstfass).toArray(),
+            literal,
+          ),
+          fsgnr: read(group.find(ENVELOPE_FIELDS.fsgnr).toArray(), literal),
+          gid: read(group.find(ENVELOPE_FIELDS.gid).toArray(), literal),
+          gz: read(group.find(ENVELOPE_FIELDS.gz).toArray(), literal),
+          lastchangedat: read(
+            group.find(ENVELOPE_FIELDS.lastchangedat).toArray(),
+            literal,
+          ),
+          stammnr: read(group.find(ENVELOPE_FIELDS.stammnr).toArray(), literal),
+          vadat: read(group.find(ENVELOPE_FIELDS.vadat).toArray(), literal),
+        },
+        subjects: read(group.find(FISCAL_FIELDS.subjects).toArray(), literal),
+        terms: read(group.find(FISCAL_FIELDS.terms).toArray(), literal),
+        subjectCodes: read(
+          group.find(FISCAL_FIELDS.subjectCodes).toArray(),
+          literal,
+        ),
+        references: collected(references),
+        statutes: read(
+          group.find(FISCAL_FIELDS.statutes).toArray(),
+          unresolvedReference,
+        ),
+        headings: read(group.find(FISCAL_FIELDS.headings).toArray(), literal),
+      };
     });
   const segments = $("Segk")
     .toArray()
@@ -301,45 +349,18 @@ const fiscalProjection = <Origin extends "decision" | "headnote">(
   return {
     keywords: distinctTexts(
       $,
-      `${FISCAL_FIELDS.subjects}, ${FISCAL_FIELDS.terms}`,
+      `Grundk ${FISCAL_FIELDS.subjects}, Grundk ${FISCAL_FIELDS.terms}`,
     ),
-    subjectCodes: distinctTexts($, FISCAL_FIELDS.subjectCodes),
+    subjectCodes: distinctTexts($, `Grundk ${FISCAL_FIELDS.subjectCodes}`),
     references: distinctTexts($, `Grundk ${FISCAL_FIELDS.references}`),
     statutes: distinctTexts(
       $,
-      `${FISCAL_FIELDS.statutes}, ${FISCAL_FIELDS.segmentStatutes}`,
+      `Grundk ${FISCAL_FIELDS.statutes}, ${FISCAL_FIELDS.segmentStatutes}`,
     ),
     fiscalFields: {
       type: "present" as const,
       origin,
-      envelope: {
-        appdat: read($(ENVELOPE_FIELDS.appdat).toArray(), literal),
-        appdatbis: read($(ENVELOPE_FIELDS.appdatbis).toArray(), literal),
-        av_veroeffentlicht: read(
-          $(ENVELOPE_FIELDS.av_veroeffentlicht).toArray(),
-          literal,
-        ),
-        behoerde: read($(ENVELOPE_FIELDS.behoerde).toArray(), literal),
-        betreff: read($(ENVELOPE_FIELDS.betreff).toArray(), literal),
-        doktyptxt: read($(ENVELOPE_FIELDS.doktyptxt).toArray(), literal),
-        ecli: read($(ENVELOPE_FIELDS.ecli).toArray(), literal),
-        erstfass: read($(ENVELOPE_FIELDS.erstfass).toArray(), literal),
-        fsgnr: read($(ENVELOPE_FIELDS.fsgnr).toArray(), literal),
-        gid: read($(ENVELOPE_FIELDS.gid).toArray(), literal),
-        gz: read($(ENVELOPE_FIELDS.gz).toArray(), literal),
-        lastchangedat: read(
-          $(ENVELOPE_FIELDS.lastchangedat).toArray(),
-          literal,
-        ),
-        stammnr: read($(ENVELOPE_FIELDS.stammnr).toArray(), literal),
-        vadat: read($(ENVELOPE_FIELDS.vadat).toArray(), literal),
-      },
-      subjects: read($(FISCAL_FIELDS.subjects).toArray(), literal),
-      terms: read($(FISCAL_FIELDS.terms).toArray(), literal),
-      subjectCodes: read($(FISCAL_FIELDS.subjectCodes).toArray(), literal),
-      references: collected(references),
-      statutes: read($(FISCAL_FIELDS.statutes).toArray(), unresolvedReference),
-      headings: read($(FISCAL_FIELDS.headings).toArray(), literal),
+      groups: collected(groups),
       segments: collected(segments),
     },
   };
@@ -398,14 +419,17 @@ export const listFindokDocumentFields = (xml: string): readonly string[] => {
 };
 
 const envelopeFields = ($: cheerio.CheerioAPI): FindokEnvelopeFields => ({
-  headings: distinctTexts($, FISCAL_FIELDS.headings),
-  lastChangedAt: optionalText($, ENVELOPE_FIELDS.lastchangedat),
-  officiallyPublished: optionalText($, ENVELOPE_FIELDS.av_veroeffentlicht),
-  originalCaseNumber: optionalText($, ENVELOPE_FIELDS.erstfass),
-  publishedAt: optionalText($, ENVELOPE_FIELDS.vadat),
-  validUntil: optionalText($, ENVELOPE_FIELDS.appdatbis),
-  versionNumber: optionalText($, ENVELOPE_FIELDS.fsgnr),
-  globalId: optionalText($, ENVELOPE_FIELDS.gid),
+  headings: distinctTexts($, `Grundk ${FISCAL_FIELDS.headings}`),
+  lastChangedAt: optionalText($, `Grundk ${ENVELOPE_FIELDS.lastchangedat}`),
+  officiallyPublished: optionalText(
+    $,
+    `Grundk ${ENVELOPE_FIELDS.av_veroeffentlicht}`,
+  ),
+  originalCaseNumber: optionalText($, `Grundk ${ENVELOPE_FIELDS.erstfass}`),
+  publishedAt: optionalText($, `Grundk ${ENVELOPE_FIELDS.vadat}`),
+  validUntil: optionalText($, `Grundk ${ENVELOPE_FIELDS.appdatbis}`),
+  versionNumber: optionalText($, `Grundk ${ENVELOPE_FIELDS.fsgnr}`),
+  globalId: optionalText($, `Grundk ${ENVELOPE_FIELDS.gid}`),
 });
 
 /**
@@ -598,9 +622,9 @@ export const parseFindokDecisionXml = (
     printed,
     blocks.map((block) => block.plainText).join(""),
   );
-  const ecli = optionalText(envelope, ENVELOPE_FIELDS.ecli);
+  const ecli = optionalText(envelope, `Grundk ${ENVELOPE_FIELDS.ecli}`);
   const fiscal = fiscalProjection(envelope, "decision");
-  const betreff = optionalText(envelope, ENVELOPE_FIELDS.betreff);
+  const betreff = optionalText(envelope, `Grundk ${ENVELOPE_FIELDS.betreff}`);
   return Result.ok({
     betreff,
     envelope: envelopeFields(envelope),

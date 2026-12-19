@@ -186,35 +186,52 @@ describe("Austrian Findok adapter", () => {
         fiscalFields: {
           decision: {
             origin: "decision",
-            envelope: {
-              gz: { type: "present", values: [{ text: "RV/7500368/2026" }] },
-            },
-            references: {
+            groups: {
               type: "present",
-              values: references.map((text) => ({
-                reference: {
-                  type: "present",
-                  text,
-                  resolution: {
-                    type: "unresolved",
-                    jurisdiction: "AUT",
-                    reason: "no_profile",
+              values: [
+                {
+                  envelope: {
+                    gz: {
+                      type: "present",
+                      values: [{ text: "RV/7500368/2026" }],
+                    },
+                  },
+                  references: {
+                    type: "present",
+                    values: references.map((text) => ({
+                      reference: {
+                        type: "present",
+                        text,
+                        resolution: {
+                          type: "unresolved",
+                          jurisdiction: "AUT",
+                          reason: "no_profile",
+                        },
+                      },
+                      source: { type: "missing" },
+                    })),
                   },
                 },
-                source: { type: "missing" },
-              })),
+              ],
             },
           },
           headnote: {
             origin: "headnote",
-            envelope: {
-              behoerde: { values: [{ text: "Ω" }] },
-              doktyptxt: { values: [{ text: "H" }] },
-              gz: { values: [{ text: "H2" }] },
-              stammnr: { values: [{ text: "42" }] },
-              gid: { values: [{ text: "H3" }] },
-              appdat: { values: [{ text: "02.01.2014" }] },
-              appdatbis: { values: [{ text: "31.12.2014" }] },
+            groups: {
+              type: "present",
+              values: [
+                {
+                  envelope: {
+                    behoerde: { values: [{ text: "Ω" }] },
+                    doktyptxt: { values: [{ text: "H" }] },
+                    gz: { values: [{ text: "H2" }] },
+                    stammnr: { values: [{ text: "42" }] },
+                    gid: { values: [{ text: "H3" }] },
+                    appdat: { values: [{ text: "02.01.2014" }] },
+                    appdatbis: { values: [{ text: "31.12.2014" }] },
+                  },
+                },
+              ],
             },
             segments: {
               type: "present",
@@ -270,7 +287,9 @@ describe("Austrian Findok adapter", () => {
       }
       expect(
         assembleAtFindokDecision(payload, { documentXml }).metadata,
-      ).toMatchObject({ fiscalFields: { headnote: { type: "missing" } } });
+      ).toMatchObject({
+        fiscalFields: { headnote: { type: "missing" } },
+      });
       expect(
         decodeSourceRawEnvelope(decision.sourceRaw ?? "")?.["document-xml"],
       ).toBe(documentXml);
@@ -391,35 +410,98 @@ describe("Austrian Findok adapter", () => {
     expect(attempts).toBe(1);
   });
 
-  it("keeps a readable headnote when its sibling entry is empty", async () => {
-    const zip = new ZipArchive();
-    zip.set("Gesamt/152257.Entscheidungstext.xml", "<root/>");
-    zip.set(
-      "Gesamt/152257.Rechtssaetze.xml",
-      "<Segmente><Segment><Grundk><fachaus_erf>Ω</fachaus_erf></Grundk><Segk><txtascii>Γ</txtascii></Segk></Segment></Segmente>",
-    );
-    const bytes = await zip.generate({ compression: "store" });
-    let requests = 0;
-    const adapter = createAtFindokAdapter({
-      now: () => new Date("2026-08-12T00:00:00Z"),
-      request: async () =>
-        readOfResponse(
-          ++requests === 1 ? manifestResponse() : new Response(bytes),
-        ),
-      sleep: async () => {},
-    });
-    const page = (await adapter.fetchPage(null, {})).unwrap();
-    expect(page.decisions.at(0)).toMatchObject({
-      isListingOnly: true,
-      metadata: {
-        headnoteKeywords: ["Ω"],
-        fiscalFields: {
-          decision: { type: "empty" },
-          headnote: { type: "present" },
+  const metadataXml =
+    "<Segmente><Segment><Grundk><fachaus_erf>Ω</fachaus_erf><vgesamt_erf>R</vgesamt_erf></Grundk></Segment></Segmente>";
+  const sentenceXml =
+    "<Segmente><Segment><Grundk><fachaus_erf>Ω</fachaus_erf></Grundk><Segk><txtascii>Γ</txtascii></Segk></Segment></Segmente>";
+  it.each([
+    {
+      xml: "<root/>",
+      headnote: sentenceXml,
+      decisionState: "empty",
+      headnoteState: "present",
+    },
+    {
+      xml: undefined,
+      headnote: sentenceXml,
+      decisionState: "missing",
+      headnoteState: "present",
+    },
+    {
+      xml: metadataXml,
+      headnote: undefined,
+      decisionState: "present",
+      headnoteState: "missing",
+    },
+    {
+      xml: metadataXml,
+      headnote: "<broken>",
+      decisionState: "present",
+      headnoteState: "invalid",
+    },
+  ])(
+    "keeps partial archive through fetch and reconciliation ($decisionState, $headnoteState)",
+    async ({ xml, headnote, decisionState, headnoteState }) => {
+      const zip = new ZipArchive();
+      if (xml !== undefined) {
+        zip.set("Gesamt/152257.Entscheidungstext.xml", xml);
+      }
+      if (headnote !== undefined) {
+        zip.set("Gesamt/152257.Rechtssaetze.xml", headnote);
+      }
+      const bytes = await zip.generate({ compression: "store" });
+      let requests = 0;
+      const adapter = createAtFindokAdapter({
+        now: () => new Date("2026-08-12T00:00:00Z"),
+        request: async () =>
+          readOfResponse(
+            ++requests === 1 ? manifestResponse() : new Response(bytes),
+          ),
+        sleep: async () => {},
+      });
+      const page = (await adapter.fetchPage(null, {})).unwrap();
+      const decision =
+        page.decisions.at(0) ?? panic("Missing partial decision");
+      expect(decision).toMatchObject({
+        isListingOnly: true,
+        metadata: {
+          detailStatus: "detail-partial",
+          fiscalFields: {
+            decision: { type: decisionState },
+            headnote: { type: headnoteState },
+            textFailure: xml === undefined ? "not_published" : "parse_failed",
+          },
         },
-      },
-    });
-  });
+      });
+      if (xml === metadataXml) {
+        expect(decision.metadata).toMatchObject({
+          fiscalFields: {
+            decision: {
+              groups: {
+                values: [
+                  {
+                    terms: { values: [{ text: "Ω" }] },
+                    references: { values: [{ reference: { text: "R" } }] },
+                  },
+                ],
+              },
+            },
+          },
+        });
+      } else {
+        expect(decision.metadata).toMatchObject({ headnoteKeywords: ["Ω"] });
+      }
+      const parts = decodeSourceRawEnvelope(decision.sourceRaw ?? "");
+      expect(parts?.["document-xml"]).toBe(xml);
+      expect(parts?.["headnote-xml"]).toBe(headnote);
+      const reconciliation = reconciliationOf(adapter);
+      const rebuilt = await reconciliation.buildDecision({
+        collection: "bfg",
+        item: MANIFEST_ITEM,
+      });
+      expect(rebuilt).toEqual({ type: "built", decision });
+    },
+  );
 
   for (const xml of [
     "<root/>",
