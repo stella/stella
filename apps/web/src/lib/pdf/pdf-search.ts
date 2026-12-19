@@ -14,7 +14,7 @@ import { findSearchMatchRanges } from "@stll/text-normalize";
 import { resolvePDFPageSource } from "@/lib/pdf/pdf-page-source";
 import type { PDFPageSource } from "@/lib/pdf/pdf-page-source";
 import type { PDFSearchQuery } from "@/lib/pdf/pdf-search-query";
-import type { PageViewport } from "@/lib/pdf/pdfjs-loader";
+import type { PageViewport } from "@/lib/pdf/viewer-loader";
 import { MAX_SEARCH_PREVIEW_MATCHES } from "@/lib/search-match-navigation";
 import {
   getSearchTextCandidates,

@@ -2,7 +2,15 @@ import type { Ref } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
-import { afterAll, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -21,10 +29,15 @@ type FakeOptions = {
 
 const fakeDocument = (numPages: number, options: FakeOptions = {}) => {
   const getViewport = mock(({ scale }: { scale: number }) => ({
+    rotation: 0,
     scale,
+    convertToPdfPoint: (x: number, y: number): [number, number] => [
+      x / scale,
+      PAGE_HEIGHT - y / scale,
+    ],
     width: PAGE_WIDTH * scale,
     height: PAGE_HEIGHT * scale,
-    convertToViewportPoint: (x: number, y: number) => [
+    convertToViewportPoint: (x: number, y: number): [number, number] => [
       x * scale,
       (PAGE_HEIGHT - y) * scale,
     ],
@@ -38,9 +51,22 @@ const fakeDocument = (numPages: number, options: FakeOptions = {}) => {
     }
     return {
       getViewport,
-      getXfa: async () => (options.xfa ? {} : null),
+      pageNumber,
+      rotate: 0,
+      destroyed: false,
+      canMask: async () => true,
+      caret: async () => 0,
+      lines: async () => [
+        {
+          text: "Selectable text",
+          x: 100,
+          y: 50,
+          width: 90,
+          height: 10,
+          angle: 0,
+        },
+      ],
       render: () => ({ cancel: () => {}, promise: Promise.resolve() }),
-      streamTextContent: () => new ReadableStream(),
     };
   });
 
@@ -48,6 +74,7 @@ const fakeDocument = (numPages: number, options: FakeOptions = {}) => {
     destroy: async () => {},
     promise: Promise.resolve({
       numPages,
+      isXfa: options.xfa ?? false,
       getPage,
       fingerprints: [FILE_ID],
       getAttachments: async () =>
@@ -64,25 +91,21 @@ const fakeDocument = (numPages: number, options: FakeOptions = {}) => {
 };
 
 const documents: ReturnType<typeof fakeDocument>[] = [];
-await mock.module("pdfjs-dist", () => ({
-  GlobalWorkerOptions: { workerSrc: "" },
-  PasswordResponses: { NEED_PASSWORD: 1, INCORRECT_PASSWORD: 2 },
-  AbortException: DOMException,
-  RenderingCancelledException: DOMException,
-  TextLayer: class {
-    constructor({ container }: { container: HTMLDivElement }) {
-      container.append("Selectable text");
-    }
-    cancel() {}
-    async render() {}
-  },
-  getDocument: ({ data }: { data: ArrayBuffer | Uint8Array }) => {
-    if (data instanceof ArrayBuffer) {
-      structuredClone(data, { transfer: [data] });
-    }
-    return documents.shift() ?? panic("No PDF fixture installed");
-  },
-}));
+const engine = await import("@/lib/pdf/darkline-viewer");
+beforeEach(() => {
+  spyOn(engine, "createReader").mockImplementation(
+    () =>
+      ({ data }: { data: ArrayBuffer | Uint8Array }) => {
+        if (data instanceof ArrayBuffer) {
+          structuredClone(data, { transfer: [data] });
+        }
+        return documents.shift() ?? panic("No PDF fixture installed");
+      },
+  );
+});
+afterEach(() => {
+  mock.restore();
+});
 
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -351,8 +374,16 @@ test("scrolling keeps selected text layers mounted until the range clears", asyn
       }
       const selection = document.getSelection() ?? panic("Missing selection");
       const range = document.createRange();
-      range.setStart(first.lastChild ?? panic("Missing first page text"), 0);
-      range.setEnd(second.lastChild ?? panic("Missing second page text"), 5);
+      range.setStart(
+        first.querySelector("span")?.firstChild ??
+          panic("Missing first page text"),
+        0,
+      );
+      range.setEnd(
+        second.querySelector("span")?.firstChild ??
+          panic("Missing second page text"),
+        5,
+      );
       selection.addRange(range);
       const selectedText = selection.toString();
       expect(selectedText.length).toBeGreaterThan(0);

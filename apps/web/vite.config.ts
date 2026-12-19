@@ -373,30 +373,6 @@ const runtimeAssetPlugins = (): PluginOption[] => [
   ),
 ];
 
-const pdfjsWorkerModuleContractPlugin = (): Plugin => ({
-  name: "stella-pdfjs-worker-module-contract",
-  renderChunk(code, chunk) {
-    if (
-      !chunk.isEntry ||
-      !chunk.facadeModuleId
-        ?.replaceAll("\\", "/")
-        .endsWith("/src/lib/pdf/pdfjs-worker.ts")
-    ) {
-      return null;
-    }
-
-    // Vite deliberately strips exports from worker entries. PDF.js also
-    // imports workerSrc as an ES module for its same-thread recovery path,
-    // so restore that public contract before Rollup hashes the emitted chunk.
-    return `${code}\nexport { WorkerMessageHandler };\n`;
-  },
-});
-
-const workerRuntimeAssetPlugins = (): PluginOption[] => [
-  ...runtimeAssetPlugins(),
-  pdfjsWorkerModuleContractPlugin(),
-];
-
 const isPluginOption = (value: unknown): value is PluginOption => {
   if (value === false || value === null || value === undefined) {
     return true;
@@ -579,7 +555,7 @@ export default defineConfig(({ mode, command }) => {
       // Worker builds have their own Vite plugin pipeline. Reuse the runtime
       // asset plugins so dependencies that rewrite and emit WASM sidecars keep
       // the same contract when they move off the main thread.
-      plugins: workerRuntimeAssetPlugins,
+      plugins: runtimeAssetPlugins,
       rolldownOptions: {
         output: { entryFileNames: workerEntryFileName },
       },
@@ -808,9 +784,6 @@ export default defineConfig(({ mode, command }) => {
       // above), which does the same thing for its napi-rs wasm32-wasip1-threads
       // binding + glue.
       exclude: [
-        // Keep this worker entrypoint at its source URL. Leaving it out of
-        // `include` is insufficient because Vite discovers it on first use.
-        "pdfjs-dist/build/pdf.worker.mjs",
         "@silurus/ooxml",
         "@stll/text-search-wasm",
         "@stll/aho-corasick-wasm",

@@ -101,11 +101,7 @@ import type { PageInfo } from "@/lib/pdf/pdf-context";
 import type { PDFViewerError } from "@/lib/pdf/pdf-errors";
 import { loadPDF } from "@/lib/pdf/pdf-loader";
 import type { PDFDocument } from "@/lib/pdf/pdf-loader";
-import {
-  getCanvasSize,
-  getCanvasTransform,
-  getDevicePixelRatio,
-} from "@/lib/pdf/utils";
+import { getCanvasSize, getDevicePixelRatio } from "@/lib/pdf/utils";
 import { downloadFile } from "@/lib/utils";
 import { createUuid } from "@/lib/uuid";
 import { workspaceOptions } from "@/lib/workspaces/queries";
@@ -423,7 +419,6 @@ const PageThumbnail = ({ cleanScan, page, pageInfo }: PageThumbnailProps) => {
     const renderTask = pageInfo.proxy.render({
       canvas,
       viewport,
-      transform: getCanvasTransform(),
     });
     detached(
       renderTask.promise.catch((error: unknown) => {

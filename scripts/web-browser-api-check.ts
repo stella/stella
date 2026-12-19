@@ -263,18 +263,6 @@ export const REVIEWED_ALLOWLIST: readonly AllowlistEntry[] = [
       "Behind `hasBase64Builtin`, which checks `typeof Uint8Array.from([]).toBase64` and `typeof Uint8Array.fromBase64` once at load.",
   },
   {
-    apis: ["Float16Array"],
-    origin: "pdfjs-dist",
-    reason:
-      'Behind `FeatureTest.isFloat16ArraySupported` (`typeof Float16Array !== "undefined"`), with Float32Array otherwise.',
-  },
-  {
-    apis: ["ImageDecoder", "ImageDecoder.isTypeSupported", "VideoFrame"],
-    origin: "pdfjs-dist",
-    reason:
-      "Behind `FeatureTest.isImageDecoderSupported` and `isVideoFrameSupported` (`typeof ImageDecoder`/`VideoFrame`), and the VideoFrame copy sits in a try that logs instead.",
-  },
-  {
     apis: ["ClipboardItem"],
     origin: "streamdown",
     reason:
@@ -1498,22 +1486,22 @@ const chunkFiles = (root: string): string[] =>
     .map((entry) => path.join(entry.parentPath, entry.name))
     .toSorted();
 
-// --- which chunks load only with PDF.js ------------------------------------
+// --- which chunks load only with the PDF viewer ------------------------------------
 
-/** Modules that start PDF.js: its main build and its worker build. */
-const PDFJS_ENTRY_MODULES = [
-  "node_modules/pdfjs-dist/build/pdf.mjs",
-  "node_modules/pdfjs-dist/build/pdf.worker.mjs",
+/** Modules that start the PDF viewer: its main build and its worker build. */
+const VIEWER_ENTRY_MODULES = [
+  "apps/web/src/lib/pdf/darkline-viewer.ts",
+  "apps/web/src/workers/pdf-viewer-worker.ts",
 ] as const;
 
-/** The one module that may load PDF.js: loadPdfjs. */
-export const PDFJS_LOADER_MODULE = "apps/web/src/lib/pdf/pdfjs-loader.ts";
+/** The one module that may load the PDF viewer: loadViewer. */
+export const VIEWER_LOADER_MODULE = "apps/web/src/lib/pdf/viewer-loader.ts";
 
 /**
  * The modules that load code needing APIs above the floor. Each must load it
  * through loadGatedFeature, so the browser check runs before the import.
  */
-export const GATED_FEATURE_LOADERS = [PDFJS_LOADER_MODULE] as const;
+export const GATED_FEATURE_LOADERS = [VIEWER_LOADER_MODULE] as const;
 
 const FUNCTION_TYPES = new Set([
   "ArrowFunctionExpression",
@@ -1587,8 +1575,8 @@ const FLOOR_PROBES_FILE = repoRelativePath(REPO_ROOT, FLOOR_PROBES_PATH);
 const NEWER_BUILTINS_FILE = repoRelativePath(REPO_ROOT, NEWER_BUILTINS_PATH);
 
 /**
- * `app`: the chunk can load without PDF.js, so the browser gate must cover
- * it. `pdf`: it loads only with PDF.js, after loadPdfjs checked the browser.
+ * `app`: the chunk can load without the PDF viewer, so the browser gate must cover
+ * it. `pdf`: it loads only with the PDF viewer, after loadViewer checked the browser.
  */
 export type ChunkLoad = "app" | "pdf";
 
@@ -1675,10 +1663,10 @@ const reachable = (
 };
 
 /**
- * Sorts every chunk into `app` or `pdf` from the build's import graph. PDF.js
+ * Sorts every chunk into `app` or `pdf` from the build's import graph. the PDF viewer
  * starts in the chunks holding its entry modules; a chunk is `pdf` when only
- * those reach it, and the only way in from the app is loadPdfjs's dynamic
- * import. Any other way in is a problem: PDF.js would load unchecked.
+ * those reach it, and the only way in from the app is loadViewer's dynamic
+ * import. Any other way in is a problem: the PDF viewer would load unchecked.
  */
 export const classifyChunks = (
   nodes: readonly ChunkNode[],
@@ -1687,7 +1675,7 @@ export const classifyChunks = (
   const pdfRoots = new Set(
     nodes
       .filter(({ sources }) =>
-        PDFJS_ENTRY_MODULES.some((module) => hasModule(sources, module)),
+        VIEWER_ENTRY_MODULES.some((module) => hasModule(sources, module)),
       )
       .map(({ file }) => file),
   );
@@ -1697,13 +1685,13 @@ export const classifyChunks = (
   const appRoots = nodes
     .map(({ file }) => file)
     .filter((file) => !imported.has(file) && !pdfRoots.has(file));
-  // Only loadPdfjs's own dynamic import may lead into PDF.js, not another
+  // Only loadViewer's own dynamic import may lead into the PDF viewer, not another
   // module that shares its chunk.
   const viaLoader = ({ target, dynamic, from }: ChunkImport) =>
     dynamic &&
     pdfRoots.has(target) &&
     from !== undefined &&
-    hasModule([from], PDFJS_LOADER_MODULE);
+    hasModule([from], VIEWER_LOADER_MODULE);
   const app = reachable(appRoots, (file) =>
     (byFile.get(file)?.imports ?? [])
       .filter((chunkImport) => !viaLoader(chunkImport))
@@ -1716,7 +1704,7 @@ export const classifyChunks = (
     .filter((root) => app.has(root))
     .map(
       (root) =>
-        `${root} holds PDF.js and loads without loadPdfjs (imported by ${app.get(root) ?? "an entry"}), so no browser check runs first; import PDF.js only through loadPdfjs in ${PDFJS_LOADER_MODULE}.`,
+        `${root} holds the PDF viewer and loads without loadViewer (imported by ${app.get(root) ?? "an entry"}), so no browser check runs first; import the PDF viewer only through loadViewer in ${VIEWER_LOADER_MODULE}.`,
     );
   const load = new Map<string, ChunkLoad>();
   for (const { file } of nodes) {
@@ -1726,7 +1714,7 @@ export const classifyChunks = (
       load.set(file, "pdf");
     } else {
       panic(
-        `${file} is reached by no entry chunk and no PDF.js chunk, so the check cannot tell which browser check covers it; find what loads it and teach classifyChunks in scripts/web-browser-api-check.ts.`,
+        `${file} is reached by no entry chunk and no PDF viewer chunk, so the check cannot tell which browser check covers it; find what loads it and teach classifyChunks in scripts/web-browser-api-check.ts.`,
       );
     }
   }
@@ -1746,11 +1734,11 @@ export type UnusedRequired = {
 
 export type CheckResult = {
   readonly chunkCount: number;
-  /** Chunks that load only with PDF.js. */
+  /** Chunks that load only with the PDF viewer. */
   readonly pdfChunkCount: number;
   /** Uses of an API neither its browser check covers nor the allowlist reviews. */
   readonly unsupported: readonly CheckedFinding[];
-  /** Uses of an API the browser gate or loadPdfjs detects. */
+  /** Uses of an API the browser gate or loadViewer detects. */
   readonly gated: readonly CheckedFinding[];
   /** Uses the reviewed allowlist covers. */
   readonly allowed: readonly CheckedFinding[];
@@ -1762,7 +1750,7 @@ export type CheckResult = {
     origin: string;
     inRange: boolean;
   }[];
-  /** PDF.js chunks the app loads without loadPdfjs. */
+  /** the PDF viewer chunks the app loads without loadViewer. */
   readonly graphProblems: readonly string[];
   /**
    * The floor probes this build needs: every API it uses unguarded that the
@@ -1966,7 +1954,7 @@ export const checkBuild = ({
   cutoff?: readonly WebBrowserMinimum[];
   /** The floor-raising APIs the gate always probes. */
   floorApis?: readonly string[];
-  /** The APIs loadPdfjs detects. */
+  /** The APIs loadViewer detects. */
   pdfRequired: readonly string[];
   allowlist: readonly AllowlistEntry[];
   /** The committed floor probes. */
@@ -2106,11 +2094,11 @@ const REVIEW_STEP =
 
 const NEXT_STEP = {
   app: `it runs without a gated loader, so if the app needs it throughout, raise the browser floor on purpose (add it to FLOOR_RAISING_FEATURES in apps/web/src/lib/browser-support/browser-floor.ts, run \`bun scripts/browser-range.ts --write\` in apps/web and commit the new floor); if one feature needs it, load that feature through loadGatedFeature (apps/web/src/lib/browser-support/gated-feature-loader.ts) with a list of what it needs; ${REVIEW_STEP}`,
-  pdf: `it runs only after loadPdfjs, so if PDF.js needs it, add it to PDF_REQUIRED_BROWSER_FEATURES (${LISTS_FILE}), so older browsers get the PDF update state; ${REVIEW_STEP}`,
+  pdf: `it runs only after loadViewer, so if the PDF viewer needs it, add it to PDF_REQUIRED_BROWSER_FEATURES (${LISTS_FILE}), so older browsers get the PDF update state; ${REVIEW_STEP}`,
 } as const satisfies Record<ChunkLoad, string>;
 
 const unusedRequiredProblem = ({ api }: UnusedRequired) =>
-  `${api} is in PDF_REQUIRED_BROWSER_FEATURES but no PDF.js chunk uses it, so the PDF viewer turns browsers away for nothing; remove the entry.`;
+  `${api} is in PDF_REQUIRED_BROWSER_FEATURES but no PDF viewer chunk uses it, so the PDF viewer turns browsers away for nothing; remove the entry.`;
 
 /**
  * What fails the check (`problems`, each saying what to do next) and what
@@ -2238,7 +2226,7 @@ const main = () => {
     versions.map(({ browser, version }) => `${browser} ${version}`).join(", ");
   const apis = new Set(result.unsupported.map((finding) => finding.api));
   console.log(
-    `Checked ${result.chunkCount} chunks (${result.pdfChunkCount} load only with PDF.js) against the pinned floor: ${result.unsupported.length} unsupported uses of ${apis.size} APIs, ${result.gated.length} detected by loadPdfjs, ${result.allowed.length} reviewed; the gate probes ${FLOOR_RAISING_FEATURES.length} floor-raising APIs and ${result.probes.length} APIs above the syntax probe's ${describe(cutoff)}.\nEffective minimums: app ${describe(WEB_BROWSER_MINIMUMS)}; PDF viewer ${describe(pinned.pdf)}.`,
+    `Checked ${result.chunkCount} chunks (${result.pdfChunkCount} load only with the PDF viewer) against the pinned floor: ${result.unsupported.length} unsupported uses of ${apis.size} APIs, ${result.gated.length} detected by loadViewer, ${result.allowed.length} reviewed; the gate probes ${FLOOR_RAISING_FEATURES.length} floor-raising APIs and ${result.probes.length} APIs above the syntax probe's ${describe(cutoff)}.\nEffective minimums: app ${describe(WEB_BROWSER_MINIMUMS)}; PDF viewer ${describe(pinned.pdf)}.`,
   );
   if (problems.length > 0) {
     process.exitCode = 1;

@@ -102,3 +102,33 @@ test("blacks out text under an area drawn with the mouse", async ({ page }) => {
     "The marked areas were drawn on a different version of the file",
   );
 });
+
+for (const rotation of [0, 90, 180, 270] as const) {
+  test(`selects text over a rendered page at ${rotation} degrees`, async ({
+    page,
+  }) => {
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    const { left, top, right, bottom } = await page.evaluate(
+      async (angle) => await window.showViewerText(angle),
+      rotation,
+    );
+    const vertical = rotation === 90 || rotation === 270;
+    await page.mouse.move(
+      vertical ? (left + right) / 2 : left + 1,
+      vertical ? top + 1 : (top + bottom) / 2,
+    );
+    await page.mouse.down();
+    await page.mouse.move(
+      vertical ? (left + right) / 2 : right - 1,
+      vertical ? bottom - 1 : (top + bottom) / 2,
+      { steps: 5 },
+    );
+    await page.mouse.up();
+    await expect
+      .poll(
+        async () =>
+          await page.evaluate(() => getSelection()?.toString().trim()),
+      )
+      .toBe("Delivery");
+  });
+}

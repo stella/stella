@@ -3,11 +3,11 @@ import { describe, expect, it } from "bun:test";
 import { parseAttachments } from "@/lib/pdf/parse-attachments";
 
 describe("parseAttachments", () => {
-  it("returns empty array when getAttachments() returns null (pdfjs v5.5+)", () => {
+  it("returns empty array when getAttachments() returns null", () => {
     expect(parseAttachments(null)).toEqual([]);
   });
 
-  it("returns empty array when getAttachments() returns undefined (older pdfjs)", () => {
+  it("returns empty array when getAttachments() returns undefined", () => {
     expect(parseAttachments()).toEqual([]);
   });
 
@@ -35,7 +35,7 @@ describe("parseAttachments", () => {
     expect(result[1]?.filename).toBe("file2.PDF");
   });
 
-  it("filters PDF attachments when getAttachments() returns a Map (pdfjs v6.1+)", () => {
+  it("filters PDF attachments when getAttachments() returns a Map", () => {
     const attachments = new Map([
       [
         "file1.pdf",

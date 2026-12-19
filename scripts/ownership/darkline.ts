@@ -12,6 +12,7 @@ export default {
     "apps/web/src/workers/pdf-page-editor-worker.ts",
     "apps/web/src/workers/pdf-preview-worker.ts",
     "apps/web/src/workers/pdf-search-worker.ts",
+    "apps/web/src/workers/pdf-viewer-worker.ts",
     "apps/web/src/workers/raster-pdf-worker.ts",
   ],
   summary:

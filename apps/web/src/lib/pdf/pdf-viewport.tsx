@@ -33,14 +33,10 @@ import type { PDFPageProps } from "@/lib/pdf/pdf-page";
 import type { PDFPageSource } from "@/lib/pdf/pdf-page-source";
 import { hasPDFSearchQuery } from "@/lib/pdf/pdf-search-query";
 import type { PDFSearchQuery } from "@/lib/pdf/pdf-search-query";
-import { approximateFraction } from "@/lib/pdf/pdfjs-utils";
-import { getDevicePixelRatio } from "@/lib/pdf/utils";
 import {
   getSettledSearchMatchSummary,
   type SearchMatchSummary,
 } from "@/lib/search-match-navigation";
-
-const [, roundY] = approximateFraction(getDevicePixelRatio());
 
 const EMPTY_SEARCH_MATCHES: NonNullable<PDFPageProps["searchMatches"]> = [];
 
@@ -80,8 +76,6 @@ type PDFViewerContentProps = Omit<
 type PDFViewportStyle = CSSProperties & {
   "--pdf-page-filter": string;
   "--scale-factor": number;
-  "--scale-round-x": string;
-  "--scale-round-y": string;
 };
 
 export const PDFViewport = ({
@@ -214,8 +208,6 @@ const PDFViewerContent = ({
   const viewportStyle: PDFViewportStyle = {
     "--pdf-page-filter": shouldInvert ? "invert(1) hue-rotate(180deg)" : "none",
     "--scale-factor": effectiveScale,
-    "--scale-round-x": `${roundY}px`,
-    "--scale-round-y": `${roundY}px`,
     paddingInline: PDF_PAGE_INLINE_INSET_PX,
     overflowAnchor: "none",
   };

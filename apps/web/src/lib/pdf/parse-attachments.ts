@@ -18,14 +18,6 @@ const pdfAttachmentSchema = v.strictObject({
 });
 const parsePdfAttachment = v.safeParser(pdfAttachmentSchema);
 
-/**
- * Extracts PDF file attachments from the result of
- * `PDFDocumentProxy.getAttachments()`.
- *
- * pdfjs-dist v5.5+ returns `null` when there are no attachments;
- * older versions returned `undefined`. v6.1+ returns a `Map` instead of
- * a plain record. This function handles all three shapes.
- */
 const attachmentEntries = (attachments: unknown): unknown[] => {
   if (attachments instanceof Map) {
     return [...attachments.values()];
