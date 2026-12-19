@@ -39,9 +39,16 @@ import {
   listIncomingDecisionCitations,
   listOutgoingDecisionCitations,
 } from "@/api/lib/case-law/decision-citations";
-import { readDecisionWork } from "@/api/lib/case-law/decision-work";
+import {
+  decisionWorkOf,
+  readDecisionWork,
+} from "@/api/lib/case-law/decision-work";
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
 import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-subject";
+import {
+  queryCountLogger,
+  runWithQueryCounter,
+} from "@/api/lib/db-query-counter";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import {
   createTestPglite,
@@ -153,7 +160,7 @@ const edge = ({
 beforeAll(
   async () => {
     client = await createTestPglite();
-    db = drizzle({ client });
+    db = drizzle({ client, logger: queryCountLogger });
     const readDb = async <T>(
       fn: (tx: CaseLawPublicReadTransaction) => Promise<T>,
     ) =>
@@ -567,6 +574,20 @@ describe("a judgment held in several languages", () => {
     expect(counts.get(CITED.en)?.count).toBe(2);
     expect(counts.get(CITED_BY_ENGLISH)?.count).toBe(1);
   });
+});
+
+test("only grouped subjects need a work query, once per snapshot", async () => {
+  for (const id of [SINGLE_PARTNER, SINGLE, WORK.de]) {
+    const statements = await withSubject(id, async (subject) => {
+      const expected = await readDecisionWork(subject.tx, id);
+      return await runWithQueryCounter(async (counter) => {
+        expect(await decisionWorkOf(subject)).toEqual(expected);
+        expect(await decisionWorkOf(subject)).toEqual(expected);
+        return counter.count;
+      });
+    });
+    expect(statements).toBe(id === SINGLE_PARTNER ? 0 : 1);
+  }
 });
 
 describe("decisions that are their work's only version", () => {

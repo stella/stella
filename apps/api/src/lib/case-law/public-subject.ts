@@ -72,6 +72,7 @@ type DecisionSubjectResolution = DecisionReadResolution<
  */
 export type RedistributableDecisionSubject = {
   readonly id: SafeId<"caseLawDecision">;
+  readonly languageGroupKey: string | null;
   readonly resolution: DecisionSubjectResolution;
   readonly tx: CaseLawPublicReadTransaction;
   /**
@@ -85,19 +86,20 @@ export type RedistributableDecisionSubject = {
 };
 
 type SubjectOfOptions = {
-  id: SafeId<"caseLawDecision">;
+  row: LocatedRow;
   resolution: DecisionSubjectResolution;
   tx: CaseLawPublicReadTransaction;
   countries: readonly string[];
 };
 
 const subjectOf = ({
-  id,
+  row: { id, languageGroupKey },
   resolution,
   tx,
   countries,
 }: SubjectOfOptions): RedistributableDecisionSubject => ({
   id,
+  languageGroupKey,
   resolution,
   tx,
   countries,
@@ -194,6 +196,7 @@ const selectLocatedRows = (
   tx
     .select({
       id: unredactedCaseLawDecisions.id,
+      languageGroupKey: unredactedCaseLawDecisions.languageGroupKey,
       country: unredactedCaseLawDecisions.country,
       descriptor: caseLawSources.descriptor,
       published: sql<boolean>`${publishedCaseLawDecisionFor(unredactedCaseLawDecisions)}`,
@@ -255,7 +258,7 @@ const resolveMoved = async ({
     eq(unredactedCaseLawDecisions.id, canonicalDecisionIdSql(movedTo)),
   );
   return target !== undefined && isPublic(target, countries)
-    ? subjectOf({ id: target.id, resolution, tx, countries })
+    ? subjectOf({ row: target, resolution, tx, countries })
     : null;
 };
 
@@ -297,7 +300,7 @@ const resolveSubjectIn = async (
   if (row.published) {
     return isPublic(row, countries)
       ? subjectOf({
-          id: row.id,
+          row,
           resolution: { type: DECISION_READ_RESOLUTION.DIRECT },
           tx,
           countries,
@@ -351,7 +354,7 @@ export const withRedistributableDecisions = async <T>(
           .filter((row) => isPublic(row, countries))
           .map((row) =>
             subjectOf({
-              id: row.id,
+              row,
               resolution: { type: DECISION_READ_RESOLUTION.DIRECT },
               tx,
               countries,
