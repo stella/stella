@@ -867,8 +867,7 @@ const ROOT_MUTATION_DISPOSITIONS = {
     reason: "external-effect",
   },
   "POST /v1/flows": {
-    type: "non-replay",
-    reason: "lifecycle",
+    type: "replay",
   },
   "POST /v1/legislation/corpus/search": {
     type: "non-replay",
@@ -1680,8 +1679,6 @@ const IDEMPOTENCY_EXCEPTIONS = {
     "Retains native processing-run deduplication by source version.",
   "src/handlers/feedback/create.ts":
     "Submits to the detached feedback store outside the organization transaction.",
-  "src/handlers/flows/create.ts":
-    "Synchronizes the scheduled trigger after the database mutation.",
   "src/handlers/lists/items/comments/create.ts":
     "Fans out mention notifications after the comment transaction commits.",
   "src/handlers/lists/sample-case/create.ts":

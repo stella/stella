@@ -3,6 +3,7 @@ import { panic } from "better-result";
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import { createScopedDb } from "@/api/db/scoped";
 import type { RlsDatabase } from "@/api/db/scoped";
+import { createResponseSet, type RequestContext } from "@/api/http/context";
 import {
   createOrgAISettingsGetter,
   type OrgSettingsForAuth,
@@ -64,7 +65,8 @@ export type BaseTestHandlerContext = {
   ) => Promise<AccessibleWorkspace | null>;
   pinServerValidatedWorkspaceId: (workspaceId: SafeId<"workspace">) => boolean;
   getOrgAISettings: MemberCaller["getOrgAISettings"];
-} & SafeHandlerLogContext;
+} & SafeHandlerLogContext &
+  Pick<RequestContext, "set">;
 
 type TestOrgAISettingsOverrides = {
   [K in keyof OrgSettingsForAuth]?: OrgSettingsForAuth[K] | undefined;
@@ -155,6 +157,7 @@ const createBaseContext = (): Omit<
   // override this alongside the accessible-workspace fields.
   pinServerValidatedWorkspaceId: (workspaceId) =>
     workspaceId === DEFAULT_WORKSPACE_ID,
+  set: createResponseSet(),
   request: new Request("https://example.test/handler-context"),
   route: "/tests/handler-context",
 });
