@@ -130,3 +130,54 @@ export const withBillingCodeWorkflow = async (
   await withBillingWorkflow(databaseUrl, "billing-codes", async (fixture) => {
     await run(await seedBillingCodes(fixture));
   });
+
+const seedFirmCodes = async ({
+  db,
+  context,
+  organizationId,
+  workspaceId,
+  userId,
+  readEvents,
+  scopedRead,
+}: BillingWorkflow) => {
+  const matter = {
+    id: createSafeId<"billingCode">(),
+    workspaceId,
+    code: "A1",
+    label: "Review",
+  };
+  const firm = {
+    ...matter,
+    id: createSafeId<"billingCode">(),
+    workspaceId: null,
+  };
+  await db.insert(billingCodes).values([
+    { ...matter, organizationId, type: "activity", scope: "matter" },
+    { ...firm, organizationId, type: "activity", scope: "organization" },
+  ]);
+  const read = async () =>
+    await scopedRead(async (tx) => ({
+      codes: new Set(
+        await tx
+          .select({
+            id: billingCodes.id,
+            workspaceId: billingCodes.workspaceId,
+            code: billingCodes.code,
+            label: billingCodes.label,
+          })
+          .from(billingCodes)
+          .where(eq(billingCodes.organizationId, organizationId)),
+      ),
+      events: await readEvents(tx),
+    }));
+  return { context, userId, read, firm, matter };
+};
+export const withFirmCodes = async (
+  databaseUrl: string,
+  run: (fixture: Awaited<ReturnType<typeof seedFirmCodes>>) => Promise<void>,
+) =>
+  await withBillingWorkflow(
+    databaseUrl,
+    "firm-billing-codes",
+    async (fixture) => await run(await seedFirmCodes(fixture)),
+  );
