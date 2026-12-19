@@ -4,11 +4,11 @@ import { timeTimers } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import {
-  lockTimerOwner,
   pauseRunningTimers,
   timerDetails,
   timerItem,
 } from "@/api/lib/billing/time-timers";
+import { lockTimerOwner } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { scheduleTimerActivityUpdates } from "@/api/lib/push/timer-activity-queue";
 import { hasCurrentTimerMatterAccess } from "@/api/lib/time-entry-timer-access";

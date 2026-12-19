@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 
 import type { ReasoningEffort } from "@stll/ai-catalog";
 
@@ -62,6 +62,7 @@ const fileChatThreadMappingQuery = (
         eq(fileChatThreads.organizationId, organizationId),
         eq(fileChatThreads.userId, userId),
         eq(fileChatThreads.workspaceId, workspaceId),
+        isNull(fileChatThreads.detachedAt),
       ),
     )
     .limit(1);

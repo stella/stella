@@ -126,6 +126,8 @@ export const REVIEW_RESET_KEPT_TABLES = {
   feedback_reports: "Product feedback the operators read.",
   legal_holds:
     "Audited preservation records: an active hold refuses the reset, and a released hold goes with its matter or item.",
+  matter_deletion_remainders:
+    "Work list of deleted matters whose retained records the scheduler finishes after a release; identifiers only.",
   chat_content_v3_backfill_receipts:
     "Repair receipts the operators read; identifiers only, never chat content.",
   sanctions_organization_marks:

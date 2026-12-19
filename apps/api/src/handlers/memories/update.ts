@@ -22,6 +22,11 @@ import { sanitizePersonMemoryContent } from "@/api/lib/memory/memory-content-saf
 import { createMemoryDedupIdentity } from "@/api/lib/memory/memory-dedup";
 import { holdCurrentMemoryWriteAuthority } from "@/api/lib/memory/persist-explicit-memory";
 import { PG_ERROR } from "@/api/lib/pg-error";
+import {
+  lockLegalHoldOrganization,
+  requireNoHold,
+} from "@/api/lib/workspaces/legal-holds/holds";
+import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
 
 const config = {
   effect: "write",
@@ -67,6 +72,7 @@ const MEMORY_UPDATE_PERMISSIONS = {
 
 type DismissSuggestedMemoryOptions = {
   memoryId: SafeId<"aiMemory">;
+  organizationId: SafeId<"organization">;
   recordAuditEvent: AuditRecorder;
   tx: Transaction;
   workspaceId: SafeId<"workspace"> | null;
@@ -75,14 +81,24 @@ type DismissSuggestedMemoryOptions = {
 /**
  * Unapproved suggestions are private to their creator; transitioning them to
  * `archived` would drop the `status = 'suggested'` RLS guard and expose them
- * to other matter members. Dismissing deletes the row instead.
+ * to other matter members. Dismissing deletes the row instead, unless a
+ * legal hold retains it.
  */
 const dismissSuggestedMemory = async ({
   memoryId,
+  organizationId,
   recordAuditEvent,
   tx,
   workspaceId,
 }: DismissSuggestedMemoryOptions) => {
+  const hold = await requireNoHold({
+    tx,
+    organizationId,
+    target: { type: "memory", memoryId },
+  });
+  if (hold.isErr()) {
+    return { type: "held", error: hold.error } as const;
+  }
   const [dismissed] = await tx
     .delete(aiMemories)
     .where(and(eq(aiMemories.id, memoryId), eq(aiMemories.status, "suggested")))
@@ -264,6 +280,15 @@ const updateMemory = createSafeRootHandler(
         if (!target) {
           return { type: "not_found" } as const;
         }
+        if (body.status === "archived") {
+          // Dismissing a suggestion deletes it. The hold fence comes before
+          // the memory row, in the order a matter deletion takes them.
+          await lockLegalHoldOrganization({
+            tx,
+            organizationId: target.organizationId,
+            mode: "share",
+          });
+        }
         if (
           !(await holdCurrentMemoryWriteAuthority({
             organizationId: target.organizationId,
@@ -335,6 +360,7 @@ const updateMemory = createSafeRootHandler(
         if (row.status === "suggested" && body.status === "archived") {
           return await dismissSuggestedMemory({
             memoryId: params.memoryId,
+            organizationId: row.organizationId,
             recordAuditEvent,
             tx,
             workspaceId: row.workspaceId,
@@ -397,6 +423,8 @@ const updateMemory = createSafeRootHandler(
         return Result.err(
           new HandlerError({ status: 403, message: "Forbidden" }),
         );
+      case "held":
+        return Result.err(legalHoldRefusal(outcome.error));
       case "archived_content":
         return Result.err(
           new HandlerError({

@@ -238,13 +238,6 @@ const applyAssistantPersistencePlan = ({
           ? persistencePlan.message
           : message,
       );
-    case "replace-last-assistant":
-      return [
-        ...messages.filter(
-          (message) => message.id !== persistencePlan.deleteMessageId,
-        ),
-        persistencePlan.insertMessage,
-      ];
     default: {
       persistencePlan satisfies never;
       return panic(`Unhandled persistence plan: ${String(persistencePlan)}`);

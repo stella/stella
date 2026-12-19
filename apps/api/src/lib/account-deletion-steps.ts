@@ -167,8 +167,10 @@ import { UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS } from "@/api/lib/scheduler/ta
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
 import {
+  aiMemoryHeld,
   chatSubagentRunHeld,
   chatThreadHeld,
+  pdfSigningSessionHeld,
 } from "@/api/lib/workspaces/legal-holds/holds";
 import { outsideRetainedMatters } from "@/api/lib/workspaces/legal-holds/retained-matters";
 
@@ -1216,22 +1218,22 @@ const DELETE_PDF_SIGNING_SESSIONS_TABLES = [
  *
  * These rows hold the signer's certificate, so they are personal data rather
  * than a workflow trace: they are deleted outright instead of anonymized.
- * Nothing of theirs lives in object storage.
+ * Nothing of theirs lives in object storage. A session a legal hold retains
+ * stays with its tokens expired, as it does when a member leaves.
  */
 export const deletePdfSigningSessions = async ({
   tx,
   currentUserId,
-  retainedWorkspaceIds,
-}: RetainedMatterContentOptions): Promise<void> => {
+}: Omit<
+  RetainedMatterContentOptions,
+  "retainedWorkspaceIds"
+>): Promise<void> => {
   await tx
     .delete(pdfSigningSessions)
     .where(
       and(
         eq(pdfSigningSessions.createdBy, currentUserId),
-        outsideRetainedMatters(
-          pdfSigningSessions.workspaceId,
-          retainedWorkspaceIds,
-        ),
+        not(pdfSigningSessionHeld),
       ),
     );
 };
@@ -1576,43 +1578,31 @@ const DELETE_PERSONAL_AI_MEMORIES_TABLES = [
  * 11. Assistant memory. The user row is soft-deleted, so the FK cascade on
  * `user_id` and the set-null on `created_by` never fire: remove personal
  * memories and the suggestions only this user could review, and clear their
- * attribution on memories others already rely on.
+ * attribution on memories others already rely on. A memory a legal hold
+ * retains stays as it is (`aiMemoryHeld`).
  */
-export const deletePersonalAiMemories = async ({
-  tx,
-  currentUserId,
-  retainedWorkspaceIds,
-}: RetainedMatterContentOptions): Promise<void> => {
+export const deletePersonalAiMemories = async (
+  tx: Transaction,
+  currentUserId: string,
+): Promise<void> => {
   const userId = brandPersistedUserId(currentUserId);
 
-  const erasableMemory = and(
-    outsideRetainedMatters(aiMemories.workspaceId, retainedWorkspaceIds),
-    ...(retainedWorkspaceIds.length === 0
-      ? []
-      : [
-          not(
-            arrayOverlaps(aiMemories.sourceDataWorkspaceIds, [
-              ...retainedWorkspaceIds,
-            ]),
-          ),
-        ]),
-  );
   await tx
     .delete(aiMemories)
-    .where(and(eq(aiMemories.userId, userId), erasableMemory));
+    .where(and(eq(aiMemories.userId, userId), not(aiMemoryHeld)));
   await tx
     .delete(aiMemories)
     .where(
       and(
         eq(aiMemories.createdBy, userId),
         eq(aiMemories.status, "suggested"),
-        erasableMemory,
+        not(aiMemoryHeld),
       ),
     );
   await tx
     .update(aiMemories)
     .set({ createdBy: null })
-    .where(and(eq(aiMemories.createdBy, userId), erasableMemory));
+    .where(and(eq(aiMemories.createdBy, userId), not(aiMemoryHeld)));
 };
 
 const DELETE_WORKSPACE_VIEW_TEMPLATES_TABLES = [

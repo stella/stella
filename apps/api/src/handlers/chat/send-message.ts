@@ -1766,11 +1766,14 @@ const acceptIncomingTurn = async ({
     let deleteMessageIdsBeforeLatest: SafeId<"chatMessage">[] = [];
     let incomingMessageExists = false;
     if (replayTargetMessageId !== undefined) {
-      if (parsedMessage.message.id !== replayTargetMessageId) {
+      if (
+        parsedMessage.message.role !== "user" ||
+        parsedMessage.message.id !== replayTargetMessageId
+      ) {
         return Result.err(
           new HandlerError({
             status: 400,
-            message: "Truncation target must match the incoming message",
+            message: "Truncation target must match the incoming user message",
           }),
         );
       }
@@ -1933,14 +1936,6 @@ const acceptIncomingTurn = async ({
         recomputedDataWorkspaceIds === null
           ? { newWorkspaceIds: incomingMessageWorkspaceIds }
           : undefined,
-      deleteMessageIds: deleteMessageIdsBeforeLatest,
-      dataScopeReplacement:
-        recomputedDataWorkspaceIds === null
-          ? undefined
-          : {
-              observedDataWorkspaceIds: thread.data.dataWorkspaceIds,
-              newDataWorkspaceIds: recomputedDataWorkspaceIds,
-            },
       indexThread,
     } as const;
 
@@ -2022,6 +2017,14 @@ const acceptIncomingTurn = async ({
     } else {
       const persistenceResult = await persistAcceptedMessageWithClaim({
         ...persistenceProps,
+        deleteMessageIds: deleteMessageIdsBeforeLatest,
+        dataScopeReplacement:
+          recomputedDataWorkspaceIds === null
+            ? undefined
+            : {
+                observedDataWorkspaceIds: thread.data.dataWorkspaceIds,
+                newDataWorkspaceIds: recomputedDataWorkspaceIds,
+              },
         placement:
           replayTargetMessageId === undefined
             ? { type: CHAT_MEMBER_MESSAGE_PLACEMENT.append }

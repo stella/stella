@@ -168,11 +168,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
               currentUserId: userId,
               retainedWorkspaceIds,
             });
-            await deletePersonalAiMemories({
-              tx,
-              currentUserId: userId,
-              retainedWorkspaceIds,
-            });
+            await deletePersonalAiMemories(tx, userId);
             await recordAccountDeletionRequest({
               tx,
               deletionRequestId,

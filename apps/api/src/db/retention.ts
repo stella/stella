@@ -180,6 +180,10 @@ export const TABLE_RETENTION = {
     boundedBy:
       "Durable erasure queue of skill file originals; agentSkills.cleanOriginalObjects deletes each row once its objects are erased.",
   },
+  matter_deletion_remainders: {
+    boundedBy:
+      "One row per deleted matter with records a legal hold on another matter retains; legalHolds.finishMatterDeletions deletes it with the last of them, and the organization's deletion cascades it.",
+  },
   entity_deletion_cleanup_requests: {
     boundedBy: "Durable deletion queue drained by entity deletion cleanup.",
   },

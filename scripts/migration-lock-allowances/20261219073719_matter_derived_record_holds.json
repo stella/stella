@@ -1,0 +1,8 @@
+{
+  "add-foreign-key": "The table is new and empty, so its foreign key validates no existing rows. It takes a SHARE ROW EXCLUSIVE lock on organization; the 1s lock_timeout bounds the wait and the lock is held only until this short, catalog-only migration commits.",
+  "row-level-security": "Row security is enabled on the new empty table before application code can write it.",
+  "drop-index": "The file chat link's unique index on file_chat_threads is replaced in the same transaction, for links still in use only; the table holds one row for each file a member opened a chat on, so the brief exclusive lock waits at most the one-second lock timeout.",
+  "create-index": "file_chat_threads holds one row for each file a member opened a chat on, and every row already satisfies the index it replaces; building it stays within the migration's five-second statement timeout.",
+  "add-column": "chat_message_rewrites.kept_for has a constant default and file_chat_threads.detached_at is nullable, so both are catalog-only changes that rewrite no row; the one-second lock timeout bounds the wait.",
+  "add-constraint": "The check on chat_message_rewrites is added NOT VALID, so it scans no row; every existing row holds the default it admits."
+}
