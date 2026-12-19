@@ -58,7 +58,7 @@
     "@stll/test-kit": "0.8.0",
     "@stll/typescript-config": "workspace:*",
     "@tailwindcss/vite": "catalog:",
-    "@tauri-apps/cli": "~2.13.0",
+    "@tauri-apps/cli": "~2.13.1",
     "@testing-library/react": "16.3.3",
     "@types/react": "catalog:react19",
     "@types/react-dom": "catalog:react19",
