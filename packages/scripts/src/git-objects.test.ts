@@ -248,6 +248,28 @@ test.each([
   expect(fetchMissingObjects(objects, root).type).toBe("failed");
 });
 
+test.each([
+  ["without a size", "sed 's/ blob .*/ blob /'"],
+  ["with a size that is not decimal", "sed 's/ blob 0/ blob 0x0/'"],
+  ["with a field too many", "sed 's/ blob 0/ blob 0 0/'"],
+  ["of another type", "sed 's/ blob / tree /'"],
+  ["with content after the last object", "{ cat; echo more; }"],
+])("a batch answered %s fails", (name, filter) => {
+  const blobs = listed(["empty.txt"]);
+  expect(readBlobs(blobs, root).type).toBe("ok");
+  setEnv(
+    gitScript(
+      name.replaceAll(" ", "-"),
+      `if [[ "$*" == "cat-file --batch" ]]; then
+  "${GIT}" "$@" | ${filter}
+else
+  exec "${GIT}" "$@"
+fi`,
+    ),
+  );
+  expect(readBlobs(blobs, root).type).toBe("failed");
+});
+
 /** A blobless clone, and how often its remote was asked for objects. */
 const bloblessClone = (name: string) => {
   const clone = path.join(root, name);

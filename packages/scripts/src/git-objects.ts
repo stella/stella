@@ -269,11 +269,14 @@ const readBlobBatch = (
       return { type: "failed", detail: "Truncated git object batch" };
     }
     const header = decoder.decode(objects.output.subarray(offset, headerEnd));
-    const size = Number(header.split(" ").at(2));
+    const [answered, type, length = "", ...rest] = header.split(" ");
+    const size = Number(length);
     if (
-      !header.startsWith(`${object} blob `) ||
-      !Number.isSafeInteger(size) ||
-      size < 0
+      answered !== object ||
+      type !== "blob" ||
+      rest.length > 0 ||
+      !/^\d+$/u.test(length) ||
+      !Number.isSafeInteger(size)
     ) {
       return {
         type: "failed",
@@ -287,6 +290,12 @@ const readBlobBatch = (
     }
     contents.set(file, objects.output.subarray(start, end));
     offset = end + 1;
+  }
+  if (offset !== objects.output.length) {
+    return {
+      type: "failed",
+      detail: "The git object batch holds more than the objects asked for",
+    };
   }
   return { type: "ok", contents };
 };

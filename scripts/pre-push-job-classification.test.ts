@@ -90,13 +90,10 @@ const blobless = () => {
 };
 
 const lacksBaseWorkflow = (clone: string) =>
-  spawn(clone, [
-    "git",
-    "--no-lazy-fetch",
-    "cat-file",
-    "-e",
-    `origin/main:${WORKFLOW}`,
-  ]).exitCode !== 0;
+  spawn(clone, ["git", "cat-file", "-e", `origin/main:${WORKFLOW}`], {
+    GIT_NO_LAZY_FETCH: "1",
+    GIT_ALLOW_PROTOCOL: "",
+  }).exitCode !== 0;
 
 const prePush = (clone: string, extra: Record<string, string> = {}) =>
   spawn(clone, ["bash", SCRIPT], extra);
