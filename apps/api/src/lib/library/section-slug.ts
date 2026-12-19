@@ -6,11 +6,17 @@ type SectionTitle = {
   maxLength: number;
 };
 
+// A claim may probe individual keys. Exposing iteration here would let a
+// full scan escape the per-book operation count.
+type SuffixIndex = Pick<Map<string, number>, "get" | "has"> & {
+  set: (key: string, value: number) => void;
+};
+
 // Each key reserves a name, including names generated for earlier headings.
 // Its cursor only advances. A numbered title can skip a suffix once across
 // the whole book because a candidate has exactly one final numeric suffix.
 export const claimSectionSlug = (
-  nextSuffix: Map<string, number>,
+  nextSuffix: SuffixIndex,
   { title, fallback, maxLength }: SectionTitle,
 ): string => {
   const base = slugify(title, {
