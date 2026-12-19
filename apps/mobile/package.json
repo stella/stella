@@ -94,9 +94,7 @@
     "temporal-polyfill": "catalog:",
     "uniwind": "1.14.1",
     "use-intl": "catalog:",
-    "valibot": "catalog:",
-    "y-protocols": "catalog:",
-    "yjs": "catalog:"
+    "valibot": "catalog:"
   },
   "devDependencies": {
     "@anomaly/tear": "catalog:",

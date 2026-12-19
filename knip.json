@@ -363,6 +363,8 @@
   },
   "ignore": [".oxlint-plugins/**", ".claude/**"],
   "ignoreIssues": {
+    // This submodule installs its own dependencies from .ai/shared/package.json.
+    ".ai/shared/**": ["unlisted"],
     "packages/infosoud/src/constants.ts": ["duplicates"],
     // The web's whole icon module, regenerated for the app from
     // packages/ui/src/icons.ts; the app draws only some of its glyphs.

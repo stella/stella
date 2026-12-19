@@ -377,8 +377,6 @@
         "react-dom": "catalog:react19",
         "tailwindcss": "catalog:",
         "use-intl": "catalog:",
-        "y-protocols": "catalog:",
-        "yjs": "catalog:",
       },
       "devDependencies": {
         "@astrojs/check": "^0.9.12",
@@ -484,8 +482,6 @@
         "uniwind": "1.14.1",
         "use-intl": "catalog:",
         "valibot": "catalog:",
-        "y-protocols": "catalog:",
-        "yjs": "catalog:",
       },
       "devDependencies": {
         "@anomaly/tear": "catalog:",
@@ -553,8 +549,6 @@
         "react": "catalog:react19",
         "react-dom": "catalog:react19",
         "use-intl": "catalog:",
-        "y-protocols": "catalog:",
-        "yjs": "catalog:",
       },
       "devDependencies": {
         "@tailwindcss/vite": "catalog:",

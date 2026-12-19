@@ -61,9 +61,7 @@
     "react": "catalog:react19",
     "react-dom": "catalog:react19",
     "tailwindcss": "catalog:",
-    "use-intl": "catalog:",
-    "y-protocols": "catalog:",
-    "yjs": "catalog:"
+    "use-intl": "catalog:"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",

@@ -26,9 +26,7 @@
     "prosemirror-view": "catalog:",
     "react": "catalog:react19",
     "react-dom": "catalog:react19",
-    "use-intl": "catalog:",
-    "y-protocols": "catalog:",
-    "yjs": "catalog:"
+    "use-intl": "catalog:"
   },
   "devDependencies": {
     "@tailwindcss/vite": "catalog:",
