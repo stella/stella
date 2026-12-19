@@ -175,19 +175,19 @@ launch(
   "lib/files/darkline.ts",
 );
 launch(
-  "scripts/image-smoke.ts:120",
+  "scripts/image-smoke.ts:110",
   "Image model ingress bundle",
   "scripts/image-smoke-model-ingress.ts",
 );
 launch(
-  "scripts/image-smoke.ts:161",
+  "scripts/image-smoke.ts:151",
   "Long-running image entrypoints",
   "server.ts",
   "scripts/document-processing-worker.ts",
   "/apps/legal-atlas-runner/src/index.ts",
 );
 launch(
-  "scripts/image-smoke.ts:228",
+  "scripts/image-smoke.ts:218",
   "Operator scripts emitted by the Docker split build",
   ...scripts.map((file) => `/${file}`),
 );

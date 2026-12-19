@@ -6,5 +6,5 @@
     "module": "ESNext",
     "types": []
   },
-  "include": ["generated", "editor/generated"]
+  "include": ["lines.ts", "generated", "editor/generated"]
 }

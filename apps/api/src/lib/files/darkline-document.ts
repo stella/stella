@@ -2,6 +2,7 @@ import { Result, TaggedError } from "better-result";
 
 import { initSync, PdfDocument } from "@stll/pdf-engine";
 import enginePath from "@stll/pdf-engine/darkline.wasm" with { type: "file" };
+import { readPageLines } from "@stll/pdf-engine/lines";
 
 export const DARKLINE_ENCRYPTED = "encrypted";
 
@@ -40,22 +41,7 @@ export const openDarklineDocument = async (bytes: Uint8Array) => {
         pageCount: document.pageCount,
         lines: (index: number) =>
           Result.try({
-            try: () => {
-              const lines = document.lines(index);
-              try {
-                return lines.map(({ text, x, y, width, height }) => ({
-                  text,
-                  x,
-                  y,
-                  width,
-                  height,
-                }));
-              } finally {
-                for (const line of lines) {
-                  line.free();
-                }
-              }
-            },
+            try: () => readPageLines(document, index),
             catch: failure("read lines"),
           }),
         pageSize: (index: number) =>

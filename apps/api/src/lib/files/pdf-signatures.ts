@@ -93,7 +93,7 @@ export const carriesSignatureValue = ({ pdf, source }: PdfSource): boolean =>
 type PdfRewriteBlocker = "encrypted" | "signed";
 
 /** Why `pdf` must not be rewritten, or null when a full save is safe. */
-export const findPdfRewriteBlocker = ({
+const findPdfRewriteBlocker = ({
   pdf,
   source,
 }: PdfSource): PdfRewriteBlocker | null => {
