@@ -28,3 +28,18 @@ Archived response SHA-256: `fc1850e4445fd193ea60582c53b36f286deec89f695f568b0f08
 The private research archive retains the response and request log. A blocked
 request is `unverified`, never `none-found`; no count absence is inferred from
 a landing page. Pass-B reconciliation is tracked in the census scope note.
+
+## Terminal month check, 2026-12-19
+
+The descending decision-text listing includes 2014-08-01 and 2014-01-17.
+A second query for calendar 2014 returned exactly those two rows. Include
+through August 2014 even though the institution closed earlier. The unbounded
+total of 9,830 also includes a publisher date of 3001-04-25. Keep that
+outlier visible in reconciliation and seek publisher clarification. Do not
+infer a replacement date from the document identifier.
+
+The open-ended ascending query from 2014-08-01 returned two decisions,
+dated 2014-08-01 and 3001-04-25. The latter is JUT_VO_20010425_03202_00_00.
+Scan the entire tail in the terminal month. Only that identity and date
+together are a known discrepancy. Any other later decision requires a fresh
+census before advancing the cursor.

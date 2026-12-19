@@ -1,3 +1,4 @@
+// parser-output-unchanged: census checks affect listing scope only. Decisions retain the original date and identity.
 // parser-output-unchanged: a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: Checked RIS listing envelopes use the same record parser and preserve the original document inputs.
 // parser-output-unchanged: [at-courts] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -174,7 +175,13 @@ export type AtRisSourceDefinition = {
   excludeForeignCourts: boolean;
   firstSlice: string;
   key: AtRisAdapterKey;
-  lastSlice?: string | undefined;
+  archive?: {
+    readonly lastSlice: string;
+    readonly census: Extract<
+      (typeof ADAPTER_MANIFESTS)[AtRisAdapterKey]["dateRange"]["through"],
+      { type: "inclusive" }
+    >["census"];
+  };
 };
 
 export type AtRisDependencies = {
@@ -207,7 +214,10 @@ export const defineAtRisSource = <const TKey extends AtRisAdapterKey>({
         excludeForeignCourts,
         firstSlice,
         key,
-        lastSlice: dateRange.through.date.slice(0, 7),
+        archive: {
+          lastSlice: dateRange.through.date.slice(0, 7),
+          census: dateRange.through.census,
+        },
       };
     default: {
       dateRange.through satisfies never;
@@ -312,8 +322,8 @@ export const atRisLastCompleteMonth = (date: Date): string =>
 
 const tipSlice = (source: AtRisSourceDefinition, now: Date): string => {
   const complete = atRisLastCompleteMonth(now);
-  return source.lastSlice !== undefined && source.lastSlice < complete
-    ? source.lastSlice
+  return source.archive !== undefined && source.archive.lastSlice < complete
+    ? source.archive.lastSlice
     : complete;
 };
 
@@ -472,7 +482,10 @@ const listingQuery = (
     "Dokumenttyp.SucheInEntscheidungstexten": "true",
     DokumenteProSeite: "OneHundred",
     Seitennummer: String(page),
-    "Sortierung.SortDirection": "Ascending",
+    "Sortierung.SortDirection":
+      source.archive !== undefined && slice === undefined
+        ? "Descending"
+        : "Ascending",
     "Sortierung.SortedByColumn": "Datum",
   });
   if (slice !== undefined) {
@@ -481,7 +494,11 @@ const listingQuery = (
       panic(`Invalid RIS month slice: ${slice}`);
     }
     params.set("EntscheidungsdatumVon", range.from);
-    params.set("EntscheidungsdatumBis", range.to);
+    // The closed archive's last month includes the tail so a later addition
+    // cannot disappear outside the cursor. Keep every earlier month bounded.
+    if (source.archive?.lastSlice !== slice) {
+      params.set("EntscheidungsdatumBis", range.to);
+    }
   }
   if (courtFilter !== undefined) {
     params.set("Gericht", courtFilter);
@@ -1493,6 +1510,41 @@ const fetchListing = async ({
   const settled = await settleCheckedPublisherPage(checked, context);
   if (settled.isErr()) {
     throw settled.error;
+  }
+  const { archive } = source;
+  if (
+    archive !== undefined &&
+    (slice === undefined || slice === archive.lastSlice)
+  ) {
+    for (const item of settled.value.items) {
+      const { decisionDate: publisherDate } = readDecisionMetadata(
+        source,
+        item,
+      );
+      if (
+        publisherDate !== undefined &&
+        publisherDate.slice(0, 7) <= archive.lastSlice
+      ) {
+        continue;
+      }
+      const sourceDocumentId = sourceDocumentIdOf(item);
+      const discrepancy = archive.census.discrepancies.find(
+        (entry) =>
+          entry.sourceDocumentId === sourceDocumentId &&
+          entry.publisherDate === publisherDate,
+      );
+      if (discrepancy === undefined) {
+        throw new AdapterFetchError({
+          message: `RIS archive census outside terminal month ${archive.lastSlice}: ${sourceDocumentId ?? "missing identity"} at ${publisherDate ?? "missing date"}`,
+          adapterKey: source.key,
+          cursor,
+        });
+      }
+      getIngestionDiagnosticsSink().warn("case_law.ris.archive_discrepancy", {
+        adapterKey: source.key,
+        ...discrepancy,
+      });
+    }
   }
   return { ...settled.value, url };
 };
