@@ -2,7 +2,6 @@ import { panic } from "better-result";
 import path from "node:path";
 
 const WORKER_DIR_ENV = "STELLA_WORKER_DIR";
-const OCR_PDF_FONT_PATH_ENV = "STELLA_OCR_PDF_FONT_PATH";
 const YARA_RULES_DIR_ENV = "STELLA_YARA_RULES_DIR";
 
 // Bundled worker entrypoints the API spawns at runtime. In the container
@@ -82,9 +81,6 @@ const physicalRuntimePath = (value: string | undefined): string | undefined => {
 export const runtimeWorkerDir = (): string | undefined =>
   physicalRuntimePath(process.env[WORKER_DIR_ENV]);
 
-export const runtimeOcrPdfFontPath = (): string | undefined =>
-  physicalRuntimePath(process.env[OCR_PDF_FONT_PATH_ENV]);
-
 export const runtimeYaraRulesDir = (): string | undefined =>
   physicalRuntimePath(process.env[YARA_RULES_DIR_ENV]);
 
@@ -114,12 +110,6 @@ export const resolveRuntimeWorkerPath = ({
 
   return path.resolve(sourceDir, sourceFile);
 };
-
-export const resolveOcrPdfFontPath = ({
-  sourceDir,
-  sourceFile,
-}: SourceCheckoutPath): string =>
-  runtimeOcrPdfFontPath() || path.resolve(sourceDir, sourceFile);
 
 export const resolveYaraRulesDir = ({
   sourceDir,

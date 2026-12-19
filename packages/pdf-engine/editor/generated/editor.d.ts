@@ -1,5 +1,23 @@
 /* tslint:disable */
 
+/**
+ * Only the OCR layer changes. Preserve the existing page tree and resources.
+ */
+export class OcrPdf {
+  free(): void;
+  [Symbol.dispose](): void;
+  /**
+   * Boxes are normalized to the displayed page, with the origin at top left.
+   */
+  layer(page: number, lines: string[], boxes: Float64Array): void;
+  constructor(bytes: Uint8Array, pages: number);
+  save(): Uint8Array;
+  /**
+   * The caller also checks the raw source for signatures in older revisions.
+   */
+  readonly protected: boolean;
+}
+
 export class PageEditor {
   private constructor();
   free(): void;
@@ -134,6 +152,7 @@ export interface InitOutput {
   readonly __wbg_get_properties_producer: (a: number, b: number) => void;
   readonly __wbg_get_properties_subject: (a: number, b: number) => void;
   readonly __wbg_get_properties_title: (a: number, b: number) => void;
+  readonly __wbg_ocrpdf_free: (a: number, b: number) => void;
   readonly __wbg_pageeditor_free: (a: number, b: number) => void;
   readonly __wbg_pdfsources_free: (a: number, b: number) => void;
   readonly __wbg_properties_free: (a: number, b: number) => void;
@@ -185,6 +204,18 @@ export interface InitOutput {
     c: number,
   ) => void;
   readonly __wbg_textpdf_free: (a: number, b: number) => void;
+  readonly ocrpdf_layer: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number,
+  ) => void;
+  readonly ocrpdf_new: (a: number, b: number, c: number, d: number) => void;
+  readonly ocrpdf_protected: (a: number) => number;
+  readonly ocrpdf_save: (a: number, b: number) => void;
   readonly pageeditor_image: (
     a: number,
     b: number,

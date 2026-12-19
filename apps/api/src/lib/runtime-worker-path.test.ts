@@ -6,7 +6,6 @@ import { createTestState } from "@stll/test-state";
 import {
   resolveRuntimeWorkerPath,
   RUNTIME_WORKER_FILES,
-  runtimeOcrPdfFontPath,
   runtimeWorkerDir,
   runtimeYaraRulesDir,
 } from "@/api/lib/runtime-worker-path";
@@ -17,7 +16,6 @@ const state = createTestState({ file: import.meta.path, config: {} });
 describe("runtime worker paths", () => {
   test.each([
     { name: "STELLA_WORKER_DIR", read: runtimeWorkerDir },
-    { name: "STELLA_OCR_PDF_FONT_PATH", read: runtimeOcrPdfFontPath },
     { name: "STELLA_YARA_RULES_DIR", read: runtimeYaraRulesDir },
   ])(
     "external asset paths reject Bun's virtual filesystem ($name)",

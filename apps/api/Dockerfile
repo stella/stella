@@ -229,7 +229,7 @@ RUN bun build \
 # The image smoke probes run in the verification stage below, on the runner
 # filesystem, so their native addons and WASM load from the same sidecar
 # layout as the scripts: image-smoke.js initializes the anonymize and QuickJS
-# runtimes plus the external YARA rules, worker bundles, OCR model and font;
+# runtimes plus the external YARA rules, worker bundles, OCR model;
 # image-smoke-model-ingress.js exercises the model guard.
 RUN bun build \
     --define __STELLA_RELEASE__=true \
@@ -465,7 +465,6 @@ ENV RAILWAY_GIT_COMMIT_SHA=${RAILWAY_GIT_COMMIT_SHA}
 ENV NODE_ENV=production
 ENV REQUIRE_PERSONAL_AI_KEY=true
 ENV STELLA_WORKER_DIR=/app/runtime/workers
-ENV STELLA_OCR_PDF_FONT_PATH=/app/runtime/fonts/CabinetGrotesk-Regular.otf
 ENV STELLA_YARA_RULES_DIR=/app/yara
 ENV DOCUMENT_OCR_MODEL_DIR=/app/ocr-models
 ENV TEMPLATE_PACKS_CONTENT_DIR=/app/template-packs-content
@@ -488,9 +487,6 @@ COPY --chown=stella:stella --from=builder /app/apps/api/drizzle /app/apps/api/dr
 # smoke executes a real model so a broken native closure fails the build.
 COPY --chown=stella:stella --from=builder /app/runtime-onnx/bin /app/runtime/bin
 COPY --chown=stella:stella --from=ocr-models / /app/ocr-models
-COPY --chown=stella:stella --from=install-inputs \
-    /app/apps/landing/public/fonts/CabinetGrotesk-Regular.otf \
-    /app/runtime/fonts/CabinetGrotesk-Regular.otf
 COPY --chown=stella:stella --from=builder /app/apps/api/src/lib/file-scan/yara /app/yara
 # The isolated extraction worker inherits no application environment.
 RUN ln -s /app/yara /app/runtime/workers/yara

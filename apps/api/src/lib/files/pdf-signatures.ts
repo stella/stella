@@ -1,5 +1,5 @@
 /**
- * The one place server code writes PDF bytes that a person will keep.
+ * Signature checks shared by the PDF writers and LibPDF save helpers.
  *
  * A digital signature covers the exact bytes of the revision it was made over.
  * A full save renumbers and re-encodes every object, so the covered ranges no
@@ -45,7 +45,7 @@ const decodeName = (name: string) =>
  * none of which unsigns the earlier bytes, so this reads the source itself
  * rather than the current form. A stray match only keeps a file unchanged.
  */
-const rawBytesCarrySignature = (source: Uint8Array): boolean => {
+export const rawBytesCarrySignature = (source: Uint8Array): boolean => {
   const text = Buffer.from(
     source.buffer,
     source.byteOffset,

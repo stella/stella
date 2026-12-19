@@ -88,3 +88,8 @@
 @@ -241 +241 @@
 -pub(crate) fn add_content(d: &mut EditDoc, pd: &mut Dict, content: &[u8], under: bool) {
 +pub fn add_content(d: &mut EditDoc, pd: &mut Dict, content: &[u8], under: bool) {
+--- a/crates/ops/src/edit/scan.rs
++++ b/crates/ops/src/edit/scan.rs
+@@ -135 +135 @@
+-pub(crate) fn add_text_layer(d: &mut EditDoc, page: usize, words: &[LayerWord]) -> Result<()> {
++pub fn add_text_layer(d: &mut EditDoc, page: usize, words: &[LayerWord]) -> Result<()> {

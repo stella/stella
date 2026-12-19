@@ -2,6 +2,7 @@ import { panic } from "better-result";
 
 import {
   initSync,
+  OcrPdf,
   PdfSources,
   properties,
   RasterPdf,
@@ -22,6 +23,11 @@ const initialize = async () => {
 export const createPdfSources = async () => {
   await initialize();
   return new PdfSources();
+};
+
+export const openOcrPdf = async (source: Uint8Array, pages: number) => {
+  await initialize();
+  return new OcrPdf(source, pages);
 };
 
 export const createTextPdf = async () => {

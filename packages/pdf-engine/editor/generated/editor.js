@@ -1,5 +1,97 @@
 /* @ts-self-types="./editor.d.ts" */
 
+/**
+ * Only the OCR layer changes. Preserve the existing page tree and resources.
+ */
+export class OcrPdf {
+  __destroy_into_raw() {
+    const ptr = this.__wbg_ptr;
+    this.__wbg_ptr = 0;
+    OcrPdfFinalization.unregister(this);
+    return ptr;
+  }
+  free() {
+    const ptr = this.__destroy_into_raw();
+    wasm.__wbg_ocrpdf_free(ptr, 0);
+  }
+  /**
+   * Boxes are normalized to the displayed page, with the origin at top left.
+   * @param {number} page
+   * @param {string[]} lines
+   * @param {Float64Array} boxes
+   */
+  layer(page, lines, boxes) {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      const ptr0 = passArrayJsValueToWasm0(lines, wasm.__wbindgen_export);
+      const len0 = WASM_VECTOR_LEN;
+      const ptr1 = passArrayF64ToWasm0(boxes, wasm.__wbindgen_export);
+      const len1 = WASM_VECTOR_LEN;
+      wasm.ocrpdf_layer(retptr, this.__wbg_ptr, page, ptr0, len0, ptr1, len1);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      if (r1) {
+        throw takeObject(r0);
+      }
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+  /**
+   * @param {Uint8Array} bytes
+   * @param {number} pages
+   */
+  constructor(bytes, pages) {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_export);
+      const len0 = WASM_VECTOR_LEN;
+      wasm.ocrpdf_new(retptr, ptr0, len0, pages);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+      if (r2) {
+        throw takeObject(r1);
+      }
+      this.__wbg_ptr = r0;
+      OcrPdfFinalization.register(this, this.__wbg_ptr, this);
+      return this;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+  /**
+   * The caller also checks the raw source for signatures in older revisions.
+   * @returns {boolean}
+   */
+  get protected() {
+    const ret = wasm.ocrpdf_protected(this.__wbg_ptr);
+    return ret !== 0;
+  }
+  /**
+   * @returns {Uint8Array}
+   */
+  save() {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.ocrpdf_save(retptr, this.__wbg_ptr);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+      var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+      if (r3) {
+        throw takeObject(r2);
+      }
+      var v1 = getArrayU8FromWasm0(r0, r1).slice();
+      wasm.__wbindgen_export4(r0, r1 * 1, 1);
+      return v1;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+}
+if (Symbol.dispose) OcrPdf.prototype[Symbol.dispose] = OcrPdf.prototype.free;
+
 export class PageEditor {
   static __wrap(ptr) {
     const obj = Object.create(PageEditor.prototype);
@@ -895,6 +987,10 @@ function __wbg_get_imports() {
   };
 }
 
+const OcrPdfFinalization =
+  typeof FinalizationRegistry === "undefined"
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry((ptr) => wasm.__wbg_ocrpdf_free(ptr, 1));
 const PageEditorFinalization =
   typeof FinalizationRegistry === "undefined"
     ? { register: () => {}, unregister: () => {} }

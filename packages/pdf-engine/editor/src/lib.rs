@@ -593,3 +593,65 @@ impl TextPdf {
         rewrite(doc)
     }
 }
+
+/// Only the OCR layer changes. Preserve the existing page tree and resources.
+#[wasm_bindgen]
+pub struct OcrPdf(EditDoc);
+
+#[wasm_bindgen]
+impl OcrPdf {
+    #[wasm_bindgen(constructor)]
+    pub fn new(bytes: Vec<u8>, pages: usize) -> Result<Self, JsValue> {
+        let doc = edit::open(Arc::new(Bytes::Owned(bytes)), None, None).map_err(|e| e.code())?;
+        if doc.page_count() != pages {
+            return Err("invalid_page_count".into());
+        }
+        Ok(Self(doc))
+    }
+
+    /// The caller also checks the raw source for signatures in older revisions.
+    #[wasm_bindgen(getter)]
+    pub fn protected(&self) -> bool {
+        let doc = &self.0;
+        let flags = doc
+            .catalog()
+            .and_then(|cat| doc.dget(&cat, b"AcroForm"))
+            .and_then(|form| doc.dget(form.as_dict()?, b"SigFlags"));
+        doc.source(0).trailer.encrypted
+            || doc.signatures() > 0
+            || flags.is_some_and(|v| v.as_f64() != Some(0.0))
+    }
+
+    /// Boxes are normalized to the displayed page, with the origin at top left.
+    pub fn layer(&mut self, page: usize, lines: Vec<String>, boxes: &[f64]) -> Result<(), JsValue> {
+        if boxes.len() != lines.len() * 4 {
+            return Err("invalid_boxes".into());
+        }
+        let id = self.0.page(page).map_err(|e| e.code())?;
+        let (w, h) = PageGeom::of(&self.0, id).size();
+        let words = lines
+            .into_iter()
+            .zip(boxes.chunks_exact(4))
+            .map(|(text, b)| {
+                let (x, y, right, bottom) = (b[0] * w, b[1] * h, b[2] * w, b[3] * h);
+                edit::LayerWord {
+                    text,
+                    quad: [[x, y], [right, y], [right, bottom], [x, bottom]],
+                }
+            })
+            .collect::<Vec<_>>();
+        edit::scan::add_text_layer(&mut self.0, page, &words).map_err(|e| e.code().into())
+    }
+
+    pub fn save(&self) -> Result<Vec<u8>, JsValue> {
+        if self.protected() {
+            return Err("protected".into());
+        }
+        self.0
+            .to_bytes(&SaveOptions {
+                mode: SaveMode::Rewrite,
+                ..Default::default()
+            })
+            .map_err(|e| e.code().into())
+    }
+}
