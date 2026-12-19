@@ -2367,6 +2367,9 @@ jobs:
           bun scripts/check-published-exports.ts packages/stable-stringify
           bun scripts/check-published-exports.ts packages/text-normalize
           bun scripts/check-published-exports.ts packages/agent-input
+          bun scripts/check-published-exports.ts packages/conditions
+          bun scripts/check-published-exports.ts packages/docx-utils
+          bun scripts/check-published-exports.ts packages/template-conditions
 
       - name: Standalone package published export map guard
         if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.generated_sources.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true' && needs.ci-plan.outputs.published_exports_required == 'true') }}

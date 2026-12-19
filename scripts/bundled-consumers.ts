@@ -394,6 +394,106 @@ export const BUNDLED_CONSUMERS = [
     },
   },
   {
+    file: "packages/agent-input/package.json",
+    command:
+      "bun build src/index.ts src/country.ts src/date-value.ts src/locale.ts src/numeric-token.ts src/string-list.ts --outdir=dist --target=node --packages=external --dts --splitting",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/ai-catalog/package.json",
+    command:
+      "bun build src/index.ts src/benchmark-frontier.ts src/benchmarks.ts src/deployment-capabilities.ts src/model-defaults-ledger.ts src/transcription.ts --outdir=dist --target=node --packages=external --dts --splitting",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/anonymize-chat/package.json",
+    command:
+      "bun build src/index.ts src/normalization.ts src/transport-error.ts --outdir=dist --target=node --packages=external --dts --splitting",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/auth-model/package.json",
+    command:
+      "bun build src/contract.ts src/invitation-sections.ts --outdir=dist --target=node --packages=external --dts --splitting",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/calculations/package.json",
+    command:
+      "bun build src/index.ts --outdir=dist --target=node --packages=external --dts",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/cli/package.json",
+    command:
+      "bun build src/cli.ts --compile --aot --outfile=.cache/stella --asset src/generated/registry-snapshot.json --no-compile-autoload-dotenv --no-compile-autoload-bunfig",
+    bootCheck: {
+      type: "none",
+      reason:
+        "The optional host-native CLI is a local build. Its release workflow cross-compiles separate platform executables.",
+    },
+  },
+  {
+    file: "packages/conditions/package.json",
+    command:
+      "bun build src/index.ts --outdir=dist --target=node --packages=external --dts",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/docx-utils/package.json",
+    command:
+      "bun build src/index.ts src/office-formats.ts src/office-metadata.ts --outdir=dist --target=node --packages=external --dts --splitting",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/ssr-testkit/package.json",
+    command:
+      "bun build src/assert-document.ts --outdir=dist --target=node --packages=external --dts",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/template-conditions/package.json",
+    command:
+      "bun build src/index.ts src/path.ts --outdir=dist --target=node --packages=external --dts --splitting",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
     file: "packages/agent-engine/scripts/build-sidecar.ts",
     command: "Bun.build(entrypoints: [ENTRYPOINT])",
     bootCheck: {
