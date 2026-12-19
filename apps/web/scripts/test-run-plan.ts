@@ -53,6 +53,13 @@ const WEB_PACKAGE_ROOT = path.resolve(import.meta.dir, "..");
 // whichever extension it has; in the shared unit process it would see the
 // module mocks and globals of the files around it.
 const DOM_TEST_SUFFIXES = [".dom.test.ts", ".dom.test.tsx"];
+// Bun resets modules that import a mock between files. Isolate the Start
+// server mocks with the DOM tests so the shared preload and subsequent tests
+// keep the same i18n store.
+const ISOLATED_SERVER_TESTS = [
+  "src/server-render-admission.test.ts",
+  "src/server.test.ts",
+];
 const E2E_UNIT_DIRECTORY = "e2e/unit";
 const E2E_DIRECTORY_PATTERN = "e2e/**";
 
@@ -61,6 +68,9 @@ const DEFAULT_RUNS: readonly TestRun[] = [
     label: "unit",
     args: [
       `--path-ignore-patterns=${E2E_DIRECTORY_PATTERN}`,
+      ...ISOLATED_SERVER_TESTS.map(
+        (file) => `--path-ignore-patterns=**/${file}`,
+      ),
       ...DOM_TEST_SUFFIXES.map(
         (suffix) => `--path-ignore-patterns=**/*${suffix}`,
       ),
@@ -69,7 +79,7 @@ const DEFAULT_RUNS: readonly TestRun[] = [
   },
   {
     label: "dom",
-    args: ["--isolate", ".dom.test"],
+    args: ["--isolate", ".dom.test", ...ISOLATED_SERVER_TESTS],
     scope: { kind: "suite", suite: "dom" },
   },
   {
@@ -97,7 +107,8 @@ const packageRelative = (root: string, file: string): string => {
   return repoRelativePath(root, path.win32.resolve(root, file), path.win32);
 };
 
-const isDomTest = (filePath: string): boolean =>
+const requiresIsolation = (filePath: string): boolean =>
+  ISOLATED_SERVER_TESTS.includes(filePath) ||
   DOM_TEST_SUFFIXES.some((suffix) => filePath.endsWith(suffix));
 
 const isUnderE2e = (filePath: string): boolean =>
@@ -132,9 +143,9 @@ export const runCoversFile = (scope: TestRunScope, file: string): boolean => {
     case "suite":
       switch (scope.suite) {
         case "unit":
-          return !isDomTest(normalized) && !isUnderE2e(normalized);
+          return !requiresIsolation(normalized) && !isUnderE2e(normalized);
         case "dom":
-          return isDomTest(normalized);
+          return requiresIsolation(normalized);
         case "e2e-unit":
           return normalized.startsWith(`${E2E_UNIT_DIRECTORY}/`);
         default:
@@ -275,7 +286,7 @@ const buildDefaultRuns = ({
     return DEFAULT_RUNS.map(withFlags);
   }
   const domFiles = [...new Set(testFilesIn(".").map(normalize))].filter(
-    isDomTest,
+    requiresIsolation,
   );
   if (domFiles.length < domShards) {
     return DEFAULT_RUNS.map(withFlags);
@@ -358,13 +369,13 @@ export const planTestRuns = ({
   }
 
   const unique = [...new Set(files)];
-  const dom = unique.filter(isDomTest);
+  const isolated = (file: string) =>
+    requiresIsolation(packageRelative(packageRoot, file));
+  const dom = unique.filter(isolated);
   const e2eUnit = unique.filter(
-    (file) => !isDomTest(file) && isE2eUnitTest(file),
+    (file) => !isolated(file) && isE2eUnitTest(file),
   );
-  const unit = unique.filter(
-    (file) => !isDomTest(file) && !isE2eUnitTest(file),
-  );
+  const unit = unique.filter((file) => !isolated(file) && !isE2eUnitTest(file));
   const runs = [
     { label: "unit", args: unit.map(toPath), files: unit },
     { label: "dom", args: ["--isolate", ...dom.map(toPath)], files: dom },

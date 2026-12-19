@@ -13,6 +13,7 @@ import {
 import nodePath from "node:path";
 
 import { RECORDINGS_MANIFEST_PATH } from "../apps/web/e2e/marketing/captures";
+import { childExitStatus } from "../packages/scripts/src/child-exit-status";
 import { parseChangesetEntry } from "./changeset-entry";
 import {
   DESKTOP_SUPPORT_FLOOR_PATH,
@@ -1511,7 +1512,7 @@ export const runCutGate: CutGateRunner = async (gate, context) => {
   return {
     passed: false,
     detail: commandGateFailureReason({
-      exitCode: result.exitCode,
+      exitCode: childExitStatus(result),
       stderr,
       stdout,
     }),

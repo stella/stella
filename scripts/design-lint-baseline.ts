@@ -173,7 +173,7 @@ const lint = (paths: readonly string[]): DesignLintBacklog => {
   // Exit code 1 is "findings reported"; anything else is a broken run.
   if (result.exitCode !== 0 && result.exitCode !== 1) {
     panic(
-      `oxlint -c ${CONFIG_PATH} exited with ${result.exitCode}:\n${result.stderr.toString()}`,
+      `oxlint -c ${CONFIG_PATH} exited with ${result.exitCode ?? result.signalCode ?? "unknown"}:\n${result.stderr.toString()}`,
     );
   }
   const { diagnostics } = v.parse(LintOutput, JSON.parse(report));

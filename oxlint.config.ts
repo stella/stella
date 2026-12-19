@@ -1271,8 +1271,8 @@ const uiStandaloneImports = [
 ];
 
 // Workspace packages that exist only to help tests, each a devDependency of
-// @stll/ui. A ui test file may import them: tsdown builds no test file (see packages/ui/tsdown.config.ts), so the
-// dependency is a devDependency that never ships. Production src stays banned,
+// @stll/ui. scripts/build-ui-library.ts excludes tests from the published
+// entry points, so these imports stay in tests. Production src stays banned,
 // and so does every package not named here.
 const UI_TEST_HELPER_PACKAGES = ["@stll/property-testing"] as const;
 
@@ -7806,19 +7806,6 @@ const config = defineConfig({
             ],
           },
         ],
-      },
-    },
-    {
-      // YARA's compile/scan returns loosely-typed RuleMatch; the local
-      // Scanner/Match types are strict but oxlint still infers `any`
-      // through the yara-x FFI boundary.
-      files: ["apps/api/src/lib/file-scan/yara.ts"],
-      rules: {
-        "typescript/no-unsafe-assignment": "off",
-        "typescript/no-unsafe-member-access": "off",
-        "typescript/no-unsafe-return": "off",
-        "typescript/no-unsafe-argument": "off",
-        "typescript/no-unsafe-call": "off",
       },
     },
     {

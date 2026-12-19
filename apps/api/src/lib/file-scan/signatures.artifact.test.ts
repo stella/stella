@@ -1,32 +1,22 @@
 import { expect, test } from "bun:test";
-import {
-  cpSync,
-  mkdtempSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-test("compiled YARA scanner loads external rules and detects active SVG content", () => {
-  const testDir = mkdtempSync(path.join(tmpdir(), "stella-yara-artifact-"));
-  const rulesDir = path.join(testDir, "rules");
-  const entrypoint = path.join(testDir, "probe.ts");
-  const executable = path.join(testDir, "probe");
-  const ruleFiles = readdirSync(path.join(import.meta.dir, "yara")).filter(
-    (name) => name.endsWith(".yar"),
+// timeout: compile and start a native program on the test runner.
+test("AOT scanner embeds signatures and detects active SVG content", () => {
+  const testDir = mkdtempSync(
+    path.join(tmpdir(), "stella-signature-artifact-"),
   );
-  expect(ruleFiles.length).toBeGreaterThan(0);
-
+  const entrypoint = path.join(testDir, "probe.ts");
+  const executable = path.join(testDir, "probe.aot");
   try {
-    cpSync(path.join(import.meta.dir, "yara"), rulesDir, { recursive: true });
     writeFileSync(
       entrypoint,
-      `import { yaraRuleFileCount, yaraScanner } from ${JSON.stringify(path.join(import.meta.dir, "yara.ts"))};
-const active = await yaraScanner.scan(new TextEncoder().encode('<svg><script>alert(1)</script></svg>'));
-const benign = await yaraScanner.scan(new TextEncoder().encode('<svg><rect width="1" height="1"/></svg>'));
-process.stdout.write(JSON.stringify({ count: yaraRuleFileCount, active, benign }));
+      `import { signatureScanner } from ${JSON.stringify(path.join(import.meta.dir, "signatures.ts"))};
+const active = await signatureScanner.scan(new TextEncoder().encode('<svg><script>alert(1)</script></svg>'));
+const benign = await signatureScanner.scan(new TextEncoder().encode('<svg><rect width="1" height="1"/></svg>'));
+process.stdout.write(JSON.stringify({ active, benign }));
 `,
     );
     const build = Bun.spawnSync({
@@ -34,6 +24,8 @@ process.stdout.write(JSON.stringify({ count: yaraRuleFileCount, active, benign }
         process.execPath,
         "build",
         "--compile",
+        "--aot",
+        "--no-compile-runtime",
         "--no-compile-autoload-dotenv",
         "--outfile",
         executable,
@@ -46,11 +38,10 @@ process.stdout.write(JSON.stringify({ count: yaraRuleFileCount, active, benign }
     expect(build.exitCode, new TextDecoder().decode(build.stderr)).toBe(0);
 
     const run = Bun.spawnSync({
-      cmd: [executable],
+      cmd: [process.execPath, "--aot-program-file", executable],
       cwd: testDir,
       env: {
         PATH: process.env["PATH"] ?? "",
-        STELLA_YARA_RULES_DIR: rulesDir,
       },
       stdout: "pipe",
       stderr: "pipe",
@@ -58,7 +49,6 @@ process.stdout.write(JSON.stringify({ count: yaraRuleFileCount, active, benign }
     expect(run.exitCode, new TextDecoder().decode(run.stderr)).toBe(0);
     const output: unknown = JSON.parse(new TextDecoder().decode(run.stdout));
     expect(output).toMatchObject({
-      count: ruleFiles.length,
       active: expect.arrayContaining([
         expect.objectContaining({
           rule: "svg_script_tag",

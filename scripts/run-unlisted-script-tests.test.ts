@@ -826,23 +826,6 @@ test("the Dockerfile reader's trace is covered by its declaration", () => {
   ).toEqual([]);
 });
 
-test("the YARA directory scan is covered by its repository declaration", () => {
-  const testFile = "scripts/workflow-api-probes.test.ts";
-  expect(
-    uncoveredScans({
-      scanLog: `${JSON.stringify({
-        directory: path.resolve("apps/api/src/lib/file-scan/yara"),
-        pattern: "*.yar",
-      })}\n`,
-      declared: scriptTestInputs.inputs[testFile],
-      tracked: new Set([
-        "apps/api/src/lib/file-scan/yara/executables.yar",
-        "apps/api/src/lib/file-scan/yara/office-macros.yar",
-      ]),
-    }),
-  ).toEqual([]);
-});
-
 describe("directory scan coverage", () => {
   const withTrackedFixture = (
     run: (fixture: { root: string; tracked: Set<string> }) => void,

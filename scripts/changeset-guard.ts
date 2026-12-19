@@ -881,17 +881,56 @@ const parseArgs = (args: readonly string[]) => {
   return { named, check };
 };
 
+export const sharedBuildInputs = (
+  policy: ChangesetPolicy,
+  manifests: ReadonlyMap<string, string>,
+): DerivedReleaseInputs[] => {
+  const scripts = policy.releasePaths.filter((file) =>
+    file.startsWith("scripts/"),
+  );
+  return [...packageDirectories(policy)].flatMap(([packageName, directory]) => {
+    const file = `${directory}package.json`;
+    const text = manifests.get(file);
+    if (text === undefined) {
+      return [];
+    }
+    const commands = parseJsonObject(text, file)["scripts"];
+    if (!isJsonObject(commands) || typeof commands["build"] !== "string") {
+      return [];
+    }
+    const args = commands["build"].split(/\s+/u);
+    const inputs = scripts.filter((script) =>
+      args.some((arg) => path.posix.join(directory, arg) === script),
+    );
+    if (inputs.length === 0) {
+      return [];
+    }
+    return [
+      {
+        packageName,
+        label: "shared build scripts",
+        sources: (files: readonly string[]) =>
+          files.filter((input) => inputs.includes(input)),
+      },
+    ];
+  });
+};
+
 /**
  * Loaded only when the guard runs. The no-install Dependabot runner imports
  * this module and verifies every source it loads against the pull request's
  * base; this keeps the often-edited generator manifest out of that set.
  */
-const loadDerivedInputs = async (): Promise<
-  readonly DerivedReleaseInputs[]
-> => {
+const loadDerivedInputs = async (
+  policy: ChangesetPolicy,
+  manifests: ReadonlyMap<string, string>,
+): Promise<readonly DerivedReleaseInputs[]> => {
   const { CAPABILITY_CATALOG_RELEASE_INPUTS } =
     await import("./capability-catalog-sources");
-  return [CAPABILITY_CATALOG_RELEASE_INPUTS];
+  return [
+    CAPABILITY_CATALOG_RELEASE_INPUTS,
+    ...sharedBuildInputs(policy, manifests),
+  ];
 };
 
 const main = async (args: readonly string[]): Promise<number> => {
@@ -912,7 +951,6 @@ const main = async (args: readonly string[]): Promise<number> => {
   const { mergeBase } = comparison;
 
   const policy = loadChangesetPolicy();
-  const derivedInputs = await loadDerivedInputs();
   const diff = readChangesetDiff({ mergeBase, root: REPO_ROOT });
   const entries = gitPaths([
     "diff",
@@ -935,6 +973,7 @@ const main = async (args: readonly string[]): Promise<number> => {
       return { file, contents: result.stdout };
     });
   const manifests = readManifests(policy);
+  const derivedInputs = await loadDerivedInputs(policy, manifests);
   // A tree without a root manifest has no catalogs to compare.
   const headRoot = readAt("HEAD", ROOT_MANIFEST) ?? NO_CATALOGS;
   const catalogInputs = diff.changedFiles.includes(ROOT_MANIFEST)

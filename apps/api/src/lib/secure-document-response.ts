@@ -47,5 +47,5 @@ export const secureDocumentResponse = ({
   }
 
   markContentDeliveryIntent();
-  return new Response(body, { headers });
+  return new Response(body, { headers: [...headers] });
 };

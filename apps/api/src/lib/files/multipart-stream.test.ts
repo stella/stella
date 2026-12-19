@@ -26,7 +26,6 @@ describe("streamed multipart form", () => {
     const encoded = new Response(new Blob(chunks), {
       headers: { "Content-Type": form.contentType },
     });
-    // oxlint-disable-next-line typescript/no-deprecated -- the body is this test's own; a standard parser reading it back is the assertion
     const parsed = await encoded.formData();
     expect(parsed.get("exportNotes")).toBe("true");
     expect(parsed.get("exportNotesInMargin")).toBe("true");

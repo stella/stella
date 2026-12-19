@@ -521,13 +521,21 @@ export const greenBaseScope = (
       return { type: "affected", base: greenBase };
     case 1:
       return { type: "all", reason: "not-ancestor" };
+    case null:
+      return {
+        type: "all",
+        reason: "probe-failed",
+        detail:
+          ancestor.stderr.toString().trim() ||
+          `merge-base interrupted by ${ancestor.signalCode ?? "unknown signal"}`,
+      };
     default:
       return {
         type: "all",
         reason: "probe-failed",
         detail:
           ancestor.stderr.toString().trim() ||
-          `merge-base exited ${String(ancestor.exitCode)}`,
+          `merge-base exited ${ancestor.exitCode}`,
       };
   }
 };

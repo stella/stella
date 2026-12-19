@@ -79,7 +79,7 @@ export const toResponse = (answer: unknown, set: ResponseSet): Response => {
       status:
         value.status === DEFAULT_STATUS ? accumulatedStatus : value.status,
       statusText: value.statusText,
-      headers,
+      headers: [...headers],
     });
   }
 
@@ -87,6 +87,6 @@ export const toResponse = (answer: unknown, set: ResponseSet): Response => {
   applyResponseHeaders(headers, set.headers, { overwrite: true });
   return new Response(bodyFor(value, headers), {
     status: accumulatedStatus,
-    headers,
+    headers: [...headers],
   });
 };

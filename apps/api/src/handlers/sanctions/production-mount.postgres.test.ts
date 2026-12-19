@@ -50,7 +50,10 @@ describe.skipIf(!runPostgresTests)("production sanctions mount", () => {
         if (command !== "EVAL") {
           throw new TypeError(`Unexpected Redis command ${command}`);
         }
-        const key = String(args.at(2));
+        const key = args.at(2);
+        if (typeof key !== "string") {
+          throw new TypeError("Expected a Redis rate limit key");
+        }
         const count = (counters.get(key) ?? 0) + 1;
         counters.set(key, count);
         return [count, 60_000];

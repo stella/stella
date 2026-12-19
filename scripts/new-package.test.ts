@@ -102,7 +102,7 @@ test("scaffolds the package files and registers the knip workspace", () => {
     scripts: {
       clean: "git clean -xdf .cache .turbo node_modules",
       test: "bun test src",
-      typecheck: "bun check --no-pretty --all --project=tsconfig.json",
+      typecheck: "bun check -i --no-pretty --all --project=tsconfig.json",
       lint: "cd ../.. && bun scripts/lint.ts packages/matter-dates",
       "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/matter-dates",
     },

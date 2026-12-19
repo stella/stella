@@ -6,8 +6,6 @@
  * tokenization so tracked changes align to word boundaries.
  */
 
-import { diffArrays } from "diff";
-
 import type {
   DiffResult,
   DiffStats,
@@ -82,8 +80,9 @@ const mergeAdjacentWordChanges = (diffs: readonly Diff[]): Diff[] => {
  * arrays, then merges adjacent small changes.
  */
 const wordDiff = (oldText: string, newText: string): Diff[] => {
-  const rawDiffs = diffArrays(tokenize(oldText), tokenize(newText)).map(
-    (change): Diff => {
+  const rawDiffs = Bun.diff
+    .arrays(tokenize(oldText), tokenize(newText))
+    .map((change): Diff => {
       let kind: Diff["kind"] = "equal";
       if (change.added) {
         kind = "insert";
@@ -94,8 +93,7 @@ const wordDiff = (oldText: string, newText: string): Diff[] => {
         kind,
         text: change.value.join(""),
       };
-    },
-  );
+    });
 
   return mergeAdjacentWordChanges(rawDiffs);
 };

@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { childExitStatus } from "../packages/scripts/src/child-exit-status";
 import { GITLEAKS_VERSION } from "./gitleaks-pins";
 
 const SCRIPT = fileURLToPath(
@@ -210,7 +211,7 @@ const scan = (
     },
   );
   return {
-    exitCode: result.exitCode,
+    exitCode: childExitStatus(result),
     patch: existsSync(patchLog) ? readFileSync(patchLog, "utf-8") : "",
     ranges: existsSync(log)
       ? readFileSync(log, "utf-8").trim().split("\n")

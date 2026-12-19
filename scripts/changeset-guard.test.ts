@@ -25,6 +25,7 @@ import {
   parseChangesetPolicy,
   parseReleasePathspec,
   readChangesetDiff,
+  sharedBuildInputs,
   withoutReleasedPackages,
 } from "./changeset-guard";
 import { staticReuseCondition } from "./ci-static-checks";
@@ -151,9 +152,9 @@ const releasableWorkspaces = (): string[] => {
 const gatedWorkspaces = (): string[] =>
   [
     ...new Set(
-      policy.releasePaths.map((pathspec) =>
-        pathspec.split("/").slice(0, 2).join("/"),
-      ),
+      policy.releasePaths
+        .filter((file) => !file.startsWith("scripts/"))
+        .map((pathspec) => pathspec.split("/").slice(0, 2).join("/")),
     ),
   ].toSorted();
 
@@ -1025,6 +1026,24 @@ describe("changeset policy file", () => {
           !gated.some((workspace) => generated.startsWith(`${workspace}/`)),
       ),
     ).toEqual([]);
+  });
+
+  test("shared build changes count only for packages using that script", () => {
+    const manifests = new Map(
+      policy.packageFiles.map((file) => [
+        file,
+        readFileSync(path.join(REPO_ROOT, file), "utf-8"),
+      ]),
+    );
+    const shared = sharedBuildInputs(policy, manifests);
+    const builder = "scripts/build-ui-library.ts";
+    expect(policy.releasePaths).toContain(builder);
+    expect(
+      shared
+        .filter(({ sources }) => sources([builder]).length > 0)
+        .map(({ packageName }) => packageName)
+        .toSorted(),
+    ).toEqual(["@stll/chat", "@stll/ui", "@stll/workspace-ui"]);
   });
 
   test("gates every package changesets would release, and only those", () => {

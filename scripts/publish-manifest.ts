@@ -4,8 +4,8 @@
 // The monorepo consumes these packages from source: `exports` point at
 // `./src/*.ts`, so every consumer (Bun, tsgo, Vite) resolves source directly
 // with no aliases or conditions. The published package must instead expose the
-// built artifacts — real `.d.ts` + `.js`, no source — so external consumers do
-// not depend on our `.ts` or our bundler resolution.
+// built artifacts, including typed bundles for Bun AOT when available.
+// No consumer needs workspace source paths or our bundler resolution.
 //
 // Shared by scripts/prepare-publish.ts (npm publish) and
 // scripts/stage-web-runtime.ts (web runner image staging).
@@ -22,6 +22,7 @@ export type DistModulePair = { types: string; import: string };
  * bundler knows `react-native`.
  */
 export type DistModuleEntry = DistModulePair & {
+  aot?: string;
   "react-native"?: DistModulePair;
 };
 
@@ -47,6 +48,7 @@ export const distEntryFiles = (entry: DistEntry): string[] => {
   }
   const native = entry["react-native"];
   return [
+    ...(entry.aot === undefined ? [] : [entry.aot]),
     ...(native === undefined ? [] : [native.types, native.import]),
     entry.types,
     entry.import,
@@ -263,6 +265,9 @@ export const toPublishedManifest = (manifest: unknown): PublishedManifest => {
     panic(`${manifest["name"]}: package.json must have a version`);
   }
 
+  // Bun reads compilerOptions from the published manifest to check typed
+  // bundles. Declaring them opts every module into the packed-file check.
+  const publishAot = isRecord(manifest["compilerOptions"]);
   const nativeTargets = sourceNativeExportTargets(manifest);
   const distExports = Object.fromEntries(
     Object.entries(sourceTargets).map(([subpath, target]) => {
@@ -283,6 +288,7 @@ export const toPublishedManifest = (manifest: unknown): PublishedManifest => {
       return [
         subpath,
         {
+          ...(publishAot ? { aot: `${base}.aot.ts` } : {}),
           ...(nativeBase === undefined
             ? {}
             : {

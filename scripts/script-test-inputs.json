@@ -574,7 +574,6 @@
     "scripts/toast-error-census.test.ts": ["**"],
     "scripts/transfer-read-guard.test.ts": ["**"],
     "scripts/trigger-advisory-locks.test.ts": ["**"],
-    "scripts/tsdown-declaration-tools.test.ts": ["**"],
     "scripts/type-cost-measurement.test.ts": ["**"],
     "scripts/typecheck-baseline.test.ts": ["**"],
     "scripts/typecheck-cache.test.ts": ["**"],
@@ -615,10 +614,7 @@
       "apps/web/src/lib/pdf/pdfjs-loader.ts"
     ],
     "scripts/web-raw-json-api-census.test.ts": ["**"],
-    "scripts/workflow-api-probes.test.ts": [
-      "**",
-      "apps/api/src/lib/file-scan/yara/**"
-    ],
+    "scripts/workflow-api-probes.test.ts": ["**"],
     "scripts/workflow-app-token-permissions.test.ts": ["**"],
     "scripts/workflow-cache-policy.test.ts": ["**"],
     "scripts/workflow-call-permissions.test.ts": ["**"],

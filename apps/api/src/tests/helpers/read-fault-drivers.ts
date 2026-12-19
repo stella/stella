@@ -119,7 +119,7 @@ export const faultedResponse = async (
     case "empty-body-200": {
       const response = await served();
       await response.body?.cancel();
-      return new Response("", { status: 200, headers: response.headers });
+      return new Response("", { status: 200, headers: [...response.headers] });
     }
     default:
       fault satisfies never;

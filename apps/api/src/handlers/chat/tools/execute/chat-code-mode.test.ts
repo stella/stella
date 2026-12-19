@@ -33,6 +33,7 @@ import type {
   RecordingLogger,
 } from "@/api/tests/helpers/recording-telemetry";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
+import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -620,10 +621,8 @@ describe("the chat read script policy", () => {
   ])(
     "a script calling the direct-only read %s fails before any request",
     async (name, args) => {
-      const fetchSpy = Object.assign(mock(globalThis.fetch), {
-        preconnect: globalThis.fetch.preconnect,
-      });
-      testFetchState.set(fetchSpy);
+      const fetchSpy = mock(async () => Response.error());
+      testFetchState.set(asFetchMock(fetchSpy));
       try {
         const execute =
           buildChatCodeMode(buildProps(selectScopedDb([]))).tool.execute ??

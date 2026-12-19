@@ -268,25 +268,34 @@ type CompareCheckoutsOptions = {
   adapters?: readonly string[];
 };
 
-type MatchingLockfilesOptions = { reference: string; candidates: string[] };
-const assertMatchingLockfiles = async ({
-  reference,
-  candidates,
-}: MatchingLockfilesOptions) => {
-  const lockfile = "bun.lock";
-  const referenceLock = Bun.file(path.join(reference, lockfile));
-  for (const candidate of candidates) {
-    const candidateLock = Bun.file(path.join(candidate, lockfile));
-    if (
-      (await candidateLock.exists()) !== (await referenceLock.exists()) ||
-      ((await candidateLock.exists()) &&
-        (await candidateLock.text()) !== (await referenceLock.text()))
-    ) {
-      panic(
-        "Dependency lockfiles differ; cannot prove output parity with shared installed dependencies",
-      );
-    }
+// A shared install can conceal changes in parser dependencies. A checkout
+// with its own resolution must never be linked to the installed head first.
+const prepareDependencies = async ({
+  source,
+  target,
+}: LinkDependenciesOptions) => {
+  const installed = Bun.file(path.join(source, "bun.lock"));
+  const checkout = Bun.file(path.join(target, "bun.lock"));
+  if ((await installed.exists()) !== (await checkout.exists())) {
+    panic("Missing dependency lockfile in parser comparison");
   }
+  if (
+    !(await checkout.exists()) ||
+    (await checkout.text()) === (await installed.text())
+  ) {
+    await linkDependencies({ source, target });
+    return;
+  }
+  await command(target, [
+    "env",
+    "RETRY_ATTEMPT_TIMEOUT_SECONDS=180",
+    "bash",
+    path.join(import.meta.dir, "retry.sh"),
+    process.execPath,
+    "--no-env-file",
+    "ci",
+    "--ignore-scripts",
+  ]);
 };
 
 type CompareRunsOptions = {
@@ -446,7 +455,6 @@ export const compareCheckouts = async ({
       commit.trim(),
     ]);
     trees.push(directory);
-    await linkDependencies({ source: root, target: directory });
     return directory;
   };
   try {
@@ -513,10 +521,9 @@ export const compareCheckouts = async ({
       }
     };
     const before = await checkout({ ref: base, name: "base" });
-    await assertMatchingLockfiles({
-      reference: after,
-      candidates: [before, root],
-    });
+    for (const target of [before, after]) {
+      await prepareDependencies({ source: root, target });
+    }
     const oldInputs = trackedPaths(before, {
       env: commandEnvironment(),
     }).filter(isFixtureInput);

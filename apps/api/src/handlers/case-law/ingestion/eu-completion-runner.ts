@@ -1306,7 +1306,7 @@ const completionResponseLimiter =
     return new Response(body, {
       status: response.status,
       statusText: response.statusText,
-      headers: response.headers,
+      headers: [...response.headers],
     });
   };
 const chargeCompletionRequest = async (context: CompletionContext) =>

@@ -177,6 +177,7 @@
   "ci-checks-generated": {
     "displayName": { "prefix": "ci-checks-generated", "suffix": "" },
     "declaredStepNames": [
+      "Bun library declarations and entry points",
       "CLI sharded registry and derived runtime guard",
       "Capability catalog drift guard",
       "Checkout",

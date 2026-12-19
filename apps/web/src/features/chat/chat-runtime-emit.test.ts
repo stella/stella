@@ -26,6 +26,8 @@ import {
   sendThreadChatMessageUntilAccepted,
 } from "@/features/chat/chat-runtime";
 import type { ChatRuntime } from "@/features/chat/chat-runtime";
+import { createManualScheduler } from "@/features/chat/chat-runtime-scheduler.test-support";
+import type { ManualScheduler } from "@/features/chat/chat-runtime-scheduler.test-support";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { chatRefusal } from "@/lib/errors/api";
 import { providerDiagnosticFromThrown } from "@/lib/errors/provider-diagnostic";
@@ -82,32 +84,6 @@ const installStream = (): ServerStream => {
           encoder.encode(`data: ${JSON.stringify(event)}\n\n`),
         );
       }
-    },
-  };
-};
-
-/** The emits the runtime asked for and has not cancelled, run by the test. */
-type ManualScheduler = {
-  pending: () => number;
-  run: () => void;
-  schedule: (callback: () => void) => () => void;
-};
-
-const createManualScheduler = (): ManualScheduler => {
-  const callbacks = new Set<() => void>();
-  return {
-    pending: () => callbacks.size,
-    run: () => {
-      for (const scheduled of [...callbacks]) {
-        callbacks.delete(scheduled);
-        scheduled();
-      }
-    },
-    schedule: (callback) => {
-      callbacks.add(callback);
-      return () => {
-        callbacks.delete(callback);
-      };
     },
   };
 };

@@ -670,11 +670,13 @@ const validateTypeScriptToolchain = (rootDir: string): WorkspaceIssue[] => {
         !typecheck
           .split("&&")
           .some((command) =>
-            command.trim().startsWith("bun check --no-pretty --all --project="),
+            command
+              .trim()
+              .startsWith("bun check -i --no-pretty --all --project="),
           )
       ) {
         issues.push({
-          message: `scripts.typecheck must use bun check --no-pretty --all --project=<tsconfig>; found ${typecheck}`,
+          message: `scripts.typecheck must use bun check -i --no-pretty --all --project=<tsconfig>; found ${typecheck}`,
           path: relativePackagePath,
         });
       }

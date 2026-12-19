@@ -517,3 +517,82 @@ test("workspace imports bind to each checkout rather than the installed head sym
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("different lockfiles expose dependency-only changes in parser output", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "parser-dependencies-"));
+  const install = async (version: string) => {
+    await Bun.write(
+      path.join(root, "package.json"),
+      JSON.stringify({
+        name: "fixture-root",
+        dependencies: { "fixture-reader": `file:./${version}` },
+        scripts: { postinstall: "exit 1" },
+      }),
+    );
+    const result = Bun.spawnSync(
+      [process.execPath, "install", "--ignore-scripts"],
+      {
+        cwd: root,
+        stderr: "pipe",
+      },
+    );
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+  };
+  try {
+    await git(root, ["init", "--quiet"]);
+    await Bun.write(path.join(root, ".gitignore"), "node_modules/\n");
+    await Bun.write(path.join(root, "tsconfig.scripts.json"), "{}");
+    await Bun.write(
+      path.join(root, "runner.ts"),
+      'import { value } from "fixture-reader"; export const collectParserOutputs = async () => ({ synthetic: { fixture: { value } } });',
+    );
+    await mkdir(path.join(root, "apps"));
+    await mkdir(path.join(root, "packages"));
+    for (const version of ["1.0.0", "2.0.0"]) {
+      await Bun.write(
+        path.join(root, version, "package.json"),
+        JSON.stringify({
+          name: "fixture-reader",
+          version,
+          exports: "./index.ts",
+        }),
+      );
+      await Bun.write(
+        path.join(root, version, "index.ts"),
+        `export const value = "${version}";`,
+      );
+    }
+    await install("1.0.0");
+    await git(root, ["add", "."]);
+    await git(root, [
+      "-c",
+      "user.name=Parser test",
+      "-c",
+      "user.email=parser@example.invalid",
+      "-c",
+      "commit.gpgsign=false",
+      "-c",
+      "core.hooksPath=/dev/null",
+      "commit",
+      "--quiet",
+      "-m",
+      "test: seed parser dependency",
+    ]);
+    await install("2.0.0");
+    await mkdir(path.join(root, "node_modules/@stll"), { recursive: true });
+    expect(
+      await compareCheckouts({ root, base: "HEAD", runner: "runner.ts" }),
+    ).toEqual([
+      {
+        adapter: "synthetic",
+        status: "different",
+        fixture: "fixture",
+        field: "$.value",
+        base: "1.0.0",
+        head: "2.0.0",
+      },
+    ]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

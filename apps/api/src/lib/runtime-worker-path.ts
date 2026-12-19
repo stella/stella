@@ -2,7 +2,6 @@ import { panic } from "better-result";
 import path from "node:path";
 
 const WORKER_DIR_ENV = "STELLA_WORKER_DIR";
-const YARA_RULES_DIR_ENV = "STELLA_YARA_RULES_DIR";
 
 // Bundled worker entrypoints the API spawns at runtime. In the container
 // image they live in STELLA_WORKER_DIR (built by apps/api/Dockerfile); in dev
@@ -81,9 +80,6 @@ const physicalRuntimePath = (value: string | undefined): string | undefined => {
 export const runtimeWorkerDir = (): string | undefined =>
   physicalRuntimePath(process.env[WORKER_DIR_ENV]);
 
-export const runtimeYaraRulesDir = (): string | undefined =>
-  physicalRuntimePath(process.env[YARA_RULES_DIR_ENV]);
-
 /**
  * Where a runtime path lives in a source checkout: the caller's
  * `import.meta.dir` and a path relative to it. Only this module turns one into
@@ -110,9 +106,3 @@ export const resolveRuntimeWorkerPath = ({
 
   return path.resolve(sourceDir, sourceFile);
 };
-
-export const resolveYaraRulesDir = ({
-  sourceDir,
-  sourceFile,
-}: SourceCheckoutPath): string =>
-  runtimeYaraRulesDir() || path.resolve(sourceDir, sourceFile);

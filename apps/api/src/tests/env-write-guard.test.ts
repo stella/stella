@@ -270,11 +270,6 @@ const PROBES = {
     read: (reader) => reader(),
     expected: RUNTIME_PATHS,
   },
-  STELLA_YARA_RULES_DIR: {
-    writes: RUNTIME_PATHS,
-    read: (reader) => reader(),
-    expected: RUNTIME_PATHS,
-  },
 } as const satisfies Record<KeyReadBy<"source" | "dependency">, Probe>;
 const probes: Readonly<Partial<Record<string, Probe>>> = PROBES;
 

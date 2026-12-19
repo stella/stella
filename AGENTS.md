@@ -290,14 +290,15 @@ code. Commands use scoped workspace filters, for example
 
 `bun run typecheck` uses Bun’s native checker through the workspace
 tasks. Direct project checks use
-`bun check --no-pretty --all --project=<tsconfig path>`; add `--build` for
+`bun check -i --no-pretty --all --project=<tsconfig path>`; add `--build` for
 solution configs with project references. Manual checks dispatch offers
 `typecheck-probe` to verify seeded-error rejection; it runs only on explicit
 dispatch. Every PR retains Bun checks.
 Editors keep the TypeScript language service because Bun provides no LSP.
 Compiler-API tools use `tsrs`, and `apps/landing` keeps `typescript`
-(`catalog:ts6`) because `astro check` needs it. Package declarations come
-from Oxc (`dts: { generator: "oxc" }`) or tsrs.
+(`catalog:ts6`) because `astro check` needs it. For ESM libraries with explicit entry points, use
+`bun build --packages=external --dts` and check published exports. Use
+`Bun.build()` for custom layouts and worker assets.
 
 To see a change working, `bun run agent:up` starts this checkout's own
 seeded, signed-in stack; `agent:cli` and `agent:drive` exercise it and

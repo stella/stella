@@ -12,11 +12,8 @@ import {
   resolveRuntimeMode,
 } from "./index";
 
-// Build and run matrix over the real resolver. Bun inlines direct
-// `process.env.NODE_ENV` reads (with `--env=inline`, every direct read) at
-// build time, so a unit test of the resolver cannot show that the mode follows
-// the environment an artifact runs in. Each artifact prints the resolved mode
-// next to a direct NODE_ENV read, which shows what the build inlined.
+// Compare the resolver with a direct NODE_ENV read. With an explicit define the
+// direct read is fixed at build time, while runtime mode must follow the host.
 
 type Environment = Readonly<Record<string, string>>;
 
@@ -71,7 +68,11 @@ const ARTIFACTS = [
   {
     name: "bundle-inlined.js",
     output: OUTPUT.bundle,
-    flags: ["--env=inline"],
+    flags: [
+      "--env=inline",
+      "--define",
+      `process.env.NODE_ENV=${JSON.stringify(NODE_ENV.development)}`,
+    ],
     buildEnv: LOCAL_BUILD_ENV,
     buildKind: BUILD_KIND.source,
   },
@@ -234,12 +235,12 @@ describe("runtime mode across build and run environments", () => {
     }
   }, 240_000);
 
-  test("the bundles inline their build-time NODE_ENV", () => {
+  test("runtime mode follows the host even when a build defines NODE_ENV", () => {
     const result = spawn(
       [
         process.execPath,
         "--no-env-file",
-        path.join(directory, "bundle-unset.js"),
+        path.join(directory, "bundle-inlined.js"),
       ],
       { NODE_ENV: NODE_ENV.production },
     );
