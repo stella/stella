@@ -36,6 +36,8 @@ export const JOURNEY_PREREQUISITE_STATE = {
   pending: "pending",
   /** The job ran and established what the journey reads. */
   ready: "ready",
+  /** The journey must corroborate the transport failure and verify stale screening. */
+  euFetchFailed: "eu-fetch-failed",
   /** The job cannot establish it: its run failed, or it is disabled or paused. */
   failed: "failed",
 } as const;
@@ -51,6 +53,12 @@ export type JourneyPrerequisitesForward = v.InferOutput<
 >;
 
 const journeyPrerequisiteReportSchema = v.variant("state", [
+  v.object({
+    jobId: v.literal("sanctions.refreshSources.twoHourly"),
+    state: v.literal(JOURNEY_PREREQUISITE_STATE.euFetchFailed),
+    startedAt: apiDateTimeSchema,
+    verifiedAt: apiDateTimeSchema,
+  }),
   v.object({
     jobId: v.string(),
     state: v.literal(JOURNEY_PREREQUISITE_STATE.ready),
