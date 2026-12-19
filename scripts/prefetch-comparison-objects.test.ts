@@ -218,15 +218,18 @@ describe("prefetch-comparison-objects.sh", () => {
     expect(shown.exitCode, shown.stderr).toBe(0);
   });
 
-  test.each(["", "{"])("a payload that is not JSON (%p) fails", (content) => {
-    const { root, origin } = source();
-    const clone = blobless(root, origin);
-    const eventPath = path.join(root, "event.json");
-    writeFileSync(eventPath, content);
-    const fetched = prefetch(clone, [], { GITHUB_EVENT_PATH: eventPath });
-    expect(fetched.exitCode).toBe(1);
-    expect(fetched.stderr).toContain(`${eventPath} as JSON`);
-  });
+  test.each(["", "{", "{} garbage", "{}{}"])(
+    "a payload that is not JSON (%p) fails",
+    (content) => {
+      const { root, origin } = source();
+      const clone = blobless(root, origin);
+      const eventPath = path.join(root, "event.json");
+      writeFileSync(eventPath, content);
+      const fetched = prefetch(clone, [], { GITHUB_EVENT_PATH: eventPath });
+      expect(fetched.exitCode).toBe(1);
+      expect(fetched.stderr).toContain(`${eventPath} as JSON`);
+    },
+  );
 
   // scripts/cli-runtime-pack.test.ts archives the whole base tree it resolves
   // from the event payload; two commits later, no other default covers it.
@@ -359,5 +362,88 @@ describe("prefetch-comparison-objects.sh", () => {
     const result = prefetch(origin);
     expect(result.exitCode, result.stderr).toBe(0);
     expect(result.stdout).toContain("Not a partial clone");
+
+    const unresolved = prefetch(origin, ["no-such-ref"]);
+    expect(unresolved.exitCode).toBe(1);
+    expect(unresolved.stderr).toContain("Cannot resolve no-such-ref");
+  });
+
+  test.each(["the event payload", "the planned base"])(
+    "a merge covers both ends of its request's diff from %s",
+    (recorded) => {
+      const { root, origin } = source();
+      const lines = Array.from(
+        { length: 40 },
+        (_, line) => `line ${String(line)}`,
+      );
+      const write = (content: readonly string[]) => {
+        writeFileSync(
+          path.join(origin, "shared.txt"),
+          `${content.join("\n")}\n`,
+        );
+        git(origin, ["add", "shared.txt"]);
+        git(origin, ["commit", "--quiet", "-m", "shared"]);
+        return git(origin, ["rev-parse", "HEAD"]);
+      };
+      const fork = write(lines);
+      git(origin, ["checkout", "--quiet", "-b", "request"]);
+      const head = write(["request", ...lines.slice(1)]);
+      git(origin, ["checkout", "--quiet", "main"]);
+      const target = write([...lines.slice(0, -1), "main"]);
+      git(origin, ["merge", "--quiet", "--no-ff", "-m", "merge", "request"]);
+
+      const clone = blobless(root, origin);
+      const eventPath = path.join(root, "event.json");
+      writeFileSync(
+        eventPath,
+        JSON.stringify({ pull_request: { base: { sha: target } } }),
+      );
+      const fetched = prefetch(
+        clone,
+        [],
+        recorded === "the event payload"
+          ? { GITHUB_EVENT_PATH: eventPath }
+          : { CI_COMPARISON_BASE: target },
+      );
+      expect(fetched.exitCode, fetched.stderr).toBe(0);
+
+      git(clone, ["remote", "set-url", "origin", UNREACHABLE]);
+      const diff = spawn(
+        clone,
+        ["git", "diff", "--binary", `${fork}..${head}`],
+        {
+          GIT_NO_LAZY_FETCH: "1",
+        },
+      );
+      expect(diff.exitCode, diff.stderr).toBe(0);
+      expect(diff.stdout).toContain("+request");
+    },
+  );
+
+  // The wrapper fails one Git read and passes every other command on.
+  test.each([
+    { name: "the first tree listing", match: "diff-tree", call: 1 },
+    { name: "the last object scan", match: "cat-file", call: 2 },
+  ])("a failure of $name is not an empty result", ({ match, call }) => {
+    const { root, origin } = source();
+    const clone = blobless(root, origin);
+    const bin = path.join(root, "bin");
+    mkdirSync(bin);
+    const count = path.join(root, "calls");
+    writeFileSync(
+      path.join(bin, "git"),
+      `#!/usr/bin/env bash
+if [[ " $* " == *" ${match} "* ]]; then
+  echo call >> "${count}"
+  if [[ "$(wc -l < "${count}" | tr -d ' ')" == ${String(call)} ]]; then exit 128; fi
+fi
+exec "${Bun.which("git") ?? "git"}" "$@"
+`,
+      { mode: 0o755 },
+    );
+    const result = prefetch(clone, [], {
+      PATH: `${bin}${path.delimiter}${process.env["PATH"] ?? ""}`,
+    });
+    expect(result.exitCode).not.toBe(0);
   });
 });

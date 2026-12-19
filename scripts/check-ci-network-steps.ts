@@ -451,7 +451,42 @@ const RETRY_SCRIPTS = new Set(["scripts/retry.sh", "scripts/gh-retry.sh"]);
 const STAGED_SCRIPT_REFERENCE =
   /(?:\$\{?RUNNER_TEMP\}?|\$\{\{\s*runner\.temp\s*\}\})\/(?:[\w.-]+\/)*(?<copy>[\w.-]+\.sh)|(?:\$\{?GITHUB_WORKSPACE\}?|\$\{\{\s*github\.workspace\s*\}\})\/\.(?!github\/)[\w-]+\/scripts\/(?<tooling>[\w./-]+\.sh)/gu;
 const INTERPRETER_END =
-  /(?:^|[\s(`])(?:bash|sh|source|\.|"?\$\{?BASH\}?"?)\s+(?:-\w+\s+)*$/u;
+  /(?<=^|[\s(`"'])(?:bash|sh|source|\.|"?\$\{?BASH\}?"?)\s+(?:-\w+\s+)*$/u;
+
+// The quoted word a shell runs as a command of its own.
+const COMMAND_STRING = /(?:^|\s)(?:-\w*c|eval)\s+$/u;
+
+/**
+ * Whether `text` ends inside a quoted argument, which a command takes as data.
+ * `$(` starts a fresh context, and a command string is no argument.
+ */
+const endsInArgument = (text: string): boolean => {
+  const open: { mark: "'" | '"' | "("; at: number }[] = [];
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text.charAt(index);
+    const context = open.at(-1)?.mark;
+    if (character === "\\" && context !== "'") {
+      index += 1;
+    } else if (context === "'" || (context === '"' && character === '"')) {
+      if (character === context) {
+        open.pop();
+      }
+    } else if (character === "$" && text.charAt(index + 1) === "(") {
+      open.push({ mark: "(", at: index });
+      index += 1;
+    } else if (character === '"' || (character === "'" && context !== '"')) {
+      open.push({ mark: character, at: index });
+    } else if (character === ")" && context === "(") {
+      open.pop();
+    }
+  }
+  const last = open.at(-1);
+  return (
+    last !== undefined &&
+    last.mark !== "(" &&
+    !COMMAND_STRING.test(text.slice(0, last.at))
+  );
+};
 
 /** Whether the path starting at `at` is the command its segment runs. */
 const invokedAt = (segment: string, at: number): boolean => {
@@ -467,8 +502,10 @@ const invokedAt = (segment: string, at: number): boolean => {
     end -= 1;
   }
   const before = segment.slice(0, end);
+  const interpreter = INTERPRETER_END.exec(before);
   return (
-    INTERPRETER_END.test(before) ||
+    (interpreter !== null &&
+      !endsInArgument(before.slice(0, interpreter.index))) ||
     before.replace(CONTROL_PREFIX, "").trim() === ""
   );
 };
@@ -1223,6 +1260,24 @@ const historyFetches = (fetches: readonly NetworkFetch[]): NetworkFetch[] =>
       GIT_HISTORY_FETCHES.has(fetch.kind) && fetch.source !== PREFETCH_SCRIPT,
   );
 
+/** Whether a step's commands prefetch, and fetch no history after that. */
+const endsPrefetched = (
+  repo: Repository,
+  run: string,
+  context: RunContext,
+): boolean => {
+  const { actionDir, cwd = "." } = context;
+  const search = { target: PREFETCH_SCRIPT, actionDir, cwd };
+  let prefetched = false;
+  for (const command of logicalLines(run).flatMap(segments)) {
+    prefetched =
+      runsScript(repo, command, search) ||
+      (prefetched &&
+        historyFetches(runFetches(repo, command, context)).length === 0);
+  }
+  return prefetched;
+};
+
 /**
  * Whether a job compares with the base its run planned: it reads the plan's
  * base, or a base an earlier step of its own resolved.
@@ -1253,6 +1308,7 @@ type PrefetchCommand = {
   /** The step's working directory, where its git commands run. */
   directory: string;
   fetches: readonly NetworkFetch[];
+  /** The step prefetches, after any history it fetches itself. */
   prefetched: boolean;
   /** The step runs the base resolver, which reads commits and no blobs. */
   resolvesBase: boolean;
@@ -1268,7 +1324,8 @@ const createPrefetchRule = ({
   // Checkout directories holding a blobless clone.
   const bloblessClones = new Set<string>();
   const earlierStepIds: string[] = [];
-  let awaitingPrefetch: string | null = null;
+  // Clone directory to the step whose commits still lack their blobs.
+  const awaitingPrefetch = new Map<string, string>();
   return {
     /** Records a checkout step; false when the step is not a blobless checkout. */
     checkout: (step: Record<string, unknown>, name: string): boolean => {
@@ -1277,12 +1334,12 @@ const createPrefetchRule = ({
         return false;
       }
       const inputs = record(step["with"]) ? step["with"] : {};
-      const directory = inputs["path"];
-      bloblessClones.add(
-        typeof directory === "string" ? joined(".", directory) : ".",
-      );
+      const location = inputs["path"];
+      const directory =
+        typeof location === "string" ? joined(".", location) : ".";
+      bloblessClones.add(directory);
       if (checkout === "blobless-history") {
-        awaitingPrefetch = name;
+        awaitingPrefetch.set(directory, name);
       }
       return true;
     },
@@ -1309,18 +1366,13 @@ const createPrefetchRule = ({
       }
       if (resolvesBase && !prefetched) {
         // The prefetch takes the base this step resolves, so it comes next.
-        if (bloblessClones.has(directory)) {
-          awaitingPrefetch ??= name;
+        if (bloblessClones.has(directory) && !awaitingPrefetch.has(directory)) {
+          awaitingPrefetch.set(directory, name);
         }
         return violations;
       }
-      if (awaitingPrefetch !== null && runsCommands) {
-        if (!prefetched) {
-          report(
-            awaitingPrefetch,
-            `the first step after a blobless checkout with history, or after ${BASE_RESOLVER_SCRIPT}, runs ${PREFETCH_SCRIPT} through scripts/retry.sh, so reads of comparison commits never fetch blobs one at a time`,
-          );
-        } else if (
+      if (prefetched && awaitingPrefetch.delete(directory)) {
+        if (
           readsPlannedBase(definition, bases) &&
           envValue([step, definition, workflow], COMPARISON_BASE_VARIABLE) ===
             undefined
@@ -1330,7 +1382,14 @@ const createPrefetchRule = ({
             `the job compares with the planned base, so set ${COMPARISON_BASE_VARIABLE} to it in this step's env; the prefetch covers that commit only when named`,
           );
         }
-        awaitingPrefetch = null;
+      } else if (runsCommands) {
+        for (const label of awaitingPrefetch.values()) {
+          report(
+            label,
+            `the first step after a blobless checkout with history, or after ${BASE_RESOLVER_SCRIPT}, runs ${PREFETCH_SCRIPT} through scripts/retry.sh, so reads of comparison commits never fetch blobs one at a time`,
+          );
+        }
+        awaitingPrefetch.clear();
       }
       const fetchesHistory = historyFetches(fetches);
       if (
@@ -1347,7 +1406,7 @@ const createPrefetchRule = ({
       ) {
         report(
           name,
-          `${describe(fetchesHistory)} brings commits into a blobless clone without their blobs; run ${PREFETCH_SCRIPT} with them in the same step`,
+          `${describe(fetchesHistory)} brings commits into a blobless clone without their blobs; run ${PREFETCH_SCRIPT} after it in the same step, naming those commits`,
         );
       }
       return violations;
@@ -1414,18 +1473,18 @@ export const networkViolations = (
       if (typeof run === "string") {
         // Composite actions have no defaults; only the step can set it.
         const cwd = workingDirectory({}, {}, rawStep);
-        summary.prefetched ||= runsScript(repo, run, {
-          target: PREFETCH_SCRIPT,
-          actionDir: dir,
-          cwd,
-        });
-        const fetches = runFetches(repo, run, {
+        const context = {
           actionDir: dir,
           label: file,
           cwd,
           declared,
           shell: shellContext(rawStep),
-        });
+        };
+        const fetches = runFetches(repo, run, context);
+        // A later fetch brings commits an earlier prefetch did not cover.
+        summary.prefetched =
+          endsPrefetched(repo, run, context) ||
+          (summary.prefetched && historyFetches(fetches).length === 0);
         summary.fetches.push(...fetches);
         summary.budgeted.push(...budgetedUses(repo, run, file));
         const unwrapped = fetches.filter((fetch) => !fetch.wrapped);
@@ -1443,7 +1502,9 @@ export const networkViolations = (
         const inner = summarizeAction(nested, stack);
         summary.fetches.push(...inner.fetches);
         summary.budgeted.push(...inner.budgeted);
-        summary.prefetched ||= inner.prefetched;
+        summary.prefetched =
+          inner.prefetched ||
+          (summary.prefetched && historyFetches(inner.fetches).length === 0);
       }
     }
     stack.delete(dir);
@@ -1491,22 +1552,23 @@ export const networkViolations = (
         const budgeted: BudgetedUse[] = [];
         const run = step["run"];
         const directory = workingDirectory(parsed, rawJob, step);
-        const runs = (script: string): boolean =>
-          typeof run === "string" &&
-          runsScript(repo, run, {
-            target: script,
-            actionDir: null,
-            cwd: directory,
-          });
-        let prefetched = runs(PREFETCH_SCRIPT);
+        let prefetched = false;
+        let resolvesBase = false;
         if (typeof run === "string") {
           budgeted.push(...budgetedUses(repo, run, file));
-          const own = runFetches(repo, run, {
+          const context = {
             declared,
             actionDir: null,
             label: file,
             cwd: directory,
             shell: shellContext(step, rawJob, parsed),
+          };
+          const own = runFetches(repo, run, context);
+          prefetched = endsPrefetched(repo, run, context);
+          resolvesBase = runsScript(repo, run, {
+            target: BASE_RESOLVER_SCRIPT,
+            actionDir: null,
+            cwd: directory,
           });
           // A download inside an invoked script hangs the step exactly like
           // an inline one, so script fetches count for the timeout rule too.
@@ -1534,7 +1596,7 @@ export const networkViolations = (
           directory,
           fetches,
           prefetched,
-          resolvesBase: runs(BASE_RESOLVER_SCRIPT),
+          resolvesBase,
         })) {
           add(violation);
         }

@@ -189,29 +189,32 @@ const shellInvocations = ({
       inherited,
       ...exported.map((scope) => scope.env),
     );
+    // The settings a command at this offset runs under, its own last.
+    const settingsAt = (offset: number): Env => ({
+      ...env,
+      ...settings(
+        INLINE_PREFIX.exec(line.slice(0, offset))?.at(0) ?? "",
+        INLINE_SETTING,
+      ),
+    });
     const retried = [...line.matchAll(RETRY_COMMAND)];
     const found: Invocation[] = retried.map((match, index) => ({
       command: line.slice(
         match.index + match[0].length,
         retried.at(index + 1)?.index,
       ),
-      env: {
-        ...env,
-        ...settings(
-          INLINE_PREFIX.exec(line.slice(0, match.index))?.at(0) ?? "",
-          INLINE_SETTING,
-        ),
-      },
+      env: settingsAt(match.index),
       source,
     }));
     const plain = line.slice(0, retried.at(0)?.index);
-    for (const [, reference = ""] of plain.matchAll(SCRIPT_COMMAND)) {
+    for (const match of plain.matchAll(SCRIPT_COMMAND)) {
+      const { index, 1: reference = "" } = match;
       const script = repoScript(reference);
       if (script !== undefined && !callers.includes(script)) {
         found.push(
           ...shellInvocations({
             text: readRepo(script),
-            env,
+            env: settingsAt(index),
             source: script,
             callers: [...callers, script],
           }),
@@ -522,6 +525,19 @@ test.each([
     attemptDeadline(env),
   );
   expect(deadlines).toEqual([...expected]);
+});
+
+test("a script runs under the settings written before its command", () => {
+  const run = "bash scripts/check-bridge-version.sh";
+  const declared = stepInvocations(example(run, 5, MINUTE_ATTEMPTS));
+  const inline = stepInvocations(
+    example(`RETRY_ATTEMPTS=9 ${run}`, 5, MINUTE_ATTEMPTS),
+  );
+  expect(declared.length).toBeGreaterThan(0);
+  expect(inline.map(({ env }) => env["RETRY_ATTEMPTS"])).toEqual(
+    declared.map(() => "9"),
+  );
+  expect(declared.map(({ env }) => env["RETRY_ATTEMPTS"])).not.toContain("9");
 });
 
 test("a matrix deadline is checked on every leg, and other expressions fail", () => {

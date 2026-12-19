@@ -10,21 +10,26 @@ const COMMIT = "1".repeat(40);
 
 const scratch = () => mkdtempSync(path.join(tmpdir(), "retry-deadline-"));
 
+/** This process's environment without the retry settings of its own runner. */
+const environment = (settings: Record<string, string>) => ({
+  ...Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !name.startsWith("RETRY_")),
+  ),
+  ...settings,
+});
+
 const retry = (command: string[], env: Record<string, string> = {}) =>
   Bun.spawn(["bash", RETRY, ...command], {
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",
-    env: {
-      ...process.env,
+    env: environment({
       GIT_CONFIG_GLOBAL: "/dev/null",
       GIT_TERMINAL_PROMPT: "0",
-      // The runner of this test may itself be a retried command.
-      RETRY_NESTING: "0",
       RETRY_DELAYS_SECONDS: "0",
       RETRY_ATTEMPT_TIMEOUT_SECONDS: "1",
       ...env,
-    },
+    }),
   });
 
 const finish = async (child: ReturnType<typeof retry>) => {
@@ -157,12 +162,10 @@ describe("retry.sh attempt deadline", () => {
       {
         stdout: "pipe",
         stderr: "pipe",
-        env: {
-          ...process.env,
-          RETRY_NESTING: "0",
+        env: environment({
           RETRY_ATTEMPTS: "1",
           RETRY_ATTEMPT_TIMEOUT_SECONDS: "30",
-        },
+        }),
       },
     );
     const result = await finish(child);

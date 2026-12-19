@@ -224,9 +224,84 @@ describe("comparison blob prefetch", () => {
     );
 
     expect(report.errors).toEqual([
-      `${WORKFLOW}: build: Fetch main: git fetch (${WORKFLOW}) brings commits into a blobless clone without their blobs; run ${PREFETCH} with them in the same step`,
+      `${WORKFLOW}: build: Fetch main: git fetch (${WORKFLOW}) brings commits into a blobless clone without their blobs; run ${PREFETCH} after it in the same step, naming those commits`,
     ]);
     expect(prefetched.errors).toEqual([]);
+  });
+
+  test("a prefetch before the fetch does not cover what the fetch brings", () => {
+    const fetch = "bash scripts/retry.sh git fetch --no-tags origin main";
+    const prefetch = `bash scripts/retry.sh bash ${PREFETCH}`;
+    for (const commands of [
+      [prefetch, fetch],
+      [`${prefetch} && ${fetch}`],
+      [prefetch, fetch, `# then ${PREFETCH}`],
+      [prefetch, fetch, `echo "${PREFETCH}"`],
+      ["bash scripts/update.sh", fetch],
+    ]) {
+      const report = check({
+        ...files(`${historyCheckout}${prefetchStep}      - name: Fetch main
+        timeout-minutes: 5
+        run: |
+${commands.map((command) => `          ${command}\n`).join("")}`),
+        "scripts/update.sh": `${fetch}\n${prefetch}\n`,
+      });
+
+      expect(report.errors, commands.join("\n")).toContainEqual(
+        expect.stringContaining("brings commits into a blobless clone"),
+      );
+    }
+  });
+
+  test("a composite action's prefetch covers only the fetches before it", () => {
+    const steps = {
+      fetch: `    - shell: bash
+      run: bash scripts/retry.sh git fetch --no-tags origin main
+`,
+      prefetch: `    - shell: bash
+      run: bash scripts/retry.sh bash ${PREFETCH}
+`,
+    };
+    const errors = (order: readonly (keyof typeof steps)[]) =>
+      check({
+        ...files(`${historyCheckout}${prefetchStep}      - name: Fetch main
+        timeout-minutes: 5
+        uses: ./.github/actions/fetch-main
+`),
+        ".github/actions/fetch-main/action.yml": `name: Fetch main
+runs:
+  using: composite
+  steps:
+${order.map((step) => steps[step]).join("")}`,
+      }).errors;
+
+    expect(errors(["fetch", "prefetch"])).toEqual([]);
+    expect(errors(["prefetch", "fetch"])).toEqual([
+      expect.stringContaining("brings commits into a blobless clone"),
+    ]);
+  });
+
+  test("each clone needs a prefetch of its own", () => {
+    const second = `      - name: Checkout tooling
+        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
+        with:
+          fetch-depth: 0
+          path: .tooling
+`;
+    const inSecond = `      - name: Fetch tooling blobs
+        timeout-minutes: 5
+        working-directory: .tooling
+        run: bash "$GITHUB_WORKSPACE/scripts/retry.sh" bash "$GITHUB_WORKSPACE/${PREFETCH}"
+`;
+    const compare = `      - name: Compare with the base
+        run: bun scripts/compare.ts
+`;
+    const errors = (steps: string) =>
+      check(files(`${historyCheckout}${second}${steps}${compare}`)).errors;
+
+    expect(errors(`${prefetchStep}${inSecond}`)).toEqual([]);
+    expect(errors(prefetchStep)).toEqual([missingPrefetch("Checkout tooling")]);
+    expect(errors(inSecond)).toEqual([missingPrefetch("Checkout")]);
   });
 
   const missingPrefetch = (step: string) =>
@@ -236,6 +311,8 @@ describe("comparison blob prefetch", () => {
     for (const run of [
       `# bash scripts/retry.sh bash ${PREFETCH}\n          bun scripts/compare.ts`,
       `echo "bash ${PREFETCH}"`,
+      `bash scripts/retry.sh printf '%s\\n' ' bash ${PREFETCH}'`,
+      `bash scripts/retry.sh printf '%s\\n' "run: bash ${PREFETCH}"`,
       `cp ${PREFETCH} "$RUNNER_TEMP/prefetch-comparison-objects.sh"`,
     ]) {
       const report = check(
@@ -247,6 +324,25 @@ describe("comparison blob prefetch", () => {
       );
 
       expect(report.errors, run).toContain(missingPrefetch("Checkout"));
+    }
+  });
+
+  test("a prefetch through $BASH or inside a command string runs", () => {
+    for (const run of [
+      `"$BASH" scripts/retry.sh "$BASH" ${PREFETCH}`,
+      `bash scripts/retry.sh bash -c 'bash ${PREFETCH}'`,
+      `bash scripts/retry.sh bash -ec "cd . && bash ${PREFETCH}"`,
+      `bash scripts/retry.sh bash -c "ref=$(git rev-parse 'HEAD') && bash ${PREFETCH}"`,
+    ]) {
+      const { errors } = check(
+        files(`${historyCheckout}      - name: Fetch comparison blobs
+        timeout-minutes: 5
+        run: |
+          ${run}
+`),
+      );
+
+      expect(errors, run).toEqual([]);
     }
   });
 
@@ -358,7 +454,7 @@ ${env}        run: bash scripts/retry.sh bash ${PREFETCH}
     );
 
     expect(report.errors).toEqual([
-      `${WORKFLOW}: build: Fetch main: git fetch (${WORKFLOW}) brings commits into a blobless clone without their blobs; run ${PREFETCH} with them in the same step`,
+      `${WORKFLOW}: build: Fetch main: git fetch (${WORKFLOW}) brings commits into a blobless clone without their blobs; run ${PREFETCH} after it in the same step, naming those commits`,
     ]);
   });
 });
