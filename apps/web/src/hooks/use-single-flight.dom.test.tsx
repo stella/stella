@@ -94,3 +94,39 @@ test("a callback-style mutation settles through runSettled once", async () => {
   });
   expect(result.current.pending).toBe(false);
 });
+
+test("late settlement cannot release a newer visit's submit guard", async () => {
+  const { useAsyncOwner } = await import("@/hooks/use-async-owner");
+  const { result, rerender } = renderHook(
+    (key: string) => useSingleFlight(useAsyncOwner(key)),
+    { initialProps: "a" },
+  );
+  const first = Promise.withResolvers<string>();
+  const second = Promise.withResolvers<string>();
+  const previous = result.current;
+  let oldRun: Promise<string | undefined> | undefined;
+  act(() => {
+    oldRun = previous.run(() => first.promise);
+  });
+  rerender("b");
+  rerender("a");
+  expect(result.current.pending).toBeFalse();
+  expect(result.current.isPending()).toBeFalse();
+  expect(await previous.run(async () => "stale")).toBeUndefined();
+  let newRun: Promise<string | undefined> | undefined;
+  act(() => {
+    newRun = result.current.run(() => second.promise);
+  });
+  await act(async () => {
+    first.resolve("old");
+    expect(await oldRun).toBe("old");
+  });
+  expect(result.current.pending).toBeTrue();
+  expect(result.current.isPending()).toBeTrue();
+  expect(await result.current.run(async () => "duplicate")).toBeUndefined();
+  await act(async () => {
+    second.resolve("new");
+    expect(await newRun).toBe("new");
+  });
+  expect(result.current.pending).toBeFalse();
+});

@@ -70,7 +70,7 @@ export const useInspectorGroupTransfer = (
     scope,
     null,
   );
-  const flight = useSingleFlight();
+  const flight = useSingleFlight(owner);
   const dataQuery = useQuery({
     ...workspacesRouteOptions(activeOrganizationId),
     enabled: pending !== null,
@@ -80,7 +80,7 @@ export const useInspectorGroupTransfer = (
   const data = dataView.type === "items" ? dataView.items : undefined;
   const queryClient = useQueryClient();
   const requestMove = (tabId: string, groupId: string | null) => {
-    if (!owner.isCurrent() || (pending !== null && flight.isPending())) {
+    if (!owner.isCurrent() || flight.isPending()) {
       return;
     }
     const store = useInspectorTabsStore.getState();
