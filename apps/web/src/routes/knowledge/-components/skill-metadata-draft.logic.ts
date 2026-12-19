@@ -1,4 +1,5 @@
 import { slugify } from "@stll/text-normalize";
+import { Temporal } from "@stll/time";
 
 // A skill is invoked in chat via /its-command; suggest the skill's name as that
 // command by default (lowercase, hyphenated) so the field reads as /skill-name.
@@ -18,11 +19,12 @@ const slugifyCommand = (name: string): string =>
 /** Whether the assistant may pick the skill by itself or waits to be asked. */
 export type SkillInvocation = "auto" | "manual";
 
-type SkillMetadataSnapshot = {
+export type SkillMetadataSnapshot = {
   command: string | null;
   description: string;
   enabled: boolean;
   id: string;
+  updatedAt: string;
   invocation: SkillInvocation;
   name: string;
 };
@@ -47,7 +49,60 @@ export const skillMetadataDraft = (
   name: snapshot.name,
 });
 
+export type SkillTextWrite = { raw: string } & (
+  | { field: "name" | "description"; value: string }
+  | { field: "command"; value: string | null }
+);
+
+type TextField = SkillTextWrite["field"];
+type TextWriteStatus =
+  | { type: "pending" }
+  | { type: "failed"; readAt: number; outcome: "refused" | "uncertain" }
+  | { type: "saved"; updatedAt: string };
+
+export type SkillTextWrites = Partial<
+  Record<
+    TextField,
+    {
+      write: SkillTextWrite;
+      status: TextWriteStatus;
+    }
+  >
+>;
+
+// A second blur may queue a different target before the first response.
+// Only the latest request for this field can release its draft.
+export const settleSkillTextWrite = (
+  writes: SkillTextWrites,
+  write: SkillTextWrite,
+  status: TextWriteStatus,
+): SkillTextWrites =>
+  writes[write.field]?.write === write
+    ? { ...writes, [write.field]: { write, status } }
+    : writes;
+
+const observed = (status: TextWriteStatus, snapshot: SkillMetadataSnapshot) =>
+  status.type === "saved" &&
+  Temporal.Instant.compare(snapshot.updatedAt, status.updatedAt) >= 0;
+
+export const outstandingSkillTextWrites = (
+  writes: SkillTextWrites,
+  snapshot: SkillMetadataSnapshot,
+  readAt: number,
+): SkillTextWrites => {
+  const entries = Object.entries(writes);
+  const outstanding = entries.filter(
+    ([, { status }]) =>
+      !observed(status, snapshot) &&
+      !(status.type === "failed" && readAt > status.readAt),
+  );
+  return outstanding.length === entries.length
+    ? writes
+    : Object.fromEntries(outstanding);
+};
+
 type RebaseSkillMetadataDraftOptions = {
+  writes?: SkillTextWrites;
   draft: SkillMetadataDraft;
   next: SkillMetadataSnapshot;
   previous: SkillMetadataSnapshot;
@@ -64,23 +119,37 @@ export const rebaseSkillMetadataDraft = ({
   draft,
   next,
   previous,
+  writes,
 }: RebaseSkillMetadataDraftOptions): SkillMetadataDraft => {
   if (next.id !== previous.id) {
     return skillMetadataDraft(next);
   }
   const shown = skillMetadataDraft(previous);
   const incoming = skillMetadataDraft(next);
+  const text = (field: TextField) => {
+    const entry = writes?.[field];
+    if (!entry) {
+      return draft[field] === shown[field] ? incoming[field] : draft[field];
+    }
+    // Returning to the previous snapshot is itself a newer edit. Compare
+    // with the submitted input only once its own write has been observed.
+    if (!observed(entry.status, next) || draft[field] !== entry.write.raw) {
+      return draft[field];
+    }
+    return field === "command" &&
+      next.command === null &&
+      entry.write.value === null
+      ? ""
+      : incoming[field];
+  };
   return {
-    command: draft.command === shown.command ? incoming.command : draft.command,
-    description:
-      draft.description === shown.description
-        ? incoming.description
-        : draft.description,
+    command: text("command"),
+    description: text("description"),
     enabled: draft.enabled === shown.enabled ? incoming.enabled : draft.enabled,
     invocation:
       draft.invocation === shown.invocation
         ? incoming.invocation
         : draft.invocation,
-    name: draft.name === shown.name ? incoming.name : draft.name,
+    name: text("name"),
   };
 };

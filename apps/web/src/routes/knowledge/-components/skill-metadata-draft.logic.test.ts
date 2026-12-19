@@ -1,14 +1,19 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  outstandingSkillTextWrites,
   rebaseSkillMetadataDraft,
+  settleSkillTextWrite,
   type SkillMetadataDraft,
   skillMetadataDraft,
+  type SkillTextWrite,
+  type SkillTextWrites,
 } from "@/routes/knowledge/-components/skill-metadata-draft.logic";
 
 const SKILL_ID = "0199a1b2-0000-7000-8000-000000000001";
 
 const previous = {
+  updatedAt: "2026-01-01T00:00:00.000Z",
   command: null,
   description: "Reviews an agreement against the checklist.",
   enabled: false,
@@ -20,6 +25,7 @@ const previous = {
 // What the server returns after another field was saved or changed elsewhere:
 // every field differs from `previous`, so each can show which side won.
 const next = {
+  updatedAt: "2026-01-01T00:00:01.000Z",
   command: "house-rules",
   description: "Checks clauses against the house rules.",
   enabled: true,
@@ -76,6 +82,108 @@ describe("rebasing the skill editor draft onto a new snapshot", () => {
         });
       }
     }
+  });
+
+  for (const write of [
+    { field: "name", raw: next.name, value: next.name },
+    { field: "description", raw: next.description, value: next.description },
+    { field: "command", raw: next.command, value: next.command },
+  ] as const satisfies readonly SkillTextWrite[]) {
+    const { field } = write;
+    test(`a newer ${field} revert survives its late acknowledgement while other fields refresh`, () => {
+      const draft = skillMetadataDraft(previous);
+      const pending: SkillTextWrites = {
+        [field]: { write, status: { type: "pending" } },
+      };
+      const saved = settleSkillTextWrite(pending, write, {
+        type: "saved",
+        updatedAt: next.updatedAt,
+      });
+      const expected = { ...skillMetadataDraft(next), [field]: draft[field] };
+      for (const writes of [pending, saved]) {
+        expect(
+          rebaseSkillMetadataDraft({ draft, next, previous, writes }),
+        ).toEqual(expected);
+      }
+      expect(outstandingSkillTextWrites(saved, previous, 1)).toBe(saved);
+      expect(outstandingSkillTextWrites(saved, next, 2)).toEqual({});
+      expect(
+        rebaseSkillMetadataDraft({
+          draft,
+          next: { ...next, id: "another" },
+          previous,
+          writes: pending,
+        }),
+      ).toEqual(skillMetadataDraft(next));
+    });
+  }
+
+  test("versions compare by instant across offsets and fractional precision", () => {
+    const write = {
+      field: "description",
+      raw: next.description,
+      value: next.description,
+    } as const;
+    const saved: SkillTextWrites = {
+      description: {
+        write,
+        status: { type: "saved", updatedAt: "2026-01-01T00:00:01.500Z" },
+      },
+    };
+    for (const updatedAt of [
+      "2026-01-01T00:00:01Z",
+      "2026-01-01T01:00:01+01:00",
+    ]) {
+      expect(
+        outstandingSkillTextWrites(saved, { ...previous, updatedAt }, 1),
+      ).toBe(saved);
+    }
+    expect(
+      outstandingSkillTextWrites(
+        saved,
+        {
+          ...next,
+          updatedAt: "2025-12-31T23:00:01.500-01:00",
+        },
+        2,
+      ),
+    ).toEqual({});
+  });
+
+  test("a superseded acknowledgement cannot release a newer failed write", () => {
+    const write = {
+      field: "description",
+      raw: previous.description,
+      value: previous.description,
+    } as const;
+    const pending: SkillTextWrites = {
+      description: { write, status: { type: "pending" } },
+    };
+    const failed = settleSkillTextWrite(pending, write, {
+      type: "failed",
+      outcome: "uncertain",
+      readAt: 1,
+    });
+    expect(outstandingSkillTextWrites(failed, previous, 1)).toBe(failed);
+    expect(outstandingSkillTextWrites(failed, next, 2)).toEqual({});
+    expect(
+      settleSkillTextWrite(
+        failed,
+        { ...write },
+        {
+          type: "saved",
+          updatedAt: next.updatedAt,
+        },
+      ),
+    ).toBe(failed);
+    expect(
+      rebaseSkillMetadataDraft({
+        draft: skillMetadataDraft(previous),
+        next,
+        previous,
+        writes: failed,
+      }).description,
+    ).toBe(previous.description);
   });
 
   test("an unedited default command follows a renamed skill", () => {

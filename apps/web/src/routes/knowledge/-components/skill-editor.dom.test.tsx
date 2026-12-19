@@ -191,6 +191,8 @@ type MountOptions = {
   ownerUserId?: string;
   /** HTTP status the PATCH answers with. */
   patchStatus?: number;
+  holdDescription?: Promise<undefined>;
+  descriptionResponse?: "lost";
   resourceConflict?: boolean;
   /** What the skill is bound to. */
   binding?: Binding;
@@ -205,6 +207,8 @@ const mount = ({
   withOriginal = false,
   ownerUserId = user.id,
   patchStatus = 200,
+  holdDescription,
+  descriptionResponse,
   resourceConflict = false,
   binding = UNBOUND,
   aiAvailability = AI_AVAILABLE,
@@ -414,6 +418,29 @@ const mount = ({
               (body.invocation === "auto" || body.invocation === "manual")
             ) {
               current = { ...current, invocation: body.invocation };
+            }
+            if (
+              typeof body === "object" &&
+              body !== null &&
+              "description" in body &&
+              typeof body.description === "string"
+            ) {
+              if (holdDescription !== undefined) {
+                await holdDescription;
+              }
+              current = {
+                ...current,
+                description: body.description,
+                updatedAt: new Date(
+                  Date.parse(current.updatedAt) + 1000,
+                ).toISOString(),
+              };
+              if (descriptionResponse === "lost") {
+                return Response.json(
+                  { message: "Gateway timeout" },
+                  { status: 504 },
+                );
+              }
             }
             return Response.json(current);
           }
@@ -1137,6 +1164,112 @@ test("dropping a file in its own folder does not offer a move", () => {
   drop();
   expect(requests).toEqual([]);
 });
+
+test("a refused edit can be reverted without resubmitting or pinning later reads", async () => {
+  const { patches, client } = mount({ patchStatus: 400 });
+  const input = screen.getByRole("textbox", {
+    name: messages.common.description,
+  });
+  const original = skillDetail(user.id, "auto").description;
+  fireEvent.change(input, { target: { value: "Refused edit" } });
+  fireEvent.blur(input);
+  await waitFor(() => {
+    expect(patches).toHaveLength(1);
+    expect(client.isMutating() + client.isFetching()).toBe(0);
+  });
+  fireEvent.change(input, { target: { value: original } });
+  fireEvent.blur(input);
+  const remote = "Changed by another editor";
+  client.setQueryData(
+    skillDetailOptions(user.activeOrganizationId, user.id, SKILL_ID).queryKey,
+    (current) =>
+      current && {
+        ...current,
+        description: remote,
+        updatedAt: "2026-01-01T00:00:02.000Z",
+      },
+  );
+  expect(await screen.findByDisplayValue(remote)).toBe(input);
+  expect(patches).toHaveLength(1);
+});
+
+test("a lost response rereads the applied edit without replacing a newer revert", async () => {
+  const hold = Promise.withResolvers<undefined>();
+  const { client, patches } = mount({
+    holdDescription: hold.promise,
+    descriptionResponse: "lost",
+  });
+  const input = screen.getByRole("textbox", {
+    name: messages.common.description,
+  });
+  const original = skillDetail(user.id, "auto").description;
+  const key = skillDetailOptions(
+    user.activeOrganizationId,
+    user.id,
+    SKILL_ID,
+  ).queryKey;
+  try {
+    fireEvent.change(input, { target: { value: "Committed remotely" } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(patches).toHaveLength(1));
+    fireEvent.change(input, { target: { value: original } });
+  } finally {
+    hold.resolve(undefined);
+  }
+  await waitFor(() =>
+    expect(client.getQueryData(key)?.description).toBe("Committed remotely"),
+  );
+  expect(screen.getByDisplayValue(original)).toBe(input);
+});
+
+test.each([true, false])(
+  "reverting the description persists (blur before acknowledgement: %s)",
+  async (beforeAck) => {
+    const hold = Promise.withResolvers<undefined>();
+    const { patches, client } = mount({ holdDescription: hold.promise });
+    const input = screen.getByRole("textbox", {
+      name: messages.common.description,
+    });
+    const original = skillDetail(user.id, "auto").description;
+    const changed = "Review the notice period.";
+    const key = skillDetailOptions(
+      user.activeOrganizationId,
+      user.id,
+      SKILL_ID,
+    ).queryKey;
+    try {
+      fireEvent.change(input, { target: { value: changed } });
+      fireEvent.blur(input);
+      await waitFor(() => expect(patches).toHaveLength(1));
+      fireEvent.change(input, { target: { value: original } });
+      if (beforeAck) {
+        fireEvent.blur(input);
+        expect(patches).toHaveLength(1);
+      }
+    } finally {
+      hold.resolve(undefined);
+    }
+    if (!beforeAck) {
+      await waitFor(() =>
+        expect(client.getQueryData(key)?.description).toBe(changed),
+      );
+      expect(screen.getByDisplayValue(original)).toBe(input);
+      fireEvent.blur(input);
+    }
+    await waitFor(() => {
+      expect(patches).toHaveLength(2);
+      expect(client.getQueryData(key)?.updatedAt).toBe(
+        "2026-01-01T00:00:02.000Z",
+      );
+    });
+    expect(patches.at(1)?.body).toEqual({
+      description: original,
+      expectedUpdatedAt: "2026-01-01T00:00:01.000Z",
+    });
+    expect(client.getQueryData(key)?.description).toBe(original);
+    expect(screen.getByDisplayValue(original)).toBe(input);
+  },
+);
 
 test("a stale save leaves the typed description available for reconciliation", async () => {
   const { patches } = mount({ patchStatus: 409 });
