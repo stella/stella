@@ -290,7 +290,6 @@
     "@stll/test-state": "workspace:*",
     "@stll/typescript-config": "workspace:*",
     "@types/d3-scale": "catalog:",
-    "@types/emscripten": "1.41.6",
     "ajv": "catalog:",
     "ajv-formats": "catalog:",
     "bun-types": "catalog:",

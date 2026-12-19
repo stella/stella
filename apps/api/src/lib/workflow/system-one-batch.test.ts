@@ -6,6 +6,7 @@ import type { FolioAIBlock } from "@stll/folio-core/server";
 
 import { toSafeId } from "@/api/lib/branded-types";
 import { WorkflowIntegrationError } from "@/api/lib/errors/tagged-errors";
+import { labelPdfForModel } from "@/api/lib/files/darkline-page-editor";
 import { failureSink, gradeFailure } from "@/api/lib/observability/failure";
 import { readEvidence } from "@/api/lib/observability/failure-evidence";
 import type { AnswerOutcome } from "@/api/lib/workflow/decisions/answer-questions";
@@ -25,6 +26,7 @@ import type { AIBatchProperty } from "@/api/lib/workflow/get-execution-plan";
 import { normalizeJustification } from "@/api/lib/workflow/parse-justifications";
 import type { JustificationFilenames } from "@/api/lib/workflow/parse-justifications";
 import {
+  batesStamp,
   outputFromSystemOneOutcomes,
   questionsFromProperties,
   sourcesFromPreparedFiles,
@@ -100,12 +102,13 @@ const answered = (
   rationale: 'Jev chose "Purchase agreement" at 90%.',
 });
 
+const preparedSources = async (
+  ...args: Parameters<typeof sourcesFromPreparedFiles>
+) => (await sourcesFromPreparedFiles(...args)).unwrap();
+
 describe("sourcesFromPreparedFiles", () => {
   test("DOCX blocks become one source per block, cited by block id", async () => {
-    const { sources, locators } = await sourcesFromPreparedFiles(
-      [docxFile],
-      [],
-    );
+    const { sources, locators } = await preparedSources([docxFile], []);
 
     expect(sources.map((source) => source.id)).toEqual(["F0#b1", "F0#b3"]);
     expect(sources.at(0)?.text).toBe("The purchase price is 1 250 000 CZK.");
@@ -124,7 +127,7 @@ describe("sourcesFromPreparedFiles", () => {
       blocks: [block("b1", "A second file's block")],
     };
 
-    const { sources, locators } = await sourcesFromPreparedFiles(
+    const { sources, locators } = await preparedSources(
       [docxFile, secondDocx],
       [],
     );
@@ -147,7 +150,7 @@ describe("sourcesFromPreparedFiles", () => {
   });
 
   test("extracted text splits on blank lines and carries no citation", async () => {
-    const { sources, locators } = await sourcesFromPreparedFiles(
+    const { sources, locators } = await preparedSources(
       [extractedTextFile],
       [],
     );
@@ -173,10 +176,7 @@ describe("sourcesFromPreparedFiles", () => {
       },
     ];
 
-    const { sources, locators } = await sourcesFromPreparedFiles(
-      [],
-      textInputs,
-    );
+    const { sources, locators } = await preparedSources([], textInputs);
 
     expect(sources).toEqual([{ id: "input-col-party", text: "Acme s.r.o." }]);
     expect(locators.get("input-col-party")).toEqual({ type: "uncited" });
@@ -190,20 +190,23 @@ describe("sourcesFromPreparedFiles", () => {
         `${import.meta.dir}/../search/__fixtures__/mixed-3pages.pdf`,
       ).arrayBuffer(),
     );
+    const labeled = await labelPdfForModel(content, (index) =>
+      batesStamp("F0", index),
+    );
     const pdfFile: PreparedPdfFile = {
       kind: "pdf",
       fileFieldId: fieldId,
       fileId: "file-2",
       simplifiedName: "F0",
-      content,
-      pageCount: 3,
+      ...labeled,
       mimeType: PDF_MIME_TYPE,
     };
 
-    const { sources, locators } = await sourcesFromPreparedFiles([pdfFile], []);
+    const { sources, locators } = await preparedSources([pdfFile], []);
 
     expect(sources.map((source) => source.id)).toEqual(["F0-0001", "F0-0003"]);
     expect(sources.at(0)?.text).toContain("Native text page one");
+    expect(sources.at(0)?.text).not.toContain("F0-0001");
     expect(locators.get("F0-0003")).toEqual({
       type: "cited",
       file: "F0",
@@ -213,7 +216,7 @@ describe("sourcesFromPreparedFiles", () => {
 
   test("files come before text inputs, in prompt order", async () => {
     const files: PreparedInputFile[] = [docxFile, extractedTextFile];
-    const { sources } = await sourcesFromPreparedFiles(files, [
+    const { sources } = await preparedSources(files, [
       {
         propertyId: propertyId("col-party"),
         value: "Acme s.r.o.",
@@ -432,7 +435,7 @@ describe("outputFromSystemOneOutcomes", () => {
   });
 
   test("with no decision model shared generation settles the planned batch", async () => {
-    const { sources, locators: batchLocators } = await sourcesFromPreparedFiles(
+    const { sources, locators: batchLocators } = await preparedSources(
       [docxFile],
       [],
     );

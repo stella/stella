@@ -46,12 +46,8 @@ const parseWorkerOutput = (raw: string): DocumentOcrPage[] => {
       code: "invalid_response",
       message: "OCR worker returned an invalid result",
     });
-  let value: unknown;
-  try {
-    value = JSON.parse(raw);
-  } catch {
-    throw invalid();
-  }
+  const parsed = Result.try((): unknown => JSON.parse(raw));
+  const value = parsed.isOk() ? parsed.value : null;
   if (!isRecord(value) || !isUnknownArray(value["pages"])) {
     throw invalid();
   }

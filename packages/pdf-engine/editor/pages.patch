@@ -10,6 +10,9 @@
 -pub mod compress;
 @@ -34 +32,0 @@
 -pub mod greyscale;
+@@ -60 +58 @@
+-pub(crate) mod stamp;
++pub mod stamp;
 @@ -70 +68 @@
 -pub use ops::{Op, OpResult, ReplaceImage};
 +pub use ops::{Op, OpResult, ReplaceImage, set_pages};
@@ -71,3 +74,17 @@
 +    d.st.assemble = options.clone();
 +    Ok(())
 +}
+--- a/crates/ops/src/edit/stamp.rs
++++ b/crates/ops/src/edit/stamp.rs
+@@ -29 +29 @@
+-    fn width(self, c: u8) -> f64 {
++    pub fn width(self, c: u8) -> f64 {
+@@ -186 +186 @@
+-pub(crate) fn pdf_string(b: &[u8]) -> String {
++pub fn pdf_string(b: &[u8]) -> String {
+@@ -216 +216 @@
+-pub(crate) fn add_resource(d: &mut EditDoc, page: Ref, pd: &mut Dict, cat: &[u8], prefix: &str, value: Ref) -> String {
++pub fn add_resource(d: &mut EditDoc, page: Ref, pd: &mut Dict, cat: &[u8], prefix: &str, value: Ref) -> String {
+@@ -241 +241 @@
+-pub(crate) fn add_content(d: &mut EditDoc, pd: &mut Dict, content: &[u8], under: bool) {
++pub fn add_content(d: &mut EditDoc, pd: &mut Dict, content: &[u8], under: bool) {

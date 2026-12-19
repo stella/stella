@@ -111,7 +111,9 @@ export const recognizeNativePages = async ({
       );
     }
     const json = Result.try((): unknown =>
-      JSON.parse(new TextDecoder().decode(recognized.value)),
+      JSON.parse(
+        new TextDecoder("utf-8", { fatal: true }).decode(recognized.value),
+      ),
     );
     const parsed = json.isOk() ? parseOcrPage(json.value) : null;
     if (

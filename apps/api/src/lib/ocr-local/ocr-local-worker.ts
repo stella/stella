@@ -22,6 +22,7 @@
 import path from "node:path";
 import * as ort from "onnxruntime-node";
 
+import { parseDecimalToken } from "@stll/agent-input/numeric-token";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
 import {
@@ -252,15 +253,19 @@ const recognize = async (
 
 // ── Main ──────────────────────────────────────────────────
 
+const pageDimension = (token: string | undefined) => {
+  const parsed = parseDecimalToken(token, { sign: "unsigned" });
+  return parsed.isOk() && parsed.value > 0
+    ? parsed.value
+    : die("invalid page dimension");
+};
+
 try {
   if (process.argv[3] === "png") {
-    const pointWidth = Number(process.argv[4]);
-    const pointHeight = Number(process.argv[5]);
+    const pointWidth = pageDimension(process.argv[4]);
+    const pointHeight = pageDimension(process.argv[5]);
     const png = new Uint8Array(await Bun.stdin.arrayBuffer());
-    if (
-      png.byteLength < 24 ||
-      ![pointWidth, pointHeight].every((n) => Number.isFinite(n) && n > 0)
-    ) {
+    if (png.byteLength < 24) {
       die("invalid page dimensions");
     }
     const header = new DataView(png.buffer);

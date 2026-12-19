@@ -1,11 +1,14 @@
-import { readPdfTextPages } from "@/api/lib/files/pdf-text-lines";
+import { readIsolatedPdfTextPages } from "@/api/lib/files/pdf-text-lines";
 import { LIMITS } from "@/api/lib/limits";
 
 import { PDF_PAGE_SEPARATOR } from "./document-builders/pdf-text-document-ast";
 
 /** Publisher PDFs have already passed the bounded, allowlisted soft-law fetch boundary. */
 export const extractSoftLawPdfText = async (bytes: Uint8Array) => {
-  const parsed = await readPdfTextPages(bytes, LIMITS.extractionTimeoutMs);
+  const parsed = await readIsolatedPdfTextPages(
+    bytes,
+    LIMITS.extractionTimeoutMs,
+  );
   if (parsed.isErr()) {
     // Keep the publisher bytes repairable; the durable version exposes the failed extraction.
     return {

@@ -28,8 +28,13 @@ export class PdfSources {
    * Displayed dimensions and inherited rotation for a single-page export.
    */
   geometry(source: number, page: number): Float64Array;
+  /**
+   * Transient model input. Stamp a new page tree, keeping the source untouched.
+   */
+  labelPages(source: number, labels: string[]): Uint8Array;
   constructor();
   output(): PageEditor;
+  pageCount(source: number): number;
   source(bytes: Uint8Array): number;
 }
 
@@ -170,8 +175,16 @@ export interface InitOutput {
     c: number,
     d: number,
   ) => void;
+  readonly pdfsources_labelPages: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+  ) => void;
   readonly pdfsources_new: (a: number) => void;
   readonly pdfsources_output: (a: number) => number;
+  readonly pdfsources_pageCount: (a: number, b: number, c: number) => void;
   readonly pdfsources_source: (
     a: number,
     b: number,
@@ -191,16 +204,16 @@ export interface InitOutput {
   ) => void;
   readonly rasterpdf_finish: (a: number, b: number) => void;
   readonly rasterpdf_new: (a: number) => void;
-  readonly __wbindgen_export: (a: number) => void;
-  readonly __wbindgen_add_to_stack_pointer: (a: number) => number;
-  readonly __wbindgen_export2: (a: number, b: number, c: number) => void;
-  readonly __wbindgen_export3: (a: number, b: number) => number;
-  readonly __wbindgen_export4: (
+  readonly __wbindgen_export: (a: number, b: number) => number;
+  readonly __wbindgen_export2: (
     a: number,
     b: number,
     c: number,
     d: number,
   ) => number;
+  readonly __wbindgen_export3: (a: number) => void;
+  readonly __wbindgen_add_to_stack_pointer: (a: number) => number;
+  readonly __wbindgen_export4: (a: number, b: number, c: number) => void;
 }
 
 export type SyncInitInput = BufferSource | WebAssembly.Module;

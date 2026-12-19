@@ -9,7 +9,7 @@ import type {
 } from "@/api/db/schema";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import type { PdfPageText } from "@/api/lib/files/pdf-page-text";
-import { readPdfTextPages } from "@/api/lib/files/pdf-text-lines";
+import { readIsolatedPdfTextPages } from "@/api/lib/files/pdf-text-lines";
 import { LIMITS } from "@/api/lib/limits";
 
 import {
@@ -284,7 +284,7 @@ export const ingestPdfBook = async (
   file: ScannedFile,
   options: IngestPdfOptions = {},
 ): Promise<Result<IngestedLibraryBook, IngestPdfError>> => {
-  const loaded = await readPdfTextPages(
+  const loaded = await readIsolatedPdfTextPages(
     new Uint8Array(file.bytes),
     LIMITS.extractionTimeoutMs,
   );

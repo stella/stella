@@ -18,8 +18,11 @@ export const createRasterWriter = () => {
     new URL("../../workers/raster-pdf-worker.ts", import.meta.url),
     { type: "module" },
   );
-  const send = async (page: RasterPage | null) =>
-    await new Promise<unknown>((resolve, reject) => {
+  const send = async <T>(
+    page: RasterPage | null,
+    valid: (data: unknown) => data is T,
+  ) =>
+    await new Promise<T>((resolve, reject) => {
       const cleanup = () => {
         worker.removeEventListener("message", receive);
         worker.removeEventListener("error", fail);
@@ -27,7 +30,11 @@ export const createRasterWriter = () => {
       };
       const receive = (event: MessageEvent<unknown>) => {
         cleanup();
-        resolve(event.data);
+        if (valid(event.data)) {
+          resolve(event.data);
+        } else {
+          reject(exportError());
+        }
       };
       const fail = () => {
         cleanup();
@@ -40,17 +47,14 @@ export const createRasterWriter = () => {
     });
   return {
     append: async (page: RasterPage) => {
-      if ((await send(page)) !== true) {
-        throw exportError();
-      }
+      await send(page, (data): data is true => data === true);
     },
-    finish: async () => {
-      const output = await send(null);
-      if (!(output instanceof Uint8Array) || output.byteLength === 0) {
-        throw exportError();
-      }
-      return output;
-    },
+    finish: async () =>
+      await send(
+        null,
+        (data): data is Uint8Array =>
+          data instanceof Uint8Array && data.byteLength > 0,
+      ),
     close: () => worker.terminate(),
   };
 };

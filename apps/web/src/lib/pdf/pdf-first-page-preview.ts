@@ -42,25 +42,29 @@ export const renderPdfFirstPagePreview = async ({
         worker.postMessage({ file, widthPx } satisfies PreviewRequest, []);
         const page = await response.promise;
         if (page.status === "error") {
-          throw new PDFViewerError({
-            code: page.code,
-            message: "Could not draw the PDF's first page",
-          });
+          return Result.err(
+            new PDFViewerError({
+              code: page.code,
+              message: "Could not draw the PDF's first page",
+            }),
+          );
         }
         const canvas = document.createElement("canvas");
         canvas.width = page.width;
         canvas.height = page.height;
         const context = canvas.getContext("2d");
         if (!context) {
-          throw new PDFViewerError({
-            code: "LOAD_FAILED",
-            message: "Cannot create the PDF preview canvas",
-          });
+          return Result.err(
+            new PDFViewerError({
+              code: "LOAD_FAILED",
+              message: "Cannot create the PDF preview canvas",
+            }),
+          );
         }
         const image = context.createImageData(page.width, page.height);
         image.data.set(page.pixels);
         context.putImageData(image, 0, 0);
-        return canvas.toDataURL();
+        return Result.ok(canvas.toDataURL());
       } finally {
         signal.removeEventListener("abort", abort);
         worker.terminate();
@@ -74,5 +78,5 @@ export const renderPdfFirstPagePreview = async ({
             message: "Could not draw the PDF's first page",
             cause,
           }),
-  });
+  }).then((result) => (result.isErr() ? result : result.value));
 };

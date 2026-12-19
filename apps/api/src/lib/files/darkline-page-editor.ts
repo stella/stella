@@ -21,14 +21,16 @@ export const readDarklineProperties = async (bytes: Uint8Array) => {
 export const openCitationPdf = async (bytes: Uint8Array) => {
   await initialize();
   const sources = new PdfSources();
-  let source: number;
+  let loaded: number | undefined;
   try {
-    source = sources.source(bytes);
-  } catch (error) {
-    sources.free();
-    throw error;
+    loaded = sources.source(bytes);
+  } finally {
+    if (loaded === undefined) {
+      sources.free();
+    }
   }
 
+  const source = loaded;
   return {
     [Symbol.dispose]: () => sources.free(),
     extractPage: (pageNumber: number) => {
@@ -45,6 +47,7 @@ export const openCitationPdf = async (bytes: Uint8Array) => {
         return panic("Missing PDF page geometry");
       }
       const output = sources.output();
+      let saving = false;
       try {
         output.page(
           source,
@@ -54,13 +57,27 @@ export const openCitationPdf = async (bytes: Uint8Array) => {
           undefined,
           new Float64Array(),
         );
-      } catch (error) {
-        output.free();
-        throw error;
+        saving = true;
+        return { width, height, pdfData: output.save() };
+      } finally {
+        if (!saving) {
+          output.free();
+        }
       }
-      return { width, height, pdfData: output.save() };
     },
   };
 };
 
 export type CitationPdf = Awaited<ReturnType<typeof openCitationPdf>>;
+/** A transient model input. Never persist it in place of the source file. */
+export const labelPdfForModel = async (
+  bytes: Uint8Array,
+  label: (pageIndex: number) => string,
+) => {
+  await initialize();
+  using inputs = new PdfSources();
+  const source = inputs.source(bytes);
+  const pageCount = inputs.pageCount(source);
+  const labels = Array.from({ length: pageCount }, (_, index) => label(index));
+  return { content: inputs.labelPages(source, labels), pageCount };
+};

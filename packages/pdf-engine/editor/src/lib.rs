@@ -106,7 +106,11 @@ impl PageEditor {
         d.set("ColorSpace", Obj::name(b"DeviceGray"));
         d.set("BitsPerComponent", Obj::Int(if binary { 1 } else { 8 }));
         d.set("Filter", Obj::name(b"FlateDecode"));
-        let image = stream(&mut self.doc, d, reader_ops::pdf::write::deflate(&pixels, 6));
+        let image = stream(
+            &mut self.doc,
+            d,
+            reader_ops::pdf::write::deflate(&pixels, 6),
+        );
         self.images.push(image);
         Ok(self.images.len() - 1)
     }
@@ -158,12 +162,7 @@ impl PageEditor {
     pub fn save(self) -> Result<Vec<u8>, JsValue> {
         let mut doc = self.doc;
         let picks = self.pages.iter().map(|p| p.pick).collect();
-        let options = AssembleOptions {
-            outline: OutlineMode::None,
-            attachments: false,
-            ..Default::default()
-        };
-        edit::set_pages(&mut doc, &picks, &options).map_err(|e| e.code())?;
+        edit::set_pages(&mut doc, &picks, &assembly_options()).map_err(|e| e.code())?;
         for (index, plan) in self.pages.into_iter().enumerate() {
             let r = doc.page(index).map_err(|e| e.code())?;
             let mut d = doc.get_dict(r).ok_or("invalid_page")?;
@@ -200,13 +199,25 @@ impl PageEditor {
             }
             doc.set(r, Obj::Dict(d));
         }
-        doc.to_bytes(&SaveOptions {
-            mode: SaveMode::Rewrite,
-            new_file: true,
-            ..Default::default()
-        })
-        .map_err(|e| e.code().into())
+        rewrite(doc)
     }
+}
+
+fn assembly_options() -> AssembleOptions {
+    AssembleOptions {
+        outline: OutlineMode::None,
+        attachments: false,
+        ..Default::default()
+    }
+}
+
+fn rewrite(doc: EditDoc) -> Result<Vec<u8>, JsValue> {
+    doc.to_bytes(&SaveOptions {
+        mode: SaveMode::Rewrite,
+        new_file: true,
+        ..Default::default()
+    })
+    .map_err(|e| e.code().into())
 }
 
 #[wasm_bindgen(getter_with_clone)]
@@ -225,7 +236,8 @@ pub struct Properties {
 
 #[wasm_bindgen]
 pub fn properties(bytes: Vec<u8>) -> Result<Properties, JsValue> {
-    let source = edit::source(Arc::new(Bytes::Owned(bytes)), None, None, 0).map_err(|e| e.code())?;
+    let source =
+        edit::source(Arc::new(Bytes::Owned(bytes)), None, None, 0).map_err(|e| e.code())?;
     if source.trailer.encrypted {
         return Err("encrypted".into());
     }
@@ -298,9 +310,17 @@ impl RasterPdf {
         d.set("ColorSpace", Obj::name(b"DeviceRGB"));
         d.set("BitsPerComponent", Obj::Int(8));
         d.set("Filter", Obj::name(b"FlateDecode"));
-        let image = stream(&mut output.doc, d, reader_ops::pdf::write::deflate(&rgba, 6));
+        let image = stream(
+            &mut output.doc,
+            d,
+            reader_ops::pdf::write::deflate(&rgba, 6),
+        );
         output.pages.push(Page {
-            pick: Pick { source: 0, page: 0, rotate: 0 },
+            pick: Pick {
+                source: 0,
+                page: 0,
+                rotate: 0,
+            },
             rotation: 0,
             crop: None,
             scan: Some((image, [points_w, points_h, 0., 0., points_w, points_h])),
@@ -310,5 +330,76 @@ impl RasterPdf {
 
     pub fn finish(&mut self) -> Result<Vec<u8>, JsValue> {
         self.0.take().ok_or("already_saved")?.save()
+    }
+}
+
+#[wasm_bindgen]
+impl PdfSources {
+    #[wasm_bindgen(js_name = pageCount)]
+    pub fn page_count(&self, source: usize) -> Result<usize, JsValue> {
+        let index = source.checked_sub(1).ok_or("invalid_source")?;
+        Ok(self
+            .sources
+            .get(index)
+            .ok_or("invalid_source")?
+            .page_refs()
+            .len())
+    }
+
+    /// Transient model input. Stamp a new page tree, keeping the source untouched.
+    #[wasm_bindgen(js_name = labelPages)]
+    pub fn label_pages(&self, source: usize, labels: Vec<String>) -> Result<Vec<u8>, JsValue> {
+        use edit::stamp::{add_content, add_resource, pdf_string};
+        use std::fmt::Write;
+
+        if self.page_count(source)? != labels.len() {
+            return Err("invalid_label_count".into());
+        }
+        let mut doc = self.output().doc;
+        let picks = (0..labels.len())
+            .map(|page| Pick {
+                source,
+                page,
+                rotate: 0,
+            })
+            .collect();
+        edit::set_pages(&mut doc, &picks, &assembly_options()).map_err(|e| e.code())?;
+        let mut font = Dict::new();
+        font.set("Type", Obj::name(b"Font"));
+        font.set("Subtype", Obj::name(b"Type1"));
+        font.set("BaseFont", Obj::name(b"Helvetica"));
+        font.set("Encoding", Obj::name(b"WinAnsiEncoding"));
+        let font = doc.add(Obj::Dict(font));
+        for (index, label) in labels.iter().enumerate() {
+            if label.is_empty() || !label.bytes().all(|b| b.is_ascii_graphic()) {
+                return Err("invalid_label".into());
+            }
+            let page = doc.page(index).map_err(|e| e.code())?;
+            let mut dict = doc.get_dict(page).ok_or("invalid_page")?;
+            let name = add_resource(&mut doc, page, &mut dict, b"Font", "Bates", font);
+            let geom = PageGeom::of(&doc, page);
+            let (width, height) = geom.size();
+            // The four corners are relative to the displayed crop, including rotation.
+            let [a, b, c, d, x, y] = geom.to_page().inverse().as_coeffs();
+            let text = pdf_string(label.as_bytes());
+            let box_w = 8.0
+                + label
+                    .bytes()
+                    .map(|ch| edit::StampFont::Helvetica.width(ch))
+                    .sum::<f64>()
+                    / 100.0;
+            let mut commands = format!("q {a} {b} {c} {d} {x:.6} {y:.6} cm\n");
+            for left in [0., width - box_w] {
+                for top in [0., height - 18.] {
+                    writeln!(commands,
+                        "0 g {left:.6} {top:.6} {box_w:.6} 18 re f 1 g BT /{name} 10 Tf 1 0 0 -1 {:.6} {:.6} Tm {text} Tj ET",
+                        left + 4., top + 12.).map_err(|_| "invalid_label")?;
+                }
+            }
+            commands.push_str("Q\n");
+            add_content(&mut doc, &mut dict, commands.as_bytes(), false);
+            doc.set(page, Obj::Dict(dict));
+        }
+        rewrite(doc)
     }
 }

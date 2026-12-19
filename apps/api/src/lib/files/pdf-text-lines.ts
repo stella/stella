@@ -76,7 +76,7 @@ const readWorkerTextPages = textReader(
 );
 
 /** Every PDF page, including empty ones, parsed outside the caller's event loop. */
-export const readPdfTextPages = async (
+export const readIsolatedPdfTextPages = async (
   bytes: Uint8Array,
   timeoutMs: number,
   workerOptions: PdfTextWorkerOptions = {},
@@ -96,6 +96,6 @@ export const readPdfTextLines = async (
   timeoutMs: number,
   workerOptions: PdfTextWorkerOptions = {},
 ): Promise<Result<string[], SubprocessError>> =>
-  (await readPdfTextPages(bytes, timeoutMs, workerOptions)).map((pages) =>
-    pages.flatMap((page) => (page === "" ? [] : page.split("\n"))),
+  (await readIsolatedPdfTextPages(bytes, timeoutMs, workerOptions)).map(
+    (pages) => pages.flatMap((page) => (page === "" ? [] : page.split("\n"))),
   );

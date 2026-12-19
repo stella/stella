@@ -297,10 +297,6 @@ export const DOC_SOURCES = {
     dependencies: ["uniwind"],
     url: "https://docs.uniwind.dev/llms.txt",
   },
-  "@embedpdf/pdfium": {
-    dependencies: ["@embedpdf/pdfium"],
-    url: "https://www.embedpdf.com/llms.txt",
-  },
   "@silurus/ooxml": {
     dependencies: ["@silurus/ooxml"],
     url: "https://ooxml.silurus.dev/llms.txt",
@@ -1123,14 +1119,6 @@ export const DOC_SOURCE_EXCLUSIONS = [
     dependency: "bysquare",
     explanation:
       "https://raw.githubusercontent.com/xseman/bysquare/master/llms.txt and the typescript/llms.txt path return 404. Use the TypeScript README and API declarations at https://github.com/xseman/bysquare/tree/master/typescript directly; the package is used only as an independent PAY by square decoder in tests.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "@types/emscripten",
-    explanation:
-      "https://emscripten.org/llms.txt returns no llms.txt. Type declarations for the Emscripten runtime that @embedpdf/pdfium's module extends; they have no documentation site of their own. Use the Emscripten API reference at https://emscripten.org/docs/api_reference/ and the declarations directly.",
     expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },

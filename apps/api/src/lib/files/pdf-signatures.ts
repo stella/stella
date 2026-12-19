@@ -202,11 +202,3 @@ export const appendAnnotationRevision = async (
   }
   return Result.ok(await pdf.save({ incremental: true }));
 };
-
-/**
- * Serialises a transient copy that only ever goes to a model as input (a
- * Bates-stamped document, a single extracted page). Its bytes are never stored
- * or handed to a person, so the signature rules above do not apply.
- */
-export const savePdfForModelInput = async (pdf: PDF): Promise<Uint8Array> =>
-  await pdf.save();

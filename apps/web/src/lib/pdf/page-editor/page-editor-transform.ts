@@ -133,6 +133,7 @@ const assemble = (
 ) => {
   const output = inputs.output();
   const embedded = new Map<CleanedScanImage, number>();
+  let saving = false;
   try {
     for (const id of pageIds) {
       const plan = pageById.get(id);
@@ -145,12 +146,14 @@ const assemble = (
       }
       appendPage(output, source, plan, embedded);
     }
-  } catch (error) {
-    output.free();
-    throw error;
+    // save consumes the editor, including on an unsuccessful rewrite.
+    saving = true;
+    return output.save();
+  } finally {
+    if (!saving) {
+      output.free();
+    }
   }
-  // save consumes the editor, including on an unsuccessful rewrite.
-  return output.save();
 };
 
 export const transformPagePlan = ({
