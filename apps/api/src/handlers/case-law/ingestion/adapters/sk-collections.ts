@@ -351,23 +351,43 @@ const extractPages = async (
   bytes: Uint8Array,
   issueUrl: string,
 ): Promise<Result<readonly SkCollectionTextPage[], SkCollectionIssueError>> => {
-  const { PDF } = await import("@libpdf/core");
-  const pdf = await PDF.load(bytes);
-  const pages = pdf.getPages();
-  if (pages.length > PDF_MAX_PAGES) {
-    return Result.err(
-      new SkCollectionIssueError({
-        message: "Collection issue exceeds the page limit",
-        issueUrl,
-      }),
-    );
+  const { openDarklineDocument } =
+    await import("@/api/lib/files/darkline-document");
+  const unreadable = (cause: unknown) =>
+    new SkCollectionIssueError({
+      message: "Collection issue read failed",
+      issueUrl,
+      cause,
+    });
+  const opened = await openDarklineDocument(bytes);
+  if (opened.isErr()) {
+    return Result.err(unreadable(opened.error));
   }
-  return Result.ok(
-    pages.map((page, index) => ({
-      page: index + 1,
-      lines: page.extractText().lines.map(({ text }) => text),
-    })),
-  );
+  const pdf = opened.value;
+  try {
+    if (pdf.pageCount > PDF_MAX_PAGES) {
+      return Result.err(
+        new SkCollectionIssueError({
+          message: "Collection issue exceeds the page limit",
+          issueUrl,
+        }),
+      );
+    }
+    const pages: SkCollectionTextPage[] = [];
+    for (let index = 0; index < pdf.pageCount; index++) {
+      const lines = pdf.lines(index);
+      if (lines.isErr()) {
+        return Result.err(unreadable(lines.error));
+      }
+      pages.push({
+        page: index + 1,
+        lines: lines.value.map(({ text }) => text),
+      });
+    }
+    return Result.ok(pages);
+  } finally {
+    pdf.close();
+  }
 };
 
 type CachedIssueValidationOptions = {

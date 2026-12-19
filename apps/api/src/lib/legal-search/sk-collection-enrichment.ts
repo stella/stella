@@ -13,4 +13,4 @@ export {
  * Parser version stamped on cached Slovak judicial collection records.
  * Bump when collection parsing output changes.
  */
-export const SK_COLLECTION_PARSER_VERSION = 5;
+export const SK_COLLECTION_PARSER_VERSION = 6;
