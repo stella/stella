@@ -1,0 +1,56 @@
+--- a/crates/ops/src/edit/ops.rs
++++ b/crates/ops/src/edit/ops.rs
+@@ -310,22 +310 @@
+-            Op::SetPages { picks, options } => {
+-                if picks.is_empty() {
+-                    return Err(reader_core::Error::new(reader_core::ErrorKind::InvalidArgument, "no pages selected"));
+-                }
+-                for p in picks {
+-                    let n = if p.source < d.sources.len() { d.source_pages(p.source).len() } else { 0 };
+-                    if p.page >= n {
+-                        return Err(reader_core::Error::page(p.page, n));
+-                    }
+-                }
+-                let mut picks = picks.clone();
+-                let mut seen = std::collections::HashSet::new();
+-                for p in &mut picks {
+-                    if !seen.insert((p.source, p.page)) {
+-                        p.page = super::pages::copy(d, p.source, p.page);
+-                    }
+-                }
+-                super::pages::widgets_to_first(d, &picks);
+-                d.st.pages = Some(picks);
+-                d.st.assemble = options.clone();
+-                Ok(OpResult::None)
+-            }
++            Op::SetPages { picks, options } => set_pages(d, picks, options).map(|_| OpResult::None),
+@@ -428,0 +408,24 @@
++
++// Make the page operation available without linking every other editor.
++pub fn set_pages(d: &mut EditDoc, picks: &Vec<Pick>, options: &AssembleOptions) -> reader_core::Result<()> {
++    if picks.is_empty() {
++        return Err(reader_core::Error::new(reader_core::ErrorKind::InvalidArgument, "no pages selected"));
++    }
++    for p in picks {
++        let n = if p.source < d.sources.len() { d.source_pages(p.source).len() } else { 0 };
++        if p.page >= n {
++            return Err(reader_core::Error::page(p.page, n));
++        }
++    }
++    let mut picks = picks.clone();
++    let mut seen = std::collections::HashSet::new();
++    for p in &mut picks {
++        if !seen.insert((p.source, p.page)) {
++            p.page = super::pages::copy(d, p.source, p.page);
++        }
++    }
++    super::pages::widgets_to_first(d, &picks);
++    d.st.pages = Some(picks);
++    d.st.assemble = options.clone();
++    Ok(())
++}
+--- a/crates/ops/src/edit/mod.rs
++++ b/crates/ops/src/edit/mod.rs
+@@ -70 +70 @@
+-pub use ops::{Op, OpResult, ReplaceImage};
++pub use ops::{Op, OpResult, ReplaceImage, set_pages};

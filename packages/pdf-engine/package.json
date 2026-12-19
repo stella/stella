@@ -6,9 +6,12 @@
   "type": "module",
   "exports": {
     ".": "./generated/darkline.js",
+    "./editor": "./editor/generated/editor.js",
+    "./editor.wasm": "./editor/generated/editor_bg.wasm",
     "./darkline.wasm": "./generated/darkline_bg.wasm"
   },
   "scripts": {
+    "build:editor": "bash editor/build.sh",
     "build:wasm": "bash build.sh",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.json"
   }

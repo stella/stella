@@ -2417,6 +2417,22 @@ const GENERATOR_DECLARATIONS = [
     after: [],
   },
   {
+    id: "pdf-editor-wasm",
+    outputKind: "committed",
+    outputs: ["packages/pdf-engine/editor/generated/*"],
+    inputs: [
+      "packages/pdf-engine/editor/Cargo.lock",
+      "packages/pdf-engine/editor/Cargo.toml",
+      "packages/pdf-engine/editor/build.sh",
+      "packages/pdf-engine/editor/pages.patch",
+      "packages/pdf-engine/editor/src/lib.rs",
+    ],
+    write: ["bash", "packages/pdf-engine/editor/build.sh"],
+    check: ["bash", "packages/pdf-engine/editor/build.sh", "--check"],
+    autofix: false,
+    after: [],
+  },
+  {
     id: "recording-wasm",
     outputKind: "committed",
     outputs: ["packages/recording-wasm/generated/*"],

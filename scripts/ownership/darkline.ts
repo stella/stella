@@ -6,6 +6,8 @@ export default {
   owner: [
     "apps/api/src/lib/files/darkline-document.ts",
     "apps/mobile/src/components/document-viewer/pdf-pages.tsx",
+    "apps/web/src/lib/pdf/page-editor/page-editor-transform.ts",
+    "apps/web/src/workers/pdf-page-editor-worker.ts",
     "apps/web/src/workers/pdf-preview-worker.ts",
   ],
   summary:
