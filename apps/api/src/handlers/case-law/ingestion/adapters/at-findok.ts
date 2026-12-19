@@ -813,7 +813,7 @@ const findokTitleField = (raw: string | undefined) => {
 
 const DETAIL_STATUS = {
   ITEM_BUILD_FAILED: "item_build_failed",
-  HEADNOTE_ONLY: "detail-headnote-only",
+  PARTIAL: "detail-partial",
   INVALID_XML: "detail-xml-unparseable",
   NOT_FETCHED: "detail-not-fetched",
   NOT_FOUND: "detail-http-404",
@@ -847,7 +847,7 @@ const buildListingOnly = (
       ? undefined
       : parseFindokHeadnoteXml(entries.headnoteXml);
   const fiscal = fiscalMetadata(
-    entries === undefined
+    entries === undefined || entries.documentXml === undefined
       ? { type: "missing" }
       : parseFindokFiscalEntry(entries.documentXml, "decision"),
     headnotes,
@@ -882,6 +882,14 @@ const buildListingOnly = (
       ...raw,
     });
   }
+  const textFailure =
+    entries !== undefined && entries.documentXml !== undefined
+      ? TEXT_ABSENCE_REASON.PARSE_FAILED
+      : TEXT_ABSENCE_REASON.NOT_PUBLISHED;
+  const partial =
+    reason === DETAIL_STATUS.INVALID_XML &&
+    (fiscal.fiscalFields.decision.type === "present" ||
+      fiscal.fiscalFields.headnote.type === "present");
   const decisionDate = parseDate(item.appdat);
   const raw = storedRaw({ item, ...entries });
   return attributedDecision({
@@ -909,12 +917,12 @@ const buildListingOnly = (
       archivePath: item.pathZip,
       validFrom: item.gueltigAb,
       inFindokSince: item.inFindokSeitDate,
-      detailStatus:
-        reason === DETAIL_STATUS.INVALID_XML &&
-        headnotes?.fiscalFields.type === "present"
-          ? DETAIL_STATUS.HEADNOTE_ONLY
-          : reason,
+      detailStatus: partial ? DETAIL_STATUS.PARTIAL : reason,
       ...fiscal,
+      fiscalFields: {
+        ...fiscal.fiscalFields,
+        textFailure: partial ? textFailure : undefined,
+      },
     }),
     rawHash: hashContent(raw.sourceRaw),
     documentAst: EMPTY_AST,
@@ -958,22 +966,64 @@ type BuildDecisionOptions = {
   signal?: AbortSignal | undefined;
 };
 
+const readFiscalArchive = async (compressed: Uint8Array, stammNr: number) => {
+  const artifact = await Result.tryPromise({
+    try: async () => {
+      const archive = await loadDocxArchive(compressed, {
+        maxEntries: 20,
+        maxEntryBytes: MAX_XML_BYTES,
+        maxTotalBytes: MAX_XML_BYTES,
+      });
+      return {
+        xml: await archive.readEntryString(
+          `Gesamt/${stammNr}.Entscheidungstext.xml`,
+        ),
+        headnoteXml: await archive.readEntryString(
+          `Gesamt/${stammNr}.Rechtssaetze.xml`,
+        ),
+      };
+    },
+    catch: (cause) => cause,
+  });
+  if (artifact.isErr() && !(artifact.error instanceof DocxArchiveError)) {
+    return await Promise.reject(
+      artifact.error instanceof Error
+        ? artifact.error
+        : new Error("Findok archive could not be opened", {
+            cause: artifact.error,
+          }),
+    );
+  }
+  return artifact;
+};
+
+type FindokBuild =
+  | { type: "full"; decision: IngestionResult }
+  | { type: "partial"; decision: IngestionResult }
+  | { type: "listing"; decision: IngestionResult };
+
 const buildDecision = async ({
   cursor,
   dependencies,
   payload,
   signal,
-}: BuildDecisionOptions): Promise<IngestionResult> => {
+}: BuildDecisionOptions): Promise<FindokBuild> => {
   const { item } = payload;
   if (item.type === "quarantine") {
-    return buildListingOnly(payload, DETAIL_STATUS.ITEM_BUILD_FAILED);
+    return {
+      type: "listing",
+      decision: buildListingOnly(payload, DETAIL_STATUS.ITEM_BUILD_FAILED),
+    };
   }
   if (item.sourceDocumentIdRepairAliases === undefined) {
-    return buildListingOnly(payload, DETAIL_STATUS.NO_PUBLISHER_ID);
+    return {
+      type: "listing",
+      decision: buildListingOnly(payload, DETAIL_STATUS.NO_PUBLISHER_ID),
+    };
   }
   const listing = buildListingOnly(payload, DETAIL_STATUS.NOT_FETCHED);
   if (listing.plainTextOutcome.type === "item_build_failed") {
-    return listing;
+    return { type: "listing", decision: listing };
   }
   await dependencies.sleep(FINDOK_REQUEST_INTERVAL_MS);
   const outcome = await dependencies.request(artifactUrl(item.pathZip), {
@@ -985,12 +1035,15 @@ const buildDecision = async ({
     timeoutMs: ADAPTER_TIMEOUT.REQUEST,
   });
   if (outcome.type === "absent") {
-    return buildListingOnly(
-      payload,
-      outcome.evidence === "http-410"
-        ? DETAIL_STATUS.GONE
-        : DETAIL_STATUS.NOT_FOUND,
-    );
+    return {
+      type: "listing",
+      decision: buildListingOnly(
+        payload,
+        outcome.evidence === "http-410"
+          ? DETAIL_STATUS.GONE
+          : DETAIL_STATUS.NOT_FOUND,
+      ),
+    };
   }
   if (outcome.type !== "present") {
     return await Promise.reject(
@@ -1058,35 +1111,12 @@ const buildDecision = async ({
   if (validatedPage.isErr()) {
     throw validatedPage.error;
   }
-  const artifact = await Result.tryPromise({
-    try: async () => {
-      const archive = await loadDocxArchive(compressed, {
-        maxEntries: 20,
-        maxEntryBytes: MAX_XML_BYTES,
-        maxTotalBytes: MAX_XML_BYTES,
-      });
-      return {
-        xml: await archive.readEntryString(
-          `Gesamt/${item.stammNr}.Entscheidungstext.xml`,
-        ),
-        headnoteXml: await archive.readEntryString(
-          `Gesamt/${item.stammNr}.Rechtssaetze.xml`,
-        ),
-      };
-    },
-    catch: (cause) => cause,
-  });
+  const artifact = await readFiscalArchive(compressed, item.stammNr);
   signal?.throwIfAborted();
-  if (artifact.isErr() && !(artifact.error instanceof DocxArchiveError)) {
-    return await Promise.reject(
-      artifact.error instanceof Error
-        ? artifact.error
-        : new Error("Findok archive could not be opened", {
-            cause: artifact.error,
-          }),
-    );
-  }
-  if (artifact.isErr() || artifact.value.xml === null) {
+  if (
+    artifact.isErr() ||
+    (artifact.value.xml === null && artifact.value.headnoteXml === null)
+  ) {
     return requireCheckedPublisherPage(
       await settleCheckedPublisherPage(
         readPublisherBytesPage<never>({
@@ -1108,8 +1138,10 @@ const buildDecision = async ({
     );
   }
   const { xml, headnoteXml } = artifact.value;
+  const body =
+    xml ?? headnoteXml ?? panic("Checked fiscal archive has no XML entry");
   const validatedXml = validatePublisherPage({
-    body: xml,
+    body,
     ...pageEvidence,
     isEmpty: () => false,
     expectation: {
@@ -1120,17 +1152,16 @@ const buildDecision = async ({
     },
   });
   const decision = assembleAtFindokDecision(payload, {
-    documentXml: xml,
+    documentXml: xml ?? undefined,
     headnoteXml: headnoteXml ?? undefined,
   });
   // A checked ZIP can contain a readable headnote beside a broken decision.
   // Only a shape or syntax failure can be recovered from its sibling.
-  const headnoteOnly =
-    decision.metadata["detailStatus"] === DETAIL_STATUS.HEADNOTE_ONLY;
+  const partial = decision.metadata["detailStatus"] === DETAIL_STATUS.PARTIAL;
   if (
     validatedXml.isErr() &&
     !(
-      headnoteOnly &&
+      partial &&
       (validatedXml.error.reason === "invalid-shape" ||
         validatedXml.error.reason === "invalid-syntax")
     )
@@ -1143,10 +1174,10 @@ const buildDecision = async ({
       ),
     );
   }
-  return requireCheckedPublisherPage(
+  const checked = requireCheckedPublisherPage(
     await settleCheckedPublisherPage(
       readPublisherTextPage({
-        body: headnoteOnly && headnoteXml !== null ? headnoteXml : xml,
+        body: validatedXml.isErr() && headnoteXml !== null ? headnoteXml : body,
         ...pageEvidence,
         isEmpty: () => false,
         inspect: () =>
@@ -1158,11 +1189,17 @@ const buildDecision = async ({
       signal,
     ),
   );
+  if (partial) {
+    return { type: "partial", decision: checked };
+  }
+  return checked.isListingOnly === true
+    ? { type: "listing", decision: checked }
+    : { type: "full", decision: checked };
 };
 
 /** The archive entries this service serves for one decision. */
 export type AtFindokDecisionPayloads = {
-  readonly documentXml: string;
+  readonly documentXml?: string | undefined;
   /** The headnote entry, where the archive carried one. */
   readonly headnoteXml?: string | undefined;
 };
@@ -1195,6 +1232,11 @@ export const assembleAtFindokDecision = (
   const decisionDate = parseDate(item.appdat);
   if (decisionDate === undefined) {
     panic("validated Findok manifest date became invalid");
+  }
+  if (documentXml === undefined) {
+    return buildListingOnly(payload, DETAIL_STATUS.INVALID_XML, {
+      headnoteXml,
+    });
   }
   const decisionType = item.dokumenttyp.toLocaleLowerCase("de-AT");
   const parseResult = parseFindokDecisionXml({
@@ -1750,7 +1792,7 @@ const buildFindokPageItems = async ({
               : new Error("Findok decision build failed", { cause: error }),
           );
         }
-        const decision = attempt.value;
+        const { decision } = attempt.value;
         return Result.ok({
           decision,
           failed: item.type === "quarantine",
@@ -2083,16 +2125,23 @@ export const createAtFindokAdapter = (
         ) {
           return { type: "detail-unavailable" };
         }
-        const decision = await buildDecision({
+        const result = await buildDecision({
           cursor: null,
           dependencies,
           payload,
           signal,
         });
-        if (decision.isListingOnly !== true) {
-          return { type: "built", decision };
+        switch (result.type) {
+          case "full":
+          case "partial":
+            return { type: "built", decision: result.decision };
+          case "listing":
+            break;
+          default:
+            result satisfies never;
+            return panic("Unknown fiscal build outcome");
         }
-        const status = decision.metadata["detailStatus"];
+        const status = result.decision.metadata["detailStatus"];
         if (
           status === DETAIL_STATUS.NOT_FOUND ||
           status === DETAIL_STATUS.GONE

@@ -69,12 +69,24 @@ describe("Austrian Findok XML parser", () => {
     expect(headnote.references).toEqual(["B"]);
     expect(decision.fiscalFields.origin).toBe("decision");
     expect(headnote.fiscalFields.origin).toBe("headnote");
-    expect(decision.fiscalFields.subjectCodes).toEqual({
+    const decisionGroups = decision.fiscalFields.groups;
+    const headnoteGroups = headnote.fiscalFields.groups;
+    if (
+      decisionGroups.type !== "present" ||
+      headnoteGroups.type !== "present"
+    ) {
+      return panic("Expected both envelope groups");
+    }
+    const primary =
+      decisionGroups.values.at(0) ?? panic("Missing decision group");
+    const secondary =
+      headnoteGroups.values.at(0) ?? panic("Missing headnote group");
+    expect(primary.subjectCodes).toEqual({
       type: "blank",
       values: [{ type: "blank" }],
     });
-    expect(headnote.fiscalFields.subjectCodes).toEqual({ type: "missing" });
-    expect(headnote.fiscalFields.references).toMatchObject({
+    expect(secondary.subjectCodes).toEqual({ type: "missing" });
+    expect(secondary.references).toMatchObject({
       type: "present",
       values: [{ source: { type: "blank" } }],
     });
@@ -87,11 +99,11 @@ describe("Austrian Findok XML parser", () => {
       reference: { type: "present", text: " A  1 ", resolution },
       source: { type: "missing" },
     } as const;
-    expect(decision.fiscalFields.references).toEqual({
+    expect(primary.references).toEqual({
       type: "present",
       values: [occurrence, occurrence],
     });
-    expect(decision.fiscalFields.statutes).toEqual({
+    expect(primary.statutes).toEqual({
       type: "present",
       values: [{ type: "present", text: "§ 12", resolution }],
     });
@@ -99,7 +111,7 @@ describe("Austrian Findok XML parser", () => {
       type: "present",
       values: [{ statutes: { type: "missing" } }],
     });
-    expect(headnote.fiscalFields.statutes).toEqual({ type: "missing" });
+    expect(secondary.statutes).toEqual({ type: "missing" });
     expect(headnote.fiscalFields.segments).toMatchObject({
       type: "present",
       values: [
@@ -128,15 +140,32 @@ describe("Austrian Findok XML parser", () => {
       if (fields.type !== "present") {
         return panic("Expected both fiscal groups");
       }
-      expect(fields.references).toMatchObject({
+      expect(fields.groups).toMatchObject({
         type: "present",
         values: [
-          { reference: { text: "A" }, source: { type: "blank" } },
-          { reference: { text: "B" }, source: { type: "present", text: "Σ" } },
-          { reference: { type: "blank" }, source: { type: "missing" } },
           {
-            reference: { type: "missing" },
-            source: { type: "present", text: "Δ" },
+            references: {
+              type: "present",
+              values: [
+                { reference: { text: "A" }, source: { type: "blank" } },
+                {
+                  reference: { text: "B" },
+                  source: { type: "present", text: "Σ" },
+                },
+                { reference: { type: "blank" }, source: { type: "missing" } },
+              ],
+            },
+          },
+          {
+            references: {
+              type: "present",
+              values: [
+                {
+                  reference: { type: "missing" },
+                  source: { type: "present", text: "Δ" },
+                },
+              ],
+            },
           },
         ],
       });
@@ -158,6 +187,39 @@ describe("Austrian Findok XML parser", () => {
     }
   });
 
+  it("keeps a wrapped docket, subject and reference with their own group", () => {
+    for (const origin of ["decision", "headnote"] as const) {
+      for (const index of [0, 1]) {
+        const groups = ["A", "B"].map(
+          (gid, slot) =>
+            `<Grundk><gid>${gid}</gid>${slot === index ? "<gz_sub><gz>G</gz></gz_sub><matbez_erf>S</matbez_erf><vgesamt_erf>R</vgesamt_erf>" : ""}</Grundk>`,
+        );
+        const fields = parseFindokFiscalEntry(
+          `<Segmente>${groups.join("")}</Segmente>`,
+          origin,
+        );
+        const absent = { type: "missing" };
+        expect(fields).toMatchObject({
+          type: "present",
+          groups: {
+            type: "present",
+            values: ["A", "B"].map((gid, slot) => ({
+              envelope: {
+                gid: { values: [{ text: gid }] },
+                gz: slot === index ? { values: [{ text: "G" }] } : absent,
+              },
+              subjects: slot === index ? { values: [{ text: "S" }] } : absent,
+              references:
+                slot === index
+                  ? { values: [{ reference: { text: "R" } }] }
+                  : absent,
+            })),
+          },
+        });
+      }
+    }
+  });
+
   it("binds each statute to its segment and distinguishes absent groups", () => {
     for (const origin of ["decision", "headnote"] as const) {
       const stated = { type: "present", values: [{ text: "§ 2" }] };
@@ -175,7 +237,7 @@ describe("Austrian Findok XML parser", () => {
         );
         expect(fields).toMatchObject({
           type: "present",
-          references: absent,
+          groups: absent,
           segments: {
             type: "present",
             values: [0, 1].map((slot) => ({
@@ -192,14 +254,22 @@ describe("Austrian Findok XML parser", () => {
       ).toMatchObject({
         type: "present",
         segments: absent,
-        envelope: {
-          gid: { type: "blank" },
-          gz: absent,
-          behoerde: absent,
-          stammnr: absent,
-          doktyptxt: absent,
-          appdat: absent,
-          appdatbis: absent,
+        groups: {
+          type: "present",
+          values: [
+            {
+              references: absent,
+              envelope: {
+                gid: { type: "blank" },
+                gz: absent,
+                behoerde: absent,
+                stammnr: absent,
+                doktyptxt: absent,
+                appdat: absent,
+                appdatbis: absent,
+              },
+            },
+          ],
         },
       });
     }
