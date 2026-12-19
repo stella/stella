@@ -17,7 +17,7 @@ import {
   type TransactionOf,
 } from "@/api/db/scoped";
 import { AUDIT_RESOURCE_TYPE, createAuditRecorder } from "@/api/lib/audit-log";
-import { createSafeId } from "@/api/lib/branded-types";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import {
   type GatedTestDb,
@@ -32,9 +32,14 @@ import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-del
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
 
 const resources = {
-  "billing-codes": AUDIT_RESOURCE_TYPE.BILLING_CODE,
-  expenses: AUDIT_RESOURCE_TYPE.EXPENSE,
-  "time-entries": AUDIT_RESOURCE_TYPE.TIME_ENTRY,
+  "billing-codes": [AUDIT_RESOURCE_TYPE.BILLING_CODE],
+  expenses: [AUDIT_RESOURCE_TYPE.EXPENSE],
+  invoices: [
+    AUDIT_RESOURCE_TYPE.INVOICE,
+    AUDIT_RESOURCE_TYPE.TIME_ENTRY,
+    AUDIT_RESOURCE_TYPE.EXPENSE,
+  ],
+  "time-entries": [AUDIT_RESOURCE_TYPE.TIME_ENTRY],
 };
 
 const makeScope = () => ({
@@ -115,11 +120,13 @@ const workflow = (
   const context = (
     method: "PATCH" | "DELETE" | "POST",
     role: keyof typeof actors,
-    suffix: "" | "/batch" = "",
+    suffix: "" | "/batch" | { invoiceId: SafeId<"invoice"> } = "",
   ) => {
     const userId = actors[role];
+    const path = typeof suffix === "string" ? suffix : `/${suffix.invoiceId}`;
+    const route = typeof suffix === "string" ? suffix : "/:invoiceId";
     const request = new Request(
-      `https://example.test/v1/${resource}/${workspaceId}${suffix}`,
+      `https://example.test/v1/${resource}/${workspaceId}${path}`,
       { method },
     );
     return {
@@ -132,7 +139,7 @@ const workflow = (
         userId,
       }),
       request,
-      route: `/v1/${resource}/:workspaceId${suffix}`,
+      route: `/v1/${resource}/:workspaceId${route}`,
       safeDb: createSafeDb(database, scope, organizationId, userId),
       scopedDb: createScopedDb(database, scope, organizationId, userId),
       audit: createAuditRecorder({
@@ -165,7 +172,7 @@ const workflow = (
         and(
           eq(auditLogs.organizationId, organizationId),
           eq(auditLogs.workspaceId, workspaceId),
-          eq(auditLogs.resourceType, resources[resource]),
+          inArray(auditLogs.resourceType, resources[resource]),
         ),
       );
   return {
