@@ -182,3 +182,23 @@ describe("deriveLibraryFileMetadata & planLibraryImport", () => {
     expect(derived.sequenceNumber).toBe(2);
   });
 });
+
+test("prefers an identifiable EU instrument and leaves tied instruments for review", () => {
+  const derive = (openingText: string) =>
+    deriveLibraryFileMetadata({
+      filename: "Book.docx",
+      format: "docx",
+      sha256Hex: "a".repeat(64),
+      byteSize: 0,
+      bytes: new Uint8Array(),
+      openingText,
+    });
+  const act = "Regulation (EU) 2022/2065";
+  expect(derive(act).primaryActEli?.value).toBe("eli/reg/2022/2065/oj");
+  expect(derive(act).jurisdiction?.value).toBe("EU");
+  const tied = `${act}; Directive 95/46/EC`;
+  expect(derive(tied).primaryActEli).toBeNull();
+  expect(derive(`${tied}; ${act}`).primaryActEli?.value).toBe(
+    "eli/reg/2022/2065/oj",
+  );
+});

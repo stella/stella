@@ -1,6 +1,9 @@
 import { type ReactNode, useState } from "react";
 
-import { scrollReaderToBlock } from "@stll/decision-reader/reader-landing";
+import {
+  readerBlockByAnchor,
+  scrollReaderToBlock,
+} from "@stll/decision-reader/reader-landing";
 import type { Block } from "@stll/legal-ast/document-ast";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 
@@ -15,6 +18,7 @@ type LibraryReadingCanvasProps = {
   blocks: readonly Block[];
   children: ReactNode;
   textScale: ReturnType<typeof useWebReaderTextScale>;
+  passage: string | null;
   query: string;
   matchIndex: number | null;
 };
@@ -27,10 +31,25 @@ export const LibraryReadingCanvas = ({
   children,
   textScale,
   query,
+  passage,
   matchIndex,
 }: LibraryReadingCanvasProps) => {
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
   const [content, setContent] = useState<HTMLDivElement | null>(null);
+  useExternalSyncEffect(() => {
+    if (!viewport || !content || !passage) {
+      return undefined;
+    }
+    const target = readerBlockByAnchor(content, passage);
+    if (!target) {
+      return undefined;
+    }
+    target.dataset["readerLanding"] = "";
+    scrollReaderToBlock(target, viewport);
+    return () => {
+      delete target.dataset["readerLanding"];
+    };
+  }, [viewport, content, passage]);
   useExternalSyncEffect(() => {
     if (!viewport || !content || matchIndex === null) {
       return;

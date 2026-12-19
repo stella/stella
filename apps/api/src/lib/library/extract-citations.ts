@@ -1,6 +1,11 @@
 import { Result } from "better-result";
 
 import { caseNumberMatchKey } from "@stll/api-contract/case-number-match-key";
+import {
+  LIBRARY_ANCHOR_MAX_LENGTH,
+  LIBRARY_ELI_MAX_LENGTH,
+  LIBRARY_JURISDICTION_MAX_LENGTH,
+} from "@stll/api-contract/library";
 import type {
   LibraryActContextBasis,
   LibraryCitationEvidence,
@@ -13,6 +18,15 @@ import type {
 import { readerAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
 import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
 import type { Block } from "@stll/legal-ast/document-ast";
+import {
+  EU_ACT_ALIASES,
+  EU_PRIMARY_WORKS,
+  type EuActIdentity,
+  euProvisionAnchor,
+  locateEuProvisionCitations,
+  parseEuProvisionReference,
+  parseEuWorkIdentifier,
+} from "@stll/legal-atlas/eu-provision-citations";
 import { locateGazetteCitations } from "@stll/legal-atlas/provision-citation-grammars";
 import {
   ADMITTED_PROVISION_PROFILES,
@@ -24,7 +38,7 @@ import { todayFor } from "@stll/time";
 import type { LibraryShardNote } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 
-export const LIBRARY_CITATION_EXTRACTOR_VERSION = 1;
+export const LIBRARY_CITATION_EXTRACTOR_VERSION = 2;
 
 export type LibraryCitationSectionInput = {
   id: SafeId<"librarySection">;
@@ -91,8 +105,6 @@ type ExtractLibraryRevisionCitationsOptions = {
 };
 
 const MAX_RAW_TEXT_LENGTH = 512;
-const MAX_PROVISION_ANCHOR_LENGTH = 256;
-const MAX_JURISDICTION_LENGTH = 16;
 const EXPLICIT_PROVISION_LOOKBACK = 120;
 // Matches standalone Central European statutory provision references (§ 1729 odst. 1 písm. a), čl. 11 odst. 2).
 const IMPLICIT_PROVISION_REGEX =
@@ -231,6 +243,17 @@ const collectSectionPieces = (
   return pieces;
 };
 
+// Only bind an unqualified heading when the work identity is known.
+// Inferring CELEX numbers from arbitrary ELI paths loses instrument qualifiers.
+const scopedEuWork = (scope: string): EuActIdentity | null => {
+  const eli = normalizeLibraryEli(scope);
+  return (
+    [...Object.values(EU_ACT_ALIASES), ...Object.values(EU_PRIMARY_WORKS)].find(
+      (work) => normalizeLibraryEli(work.eli) === eli,
+    ) ?? parseEuWorkIdentifier(scope)
+  );
+};
+
 const extractStatuteOccurrencesFromPiece = ({
   piece,
   citedOn,
@@ -246,6 +269,89 @@ const extractStatuteOccurrencesFromPiece = ({
 }): ExtractedLibraryCitationOccurrence[] => {
   const results: ExtractedLibraryCitationOccurrence[] = [];
   const explicitSpans: { start: number; end: number }[] = [];
+
+  const addProvision = ({
+    start,
+    end,
+    jurisdiction,
+    eli,
+    anchor,
+    label,
+    basis,
+  }: {
+    start: number;
+    end: number;
+    jurisdiction: string | null;
+    eli: string;
+    anchor: string | null;
+    label?: string;
+    basis: LibraryActContextBasis;
+  }) => {
+    const rawText = trimBounded(
+      piece.text.slice(start, end).trim(),
+      MAX_RAW_TEXT_LENGTH,
+    );
+    results.push({
+      sectionId: piece.sectionId,
+      blockAnchorId: piece.blockAnchorId,
+      noteId: piece.noteId,
+      startOffset: start,
+      endOffset: end,
+      rawText,
+      relation:
+        piece.evidence === "heading" && workKind === "commentary"
+          ? "comments_on"
+          : "cites",
+      evidence: piece.evidence,
+      resolutionStatus: anchor === null ? "unresolved" : "resolved",
+      targetKind: "statute_provision",
+      targetJurisdiction:
+        jurisdiction === null
+          ? null
+          : trimBounded(jurisdiction, LIBRARY_JURISDICTION_MAX_LENGTH),
+      targetEli: trimBounded(normalizeLibraryEli(eli), LIBRARY_ELI_MAX_LENGTH),
+      targetProvisionAnchor:
+        anchor === null ? null : trimBounded(anchor, LIBRARY_ANCHOR_MAX_LENGTH),
+      targetDecisionId: null,
+      targetReferenceLabel: label ?? rawText,
+      actContextBasis: basis,
+      temporalBasis,
+    });
+  };
+
+  const euReferences = locateEuProvisionCitations(piece.text, { citedOn });
+  const scopedHeading =
+    piece.evidence === "heading" &&
+    workKind === "commentary" &&
+    piece.scopeActEli !== null &&
+    euReferences.length === 0
+      ? parseEuProvisionReference(piece.text)
+      : null;
+  const scopedAct =
+    scopedHeading && piece.scopeActEli ? scopedEuWork(piece.scopeActEli) : null;
+  const euMatches =
+    scopedHeading && scopedAct
+      ? [
+          {
+            start: piece.text.indexOf(piece.text.trim()),
+            end: piece.text.trimEnd().length,
+            act: scopedAct,
+            reference: scopedHeading,
+          },
+        ]
+      : euReferences;
+  for (const { start, end, act, reference } of euMatches) {
+    explicitSpans.push({ start, end });
+    addProvision({
+      start,
+      end,
+      jurisdiction: "EU",
+      eli: act.eli,
+      anchor: euProvisionAnchor(reference),
+      label: act.celex,
+      basis: scopedAct ? piece.actContextBasis : "explicit",
+    });
+  }
 
   // 1. Explicit gazette citations (e.g. "§ 1729 odst. 1 zák. č. 89/2012 Sb.")
   const gazetteMatches = locateGazetteCitations(piece.text);
@@ -275,42 +381,13 @@ const extractStatuteOccurrencesFromPiece = ({
     }
 
     explicitSpans.push({ start: spanStart, end: match.end });
-    const rawText = trimBounded(
-      piece.text.slice(spanStart, match.end).trim(),
-      MAX_RAW_TEXT_LENGTH,
-    );
-    const relation: LibraryCitationRelation =
-      piece.evidence === "heading" && workKind === "commentary"
-        ? "comments_on"
-        : "cites";
-
-    results.push({
-      sectionId: piece.sectionId,
-      blockAnchorId: piece.blockAnchorId,
-      noteId: piece.noteId,
-      startOffset: spanStart,
-      endOffset: match.end,
-      rawText,
-      relation,
-      evidence: piece.evidence,
-      resolutionStatus: anchor !== null ? "resolved" : "unresolved",
-      targetKind: "statute_provision",
-      targetJurisdiction: trimBounded(
-        match.jurisdiction,
-        MAX_JURISDICTION_LENGTH,
-      ),
-      targetEli: trimBounded(
-        normalizeLibraryEli(match.eli),
-        MAX_RAW_TEXT_LENGTH,
-      ),
-      targetProvisionAnchor:
-        anchor !== null
-          ? trimBounded(anchor, MAX_PROVISION_ANCHOR_LENGTH)
-          : null,
-      targetDecisionId: null,
-      targetReferenceLabel: rawText,
-      actContextBasis: "explicit",
-      temporalBasis,
+    addProvision({
+      start: spanStart,
+      end: match.end,
+      jurisdiction: match.jurisdiction,
+      eli: match.eli,
+      anchor,
+      basis: "explicit",
     });
   }
 
@@ -340,38 +417,13 @@ const extractStatuteOccurrencesFromPiece = ({
         if (resolved.status !== "resolved") {
           continue;
         }
-        const relation: LibraryCitationRelation =
-          piece.evidence === "heading" && workKind === "commentary"
-            ? "comments_on"
-            : "cites";
-        const rawText = trimBounded(matchText.trim(), MAX_RAW_TEXT_LENGTH);
-        results.push({
-          sectionId: piece.sectionId,
-          blockAnchorId: piece.blockAnchorId,
-          noteId: piece.noteId,
-          startOffset: matchStart,
-          endOffset: matchEnd,
-          rawText,
-          relation,
-          evidence: piece.evidence,
-          resolutionStatus: "resolved",
-          targetKind: "statute_provision",
-          targetJurisdiction:
-            jurisdiction !== null
-              ? trimBounded(jurisdiction, MAX_JURISDICTION_LENGTH)
-              : null,
-          targetEli: trimBounded(
-            normalizeLibraryEli(piece.scopeActEli),
-            MAX_RAW_TEXT_LENGTH,
-          ),
-          targetProvisionAnchor: trimBounded(
-            resolved.anchor,
-            MAX_PROVISION_ANCHOR_LENGTH,
-          ),
-          targetDecisionId: null,
-          targetReferenceLabel: rawText,
-          actContextBasis: piece.actContextBasis,
-          temporalBasis,
+        addProvision({
+          start: matchStart,
+          end: matchEnd,
+          jurisdiction,
+          eli: piece.scopeActEli,
+          anchor: resolved.anchor,
+          basis: piece.actContextBasis,
         });
       }
     }
@@ -521,7 +573,7 @@ export const extractLibraryRevisionCitations = async ({
       targetKind: "case_law_decision",
       targetJurisdiction:
         jurisdiction !== null
-          ? trimBounded(jurisdiction, MAX_JURISDICTION_LENGTH)
+          ? trimBounded(jurisdiction, LIBRARY_JURISDICTION_MAX_LENGTH)
           : null,
       targetEli: null,
       targetProvisionAnchor: null,
