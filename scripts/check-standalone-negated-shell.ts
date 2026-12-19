@@ -27,6 +27,8 @@ type StatementFinding = {
   readonly kind: "statement";
   readonly file: string;
   readonly line: number;
+  /** Where the reported construct ends; a change inside it concerns it. */
+  readonly lastLine: number;
   readonly source: string;
 };
 
@@ -51,6 +53,7 @@ type Token = {
   readonly type: "word" | "operator";
   readonly value: string;
   readonly line: number;
+  readonly lastLine: number;
   readonly quoted: boolean;
   /** The command substitutions a word expands, at any depth. */
   readonly commands?: readonly CommandSubstitution[];
@@ -296,6 +299,7 @@ const readWord = (state: LexState) => {
     type: "word",
     value,
     line: startLine,
+    lastLine: state.line,
     quoted,
     commands: state.substitutions.slice(firstCommand),
   });
@@ -320,6 +324,7 @@ const readArithmetic = (state: LexState) => {
     type: "word",
     value: "arithmetic",
     line: startLine,
+    lastLine: state.line,
     quoted: true,
   });
 };
@@ -357,6 +362,7 @@ const readConditionalExpression = (state: LexState) => {
     type: "word",
     value: "conditional",
     line: startLine,
+    lastLine: state.line,
     quoted: true,
   });
 };
@@ -366,6 +372,7 @@ const readNewline = (state: LexState) => {
     type: "operator",
     value: "\n",
     line: state.line,
+    lastLine: state.line,
     quoted: false,
   });
   state.index += 1;
@@ -412,6 +419,7 @@ const lexShell = (source: string): LexResult => {
         type: "operator",
         value: "#",
         line: state.line,
+        lastLine: state.line,
         quoted: false,
       });
       const end = source.indexOf("\n", state.index);
@@ -435,6 +443,7 @@ const lexShell = (source: string): LexResult => {
       type: "operator",
       value: operator,
       line: state.line,
+      lastLine: state.line,
       quoted: false,
     });
     state.index += operator.length;
@@ -764,6 +773,7 @@ const shellFindings = ({ file, lineOffset, source }: ShellSource) => {
         kind: "statement",
         file,
         line: lineOffset + token.line,
+        lastLine: lineOffset + token.lastLine,
         source: (lines[token.line - 1] ?? "").trim(),
       });
     }
@@ -959,6 +969,7 @@ const earlyExitPipeFindings = ({
       kind: "statement",
       file,
       line,
+      lastLine: lineOffset + reader.lastLine,
       source: display(line).trim(),
     });
   }
@@ -1154,7 +1165,7 @@ const discardedGitFindings = ({
   display,
 }: DisplayedSource): StatementFinding[] => {
   const { tokens, substitutions, conditionals } = lexShell(source);
-  const lines: number[] = [];
+  const spans: Pick<Token, "line" | "lastLine">[] = [];
   for (const [index, token] of tokens.entries()) {
     const previous = tokens[index - 1];
     // `<(` is a word ending in `<` and the parenthesis that follows it.
@@ -1164,13 +1175,16 @@ const discardedGitFindings = ({
       !previous.quoted &&
       previous.value.endsWith("<")
     ) {
-      const inner = tokens.slice(index, closingParen(tokens, index));
+      const inner = tokens.slice(index, closingParen(tokens, index) + 1);
       if (anyCommandRunsGit(inner) || inner.some(expandsGit)) {
-        lines.push(token.line);
+        spans.push({
+          line: token.line,
+          lastLine: (inner.at(-1) ?? token).lastLine,
+        });
       }
     }
     if (isOperator(previous, HERE_STRING) && expandsGit(token)) {
-      lines.push(token.line);
+      spans.push(token);
     }
     if (
       token.type === "word" &&
@@ -1182,27 +1196,27 @@ const discardedGitFindings = ({
         COMMAND_STARTERS.has(previous.value))
     ) {
       const operands = tokens.slice(index + 1, endOfCommand(tokens, index + 1));
-      lines.push(
-        ...emptinessOperands(operands)
-          .filter(expandsGit)
-          .map(({ line }) => line),
-      );
+      spans.push(...emptinessOperands(operands).filter(expandsGit));
     }
   }
   for (const conditional of conditionals) {
-    lines.push(
+    spans.push(
       ...emptinessOperands(lexShell(conditional.source).tokens)
         .filter(expandsGit)
-        .map(({ line }) => conditional.line - 1 + line),
+        .map(({ line, lastLine }) => ({
+          line: conditional.line - 1 + line,
+          lastLine: conditional.line - 1 + lastLine,
+        })),
     );
   }
   return [
-    ...lines.map((position) => {
-      const line = lineOffset + position;
+    ...spans.map((span) => {
+      const line = lineOffset + span.line;
       return {
         kind: "statement" as const,
         file,
         line,
+        lastLine: lineOffset + span.lastLine,
         source: display(line).trim(),
       };
     }),
@@ -1220,7 +1234,7 @@ const discardedGitFindings = ({
 type ShellRule = (block: ShellSource) => StatementFinding[];
 
 // A substitution nested in a quoted substitution is lexed at both levels, so
-// each line is reported once.
+// each line is reported once, up to the end of its longest construct.
 const perLine =
   (rule: (source: DisplayedSource) => StatementFinding[]): ShellRule =>
   (block) => {
@@ -1229,9 +1243,14 @@ const perLine =
       ...block,
       display: (line) => lines[line - block.lineOffset - 1] ?? "",
     });
-    return [
-      ...new Map(findings.map((finding) => [finding.line, finding])).values(),
-    ];
+    const byLine = new Map<number, StatementFinding>();
+    for (const finding of findings) {
+      const reported = byLine.get(finding.line);
+      if (reported === undefined || reported.lastLine < finding.lastLine) {
+        byLine.set(finding.line, finding);
+      }
+    }
+    return [...byLine.values()];
   };
 
 const findShellRuleViolations = (
@@ -1339,6 +1358,7 @@ if (import.meta.main) {
         kind: "statement" as const,
         file,
         line: 1,
+        lastLine: 1,
         source: "remove its EARLY_EXIT_PIPE_EXEMPTIONS entry",
       },
       message: RULE_MESSAGES.staleExemption,

@@ -103,3 +103,27 @@ test("a discarded Git read is reported on changed lines only", () => {
   expect(result.stderr).toContain("scripts/fixture.sh:3: a failed Git read");
   expect(result.stderr).not.toContain("scripts/fixture.sh:1:");
 });
+
+test("a Git read added inside an unchanged construct is reported", () => {
+  for (const construct of [
+    (command: string) =>
+      `while read -r a; do :; done < <(\n  ${command}\n  true\n)\n`,
+    (command: string) => `read -r a <<< "$(\n  ${command}\n)"\n`,
+    (command: string) => `[ -n "$(\n  ${command}\n)" ]\n`,
+    (command: string) => `[[ -n x &&\n  -n "$(\n  ${command}\n)" ]]\n`,
+    // The nested read starts on the same line as the construct around it.
+    (command: string) => `[[ -n "$(echo "$(git tag)"\n  ${command}\n)" ]]\n`,
+  ]) {
+    const file = "scripts/fixture.sh";
+    const before = { [file]: `${construct("echo a")}true\n` };
+    const added = guard(before, { [file]: `${construct("git tag")}true\n` });
+    expect(added.exitCode, construct("git tag")).toBe(1);
+    expect(added.stderr).toContain("a failed Git read");
+    // A change after the construct does not concern it.
+    const outside = guard(
+      { [file]: `${construct("git tag")}true\n` },
+      { [file]: `${construct("git tag")}false\n` },
+    );
+    expect(outside.exitCode, outside.stderr).toBe(0);
+  }
+});
