@@ -882,7 +882,7 @@ export const ADAPTER_MANIFESTS = {
     dateRange: {
       type: "decision-date",
       fromInclusive: "1998-01-01",
-      through: { type: "inclusive", date: "2008-06-30" },
+      through: risArchiveWithTailCensus("2008-06-30", "2026-12-19", []),
     },
   },
   [ADAPTER_KEYS.AT_UVS]: {
