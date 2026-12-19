@@ -43,6 +43,44 @@ export const DICTATION_ACTIVITY_CLOCK = "startedAtMs";
 /** The app route a finished dictation opens on. */
 export const DICTATION_ROUTE = "dictation";
 
+type QuickDictationOpenerOptions = {
+  canOpen: () => boolean;
+  finished: () => Promise<boolean>;
+  open: () => void;
+  failed: () => void;
+};
+
+/** Launch, foreground and a native completion may race. Only the latest
+ * observation of the signed-in, foreground screen can open the editor. */
+export const quickDictationOpener = ({
+  canOpen,
+  finished,
+  open,
+  failed,
+}: QuickDictationOpenerOptions) => {
+  let observation = 0;
+  const invalidate = () => {
+    observation += 1;
+  };
+  const check = async () => {
+    invalidate();
+    if (!canOpen()) {
+      return;
+    }
+    const current = observation;
+    const result = await Result.tryPromise(finished);
+    if (current !== observation || !canOpen()) {
+      return;
+    }
+    if (result.isErr()) {
+      failed();
+    } else if (result.value) {
+      open();
+    }
+  };
+  return { check, invalidate };
+};
+
 /**
  * How long a finished dictation the app never opens is kept: the audio
  * stays on the phone only until it is transcribed, or until then.
