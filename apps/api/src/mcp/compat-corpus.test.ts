@@ -252,6 +252,9 @@ const createContext = ({
 
 type CompatPayload = {
   results?: InferOutput<typeof COMPAT_SEARCH_OUTPUT_SCHEMA>["results"];
+  jurisdictionsNotSearched?: InferOutput<
+    typeof COMPAT_SEARCH_OUTPUT_SCHEMA
+  >["jurisdictionsNotSearched"];
   nextCursor?: string | null;
   id?: string;
   title?: string;
@@ -997,7 +1000,7 @@ describe("compat search reaching the public corpus", () => {
         practiceJurisdictions: [{ countryCode: lastAlpha2, isPrimary: true }],
       }),
     );
-    expect(countries.caseLaw.at(0)).toBe(last);
+    expect(countries.caseLaw.first.at(0)).toBe(last);
   });
 
   for (const surface of [
@@ -1059,7 +1062,7 @@ describe("compat search reaching the public corpus", () => {
     });
   }
 
-  test("the searched countries are the admitted ones whatever the practice jurisdictions", async () => {
+  test("the tiers hold the admitted countries, each once, whatever the practice jurisdictions", async () => {
     const alpha2 = fc.constantFrom(
       "CZ",
       "SK",
@@ -1072,8 +1075,26 @@ describe("compat search reaching the public corpus", () => {
       "XX",
       "",
     );
+    // Recomputed from the stored codes, not from the tiering: a country leads
+    // when it is practised (or is the EU beside a practised one), and with no
+    // admitted country practised every one is asked at once.
+    const expectTiers = (
+      tiers: { first: readonly string[]; rest: readonly string[] },
+      admitted: readonly string[],
+      practised: ReadonlySet<string>,
+    ) => {
+      expect([...tiers.first, ...tiers.rest].toSorted()).toEqual(
+        [...admitted].toSorted(),
+      );
+      const anyPractised = admitted.some((country) => practised.has(country));
+      for (const country of admitted) {
+        const leads =
+          !anyPractised || practised.has(country) || country === "EU";
+        expect(tiers.first.includes(country)).toBe(leads);
+      }
+    };
     await assertProperty(
-      "the searched countries are the admitted ones whatever the practice jurisdictions",
+      "the tiers hold the admitted countries, each once, whatever the practice jurisdictions",
       fc.asyncProperty(
         fc.option(
           fc.array(
@@ -1086,16 +1107,278 @@ describe("compat search reaching the public corpus", () => {
           const { countries } = await resolveCompatCorpusScope(
             createContext({ practiceJurisdictions }),
           );
-          expect(countries.caseLaw.toSorted()).toEqual(
-            [...PUBLIC_CASE_LAW_COUNTRIES].toSorted(),
+          const practised = new Set(
+            (practiceJurisdictions ?? []).flatMap(({ countryCode }) => {
+              const normalized = normalizeCountry(countryCode, {
+                spelling: "alpha-3",
+              });
+              return normalized.ok ? [normalized.value.alpha3] : [];
+            }),
           );
-          expect(countries.legislation.toSorted()).toEqual(
-            [...PUBLIC_LEGISLATION_COUNTRIES].toSorted(),
+          expectTiers(countries.caseLaw, PUBLIC_CASE_LAW_COUNTRIES, practised);
+          expectTiers(
+            countries.legislation,
+            PUBLIC_LEGISLATION_COUNTRIES,
+            practised,
           );
         },
       ),
       {},
     );
+  });
+
+  /**
+   * Every country answers a full quota, so no tier is ever thin. A country
+   * whose full page is its last answers with no cursor.
+   */
+  const answerFullQuotas = (nextCursor: string | null = "more") => {
+    searchDecisionsHandlerMock.mockImplementation(
+      async ({ body }: { body: unknown }) =>
+        await Promise.resolve({
+          paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+          hits: Array.from(
+            { length: asTestRaw<{ limit: number }>(body).limit },
+            () => decisionHit,
+          ),
+          nextCursor,
+        }),
+    );
+    searchLegislationHandlerMock.mockImplementation(
+      async (input: unknown) =>
+        await Promise.resolve({
+          paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+          items: Array.from(
+            { length: asTestRaw<{ limit: number }>(input).limit },
+            () => statuteHit,
+          ),
+          nextCursor,
+        }),
+    );
+  };
+  const decisionCountriesAsked = () =>
+    searchDecisionsHandlerMock.mock.calls.map(
+      ([{ body }]) => asTestRaw<{ country: string }>(body).country,
+    );
+  const statuteCountriesAsked = () =>
+    searchLegislationHandlerMock.mock.calls.map(
+      ([input]) => asTestRaw<{ jurisdiction: string }>(input).jurisdiction,
+    );
+  const czechPractice = [{ countryCode: "CZ", isPrimary: true }];
+  const caseLawRestForCzechia = PUBLIC_CASE_LAW_COUNTRIES.filter(
+    (country) => country !== "CZE" && country !== "EU",
+  );
+  const legislationRestForCzechia = PUBLIC_LEGISLATION_COUNTRIES.filter(
+    (country) => country !== "CZE",
+  );
+
+  test("a practised organization asks its countries and the EU, and names the rest", async () => {
+    await withCorpus(async () => {
+      answerFullQuotas();
+      const payload = await run({
+        context: createContext({ practiceJurisdictions: czechPractice }),
+        mode: "law",
+        call: async (callContext) =>
+          await mcpToolHandler(
+            LAW_COMPAT_TOOL_SET,
+            "search",
+          )({ args: { query: "promlčení" }, context: callContext }),
+      });
+
+      expect(decisionCountriesAsked().toSorted()).toEqual(["CZE", "EU"]);
+      expect(statuteCountriesAsked()).toEqual(["CZE"]);
+      expect(payload.jurisdictionsNotSearched).toEqual({
+        caseLaw: caseLawRestForCzechia,
+        legislation: legislationRestForCzechia,
+        hint: expect.stringContaining("search_case_law or search_legislation"),
+      });
+      expect(payload.nextCursor).toEqual(expect.any(String));
+    });
+  });
+
+  test("a thin first tier widens to the rest on the same page", async () => {
+    await withCorpus(async () => {
+      // The default corpus answers one decision and one statute in Czechia
+      // and nothing elsewhere: both tiers come back with room for the rest.
+      const payload = await run({
+        context: createContext({ practiceJurisdictions: czechPractice }),
+        call: async (callContext) =>
+          await mcpToolHandler(
+            COMPAT_TOOL_SET,
+            "search",
+          )({ args: { query: "promlčení" }, context: callContext }),
+      });
+
+      expect(decisionCountriesAsked().toSorted()).toEqual(
+        [...PUBLIC_CASE_LAW_COUNTRIES].toSorted(),
+      );
+      expect(statuteCountriesAsked().toSorted()).toEqual(
+        [...PUBLIC_LEGISLATION_COUNTRIES].toSorted(),
+      );
+      expect(payload.jurisdictionsNotSearched).toBeUndefined();
+      // The widened round asks only for the room the first left.
+      const decisionLimits = searchDecisionsHandlerMock.mock.calls.map(
+        ([{ body }]) => asTestRaw<{ limit: number }>(body).limit,
+      );
+      expect(decisionLimits.reduce((total, limit) => total + limit, 0)).toBe(
+        2 * LIMITS.mcpCompatDecisionPageSizeDefault - 1,
+      );
+      expect(payload.results?.map(({ id }) => id)).toEqual([
+        `decision:${DECISION_ID}`,
+        `statute:${STATUTE_ELI}`,
+      ]);
+    });
+  });
+
+  test("a first tier that has ended asks the rest on the next page", async () => {
+    await withCorpus(async () => {
+      answerFullQuotas();
+      const cursor = encodeCompatSearchCursor({
+        matter: null,
+        corpus: {
+          decisions: { CZE: null, EU: null },
+          statutes: { CZE: null },
+        },
+      });
+      const payload = await run({
+        context: createContext({ practiceJurisdictions: czechPractice }),
+        mode: "law",
+        call: async (callContext) =>
+          await mcpToolHandler(
+            LAW_COMPAT_TOOL_SET,
+            "search",
+          )({ args: { query: "promlčení", cursor }, context: callContext }),
+      });
+
+      expect(decisionCountriesAsked().toSorted()).toEqual(
+        caseLawRestForCzechia.toSorted(),
+      );
+      expect(statuteCountriesAsked()).toEqual(legislationRestForCzechia);
+      expect(payload.jurisdictionsNotSearched).toBeUndefined();
+    });
+  });
+
+  test("a first tier that ends on a full page still offers the rest a page", async () => {
+    await withCorpus(async () => {
+      answerFullQuotas(null);
+      const payload = await run({
+        context: createContext({ practiceJurisdictions: czechPractice }),
+        mode: "law",
+        call: async (callContext) =>
+          await mcpToolHandler(
+            LAW_COMPAT_TOOL_SET,
+            "search",
+          )({ args: { query: "promlčení" }, context: callContext }),
+      });
+
+      // Every asked country has ended, yet the rest was never asked: the
+      // cursor stays, and its page asks them.
+      expect(decisionCountriesAsked().toSorted()).toEqual(["CZE", "EU"]);
+      expect(payload.jurisdictionsNotSearched?.caseLaw).toEqual(
+        caseLawRestForCzechia,
+      );
+      expect(payload.nextCursor).toEqual(expect.any(String));
+    });
+  });
+
+  test("a widened page numbers each country by its admitted position", async () => {
+    const recording = installRecordingLogger();
+    const [slowCountry] = caseLawRestForCzechia;
+    if (slowCountry === undefined) {
+      throw new Error(
+        "the corpus admits no case-law country beyond CZE and EU",
+      );
+    }
+    let nowMs = 1000;
+    const clock = spyOn(performance, "now").mockImplementation(() => nowMs);
+    try {
+      await withCorpus(async () => {
+        // The first tier answers thin, so the rest runs as a second round in
+        // the same call; only the slow country writes a phrasing record.
+        searchDecisionsHandlerMock.mockImplementation(
+          async ({ body }: { body: unknown }) => {
+            const { country } = asTestRaw<{ country: string }>(body);
+            if (country === slowCountry) {
+              await Result.tryPromise({
+                try: async () =>
+                  await runTracedCaseLawSearch({
+                    country,
+                    observer: "unobserved",
+                    run: async () => {
+                      throw new Error("stopped");
+                    },
+                  }),
+                catch: (cause) => cause,
+              });
+              await new Promise<void>((resolve) => {
+                setImmediate(resolve);
+              });
+              nowMs += 50;
+            }
+            return {
+              paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+              hits: country === decisionHit.country ? [decisionHit] : [],
+              nextCursor: null,
+            };
+          },
+        );
+        await run({
+          context: createContext({ practiceJurisdictions: czechPractice }),
+          mode: "law",
+          call: async (callContext) =>
+            await mcpToolHandler(
+              LAW_COMPAT_TOOL_SET,
+              "search",
+            )({ args: { query: "promlčení" }, context: callContext }),
+        });
+      });
+    } finally {
+      clock.mockRestore();
+      recording.restore();
+    }
+
+    const calls = recording.records.filter(
+      ({ message }) => message === "case_law.search_call.completed",
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls.at(0)?.attributes).toMatchObject({
+      slowestCountry: slowCountry,
+      slowestPhrasingIndex: PUBLIC_CASE_LAW_COUNTRIES.indexOf(slowCountry),
+    });
+  });
+
+  test("a country an earlier page widened to is asked on every later page", async () => {
+    await withCorpus(async () => {
+      answerFullQuotas();
+      const [widened] = caseLawRestForCzechia;
+      if (widened === undefined) {
+        throw new Error(
+          "the corpus admits no case-law country beyond CZE and EU",
+        );
+      }
+      const cursor = encodeCompatSearchCursor({
+        matter: null,
+        corpus: {
+          decisions: { CZE: "c", EU: "e", [widened]: "w" },
+          statutes: { CZE: "s" },
+        },
+      });
+      const payload = await run({
+        context: createContext({ practiceJurisdictions: czechPractice }),
+        mode: "law",
+        call: async (callContext) =>
+          await mcpToolHandler(
+            LAW_COMPAT_TOOL_SET,
+            "search",
+          )({ args: { query: "promlčení", cursor }, context: callContext }),
+      });
+
+      expect(decisionCountriesAsked().toSorted()).toEqual(
+        ["CZE", "EU", widened].toSorted(),
+      );
+      expect(payload.jurisdictionsNotSearched?.caseLaw).toEqual(
+        caseLawRestForCzechia.filter((country) => country !== widened),
+      );
+    });
   });
 
   test("a cursor minted while a country was not asked starts that country at its first page", async () => {
