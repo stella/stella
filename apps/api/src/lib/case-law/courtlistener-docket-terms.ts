@@ -273,6 +273,35 @@ const opensLabel = (words: readonly Word[], at: number): boolean => {
   return false;
 };
 
+/** Only spaces, dots and suffix places, or one comma, part a number and its year. */
+const BEFORE_PLAIN_YEAR_RE = /^(?:(?:[ .]|\(\))+|,)$/u;
+
+/**
+ * Whether the year at `at` stands right after a number and closes its entry:
+ * "45 1997", "45,1997". Such a year reads as after a comma and a space.
+ */
+const isPlainYearAfterNumber = (
+  text: string,
+  words: readonly Word[],
+  at: number,
+): boolean => {
+  const before = words[at - 1];
+  const word = words[at];
+  const next = words[at + 1];
+  return (
+    before !== undefined &&
+    word !== undefined &&
+    isYearRun(word.text) &&
+    HAS_DIGIT_RE.test(before.text) &&
+    BEFORE_PLAIN_YEAR_RE.test(text.slice(before.end, word.start)) &&
+    (next === undefined ||
+      next.gap === GAP.COMMA ||
+      next.gap === GAP.BREAK ||
+      next.text === "and" ||
+      (next.gap === GAP.SPACE && isDocketLabel(next.text)))
+  );
+};
+
 /** A term cut out of a docket string. */
 export type TermSpan = {
   readonly term: DocketTerm;
@@ -332,7 +361,8 @@ export const TERM_PLACE = "[]";
 /**
  * Cuts every term out of `text`, which is folded, holds no bracket and prints
  * one space at a time. A term whose year opens a number ("January Term,
- * 1997-123") is that number's own and stays, as the words before it.
+ * 1997-123") is that number's own and stays, as the words before it. A plain
+ * year stays too, set off by commas from the number or label beside it.
  */
 export const cutDocketTerms = (
   text: string,
@@ -397,8 +427,17 @@ export const cutDocketTerms = (
       at = read.end;
       continue;
     }
+    // "No. 45 1997" is "No. 45, 1997".
+    const isAfterNumber = isPlainYearAfterNumber(text, words, at);
+    if (isAfterNumber) {
+      copyUntil(word.start);
+      pieces.push(", ");
+    }
     // "1997 No. 45" is "1997, No. 45".
-    if (isYear && word.gap !== GAP.SPACE && opensLabel(words, at)) {
+    if (
+      (isAfterNumber || (isYear && word.gap !== GAP.SPACE)) &&
+      opensLabel(words, at)
+    ) {
       copyUntil(word.end);
       pieces.push(",");
     }

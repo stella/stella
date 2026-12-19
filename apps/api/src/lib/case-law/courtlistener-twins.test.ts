@@ -16,7 +16,6 @@ import {
   TWIN_THRESHOLDS,
   twinBodyOfAst,
   twinBodyText,
-  twinCandidateSets,
   twinCandidatesOf,
   type TwinClusterInput,
   type TwinDetection,
@@ -131,6 +130,9 @@ const compareTwinCandidates = (
 
 const detectCourtListenerTwins = (clusters: readonly TwinClusterInput[]) =>
   detectWith(clusters, shinglesOf);
+
+const candidateSetsOf = (...args: Parameters<typeof twinCandidatesOf>) =>
+  twinCandidatesOf(...args).sets;
 
 /** `text` with every `every`-th word replaced, which breaks the shingles over it. */
 const edited = (text: string, every: number): string =>
@@ -1008,6 +1010,16 @@ describe("compareTwinCandidates", () => {
   /** A main number equal to the printed year would be the year itself. */
   const notTheYear = (number: readonly [string, number | null, number]) =>
     number[2] !== YEAR;
+  /** "No. 96 1997" is number 96 and its year; only "96-1997" is one number. */
+  const isOneNumber = (
+    [, prefix, main]: readonly [string, number | null, number],
+    { separator, zeros }: Printing,
+  ) =>
+    prefix === null ||
+    separator !== " " ||
+    zeros > 0 ||
+    main < 1700 ||
+    main > 2099;
   const dockets = (left: string, right: string) =>
     compareTwinCandidates(
       cluster("1", { docketNumber: left, text: LONG }),
@@ -1023,6 +1035,7 @@ describe("compareTwinCandidates", () => {
       "two printings of one docket number are one docket",
       fc.property(docketNumber, printing, printing, (number, left, right) => {
         fc.pre(printable(left) && printable(right) && notTheYear(number));
+        fc.pre(isOneNumber(number, left) && isOneNumber(number, right));
         expect(dockets(print(number, left), print(number, right)).kind).toBe(
           "twin",
         );
@@ -1054,6 +1067,7 @@ describe("compareTwinCandidates", () => {
           fc.pre(left.label !== "Nos. " && right.label !== "Nos. ");
           fc.pre(printable(left) && printable(right));
           fc.pre(notTheYear(one) && notTheYear(other));
+          fc.pre(isOneNumber(one, left) && isOneNumber(other, right));
           // Both sides print the same year before, after or around the
           // number: the shape of one court's term.
           const sameDate = { ...right, lead: left.lead, date: left.date };
@@ -1099,7 +1113,7 @@ describe("compareTwinCandidates", () => {
           cluster("2", { docketNumber: right, publisherSource: "U", text }),
         ] as const;
       const both = pair(unnamed);
-      expect([left, right, twinCandidateSets(both).length > 0]).toEqual([
+      expect([left, right, candidateSetsOf(both).length > 0]).toEqual([
         left,
         right,
         true,
@@ -1202,7 +1216,7 @@ describe("compareTwinCandidates", () => {
     ]);
   });
 
-  test("a series in parentheses beside a list belongs to every number of it", () => {
+  test("a series in parentheses after a list belongs to its last number alone", () => {
     expectOutcomes([
       [
         "Case Nos. (Criminal) 86-264, 86-265",
@@ -1212,28 +1226,68 @@ describe("compareTwinCandidates", () => {
       ["Case No. (Law) 5604", "Case No. (Chancery) 5604", "docket-differs"],
       ["Nos. 12, 13 (Civil)", "No. 12", "no-party-no-docket"],
       ["Nos. 12, 13 (Civil)", "No. 13", "no-party-no-docket"],
-      ["Nos. 12, 13 (Civil)", "No. 12 (Criminal)", "docket-differs"],
-      ["Nos. 12, 13 (Civil)", "No. 12 (Civil)", "twin"],
-      ["Nos. 12, 13 (Civil)", "Nos. 12, 13, Civil", "twin"],
+      // 12 may share the mark or not; 13 stands beside it.
+      ["Nos. 12, 13 (Civil)", "No. 12 (Criminal)", "no-party-no-docket"],
+      ["Nos. 12, 13 (Civil)", "No. 12 (Civil)", "no-party-no-docket"],
+      ["Nos. 12, 13 (Civil)", "No. 13 (Civil)", "twin"],
+      ["Nos. 12, 13 (Civil)", "No. 13 (Criminal)", "docket-differs"],
+      ["Nos. 12, 13 (Civil)", "Nos. 12, 13 (Civil)", "twin"],
+      ["Nos. 12, 13 (Civil)", "Nos. 12, 13, Civil", "no-party-no-docket"],
     ]);
   });
 
-  test("a word before a list's first digits belongs to every bare number of it", () => {
+  test("a word before a list's first digits belongs to its first number alone", () => {
     expectOutcomes([
+      ["Nos. WD 42384, 44724", "WD 42384", "twin"],
       ["Nos. WD 42384, 44724", "No. 44724", "no-party-no-docket"],
-      ["Nos. WD 42384, 44724", "WD 44724", "twin"],
+      ["Nos. WD 42384, 44724", "WD 44724", "no-party-no-docket"],
+      ["Civ. A. 88-3202, 90-2762", "Civ. A. No. 88-3202", "twin"],
       ["Civ. A. 88-3202, 90-2762", "No. 90-2762", "no-party-no-docket"],
-      ["Civ. A. 88-3202, 90-2762", "Civ. A. No. 90-2762", "twin"],
-      ["Civ. A. 88-3202, 90-2762", "Crim. 90-2762", "docket-differs"],
+      ["Civ. A. 88-3202, 90-2762", "Civ. A. No. 90-2762", "no-party-no-docket"],
+      ["Civ. A. 88-3202, 90-2762", "Crim. 90-2762", "no-party-no-docket"],
       ["ASBCA No. 61987, 62188", "No. 62188", "no-party-no-docket"],
-      ["ASBCA No. 61987, 62188", "ASBCA No. 62188", "twin"],
-      ["No. CS03-07134, 03-22072", "CS03-22072", "twin"],
+      ["ASBCA No. 61987, 62188", "ASBCA No. 62188", "no-party-no-docket"],
+      ["No. CS03-07134, 03-22072", "CS03-22072", "no-party-no-docket"],
       // An entry with words of its own starts another list.
-      ["CR 12, CA 13, 14", "CA 14", "twin"],
-      ["CR 12, CA 13, 14", "CR 14", "docket-differs"],
+      ["CR 12, CA 13, 14", "CA 13", "twin"],
+      ["CR 12, CA 13, 14", "CA 14", "no-party-no-docket"],
+      ["CR 12, CA 13, 14", "CR 14", "no-party-no-docket"],
       // A word of the date leads no number.
       ["No. 12, Oct. 1997, 13", "No. 13", "twin"],
       ["September Term 1997, No. 45", "No. 45", "twin"],
+    ]);
+  });
+
+  test("a number of a list takes no prefix and no missing part from its neighbour", () => {
+    expectOutcomes([
+      ["C-415, 416; 079660", "079660", "no-party-no-docket"],
+      ["C-415, 416; 079660", "C-079660", "no-party-no-docket"],
+      ["C-415, 416; 079660", "C-416", "no-party-no-docket"],
+      ["C-415, 416; 079660", "C-415", "twin"],
+      ["Dockets 75-7061, 7092", "No. 7092", "no-party-no-docket"],
+      ["Dockets 75-7061, 7092", "No. 75-7061", "twin"],
+      ["Dockets 7092, 75-7061", "No. 7092", "no-party-no-docket"],
+      // A range, a counter and a thousands comma are no second part.
+      ["Nos. 5, 7092-95", "No. 5", "twin"],
+      ["Nos. 5, 16374_1", "No. 5", "twin"],
+      ["Nos. 935, 18,936", "No. 935", "twin"],
+      // A range may lack the prefix its neighbour prints, unless the short
+      // run is the suffix of a whole list.
+      ["Dockets 75-7061, 7092-95", "Nos. 7092-95", "no-party-no-docket"],
+      ["Nos. 11409-11, 27722-11", "No. 11409-11", "twin"],
+      ["Nos. 19077-0-II; 19185-7-II", "19077-0-II, 19185-7-II", "twin"],
+    ]);
+  });
+
+  test("a number beside a year that may be a calendar number proves nothing", () => {
+    expectOutcomes([
+      ["1997, Docket No. 45", "1998, Docket No. 45", "no-party-no-docket"],
+      ["1997, Docket No. 45", "1997, Docket No. 45", "no-party-no-docket"],
+      ["1997, Docket No. 45", "No. 45", "no-party-no-docket"],
+      ["1997, Docket No. 45", "No. 45, 1997", "no-party-no-docket"],
+      ["1997, Docket No. 45", "1997, Docket No. 46", "docket-differs"],
+      // A calendar number that is no year leaves the docket its term.
+      ["No. 160, Docket 30630", "No. 161, Docket 30630", "twin"],
     ]);
   });
 
@@ -1380,7 +1434,7 @@ describe("compareTwinCandidates", () => {
     );
   });
 
-  test("a mark belongs to every number of a docket, in parentheses or not", () => {
+  test("a mark belongs to the number it stands beside, and to a list only as its heading", () => {
     // Two or four digits after a year may be the term's second year.
     const yearPrefixed = fc
       .tuple(
@@ -1393,8 +1447,8 @@ describe("compareTwinCandidates", () => {
       .map(([year, number]) => `${year}-${number}`);
     const plain = fc.integer({ min: 1, max: 999 }).map(String);
     const numbers = fc.oneof(
-      fc.array(plain, { minLength: 1, maxLength: 3 }),
-      fc.array(yearPrefixed, { minLength: 1, maxLength: 3 }),
+      fc.uniqueArray(plain, { minLength: 1, maxLength: 3 }),
+      fc.uniqueArray(yearPrefixed, { minLength: 1, maxLength: 3 }),
     );
     const mark = fc.constantFrom(
       "CR",
@@ -1424,8 +1478,33 @@ describe("compareTwinCandidates", () => {
       ["before-label", "before-one-label", "after-label", "no-label"].includes(
         place,
       );
+    type MarkPlace = typeof placed extends fc.Arbitrary<infer T> ? T : never;
+    /** Whether the mark is printed for the number at `at` of `size`. */
+    const isMarked = (
+      place: MarkPlace,
+      label: string,
+      { at, size }: { at: number; size: number },
+    ) => {
+      switch (place) {
+        case "before-label":
+          return true;
+        case "lead":
+          return label === "Nos. " || at === 0;
+        case "comma":
+        case "parentheses":
+          return at === size - 1;
+        case "lead-parentheses":
+        case "before-one-label":
+        case "after-label":
+        case "no-label":
+          return at === 0;
+        default:
+          place satisfies never;
+          return panic("Unknown place of a mark");
+      }
+    };
     assertProperty(
-      "a mark belongs to every number of a docket, in parentheses or not",
+      "a mark belongs to the number it stands beside, and to a list only as its heading",
       fc.property(
         numbers,
         mark,
@@ -1434,8 +1513,12 @@ describe("compareTwinCandidates", () => {
         placed,
         fc.constantFrom("", "Nos. "),
         (list, one, other, onePlace, otherPlace, label) => {
-          const marked = (word: string, place: typeof onePlace) => {
-            const printed = `${label}${list.join(", ")}`;
+          const marked = (
+            word: string,
+            place: MarkPlace,
+            among: readonly string[] = list,
+          ) => {
+            const printed = `${label}${among.join(", ")}`;
             switch (place) {
               case "comma":
                 return `${printed}, ${word}`;
@@ -1446,24 +1529,49 @@ describe("compareTwinCandidates", () => {
               case "lead-parentheses":
                 return `(${word}) ${printed}`;
               case "before-label":
-                return `${word} Nos. ${list.join(", ")}`;
+                return `${word} Nos. ${among.join(", ")}`;
               case "before-one-label":
-                return `${word} No. ${list.join(", ")}`;
+                return `${word} No. ${among.join(", ")}`;
               case "after-label":
-                return `Nos. ${word} ${list.join(", ")}`;
+                return `Nos. ${word} ${among.join(", ")}`;
               case "no-label":
-                return `${word} ${list.join(", ")}`;
+                return `${word} ${among.join(", ")}`;
               default:
                 place satisfies never;
                 return panic("Unknown place of a mark");
             }
           };
           // A word before the first digits is read before each number, the
-          // others after it: the same word in both places proves nothing.
-          if (isBeforeDigits(onePlace) === isBeforeDigits(otherPlace)) {
+          // others after it: the same word in both places proves nothing. In a
+          // list the place also says which numbers carry it.
+          if (
+            onePlace === otherPlace ||
+            (list.length === 1 &&
+              isBeforeDigits(onePlace) === isBeforeDigits(otherPlace))
+          ) {
             expect(
               byDocketAlone(marked(one, onePlace), marked(one, otherPlace)),
             ).toBe("twin");
+          }
+          for (const [at, number] of list.entries()) {
+            const [whole, alone] = [
+              marked(one, onePlace),
+              marked(one, onePlace, [number]),
+            ];
+            // "January Term 1997-123" dates its number, so two such terms differ.
+            const isOwnTerm = one.endsWith("Term") && number.includes("-");
+            const unmarked = isOwnTerm
+              ? ["no-party-no-docket", "docket-differs"]
+              : ["no-party-no-docket"];
+            const outcomes = isMarked(onePlace, label, {
+              at,
+              size: list.length,
+            })
+              ? ["twin"]
+              : unmarked;
+            expect(
+              outcomes.map((outcome) => [whole, alone, outcome]),
+            ).toContainEqual([whole, alone, byDocketAlone(whole, alone)]);
           }
           if (one !== other) {
             expect(
@@ -1662,9 +1770,35 @@ describe("compareTwinCandidates", () => {
       // Two terms for one number: which one dates it is not said.
       ["1997, No. 45, 1998", "No. 45, 1998", "no-party-no-docket"],
       ["1997, No. 45, 1998", "1997, No. 45, 1998", "no-party-no-docket"],
-      // Without a label the year is a date or a number.
+      // Without a label the year is a date or a number, so the term is open.
       ["45, 1997", "No. 45, 1998", "no-party-no-docket"],
-      ["45, 1997", "No. 45, 1997", "twin"],
+      ["45, 1997", "No. 45, 1997", "no-party-no-docket"],
+      ["45, 1997", "45 1997", "no-party-no-docket"],
+      // A plain year after the number is its term, with a comma or without.
+      ["No. 45 1997", "No. 45, 1997", "twin"],
+      ["No. 45,1997", "No. 45, 1997", "twin"],
+      ["No. 45 1997", "No. 45, 1998", "docket-differs"],
+      ["No. 45 1997", "No. 45", "twin"],
+      ["No. 45 1997", "1997, No. 45", "twin"],
+      ["No. 45 1997 No. 46 1998", "No. 46, 1998", "twin"],
+      // After a series it is the number, and before one its prefix.
+      ["529 CD 2016", "529 CD 2017", "docket-differs"],
+      ["No. 1997-45", "No. 45, 1997", "docket-differs"],
+      // It closes a list of two or more; after one number it may be the second.
+      ["Nos. 45, 46, 1997", "Nos. 45, 46 1997", "twin"],
+      ["Nos. 45, 46, 1997", "No. 46, 1998", "docket-differs"],
+      ["Nos. 45, 46, 1997", "No. 1997", "no-party-no-docket"],
+      ["Nos. 45, 1997", "Nos. 45, 1997", "no-party-no-docket"],
+      ["Nos. 45, 1997", "Nos. 45, 1998", "docket-differs"],
+      // A run of the 1700s is the last number of a labelled list, not a second
+      // term; without a label it may still be either.
+      ["Nos. 12, 15, 1741", "No. 1741", "twin"],
+      ["Nos. 12, 15, 1741", "No. 12, September Term, 2003", "twin"],
+      [
+        "Nos. 12, 15, 1741",
+        "12, 15, 1741 September Term, 2003",
+        "no-party-no-docket",
+      ],
     ]);
   });
 
@@ -1708,14 +1842,6 @@ describe("compareTwinCandidates", () => {
           return panic("Unknown place of a term");
       }
     };
-    /** A bare year after a list is a number of it, and after a number its part. */
-    const isTerm = (
-      numbers: readonly number[],
-      month: string | null,
-      place: Place,
-    ) =>
-      month !== null ||
-      (place !== "inline" && (place !== "trailing" || numbers.length === 1));
     const year = fc.integer({ min: 1800, max: 2099 });
     assertProperty(
       "a term reads the same in any position",
@@ -1729,10 +1855,6 @@ describe("compareTwinCandidates", () => {
         places,
         places,
         (numbers, month, [one = 0, other = 0], onePlace, otherPlace) => {
-          fc.pre(
-            isTerm(numbers, month, onePlace) &&
-              isTerm(numbers, month, otherPlace),
-          );
           const left = printAt(numbers, { month, year: one }, onePlace);
           const same = printAt(numbers, { month, year: one }, otherPlace);
           const changed = printAt(numbers, { month, year: other }, otherPlace);
@@ -2148,7 +2270,7 @@ describe("compareTwinCandidates", () => {
         // Only a refusal for differing dockets may leave a pair out. A pair
         // printing two numbers shares two sets.
         expect(
-          twinCandidateSets(pair).length > 0 ||
+          candidateSetsOf(pair).length > 0 ||
             (verdict.kind === "refused" && verdict.reason === "docket-differs"),
         ).toBe(true);
       }),
@@ -2218,7 +2340,7 @@ describe("compareTwinCandidates", () => {
       ["1839, 1997", "1840, 1997", "docket-differs"],
       // Unsure runs that differ keep two printings apart: neither holds the other.
       ["1839, 1997", "1839, 1998", "docket-differs"],
-      ["1839, 1997", "No. 1839", "twin"],
+      ["1839, 1997", "No. 1839", "no-party-no-docket"],
       // A bare four-digit docket may be a year standing in for a number.
       ["1999", "1999", "no-party-no-docket"],
       ["1999", "2000", "docket-differs"],
@@ -2703,7 +2825,7 @@ const plain = (detection: TwinDetection) => ({
   groups: detection.groups.map((group) => group.toJSON()),
 });
 
-describe("twinCandidateSets", () => {
+describe("twinCandidatesOf", () => {
   const input = (
     clusterId: string,
     docketNumber: string | null,
@@ -2713,7 +2835,7 @@ describe("twinCandidateSets", () => {
 
   test("a block's clusters are grouped by the docket numbers they print", () => {
     expect(
-      twinCandidateSets([
+      candidateSetsOf([
         input("1", "No. 03-1001"),
         input("2", "03-1001"),
         input("3", "Nos. 03-1001, 03-1002"),
@@ -2740,7 +2862,7 @@ describe("twinCandidateSets", () => {
 
   test("a cluster printing no docket number keeps its block whole", () => {
     expect(
-      twinCandidateSets([
+      candidateSetsOf([
         input("1", "No. 03-1001"),
         input("2", "No. 03-1002"),
         input("3", null),
@@ -2959,9 +3081,14 @@ describe("twinCandidateSets", () => {
 
   test("dockets that read the same are compared once, an order list never", () => {
     const limit = TWIN_THRESHOLDS.maxBlockSize;
+    const sizesOf = (sets: ReturnType<typeof candidateSetsOf>) =>
+      sets.map(({ clusterIds, docketNumber }) => ({
+        docketNumber,
+        size: clusterIds.length,
+      }));
     const blockOf = (size: number, print: (at: number) => string | null) => {
       let compared = 0;
-      const { docketSplitPairs, sets } = twinCandidatesOf(
+      const { docketSplitPairs, oversized, sets } = twinCandidatesOf(
         Array.from({ length: size }, (_, at) =>
           input(String(at + 1), print(at)),
         ),
@@ -2971,10 +3098,8 @@ describe("twinCandidateSets", () => {
       );
       return {
         compared,
-        sets: sets.map(({ clusterIds, docketNumber }) => ({
-          docketNumber,
-          size: clusterIds.length,
-        })),
+        oversized: sizesOf(oversized),
+        sets: sizesOf(sets),
         split: docketSplitPairs.total,
       };
     };
@@ -2982,27 +3107,98 @@ describe("twinCandidateSets", () => {
       `${at % 2 === 0 ? "No. " : ""}${"0".repeat(at % 50)}12${at % 3 === 0 ? " (GK)" : ""}`;
     expect(blockOf(2 * limit, printings)).toEqual({
       compared: 0,
+      oversized: [],
       sets: [{ docketNumber: "12", size: 2 * limit }],
       split: 0,
     });
     // More dockets than the limit under one number, or without any.
-    for (const print of [
-      (at: number) => `No. 12 (Port ${at})`,
-      (at: number) =>
-        `${at % 2 === 0 ? "March" : "May"} Term, ${1700 + Math.floor(at / 2)}`,
-    ]) {
+    for (const [docketNumber, print] of [
+      ["12", (at: number) => `No. 12 (Port ${at})`],
+      [
+        null,
+        (at: number) =>
+          `${at % 2 === 0 ? "March" : "May"} Term, ${1700 + Math.floor(at / 2)}`,
+      ],
+    ] as const) {
       expect(blockOf(limit + 1, print)).toEqual({
         compared: 0,
-        sets: [{ docketNumber: null, size: limit + 1 }],
+        oversized: [{ docketNumber, size: limit + 1 }],
+        sets: [],
         split: 0,
       });
     }
     // At the limit every pair is compared: 400 ports are 400 dockets.
     expect(blockOf(limit, (at) => `No. 12 (Port ${at})`)).toEqual({
       compared: (limit * (limit - 1)) / 2,
+      oversized: [],
       sets: [],
       split: (limit * (limit - 1)) / 2,
     });
+  });
+
+  test("equal dockets are candidates however many others their block holds", () => {
+    const limit = TWIN_THRESHOLDS.maxBlockSize;
+    const series = fc.constantFrom<(at: number) => string | null>(
+      (at) => `No. 12 (Port ${at})`,
+      (at) => `No. 12, September Term, ${1700 + at}`,
+      (at) => (at % 100 === 0 ? null : `No. 12-${at}`),
+      (at) => `No. ${at + 1000}`,
+      (at) => `Nos. 12, ${at + 1000}`,
+    );
+    const isInOne = (
+      sets: ReturnType<typeof candidateSetsOf>,
+      pair: readonly string[],
+    ) =>
+      sets.some(({ clusterIds }) =>
+        pair.every((id) => clusterIds.includes(id)),
+      );
+    assertProperty(
+      "equal dockets are candidates however many others their block holds",
+      fc.property(
+        series,
+        fc.integer({ min: limit - 5, max: limit + 60 }),
+        fc.array(fc.nat(), { minLength: 1, maxLength: 5 }),
+        (print, size, draws) => {
+          const page = Array.from({ length: size }, (_, at) =>
+            input(String(at + 1), print(at)),
+          );
+          const copies = draws.flatMap((draw, nth) => {
+            const docketNumber = print(draw % size);
+            return docketNumber === null
+              ? []
+              : [input(String(9001 + nth), docketNumber)];
+          });
+          // A docket no other cluster of the block reads, printed twice.
+          const others = [input("8001", "No. 99"), input("8002", "99")];
+          const all = [...page, ...copies, ...others];
+          const { docketSplitPairs, oversized, sets } = twinCandidatesOf(all);
+          expect(isInOne(sets, ["8001", "8002"])).toBe(true);
+          for (const [nth, draw] of draws.entries()) {
+            const copyId = String(9001 + nth);
+            if (copies.some(({ clusterId }) => clusterId === copyId)) {
+              expect(isInOne(sets, [String((draw % size) + 1), copyId])).toBe(
+                true,
+              );
+            }
+          }
+          // Every other pair is a candidate, counted or in a component.
+          const held = oversized.flatMap(({ clusterIds }) => clusterIds);
+          expect(new Set(held).size).toBe(held.length);
+          const pairsIn = (count: number) => (count * (count - 1)) / 2;
+          const heldPairs = oversized
+            .map(({ clusterIds }) => pairsIn(clusterIds.length))
+            .reduce((sum, count) => sum + count, 0);
+          expect(docketSplitPairs.total).toBeGreaterThanOrEqual(0);
+          expect(docketSplitPairs.total + heldPairs).toBeLessThanOrEqual(
+            pairsIn(all.length),
+          );
+          for (const { clusterIds } of oversized) {
+            expect(clusterIds.length).toBeGreaterThan(limit);
+          }
+        },
+      ),
+      { numRuns: 60 },
+    );
   });
 
   test("a component's candidate sets are the edition's sets inside it", () => {
@@ -3026,7 +3222,7 @@ describe("twinCandidateSets", () => {
           ...fields,
           clusterId: String(index + 1),
         }));
-        const sets = twinCandidateSets(inputs);
+        const sets = candidateSetsOf(inputs);
         // Components: the clusters linked through the sets.
         const component = new Map(
           inputs.map(({ clusterId }) => [clusterId, clusterId]),
@@ -3043,7 +3239,7 @@ describe("twinCandidateSets", () => {
         const roots = new Set(inputs.map(({ clusterId }) => root(clusterId)));
         for (const at of roots) {
           expect(
-            twinCandidateSets(
+            candidateSetsOf(
               inputs.filter(({ clusterId }) => root(clusterId) === at),
             ),
           ).toEqual(
@@ -3224,6 +3420,55 @@ describe("detectCourtListenerTwins", () => {
     expect(plain(detection)).toMatchObject({
       groups: [{ canonicalClusterId: "9001", retiredClusterIds: ["7"] }],
     });
+  });
+
+  test("a series too large to join hides no equal dockets, in it or beside it", () => {
+    const size = TWIN_THRESHOLDS.maxBlockSize + 1;
+    const copyOf = (clusterId: string, docketNumber: string, at: number) =>
+      cluster(clusterId, {
+        caseName: `Greater Peoria Aviation Company ${at} v. Civil Aeronautics Board`,
+        citationKeys: ["540us960"],
+        courtFamily: "scotus",
+        docketNumber,
+        publisherSource: clusterId.startsWith("9") ? "U" : "R",
+        text: `Greater Peoria Aviation Company ${at}. Petition for writ of certiorari denied.`,
+      });
+    const series = Array.from({ length: size }, (_, at) =>
+      copyOf(String(at + 1), `No. 12 (Port ${at + 1})`, at + 1),
+    );
+    const clusters = [
+      ...series,
+      // A second copy of one of the series, and two of another docket.
+      copyOf("9001", "12 (Port 7)", 7),
+      copyOf("8002", "No. 99", 2000),
+      copyOf("9002", "99", 2000),
+    ];
+    const detection = detectCourtListenerTwins(clusters);
+    expect(plain(detection).groups).toMatchObject([
+      { canonicalClusterId: "9001", retiredClusterIds: ["7"] },
+      { canonicalClusterId: "9002", retiredClusterIds: ["8002"] },
+    ]);
+    expect(detection.refusedBlocks).toEqual([
+      {
+        citationKey: "540us960",
+        clusterIds: [...series.map(({ clusterId }) => clusterId), "9001"],
+        courtFamily: "scotus",
+        docketNumber: "12",
+        size: size + 1,
+      },
+    ]);
+    // The component alone gives the sets and the block the edition gives.
+    const [component] = detection.refusedBlocks;
+    const alone = twinCandidatesOf(
+      clusters.filter(({ clusterId }) =>
+        component?.clusterIds.includes(clusterId),
+      ),
+    );
+    const whole = twinCandidatesOf(clusters);
+    expect(alone.oversized).toEqual(whole.oversized);
+    expect(alone.sets).toEqual(
+      whole.sets.filter(({ docketNumber }) => docketNumber === "12"),
+    );
   });
 
   test("orders under different docket numbers are never compared", () => {
