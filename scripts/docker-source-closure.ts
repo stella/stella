@@ -1215,7 +1215,7 @@ export const dockerPruneScopes = (source: string): string[][] =>
 type SourceCommandEntry = {
   file: string;
   args: readonly string[];
-  mode: "run" | "build" | "preload";
+  mode: "run" | "build" | "preload" | "asset";
 };
 
 type ShellSourceCommand = {
@@ -1244,6 +1244,7 @@ type SourceCommandOptions = {
   expand: (command: string, cwd: string) => SourceCommandEntry[];
 };
 type BunFlagPolicy =
+  | "asset"
   | "value"
   | "switch"
   | "optional-value"
@@ -1388,7 +1389,7 @@ export const BUN_FLAGS = {
     "--compile-autoload-package-json": "switch",
     "--no-compile-autoload-package-json": "switch",
     "--compile-executable-path": "unsupported",
-    "--asset": "unsupported",
+    "--asset": "asset",
     "--aot": "switch",
     "--explain": "optional-value",
     "--aot-huge-heap": "switch",
@@ -1587,17 +1588,17 @@ const sourceCommandEntries = (
         }
         commandCwd = workspaceCwd(context, value);
         packageScript = true;
-      } else if (policy === "preload") {
-        if (!modulePattern.test(value)) {
+      } else if (policy === "preload" || policy === "asset") {
+        if (policy === "preload" && !modulePattern.test(value)) {
           panic(`Unresolved Bun preload: ${value}`);
         }
-        const preload = {
+        const input = {
           file: absolute(commandCwd, value),
           args: [],
-          mode: "preload",
+          mode: policy,
         } satisfies SourceCommandEntry;
-        entries.push(preload);
-        context.consume?.(preload, context.production ?? "conditional");
+        entries.push(input);
+        consumeSourceEntry(context, input);
       }
       continue;
     }
@@ -2528,6 +2529,17 @@ export const checkDockerSource = (
           consume: (entry, production) => {
             if (runStage.hazards.size > 0) {
               panic([...runStage.hazards].join("\n"));
+            }
+            // Embedded bytes must exist in the build stage. Even a .ts asset
+            // is data here, so its imports do not enter the module graph.
+            if (entry.mode === "asset") {
+              if (
+                !runStage.files.has(entry.file) &&
+                !hasDirectory(runStage.files, entry.file)
+              ) {
+                problems.push(`Missing Bun build asset: ${entry.file}`);
+              }
+              return;
             }
             if (entry.file.includes("/dist/")) {
               return;
