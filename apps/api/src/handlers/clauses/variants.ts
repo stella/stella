@@ -11,6 +11,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { clauseBodySchema } from "@/api/lib/clauses/body-schema";
 import { validateClauseBodyDirectives } from "@/api/lib/clauses/clause-directives";
 import { defaultVarcharSchema } from "@/api/lib/custom-schema";
+import { singleDeletedRow } from "@/api/lib/db/single-deletion";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { pickDefined } from "@/api/lib/pick-defined";
 
@@ -289,27 +290,32 @@ export const deleteVariantHandler = async function* ({
 }: DeleteVariantProps) {
   const deleted = yield* Result.await(
     safeDb(async (tx) => {
-      const [removed] = await tx
-        .delete(clauseVariants)
-        .where(
-          and(
-            eq(clauseVariants.id, variantId),
-            eq(clauseVariants.clauseId, clauseId),
-            eq(clauseVariants.organizationId, organizationId),
-          ),
-        )
-        .returning({
-          clauseId: clauseVariants.clauseId,
-          label: clauseVariants.label,
-        });
+      const removed = singleDeletedRow(
+        await tx
+          .delete(clauseVariants)
+          .where(
+            and(
+              eq(clauseVariants.id, variantId),
+              eq(clauseVariants.clauseId, clauseId),
+              eq(clauseVariants.organizationId, organizationId),
+            ),
+          )
+          .returning({
+            id: clauseVariants.id,
+            clauseId: clauseVariants.clauseId,
+            label: clauseVariants.label,
+          }),
+        variantId,
+      );
       if (!removed) {
         return false;
       }
+      const { id, ...old } = removed;
       await recordAuditEvent(tx, {
         action: AUDIT_ACTION.DELETE,
         resourceType: AUDIT_RESOURCE_TYPE.CLAUSE_VARIANT,
-        resourceId: variantId,
-        changes: { deleted: { old: removed, new: null } },
+        resourceId: id,
+        changes: { deleted: { old, new: null } },
       });
       return true;
     }),
