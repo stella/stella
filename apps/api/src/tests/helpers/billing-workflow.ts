@@ -113,7 +113,7 @@ const workflow = (
   const database = markRlsDatabase(db);
   const scope = [workspaceId];
   const context = (
-    method: "PATCH" | "DELETE",
+    method: "PATCH" | "DELETE" | "POST",
     role: keyof typeof actors,
     suffix: "" | "/batch" = "",
   ) => {

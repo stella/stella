@@ -99,7 +99,28 @@ const seedBillingCodes = async ({
     entries: [recorded],
     events: [],
   };
-  return { context, read, activityId, taskId, userId, before };
+  const addActivity = async () => {
+    const id = createSafeId<"billingCode">();
+    const sibling = { ...activity, code: "A2", label: "Drafting" };
+    await db.insert(billingCodes).values({
+      id,
+      organizationId,
+      workspaceId,
+      scope: "matter",
+      ...sibling,
+    });
+    return { id, sibling };
+  };
+  return {
+    context,
+    read,
+    activityId,
+    taskId,
+    userId,
+    before,
+    activity,
+    addActivity,
+  };
 };
 
 export const withBillingCodeWorkflow = async (
