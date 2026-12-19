@@ -33,7 +33,7 @@ type VerificationBlockSource =
   | {
       type: "pdf-page";
       pageNumber: number;
-      pdfOffsetVersion?: PdfOffsetVersion;
+      pdfOffsetVersion?: PdfOffsetVersion | undefined;
     };
 
 /**
