@@ -1,6 +1,10 @@
+import { panic } from "better-result";
+
 import { TASK_STATUS } from "@stll/api-contract/entity-options";
 import { sha256Hex } from "@stll/sha256/bun";
+import { dbClock } from "@stll/test-kit/db";
 
+import { organization } from "@/api/db/auth-schema";
 import {
   desktopEditSessions,
   entities,
@@ -15,6 +19,22 @@ import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { hashDesktopEditSessionToken } from "@/api/lib/desktop-edit-sessions";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
+
+export const seedMemberRemovalOrganization = async (
+  db: GatedTestDb,
+  organizationId: SafeId<"organization">,
+) => {
+  const rows = await db
+    .insert(organization)
+    .values({
+      id: organizationId,
+      createdAt: dbClock.now(),
+      name: "Review",
+      slug: organizationId,
+    })
+    .returning({ now: organization.createdAt });
+  return rows.at(0)?.now ?? panic("Expected the seeded organization timestamp");
+};
 
 type MatterOptions = {
   organizationId: SafeId<"organization">;

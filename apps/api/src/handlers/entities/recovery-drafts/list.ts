@@ -33,13 +33,14 @@ const listRecoveryDrafts = createSafeHandler(
       );
     }
     const rows = yield* Result.await(
-      safeDb((tx) =>
-        eligibleDrafts(tx, {
-          workspaceId,
-          userId: user.id,
-          organizationId: session.activeOrganizationId,
-          entityId: params.entityId,
-        }),
+      safeDb(
+        async (tx) =>
+          await eligibleDrafts(tx, {
+            workspaceId,
+            userId: user.id,
+            organizationId: session.activeOrganizationId,
+            entityId: params.entityId,
+          }),
       ),
     );
     return Result.ok({

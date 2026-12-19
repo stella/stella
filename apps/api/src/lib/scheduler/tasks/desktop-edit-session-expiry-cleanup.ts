@@ -1,8 +1,13 @@
 import { DAY_IN_MS } from "@stll/time";
 
-import { BUFFER_OBJECT_CLEANUP_INTENT_STATUS } from "@/api/db/schema";
+import {
+  BUFFER_OBJECT_CLEANUP_INTENT_STATUS,
+  bufferObjectCleanupIntents,
+} from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { insertInChunks } from "@/api/lib/db/bulk-write";
 import {
   type DesktopEditFileType,
   desktopEditMimeTypeForFileType,
@@ -47,4 +52,15 @@ export const buildDesktopEditCheckpointCleanupIntents = ({
       status: BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
       workspaceId: session.workspaceId,
     }));
+};
+
+export const scheduleDesktopEditCheckpointCleanup = async (
+  tx: Transaction,
+  options: BuildDesktopEditCheckpointCleanupIntentsOptions,
+) => {
+  const intents = buildDesktopEditCheckpointCleanupIntents(options);
+  await insertInChunks(intents, (batch) =>
+    // audit: skip - the audited expiry or revocation owns this exact-key cleanup in the same transaction.
+    tx.insert(bufferObjectCleanupIntents).values(batch),
+  );
 };

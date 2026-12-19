@@ -201,12 +201,11 @@ test.each(["clean", "hidden text"])(
     if (content === "hidden text") {
       await waitFor(() => expect(close).toHaveBeenCalledWith("inspection"));
       // A click already dispatched to the warning must also fail closed.
-      const action = warning.mock.calls.at(0)?.[1];
-      if (!action?.action?.onClick) {
-        return panic("Missing draft review action");
-      }
+      const onClick =
+        warning.mock.calls.at(0)?.[1]?.action?.onClick ??
+        panic("Missing draft review action");
       const confirmation = render(
-        <button type="button" onClick={action.action.onClick}>
+        <button type="button" onClick={onClick}>
           {messages.common.download}
         </button>,
       );

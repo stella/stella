@@ -146,16 +146,16 @@ const DraftRow = ({
   const isCurrent = () => isMounted() && canDownload(draft);
   // A metadata warning's action retains the inspected bytes. Retire that
   // action when the row disappears, including on an access change.
-  const warning = useRef<string | undefined>(undefined);
+  const warning = useRef<string | null>(null);
   const closeWarning = () => {
-    if (warning.current !== undefined) {
+    if (warning.current !== null) {
       stellaToast.close(warning.current);
-      warning.current = undefined;
+      warning.current = null;
     }
   };
   useMountEffect(() => closeWarning);
-  const download = () =>
-    flight.run(async () => {
+  const download = async () =>
+    await flight.run(async () => {
       if (!isCurrent()) {
         return;
       }

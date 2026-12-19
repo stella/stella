@@ -21,7 +21,6 @@ import { abortTransaction } from "@/api/db/safe-db";
 import {
   BILLING_STATUS,
   billingDraftUserSettings,
-  bufferObjectCleanupIntents,
   chatBrowserSiteGrants,
   chatBrowserSiteNotes,
   chatLimitReminders,
@@ -107,7 +106,7 @@ import { MAX_FLOW_STEPS } from "@/api/lib/flows/flow-types";
 import { LIMITS } from "@/api/lib/limits";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
-import { buildDesktopEditCheckpointCleanupIntents } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
+import { scheduleDesktopEditCheckpointCleanup } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
 import { enqueueContactSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
 import { lockTaskAssignmentMembers } from "@/api/lib/tasks/assignment-membership";
@@ -1529,20 +1528,10 @@ export const memberEditClosure = ({
       if (status !== "revoked") {
         return;
       }
-      const batch = LIMITS.memberRemovalCleanupBatchSize;
-      for (let start = 0; start < sessions.length; start += batch) {
-        const intents = buildDesktopEditCheckpointCleanupIntents({
-          now: closedAt,
-          sessions: sessions
-            .slice(start, start + batch)
-            .map((edit) => ({ ...edit, organizationId })),
-        });
-        if (intents.length > 0) {
-          // db-await-in-loop: one bounded insert per page, including matter removals.
-          // audit: skip; the audited removal owns this delayed exact-key cleanup.
-          await tx.insert(bufferObjectCleanupIntents).values(intents);
-        }
-      }
+      await scheduleDesktopEditCheckpointCleanup(tx, {
+        now: closedAt,
+        sessions: sessions.map((edit) => ({ ...edit, organizationId })),
+      });
     },
   } as const;
 };

@@ -3,10 +3,9 @@ import { expect, test } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
-import { dbClock } from "@stll/test-kit/db";
 import { DAY_IN_MS } from "@stll/time";
 
-import { member, organization, user } from "@/api/db/auth-schema";
+import { member, user } from "@/api/db/auth-schema";
 import {
   auditLogs,
   desktopEditSessions,
@@ -36,7 +35,10 @@ import {
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
-import { seedMemberRemovalMatter } from "@/api/tests/helpers/member-removal-matter";
+import {
+  seedMemberRemovalMatter,
+  seedMemberRemovalOrganization,
+} from "@/api/tests/helpers/member-removal-matter";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 
@@ -53,7 +55,6 @@ test.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         admin: mintAuthProviderId<"user">(),
         member: mintAuthProviderId<"user">(),
       };
-      const now = dbClock.now();
       try {
         await db.insert(user).values(
           Object.values(actors).map((id) => ({
@@ -62,12 +63,7 @@ test.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             email: `${id}@recovery.test`,
           })),
         );
-        await db.insert(organization).values({
-          id: organizationId,
-          createdAt: now,
-          name: "Review",
-          slug: organizationId,
-        });
+        const now = await seedMemberRemovalOrganization(db, organizationId);
         await recordNewOrganizationAccessState(db, { organizationId, now });
         await db.insert(member).values(
           Object.entries(actors).map(([role, userId]) => ({
@@ -283,7 +279,7 @@ test.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         expect(response.headers.get("content-type")).toBe(DOCX_MIME_TYPE);
         expect(response.headers.get("cache-control")).toContain("no-store");
         expect(new Uint8Array(await response.arrayBuffer())).toEqual(
-          checkpoint,
+          new Uint8Array(checkpoint),
         );
         const receipt = [{ actor: actors.admin, document: entityId }];
         expect(await downloads()).toEqual(receipt);

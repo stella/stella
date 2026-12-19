@@ -121,7 +121,7 @@ export const offerDownload = async (
   };
   if (!isDocxFile({ name: fileName, type: blob.type })) {
     save();
-    return;
+    return null;
   }
   const inspection = await Result.tryPromise(async () => {
     if (blob.size > DOCUMENT_PROPERTIES_MAX_BYTES) {
@@ -137,11 +137,11 @@ export const offerDownload = async (
     const { hidden, comments, metadata } = report.counts;
     if (hidden + comments + metadata === 0) {
       save();
-      return;
+      return null;
     }
   }
   if (isCurrent?.() === false) {
-    return;
+    return null;
   }
   return stellaToast.warning(stripDirectionalControls(fileName), {
     description:
