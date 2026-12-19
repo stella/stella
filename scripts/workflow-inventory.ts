@@ -93,7 +93,7 @@ const inventory = (details: boolean) => {
     panic("Missing web route smoke exclusions");
   lines.push(
     "Explicit smoke exclusions",
-    ...[...excluded.matchAll(/^\s*"([^"]+)",/gmu)].map(
+    ...[...excluded.matchAll(/^[ \t]*"([^"]+)",/gmu)].map(
       (match) => `- ${match.at(1) ?? panic("Missing route")}`,
     ),
   );

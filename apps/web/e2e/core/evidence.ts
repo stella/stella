@@ -8,6 +8,8 @@ import type {
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import type { ApiOk } from "../helpers/route-mock";
+
 // Only the product's browser traffic can supply writes. Only direct test
 // reads can supply readback, so a query the UI was already making never counts.
 // Named captures bind the first successful write to its resource across
@@ -102,6 +104,8 @@ export const MOCK_ANNOTATION = "core-mocked-response";
 type EvidenceOwner = {
   annotations: TestInfo["annotations"];
   boundary: number;
+  pending: Promise<void> | undefined;
+  sessions: Map<string, { workspaceId: string; entityId: string }>;
   targets: Map<string, string>;
   chatTurns: Map<string, Set<string>>;
 };
@@ -128,11 +132,19 @@ const withinReadBoundary = async <T>(
   const boundary = owner?.boundary;
   const value = await send();
   if (owner && current === owner) {
+    const completedAt = owner.boundary;
+    const pending = owner.pending;
+    if (pending) {
+      await pending;
+      if (pending === owner.pending) {
+        owner.pending = undefined;
+      }
+    }
     const kind = classify(value, owner);
     if (kind !== undefined) {
       owner.annotations.push({
         type:
-          owner.boundary === boundary
+          completedAt === boundary
             ? EVIDENCE_ANNOTATION
             : OVERLAPPING_READ_ANNOTATION,
         description: kind,
@@ -142,13 +154,44 @@ const withinReadBoundary = async <T>(
   return value;
 };
 
-const record = (kind: WorkflowEvidence) => {
-  current?.annotations.push({ type: EVIDENCE_ANNOTATION, description: kind });
+const record = (owner: EvidenceOwner, kind: WorkflowEvidence) => {
+  owner.annotations.push({ type: EVIDENCE_ANNOTATION, description: kind });
 };
+
+// Response headers establish event order, even when a later body arrives
+// first. Project the identifier immediately and apply it in that order.
+const inOrder = (owner: EvidenceOwner, apply: () => void) => {
+  if (owner.pending) {
+    owner.pending = owner.pending.then(apply);
+  } else {
+    apply();
+  }
+};
+
+const withIdentity = (
+  owner: EvidenceOwner,
+  identity: Promise<string | undefined>,
+  bind: (id: string) => void,
+) => {
+  owner.pending = Promise.all([owner.pending, identity]).then(([, id]) => {
+    if (id) {
+      bind(id);
+    }
+    return undefined;
+  });
+};
+
+const storedTasks = v.object({
+  nextCursor: v.null(),
+  items: v.strictTuple([v.object({ id: v.string() })]),
+});
 
 const classifyRead = (
   method: "GET" | "POST",
-  response: Pick<APIResponse, "url" | "ok">,
+  {
+    response,
+    value,
+  }: { response: Pick<APIResponse, "url" | "ok">; value: unknown },
   owner: EvidenceOwner,
 ) => {
   if (!response.ok()) {
@@ -181,6 +224,15 @@ const classifyRead = (
   for (const [kind, pattern] of reads) {
     const match = pattern.exec(`${method} ${path}`);
     if (match && matchesTarget(owner, match.groups)) {
+      if (kind === "tasks" || kind === "list-items") {
+        const page = v.safeParse(storedTasks, value);
+        if (
+          !page.success ||
+          page.output.items[0].id !== owner.targets.get("taskId")
+        ) {
+          return undefined;
+        }
+      }
       if (kind === "tasks") {
         // A filtered agenda can hide a duplicate task. Require the whole
         // matter, including completed tasks and other assignees.
@@ -217,8 +269,8 @@ export const observeRead = async <T>(
   send: () => Promise<{ response: Pick<APIResponse, "ok" | "url">; value: T }>,
 ) =>
   (
-    await withinReadBoundary(send, ({ response }, owner) =>
-      classifyRead(method, response, owner),
+    await withinReadBoundary(send, (result, owner) =>
+      classifyRead(method, result, owner),
     )
   ).value;
 
@@ -259,12 +311,13 @@ export const observeFulfillment = (request: RequestIdentity | undefined) => {
 
 // These routes name only the matter in the URL. Project just identifiers,
 // so no task text or filenames are retained by the observer.
+const entityTarget = v.object({ entityId: v.pipe(v.string(), v.nonEmpty()) });
 const bodyTargets = {
   "create-task": v.object({
     listId: v.optional(v.pipe(v.string(), v.nonEmpty())),
   }),
   "update-task": v.object({ taskId: v.pipe(v.string(), v.nonEmpty()) }),
-  "rename-file": v.object({ entityId: v.pipe(v.string(), v.nonEmpty()) }),
+  "rename-file": entityTarget,
 } as const;
 
 type BrowserWrite = RequestIdentity & Partial<Pick<Request, "postDataJSON">>;
@@ -299,9 +352,9 @@ const observeSend = (owner: EvidenceOwner, request: BrowserWrite) => {
   owner.chatTurns.set(threadId, turns);
   const [first, second] = owner.chatTurns.keys();
   if (threadId === first) {
-    record("send");
+    inOrder(owner, () => record(owner, "send"));
   } else if (threadId === second) {
-    record("send-second-thread");
+    inOrder(owner, () => record(owner, "send-second-thread"));
   }
 };
 
@@ -334,32 +387,117 @@ const writeTarget = (
   return fields;
 };
 
-const observeBrowserResponse = (response: {
-  ok: () => boolean;
+type BrowserResponse = Pick<Response, "ok" | "serverAddr"> & {
   request: () => BrowserWrite;
-}) => {
-  if (!current || !response.ok()) {
+  json?: () => Promise<unknown>;
+};
+
+const identityKeys = {
+  open: "sessionId",
+  "create-list": "id",
+  "create-task": "entityId",
+} as const satisfies {
+  open: keyof ApiOk<
+    "v1/entities/:workspaceId/desktop-edit-sessions/open",
+    "post"
+  >;
+  "create-list": keyof ApiOk<"v1/lists/:workspaceId", "put">;
+  "create-task": keyof ApiOk<"v1/tasks/:workspaceId", "put">;
+};
+
+const responseIdentity = async (response: BrowserResponse, key: string) => {
+  const decoded = await Result.tryPromise(async () => await response.json?.());
+  if (Result.isError(decoded)) {
+    return undefined;
+  }
+  const parsed = v.safeParse(
+    v.object({ [key]: v.pipe(v.string(), v.nonEmpty()) }),
+    decoded.value,
+  );
+  return parsed.success ? parsed.output[key] : undefined;
+};
+
+const bindWrite = (
+  owner: EvidenceOwner,
+  kind: BrowserWriteKind,
+  target: Record<string, string>,
+) => {
+  const needsSession = kind === "checkpoint" || kind === "finalize";
+  const sessionId = target["sessionId"];
+  const edited = sessionId ? owner.sessions.get(sessionId) : undefined;
+  if (needsSession && !edited) {
+    return;
+  }
+  const fields = edited ? { ...target, ...edited } : target;
+  if (
+    kind === "create-task" &&
+    owner.targets.has("listId") &&
+    !target["listId"]
+  ) {
+    return;
+  }
+  if (matchesTarget(owner, fields)) {
+    for (const [name, id] of Object.entries(fields)) {
+      owner.targets.set(name, id);
+    }
+    record(owner, kind);
+  }
+};
+
+const observeBrowserResponse = (
+  owner: EvidenceOwner,
+  response: BrowserResponse,
+) => {
+  if (!response.ok()) {
     return undefined;
   }
   const request = response.request();
   const key = signature(request);
+  const workspaceId =
+    /^POST \/v1\/entities\/([^/]+)\/desktop-edit-sessions\/open$/u
+      .exec(key)
+      ?.at(1);
+  if (workspaceId) {
+    owner.boundary += 1;
+    const body = Result.try((): unknown => request.postDataJSON?.());
+    if (Result.isOk(body)) {
+      const parsed = v.safeParse(entityTarget, body.value);
+      if (parsed.success) {
+        const { entityId } = parsed.output;
+        withIdentity(
+          owner,
+          responseIdentity(response, identityKeys.open),
+          (sessionId) => {
+            owner.sessions.set(sessionId, { workspaceId, entityId });
+          },
+        );
+      }
+    }
+    return "open";
+  }
   for (const [kind, pattern] of writes) {
     const match = pattern.exec(key);
     if (!match) {
       continue;
     }
     // Even an unrelated write invalidates in-flight reads and needs a peer.
-    current.boundary += 1;
+    owner.boundary += 1;
     if (kind === "send") {
-      observeSend(current, request);
+      observeSend(owner, request);
       return kind;
     }
     const target = writeTarget(kind, request, match);
-    if (target && matchesTarget(current, target)) {
-      for (const [name, id] of Object.entries(target)) {
-        current.targets.set(name, id);
-      }
-      record(kind);
+    if (target && (kind === "create-task" || kind === "create-list")) {
+      withIdentity(
+        owner,
+        responseIdentity(response, identityKeys[kind]),
+        (id) => {
+          const field = kind === "create-task" ? "taskId" : "listId";
+          bindWrite(owner, kind, { ...target, [field]: id });
+        },
+      );
+    } else if (target) {
+      inOrder(owner, () => bindWrite(owner, kind, target));
     }
     return kind;
   }
@@ -380,7 +518,9 @@ export const startWorkflow = (info: Pick<TestInfo, "tags" | "annotations">) => {
   if (current) {
     return panic("Overlapping core workflow observers");
   }
-  const owner = {
+  const owner: EvidenceOwner = {
+    pending: undefined,
+    sessions: new Map(),
     annotations: info.annotations,
     boundary: 0,
     targets: new Map<string, string>(),
@@ -389,12 +529,8 @@ export const startWorkflow = (info: Pick<TestInfo, "tags" | "annotations">) => {
   current = owner;
   const checks: Promise<boolean>[] = [];
   return {
-    response: (
-      response: Pick<Response, "ok" | "serverAddr"> & {
-        request: () => BrowserWrite;
-      },
-    ) => {
-      if (current === owner && observeBrowserResponse(response)) {
+    response: (response: BrowserResponse) => {
+      if (current === owner && observeBrowserResponse(owner, response)) {
         // Chromium has no network peer for a synthetic response (including
         // HAR replay). Check asynchronously without reordering evidence.
         checks.push(hasNetworkPeer(response));
@@ -411,13 +547,16 @@ export const startWorkflow = (info: Pick<TestInfo, "tags" | "annotations">) => {
           new URL(response.url()).pathname,
         );
         owner.boundary += 1;
-        record(list ? "matter-list" : "navigation");
+        inOrder(owner, () =>
+          record(owner, list ? "matter-list" : "navigation"),
+        );
       }
     },
     stop: async () => {
       if (current === owner) {
         current = undefined;
       }
+      await owner.pending;
       if ((await Promise.all(checks)).includes(false)) {
         info.annotations.push({ type: MOCK_ANNOTATION });
       }

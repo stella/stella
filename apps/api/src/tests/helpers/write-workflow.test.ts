@@ -3,11 +3,11 @@ import { rejects } from "node:assert";
 
 import { status } from "@/api/http/status";
 
-import { verifyWrite } from "./write-workflow";
+import { testWriteWorkflow, verifyWrite } from "./write-workflow";
 
 const refusal = { code: 409, response: "conflict" };
 const success = { id: 7 };
-const exercise = async (
+const scenario = (
   behavior:
     | "persist"
     | "drop"
@@ -51,20 +51,31 @@ const exercise = async (
       return retryResult;
     },
   };
-  await verifyWrite(subject, async (verify) => {
-    await verify({
+  return {
+    subject,
+    input: {
       refused: "refuse",
       refusal,
       retry: "after",
       success: behavior === "nested-error" ? nested : retryResult,
       read: async () => saved,
       after,
-    });
-  });
+    },
+  };
 };
 
-test("a refusal preserves the original and a successful retry changes the intended record", async () => {
-  await exercise("persist");
+const successful = scenario("persist");
+testWriteWorkflow(
+  successful.subject,
+  "a refusal preserves the original and a successful retry changes the intended record",
+  async (verify) => await verify(successful.input),
+);
+
+test("the workflow verifier rejects partial, misplaced or missing writes and wrong responses", async () => {
+  const exercise = async (behavior: Parameters<typeof scenario>[0]) => {
+    const { subject, input } = scenario(behavior);
+    await verifyWrite(subject, async (verify) => await verify(input));
+  };
   await rejects(exercise("partial"), /refusal changed/u);
   await rejects(exercise("drop"), /retry did not persist/u);
   await rejects(exercise("wrong-target"), /retry did not persist/u);

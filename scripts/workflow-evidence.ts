@@ -340,20 +340,25 @@ if (import.meta.main) {
     base,
     "--",
     "apps/api/src/handlers",
+    folder,
   ]);
   if (diff.type === "failed") {
     panic(diff.detail);
   }
+  const paths = new TextDecoder()
+    .decode(diff.output)
+    .split("\0")
+    .filter(Boolean);
+  // File-level enforcement includes deletion-only changes. Use the same
+  // revision for registrations, handler classification and rollout scope.
+  const changedLines = new Map(paths.map((file) => [file, new Set<number>()]));
   const failures = missingEvidence({
-    ...workflowScope(
-      readBase(catalog),
-      readFileSync(catalog, "utf-8"),
-      new TextDecoder().decode(diff.output).split("\0"),
-    ),
+    ...workflowScope(readBase(catalog), readFileSync(catalog, "utf-8"), paths),
     previousFiles: new Set(registrations.blobs.map(({ file }) => file)),
     source: (file) =>
       existsSync(file) ? readFileSync(file, "utf-8") : undefined,
-    enforce: (file) => guardEnforcesFile({ guard: "workflow-evidence", file }),
+    enforce: (file) =>
+      guardEnforcesFile({ guard: "workflow-evidence", file, changedLines }),
   });
   failures.push(
     ...missingBrowserOutcomes(readBase(browser), Object.values(CORE_WORKFLOW)),

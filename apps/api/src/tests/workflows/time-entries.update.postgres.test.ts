@@ -26,11 +26,10 @@ testPostgresWriteWorkflow(
           });
         await verify({
           read,
+          // Direct entity references pass the visibility gate before the
+          // handler can check whether a visible work item belongs to this matter.
           refused: input(createSafeId<"entity">()),
-          refusal: {
-            code: 400,
-            response: { message: "Work item not found in this matter" },
-          },
+          refusal: { code: 404, response: { message: "Not found" } },
           retry: input(null),
           success: { id: entryId },
           after: {

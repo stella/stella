@@ -282,6 +282,24 @@ test("a replayed send or another thread cannot complete a stopped conversation",
   expect(failures()).toEqual([]);
 });
 
+type Observer = NonNullable<ReturnType<typeof startWorkflow>>;
+
+const openDocument = (
+  workflow: Observer,
+  sessionId: string | Promise<string>,
+  entityId: string,
+) =>
+  workflow.response({
+    ok: () => true,
+    request: () => ({
+      method: () => "POST",
+      url: () => "http://localhost/v1/entities/m/desktop-edit-sessions/open",
+      postDataJSON: () => ({ entityId }),
+    }),
+    json: async () => ({ sessionId: await sessionId }),
+    serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+  });
+
 test("checkpoint and finish evidence must belong to one editing session", async () => {
   const annotations: TestInfo["annotations"] = [];
   const workflow =
@@ -297,14 +315,33 @@ test("checkpoint and finish evidence must belong to one editing session", async 
       serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
     });
   try {
+    post("unopened/checkpoint");
+    const original = Promise.withResolvers<string>();
+    openDocument(workflow, original.promise, "a");
+    openDocument(workflow, "other", "b");
     post("original/checkpoint");
     post("other/checkpoint");
     post("other/finalize");
+    original.resolve("original");
+    const versions = async (target: string) =>
+      await observeRead("GET", async () => ({
+        response: {
+          ok: () => true,
+          url: () => `http://localhost/v1/entities/${target}/versions`,
+        },
+        value: undefined,
+      }));
+    await versions("m/entity/b");
+    await versions("other/entity/a");
     expect(annotations.map(({ description }) => description)).toEqual([
       "checkpoint",
     ]);
     post("original/checkpoint");
     post("original/finalize");
+    await versions("m/entity/b");
+    workflow.navigation({ ok: () => true, url: () => "http://localhost/app" });
+    openDocument(workflow, "original", "a");
+    await versions("m/entity/a");
   } finally {
     await workflow.stop();
   }
@@ -312,6 +349,8 @@ test("checkpoint and finish evidence must belong to one editing session", async 
     "checkpoint",
     "checkpoint",
     "finalize",
+    "navigation",
+    "versions",
   ]);
 });
 
@@ -357,6 +396,7 @@ test("only real post-write reads and completed downloads count", async () => {
     });
     expect(annotations).toEqual([]);
 
+    openDocument(workflow, "s", "e");
     workflow.response({ request, serverAddr, ok });
     await read("GET", { url, ok });
     await readDownload(async () => ({
@@ -424,6 +464,8 @@ test.each([
     const write = (method: string, path: string, body: unknown) =>
       workflow.response({
         ok,
+        json: async () =>
+          path === "/lists/m" ? { id: "a" } : { entityId: "one" },
         request: () => ({
           method: () => method,
           url: () => `http://localhost/v1${path}`,
@@ -431,10 +473,10 @@ test.each([
         }),
         serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
       });
-    const read = async (path: string) =>
+    const read = async (path: string, id = "one") =>
       await observeRead("GET", async () => ({
         response: { ok, url: () => `http://localhost/v1${path}` },
-        value: undefined,
+        value: { items: [{ id }], nextCursor: null },
       }));
     const failures = () =>
       workflowFailures(
@@ -448,9 +490,19 @@ test.each([
       const list = tag === CORE_WORKFLOW.listItem;
       if (list) {
         write("PUT", "/lists/m", { name: "Checklist" });
+        write("PUT", "/tasks/m", { listId: "b" });
+        workflow.navigation({ ok, url: () => "http://localhost/workspaces/m" });
+        await read("/lists/m");
+        await read("/lists/m/b/items");
+        expect(failures()).toHaveLength(1);
       }
       write("PUT", "/tasks/m", list ? { listId: "a" } : { name: "" });
       if (tag === CORE_WORKFLOW.searchTask) {
+        write("PATCH", "/tasks/m", { taskId: "two" });
+        await read("/tasks/m/two");
+        workflow.navigation({ ok, url: () => "http://localhost/workspaces/m" });
+        await read("/tasks?assignee=any&openOnly=false&matterId=m", "two");
+        expect(failures()).toHaveLength(1);
         write("PATCH", "/tasks/m", { taskId: "one" });
         await read("/tasks/m/one");
       }
@@ -458,6 +510,8 @@ test.each([
       if (list) {
         await read("/lists/m");
         await read("/lists/m/b/items");
+        expect(failures()).toHaveLength(1);
+        await read("/lists/m/a/items", "two");
         expect(failures()).toHaveLength(1);
         await read("/lists/m/a/items");
       } else {
@@ -471,6 +525,8 @@ test.each([
           await read(`/tasks?${query}`);
           expect(failures()).toHaveLength(1);
         }
+        await read("/tasks?assignee=any&openOnly=false&matterId=m", "two");
+        expect(failures()).toHaveLength(1);
         await read("/tasks?assignee=any&openOnly=false&matterId=m");
       }
     } finally {
