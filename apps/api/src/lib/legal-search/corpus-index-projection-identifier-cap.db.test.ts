@@ -17,6 +17,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import type { Transaction } from "@/api/db/root";
 import {
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawDecisionAliases,
   caseLawDecisionIdentifiers,
   caseLawDecisions,
@@ -471,9 +472,11 @@ test("a decision past the cap that owes an erasure is erased on every path, quar
   await quarantinedThenEmptied();
   await setContentHash("a".repeat(64));
   await runInTransaction(async (tx) => {
-    await tx
-      .insert(caseLawDecisionAliases)
-      .values({ canonicalDecisionId: MATE_ID, retiredDecisionId: DECISION_ID });
+    await tx.insert(caseLawDecisionAliases).values({
+      canonicalDecisionId: MATE_ID,
+      retiredDecisionId: DECISION_ID,
+      pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+    });
     const lock =
       (await lockActiveCorpusProjectionSourceTx(tx, subject)) ??
       panic("No active case-law projection");

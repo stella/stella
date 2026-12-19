@@ -19,6 +19,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
 import {
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawDecisionAliases,
   caseLawDecisions,
   caseLawSources,
@@ -286,9 +287,11 @@ test("approved retired aliases collapse before the bounded candidate cap", async
   const hostId = await f.host();
   for (let n = 0; n < 12; n += 1) {
     const retiredId = await f.host();
-    await db
-      .insert(caseLawDecisionAliases)
-      .values({ retiredDecisionId: retiredId, canonicalDecisionId: hostId });
+    await db.insert(caseLawDecisionAliases).values({
+      retiredDecisionId: retiredId,
+      canonicalDecisionId: hostId,
+      pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+    });
   }
   expect(await f.match()).toMatchObject({ type: "one", host: { id: hostId } });
 });
