@@ -69,10 +69,15 @@ export const fetchMissingObjects = (
   objects: readonly string[],
   runGit: RunGit,
 ): GitResult => {
-  const check = runGit(
-    ["--no-lazy-fetch", "cat-file", "--batch-check=%(objectname)"],
-    `${objects.join("\n")}\n`,
-  );
+  const input = `${objects.join("\n")}\n`;
+  const batchCheckArgs = ["cat-file", "--batch-check=%(objectname)"];
+  const noLazyCheck = runGit(["--no-lazy-fetch", ...batchCheckArgs], input);
+  // Git < 2.45 (for example Ubuntu 24.04's Git 2.43) rejects --no-lazy-fetch.
+  const check =
+    noLazyCheck.type === "failed" &&
+    noLazyCheck.detail.includes("--no-lazy-fetch")
+      ? runGit(batchCheckArgs, input)
+      : noLazyCheck;
   if (check.type === "failed") {
     return check;
   }

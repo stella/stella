@@ -96,3 +96,27 @@ test("an object the repository lacks fails the whole read", () => {
       "1 source objects are missing and no promisor remote can supply them",
   });
 });
+
+test("older Git without --no-lazy-fetch still reads present blobs and reports missing ones", () => {
+  const olderRunGit: typeof runGit = (args, input) =>
+    args.includes("--no-lazy-fetch")
+      ? { type: "failed", detail: "unknown option: --no-lazy-fetch" }
+      : runGit(args, input);
+  const blobs = listed().filter(({ kind }) => kind === "file");
+
+  const read = readBlobs(blobs, olderRunGit);
+  expect(read.type).toBe("ok");
+  expect(read.type === "ok" ? read.contents.size : 0).toBe(
+    Object.keys(FILES).length,
+  );
+
+  const missing = readBlobs(
+    [{ file: "absent.txt", object: "1".repeat(40) }],
+    olderRunGit,
+  );
+  expect(missing).toEqual({
+    type: "failed",
+    detail:
+      "1 source objects are missing and no promisor remote can supply them",
+  });
+});
