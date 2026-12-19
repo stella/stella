@@ -224,11 +224,6 @@ const workBySubject = new WeakMap<
 export const decisionWorkOf = async (
   subject: RedistributableDecisionSubject,
 ): Promise<DecisionWork> => {
-  // The gate read the resolved row in this snapshot. SQL equality cannot
-  // match another row when the subject has no language group.
-  if (subject.languageGroupKey === null) {
-    return ownTextScope(subject.id);
-  }
   const cached = workBySubject.get(subject);
   if (cached !== undefined) {
     return await cached;

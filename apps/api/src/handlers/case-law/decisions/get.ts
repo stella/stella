@@ -84,7 +84,7 @@ import {
 } from "@/api/lib/case-law/decision-text-availability";
 import type { DecisionTextAvailabilityColumns } from "@/api/lib/case-law/decision-text-availability";
 import { decisionPayloadKey } from "@/api/lib/case-law/decision-versioned-payload";
-import { decisionWorkOf } from "@/api/lib/case-law/decision-work";
+import { decisionWorkOf, ownTextScope } from "@/api/lib/case-law/decision-work";
 import { listPublicDecisionLanguageAlternates } from "@/api/lib/case-law/language-alternates";
 import {
   caseLawPayloadOwnerFromRow,
@@ -1048,8 +1048,12 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       publisherMetadataConflictsSchema,
       storedConflicts,
     );
-    // Both citation streams list the citations of every language version.
-    const work = await decisionWorkOf(subject);
+    // The resolved row and work membership share the gated snapshot. SQL
+    // equality cannot match another version when the group key is null.
+    const work =
+      decision.languageGroupKey === null
+        ? ownTextScope(subject.id)
+        : await decisionWorkOf(subject);
 
     const [
       courtWeights,
