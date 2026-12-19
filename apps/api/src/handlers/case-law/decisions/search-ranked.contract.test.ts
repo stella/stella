@@ -1,6 +1,6 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { drizzle } from "drizzle-orm/pglite";
 
 import {
@@ -8,6 +8,7 @@ import {
   SEARCH_TOTAL_NOT_COUNTED,
   searchPageEnd,
 } from "@stll/api-contract/search";
+import { chunk } from "@stll/concurrency/chunk";
 
 import {
   caseLawDecisions,
@@ -34,7 +35,10 @@ import {
   provisionKey,
 } from "@/api/lib/case-law/provision-keys";
 import { resetPublicCaseLawConfigForTesting } from "@/api/lib/case-law/public-case-law-config";
-import { getCorpusIndexClient } from "@/api/lib/legal-search/corpus-index-client";
+import {
+  CORPUS_INDEX_ENGINE_INGEST_MAX_BYTES,
+  getCorpusIndexClient,
+} from "@/api/lib/legal-search/corpus-index-client";
 import { PROVISION_KEYS_FIELD } from "@/api/lib/legal-search/corpus-index-config";
 import {
   corpusIndexGroupConfig,
@@ -48,6 +52,7 @@ import {
   corpusIndexDecisionTerms,
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
+import { CORPUS_INDEX_PAGE_WINDOW_CAP } from "@/api/lib/legal-search/corpus-index-pagination";
 import { buildCaseLawProjectionDocuments } from "@/api/lib/legal-search/corpus-index-projection-builder";
 import { readCaseLawProvisionKeys } from "@/api/lib/legal-search/corpus-index-projection-provision-keys";
 import { readCaseLawRankingSignals } from "@/api/lib/legal-search/corpus-index-projection-ranking-signals";
@@ -557,9 +562,17 @@ describe.skipIf(!runEngineTests)(
   },
 );
 
-/** The most candidates a scan checks against a provision's links. */
+/** The most candidates one scan window checks against a provision's links. */
 const PROVISION_CANDIDATE_WINDOW =
   LIMITS.corpusIndexSearchCandidateLimit * LIMITS.corpusIndexSearchMaxRounds;
+/**
+ * The most candidates one page checks: a window whose every candidate the
+ * links refuse reads on into the next one, up to the page's window cap.
+ */
+const PROVISION_PAGE_REACH =
+  CORPUS_INDEX_PAGE_WINDOW_CAP * PROVISION_CANDIDATE_WINDOW;
+/** Rows per fixture insert: a few dozen binds each, well within the limit. */
+const FIXTURE_INSERT_ROWS = 500;
 const PROVISION_INDEX_ID = `case_law_v11_provision_${createSafeId<"corpusIndexProjectionIntent">().replaceAll("-", "")}`;
 const PROVISION_TOPIC = "odpovědnost lékaře újma zdraví";
 const CITED_WORK = "89/2012 Sb.";
@@ -652,14 +665,14 @@ const provisionFixture = (
 });
 
 /**
- * More decisions than one scan checks that hold every topic word, densely,
+ * More decisions than one page checks that hold every topic word, densely,
  * and cite nothing; one that holds each word once in a long decision and
  * cites § 2910, so it ranks past all of them; one whose key set was capped,
  * citing § 2910 odst. 1, ranked as low; two ranked as low whose bounds cut
  * § 2910 whole; one that cites § 2910 and holds no topic word.
  */
 const PROVISION_FIXTURES = {
-  outranking: Array.from({ length: PROVISION_CANDIDATE_WINDOW + 20 }, (_, n) =>
+  outranking: Array.from({ length: PROVISION_PAGE_REACH + 20 }, (_, n) =>
     provisionFixture(
       `25 Cdo ${String(n + 1)}/2026`,
       "Odpovědnost lékaře, újma, zdraví. Odpovědnost lékaře za újma zdraví.",
@@ -797,6 +810,39 @@ describe.skipIf(!runEngineTests)(
       return result;
     };
 
+    /**
+     * Where each decision first appears in the engine's order for a query a
+     * scan sent, read in the scan's own rounds down to `depth`.
+     */
+    const engineRanksOf = async (
+      scanInput: Parameters<typeof engine.scoredSearch>[0],
+      depth: number,
+    ): Promise<ReadonlyMap<string, number>> => {
+      const ranks = new Map<string, number>();
+      const size = LIMITS.corpusIndexSearchCandidateLimit;
+      for (let from = 0; from < depth; from += size) {
+        const round = await engine.scoredSearch({
+          ...scanInput,
+          signal: undefined,
+          from,
+          size,
+        });
+        if (round.isErr()) {
+          throw round.error;
+        }
+        for (const [index, { fields }] of round.value.hits.entries()) {
+          const id = fields["document_id"];
+          if (typeof id === "string" && !ranks.has(id)) {
+            ranks.set(id, from + index);
+          }
+        }
+        if (round.value.hits.length < size) {
+          break;
+        }
+      }
+      return ranks;
+    };
+
     // timeout: builds the PGlite schema, then creates and fills the index.
     beforeAll(async () => {
       provisionClient = await createTestPglite();
@@ -833,17 +879,21 @@ describe.skipIf(!runEngineTests)(
         .values([
           caseLawSourceRow({ adapterKey: "open", id: sourceId, name: "open" }),
         ]);
-      await db.insert(caseLawDecisions).values(
-        fixtures.map((entry) => ({
-          id: entry.id,
-          sourceId,
-          caseNumber: entry.caseNumber,
-          court: entry.court,
-          country: entry.jurisdiction,
-          language: entry.language,
-          contentHash: "provision",
-        })),
-      );
+      // Statements of a bounded number of rows keep each within the bind limit.
+      const fixtureChunks = chunk(fixtures, FIXTURE_INSERT_ROWS);
+      for (const entries of fixtureChunks) {
+        await db.insert(caseLawDecisions).values(
+          entries.map((entry) => ({
+            id: entry.id,
+            sourceId,
+            caseNumber: entry.caseNumber,
+            court: entry.court,
+            country: entry.jurisdiction,
+            language: entry.language,
+            contentHash: "provision",
+          })),
+        );
+      }
       // One statement per fixture keeps each insert within the bind limit.
       for (const entry of fixtures) {
         const rows = provisionLinkRows(entry);
@@ -908,41 +958,45 @@ describe.skipIf(!runEngineTests)(
         }),
       );
       const appliedAt = new Date("2026-11-01T00:00:00.000Z");
-      await db.insert(corpusIndexProjectionIntents).values(
-        fixtures.map((entry) => ({
-          id: entry.revision,
-          family: "case_law" as const,
-          generation: GENERATION,
-          entityId: entry.id,
-          epoch: 1n,
-          fingerprint: FINGERPRINT,
-          indexId: corpusIndexId(GENERATION, entry.jurisdiction),
-          appendStartedAt: appliedAt,
-          appendCommittedAt: appliedAt,
-          expectedDocumentCount: documents.filter(
-            ({ document_id }) => document_id === entry.id,
-          ).length,
-          appliedAt,
-          status: "applied" as const,
-        })),
+      const documentCounts = Map.groupBy(
+        documents,
+        ({ document_id }) => document_id,
       );
-      await db.insert(corpusIndexProjectionStates).values(
-        fixtures.map((entry) => ({
-          family: "case_law" as const,
-          generation: GENERATION,
-          entityId: entry.id,
-          desiredAction: "upsert" as const,
-          desiredEpoch: 1n,
-          desiredFingerprint: FINGERPRINT,
-          desiredIndexId: corpusIndexId(GENERATION, entry.jurisdiction),
-          appliedAction: "upsert" as const,
-          appliedEpoch: 1n,
-          appliedRevision: entry.revision,
-          appliedFingerprint: FINGERPRINT,
-          appliedIndexId: corpusIndexId(GENERATION, entry.jurisdiction),
-          appliedAt,
-        })),
-      );
+      for (const entries of fixtureChunks) {
+        await db.insert(corpusIndexProjectionIntents).values(
+          entries.map((entry) => ({
+            id: entry.revision,
+            family: "case_law" as const,
+            generation: GENERATION,
+            entityId: entry.id,
+            epoch: 1n,
+            fingerprint: FINGERPRINT,
+            indexId: corpusIndexId(GENERATION, entry.jurisdiction),
+            appendStartedAt: appliedAt,
+            appendCommittedAt: appliedAt,
+            expectedDocumentCount: documentCounts.get(entry.id)?.length ?? 0,
+            appliedAt,
+            status: "applied" as const,
+          })),
+        );
+        await db.insert(corpusIndexProjectionStates).values(
+          entries.map((entry) => ({
+            family: "case_law" as const,
+            generation: GENERATION,
+            entityId: entry.id,
+            desiredAction: "upsert" as const,
+            desiredEpoch: 1n,
+            desiredFingerprint: FINGERPRINT,
+            desiredIndexId: corpusIndexId(GENERATION, entry.jurisdiction),
+            appliedAction: "upsert" as const,
+            appliedEpoch: 1n,
+            appliedRevision: entry.revision,
+            appliedFingerprint: FINGERPRINT,
+            appliedIndexId: corpusIndexId(GENERATION, entry.jurisdiction),
+            appliedAt,
+          })),
+        );
+      }
       resetPublicCaseLawConfigForTesting(provisionDb);
 
       const created = await engine.createIndex(
@@ -955,12 +1009,17 @@ describe.skipIf(!runEngineTests)(
       const mutationBase =
         envBase.CORPUS_INDEX_Q09_ENDPOINT ??
         envBase.CORPUS_INDEX_Q09_SEARCH_ENDPOINT;
+      // One request, so one split: every identical passage scores alike.
+      const ndjson = `${documents.map((document) => JSON.stringify(document)).join("\n")}\n`;
+      expect(Buffer.byteLength(ndjson, "utf-8")).toBeLessThanOrEqual(
+        CORPUS_INDEX_ENGINE_INGEST_MAX_BYTES,
+      );
       const response = await fetch(
         `${String(mutationBase)}/api/v1/${PROVISION_INDEX_ID}/ingest?commit=force`,
         {
           method: "POST",
           headers: { "content-type": "application/x-ndjson" },
-          body: `${documents.map((document) => JSON.stringify(document)).join("\n")}\n`,
+          body: ndjson,
           signal: AbortSignal.timeout(ENGINE_TIMEOUT_MS),
         },
       );
@@ -1005,10 +1064,48 @@ describe.skipIf(!runEngineTests)(
     test(
       "a citing decision holding every word but ranked past the scan's window is found, and counted",
       async () => {
-        // The links checked only within the window never reach it.
-        // Every candidate in the window is a non-citer the links reject, and
-        // every citer ranks past it: the page is empty.
-        const windowed = await searchCiting(withoutKeys);
+        // The links checked only within what one page reads never reach it.
+        const scan = spyOn(engine, "scoredSearch");
+        let scanInputs: Parameters<typeof engine.scoredSearch>[0][] = [];
+        let windowed: Awaited<ReturnType<typeof searchCiting>>;
+        try {
+          windowed = await searchCiting(withoutKeys);
+          scanInputs = scan.mock.calls.map(([input]) => input);
+        } finally {
+          scan.mockRestore();
+        }
+        // Precondition, in the order the scan read: the query it sent from
+        // the top, read again past the page's reach, ranks every citer that
+        // holds the words after that reach.
+        const firstRounds = scanInputs.filter(
+          (input) => input.indexId === PROVISION_INDEX_ID && input.from === 0,
+        );
+        expect(
+          new Set(firstRounds.map(({ query }) => JSON.stringify(query))).size,
+        ).toBe(1);
+        const [scanInput] = firstRounds;
+        if (scanInput === undefined) {
+          return panic("The windowed search read no scan round");
+        }
+        const ranks = await engineRanksOf(
+          scanInput,
+          PROVISION_PAGE_REACH + PROVISION_CANDIDATE_WINDOW,
+        );
+        expect(
+          [
+            PROVISION_FIXTURES.citing,
+            PROVISION_FIXTURES.capped,
+            PROVISION_FIXTURES.rowCapped,
+            PROVISION_FIXTURES.sectionCapped,
+          ]
+            .map(({ caseNumber, id }) => ({
+              caseNumber,
+              rank: ranks.get(id) ?? null,
+            }))
+            .filter(({ rank }) => rank === null || rank < PROVISION_PAGE_REACH),
+        ).toEqual([]);
+        // Every candidate the page read is a non-citer the links reject: the
+        // page is empty.
         expect(windowed.hits).toEqual([]);
 
         const filtered = await searchCiting(target);
