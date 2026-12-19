@@ -28,8 +28,6 @@ Project: root
 - @better-auth/oauth-provider 1.7.30 — MIT
 - @better-auth/scim 1.7.30 — MIT
 - @better-auth/sso 1.7.30 — MIT
-- @dnd-kit/core 6.3.1 — MIT
-- @dnd-kit/sortable 10.0.0 — MIT
 - @eloqnt/icu-minify 4.16.1 — MIT
 - @embedpdf/pdfium 2.15.1 — MIT
 - @expo-google-fonts/dm-sans 0.4.2 — MIT AND OFL-1.1
@@ -55,6 +53,7 @@ Project: root
 - @modelcontextprotocol/server 2.5.0 — Apache-2.0
 - @myriaddreamin/typst-ts-web-compiler 0.7.0 — Apache-2.0
 - @neftaly/editcontext-polyfill 0.1.1 — MIT
+- @noble/hashes 2.5.0 — MIT
 - @nodable/entities 3.1.0 — MIT
 - @openrouter/sdk 1.5.201 — Apache-2.0
 - @playwright/test 1.65.2 — Apache-2.0
@@ -67,7 +66,6 @@ Project: root
 - @streamdown/cjk 1.0.6 — Apache-2.0
 - @streamdown/math 1.1.0 — Apache-2.0
 - @stricli/core 1.3.0 — Apache-2.0
-- @t3-oss/env-core 0.13.11 — MIT
 - @tailwindcss/postcss 4.3.5 — MIT
 - @tailwindcss/vite 4.3.5 — MIT
 - @tanstack/ai 1.13.1 — MIT
@@ -125,8 +123,6 @@ Project: root
 - better-result 3.0.1 — MIT
 - bullmq 6.7.13 — MIT
 - cheerio 1.2.0 — MIT
-- class-variance-authority 0.7.1 — Apache-2.0
-- clsx 2.1.1 — MIT
 - cobe 2.2.0 — MIT
 - crossws 0.4.17 — MIT
 - d3-scale 4.0.3 — ISC
@@ -144,11 +140,14 @@ Project: root
 - expo-document-picker 58.0.5 — MIT
 - expo-file-system 58.0.17 — MIT
 - expo-glass-effect 58.0.6 — MIT
+- expo-haptics 58.0.8 — MIT
 - expo-linking 58.0.17 — MIT
 - expo-notifications 58.1.11 — MIT
+- expo-quick-actions 6.0.2 — MIT
 - expo-router 58.0.35 — MIT
 - expo-secure-store 58.0.4 — MIT
 - expo-status-bar 58.0.6 — MIT
+- expo-updates 58.0.23 — MIT
 - expo-web-browser 58.1.0 — MIT
 - expo-widgets 58.0.32 — MIT
 - fast-check 4.11.0 — MIT
@@ -156,8 +155,6 @@ Project: root
 - happy-dom 21.0.4 — MIT
 - hyparquet 1.35.0 — MIT
 - icu-minify 4.16.0 — MIT
-- immer 11.2.14 — MIT
-- input-otp 1.5.0 — MIT
 - ioredis 6.1.1 — MIT
 - isbot 5.2.5 — Unlicense
 - jose 6.3.1 — MIT
@@ -211,15 +208,13 @@ Project: root
 - tailwindcss 4.3.5 — MIT
 - temporal-polyfill 1.0.9 — MIT
 - tldts 7.6.6 — MIT
-- tsrs 7.1.0-rc.3 — Apache-2.0
+- tsrs 7.1.0-rc.4 — Apache-2.0
 - unicode-segmenter 0.17.3 — MIT
 - unified 11.0.5 — MIT
 - uniwind 1.14.1 — MIT
 - uqr 0.1.3 — MIT
-- use-debounce 10.1.1 — MIT
 - use-intl 4.16.2 — MIT
 - utif2 4.1.0 — MIT
-- uuid 14.0.3 — MIT
 - valibot 1.6.0 — MIT
 - vite 8.4.2 — MIT
 - wxt 0.21.5 — MIT
