@@ -18,6 +18,7 @@ export const TITLE_PROJECTION_MANIFESTS = [
 const LANGUAGES = {
   AUT: "de",
   BRA: "pt",
+  ESP: "es",
   COE: "en",
   CZE: "cs",
   EU: "fr",

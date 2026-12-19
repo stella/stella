@@ -40,6 +40,7 @@ import { toPlainText } from "@/api/lib/case-law/plain-text";
 export const COURT_IDENTITY_MODE = {
   AUT: "no_directory_yet",
   BRA: "no_directory_yet",
+  ESP: "no_directory_yet",
   COE: "no_directory_yet",
   CZE: "printed_directory",
   EU: "no_directory_yet",

@@ -274,7 +274,9 @@
       "documentUpdated": "Dokument bol aktualizovaný.",
       "expandProvisions": "Rozbaliť ustanovenia",
       "headMatter": "Informácie o veci",
+      "imagePlaceholder": "[Obrázok]",
       "otherEdition": "Iné vydanie",
+      "searchAdaptation": "Text bol upravený na vyhľadávanie.",
       "sourceAttribution": "Zdroj údajov je voľne dostupný na <link>{source}</link>."
     },
     "research": {

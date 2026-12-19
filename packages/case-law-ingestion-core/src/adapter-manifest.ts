@@ -1,3 +1,5 @@
+// parser-output-unchanged: [case-law-citations] Only the new Spanish source reads the BOE manifest.
+// parser-output-unchanged: Only the new Spanish source reads the BOE manifest.
 // parser-output-unchanged: Each source declares its language identity; parsed output is unchanged.
 // parser-output-unchanged: Source row controls gate when a cycle may run; parsed output is unchanged.
 // parser-output-unchanged: the cz-ns-sbirka adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
@@ -28,6 +30,7 @@ import { DAY_IN_MS } from "@stll/time";
 import {
   CZ_ECLI_COURTS,
   ECHR_ECLI_COURTS,
+  ES_ECLI_COURTS,
   EU_ECLI_COURTS,
   SK_ECLI_COURTS,
 } from "./ecli-court-codes";
@@ -365,6 +368,10 @@ const ADAPTER_JURISDICTIONS = {
     country: "BRA",
     identifierGrammar: DECISION_DOCKET_GRAMMARS.BRA,
   },
+  ESP: {
+    country: "ESP",
+    identifierGrammar: DECISION_DOCKET_GRAMMAR_UNAVAILABLE.ESP,
+  },
   COE: {
     country: "COE",
     identifierGrammar: DECISION_DOCKET_GRAMMAR_UNAVAILABLE.COE,
@@ -631,6 +638,28 @@ export const ADAPTER_MANIFESTS = {
       // lists with no issue date are outside every date filter and are
       // walked separately.
       fromInclusive: "2003-04-11",
+      through: OPEN_RANGE,
+    },
+  },
+  [ADAPTER_KEYS.ES_TC_BOE]: {
+    key: ADAPTER_KEYS.ES_TC_BOE,
+    documentStage: "inline",
+    name: "Tribunal Constitucional (suplemento del BOE)",
+    publisher: "Agencia Estatal Boletín Oficial del Estado",
+    publicHomeUrl: "https://www.boe.es/",
+    ...ADAPTER_JURISDICTIONS.ESP,
+    ecliCourtCodes: ES_ECLI_COURTS,
+    // Corrections have their own publication identity even when citing the original ECLI.
+    statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.SOURCE_DOCUMENT,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
+    placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
+    edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.ON_REQUEST,
+    publisherTotal: NO_PUBLISHER_TOTAL,
+    dateRange: {
+      type: "publication-date",
+      fromInclusive: "1981-01-01",
       through: OPEN_RANGE,
     },
   },
@@ -1370,6 +1399,7 @@ export const SOURCE_APP_READER_TEXT = {
   [ADAPTER_KEYS.PL_COURTS]: APP_READER_TEXT.FULL,
   [ADAPTER_KEYS.PL_SN]: APP_READER_TEXT.FULL,
   [ADAPTER_KEYS.PL_KIO]: APP_READER_TEXT.FULL,
+  [ADAPTER_KEYS.ES_TC_BOE]: APP_READER_TEXT.FULL,
   [ADAPTER_KEYS.PL_TK]: APP_READER_TEXT.FULL,
   [ADAPTER_KEYS.PL_NSA]: APP_READER_TEXT.FULL,
   [ADAPTER_KEYS.PL_NCOURT]: APP_READER_TEXT.FULL,

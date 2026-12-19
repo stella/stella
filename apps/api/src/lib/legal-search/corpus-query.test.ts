@@ -344,6 +344,25 @@ test("a type filter names every stored spelling of its kind, so an abbreviation 
   expect(corpusDecisionTypeClause("jiné")).toBe('document_type:"jiné"');
 });
 
+test("Spanish supplement spellings stay within their jurisdiction", () => {
+  for (const [kind, spelling] of Object.entries({
+    judgment: "sentencia",
+    order: "auto",
+    decision: "declaración",
+  })) {
+    const literal = `document_type:${quoteCorpusValue(spelling)}`;
+    for (const requested of [kind, "other"]) {
+      expect(corpusDecisionTypeClause(requested, "ESP")).toContain(literal);
+      expect(corpusDecisionTypeClause(requested, "COE")).not.toContain(literal);
+      expect(corpusDecisionTypeClause(requested)).not.toContain(literal);
+    }
+    expect(corpusDecisionTypeClause(spelling)).toBe(literal);
+  }
+  expect(corpusDecisionTypeClause("other", "ESP")).not.toContain(
+    "corrección de errores",
+  );
+});
+
 test("French corpus type keys apply only to HUDOC jurisdiction", () => {
   for (const [kind, spelling] of Object.entries({
     judgment: "arrêt",

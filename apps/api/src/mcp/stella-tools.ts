@@ -2387,6 +2387,11 @@ const decisionStaticFields = ({
       : {}),
     ...(read.source.allowsDerivedAi &&
     includedFields.has("metadata") &&
+    read.provisionQuotations !== undefined
+      ? { provisionQuotations: read.provisionQuotations }
+      : {}),
+    ...(read.source.allowsDerivedAi &&
+    includedFields.has("metadata") &&
     read.publisherMetadataConflicts !== undefined
       ? { publisherMetadataConflicts: read.publisherMetadataConflicts }
       : {}),
@@ -2981,6 +2986,9 @@ const handleReadCaseLawDecisionTool: TypedMcpToolHandler<
     await read({
       caseLawDb: caseLawPublicReadDb,
       locator: { kind: "id", id: brandPersistedCaseLawDecisionId(decisionId) },
+      ...(includedFields.has("metadata")
+        ? { provisionDemand: "mcp-metadata" as const }
+        : {}),
       citationsCursor: null,
       // An agent holding a token is a reader we can attribute, so its
       // interest counts as demand.

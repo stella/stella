@@ -274,7 +274,9 @@
       "documentUpdated": "The document was updated.",
       "expandProvisions": "Expand provisions",
       "headMatter": "Case information",
+      "imagePlaceholder": "[Image]",
       "otherEdition": "Other edition",
+      "searchAdaptation": "The text was adapted for search.",
       "sourceAttribution": "The source data is freely available at <link>{source}</link>."
     },
     "research": {

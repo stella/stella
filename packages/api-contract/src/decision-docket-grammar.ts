@@ -1,3 +1,5 @@
+// parser-output-unchanged: [case-law-citations] ESP declares no docket grammar and adds no match patterns.
+// parser-output-unchanged: ESP declares no docket grammar and adds no match patterns.
 // parser-output-unchanged: [hu-bhgy] Docket readings (same-case spellings, court readings) are read by lookups only; the HUN grammar declares none, and its acceptance and keys are unchanged.
 // parser-output-unchanged: [hu-bhgy] Competition authority decision numbers leave the POL grammar only; the HUN grammar this adapter reads is unchanged.
 // parser-output-unchanged: [case-law-reviews] Competition authority decision numbers leave the POL grammar only; reviews read the CZE grammar.
@@ -1456,7 +1458,10 @@ const BRA_DOCKET_PATTERNS = [
   BR_CLASS_NUMBER_RE,
 ] as const;
 
-export const DECISION_DOCKET_GRAMMAR_UNAVAILABLE = { COE: null } as const;
+export const DECISION_DOCKET_GRAMMAR_UNAVAILABLE = {
+  COE: null,
+  ESP: null,
+} as const;
 
 export const DECISION_DOCKET_GRAMMARS = {
   AUT: createDecisionDocketGrammar({

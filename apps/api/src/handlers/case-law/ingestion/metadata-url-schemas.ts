@@ -6,6 +6,7 @@
 import { AT_RIS_HEADNOTE_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/at-courts.metadata-urls";
 import { CZ_NSS_PUBLISHER_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/cz-nss.metadata-urls";
 import { CZ_UOHS_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/cz-uohs.metadata-urls";
+import { ES_TC_BOE_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/es-tc-boe.metadata-urls";
 import { EU_ECJ_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/eu-ecj.metadata-urls";
 import { PL_COURTS_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/pl-courts.metadata-urls";
 import { PL_KIS_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/pl-kis.metadata-urls";
@@ -40,6 +41,7 @@ export const METADATA_URL_SCHEMAS = {
   },
   [ADAPTER_KEYS.PL_SN]: undefined,
   [ADAPTER_KEYS.PL_KIO]: undefined,
+  [ADAPTER_KEYS.ES_TC_BOE]: ES_TC_BOE_METADATA_URL_SCHEMA,
   [ADAPTER_KEYS.PL_TK]: PL_TK_METADATA_URL_SCHEMA,
   [ADAPTER_KEYS.PL_NSA]: PL_NSA_METADATA_URL_SCHEMA,
   [ADAPTER_KEYS.PL_NCOURT]: DOCUMENT_SUPPLEMENTS_METADATA_URL_SCHEMA,

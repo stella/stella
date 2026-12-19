@@ -274,7 +274,9 @@
       "documentUpdated": "Das Dokument wurde aktualisiert.",
       "expandProvisions": "Bestimmungen aufklappen",
       "headMatter": "Angaben zum Verfahren",
+      "imagePlaceholder": "[Bild]",
       "otherEdition": "Andere Ausgabe",
+      "searchAdaptation": "Der Text wurde für die Suche aufbereitet.",
       "sourceAttribution": "Die Quelldaten sind frei verfügbar unter <link>{source}</link>."
     },
     "research": {

@@ -1,7 +1,9 @@
 import type { Element, ElementContent, Root, Text } from "hast";
 
 import { isKnownCourtAbbreviation } from "@stll/api-contract/case-law-court-abbreviations";
+import { resolveLegalCitationLinks } from "@stll/api-contract/legal-citation-links";
 
+import { chatAppOrigins } from "@/components/chat/chat-app-origins";
 import {
   trimAnchoredTextEnd,
   trimAnchoredTextWhitespace,
@@ -170,10 +172,21 @@ const absorbTrailingCourtAbbreviation = (
   const match = TRAILING_COURT_ABBREVIATION.exec(before.text.value);
   const abbr = match?.groups?.["abbr"];
   const space = match?.groups?.["space"];
+  const href = link.properties.href;
+  if (abbr === undefined || space === undefined) {
+    return undefined;
+  }
+  const citation = resolveLegalCitationLinks({
+    appOrigins: chatAppOrigins(),
+    url: typeof href === "string" ? href : null,
+    sourceUrl: null,
+  });
   if (
-    abbr === undefined ||
-    space === undefined ||
-    !isKnownCourtAbbreviation(abbr)
+    !isKnownCourtAbbreviation({
+      country:
+        citation.type === "decision" ? citation.params.country : undefined,
+      token: abbr,
+    })
   ) {
     return undefined;
   }

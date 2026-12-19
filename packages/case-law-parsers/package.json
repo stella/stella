@@ -151,6 +151,10 @@
       "types": "./src/entity-residue.ts",
       "import": "./src/entity-residue.ts"
     },
+    "./es-tc-boe": {
+      "types": "./src/es-tc-boe.ts",
+      "import": "./src/es-tc-boe.ts"
+    },
     "./eu-ecj": {
       "types": "./src/eu-ecj.ts",
       "import": "./src/eu-ecj.ts"

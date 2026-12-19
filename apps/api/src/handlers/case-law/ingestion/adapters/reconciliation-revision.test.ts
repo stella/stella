@@ -13,6 +13,7 @@ import {
   czUsAdapter,
   type ListedDecision,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-us";
+import { ES_TC_BOE_LISTING } from "@/api/tests/helpers/case-law-enrolled-fixtures";
 
 const risIdentityPayloads = ["JUT_20260101_1", "JUT_20260101_2"].map((id) => ({
   Data: { Metadaten: { Technisch: { ID: id } } },
@@ -36,6 +37,13 @@ const IDENTITY_REVISION_PAYLOADS = {
   [ADAPTER_KEYS.PL_COURTS]: [{ id: 1 }, { id: 2 }],
   [ADAPTER_KEYS.PL_SN]: [{ id: "1" }, { id: "2" }],
   [ADAPTER_KEYS.PL_KIO]: [{ id: "1" }, { id: "2" }],
+  [ADAPTER_KEYS.ES_TC_BOE]: [
+    ES_TC_BOE_LISTING,
+    {
+      ...ES_TC_BOE_LISTING,
+      item: { ...ES_TC_BOE_LISTING.item, titulo: "Corrección de errores" },
+    },
+  ],
   [ADAPTER_KEYS.PL_TK]: [{ documentId: "1" }, { documentId: "2" }],
   [ADAPTER_KEYS.PL_NSA]: [{ identity: "1" }, { identity: "2" }],
   [ADAPTER_KEYS.PL_NCOURT]: [

@@ -93,6 +93,7 @@ type CourtWeightSeedDisposition =
  * Entry order is the flat seed's order, which the seed migrations render.
  */
 const COURT_WEIGHT_SEED_BY_JURISDICTION = {
+  ESP: { type: "ranked-by-name", rows: [] },
   COE: { type: "ranked-by-name", rows: [] },
   CZE: {
     type: "ranked-by-name",

@@ -14,6 +14,7 @@ import {
   TEXT_ABSENCE_REASONS,
   TEXT_FIELD_TYPE,
 } from "@stll/api-contract/case-law-text-field";
+import { sourceAttributionSchema } from "@stll/api-contract/source-attribution";
 import {
   DECISION_IDENTIFIER_MAX_LENGTH,
   DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
@@ -36,6 +37,7 @@ import {
 
 import type { readDecisionHandler } from "@/api/handlers/case-law/decisions/get";
 import { safePublicHandlerResponseSchemasWithStatusText } from "@/api/lib/api-handlers";
+import { provisionQuotationsSchema } from "@/api/lib/case-law/provision-quotations";
 import {
   DECISION_READER_PROSE_BYTES,
   projectReaderTextField,
@@ -54,6 +56,11 @@ import {
   truncateTextBytes,
 } from "@/api/lib/search/response-text-bounds";
 import { isRecord } from "@/api/lib/type-guards";
+
+import {
+  boeRelationshipsSchema,
+  projectBoeRelationships,
+} from "./boe-relationships";
 
 type ReadableDecision = Extract<
   Awaited<ReturnType<typeof readDecisionHandler>>,
@@ -272,11 +279,13 @@ const readableDecisionResponseSchema = v.object({
     ),
   ),
   sourceUrl: nullableBoundedString(DECISION_READER_TEXT_BYTES.sourceUrl),
+  sourceAttribution: v.exactOptional(sourceAttributionSchema),
   sourceAttributionUrl: nullableBoundedString(
     DECISION_READER_TEXT_BYTES.sourceAttributionUrl,
   ),
   documentUrl: nullableBoundedString(DECISION_READER_TEXT_BYTES.documentUrl),
   metadata: metadataSchema,
+  provisionQuotations: v.exactOptional(provisionQuotationsSchema),
   publisherMetadataConflicts: v.exactOptional(
     publisherMetadataConflictsWireSchema,
   ),
@@ -363,6 +372,7 @@ export const readDecisionSuccessResponseSchema = v.object({
   metadataOmitted: v.exactOptional(
     v.pipe(v.number(), v.integer(), v.minValue(1)),
   ),
+  boeRelationships: v.exactOptional(boeRelationshipsSchema),
   // A whole read returns the complete official document; a `head` read
   // returns its opening within a fixed budget, then the headings after it.
   documentWindow: documentWindowSchema,
@@ -530,6 +540,10 @@ export const projectDecisionReader = (
     value: truncateTextBytes(value.value, DECISION_IDENTIFIER_MAX_LENGTH * 4),
   });
   const document = decisionDocument(decision, window);
+  const { metadata, boeRelationships } = projectBoeRelationships(
+    decision.source.adapterKey,
+    decision.metadata,
+  );
   // The wire carries the AST opaque, as the schema declares: clients rebuild
   // the derivable block text with `parseDocumentAst` on arrival.
   const documentAst: unknown = document.documentAst;
@@ -582,12 +596,23 @@ export const projectDecisionReader = (
         blockIndices: section.blockIndices,
       })) ?? null,
     sourceUrl: nullableText(decision.sourceUrl, text.sourceUrl),
+    ...(decision.sourceAttribution === undefined
+      ? {}
+      : { sourceAttribution: decision.sourceAttribution }),
     sourceAttributionUrl: nullableText(
       decision.sourceAttributionUrl,
       text.sourceAttributionUrl,
     ),
     documentUrl: nullableText(decision.documentUrl, text.documentUrl),
-    ...projectMetadata(decision),
+    ...projectMetadata({
+      metadata,
+      id: decision.id,
+      country: decision.country,
+    }),
+    ...(boeRelationships === undefined ? {} : { boeRelationships }),
+    ...(decision.provisionQuotations === undefined
+      ? {}
+      : { provisionQuotations: decision.provisionQuotations }),
     sourceLanguages:
       decision.sourceLanguages
         ?.slice(0, SOURCE_LANGUAGES_MAX)

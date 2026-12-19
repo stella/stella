@@ -95,6 +95,18 @@
       "types": "./src/document-parse-failure.ts",
       "import": "./src/document-parse-failure.ts"
     },
+    "./es-tc-boe": {
+      "types": "./src/es-tc-boe.ts",
+      "import": "./src/es-tc-boe.ts"
+    },
+    "./es-tc-boe-summary": {
+      "types": "./src/es-tc-boe-summary.ts",
+      "import": "./src/es-tc-boe-summary.ts"
+    },
+    "./es-tc-boe.metadata-urls": {
+      "types": "./src/es-tc-boe.metadata-urls.ts",
+      "import": "./src/es-tc-boe.metadata-urls.ts"
+    },
     "./eu-ecj.metadata-urls": {
       "types": "./src/eu-ecj.metadata-urls.ts",
       "import": "./src/eu-ecj.metadata-urls.ts"
@@ -190,6 +202,10 @@
     "./pl-uokik.metadata-urls": {
       "types": "./src/pl-uokik.metadata-urls.ts",
       "import": "./src/pl-uokik.metadata-urls.ts"
+    },
+    "./publisher-credits": {
+      "types": "./src/publisher-credits.ts",
+      "import": "./src/publisher-credits.ts"
     },
     "./publisher-gate-fixture-state": {
       "types": "./src/publisher-gate-fixture-state.ts",
