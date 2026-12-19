@@ -87,8 +87,8 @@ const makePage = ({
           makeViewport({
             widthMm,
             heightMm,
-            scale: options?.scale ?? 1,
-            rotation: options?.rotation ?? rotation,
+            scale: options.scale,
+            rotation: options.rotation ?? rotation,
           }),
         render: () => {
           calls.renders += 1;

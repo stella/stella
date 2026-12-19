@@ -198,13 +198,15 @@ export const createReader = () => {
         },
       };
     };
-    return {
-      promise: open().catch((error: unknown) => {
+    const openOrClose = async () => {
+      try {
+        return await open();
+      } catch (error) {
         close(aborted());
         throw error;
-      }),
-      destroy,
+      }
     };
+    return { promise: openOrClose(), destroy };
   };
 };
 export type PDFDocumentLoadingTask = ReturnType<

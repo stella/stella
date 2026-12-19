@@ -150,13 +150,15 @@ export const mountText = ({
         );
       }
     };
-    detached(
-      refine().catch((error: unknown) => {
+    const refineWhileOpen = async () => {
+      try {
+        await refine();
+      } catch (error) {
         if (!page.destroyed) {
           throw error;
         }
-      }),
-      "pdf-viewer.caret",
-    );
+      }
+    };
+    detached(refineWhileOpen(), "pdf-viewer.caret");
   });
 };
