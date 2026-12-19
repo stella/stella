@@ -684,7 +684,9 @@ test("an edit opened in the background stays paused until renewed, then expiry p
       owns: () => true,
       generation: 1,
       dirty: () => 1,
-      saved: () => actions.push("saved"),
+      saved: () => {
+        actions.push("saved");
+      },
       checkpoint: async () => {
         actions.push("upload");
         return "stored";

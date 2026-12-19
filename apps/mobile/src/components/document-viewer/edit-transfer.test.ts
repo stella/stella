@@ -57,7 +57,9 @@ test.each([false, true])(
           dirty = null;
           actions.push("saved");
         },
-        fail: (reason) => actions.push(reason),
+        fail: (reason) => {
+          actions.push(reason);
+        },
         finish: async () => {
           actions.push("publish");
         },
