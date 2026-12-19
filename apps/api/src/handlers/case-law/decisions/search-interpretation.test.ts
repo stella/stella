@@ -4,6 +4,7 @@ import type * as v from "valibot";
 import { parseDecisionQuery } from "@stll/api-contract/decision-query-intent";
 import {
   CASE_LAW_SEARCH_FACET_NAMES,
+  phaseCompletionOf,
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_PHASE_NOT_DUE,
 } from "@stll/api-contract/search";
@@ -284,21 +285,6 @@ describe("searchAnswer", () => {
     ).toContain("partial_matches_appended");
   });
 
-  test("a score-ordered page reports its partial matches as ranked, not appended", () => {
-    const body = request();
-    const interpretation = interpret(body);
-    const codes = searchAnswer({
-      body,
-      interpretation,
-      hitCount: 2,
-      partialHitCount: 1,
-      countsResultSet: true,
-      hitOrder: "score",
-    }).warnings.map(({ code }) => code);
-    expect(codes).toContain("partial_matches_ranked");
-    expect(codes).not.toContain("partial_matches_appended");
-  });
-
   test.each([
     { partialMatches: SEARCH_PHASE_NOT_DUE, nothingMatched: true },
     {
@@ -310,10 +296,11 @@ describe("searchAnswer", () => {
     },
     { partialMatches: { state: "skipped" }, nothingMatched: false },
     ...CORPUS_SCAN_ENDS.filter(({ stopped }) => stopped).map(({ end }) => ({
-      partialMatches: {
-        state: "finished" as const,
-        outcome: end.paginationOutcome,
-      },
+      partialMatches: phaseCompletionOf({
+        paginationOutcome: end.paginationOutcome,
+        nextCursor: end.nextCursor,
+        unshown: 0,
+      }),
       nothingMatched: false,
     })),
   ] as const)(

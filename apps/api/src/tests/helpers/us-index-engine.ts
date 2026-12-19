@@ -272,7 +272,7 @@ export const readUsPage = async ({
         match: "any",
       }) ?? panic("The text holds no word"),
     ...(scan === "decisions"
-      ? { rankedScan: { query: usRankedPlan(text).scanQuery } }
+      ? { rankedScan: { query: usRankedPlan(text).allWordsScan } }
       : {}),
     limit: 100,
     order: RELEVANCE_ORDER,

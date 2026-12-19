@@ -2,10 +2,6 @@ import { panic, Result, UnhandledException } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
 import { PgDialect } from "drizzle-orm/pg-core";
 
-import {
-  CASE_LAW_HIT_ORDERS,
-  caseLawHitGroup,
-} from "@stll/api-contract/search";
 import { NO_EXPANSION_DICTIONARY_IDENTITY } from "@stll/legal-morphology/dictionary";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
@@ -43,11 +39,11 @@ import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 const testFetchState = createTestFetch();
 
 describe("which pages read their hits' words", () => {
-  test.each(CASE_LAW_HIT_ORDERS)(
-    "a caller that shows them reads them on a page in %s order",
-    (order) => {
-      expect(readsCaseLawHitWords(undefined, order)).toBe(true);
-      expect(readsCaseLawHitWords(LEGAL_SEARCH_PROJECTION.reading, order)).toBe(
+  test.each(["passages", "ranked"] as const)(
+    "a caller that shows them reads them on a %s page",
+    (page) => {
+      expect(readsCaseLawHitWords(undefined, page)).toBe(true);
+      expect(readsCaseLawHitWords(LEGAL_SEARCH_PROJECTION.reading, page)).toBe(
         true,
       );
     },
@@ -56,18 +52,15 @@ describe("which pages read their hits' words", () => {
   test.each([
     LEGAL_SEARCH_PROJECTION.preview,
     LEGAL_SEARCH_PROJECTION.citation,
-  ])("a %s caller reads them only where they order the page", (projection) => {
-    for (const order of CASE_LAW_HIT_ORDERS) {
-      // The order reads the words exactly when a full and a partial
-      // match fall in different groups of it.
-      expect(readsCaseLawHitWords(projection, order)).toBe(
-        caseLawHitGroup("all_terms", order) !==
-          caseLawHitGroup("some_terms", order),
-      );
-    }
-    expect(readsCaseLawHitWords(projection, "all_words_first")).toBe(true);
-    expect(readsCaseLawHitWords(projection, "score")).toBe(false);
-  });
+  ])(
+    "a %s caller reads them only where they decide the matches",
+    (projection) => {
+      // A passage page's words say which hits are full matches; a ranked
+      // page's phases already do.
+      expect(readsCaseLawHitWords(projection, "passages")).toBe(true);
+      expect(readsCaseLawHitWords(projection, "ranked")).toBe(false);
+    },
+  );
 });
 
 describe("case-law search body preview SQL", () => {

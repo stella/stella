@@ -112,7 +112,6 @@ const responseWithText = (text: string): CaseLawSearchAnswer => {
       language: [bucket],
     },
     total: SEARCH_TOTAL_NOT_COUNTED,
-    hitOrder: "all_words_first",
     relaxedHitCount: 0,
     termDecisionCounts: null,
     nextCursor: text,

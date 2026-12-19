@@ -3,7 +3,10 @@ import { describe, expect, mock, test } from "bun:test";
 import * as v from "valibot";
 
 import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
-import { SEARCH_PAGINATION_COMPLETE } from "@stll/api-contract/search";
+import {
+  SEARCH_PAGINATION_COMPLETE,
+  SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+} from "@stll/api-contract/search";
 
 import {
   searchCaseLawSectionBodySchema,
@@ -247,6 +250,71 @@ describe("the palette's case-law section", () => {
 
     expect(asTestRaw<unknown>(answer)).toBe(refusal);
   });
+
+  test.each([
+    {
+      change: "a country added",
+      before: [{ countryCode: "CZ", isPrimary: true }],
+      after: [
+        { countryCode: "CZ", isPrimary: true },
+        { countryCode: "SK", isPrimary: false },
+      ],
+    },
+    {
+      change: "a country removed",
+      before: [
+        { countryCode: "CZ", isPrimary: true },
+        { countryCode: "SK", isPrimary: false },
+      ],
+      after: [{ countryCode: "CZ", isPrimary: true }],
+    },
+    {
+      change: "the countries reordered",
+      before: [
+        { countryCode: "CZ", isPrimary: true },
+        { countryCode: "SK", isPrimary: false },
+      ],
+      after: [
+        { countryCode: "SK", isPrimary: true },
+        { countryCode: "CZ", isPrimary: false },
+      ],
+    },
+  ])(
+    "refuses its own cursor once the practice jurisdictions changed: $change",
+    async ({ before, after }) => {
+      // Slovakia ends on a stop and Czechia continues: resuming under
+      // another list must neither restart a country nor drop a stop.
+      const { calls, search } = corpus(({ body: { country } }) => ({
+        hits: [corpusHit(country)],
+        nextCursor: country === "SVK" ? null : `${country}:next`,
+        paginationOutcome:
+          country === "SVK"
+            ? SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET
+            : SEARCH_PAGINATION_COMPLETE,
+      }));
+      const options = { organizationId: ORGANIZATION_ID, scopedDb, search };
+      const first = await searchCaseLawSectionHandler({
+        ...options,
+        body: body(),
+        loadJurisdictions: practising(before),
+      });
+      const nextCursor =
+        "nextCursor" in first && typeof first.nextCursor === "string"
+          ? first.nextCursor
+          : undefined;
+      expect(nextCursor).toBeDefined();
+
+      calls.length = 0;
+      const answer = await searchCaseLawSectionHandler({
+        ...options,
+        body: body({ cursor: nextCursor }),
+        loadJurisdictions: practising(after),
+      });
+      expect(answer).toBeInstanceOf(HttpStatusResponse);
+      expect(answer).toMatchObject({ code: 400 });
+      expect(calls).toEqual([]);
+    },
+  );
 
   test("refuses a cursor it did not mint", async () => {
     const { calls, search } = corpus();

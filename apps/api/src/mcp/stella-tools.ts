@@ -28,10 +28,7 @@ import { decisionReporterGrammarForJurisdiction } from "@stll/api-contract/decis
 import { legalFileFormat } from "@stll/api-contract/document-format";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { publicCountryUnavailable } from "@stll/api-contract/public-country-capability";
-import {
-  SEARCH_PAGINATION_COMPLETE,
-  SEARCH_TOTAL_NOT_COUNTED,
-} from "@stll/api-contract/search";
+import { SEARCH_TOTAL_NOT_COUNTED } from "@stll/api-contract/search";
 import { decisionDocketGrammarForCountry } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { COUNTRY_CODES } from "@stll/country-codes";
@@ -260,6 +257,7 @@ import { boundCaseLawSearchHeadnotes } from "./case-law-search-headnotes";
 import { searchNotesForCall } from "./search-notes";
 import {
   answeredPhrasingWarnings,
+  type CaseLawPhrasingCursor,
   caseLawReaderFor,
   caseLawSearchRequestFilters,
   caseLawSearchResults,
@@ -267,7 +265,6 @@ import {
   listSearchCaseLawProvision,
   mcpCorpusQueryVariant,
   mergeCaseLawSearchHits,
-  mergedCaseLawHitOrder,
   mergedCaseLawPageEnd,
   mismatchedSearchCursorResult,
   PARTIAL_MATCH_WARNING_CODES,
@@ -1738,7 +1735,7 @@ type CaseLawPhrasingRequestsOptions = {
   provisionBody: Extract<SearchProvisionArgRead, { type: "read" }>["body"];
   queries: readonly string[];
   searchArgs: SearchCaseLawArgs;
-  subCursors: readonly (string | null | undefined)[];
+  subCursors: readonly CaseLawPhrasingCursor[];
 };
 
 /** Each phrasing's search body, its cursor, and how its query was read. */
@@ -1759,8 +1756,8 @@ const caseLawPhrasingRequests = ({
   const reporters = decisionReporterGrammarForJurisdiction(country);
   return queries.map((query, index) => {
     // Three states, not two: a string continues this phrasing, `undefined` is
-    // its first page, and `null` means it ended on an earlier one. Only a
-    // string is a cursor the search can be given.
+    // its first page, and how it ended marks one that ended on an earlier
+    // page. Only a string is a cursor the search can be given.
     const subCursor = subCursors[index];
     const body = {
       query,
@@ -1936,10 +1933,8 @@ const searchCaseLawWork = async ({
   }
   const { pages } = read;
 
-  const mergedOrder = mergedCaseLawHitOrder(pages);
   const merged = mergeCaseLawSearchHits(
     pages.map((outcome) => (outcome.type === "page" ? outcome.page.hits : [])),
-    mergedOrder,
   );
 
   // Facets describe the first phrasing, without double-counting overlapping
@@ -1952,20 +1947,21 @@ const searchCaseLawWork = async ({
   const searches = requests.map(
     ({ interpretation, query, subCursor }, index) => {
       const warnings = index === 0 ? filterWarnings : [];
-      const outcome = pages.at(index);
-      if (outcome?.type === "timed_out") {
+      const outcome = pages.at(index) ?? panic("Every phrasing has an outcome");
+      if (outcome.type === "timed_out") {
         return timedOutPhrasingNote({
           query,
           queryUsed: interpretation.queryUsed,
           warnings: [...warnings, ...provisionRead.warnings],
         });
       }
-      if (outcome === undefined || outcome.type === "exhausted") {
-        // Exhausted phrasings echo the prior interpretation without new warnings.
+      if (outcome.type === "exhausted") {
+        // Exhausted phrasings echo the prior interpretation without new
+        // warnings, and how they ended.
         return {
           query,
           queryUsed: interpretation.queryUsed,
-          paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+          paginationOutcome: toolSearchOutcome(outcome.end),
           warnings: warnings.concat(provisionRead.warnings),
         };
       }
@@ -2000,7 +1996,6 @@ const searchCaseLawWork = async ({
             page: outcome.page,
             slots: perQueryLimit,
             merged,
-            order: mergedOrder,
             queryIndex: index,
             countsStrictSet: single !== undefined,
           }),

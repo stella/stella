@@ -98,54 +98,32 @@ export const DECISION_SEARCH_MATCHES = ["all_terms", "some_terms"] as const;
 export type DecisionSearchMatch = (typeof DECISION_SEARCH_MATCHES)[number];
 
 /**
- * How a case-law page orders its hits, named on the page so every reader
- * (the HTTP search, the agent tools that merge phrasings, the web) applies
- * one order instead of each deciding its own.
+ * How every case-law page orders its hits: each decision holding all the
+ * query's subject words, then those holding only some, each group in score
+ * order. By default function words are not subject words; optional, they
+ * never demote a hit. A strict search makes every typed word a subject word
+ * and lists no partial matches. The order holds across pages, not only
+ * within one: a search ranked over whole decisions reads its full matches as
+ * one phase and its partial matches as a second, which starts where the first
+ * ends, and a passage search appends its partial matches after its last full
+ * one. The agent tools merging several phrasings keep it within each merged
+ * page, not across a phrasing's later pages.
  *
- * - `score`: one ranking; a decision lacking a word may stand above one
- *   holding them all when the ranking puts it there.
- * - `all_words_first`: every decision holding all the words, then those
- *   holding some, each group in score order.
- */
-export const CASE_LAW_HIT_ORDERS = ["score", "all_words_first"] as const;
-
-export type CaseLawHitOrder = (typeof CASE_LAW_HIT_ORDERS)[number];
-
-/**
- * The order of a page ranked over whole decisions. Pure score until the
- * evaluation of the decision-level generation settles it. A page of the
- * passage generations is `all_words_first` by construction: its partial
- * matches are a second pass appended after the full ones.
- */
-export const CASE_LAW_RANKED_HIT_ORDER: CaseLawHitOrder = "score";
-
-/** Which group of an order a hit falls in; lower groups come first. */
-export const caseLawHitGroup = (
-  match: DecisionSearchMatch,
-  order: CaseLawHitOrder,
-): number => {
-  switch (order) {
-    case "score":
-      return 0;
-    case "all_words_first":
-      return match === "some_terms" ? 1 : 0;
-    default:
-      order satisfies never;
-      return panic("Unhandled case-law hit order");
-  }
-};
-
-/**
- * Hits in `order`, stable within each group. Two groups at most, so two
- * filters rather than a sort: this module also ships to the desktop WebView,
- * whose minimum version has no `Array#toSorted`.
+ * Its bound: the ranked phases split on each decision's indexed word list.
+ * A decision whose list the index holds cut short, with a word only past the
+ * cut, is read in the partial phase though it holds every word, and so is a
+ * decision whose copy changed between the scan and the page; either can
+ * follow a partial match from an earlier page. Within a page, hits are
+ * grouped by the words they were read to hold.
+ *
+ * Two groups, so two filters rather than a sort: this module also ships to
+ * the desktop WebView, whose minimum version has no `Array#toSorted`.
  */
 export const orderCaseLawHits = <Hit extends { match: DecisionSearchMatch }>(
   hits: readonly Hit[],
-  order: CaseLawHitOrder,
 ): Hit[] => [
-  ...hits.filter((hit) => caseLawHitGroup(hit.match, order) === 0),
-  ...hits.filter((hit) => caseLawHitGroup(hit.match, order) !== 0),
+  ...hits.filter((hit) => hit.match === "all_terms"),
+  ...hits.filter((hit) => hit.match === "some_terms"),
 ];
 
 /** Match semantics shared by HTTP, MCP and persisted chat projections. */
@@ -197,7 +175,7 @@ export const countedSearchTotal = (
 /**
  * What a case-law search answered that its caller did not ask for.
  *
- * Here rather than in the API for the same reason the orders above are: both
+ * Here rather than in the API because both
  * the search response and the web that renders it declare these, and a
  * second list of them is how a warning the API emits stops being a warning
  * the page knows how to show. The wording belongs to each surface — the API
@@ -209,10 +187,7 @@ export const countedSearchTotal = (
  *   `queryUsed` is what it did require.
  * - `partial_matches_appended`: some hits match only part of the required
  *   terms, and the page lists them after every hit that matches all of them
- *   (`all_words_first`); each hit carries its own match classification.
- * - `partial_matches_ranked`: some hits match only part of the required
- *   terms, and the page ranks them among the full matches by score
- *   (`score`); each hit carries its own match classification.
+ *   (`orderCaseLawHits`); each hit carries its own match classification.
  * - `no_hits`: nothing matched the words the query required.
  * - `no_hits_filtered`: nothing matched under the filters the request
  *   narrowed with, which is a different answer from `no_hits` because the
@@ -223,7 +198,6 @@ export const countedSearchTotal = (
 export const CASE_LAW_SEARCH_WARNING_CODES = [
   "function_words_optional",
   "partial_matches_appended",
-  "partial_matches_ranked",
   "no_hits",
   "no_hits_filtered",
   "collection_citation_unresolved",
@@ -293,9 +267,11 @@ export const SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET = {
 
 /**
  * A case-law first page whose phase for decisions holding only some of the
- * words was due and did not finish. The page holds what the finished phases
- * found, which is not the whole answer: it never ends `complete`, and the
- * agent tools rerun the phrasing from its next cursor.
+ * words was due and did not read every such decision: it stopped short, or
+ * found more than the page had slots for. The page holds what the phases
+ * showed, which is not the whole answer: it never ends `complete`. No cursor
+ * runs that first page again, which would repeat its hits: a search that
+ * wants them is a narrower one.
  */
 export const SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET = {
   type: "truncated",
@@ -331,6 +307,29 @@ export type SearchScanTruncation = Exclude<
 export type CaseLawSearchPaginationOutcome =
   | SearchPaginationOutcome
   | typeof SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET;
+
+/** A case-law page that stopped before its results ended. */
+export type CaseLawSearchStop = Exclude<
+  CaseLawSearchPaginationOutcome,
+  typeof SEARCH_PAGINATION_COMPLETE
+>;
+
+/**
+ * Every stop a case-law page can report, by reason: what a cursor that
+ * carries a stop's reason reads back as.
+ */
+export const CASE_LAW_SEARCH_STOPS = {
+  [SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET.reason]:
+    SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+  [SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET.reason]:
+    SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+  [SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE.reason]:
+    SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+  [SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.reason]:
+    SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+} as const satisfies {
+  [Stop in CaseLawSearchStop as Stop["reason"]]: Stop;
+};
 
 /** Why any search surface may report a page that stopped early. */
 export type SearchStopReason =
@@ -450,14 +449,64 @@ export const SEARCH_PHASE_STATES = ["not_due", "finished", "skipped"] as const;
 export type SearchPhaseState = (typeof SEARCH_PHASE_STATES)[number];
 
 /**
+ * How a later phase's read stopped, as the page reports it. The page carries
+ * no cursor of the phase's, so `empty_page`, which says only that a cursor
+ * reads on, is not among them (`phaseCompletionOf`).
+ */
+type SearchPhaseStop = Exclude<
+  SearchPaginationOutcome,
+  typeof SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE
+>;
+
+/**
  * A later phase's end with what its own scan reported: a phase that finished
  * may still have stopped on a budget of its own, and that stop is the page's
  * too.
  */
 export type SearchPhaseCompletion =
   | { readonly state: "not_due" }
-  | { readonly state: "finished"; readonly outcome: SearchPaginationOutcome }
+  | { readonly state: "finished"; readonly outcome: SearchPhaseStop }
   | { readonly state: "skipped" };
+
+/** What a later phase's read left behind it. */
+type PhaseRead<Cursor> = {
+  /** How the read stopped. */
+  paginationOutcome: SearchPaginationOutcome;
+  /** Where the read would go on; the page carries none of it. */
+  nextCursor: Cursor | null;
+  /** Matches the read found and the page had no slot for. */
+  unshown: number;
+};
+
+/**
+ * A later phase's end, from its read and what the page showed of it: the one
+ * place a phase's read leaves its cursor and its spare matches behind. A read
+ * that would go on, held matches the page did not show, or found nothing to
+ * show before its cursor did not read every match, so the phase did not
+ * finish; any other stop is the phase's own.
+ */
+export const phaseCompletionOf = <Cursor>({
+  paginationOutcome: outcome,
+  nextCursor,
+  unshown,
+}: PhaseRead<Cursor>): SearchPhaseCompletion => {
+  if (nextCursor !== null || unshown > 0) {
+    return { state: "skipped" };
+  }
+  if (outcome.type === SEARCH_PAGINATION_COMPLETE.type) {
+    return { state: "finished", outcome };
+  }
+  switch (outcome.reason) {
+    case SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE.reason:
+      return { state: "skipped" };
+    case SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET.reason:
+    case SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET.reason:
+      return { state: "finished", outcome };
+    default:
+      outcome satisfies never;
+      return panic("Unhandled search page outcome");
+  }
+};
 
 export const SEARCH_PHASE_NOT_DUE = {
   state: "not_due",

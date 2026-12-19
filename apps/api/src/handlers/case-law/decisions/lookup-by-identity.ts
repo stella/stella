@@ -1374,7 +1374,10 @@ export const lookupDecisionsByIdentity = async ({
         ),
         ...(answering.get(String(decision.id)) ??
           panic("Lost a decision's identities")),
-        languageAlternates: alternates.alternatesFor(languageGroupKey),
+        languageAlternates: alternates.alternatesFor({
+          id: decision.id,
+          languageGroupKey,
+        }),
       }),
     );
   });

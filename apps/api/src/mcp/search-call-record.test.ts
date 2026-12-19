@@ -154,6 +154,7 @@ const reportAnsweredPhrasing = (query: string, hitsReturned: number) => {
     highlightRounds: 1,
     rankedCountsEarlyReads: 0,
     rankedCountsStart: "none",
+    rankedPartialStart: "none",
     indexMs: 5,
     pageRowsRead: hitsReturned,
     partialPass: false,
@@ -422,7 +423,7 @@ describe("one search_case_law call writes one call record", () => {
       country: "CZE",
       outcomeOf: () => SEARCH_CALL_OUTCOME.hit,
       run: async () => [
-        await runCaseLawPhrasing(null, 0, async () =>
+        await runCaseLawPhrasing(SEARCH_PAGINATION_COMPLETE, 0, async () =>
           panic("An exhausted query searches nothing"),
         ),
         await runCaseLawPhrasing(undefined, 1, async () => {

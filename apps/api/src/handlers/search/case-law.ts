@@ -117,17 +117,19 @@ export const searchCaseLawSectionHandler = async ({
   search,
   loadJurisdictions = loadPracticeJurisdictions,
 }: SearchCaseLawSectionOptions) => {
-  const cursors =
-    body.cursor === undefined ? {} : decodeCaseLawCountriesCursor(body.cursor);
-  if (cursors === null) {
-    return status(400, { message: "Invalid cursor" });
-  }
-
   const countries = practisedCaseLawCountries(
     practisedCorpusCountries(
       await loadJurisdictions({ scopedDb, organizationId }),
     ),
   );
+  // A cursor continues the countries it was minted for, or none.
+  const cursors =
+    body.cursor === undefined
+      ? {}
+      : decodeCaseLawCountriesCursor(body.cursor, countries);
+  if (cursors === null) {
+    return status(400, { message: "Invalid cursor" });
+  }
   const outcome = await searchCaseLawCountries({
     query: body.query,
     // The palette previews the excerpt, never which words a hit holds.

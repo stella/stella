@@ -136,7 +136,9 @@ const handleLawCompatSearchTool: McpToolHandler<
   }
   const { cursor, query } = parsed.output;
 
-  const position = decodeCompatSearchCursor(cursor);
+  // A cursor continues the countries it was minted for, or none.
+  const scope = await resolveCompatCorpusScope(context);
+  const position = decodeCompatSearchCursor(cursor, scope.countries);
   if (position === null) {
     return compatSearchCursorError(cursor ?? "");
   }
@@ -148,7 +150,7 @@ const handleLawCompatSearchTool: McpToolHandler<
 
   const corpus = await readCompatCorpus({
     context,
-    ...(await resolveCompatCorpusScope(context)),
+    ...scope,
     cursors: position.corpus,
     query,
   });

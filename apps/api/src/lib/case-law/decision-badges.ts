@@ -130,7 +130,10 @@ export const readPublicDecisionBadges = async ({
               // Only what opening the decision needs: which languages it
               // reads in, not a page of alternate rows per badge.
               languageAlternates: alternatesByGroupKey
-                .alternatesFor(row.languageGroupKey)
+                .alternatesFor({
+                  id: row.id,
+                  languageGroupKey: row.languageGroupKey,
+                })
                 .map(({ language }) => ({ language })),
               slug: row.slug,
             },

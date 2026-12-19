@@ -727,7 +727,7 @@ test("the blend read carries what ranking and the fold need, and nothing a card 
       "courtId",
       "id",
       "instance",
-      "languageGroupKey",
+      "workGroupKey",
     ]);
   }
 });
@@ -1003,8 +1003,23 @@ test("a short strict page is topped up with new partial matches only, after the 
   const db = drizzle({ client });
   const manifest = CORPUS_INDEX_MANIFESTS.case_law_v7;
   const indexId = corpusIndexId(manifest.generation, "CZE");
-  // The strict hit, its Slovak language sibling, and one other decision.
-  const held = [czechId, slovakId, projectedId].map((entityId) =>
+  // A second partial match, for a page with fewer free slots than partial
+  // matches.
+  const sparePartialId = createSafeId<"caseLawDecision">();
+  await db.insert(caseLawDecisions).values({
+    id: sparePartialId,
+    sourceId,
+    caseNumber: "30 Cdo 6/2026",
+    court: "Nejvyšší soud",
+    country: "CZE",
+    language: "cs",
+    languageGroupKey: "spare-partial-group",
+    contentHash: "hash-spare-partial",
+    fulltext: "Synthetic decision text.",
+  });
+  const partialIds = [czechId, slovakId, projectedId, sparePartialId];
+  // The strict hit, its Slovak language sibling, and two other decisions.
+  const held = partialIds.map((entityId) =>
     heldProjection({
       entityId,
       generation: manifest.generation,
@@ -1044,14 +1059,23 @@ test("a short strict page is topped up with new partial matches only, after the 
   // aggregate one.
   let scans = 0;
   let coverageRefuses = false;
+  // The relaxed scan finds only decisions no copy is served for, and more of
+  // them after each window: every window it reads is refused.
+  let relaxedRefused = false;
+  // The relaxed scan also finds the second partial match.
+  let relaxedSpare = false;
   const engine = getCorpusIndexClient(manifest.cluster);
   const fakeEngine = installFakeCorpusEngine(engine, {
     scoredSearch: async () => {
       scans += 1;
-      const ids = scans === 1 ? [czechId] : [czechId, slovakId, projectedId];
+      const refused = relaxedRefused && scans > 1;
+      const relaxedIds = refused
+        ? Array.from({ length: 5 }, () => createSafeId<"caseLawDecision">())
+        : partialIds.filter((id) => relaxedSpare || id !== sparePartialId);
+      const ids = scans === 1 ? [czechId] : relaxedIds;
       return await Promise.resolve(
         Result.ok({
-          numHits: ids.length,
+          numHits: refused ? 10_000 : ids.length,
           hits: ids.map((id, index) => ({
             fields: { document_id: id, anchor_id: `${id}-p` },
             score: 10 - index,
@@ -1060,9 +1084,7 @@ test("a short strict page is topped up with new partial matches only, after the 
       );
     },
     search: async (options) => {
-      const named = [czechId, slovakId, projectedId].filter((id) =>
-        options.query.includes(id),
-      );
+      const named = partialIds.filter((id) => options.query.includes(id));
       const ids = named.length === 0 ? [czechId] : named;
       return await Promise.resolve(
         Result.ok({
@@ -1078,7 +1100,7 @@ test("a short strict page is topped up with new partial matches only, after the 
           return Result.err(new CorpusIndexError({ message: "over budget" }));
         }
         const ids = query.includes("promlčení")
-          ? [czechId, slovakId, projectedId].filter((id) => query.includes(id))
+          ? partialIds.filter((id) => query.includes(id))
           : [];
         return Result.ok({
           term_coverage: {
@@ -1112,13 +1134,13 @@ test("a short strict page is topped up with new partial matches only, after the 
     },
   });
   resetPublicCaseLawConfigForTesting(caseLawDb);
-  const search = async (strict: boolean) => {
+  const search = async (strict: boolean, limit = 5) => {
     scans = 0;
     const result = await searchCorpusIndexDecisions({
       body: {
         country: "CZE",
         query: "promlčení nároku",
-        limit: 5,
+        limit,
         strict,
         // This page reads its description and its word counts.
         facets: [...DEFAULT_CASE_LAW_SEARCH_FACETS],
@@ -1218,7 +1240,77 @@ test("a short strict page is topped up with new partial matches only, after the 
     expect(unread.result.warnings.map(({ code }) => code)).not.toContain(
       "no_hits",
     );
+
+    // A relaxed scan that read nothing it could show stops with a cursor
+    // this page does not carry: its partial matches went unread, and the
+    // page says so rather than calling itself empty.
+    coverageRefuses = false;
+    relaxedRefused = true;
+    const refused = await search(false);
+    expect(refused.result.hits.map(({ decisionId }) => decisionId)).toEqual([
+      String(czechId),
+    ]);
+    expect(refused.result.nextCursor).toBeNull();
+    expect(refused.result.paginationOutcome).toEqual({
+      type: "truncated",
+      reason: "partial_matches_budget",
+    });
+    expect(searchPageEnd(relaxedPageAnswer(refused.result))).toBe(
+      SEARCH_PAGE_END.STOPPED,
+    );
+
+    // Two partial matches and one free slot: the page shows the first and
+    // does not call itself complete, while three slots hold both and do.
+    relaxedRefused = false;
+    relaxedSpare = true;
+    const oneSlot = await search(false, 2);
+    expect(
+      oneSlot.result.hits.map(({ decisionId, match }) => ({
+        decisionId,
+        match,
+      })),
+    ).toEqual([
+      { decisionId: String(czechId), match: "all_terms" },
+      { decisionId: String(projectedId), match: "some_terms" },
+    ]);
+    expect(oneSlot.result.nextCursor).toBeNull();
+    expect(oneSlot.result.paginationOutcome).toEqual({
+      type: "truncated",
+      reason: "partial_matches_budget",
+    });
+    const twoSlots = await search(false, 3);
+    expect(twoSlots.result.hits.map(({ decisionId }) => decisionId)).toEqual([
+      String(czechId),
+      String(projectedId),
+      String(sparePartialId),
+    ]);
+    expect(twoSlots.result.paginationOutcome).toEqual({ type: "complete" });
+
+    // In one language, the strict hit's group sibling is another decision of
+    // its docket, not a version of it: the top-up leaves out the strict hit
+    // alone and shows the sibling among the partial matches.
+    await db
+      .update(caseLawDecisions)
+      .set({ language: "cs" })
+      .where(eq(caseLawDecisions.id, slovakId));
+    const docket = await search(false, 5);
+    expect(
+      docket.result.hits.map(({ decisionId, match }) => ({
+        decisionId,
+        match,
+      })),
+    ).toEqual([
+      { decisionId: String(czechId), match: "all_terms" },
+      { decisionId: String(slovakId), match: "some_terms" },
+      { decisionId: String(projectedId), match: "some_terms" },
+      { decisionId: String(sparePartialId), match: "some_terms" },
+    ]);
+    expect(docket.result.paginationOutcome).toEqual({ type: "complete" });
   } finally {
+    await db
+      .update(caseLawDecisions)
+      .set({ language: "sk" })
+      .where(eq(caseLawDecisions.id, slovakId));
     fakeEngine.restore();
     resetPublicCaseLawConfigForTesting();
     await db.delete(corpusIndexProjectionStates).where(
@@ -1236,6 +1328,9 @@ test("a short strict page is topped up with new partial matches only, after the 
         held.map(({ intent }) => intent.id),
       ),
     );
+    await db
+      .delete(caseLawDecisions)
+      .where(eq(caseLawDecisions.id, sparePartialId));
   }
 });
 
@@ -1586,6 +1681,87 @@ test("a Postgres description alone reads its counts and no page", async () => {
   } finally {
     executedStatements.length = 0;
     resetPublicCaseLawConfigForTesting();
+  }
+});
+
+test("Postgres folds the versions of one work and counts one docket's same-language decisions apart", async () => {
+  const db = drizzle({ client });
+  const word = "docketfoldword";
+  const row = (language: string, languageGroupKey: string) => ({
+    id: createSafeId<"caseLawDecision">(),
+    sourceId,
+    caseNumber: "31 Cdo 5/2026",
+    court: "Nejvyšší soud",
+    country: "CZE",
+    language,
+    languageGroupKey,
+    contentHash: `hash-${language}-${languageGroupKey}`,
+    fulltext: word,
+    metadata: {},
+  });
+  // One docket's two Czech decisions; one judgment in Czech and Slovak.
+  const docket = [row("cs", "pg-docket"), row("cs", "pg-docket")];
+  const work = [row("cs", "pg-work"), row("sk", "pg-work")];
+  const fixtures = [...docket, ...work];
+  const ids = fixtures.map(({ id }) => id);
+  await db.insert(caseLawDecisions).values(fixtures);
+  await db.insert(caseLawSearchDocuments).values(
+    fixtures.map(({ id, language }) => ({
+      decisionId: id,
+      language,
+      regconfig: "simple",
+      searchableText: word,
+      tsv: sql`to_tsvector('simple', ${word})`,
+    })),
+  );
+  resetPublicCaseLawConfigForTesting(caseLawDb);
+  try {
+    const body = {
+      country: "CZE",
+      query: word,
+      facets: ["court" as const],
+    };
+    // One result a page, by cursor, to the end.
+    const shown: string[] = [];
+    let cursor: string | null | undefined;
+    for (const _page of fixtures) {
+      if (cursor === null) {
+        break;
+      }
+      const answered = await searchPostgresDecisions(
+        { ...body, limit: 1, ...(cursor === undefined ? {} : { cursor }) },
+        caseLawDb,
+      );
+      if (!("hits" in answered)) {
+        panic("Expected a successful Postgres search");
+      }
+      shown.push(...answered.hits.map(({ decisionId }) => decisionId));
+      cursor = answered.nextCursor;
+    }
+    expect(cursor).toBeNull();
+    const whole = await searchPostgresDecisions(
+      { ...body, limit: 10 },
+      caseLawDb,
+    );
+    if (!("hits" in whole)) {
+      panic("Expected a successful Postgres search");
+    }
+
+    // Both docket decisions, and one version of the work.
+    expect(shown.toSorted()).toEqual(
+      whole.hits.map(({ decisionId }) => decisionId).toSorted(),
+    );
+    expect(shown.filter((id) => docket.some((d) => d.id === id))).toHaveLength(
+      2,
+    );
+    expect(shown.filter((id) => work.some((w) => w.id === id))).toHaveLength(1);
+    expect(whole.total).toEqual({ type: "exact", count: 3 });
+  } finally {
+    resetPublicCaseLawConfigForTesting();
+    await db
+      .delete(caseLawSearchDocuments)
+      .where(inArray(caseLawSearchDocuments.decisionId, ids));
+    await db.delete(caseLawDecisions).where(inArray(caseLawDecisions.id, ids));
   }
 });
 

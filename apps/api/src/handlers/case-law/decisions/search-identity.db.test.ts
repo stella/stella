@@ -929,6 +929,27 @@ test("a call naming five decisions reads them as one naming one does", async () 
   expect(together.transactions).toBe(alone.transactions);
 });
 
+test("the language facet counts a recognized decision that has no text search document", async () => {
+  const page = await searchPostgresDecisions(
+    {
+      country: "CZE",
+      query: "č. 3528/2017 Sb. NSS",
+      limit: 10,
+      facets: ["language"],
+    },
+    caseLawDb,
+  );
+  if (!("hits" in page)) {
+    panic("Expected a successful collection search page");
+  }
+  expect(page.hits.map(({ decisionId }) => decisionId)).toEqual([
+    nssReportedId,
+  ]);
+  expect(
+    page.facets?.language.map(({ value, count }) => ({ value, count })),
+  ).toEqual([{ value: "cs", count: 1 }]);
+});
+
 for (const provider of ["postgres", "corpus-index"] as const) {
   test(`${provider} returns a recognized NSS identity without a text search document`, async () => {
     const page = await searchCollection({

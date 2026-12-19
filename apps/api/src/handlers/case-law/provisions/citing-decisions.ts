@@ -460,7 +460,10 @@ const readCitingDecisionRows = async ({
         ecli,
       }),
       snippetCitation: snippetCitation(row.sentenceText, printText),
-      languageAlternates: alternates.alternatesFor(languageGroupKey),
+      languageAlternates: alternates.alternatesFor({
+        id: row.decisionId,
+        languageGroupKey,
+      }),
     }),
   );
 };

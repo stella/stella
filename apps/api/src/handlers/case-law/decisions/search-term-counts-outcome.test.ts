@@ -200,7 +200,6 @@ describe("a search answer kept for the next caller", () => {
     pageReach: SEARCH_PAGE_REACH.REACHED,
     queryUsed: "smlouva",
     warnings: [],
-    hitOrder: "all_words_first" as const,
     relaxedHitCount: 0,
     termDecisionCounts: null,
   };

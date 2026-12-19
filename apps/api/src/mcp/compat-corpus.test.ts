@@ -745,7 +745,7 @@ describe("compat search reaching the public corpus", () => {
     SEARCH_PAGINATION_COMPLETE,
     SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
   ])(
-    "unread partial matches beside statutes that ended as %j still ask for another call",
+    "unread partial matches beside statutes that ended as %j end the search, saying so",
     async (statuteEnd) => {
       await withCorpus(async () => {
         searchDecisionsHandlerMock.mockResolvedValue({
@@ -766,11 +766,11 @@ describe("compat search reaching the public corpus", () => {
               "search",
             )({ args: { query: "contract" }, context: callContext }),
         });
-        // The reason a page stopped on a budget of the moment, and a cursor
-        // that runs the first page again.
+        // The reason a page stopped on a budget of the moment, and no
+        // cursor: running the first page again would repeat its hits.
         expect(payload).toMatchObject({
           paginationOutcome: SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
-          nextCursor: expect.any(String),
+          nextCursor: null,
         });
       });
     },
@@ -1098,11 +1098,11 @@ describe("compat search reaching the public corpus", () => {
     );
   });
 
-  test("a cursor minted while a country was not asked starts that country at its first page", async () => {
+  test("a cursor that names none of the countries a page asks is a validation_error, never a first page", async () => {
     await withCorpus(async () => {
-      // What the default surface issued for an organization whose practice
-      // jurisdictions excluded every corpus country: the matter position and
-      // no corpus keys at all.
+      // Every corpus country is asked on a first page, so no cursor this pair
+      // mints holds no corpus position: starting the countries over from one
+      // would repeat their first pages.
       const cursor = encodeCompatSearchCursor({
         matter: "matter-2",
         corpus: { decisions: {}, statutes: {} },
@@ -1119,22 +1119,9 @@ describe("compat search reaching the public corpus", () => {
           )({ args: { query: "promlčení", cursor }, context: callContext }),
       });
 
-      expect(payload.error).toBeUndefined();
-      expect(searchProviderSearchMock.mock.calls.at(-1)?.[0]).toMatchObject({
-        cursor: "matter-2",
-      });
-      // First page: no sub-cursor is passed for a country the cursor never
-      // named, so nothing is skipped.
-      for (const [{ body }] of searchDecisionsHandlerMock.mock.calls) {
-        expect(asTestRaw<{ cursor?: string }>(body).cursor).toBeUndefined();
-      }
-      expect(searchDecisionsHandlerMock).toHaveBeenCalledTimes(
-        PUBLIC_CASE_LAW_COUNTRIES.length,
-      );
-      expect(payload.results?.map(({ id }) => id)).toEqual([
-        `decision:${DECISION_ID}`,
-        `statute:${STATUTE_ELI}`,
-      ]);
+      expect(payload.error?.code).toBe("validation_error");
+      expect(searchDecisionsHandlerMock).not.toHaveBeenCalled();
+      expect(searchProviderSearchMock).not.toHaveBeenCalled();
     });
   });
 
@@ -1208,6 +1195,59 @@ describe("compat search reaching the public corpus", () => {
 
       expect(payload.error?.code).toBe("validation_error");
       expect(payload.error?.issues?.at(0)?.path).toBe("cursor");
+    });
+  });
+
+  test("a cursor minted under other practice jurisdictions is a validation_error, never a restart", async () => {
+    // Reordered countries: the practised one leads, so a new practice
+    // jurisdiction moves every country's place in the list.
+    const last = PUBLIC_CASE_LAW_COUNTRIES.at(-1);
+    const lastAlpha2 = last === undefined ? undefined : alpha2Of(last);
+    expect(lastAlpha2).toBeDefined();
+    expect(last).not.toBe(PUBLIC_CASE_LAW_COUNTRIES.at(0));
+    await withCorpus(async () => {
+      searchDecisionsHandlerMock.mockResolvedValue({
+        paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+        hits: [],
+        nextCursor: "decisions-2",
+      });
+      searchLegislationHandlerMock.mockResolvedValue({
+        paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+        items: [],
+        nextCursor: null,
+      });
+      const first = await run({
+        context: createContext(),
+        call: async (callContext) =>
+          await mcpToolHandler(
+            COMPAT_TOOL_SET,
+            "search",
+          )({ args: { query: "promlčení" }, context: callContext }),
+      });
+      expect(first.nextCursor).toBeTruthy();
+
+      searchDecisionsHandlerMock.mockClear();
+      searchLegislationHandlerMock.mockClear();
+      const later = await run({
+        context: createContext({
+          practiceJurisdictions: [
+            { countryCode: lastAlpha2 ?? "", isPrimary: true },
+          ],
+        }),
+        call: async (callContext) =>
+          await mcpToolHandler(
+            COMPAT_TOOL_SET,
+            "search",
+          )({
+            args: { query: "promlčení", cursor: first.nextCursor ?? "" },
+            context: callContext,
+          }),
+      });
+
+      expect(later.error?.code).toBe("validation_error");
+      expect(later.error?.issues?.at(0)?.path).toBe("cursor");
+      expect(searchDecisionsHandlerMock).not.toHaveBeenCalled();
+      expect(searchLegislationHandlerMock).not.toHaveBeenCalled();
     });
   });
 });

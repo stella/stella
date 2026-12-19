@@ -178,6 +178,7 @@ const runTimedSearch = async (
         );
         return {
           pageRanked: [...ranked.ranked],
+          passed: 0,
           context: ranked.context,
           snippetById: new Map(),
           anchorIdById: new Map(),
@@ -185,7 +186,7 @@ const runTimedSearch = async (
           revisionById: ranked.revisionById,
           passageClauseById: new Map(),
           copyDayById: new Map(),
-          stop: { type: "exhausted" },
+          stop: { type: "exhausted", groups: [] },
           scan: {
             rounds: 2,
             passagesScanned: 1,
@@ -314,6 +315,7 @@ test("a full-match scan that spent its budget is not followed by partial matches
           });
           return {
             pageRanked: [],
+            passed: 0,
             context: ranked.context,
             snippetById: new Map(),
             anchorIdById: new Map(),

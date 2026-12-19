@@ -1,7 +1,4 @@
-import { panic } from "better-result";
-
 import type {
-  CaseLawHitOrder,
   CaseLawSearchWarning,
   CaseLawSearchWarningCode,
 } from "@stll/api-contract/search";
@@ -35,8 +32,6 @@ type CaseLawSearchWarningsOptions = {
    */
   droppedFunctionWords: readonly string[];
   partialHitCount?: number;
-  /** The order the page's hits are in, which decides how partial hits are told. */
-  hitOrder: CaseLawHitOrder;
   /** Filters the request narrowed with, empty for an unnarrowed search. */
   filters: CaseLawSearchFilterNames;
   /**
@@ -95,7 +90,6 @@ const noHitsFilteredWarning = (
 export const caseLawSearchWarnings = ({
   droppedFunctionWords,
   partialHitCount = 0,
-  hitOrder,
   filters,
   emptyResultSet,
 }: CaseLawSearchWarningsOptions): CaseLawSearchWarning[] => {
@@ -108,7 +102,6 @@ export const caseLawSearchWarnings = ({
       partialMatchesWarning({
         partial: partialHitCount,
         countsStrictSet: true,
-        order: hitOrder,
       }),
     );
   }
@@ -338,10 +331,13 @@ export const phrasingTimedOutWarning = ({
 });
 
 /**
- * A short page whose top-up with partial matches did not finish. What it holds
- * is correct but not everything it would normally hold, which the caller cannot
- * tell from the hits, so the page is never `complete` and its cursor runs the
- * phrasing again. The phrasing is named for the same reason as above.
+ * A page whose partial matches were not all read: the scan for them stopped
+ * short, or found more than the page showed. It names neither cause: the
+ * caller acts the same on both. What the page holds is correct but not
+ * everything, which the caller cannot tell from the hits, so the page is
+ * never `complete`. Its cursor does not
+ * run the phrasing again, which would repeat its hits. The phrasing is named
+ * for the same reason as above.
  */
 export const partialMatchesUnreadWarning = ({
   query,
@@ -349,8 +345,8 @@ export const partialMatchesUnreadWarning = ({
   query: string;
 }): AgentCaseLawSearchWarning => ({
   code: "partial_matches_unread",
-  message: `Decisions holding only some of the words of ${JSON.stringify(query)} could not be read in time, so this page may hold fewer "some_terms" hits than usual, or none. Do not read the shorter list as all there is.`,
-  hint: "Pass the returned nextCursor as cursor, with the same queries in the same order, to run this phrasing again with its partial matches; it may repeat the hits above. If they stay unread after a rerun, search this phrasing on its own or narrow it with a court, date range or provision filter. Pass strict: true if only decisions holding every word are wanted.",
+  message: `This page may omit decisions holding only some of the words of ${JSON.stringify(query)}. Do not read its "some_terms" hits as all there are.`,
+  hint: "To read its partial matches, search this phrasing on its own or narrow it with a court, date range or provision filter; nextCursor does not run it again. Pass strict: true if only decisions holding every word are wanted.",
 });
 
 export const manyRequiredTermsWarning = ({
@@ -393,15 +389,12 @@ export const provisionScopeUnreadWarning = ({
 });
 
 /**
- * The warning for a page that holds partial matches, chosen by where the page
- * put them. A page that lists them after the full matches and one that ranks
- * them among the full matches are told apart, because "appended after" read
- * off a page in score order sends the caller to the wrong end of the list.
+ * The warning for a page that holds partial matches, which every page lists
+ * after every decision holding all the words (`orderCaseLawHits`).
  */
 export const partialMatchesWarning = ({
   partial,
   countsStrictSet,
-  order,
 }: {
   /** How many returned hits hold only some of the phrasing's words. */
   partial: number;
@@ -411,30 +404,15 @@ export const partialMatchesWarning = ({
    * uncounted and the facets describe the first phrasing only).
    */
   countsStrictSet: boolean;
-  /** The order the page's hits are in. */
-  order: CaseLawHitOrder;
 }): CaseLawSearchWarning => {
-  const hits = `${String(partial)} hit${partial === 1 ? "" : "s"} marked match "some_terms"`;
   const counted = countsStrictSet
     ? "; the total and facets count only the decisions holding every word"
     : "";
-  switch (order) {
-    case "all_words_first":
-      return {
-        code: "partial_matches_appended",
-        message: `Few decisions held every word, so ${hits} ${partial === 1 ? "was" : "were"} appended after the ones that did${counted}.`,
-        hint: 'Read the "all_terms" hits first; judge each "some_terms" hit by its snippet, or pass strict: true to search only for decisions holding every word.',
-      };
-    case "score":
-      return {
-        code: "partial_matches_ranked",
-        message: `${hits} ${partial === 1 ? "holds" : "hold"} only some of the words and ${partial === 1 ? "is" : "are"} ranked among the decisions holding every word, by how many of the words and how rare${counted}.`,
-        hint: "Each hit's terms say which words it holds and which it lacks; pass strict: true to search only for decisions holding every word.",
-      };
-    default:
-      order satisfies never;
-      return panic("Unhandled case-law hit order");
-  }
+  return {
+    code: "partial_matches_appended",
+    message: `${String(partial)} hit${partial === 1 ? "" : "s"} marked match "some_terms" ${partial === 1 ? "holds" : "hold"} only some of the words, so ${partial === 1 ? "it is" : "they are"} listed after every decision holding them all${counted}.`,
+    hint: 'Read the "all_terms" hits first; judge each "some_terms" hit by its snippet, or pass strict: true to search only for decisions holding every word.',
+  };
 };
 
 /**
@@ -471,17 +449,7 @@ export const CASE_LAW_SEARCH_WARNING_PRODUCERS = {
   no_hits: noHitsWarning,
   no_hits_filtered: () => noHitsFilteredWarning(["court"]),
   partial_matches_appended: () =>
-    partialMatchesWarning({
-      partial: 3,
-      countsStrictSet: true,
-      order: "all_words_first",
-    }),
-  partial_matches_ranked: () =>
-    partialMatchesWarning({
-      partial: 3,
-      countsStrictSet: true,
-      order: "score",
-    }),
+    partialMatchesWarning({ partial: 3, countsStrictSet: true }),
 } as const satisfies Record<
   CaseLawSearchWarningCode,
   () => CaseLawSearchWarning

@@ -12,7 +12,7 @@ export const CORPUS_SCAN_ENDS = [
   {
     name: "a scan that read every match",
     stopped: false,
-    end: scanPageEnd({ type: "exhausted" }),
+    end: scanPageEnd({ type: "exhausted", groups: [] }),
   },
   ...CORPUS_INDEX_SCAN_BUDGETS.map((budget) => ({
     name: `the ${budget} budget`,
