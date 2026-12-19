@@ -21,9 +21,15 @@ import { toPlainText } from "@/api/lib/case-law/plain-text";
 import { loadDocxArchive } from "@/api/lib/docx-archive";
 import { readOfResponse } from "@/api/tests/helpers/publisher-read";
 
-const LISTING_CREDIT =
-  "Bundesministerium für Finanzen, Findok, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)";
-const DECISION_CREDIT = `${LISTING_CREDIT}, adapted for search`;
+const LISTING_CREDIT = {
+  publisher: "Bundesministerium für Finanzen, Findok",
+  licence: "CC-BY-4.0",
+  adaptation: { type: "unmodified" },
+} as const;
+const DECISION_CREDIT = {
+  ...LISTING_CREDIT,
+  adaptation: { type: "adapted" },
+} as const;
 const DOCUMENT_ID = "b68202a0-55e4-4dea-9e93-971f0b71ae32";
 const MANIFEST_ITEM = {
   stammNr: 152_257,
@@ -128,9 +134,9 @@ describe("Austrian Findok adapter", () => {
     );
     expect(decision.plainTextOutcome.type).toBe("item_build_failed");
     expect(decision.isListingOnly).toBe(true);
-    expect(decision.metadata["sourceAttribution"]).toBe(
-      toPlainText(LISTING_CREDIT).unwrap(),
-    );
+    expect(
+      Bun.deepEquals(decision.metadata["sourceAttribution"], LISTING_CREDIT),
+    ).toBe(true);
     expect(decision.sourceDocumentId).toBe(DOCUMENT_ID);
     expect(
       decodeSourceRawEnvelope(decision.sourceRaw ?? "")?.["document-xml"],
@@ -509,11 +515,12 @@ describe("Austrian Findok adapter", () => {
         count: 1,
       });
       for (const decision of page.decisions) {
-        expect(decision.metadata["sourceAttribution"]).toBe(
-          toPlainText(
+        expect(
+          Bun.deepEquals(
+            decision.metadata["sourceAttribution"],
             decision.isListingOnly ? LISTING_CREDIT : DECISION_CREDIT,
-          ).unwrap(),
-        );
+          ),
+        ).toBe(true);
       }
       const quarantined = page.decisions.find(
         ({ isListingOnly }) => isListingOnly,
@@ -700,9 +707,9 @@ describe("Austrian Findok adapter", () => {
     );
     expect(decision.metadata["headnoteStatutes"]).not.toEqual([]);
     expect(decision.metadata["subjectCodes"]).not.toEqual([]);
-    expect(decision.metadata["sourceAttribution"]).toBe(
-      toPlainText(DECISION_CREDIT).unwrap(),
-    );
+    expect(
+      Bun.deepEquals(decision.metadata["sourceAttribution"], DECISION_CREDIT),
+    ).toBe(true);
     expect(decision.metadata["findokGid"]).toContain("_");
   });
 });

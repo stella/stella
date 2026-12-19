@@ -593,20 +593,23 @@ test("metadata projection preserves source credits and publisherBlocked even whe
   for (let index = 0; index < 40; index += 1) {
     oversizedMetadata[`extra_${index}`] = { nested: index };
   }
-  const credit =
-    "Archiv, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)";
-  oversizedMetadata["sourceAttribution"] = credit;
+  const credit = {
+    publisher: "Archiv",
+    licence: "CC-BY-4.0",
+    adaptation: { type: "adapted" },
+  } as const;
   oversizedMetadata["publisherBlocked"] = {
     blocked: true,
     dateBlocked: "2020-01-01",
   };
   const decision = {
     ...decisionWithText("text"),
+    sourceAttribution: credit,
     metadata: oversizedMetadata,
   };
   const projected = projectDecisionReader(decision);
   expect(schemaIssues(projected)).toEqual([]);
-  expect(projected.metadata["sourceAttribution"]).toBe(credit);
+  expect(projected.sourceAttribution).toEqual(credit);
   expect(projected.metadata["publisherBlocked"]).toEqual({
     blocked: true,
     dateBlocked: "2020-01-01",

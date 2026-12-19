@@ -275,6 +275,7 @@
       "expandProvisions": "Laienda sätteid",
       "headMatter": "Kohtuasja andmed",
       "otherEdition": "Teine väljaanne",
+      "searchAdaptation": "Teksti on otsingu jaoks kohandatud.",
       "sourceAttribution": "Lähteandmed on vabalt kättesaadavad aadressil <link>{source}</link>."
     },
     "research": {

@@ -7,7 +7,10 @@ import {
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 
 import { appReaderTextForSource } from "@/api/lib/case-law/app-reader-text";
-import { decisionSourceAttributionUrl } from "@/api/lib/case-law/source-attribution";
+import {
+  decisionSourceAttribution,
+  decisionSourceAttributionUrl,
+} from "@/api/lib/case-law/source-attribution";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 
@@ -119,5 +122,52 @@ describe("decisionSourceAttributionUrl", () => {
     });
 
     expect(analytics.exceptions()).toEqual([]);
+  });
+});
+
+describe("decision source credits", () => {
+  test.each([true, false])(
+    "selects an adaptation status for listingOnly=%s without inferring licences from text",
+    (listingOnly) => {
+      const stored = "Credit mentioning CC BY-SA 3.0";
+      const adaptation = { type: listingOnly ? "unmodified" : "adapted" };
+      expect(
+        decisionSourceAttribution({
+          adapterKey: ADAPTER_KEYS.AT_UVS,
+          stored,
+          listingOnly,
+        }),
+      ).toEqual({
+        publisher: "RIS, Austrian Federal Chancellery",
+        licence: "CC-BY-4.0",
+        adaptation,
+      });
+      expect(
+        decisionSourceAttribution({
+          adapterKey: ADAPTER_KEYS.PL_KIS,
+          stored,
+          listingOnly,
+        }),
+      ).toEqual({
+        publisher: stored,
+        licence: null,
+        adaptation,
+      });
+    },
+  );
+  test("retains a stated exception without assigning a default licence", () => {
+    const stored = {
+      publisher: "Archiv",
+      licence: null,
+      adaptation: { type: "unmodified" },
+      exceptionNote: "Keine Freigabe",
+    } as const;
+    expect(
+      decisionSourceAttribution({
+        adapterKey: ADAPTER_KEYS.AT_FINDOK,
+        stored,
+        listingOnly: true,
+      }),
+    ).toEqual(stored);
   });
 });

@@ -93,7 +93,10 @@ import {
 import { loadPublicCourtWeightsWithin } from "@/api/lib/case-law/public-case-law-config";
 import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-subject";
 import { publisherHeadnoteOf } from "@/api/lib/case-law/publisher-summary";
-import { decisionSourceAttributionUrl } from "@/api/lib/case-law/source-attribution";
+import {
+  decisionSourceAttribution,
+  decisionSourceAttributionUrl,
+} from "@/api/lib/case-law/source-attribution";
 import {
   corpusCarriesDocument,
   publicRowHoldsDocumentFor,
@@ -1042,8 +1045,18 @@ export const readDecisionHandler = definePublicLawSharedQuery(
     const shownMetadata = shownDecisionMetadata(decision);
     const { metadata: storedMetadata, textFields } =
       readDecisionTextMetadata(shownMetadata);
-    const { [PUBLISHER_METADATA_CONFLICTS_KEY]: storedConflicts, ...metadata } =
-      publicDateObservationMetadata(storedMetadata);
+    const {
+      [PUBLISHER_METADATA_CONFLICTS_KEY]: storedConflicts,
+      sourceAttribution: storedCredit,
+      ...metadata
+    } = publicDateObservationMetadata(storedMetadata);
+    const credit = decisionSourceAttribution({
+      adapterKey: source.adapterKey,
+      stored: storedCredit,
+      listingOnly:
+        metadata["listedOnly"] === true ||
+        typeof metadata["detailStatus"] === "string",
+    });
     const conflicts = v.safeParse(
       publisherMetadataConflictsSchema,
       storedConflicts,
@@ -1190,6 +1203,7 @@ export const readDecisionHandler = definePublicLawSharedQuery(
         // Where this decision's data is freely available, resolved once here:
         // the reader ends every decision with it, and some courts require the
         // line, so no surface may be left to work it out for itself.
+        ...(credit === undefined ? {} : { sourceAttribution: credit }),
         sourceAttributionUrl: decisionSourceAttributionUrl({
           adapterKey: source.adapterKey,
           sourceUrl: decision.sourceUrl,

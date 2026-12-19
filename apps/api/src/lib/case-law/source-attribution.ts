@@ -1,8 +1,15 @@
+import * as v from "valibot";
+
+import {
+  type SourceAttribution,
+  sourceAttributionSchema,
+} from "@stll/api-contract/source-attribution";
 import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import {
   ADAPTER_KEYS,
   type AdapterKey,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { ADAPTER_PUBLISHER_GATES } from "@stll/case-law-ingestion-core/publisher-policy";
 
 import { captureError } from "@/api/lib/analytics/capture";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
@@ -70,4 +77,43 @@ export const decisionSourceAttributionUrl = ({
     }),
   );
   return null;
+};
+
+// Existing RIS and Polish fiscal rows predate the structured credit. Their
+// adapter identity determines the licence, never words in a publisher label.
+export const decisionSourceAttribution = ({
+  adapterKey,
+  stored,
+  listingOnly,
+}: {
+  adapterKey: string;
+  stored: unknown;
+  listingOnly: boolean;
+}): SourceAttribution | undefined => {
+  if (stored === undefined || stored === null) {
+    return undefined;
+  }
+  if (typeof stored === "string" && isAdapterKey(adapterKey)) {
+    const adaptation = listingOnly
+      ? ({ type: "unmodified" } as const)
+      : ({ type: "adapted" } as const);
+    if (
+      ADAPTER_PUBLISHER_GATES[adapterKey] ===
+      ADAPTER_PUBLISHER_GATES[ADAPTER_KEYS.AT_COURTS]
+    ) {
+      return {
+        publisher: "RIS, Austrian Federal Chancellery",
+        licence: "CC-BY-4.0",
+        adaptation,
+      };
+    }
+    if (adapterKey === ADAPTER_KEYS.PL_KIS) {
+      return v.parse(sourceAttributionSchema, {
+        publisher: stored,
+        licence: null,
+        adaptation,
+      });
+    }
+  }
+  return v.parse(sourceAttributionSchema, stored);
 };

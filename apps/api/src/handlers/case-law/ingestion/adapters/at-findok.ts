@@ -70,6 +70,7 @@ import {
   type OrderedDocumentHoldState,
   orderedDocumentHoldState,
 } from "@stll/case-law-ingestion-core/ordered-document-hold";
+import { toPlainTextMetadataObject } from "@stll/case-law-ingestion-core/plain-text";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
   listFindokDocumentFields,
@@ -101,22 +102,22 @@ import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
 import { isRecord } from "@/api/lib/type-guards";
 
-const FINDOK_CREDIT =
-  "Bundesministerium für Finanzen, Findok, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)";
-const FINDOK_ATTRIBUTION = {
-  listing: toPlainText(FINDOK_CREDIT).unwrap(),
-  decision: toPlainText(`${FINDOK_CREDIT}, adapted for search`).unwrap(),
-} as const;
+import { findokAttribution } from "./at-findok-attribution";
 
 // Validation can turn any input into a listing-only quarantine.
 const attributedDecision = (raw: RawIngestionResult): IngestionResult => {
   const decision = plainTextIngestionResult(raw);
-  const outcome = decision.isListingOnly ? "listing" : "decision";
+  const credit = findokAttribution({
+    sourceDocumentId:
+      decision.sourceDocumentId ??
+      panic("Fiscal decision has no publisher identity"),
+    isListingOnly: decision.isListingOnly,
+  });
   return {
     ...decision,
     metadata: {
       ...decision.metadata,
-      sourceAttribution: FINDOK_ATTRIBUTION[outcome],
+      sourceAttribution: toPlainTextMetadataObject(credit).unwrap(),
     },
   };
 };

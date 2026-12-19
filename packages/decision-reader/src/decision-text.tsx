@@ -82,6 +82,7 @@ import {
 } from "./provision-anchors";
 import { provisionCardsOf } from "./provision-card.logic";
 import type { ProvisionCardCitations } from "./provision-card.logic";
+import { PublisherCredit } from "./publisher-credit";
 import type { DecisionReaderAdapters } from "./reader-adapters";
 import { useReaderAdapters, useReaderMessages } from "./reader-adapters";
 import { ReaderDisclosure } from "./reader-disclosure";
@@ -168,41 +169,6 @@ const attributionLabel = (
   return new URL(href).host.replace(/^www\./u, "");
 };
 
-// Only link known licence identifiers. Publisher text never supplies an href.
-const CREDIT_LICENCES = [
-  {
-    label: "CC BY-SA 4.0",
-    url: "https://creativecommons.org/licenses/by-sa/4.0/",
-  },
-  { label: "CC BY 4.0", url: "https://creativecommons.org/licenses/by/4.0/" },
-] as const;
-
-const publisherCredit = (credit: string) => {
-  for (const { label, url } of CREDIT_LICENCES) {
-    const start = credit.indexOf(label);
-    if (start === -1) {
-      continue;
-    }
-    const after = credit.slice(start + label.length);
-    const link = ` (${url})`;
-    return (
-      <>
-        {credit.slice(0, start)}
-        <a
-          className="hover:text-foreground underline underline-offset-2"
-          href={url}
-          rel="license noopener noreferrer"
-          target="_blank"
-        >
-          {label}
-        </a>
-        {after.startsWith(link) ? after.slice(link.length) : after}
-      </>
-    );
-  }
-  return credit;
-};
-
 /**
  * Where the decision's data is freely available, as the reader's last line.
  *
@@ -220,21 +186,19 @@ const DecisionSourceAttribution = ({
 }) => {
   const messages = useReaderMessages();
   const { CollectionAttribution } = useReaderAdapters();
-  const bodySource = decision.bodySource;
+  const { bodySource, sourceAttribution } = decision;
   let attribution: ReactNode;
   switch (bodySource?.textSource) {
     case undefined:
     case "host": {
       const href = sanitizeHref(decision.sourceAttributionUrl);
-      const credit = decision.metadata?.["sourceAttribution"];
-      const hasCredit = typeof credit === "string" && credit.trim().length > 0;
-      if (href === undefined && !hasCredit) {
+      if (href === undefined && !sourceAttribution) {
         return null;
       }
-      attribution = (
-        <>
-          {href !== undefined &&
-            messages.sourceAttribution(
+      attribution =
+        href === undefined
+          ? null
+          : messages.sourceAttribution(
               attributionLabel(href, decision.source?.adapterKey),
               (chunks) => (
                 <a
@@ -246,14 +210,7 @@ const DecisionSourceAttribution = ({
                   <BidiText>{chunks}</BidiText>
                 </a>
               ),
-            )}
-          {hasCredit && (
-            <div dir="auto" className="wrap-anywhere">
-              {publisherCredit(credit)}
-            </div>
-          )}
-        </>
-      );
+            );
       break;
     }
     case "collection": {
@@ -275,6 +232,7 @@ const DecisionSourceAttribution = ({
       data-reader-chrome=""
     >
       {attribution}
+      {sourceAttribution && <PublisherCredit credit={sourceAttribution} />}
     </footer>
   );
 };
