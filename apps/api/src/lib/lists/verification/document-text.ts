@@ -107,7 +107,7 @@ export const pdfVerificationBlocks = async (
             LIMITS.extractionTimeoutMs,
             signal ? { signal } : {},
           )
-        ).unwrap();
+        ).unwrap("The PDF worker could not read the verification pages.");
   for (const [index, { text, lineBoxes }] of pages.entries()) {
     const pageNumber = index + 1;
     if (text.trim().length === 0) {
