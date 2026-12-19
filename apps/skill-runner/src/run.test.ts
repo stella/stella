@@ -15,8 +15,8 @@ import { type ArchiveTransport, runSkillCommand } from "./run";
 
 const BUN = process.execPath;
 
-const zipOf = (files: Record<string, string>) =>
-  new Bun.Archive(files, { format: "zip" }).bytes();
+const zipOf = async (files: Record<string, string>) =>
+  await new Bun.Archive(files, { format: "zip" }).bytes();
 
 const filesOf = async (bytes: Uint8Array) => {
   const archive = await ZipArchive.read(bytes);
