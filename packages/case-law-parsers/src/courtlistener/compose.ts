@@ -448,10 +448,12 @@ export const composeCourtListenerText = (
   if (read.status === "held") {
     return hold(read.reason);
   }
-  const selected = settleColumns(
-    preferred,
-    read.fields.map(({ visible }) => visible).join("\n\n"),
-  );
+  const selected = settleColumns({
+    // Reading the front matter has charged it to the same budget.
+    budget,
+    frontMatter: read.fields.map(({ visible }) => visible).join("\n\n"),
+    selected: preferred,
+  });
   // Which row of one writing is shown follows precedence's columns: a fuller
   // column of the same row does not change which row it is.
   const choices = choicesFor(preferred);

@@ -122,15 +122,119 @@ const HARVARD_ROOT = /^<opinion[\s>/]/u;
 const MARKUP = /<[a-z][^>]*>/iu;
 const BLANK_LINE = /\n[ \t\f]*\n/u;
 
-/**
- * A `<` before a letter that starts no tag: no element name ends after it, or
- * another `<` comes before its `>`. Scans print such signs in headnotes, and
- * a reader of markup would drop the words that follow one.
- */
-const STRAY_MARK = /<(?=[a-z])(?![a-z][\w:-]*(?:[\s/][^<>]*)?>)/giu;
+/** Elements a document may leave without an end tag. */
+const UNCLOSED_ELEMENTS = new Set(
+  "area base body br col colgroup dd dt embed head hr html img input li link meta option p param source tbody td tfoot th thead tr wbr".split(
+    " ",
+  ),
+);
 
-const withStrayMarksEscaped = (markup: string): string =>
-  markup.replace(STRAY_MARK, "&lt;");
+const ELEMENT_NAME = /^[a-z][\w:-]*$/iu;
+const ATTRIBUTE_NAME = /^[a-z_:][\w:.-]*$/iu;
+const BARE_VALUE = /^[^"'=`]+$/u;
+const END_TAG = /<\/[a-z]/iu;
+const END_TAG_NAME = /<\/([a-z][\w:-]*)/giu;
+const SPACE = /\s/u;
+
+type ReadTag = {
+  readonly name: string;
+  /** Named values and one bare word at most; more bare words are a sentence. */
+  readonly wellFormed: boolean;
+};
+
+/** The start tag whose name begins at `from`, or null where none ends. */
+const readTag = (markup: string, from: number): ReadTag | null => {
+  let at = from;
+  const take = (ends: (character: string) => boolean): string => {
+    const start = at;
+    while (at < markup.length && !ends(markup.charAt(at))) {
+      at += 1;
+    }
+    return markup.slice(start, at);
+  };
+  const skipSpace = () => take((character) => !SPACE.test(character));
+  const isBracket = (character: string) =>
+    character === "<" || character === ">";
+
+  const name = take(
+    (character) =>
+      SPACE.test(character) || character === "/" || isBracket(character),
+  );
+  if (!ELEMENT_NAME.test(name)) {
+    return null;
+  }
+  let bareWords = 0;
+  let wellFormed = true;
+  while (at < markup.length) {
+    const spaced = skipSpace() !== "";
+    const attribute = take(
+      (character) =>
+        SPACE.test(character) || character === "=" || isBracket(character),
+    );
+    const beforeValue = at;
+    skipSpace();
+    if (markup.charAt(at) === "=") {
+      at += 1;
+      skipSpace();
+      const quote = markup.charAt(at);
+      let value: string;
+      if (quote === '"' || quote === "'") {
+        at += 1;
+        value = take((character) => character === quote);
+        if (at === markup.length || END_TAG.test(value)) {
+          return null;
+        }
+        at += 1;
+      } else {
+        value = take(
+          (character) => SPACE.test(character) || isBracket(character),
+        );
+        wellFormed &&= BARE_VALUE.test(value);
+      }
+      wellFormed &&= spaced && ATTRIBUTE_NAME.test(attribute);
+      continue;
+    }
+    at = beforeValue;
+    const ends = markup.charAt(at) === ">" || SPACE.test(markup.charAt(at));
+    const word = ends ? attribute.replace(/\/$/u, "") : attribute;
+    if (word !== "") {
+      bareWords += 1;
+      wellFormed &&= spaced && ATTRIBUTE_NAME.test(word);
+    }
+    if (markup.charAt(at) === ">") {
+      return {
+        name: name.toLowerCase(),
+        wellFormed: wellFormed && bareWords <= 1,
+      };
+    }
+    if (markup.charAt(at) === "<") {
+      return null;
+    }
+  }
+  return null;
+};
+
+/**
+ * `markup` with every `<` before a letter that starts no tag escaped. Scans
+ * print such signs in headnotes, and a reader of markup would drop the words
+ * that follow one.
+ */
+export const withStrayMarksEscaped = (markup: string): string => {
+  const closed = new Set(
+    Array.from(markup.matchAll(END_TAG_NAME), ([, name = ""]) =>
+      name.toLowerCase(),
+    ),
+  );
+  return markup.replace(/<(?=[a-z])/giu, (mark, at: number) => {
+    const tag = readTag(markup, at + 1);
+    return tag !== null &&
+      (tag.wellFormed ||
+        UNCLOSED_ELEMENTS.has(tag.name) ||
+        closed.has(tag.name))
+      ? mark
+      : "&lt;";
+  });
+};
 
 const classesOf = (element: Element): readonly string[] =>
   (element.attribs["class"] ?? "").split(/\s+/u);
@@ -376,18 +480,23 @@ const opinionParagraphs = (
 ): string[] => {
   const columns = rows.map(opinionColumns);
   const paragraphs = columns.flatMap((read) => read.slice(0, 1).flat());
-  const others = columns.flatMap((read) => read.slice(1));
-  let known = [...front, ...paragraphs].map(lettersOf).join("");
+  const others = columns.flatMap((read) =>
+    read.slice(1).map((column) =>
+      column.map((paragraph) => ({
+        paragraph,
+        passages: passagesOf(paragraph),
+      })),
+    ),
+  );
+  const wanted = new Set(
+    others.flatMap((column) => column.flatMap(({ passages }) => passages)),
+  );
+  const held = heldPassages(
+    [...front, ...paragraphs].map(lettersOf).join(""),
+    wanted,
+  );
   for (const column of others) {
-    const read = column.map((paragraph) => ({
-      paragraph,
-      passages: passagesOf(paragraph),
-    }));
-    const held = heldPassages(
-      known,
-      new Set(read.flatMap(({ passages }) => passages)),
-    );
-    const added = read
+    const added = column
       .filter(
         ({ passages }) =>
           passages.filter((passage) => !held.has(passage)).length * 2 >
@@ -395,7 +504,9 @@ const opinionParagraphs = (
       )
       .map(({ paragraph }) => paragraph);
     paragraphs.push(...added);
-    known += added.map(lettersOf).join("");
+    for (const passage of heldPassages(added.map(lettersOf).join(""), wanted)) {
+      held.add(passage);
+    }
   }
   return paragraphs;
 };
@@ -421,8 +532,18 @@ const parsedPart = (text: string | undefined): unknown =>
         catch: () => undefined,
       }).unwrapOr(undefined);
 
+/**
+ * HTML rather than paragraph data, so the oracle reads each paragraph through
+ * the publisher policy (letter-spaced runs folded) as it reads the blocks. The
+ * registry supplies that policy (`retention-sources.ts`), so this module stays
+ * independent of the parser that shares it.
+ */
+const paragraphSource = (paragraphs: readonly string[]): string =>
+  `<body>${paragraphs.map((paragraph) => `<p>${Bun.escapeHTML(paragraph)}</p>`).join("")}</body>`;
+
 const projectCourtListenerCluster = (
   sourceRaw: string,
+  furtherEditionRowIds: ReadonlySet<string>,
 ): RetentionProjection => {
   const parts = decodeSourceRawEnvelope(sourceRaw);
   if (parts === null) {
@@ -440,25 +561,41 @@ const projectCourtListenerCluster = (
     };
   }
   const front = frontMatterParagraphs(cluster);
+  const rows = opinions.filter(isRecord);
+  const isFurtherEdition = (row: Record<string, unknown>): boolean =>
+    furtherEditionRowIds.has(stringField(row, "id"));
   const paragraphs = [
     ...front,
-    ...opinionParagraphs(front, opinions.filter(isRecord)),
+    ...opinionParagraphs(
+      front,
+      rows.filter((row) => !isFurtherEdition(row)),
+    ),
   ];
-  if (paragraphs.length === 0) {
+  const furtherEditions = rows.filter(isFurtherEdition).flatMap((row) => {
+    const edition = opinionParagraphs(front, [row]);
+    return edition.length === 0
+      ? []
+      : [
+          {
+            sourceRowId: stringField(row, "id"),
+            source: paragraphSource(edition),
+          },
+        ];
+  });
+  if (paragraphs.length === 0 && furtherEditions.length === 0) {
     return { type: "no-text", reason: RETENTION_TEXT_ABSENCE.NOT_PUBLISHED };
   }
-  // HTML rather than paragraph data, so the oracle reads each paragraph
-  // through the publisher policy (letter-spaced runs folded) as it reads
-  // the blocks. The registry supplies that policy (`retention-sources.ts`),
-  // so this module stays independent of the parser that shares it.
   return {
     type: "source",
-    source: `<body>${paragraphs.map((paragraph) => `<p>${Bun.escapeHTML(paragraph)}</p>`).join("")}</body>`,
+    source: paragraphSource(paragraphs),
+    ...(furtherEditions.length === 0 ? {} : { furtherEditions }),
   };
 };
 
 export const usCourtlistenerRetention: RetentionPolicy = {
   type: "checked",
-  project: async (sourceRaw) =>
-    await Promise.resolve(projectCourtListenerCluster(sourceRaw)),
+  project: async (sourceRaw, { furtherEditionRowIds = new Set() }) =>
+    await Promise.resolve(
+      projectCourtListenerCluster(sourceRaw, furtherEditionRowIds),
+    ),
 };
