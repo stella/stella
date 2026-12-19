@@ -1478,6 +1478,7 @@
   "caseLaw.viewer.judges": "Judges",
   "caseLaw.viewer.legalArea": "Legal area",
   "caseLaw.viewer.legalSentence": "Legal sentence",
+  "caseLaw.viewer.metadataOmitted": "Items omitted or shortened: {count, number}",
   "caseLaw.viewer.paragraphReference": "Paragraph {number}",
   "caseLaw.viewer.popularName": "Popular name",
   "caseLaw.viewer.portraitCredit": "Portrait source: {source}",

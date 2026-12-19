@@ -74,6 +74,27 @@ describe("decision details share one fact grid", () => {
     expect(markup).toContain("Synthetic court value");
   });
 
+  test("an omission notice remains visible on its own and ignores publisher fields of the same name", () => {
+    const input = {
+      ...publisher,
+      decisionType: null,
+      sourceUrl: null,
+      metadata: { metadataOmitted: 99 },
+    };
+    expect(
+      render(<DecisionFacts {...input} facts={DECISION_FACT_KINDS} />),
+    ).toBe("");
+    for (const facts of [
+      DECISION_FACT_KINDS,
+      DECISION_FACT_KINDS.filter((kind) => kind !== "source"),
+    ]) {
+      const markup = render(
+        <DecisionFacts {...input} facts={facts} metadataOmitted={3} />,
+      );
+      expect(markup).toContain("Items omitted or shortened: 3");
+    }
+  });
+
   test("publisher labels use Arabic translations in an RTL surface", () => {
     const markup = render(
       <div dir="rtl">

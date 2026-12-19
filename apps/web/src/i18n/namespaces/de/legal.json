@@ -408,6 +408,7 @@
       "judges": "Richter",
       "legalArea": "Rechtsgebiet",
       "legalSentence": "Leitsatz",
+      "metadataOmitted": "Ausgelassene oder gekürzte Einträge: {count, number}",
       "paragraphReference": "Absatz {number}",
       "popularName": "Populärer Name",
       "portraitCredit": "Quelle der Porträts: {source}",
