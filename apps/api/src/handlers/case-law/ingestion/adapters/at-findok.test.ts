@@ -410,6 +410,55 @@ describe("Austrian Findok adapter", () => {
     expect(attempts).toBe(1);
   });
 
+  it("uses the first nonblank official values for full and metadata-only decisions", () => {
+    const item =
+      parseFindokManifest(
+        "bfg",
+        JSON.stringify({
+          generierungsdatum: "07.08.2026 06:16",
+          data: [MANIFEST_ITEM],
+        }),
+      ).items.at(0) ?? panic("Missing fiscal listing fixture");
+    const envelope = (value: string) =>
+      `<Grundk><betreff>${value}</betreff><ecli>${value}</ecli><gid>${value}</gid><appdatbis>${value}</appdatbis><av_veroeffentlicht>${value}</av_veroeffentlicht><erstfass>${value}</erstfass><fsgnr>${value}</fsgnr><lastchangedat>${value}</lastchangedat><vadat>${value}</vadat><uebersex_net>${value}</uebersex_net></Grundk>`;
+    for (const text of [
+      "",
+      "<Segk><txt><![CDATA[<body><p>Fiscal decision.</p></body>]]></txt></Segk>",
+    ]) {
+      const documentXml = `<Segmente><Segment>${envelope(" ")}${envelope("A")}${envelope("B")}${text}</Segment></Segmente>`;
+      const decision = assembleAtFindokDecision(
+        { collection: "bfg", item },
+        { documentXml },
+      );
+      expect(decision.isListingOnly === true).toBe(text === "");
+      expect(decision).toMatchObject({
+        ecli: "A",
+        textFields: { summary: { type: "present", text: "A" } },
+        metadata: {
+          ecli: "A",
+          findokGid: "A",
+          validUntil: "A",
+          officiallyPublished: "A",
+          originalCaseNumber: "A",
+          versionNumber: "A",
+          modified: "A",
+          published: "A",
+          fiscalFields: {
+            decision: {
+              groups: {
+                values: [
+                  { headings: { type: "blank" } },
+                  { headings: { values: [{ text: "A" }] } },
+                  { headings: { values: [{ text: "B" }] } },
+                ],
+              },
+            },
+          },
+        },
+      });
+    }
+  });
+
   const metadataXml =
     "<Segmente><Segment><Grundk><betreff>Fiscal subject</betreff><ecli>ECLI:AT:BFG:2026:TEST.1</ecli><gid>V42</gid><appdatbis>31.12.2026</appdatbis><fachaus_erf>Ω</fachaus_erf><vgesamt_erf>R</vgesamt_erf></Grundk></Segment></Segmente>";
   const sentenceXml =
