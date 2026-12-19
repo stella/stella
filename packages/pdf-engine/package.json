@@ -9,6 +9,7 @@
     "./darkline.wasm": "./generated/darkline_bg.wasm"
   },
   "scripts": {
-    "build:wasm": "bash build.sh"
+    "build:wasm": "bash build.sh",
+    "typecheck": "bun check --no-pretty --all --project=tsconfig.json"
   }
 }
