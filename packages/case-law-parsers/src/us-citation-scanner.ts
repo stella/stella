@@ -27,7 +27,6 @@ import {
 } from "@stll/api-contract/us-reporter-citation";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { ReporterCitationIdentifier } from "@stll/legal-ast/decision-identifier";
-// parser-output-unchanged: imports the document AST from its package owner
 import { plainTextOf } from "@stll/legal-ast/document-ast";
 import type { Inline } from "@stll/legal-ast/document-ast";
 import {
@@ -643,7 +642,9 @@ export const scanRun = (
 
   const events: RunEvent[] = [];
   let gapStart = 0;
-  for (const [index, token] of [...tokens, null].entries()) {
+  // parser-output-unchanged: the final iteration still scans the gap after the last token.
+  for (let index = 0; index <= tokens.length; index += 1) {
+    const token = tokens.at(index);
     const gapEnd = token?.start ?? text.length;
     let treatiseFrom = gapStart;
     if (index > 0) {
@@ -677,7 +678,7 @@ export const scanRun = (
     for (const at of sentenceEnds(text, sentenceFrom, gapEnd)) {
       events.push({ kind: "sentence-end", at });
     }
-    if (token === null) {
+    if (token === undefined) {
       break;
     }
     events.push({ kind: "token", at: token.start, token });
