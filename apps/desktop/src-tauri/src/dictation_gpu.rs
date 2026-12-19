@@ -360,7 +360,7 @@ mod tests {
       Backend::CpuAfterGpuCrash,
       Backend::CpuForThisSession,
     ] {
-      let mut process = std::process::Command::new("worker");
+      let mut process = std::process::Command::new("worker"); // kit-allow: inspect env only, no spawn
       configure_worker(&mut process, backend);
       assert!(process.get_envs().any(|(key, value)| {
         key == VULKAN_OFF && value == Some(std::ffi::OsStr::new("1"))
