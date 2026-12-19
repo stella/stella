@@ -98,7 +98,7 @@ const useCheckpointWriter = ({
   const beginCheckpoint = (mode: "autosave" | "final"): WriteSnapshot => {
     const owner = connection.current;
     if (!owner) {
-      return () => Promise.resolve(null);
+      return async () => await Promise.resolve(null);
     }
     const generation = owner.generation;
     const revision = changeRevision.current;
