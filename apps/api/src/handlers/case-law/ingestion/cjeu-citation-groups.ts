@@ -1,3 +1,4 @@
+// parser-output-unchanged: read the same ordered tokens by index without allocating iterator pairs.
 /**
  * How the Court of Justice and every court citing it name several of its
  * cases in one reference, read in all of the Union's languages.
@@ -318,7 +319,11 @@ export const readCjeuCitationGroups = (
     const readable = (token: CaseNumberToken): boolean =>
       token.letter !== null || (ecli !== null && !lettered);
     const members: CjeuGroupMember[] = [];
-    for (const [index, token] of tokens.entries()) {
+    for (let index = 0; index < tokens.length; index += 1) {
+      const token = tokens[index];
+      if (token === undefined) {
+        continue;
+      }
       if (!readable(token)) {
         continue;
       }

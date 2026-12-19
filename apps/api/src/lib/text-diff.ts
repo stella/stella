@@ -122,23 +122,23 @@ const alignSimilarLines = (
 ): AlignedPair[] => {
   const rows = oldLines.length;
   const cols = newLines.length;
-  const oldTokens = oldLines.map(tokenizeForSimilarity);
-  const newTokens = newLines.map(tokenizeForSimilarity);
+  const newTokens: TokenBag[] = [];
+  for (const line of newLines) {
+    newTokens.push(tokenizeForSimilarity(line));
+  }
 
-  const scores: number[][] = Array.from({ length: rows + 1 }, () =>
-    Array.from({ length: cols + 1 }, () => 0),
-  );
+  // Traceback reads only the choices. Each score depends on the row below
+  // and the cell to the right, with a permanent zero at the right edge.
+  let rowScores = new Float64Array(cols + 1);
+  let nextRowScores = new Float64Array(cols + 1);
   const choice: AlignChoice[][] = Array.from({ length: rows + 1 }, () =>
     Array.from({ length: cols + 1 }, (): AlignChoice => "skip-old"),
   );
 
   for (let i = rows - 1; i >= 0; i -= 1) {
-    const oldTokenBag =
-      oldTokens[i] ?? panic("Missing old token bag during diff alignment");
-    const rowScores =
-      scores[i] ?? panic("Missing score row during diff alignment");
-    const nextRowScores =
-      scores[i + 1] ?? panic("Missing next score row during diff alignment");
+    const oldTokenBag = tokenizeForSimilarity(
+      oldLines[i] ?? panic("Missing old line during diff alignment"),
+    );
     const rowChoice =
       choice[i] ?? panic("Missing choice row during diff alignment");
     for (let j = cols - 1; j >= 0; j -= 1) {
@@ -163,6 +163,9 @@ const alignSimilarLines = (
       rowScores[j] = best;
       rowChoice[j] = picked;
     }
+    const previous = nextRowScores;
+    nextRowScores = rowScores;
+    rowScores = previous;
   }
 
   const pairs: AlignedPair[] = [];
@@ -212,6 +215,9 @@ export const buildLineDiffSegments = (
   prevText: string,
   nextText: string,
 ): VersionDiffSegment[] => {
+  if (prevText === nextText) {
+    return [];
+  }
   const changes = Bun.diff.arrays(toLines(prevText), toLines(nextText));
   const hasChanges = changes.some((c) => c.added || c.removed);
   if (!hasChanges) {
@@ -288,8 +294,8 @@ export const buildLineDiffSegments = (
         MAX_SIMILARITY_ALIGN_CHARS
     ) {
       const pairCount = Math.min(oldLines.length, newLines.length);
-      for (const [i, oldLine] of oldLines.slice(0, pairCount).entries()) {
-        pushWordDiffPair(oldLine, newLines.at(i) ?? "");
+      for (let i = 0; i < pairCount; i += 1) {
+        pushWordDiffPair(oldLines[i] ?? "", newLines[i] ?? "");
       }
       if (oldLines.length > pairCount) {
         pushLineSlice("removed", oldLines.slice(pairCount));
