@@ -108,6 +108,7 @@ export const DocxPages = ({
   find,
   onFound,
   saveRequest,
+  onEditDirty,
   onSaved,
   onReady,
   onFailed,
@@ -123,7 +124,12 @@ export const DocxPages = ({
   onFound: ReportFind;
   /** Changes to ask for the edits now; such a save ends the editing. */
   saveRequest: number;
-  onSaved: (edit: EditSource, final: boolean) => Promise<boolean>;
+  onEditDirty: (generation: number) => void;
+  onSaved: (
+    edit: EditSource,
+    final: boolean,
+    generation: number,
+  ) => Promise<boolean>;
   onReady: () => void;
   onFailed: (message: string) => void;
 }) => {
@@ -135,6 +141,7 @@ export const DocxPages = ({
   const editor = useRef<DocxEditorRef>(null);
   // Edits not yet handed to `onSaved`, and the save in flight.
   const dirty = useRef(false);
+  const generation = useRef(0);
   const saving = useRef<Promise<void>>(Promise.resolve());
   const pause = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -146,7 +153,10 @@ export const DocxPages = ({
         } as const)
       : ({ type: "unchanged" } as const);
     dirty.current = false;
-    if (!(await onSaved(edit, final)) && edit.type === "changed") {
+    if (
+      !(await onSaved(edit, final, generation.current)) &&
+      edit.type === "changed"
+    ) {
       dirty.current = true;
     }
   };
@@ -169,7 +179,13 @@ export const DocxPages = ({
   });
 
   const changed = () => {
-    dirty.current = true;
+    // One bridge message per batch, including edits made while an older
+    // snapshot is being serialized or uploaded.
+    if (!dirty.current) {
+      dirty.current = true;
+      generation.current++;
+      onEditDirty(generation.current);
+    }
     if (pause.current !== null) {
       clearTimeout(pause.current);
     }

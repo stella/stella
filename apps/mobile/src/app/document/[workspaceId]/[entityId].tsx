@@ -46,7 +46,11 @@ import { LegalFilePreviewText } from "@/components/legal-file-preview-text";
 import { MailboxMessages } from "@/components/mailbox-messages";
 import { LucideGlyphs } from "@/components/ui/lucide-glyphs";
 import { UnscannedContentNotice } from "@/components/unscanned-content-notice";
-import { useDocumentEditing } from "@/components/use-document-editing";
+import {
+  type EditingPhase,
+  type SaveState,
+  useDocumentEditing,
+} from "@/components/use-document-editing";
 import { useOpenDeliveredFile } from "@/components/use-open-delivered-file";
 import {
   viewerBarClearance,
@@ -176,17 +180,45 @@ const DocumentScreen = () => {
     entityId: string;
     name?: string;
   }>();
+  // A late viewer callback must never target another document or sign-in.
+  const { state } = useSession();
+  const signInId =
+    state.status === "signed-in" ? state.source.session()?.signInId : null;
   const [attempt, setAttempt] = useState(0);
   return (
     <OpenedDocument
       entityId={entityId}
-      key={attempt}
+      key={JSON.stringify([workspaceId, entityId, signInId, attempt])}
       name={name}
       onRetry={() => {
         setAttempt((count) => count + 1);
       }}
       workspaceId={workspaceId}
     />
+  );
+};
+
+const DocumentPreviewFallback = ({
+  fileName,
+  unrendered,
+  onPreview,
+}: {
+  fileName: string;
+  unrendered: boolean;
+  onPreview: () => void;
+}) => {
+  const t = useTranslations("document");
+  return (
+    <View style={screenStyles.content}>
+      <EmptyCard
+        description={unrendered ? t("unrendered") : t("previewDescription")}
+        title={fileName}
+      >
+        <Button className="mt-4" onPress={onPreview} variant="outline">
+          {t("preview")}
+        </Button>
+      </EmptyCard>
+    </View>
   );
 };
 
@@ -366,24 +398,13 @@ const OpenedDocument = ({
     const opened = editingFile ?? phase.opened;
     if (file.viewer === "quick-look" || phase.unrendered) {
       return (
-        <View style={screenStyles.content}>
-          <EmptyCard
-            description={
-              phase.unrendered ? t("unrendered") : t("previewDescription")
-            }
-            title={file.fileName}
-          >
-            <Button
-              className="mt-4"
-              onPress={() => {
-                void showPreview(opened);
-              }}
-              variant="outline"
-            >
-              {t("preview")}
-            </Button>
-          </EmptyCard>
-        </View>
+        <DocumentPreviewFallback
+          fileName={file.fileName}
+          unrendered={phase.unrendered}
+          onPreview={() => {
+            void showPreview(opened);
+          }}
+        />
       );
     }
     return (
@@ -405,11 +426,21 @@ const OpenedDocument = ({
           locale={locale}
           onFailed={() => {
             if (mounted.current) {
+              if (file.viewer === "docx") {
+                editing.viewerFailed();
+              }
               setPhase({ ...phase, unrendered: true });
             }
           }}
-          onEditSaved={async (receipt, final) =>
-            mounted.current ? await editing.editSaved(receipt, final) : false
+          onEditDirty={(generation) => {
+            if (mounted.current) {
+              editing.editDirty(generation);
+            }
+          }}
+          onEditSaved={async (receipt, final, generation) =>
+            mounted.current
+              ? await editing.editSaved(receipt, final, generation)
+              : false
           }
           onReady={() => {
             if (mounted.current) {
@@ -937,8 +968,8 @@ const EditingStatus = ({
   saveState,
   onDone,
 }: {
-  phase: "opening" | "editing" | "finishing";
-  saveState: "saved" | "saving" | "notSaved";
+  phase: Exclude<EditingPhase["status"], "viewing">;
+  saveState: SaveState;
   onDone: () => void;
 }) => {
   const t = useTranslations("document.edit");
