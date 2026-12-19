@@ -1,3 +1,4 @@
+// parser-output-unchanged: [pl-tk] a failed source total keeps the refusal behind it; no decision it builds changes.
 import { panic, Result } from "better-result";
 
 import { isPolishConstitutionalDocket } from "@stll/api-contract/decision-docket-grammar";
@@ -27,6 +28,7 @@ import {
   replayUnavailableListing,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
   sourceTotalListed,
+  sourceTotalProbeFailed,
   STORED_RAW_REPARSE_REJECTION,
   storedSourceSurface,
 } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -2236,16 +2238,16 @@ export const plTkAdapter = defineSourceAdapter({
     for (const stage of STAGE_ORDER) {
       const counted = await Result.tryPromise({
         try: async () => await countStage(stage, signal),
-        catch: errorTag,
+        catch: (error: unknown) => error,
       });
       if (Result.isError(counted)) {
-        return { type: "probe-failed", errorTag: counted.error };
+        return sourceTotalProbeFailed(errorTag(counted.error), counted.error);
       }
       if (Result.isError(counted.value)) {
-        return {
-          type: "probe-failed",
-          errorTag: errorTag(counted.value.error),
-        };
+        return sourceTotalProbeFailed(
+          errorTag(counted.value.error),
+          counted.value.error,
+        );
       }
       total += counted.value.value.total;
     }

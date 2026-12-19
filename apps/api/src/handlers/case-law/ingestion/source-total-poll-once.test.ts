@@ -12,6 +12,7 @@ import {
   defineSourceAdapter,
   type SourceAdapter,
   sourceTotalListed,
+  sourceTotalProbeFailed,
   sourceTotalRead,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 
@@ -90,10 +91,9 @@ const pollWith = async (getTotalCount: SourceAdapter["getTotalCount"]) => {
 
 describe("operator total poll", () => {
   test("a failed probe is recorded as unreadable and writes no total", async () => {
-    const { result, totals, unreadable } = await pollWith(async () => ({
-      type: "probe-failed",
-      errorTag: "http-status",
-    }));
+    const { result, totals, unreadable } = await pollWith(async () =>
+      sourceTotalProbeFailed("http-status", null),
+    );
     expect(result.outcome).toBe(POLL_OUTCOME.FAILED);
     expect(totals).toEqual([]);
     expect(unreadable).toEqual([

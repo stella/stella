@@ -1,3 +1,4 @@
+// parser-output-unchanged: [cz-uohs] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: [cz-uohs] The instance code list moves to cz-uohs-instance.ts, shared with the stored-row repair; an entry is matched by its exact IRI, and every stored record states one of the list's two IRIs, so parsed output is unchanged.
 // parser-output-unchanged: [cz-uohs] Declare the reconciliation listing's existing one-page bound without changing reads or parsed records.
 // parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
@@ -1965,8 +1966,14 @@ export const czUohsAdapter = defineSourceAdapter({
       return sourceTotalListed(listing.value.records.length);
     }
     return listing.error.httpStatus === undefined
-      ? sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD)
-      : sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS);
+      ? sourceTotalProbeFailed(
+          SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+          listing.error,
+        )
+      : sourceTotalProbeFailed(
+          SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS,
+          listing.error,
+        );
   },
   buildStoredDocument: async ({ stored, signal }) => {
     const read = readStoredRawListing({

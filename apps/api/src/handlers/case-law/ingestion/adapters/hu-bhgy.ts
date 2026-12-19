@@ -1,3 +1,4 @@
+// parser-output-unchanged: [hu-bhgy] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: the MIME type constants moved to their shared owner with the same values; parsed output is unchanged.
 // parser-output-unchanged: [hu-bhgy] overlapping listing pages and header labels the parser already reads, declared in the source field inventory; parsed output is unchanged.
 // parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
@@ -2106,7 +2107,10 @@ const huBhgyTotalCount = async (
       signal,
     });
     if (Result.isError(listed)) {
-      return sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS);
+      return sourceTotalProbeFailed(
+        SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS,
+        listed.error,
+      );
     }
     if (listed.value.count < SATURATION_COUNT) {
       total += listed.value.count;
@@ -2125,13 +2129,17 @@ const huBhgyTotalCount = async (
         signal,
       });
       if (Result.isError(part)) {
-        return sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS);
+        return sourceTotalProbeFailed(
+          SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS,
+          part.error,
+        );
       }
       if (part.value.count >= SATURATION_COUNT) {
         // A college inside one year at the ceiling would make the sum a floor
         // of unknown depth rather than an upper bound.
         return sourceTotalProbeFailed(
           SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+          null,
         );
       }
       total += part.value.count;

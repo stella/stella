@@ -66,6 +66,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
 import {
   createSourceStoredTotalMaintenanceRuntime,
+  holdSourceRefusedTotal,
   readSourceReportedTotals,
   recordSourceReportedTotalUnreadable,
   runSourceStoredTotalMaintenanceTurn,
@@ -1576,13 +1577,17 @@ export const runCaseLawIngest = async (
                   `superseded=${summary.superseded} ` +
                   `deferred=${summary.deferred} ` +
                   `parked=${summary.parked} ` +
+                  `publisherHeld=${summary["publisher-held"]} ` +
+                  `publisherRefused=${summary["publisher-refused"]} ` +
                   `publisherStatus=${summary.failures["publisher-status"]} ` +
                   `network=${summary.failures.network} ` +
                   `tooLarge=${summary.failures["too-large"]} ` +
                   `unparseable=${summary.failures.unparseable} ` +
                   `lastFailure=${summary.lastFailureDetail ?? "none"} ` +
                   `failed=${summary.failed} ` +
-                  `lastErrorType=${summary.failed === 0 ? "none" : errorTag(summary.lastError)} ` +
+                  `lastErrorType=${summary.lastError === undefined ? "none" : errorTag(summary.lastError)} ` +
+                  `lastRefusalSource=${summary.lastRefusal?.adapterKey ?? "none"} ` +
+                  `lastRefusalRetryAfterMs=${summary.lastRefusal?.retryAfterMs ?? "none"} ` +
                   `lastErrorKind=${summary.lastErrorDiagnostic?.kind ?? "none"} ` +
                   `lastHttpStatus=${summary.lastErrorDiagnostic?.httpStatus ?? "none"} ` +
                   `lastHttpStatusClass=${summary.lastErrorDiagnostic?.httpStatusClass ?? "none"}`,
@@ -1757,6 +1762,8 @@ export const runCaseLawIngest = async (
 
     await runSourceTotalPoll({
       adapters: pollableAdapters,
+      holdRefusedSource: async (refused) =>
+        await holdSourceRefusedTotal({ scopedDb: ingestionDb, ...refused }),
       isDraining,
       now,
       probeHeldTotal: async (adapterKey, minimumHoldMs, probe) => {
@@ -1765,7 +1772,6 @@ export const runCaseLawIngest = async (
           return null;
         }
         return await probeSourceTotalUnderPublisherHold({
-          now,
           probe,
           withLease: async (work) =>
             await withSourceTotalProbeLease(

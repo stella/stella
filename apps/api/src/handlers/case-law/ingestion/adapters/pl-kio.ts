@@ -1,3 +1,4 @@
+// parser-output-unchanged: [pl-kio] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: [pl-kio] Court and docket checks use the same functions from their new module.
 // parser-output-unchanged: [pl-kio] the court byte budget reads the language identity pl-kio declares (ECLI or docket, as before); parsed output is unchanged.
 // parser-output-unchanged: [pl-kio] extracted pl-kio response budget modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -2331,10 +2332,10 @@ const plKioTotalCount = async (
   const listed = await Result.tryPromise({
     try: async () =>
       await listPage({ cursor: "total", sort: SORT.DATE_ASC, page: 1, signal }),
-    catch: errorTag,
+    catch: (error: unknown) => error,
   });
   if (Result.isError(listed)) {
-    return { type: "probe-failed", errorTag: listed.error };
+    return sourceTotalProbeFailed(errorTag(listed.error), listed.error);
   }
   return Result.isError(listed.value)
     ? sourceTotalProbeFailed(
@@ -2342,6 +2343,7 @@ const plKioTotalCount = async (
           listed.value.error.httpStatus === undefined
           ? SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD
           : SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS,
+        listed.value.error,
       )
     : sourceTotalRead(listed.value.value.total);
 };

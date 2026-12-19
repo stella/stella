@@ -1,3 +1,4 @@
+// parser-output-unchanged: [cz-us] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: Symbols only this file uses are no longer exported; parsed output is unchanged.
 // parser-output-unchanged: the parallel citation bound keeps its value 32 under its own name.
 // parser-output-unchanged: Typed session refusal handling keeps the same accepted search rows and decision documents.
@@ -49,6 +50,7 @@ import {
   SOURCE_TOTAL_PROBE_FAILURE,
   sourceTotalProbeFailed,
   sourceTotalRead,
+  sourceTotalRefusalOf,
   STORED_RAW_REPARSE_REJECTION,
   storedSourceSurface,
 } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -73,6 +75,10 @@ import type {
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import {
+  checkPublisherPageRefusalHeader,
+  readPublisherTextPage,
+} from "@stll/case-law-ingestion-core/publisher-page";
 import { parseUsDecisionHtml } from "@stll/case-law-parsers/cz-us";
 // parser-output-unchanged: publisher cells read through the shared break-keeping owner, which yields the text the hand-written copy did.
 import { publisherCellText } from "@stll/case-law-parsers/publisher-cell-text";
@@ -3256,12 +3262,25 @@ export const czUsAdapter = defineSourceAdapter({
         signal,
       });
       if (!first.ok) {
-        return sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS);
+        return sourceTotalProbeFailed(
+          SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS,
+          null,
+        );
       }
       const cookies = first.headers
         .getSetCookie()
         .map((cookie) => cookie.split(";")[0])
         .join("; ");
+      const checkTotalChallenge = (response: Response, body: string) =>
+        readPublisherTextPage<never>({
+          adapterKey: ADAPTER_KEYS.CZ_US,
+          cursor: null,
+          body,
+          headers: response.headers,
+          refusalScope: "source",
+          inspect: () => Result.err({ type: "expected-content-missing" }),
+          isEmpty: () => false,
+        });
       const html = await readNalusResponseText(
         first,
         "source total search form",
@@ -3276,8 +3295,10 @@ export const czUsAdapter = defineSourceAdapter({
       const generator = hidden("__VIEWSTATEGENERATOR");
       const validation = hidden("__EVENTVALIDATION");
       if (viewState === null || validation === null) {
+        const checked = checkTotalChallenge(first, html);
         return sourceTotalProbeFailed(
           SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+          checked.isErr() ? checked.error : null,
         );
       }
       const form = new URLSearchParams({
@@ -3302,7 +3323,23 @@ export const czUsAdapter = defineSourceAdapter({
         body: form.toString(),
       });
       if (submit.status !== 302 && !submit.ok) {
-        return sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS);
+        return sourceTotalProbeFailed(
+          SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS,
+          null,
+        );
+      }
+      if (submit.status !== 302) {
+        const submitHeader = checkPublisherPageRefusalHeader({
+          adapterKey: ADAPTER_KEYS.CZ_US,
+          cursor: null,
+          headers: submit.headers,
+        });
+        if (submitHeader.isErr()) {
+          return sourceTotalProbeFailed(
+            SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+            submitHeader.error,
+          );
+        }
       }
       const results = await nalusResponse(RESULTS_URL, {
         fetchStage: "listing",
@@ -3310,16 +3347,30 @@ export const czUsAdapter = defineSourceAdapter({
         headers: { Cookie: cookies },
       });
       if (!results.ok) {
-        return sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS);
+        return sourceTotalProbeFailed(
+          SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS,
+          null,
+        );
       }
-      const total = /z celkem (?<n>\d+)/u.exec(
-        await readNalusResponseText(results, "source total results"),
-      )?.groups?.["n"];
-      return total === undefined
-        ? sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD)
-        : sourceTotalRead(Number.parseInt(total, 10));
+      const resultsHtml = await readNalusResponseText(
+        results,
+        "source total results",
+      );
+      const total = /z celkem (?<n>\d+)/u.exec(resultsHtml)?.groups?.["n"];
+      if (total === undefined) {
+        const checked = checkTotalChallenge(results, resultsHtml);
+        return sourceTotalProbeFailed(
+          SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+          checked.isErr() ? checked.error : null,
+        );
+      }
+      return sourceTotalRead(Number.parseInt(total, 10));
     } catch (error) {
-      return { type: "probe-failed", errorTag: errorTag(error) };
+      return {
+        type: "probe-failed",
+        errorTag: errorTag(error),
+        refusal: sourceTotalRefusalOf(error),
+      };
     }
   },
 

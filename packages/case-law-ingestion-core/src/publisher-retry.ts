@@ -1,3 +1,4 @@
+// parser-output-unchanged: Run controls receive the typed refusal in place of its deadline; accepted response bodies are untouched.
 // parser-output-unchanged: The dispatch fence and failure relay affect when a request can run and leave accepted response bodies untouched.
 // parser-output-unchanged: Sealed transport failures and publisher holds leave successful response bytes unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -543,7 +544,16 @@ const fetchPublisherRequest = async (
             ),
           }),
         );
-        controls.onRefusal?.(refusalNow + delay);
+        const refusal = (cooldownUntilEpochMs: number) =>
+          publisherRateLimitRefusal({
+            publisherKey: gateId,
+            status: response.status,
+            retryAfter,
+            cooldownUntilEpochMs,
+            adapterKey,
+            cursor: null,
+          });
+        controls.onRefusal?.(refusal(refusalNow + delay));
         yield* Result.await(
           Result.tryPromise({
             try: async () => await response.body?.cancel(),
@@ -562,18 +572,7 @@ const fetchPublisherRequest = async (
           }),
         );
         return Result.err(
-          publisherRateLimitRefusal({
-            publisherKey: gateId,
-            status: response.status,
-            retryAfter,
-            cooldownUntilEpochMs: effectiveRefusalDeadline(
-              gateId,
-              stored,
-              refusalNow + delay,
-            ),
-            adapterKey,
-            cursor: null,
-          }),
+          refusal(effectiveRefusalDeadline(gateId, stored, refusalNow + delay)),
         );
       }
       if (response.status >= 500 || response.status === 408) {
@@ -907,26 +906,24 @@ export const retryPublisherRequest = async (
           ),
         }),
       );
-      controls?.onRefusal?.(runtime.now() + delay);
+      const { status } = fetched.value;
+      const refusal = (cooldownUntilEpochMs: number) =>
+        publisherRateLimitRefusal({
+          cursor: null,
+          publisherKey: gateId,
+          status,
+          retryAfter,
+          cooldownUntilEpochMs,
+          adapterKey: init.adapterKey,
+        });
+      controls?.onRefusal?.(refusal(runtime.now() + delay));
       await fetched.value.body?.cancel();
       const responseDeadline = runtime.now() + delay;
       const stored = await runtime.defer(
         refusalDelayForGate(gateId, delay),
         init.signal,
       );
-      const cooldownUntilEpochMs = effectiveRefusalDeadline(
-        gateId,
-        stored,
-        responseDeadline,
-      );
-      throw publisherRateLimitRefusal({
-        cursor: null,
-        publisherKey: gateId,
-        status: fetched.value.status,
-        retryAfter,
-        cooldownUntilEpochMs,
-        adapterKey: init.adapterKey,
-      });
+      throw refusal(effectiveRefusalDeadline(gateId, stored, responseDeadline));
     }
     if (
       Result.isOk(fetched) &&

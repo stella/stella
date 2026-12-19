@@ -1,3 +1,4 @@
+// parser-output-unchanged: [pl-uokik] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: the MIME type constants moved to their shared owner with the same values; parsed output is unchanged.
 // parser-output-unchanged: [pl-uokik] extracted pl-uokik adapter into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: The decision page passes its byte count to failure evidence; the parsed page is unchanged.
@@ -3142,8 +3143,14 @@ const countPlUokikDecisions = async (
   if (Result.isError(probe)) {
     return probe.error.stopKind !== INGESTION_STOP_KIND.PUBLISHER_REFUSAL &&
       probe.error.httpStatus === undefined
-      ? sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD)
-      : sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS);
+      ? sourceTotalProbeFailed(
+          SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+          probe.error,
+        )
+      : sourceTotalProbeFailed(
+          SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS,
+          probe.error,
+        );
   }
   return sourceTotalRead(probe.value.total);
 };
