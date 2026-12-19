@@ -21,6 +21,7 @@ const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { entitiesKeys } = await import("@/lib/workspaces/queries/entities");
 const { EditableField } = await import("./editable-field");
 
 const property = {
@@ -47,11 +48,18 @@ const setup = () => {
   });
   const first = Promise.withResolvers<undefined>();
   const second = Promise.withResolvers<undefined>();
+  const detail = Promise.withResolvers<Response>();
   const writes: unknown[] = [];
   globalThis.fetch = Object.assign(
     async (input: string | Request | URL, init?: RequestInit) => {
       const request = new Request(input, init);
       const path = new URL(request.url).pathname;
+      if (
+        request.method === "GET" &&
+        path === `/v1/entities/${property.workspaceId}/entity/${entityId}`
+      ) {
+        return await detail.promise;
+      }
       if (path.endsWith("/organization-settings/ai-availability")) {
         return Response.json(aiUnavailableResponse());
       }
@@ -92,7 +100,7 @@ const setup = () => {
               workspaceId={property.workspaceId}
               entityId={entityId}
               entityKind="folder"
-              propertyId={property.id}
+              propertyId={column.id}
               property={column}
               content={content}
             />
@@ -101,8 +109,66 @@ const setup = () => {
       </IntlProvider>
     </QueryClientProvider>
   );
-  return { cell, first, second, client, writes, entityId };
+  return { cell, first, second, client, writes, entityId, detail };
 };
+
+test("a late full-text read cannot steal focus and save a different cell mid-edit", async () => {
+  const { cell, detail, client, writes, first, second, entityId } = setup();
+  const notes = {
+    ...property,
+    id: toSafeId<"property">(Bun.randomUUIDv7()),
+    name: "Notes",
+    content: { version: 1, type: "text" },
+  } satisfies WorkspaceProperty;
+  const full = { type: "text", version: 1, value: "Complete notes" } as const;
+  const ui = render(
+    <>
+      {cell("notes", notes, { ...full, value: "Preview" })}
+      {cell("count", property, {
+        type: "int",
+        version: 1,
+        value: 12,
+        currency: null,
+      })}
+    </>,
+  );
+  const openNotes = () =>
+    fireEvent.click(ui.getByRole("button", { name: "Preview" }));
+  try {
+    openNotes();
+    await waitFor(() =>
+      expect(
+        client.isFetching({
+          queryKey: entitiesKeys.detail(property.workspaceId, entityId),
+        }),
+      ).toBe(1),
+    );
+    fireEvent.click(ui.getByRole("button", { name: "12" }));
+    const count = ui.getByRole("textbox");
+    fireEvent.change(count, { target: { value: "3" } });
+    expect(document.activeElement === count).toBe(true);
+    await act(async () => {
+      detail.resolve(
+        Response.json({ fields: [{ propertyId: notes.id, content: full }] }),
+      );
+    });
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(writes).toEqual([]);
+    expect(document.activeElement === count).toBe(true);
+    expect(ui.getByDisplayValue("3") === count).toBe(true);
+    expect(client.isMutating()).toBe(0);
+
+    fireEvent.keyDown(count, { key: "Escape" });
+    openNotes();
+    const editor = await ui.findByDisplayValue(full.value);
+    expect(document.activeElement === editor).toBe(true);
+  } finally {
+    detail.resolve(Response.json({ fields: [] }));
+    first.resolve(undefined);
+    second.resolve(undefined);
+    client.clear();
+  }
+});
 
 for (const initial of [12, null]) {
   test(`reverting an integer to ${initial} in a reopened cell supersedes a pending save`, async () => {

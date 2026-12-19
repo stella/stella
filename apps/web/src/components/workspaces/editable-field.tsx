@@ -588,25 +588,40 @@ const InlineTextEditor = ({
         data-open-expanded-cell
         disabled={state.status === "loading"}
         disabledReason={t("common.loading")}
+        onBlur={() => {
+          setState((current) =>
+            current.status === "loading" ? { status: "display" } : current,
+          );
+        }}
         onClick={(event) => {
           if (stopPropagation) {
             event.stopPropagation();
           }
-          setState({ status: "loading" });
-          detached(
-            Result.tryPromise(loadValue).then((result) => {
-              if (result.isErr()) {
-                onLoadError(result.error);
-                return setState({ status: "display" });
+          // Pointer clicks do not focus buttons in every browser. Leaving
+          // this trigger must retire its request before autofocus can commit
+          // a different cell's unfinished draft.
+          event.currentTarget.focus({ preventScroll: true });
+          const loading = { status: "loading" } as const;
+          setState(loading);
+          const open = async () => {
+            const result = await Result.tryPromise(loadValue);
+            if (result.isErr()) {
+              onLoadError(result.error);
+            }
+            setState((current) => {
+              if (current !== loading) {
+                return current;
               }
-              return setState({
-                status: "editing",
-                draft: result.value,
-                originalValue: result.value,
-              });
-            }),
-            "editable-field.load-text",
-          );
+              return result.isErr()
+                ? { status: "display" }
+                : {
+                    status: "editing",
+                    draft: result.value,
+                    originalValue: result.value,
+                  };
+            });
+          };
+          detached(open(), "editable-field.load-text");
         }}
         onKeyDown={(event) => {
           if (stopPropagation) {
