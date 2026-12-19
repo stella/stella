@@ -18,15 +18,10 @@
  * reach `§ 316`: the match is on a whole key, never on a string prefix.
  *
  * A link to `42 U.S.C. 2000e-2` at `s2000e-2/a` cuts on `/`, so its keys never
- * name section `2000e`. A filter's anchor here is the Czech profile's (`par_`,
- * `cl_`, `odst_`, `pism_`, `bod_`, joined by `-`); a United States filter's is
- * minted beside its builder (`us-provision-filter.ts`).
+ * name section `2000e`. A filter's anchor is the one the search's resolver
+ * mints (`caseLawProvisionFilterOf`); a United States filter's key is minted
+ * beside its builder (`us-provision-filter.ts`).
  */
-
-import { statuteAnchorKindPrefix } from "@stll/legal-ast/statute-anchor-scheme";
-import type { RequiredStatuteAnchorLevel } from "@stll/legal-ast/statute-anchor-scheme";
-import { CZ_PROFILE } from "@stll/legal-atlas/cz-provision-citation-profile";
-import type { SectionUnit } from "@stll/legal-atlas/provision-citation-profile";
 
 import {
   provisionAnchorLineage,
@@ -35,9 +30,6 @@ import {
 
 /** Between the work identifier and the anchor prefix. */
 const PROVISION_KEY_SEPARATOR = "|";
-
-/** Between the levels of the anchor a filter asks for. */
-const FILTER_ANCHOR_SEPARATOR = CZ_PROFILE.anchor.segmentSeparator;
 
 /**
  * The most bytes the `provision_keys` array of one passage may take as the
@@ -205,43 +197,27 @@ export const provisionKeysOfLinks = (
   };
 };
 
-/** The provision a filter names, as the search side states it. */
-export type ProvisionKeyFilter = {
-  work: string;
-  unit: SectionUnit;
-  section: number;
-  sectionSuffix?: string | undefined;
-  subsection?: string | undefined;
-  letter?: string | undefined;
-  point?: string | undefined;
-};
-
-/** Lowercase, no leading zeros: the form anchors store designators in. */
-const canonicalDesignator = (value: string): string =>
-  value.toLowerCase().replace(/^0+(?=\d)/u, "");
-
 /**
- * The one key a filter queries by: the work and the anchor of the deepest
- * level the filter names. A level the filter leaves out is left out of the
- * anchor, as an anchor leaves out a level its link did not cite, so a filter
- * on a letter without a subsection asks for the anchor such a link stores.
+ * The key a provision filter reads the index by: the outermost key of a link
+ * at the filter's anchor, its section's, cut by {@link provisionKeysOfLinks}
+ * itself so the reader cannot build a key the writer would not write.
  *
- * The section suffix is part of the section's designator (`316a`), and the
- * article unit renders with `cl_` where a section renders with `par_`.
+ * The section's and never a deeper one, because a decision whose keys were
+ * capped keeps the shallowest first: a deeper key can be the one it lost.
+ * `whole` says the section's key is the anchor's own, so it alone is the
+ * filter; under a deeper anchor it narrows to the section's citers and the
+ * links decide the rest. Null when not even the section fits a key.
  */
-export const provisionFilterKey = (filter: ProvisionKeyFilter): string => {
-  const segment = (level: RequiredStatuteAnchorLevel, value: string) =>
-    `${statuteAnchorKindPrefix(CZ_PROFILE.anchor, level)}${canonicalDesignator(value)}`;
-  const segments = [
-    segment(
-      filter.unit,
-      `${String(filter.section)}${filter.sectionSuffix ?? ""}`,
-    ),
-    ...(filter.subsection === undefined
-      ? []
-      : [segment("subsection", filter.subsection)]),
-    ...(filter.letter === undefined ? [] : [segment("letter", filter.letter)]),
-    ...(filter.point === undefined ? [] : [segment("point", filter.point)]),
-  ];
-  return provisionKey(filter.work, segments.join(FILTER_ANCHOR_SEPARATOR));
+export const provisionFilterIndexKey = (
+  target: ProvisionKeyLink,
+): { key: string; whole: boolean } | null => {
+  // The keys of one link are its anchor's prefixes, and a proper prefix
+  // sorts before what extends it, so the first key is the outermost.
+  const outermost = provisionKeysOfLinks([target]).keys.at(0);
+  return outermost === undefined
+    ? null
+    : {
+        key: outermost,
+        whole: outermost === provisionKey(target.workIdentifier, target.anchor),
+      };
 };

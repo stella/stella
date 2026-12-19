@@ -1142,8 +1142,8 @@ export type CaseLawCorpusFilters = {
   language?: string | undefined;
   /**
    * A provision the decisions must cite, as one whole key of the field the
-   * index maps them under (`corpusIndexProvisionKeysField`). Every passage of
-   * a decision carries all its keys, so the term filters whole decisions.
+   * index maps them under (`provisionKeyFilterOf`). Every passage of a
+   * decision carries all its keys, so the term filters whole decisions.
    */
   provision?: { field: string; key: string } | undefined;
   source?: string | undefined;

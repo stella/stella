@@ -98,6 +98,7 @@ import * as auditLogQuery from "@/api/handlers/audit-logs/query";
 import type { DecisionCitationDigest } from "@/api/handlers/case-law/decisions/citation-digest";
 import type { RankedRelatedDecision } from "@/api/handlers/case-law/decisions/citation-graph";
 import { searchCorpusIndexDecisions } from "@/api/handlers/case-law/decisions/search";
+import type { CaseLawSearchCallScope } from "@/api/handlers/case-law/decisions/search-call-scope";
 import * as searchInterpretation from "@/api/handlers/case-law/decisions/search-interpretation";
 import { coverageResponseSchema } from "@/api/handlers/case-law/public-response-schemas";
 import * as contactsListQuery from "@/api/handlers/contacts/list-query";
@@ -134,8 +135,15 @@ import { DatabaseError, TimeoutError } from "@/api/lib/errors/tagged-errors";
 import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
 import { FILE_DELIVERY_TEXT_MAX_BYTES } from "@/api/lib/file-delivery/text";
 import { createFileKey } from "@/api/lib/file-key";
-import { corpusIndexReadTarget } from "@/api/lib/legal-search/corpus-index-group-contract";
-import type { ServingCorpusIndexTarget } from "@/api/lib/legal-search/corpus-index-group-enrollment-store";
+import { CorpusServingGenerationAbsentError } from "@/api/lib/legal-search/corpus-index-generation-store";
+import {
+  corpusIndexGroupContractForJurisdiction,
+  corpusIndexReadTarget,
+} from "@/api/lib/legal-search/corpus-index-group-contract";
+import type {
+  ServingCorpusIndexTarget,
+  ServingCorpusIndexTargetError,
+} from "@/api/lib/legal-search/corpus-index-group-enrollment-store";
 import { CORPUS_INDEX_MANIFESTS } from "@/api/lib/legal-search/corpus-index-manifest";
 import { readCorpusSearchFacets } from "@/api/lib/legal-search/corpus-index-search-facets";
 import { corpusQueryVariantCursorTarget } from "@/api/lib/legal-search/corpus-query-variant-policy";
@@ -280,6 +288,7 @@ beforeEach(() => {
   loadAllowlistByWorkspaceMock.mockClear();
   loadGazetteerByWorkspaceMock.mockClear();
   readCaseLawProvisionScopeMock.mockReset();
+  readCaseLawServingTargetMock.mockReset();
   readContactExecute.mockReset();
   readContentAcrossMattersExecute.mockReset();
   readDecisionHandlerMock.mockReset();
@@ -570,6 +579,40 @@ const searchProviderSearchMock = mock(
 const searchDecisionsHandlerMock = mock();
 const listCaseLawProvisionDecisionsMock = mock();
 const readCaseLawProvisionScopeMock = mock();
+const readCaseLawServingTargetMock =
+  mock<
+    (
+      country: string,
+    ) => Promise<
+      Result<ServingCorpusIndexTarget, ServingCorpusIndexTargetError>
+    >
+  >();
+/** The generation serving Czech decisions where they carry provision keys. */
+const czeServingTarget = (): ServingCorpusIndexTarget => {
+  const manifest = CORPUS_INDEX_MANIFESTS.case_law_v11;
+  const { indexGroup } = corpusIndexGroupContractForJurisdiction(
+    manifest,
+    "CZE",
+  );
+  const resolution = corpusIndexReadTarget({
+    manifest,
+    jurisdiction: "CZE",
+    attestedGroups: new Set([indexGroup]),
+    enrolledGroups: new Set([indexGroup]),
+  });
+  if (resolution.type !== "ready") {
+    return panic("Expected the Czech group to be ready");
+  }
+  return {
+    ...resolution.target,
+    manifest,
+    serving: {
+      family: "case_law",
+      generation: manifest.generation,
+      cluster: manifest.cluster,
+    },
+  };
+};
 const readProvisionWorkLinkedMock = mock();
 const searchLegislationHandlerMock = mock();
 const missingBasis = {
@@ -1440,6 +1483,7 @@ const createContext = ({
       searchDecisionsHandler: searchDecisionsHandlerMock,
       listCaseLawProvisionDecisions: listCaseLawProvisionDecisionsMock,
       readCaseLawProvisionScope: readCaseLawProvisionScopeMock,
+      readCaseLawServingTarget: readCaseLawServingTargetMock,
       readProvisionWorkLinked: readProvisionWorkLinkedMock,
       readCaseLawCourtNames: async () => STORED_CZ_COURTS,
       searchLegislationHandler: searchLegislationHandlerMock,
@@ -1532,6 +1576,17 @@ describe("OpenAI-compatible MCP tools", () => {
       type: "decisions",
       decisionIds: [],
     });
+    // No generation serves unless a test says so: under a corpus-index
+    // provider the provision read then keeps its warning.
+    readCaseLawServingTargetMock.mockReset();
+    readCaseLawServingTargetMock.mockResolvedValue(
+      Result.err(
+        new CorpusServingGenerationAbsentError({
+          message: "No serving corpus generation: case_law",
+          family: "case_law",
+        }),
+      ),
+    );
     readProvisionWorkLinkedMock.mockReset();
     readProvisionWorkLinkedMock.mockResolvedValue(true);
     searchLegislationHandlerMock.mockReset();
@@ -8940,16 +8995,18 @@ describe("OpenAI-compatible MCP tools", () => {
       });
     };
 
+    const emptyPage = () => ({
+      paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+      facets: null,
+      hits: [],
+      nextCursor: null,
+      total: countedSearchTotal(SEARCH_TOTAL_TYPE.EXACT, 0),
+      queryUsed: "promlčení náhrady škody",
+      warnings: [],
+    });
+
     beforeEach(() => {
-      searchDecisionsHandlerMock.mockResolvedValue({
-        paginationOutcome: SEARCH_PAGINATION_COMPLETE,
-        facets: null,
-        hits: [],
-        nextCursor: null,
-        total: countedSearchTotal(SEARCH_TOTAL_TYPE.EXACT, 0),
-        queryUsed: "promlčení náhrady škody",
-        warnings: [],
-      });
+      searchDecisionsHandlerMock.mockResolvedValue(emptyPage());
     });
 
     test.each([true, false])(
@@ -9155,7 +9212,112 @@ describe("OpenAI-compatible MCP tools", () => {
       expect(warnings).toHaveLength(1);
       expect(warnings[0]?.message).toContain("citation links");
       expect(warnings[0]?.message).toContain("§ 2910 OZ");
+      expect(warnings[0]?.message).toContain("may be missing");
       expect(warnings[0]?.hint).toContain("subsection");
+    });
+
+    /** A broad § 2910 search under the corpus-index provider. */
+    const searchWidelyCited = async (provision: string) => {
+      readCaseLawProvisionScopeMock.mockResolvedValue({ type: "broad" });
+      // Each phrasing reads the target through the call scope, as the
+      // search does, and answers a failed read in its own outcome; a second
+      // read of it would panic.
+      const targetsSeen: unknown[] = [];
+      searchDecisionsHandlerMock.mockImplementation(
+        async ({ callScope }: { callScope: CaseLawSearchCallScope }) => {
+          targetsSeen.push(
+            await Result.tryPromise(
+              async () =>
+                await callScope.servingTarget("CZE", async () =>
+                  panic("The serving target is read once per call"),
+                ),
+            ),
+          );
+          return emptyPage();
+        },
+      );
+      const result = await handleMcpToolCall({
+        args: {
+          queries: ["odpovědnost lékaře", "újma na zdraví"],
+          country: "CZE",
+          provision,
+        },
+        context: createContext({
+          testDependencies: { legalSearchProvider: "corpus-index" },
+        }),
+        toolName: "search_case_law",
+      });
+      expect(result.isError).toBeUndefined();
+      return {
+        targetsSeen,
+        warned: searchWarnings(result).some(
+          ({ code }) => code === "provision_cited_widely",
+        ),
+      };
+    };
+
+    test.each([
+      { provision: "§ 2910 OZ", warned: false },
+      { provision: "§ 2910 odst. 1 OZ", warned: true },
+    ])(
+      "the served Czech index decides $provision by its key or leaves it to the links, warned: $warned, reading the call's one serving target",
+      async ({ provision, warned }) => {
+        const target = Result.ok(czeServingTarget());
+        readCaseLawServingTargetMock.mockResolvedValue(target);
+        const { targetsSeen, warned: seen } =
+          await searchWidelyCited(provision);
+        expect(seen).toBe(warned);
+        // Read once for the provision and both phrasings.
+        expect(readCaseLawServingTargetMock).toHaveBeenCalledTimes(1);
+        expect(readCaseLawServingTargetMock).toHaveBeenCalledWith("CZE");
+        expect(targetsSeen).toEqual([Result.ok(target), Result.ok(target)]);
+      },
+    );
+
+    test.each([
+      {
+        name: "throws",
+        read: async () => panic("The serving target read failed"),
+      },
+      {
+        name: "finds no serving generation",
+        read: async () =>
+          Result.err(
+            new CorpusServingGenerationAbsentError({
+              message: "No serving corpus generation: case_law",
+              family: "case_law",
+            }),
+          ),
+      },
+    ])(
+      "a serving target read that $name keeps the widely cited warning",
+      async ({ read }) => {
+        readCaseLawServingTargetMock.mockImplementation(read);
+        const { warned } = await searchWidelyCited("§ 2910 OZ");
+        expect(warned).toBe(true);
+        expect(readCaseLawServingTargetMock).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    test("under the database search the provision read asks for no serving target", async () => {
+      readCaseLawProvisionScopeMock.mockResolvedValue({ type: "broad" });
+      const result = await handleMcpToolCall({
+        args: {
+          queries: ["odpovědnost lékaře"],
+          country: "CZE",
+          provision: "§ 2910 OZ",
+        },
+        context: createContext({
+          testDependencies: { legalSearchProvider: "pg-fts" },
+        }),
+        toolName: "search_case_law",
+      });
+      expect(readCaseLawServingTargetMock).not.toHaveBeenCalled();
+      expect(
+        searchWarnings(result).some(
+          ({ code }) => code === "provision_cited_widely",
+        ),
+      ).toBe(true);
     });
 
     test("a scope read that ran out of budget does not claim the provision is widely cited", async () => {
