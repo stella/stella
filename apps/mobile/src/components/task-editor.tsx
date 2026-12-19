@@ -29,6 +29,7 @@ import { useChanged } from "@/components/changes";
 import { ChoiceChip } from "@/components/choice-chip";
 import { DueDatePicker } from "@/components/due-date-picker";
 import { SectionTitle } from "@/components/matter-team";
+import { PickerRow } from "@/components/picker-row";
 import { RoleFailureNotice, useCan } from "@/components/role";
 import { TaskAssignees } from "@/components/task-assignees";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
@@ -520,7 +521,7 @@ const Subtasks = ({
         {initial.map((child, index) => {
           const done = isTaskClosed(statuses.get(child.id) ?? TASK_STATUS.OPEN);
           return (
-            <Button
+            <PickerRow
               accessibilityRole="checkbox"
               accessibilityState={{ checked: done }}
               disabled={!editable || saving}
@@ -528,27 +529,20 @@ const Subtasks = ({
               onPress={() => {
                 toggle(child.id);
               }}
-              size="row"
-              variant="ghost"
+              last={index === initial.length - 1}
             >
-              <View
-                className={`flex-1 flex-row items-center gap-3 ${
-                  index === 0 ? "" : "border-border border-t"
-                }`}
-              >
-                {done ? (
-                  <CircleCheckIcon color={ui.successForeground} size={18} />
-                ) : (
-                  <CircleIcon color={ui.mutedForeground} size={18} />
-                )}
-                <TaskName
-                  className="flex-1"
-                  name={child.name}
-                  numberOfLines={2}
-                  variant="rowTitle"
-                />
-              </View>
-            </Button>
+              {done ? (
+                <CircleCheckIcon color={ui.successForeground} size={18} />
+              ) : (
+                <CircleIcon color={ui.mutedForeground} size={18} />
+              )}
+              <TaskName
+                className="flex-1"
+                name={child.name}
+                numberOfLines={2}
+                variant="rowTitle"
+              />
+            </PickerRow>
           );
         })}
       </View>

@@ -18,6 +18,7 @@ import { Text } from "@stll/ui/text";
 import { useChanged } from "@/components/changes";
 import { EmptyCard, screenStyles } from "@/components/empty-state-screen";
 import { MatterPicker } from "@/components/matter-picker";
+import { PickerRow } from "@/components/picker-row";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import type { WriteFailure } from "@/components/write-failure";
 import { epochMilliseconds } from "@/connection/clock";
@@ -371,26 +372,19 @@ const ChoiceRow = ({
 }) => {
   const ui = useUiColors();
   return (
-    <Button
+    <PickerRow
       accessibilityRole="radio"
       accessibilityState={{ selected }}
       onPress={onPress}
-      size="row"
-      variant="ghost"
+      last={last}
     >
-      <View
-        className={`flex-1 flex-row items-center gap-3 ${
-          last ? "" : "border-border border-b"
-        }`}
-      >
-        <View className="flex-1">
-          <Text numberOfLines={1} variant="rowTitle">
-            {label}
-          </Text>
-        </View>
-        {selected ? <CheckIcon color={ui.foreground} size={18} /> : null}
+      <View className="flex-1">
+        <Text numberOfLines={1} variant="rowTitle">
+          {label}
+        </Text>
       </View>
-    </Button>
+      {selected ? <CheckIcon color={ui.foreground} size={18} /> : null}
+    </PickerRow>
   );
 };
 
