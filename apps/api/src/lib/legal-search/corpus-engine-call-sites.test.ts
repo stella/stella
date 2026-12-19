@@ -81,7 +81,7 @@ describe("the kind of each engine read a search makes", () => {
       {
         site: "readDecisionsCitingKey",
         kind: "coverage",
-        method: "aggregate",
+        method: "aggregateBatch",
       },
       {
         site: "readRankedTermDecisionCounts",
