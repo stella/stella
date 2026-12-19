@@ -424,11 +424,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # Only pull requests and merge groups have a base, and both fetched their
-      # history above. The resolver is this workflow revision's own copy, so
-      # the tree being certified cannot change how its base is chosen.
+      # Only pull requests and merge groups have a base, and it is read from the
+      # history fetched above, which an enqueued head does not fetch. The
+      # resolver is this workflow revision's own copy, so the tree being
+      # certified cannot change how its base is chosen.
       - name: Resolve comparison base
-        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        if: (github.event_name == 'pull_request' && github.event.action != 'enqueued') || github.event_name == 'merge_group'
         id: target-base
         timeout-minutes: 5
         env:
