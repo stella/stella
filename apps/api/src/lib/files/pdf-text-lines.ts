@@ -8,6 +8,7 @@ import {
 } from "@/api/lib/files/darkline";
 import {
   PDF_WORKER_OPERATION,
+  pdfLayoutPagesSchema,
   pdfPagesSchema,
   pdfTextPagesSchema,
   pdfWorkerPath,
@@ -15,6 +16,8 @@ import {
 import { spawnBinaryWorker } from "@/api/lib/subprocess";
 
 const PDF_TEXT_MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
+// Long books carry four coordinates per printed line in addition to the text.
+const PDF_LAYOUT_MAX_OUTPUT_BYTES = 24 * 1024 * 1024;
 
 type PdfTextWorkerOptions = Pick<
   Parameters<typeof spawnBinaryWorker>[0],
@@ -32,7 +35,8 @@ const invalidAnswer = (cause: unknown) =>
 /** A reader of PDF text, run outside the caller's event loop. */
 const textReader =
   <T>(
-    operation: (typeof PDF_WORKER_OPERATION)["pages" | "textPages"],
+    operation: (typeof PDF_WORKER_OPERATION)[
+      "pages" | "textPages" | "layoutPages"],
     schema: v.GenericSchema<unknown, T>,
   ) =>
   async (
@@ -45,7 +49,10 @@ const textReader =
       args: [operation],
       stdin: new Blob([new Uint8Array(bytes)]),
       timeoutMs,
-      maxOutputBytes: PDF_TEXT_MAX_OUTPUT_BYTES,
+      maxOutputBytes:
+        operation === PDF_WORKER_OPERATION.layoutPages
+          ? PDF_LAYOUT_MAX_OUTPUT_BYTES
+          : PDF_TEXT_MAX_OUTPUT_BYTES,
       ...workerOptions,
     });
     if (Result.isError(result)) {
@@ -68,6 +75,13 @@ const textReader =
 export const readPdfPages = textReader(
   PDF_WORKER_OPERATION.pages,
   pdfPagesSchema,
+);
+
+// The text-only CLI does not supply coordinates. Use the same isolated
+// Darkline document worker on every platform for layout-sensitive readers.
+export const readIsolatedPdfLayoutPages = textReader(
+  PDF_WORKER_OPERATION.layoutPages,
+  pdfLayoutPagesSchema,
 );
 
 const readWorkerTextPages = textReader(

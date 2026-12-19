@@ -6,7 +6,7 @@
  * PNG, or renders a file stella lays out itself (an image, plain text, CSV) as
  * a PDF.
  *
- * Usage:  bun run pdf-worker.ts encryption|text-pages|pages|thumbnail|render
+ * Usage:  bun run pdf-worker.ts encryption|text-pages|layout-pages|pages|thumbnail|render
  *         [type budget]
  *   (`render` takes the file's type and a `PdfRenderBudget` as JSON)
  *   stdin  → raw PDF bytes; for `render`, the file of the given type
@@ -66,7 +66,7 @@ globalThis.console.log = (...values: unknown[]) => {
 const operation = v.safeParse(pdfWorkerOperationSchema, process.argv.at(2));
 if (!operation.success) {
   process.stderr.write(
-    "pdf-worker: expected encryption, text-pages, pages, thumbnail or render\n",
+    "pdf-worker: expected encryption, text-pages, layout-pages, pages, thumbnail or render\n",
   );
   process.exit(64);
 }
@@ -162,6 +162,35 @@ try {
     case PDF_WORKER_OPERATION.encryption:
       await writeWorkerStdout(String(pdf.encrypted));
       break;
+    case PDF_WORKER_OPERATION.layoutPages: {
+      // Stream one page at a time so the bounded pipe also limits large books.
+      await writeWorkerStdout("[");
+      for (let index = 0; index < pdf.pageCount; index += 1) {
+        const lines = pdf.lines(index);
+        if (lines.isErr()) {
+          refuse(lines.error);
+        }
+        const size = pdf.pageSize(index);
+        if (size.isErr()) {
+          refuse(size.error);
+        }
+        const page = {
+          text: lines.value.map((line) => line.text).join("\n"),
+          // Darkline measures from the top left. The reader uses PDF user space.
+          lineBoxes: lines.value.map(({ x, y, width, height }) => ({
+            x,
+            y: size.value.pointHeight - y - height,
+            width,
+            height,
+          })),
+        };
+        await writeWorkerStdout(
+          (index === 0 ? "" : ",") + JSON.stringify(page),
+        );
+      }
+      await writeWorkerStdout("]");
+      break;
+    }
     case PDF_WORKER_OPERATION.textPages: {
       const pages: string[] = [];
       for (let index = 0; index < pdf.pageCount; index += 1) {
