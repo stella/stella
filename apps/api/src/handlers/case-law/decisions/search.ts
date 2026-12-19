@@ -49,7 +49,6 @@ import {
   readDecisionKeywords,
 } from "@stll/case-law-ingestion-core/decision-text";
 import {
-  createTurnBatchedRead,
   readUnbatched,
   type TurnBatchedRead,
 } from "@stll/concurrency/turn-batched-read";
@@ -3868,7 +3867,6 @@ type ReadCaseLawSearchFacetsOptions = {
   readSourceRegistry: typeof readCaseLawSourceRegistry;
   /** Where each aggregation came from, once the engine read has settled. */
   recordCacheOutcome: (outcome: CorpusAggregateCacheOutcome) => void;
-  timeDbRead: TimeDbRead;
   totalQuery: string;
 };
 
@@ -3952,7 +3950,6 @@ const readCaseLawSearchFacets = async ({
   queryFor,
   readSourceRegistry,
   recordCacheOutcome,
-  timeDbRead,
   totalQuery,
 }: ReadCaseLawSearchFacetsOptions): Promise<
   | {
@@ -3976,7 +3973,7 @@ const readCaseLawSearchFacets = async ({
   // no facets rather than facets that might still advertise a revoked source.
   // The same read carries the display names, so labelling the buckets costs no
   // further round trip once the counts are back.
-  const registry = await timeDbRead(async () => await readSourceRegistry());
+  const registry = await readSourceRegistry();
   if (Result.isError(registry)) {
     logger.warn("case_law.search_facets.unavailable", {
       "error.type": errorTag(registry.error),
@@ -4653,17 +4650,12 @@ export const searchCorpusIndexDecisions = async (
   return answer;
 };
 
-/** The court registry's key in a call's reads: one registry serves every country. */
+/** Each registry serves every country in the call. */
+const SOURCE_REGISTRY_CALL_KEY = "source-registry";
 const COURT_REGISTRY_CALL_KEY = "court-registry";
 
-/**
- * What the phrasings of one call read together for the decisions their
- * identifiers name: the identity read, the candidate rows, the page rows and
- * the language versions, each one statement for every phrasing that reaches
- * it in the same turn. Kept beside the call's scope rather than in it, since
- * the answers are this module's row types.
- */
-type NamedDecisionReads = {
+/** Row shapes owned by the search queries, batched by the call scope. */
+export type CaseLawDecisionReads = {
   identityHits: ReadIdentityHitsTogether;
   candidateRows: TurnBatchedRead<
     SafeId<"caseLawDecision">,
@@ -4674,28 +4666,6 @@ type NamedDecisionReads = {
     string,
     Awaited<ReturnType<typeof readPublicDecisionLanguageAlternatesByGroup>>
   >;
-};
-
-const namedDecisionReadsByCall = new WeakMap<
-  CaseLawSearchCallScope,
-  NamedDecisionReads
->();
-
-const namedDecisionReadsOf = (
-  callScope: CaseLawSearchCallScope,
-): NamedDecisionReads => {
-  const known = namedDecisionReadsByCall.get(callScope);
-  if (known !== undefined) {
-    return known;
-  }
-  const created: NamedDecisionReads = {
-    identityHits: createTurnBatchedRead(),
-    candidateRows: createTurnBatchedRead(),
-    pageRows: createTurnBatchedRead(),
-    alternates: createTurnBatchedRead(),
-  };
-  namedDecisionReadsByCall.set(callScope, created);
-  return created;
 };
 
 const answerCorpusIndexSearch = async (
@@ -4923,7 +4893,6 @@ const answerCorpusIndexSearch = async (
     read: typeof readCaseLawPageDecisionRows,
     pageRanked: readonly RankedHit[],
     judged: KeyJudgedCopies,
-    readTogether?: NamedDecisionReads["pageRows"],
   ): Promise<Result<Map<string, PageDecisionRow>, HandlerError<503>>> => {
     const rows = await read({
       hitDispositions,
@@ -4933,7 +4902,7 @@ const answerCorpusIndexSearch = async (
       ids: pageRanked.map((hit) => hit.id),
       timeDbRead: async (run) =>
         await dbTimer.time(CASE_LAW_SEARCH_DB_READ.page, run),
-      readTogether,
+      readTogether: callScope.rows.pageRows,
     });
     pageRowsRead += rows.size;
     const hasRowFilter =
@@ -4996,7 +4965,6 @@ const answerCorpusIndexSearch = async (
     // A call naming several decisions reads them together: every phrasing
     // resumes from the same shared reads, so each step below is one
     // statement for all of them.
-    const namedReads = namedDecisionReadsOf(callScope);
     const named = await stages.time(
       CASE_LAW_SEARCH_STAGE.identity,
       async () => {
@@ -5006,7 +4974,7 @@ const answerCorpusIndexSearch = async (
           identity: intent,
           timeDbRead: async (run) =>
             await dbTimer.time(CASE_LAW_SEARCH_DB_READ.identity, run),
-          readTogether: namedReads.identityHits,
+          readTogether: callScope.rows.identityHits,
         });
         if (provisionKeyFilter === undefined || found.length === 0) {
           return Result.ok(found);
@@ -5083,7 +5051,7 @@ const answerCorpusIndexSearch = async (
             excludedGroups: new Set(parsedCursor?.excludedGroups),
             timeDbRead: async (run) =>
               await dbTimer.time(CASE_LAW_SEARCH_DB_READ.candidates, run),
-            readTogether: namedReads.candidateRows,
+            readTogether: callScope.rows.candidateRows,
           }),
       );
       // A docket can name decisions at several courts; the page still honours
@@ -5114,7 +5082,6 @@ const answerCorpusIndexSearch = async (
               readNamedCaseLawPageDecisionRows,
               identityPage,
               namedCopies,
-              namedReads.pageRows,
             ),
         );
         if (Result.isError(identityRows)) {
@@ -5135,7 +5102,7 @@ const answerCorpusIndexSearch = async (
           await readPublicDecisionLanguageAlternatesByGroup({
             caseLawDb,
             languageGroupKeys: languageGroupKeysOf(identityPage, byId),
-            readTogether: namedReads.alternates,
+            readTogether: callScope.rows.alternates,
           });
         endIdentityAlternates();
         trace.arms.alternatesMs =
@@ -5456,6 +5423,7 @@ const answerCorpusIndexSearch = async (
           candidates,
           selectAppliedCandidates,
           caseLawDb,
+          readTogether: callScope.rows.candidateRows,
           courtWeights,
           generation,
           hydrated,
@@ -5502,12 +5470,18 @@ const answerCorpusIndexSearch = async (
       indexId,
       aggregationFilter: route.aggregationFilter,
       queryFor: reads.facetQueryFor,
-      readSourceRegistry,
+      readSourceRegistry: async () =>
+        await callScope.sourceRegistry(
+          SOURCE_REGISTRY_CALL_KEY,
+          async () =>
+            await dbTimer.time(
+              CASE_LAW_SEARCH_DB_READ.sourceRegistry,
+              readSourceRegistry,
+            ),
+        ),
       recordCacheOutcome: (cacheOutcome) => {
         facetCache = cacheOutcome;
       },
-      timeDbRead: async (run) =>
-        await dbTimer.time(CASE_LAW_SEARCH_DB_READ.sourceRegistry, run),
       totalQuery: reads.totalQuery,
     });
     facetMs = performance.now() - armStartedAt;
@@ -5743,6 +5717,7 @@ const answerCorpusIndexSearch = async (
     readPublicDecisionLanguageAlternatesByGroup({
       caseLawDb,
       languageGroupKeys: languageGroupKeysOf(pageRanked, byId),
+      readTogether: callScope.rows.alternates,
     }),
     async (stopped) =>
       await readPageWords(
@@ -5894,6 +5869,7 @@ const answerCorpusIndexSearch = async (
       {
         caseLawDb,
         languageGroupKeys: languageGroupKeysOf(ranked, relaxedById),
+        readTogether: callScope.rows.alternates,
       },
     );
     const relaxedHitsPage = decisionHitsPage({
