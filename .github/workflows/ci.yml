@@ -2325,11 +2325,7 @@ jobs:
 
       - name: Capability catalog drift guard
         if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.generated_sources.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') }}
-        # The capability catalog is derived from the live handler graph and
-        # never committed. `--check` derives it in memory, fails on any catalog
-        # error, and byte-compares the committed coverage table, so a handler or
-        # mapping-table change cannot silently ship a stale table.
-        # Regenerate: `bun apps/api/scripts/export-capability-catalog.ts`.
+        # Regenerate the coverage table with bun apps/api/scripts/export-capability-catalog.ts.
         run: |
           bun apps/api/scripts/export-capability-catalog.ts --check
 
@@ -2343,20 +2339,13 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.generated_sources.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true' && needs.ci-plan.outputs.route_tree_required == 'true') }}
         run: bun --filter @stll/web generate:route-tree --check
 
-      # Nothing in ordinary development resolves a package the way an install
-      # does: in-repo consumers read `exports` pointing at ./src. This runs the
-      # real publish path for each source-exported package — build,
-      # prepare-publish, pack — then resolves and imports every declared
-      # subpath from the built dist, so a missing build entry or an unshipped
-      # file fails here rather than after publication.
+      # In-tree imports use source conditions. Exercise every packed subpath from dist.
       - name: Workspace package export map guard
         if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.generated_sources.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true' && needs.ci-plan.outputs.published_exports_required == 'true') }}
         run: |
           bun scripts/check-published-exports.ts packages/auth-model
           bun scripts/check-published-exports.ts packages/ai-catalog
           bun scripts/check-published-exports.ts packages/anonymize-chat
-          bun scripts/check-published-exports.ts packages/business-registries
-          bun scripts/check-published-exports.ts packages/country-codes
           bun scripts/check-published-exports.ts packages/chat
           bun scripts/check-published-exports.ts packages/ssr-kit
           bun scripts/check-published-exports.ts packages/ssr-testkit
@@ -2369,9 +2358,6 @@ jobs:
           bun scripts/check-published-exports.ts packages/stable-stringify
           bun scripts/check-published-exports.ts packages/text-normalize
           bun scripts/check-published-exports.ts packages/agent-input
-          bun scripts/check-published-exports.ts packages/conditions
-          bun scripts/check-published-exports.ts packages/docx-utils
-          bun scripts/check-published-exports.ts packages/template-conditions
 
       - name: Standalone package published export map guard
         if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.generated_sources.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true' && needs.ci-plan.outputs.published_exports_required == 'true') }}
@@ -2380,13 +2366,10 @@ jobs:
           bun scripts/check-published-exports.ts packages/fetch
           bun scripts/check-published-exports.ts packages/scan-engine
           bun scripts/check-published-exports.ts packages/html
-          # These packages retain source conditions in their own manifests.
-          for package in boe infosoud locales; do
-            bun run --cwd "packages/$package" build
-            test -s "packages/$package/dist/index.d.ts"
-            bun -e "await import('./packages/$package/dist/index.js')"
-          done
-          bun packages/infosoud/dist/cli.js --help
+
+      - name: Bun library declarations and entry points
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.generated_sources.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true' && needs.ci-plan.outputs.published_exports_required == 'true') }}
+        run: bash scripts/check-bun-library-outputs.sh
 
       - name: Rebuild every npm package to verify identical tarball bytes
         if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true' && needs.ci-plan.outputs.published_exports_required == 'true') }}

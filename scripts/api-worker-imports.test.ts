@@ -146,6 +146,11 @@ launch(
   "lib/billing/invoice-pdf/typst/worker.ts",
 );
 launch(
+  "lib/file-scan/signatures.artifact.test.ts:40",
+  "AOT fixture imports the embedded signature scanner",
+  "lib/file-scan/signatures.ts",
+);
+launch(
   "lib/files/pdf-utils.artifact.test.ts:86",
   "Temporary bundled PDF caller",
   "lib/files/pdf-utils.ts",
@@ -175,19 +180,19 @@ launch(
   "lib/ocr-local/ocr-local-worker.ts",
 );
 launch(
-  "scripts/image-smoke.ts:120",
+  "scripts/image-smoke.ts:117",
   "Image model ingress bundle",
   "scripts/image-smoke-model-ingress.ts",
 );
 launch(
-  "scripts/image-smoke.ts:161",
+  "scripts/image-smoke.ts:162",
   "Long-running image entrypoints",
   "server.ts",
   "scripts/document-processing-worker.ts",
   "/apps/legal-atlas-runner/src/index.ts",
 );
 launch(
-  "scripts/image-smoke.ts:228",
+  "scripts/image-smoke.ts:229",
   "Operator scripts emitted by the Docker split build",
   ...scripts.map((file) => `/${file}`),
 );
@@ -235,7 +240,7 @@ const packageLaunches = [
   "packages/render-probe/src/probe.ts:302",
   "packages/render-probe/src/probe.ts:307",
   "packages/render-probe/src/probe.ts:308",
-  "packages/runtime-mode/src/index.artifact.test.ts:122",
+  "packages/runtime-mode/src/index.artifact.test.ts:123",
   "packages/sanctions/src/matcher-memory.test.ts:14",
   "packages/sanctions/src/process-peak-memory.test.ts:6",
   "packages/scripts/src/agent-local-runner.ts:364",

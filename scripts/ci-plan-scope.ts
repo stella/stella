@@ -1714,6 +1714,7 @@ export const OUTPUT_RULES = {
             "packages/*",
             "patches/*",
             "scripts/check-published-exports.ts",
+            "scripts/check-bun-library-outputs.sh",
             "scripts/prepare-publish.ts",
             "scripts/publish-declarations.ts",
             "scripts/pack-reproducibly.sh",

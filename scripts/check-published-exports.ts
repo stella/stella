@@ -131,7 +131,7 @@ const loadInNode = async (file: string): Promise<NodeLoad> => {
 };
 
 // `bun pm pack --dry-run` lists the tarball contents as "packed <size> <path>",
-// one per line, among the build output the pack's own prepack step produces.
+// one per line.
 // Split on whitespace rather than matching a pattern: the path is everything
 // after the size, and a file name may contain spaces.
 const packedFiles = (output: string): string[] =>
@@ -166,7 +166,12 @@ try {
   );
   const packed = new Set(
     packedFiles(
-      await run([process.execPath, "pm", "pack", "--dry-run"], pkgDir),
+      // Match pack-reproducibly.sh. Rebuilding after prepare-publish would
+      // feed dist conditions to builders that read the source export map.
+      await run(
+        [process.execPath, "pm", "pack", "--ignore-scripts", "--dry-run"],
+        pkgDir,
+      ),
     ),
   );
   const embeddedDependencyFiles = [...packed].filter((file) =>
