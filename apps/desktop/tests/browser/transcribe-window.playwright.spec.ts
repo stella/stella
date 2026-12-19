@@ -1545,3 +1545,24 @@ test("editing a misspelled word in the cleaned-up editor suggests saving a learn
   expect(pageErrors).toEqual([]);
   expect(await unexpectedTauriCalls(page)).toEqual([]);
 });
+
+test("switching cleanup style in the Cleaned up pane re-runs cleanup with the selected style", async ({
+  page,
+}) => {
+  const { pageErrors } = await open(page, "light");
+  await transcribeAll(page);
+  await expect(cleanedEditor(page)).toBeVisible();
+
+  await cleanedPane(page)
+    .getByRole("button", { name: en.dictation.cleanupStyle.title })
+    .click();
+  await page
+    .getByRole("menuitemradio", { name: en.dictation.cleanupStyle.notes.title })
+    .click();
+  await expect(cleanedEditor(page)).toBeVisible();
+  expect(requestOf(await lastCall(page, "transcribe_clean_up"))).toMatchObject({
+    style: "notes",
+  });
+  expect(pageErrors).toEqual([]);
+  expect(await unexpectedTauriCalls(page)).toEqual([]);
+});
