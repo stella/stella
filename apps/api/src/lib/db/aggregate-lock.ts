@@ -63,6 +63,7 @@ import type {
 } from "@/api/db/schema";
 import {
   agentSkillCitations as citations,
+  agentSkillComments,
   agentSkillProposals,
   agentSkills,
   billingArrangements,
@@ -7434,6 +7435,42 @@ export const lockSkillCitation = async (
       ),
     )
     .for("share");
+
+/** Serialize resolution and deletion on the comment. Locking the parent
+ * would require skill write access even from an ordinary comment author. */
+export const lockSkillComment = async (
+  tx: Transaction,
+  {
+    organizationId,
+    skillId,
+    commentId,
+  }: {
+    organizationId: SafeId<"organization">;
+    skillId: SafeId<"agentSkill">;
+    commentId: SafeId<"agentSkillComment">;
+  },
+) =>
+  (
+    await tx
+      .select({
+        id: agentSkillComments.id,
+        authorId: agentSkillComments.authorId,
+        revisionId: agentSkillComments.revisionId,
+        proposalId: agentSkillComments.proposalId,
+        resolvedAt: agentSkillComments.resolvedAt,
+        resolvedBy: agentSkillComments.resolvedBy,
+      })
+      .from(agentSkillComments)
+      .where(
+        and(
+          eq(agentSkillComments.organizationId, organizationId),
+          eq(agentSkillComments.skillId, skillId),
+          eq(agentSkillComments.id, commentId),
+        ),
+      )
+      .limit(1)
+      .for("update")
+  ).at(0);
 
 /** The skill precedes its proposals in both interactive and deferred decisions. */
 export const lockSkillProposal = async (
