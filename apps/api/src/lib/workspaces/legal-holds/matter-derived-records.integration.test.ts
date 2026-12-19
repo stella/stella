@@ -79,6 +79,7 @@ import {
   createTestHandlerContext,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
+import { readAs } from "@/api/tests/helpers/organization-reader";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
@@ -972,6 +973,36 @@ describe("a document whose suggestion draws on another matter", () => {
     expect(await answers()).toEqual([
       { document: false, held_matter: false, other_matter: false },
     ]);
+  });
+
+  test("is found for the hold's own organization only", async () => {
+    const heldMatterId = await seedMatter();
+    const matterId = await seedMatter();
+    const holdId = await placeHold(heldMatterId);
+    const entityId = await seedDocument(matterId);
+    await seedSuggestion({
+      entityId,
+      inMatter: matterId,
+      drawsOn: heldMatterId,
+    });
+    const read = sql`SELECT public.stella_hold_retains_document_suggestion(${holdId}, ARRAY[${entityId}]::uuid[]) AS document`;
+    expect(await readAs(testDb, { type: "owner" }, read)).toEqual([
+      { document: true },
+    ]);
+    expect(
+      await readAs(testDb, { type: "request", organizationId }, read),
+    ).toEqual([{ document: true }]);
+    expect(
+      await readAs(
+        testDb,
+        {
+          type: "request",
+          organizationId: mintAuthProviderId<"organization">(),
+        },
+        read,
+      ),
+    ).toEqual([{ document: false }]);
+    await releaseHold(holdId);
   });
 
   test("is deleted beside a held document of its own matter", async () => {

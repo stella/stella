@@ -45,6 +45,7 @@ import {
   createTestHandlerContext,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
+import { readAs } from "@/api/tests/helpers/organization-reader";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
@@ -493,6 +494,35 @@ test("the contact hold read answers for the contacts it is given, and for an act
 
   await releaseHold(holdId);
   expect(await retained([clientId, linkedId])).toEqual([{ ids: [] }]);
+});
+
+test("the hold reads answer a request about its own organization's holds only", async () => {
+  const heldMatterId = await seedColleagueMatter();
+  const holdId = await placeHold(heldMatterId, "matter");
+  const threadId = await seedSharedThread();
+  await seedRun({ threadId, drawsOn: heldMatterId });
+  const contactId = await seedContact("Alena Součková");
+  await CONTACT_TIES[0].seed({ contactId, workspaceId: heldMatterId });
+  const otherOrganizationId = await seedOrganization([ownerId]);
+  const reads = sql`SELECT
+    public.stella_hold_retains_chat_threads(${holdId}, ARRAY[${threadId}]::uuid[]) AS thread,
+    public.stella_hold_retained_contacts(${holdId}, ARRAY[${contactId}]::uuid[]) AS contacts,
+    public.stella_hold_is_on_matter(${holdId}, ARRAY[${heldMatterId}]::uuid[]) AS matter`;
+  const held = [{ thread: true, contacts: [contactId], matter: true }];
+
+  expect(await readAs(testDb, { type: "owner" }, reads)).toEqual(held);
+  expect(
+    await readAs(testDb, { type: "request", organizationId }, reads),
+  ).toEqual(held);
+  expect(
+    await readAs(
+      testDb,
+      { type: "request", organizationId: otherOrganizationId },
+      reads,
+    ),
+  ).toEqual([{ thread: false, contacts: [], matter: false }]);
+  // The connection's setting is empty now, no longer unset.
+  expect(await readAs(testDb, { type: "owner" }, reads)).toEqual(held);
 });
 
 test.each([

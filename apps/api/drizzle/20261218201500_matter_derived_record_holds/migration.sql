@@ -28,7 +28,7 @@ DROP FUNCTION "stella_delete_source_matter_memories"();--> statement-breakpoint
 -- its document is in another one. The document's foreign key cascades the
 -- suggestion whatever the deleting member can read, so the hold check must
 -- read it the same way.
--- stella-migration-safety: reviewed security-definer - read-only function with a fixed search path ending in pg_temp and PUBLIC execute revoked; it answers one boolean for an active hold and documents of its organization the caller already names, and returns no row content. Rollback drops the function after the application stops calling it.
+-- stella-migration-safety: reviewed security-definer - read-only function with a fixed search path ending in pg_temp and PUBLIC execute revoked; a transaction that names an organization gets an answer about a hold of that organization only, and one that names none is the owner's (scheduler, account deletion, teardown); it answers one boolean for an active hold and documents of the hold's organization, and returns no row content. Rollback drops the function after the application stops calling it.
 CREATE FUNCTION "stella_hold_retains_document_suggestion"(hold_id uuid, document_ids uuid[]) RETURNS boolean
 LANGUAGE sql
 STABLE
@@ -46,6 +46,7 @@ AS $$
     JOIN public.docx_suggestions s
       ON s.workspace_id = document.workspace_id AND s.entity_id = document.id
     WHERE h.id = hold_id
+      AND COALESCE(NULLIF(current_setting('app.organization_id', true), ''), h.organization_id) = h.organization_id
       AND h.released_at IS NULL
       AND document.workspace_id <> COALESCE(h.workspace_id, held_entity.workspace_id)
       AND s.source_data_workspace_ids @> ARRAY[COALESCE(h.workspace_id, held_entity.workspace_id)]
@@ -58,7 +59,7 @@ GRANT EXECUTE ON FUNCTION "stella_hold_retains_document_suggestion"(uuid, uuid[]
 -- Whether an active hold is on one of the matters, itself or through a held
 -- document in it. The deleting member may not read that document, so the hold
 -- check must find its matter without their row policies.
--- stella-migration-safety: reviewed security-definer - read-only function with a fixed search path ending in pg_temp and PUBLIC execute revoked; it answers one boolean for an active hold and matters the caller already names, and returns no row content. Rollback drops the function after the application stops calling it.
+-- stella-migration-safety: reviewed security-definer - read-only function with a fixed search path ending in pg_temp and PUBLIC execute revoked; a transaction that names an organization gets an answer about a hold of that organization only, and one that names none is the owner's (scheduler, account deletion, teardown); it answers one boolean for an active hold and the matters it is given, and returns no row content. Rollback drops the function after the application stops calling it.
 CREATE FUNCTION "stella_hold_is_on_matter"(hold_id uuid, matter_ids uuid[]) RETURNS boolean
 LANGUAGE sql
 STABLE
@@ -70,6 +71,7 @@ AS $$
     FROM public.legal_holds h
     LEFT JOIN public.entities held_entity ON held_entity.id = h.entity_id
     WHERE h.id = hold_id
+      AND COALESCE(NULLIF(current_setting('app.organization_id', true), ''), h.organization_id) = h.organization_id
       AND h.released_at IS NULL
       AND COALESCE(h.workspace_id, held_entity.workspace_id) = ANY(matter_ids)
   );
@@ -80,7 +82,7 @@ GRANT EXECUTE ON FUNCTION "stella_hold_is_on_matter"(uuid, uuid[]) TO stella;-->
 
 -- A chat is held with every compaction in it that draws on the held matter:
 -- the foreign keys of a deleted chat take those too.
--- stella-migration-safety: reviewed security-definer - same signature, scope and grants as the function it replaces; it reads one more table the chat's foreign keys cascade, still answers one boolean and returns no row content. Rollback restores the previous definition.
+-- stella-migration-safety: reviewed security-definer - same signature and grants as the function it replaces; a transaction that names an organization now gets an answer about a hold of that organization only, and one that names none is the owner's (scheduler, account deletion, teardown); it reads one more table the chat's foreign keys cascade, still answers one boolean and returns no row content. Rollback restores the previous definition.
 CREATE OR REPLACE FUNCTION "stella_hold_retains_chat_threads"(hold_id uuid, thread_ids uuid[]) RETURNS boolean
 LANGUAGE sql
 STABLE
@@ -95,6 +97,7 @@ AS $$
     JOIN public.chat_threads c
       ON c.id = ANY(thread_ids) AND c.organization_id = h.organization_id
     WHERE h.id = hold_id
+      AND COALESCE(NULLIF(current_setting('app.organization_id', true), ''), h.organization_id) = h.organization_id
       AND h.released_at IS NULL
       AND (
         c.workspace_id = matter.id
@@ -127,6 +130,32 @@ AS $$
   );
 $$;
 --> statement-breakpoint
+
+-- Which of the contacts a legal hold retains, scoped as the reads above are.
+-- stella-migration-safety: reviewed security-definer - same signature and grants as the function it replaces; a transaction that names an organization now gets an answer about a hold of that organization only, and one that names none is the owner's (scheduler, account deletion, teardown); it still answers only which of the given contact ids an active hold retains and returns no row content. Rollback restores the previous definition.
+CREATE OR REPLACE FUNCTION "stella_hold_retained_contacts"(hold_id uuid, contact_ids uuid[]) RETURNS uuid[]
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT COALESCE(array_agg(DISTINCT retained.contact_id), '{}'::uuid[])
+  FROM public.legal_holds h
+  LEFT JOIN public.entities held_entity ON held_entity.id = h.entity_id
+  JOIN public.workspaces matter
+    ON matter.id = COALESCE(h.workspace_id, held_entity.workspace_id)
+    AND matter.organization_id = h.organization_id
+  CROSS JOIN LATERAL (
+    SELECT matter.client_id AS contact_id
+    UNION ALL
+    SELECT link.contact_id FROM public.workspace_contacts link
+    WHERE link.workspace_id = matter.id
+  ) retained
+  WHERE h.id = hold_id
+    AND COALESCE(NULLIF(current_setting('app.organization_id', true), ''), h.organization_id) = h.organization_id
+    AND h.released_at IS NULL
+    AND retained.contact_id = ANY(contact_ids);
+$$;--> statement-breakpoint
 
 -- Whom a kept message is for: the thread's readers, as its edit history, or
 -- the legal hold that retained the chat when its history was rewritten. The
