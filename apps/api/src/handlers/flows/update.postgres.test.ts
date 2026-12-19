@@ -327,12 +327,54 @@ if (!runPostgres || !databaseUrl) {
           .delete(workspaceMembers)
           .where(eq(workspaceMembers.workspaceId, workspaceId));
         expect(await submit("first-workflow", [])).toMatchObject({ code: 400 });
-        await db
-          .update(member)
-          .set({ role: "intern" })
-          .where(eq(member.organizationId, organizationId));
-        expect(await submit("first-workflow", [])).toMatchObject({ code: 403 });
-        expect(await jobs()).toEqual([]);
+        const retainedOwnerId = mintAuthProviderId<"user">();
+        try {
+          await db.insert(user).values({
+            id: retainedOwnerId,
+            name: "Retained owner",
+            email: `${retainedOwnerId}@example.test`,
+            emailVerified: true,
+          });
+          await db.insert(member).values({
+            id: mintAuthProviderIdValue(),
+            organizationId,
+            userId: retainedOwnerId,
+            role: "owner",
+            createdAt: new Date("2026-01-01T00:00:00.000Z"),
+          });
+          await db
+            .update(member)
+            .set({ role: "intern" })
+            .where(
+              and(
+                eq(member.organizationId, organizationId),
+                eq(member.userId, userId),
+              ),
+            );
+          expect(await submit("first-workflow", [])).toMatchObject({
+            code: 403,
+          });
+          expect(await jobs()).toEqual([]);
+        } finally {
+          await db
+            .update(member)
+            .set({ role: "owner" })
+            .where(
+              and(
+                eq(member.organizationId, organizationId),
+                eq(member.userId, userId),
+              ),
+            );
+          await db
+            .delete(member)
+            .where(
+              and(
+                eq(member.organizationId, organizationId),
+                eq(member.userId, retainedOwnerId),
+              ),
+            );
+          await db.delete(user).where(eq(user.id, retainedOwnerId));
+        }
       } finally {
         for (const { id } of await enabled()) {
           await db
