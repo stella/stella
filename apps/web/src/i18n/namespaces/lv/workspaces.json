@@ -689,7 +689,7 @@
     "deleteFromMatter": "Dzēst no lietas…",
     "deleteItem": "Dzēst vienību",
     "deleteItems": "Dzēst {count, plural, zero {# vienību} one {# vienību} other {# vienības}}",
-    "deleteItemsDescription": "Vai tiešām vēlaties dzēst {count, plural, zero {# vienību} one {# vienību} other {# vienības}}? Šo darbību nevar atsaukt.",
+    "deleteUndoHint": "Kamēr paziņojums ir redzams, dzēšanu var atsaukt. Pēc paziņojuma aizvēršanas dzēšana ir neatgriezeniska.",
     "deleteWorkspace": "Dzēst lietu",
     "deleteWorkspaceConfirmDescription": "Vai tiešām vēlaties dzēst šo lietu? Šo darbību nevar atsaukt.",
     "deletedItem": "Izdzēsts: {name}",

@@ -689,7 +689,7 @@
     "deleteFromMatter": "Törlés az ügyből…",
     "deleteItem": "Elem törlése",
     "deleteItems": "{count, plural, one {# elem} other {# elem}} törlése",
-    "deleteItemsDescription": "Biztosan törölni szeretne {count, plural, one {# elemet} other {# elemet}}? Ez a művelet nem vonható vissza.",
+    "deleteUndoHint": "Amíg az értesítés látható, visszavonhatja a törlést. Az értesítés bezárása után a törlés végleges.",
     "deleteWorkspace": "Ügy törlése",
     "deleteWorkspaceConfirmDescription": "Biztosan törölni szeretné ezt az ügyet? Ez a művelet nem vonható vissza.",
     "deletedItem": "Törölve: {name}",
