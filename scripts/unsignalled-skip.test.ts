@@ -190,6 +190,14 @@ describe("unsignalled skip shapes", () => {
       "discarded hoisted typed result helper",
       "try { read(); } catch (cause) { toFailure(cause); } function toFailure(cause) { return Result.err(cause); }",
     ],
+    [
+      "page returned from a catch without its failures",
+      "async function fixture() {\ntry { read(); } catch { return { decisions, nextCursor }; }\n}",
+    ],
+    [
+      "failure field holding a call result",
+      "async function fixture() {\ntry { read(); } catch { return { decisions, itemBuildFailures: collect() }; }\n}",
+    ],
   ] as const;
   for (const [name, code] of counted) {
     test(name, () => expect(count(code)).toBe(1));
@@ -378,6 +386,18 @@ describe("unsignalled skip shapes", () => {
     [
       "helper observes before building a result",
       "const failure = cause => { captureException(cause); return Result.err(cause); }; try { read(); } catch (cause) { failure(cause); }",
+    ],
+    [
+      "failure count object returned from a catch",
+      'async function fixture() {\ntry { read(); } catch { return { decisions, itemBuildFailures: { type: "item_build_failed", count } }; }\n}',
+    ],
+    [
+      "failure record list returned from a catch",
+      'async function fixture() {\ntry { read(); } catch { return { decisions, itemBuildFailures: [{ kind: "read_failed", reference }] }; }\n}',
+    ],
+    [
+      "collected failure list returned from a catch",
+      "async function fixture() {\nconst refused = []; try { read(); } catch { return { decisions, itemBuildFailures: refused }; }\n}",
     ],
   ] as const;
   for (const [name, code] of sanctioned) {

@@ -4,6 +4,7 @@
 // parser-output-unchanged: Preserve the accepted document projection and existing read-outcome hash while replaying held listing metadata.
 // parser-output-unchanged: replay rejection values move to their leaf module unchanged.
 // parser-output-unchanged: Captures pre-normalization rule evidence for maintenance without changing admitted text or refusals.
+// parser-output-unchanged: per-item build failure records and listing exclusions change page bookkeeping only; parsed decisions are unchanged.
 import { panic, Result, TaggedError } from "better-result";
 
 import type { DecisionJudgeRole } from "@stll/api-contract/case-law-judges";
@@ -79,6 +80,7 @@ import {
 } from "./document-stage-observation";
 import { ADAPTER_KEYS, type AdapterKey } from "./ingestion-constants";
 import { isIngestionRecord } from "./internal-helpers";
+import type { ItemBuildFailure } from "./item-build-failure";
 import type {
   CanaryPublisherPart,
   OrderedDocumentHoldState,
@@ -858,6 +860,9 @@ export type CrawlPartRetryListing = {
   readonly payload: unknown;
 };
 
+export type ExcludedListedItem = CrawlPartRetryListing &
+  Readonly<ListingExclusion>;
+
 export type CrawlDeferredPart = CrawlPartRetryListing & {
   countsAttempt: boolean;
   waitingOnPartHold?: string;
@@ -895,10 +900,18 @@ export type SourcePageCallbacks = {
 export type SyncPage = {
   decisions: IngestionResult[];
   /**
-   * Failed builds must also return their typed rejected inputs in `decisions`.
-   * A count without those inputs holds the page rather than losing the items.
+   * One record per listed item the page did not produce. A typed refusal
+   * also returns its rejected input in `decisions`; any other failure holds
+   * the page for a bounded number of cycles, after which the pipeline
+   * records the item and moves on.
    */
-  itemBuildFailures?: { type: "item_build_failed"; count: number } | undefined;
+  itemBuildFailures?: readonly ItemBuildFailure[] | undefined;
+  /**
+   * Listed items deliberately kept out of the corpus. The pipeline retires
+   * each as a reconciliation row with its reason, so the slice counts it and
+   * a later rule change can replay it from the stored listing.
+   */
+  excludedItems?: readonly ExcludedListedItem[] | undefined;
   /**
    * Supplements read off the same page. The pipeline processes them after
    * the page's decisions, so a judgment and the reasons listed beside it are
@@ -1391,11 +1404,87 @@ export const readStoredRawListing = ({
  * `unidentifiable` is the item an ingest also drops: with nothing to key the
  * decision on it can never be held, so it must not be counted as missing
  * either — a slice that counted it would stay short forever.
+ *
+ * A listing never decides that a record is kept out of the corpus: the
+ * record's build reads what the exclusion rests on and answers `excluded`.
  */
 export type ListingIdentity =
   | { type: "document"; sourceDocumentId: string }
   | { type: "case-number"; caseNumber: string; language: string }
   | { type: "unidentifiable" };
+
+/** Why a listed record is kept out of the corpus. */
+export const LISTING_EXCLUSION_REASON = {
+  /** Listed by the publisher, but not a court's decision. */
+  NON_COURT_LISTING: "non_court_listing",
+} as const;
+
+export type ListingExclusionReason =
+  (typeof LISTING_EXCLUSION_REASON)[keyof typeof LISTING_EXCLUSION_REASON];
+
+/** What the publisher stated that an exclusion rests on. */
+export const LISTING_EXCLUSION_EVIDENCE = {
+  /** The record's document states no court code. */
+  COURT_CODE_ABSENT: "court_code_absent",
+  /** The record's document states the publisher's no-court code. */
+  COURT_CODE_NONE: "court_code_none",
+} as const;
+
+export type ListingExclusionEvidence =
+  (typeof LISTING_EXCLUSION_EVIDENCE)[keyof typeof LISTING_EXCLUSION_EVIDENCE];
+
+export type ListingExclusion = {
+  reason: ListingExclusionReason;
+  evidence: ListingExclusionEvidence;
+};
+
+export type ListingExclusionErrorTag =
+  `${ListingExclusionReason}:${ListingExclusionEvidence}`;
+
+/** The error tag a retired excluded record carries: its reason and evidence. */
+export const listingExclusionErrorTag = ({
+  reason,
+  evidence,
+}: ListingExclusion): ListingExclusionErrorTag => `${reason}:${evidence}`;
+
+/** Every error tag a retired excluded record can carry. */
+export const LISTING_EXCLUSION_ERROR_TAGS: readonly ListingExclusionErrorTag[] =
+  Object.values(LISTING_EXCLUSION_REASON).flatMap((reason) =>
+    Object.values(LISTING_EXCLUSION_EVIDENCE).map((evidence) =>
+      listingExclusionErrorTag({ reason, evidence }),
+    ),
+  );
+
+const listingExclusionErrorTagSet: ReadonlySet<string> = new Set(
+  LISTING_EXCLUSION_ERROR_TAGS,
+);
+
+/** Whether a stored error tag is one a retired excluded record carries. */
+export const isListingExclusionErrorTag = (
+  tag: string | null,
+): tag is ListingExclusionErrorTag =>
+  tag !== null && listingExclusionErrorTagSet.has(tag);
+
+/**
+ * What a record's own read stated that leaves it without a key, recorded on
+ * its quarantined row so such records can be counted. A court code is a short
+ * publisher token; anything else is refused as a field, never recorded.
+ */
+export type UnkeyableEvidence = {
+  kind: "court_code_unknown";
+  courtCode: string;
+};
+
+export type UnkeyableErrorTag =
+  "unkeyable" | `unkeyable:${UnkeyableEvidence["kind"]}:${string}`;
+
+/** The error tag a quarantined unkeyable record carries. */
+export const unkeyableErrorTag = (
+  evidence: UnkeyableEvidence | undefined,
+): UnkeyableErrorTag =>
+  evidence === undefined
+    ? "unkeyable"
+    : `unkeyable:${evidence.kind}:${evidence.courtCode}`;
 
 /**
  * Mirrors `case_law_reconciliation_items.identity_key`. A key longer than the
@@ -1548,7 +1637,9 @@ export type ReconciliationBuildOutcome =
       companions?: readonly IngestionResult[] | undefined;
     }
   | { type: "built-supplement"; supplement: DecisionSupplement }
-  | { type: "unkeyable" }
+  | { type: "unkeyable"; evidence?: UnkeyableEvidence }
+  /** The read showed a listed record the source rule keeps out of the corpus. */
+  | ({ type: "excluded" } & ListingExclusion)
   | {
       type: "detail-unavailable";
       permanentlyUnavailable?: true;
@@ -2406,6 +2497,7 @@ const inspectBuiltPublisherRecords = async (
       await inspectRecord(outcome.supplement.document);
       break;
     case "unkeyable":
+    case "excluded":
     case "detail-unavailable":
     case "incomplete-locator":
       break;

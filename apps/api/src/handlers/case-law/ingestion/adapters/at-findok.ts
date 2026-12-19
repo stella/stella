@@ -1,4 +1,5 @@
 // parser-output-unchanged: [at-findok] a failed source total keeps the refusal behind it; no decision it builds changes.
+// parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: Manifest and archive readers retain their accepted inputs and reject non-data responses before parsing.
 // parser-output-unchanged: Archive classification leaves the same XML entry in use for accepted documents.
 // parser-output-unchanged: [at-findok] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -62,6 +63,8 @@ import type {
   SourceSurfaceDisposition,
   SyncPage,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { ITEM_BUILD_FAILURE_KIND } from "@stll/case-law-ingestion-core/item-build-failure";
+import type { ItemBuildFailure } from "@stll/case-law-ingestion-core/item-build-failure";
 import {
   isHeldRefusalDueForCanary,
   orderedDocumentFailure,
@@ -1634,7 +1637,7 @@ type BuildFindokPageItemsOptions = {
 
 type FindokDocumentWalk = {
   decisions: IngestionResult[];
-  failed: number;
+  failures: ItemBuildFailure[];
   hold?: OrderedDocumentHold;
 };
 
@@ -1646,7 +1649,7 @@ const buildFindokPageItems = async ({
   prior,
   signal,
 }: BuildFindokPageItemsOptions): Promise<FindokDocumentWalk> => {
-  const out: FindokDocumentWalk = { decisions: [], failed: 0 };
+  const out: FindokDocumentWalk = { decisions: [], failures: [] };
   for (const item of pageItems) {
     const payload = { collection, item };
     const listing = () => buildListingOnly(payload, "detail-not-fetched");
@@ -1698,7 +1701,11 @@ const buildFindokPageItems = async ({
       },
     });
     if (outcome.type === "item_build_failed") {
-      out.failed += 1;
+      out.failures.push({
+        kind: ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED,
+        // A quarantined member's id is a synthetic key, not the publisher's.
+        reference: item.type === "quarantine" ? null : item.dokumentId,
+      });
       out.decisions.push(outcome.decision);
       continue;
     }
@@ -1713,7 +1720,10 @@ const buildFindokPageItems = async ({
     const { decision, failed } = outcome.value.value;
     out.decisions.push(decision);
     if (failed) {
-      out.failed += 1;
+      out.failures.push({
+        kind: ITEM_BUILD_FAILURE_KIND.LISTING_INVALID,
+        reference: null,
+      });
     }
   }
   return out;
@@ -1897,7 +1907,7 @@ const createFindokPageFetcher =
             };
           }
 
-          const { decisions, failed, hold } = await buildFindokPageItems({
+          const { decisions, failures, hold } = await buildFindokPageItems({
             collection: parts.collection,
             cursor,
             dependencies: pageDependencies,
@@ -1906,10 +1916,7 @@ const createFindokPageFetcher =
             signal,
           });
           const collected = state.collected + decisions.length;
-          const itemBuildFailures = {
-            type: "item_build_failed",
-            count: failed,
-          } as const;
+          const itemBuildFailures = failures;
           const nextPageCursor = (stored: number) =>
             state.page + 1 < totalPages
               ? encodeCursor({

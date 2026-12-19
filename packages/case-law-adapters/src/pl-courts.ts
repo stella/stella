@@ -1,4 +1,5 @@
 // parser-output-unchanged: a failed source total keeps the refusal behind it; no decision it builds changes.
+// parser-output-unchanged: An item whose parse is rejected names the day that lists it again; parsed decisions are unchanged.
 // parser-output-unchanged: Declaring the reconciliation detail policy explicitly preserves the previous false setting and parser output.
 // parser-output-unchanged: The shared SAOS search check returns the same valid JSON records and counts.
 // parser-output-unchanged: Typed dump validation keeps the same items and item parser.
@@ -74,6 +75,10 @@ import type {
   StoredRawReparseInput,
   StoredRawReparseOutcome,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  type ItemRewalk,
+  WALK_WINDOW_REWALK,
+} from "@stll/case-law-ingestion-core/item-build-failure";
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
 import { opaqueMetadataValue } from "@stll/case-law-ingestion-core/metadata-urls";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
@@ -1887,6 +1892,20 @@ const plCourtsDaySlices = createCalendarDaySliceWalk({
   source: ADAPTER_KEYS.PL_COURTS,
 });
 
+/**
+ * The judgment date whose slice lists a dump item again: the date as the
+ * aggregator states it, which is what the slice filter matches. An item that
+ * states none is recovered by the source's next walk window.
+ */
+const plCourtsItemRewalk = (raw: unknown): ItemRewalk => {
+  const stated = isRecord(raw) ? raw["judgmentDate"] : undefined;
+  const day =
+    typeof stated === "string" ? parsePlainDate(stated)?.toString() : undefined;
+  return day === undefined
+    ? WALK_WINDOW_REWALK
+    : { fromSlice: day, toSlice: day };
+};
+
 /** The search endpoint's answer, read only for what a slice walk needs. */
 type SaosSliceResponse = {
   items?: Record<string, unknown>[] | null;
@@ -2852,5 +2871,6 @@ export const plCourtsAdapter = defineSourceAdapter({
     extractItems: (data) => ({ items: data.items }),
 
     parseItem: parseItemWithDetail,
+    rewalkOf: plCourtsItemRewalk,
   }),
 });

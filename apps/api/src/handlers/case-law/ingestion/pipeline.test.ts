@@ -36,6 +36,7 @@ import type {
   IngestionResult,
   RawIngestionResult,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { WALK_WINDOW_REWALK } from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
@@ -72,6 +73,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import { ITEM_BUILD_FAILURE_HOLD_CONFIG_KEY } from "@/api/handlers/case-law/ingestion/pipeline/item-build-failure-hold";
 import { wrappedErrorDetail } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { createSafeId } from "@/api/lib/branded-types";
 import { CITATION_STORAGE_WIDTHS } from "@/api/lib/case-law/citation-storage-bounds";
@@ -1396,7 +1398,12 @@ describe("runIngestionPipeline — failure records", () => {
       czNsAdapter.fetchPage = async () =>
         Result.ok({
           decisions: retained === 0 ? [] : [rejected],
-          itemBuildFailures: { type: "item_build_failed", count: retained + 1 },
+          itemBuildFailures: [
+            ...(retained === 0
+              ? []
+              : [{ kind: "refused_typed" as const, reference: null }]),
+            { kind: "unkeyable" as const, reference: "omitted-item" },
+          ],
           publisherRequest: PUBLISHER_REQUEST.ANSWERED,
           nextCursor: "cursor-2",
         });
@@ -1408,13 +1415,192 @@ describe("runIngestionPipeline — failure records", () => {
         scopedDb,
         maxPages: 1,
       });
-      expect(result.haltReason).toContain("lack replayable per-item outcomes");
+      expect(result.haltReason).toBe(
+        "1 listed item(s) not built for 1 of 3 consecutive cycles; cursor held for retry",
+      );
       expect(result.stopKind).toBe(INGESTION_STOP_KIND.ADAPTER_ERROR);
       expect(result.nextCursor).toBe(source.syncCursor);
       expect(state.persistedCursor).toBe(source.syncCursor);
       expect(state.insertedRows).toHaveLength(retained);
     },
   );
+
+  test("a claimed typed refusal the page did not return holds the cursor", async () => {
+    const source = caseLawSourceRow({ name: "Unreturned refusal" });
+    czNsAdapter.fetchPage = async () =>
+      Result.ok({
+        decisions: [],
+        itemBuildFailures: [{ kind: "refused_typed", reference: "claimed" }],
+        publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+        nextCursor: "cursor-2",
+      });
+    const { scopedDb, state } = failingDecisionDb(null, false);
+    const result = await runIngestionPipeline({
+      checkPublisherProceedings: undefined,
+      source,
+      sourceLease: testSourceLease(source),
+      scopedDb,
+      maxPages: 1,
+    });
+    expect(result.stopKind).toBe(INGESTION_STOP_KIND.ADAPTER_ERROR);
+    expect(state.persistedCursor).toBe(source.syncCursor);
+  });
+
+  test.each([
+    { prior: { sourceCursor: "cursor-1", cycles: 1 }, cycles: 2 },
+    // A hold left on another page counts this one from the start.
+    { prior: { sourceCursor: "cursor-0", cycles: 2 }, cycles: 1 },
+  ])(
+    "counts held cycles from the stored hold $prior",
+    async ({ prior, cycles }) => {
+      const source = caseLawSourceRow({
+        name: "Held unbuilt item",
+        config: { [ITEM_BUILD_FAILURE_HOLD_CONFIG_KEY]: prior },
+      });
+      czNsAdapter.fetchPage = async () =>
+        Result.ok({
+          decisions: [],
+          itemBuildFailures: [{ kind: "unkeyable", reference: "row-7" }],
+          publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+          nextCursor: "cursor-2",
+        });
+      const { scopedDb, state } = failingDecisionDb(null, false);
+      const result = await runIngestionPipeline({
+        checkPublisherProceedings: undefined,
+        source,
+        sourceLease: testSourceLease(source),
+        scopedDb,
+        maxPages: 1,
+      });
+      expect(result.haltReason).toBe(
+        `1 listed item(s) not built for ${String(cycles)} of 3 consecutive cycles; cursor held for retry`,
+      );
+      expect(state.persistedCursor).toBe(source.syncCursor);
+      expect(state.insertedRows).toEqual([]);
+    },
+  );
+
+  test("records each unbuilt item with its kind and cycles, then advances", async () => {
+    const source = caseLawSourceRow({
+      name: "Bounded unbuilt items",
+      config: {
+        [ITEM_BUILD_FAILURE_HOLD_CONFIG_KEY]: {
+          sourceCursor: "cursor-1",
+          cycles: 2,
+        },
+      },
+    });
+    czNsAdapter.fetchPage = async () =>
+      Result.ok({
+        decisions: [],
+        itemBuildFailures: [
+          { kind: "unkeyable", reference: "0 OSZT 188/2024" },
+          {
+            kind: "read_failed",
+            reference: "18 C 130/2024",
+            httpStatus: 410,
+            rewalk: WALK_WINDOW_REWALK,
+          },
+          { kind: "listing_invalid", reference: null },
+        ],
+        publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+        nextCursor: "cursor-2",
+      });
+    const { scopedDb, state } = failingDecisionDb(null, false);
+    logs = installRecordingLogger();
+    const result = await runIngestionPipeline({
+      checkPublisherProceedings: undefined,
+      source,
+      sourceLease: testSourceLease(source),
+      scopedDb,
+      maxPages: 1,
+    });
+
+    expect(result.haltReason).toBeNull();
+    expect(result.nextCursor).toBe("cursor-2");
+    expect(state.persistedCursor).toBe("cursor-2");
+    expect(
+      state.insertedRows.map(({ caseNumber, errorType, errorMessage }) => ({
+        caseNumber,
+        errorType,
+        errorMessage,
+      })),
+    ).toEqual([
+      {
+        caseNumber: "0 OSZT 188/2024",
+        errorType: "item_build_failed:unkeyable",
+        errorMessage:
+          "unkeyable; its page held the cursor 3 consecutive cycles, then passed it",
+      },
+      {
+        caseNumber: "18 C 130/2024",
+        errorType: "item_build_failed:read_failed",
+        errorMessage:
+          "publisher status 410; no slice named, the next walk window owed a re-walk; its page held the cursor 3 consecutive cycles, then passed it",
+      },
+      {
+        caseNumber: "cursor-1#2",
+        errorType: "item_build_failed:listing_invalid",
+        errorMessage:
+          "listing_invalid; its page held the cursor 3 consecutive cycles, then passed it",
+      },
+    ]);
+    // Each row carries its own identity, so a later cycle finds it again.
+    expect(
+      state.insertedRows.every(({ recordIdentity }) =>
+        recordIdentity?.startsWith("item-build-failure:"),
+      ),
+    ).toBe(true);
+    expect(
+      logs
+        .at("WARN")
+        .filter(
+          (record) =>
+            record.message === "case_law.ingestion.item_build_failure_advanced",
+        )
+        .map((record) => [
+          record.attributes?.["kind"],
+          record.attributes?.["cycles"],
+        ]),
+    ).toEqual([
+      ["unkeyable", 3],
+      ["read_failed", 3],
+      ["listing_invalid", 3],
+    ]);
+  });
+
+  test("an unbuilt item cannot advance when its ledger row is refused", async () => {
+    const source = caseLawSourceRow({
+      name: "Unrecorded unbuilt item",
+      config: {
+        [ITEM_BUILD_FAILURE_HOLD_CONFIG_KEY]: {
+          sourceCursor: "cursor-1",
+          cycles: 2,
+        },
+      },
+    });
+    czNsAdapter.fetchPage = async () =>
+      Result.ok({
+        decisions: [],
+        itemBuildFailures: [{ kind: "unkeyable", reference: "row-7" }],
+        publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+        nextCursor: "cursor-2",
+      });
+    const { scopedDb, state } = failingDecisionDb(
+      postgresError("22021"),
+      false,
+    );
+    logs = installRecordingLogger();
+    const result = await runIngestionPipeline({
+      checkPublisherProceedings: undefined,
+      source,
+      sourceLease: testSourceLease(source),
+      scopedDb,
+      maxPages: 1,
+    });
+    expect(result.haltReason).not.toBeNull();
+    expect(state.persistedCursor).toBe(source.syncCursor);
+  });
 
   test("passes a failed build only after its retained input reaches the ledger", async () => {
     const source = caseLawSourceRow({ name: "Retained failed page" });
@@ -1428,7 +1614,9 @@ describe("runIngestionPipeline — failure records", () => {
     czNsAdapter.fetchPage = async () =>
       Result.ok({
         decisions: [rejected],
-        itemBuildFailures: { type: "item_build_failed", count: 1 },
+        itemBuildFailures: [
+          { kind: "refused_typed", reference: "retained-failed-input" },
+        ],
         publisherRequest: PUBLISHER_REQUEST.ANSWERED,
         nextCursor: "cursor-2",
       });

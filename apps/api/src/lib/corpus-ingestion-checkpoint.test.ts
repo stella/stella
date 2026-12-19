@@ -494,7 +494,7 @@ describe("case-law source ingestion lease", () => {
           publisherRequest: PUBLISHER_REQUEST.ANSWERED,
           completeListingCount,
           itemBuildFailures: halt
-            ? { type: "item_build_failed", count: 1 }
+            ? [{ kind: "build_failed" as const, reference: null }]
             : undefined,
           nextCursor: "office-listing-page",
         });

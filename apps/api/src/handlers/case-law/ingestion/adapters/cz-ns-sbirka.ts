@@ -1,4 +1,5 @@
 // parser-output-unchanged: [cz-ns-sbirka] a failed source total keeps the refusal behind it; no decision it builds changes.
+// parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: Sitemap and archive checks preserve the existing XML and HTML field projections.
 // parser-output-unchanged: [cz-ns-sbirka] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -117,6 +118,10 @@ import type {
   SyncPage,
   UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  ITEM_BUILD_FAILURE_KIND,
+  type ItemBuildFailure,
+} from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import {
@@ -1179,7 +1184,7 @@ const crawlPage = async (
   const batch = pending.slice(0, CZ_NS_SBIRKA_PAGE_SIZE);
   const decisions: IngestionResult[] = [];
   const unreadItems: UnreadListedItem[] = [];
-  let failed = 0;
+  const failed: ItemBuildFailure[] = [];
   let last: CzNsSbirkaSitemapEntry | undefined;
   for (const entry of batch) {
     last = entry;
@@ -1211,7 +1216,10 @@ const crawlPage = async (
         decisions.push(read.value.decision);
         break;
       case "build-failed":
-        failed += 1;
+        failed.push({
+          kind: ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED,
+          reference: entry.postId,
+        });
         decisions.push(read.value.decision);
         break;
       default:
@@ -1224,7 +1232,7 @@ const crawlPage = async (
   return Result.ok({
     decisions,
     ...(unreadItems.length === 0 ? {} : { unreadItems }),
-    itemBuildFailures: { type: "item_build_failed", count: failed },
+    itemBuildFailures: failed,
     publisherRequest: PUBLISHER_REQUEST.ANSWERED,
     nextCursor: encodeCzNsSbirkaCursor({
       version: CURSOR_VERSION,

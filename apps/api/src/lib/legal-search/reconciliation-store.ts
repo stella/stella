@@ -31,12 +31,15 @@ import {
 } from "drizzle-orm";
 
 import {
+  isListingExclusionErrorTag,
   LISTING_DOCUMENT_IDENTITY_KEY_PREFIX,
+  LISTING_EXCLUSION_ERROR_TAGS,
   listingIdentityKey,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type {
-  ReconciliationBuildOutcome,
+  ListingExclusionErrorTag,
   SourceReconciliation,
+  UnkeyableErrorTag,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
   type CanaryPublisherPart,
@@ -814,10 +817,9 @@ export type RetireReconciliationItemInput = ReconciliationLease &
     slice: string;
     identityKey: string;
     payload: unknown;
-    errorTag: Extract<
-      ReconciliationBuildOutcome,
-      { type: "unkeyable" }
-    >["type"];
+    // A row no key can name, or one the adapter excludes by a stated rule;
+    // neither changes on retry.
+    errorTag: UnkeyableErrorTag | ListingExclusionErrorTag;
     now: Date;
     listingObservedAt?: Date | undefined;
   };
@@ -1014,129 +1016,237 @@ export const parkReconciliationPage = async (
  * Retire an item immediately, without serving the retry schedule.
  *
  * For the failure a retry cannot change: the publisher lists something the
- * adapter can never key, so every future attempt reaches the same answer.
- * Parking it would spend five delays proving that.
+ * adapter can never key, or a record the adapter excludes by a stated rule,
+ * so every future attempt reaches the same answer. Parking it would spend
+ * five delays proving that. The row keeps the payload and the reason, so a
+ * changed rule replays it.
  */
 export const retireReconciliationItem = async (
   scopedDb: ScopedDb,
   {
-    sourceId,
-    leaseToken,
     slice,
     identityKey,
     payload,
-    revisionOf,
-    revisionCompatibility,
     errorTag,
-    now,
-    listingObservedAt,
+    ...page
   }: RetireReconciliationItemInput,
 ): Promise<ReconciliationMutationOutcome> => {
-  const payloadHash = reconciliationRevisionFingerprint(
-    { revisionOf, revisionCompatibility },
-    payload,
-  );
-  const result = await scopedDb(async (tx) => {
-    if (!(await hasReconciliationLease(tx, { sourceId, leaseToken }))) {
-      return { outcome: "superseded" as const };
+  // A page of one: the page write is the one owner of a retired row.
+  const retired = await retireReconciliationItems(scopedDb, {
+    ...page,
+    items: [{ slice, identityKey, payload, errorTag }],
+  });
+  return retired.outcome === "recorded" &&
+    !retired.superseded.includes(identityKey)
+    ? { outcome: "recorded" }
+    : { outcome: "superseded" };
+};
+
+type RetiredItem = Pick<
+  RetireReconciliationItemInput,
+  "slice" | "identityKey" | "payload" | "errorTag"
+>;
+
+export type RetireReconciliationItemsInput = ReconciliationLease &
+  ReconciliationRevision &
+  Pick<RetireReconciliationItemInput, "now" | "listingObservedAt"> & {
+    items: readonly RetiredItem[];
+  };
+
+/**
+ * `superseded` alone: the source lease was lost and nothing was written.
+ * Otherwise the identities a newer listing revision already tracks, which
+ * were left as they are.
+ */
+export type RetireReconciliationItemsOutcome =
+  | { outcome: "superseded" }
+  | { outcome: "recorded"; superseded: readonly string[] };
+
+type RetiredItemWrite = RetiredItem & {
+  id: SafeId<"caseLawReconciliationItem">;
+  payloadHash: string;
+  attempts: number;
+};
+
+/**
+ * Which items to retire, given their locked rows: an item a newer revision
+ * tracks is superseded, one already retired is left, the rest are written.
+ */
+const planRetiredReconciliationItems = (
+  revision: ReconciliationRevision,
+  items: readonly RetiredItem[],
+  locked: ReadonlyMap<
+    string,
+    Awaited<ReturnType<typeof lockCaseLawReconciliationListings>>[number]
+  >,
+) => {
+  const writes = new Map<string, RetiredItemWrite>();
+  const superseded: string[] = [];
+  for (const item of items) {
+    const existing = locked.get(item.identityKey);
+    const payloadHash = reconciliationRevisionFingerprint(
+      revision,
+      item.payload,
+    );
+    if (
+      existing !== undefined &&
+      !matchesReconciliationRevision(revision, existing, {
+        payload: item.payload,
+        hash: payloadHash,
+      })
+    ) {
+      superseded.push(item.identityKey);
+      continue;
     }
-    const existing = await lockCaseLawReconciliationItem({
+    if (
+      existing?.status === RECONCILIATION_ITEM_STATUS.TERMINAL ||
+      writes.has(item.identityKey)
+    ) {
+      continue;
+    }
+    writes.set(item.identityKey, {
+      ...item,
+      id: existing?.id ?? createSafeId<"caseLawReconciliationItem">(),
+      payloadHash,
+      attempts: (existing?.attempts ?? 0) + 1,
+    });
+  }
+  return { writes: [...writes.values()], superseded };
+};
+
+const writeRetiredReconciliationItems = async (
+  tx: Transaction,
+  {
+    sourceId,
+    now,
+    listingObservedAt,
+  }: Pick<
+    RetireReconciliationItemsInput,
+    "sourceId" | "now" | "listingObservedAt"
+  >,
+  rows: readonly RetiredItemWrite[],
+): Promise<ReadonlySet<string>> => {
+  const table = caseLawReconciliationItems;
+  const write = replayRawWrite({
+    table,
+    values: {
+      slice: sql`excluded.slice`,
+      payload: sql`excluded.payload`,
+      payloadHash: sql`excluded.payload_hash`,
+      status: sql`excluded.status`,
+      attempts: sql`excluded.attempts`,
+      nextAttemptAt: null,
+      lastError: sql`excluded.last_error`,
+      lastAttemptAt: now,
+      listingObservedAt: sql`greatest(${table.listingObservedAt}, excluded.listing_observed_at)`,
+    },
+    // The rows the page found are locked, so only a row inserted since the
+    // lock can differ: it carries another id, and is left as it is.
+    predicate: sql`${table.id} = excluded.id`,
+    result: { kind: "rows", columns: sql`${table.identityKey}` },
+    operation: {
+      kind: "upsert",
+      columns: [
+        table.id,
+        table.sourceId,
+        table.identityKey,
+        table.slice,
+        table.payload,
+        table.payloadHash,
+        table.status,
+        table.attempts,
+        table.nextAttemptAt,
+        table.lastError,
+        table.lastAttemptAt,
+        table.listingObservedAt,
+      ],
+      source: sql`SELECT id, ${sourceId}::uuid, "identityKey", slice, payload, "payloadHash",
+        ${RECONCILIATION_ITEM_STATUS.TERMINAL}::text, attempts, NULL::timestamptz, "errorTag",
+        ${now}::timestamptz, ${listingObservedAt ?? null}::timestamptz
+        FROM jsonb_to_recordset(${JSON.stringify(rows)}::text::jsonb) AS page(
+          id uuid, "identityKey" text, slice text, payload jsonb, "payloadHash" text,
+          attempts integer, "errorTag" text
+        )`,
+      target: [table.sourceId, table.identityKey],
+    },
+  });
+  // audit: skip — ingestion bookkeeping for public source data
+  const written = executedRows(
+    await write.execute({ kind: "drizzle", connection: tx }),
+  ).map((row) =>
+    isRecord(row) && typeof row["identity_key"] === "string"
+      ? row["identity_key"]
+      : panic("Expected a retired reconciliation identity"),
+  );
+  return new Set(written);
+};
+
+/**
+ * Retire a page's items in one fenced transaction: one lease check, one lock
+ * of every row they name, one write. See {@link retireReconciliationItem}.
+ */
+export const retireReconciliationItems = async (
+  scopedDb: ScopedDb,
+  input: RetireReconciliationItemsInput,
+): Promise<RetireReconciliationItemsOutcome> => {
+  const { sourceId, items, revisionOf, revisionCompatibility } = input;
+  const planned = await scopedDb(async (tx) => {
+    if (!(await hasReconciliationLease(tx, input))) {
+      return null;
+    }
+    if (items.length === 0) {
+      return { writes: [], superseded: [] };
+    }
+    const locked = await lockCaseLawReconciliationListings({
       tx,
       items: caseLawReconciliationItems,
       sourceId,
-      identityKey,
+      incoming: items.map(({ identityKey, payload }) => ({
+        identityKey,
+        payload,
+      })),
       currentHashPrefix:
         revisionCompatibility === undefined
           ? null
           : RECONCILIATION_REVISION_PREFIX,
     });
-
-    if (
-      existing !== undefined &&
-      !matchesReconciliationRevision(
-        { revisionOf, revisionCompatibility },
-        existing,
-        { payload, hash: payloadHash },
-      )
-    ) {
-      return { outcome: "superseded" as const };
+    const plan = planRetiredReconciliationItems(
+      { revisionOf, revisionCompatibility },
+      items,
+      new Map(locked.map((row) => [row.identityKey, row])),
+    );
+    if (plan.writes.length === 0) {
+      return plan;
     }
-
-    if (existing?.status === RECONCILIATION_ITEM_STATUS.TERMINAL) {
-      return { outcome: "recorded" as const, becameTerminal: false as const };
-    }
-    const write = replayWrite(caseLawReconciliationItems, {
-      slice,
-      payload,
-      payloadHash,
-      status: RECONCILIATION_ITEM_STATUS.TERMINAL,
-      attempts: sql`${caseLawReconciliationItems.attempts} + 1`,
-      nextAttemptAt: null,
-      lastError: errorTag,
-      lastAttemptAt: now,
-      listingObservedAt:
-        listingObservedAt === undefined
-          ? undefined
-          : sql`greatest(${caseLawReconciliationItems.listingObservedAt}, ${listingObservedAt}::timestamptz)`,
-    });
-    // audit: skip — ingestion bookkeeping for public source data
-    const written = await tx
-      .insert(caseLawReconciliationItems)
-      .values({
-        id: createSafeId<"caseLawReconciliationItem">(),
-        sourceId,
-        slice,
-        identityKey,
-        payload,
-        payloadHash,
-        status: RECONCILIATION_ITEM_STATUS.TERMINAL,
-        attempts: 1,
-        nextAttemptAt: null,
-        lastError: errorTag,
-        lastAttemptAt: now,
-        listingObservedAt,
-      })
-      .onConflictDoUpdate({
-        target: [
-          caseLawReconciliationItems.sourceId,
-          caseLawReconciliationItems.identityKey,
-        ],
-        setWhere:
-          and(
-            write.setWhere,
-            sql`${caseLawReconciliationItems.payloadHash} IS NOT DISTINCT FROM ${existing?.payloadHash ?? null}`,
-          ) ?? panic("Expected the locked reconciliation revision predicate"),
-        set: write.set,
-      })
-      .returning({
-        id: caseLawReconciliationItems.id,
-        attempts: caseLawReconciliationItems.attempts,
-      });
-    const recorded = written.at(0);
-    if (recorded === undefined) {
-      return { outcome: "superseded" as const };
-    }
-
+    const written = await writeRetiredReconciliationItems(
+      tx,
+      input,
+      plan.writes,
+    );
+    // A row another writer inserted after the lock is its own: superseded.
     return {
-      outcome: "recorded" as const,
-      attempts: recorded.attempts,
-      becameTerminal: true as const,
+      writes: plan.writes.filter(({ identityKey }) => written.has(identityKey)),
+      superseded: [
+        ...plan.superseded,
+        ...plan.writes
+          .filter(({ identityKey }) => !written.has(identityKey))
+          .map(({ identityKey }) => identityKey),
+      ],
     };
   });
-
-  if (result.outcome === "superseded") {
-    return result;
+  if (planned === null) {
+    return { outcome: "superseded" };
   }
-  if (result.becameTerminal) {
+  for (const { slice, identityKey, attempts, errorTag } of planned.writes) {
     reportReconciliationItemTerminal({
       sourceId,
       slice,
       identityKey,
-      attempts: result.attempts,
+      attempts,
       errorTag,
     });
   }
-  return { outcome: "recorded" };
+  return { outcome: "recorded", superseded: planned.superseded };
 };
 
 export type ResolveReconciliationItemInput = ReconciliationLease & {
@@ -1620,6 +1730,11 @@ type RefreshTrackedReconciliationItemsResult =
       trackedIdentityKeys: Set<string>;
       refreshedIdentityKeys: Set<string>;
       accountedByOwnerIdentityKeys: Set<string>;
+      /**
+       * Listed records a build read and retired as excluded, unchanged since:
+       * accounted for as a listing-excluded record is, never owed again.
+       */
+      retiredExcludedIdentityKeys: Set<string>;
     };
 
 /** Reopen corrected input before item budgets; unchanged revisions keep their schedule. */
@@ -1640,6 +1755,7 @@ export const refreshTrackedReconciliationItems = async (
   const trackedIdentityKeys = new Set<string>();
   const refreshedIdentityKeys = new Set<string>();
   const accountedByOwnerIdentityKeys = new Set<string>();
+  const retiredExcludedIdentityKeys = new Set<string>();
   for (const page of chunkItems(items, LISTING_REVISION_BATCH_SIZE)) {
     const result = await scopedDb(async (tx) => {
       if (!(await hasReconciliationLease(tx, { sourceId, leaseToken }))) {
@@ -1773,8 +1889,19 @@ export const refreshTrackedReconciliationItems = async (
         }
       }
       const refreshedSet = new Set(refreshed);
+      const ownedElsewhere = new Set(accountedByOwner);
       return {
         outcome: "refreshed" as const,
+        // A revision this refresh reopened is owed again, not retired.
+        retiredExcluded: rows
+          .filter(
+            ({ identityKey, status, lastError }) =>
+              status === RECONCILIATION_ITEM_STATUS.TERMINAL &&
+              isListingExclusionErrorTag(lastError) &&
+              !refreshedSet.has(identityKey) &&
+              !ownedElsewhere.has(identityKey),
+          )
+          .map(({ identityKey }) => identityKey),
         tracked: rows
           .filter(
             ({ lastError, identityKey }) =>
@@ -1800,12 +1927,16 @@ export const refreshTrackedReconciliationItems = async (
     for (const key of result.accountedByOwner) {
       accountedByOwnerIdentityKeys.add(key);
     }
+    for (const key of result.retiredExcluded) {
+      retiredExcludedIdentityKeys.add(key);
+    }
   }
   return {
     outcome: "refreshed",
     trackedIdentityKeys,
     refreshedIdentityKeys,
     accountedByOwnerIdentityKeys,
+    retiredExcludedIdentityKeys,
   };
 };
 
@@ -1883,10 +2014,39 @@ export type CountTerminalBySliceInput = {
   slices: readonly string[];
 };
 
+type RetiredItemColumns = { status: SQLWrapper; lastError: SQLWrapper };
+
 /**
- * How many items each of the named slices has retired. This is the term that
- * makes a short slice settle: held plus terminal accounts for what was
- * listed, so the slice stops being selected.
+ * A row retired because the record's own build showed the source rule keeps
+ * it out of the corpus. Nothing is missing for such a record.
+ */
+export const retiredAsExcluded = (items: RetiredItemColumns) =>
+  and(
+    eq(items.status, RECONCILIATION_ITEM_STATUS.TERMINAL),
+    inArray(items.lastError, [...LISTING_EXCLUSION_ERROR_TAGS]),
+  );
+
+/**
+ * A retired row that accounts for a record its slice reports. A row retired
+ * as excluded does not: a walk leaves that record out of the reported count,
+ * so counting its row as well would let it stand in for a decision that is
+ * really missing.
+ *
+ * Every count that settles a short slice against `reported` uses this.
+ */
+export const retiresReportedRecord = (items: RetiredItemColumns) =>
+  and(
+    eq(items.status, RECONCILIATION_ITEM_STATUS.TERMINAL),
+    or(
+      isNull(items.lastError),
+      notInArray(items.lastError, [...LISTING_EXCLUSION_ERROR_TAGS]),
+    ),
+  );
+
+/**
+ * How many items each of the named slices has retired in place of a record
+ * it reports. This is the term that makes a short slice settle: held plus
+ * terminal accounts for what was listed, so the slice stops being selected.
  */
 export const countTerminalReconciliationItemsBySlice = async (
   scopedDb: ScopedDb,
@@ -1906,10 +2066,7 @@ export const countTerminalReconciliationItemsBySlice = async (
         .where(
           and(
             eq(caseLawReconciliationItems.sourceId, sourceId),
-            eq(
-              caseLawReconciliationItems.status,
-              RECONCILIATION_ITEM_STATUS.TERMINAL,
-            ),
+            retiresReportedRecord(caseLawReconciliationItems),
             inArray(caseLawReconciliationItems.slice, [...slices]),
           ),
         )
@@ -1925,6 +2082,7 @@ export type TrackedReconciliationItemCounts = {
   parked: number;
   /** Of those, never tried. */
   owed: number;
+  /** Retired in place of a record the slice reports (`retiresReportedRecord`). */
   terminal: number;
 };
 
@@ -1947,7 +2105,10 @@ export const countTrackedReconciliationItems = async (
         .select({
           parked: countOf(RECONCILIATION_OPEN_ITEM_STATUSES),
           owed: countOf([RECONCILIATION_ITEM_STATUS.OWED]),
-          terminal: countOf([RECONCILIATION_ITEM_STATUS.TERMINAL]),
+          terminal:
+            sql<number>`count(*) filter (where ${retiresReportedRecord(caseLawReconciliationItems)})`.mapWith(
+              Number,
+            ),
         })
         .from(caseLawReconciliationItems)
         .where(

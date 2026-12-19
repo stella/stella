@@ -1,4 +1,5 @@
 // parser-output-unchanged: [cz-ns] a failed source total keeps the refusal behind it; no decision it builds changes.
+// parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: Domino readers preserve the accepted listing and document parsers while holding rows on unread pages.
 // parser-output-unchanged: [cz-ns] Empty-view refusal preserves accepted listing rows.
 // parser-output-unchanged: [cz-ns] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -67,6 +68,7 @@ import {
   sourceTotalRefusalOf,
   STORED_RAW_REPARSE_REJECTION,
   storedSourceSurface,
+  withStoredReadOutcome,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type {
   EmptyAst,
@@ -85,7 +87,12 @@ import type {
   StoredRawReparseInput,
   StoredRawReparseOutcome,
   SyncPage,
+  UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  ITEM_BUILD_FAILURE_KIND,
+  type ItemBuildFailure,
+} from "@stll/case-law-ingestion-core/item-build-failure";
 import {
   isHeldRefusalDueForCanary,
   orderedDocumentFailure,
@@ -1877,6 +1884,75 @@ type CollectCzNsPageOptions = {
   signal: AbortSignal | undefined;
 };
 
+type CollectUnreadCzNsEntryOptions = {
+  built: Extract<CzNsBuildResult, { type: "detail-unavailable" }>;
+  /** The entry built from its listing row alone; null when it keys nothing. */
+  listed: IngestionResult | null;
+  reference: string | null;
+  cursor: string | null;
+  collected: {
+    decisions: IngestionResult[];
+    unreadItems: UnreadListedItem[];
+    refused: ItemBuildFailure[];
+  };
+};
+
+/**
+ * Where an entry whose page the court did not serve goes. A page answered as
+ * gone is stored listing-only with that answer. One left unread is an unread
+ * row: the pipeline holds the page for it, then stores it listing-only, and
+ * the reconciliation asks for it again.
+ */
+const collectUnreadCzNsEntry = ({
+  built: { read, page },
+  listed,
+  reference,
+  cursor,
+  collected,
+}: CollectUnreadCzNsEntryOptions): void => {
+  const sourceDocumentId = listed?.sourceDocumentId;
+  if (listed === null || sourceDocumentId === undefined) {
+    collected.refused.push({
+      kind: ITEM_BUILD_FAILURE_KIND.UNKEYABLE,
+      reference,
+    });
+  } else {
+    switch (read.type) {
+      case "absent":
+        collected.decisions.push(
+          withStoredReadOutcome(listed, {
+            type: "absent",
+            evidence: read.evidence,
+          }),
+        );
+        break;
+      case "refused":
+      case "unavailable":
+        collected.unreadItems.push({
+          listing: { ...listed, sourceDocumentId, isListingOnly: true },
+          outcome: read,
+        });
+        break;
+      default:
+        read satisfies never;
+        panic("Unhandled cz-ns unread page");
+    }
+  }
+  const error = unreadPublisherError({
+    outcome: read,
+    message: `CZ Supreme Court ${page} page unread`,
+    adapterKey: ADAPTER_KEYS.CZ_NS,
+    cursor,
+  });
+  getIngestionDiagnosticsSink().observeFailure(
+    classifyFailure(error, "upstream_unavailable"),
+    {
+      event: "case_law.ingestion.detail_fetch_failed",
+      ctx: { adapterKey: ADAPTER_KEYS.CZ_NS, documentId: reference ?? "" },
+    },
+  );
+};
+
 const collectCzNsPage = async ({
   entries,
   cursor,
@@ -1886,12 +1962,18 @@ const collectCzNsPage = async ({
   signal,
 }: CollectCzNsPageOptions): Promise<SyncPage> => {
   const decisions: IngestionResult[] = [];
-  let refused = 0;
+  const refused: ItemBuildFailure[] = [];
+  const unreadItems: UnreadListedItem[] = [];
+  const unreadOf = () =>
+    unreadItems.length === 0 ? {} : { unreadItems: [...unreadItems] };
 
   for (let i = 0; i < entries.length; i++) {
     const entry = entries.at(i);
     if (!isDominoViewEntry(entry)) {
-      refused += 1;
+      refused.push({
+        kind: ITEM_BUILD_FAILURE_KIND.LISTING_INVALID,
+        reference: null,
+      });
       getIngestionDiagnosticsSink().observeFailure(
         classifyFailure(
           new AdapterFetchError({
@@ -1913,6 +1995,7 @@ const collectCzNsPage = async ({
     }
     const unid = entry["@unid"] ?? "";
     const caseNumber = entryField(entry, "znacka") ?? "";
+    const reference = unid === "" ? null : unid;
 
     const row = { caseNumber, unid };
     const listing = () => {
@@ -1923,13 +2006,11 @@ const collectCzNsPage = async ({
       });
       return listed === null ? null : { ...listed, isListingOnly: true };
     };
-    const refusedAtRow = refused;
+    const refusedAtRow = [...refused];
     const heldPage = (hold: OrderedDocumentHold) => ({
       decisions,
-      itemBuildFailures: {
-        type: "item_build_failed" as const,
-        count: refusedAtRow,
-      },
+      itemBuildFailures: refusedAtRow,
+      ...unreadOf(),
       publisherRequest: PUBLISHER_REQUEST.ANSWERED,
       unreadItemsHoldCursor: String(start + i),
       nextCursor: String(start + i),
@@ -1972,7 +2053,10 @@ const collectCzNsPage = async ({
         build: async () => await buildCzNsDecision(row, signal),
       });
       if (attempted.type === "item_build_failed") {
-        refused++;
+        refused.push({
+          kind: ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED,
+          reference,
+        });
         decisions.push(attempted.decision);
         continue;
       }
@@ -2000,26 +2084,20 @@ const collectCzNsPage = async ({
             }
             return heldPage(hold);
           }
-          // Nothing is stored, so the identity is not held and the
-          // reconciliation's walk of its day builds the entry.
-          refused += 1;
-          const error = unreadPublisherError({
-            outcome: built.read,
-            message: `CZ Supreme Court ${built.page} page unread`,
-            adapterKey: ADAPTER_KEYS.CZ_NS,
+          collectUnreadCzNsEntry({
+            built,
+            listed: listing(),
+            reference,
             cursor,
+            collected: { decisions, unreadItems, refused },
           });
-          getIngestionDiagnosticsSink().observeFailure(
-            classifyFailure(error, "upstream_unavailable"),
-            {
-              event: "case_law.ingestion.detail_fetch_failed",
-              ctx: { adapterKey: ADAPTER_KEYS.CZ_NS, documentId: unid },
-            },
-          );
           break;
         }
         case "unkeyable": {
-          refused += 1;
+          refused.push({
+            kind: ITEM_BUILD_FAILURE_KIND.UNKEYABLE,
+            reference,
+          });
           getIngestionDiagnosticsSink().observeFailure(
             classifyFailure(
               new AdapterFetchError({
@@ -2054,7 +2132,8 @@ const collectCzNsPage = async ({
       ) {
         return {
           decisions,
-          itemBuildFailures: { type: "item_build_failed", count: refused },
+          itemBuildFailures: refused,
+          ...unreadOf(),
           publisherRequest: PUBLISHER_REQUEST.ANSWERED,
           nextCursor: String(start + i),
           sourceUrl,
@@ -2080,7 +2159,8 @@ const collectCzNsPage = async ({
     publisherRequest: PUBLISHER_REQUEST.ANSWERED,
     nextCursor,
     sourceUrl,
-    itemBuildFailures: { type: "item_build_failed", count: refused },
+    itemBuildFailures: refused,
+    ...unreadOf(),
   };
 };
 

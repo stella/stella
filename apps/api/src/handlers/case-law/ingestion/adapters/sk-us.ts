@@ -1,4 +1,5 @@
 // parser-output-unchanged: [sk-us] a failed source total keeps the refusal behind it; no decision it builds changes.
+// parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: Symbols only this file uses are no longer exported; parsed output is unchanged.
 // parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
 // parser-output-unchanged: [sk-us] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -93,6 +94,12 @@ import type {
   UnreadListedItem,
   UnreadOutcome,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  ITEM_BUILD_FAILURE_KIND,
+  type ItemBuildFailure,
+  itemBuildFailureOf,
+  type ReconciliationSliceBounds,
+} from "@stll/case-law-ingestion-core/item-build-failure";
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
 import {
   isHeldRefusalDueForCanary,
@@ -2291,6 +2298,15 @@ const parseSlice = (slice: string): SliceMonth => {
 const formatSlice = ({ month, year }: SliceMonth): string =>
   `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}`;
 
+/**
+ * The months a crawl window of `year` can hold. The search orders a year by
+ * nothing a month can be read from, so an unread window owes all of them.
+ */
+const yearRewalk = (year: number): ReconciliationSliceBounds => ({
+  fromSlice: formatSlice({ year, month: 1 }),
+  toSlice: formatSlice({ year, month: 12 }),
+});
+
 const skUsSliceOf = (now: Date): string => {
   const day = Temporal.Instant.fromEpochMilliseconds(
     now.getTime(),
@@ -3300,7 +3316,7 @@ type CollectedSkUsWindow =
       type: "collected";
       decisions: IngestionResult[];
       unreadItems: UnreadListedItem[];
-      failed: number;
+      failed: ItemBuildFailure[];
     };
 
 const collectSkUsWindow = async ({
@@ -3312,7 +3328,7 @@ const collectSkUsWindow = async ({
 }: CollectSkUsWindowOptions): Promise<CollectedSkUsWindow> => {
   const decisions: IngestionResult[] = [];
   const unreadItems: UnreadListedItem[] = [];
-  let failed = 0;
+  const failed: ItemBuildFailure[] = [];
   // One context for the page: the vocabularies are fetched once for
   // it, and a docket listed twice on it costs one facet query and one
   // docket-file read.
@@ -3321,7 +3337,10 @@ const collectSkUsWindow = async ({
   for (const item of items) {
     switch (item.type) {
       case "unserved":
-        failed++;
+        failed.push({
+          kind: ITEM_BUILD_FAILURE_KIND.LISTING_INVALID,
+          reference: null,
+        });
         getIngestionDiagnosticsSink().warn(
           "case_law.ingestion.unserved_listing_record",
           {
@@ -3340,16 +3359,15 @@ const collectSkUsWindow = async ({
         panic("Unhandled SK ÚS listing result");
     }
     const doc = item.document;
-    const failedAtRow = failed;
+    const reference =
+      typeof doc.documentId === "string" ? doc.documentId : null;
+    const failedAtRow = [...failed];
     const heldPage = (hold: OrderedDocumentHold): CollectedSkUsWindow => ({
       type: "held",
       page: {
         decisions,
         ...unreadPage(unreadItems),
-        itemBuildFailures: {
-          type: "item_build_failed" as const,
-          count: failedAtRow,
-        },
+        itemBuildFailures: failedAtRow,
         publisherRequest: PUBLISHER_REQUEST.ANSWERED,
         unreadItemsHoldCursor: encodeCursor({ year, offset: item.offset }),
         nextCursor: encodeCursor({ year, offset: item.offset }),
@@ -3408,7 +3426,10 @@ const collectSkUsWindow = async ({
           }),
       });
       if (attempted.type === "item_build_failed") {
-        failed++;
+        failed.push({
+          kind: ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED,
+          reference,
+        });
         decisions.push(attempted.decision);
         continue;
       }
@@ -3456,7 +3477,7 @@ const collectSkUsWindow = async ({
       // The cursor moves past this document and the reconciliation walk
       // is what recovers it; reported so a build failing on every row
       // is not read as a page with nothing on it.
-      failed++;
+      failed.push(itemBuildFailureOf(error, reference, yearRewalk(year)));
       getIngestionDiagnosticsSink().warn(
         "case_law.ingestion.item_build_failed",
         {
@@ -3688,7 +3709,16 @@ export const skUsAdapter = defineSourceAdapter({
           );
           return {
             decisions: [],
-            itemBuildFailures: { type: "item_build_failed", count: PAGE_SIZE },
+            // The window itself went unread, so it is the one record: no
+            // item in it can be named.
+            itemBuildFailures: [
+              {
+                kind: ITEM_BUILD_FAILURE_KIND.READ_FAILED,
+                reference: `window ${String(year)}+${String(offset)}`,
+                httpStatus: null,
+                rewalk: yearRewalk(year),
+              },
+            ],
             publisherRequest: PUBLISHER_REQUEST.FAILED,
             nextCursor:
               year < currentYear
@@ -3732,7 +3762,7 @@ export const skUsAdapter = defineSourceAdapter({
         if (hasMore) {
           return {
             decisions,
-            itemBuildFailures: { type: "item_build_failed", count: failed },
+            itemBuildFailures: failed,
             ...unreadPage(unreadItems),
             publisherRequest: PUBLISHER_REQUEST.ANSWERED,
             nextCursor: encodeCursor({ year, offset: nextOffset }),
@@ -3743,7 +3773,7 @@ export const skUsAdapter = defineSourceAdapter({
         if (year < currentYear) {
           return {
             decisions,
-            itemBuildFailures: { type: "item_build_failed", count: failed },
+            itemBuildFailures: failed,
             ...unreadPage(unreadItems),
             publisherRequest: PUBLISHER_REQUEST.ANSWERED,
             nextCursor: encodeCursor({ year: year + 1, offset: 0 }),
@@ -3761,7 +3791,7 @@ export const skUsAdapter = defineSourceAdapter({
         // to find, not this cursor's.
         return {
           decisions,
-          itemBuildFailures: { type: "item_build_failed", count: failed },
+          itemBuildFailures: failed,
           ...unreadPage(unreadItems),
           publisherRequest: PUBLISHER_REQUEST.ANSWERED,
           nextCursor: encodeCursor({

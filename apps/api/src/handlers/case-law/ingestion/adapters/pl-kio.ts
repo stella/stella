@@ -1,4 +1,5 @@
 // parser-output-unchanged: [pl-kio] a failed source total keeps the refusal behind it; no decision it builds changes.
+// parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: [pl-kio] Court and docket checks use the same functions from their new module.
 // parser-output-unchanged: [pl-kio] the court byte budget reads the language identity pl-kio declares (ECLI or docket, as before); parsed output is unchanged.
 // parser-output-unchanged: [pl-kio] extracted pl-kio response budget modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -91,6 +92,8 @@ import type {
   SyncPage,
   UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { ITEM_BUILD_FAILURE_KIND } from "@stll/case-law-ingestion-core/item-build-failure";
+import type { ItemBuildFailure } from "@stll/case-law-ingestion-core/item-build-failure";
 import {
   isHeldRefusalDueForCanary,
   orderedDocumentFailure,
@@ -2032,7 +2035,7 @@ const advanceToPopulatedMonth = async (
 
 type KioDocumentWalk = {
   decisions: IngestionResult[];
-  itemBuildFailures: number;
+  itemBuildFailures: ItemBuildFailure[];
   aborted: boolean;
   hold?: OrderedDocumentHold;
   heldIndex?: number;
@@ -2078,7 +2081,7 @@ const buildRows = async ({
 }: WalkKioRowsOptions): Promise<Result<KioDocumentWalk, AdapterFetchError>> => {
   const out: KioDocumentWalk = {
     decisions: [],
-    itemBuildFailures: 0,
+    itemBuildFailures: [],
     aborted: false,
   };
   for (const [index, item] of rows.entries()) {
@@ -2101,7 +2104,10 @@ const buildRows = async ({
     }
     const captured = await readKioRuling(item, cursor, signal);
     if (captured.type === "item_build_failed") {
-      out.itemBuildFailures += 1;
+      out.itemBuildFailures.push({
+        kind: ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED,
+        reference: item.id ?? item.signature ?? null,
+      });
       out.decisions.push(captured.decision);
       continue;
     }
@@ -2138,14 +2144,7 @@ const kioPageRows = (
   "decisions" | "itemBuildFailures" | "orderedDocumentHold"
 > => ({
   decisions,
-  ...(itemBuildFailures === 0
-    ? {}
-    : {
-        itemBuildFailures: {
-          type: "item_build_failed",
-          count: itemBuildFailures,
-        },
-      }),
+  ...(itemBuildFailures.length === 0 ? {} : { itemBuildFailures }),
   ...(hold === undefined || heldIndex === undefined
     ? {}
     : {

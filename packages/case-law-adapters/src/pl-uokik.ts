@@ -1,4 +1,5 @@
 // parser-output-unchanged: [pl-uokik] a failed source total keeps the refusal behind it; no decision it builds changes.
+// parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: the MIME type constants moved to their shared owner with the same values; parsed output is unchanged.
 // parser-output-unchanged: [pl-uokik] extracted pl-uokik adapter into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: The decision page passes its byte count to failure evidence; the parsed page is unchanged.
@@ -63,6 +64,10 @@ import type {
   StoredRawReparseValue,
   SyncPage,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  ITEM_BUILD_FAILURE_KIND,
+  type ItemBuildFailure,
+} from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
   observePublisherBody,
@@ -2025,7 +2030,7 @@ type BuildOptions = {
 type PlUokikObservation = {
   built: PlUokikBuildResult;
   rulings: IngestionResult[];
-  itemBuildFailures: number;
+  itemBuildFailures: ItemBuildFailure[];
 };
 
 /**
@@ -2046,7 +2051,7 @@ export const buildPlUokikDecision = async ({
         rawParts: plUokikRawPartsOf(entry, undefined),
       }),
       rulings: [],
-      itemBuildFailures: 0,
+      itemBuildFailures: [],
     });
   }
   const unid = row.unid;
@@ -2062,7 +2067,7 @@ export const buildPlUokikDecision = async ({
         detailStatus: fetched.value.status,
       }),
       rulings: [],
-      itemBuildFailures: 0,
+      itemBuildFailures: [],
     });
   }
   const { html } = fetched.value;
@@ -2085,7 +2090,7 @@ export const buildPlUokikDecision = async ({
     files,
   });
   if (built.type !== "built") {
-    return Result.ok({ built, rulings: [], itemBuildFailures: 0 });
+    return Result.ok({ built, rulings: [], itemBuildFailures: [] });
   }
   const decision: PlUokikDecisionLink = {
     sourceDocumentId: row.unid,
@@ -2093,7 +2098,7 @@ export const buildPlUokikDecision = async ({
     decisionDate: built.decision.decisionDate,
   };
   const rulings: IngestionResult[] = [];
-  let itemBuildFailures = 0;
+  const itemBuildFailures: ItemBuildFailure[] = [];
   for (const file of fieldFiles(detail ?? undefined, PL_UOKIK_LABEL.RULINGS)) {
     // One file at a time, behind the publisher's gate.
     const got = await fetchFile({ cursor, unid: row.unid, file, signal });
@@ -2116,7 +2121,10 @@ export const buildPlUokikDecision = async ({
         }),
     });
     if (captured.type === "item_build_failed") {
-      itemBuildFailures += 1;
+      itemBuildFailures.push({
+        kind: ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED,
+        reference: captured.decision.sourceDocumentId ?? null,
+      });
       rulings.push(captured.decision);
       continue;
     }
@@ -2655,7 +2663,7 @@ const readPastAnchor = async (
 
 type Collected = {
   decisions: IngestionResult[];
-  itemBuildFailures: number;
+  itemBuildFailures: ItemBuildFailure[];
   aborted: boolean;
 };
 
@@ -2665,7 +2673,7 @@ const collectDecisions = async (
   signal?: AbortSignal,
 ): Promise<Result<Collected, AdapterFetchError>> => {
   const decisions: IngestionResult[] = [];
-  let itemBuildFailures = 0;
+  const itemBuildFailures: ItemBuildFailure[] = [];
   for (const entry of entries) {
     if (signal?.aborted) {
       return Result.ok({ decisions, itemBuildFailures, aborted: true });
@@ -2707,9 +2715,12 @@ const collectDecisions = async (
       rulings,
       itemBuildFailures: rulingFailures,
     } = attempted.value;
-    itemBuildFailures += rulingFailures;
+    itemBuildFailures.push(...rulingFailures);
     if (captured.type === "item_build_failed") {
-      itemBuildFailures += 1;
+      itemBuildFailures.push({
+        kind: ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED,
+        reference: captured.decision.sourceDocumentId ?? null,
+      });
       decisions.push(captured.decision, ...rulings);
       continue;
     }
@@ -2852,14 +2863,7 @@ const plUokikFetchPage = async (
     // it never reached; the page is read again next cycle.
     return Result.ok({
       decisions,
-      ...(itemBuildFailures === 0
-        ? {}
-        : {
-            itemBuildFailures: {
-              type: "item_build_failed" as const,
-              count: itemBuildFailures,
-            },
-          }),
+      ...(itemBuildFailures.length === 0 ? {} : { itemBuildFailures }),
       sourceUrl: url,
       publisherRequest: PUBLISHER_REQUEST.ANSWERED,
       nextCursor: encoded,
@@ -2881,14 +2885,7 @@ const plUokikFetchPage = async (
         };
   return Result.ok({
     decisions,
-    ...(itemBuildFailures === 0
-      ? {}
-      : {
-          itemBuildFailures: {
-            type: "item_build_failed" as const,
-            count: itemBuildFailures,
-          },
-        }),
+    ...(itemBuildFailures.length === 0 ? {} : { itemBuildFailures }),
     sourceUrl: url,
     publisherRequest: PUBLISHER_REQUEST.ANSWERED,
     nextCursor: encodePlUokikCursor(
