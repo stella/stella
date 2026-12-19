@@ -119,7 +119,9 @@ test("separate retries include the first request even when all keys overlap", as
     ),
   );
   expect(reads).toHaveLength(REQUESTS + 1);
-  expect(reads.slice(1).toSorted()).toEqual(answers);
+  expect(reads.slice(1).toSorted((left, right) => left - right)).toEqual(
+    answers,
+  );
   expect(answers).toEqual(
     Array.from({ length: REQUESTS }, (_unused, index) => index),
   );

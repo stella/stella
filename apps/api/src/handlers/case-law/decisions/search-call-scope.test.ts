@@ -1,4 +1,4 @@
-import { Result, UnhandledException } from "better-result";
+import { panic, Result, UnhandledException } from "better-result";
 import { expect, test } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -171,11 +171,17 @@ for (const stage of [
                   return await Promise.resolve({ alternatesFor: () => [] });
                 },
               });
+            default:
+              stage satisfies never;
+              return panic("Unknown case-law read stage");
           }
         }),
       );
       expect(attempts.at(0)).toEqual(order);
-      expect(attempts.slice(1).toSorted()).toEqual([[bad], [good]].toSorted());
+      const retries = attempts.slice(1);
+      expect(retries).toHaveLength(2);
+      expect(retries).toContainEqual([bad]);
+      expect(retries).toContainEqual([good]);
       expect(outcomes.at(order.indexOf(bad))).toEqual({
         status: "rejected",
         reason: failure,
@@ -188,13 +194,15 @@ for (const stage of [
 test("a single failed probe retains a non-error cause and never retries", async () => {
   let reads = 0;
   const cause = { reason: "unavailable" };
+  const signal = AbortSignal.abort(cause);
   const error = await rejectionOf(
     createCaseLawSearchCallScope().servableCopies({
       scope: "filtered",
       keys: ["one"],
       read: async () => {
         reads += 1;
-        return await Promise.reject(cause);
+        signal.throwIfAborted();
+        return await Promise.resolve(new Map());
       },
     }),
   );
