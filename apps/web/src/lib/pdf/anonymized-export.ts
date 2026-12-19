@@ -17,6 +17,7 @@ import type {
 import type { PDFSearchBox } from "@/lib/pdf/pdf-search";
 import { toPDFSearchViewportBox } from "@/lib/pdf/pdf-search";
 import { loadPdfjs } from "@/lib/pdf/pdfjs-loader";
+import { createRasterWriter } from "@/lib/pdf/raster-pdf";
 
 const EXPORT_SCALE = 2;
 const MASK_PADDING_PT = 1;
@@ -46,15 +47,13 @@ export const rasterizeAnonymizedPdf = async ({
 }: RasterizeAnonymizedPdfOptions) =>
   await Result.tryPromise({
     try: async () => {
-      const [{ PDF }, loaded] = await Promise.all([
-        import("@libpdf/core"),
-        loadPdfjs(),
-      ]);
+      const loaded = await loadPdfjs();
       if (loaded.isErr()) {
         return Result.err(loaded.error);
       }
       const pdfjs = loaded.value;
       const loadingTask = pdfjs.getDocument({ data: buffer.slice(0) });
+      let output: ReturnType<typeof createRasterWriter> | undefined;
       try {
         const pdfDocument = await loadingTask.promise;
         const areas = manualRedaction?.areas ?? NO_AREAS;
@@ -111,7 +110,7 @@ export const rasterizeAnonymizedPdf = async ({
             );
           }
         }
-        const output = PDF.create();
+        output = createRasterWriter();
         // Rebuild from masked pixels only: copying source pages would preserve
         // covered text, annotations, attachments, and hidden document metadata.
         for (
@@ -190,34 +189,18 @@ export const rasterizeAnonymizedPdf = async ({
             }
             context.fillRect(rect.left, rect.top, rect.width, rect.height);
           }
-          const pixels = await new Promise<Blob>((resolve, reject) => {
-            canvas.toBlob((blob) => {
-              if (blob) {
-                resolve(blob);
-              } else {
-                reject(
-                  new ClientOperationError({
-                    action: "anonymized-export",
-                    message: "The browser could not encode an export page",
-                  }),
-                );
-              }
-            }, "image/png");
+          await output.append({
+            pixels: context.getImageData(0, 0, canvas.width, canvas.height),
+            width: viewport.width / EXPORT_SCALE,
+            height: viewport.height / EXPORT_SCALE,
           });
-          const image = output.embedPng(
-            new Uint8Array(await pixels.arrayBuffer()),
-          );
-          const width = viewport.width / EXPORT_SCALE;
-          const height = viewport.height / EXPORT_SCALE;
-          output
-            .addPage({ width, height })
-            .drawImage(image, { x: 0, y: 0, width, height });
           canvas.width = 0;
           canvas.height = 0;
           page.cleanup();
         }
-        return Result.ok(await output.save());
+        return Result.ok(await output.finish());
       } finally {
+        output?.close();
         await loadingTask.destroy();
       }
     },

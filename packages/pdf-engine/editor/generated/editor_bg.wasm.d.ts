@@ -1,7 +1,65 @@
 /* tslint:disable */
 export const memory: WebAssembly.Memory;
+export const __wbg_get_properties_author: (a: number, b: number) => void;
+export const __wbg_get_properties_created: (a: number, b: number) => void;
+export const __wbg_get_properties_creator: (a: number, b: number) => void;
+export const __wbg_get_properties_keywords: (a: number, b: number) => void;
+export const __wbg_get_properties_language: (a: number, b: number) => void;
+export const __wbg_get_properties_modified: (a: number, b: number) => void;
+export const __wbg_get_properties_pages: (a: number) => number;
+export const __wbg_get_properties_producer: (a: number, b: number) => void;
+export const __wbg_get_properties_subject: (a: number, b: number) => void;
+export const __wbg_get_properties_title: (a: number, b: number) => void;
 export const __wbg_pageeditor_free: (a: number, b: number) => void;
 export const __wbg_pdfsources_free: (a: number, b: number) => void;
+export const __wbg_properties_free: (a: number, b: number) => void;
+export const __wbg_rasterpdf_free: (a: number, b: number) => void;
+export const __wbg_set_properties_author: (
+  a: number,
+  b: number,
+  c: number,
+) => void;
+export const __wbg_set_properties_created: (
+  a: number,
+  b: number,
+  c: number,
+) => void;
+export const __wbg_set_properties_creator: (
+  a: number,
+  b: number,
+  c: number,
+) => void;
+export const __wbg_set_properties_keywords: (
+  a: number,
+  b: number,
+  c: number,
+) => void;
+export const __wbg_set_properties_language: (
+  a: number,
+  b: number,
+  c: number,
+) => void;
+export const __wbg_set_properties_modified: (
+  a: number,
+  b: number,
+  c: number,
+) => void;
+export const __wbg_set_properties_pages: (a: number, b: number) => void;
+export const __wbg_set_properties_producer: (
+  a: number,
+  b: number,
+  c: number,
+) => void;
+export const __wbg_set_properties_subject: (
+  a: number,
+  b: number,
+  c: number,
+) => void;
+export const __wbg_set_properties_title: (
+  a: number,
+  b: number,
+  c: number,
+) => void;
 export const pageeditor_image: (
   a: number,
   b: number,
@@ -24,6 +82,12 @@ export const pageeditor_page: (
   j: number,
 ) => void;
 export const pageeditor_save: (a: number, b: number) => void;
+export const pdfsources_geometry: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+) => void;
 export const pdfsources_new: (a: number) => void;
 export const pdfsources_output: (a: number) => number;
 export const pdfsources_source: (
@@ -32,7 +96,26 @@ export const pdfsources_source: (
   c: number,
   d: number,
 ) => void;
+export const properties: (a: number, b: number, c: number) => void;
+export const rasterpdf_append: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number,
+  g: number,
+  h: number,
+) => void;
+export const rasterpdf_finish: (a: number, b: number) => void;
+export const rasterpdf_new: (a: number) => void;
 export const __wbindgen_export: (a: number) => void;
 export const __wbindgen_add_to_stack_pointer: (a: number) => number;
-export const __wbindgen_export2: (a: number, b: number) => number;
-export const __wbindgen_export3: (a: number, b: number, c: number) => void;
+export const __wbindgen_export2: (a: number, b: number, c: number) => void;
+export const __wbindgen_export3: (a: number, b: number) => number;
+export const __wbindgen_export4: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+) => number;

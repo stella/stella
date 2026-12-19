@@ -61,6 +61,17 @@ impl PdfSources {
         self.sources.push(Arc::new(source));
         Ok(index as usize)
     }
+    /// Displayed dimensions and inherited rotation for a single-page export.
+    pub fn geometry(&self, source: usize, page: usize) -> Result<Vec<f64>, JsValue> {
+        let doc = self.output().doc;
+        if source == 0 || source >= doc.source_count() {
+            return Err("invalid_source".into());
+        }
+        let reference = *doc.source_pages(source).get(page).ok_or("invalid_page")?;
+        let geometry = PageGeom::of(&doc, reference);
+        let (width, height) = geometry.size();
+        Ok(vec![width, height, f64::from(geometry.rotate)])
+    }
     pub fn output(&self) -> PageEditor {
         let mut doc = EditDoc::open(self.blank.clone());
         for source in &self.sources {
@@ -94,7 +105,8 @@ impl PageEditor {
         d.set("Height", Obj::Int(height as i64));
         d.set("ColorSpace", Obj::name(b"DeviceGray"));
         d.set("BitsPerComponent", Obj::Int(if binary { 1 } else { 8 }));
-        let image = stream(&mut self.doc, d, pixels);
+        d.set("Filter", Obj::name(b"FlateDecode"));
+        let image = stream(&mut self.doc, d, reader_ops::pdf::write::deflate(&pixels, 6));
         self.images.push(image);
         Ok(self.images.len() - 1)
     }
@@ -194,5 +206,109 @@ impl PageEditor {
             ..Default::default()
         })
         .map_err(|e| e.code().into())
+    }
+}
+
+#[wasm_bindgen(getter_with_clone)]
+pub struct Properties {
+    pub title: Option<String>,
+    pub author: Option<String>,
+    pub subject: Option<String>,
+    pub keywords: Option<String>,
+    pub creator: Option<String>,
+    pub producer: Option<String>,
+    pub language: Option<String>,
+    pub created: Option<String>,
+    pub modified: Option<String>,
+    pub pages: usize,
+}
+
+#[wasm_bindgen]
+pub fn properties(bytes: Vec<u8>) -> Result<Properties, JsValue> {
+    let source = edit::source(Arc::new(Bytes::Owned(bytes)), None, None, 0).map_err(|e| e.code())?;
+    if source.trailer.encrypted {
+        return Err("encrypted".into());
+    }
+    let doc = EditDoc::open(Arc::new(source));
+    let language = match doc.catalog().and_then(|d| doc.dget(&d, b"Lang")) {
+        Some(Obj::Str(bytes)) => Some(reader_core::decode_text_raw(&bytes)),
+        _ => None,
+    };
+    let info = edit::get_metadata(&doc, false);
+    Ok(Properties {
+        title: info.title,
+        author: info.author,
+        subject: info.subject,
+        keywords: info.keywords,
+        creator: info.creator,
+        producer: info.producer,
+        language,
+        created: info.creation_date,
+        modified: info.modification_date,
+        pages: doc.page_count(),
+    })
+}
+
+/// Only accepts rendered pixels. The source PDF is never opened by this writer.
+#[wasm_bindgen]
+pub struct RasterPdf(Option<PageEditor>);
+
+#[wasm_bindgen]
+impl RasterPdf {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Result<Self, JsValue> {
+        Ok(Self(Some(PdfSources::new()?.output())))
+    }
+
+    pub fn append(
+        &mut self,
+        width: u32,
+        height: u32,
+        points_w: f64,
+        points_h: f64,
+        mut rgba: Vec<u8>,
+    ) -> Result<(), JsValue> {
+        let output = self.0.as_mut().ok_or("already_saved")?;
+        if width == 0
+            || height == 0
+            || width.checked_mul(height).and_then(|n| n.checked_mul(4)) != Some(rgba.len() as u32)
+            || !points_w.is_finite()
+            || !points_h.is_finite()
+            || points_w <= 0.0
+            || points_h <= 0.0
+        {
+            return Err("invalid_pixels".into());
+        }
+
+        // Composite over paper in place. Never store concealed RGB channels.
+        let pixels = rgba.len() / 4;
+        for i in 0..pixels {
+            let alpha = u32::from(rgba[4 * i + 3]);
+            for channel in 0..3 {
+                let value = u32::from(rgba[4 * i + channel]);
+                rgba[3 * i + channel] = ((value * alpha + 255 * (255 - alpha) + 127) / 255) as u8;
+            }
+        }
+        rgba.truncate(3 * pixels);
+        let mut d = Dict::new();
+        d.set("Type", Obj::name(b"XObject"));
+        d.set("Subtype", Obj::name(b"Image"));
+        d.set("Width", Obj::Int(width as i64));
+        d.set("Height", Obj::Int(height as i64));
+        d.set("ColorSpace", Obj::name(b"DeviceRGB"));
+        d.set("BitsPerComponent", Obj::Int(8));
+        d.set("Filter", Obj::name(b"FlateDecode"));
+        let image = stream(&mut output.doc, d, reader_ops::pdf::write::deflate(&rgba, 6));
+        output.pages.push(Page {
+            pick: Pick { source: 0, page: 0, rotate: 0 },
+            rotation: 0,
+            crop: None,
+            scan: Some((image, [points_w, points_h, 0., 0., points_w, points_h])),
+        });
+        Ok(())
+    }
+
+    pub fn finish(&mut self) -> Result<Vec<u8>, JsValue> {
+        self.0.take().ok_or("already_saved")?.save()
     }
 }

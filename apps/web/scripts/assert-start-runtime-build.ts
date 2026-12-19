@@ -56,6 +56,12 @@ const RUNTIME_ASSET_CONTRACTS = [
   },
   {
     expectedCount: 1,
+    label: "Masked PDF writer",
+    pattern: "dist/client/assets/raster-pdf-worker-????????.js",
+    sourceEntry: "src/workers/raster-pdf-worker.ts",
+  },
+  {
+    expectedCount: 1,
     label: "Darkline page editor",
     pattern: "dist/client/assets/editor_bg-????????.wasm",
   },

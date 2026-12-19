@@ -24,6 +24,10 @@ tar -xzf "$archive" -C upstream --strip-components=1 \
   "darkline-$revision/crates/pdf3d" "darkline-$revision/crates/ops" \
   "darkline-$revision/vendor/"{hayro-syntax,hayro-interpret,hayro-font,hayro-cmap,hayro-jpeg2000,hayro-jbig2,zune-jpeg}
 patch -d upstream -p1 < pages.patch
+if [[ ${1:-} == --refresh-lock ]]; then
+  cargo +1.100.1 metadata --offline --format-version 1 --filter-platform wasm32-unknown-unknown > /dev/null
+  exit 0
+fi
 export RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$(rustc +1.100.1 --print sysroot)=/rustc --remap-path-prefix=$PWD=/stella/pdf-engine/editor"
 cargo +1.100.1 build --locked --release --target wasm32-unknown-unknown -j 2
 wasm-bindgen --target web --omit-default-module-path --out-dir generated --out-name editor \

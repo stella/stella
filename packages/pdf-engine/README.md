@@ -3,7 +3,8 @@
 Use Darkline for new PDF work. Extend the shared bindings here when a caller
 needs another Darkline operation. Keep the native CLI and both Wasm modules
 on the same revision. The reader embeds fonts and character maps. Page
-assembly loads the editor separately.
+assembly, raster-only exports and metadata inspection use the
+separate editor module.
 
 Run `bash packages/pdf-engine/build.sh` and
 `bash packages/pdf-engine/editor/build.sh` to rebuild. Each script lists its
@@ -14,7 +15,9 @@ The editor patch exposes Darkline's existing SetPages implementation as a
 function. Dispatching through the complete operation enum would link unrelated
 operations into the browser worker. On upgrades, compare the function with
 the upstream operation and test duplicate pages, inherited boxes, rotations,
-and cleaned scans.
+and cleaned scans. The Wasm patch also omits native form submission and the
+unused JPEG recompression and greyscale conversion operations. Rendered pages
+use lossless compression.
 
 ## Removing the remaining dependencies
 

@@ -1,6 +1,26 @@
+--- a/crates/ops/Cargo.toml
++++ b/crates/ops/Cargo.toml
+@@ -52 +51,0 @@
+-jpeg-encoder = "0.6"
+@@ -77 +75,0 @@
+-ureq = { version = "3", default-features = false, features = ["rustls"] }
+--- a/crates/ops/src/edit/mod.rs
++++ b/crates/ops/src/edit/mod.rs
+@@ -26 +25,0 @@
+-pub mod compress;
+@@ -34 +32,0 @@
+-pub mod greyscale;
+@@ -70 +68 @@
+-pub use ops::{Op, OpResult, ReplaceImage};
++pub use ops::{Op, OpResult, ReplaceImage, set_pages};
 --- a/crates/ops/src/edit/ops.rs
 +++ b/crates/ops/src/edit/ops.rs
-@@ -310,22 +310 @@
+@@ -207,2 +206,0 @@
+-    /// Convert pages (vectors, text colors, images, optional markup) to true greyscale.
+-    Greyscale { pages: Option<Vec<usize>>, include_markup: bool },
+@@ -276 +273,0 @@
+-            Op::Greyscale { .. } => Some("converting pages to greyscale"),
+@@ -310,22 +307 @@
 -            Op::SetPages { picks, options } => {
 -                if picks.is_empty() {
 -                    return Err(reader_core::Error::new(reader_core::ErrorKind::InvalidArgument, "no pages selected"));
@@ -24,7 +44,9 @@
 -                Ok(OpResult::None)
 -            }
 +            Op::SetPages { picks, options } => set_pages(d, picks, options).map(|_| OpResult::None),
-@@ -428,0 +408,24 @@
+@@ -363 +338,0 @@
+-            Op::Greyscale { pages, include_markup } => super::greyscale::convert_to_greyscale(d, pages.as_deref(), *include_markup).map(|(_, p)| OpResult::Count(p)),
+@@ -428,0 +404,24 @@
 +
 +// Make the page operation available without linking every other editor.
 +pub fn set_pages(d: &mut EditDoc, picks: &Vec<Pick>, options: &AssembleOptions) -> reader_core::Result<()> {
@@ -49,8 +71,3 @@
 +    d.st.assemble = options.clone();
 +    Ok(())
 +}
---- a/crates/ops/src/edit/mod.rs
-+++ b/crates/ops/src/edit/mod.rs
-@@ -70 +70 @@
--pub use ops::{Op, OpResult, ReplaceImage};
-+pub use ops::{Op, OpResult, ReplaceImage, set_pages};

@@ -24,18 +24,124 @@ export class PageEditor {
 export class PdfSources {
   free(): void;
   [Symbol.dispose](): void;
+  /**
+   * Displayed dimensions and inherited rotation for a single-page export.
+   */
+  geometry(source: number, page: number): Float64Array;
   constructor();
   output(): PageEditor;
   source(bytes: Uint8Array): number;
 }
+
+export class Properties {
+  private constructor();
+  free(): void;
+  [Symbol.dispose](): void;
+  get author(): string | undefined;
+  set author(value: string | null | undefined);
+  get created(): string | undefined;
+  set created(value: string | null | undefined);
+  get creator(): string | undefined;
+  set creator(value: string | null | undefined);
+  get keywords(): string | undefined;
+  set keywords(value: string | null | undefined);
+  get language(): string | undefined;
+  set language(value: string | null | undefined);
+  get modified(): string | undefined;
+  set modified(value: string | null | undefined);
+  pages: number;
+  get producer(): string | undefined;
+  set producer(value: string | null | undefined);
+  get subject(): string | undefined;
+  set subject(value: string | null | undefined);
+  get title(): string | undefined;
+  set title(value: string | null | undefined);
+}
+
+/**
+ * Only accepts rendered pixels. The source PDF is never opened by this writer.
+ */
+export class RasterPdf {
+  free(): void;
+  [Symbol.dispose](): void;
+  append(
+    width: number,
+    height: number,
+    points_w: number,
+    points_h: number,
+    rgba: Uint8Array,
+  ): void;
+  finish(): Uint8Array;
+  constructor();
+}
+
+export function properties(bytes: Uint8Array): Properties;
 
 export type InitInput =
   RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
   readonly memory: WebAssembly.Memory;
+  readonly __wbg_get_properties_author: (a: number, b: number) => void;
+  readonly __wbg_get_properties_created: (a: number, b: number) => void;
+  readonly __wbg_get_properties_creator: (a: number, b: number) => void;
+  readonly __wbg_get_properties_keywords: (a: number, b: number) => void;
+  readonly __wbg_get_properties_language: (a: number, b: number) => void;
+  readonly __wbg_get_properties_modified: (a: number, b: number) => void;
+  readonly __wbg_get_properties_pages: (a: number) => number;
+  readonly __wbg_get_properties_producer: (a: number, b: number) => void;
+  readonly __wbg_get_properties_subject: (a: number, b: number) => void;
+  readonly __wbg_get_properties_title: (a: number, b: number) => void;
   readonly __wbg_pageeditor_free: (a: number, b: number) => void;
   readonly __wbg_pdfsources_free: (a: number, b: number) => void;
+  readonly __wbg_properties_free: (a: number, b: number) => void;
+  readonly __wbg_rasterpdf_free: (a: number, b: number) => void;
+  readonly __wbg_set_properties_author: (
+    a: number,
+    b: number,
+    c: number,
+  ) => void;
+  readonly __wbg_set_properties_created: (
+    a: number,
+    b: number,
+    c: number,
+  ) => void;
+  readonly __wbg_set_properties_creator: (
+    a: number,
+    b: number,
+    c: number,
+  ) => void;
+  readonly __wbg_set_properties_keywords: (
+    a: number,
+    b: number,
+    c: number,
+  ) => void;
+  readonly __wbg_set_properties_language: (
+    a: number,
+    b: number,
+    c: number,
+  ) => void;
+  readonly __wbg_set_properties_modified: (
+    a: number,
+    b: number,
+    c: number,
+  ) => void;
+  readonly __wbg_set_properties_pages: (a: number, b: number) => void;
+  readonly __wbg_set_properties_producer: (
+    a: number,
+    b: number,
+    c: number,
+  ) => void;
+  readonly __wbg_set_properties_subject: (
+    a: number,
+    b: number,
+    c: number,
+  ) => void;
+  readonly __wbg_set_properties_title: (
+    a: number,
+    b: number,
+    c: number,
+  ) => void;
   readonly pageeditor_image: (
     a: number,
     b: number,
@@ -58,6 +164,12 @@ export interface InitOutput {
     j: number,
   ) => void;
   readonly pageeditor_save: (a: number, b: number) => void;
+  readonly pdfsources_geometry: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+  ) => void;
   readonly pdfsources_new: (a: number) => void;
   readonly pdfsources_output: (a: number) => number;
   readonly pdfsources_source: (
@@ -66,10 +178,29 @@ export interface InitOutput {
     c: number,
     d: number,
   ) => void;
+  readonly properties: (a: number, b: number, c: number) => void;
+  readonly rasterpdf_append: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number,
+    h: number,
+  ) => void;
+  readonly rasterpdf_finish: (a: number, b: number) => void;
+  readonly rasterpdf_new: (a: number) => void;
   readonly __wbindgen_export: (a: number) => void;
   readonly __wbindgen_add_to_stack_pointer: (a: number) => number;
-  readonly __wbindgen_export2: (a: number, b: number) => number;
-  readonly __wbindgen_export3: (a: number, b: number, c: number) => void;
+  readonly __wbindgen_export2: (a: number, b: number, c: number) => void;
+  readonly __wbindgen_export3: (a: number, b: number) => number;
+  readonly __wbindgen_export4: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+  ) => number;
 }
 
 export type SyncInitInput = BufferSource | WebAssembly.Module;
