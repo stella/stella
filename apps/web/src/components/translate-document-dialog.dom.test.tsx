@@ -238,9 +238,22 @@ type AITranslationOutput = Extract<
   { engine: "ai" }
 >;
 
-const testAITranslationOutput = (output: AITranslationOutput["output"]) =>
-  test(`AI ${output} translation submits successfully without an idempotency header`, async () => {
+const testAITranslationOutput = (
+  output: AITranslationOutput["output"],
+  transition:
+    | "stay"
+    | "dismiss"
+    | "return"
+    | "version"
+    | "complete"
+    | "replace"
+    | "running-version"
+    | "reopen",
+) =>
+  test(`AI ${output} translation settles on its source after ${transition}`, async () => {
+    const response = Promise.withResolvers<Response>();
     const runRequests: Request[] = [];
+    const runReads: string[] = [];
     globalThis.fetch = Object.assign(
       async (input: string | URL | Request, init?: RequestInit) => {
         const request = new Request(input, init);
@@ -256,7 +269,28 @@ const testAITranslationOutput = (output: AITranslationOutput["output"]) =>
           request.method === "POST"
         ) {
           runRequests.push(request);
-          return Response.json({ type: "commentPolicyRequired" });
+          return response.promise;
+        }
+        if (pathname.endsWith("/document-translations/runs/run-1")) {
+          runReads.push(pathname);
+          return Response.json({
+            run: {
+              id: "run-1",
+              status: "completed",
+              errorCode: null,
+              output,
+              engine: "ai",
+              completed: 1,
+              total: 1,
+              warnings: [],
+              outputEntityId: "output",
+              outputFieldId: "file",
+              outputFileName: "Output.docx",
+              createdAt: new Date(0),
+              startedAt: new Date(1),
+              finishedAt: new Date(2),
+            },
+          });
         }
         if (pathname.startsWith("/api/auth/")) {
           return Response.json(null);
@@ -270,19 +304,41 @@ const testAITranslationOutput = (output: AITranslationOutput["output"]) =>
       defaultOptions: { queries: { retry: false, refetchInterval: false } },
     });
     clients.push(client);
-    const Page = () => (
-      <TranslateDocumentDialog
-        workspaceId="matter"
-        viewId="view"
-        entityId="entity"
-        fieldId="field"
-        entityVersionKey="version"
-        isDocx
-        mode="controlled"
-        open
-        onOpenChange={() => undefined}
-      />
-    );
+    const Page = () => {
+      const [open, setOpen] = useState(true);
+      const [entityId, setEntityId] = useState("entity");
+      const [version, setVersion] = useState("version");
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(false)}>
+            {messages.common.dismiss}
+          </button>
+          <button type="button" onClick={() => setOpen(true)}>
+            {messages.common.open}
+          </button>
+          <button type="button" onClick={() => setEntityId("other")}>
+            {messages.common.next}
+          </button>
+          <button type="button" onClick={() => setEntityId("entity")}>
+            {messages.common.previous}
+          </button>
+          <button type="button" onClick={() => setVersion("next")}>
+            {messages.common.refresh}
+          </button>
+          <TranslateDocumentDialog
+            workspaceId="matter"
+            viewId="view"
+            entityId={entityId}
+            fieldId="field"
+            entityVersionKey={version}
+            isDocx
+            mode="controlled"
+            open={open}
+            onOpenChange={setOpen}
+          />
+        </>
+      );
+    };
     const root = router.createRootRoute({ component: router.Outlet });
     const protectedRoute = router.createRoute({
       getParentRoute: () => root,
@@ -343,10 +399,67 @@ const testAITranslationOutput = (output: AITranslationOutput["output"]) =>
     const request = runRequests[0];
     expect(request?.headers.has("Idempotency-Key")).toBe(false);
     expect(await request?.json()).toMatchObject({ output, engine: "ai" });
-    await waitFor(() => {
-      expect(screen.getByText(messages.folio.comments.visibility)).toBeTruthy();
-    });
+    switch (transition) {
+      case "complete":
+      case "stay":
+        break;
+      case "replace":
+        fireEvent.click(screen.getByText(messages.common.next));
+        break;
+      case "dismiss":
+        fireEvent.click(screen.getByText(messages.common.dismiss));
+        break;
+      case "return":
+        fireEvent.click(screen.getByText(messages.common.next));
+        fireEvent.click(screen.getByText(messages.common.previous));
+        break;
+      case "reopen":
+        fireEvent.click(screen.getByText(messages.common.dismiss));
+        fireEvent.click(screen.getByText(messages.common.open));
+        break;
+      case "running-version":
+      case "version":
+        fireEvent.click(screen.getByText(messages.common.refresh));
+        break;
+    }
+    const complete =
+      transition === "complete" || transition === "running-version";
+    const started = complete || transition === "replace";
+    response.resolve(
+      Response.json(
+        started
+          ? { type: "started", runId: "run-1" }
+          : { type: "commentPolicyRequired" },
+      ),
+    );
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    if (complete) {
+      await waitFor(() =>
+        expect(
+          screen.getByText(messages.translate.dialog.completed),
+        ).toBeTruthy(),
+      );
+      expect(runReads).toHaveLength(1);
+      return;
+    }
+    expect(runReads).toHaveLength(0);
+    const policy = screen.queryByText(messages.folio.comments.visibility);
+    if (transition === "stay") {
+      expect(policy).toBeTruthy();
+    } else {
+      expect(policy === null).toBeTrue();
+      expect(screen.queryByRole("dialog") !== null).toBe(
+        transition !== "dismiss",
+      );
+    }
   });
 
-testAITranslationOutput("translated");
-testAITranslationOutput("bilingual");
+testAITranslationOutput("translated", "stay");
+testAITranslationOutput("bilingual", "stay");
+testAITranslationOutput("translated", "dismiss");
+testAITranslationOutput("translated", "return");
+testAITranslationOutput("translated", "version");
+testAITranslationOutput("translated", "complete");
+testAITranslationOutput("translated", "replace");
+testAITranslationOutput("translated", "running-version");
+testAITranslationOutput("translated", "reopen");
