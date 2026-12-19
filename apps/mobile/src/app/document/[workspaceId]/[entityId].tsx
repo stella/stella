@@ -416,8 +416,15 @@ const OpenedDocument = ({
               setPhase({ ...phase, unrendered: true });
             }
           }}
-          onEditSaved={async (receipt, final) =>
-            mounted.current ? await editing.editSaved(receipt, final) : false
+          onEditDirty={(generation) => {
+            if (mounted.current) {
+              editing.editDirty(generation);
+            }
+          }}
+          onEditSaved={async (receipt, final, generation) =>
+            mounted.current
+              ? await editing.editSaved(receipt, final, generation)
+              : false
           }
           onReady={() => {
             if (mounted.current) {

@@ -93,6 +93,9 @@ export const acknowledgeViewerEdit = async ({
   slices,
   final,
   loss,
+  generation,
+  dirty,
+  saved,
   checkpoint,
   owns,
   fail,
@@ -102,6 +105,9 @@ export const acknowledgeViewerEdit = async ({
   slices: Parameters<typeof storeDocumentEdit>[1] | null;
   final: boolean;
   loss: EditLeaseLoss | null;
+  generation: number;
+  dirty: () => number | null;
+  saved: () => void;
   checkpoint: Parameters<typeof storeDocumentEdit>[2];
   owns: () => boolean;
   fail: (reason: EditLeaseLoss | "notStored") => void;
@@ -121,6 +127,19 @@ export const acknowledgeViewerEdit = async ({
   if (outcome !== "stored") {
     fail(outcome === "takenOver" ? "takenOver" : "notStored");
     return false;
+  }
+  // An older checkpoint still owns its rotated token, but cannot clear
+  // a later draft or publish it as the final version.
+  const pending = dirty();
+  if (
+    pending !== null &&
+    (receipt.type !== "snapshot" || pending !== generation)
+  ) {
+    fail("notStored");
+    return false;
+  }
+  if (receipt.type === "snapshot") {
+    saved();
   }
   if (final) {
     await finish();

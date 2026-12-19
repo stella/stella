@@ -24,6 +24,7 @@ import {
   beginEditCheckpoint,
   checkpointEditSession,
   closeEditSession,
+  type EditSession,
   finishEditSession,
   openEditSession,
   sessionTakenOver,
@@ -400,6 +401,71 @@ describe("foreground document lease", () => {
     wait: async () => {},
   });
 
+  test("only the accepted connection owns edits across checkpoint rotation and backgrounding", async () => {
+    const next = {
+      ...EDITING,
+      sessionToken: "a".repeat(64),
+      draft: "stored",
+    } as const;
+    const accepted: (EditSession | null)[] = [];
+    const losses: EditLeaseLoss[] = [];
+    for (const session of [EDITING, next]) {
+      let current: EditSession = session;
+      const response = Promise.withResolvers<Response>();
+      const opened = Promise.withResolvers<undefined>();
+      const paused = Promise.withResolvers<undefined>();
+      const signals: AbortSignal[] = [];
+      const foreground = foregroundEditLease({
+        source: sourceFor(async () => Response.json({})),
+        fetch: async (_url, init) => {
+          signals.push(init.signal);
+          if (signals.length > 1) {
+            return new Response(null, { status: 401 });
+          }
+          return await response.promise;
+        },
+        onRequest: () => {},
+        session,
+        currentSession: () => current,
+        onAccepted: (owner) => {
+          accepted.push(owner);
+          if (owner === null && signals.length === 2) {
+            paused.resolve(undefined);
+          }
+          opened.resolve(undefined);
+        },
+        onLost: (reason) => {
+          losses.push(reason);
+        },
+      });
+      try {
+        foreground.sync("active");
+        expect(accepted.at(-1)).not.toBe(session);
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            signals.at(0)?.addEventListener("abort", () => {
+              controller.close();
+            });
+          },
+        });
+        response.resolve(new Response(stream));
+        await opened.promise;
+        expect(accepted.at(-1)).toBe(session);
+        current = beginEditCheckpoint(session);
+        foreground.sync("background");
+        expect(signals.at(0)?.aborted).toBe(true);
+        foreground.sync("active");
+        await paused.promise;
+        expect(signals).toHaveLength(2);
+        expect(accepted.at(-1)).toBeNull();
+      } finally {
+        foreground.close();
+      }
+    }
+    expect(accepted).toEqual([EDITING, null, null, next, null, null]);
+    expect(losses).toEqual([]);
+  });
+
   test("binds the stream to the edit token and offers a takeover without handing off", async () => {
     const requests: string[] = [];
     const at = "2026-01-21T11:00:00.000Z";
@@ -568,10 +634,10 @@ test("an edit opened in the background stays paused until renewed, then expiry p
         }),
       );
     },
-    ownsSession: () => true,
-    onPaused: (paused) => {
-      states.push(paused);
-      if (!paused) {
+    currentSession: () => resumed,
+    onAccepted: (owner) => {
+      states.push(owner === null);
+      if (owner === resumed) {
         awake.resolve(undefined);
       }
     },
@@ -616,6 +682,9 @@ test("an edit opened in the background stays paused until renewed, then expiry p
       loss,
       final: true,
       owns: () => true,
+      generation: 1,
+      dirty: () => 1,
+      saved: () => actions.push("saved"),
       checkpoint: async () => {
         actions.push("upload");
         return "stored";

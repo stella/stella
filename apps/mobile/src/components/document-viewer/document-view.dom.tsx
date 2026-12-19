@@ -55,12 +55,17 @@ type DocumentViewProps = {
   readEngine?: ReadAsset;
   /** Changes to ask for the edits now, to finish editing. */
   saveRequest: number;
+  onEditDirty: (generation: number) => void;
   /**
    * One slice of a save, base64, sent before `onEditSaved`. Across the
    * bridge the call answers asynchronously, so each slice is awaited.
    */
   writeEdit: WriteEdit;
-  onEditSaved: (receipt: EditReceipt, final: boolean) => Promise<boolean>;
+  onEditSaved: (
+    receipt: EditReceipt,
+    final: boolean,
+    generation: number,
+  ) => Promise<boolean>;
   /**
    * The first page is on screen. The app's handlers only set state, so the
    * DOM side does not wait on the bridge's reply.
@@ -133,6 +138,7 @@ const DocumentView = ({
   onFound,
   readEngine,
   saveRequest,
+  onEditDirty,
   writeEdit,
   onEditSaved,
   onReady,
@@ -214,8 +220,12 @@ const DocumentView = ({
     onFailed(message);
   };
   // A save goes back to the app as the file came: in slices, then its end.
-  const saved = async (edit: EditSource, final: boolean) =>
-    await onEditSaved(await transferDocumentEdit(edit, writeEdit), final);
+  const saved = async (edit: EditSource, final: boolean, generation: number) =>
+    await onEditSaved(
+      await transferDocumentEdit(edit, writeEdit),
+      final,
+      generation,
+    );
 
   let pages = null;
   if (bytes !== null) {
@@ -242,6 +252,7 @@ const DocumentView = ({
             mode={mode}
             fileName={fileName}
             locale={locale}
+            onEditDirty={onEditDirty}
             onFailed={failed}
             onReady={ready}
             onSaved={saved}

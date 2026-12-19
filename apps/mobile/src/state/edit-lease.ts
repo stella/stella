@@ -152,16 +152,25 @@ export const foregroundEditLease = ({
   fetch,
   source,
   session,
-  ownsSession,
-  onPaused,
+  currentSession,
+  onAccepted,
   onRequest,
   onLost,
 }: Pick<WatchOptions, "fetch" | "source" | "session"> & {
-  ownsSession: () => boolean;
-  onPaused: (paused: boolean) => void;
+  currentSession: () => EditSession | null;
+  onAccepted: (owner: EditSession | null) => void;
   onRequest: (owner: EditSession, at: string) => void;
   onLost: (reason: EditLeaseLoss) => void;
 }) => {
+  // Checkpointing marks the draft uncertain before upload, without changing
+  // the credential that owns the live connection.
+  const ownsSession = () => {
+    const owner = currentSession();
+    return (
+      owner?.sessionId === session.sessionId &&
+      owner.sessionToken === session.sessionToken
+    );
+  };
   let connection: AbortController | null = null;
   const connect = () => {
     if (connection || !ownsSession()) {
@@ -169,9 +178,19 @@ export const foregroundEditLease = ({
     }
     const controller = new AbortController();
     connection = controller;
-    // A checkpoint can rotate the token before the old stream sees its
-    // refusal. Only the exact session that subscribed owns that response.
     const current = () => !controller.signal.aborted && ownsSession();
+    const lost = (reason: EditLeaseLoss) => {
+      if (!current()) {
+        return;
+      }
+      // A refused token may have rotated on the server before the response
+      // reaches us. Pause until the checkpoint settles and verifies its lease.
+      if (currentSession() !== session) {
+        onAccepted(null);
+        return;
+      }
+      onLost(reason);
+    };
     const follow = async () => {
       const result = await watchEditLease({
         fetch,
@@ -180,12 +199,12 @@ export const foregroundEditLease = ({
         signal: controller.signal,
         onOpen: () => {
           if (current()) {
-            onPaused(false);
+            onAccepted(session);
           }
         },
         onInterrupted: () => {
           if (current()) {
-            onPaused(true);
+            onAccepted(null);
           }
         },
         onRequest: (at) => {
@@ -194,24 +213,21 @@ export const foregroundEditLease = ({
           }
         },
       });
-      if (result !== "stopped" && current()) {
-        onLost(result);
+      if (result !== "stopped") {
+        lost(result);
       }
     };
     follow().catch(() => {
-      if (current()) {
-        onLost("leaseLost");
-      }
+      lost("leaseLost");
     });
   };
   const sync = (state: string) => {
-    if (!ownsSession()) {
-      return;
-    }
     if (state === "background") {
+      // A pending checkpoint changes the owner before it rotates the token.
+      // Even a superseded watcher must stop renewing in the background.
       connection?.abort();
       connection = null;
-      onPaused(true);
+      onAccepted(null);
     } else if (state === "active") {
       connect();
     }

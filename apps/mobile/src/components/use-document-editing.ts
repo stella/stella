@@ -310,16 +310,20 @@ const useForegroundLease = ({
   onRequest: (owner: EditSession, at: string) => void;
   onLost: (reason: EditLeaseLoss) => void;
 }) => {
-  const [paused, setPaused] = useState(false);
+  const [accepted, setAccepted] = useState<EditSession | null>(null);
   useExternalSyncEffect(() => {
-    if (!lease || session.current !== lease.session) {
+    if (!lease) {
       return undefined;
     }
     const foreground = foregroundEditLease({
       ...lease,
       fetch: streamingFetch,
-      ownsSession: () => session.current === lease.session,
-      onPaused: setPaused,
+      currentSession: () => session.current,
+      onAccepted: (owner) => {
+        setAccepted((current) =>
+          owner === null && current !== lease.session ? current : owner,
+        );
+      },
       onRequest,
       onLost,
     });
@@ -332,7 +336,9 @@ const useForegroundLease = ({
       foreground.close();
     };
   }, [lease, session, onRequest, onLost]);
-  return paused;
+  // A checkpoint can rotate the token. Never lend the previous connection's
+  // acceptance to the next session, even before its effect starts.
+  return lease === null || accepted !== lease.session;
 };
 
 type DocumentEditingOptions = {
@@ -352,6 +358,11 @@ const useDocumentSession = ({
   const t = useTranslations("document.edit");
   const [phase, setPhase] = useState<EditingPhase>({ status: "viewing" });
   const [saveState, setSaveState] = useState<SaveState>("saved");
+  const dirty = useRef<number | null>(null);
+  const saved = () => {
+    dirty.current = null;
+    setSaveState("saved");
+  };
   // Whether the last open was refused, which leaves the viewer read-only.
   const [refused, setRefused] = useState(false);
   // Bumped to reload the viewer, dropping what was typed into it.
@@ -383,7 +394,7 @@ const useDocumentSession = ({
     opening.current = null;
     setLease(null);
     saves.clear();
-    setSaveState("saved");
+    saved();
     setPhase({ status: "viewing" });
   };
 
@@ -413,6 +424,7 @@ const useDocumentSession = ({
     if (opened.status === "failed") {
       opening.current = null;
       reloadReadOnly();
+      saved();
       setPhase({ status: "viewing" });
       Alert.alert(t("openFailed"), opened.detail);
       return;
@@ -423,6 +435,7 @@ const useDocumentSession = ({
     workingCopy.current = file;
     if (opened.replacement !== null) {
       saves.replace();
+      saved();
       Alert.alert(t(opened.replacement.reason));
     }
     setPhase({ status: "editing", file });
@@ -446,7 +459,6 @@ const useDocumentSession = ({
     if (stored.outcome === "stored") {
       session.current = stored.session;
       setLease({ session: stored.session, source });
-      setSaveState("saved");
     } else {
       if (stored.outcome === "takenOver") {
         lost.current = "takenOver";
@@ -461,9 +473,11 @@ const useDocumentSession = ({
   };
 
   const onLost = useLatestCallback((reason: EditLeaseLoss) => {
+    lost.current = reason;
+    setLease(null);
+    // Done reports a loss through the final receipt. Closing the session
+    // ourselves can also end the stream before the close response arrives.
     if (phase.status === "editing") {
-      lost.current = reason;
-      setLease(null);
       setRefused(true);
       Alert.alert(t(reason));
     }
@@ -501,10 +515,9 @@ const useDocumentSession = ({
     },
   );
   const subscription = {
-    lease:
-      phase.status === "editing" && !refused && lease?.source === source
-        ? lease
-        : null,
+    // Done still needs renewals while the viewer drains pending saves.
+    // toViewing retires the lease after the close response.
+    lease: !refused && lease?.source === source ? lease : null,
     session,
     onLost,
   };
@@ -526,12 +539,20 @@ const useDocumentSession = ({
     toViewing,
     subscription,
     onRequest,
-    canEdit: target !== null && !refused && phase.status !== "finishing",
+    canEdit: target !== null && !refused && phase.status === "editing",
     current: () => session.current,
     opening,
     owns: (owner: Promise<unknown> | null) =>
       alive.current && opening.current === owner,
     loss: () => lost.current,
+    editDirty: (generation: number) => {
+      if (!saves.replacing()) {
+        dirty.current = generation;
+        setSaveState("notSaved");
+      }
+    },
+    dirty: () => dirty.current,
+    saved,
     failed: () => setSaveState("notSaved"),
     resume: () => setPhase({ status: "editing", file: workingCopy.current }),
     block: () => setRefused(true),
@@ -638,6 +659,7 @@ export const useDocumentEditing = ({
   const editSaved = async (
     receipt: EditReceipt,
     final: boolean,
+    generation: number,
   ): Promise<boolean> => {
     const owner = editor.opening.current;
     await owner;
@@ -650,6 +672,9 @@ export const useDocumentEditing = ({
       slices: saves.take(),
       final,
       loss,
+      generation,
+      dirty: editor.dirty,
+      saved: editor.saved,
       checkpoint: editor.checkpoint,
       owns: () => editor.owns(owner),
       fail: (reason) => {
@@ -700,7 +725,7 @@ export const useDocumentEditing = ({
     saveState,
     saveRequest,
     /** Whether the viewer takes edits: a Word document not refused. */
-    canEdit: canEdit && !(phase.status === "editing" && paused),
+    canEdit: canEdit && !paused,
     /** Part of the viewer's key: a change reloads it. */
     revision,
     requestEdit: () => {
@@ -709,6 +734,7 @@ export const useDocumentEditing = ({
     requestFinish,
     /** One slice of a save from the viewer. */
     writeEdit: saves.write,
+    editDirty: editor.editDirty,
     editSaved,
     /** The viewer's first page is on screen. */
     viewerReady: saves.ready,

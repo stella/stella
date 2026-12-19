@@ -177,6 +177,7 @@ const DraftPages = ({
           fileName={draft.fileName}
           kind="docx"
           locale={locale}
+          onEditDirty={IGNORED}
           onEditSaved={NOT_SAVED}
           onFailed={() => {
             setFailed(true);
