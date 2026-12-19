@@ -8,8 +8,12 @@ import { projectionStateRowsVisited } from "./legislation-candidate-plan";
 import {
   budgetProblem,
   budgetViolations,
+  calledFunctions,
+  type FunctionCatalog,
   indexSearchesOf,
+  mayWriteStatement,
   metricsFromPlan,
+  placeCalledFunctions,
   scaleViolations,
   scheduledJobBudgetProblems,
   shapeViolations,
@@ -32,6 +36,7 @@ import {
   QUERY_PERF_TIME_CONFIRMATION_SAMPLES,
 } from "./sampling";
 import {
+  assertCapturedJobStatements,
   classifyMeasuredStatement,
   queuedExportReadWork,
   sampledStatementFindings,
@@ -238,6 +243,7 @@ test("scheduled write budgets fail closed and enforce both write limits", () => 
 test("write pages per written row hold across corpus sizes", () => {
   const run = (writtenRows: number, sharedBlocks: number) => ({
     writeMetrics: { sharedBlocks, executionTimeMs: 1 },
+    writeRowsTouched: writtenRows,
     writtenRows,
   });
   expect(writeScaleViolations({ size: run(0, 0), double: run(0, 0) })).toEqual(
@@ -257,6 +263,194 @@ test("write pages per written row hold across corpus sizes", () => {
   expect(
     writeScaleViolations({ size: run(0, 0), double: run(5, 50) }).join("\n"),
   ).toContain("writes appear at only one size");
+});
+
+test("rows touched per written row hold across corpus sizes", () => {
+  // Pages held equal per written row, so only the rows decide.
+  const run = (writtenRows: number, writeRowsTouched: number) => ({
+    writeMetrics: { sharedBlocks: writtenRows, executionTimeMs: 1 },
+    writeRowsTouched,
+    writtenRows,
+  });
+  expect(writeScaleViolations({ size: run(0, 0), double: run(0, 0) })).toEqual(
+    [],
+  );
+  expect(
+    writeScaleViolations({ size: run(100, 1000), double: run(200, 2000) }),
+  ).toEqual([]);
+  expect(
+    writeScaleViolations({ size: run(100, 1000), double: run(100, 1164) }),
+  ).toEqual([]);
+  expect(
+    writeScaleViolations({ size: run(100, 1000), double: run(100, 1165) }).join(
+      "\n",
+    ),
+  ).toContain("rows touched per written row grow with the corpus");
+  expect(
+    writeScaleViolations({ size: run(0, 0), double: run(5, 50) }).join("\n"),
+  ).toContain("writes appear at only one size");
+  // The provision backfill at 20,000 and 40,000 source rows: six rows per
+  // written row at both sizes, whatever its write pages measured.
+  expect(
+    writeScaleViolations({
+      size: run(10_000, 60_000),
+      double: run(10_000, 60_000),
+    }),
+  ).toEqual([]);
+  // Each write also counting the corpus (its 200 calls at 20,000 and at
+  // 40,000 decisions) is work over the corpus.
+  expect(
+    writeScaleViolations({
+      size: run(10_000, 60_000 + 200 * 20_000),
+      double: run(10_000, 60_000 + 200 * 40_000),
+    }).join("\n"),
+  ).toContain("rows touched per written row grow with the corpus");
+});
+
+test("a capture holding the measurement's own statistics queries is refused", () => {
+  const jobStatements = [
+    { text: "SELECT id FROM case_law_decisions WHERE source_id = $1" },
+    { text: "UPDATE case_law_provision_extractions SET state = $1" },
+  ];
+  expect(() => {
+    assertCapturedJobStatements("job", jobStatements);
+  }).not.toThrow();
+  for (const own of [
+    "SELECT counters.relname FROM pg_catalog.pg_stat_xact_user_tables counters",
+    "SELECT pg_catalog.pg_stat_force_next_flush()",
+    'SELECT relname FROM "pg_stat_user_tables"',
+  ]) {
+    expect(() => {
+      assertCapturedJobStatements("job", [...jobStatements, { text: own }]);
+    }).toThrow("stop recording before reading them");
+  }
+});
+
+test("a writer called by a quoted or qualified name is a write, and an unknown volatile function is refused", () => {
+  const quoted = `SELECT "ensure_case_law_provision_extraction_state"($1, 'seed')`;
+  const qualified = `SELECT public.ensure_case_law_provision_extraction_state($1, 'seed')`;
+  for (const statement of [quoted, qualified]) {
+    expect(mayWriteStatement(statement)).toBe(true);
+    expect(
+      classifyMeasuredStatement({
+        statement,
+        plan: { "Node Type": "Result", "Actual Rows": 1 },
+        observedWrittenRows: 3,
+      }),
+    ).toEqual({ kind: "write", writtenRows: 3 });
+  }
+  // A parenthesis in a literal or a comment names nothing.
+  expect(
+    calledFunctions("SELECT 'refresh(' || lower($1) -- writer(\n FROM t"),
+  ).toEqual(["lower"]);
+  expect(calledFunctions(`SELECT "Mixed""Case"(1)`)).toEqual(['Mixed"Case']);
+
+  const catalog: FunctionCatalog = new Map([
+    ["lower", { volatile: false }],
+    ["nextval", { volatile: true }],
+    ["refresh_counts", { volatile: true }],
+    ["ensure_case_law_provision_extraction_state", { volatile: true }],
+  ]);
+  expect(() =>
+    placeCalledFunctions(
+      "SELECT nextval('fixture_seq'), lower($1), count(*) FROM fixture",
+      catalog,
+      "shared",
+    ),
+  ).not.toThrow();
+  // Keywords, a column list and VALUES are no functions.
+  expect(() =>
+    placeCalledFunctions(
+      "INSERT INTO fixture (id) VALUES (1) ON CONFLICT (id) DO NOTHING",
+      catalog,
+      "shared",
+    ),
+  ).not.toThrow();
+  expect(() => placeCalledFunctions(quoted, catalog, "shared")).not.toThrow();
+  // Transaction advisory locks change no row and end with the measuring
+  // transaction: the coverage refresh and the projection fence take them
+  // inside measured reads. So does the coverage refresh's pending-count read,
+  // and a notification only a commit would send.
+  const locks: FunctionCatalog = new Map([
+    ["pg_try_advisory_xact_lock_shared", { volatile: true }],
+    ["lock_corpus_projection_mutations_shared", { volatile: true }],
+    ["pg_notify", { volatile: true }],
+    ["read_case_law_provision_pending", { volatile: true }],
+    ["pg_try_advisory_lock_shared", { volatile: true }],
+    ["pg_advisory_unlock", { volatile: true }],
+    ["pg_advisory_unlock_shared", { volatile: true }],
+  ]);
+  for (const statement of [
+    "SELECT pg_try_advisory_xact_lock_shared($1, $2)",
+    "SELECT public.lock_corpus_projection_mutations_shared()",
+    "SELECT count(pg_notify($1, ''))",
+    "SELECT availability FROM read_case_law_provision_pending($1, $2, $3)",
+  ]) {
+    expect(() =>
+      placeCalledFunctions(statement, locks, "shared"),
+    ).not.toThrow();
+  }
+  // A session lock outlives the sample that took it, so only a session ended
+  // after the run may take or leave one: the maintenance lane's locks the
+  // provision-state backfill takes.
+  for (const [statement, functions] of [
+    [
+      "SELECT pg_try_advisory_lock_shared(hashtext($1), hashtext($2)) AS granted",
+      "pg_try_advisory_lock_shared",
+    ],
+    [
+      "SELECT pg_advisory_unlock_shared(hashtext($1), hashtext($2))",
+      "pg_advisory_unlock_shared",
+    ],
+    [
+      "SELECT pg_advisory_unlock($1, $2) AS released, (SELECT count(pg_notify($3, '')))",
+      "pg_advisory_unlock",
+    ],
+  ] as const) {
+    expect(() => placeCalledFunctions(statement, locks, "shared")).toThrow(
+      `session advisory locks on a session that outlives the measurement: ${functions}`,
+    );
+    expect(() =>
+      placeCalledFunctions(statement, locks, "dedicated"),
+    ).not.toThrow();
+  }
+  for (const statement of [
+    "SELECT refresh_counts($1)",
+    `SELECT "refresh_counts"($1)`,
+    "SELECT public.refresh_counts($1)",
+  ]) {
+    for (const session of ["shared", "dedicated"] as const) {
+      expect(() => placeCalledFunctions(statement, catalog, session)).toThrow(
+        "volatile functions the measurement cannot place: refresh_counts",
+      );
+    }
+  }
+});
+
+test("every statement the classifier calls a write may write by its text", () => {
+  expect(mayWriteStatement("SELECT 1")).toBe(false);
+  expect(mayWriteStatement("SELECT lower($1)")).toBe(false);
+  expect(mayWriteStatement("/* job */ INSERT INTO fixture VALUES (1)")).toBe(
+    true,
+  );
+  expect(mayWriteStatement("update fixture set n = 1")).toBe(true);
+  expect(mayWriteStatement("DELETE FROM fixture")).toBe(true);
+  expect(
+    mayWriteStatement("WITH moved AS (DELETE FROM a RETURNING *) SELECT 1"),
+  ).toBe(true);
+  expect(
+    mayWriteStatement(
+      "SELECT ensure_case_law_provision_extraction_state($1, 'seed')",
+    ),
+  ).toBe(true);
+  // A row change in a statement whose text cannot write would go uncounted.
+  expect(() =>
+    classifyMeasuredStatement({
+      statement: "SELECT 1",
+      plan: { "Node Type": "Result" },
+      nestedPlans: [insertPlan(1)],
+    }),
+  ).toThrow("teach mayWriteStatement its form");
 });
 
 test("a sequential scan on a large table fails while a declared small table passes", () => {

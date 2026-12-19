@@ -7,7 +7,7 @@ import type { TransactionOf } from "@/api/db/scoped";
 import type { ExplainPlanDocument } from "@/api/tests/explain-as-stella";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 
-import { explainOwnerStatement, metricsFromPlan } from "./measurement";
+import { explainOwnerStatementWork, metricsFromPlan } from "./measurement";
 import { withQueryPerfRollback } from "./rollback";
 import { confirmedExecutionTimes } from "./sampling";
 import {
@@ -87,25 +87,49 @@ export const capturedStatementQuery = ({
     sql.raw(""),
   );
 
+/**
+ * The order operations on one transaction run in: each statement with its
+ * probe, planner setup and checks, and each nested transaction from its
+ * SAVEPOINT to its RELEASE or ROLLBACK TO. A nested transaction issues its
+ * savepoint through the driver, outside any prepared query, so it holds its
+ * parent's queue for its whole span and orders its own operations on a queue
+ * of its own: no operation can fall between another's counter readings or
+ * inside another's savepoint. A statement on the parent issued from inside
+ * its own nested transaction would wait for that transaction to end.
+ */
+type ConnectionQueue = { tail: Promise<void> };
+
+/** Run `operation` after every operation queued before it. */
+const queued = async <Value>(
+  queue: ConnectionQueue,
+  operation: () => Promise<Value>,
+): Promise<Value> => {
+  const next = queue.tail.then(operation);
+  // The caller receives next's rejection; later operations still run.
+  queue.tail = Promise.allSettled([next]).then(() => undefined);
+  return await next;
+};
+
 /** Intercept prepared queries, covering raw SQL, builders and relational reads alike. */
+
 const instrumentSession = (
   database: Pick<GatedTestDb, "_">,
   failures: unknown[],
   before: (query: Statement) => Promise<() => void>,
+  queue: ConnectionQueue,
 ) => {
   const session = database._.session;
   const prepare = session.prepareQuery.bind(session);
-  let tail = Promise.resolve();
   session.prepareQuery = <T extends PreparedQueryConfig = PreparedQueryConfig>(
     ...args: Parameters<typeof session.prepareQuery>
   ) => {
     // Forward the caller's result type; it cannot be inferred from the SQL arguments.
     const prepared = prepare<T>(...args);
     const execute = prepared.execute.bind(prepared);
-    prepared.execute = async (values) => {
+    prepared.execute = async (values) =>
       // Keep each probe/rollback/real-execute pair together when the job
       // issues concurrent queries on this connection.
-      const next = tail.then(async () => {
+      await queued(queue, async () => {
         const query = prepared.getQuery();
         const probe = await Result.tryPromise({
           try: async () =>
@@ -125,10 +149,6 @@ const instrumentSession = (
         probe.value();
         return value;
       });
-      // The caller receives next's rejection; later cleanup can still run.
-      tail = Promise.allSettled([next]).then(() => undefined);
-      return await next;
-    };
     return prepared;
   };
   return () => {
@@ -170,6 +190,8 @@ export const measureJobStatements = async <T>({
     /** Every sample's plan, `plan` first; confirmation samples follow it. */
     plans: ExplainPlanDocument[];
     executionTimesMs: number[];
+    /** Rows the sample `plan` came from read and changed; 0 for a read. */
+    rowsTouched: number;
   }[] = [];
   const measure = async (
     owner: Pick<GatedTestDb, "transaction">,
@@ -186,12 +208,13 @@ export const measureJobStatements = async <T>({
         await withQueryPerfRollback(
           owner,
           async (savepoint) =>
-            await explainOwnerStatement(
+            await explainOwnerStatementWork(
               savepoint,
               capturedStatementQuery(query),
+              query.text,
             ),
         );
-      const plan = await explain();
+      const { plan, rowsTouched } = await explain();
       const plans = [plan];
       // Every sample rolls back; the job's own execution follows them.
       const executionTimesMs = await confirmedExecutionTimes({
@@ -199,11 +222,11 @@ export const measureJobStatements = async <T>({
         overAllowance: overTimeAllowance,
         resample: async () => {
           const sample = await explain();
-          plans.push(sample);
-          return metricsFromPlan(sample).executionTimeMs;
+          plans.push(sample.plan);
+          return metricsFromPlan(sample.plan).executionTimeMs;
         },
       });
-      statements.push({ query, plan, plans, executionTimesMs });
+      statements.push({ query, plan, plans, executionTimesMs, rowsTouched });
       return () => {
         executed.push(query);
       };
@@ -211,25 +234,41 @@ export const measureJobStatements = async <T>({
   const inTransaction = async <Value>(
     tx: TransactionOf<GatedTestDb>,
     work: (transaction: TransactionOf<GatedTestDb>) => Promise<Value>,
+    queue: ConnectionQueue,
   ): Promise<Value> => {
-    await outsideJob(
-      async () => await applyPlannerSettings(tx, plannerOverrides),
+    await queued(
+      queue,
+      async () =>
+        await outsideJob(
+          async () => await applyPlannerSettings(tx, plannerOverrides),
+        ),
     );
     const nativeTransaction = tx.transaction.bind(tx);
     const restore = instrumentSession(
       tx,
       failures,
       async (query) => await measure({ transaction: nativeTransaction }, query),
+      queue,
     );
     tx.transaction = async (nested) =>
-      await nativeTransaction(
-        async (child) => await inTransaction(child, nested),
+      await queued(
+        queue,
+        async () =>
+          await nativeTransaction(
+            async (child) =>
+              await inTransaction(child, nested, { tail: Promise.resolve() }),
+          ),
       );
     try {
       const value = await work(tx);
       restore();
-      await outsideJob(
-        async () => await assertPlannerSettings(tx, "owner", plannerOverrides),
+      await queued(
+        queue,
+        async () =>
+          await outsideJob(
+            async () =>
+              await assertPlannerSettings(tx, "owner", plannerOverrides),
+          ),
       );
       return value;
     } finally {
@@ -250,13 +289,16 @@ export const measureJobStatements = async <T>({
             return after;
           }),
       ),
+    // Pool statements: each probe takes a connection of its own.
+    { tail: Promise.resolve() },
   );
   const measuredDatabase = new Proxy(database, {
     get: (source, property) => {
       if (property === "transaction") {
         const transaction: typeof database.transaction = async (work, config) =>
           await source.transaction(
-            async (tx) => await inTransaction(tx, work),
+            async (tx) =>
+              await inTransaction(tx, work, { tail: Promise.resolve() }),
             config,
           );
         return transaction;

@@ -10,7 +10,7 @@ import {
   REDACTION_TOMBSTONE_BACKFILL_PAGE_SIZE,
 } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill-job";
 
-import { withQueryPerfFixture } from "./fixture";
+import { withTimedQueryPerfFixture } from "./fixture";
 import {
   scaleViolations,
   scheduledJobBudgetProblems,
@@ -31,12 +31,13 @@ describe.skipIf(!enabled)("redaction tombstone read budget (postgres)", () => {
   test.each(["repair", "inline-raw", "settled"] as const)(
     "measures the full bounded %s page at both corpus sizes",
     async (cohort) => {
-      await withQueryPerfFixture({
+      // One clone per cohort, both sizes in it in a fixed order.
+      await withTimedQueryPerfFixture({
         databaseUrl:
           process.env["DATABASE_URL"] ?? panic("Missing PostgreSQL test URL"),
         profileId: "redaction",
         timeoutMs: 300_000,
-        run: async (database) => {
+        run: async ({ db: database, cloneMs }) => {
           const measurements = [];
           for (const rows of [15_000, 30_000]) {
             // db-await-in-loop: each population starts from the same unprocessed audit page.
@@ -57,9 +58,11 @@ describe.skipIf(!enabled)("redaction tombstone read budget (postgres)", () => {
               JSON.stringify({
                 cohort,
                 rows,
+                cloneMs,
                 ...measured.metrics,
                 reads: measured.readMetrics,
                 writes: measured.writeMetrics,
+                writeRowsTouched: measured.writeRowsTouched,
                 writtenRows: measured.writtenRows,
                 statements: measured.statements,
               }),

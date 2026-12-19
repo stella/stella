@@ -211,5 +211,112 @@ describe.skipIf(!enabled)(
       expect(await insert(false)).toEqual({ value: 1, rolledBack: false });
       expect(await insert(false)).toEqual({ value: 0, rolledBack: false });
     });
+    test("statements a parent and its nested transaction issue together each count only their own rows", async () => {
+      await db.execute(
+        sql`CREATE TEMP TABLE measurement_queue_parent (id integer NOT NULL)`,
+      );
+      await db.execute(
+        sql`CREATE TEMP TABLE measurement_queue_child (id integer NOT NULL)`,
+      );
+      try {
+        const measured = await measureJobStatements({
+          label: "concurrent nested writer",
+          database: db,
+          overTimeAllowance: () => false,
+          run: async (database) =>
+            await database.transaction(async (tx) => {
+              // Issued together on one connection: each statement's readings
+              // of the transaction's counters must enclose only itself.
+              await Promise.all([
+                tx.execute(
+                  sql`INSERT INTO measurement_queue_parent SELECT n FROM generate_series(1, 10) n`,
+                ),
+                tx.transaction(async (child) => {
+                  await child.execute(
+                    sql`INSERT INTO measurement_queue_child SELECT n FROM generate_series(1, 20) n`,
+                  );
+                }),
+                tx.execute(
+                  sql`INSERT INTO measurement_queue_parent SELECT n FROM generate_series(1, 30) n`,
+                ),
+              ]);
+            }),
+        });
+        expect(
+          measured.statements
+            .filter(({ query }) => query.text.startsWith("INSERT"))
+            .map(({ query, rowsTouched }) => [
+              /generate_series\(1, (\d+)\)/u.exec(query.text)?.at(1),
+              rowsTouched,
+            ])
+            .toSorted(([left], [right]) => Number(left) - Number(right)),
+        ).toEqual([
+          ["10", 10],
+          ["20", 20],
+          ["30", 30],
+        ]);
+      } finally {
+        await db.execute(
+          sql`DROP TABLE measurement_queue_parent, measurement_queue_child`,
+        );
+      }
+    });
+
+    test("a parent statement issued beside a nested transaction never runs inside its savepoint", async () => {
+      await db.execute(
+        sql`CREATE TEMP TABLE measurement_queue_savepoint (id integer NOT NULL)`,
+      );
+      class NestedRollbackError extends Error {
+        override readonly name = "NestedRollbackError";
+      }
+      try {
+        const measured = await measureJobStatements({
+          label: "parent statement beside a rolled-back nested transaction",
+          database: db,
+          overTimeAllowance: () => false,
+          run: async (database) =>
+            await database.transaction(async (tx) => {
+              // The nested transaction starts first and rolls back; the
+              // parent's insert, issued while it is open, must survive it.
+              const [committed] = await Promise.all([
+                tx
+                  .transaction(async (child) => {
+                    await child.execute(
+                      sql`INSERT INTO measurement_queue_savepoint SELECT n FROM generate_series(1, 20) n`,
+                    );
+                    throw new NestedRollbackError();
+                  })
+                  .then(() => true)
+                  .catch((error: unknown) => {
+                    if (!(error instanceof NestedRollbackError)) {
+                      throw error;
+                    }
+                    return false;
+                  }),
+                tx.execute(
+                  sql`INSERT INTO measurement_queue_savepoint SELECT n FROM generate_series(1, 10) n`,
+                ),
+              ]);
+              if (committed) {
+                panic("The nested transaction committed");
+              }
+              return executedRows(
+                await tx.execute(
+                  sql`SELECT count(*)::int AS rows FROM measurement_queue_savepoint`,
+                ),
+              );
+            }),
+        });
+        expect(measured.value).toEqual([{ rows: 10 }]);
+        expect(
+          measured.statements
+            .filter(({ query }) => query.text.startsWith("INSERT"))
+            .map(({ rowsTouched }) => rowsTouched)
+            .toSorted((left, right) => left - right),
+        ).toEqual([10, 20]);
+      } finally {
+        await db.execute(sql`DROP TABLE measurement_queue_savepoint`);
+      }
+    });
   },
 );

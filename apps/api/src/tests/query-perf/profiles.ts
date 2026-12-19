@@ -10,6 +10,7 @@ export type QueryPerfProfileId =
   | "corpus"
   | "redaction"
   | "request"
+  | "scheduled_job"
   | "search_score"
   | "seed_statistics"
   | "search_timing"

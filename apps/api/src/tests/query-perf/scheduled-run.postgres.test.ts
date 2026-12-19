@@ -20,12 +20,25 @@ import {
   MAINTAIN_DATA_EXPORTS_TASK,
 } from "@/api/lib/scheduler/tasks/data-export-maintenance";
 import { SWEEP_REQUEST_RECEIPTS_TASK } from "@/api/lib/scheduler/tasks/request-receipt-retention";
-import { withGatedTestClients } from "@/api/tests/gated-test-database";
+import {
+  type GatedTestDb,
+  withGatedTestClients,
+} from "@/api/tests/gated-test-database";
 import { flowReviewGateFixture } from "@/api/tests/helpers/flow-review-gate";
 
 import { seedDataExportScenario } from "./data-export-seed";
-import { withQueryPerfFixture } from "./fixture";
-import { scaleViolations, scheduledJobBudgetProblems } from "./measurement";
+import { createQueryPerfDeadline } from "./deadline";
+import { dropRetainedQueryPerfFixture, withQueryPerfFixture } from "./fixture";
+import {
+  explainOwnerStatementWork,
+  type MeasurementSessionKind,
+  metricsFromPlan,
+  scaleViolations,
+  scheduledJobBudgetProblems,
+  withDedicatedMeasurementSession,
+} from "./measurement";
+import { migratedTemplateOf, queryPerfDatabaseName } from "./profiles";
+import { withQueryPerfRollback } from "./rollback";
 import { measureScheduledJobRun } from "./scheduled-run";
 import { QUERY_PERF_CONNECTION_SETTINGS } from "./settings";
 
@@ -385,4 +398,149 @@ describe.skipIf(!enabled)("scheduled export measurement (postgres)", () => {
       await measureExport(planCacheMode, cohort, heapState);
     });
   }
+});
+
+describe.skipIf(!enabled)("scheduled job clones (postgres)", () => {
+  test("a job measured in a fresh clone of its template reads and writes the same pages every time", async () => {
+    const databaseUrl =
+      process.env["STELLA_POSTGRES_TEST_TEMPLATE_URL"] ??
+      process.env["DATABASE_URL"] ??
+      panic("Missing PostgreSQL test URL");
+    const seeded = `${queryPerfDatabaseName("scheduled_job", migratedTemplateOf(databaseUrl))}_pair`;
+    const deadline = createQueryPerfDeadline({
+      profileId: "scheduled_job",
+      timeoutMs: 240_000,
+    });
+    // Each job updates its own table in place, joined to the other's.
+    const jobs = {
+      a: sql`UPDATE clone_job_a SET v = clone_job_a.v + 1
+        FROM clone_job_b WHERE clone_job_b.id = clone_job_a.id AND clone_job_a.id <= 3000`,
+      b: sql`UPDATE clone_job_b SET v = clone_job_b.v + 1
+        FROM clone_job_a WHERE clone_job_a.id = clone_job_b.id AND clone_job_b.id <= 3000`,
+    };
+    // Measured, rolled back, then run for real, as an in-place job is.
+    const measureJob = async (db: GatedTestDb, job: keyof typeof jobs) => {
+      const { plan } = await withQueryPerfRollback(
+        db,
+        async (tx) =>
+          await explainOwnerStatementWork(tx, jobs[job], `UPDATE ${job}`),
+      );
+      await db.execute(jobs[job]);
+      return metricsFromPlan(plan).sharedBlocks;
+    };
+    // The jobs' template, seeded once.
+    await withQueryPerfFixture({
+      databaseUrl,
+      profileId: "scheduled_job",
+      deadline,
+      retainAs: seeded,
+      run: async (db) => {
+        for (const table of ["clone_job_a", "clone_job_b"]) {
+          // db-await-in-loop: one table per statement.
+          await db.execute(
+            sql`CREATE TABLE ${sql.identifier(table)} (id integer PRIMARY KEY, v integer NOT NULL) WITH (autovacuum_enabled = false)`,
+          );
+          // db-await-in-loop: each table gets the same rows.
+          await db.execute(
+            sql`INSERT INTO ${sql.identifier(table)} SELECT n, 0 FROM generate_series(1, 6000) n`,
+          );
+          // db-await-in-loop: current statistics for the planner.
+          await db.execute(sql`ANALYZE ${sql.identifier(table)}`);
+        }
+      },
+    });
+    const inClone = async (order: readonly (keyof typeof jobs)[]) =>
+      await withQueryPerfFixture({
+        databaseUrl,
+        profileId: "scheduled_job",
+        deadline,
+        template: seeded,
+        run: async (db) => {
+          const pages: number[] = [];
+          for (const job of order) {
+            // db-await-in-loop: a job's committed work is the next job's history.
+            pages.push(await measureJob(db, job));
+          }
+          return pages;
+        },
+      });
+    try {
+      const [alone] = await inClone(["b"]);
+      const [again] = await inClone(["b"]);
+      expect(again).toBe(alone);
+      // In a database another job wrote first, the same job reads its dead rows.
+      const [, afterAnother] = await inClone(["a", "b"]);
+      expect(afterAnother).not.toBe(alone);
+    } finally {
+      await dropRetainedQueryPerfFixture({
+        databaseUrl,
+        name: seeded,
+        profileId: "scheduled_job",
+      });
+    }
+  }, 270_000); // timeout: the seeded template and three clones of it run inside the test's own 240-second deadline.
+});
+
+describe.skipIf(!enabled)("measurement session locks (postgres)", () => {
+  const takeText =
+    "SELECT pg_try_advisory_lock(hashtext('query-perf sampled session lock'), 1) AS granted";
+  const take = sql.raw(takeText);
+  const leave = sql`SELECT pg_advisory_unlock(hashtext('query-perf sampled session lock'), 1)`;
+  const leaveAll = sql`SELECT pg_catalog.pg_advisory_unlock_all()`;
+
+  test("a session lock rolled-back samples took ends only with their session", async () => {
+    await withGatedTestClients(
+      process.env["DATABASE_URL"] ?? panic("Missing PostgreSQL test URL"),
+      async ({ openClient }) => {
+        const { db: other } = openClient();
+        const { db: pooled } = openClient();
+        const grantedToOther = async () =>
+          executedRows(await other.execute(take)).at(0);
+        const sample = async (
+          database: Pick<GatedTestDb, "transaction">,
+          session: MeasurementSessionKind,
+        ) =>
+          await withQueryPerfRollback(
+            database,
+            async (tx) =>
+              await explainOwnerStatementWork(tx, take, takeText, session),
+          );
+
+        // The defect: two samples roll back and the run leaves its lock once,
+        // yet the session still holds it, so the next run's session cannot
+        // take it.
+        for (let index = 0; index < 2; index += 1) {
+          // db-await-in-loop: the samples run one after another on one session.
+          await withQueryPerfRollback(
+            pooled,
+            async (tx) => await tx.execute(sql`EXPLAIN (ANALYZE) ${take}`),
+          );
+        }
+        await pooled.execute(leave);
+        expect(await grantedToOther()).toEqual({ granted: false });
+        await pooled.execute(leaveAll);
+        expect(await grantedToOther()).toEqual({ granted: true });
+        await other.execute(leaveAll);
+
+        // A session that outlives the measurement may not take one.
+        expect(await rejectionOf(sample(pooled, "shared"))).toMatchObject({
+          message: expect.stringContaining(
+            "session advisory locks on a session that outlives the measurement: pg_try_advisory_lock",
+          ),
+        });
+
+        // A dedicated session may: it holds what its samples took until it
+        // ends, and ending it leaves every lock.
+        await withDedicatedMeasurementSession(openClient, async (session) => {
+          for (let index = 0; index < 2; index += 1) {
+            // db-await-in-loop: the samples run one after another on one session.
+            await sample(session.database, session.kind);
+          }
+          expect(await grantedToOther()).toEqual({ granted: false });
+        });
+        expect(await grantedToOther()).toEqual({ granted: true });
+        await other.execute(leaveAll);
+      },
+    );
+  });
 });
