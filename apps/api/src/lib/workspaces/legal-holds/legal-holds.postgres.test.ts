@@ -75,14 +75,17 @@ const testState = createTestState({ file: import.meta.path, config: env });
 /** Long past every retention. */
 const EXPIRED_AT = new Date("2000-01-01T00:00:00.000Z");
 
-/** A scheduled task whose every statement runs in the given transaction. */
+/**
+ * A scheduled task whose every statement runs in the given transaction, with
+ * a savepoint for each transaction the task opens.
+ */
 const runTaskIn = async (tx: Transaction, task: SchedulerTask) => {
   await task(
     asTestRaw<SchedulerTaskContext>({
       db: {
         select: tx.select.bind(tx),
         transaction: async (run: (inner: Transaction) => Promise<unknown>) =>
-          await run(tx),
+          await tx.transaction(async (inner) => await run(inner)),
       },
       dueAt: DueSlot.of({ nextRunAt: new Date(clock.now()) }),
       logger,
