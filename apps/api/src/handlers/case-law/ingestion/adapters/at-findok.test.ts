@@ -142,6 +142,119 @@ describe("Austrian Findok adapter", () => {
       decodeSourceRawEnvelope(decision.sourceRaw ?? "")?.["document-xml"],
     ).toBe(documentXml);
   });
+  it("keeps every distinct subject and reference in publisher order", async () => {
+    const { items } = parseFindokManifest(
+      "bfg",
+      JSON.stringify({
+        generierungsdatum: "07.08.2026 06:16",
+        data: [MANIFEST_ITEM],
+      }),
+    );
+    const item = items.at(0);
+    if (item === undefined) {
+      panic("The manifest fixture must contain a row");
+    }
+    const xml = await xmlFixture();
+    for (const references of [
+      ["A", "B", "A"],
+      ["β", "§ 12", "β"],
+    ]) {
+      const fields = references
+        .map((value) => `<vgesamt_erf>${value}</vgesamt_erf>`)
+        .join("");
+      const documentXml = xml.replace(
+        "</Grundk>",
+        () =>
+          `<fachaus_erf_sub><fachaus_erf>Δ</fachaus_erf></fachaus_erf_sub><vgesamt_erf_sub>${fields}</vgesamt_erf_sub></Grundk>`,
+      );
+      const headnoteXml =
+        "<Segmente><Segment><Grundk><fachaus_erf>Ω</fachaus_erf><vgesamt_erf>Γ</vgesamt_erf></Grundk><Segk><ngesamt>§ 9</ngesamt><txtascii>Ω</txtascii></Segk></Segment></Segmente>";
+      const payload = { collection: "bfg", item } as const;
+      const decision = assembleAtFindokDecision(payload, {
+        documentXml,
+        headnoteXml,
+      });
+      expect(
+        Bun.deepEquals(decision.metadata["references"], [
+          ...new Set(references),
+        ]),
+      ).toBe(true);
+      expect(decision.metadata).toMatchObject({
+        keywords: ["Verwaltungsstrafsachen Wien", "Δ"],
+        headnoteKeywords: ["Ω"],
+        headnoteReferences: ["Γ"],
+        fiscalFields: {
+          decision: {
+            origin: "decision",
+            references: references.map((text) => ({
+              reference: {
+                type: "present",
+                text,
+                resolution: {
+                  type: "unresolved",
+                  jurisdiction: "AUT",
+                  reason: "no_profile",
+                },
+              },
+              source: { type: "missing" },
+            })),
+          },
+          headnote: {
+            origin: "headnote",
+            segmentStatutes: {
+              type: "present",
+              values: [
+                {
+                  type: "present",
+                  text: "§ 9",
+                  resolution: {
+                    type: "unresolved",
+                    jurisdiction: "AUT",
+                    reason: "no_profile",
+                  },
+                },
+              ],
+            },
+          },
+        },
+      });
+      for (const [partialXml, type] of [
+        ["<root/>", "empty"],
+        ["<Segmente>", "invalid"],
+      ] as const) {
+        const partial = assembleAtFindokDecision(payload, {
+          documentXml: partialXml,
+          headnoteXml,
+        });
+        expect(partial.isListingOnly).toBe(true);
+        expect(partial.metadata).toMatchObject({
+          headnoteKeywords: ["Ω"],
+          headnoteReferences: ["Γ"],
+          fiscalFields: {
+            decision: { type },
+            headnote: { type: "present", origin: "headnote" },
+          },
+        });
+        expect(
+          decodeSourceRawEnvelope(partial.sourceRaw ?? "")?.["headnote-xml"],
+        ).toBe(headnoteXml);
+        const reverse = assembleAtFindokDecision(payload, {
+          documentXml,
+          headnoteXml: partialXml,
+        });
+        expect(reverse.metadata).toMatchObject({
+          fiscalFields: { decision: { type: "present" }, headnote: { type } },
+        });
+      }
+      expect(
+        assembleAtFindokDecision(payload, { documentXml }).metadata,
+      ).toMatchObject({ fiscalFields: { headnote: { type: "missing" } } });
+      expect(
+        decodeSourceRawEnvelope(decision.sourceRaw ?? "")?.["document-xml"],
+      ).toBe(documentXml);
+    }
+  });
+
   for (const fixture of [
     { name: "HTML challenge", body: "<html><form><input></form></html>" },
     { name: "empty JSON", body: "{}" },
@@ -254,6 +367,36 @@ describe("Austrian Findok adapter", () => {
       retryAfter: "30",
     });
     expect(attempts).toBe(1);
+  });
+
+  it("keeps a readable headnote when its sibling entry is empty", async () => {
+    const zip = new ZipArchive();
+    zip.set("Gesamt/152257.Entscheidungstext.xml", "<root/>");
+    zip.set(
+      "Gesamt/152257.Rechtssaetze.xml",
+      "<Segmente><Segment><Grundk><fachaus_erf>Ω</fachaus_erf></Grundk><Segk><txtascii>Γ</txtascii></Segk></Segment></Segmente>",
+    );
+    const bytes = await zip.generate({ compression: "store" });
+    let requests = 0;
+    const adapter = createAtFindokAdapter({
+      now: () => new Date("2026-08-12T00:00:00Z"),
+      request: async () =>
+        readOfResponse(
+          ++requests === 1 ? manifestResponse() : new Response(bytes),
+        ),
+      sleep: async () => {},
+    });
+    const page = (await adapter.fetchPage(null, {})).unwrap();
+    expect(page.decisions.at(0)).toMatchObject({
+      isListingOnly: true,
+      metadata: {
+        headnoteKeywords: ["Ω"],
+        fiscalFields: {
+          decision: { type: "empty" },
+          headnote: { type: "present" },
+        },
+      },
+    });
   });
 
   for (const xml of [

@@ -86,7 +86,7 @@ export const PARSER_VERSIONS = {
 
   [ADAPTER_KEYS.AT_COURTS]: 15,
 
-  [ADAPTER_KEYS.AT_FINDOK]: 17,
+  [ADAPTER_KEYS.AT_FINDOK]: 18,
 
   [ADAPTER_KEYS.AT_LVWG]: 15,
 
@@ -234,7 +234,7 @@ export const PARSER_VERSION_SCOPES = {
 
   [ADAPTER_KEYS.AT_COURTS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_COURTS], scope: {"type":"all","reason":"Store publisher identity, licence and adaptation status separately on listings and decisions."} },
 
-  [ADAPTER_KEYS.AT_FINDOK]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_FINDOK], scope: {"type":"all","reason":"Refresh the source attribution, licence link and adaptation notice on every fiscal decision."} },
+  [ADAPTER_KEYS.AT_FINDOK]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_FINDOK], scope: {"type":"all","reason":"Read subjects and references separately from fiscal decision and headnote XML, retaining publisher text, absence states and provision resolution status. Only a new fetch can recover previously missing XML."} },
 
   [ADAPTER_KEYS.AT_LVWG]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_LVWG], scope: {"type":"all","reason":"Store publisher identity, licence and adaptation status separately on listings and decisions."} },
 

@@ -1,7 +1,11 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, it } from "bun:test";
 
-import { parseFindokDecisionXml as uncheckedParseFindokDecisionXml } from "@stll/case-law-parsers/at-findok";
+import {
+  parseFindokDecisionXml as uncheckedParseFindokDecisionXml,
+  parseFindokFiscalEntry,
+  parseFindokHeadnoteXml,
+} from "@stll/case-law-parsers/at-findok";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 
 import { PARSER_FIXTURES_DIR } from "./parser-fixtures-dir";
@@ -34,6 +38,122 @@ describe("Austrian Findok XML parser", () => {
     expect(parsed.fulltext).toContain("Entscheidungsgründe");
     expect(parsed.fulltext).toContain("Rechtliche Würdigung");
   });
+
+  it("keeps fiscal fields with the entry that states them, including repeated references", () => {
+    const decision = parseFindokDecisionXml({
+      caseNumber: "RV/1/2026",
+      court: "BFG",
+      decisionDate: "2026-07-14",
+      decisionType: "erkenntnis",
+      sourceDocumentId: "RV1",
+      sourceUrl: "https://findok.bmf.gv.at/",
+      xml: `<Segmente><Segment><Grundk>
+        <matbez_erf_sub><matbez_erf>α</matbez_erf></matbez_erf_sub>
+        <vgesamt_erf_sub><vgesamt_erf> A  1 </vgesamt_erf><vgesamt_erf> A  1 </vgesamt_erf></vgesamt_erf_sub>
+        <ngesamt_erf_sub><ngesamt_erf>§ 12</ngesamt_erf></ngesamt_erf_sub>
+        <matnr_erf_sub><matnr_erf> </matnr_erf></matnr_erf_sub>
+      </Grundk><Segk><txt><![CDATA[<body><p>Δ</p></body>]]></txt></Segk></Segment></Segmente>`,
+    }).unwrap();
+    const headnote = parseFindokHeadnoteXml(`<Segmente><Segment><Grundk>
+      <fachaus_erf_sub><fachaus_erf>β</fachaus_erf></fachaus_erf_sub>
+      <vgesamt_erf_sub><vgesamt_erf>B</vgesamt_erf></vgesamt_erf_sub>
+      <vquelle_erf_sub><vquelle_erf/></vquelle_erf_sub>
+    </Grundk><Segk><ngesamt_sub><ngesamt>§ 13</ngesamt></ngesamt_sub>
+      <txtascii>Γ</txtascii></Segk></Segment></Segmente>`);
+    expect(decision.keywords).toEqual(["α"]);
+    if (headnote.fiscalFields.type !== "present") {
+      return panic("Expected a readable fiscal envelope");
+    }
+    expect(headnote.keywords).toEqual(["β"]);
+    expect(decision.references).toEqual(["A 1"]);
+    expect(headnote.references).toEqual(["B"]);
+    expect(decision.fiscalFields.origin).toBe("decision");
+    expect(headnote.fiscalFields.origin).toBe("headnote");
+    expect(decision.fiscalFields.subjectCodes).toEqual({
+      type: "blank",
+      values: [{ type: "blank" }],
+    });
+    expect(headnote.fiscalFields.subjectCodes).toEqual({ type: "missing" });
+    expect(headnote.fiscalFields.references.at(0)?.source).toEqual({
+      type: "blank",
+    });
+    const resolution = {
+      type: "unresolved",
+      jurisdiction: "AUT",
+      reason: "no_profile",
+    } as const;
+    const occurrence = {
+      reference: { type: "present", text: " A  1 ", resolution },
+      source: { type: "missing" },
+    } as const;
+    expect(decision.fiscalFields.references).toEqual([occurrence, occurrence]);
+    expect(decision.fiscalFields.statutes).toEqual({
+      type: "present",
+      values: [{ type: "present", text: "§ 12", resolution }],
+    });
+    expect(decision.fiscalFields.segmentStatutes).toEqual({ type: "missing" });
+    expect(headnote.fiscalFields.statutes).toEqual({ type: "missing" });
+    expect(headnote.fiscalFields.segmentStatutes).toEqual({
+      type: "present",
+      values: [{ type: "present", text: "§ 13", resolution }],
+    });
+    expect(decision.statutes).toEqual(["§ 12"]);
+    expect(headnote.statutes).toEqual(["§ 13"]);
+  });
+
+  it("keeps blank and missing slots aligned within each XML group", () => {
+    const xml = `<Segmente><Segment><Grundk>
+      <vgesamt_erf_sub><vgesamt_erf>A</vgesamt_erf><vgesamt_erf>B</vgesamt_erf><vgesamt_erf/></vgesamt_erf_sub>
+      <vquelle_erf_sub><vquelle_erf> </vquelle_erf><vquelle_erf>Σ</vquelle_erf></vquelle_erf_sub>
+    </Grundk><Segk><inkraftbis>31.12.7999</inkraftbis><keinrs/>
+      <uebersex_net_sub><uebersex_net>Γ</uebersex_net></uebersex_net_sub>
+    </Segk></Segment><Segment><Grundk><vquelle_erf_sub><vquelle_erf>Δ</vquelle_erf></vquelle_erf_sub></Grundk>
+    <Segk><korrdat>01.01.2012</korrdat></Segk></Segment></Segmente>`;
+    for (const origin of ["decision", "headnote"] as const) {
+      const fields = parseFindokFiscalEntry(xml, origin);
+      if (fields.type !== "present") {
+        return panic("Expected both fiscal groups");
+      }
+      expect(fields.references).toMatchObject([
+        { reference: { text: "A" }, source: { type: "blank" } },
+        { reference: { text: "B" }, source: { type: "present", text: "Σ" } },
+        { reference: { type: "blank" }, source: { type: "missing" } },
+        {
+          reference: { type: "missing" },
+          source: { type: "present", text: "Δ" },
+        },
+      ]);
+      expect(fields.segments).toMatchObject([
+        {
+          inkraftbis: { type: "present", values: [{ text: "31.12.7999" }] },
+          keinrs: { type: "blank" },
+          korrdat: { type: "missing" },
+          uebersex_net: { type: "present", values: [{ text: "Γ" }] },
+        },
+        {
+          korrdat: { type: "present", values: [{ text: "01.01.2012" }] },
+          uebersex_net: { type: "missing" },
+        },
+      ]);
+    }
+  });
+
+  it.each([
+    ["<root/>", "empty"],
+    ["<Segmente/>", "empty"],
+    ["<Segmente><Segment></Segmente>", "invalid"],
+    ["<root><Segk/></root>", "invalid"],
+    [
+      "<Segmente><Segment><Segk><rsnr>1</rsnr></Segk></Segment></Segmente>",
+      "present",
+    ],
+  ] as const)(
+    "classifies the XML envelope before reading its fields: %s",
+    (xml, expected) => {
+      expect(parseFindokFiscalEntry(xml, "decision").type).toBe(expected);
+      expect(parseFindokHeadnoteXml(xml).fiscalFields.type).toBe(expected);
+    },
+  );
 
   it("rejects an envelope without decision XHTML", () => {
     const parsed = parseFindokDecisionXml({
