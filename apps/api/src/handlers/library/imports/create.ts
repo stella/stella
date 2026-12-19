@@ -34,10 +34,7 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
-import {
-  lockObjectCleanupIntentsForWriter,
-  retirePublishedObjectCleanupIntentsInTransaction,
-} from "@/api/lib/buffer-intent-reconciliation";
+import { retirePublishedObjectCleanupIntentsInTransaction } from "@/api/lib/buffer-intent-reconciliation";
 import { fileSchema, resourceIdSchema } from "@/api/lib/custom-schema";
 import { readCapped } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -53,6 +50,7 @@ import {
 } from "@/api/lib/library/derive-metadata";
 import {
   cleanupLibrarySourceObject,
+  lockLibrarySourcePublication,
   type PreparedLibrarySourceWrite,
   scanLibrarySourceFile,
   type ScannedLibrarySource,
@@ -723,7 +721,7 @@ const persistLibraryImportRows = async ({
 }) => {
   const allIntentIds = preparedParts.flatMap((p) => p.stored.intentIds);
   return await safeDb(async (tx) => {
-    await lockObjectCleanupIntentsForWriter(tx, allIntentIds);
+    await lockLibrarySourcePublication(tx, organizationId, allIntentIds);
 
     if (manifest.mode === "new_work") {
       await tx.insert(libraryWorks).values({

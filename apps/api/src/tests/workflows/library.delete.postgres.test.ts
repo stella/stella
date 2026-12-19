@@ -14,6 +14,7 @@ import {
   libraryWorks,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
+import type { Transaction } from "@/api/db/types";
 import { envBase } from "@/api/env-base";
 import removeWork from "@/api/handlers/library/delete";
 import { unwrapStatus } from "@/api/http/status";
@@ -26,6 +27,7 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import { lockLibraryWorkForRemoval } from "@/api/lib/db/aggregate-lock";
 import { createLibrarySourceKey } from "@/api/lib/file-key";
+import { lockLibrarySourcePublication } from "@/api/lib/library/source-upload";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
@@ -173,33 +175,55 @@ testPostgresWriteWorkflow(
           organizationId,
           actorUserId,
         );
-        const pendingLocks: Promise<unknown>[] = [];
-        try {
-          await publisher(async (tx) => {
+        const assertRemovalWaits = async (
+          hold: (tx: Transaction) => Promise<unknown>,
+          whileWaiting?: (tx: Transaction) => Promise<unknown>,
+        ) => {
+          const pendingLocks: Promise<unknown>[] = [];
+          try {
+            await publisher(async (tx) => {
+              await hold(tx);
+              pendingLocks.push(
+                remover(
+                  async (other) =>
+                    await lockLibraryWorkForRemoval(other, {
+                      organizationId,
+                      workId: target.id,
+                    }),
+                ),
+              );
+              await waitForBlockedPid(observer.sql, { holdingPid, waitingPid });
+              await whileWaiting?.(tx);
+            });
+          } finally {
+            await Promise.all(pendingLocks);
+          }
+        };
+        await assertRemovalWaits(
+          async (tx) =>
+            await lockLibraryWorkForRemoval(tx, {
+              organizationId,
+              workId: sibling.id,
+            }),
+        );
+        await assertRemovalWaits(
+          async (tx) =>
+            await lockLibrarySourcePublication(tx, organizationId, []),
+        );
+        await assertRemovalWaits(
+          async (tx) =>
             await tx
               .select({ id: libraryRevisions.id })
               .from(libraryRevisions)
               .where(eq(libraryRevisions.id, revisionId))
-              .for("update");
-            pendingLocks.push(
-              remover(
-                async (other) =>
-                  await lockLibraryWorkForRemoval(other, {
-                    organizationId,
-                    workId: target.id,
-                  }),
-              ),
-            );
-            await waitForBlockedPid(observer.sql, { holdingPid, waitingPid });
+              .for("update"),
+          async (tx) =>
             await tx
               .select({ id: libraryEditions.id })
               .from(libraryEditions)
               .where(eq(libraryEditions.id, primary.id))
-              .for("no key update", { noWait: true });
-          });
-        } finally {
-          await Promise.all(pendingLocks);
-        }
+              .for("no key update", { noWait: true }),
+        );
         const input = (
           role: "owner" | "intern",
           compete?: () => Promise<unknown>,

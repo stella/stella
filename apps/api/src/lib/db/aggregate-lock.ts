@@ -5691,8 +5691,6 @@ export const lockOrganizationObjectIntentFence = async (
 };
 
 // Publication updates the revision before its edition. Match that order.
-// Imports insert a revision and all its parts together. After the edition
-// lock, a fresh parts query also sees imports that committed while we waited.
 export const lockLibraryWorkForRemoval = async (
   tx: Transaction,
   {
@@ -5703,6 +5701,9 @@ export const lockLibraryWorkForRemoval = async (
     workId: SafeId<"libraryWork">;
   },
 ) => {
+  // Last-reference decisions span works. Also wait for imports to finish
+  // inserting revisions before we discover the rows to lock.
+  await lockOrganizationObjectIntentFence(tx, organizationId, "exclusive");
   const [work] = await tx
     .select({ id: libraryWorks.id })
     .from(libraryWorks)

@@ -23,10 +23,7 @@ import {
   DESTRUCTIVE_EFFECT_CHUNK_INSERT_BATCH_SIZE,
 } from "@/api/lib/destructive-effect-chunks";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import {
-  insertWritingObjectCleanupIntents,
-  lockOrganizationObjectIntentsForWriter,
-} from "@/api/lib/files/object-cleanup-intent-fence";
+import { insertWritingObjectCleanupIntents } from "@/api/lib/files/object-cleanup-intent-fence";
 import { cleanupLibrarySourceObject } from "@/api/lib/library/source-upload";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { S3_OBJECT_WRITE_CERTAINTY } from "@/api/lib/s3";
@@ -66,7 +63,6 @@ const deleteLibraryWork = createSafeRootHandler(
 
     const deleted = yield* Result.await(
       safeDb(async (tx) => {
-        await lockOrganizationObjectIntentsForWriter(tx, organizationId);
         const editions = await lockLibraryWorkForRemoval(tx, {
           organizationId,
           workId,
