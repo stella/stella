@@ -6,6 +6,9 @@ export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 /** A phone on a bad network must give up rather than leave a screen spinning. */
 const REQUEST_TIMEOUT_MS = 20_000;
 
+/** TypeScript otherwise narrows the readonly flag across awaits and callbacks that can abort. */
+export const isAborted = (signal: AbortSignal): boolean => signal.aborted;
+
 /**
  * A native transport can ignore abort until more bytes arrive. Detach the
  * listener after every read so a long stream does not retain prior chunks.

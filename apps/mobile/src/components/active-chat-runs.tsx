@@ -10,6 +10,7 @@ import { sleep } from "@stll/concurrency/sleep";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
 import { useChanged } from "@/components/changes";
+import { isAborted } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import { reconnectDelay, refusesForGood } from "@/state/chat-recovery";
@@ -219,9 +220,9 @@ const useRunsStream = (
     const follow = async (signal: AbortSignal, wakingFirst: boolean) => {
       let failures = 0;
       let waking = wakingFirst;
-      while (!signal.aborted) {
+      while (!isAborted(signal)) {
         const { ended, heard } = await attempt(signal, waking);
-        if (signal.aborted) {
+        if (isAborted(signal)) {
           return;
         }
         waking = false;

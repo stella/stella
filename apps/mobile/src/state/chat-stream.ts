@@ -45,7 +45,11 @@ import { SSE_SILENCE_BOUND_MS } from "@stll/api-contract/sse-heartbeat";
 import { hedgedAttempts } from "@stll/concurrency/hedged-attempts";
 
 import { SignedOutError } from "@/connection/errors";
-import { fetchWithTimeout, readBeforeAbort } from "@/connection/http";
+import {
+  fetchWithTimeout,
+  isAborted,
+  readBeforeAbort,
+} from "@/connection/http";
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
 import {
@@ -933,15 +937,14 @@ const readChatStream = async ({
   // Kept outside the request so a stream that breaks part way still reports
   // the last event it delivered.
   let lastId = lastEventId;
-  const isAborted = () => signal.aborted;
   const ended = await withAccessToken(source, async (token) => {
-    if (isAborted()) {
+    if (isAborted(signal)) {
       return Result.ok({ lastEventId: lastId });
     }
     const connectMs = streamConnectTimeout(body?.length ?? 0);
     const attempts: ChatAttempt[] = [];
     const open = async (deadlineMs: number) => {
-      if (isAborted()) {
+      if (isAborted(signal)) {
         return await Promise.reject(new DOMException("Aborted", "AbortError"));
       }
       const controller = new AbortController();
@@ -996,7 +999,7 @@ const readChatStream = async ({
         }
       }
     };
-    if (isAborted()) {
+    if (isAborted(signal)) {
       release();
       return Result.ok({ lastEventId: lastId });
     }
@@ -1042,7 +1045,7 @@ const readChatStream = async ({
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         const parse = createSseParser();
-        while (!isAborted()) {
+        while (!isAborted(signal)) {
           const silenceTimer = setTimeout(abort, SSE_SILENCE_BOUND_MS);
           const chunk = await readBeforeAbort(
             reader.read(),
@@ -1050,13 +1053,13 @@ const readChatStream = async ({
           ).finally(() => {
             clearTimeout(silenceTimer);
           });
-          if (chunk.done || isAborted()) {
+          if (chunk.done || isAborted(signal)) {
             break;
           }
           for (const event of parse(
             decoder.decode(chunk.value, { stream: true }),
           )) {
-            if (isAborted()) {
+            if (isAborted(signal)) {
               break;
             }
             lastId = event.id ?? lastId;
@@ -1077,7 +1080,7 @@ const readChatStream = async ({
             }),
     });
     release(attempt);
-    if (isAborted()) {
+    if (isAborted(signal)) {
       return Result.ok({ lastEventId: lastId });
     }
     if (Result.isError(read)) {

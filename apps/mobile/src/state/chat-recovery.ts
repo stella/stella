@@ -4,6 +4,7 @@ import type { AppStateStatus } from "react-native";
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 
 import type { Fetch } from "@/connection/http";
+import { isAborted } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
 import type { ApiError } from "@/state/api-request";
 import { joinChatTurn, probeChatTurn } from "@/state/chat-stream";
@@ -56,7 +57,7 @@ export const createTurnRecovery = (signal: AbortSignal, later = schedule) => {
   let backgrounded = false;
 
   const wait = async (delay?: number) => {
-    if (signal.aborted) {
+    if (isAborted(signal)) {
       return;
     }
     await new Promise<void>((resolve) => {
@@ -89,13 +90,13 @@ export const createTurnRecovery = (signal: AbortSignal, later = schedule) => {
   }: ResumeOptions): Promise<Result<void, ApiError>> => {
     let cursor = lastEventId;
     let failures = 0;
-    while (!signal.aborted) {
+    while (!isAborted(signal)) {
       if (!active()) {
         await wait();
         continue;
       }
       const probe = await probeChatTurn({ ...turn, fetch });
-      if (signal.aborted) {
+      if (isAborted(signal)) {
         break;
       }
       if (probe.isErr()) {
@@ -126,7 +127,7 @@ export const createTurnRecovery = (signal: AbortSignal, later = schedule) => {
             onEvent,
             signal,
           });
-          if (signal.aborted || !streaming()) {
+          if (isAborted(signal) || !streaming()) {
             return Result.ok(undefined);
           }
           if (
