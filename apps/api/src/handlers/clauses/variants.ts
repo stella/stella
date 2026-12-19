@@ -287,65 +287,47 @@ export const deleteVariantHandler = async function* ({
   variantId,
   recordAuditEvent,
 }: DeleteVariantProps) {
-  const clauseResult = await verifyClauseOwnership(
-    safeDb,
-    clauseId,
-    organizationId,
-  );
-
-  if (Result.isError(clauseResult)) {
-    return yield* Result.err(clauseResult.error);
-  }
-
-  if (!clauseResult.value) {
-    return Result.err(
-      new HandlerError({ status: 404, message: "Clause not found" }),
-    );
-  }
-
-  const existing = yield* Result.await(
-    safeDb((tx) =>
-      tx.query.clauseVariants.findFirst({
-        where: {
-          id: { eq: variantId },
-          clauseId: { eq: clauseId },
-          organizationId: { eq: organizationId },
-        },
-        columns: { id: true, label: true },
-      }),
-    ),
-  );
-
-  if (!existing) {
-    return Result.err(
-      new HandlerError({ status: 404, message: "Variant not found" }),
-    );
-  }
-
-  yield* Result.await(
+  const deleted = yield* Result.await(
     safeDb(async (tx) => {
-      await tx
+      const [removed] = await tx
         .delete(clauseVariants)
         .where(
           and(
             eq(clauseVariants.id, variantId),
             eq(clauseVariants.clauseId, clauseId),
+            eq(clauseVariants.organizationId, organizationId),
           ),
-        );
-
+        )
+        .returning({
+          clauseId: clauseVariants.clauseId,
+          label: clauseVariants.label,
+        });
+      if (!removed) {
+        return false;
+      }
       await recordAuditEvent(tx, {
         action: AUDIT_ACTION.DELETE,
         resourceType: AUDIT_RESOURCE_TYPE.CLAUSE_VARIANT,
         resourceId: variantId,
-        changes: {
-          deleted: {
-            old: { clauseId, label: existing.label },
-            new: null,
-          },
-        },
+        changes: { deleted: { old: removed, new: null } },
       });
+      return true;
     }),
   );
-
+  if (!deleted) {
+    // The composite foreign key scopes the deletion. Distinguish a missing
+    // parent only when no variant matched.
+    const parent = yield* Result.await(
+      verifyClauseOwnership(safeDb, clauseId, organizationId),
+    );
+    if (!parent) {
+      return Result.err(
+        new HandlerError({ status: 404, message: "Clause not found" }),
+      );
+    }
+    return Result.err(
+      new HandlerError({ status: 404, message: "Variant not found" }),
+    );
+  }
   return Result.ok({});
 };
