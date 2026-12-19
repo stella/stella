@@ -232,30 +232,40 @@ describe("Docker container isolation", () => {
 describe("Docker container removal", () => {
   const conn = { socketPath: "/var/run/docker.sock" };
 
-  const mockDaemon = (respond: (method: string) => Response) => {
+  const mockDaemon = (
+    respond: (method: string, signal: RequestInit["signal"]) => Response,
+  ) => {
     const calls: string[] = [];
     globalThis.fetch = Object.assign(
       mock(async (_url, init?: RequestInit) => {
         const method = init?.method ?? "GET";
         calls.push(method);
-        return respond(method);
+        return respond(method, init?.signal);
       }),
       { preconnect: originalFetch.preconnect.bind(originalFetch) },
     );
     return calls;
   };
 
+  const removalInProgress = () =>
+    new Response(
+      JSON.stringify({
+        message: "removal of container c1 is already in progress",
+      }),
+      { status: 409 },
+    );
+
   test("waits for a concurrent removal instead of failing", async () => {
+    const deadline = new AbortController();
+    const timeout = spyOn(AbortSignal, "timeout")
+      .mockReturnValueOnce(new AbortController().signal)
+      .mockReturnValue(deadline.signal);
     let inspections = 0;
-    const calls = mockDaemon((method) => {
+    const calls = mockDaemon((method, signal) => {
       if (method === "DELETE") {
-        return new Response(
-          JSON.stringify({
-            message: "removal of container c1 is already in progress",
-          }),
-          { status: 409 },
-        );
+        return removalInProgress();
       }
+      expect(signal).toBe(deadline.signal);
       inspections++;
       return inspections < 2
         ? new Response(JSON.stringify({ State: { Running: false } }))
@@ -265,6 +275,26 @@ describe("Docker container removal", () => {
     await removeContainer(conn, "c1");
 
     expect(calls).toEqual(["DELETE", "GET", "GET"]);
+    expect(timeout.mock.calls).toEqual([[30_000], [10_000]]);
+  });
+
+  test("stops polling when the shared deadline expires during inspection", async () => {
+    const deadline = new AbortController();
+    spyOn(AbortSignal, "timeout")
+      .mockReturnValueOnce(new AbortController().signal)
+      .mockReturnValue(deadline.signal);
+    const calls = mockDaemon((method) => {
+      if (method === "DELETE") {
+        return removalInProgress();
+      }
+      deadline.abort();
+      return Response.json({ State: { Running: false } });
+    });
+
+    expect(await rejectionOf(removeContainer(conn, "c1"))).toMatchObject({
+      name: "AbortError",
+    });
+    expect(calls).toEqual(["DELETE", "GET"]);
   });
 
   test("still rejects other removal conflicts", async () => {
