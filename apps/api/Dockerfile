@@ -399,8 +399,6 @@ RUN mkdir -p /app/bundles/runtime/workers && \
       /app/bundles/runtime/workers/xlsx_parser_bg.wasm && \
     cp node_modules/@silurus/ooxml/dist/pptx_parser_bg.wasm \
       /app/bundles/runtime/workers/pptx_parser_bg.wasm && \
-    cp node_modules/@embedpdf/pdfium/dist/pdfium.wasm \
-      /app/bundles/runtime/workers/pdfium.wasm && \
     cp packages/heic-decoder/generated/heic_decoder_bg.wasm \
       /app/bundles/runtime/workers/heic_decoder_bg.wasm && \
     cp packages/pst-reader/generated/pst_reader_bg.wasm \
@@ -434,6 +432,14 @@ RUN cd apps/api && bun src/scripts/fetch-ocr-models.ts /ocr-models
 FROM scratch AS ocr-models
 COPY --from=ocr-models-fetch /ocr-models/ /
 
+# Static CLI, pinned independently for the two API image platforms.
+FROM base AS darkline-amd64
+ADD --checksum=sha256:bb80d86e280d4b0382aefb259cc8553150dcb59b852912ab1778842f1ec4ff95 https://github.com/anomalyco/darkline/releases/download/v1.1.0/darkline-1.1.0-linux-x64-musl.tar.gz /darkline.tar.gz
+FROM base AS darkline-arm64
+ADD --checksum=sha256:69a67d5b51e911543f75164c301f69136873585d014183fa47b0a034ea4b7bf8 https://github.com/anomalyco/darkline/releases/download/v1.1.0/darkline-1.1.0-linux-arm64-musl.tar.gz /darkline.tar.gz
+FROM darkline-${TARGETARCH} AS darkline
+RUN tar -xzf /darkline.tar.gz -C /usr/local/bin darkline && /usr/local/bin/darkline --version
+
 FROM base AS document-worker-build
 RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev libseccomp-dev
 COPY apps/api/docker/document-worker.c /tmp/document-worker.c
@@ -445,6 +451,7 @@ RUN gcc -O2 -Wall -Werror -o /document-worker /tmp/document-worker.c -Wl,-Bstati
 # and the asset trees they read at runtime; the workspace install (node_modules, manifest tree)
 # stays in the build stages.
 FROM base AS runner
+COPY --from=darkline --chmod=0555 /usr/local/bin/darkline /usr/local/bin/darkline
 COPY --from=document-worker-build --chown=10002:10002 /document-worker /usr/local/bin/document-worker
 RUN chmod 6555 /usr/local/bin/document-worker
 # Stamp the running container with the release version so the API can

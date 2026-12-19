@@ -2,7 +2,7 @@
  * Isolated local OCR worker.
  *
  * Runs as a standalone Bun subprocess. Receives the model directory as a
- * CLI argument and raw PDF bytes on stdin; writes recognized page geometry
+ * CLI argument and a page PNG (a PDF in source checkouts) on stdin. Writes recognized page geometry
  * as JSON to stdout. The parent enforces a hard timeout and revalidates
  * the output shape, so a crashed or misbehaving worker can never corrupt
  * a run.
@@ -12,7 +12,9 @@
  * regardless of document size; page count and render size are capped
  * before any model runs.
  *
- * Usage:  bun run ocr-local-worker.ts <modelDir>
+ * Image: bun run ocr-local-worker.ts <modelDir> png <widthPt> <heightPt>
+ *   stdin  → page PNG, stdout → JSON page geometry
+ * Source: bun run ocr-local-worker.ts <modelDir>
  *   stdin  → raw PDF bytes
  *   stdout → JSON { pages: [{ width, height, lines: [...] }] }
  *   exit 0 = success, exit 1 = OCR error
@@ -27,9 +29,11 @@ import {
   type DocumentOcrPage,
   OCR_LOCAL_MODEL_FILES,
   OCR_MAX_PAGES,
+  OCR_RENDER_MAX_SIDE,
 } from "@/api/lib/document-processing-contract";
 import { buildOcrPage } from "@/api/lib/document-processing-ocr-result";
 import { openPdfiumDocument } from "@/api/lib/files/pdfium";
+import { readPngPixels } from "@/api/lib/files/png-pixels";
 import {
   buildCtcDecodeTable,
   compareReadingOrder,
@@ -50,7 +54,6 @@ import dictionaryPath from "./latin-v5-dict.txt" with { type: "file" };
 
 /** Render at 300dpi, capped so an oversized page cannot balloon memory. */
 const RENDER_TARGET_SCALE = 300 / 72;
-const RENDER_MAX_SIDE_PIXELS = 3600;
 const MIN_LINE_CONFIDENCE = 0.05;
 
 const die: (message: string) => never = (message) => {
@@ -250,6 +253,40 @@ const recognize = async (
 // ── Main ──────────────────────────────────────────────────
 
 try {
+  if (process.argv[3] === "png") {
+    const pointWidth = Number(process.argv[4]);
+    const pointHeight = Number(process.argv[5]);
+    const png = new Uint8Array(await Bun.stdin.arrayBuffer());
+    if (
+      png.byteLength < 24 ||
+      ![pointWidth, pointHeight].every((n) => Number.isFinite(n) && n > 0)
+    ) {
+      die("invalid page dimensions");
+    }
+    const header = new DataView(png.buffer);
+    if (
+      header.getUint32(16) > OCR_RENDER_MAX_SIDE ||
+      header.getUint32(20) > OCR_RENDER_MAX_SIDE
+    ) {
+      die("page exceeds render budget");
+    }
+    const { rgba, width, height } =
+      readPngPixels(png) ?? die("invalid page raster");
+    const rendered = {
+      data: rgbaToRgb({ data: rgba, width, height }),
+      width,
+      height,
+      pointWidth,
+      pointHeight,
+      scaleX: width / pointWidth,
+      scaleY: height / pointHeight,
+    };
+    const lines = await recognize(rendered, await detect(rendered));
+    await writeWorkerStdout(
+      JSON.stringify(buildOcrPage({ lines, pointWidth, pointHeight })),
+    );
+    process.exit(0);
+  }
   const pdfBytes = new Uint8Array(await Bun.stdin.arrayBuffer());
   const opened = await openPdfiumDocument(pdfBytes);
   const document = opened.isErr()
@@ -270,7 +307,7 @@ try {
     const { pointHeight, pointWidth } = size.value;
     const scale = Math.min(
       RENDER_TARGET_SCALE,
-      RENDER_MAX_SIDE_PIXELS / Math.max(pointWidth, pointHeight),
+      OCR_RENDER_MAX_SIDE / Math.max(pointWidth, pointHeight),
     );
     // Whole points first, as the previous renderer sized its bitmaps, so
     // the same page keeps the same bitmap under processor version 3.

@@ -161,7 +161,13 @@ describe("extractFacts", () => {
       },
       {
         // The quote is the document's spelling, curly quotes included.
-        locator: { type: "pdf-page", pageNumber: 2, start: 0, end: 40 },
+        locator: {
+          type: "pdf-page",
+          pdfOffsetVersion: "libpdf-reading-utf16-v1",
+          pageNumber: 2,
+          start: 0,
+          end: 40,
+        },
         quote: "I saw the “final” version at the meeting",
         evidenceKind: "Testimony",
         occurredOn: { date: "2021-04-01", precision: "month" },

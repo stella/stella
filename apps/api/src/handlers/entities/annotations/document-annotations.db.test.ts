@@ -456,6 +456,7 @@ describe.skipIf(!enabled)("marks on a matter document's PDF", () => {
           fieldId: tenant.first.fieldId,
           versionNumber: 1,
           pageNumber: 2,
+          pdfOffsetVersion: "libpdf-reading-utf16-v1",
           pageTextSha256: pdfPageTextSha256(
             tenant.first.pageTexts.get(2) ?? panic("No page 2"),
           ),

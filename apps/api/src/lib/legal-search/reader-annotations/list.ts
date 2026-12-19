@@ -94,6 +94,7 @@ const UNPROJECTED_ANNOTATION_COLUMNS = [
   // (`matter-document-list.ts`), never here.
   "entityId",
   "pageTextSha256",
+  "pdfOffsetVersion",
   // A library section's marks are queried through the section route, which
   // already names the edition, revision, and section.
   "libraryRevisionId",

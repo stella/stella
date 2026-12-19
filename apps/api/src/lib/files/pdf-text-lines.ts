@@ -3,6 +3,10 @@ import * as v from "valibot";
 
 import { SubprocessError } from "@/api/lib/errors/tagged-errors";
 import {
+  hasNativePdfWorker,
+  readDarklinePages,
+} from "@/api/lib/files/darkline";
+import {
   PDF_WORKER_OPERATION,
   pdfTextLinesSchema,
   pdfWorkerPath,
@@ -22,6 +26,18 @@ export const readPdfTextLines = async (
   timeoutMs: number,
   workerOptions: PdfTextWorkerOptions = {},
 ) => {
+  if (hasNativePdfWorker()) {
+    const pages = await readDarklinePages({
+      stdin: new Blob([new Uint8Array(bytes)]),
+      timeoutMs,
+      ...workerOptions,
+    });
+    return pages.isErr()
+      ? pages
+      : Result.ok(
+          pages.value.flatMap((page) => (page === "" ? [] : page.split("\n"))),
+        );
+  }
   const result = await spawnBinaryWorker({
     workerPath: pdfWorkerPath(),
     args: [PDF_WORKER_OPERATION.textLines],

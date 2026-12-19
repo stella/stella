@@ -31,7 +31,6 @@ export type RuntimeWorkerFile =
 // apps/api/Dockerfile copies them into the same runtime worker directory.
 export const RUNTIME_WORKER_SIDECAR_FILES = [
   "heic_decoder_bg.wasm",
-  "pdfium.wasm",
   "pptx_parser_bg.wasm",
   "pst_reader_bg.wasm",
   "recording_bg.wasm",

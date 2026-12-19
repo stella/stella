@@ -274,6 +274,7 @@ const markOn = (overrides: Partial<DocumentMark>): DocumentMark => {
     endOffset: startOffset + "deliver the goods".length,
     fieldId: FIELD_ID,
     pageNumber: 1,
+    pdfOffsetVersion: null,
     pageTextSha256: "page-digest",
     quote: "deliver the goods",
     quotePrefix: "",

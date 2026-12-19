@@ -3,7 +3,7 @@
  * presentations, and the other office formats listed in
  * `extractable-mime-types.ts`).
  *
- * Extraction runs in a separate Bun subprocess so parser crashes do
+ * Extraction runs in a separate subprocess so parser crashes do
  * not directly crash the API process. A hard timeout kills the
  * subprocess if it hangs. This is process isolation, not an OS
  * security sandbox.
@@ -30,7 +30,11 @@ import {
 import { OFFICE_ARCHIVE_FORMATS } from "@stll/docx-utils/office-formats";
 
 import { captureError } from "@/api/lib/analytics/capture";
-import { documentStructureReadingSchema } from "@/api/lib/document-understanding/layers";
+import {
+  documentStructureReadingSchema,
+  fileReading,
+  pdfReading,
+} from "@/api/lib/document-understanding/layers";
 import type { DocumentStructureReading } from "@/api/lib/document-understanding/layers";
 import {
   DOCUMENT_STRUCTURE_WORKER_MODE,
@@ -51,6 +55,13 @@ import {
   PST_WORKER_MODE,
   pstWorkerArguments,
 } from "@/api/lib/files/archive-preview-protocol";
+import {
+  DARKLINE_PASSWORD_REQUIRED,
+  hasNativePdfWorker,
+  readDarklineInfo,
+  readDarklinePages,
+} from "@/api/lib/files/darkline";
+import { PDF_WORKER_PARSE_ERROR_EXIT_CODE } from "@/api/lib/files/pdf-worker-protocol";
 import {
   ZIP_NAME_CODE_PAGE_ENV,
   type ZipNameCodePage,
@@ -270,6 +281,34 @@ export const readDocumentStructureResult = async ({
   if (!hasDocumentStructureReader(normalizedMimeType)) {
     return Result.ok(null);
   }
+  if (normalizedMimeType === PDF_MIME_TYPE && hasNativePdfWorker()) {
+    const info = await readDarklineInfo({
+      stdin: new Blob([bytes]),
+      timeoutMs,
+      ...(signal ? { signal } : {}),
+    });
+    if (info.isErr()) {
+      if (info.error.exitCode === DARKLINE_PASSWORD_REQUIRED) {
+        return Result.ok(fileReading("encrypted"));
+      }
+      if (info.error.exitCode === PDF_WORKER_PARSE_ERROR_EXIT_CODE) {
+        return Result.ok(null);
+      }
+      return Result.err(
+        extractionWorkerError(info.error, {
+          mimeType: normalizedMimeType,
+          sizeBytes: bytes.byteLength,
+        }),
+      );
+    }
+    const { pages } = info.value;
+    return Result.ok(
+      pdfReading({
+        pageCount: pages.length,
+        pageHasText: (index) => pages.at(index)?.has_text ?? false,
+      }),
+    );
+  }
   const result = await runExtractionWorker({
     // Office documents are read by the Office reader, which opens no ZIP
     // archive's names.
@@ -329,6 +368,38 @@ const extractTextInWorker = async (
     return Result.ok(null);
   }
 
+  let remainingMs = timeoutMs;
+  if (normalizedMimeType === PDF_MIME_TYPE && hasNativePdfWorker()) {
+    const started = performance.now();
+    const pages = await readDarklinePages({
+      stdin: new Blob([buffer]),
+      maxRssBytes,
+      timeoutMs,
+      ...(signal ? { signal } : {}),
+    });
+    if (pages.isErr()) {
+      return Result.err(
+        extractionWorkerError(pages.error, {
+          mimeType: normalizedMimeType,
+          sizeBytes: buffer.byteLength,
+        }),
+      );
+    }
+    // A mixed document still needs OCR. Never persist a partial native
+    // reading as the complete search text.
+    if (pages.value.every((page) => page.trim().length > 0)) {
+      return Result.ok(
+        pages.value.join("\n\n").trim().slice(0, maxChars) || null,
+      );
+    }
+    remainingMs = Math.max(
+      1,
+      Math.floor(timeoutMs - (performance.now() - started)),
+    );
+    // A blank separator and a scanned page both have no text. Let the
+    // existing classifier distinguish them before requesting OCR.
+  }
+
   if (
     isDocumentArchiveMimeType(normalizedMimeType) &&
     buffer.byteLength > DOCUMENT_ARCHIVE_MAX_BYTES
@@ -356,7 +427,7 @@ const extractTextInWorker = async (
     ...(signal ? { signal } : {}),
     stdin: new Blob([buffer]),
     maxRssBytes,
-    timeoutMs,
+    timeoutMs: remainingMs,
     onStderr: (stderr) => {
       reportAttachmentIssues(stderr, normalizedMimeType);
     },
