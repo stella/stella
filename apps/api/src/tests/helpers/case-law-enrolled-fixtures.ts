@@ -2458,7 +2458,7 @@ export const AT_FINDOK_MANIFEST = JSON.stringify({
 });
 
 /** The envelope both archive entries share. */
-const findokEnvelope = (): string =>
+const findokEnvelope = (term: string, reference: string): string =>
   `<Grundk><appdat>10.09.2026</appdat><appdatbis>31.12.7999</appdatbis>` +
   `<av_veroeffentlicht>1</av_veroeffentlicht><behoerde>BFG</behoerde>` +
   `<betreff>Energiekrisenbeitrag Strom: keine verfassungsrechtlichen Bedenken</betreff>` +
@@ -2468,6 +2468,9 @@ const findokEnvelope = (): string =>
   `<gid>d2c8016a-7c61-4607-9b46-17c3b6a732be_1_01.01.1970</gid>` +
   `<gz>${AT_FINDOK_CASE_NUMBER}</gz>` +
   `<lastchangedat>17.09.2026 02:15:26</lastchangedat>` +
+  `<fachaus_erf_sub><fachaus_erf>${term}</fachaus_erf></fachaus_erf_sub>` +
+  `<vgesamt_erf_sub><vgesamt_erf>${reference}</vgesamt_erf></vgesamt_erf_sub>` +
+  `<vquelle_erf_sub><vquelle_erf>Intern</vquelle_erf></vquelle_erf_sub>` +
   `<matbez_erf_sub><matbez_erf>Steuer</matbez_erf></matbez_erf_sub>` +
   `<matnr_erf_sub><matnr_erf>10</matnr_erf></matnr_erf_sub>` +
   `<ngesamt_erf_sub><ngesamt_erf>§ 1 Abs. 1 EKBSG</ngesamt_erf></ngesamt_erf_sub>` +
@@ -2479,6 +2482,9 @@ const findokSegmentBookkeeping = (): string =>
   `<dok_fassungsnr>1</dok_fassungsnr><dokformat>text/xhtml</dokformat>` +
   `<fsgnr>[1]</fsgnr><gid>dce662f0-f271-4538-8adc-9bcbc0cd9a2a_1</gid>` +
   `<id_multifassung>dce662f0-f271-4538-8adc-9bcbc0cd9a2a</id_multifassung>` +
+  `<inkraftbis>31.12.7999</inkraftbis><korrdat>17.09.2026</korrdat>` +
+  `<keinrs>Keine</keinrs><stammnr>${AT_FINDOK_STAMM_NR}</stammnr>` +
+  `<uebersex_net_sub><uebersex_net>Entscheidungsgründe</uebersex_net></uebersex_net_sub>` +
   `<inkraftvon>01.01.1970</inkraftvon>` +
   `<lastchangedat>17.09.2026 02:15:26</lastchangedat>` +
   `<neuzdat>17.09.2026 02:15:26</neuzdat><segbez>Textbeginn</segbez>` +
@@ -2491,12 +2497,12 @@ const AT_FINDOK_DECISION_XHTML =
   "&lt;/body&gt;&lt;/html&gt;";
 
 const AT_FINDOK_DECISION_XML =
-  `<?xml version="1.0" encoding="UTF-8"?><Segmente><Segment>${findokEnvelope()}` +
-  `<Segk>${findokSegmentBookkeeping()}<txt>${AT_FINDOK_DECISION_XHTML}</txt>` +
+  `<?xml version="1.0" encoding="UTF-8"?><Segmente><Segment>${findokEnvelope("Frist", "RV/1000001/2025")}` +
+  `<Segk>${findokSegmentBookkeeping()}<ngesamt_sub><ngesamt>§ 2 Abs. 1 EKBSG</ngesamt></ngesamt_sub><txt>${AT_FINDOK_DECISION_XHTML}</txt>` +
   `</Segk></Segment></Segmente>`;
 
 const AT_FINDOK_HEADNOTE_XML =
-  `<?xml version="1.0" encoding="UTF-8"?><Segmente><Segment>${findokEnvelope()}` +
+  `<?xml version="1.0" encoding="UTF-8"?><Segmente><Segment>${findokEnvelope("Antrag", "RV/1000002/2025")}` +
   `<Segk>${findokSegmentBookkeeping()}<rsnr>1</rsnr>` +
   `<ngesamt_sub><ngesamt>§ 3 Abs. 1 EKBSG</ngesamt></ngesamt_sub>` +
   `<txtascii>Der Energiekrisenbeitrag Strom begegnet keinen verfassungsrechtlichen Bedenken.</txtascii>` +
@@ -2507,15 +2513,21 @@ export const atFindokFixture = (): EnrolledAdapterFixture => ({
     gueltig: true,
     inFindokSeit: "17.09.2026 02:15:26",
     ...Object.fromEntries(
-      load(AT_FINDOK_DECISION_XML, { xml: true })("Grundk > *, Segk > *")
-        .toArray()
-        .flatMap((node) => {
-          const parent = node.parent;
-          if (parent === null || !("name" in parent)) {
-            return [];
-          }
-          return [[`${parent.name}/${node.name}`, AT_FINDOK_DECISION_XML]];
-        }),
+      [AT_FINDOK_DECISION_XML, AT_FINDOK_HEADNOTE_XML].flatMap((xml) => {
+        const prefix = xml === AT_FINDOK_HEADNOTE_XML ? "headnote/" : "";
+        const $ = load(xml, { xml: true });
+        return ["Grundk", "Segk"].flatMap((group) =>
+          $(group)
+            .children()
+            .toArray()
+            .flatMap((node) =>
+              (node.name.endsWith("_sub")
+                ? $(node).children().toArray()
+                : [node]
+              ).map((field) => [`${prefix}${group}/${field.name}`, xml]),
+            ),
+        );
+      }),
     ),
   },
   buildDecision: async () => {

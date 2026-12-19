@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "AT_FINDOK",
   "key": "at-findok",
-  "parserVersion": 17,
+  "parserVersion": 18,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Refresh the source attribution, licence link and adaptation notice on every fiscal decision."
+    "reason": "Read subjects and references separately from fiscal decision and headnote XML, retaining publisher text, absence states and provision resolution status. Only a new fetch can recover previously missing XML."
   }
 }

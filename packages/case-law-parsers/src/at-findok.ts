@@ -1,10 +1,12 @@
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 import { panic, Result } from "better-result";
+import { parseXmlDocument } from "slimdom";
 
 // parser-output-unchanged: uses parseIntegerToken/parseDecimalToken from @stll/agent-input/numeric-token; parsed values unchanged.
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import type { DecisionTextFidelity } from "@stll/api-contract/case-law-text-field";
+import { PROVISION_LINK_CAPABILITIES } from "@stll/api-contract/provision-link-capability";
 import {
   type AtPrintedLine,
   readAtDecisionRoles,
@@ -38,17 +40,16 @@ export type ParseFindokDecisionInput = {
   xml: string;
 };
 
-export type ParseFindokDecisionOutput = {
+export type ParseFindokDecisionOutput = ReturnType<
+  typeof fiscalProjection<"decision">
+> & {
   documentAst: DocumentAst;
   /** The one-line subject the ministry prints over the decision. */
   betreff: string | undefined;
   ecli: string | undefined;
   fulltext: string;
-  keywords: string[];
   /** The version bookkeeping and the section headings the envelope states. */
   envelope: FindokEnvelopeFields;
-  statutes: string[];
-  subjectCodes: string[];
   /** Set when the text read differs from what the publisher printed. */
   textFidelity: DecisionTextFidelity | undefined;
 };
@@ -78,12 +79,24 @@ type FindokEnvelopeFields = {
  * sentence is `txtascii`, and a reader looking for the `txt` the decision
  * text uses finds nothing.
  */
-export type ParseFindokHeadnotesOutput = {
+type ReadableHeadnotes = ReturnType<typeof fiscalProjection<"headnote">> & {
   readonly envelope: FindokEnvelopeFields;
   readonly headnoteNumbers: string[];
   readonly legalSentence: string | undefined;
-  readonly statutes: string[];
 };
+
+export type ParseFindokHeadnotesOutput =
+  | ReadableHeadnotes
+  | {
+      fiscalFields: { type: "empty" } | { type: "invalid" };
+      legalSentence?: never;
+      headnoteNumbers?: never;
+      keywords?: never;
+      references?: never;
+      subjectCodes?: never;
+      statutes?: never;
+      envelope?: never;
+    };
 
 const normalizedText = (text: string): string =>
   text
@@ -107,6 +120,169 @@ const distinctTexts = ($: cheerio.CheerioAPI, selector: string): string[] => [
       .filter((text) => text !== ""),
   ),
 ];
+
+const FISCAL_FIELDS = {
+  subjects: "Grundk matbez_erf",
+  terms: "Grundk fachaus_erf",
+  subjectCodes: "Grundk matnr_erf",
+  references: "vgesamt_erf",
+  referenceSources: "vquelle_erf",
+  statutes: "Grundk ngesamt_erf",
+  segmentStatutes: "Segk ngesamt",
+  headings: "Grundk uebersex_net",
+} as const;
+
+const unresolvedReference = (text: string) =>
+  ({
+    text,
+    resolution: {
+      type: "unresolved",
+      jurisdiction: "AUT",
+      reason: PROVISION_LINK_CAPABILITIES.AUT.reason,
+    },
+  }) as const;
+
+const entryEnvelope = (xml: string) => {
+  if (/<!DOCTYPE\b/iu.test(xml)) {
+    return { type: "invalid" } as const;
+  }
+  const parsed = Result.try(() => parseXmlDocument(xml));
+  if (parsed.isErr()) {
+    return { type: "invalid" } as const;
+  }
+  const root = parsed.value.documentElement;
+  if (!root) {
+    return { type: "invalid" } as const;
+  }
+  if (root.childElementCount === 0 && !root.textContent?.trim()) {
+    return { type: "empty" } as const;
+  }
+  if (root.localName !== "Segmente") {
+    return { type: "invalid" } as const;
+  }
+  if (
+    root.getElementsByTagNameNS(root.namespaceURI, "Grundk").length === 0 &&
+    root.getElementsByTagNameNS(root.namespaceURI, "Segk").length === 0
+  ) {
+    return { type: "invalid" } as const;
+  }
+  return { type: "present" } as const;
+};
+
+const literal = (text: string) => ({ text });
+const missing = { type: "missing" } as const;
+
+const fiscalProjection = <Origin extends "decision" | "headnote">(
+  $: cheerio.CheerioAPI,
+  origin: Origin,
+) => {
+  const occurrences = <Value>(
+    elements: Element[],
+    project: (text: string) => Value,
+  ) =>
+    elements.map((element) => {
+      const text = $(element).text();
+      return normalizedText(text) === ""
+        ? ({ type: "blank" } as const)
+        : ({ type: "present", ...project(text) } as const);
+    });
+  const read = <Value>(
+    elements: Element[],
+    project: (text: string) => Value,
+  ) => {
+    const values = occurrences(elements, project);
+    if (values.length === 0) {
+      return missing;
+    }
+    return values.some((value) => value.type === "present")
+      ? ({ type: "present", values } as const)
+      : ({ type: "blank", values } as const);
+  };
+  // Each Grundk restarts the parallel lists. Zip before filtering, retaining
+  // both blank slots and an unmatched tail on either side.
+  const references = $("Grundk")
+    .toArray()
+    .flatMap((element) => {
+      const group = $(element);
+      const entries = occurrences(
+        group.find(FISCAL_FIELDS.references).toArray(),
+        unresolvedReference,
+      );
+      const labels = occurrences(
+        group.find(FISCAL_FIELDS.referenceSources).toArray(),
+        literal,
+      );
+      return Array.from(
+        { length: Math.max(entries.length, labels.length) },
+        (_, index) => ({
+          reference: entries.at(index) ?? missing,
+          source: labels.at(index) ?? missing,
+        }),
+      );
+    });
+  const segments = $("Segk")
+    .toArray()
+    .map((element) => {
+      const field = (selector: string) =>
+        read($(element).find(selector).toArray(), literal);
+      return {
+        dok_fassungsnr: field("dok_fassungsnr"),
+        dokformat: field("dokformat"),
+        fsgnr: field("fsgnr"),
+        gid: field("gid"),
+        id_multifassung: field("id_multifassung"),
+        inkraftbis: field("inkraftbis"),
+        inkraftvon: field("inkraftvon"),
+        keinrs: field("keinrs"),
+        korrdat: field("korrdat"),
+        lastchangedat: field("lastchangedat"),
+        neuzdat: field("neuzdat"),
+        rsnr: field("rsnr"),
+        segbez: field("segbez"),
+        segnr2: field("segnr2"),
+        stammnr: field("stammnr"),
+        uebersex_net: field("uebersex_net"),
+      };
+    });
+  return {
+    keywords: distinctTexts(
+      $,
+      `${FISCAL_FIELDS.subjects}, ${FISCAL_FIELDS.terms}`,
+    ),
+    subjectCodes: distinctTexts($, FISCAL_FIELDS.subjectCodes),
+    references: distinctTexts($, `Grundk ${FISCAL_FIELDS.references}`),
+    statutes: distinctTexts(
+      $,
+      `${FISCAL_FIELDS.statutes}, ${FISCAL_FIELDS.segmentStatutes}`,
+    ),
+    fiscalFields: {
+      type: "present" as const,
+      origin,
+      subjects: read($(FISCAL_FIELDS.subjects).toArray(), literal),
+      terms: read($(FISCAL_FIELDS.terms).toArray(), literal),
+      subjectCodes: read($(FISCAL_FIELDS.subjectCodes).toArray(), literal),
+      references,
+      statutes: read($(FISCAL_FIELDS.statutes).toArray(), unresolvedReference),
+      segmentStatutes: read(
+        $(FISCAL_FIELDS.segmentStatutes).toArray(),
+        unresolvedReference,
+      ),
+      headings: read($(FISCAL_FIELDS.headings).toArray(), literal),
+      segments,
+    },
+  };
+};
+
+// A fiscal envelope can still be readable when there is no decision XHTML.
+export const parseFindokFiscalEntry = (
+  xml: string,
+  origin: "headnote" | "decision",
+) => {
+  const entry = entryEnvelope(xml);
+  return entry.type === "present"
+    ? fiscalProjection(load(xml, { xml: true }), origin).fiscalFields
+    : entry;
+};
 
 const headingLevel = (element: Element): 1 | 2 | 3 => {
   const raw = parseIntegerToken(element.tagName.slice(1)).unwrapOr(3);
@@ -171,6 +347,10 @@ const envelopeFields = ($: cheerio.CheerioAPI): FindokEnvelopeFields => ({
 export const parseFindokHeadnoteXml = (
   xml: string,
 ): ParseFindokHeadnotesOutput => {
+  const entry = entryEnvelope(xml);
+  if (entry.type !== "present") {
+    return { fiscalFields: entry };
+  }
   const $ = load(xml, { xml: true });
   const sentences = $("Segk > txtascii")
     .toArray()
@@ -180,13 +360,25 @@ export const parseFindokHeadnoteXml = (
     envelope: envelopeFields($),
     headnoteNumbers: distinctTexts($, "Segk > rsnr"),
     legalSentence: sentences.length === 0 ? undefined : sentences.join("\n\n"),
-    statutes: distinctTexts($, "Segk ngesamt"),
+    ...fiscalProjection($, "headnote"),
   };
 };
 
 export const parseFindokDecisionXml = (
   input: ParseFindokDecisionInput,
 ): Result<ParseFindokDecisionOutput, ParseXmlError> => {
+  const entry = entryEnvelope(input.xml);
+  if (entry.type !== "present") {
+    return Result.err(
+      new ParseXmlError({
+        message:
+          entry.type === "empty"
+            ? "Findok XML has no embedded decision XHTML"
+            : "Invalid Findok decision envelope",
+        cause: undefined,
+      }),
+    );
+  }
   const envelope = load(input.xml, { xml: true });
   const xhtmlSegments = envelope("Segk > txt")
     .toArray()
@@ -335,14 +527,12 @@ export const parseFindokDecisionXml = (
     blocks.map((block) => block.plainText).join(""),
   );
   const ecli = optionalText(envelope, "Grundk > ecli");
-  const keywords = distinctTexts(envelope, "Grundk matbez_erf");
-  const statutes = distinctTexts(envelope, "Grundk ngesamt_erf");
-  const subjectCodes = distinctTexts(envelope, "Grundk matnr_erf");
+  const fiscal = fiscalProjection(envelope, "decision");
   const betreff = optionalText(envelope, "Grundk > betreff");
   return Result.ok({
     betreff,
     envelope: envelopeFields(envelope),
-    subjectCodes,
+    ...fiscal,
     documentAst: {
       version: 1,
       source: {
@@ -357,15 +547,13 @@ export const parseFindokDecisionXml = (
         court: input.court,
         decisionDate: input.decisionDate,
         decisionType: input.decisionType,
-        keywords,
-        statutes,
+        keywords: fiscal.keywords,
+        statutes: fiscal.statutes,
       },
       blocks,
     },
     ecli,
     fulltext: blocks.map((block) => block.plainText).join("\n\n"),
-    keywords,
-    statutes,
     textFidelity,
   });
 };

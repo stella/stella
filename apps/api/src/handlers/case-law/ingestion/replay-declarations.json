@@ -597,6 +597,12 @@
   },
   {
     "source": "at-findok",
+    "parserVersion": 18,
+    "type": "pending-enrolment-wave",
+    "wave": "austrian-fiscal-fields"
+  },
+  {
+    "source": "at-findok",
     "parserVersion": 17,
     "type": "pending-enrolment-wave",
     "wave": "austrian-fiscal-attribution"
