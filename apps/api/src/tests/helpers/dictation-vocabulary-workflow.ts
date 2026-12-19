@@ -96,6 +96,12 @@ const seedVocabulary = async (current: Organization, other: Organization) => {
     action: AUDIT_ACTION.UPDATE,
     resourceId: organizationId,
     changes: null,
+    metadata: {
+      field: "dictationVocabulary",
+      forwardedFor: null,
+      ipAddress: null,
+      userAgent: null,
+    },
   };
   return {
     read,

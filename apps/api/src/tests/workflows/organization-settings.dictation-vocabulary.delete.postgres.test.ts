@@ -41,7 +41,7 @@ testPostgresWriteWorkflow(
             events: [
               {
                 ...audit,
-                metadata: { field: "dictationVocabulary", deleted: 1 },
+                metadata: { ...audit.metadata, deleted: 1 },
               },
             ],
           },
