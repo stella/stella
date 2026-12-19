@@ -94,6 +94,7 @@ import {
   areDraftDocsEqual,
   createChatDraftState,
   createEmptyChatDraftDoc,
+  isEmptyChatDraftDoc,
   nextDraftForEditorUpdate,
   shouldApplyStoredDraftToEditor,
   useChatDraftStore,
@@ -288,12 +289,66 @@ export type ChatMessageDraftHandoff = {
   storedFiles: readonly ChatDraftStoredFileAttachment[];
 };
 
+type UnsentDraft = {
+  attachments: ChatDraftAttachment[];
+  doc: JSONContent;
+};
+
+// As with Edit on a queued message, put the unsent draft before what the
+// member typed next. Keep the original JSON, including mentions and marks.
+const recoverUnsentDraft = ({
+  submitted,
+  current,
+}: {
+  submitted: UnsentDraft;
+  current: UnsentDraft | null;
+}) => {
+  if (current === null) {
+    return createChatDraftState(submitted);
+  }
+  const attachments = [...submitted.attachments, ...current.attachments];
+  const content: JSONContent[] = [];
+  for (const { doc } of [submitted, current]) {
+    if (
+      doc.content === undefined ||
+      doc.content.length === 0 ||
+      isEmptyChatDraftDoc(doc)
+    ) {
+      continue;
+    }
+    if (content.length > 0) {
+      content.push({ type: "paragraph" });
+    }
+    for (const node of doc.content) {
+      content.push(node);
+    }
+  }
+  if (content.length === 0) {
+    content.push({ type: "paragraph" });
+  }
+  return createChatDraftState({
+    attachments,
+    doc: {
+      type: "doc",
+      attrs: {
+        ...submitted.doc.attrs,
+        ...current.doc.attrs,
+        [PASTED_TEXT_ATTACHMENTS_ATTR]: attachments.filter(
+          (attachment) => attachment.type === "pasted_text",
+        ),
+      },
+      content,
+    },
+  });
+};
+
 type ActiveChatEditorHandle = {
   appendParagraph: (text: string) => void;
   focus: () => void;
   insertMention: (mention: ChatMentionOption) => void;
   insertPastedText: (attrs: PastedTextAttrs) => void;
-  restoreMessageDraft: (draft: ChatMessageDraftHandoff) => void;
+  restoreMessageDraft: (draft: ChatMessageDraftHandoff) => boolean;
+  restoreUnsentDraft: (draft: UnsentDraft) => boolean;
   threadKey: string;
 };
 
@@ -301,6 +356,7 @@ export type ChatEditorController = {
   attachments: ChatDraftAttachment[];
   blur: () => void;
   canSubmit: boolean;
+  threadKey: string;
   /**
    * Read-only TipTap handle. TipTap nulls `commandManager` on destroy, so
    * any `editor.commands.*` access after teardown throws. Always narrow
@@ -385,6 +441,7 @@ type ChatEditorManagerContextValue = {
    *  to the stored draft while it is live would lose them. */
   appendParagraphToThread: (threadRef: ChatThreadRef, text: string) => void;
   registerActiveEditor: (handle: ActiveChatEditorHandle) => () => void;
+  restoreUnsentDraftIntoThread: (threadKey: string, draft: UnsentDraft) => void;
   /** Put `draft` into the thread's live composer, ahead of whatever the
    *  composer already holds. False when the thread has no live composer. */
   restoreMessageDraftIntoThread: (
@@ -601,11 +658,27 @@ export const ChatEditorProvider = ({ children }: React.PropsWithChildren) => {
         mountedEditorsRef.current,
         getChatThreadKey(threadRef),
       );
-      if (activeEditor === null) {
-        return false;
+      return activeEditor?.restoreMessageDraft(draft) ?? false;
+    },
+    [],
+  );
+
+  // The sending editor can now belong to another thread. Resolve the
+  // destination at settlement, including a replacement composer's live keys.
+  const restoreUnsentDraftIntoThread = useCallback(
+    (threadKey: string, submitted: UnsentDraft) => {
+      const activeEditor = mountedEditorFor(
+        mountedEditorsRef.current,
+        threadKey,
+      );
+      if (activeEditor?.restoreUnsentDraft(submitted)) {
+        return;
       }
-      activeEditor.restoreMessageDraft(draft);
-      return true;
+      const store = useChatDraftStore.getState();
+      store.setDraft(
+        threadKey,
+        recoverUnsentDraft({ submitted, current: store.getDraft(threadKey) }),
+      );
     },
     [],
   );
@@ -638,6 +711,7 @@ export const ChatEditorProvider = ({ children }: React.PropsWithChildren) => {
       registerActiveEditor,
       registerExtension,
       restoreMessageDraftIntoThread,
+      restoreUnsentDraftIntoThread,
       searchMentionItems,
     }),
     [
@@ -651,6 +725,7 @@ export const ChatEditorProvider = ({ children }: React.PropsWithChildren) => {
       registerActiveEditor,
       registerExtension,
       restoreMessageDraftIntoThread,
+      restoreUnsentDraftIntoThread,
       searchMentionItems,
     ],
   );
@@ -817,7 +892,6 @@ export const useChatEditor = ({
   placeholderRef.current = resolvedPlaceholder;
   const submitHandlerRef = useRef<ChatComposerSubmitHandler | null>(null);
   const confirmedCredentialSendRef = useRef(false);
-  const fileIdCounterRef = useRef(0);
   const activePluginKeysRef = useRef<(string | PluginKey)[]>([]);
   const editorRef = useRef<Editor | null>(null);
   // Every `doc` object this editor's own `onUpdate` persists to the draft
@@ -845,8 +919,11 @@ export const useChatEditor = ({
   sentMessageHistoryHtmlRef.current =
     sentMessageHistory ?? EMPTY_SENT_MESSAGE_HISTORY;
   const threadKey = getChatThreadKey(threadRef);
-  const { getPluginRegistrations, registerActiveEditor } =
-    useChatEditorManager();
+  const {
+    getPluginRegistrations,
+    registerActiveEditor,
+    restoreUnsentDraftIntoThread,
+  } = useChatEditorManager();
   const extensionVersion = useChatEditorExtensionVersion();
   const draft = useChatDraftStore(
     (state) => state.draftsByThreadKey[threadKey] ?? null,
@@ -1131,14 +1208,18 @@ export const useChatEditor = ({
     ({ html, pastedTexts, storedFiles }: ChatMessageDraftHandoff) => {
       const targetEditor = editorRef.current;
       if (!isUsableEditor(targetEditor)) {
-        return;
+        return false;
       }
       const content = userMessageComposerContent(html);
       if (targetEditor.isEmpty) {
-        targetEditor.commands.setContent(content);
+        if (!targetEditor.commands.setContent(content)) {
+          return false;
+        }
       } else {
         const sizeBefore = targetEditor.state.doc.content.size;
-        targetEditor.commands.insertContentAt(0, content);
+        if (!targetEditor.commands.insertContentAt(0, content)) {
+          return false;
+        }
         const inserted = targetEditor.state.doc.content.size - sizeBefore;
         targetEditor.commands.insertContentAt(inserted, {
           type: "paragraph",
@@ -1147,18 +1228,19 @@ export const useChatEditor = ({
       for (const text of pastedTexts) {
         addPastedTextAttachment(text);
       }
-      if (storedFiles.length > 0) {
-        const withStoredFiles = [...attachmentsRef.current, ...storedFiles];
-        attachmentsRef.current = withStoredFiles;
-        const doc = targetEditor.getJSON();
-        getOrCreateWeakSet(editorAuthoredDocsRef).add(doc);
-        setDraft(
-          threadKey,
-          createChatDraftState({ attachments: withStoredFiles, doc }),
-        );
-      }
+      // Flush even a text-only handoff before the queue removes its copy.
+      debouncedPersistEditorDraft.cancel();
+      const acceptedFiles = [...attachmentsRef.current, ...storedFiles];
+      attachmentsRef.current = acceptedFiles;
+      const doc = targetEditor.getJSON();
+      getOrCreateWeakSet(editorAuthoredDocsRef).add(doc);
+      setDraft(
+        threadKey,
+        createChatDraftState({ attachments: acceptedFiles, doc }),
+      );
       markDraftStarted();
       targetEditor.commands.focus("end");
+      return true;
     },
   );
 
@@ -1520,7 +1602,26 @@ export const useChatEditor = ({
     [editor, markDraftStarted],
   );
 
-  useExternalSyncEffect(
+  const restoreUnsentDraft = useLatestCallback((submitted: UnsentDraft) => {
+    if (!isUsableEditor(editor)) {
+      return false;
+    }
+    debouncedPersistEditorDraft.cancel();
+    const recovered = recoverUnsentDraft({
+      submitted,
+      current: { attachments: attachmentsRef.current, doc: editor.getJSON() },
+    });
+    attachmentsRef.current = recovered.attachments;
+    applyDraftDocToEditor(editor, recovered.doc);
+    pastedTextAttachmentsRef.current =
+      editor.state.doc.attrs[PASTED_TEXT_ATTACHMENTS_ATTR];
+    draftStartedThreadKeyRef.current = threadKey;
+    getOrCreateWeakSet(editorAuthoredDocsRef).add(recovered.doc);
+    setDraft(threadKey, recovered);
+    return true;
+  });
+
+  useLayoutSyncEffect(
     () =>
       registerActiveEditor({
         appendParagraph,
@@ -1528,6 +1629,7 @@ export const useChatEditor = ({
         insertMention,
         insertPastedText,
         restoreMessageDraft,
+        restoreUnsentDraft,
         threadKey,
       }),
     [
@@ -1537,6 +1639,7 @@ export const useChatEditor = ({
       insertPastedText,
       registerActiveEditor,
       restoreMessageDraft,
+      restoreUnsentDraft,
       threadKey,
     ],
   );
@@ -1604,12 +1707,11 @@ export const useChatEditor = ({
           continue;
         }
 
-        fileIdCounterRef.current += 1;
         nextAttachments.push({
           type: "file",
           file,
           filename: file.name,
-          id: `chat-file-${fileIdCounterRef.current}`,
+          id: createUuid(),
           mimeType,
         });
       }
@@ -1776,33 +1878,20 @@ export const useChatEditor = ({
         .run();
       draftStartedThreadKeyRef.current = null;
 
-      const restoreDraft = (restoreThreadKey: string) => {
-        attachmentsRef.current = files;
-        setDraft(
-          restoreThreadKey,
-          createChatDraftState({
-            attachments: files,
-            doc,
-          }),
-        );
-        // The editor may have been destroyed during `await send(...)`;
-        if (!editor.isDestroyed) {
-          applyDraftDocToEditor(editor, doc);
-          if (!editor.isEmpty || files.length > 0) {
-            draftStartedThreadKeyRef.current = restoreThreadKey;
-          }
-        }
-      };
+      const submitted = { attachments: files, doc };
 
       let outcome: ChatSendOutcome;
       try {
         outcome = await send({ files, html });
       } catch (error) {
-        restoreDraft(threadKey);
+        restoreUnsentDraftIntoThread(threadKey, submitted);
         throw error;
       }
       if (outcome.kind === "kept") {
-        restoreDraft(outcome.restoreThreadKey ?? threadKey);
+        restoreUnsentDraftIntoThread(
+          outcome.restoreThreadKey ?? threadKey,
+          submitted,
+        );
       }
     },
     [
@@ -1810,7 +1899,7 @@ export const useChatEditor = ({
       debouncedPersistEditorDraft,
       editor,
       queryClient,
-      setDraft,
+      restoreUnsentDraftIntoThread,
       threadKey,
       warnCredentialSend,
     ],
@@ -1848,6 +1937,7 @@ export const useChatEditor = ({
       setEditable,
       setSubmitHandler,
       submit,
+      threadKey,
     }),
     [
       attachments,
@@ -1866,6 +1956,7 @@ export const useChatEditor = ({
       setEditable,
       setSubmitHandler,
       submit,
+      threadKey,
     ],
   );
 };

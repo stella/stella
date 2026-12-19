@@ -2,9 +2,10 @@ import { queryOptions } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 
 import { CHAT_THREAD_NOT_FOUND_ERROR_CODE } from "@stll/api-contract";
-import type { QueuedMessageFilesOnRemove } from "@stll/api-contract/chat-queue";
+import { QUEUED_MESSAGE_FILES_ON_REMOVE } from "@stll/api-contract/chat-queue";
 
 import { chatKeys } from "@/features/chat/chat-query-contract";
+import { composerDraftOfParts } from "@/features/chat/chat-queue.logic";
 import { api } from "@/lib/api";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
@@ -137,27 +138,50 @@ export const readQueuedChatMessage = async (
   messageId: string,
 ) => unwrapApiResponse(await queuedMessageRoutes(threadId, messageId).get());
 
-/** Remove a queued message at the `revision` read, deleting or keeping the
- *  files its queueing stored (`files`); answers it as it was queued, or
- *  `null` once it was no longer queued. */
+export type QueueRemoval =
+  | { type: "discard"; revision: number }
+  | {
+      type: "edit";
+      source: Awaited<ReturnType<typeof readQueuedChatMessage>>;
+      accept: (draft: ReturnType<typeof composerDraftOfParts>) => boolean;
+    };
+
+// Editing transfers ownership. The transport cannot release the server copy
+// until the destination has accepted the contents of this exact revision.
 export const removeQueuedChatMessage = async ({
-  files,
+  removal,
   messageId,
-  revision,
   threadId,
 }: {
-  files: QueuedMessageFilesOnRemove;
+  removal: QueueRemoval;
   messageId: string;
-  revision: number;
   threadId: string;
-}) =>
+}) => {
+  if (
+    removal.type === "edit" &&
+    !removal.accept(composerDraftOfParts(removal.source.message.parts))
+  ) {
+    return "unavailable" as const;
+  }
+  const query =
+    removal.type === "edit"
+      ? {
+          files: QUEUED_MESSAGE_FILES_ON_REMOVE.keep,
+          revision: removal.source.revision,
+        }
+      : {
+          files: QUEUED_MESSAGE_FILES_ON_REMOVE.delete,
+          revision: removal.revision,
+        };
   await invokeAppOnlyWrite("chat.queue.delete", async () =>
     unwrapApiResponse(
       await queuedMessageRoutes(threadId, messageId).delete(undefined, {
-        query: { files, revision },
+        query,
       }),
     ),
   );
+  return "removed" as const;
+};
 
 /** Move a queued message before `beforeId`, or to the end with `null`. */
 export const moveQueuedChatMessage = async ({
