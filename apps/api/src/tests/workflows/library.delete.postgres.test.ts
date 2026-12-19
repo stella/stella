@@ -56,7 +56,7 @@ testPostgresWriteWorkflow(
           )
           .returning({ userId: member.userId });
         if (!intern) {
-          return panic("Missing library intern");
+          panic("Missing library intern");
         }
         const target = {
           id: createSafeId<"libraryWork">(),

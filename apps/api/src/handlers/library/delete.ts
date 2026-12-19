@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, inArray, notExists } from "drizzle-orm";
+import { and, eq, inArray, notExists, sql } from "drizzle-orm";
 
 import { LIBRARY_WORK_NOT_FOUND_CODE } from "@stll/api-contract/library";
 import { mapWithConcurrency } from "@stll/concurrency";
@@ -158,13 +158,14 @@ const deleteLibraryWork = createSafeRootHandler(
           batchSize: DESTRUCTIVE_EFFECT_CHUNK_INSERT_BATCH_SIZE,
           consume: async (batch) => {
             const candidates = batch.map(({ objectKey }) => objectKey);
+            const storedKey = sql<string>`${librarySourceFiles.objectKey}`;
             const retained = await tx
-              .select({ key: librarySourceFiles.objectKey })
+              .select({ key: storedKey })
               .from(librarySourceFiles)
               .where(
                 and(
                   eq(librarySourceFiles.organizationId, organizationId),
-                  inArray(librarySourceFiles.objectKey, candidates),
+                  inArray(storedKey, candidates),
                 ),
               )
               .union(
