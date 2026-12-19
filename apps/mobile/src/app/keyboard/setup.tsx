@@ -265,14 +265,13 @@ const LayoutSetting = ({
   const keyboard = useTranslations("keyboard");
   const selected = layout ?? defaultKeyboardLayout(locale);
   const label = (choice: KeyboardLayout) => {
-    switch (choice) {
-      case "qwertz":
-        return t("layoutQwertz");
-      case "qwerty":
-        return t("layoutQwerty");
-      default:
-        return displayLanguageName(choice);
+    if (choice === "qwertz") {
+      return t("layoutQwertz");
     }
+    if (choice === "qwerty") {
+      return t("layoutQwerty");
+    }
+    return displayLanguageName(choice);
   };
   const select = (choice: KeyboardLayout) => {
     setKeyboardLayout(choice);

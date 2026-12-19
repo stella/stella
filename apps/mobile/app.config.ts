@@ -491,7 +491,7 @@ export const readKeyboardStrings = (
                 openFailed: catalog.link.openFailed,
               }
             : undefined;
-        if (typeof messages !== "object" || messages === null) {
+        if (messages === undefined) {
           return panic(`${name} has no keyboard messages`);
         }
         return [

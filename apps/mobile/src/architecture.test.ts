@@ -442,15 +442,18 @@ describe("the app's builds", () => {
         alternatives.set(base, options);
       }
     }
-    const rows = new Map<string, string>();
+    const segmenter = new Intl.Segmenter("und", { granularity: "grapheme" });
+    const characters = (text: string) =>
+      Array.from(segmenter.segment(text), ({ segment }) => segment);
+    const rows = new Map<string, string[]>();
     for (const [, layouts, top, middle, bottom] of keys.matchAll(
       /case ([.\w, ]+):\s*return \("([^"]+)", "([^"]+)", "([^"]+)"\)/gu,
     )) {
       if (!layouts || !top || !middle || !bottom) {
         continue;
       }
-      const letters = top + middle + bottom;
-      expect(new Set(letters).size).toBe([...letters].length);
+      const letters = characters(top + middle + bottom);
+      expect(new Set(letters).size).toBe(letters.length);
       for (const layout of layouts.split(", ")) {
         rows.set(layout.slice(1), letters);
       }
@@ -483,14 +486,14 @@ describe("the app's builds", () => {
     } as const satisfies Record<(typeof KEYBOARD_LAYOUTS)[number], string>;
     for (const layout of KEYBOARD_LAYOUTS) {
       const typed = new Set<string>();
-      for (const letter of rows.get(layout) ?? "") {
+      for (const letter of rows.get(layout) ?? []) {
         typed.add(letter);
         for (const option of alternatives.get(letter) ?? "") {
           typed.add(option);
         }
       }
       expect(
-        [...alphabets[layout]].filter((letter) => !typed.has(letter)),
+        characters(alphabets[layout]).filter((letter) => !typed.has(letter)),
       ).toEqual([]);
     }
   });
