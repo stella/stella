@@ -21,6 +21,7 @@ import { abortTransaction } from "@/api/db/safe-db";
 import {
   BILLING_STATUS,
   billingDraftUserSettings,
+  bufferObjectCleanupIntents,
   chatBrowserSiteGrants,
   chatBrowserSiteNotes,
   chatLimitReminders,
@@ -91,6 +92,8 @@ import {
 } from "@/api/lib/chat/thread-stored-content-egress";
 import { ACTIVE_CHAT_TURN_STATUSES } from "@/api/lib/chat/turn-status";
 import {
+  desktopEditClosureColumns,
+  lockMemberDesktopEditPage,
   lockOpenSigningPage,
   lockRequestReceiptPrincipalRows,
   lockWorkspaceLifecycles,
@@ -104,6 +107,7 @@ import { MAX_FLOW_STEPS } from "@/api/lib/flows/flow-types";
 import { LIMITS } from "@/api/lib/limits";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
+import { buildDesktopEditCheckpointCleanupIntents } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
 import { enqueueContactSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
 import { lockTaskAssignmentMembers } from "@/api/lib/tasks/assignment-membership";
@@ -504,6 +508,7 @@ const clearMemberTaskAssignments = async ({
 };
 
 type RecordMemberSessionTransitionsOptions = {
+  status: "revoked" | "cancelled";
   tx: Transaction;
   actor: MemberRemovalActor;
   resourceType:
@@ -518,6 +523,7 @@ type RecordMemberSessionTransitionsOptions = {
 };
 
 const recordMemberSessionTransitions = async ({
+  status,
   tx,
   actor,
   resourceType,
@@ -539,7 +545,7 @@ const recordMemberSessionTransitions = async ({
           resourceType,
           resourceId: row.id,
           workspaceId: row.workspaceId,
-          changes: { status: { old: "open", new: "cancelled" } },
+          changes: { status: { old: "open", new: status } },
           metadata: { cause: "membership_removed" },
         },
       ],
@@ -654,6 +660,7 @@ const closeMemberExchanges = async ({
             recordTransitionAuditEvent: async (auditTx, rows) => {
               const ids = new Set(rows.map(({ id }) => id));
               await recordMemberSessionTransitions({
+                status: "cancelled",
                 tx: auditTx,
                 actor,
                 resourceType: AUDIT_RESOURCE_TYPE.PDF_SIGNING_SESSION,
@@ -1498,6 +1505,48 @@ type CancelMemberDesktopSessionsOptions = Pick<
   "tx" | "organizationId" | "userId" | "actor"
 >;
 
+type ClosedEdit = Pick<
+  typeof desktopEditSessions.$inferSelect,
+  keyof ReturnType<typeof desktopEditClosureColumns>
+>;
+
+// Only the remover can distinguish an involuntary revocation from leaving.
+// The checkpoint must come from the locked row or the UPDATE that closed it.
+export const memberEditClosure = ({
+  tx,
+  organizationId,
+  userId,
+  actor,
+  closedAt,
+}: CancelMemberDesktopSessionsOptions & { closedAt: Date }) => {
+  const status =
+    memberRemovalActorUserId(actor) === userId ? "cancelled" : "revoked";
+  return {
+    status,
+    closedAt,
+    columns: desktopEditClosureColumns(),
+    scheduleCleanup: async (sessions: readonly ClosedEdit[]) => {
+      if (status !== "revoked") {
+        return;
+      }
+      const batch = LIMITS.memberRemovalCleanupBatchSize;
+      for (let start = 0; start < sessions.length; start += batch) {
+        const intents = buildDesktopEditCheckpointCleanupIntents({
+          now: closedAt,
+          sessions: sessions
+            .slice(start, start + batch)
+            .map((edit) => ({ ...edit, organizationId })),
+        });
+        if (intents.length > 0) {
+          // db-await-in-loop: one bounded insert per page, including matter removals.
+          // audit: skip; the audited removal owns this delayed exact-key cleanup.
+          await tx.insert(bufferObjectCleanupIntents).values(intents);
+        }
+      }
+    },
+  } as const;
+};
+
 const cancelMemberDesktopSessions = async ({
   tx,
   organizationId,
@@ -1513,6 +1562,13 @@ const cancelMemberDesktopSessions = async ({
     eq(desktopEditSessions.createdBy, userId),
     eq(desktopEditSessions.status, "open"),
   );
+  const closure = memberEditClosure({
+    tx,
+    organizationId,
+    userId,
+    actor,
+    closedAt: new Date(),
+  });
   const desktopCount = await tx.$count(desktopEditSessions, desktopScope);
   for (
     let remaining = desktopCount;
@@ -1520,16 +1576,7 @@ const cancelMemberDesktopSessions = async ({
     remaining -= LIMITS.memberRemovalCleanupBatchSize
   ) {
     // db-await-in-loop: lock a bounded desktop session page after assignment cleanup.
-    const sessions = await tx
-      .select({
-        id: desktopEditSessions.id,
-        workspaceId: desktopEditSessions.workspaceId,
-      })
-      .from(desktopEditSessions)
-      .where(desktopScope)
-      .orderBy(desktopEditSessions.id)
-      .limit(LIMITS.memberRemovalCleanupBatchSize)
-      .for("update");
+    const sessions = await lockMemberDesktopEditPage(tx, desktopScope);
     if (sessions.length === 0) {
       break;
     }
@@ -1540,22 +1587,23 @@ const cancelMemberDesktopSessions = async ({
       ids: sessions.map(({ id }) => id),
       options: {
         from: ["open"],
-        to: "cancelled",
-        set: { closedAt: new Date() },
+        to: closure.status,
+        set: { closedAt: closure.closedAt },
       },
       recordTransitionAuditEvent: async (auditTx, rows) => {
         const ids = new Set(rows.map(({ id }) => id));
+        const closed = sessions.filter(({ id }) => ids.has(id));
+        await closure.scheduleCleanup(closed);
         await recordMemberSessionTransitions({
+          status: closure.status,
           tx: auditTx,
           actor,
           resourceType: AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION,
-          rows: sessions
-            .filter(({ id }) => ids.has(id))
-            .map((row) => ({
-              id: row.id,
-              workspaceId: row.workspaceId,
-              organizationId,
-            })),
+          rows: closed.map((row) => ({
+            id: row.id,
+            workspaceId: row.workspaceId,
+            organizationId,
+          })),
         });
       },
     });

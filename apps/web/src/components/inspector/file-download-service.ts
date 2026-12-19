@@ -109,8 +109,16 @@ const isBuiltRendition = (
 
 // Inspect the exact rendition, including copies rebuilt by the API. A warning
 // retains those bytes so confirmation cannot download a later revision.
-const offerDownload = async (blob: Blob, fileName: string) => {
-  const save = () => downloadFile(blob, fileName);
+export const offerDownload = async (
+  blob: Blob,
+  fileName: string,
+  isCurrent?: () => boolean,
+) => {
+  const save = () => {
+    if (isCurrent?.() !== false) {
+      downloadFile(blob, fileName);
+    }
+  };
   if (!isDocxFile({ name: fileName, type: blob.type })) {
     save();
     return;
@@ -132,7 +140,10 @@ const offerDownload = async (blob: Blob, fileName: string) => {
       return;
     }
   }
-  stellaToast.warning(stripDirectionalControls(fileName), {
+  if (isCurrent?.() === false) {
+    return;
+  }
+  return stellaToast.warning(stripDirectionalControls(fileName), {
     description:
       report?.status === "inspected"
         ? t("workspaces.files.docxInspection", report.counts)

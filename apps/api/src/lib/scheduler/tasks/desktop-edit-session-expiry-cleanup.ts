@@ -7,7 +7,7 @@ import {
   type DesktopEditFileType,
   desktopEditMimeTypeForFileType,
 } from "@/api/lib/desktop-edit-file-types";
-import { createFileKey } from "@/api/lib/files/utils";
+import { createFileKey } from "@/api/lib/file-key";
 
 /** How long a checkpoint that became no version outlives its session. */
 export const UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS = 30 * DAY_IN_MS;

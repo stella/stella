@@ -35,7 +35,10 @@ import { lockWorkspaceLifecycle } from "@/api/lib/db/aggregate-lock";
 import { closeSessionConnections } from "@/api/lib/desktop-edit-session-notifications";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
-import { clearMemberAssignments } from "@/api/lib/member-assignment-offboarding";
+import {
+  clearMemberAssignments,
+  memberEditClosure,
+} from "@/api/lib/member-assignment-offboarding";
 import { broadcastWorkspaceResourceSetUpdated } from "@/api/lib/resource-realtime";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { broadcastSessionEvent, revokeWorkspaceSseAccess } from "@/api/lib/sse";
@@ -432,9 +435,16 @@ export const removeWorkspaceMemberHandler = async function* ({
           .where(eq(workspaces.id, workspaceId));
       }
 
+      const closure = memberEditClosure({
+        tx,
+        organizationId: authority.organizationId,
+        userId,
+        actor: { type: "user", userId: actorUserId },
+        closedAt: new Date(),
+      });
       const closedSessions = await tx
         .update(desktopEditSessions)
-        .set({ status: "cancelled", closedAt: new Date() })
+        .set({ status: closure.status, closedAt: closure.closedAt })
         .where(
           and(
             eq(desktopEditSessions.workspaceId, workspaceId),
@@ -442,7 +452,8 @@ export const removeWorkspaceMemberHandler = async function* ({
             eq(desktopEditSessions.status, "open"),
           ),
         )
-        .returning({ id: desktopEditSessions.id });
+        .returning(closure.columns);
+      await closure.scheduleCleanup(closedSessions);
 
       await recordAuditEvent(
         tx,

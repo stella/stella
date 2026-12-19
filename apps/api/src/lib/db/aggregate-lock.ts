@@ -7476,6 +7476,27 @@ export const lockSkillsForCitationBackfill = async (
       .limit(ids.length),
   });
 
+export const desktopEditClosureColumns = () => ({
+  id: desktopEditSessions.id,
+  workspaceId: desktopEditSessions.workspaceId,
+  checkpointFileId: desktopEditSessions.checkpointFileId,
+  checkpointSizeBytes: desktopEditSessions.checkpointSizeBytes,
+  fileType: desktopEditSessions.fileType,
+});
+
+/** Hold the exact checkpoint through offboarding and its cleanup handoff. */
+export const lockMemberDesktopEditPage = async (
+  tx: Transaction,
+  where: SQL | undefined,
+) =>
+  await tx
+    .select(desktopEditClosureColumns())
+    .from(desktopEditSessions)
+    .where(where ?? panic("A desktop session page must identify its member"))
+    .orderBy(desktopEditSessions.id)
+    .limit(LIMITS.memberRemovalCleanupBatchSize)
+    .for("update");
+
 /** Lock the oldest matching session before a handoff, reopen or publication. */
 export const lockDesktopEditSession = async (
   tx: Pick<Transaction, "select">,

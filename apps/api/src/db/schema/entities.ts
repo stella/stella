@@ -551,8 +551,8 @@ export const DESKTOP_EDIT_SESSION_STATUSES = [
   "open",
   "finalized",
   "cancelled",
-  // Set by the scheduler sweep when a session's token TTL lapses while
-  // still "open"; treated as closed everywhere "open" is required.
+  // Only an involuntary membership removal can leave a recoverable closed draft.
+  "revoked",
   "expired",
 ] as const;
 

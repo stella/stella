@@ -1,6 +1,12 @@
+import { queryOptions } from "@tanstack/react-query";
+
+import { RESOURCE_TYPE } from "@stll/api-contract";
+
 import { api } from "@/lib/api";
+import type { WebApiRoutes } from "@/lib/api-contract";
 import { shouldRetryAPIRequest, unwrapApiResponse } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 import { entitiesKeys } from "./entities";
 
@@ -55,6 +61,47 @@ export const entityVersionsKeys = {
       ? entitiesKeys.versions(workspaceId, entityId)
       : [...entitiesKeys.versions(workspaceId, entityId), { filePropertyId }],
 };
+
+export type RecoveryDraft =
+  WebApiRoutes["entities"][":workspaceId"]["entity"][":entityId"]["recovery-drafts"]["get"]["response"][200]["drafts"][number];
+
+type RecoveryDraftsKey = {
+  organizationId: string;
+  userId: string;
+  workspaceId: string;
+  entityId: string;
+};
+
+export const recoveryDraftsOptions = ({
+  organizationId,
+  userId,
+  workspaceId,
+  entityId,
+}: RecoveryDraftsKey) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: [
+        ...entityVersionsKeys.all({ workspaceId, entityId }),
+        "recovery-drafts",
+        organizationId,
+        userId,
+      ],
+      gcTime: 0,
+      staleTime: 0,
+      retry: false,
+      queryFn: async ({ signal }) => {
+        const entity = api.entities({ workspaceId }).entity({ entityId });
+        const response = await entity["recovery-drafts"].get({
+          fetch: { signal, cache: "no-store" },
+        });
+        return unwrapApiResponse(response).drafts;
+      },
+    }),
+    {
+      resources: [RESOURCE_TYPE.WORKSPACE, RESOURCE_TYPE.ENTITY],
+      scope: { type: "workspace", workspaceId },
+    },
+  );
 
 export const entityVersionsOptions = ({
   workspaceId,
