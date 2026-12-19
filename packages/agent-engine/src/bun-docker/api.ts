@@ -16,6 +16,8 @@
 import { TaggedError } from "better-result";
 import { setTimeout as delay } from "node:timers/promises";
 
+import { readBodyTextWithIdleDeadline } from "@stll/fetch/body-reader";
+
 /** A Docker Engine API call failed (non-2xx, malformed response, …). */
 export class DockerApiError extends TaggedError("DockerApiError")<{
   message: string;
@@ -427,7 +429,13 @@ export const removeContainer = async (
   if (res.status === 404) {
     return;
   }
-  const detail = res.status === 409 ? await res.text() : undefined;
+  const detail =
+    res.status === 409
+      ? await readBodyTextWithIdleDeadline(res, {
+          idleMs: DOCKER_REQUEST_TIMEOUT_MS,
+          maxBytes: MAX_REMOVAL_CONFLICT_BYTES,
+        })
+      : undefined;
   if (detail !== undefined && REMOVAL_IN_PROGRESS.test(detail)) {
     // All inspections and pauses share one deadline, including a stalled socket.
     const signal = AbortSignal.timeout(REMOVAL_WAIT_MS);
@@ -441,6 +449,7 @@ export const removeContainer = async (
   await ensureOk(res, `remove ${containerId}`, detail);
 };
 
+const MAX_REMOVAL_CONFLICT_BYTES = 64 * 1024;
 const REMOVAL_IN_PROGRESS = /removal of container .+ is already in progress/u;
 const REMOVAL_POLL_INTERVAL_MS = 100;
 const REMOVAL_WAIT_MS = 10_000;

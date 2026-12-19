@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 
+import { BodyByteLimitError } from "@stll/fetch/body-reader";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
@@ -295,6 +296,22 @@ describe("Docker container removal", () => {
       name: "AbortError",
     });
     expect(calls).toEqual(["DELETE", "GET"]);
+  });
+
+  test("rejects oversized removal conflicts before inspecting the container", async () => {
+    const calls = mockDaemon(() =>
+      Response.json(
+        {
+          message: "removal of container c1 is already in progress",
+          detail: "x".repeat(64 * 1024),
+        },
+        { status: 409 },
+      ),
+    );
+    expect(await rejectionOf(removeContainer(conn, "c1"))).toBeInstanceOf(
+      BodyByteLimitError,
+    );
+    expect(calls).toEqual(["DELETE"]);
   });
 
   test("still rejects other removal conflicts", async () => {
