@@ -121,12 +121,6 @@ export const WRITABLE_ENVIRONMENT_KEYS = {
     file: "src/env-soft-law.ts",
     symbol: "readSoftLawFullTextPermittedSources",
   },
-  // src/lib/runtime-worker-path.ts:runtimeOcrPdfFontPath
-  STELLA_OCR_PDF_FONT_PATH: {
-    type: "source",
-    file: RUNTIME_WORKER_PATH,
-    symbol: "runtimeOcrPdfFontPath",
-  },
   // src/lib/runtime-worker-path.ts:runtimeWorkerDir
   STELLA_WORKER_DIR: {
     type: "source",

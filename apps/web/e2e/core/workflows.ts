@@ -1,7 +1,7 @@
 import {
   EVIDENCE_ANNOTATION,
   MOCK_ANNOTATION,
-  type WorkflowEvidence,
+  type WorkflowSequence,
 } from "./evidence";
 
 /** One stable id per user-visible outcome, independent of Playwright titles. */
@@ -142,8 +142,8 @@ export const REQUIRED_EVIDENCE = {
   [CORE_WORKFLOW.chat]: ["rename-chat", "title"],
   [CORE_WORKFLOW.newThread]: [
     "send",
-    "send",
-    "messages",
+    "send-second-thread",
+    "second-thread-messages",
     "messages",
     "navigation",
   ],
@@ -167,10 +167,7 @@ export const REQUIRED_EVIDENCE = {
   ],
   [CORE_WORKFLOW.organizationLogin]: ["activate", "navigation", "session"],
   [CORE_WORKFLOW.professionalUse]: ["accept", "acceptance", "matter-list"],
-} as const satisfies Record<
-  WorkflowTag,
-  readonly [WorkflowEvidence, ...WorkflowEvidence[]]
->;
+} as const satisfies Record<WorkflowTag, WorkflowSequence>;
 
 type WorkflowAnnotation = { type: string; description?: string | undefined };
 

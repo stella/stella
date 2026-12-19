@@ -556,8 +556,9 @@
     },
     "details": "Detalhes",
     "edit": {
+      "closeUnconfirmed": "Não há alterações para salvar. Não foi possível confirmar o encerramento da sessão de edição.",
       "done": "Concluído",
-      "finishFailed": "Suas alterações estão salvas, mas ainda não viraram uma nova versão. Toque em Concluído de novo ou saia: a próxima edição continua a partir delas.",
+      "finishFailed": "Suas alterações estão salvas. Não foi possível confirmar se uma nova versão foi criada. Toque em Concluído para tentar novamente ou reabra o documento para conferir.",
       "leave": "Sair",
       "newerVersion": "Uma versão mais recente deste documento foi salva nesse meio-tempo, então a edição continua a partir dela. O que você acabou de digitar não foi mantido.",
       "notSaved": "Ainda não salvo",
@@ -567,7 +568,7 @@
       "saved": "Salvo",
       "saving": "Salvando…",
       "stay": "Ficar",
-      "takenOver": "Outra pessoa está editando este documento agora. Suas alterações desde o último salvamento não foram mantidas."
+      "takenOver": "Outra pessoa está editando este documento agora. Se você sair, perderá as alterações não salvas."
     },
     "failedTitle": "Não foi possível abrir este documento",
     "failure": {
@@ -958,13 +959,22 @@
     "activityReadyDetail": "Toque para revisar o texto no stella",
     "activityRecording": "Ditando",
     "activityRecordingDetail": "Toque em Concluir para revisar o texto",
+    "cleanupFailed": "Não foi possível aprimorar o texto. Seu rascunho não foi alterado.",
     "copied": "Copiado",
     "copy": "Copiar",
+    "copyFailed": "Não foi possível copiar o texto.",
     "documentName": "Ditado {when}",
+    "export": "Exportar",
+    "exportMarkdown": "Arquivo Markdown (.md)",
+    "exportText": "Arquivo de texto (.txt)",
     "none": "Nenhum ditado aguardando. Comece um com o botão de Ação, a Siri ou a Central de Controle.",
     "noneTitle": "Nada para revisar",
+    "raw": "Sem edição",
+    "record": "Gravar ditado",
+    "saveDocx": "Documento do Word (.docx)",
     "saveFailed": "Não foi possível preparar o texto para salvar. Tente de novo.",
     "sendToChat": "Enviar para o chat",
+    "shareFailed": "Não foi possível compartilhar o texto.",
     "text": "Texto ditado"
   },
   "role": {

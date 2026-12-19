@@ -18,9 +18,7 @@ import type {
 import { randomUUID } from "expo-crypto";
 import { useLocale } from "use-intl";
 
-import { applyLearnedFixes } from "@stll/transcript/corrections";
 import type { LearnedFix } from "@stll/transcript/corrections";
-import { respell } from "@stll/transcript/spelling";
 import {
   useExternalSyncEffect,
   useLatest,
@@ -44,7 +42,7 @@ import {
 } from "@/native/dictation-device";
 import {
   DICTATION_MAX_SECONDS,
-  finalText,
+  finishDictation,
   readMatterVocabulary,
 } from "@/state/dictation";
 import type { Dictated } from "@/state/dictation";
@@ -265,7 +263,7 @@ export const useDictation = (
       return;
     }
     setPhase("transcribing");
-    const gathered = await gatherText(current);
+    const gathered = await gatherText(current, field);
     if (released.isErr()) {
       setNotice("failed");
     }
@@ -912,7 +910,10 @@ type Gathered =
  * came close; or nothing, when nothing was heard; or its pieces to keep,
  * when one could not be transcribed.
  */
-const gatherText = async (current: Run): Promise<Gathered> => {
+const gatherText = async (
+  current: Run,
+  field: DictationField,
+): Promise<Gathered> => {
   const outcomes = await Promise.all(current.pieces);
   const failures = outcomes.flatMap((outcome) =>
     outcome.type === "failed" ? [outcome.error] : [],
@@ -951,25 +952,17 @@ const gatherText = async (current: Run): Promise<Gathered> => {
     return { type: "nothing", notice: partly ? "failed" : "silent" };
   }
   const setup = await current.setup;
-  const text = await finalText({
+  const dictated = await finishDictation({
     fetch,
     source: setup.source,
-    cleanup: setup.preferences.cleanup,
-    style: setup.preferences.style,
-    translateTo: setup.preferences.translateTo,
-    citations: setup.preferences.citations,
-    spoken: [current.locale],
+    preferences: setup.preferences,
+    learned: setup.learned,
+    names: setup.vocabulary,
+    appKind: field === "document" ? "document" : "chat",
     joined,
     locale: current.locale,
   });
-  return {
-    type: "text",
-    dictated: {
-      text: respell(applyLearnedFixes(text, setup.learned), setup.vocabulary),
-      names: setup.vocabulary,
-    },
-    partly,
-  };
+  return { type: "text", dictated, partly };
 };
 
 /**

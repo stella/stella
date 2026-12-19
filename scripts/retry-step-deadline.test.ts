@@ -305,6 +305,30 @@ const retrySteps = (): BoundedStep[] => {
   });
 };
 
+const hookSchema = v.object({
+  commands: v.record(
+    v.string(),
+    v.object({ run: v.optional(v.string()), env: envSchema }),
+  ),
+});
+
+/** The Git hooks' commands. No step deadline ends them, only their own. */
+const hookSteps = (): BoundedStep[] => {
+  const config = v.parse(
+    v.record(v.string(), v.unknown()),
+    Bun.YAML.parse(readRepo("lefthook.yml")),
+  );
+  return Object.entries(config).flatMap(([hook, value]) =>
+    v.is(hookSchema, value)
+      ? Object.entries(value.commands).map(([name, { run, env }]) => ({
+          where: `lefthook.yml ${hook} ${name}`,
+          step: { run },
+          env: { ...env },
+        }))
+      : [],
+  );
+};
+
 const attemptDeadline = (env: Env) => {
   const value = env["RETRY_ATTEMPT_TIMEOUT_SECONDS"];
   return value === undefined ? undefined : Number(value);
@@ -387,10 +411,10 @@ test("every bounded step that wraps retry.sh fits all of its attempts", () => {
 });
 
 test("every retried prefetch of comparison blobs bounds each attempt", () => {
-  const steps = retrySteps();
+  const steps = [...retrySteps(), ...hookSteps()];
   expect(unboundedPrefetches(steps)).toEqual([]);
 
-  // A script that prefetches and that no step was seen to run would pass
+  // A script that prefetches and that no step or hook was seen to run would pass
   // unchecked, so every such script has to be among those followed above.
   const followed = new Set(
     steps

@@ -1,0 +1,209 @@
+import { panic } from "better-result";
+// bun scripts/workflow-inventory.ts --report [--details]
+// A source inventory. A tag reference or a file on disk says nothing about
+// execution. Only the core reporter checks ordered runtime evidence.
+import { existsSync, readFileSync } from "node:fs";
+import nodePath from "node:path";
+import * as v from "valibot";
+
+import {
+  CORE_WORKFLOW,
+  REQUIRED_EVIDENCE,
+} from "../apps/web/e2e/core/workflows";
+import { workflowTest, writeCapabilities } from "./workflow-evidence";
+
+const root = nodePath.resolve(import.meta.dir, "..");
+const read = (file: string) =>
+  readFileSync(nodePath.resolve(root, file), "utf-8");
+const files = (pattern: string) =>
+  [
+    ...new Bun.Glob(pattern).scanSync({ cwd: root, onlyFiles: true }),
+  ].toSorted();
+
+const reference = "packages/cli/src/generated/tool-reference.json";
+const settings = "apps/desktop/src/mainview/settings-pages.ts";
+const windows = "apps/desktop/src/mainview/main.tsx";
+const coverage = "docs/capability-coverage.md";
+
+const inventory = (details: boolean) => {
+  const lines = [
+    "# Workflow inventory",
+    "Source references only. Missing bindings can have other tests. No test results are inferred.",
+  ];
+  const section = (name: string, rows: string[]) => {
+    if (!rows.length) {
+      panic(`No inventory rows found for ${name}`);
+    }
+    lines.push("", `## ${name} (${String(rows.length)})`);
+    if (details) {
+      lines.push(...rows.map((row) => `- ${row}`));
+    }
+  };
+
+  const browser = files("apps/web/e2e/**/*.spec.ts");
+  const specs = browser.map((path) => {
+    const source = read(path);
+    const direct = new Set(
+      [...source.matchAll(/\bCORE_WORKFLOW\.(\w+)/gu)].map((match) => match[1]),
+    );
+    // Table-driven tests index CORE_WORKFLOW with a row's first column.
+    const indexed = new Set(
+      source.includes("CORE_WORKFLOW[")
+        ? [...source.matchAll(/\[\s*"(\w+)",/gu)].map((match) => match[1])
+        : [],
+    );
+    return { path, direct, indexed };
+  });
+  const core = Object.entries(CORE_WORKFLOW).map(([name, tag]) => {
+    const owners = specs.flatMap(({ path, direct, indexed }) => {
+      if (direct.has(name)) {
+        return [path];
+      }
+      return indexed.has(name) ? [`${path} (indexed candidate)`] : [];
+    });
+    return [
+      tag,
+      owners.join(", ") || "NO SPEC REFERENCE",
+      REQUIRED_EVIDENCE[tag].join(" → "),
+    ].join(" | ");
+  });
+  section("Browser outcomes · apps/web/e2e/core/workflows.ts", core);
+  lines.push(
+    `${String(
+      specs.length,
+    )} spec files scanned. Static tag references include indexed candidates and can miss indirect bindings.`,
+  );
+  if (!details) {
+    lines.push(...core.filter((row) => row.includes("NO SPEC REFERENCE")));
+  }
+
+  const web = files("apps/web/src/routes/**/*.{ts,tsx}").filter(
+    (path) =>
+      !path.includes("/-") &&
+      !path.includes(".test.") &&
+      !path.endsWith("/__root.tsx"),
+  );
+  section("Web route files including layouts · apps/web/src/routes", web);
+  lines.push(
+    "Route smoke uses apps/web/e2e/helpers/smoke-route-coverage.ts. No route-to-outcome binding is inferred.",
+  );
+  const smoke = read("apps/web/e2e/helpers/smoke-route-defs.ts");
+  const excluded =
+    smoke.split("export const INTENTIONALLY_NOT_SMOKED =").at(1) ??
+    panic("Missing web route smoke exclusions");
+  lines.push(
+    "Explicit smoke exclusions",
+    ...[...excluded.matchAll(/^[ \t]*"([^"]+)",/gmu)].map(
+      (match) => `- ${match.at(1) ?? panic("Missing route")}`,
+    ),
+  );
+
+  section(
+    "Expo screens · apps/mobile/src/app",
+    files("apps/mobile/src/app/**/*.tsx").filter(
+      (file) => !/\/(?:_layout|\+[^/]+)\.tsx$/u.test(file),
+    ),
+  );
+  lines.push(
+    "No per-screen workflow bindings. Architecture checks live in apps/mobile/src/architecture.test.ts.",
+  );
+  const pages =
+    read(settings)
+      .split("export const SETTINGS_PAGES = [")
+      .at(1)
+      ?.split("]")
+      .at(0) ?? panic("Missing desktop settings pages");
+  section(
+    `Desktop settings · ${settings}`,
+    [...pages.matchAll(/"([^"]+)"/gu)].map(
+      (match) => match.at(1) ?? panic("Missing inventory capture"),
+    ),
+  );
+  section(
+    `Desktop named window branches · ${windows}`,
+    [...read(windows).matchAll(/windowLabel === "([^"]+)"/gu)].map(
+      (match) => match.at(1) ?? panic("Missing inventory capture"),
+    ),
+  );
+  lines.push(
+    `The default App window is separate. ${String(
+      files("apps/desktop/tests/browser/**/*.spec.ts").length,
+    )} desktop browser specs. apps/desktop/tests/settings-navigation.dom.test.tsx covers navigation, not each operation.`,
+  );
+
+  const commands = v.parse(
+    v.array(
+      v.object({
+        name: v.string(),
+        access: v.picklist(["read", "write", "destructive"]),
+        command: v.array(v.string()),
+      }),
+    ),
+    JSON.parse(read(reference)),
+  );
+  section(
+    `CLI and MCP projections · ${reference}`,
+    commands.map(({ access, name, command }) =>
+      [command.join(" "), access, name].join(" | "),
+    ),
+  );
+  for (const access of ["read", "write", "destructive"]) {
+    lines.push(
+      `${access} commands ${String(
+        commands.filter((row) => row.access === access).length,
+      )}`,
+    );
+  }
+  lines.push(
+    "Includes curated tools and capability commands. No CLI invocation or MCP transport coverage inferred.",
+  );
+
+  const writes = writeCapabilities(read(coverage));
+  const rows = writes.map((id) => {
+    const paths = [workflowTest(id), workflowTest(id, true)];
+    return {
+      id,
+      paths,
+      found: paths.filter((file) => existsSync(nodePath.resolve(root, file))),
+    };
+  });
+  section(
+    `API write capabilities · ${coverage}`,
+    rows.map(
+      ({ id, paths, found }) =>
+        `${id} | ${
+          found.length ? found.join(", ") : `missing ${paths.join(" or ")}`
+        }`,
+    ),
+  );
+  const missing = rows.filter(({ found }) => found.length === 0);
+  lines.push(
+    `${String(missing.length)} writes lack a conventional workflow test file.`,
+    "",
+    "| Domain | Missing | Writes | Missing capability IDs |",
+    "| --- | ---: | ---: | --- |",
+  );
+  const groups = Map.groupBy(
+    rows,
+    ({ id }) => id.split(".").at(0) ?? panic("Missing capability domain"),
+  );
+  for (const [domain, entries] of groups) {
+    const gaps = entries.filter(({ found }) => !found.length);
+    lines.push(
+      `| ${[
+        domain,
+        gaps.length,
+        entries.length,
+        gaps.map(({ id }) => id).join(", ") || "—",
+      ].join(" | ")} |`,
+    );
+  }
+  return `${lines.join("\n")}\n`;
+};
+
+if (import.meta.main) {
+  if (!Bun.argv.includes("--report")) {
+    panic("Usage: bun scripts/workflow-inventory.ts --report [--details]");
+  }
+  process.stdout.write(inventory(Bun.argv.includes("--details")));
+}

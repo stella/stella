@@ -38,34 +38,28 @@ import {
 } from "@/api/db/schema";
 import { env } from "@/api/env";
 import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
-import { getAuth } from "@/api/lib/auth";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
-import {
-  createOrganizationScimToken,
-  revokeOrganizationScimToken,
-} from "@/api/lib/auth/scim-management";
+import { revokeOrganizationScimToken } from "@/api/lib/auth/scim-management";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import {
-  brandPersistedOrganizationId,
-  brandPersistedUserId,
-} from "@/api/lib/safe-id-boundaries";
+import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { subscribeUser } from "@/api/lib/sse";
 import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
 import { apiApp } from "@/api/server";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
-import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
-import type { HumanBrowser } from "@/api/tests/helpers/human-session";
-import { signInHuman } from "@/api/tests/helpers/human-session";
 import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
 } from "@/api/tests/helpers/mock-agent-auth-db";
 import {
-  addMember,
-  createOrganization,
-  unique,
-} from "@/api/tests/helpers/sso-identity-provider";
+  createDirectory,
+  SCIM_PATCH_SCHEMA,
+  scimClient,
+  scimRequest,
+  userResource,
+} from "@/api/tests/helpers/scim-directory";
+import type { Directory } from "@/api/tests/helpers/scim-directory";
+import { addMember, unique } from "@/api/tests/helpers/sso-identity-provider";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -85,9 +79,6 @@ afterAll(async () => {
   await releaseAgentAuthTestDb();
 });
 
-const SCIM_USER_SCHEMA = "urn:ietf:params:scim:schemas:core:2.0:User";
-const SCIM_PATCH_SCHEMA = "urn:ietf:params:scim:api:messages:2.0:PatchOp";
-
 const scimErrorSchema = v.object({
   status: v.string(),
   scimType: v.optional(v.string()),
@@ -95,95 +86,6 @@ const scimErrorSchema = v.object({
 });
 const scimUserSchema = v.object({ id: v.string() });
 const scimListSchema = v.object({ Resources: v.array(scimUserSchema) });
-
-type Directory = {
-  owner: HumanBrowser;
-  organizationId: SafeId<"organization">;
-  domain: string;
-  token: string;
-  connectionId: string;
-};
-
-/** An organization with one DNS-verified domain and a SCIM token. */
-const createDirectory = async (
-  label: string,
-  ownerEmail?: (domain: string) => string,
-): Promise<Directory> => {
-  const domain = `${label}-${unique()}.test`;
-  const owner = await signInHuman(
-    ownerEmail?.(domain) ?? `scim-owner-${unique()}@stella.dev`,
-  );
-  const organizationId = brandPersistedOrganizationId(
-    (await createOrganization(owner, label)).id,
-  );
-  await db.insert(organizationSsoDomain).values({
-    id: Bun.randomUUIDv7(),
-    organizationId,
-    domain,
-    verificationToken: `stella-sso-verify=${unique()}`,
-    verifiedAt: new Date(clock.now()),
-  });
-  const created = await createOrganizationScimToken({
-    organizationId,
-    actorId: owner.userId,
-  });
-  const token = Result.isOk(created)
-    ? created.value.bearerToken
-    : panic(created.error.message);
-  const [connection] = await db
-    .select({ connectionId: scimManagedConnection.connectionId })
-    .from(scimManagedConnection)
-    .where(
-      and(
-        eq(scimManagedConnection.provisioningDomainId, organizationId),
-        eq(scimManagedConnection.status, "active"),
-      ),
-    );
-  return {
-    owner,
-    organizationId,
-    domain,
-    token,
-    connectionId:
-      connection?.connectionId ?? panic("The SCIM token has no connection"),
-  };
-};
-
-type ScimMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
-
-/** A SCIM client that hands its requests to `send`. */
-const scimClient =
-  (send: (request: Request) => Promise<Response>) =>
-  async (token: string, method: ScimMethod, path: string, body?: unknown) =>
-    await send(
-      new Request(getAuthEndpointUrl(`scim/v2/${path}`), {
-        method,
-        headers: {
-          authorization: `Bearer ${token}`,
-          "content-type": "application/scim+json",
-        },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      }),
-    );
-
-/** Straight to the Better Auth handler. */
-const scimRequest = scimClient(
-  async (request) => await sendAuthRequest(getAuth(), request),
-);
-
-const userResource = (
-  email: string,
-  options: { active?: boolean; externalId?: string } = {},
-) => ({
-  schemas: [SCIM_USER_SCHEMA],
-  userName: email,
-  emails: [{ value: email, primary: true, type: "work" }],
-  name: { givenName: "Fixture", familyName: "Person" },
-  active: options.active ?? true,
-  ...(options.externalId === undefined
-    ? {}
-    : { externalId: options.externalId }),
-});
 
 const createScimUser = async (
   directory: Directory,

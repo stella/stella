@@ -19,6 +19,13 @@ describe("Spot targets", () => {
       {
         type: "pdf-page",
         pageNumber: 2,
+        start: 0,
+        end: 1,
+        pdfOffsetVersion: "libpdf-reading-utf16-v1",
+      },
+      {
+        type: "pdf-page",
+        pageNumber: 2,
         start: 5,
         end: 12,
         pageTextSha256: digest,
@@ -37,6 +44,13 @@ describe("Spot targets", () => {
     { type: "docx-block", blockId: "p1", start: -1, end: 2 },
     { type: "docx-block", blockId: "p1", start: 0.5, end: 2 },
     { type: "docx-block", blockId: " " },
+    {
+      type: "pdf-page",
+      pageNumber: 1,
+      start: 0,
+      end: 1,
+      pdfOffsetVersion: "unknown",
+    },
     { type: "pdf-page", pageNumber: 0 },
     { type: "pdf-page", pageNumber: 1.5 },
     { type: "pdf-page", pageNumber: 1, startOffset: 0 },

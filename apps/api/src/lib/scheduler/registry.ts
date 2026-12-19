@@ -244,6 +244,10 @@ import {
   reconcileListVerificationRuns,
 } from "@/api/lib/scheduler/tasks/list-verification-run-reconcile";
 import {
+  FINISH_MATTER_DELETIONS_TASK,
+  finishMatterDeletions,
+} from "@/api/lib/scheduler/tasks/matter-deletion-finish";
+import {
   curateAiMemories,
   MEMORY_CURATOR_TASK,
 } from "@/api/lib/scheduler/tasks/memory-curator";
@@ -360,6 +364,7 @@ const SCHEDULER_TASKS = {
   [RECONCILE_USAGE_POLICY_SEEDS_TASK]: reconcileUsagePolicySeedsTask,
   [DELETE_KEPT_TRANSCRIPTS_TASK]: deleteKeptTranscripts,
   [RECOUNT_LIBRARY_USAGE_TASK]: recountLibraryUsage,
+  [FINISH_MATTER_DELETIONS_TASK]: finishMatterDeletions,
   [RECONCILE_CLAIMED_ERASURES_TASK]: reconcileClaimedErasuresTask,
   [RECONCILE_ABSORPTION_HOLDS_TASK]: reconcileAbsorptionHoldsTask,
   [RECONCILE_PUBLISHER_REMOVALS_TASK]: reconcilePublisherRemovalsTask,

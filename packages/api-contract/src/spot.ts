@@ -1,6 +1,7 @@
 import * as v from "valibot";
 
 import { READER_ANNOTATION_QUOTE_MAX_LENGTH } from "./legal-reader-annotations";
+import { PDF_OFFSET_VERSION } from "./pdf-page-lines";
 
 const coordinateSchema = v.pipe(v.number(), v.finite());
 const offsetSchema = v.pipe(v.number(), v.integer(), v.minValue(0));
@@ -56,7 +57,11 @@ const pdfPageIdentityEntries = {
 export const pdfPageSpotTargetSchema = v.union([
   v.strictObject(pdfPageIdentityEntries),
   v.pipe(
-    v.strictObject({ ...pdfPageIdentityEntries, ...offsetRangeEntries }),
+    v.strictObject({
+      ...pdfPageIdentityEntries,
+      ...offsetRangeEntries,
+      pdfOffsetVersion: v.optional(v.literal(PDF_OFFSET_VERSION)),
+    }),
     v.check(
       ({ start, end }) => start < end,
       "The start offset must be before the end offset",

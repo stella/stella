@@ -25,8 +25,11 @@ import {
 import type { TRANSCRIPTION_AUDIO_MEDIA_TYPES } from "@stll/api-contract/transcription";
 import { writeDictationCitations } from "@stll/transcript/citations";
 import type { DictationCitationForm } from "@stll/transcript/citations";
+import { applyLearnedFixes } from "@stll/transcript/corrections";
+import type { LearnedFix } from "@stll/transcript/corrections";
 import { joinDictation } from "@stll/transcript/join";
 import { stripTrailingSubtitleCredits } from "@stll/transcript/post-process";
+import { respell } from "@stll/transcript/spelling";
 
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
@@ -34,6 +37,7 @@ import { requestApi } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
 import { sameClassFallback } from "@/state/dictation-fallback";
 import type { ModelClass } from "@/state/dictation-fallback";
+import type { DictationPreferences } from "@/state/dictation-preferences";
 import { partOfType } from "@/state/form-part";
 import type { FormPart } from "@/state/form-part";
 
@@ -372,9 +376,57 @@ export type TextSelection = { readonly start: number; readonly end: number };
 
 /** A dictation's text and the names it was transcribed with. */
 export type Dictated = {
+  /** Available during transcription. Saved offers retain only the finished text. */
+  readonly raw?: string;
   readonly text: string;
   /** The matter's names: a first word that is one of them keeps its capital. */
   readonly names: readonly string[];
+};
+
+type FinishDictationOptions = {
+  fetch: Fetch;
+  source: AccessTokenSource;
+  preferences: DictationPreferences;
+  locale: string;
+  joined: string;
+  learned: readonly LearnedFix[];
+  names?: readonly string[];
+  spoken?: readonly string[];
+  appKind?: DesktopDictationAppKind;
+};
+
+/** Keep the joined words available for review without storing a second transcript. */
+export const finishDictation = async ({
+  fetch,
+  source,
+  preferences,
+  locale,
+  joined,
+  learned,
+  names = [],
+  spoken = [locale],
+  appKind = "chat",
+}: FinishDictationOptions) => {
+  const text = await finalText({
+    fetch,
+    source,
+    cleanup: preferences.cleanup,
+    style: preferences.style,
+    translateTo: preferences.translateTo,
+    citations: preferences.citations,
+    customInstructions: preferences.cleanupInstructions,
+    cleanupModel: preferences.cleanupModel,
+    spoken,
+    joined,
+    locale,
+    appKind,
+  });
+  const corrected = applyLearnedFixes(text, learned);
+  return {
+    raw: joined,
+    text: names.length === 0 ? corrected : respell(corrected, names),
+    names,
+  };
 };
 
 type InsertDictationOptions = {

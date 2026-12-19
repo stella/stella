@@ -81,6 +81,279 @@ test("each workflow needs its own ordered evidence, even when the browser passes
   }
 });
 
+test.each([
+  {
+    tag: CORE_WORKFLOW.chat,
+    method: "PATCH",
+    write: "/chat/threads/one/title",
+    read: "/chat/threads/one/title",
+    unrelated: ["/chat/threads/two/title"],
+    body: {},
+  },
+  {
+    tag: CORE_WORKFLOW.template,
+    method: "POST",
+    write: "/templates/one/document",
+    read: "/templates/one",
+    unrelated: ["/templates/two"],
+    body: {},
+  },
+  {
+    tag: CORE_WORKFLOW.rename,
+    method: "PATCH",
+    write: "/entities/m/rename",
+    read: "/entities/m/entity/one",
+    unrelated: ["/entities/other/entity/one", "/entities/m/entity/two"],
+    body: { entityId: "one" },
+  },
+  {
+    tag: CORE_WORKFLOW.taskName,
+    method: "PATCH",
+    write: "/tasks/m",
+    read: "/tasks/m/one",
+    unrelated: ["/tasks/other/one", "/tasks/m/two"],
+    body: { taskId: "one" },
+  },
+])(
+  "a different target cannot satisfy the readback for %o",
+  async ({ tag, method, write, read, unrelated, body }) => {
+    const annotations: TestInfo["annotations"] = [];
+    const workflow =
+      startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
+    const ok = () => true;
+    const navigate = () =>
+      workflow.navigation({ ok, url: () => "http://localhost/app" });
+    const check = () =>
+      workflowFailures(
+        passing.map((run) =>
+          run.tags.includes(tag)
+            ? { ...run, results: [{ status: "passed", annotations }] }
+            : run,
+        ),
+      );
+    const verify = async (path: string) => {
+      await observeRead("GET", async () => ({
+        response: { ok, url: () => `http://localhost/v1${path}/?cache=off` },
+        value: undefined,
+      }));
+      if (tag === CORE_WORKFLOW.template || tag === CORE_WORKFLOW.taskName) {
+        navigate();
+      }
+    };
+    try {
+      // A setup read cannot select which resource subsequent writes belong to.
+      await verify(unrelated.at(0) ?? panic("Missing unrelated path"));
+      workflow.response({
+        ok,
+        request: () => ({
+          method: () => method,
+          url: () => `http://localhost/v1${write}`,
+          postDataJSON: () => body,
+        }),
+        serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+      });
+      if (tag === CORE_WORKFLOW.rename) {
+        navigate();
+      }
+      for (const path of unrelated) {
+        await verify(path);
+        expect(check()).toHaveLength(1);
+      }
+      await verify(read);
+    } finally {
+      await workflow.stop();
+    }
+    expect(check()).toEqual([]);
+  },
+);
+
+test("a second matter's write cannot finish the first matter's visibility round trip", async () => {
+  const annotations: TestInfo["annotations"] = [];
+  const tag = CORE_WORKFLOW.visibility;
+  const workflow =
+    startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
+  const ok = () => true;
+  const change = async (id: string) => {
+    const url = () => `http://localhost/v1/workspaces/${id}`;
+    workflow.response({
+      ok,
+      request: () => ({ method: () => "POST", url }),
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+    await observeRead("GET", async () => ({
+      response: { ok, url },
+      value: undefined,
+    }));
+  };
+  try {
+    await change("one");
+    await change("two");
+    expect(annotations.map(({ description }) => description)).toEqual([
+      "update-matter",
+      "matter",
+    ]);
+    await change("one");
+    workflow.navigation({ ok, url: () => "http://localhost/app" });
+  } finally {
+    await workflow.stop();
+  }
+  expect(annotations.map(({ description }) => description)).toEqual([
+    ...REQUIRED_EVIDENCE[tag],
+  ]);
+});
+
+const observeConversation = (
+  tag: typeof CORE_WORKFLOW.newThread | typeof CORE_WORKFLOW.sendAfterStop,
+) => {
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
+  onTestFinished(async () => await workflow.stop());
+  const ok = () => true;
+  return {
+    send: ({ threadId, id }: { threadId: string; id: string }) =>
+      workflow.response({
+        ok,
+        request: () => ({
+          method: () => "POST",
+          url: () => "http://localhost/v1/chat",
+          postDataJSON: () => ({
+            forwardedProps: { threadId, message: { id, role: "user" } },
+          }),
+        }),
+        serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+      }),
+    read: async (id: string) =>
+      await observeRead("GET", async () => ({
+        response: {
+          ok,
+          url: () => `http://localhost/v1/chat/threads/${id}/messages`,
+        },
+        value: undefined,
+      })),
+    reload: () =>
+      workflow.navigation({ ok, url: () => "http://localhost/chat" }),
+    failures: () =>
+      workflowFailures(
+        passing.map((run) =>
+          run.tags.includes(tag)
+            ? { ...run, results: [{ status: "passed", annotations }] }
+            : run,
+        ),
+      ),
+  };
+};
+
+test("/new needs independent reads for both submitted threads, even when history polling repeats", async () => {
+  const { send, read, reload, failures } = observeConversation(
+    CORE_WORKFLOW.newThread,
+  );
+  send({ threadId: "first", id: "opening" });
+  send({ threadId: "second", id: "question" });
+  await read("second");
+  await read("second");
+  await read("unrelated");
+  reload();
+  expect(failures()).toHaveLength(1);
+  await read("first");
+  reload();
+  expect(failures()).toEqual([]);
+});
+
+test("a replayed send or another thread cannot complete a stopped conversation", async () => {
+  const { send, read, reload, failures } = observeConversation(
+    CORE_WORKFLOW.sendAfterStop,
+  );
+  send({ threadId: "first", id: "opening" });
+  send({ threadId: "first", id: "stopped" });
+  send({ threadId: "first", id: "stopped" });
+  send({ threadId: "other", id: "unrelated" });
+  await read("first");
+  reload();
+  await read("first");
+  expect(failures()).toHaveLength(1);
+
+  send({ threadId: "first", id: "followup" });
+  await read("first");
+  reload();
+  await read("other");
+  expect(failures()).toHaveLength(1);
+  await read("first");
+  expect(failures()).toEqual([]);
+});
+
+type Observer = NonNullable<ReturnType<typeof startWorkflow>>;
+
+const openDocument = (
+  workflow: Observer,
+  sessionId: string | Promise<string>,
+  entityId: string,
+) =>
+  workflow.response({
+    ok: () => true,
+    request: () => ({
+      method: () => "POST",
+      url: () => "http://localhost/v1/entities/m/desktop-edit-sessions/open",
+      postDataJSON: () => ({ entityId }),
+    }),
+    json: async () => ({ sessionId: await sessionId }),
+    serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+  });
+
+test("checkpoint and finish evidence must belong to one editing session", async () => {
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [CORE_WORKFLOW.checkpoints], annotations }) ??
+    panic("Missing observer");
+  const post = (path: string) =>
+    workflow.response({
+      ok: () => true,
+      request: () => ({
+        method: () => "POST",
+        url: () => `http://localhost/v1/desktop-edit-sessions/${path}`,
+      }),
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+  try {
+    post("unopened/checkpoint");
+    const original = Promise.withResolvers<string>();
+    openDocument(workflow, original.promise, "a");
+    openDocument(workflow, "other", "b");
+    post("original/checkpoint");
+    post("other/checkpoint");
+    post("other/finalize");
+    original.resolve("original");
+    const versions = async (target: string) =>
+      await observeRead("GET", async () => ({
+        response: {
+          ok: () => true,
+          url: () => `http://localhost/v1/entities/${target}/versions`,
+        },
+        value: undefined,
+      }));
+    await versions("m/entity/b");
+    await versions("other/entity/a");
+    expect(annotations.map(({ description }) => description)).toEqual([
+      "checkpoint",
+    ]);
+    post("original/checkpoint");
+    post("original/finalize");
+    await versions("m/entity/b");
+    workflow.navigation({ ok: () => true, url: () => "http://localhost/app" });
+    openDocument(workflow, "original", "a");
+    await versions("m/entity/a");
+  } finally {
+    await workflow.stop();
+  }
+  expect(annotations.map(({ description }) => description)).toEqual([
+    "checkpoint",
+    "checkpoint",
+    "finalize",
+    "navigation",
+    "versions",
+  ]);
+});
+
 test("only real post-write reads and completed downloads count", async () => {
   const annotations: TestInfo["annotations"] = [];
   const workflow =
@@ -123,6 +396,7 @@ test("only real post-write reads and completed downloads count", async () => {
     });
     expect(annotations).toEqual([]);
 
+    openDocument(workflow, "s", "e");
     workflow.response({ request, serverAddr, ok });
     await read("GET", { url, ok });
     await readDownload(async () => ({
@@ -176,6 +450,115 @@ test("only real post-write reads and completed downloads count", async () => {
   expect(annotations).toHaveLength(count);
 });
 
+test.each([
+  CORE_WORKFLOW.overviewTask,
+  CORE_WORKFLOW.searchTask,
+  CORE_WORKFLOW.listItem,
+])(
+  "task collection evidence must cover the submitted target for %s",
+  async (tag) => {
+    const annotations: TestInfo["annotations"] = [];
+    const workflow =
+      startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
+    const ok = () => true;
+    const write = (method: string, path: string, body: unknown) =>
+      workflow.response({
+        ok,
+        json: async () =>
+          path === "/lists/m" ? { id: "a" } : { entityId: "one" },
+        request: () => ({
+          method: () => method,
+          url: () => `http://localhost/v1${path}`,
+          postDataJSON: () => body,
+        }),
+        serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+      });
+    const read = async (path: string, id = "one") =>
+      await observeRead("GET", async () => ({
+        response: { ok, url: () => `http://localhost/v1${path}` },
+        value: { items: [{ id }], nextCursor: null },
+      }));
+    const failures = () =>
+      workflowFailures(
+        passing.map((run) =>
+          run.tags.includes(tag)
+            ? { ...run, results: [{ status: "passed", annotations }] }
+            : run,
+        ),
+      );
+    try {
+      const list = tag === CORE_WORKFLOW.listItem;
+      if (list) {
+        write("PUT", "/lists/m", { name: "Checklist" });
+        write("PUT", "/tasks/m", { listId: "b" });
+        workflow.navigation({ ok, url: () => "http://localhost/workspaces/m" });
+        await read("/lists/m");
+        await read("/lists/m/b/items");
+        expect(failures()).toHaveLength(1);
+      }
+      write("PUT", "/tasks/m", list ? { listId: "a" } : { name: "" });
+      if (tag === CORE_WORKFLOW.searchTask) {
+        write("PATCH", "/tasks/m", { taskId: "two" });
+        await read("/tasks/m/two");
+        workflow.navigation({ ok, url: () => "http://localhost/workspaces/m" });
+        await read("/tasks?assignee=any&openOnly=false&matterId=m", "two");
+        expect(failures()).toHaveLength(1);
+        write("PATCH", "/tasks/m", { taskId: "one" });
+        await read("/tasks/m/one");
+      }
+      workflow.navigation({ ok, url: () => "http://localhost/workspaces/m" });
+      if (list) {
+        await read("/lists/m");
+        await read("/lists/m/b/items");
+        expect(failures()).toHaveLength(1);
+        await read("/lists/m/a/items", "two");
+        expect(failures()).toHaveLength(1);
+        await read("/lists/m/a/items");
+      } else {
+        for (const query of [
+          "matterId=other&assignee=any&openOnly=false",
+          "matterId=m&matterId=other&assignee=any&openOnly=false",
+          "assignee=any&openOnly=false",
+          "matterId=m",
+          "matterId=m&assignee=any&openOnly=false&cursor=next",
+        ]) {
+          await read(`/tasks?${query}`);
+          expect(failures()).toHaveLength(1);
+        }
+        await read("/tasks?assignee=any&openOnly=false&matterId=m", "two");
+        expect(failures()).toHaveLength(1);
+        await read("/tasks?assignee=any&openOnly=false&matterId=m");
+      }
+    } finally {
+      await workflow.stop();
+    }
+    expect(failures()).toEqual([]);
+  },
+);
+
+test("a successful PATCH without its target ID cannot prove a task rename", async () => {
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [CORE_WORKFLOW.taskName], annotations }) ??
+    panic("Missing observer");
+  try {
+    for (const body of [null, { taskId: "" }, { entityId: "other" }]) {
+      workflow.response({
+        ok: () => true,
+        request: () => ({
+          method: () => "PATCH",
+          url: () => "http://localhost/v1/tasks/m",
+          postDataJSON: () => body,
+        }),
+        serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+      });
+    }
+  } finally {
+    await workflow.stop();
+  }
+  expect(annotations).toEqual([]);
+});
+
 test("a synthetic browser write cannot count even when the helper is bypassed", async () => {
   const annotations: TestInfo["annotations"] = [];
   const workflow =
@@ -216,6 +599,13 @@ test("an upload reservation alone cannot prove that the file was saved", async (
     post("presign");
     expect(annotations).toEqual([]);
     post("file-id/finalize");
+    await observeRead("POST", async () => ({
+      response: {
+        ok: () => true,
+        url: () => "http://localhost/v1/entities/other/filesystem-tree",
+      },
+      value: undefined,
+    }));
   } finally {
     await workflow.stop();
   }
@@ -237,12 +627,12 @@ test("review evidence distinguishes pending from rejected records and requires s
       serverAddr: async () =>
         await Promise.resolve({ ipAddress: "127.0.0.1", port: 3001 }),
     });
-  const read = async (status: string) =>
+  const read = async (status: string, target = path) =>
     await observeRead("GET", async () => ({
       value: undefined,
       response: {
         ok: () => true,
-        url: () => `${path}?status=${status}`,
+        url: () => `${target}?status=${status}`,
       },
     }));
   try {
@@ -251,6 +641,13 @@ test("review evidence distinguishes pending from rejected records and requires s
     await read("accepted");
     expect(annotations).toEqual([]);
     send("PUT", path, true);
+    for (const other of [path.replace("/m/", "/other/"), `${path}-other`]) {
+      await read("pending", other);
+      send("PATCH", `${other}/suggestion/s/resolve`, true);
+    }
+    expect(annotations.map(({ description }) => description)).toEqual([
+      "propose",
+    ]);
     await read("pending");
     send("PATCH", `${path}/suggestion/s/resolve`, true);
     await read("rejected");

@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import fc from "fast-check";
 import * as v from "valibot";
 
@@ -29,6 +29,7 @@ import {
 import { assertProperty } from "@stll/property-testing";
 
 import { toSafeId } from "@/api/lib/branded-types";
+import * as observation from "@/api/lib/observability/observe-failure";
 
 import {
   DECISION_READER_NON_DOCUMENT_MAX_BYTES,
@@ -605,4 +606,118 @@ test("metadata projection preserves publisherBlocked even when earlier keys exce
     blocked: true,
     dateBlocked: "2020-01-01",
   });
+});
+
+test("metadata projection counts skipped branches once and captures one cut per read", () => {
+  const observed = spyOn(observation, "observeFailure").mockImplementation(
+    () => undefined,
+  );
+  try {
+    const read = decisionWithText("text");
+    const values = Array.from({ length: 31 }, (_, index) => index);
+    const whole = projectDecisionReader({ ...read, metadata: { values } });
+    expect(whole.metadata).toEqual({ values });
+    expect(whole).not.toHaveProperty("metadataOmitted");
+    expect(observed).not.toHaveBeenCalled();
+    const cut = projectDecisionReader({
+      ...read,
+      metadata: { values: [...values, 31, 32], extra: { nested: true } },
+    });
+    expect(cut.metadata).toEqual({ values });
+    expect(cut).toHaveProperty("metadataOmitted", 3);
+    expect(observed).toHaveBeenCalledTimes(1);
+    expect(observed.mock.calls.at(0)?.[1].sink.event).toBe(
+      "case_law.decision_metadata_omitted",
+    );
+  } finally {
+    observed.mockRestore();
+  }
+});
+
+test("exact metadata keys win in either order and each clipped or skipped branch counts once", () => {
+  const read = decisionWithText("text");
+  const key = "k".repeat(512);
+  const clipped = `${key}x`;
+  const text = "a".repeat(65_536);
+  for (const metadata of [
+    { [clipped]: "A", [key]: "B" },
+    { [key]: "B", [clipped]: "A" },
+  ]) {
+    const response = projectDecisionReader({ ...read, metadata });
+    expect(response.metadata).toEqual({ [key]: "B" });
+    expect(response.metadataOmitted).toBe(1);
+  }
+  const response = projectDecisionReader({
+    ...read,
+    metadata: {
+      [clipped]: `${text}x`,
+      a: { b: { c: { d: { e: { f: 1, g: 2 } } } } },
+      metadataOmitted: 99,
+    },
+  });
+  expect(response.metadata).toEqual({
+    [key]: text,
+    a: { b: { c: { d: { e: null } } } },
+    metadataOmitted: 99,
+  });
+  expect(response.metadataOmitted).toBe(3);
+});
+
+test("decision metadata survives the wire whole or reports a positive omission count", () => {
+  const observed = spyOn(observation, "observeFailure").mockImplementation(
+    () => undefined,
+  );
+  try {
+    const read = decisionWithText("text");
+    const key = fc.oneof(
+      fc.string(),
+      fc.constantFrom(
+        "publisherBlocked",
+        "constructor",
+        "__proto__",
+        "prototype",
+        "Ω".repeat(257),
+      ),
+    );
+    const value = fc.oneof(
+      fc.jsonValue(),
+      fc.constant("🌍".repeat(16_385)),
+      fc.array(fc.integer(), { maxLength: 45 }),
+      fc.constant({ a: { b: { c: { d: { e: 1 } } } } }),
+    );
+    assertProperty(
+      "decision metadata survives the wire whole or reports a positive omission count",
+      fc.property(
+        fc.oneof(
+          fc.dictionary(key, value),
+          fc
+            .array(fc.integer(), { minLength: 30, maxLength: 48 })
+            .map((items) =>
+              Object.fromEntries(
+                items.map((item, index) => [String(index), item]),
+              ),
+            ),
+        ),
+        (metadata) => {
+          observed.mockClear();
+          const response = v.parse(
+            readDecisionSuccessResponseSchema,
+            projectDecisionReader({ ...read, metadata }),
+          );
+          expect(response.metadataOmitted === undefined).toBe(
+            Bun.deepEquals(response.metadata, metadata),
+          );
+          if (response.metadataOmitted === undefined) {
+            expect(response.metadata).toEqual(metadata);
+            expect(observed).not.toHaveBeenCalled();
+          } else {
+            expect(response.metadataOmitted).toBeGreaterThan(0);
+            expect(observed).toHaveBeenCalledTimes(1);
+          }
+        },
+      ),
+    );
+  } finally {
+    observed.mockRestore();
+  }
 });

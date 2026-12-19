@@ -17,6 +17,10 @@
  * the same at any scale.
  */
 
+/** Persist this with UTF-16 ranges. Unversioned rows can also name the
+ * historical baseline order. Search text is never an anchor coordinate. */
+export const PDF_OFFSET_VERSION = "libpdf-reading-utf16-v1";
+
 /** A glyph's box in PDF user space: origin bottom left, in points. */
 export type PdfTextBox = {
   x: number;

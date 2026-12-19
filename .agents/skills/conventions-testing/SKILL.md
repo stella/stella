@@ -60,6 +60,39 @@ containing the change.
   for each registered workflow. Each journey supplies its own assertions
   about the business outcome. [test: apps/web/e2e/unit/core-workflows.test.ts]
 
+### Workflow evidence
+
+Use `bun scripts/workflow-inventory.ts --report --details` to locate owners
+and gaps across clients. A registration, file count or smoke visit alone
+does not establish that the operation works. For every new workflow, record
+the surface, owning operation, independent outcome, refusal and recovery,
+and the exact negative control and runner result in the change description.
+Report unrun checks and simulated boundaries explicitly. [review]
+
+For every new write in the generated capability catalog, a promotion to
+destructive access, or a change to an existing destructive handler, add or keep
+`apps/api/src/tests/workflows/<public-id>.test.ts` or the gated
+`<public-id>.postgres.test.ts`. Import the handler directly as the default
+from `@/api/handlers/…`. Keep Postgres coverage once enrolled. For destructive
+writes verify that an adjacent record survives and check the audit effect
+where applicable. Register one unconditional top-level
+`testWriteWorkflow(handler, title, async verify => { … })` from
+`@/api/tests/helpers/write-workflow`. For Postgres use
+`testPostgresWriteWorkflow(handler, title, async (verify, databaseUrl) => { … },
+"STELLA_RUN_POSTGRES_TESTS")`. See
+`apps/api/src/tests/workflows/contacts.update.postgres.test.ts`.
+[check: bun scripts/workflow-evidence.ts]
+
+Seed an identified target. Await `verify({ read, refused, refusal, retry,
+success, after })` once inside fixture cleanup. Supply real handler contexts
+and explicit expected responses and state. Read the stored projection afresh
+by identity, including effect counts where relevant. For external effects,
+inspect the independent receiver or durable handoff. Never return the expected
+fixture from the reader or stub the subject. Exercise partial writes and lost
+acknowledgements separately where applicable. Keep client entry-point tests
+for the user-visible journey. A handler test cannot prove a client sends
+the right input. [review]
+
 ## Prefer invariants over examples
 
 When the input space is large (parsers, document transforms,
@@ -73,6 +106,12 @@ communicate a business rule more clearly than a property.
 template/block-directive parsing, filename and header sanitization,
 search/filter/sort helpers, tenant-scope enforcement, and error
 normalization.
+
+When correctness depends on event order, consider [TLA-ts](https://tla-ts.com/llms.txt)
+to explore a bounded model. For example, check that an older save cannot
+clear a newer edit, even when a retry races with a late reply. Replay each
+counterexample against the implementation and turn confirmed failures into
+regression tests. Report the bounds and assumptions of a passing model. [review]
 
 ## Structure
 

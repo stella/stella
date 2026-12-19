@@ -178,6 +178,8 @@ export const legalReaderAnnotations = p.pgTable(
     verificationClaimId: safeUuid<"legalListClaim">("verification_claim_id"),
     /** The matter document a mark sits on; null on every other target. */
     entityId: safeUuid<"entity">("entity_id"),
+    /** Null for historical marks and non-PDF targets. */
+    pdfOffsetVersion: p.text("pdf_offset_version"),
     /**
      * SHA-256 (hex) of the marked page's extracted text when the mark was
      * made; another digest on the page read now means the offsets no longer

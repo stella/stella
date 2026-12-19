@@ -47,6 +47,7 @@ const DecisionText = ({
   onLink,
 }: DecisionTextProps) => {
   useDomAppearance(appearance);
+  const [heading, ...details] = page.details;
 
   useExternalSyncEffect(() => {
     document.documentElement.style.fontSize = `${String(16 * textScale)}px`;
@@ -81,9 +82,22 @@ const DecisionText = ({
       <article className="reader">
         <header className="decision">
           <div className="identity">
-            <h1>{page.caseNumber}</h1>
-            <p className="caption">{page.details.join(" · ")}</p>
-            {page.ecli === null ? null : <p className="caption">{page.ecli}</p>}
+            {heading === undefined ? null : <h1 dir="auto">{heading}</h1>}
+            {details.length === 0 ? null : (
+              <p className="caption">
+                {details.map((detail, index) => (
+                  <Fragment key={detail}>
+                    {index === 0 ? null : " · "}
+                    <bdi>{detail}</bdi>
+                  </Fragment>
+                ))}
+              </p>
+            )}
+            {page.ecli === null ? null : (
+              <p className="caption ecli" dir="ltr">
+                {page.ecli}
+              </p>
+            )}
           </div>
           {page.headnote === null ? null : (
             <section className="headnote">
@@ -119,9 +133,7 @@ const Block = ({ block }: { block: ReaderBlock }) => {
     case "heading": {
       const Heading = block.level <= 2 ? "h2" : "h3";
       return (
-        <Heading
-          className={`text-heading ${block.level <= 2 ? "major" : "minor"}`}
-        >
+        <Heading className="text-heading">
           <Runs runs={block.runs} />
         </Heading>
       );
@@ -197,29 +209,25 @@ const fontFace = (source: unknown, weight: number): string => {
     : `@font-face{font-family:"DM Sans";font-weight:${String(weight)};font-display:swap;src:url(${JSON.stringify(url)}) format("truetype");}`;
 };
 
-/**
- * The reader's sizes, leading and spacing as the native text and the list
- * it replaces set them (packages/ui text.shared.ts), in `rem` so they follow
- * `textScale`, and every colour a stella token.
- */
+/** Type and paragraph spacing scale with the native text size. */
 const STYLES = `${fontFace(dmSansRegular, 400)}${fontFace(dmSansMedium, 500)}${fontFace(dmSansSemiBold, 600)}
 html{-webkit-text-size-adjust:100%;background:var(--background);}
 body{margin:0;background:var(--background);color:var(--foreground);-webkit-tap-highlight-color:transparent;}
-.reader{box-sizing:border-box;display:flex;flex:1;flex-direction:column;gap:20px;width:100%;min-width:0;max-width:960px;margin:0 auto;padding:24px 16px 16px;font-family:"DM Sans",system-ui,sans-serif;font-size:1rem;line-height:1.5rem;overflow-wrap:break-word;-webkit-user-select:text;user-select:text;}
+.reader{box-sizing:border-box;display:flex;flex:1;flex-direction:column;gap:1rem;width:100%;min-width:0;max-width:42rem;margin:0 auto;padding:20px clamp(16px,5vw,36px) 32px;font-family:"DM Sans",system-ui,sans-serif;font-size:1rem;line-height:1.5rem;overflow-wrap:break-word;-webkit-user-select:text;user-select:text;}
 .reader h1,.reader h2,.reader h3,.reader p{margin:0;}
 .reader a{color:inherit;text-decoration:underline;text-decoration-color:var(--muted-foreground);text-underline-offset:0.15em;-webkit-touch-callout:none;}
-.decision{display:flex;flex-direction:column;gap:16px;padding-bottom:20px;}
+.decision{display:flex;flex-direction:column;gap:16px;padding-bottom:16px;border-bottom:1px solid var(--border);}
 .identity{display:flex;flex-direction:column;gap:4px;}
-.identity h1{font-size:1.5rem;line-height:2rem;font-weight:600;}
+.identity h1{font-size:1.25rem;line-height:1.625rem;font-weight:600;text-wrap:balance;}
 .caption{font-size:0.875rem;line-height:1.25rem;color:var(--muted-foreground);}
+.ecli{font-size:0.8125rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;}
 .headnote{display:flex;flex-direction:column;gap:8px;padding:16px;border:1px solid var(--border);border-radius:12px;background:var(--card);}
 .headnote h2{font-size:0.75rem;line-height:1rem;font-weight:500;text-transform:uppercase;color:var(--muted-foreground);}
-.reading{font-family:Georgia,serif;font-size:1rem;line-height:1.625rem;white-space:pre-line;}
-.reader .text-heading{font-size:1.125rem;line-height:1.75rem;font-weight:600;}
-.text-heading.major{padding:24px 0 8px;}
-.text-heading.minor{padding:16px 0 4px;}
-.reader>p.reading{padding-bottom:16px;}
-.table{width:100%;margin-bottom:16px;border:1px solid var(--border);border-radius:8px;border-collapse:separate;border-spacing:0;table-layout:fixed;}
+.reading{font-family:Georgia,"Times New Roman",serif;font-size:1.0625rem;line-height:1.6;white-space:pre-line;text-wrap:pretty;}
+.reader .text-heading{font-size:1.125rem;line-height:1.4;font-weight:600;text-wrap:balance;}
+.reader h3.text-heading{font-size:1rem;}
+.reader :is(p,.table)+.text-heading{margin-top:0.625rem;}
+.table{width:100%;border:1px solid var(--border);border-radius:8px;border-collapse:separate;border-spacing:0;table-layout:fixed;}
 .table td{padding:8px 6px;vertical-align:top;}
 .table td:first-child{padding-inline-start:12px;}
 .table td:last-child{padding-inline-end:12px;}

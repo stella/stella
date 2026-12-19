@@ -95,3 +95,34 @@ test("requests under different scopes, or after the batch closed, read apart", a
   expect(await Promise.all([first, later])).toEqual([3, 4]);
   expect(scopes).toEqual(["court", "courts", "court again", "court later"]);
 });
+
+test("separate retries include the first request even when all keys overlap", async () => {
+  const batched = createTurnBatchedRead<number, number>("retry-separately");
+  const reads: number[] = [];
+  const answers = await Promise.all(
+    Array.from(
+      { length: REQUESTS },
+      async (_unused, index) =>
+        await batched({
+          scope: "filters",
+          items: keysOf(0),
+          read: async () => {
+            reads.push(index);
+            if (reads.length === 1) {
+              throw new BatchReadFailedError({
+                message: "combined read failed",
+              });
+            }
+            return await Promise.resolve(index);
+          },
+        }),
+    ),
+  );
+  expect(reads).toHaveLength(REQUESTS + 1);
+  expect(reads.slice(1).toSorted((left, right) => left - right)).toEqual(
+    answers,
+  );
+  expect(answers).toEqual(
+    Array.from({ length: REQUESTS }, (_unused, index) => index),
+  );
+});

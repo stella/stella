@@ -31,6 +31,7 @@ export const CLASSIFICATION_INPUT_PATHS = [
   "scripts/check-ci-job-classification.ts",
   "scripts/ci-job-classification",
   "packages/collation/src/collation.ts",
+  "packages/scripts/src/git-objects.ts",
   "packages/sha256/src/node.ts",
 ] as const;
 

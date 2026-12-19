@@ -408,6 +408,7 @@
       "judges": "Jueces",
       "legalArea": "Área jurídica",
       "legalSentence": "Fundamento jurídico",
+      "metadataOmitted": "Elementos omitidos o abreviados: {count, number}",
       "paragraphReference": "Párrafo {number}",
       "popularName": "Nombre popular",
       "portraitCredit": "Fuente de los retratos: {source}",

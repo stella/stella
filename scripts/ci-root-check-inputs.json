@@ -906,6 +906,7 @@
     "Web raw JSON API census self-test": ["@stll/web", "scripts/**"],
     "Web raw JSON API census": ["@stll/web", "scripts/**"],
     "Test subject reachability census": ["**"],
+    "Workflow evidence": ["**"],
     "Deployment feature guard": ["**"],
     "Processed-field backlog guard": ["@stll/api", "@stll/case-law-parsers"],
     "GitHub API command ownership": ["**"],

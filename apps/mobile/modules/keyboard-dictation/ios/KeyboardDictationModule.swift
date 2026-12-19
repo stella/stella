@@ -27,6 +27,10 @@ public class KeyboardDictationModule: Module {
       KeyboardDictationSession.shared.setKeepWarm(seconds: seconds)
     }
 
+    Function("setLanguage") { (language: String) -> Bool in
+      KeyboardDictationSession.shared.setLanguage(language)
+    }
+
     Function("setLayout") { (layout: String) -> Bool in
       guard let parsed = KeyboardLayoutChoice(rawValue: layout) else {
         return false
@@ -51,9 +55,9 @@ public class KeyboardDictationModule: Module {
       KeyboardDictationSession.shared.setMicrophone(microphone)
     }
 
-    Function("start") { (warmSeconds: Int, rules: ChunkRulesRecord) -> String in
+    Function("start") { (warmSeconds: Int, rules: ChunkRulesRecord, handoffJobId: String?) -> String in
       KeyboardDictationSession.shared.start(
-        warmSeconds: warmSeconds,
+        warmSeconds: warmSeconds, handoffJobId: handoffJobId,
         rules: KeyboardChunkRules(
           minimumMs: Int64(rules.minimumMs), maximumMs: Int64(rules.maximumMs),
           silenceDb: Float(rules.silenceDb), pauseMs: Int64(rules.pauseMs),

@@ -556,8 +556,9 @@
     },
     "details": "Détails",
     "edit": {
+      "closeUnconfirmed": "Aucune modification à enregistrer. La fin de la session de modification n’a pas pu être confirmée.",
       "done": "Terminé",
-      "finishFailed": "Vos modifications sont enregistrées, mais elles ne sont pas encore devenues une nouvelle version. Touchez à nouveau Terminé, ou quittez le document. La prochaine modification reprendra à partir de là.",
+      "finishFailed": "Vos modifications sont enregistrées. Impossible de confirmer si une nouvelle version a été créée. Touchez « Terminé » pour réessayer ou rouvrez le document pour vérifier.",
       "leave": "Quitter",
       "newerVersion": "Une version plus récente de ce document a été enregistrée entre-temps : la modification reprend à partir d’elle. Ce que vous venez de saisir n’a pas été conservé.",
       "notSaved": "Pas encore enregistré",
@@ -567,7 +568,7 @@
       "saved": "Enregistré",
       "saving": "Enregistrement…",
       "stay": "Rester",
-      "takenOver": "Quelqu’un d’autre modifie maintenant ce document. Vos modifications depuis le dernier enregistrement n’ont pas été conservées."
+      "takenOver": "Quelqu’un d’autre modifie maintenant ce document. Si vous quittez le document, vous perdrez vos modifications non enregistrées."
     },
     "failedTitle": "Ce document n’a pas pu être ouvert",
     "failure": {
@@ -958,13 +959,22 @@
     "activityReadyDetail": "Touchez pour relire le texte dans stella",
     "activityRecording": "Dictée en cours",
     "activityRecordingDetail": "Touchez Terminé pour relire le texte",
+    "cleanupFailed": "Impossible d’améliorer le texte. Votre brouillon reste inchangé.",
     "copied": "Copié",
     "copy": "Copier",
+    "copyFailed": "Impossible de copier le texte.",
     "documentName": "Dictée {when}",
+    "export": "Exporter",
+    "exportMarkdown": "Fichier Markdown (.md)",
+    "exportText": "Fichier texte (.txt)",
     "none": "Aucune dictée en attente. Lancez-en une avec le bouton Action, Siri ou le centre de contrôle.",
     "noneTitle": "Rien à relire",
+    "raw": "Brut",
+    "record": "Enregistrer une dictée",
+    "saveDocx": "Document Word (.docx)",
     "saveFailed": "Le texte n’a pas pu être préparé pour l’enregistrement. Réessayez.",
     "sendToChat": "Envoyer dans une conversation",
+    "shareFailed": "Impossible de partager le texte.",
     "text": "Texte dicté"
   },
   "role": {

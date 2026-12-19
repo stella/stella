@@ -556,8 +556,9 @@
     },
     "details": "Details",
     "edit": {
+      "closeUnconfirmed": "There were no changes to save. We couldn’t confirm that the editing session ended.",
       "done": "Done",
-      "finishFailed": "Your changes are saved, but they could not become a new version yet. Tap Done again, or leave: the next edit continues from them.",
+      "finishFailed": "Your changes are saved. We couldn’t confirm whether a new version was created. Tap Done to retry, or reopen the document to check.",
       "leave": "Leave",
       "newerVersion": "A newer version of this document was saved meanwhile, so the edit continues from it. What you typed just now was not kept.",
       "notSaved": "Not saved yet",
@@ -567,7 +568,7 @@
       "saved": "Saved",
       "saving": "Saving…",
       "stay": "Stay",
-      "takenOver": "Someone else is now editing this document. Your changes since the last save were not kept."
+      "takenOver": "Someone else is now editing this document. If you leave, you’ll lose your unsaved changes."
     },
     "failedTitle": "This document could not be opened",
     "failure": {
@@ -958,13 +959,22 @@
     "activityReadyDetail": "Tap to review the text in stella",
     "activityRecording": "Dictating",
     "activityRecordingDetail": "Tap Done to review the text",
+    "cleanupFailed": "Couldn’t clean up the text. Your draft is unchanged.",
     "copied": "Copied",
     "copy": "Copy",
+    "copyFailed": "Couldn’t copy the text.",
     "documentName": "Dictation {when}",
+    "export": "Export",
+    "exportMarkdown": "Markdown (.md)",
+    "exportText": "Text file (.txt)",
     "none": "No dictation is waiting. Start one with the Action Button, Siri or Control Center.",
     "noneTitle": "Nothing to review",
+    "raw": "Raw",
+    "record": "Record dictation",
+    "saveDocx": "Word document (.docx)",
     "saveFailed": "The text could not be prepared for saving. Try again.",
     "sendToChat": "Send to chat",
+    "shareFailed": "Couldn’t share the text.",
     "text": "Dictated text"
   },
   "role": {

@@ -1,5 +1,43 @@
 # @stll/cli
 
+## 9.11.0
+
+### Minor Changes
+
+- [#11537](https://github.com/stella/stella/pull/11537) [`e852d11`](https://github.com/stella/stella/commit/e852d113d7e048ce35bcd0f14c35a7b2bc45000b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `search` asks the organization's practice jurisdictions and the EU first and widens to the other corpus jurisdictions when those answer thin; `jurisdictionsNotSearched` lists any it left out, with the per-country search to use.
+
+## 9.10.0
+
+### Minor Changes
+
+- [#11540](https://github.com/stella/stella/pull/11540) [`c1bf21c`](https://github.com/stella/stella/commit/c1bf21c15f20479d63c33e086141f255a53261e8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella matter lookup-court-proceeding` with a `cz-isir` source also states the proceeding's trustees, its deadline for claims and the day it ended. Pass `document_url` in the source to read the text of one filed document, page by page; the answer names the pages it could not read in full.
+
+## 9.9.1
+
+### Patch Changes
+
+- [#11636](https://github.com/stella/stella/pull/11636) [`e7a1ab9`](https://github.com/stella/stella/commit/e7a1ab91cd5ae97b4b1bf6f655501fe697d19064) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The column flag tool now describes how bulk verification and locking apply to editable documents in the selection.
+
+- [#11522](https://github.com/stella/stella/pull/11522) [`f94e99b`](https://github.com/stella/stella/commit/f94e99ba91593b6b95cac466984f0427b3de58b1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Read an insolvency court by its code or its name, and name the refused input and the reason for every entity check input refusal. `EntityCheckInputError` now requires `input` and `reason` when constructed.
+
+## 9.9.0
+
+### Minor Changes
+
+- [#11431](https://github.com/stella/stella/pull/11431) [`bc47d3d`](https://github.com/stella/stella/commit/bc47d3d3bdb652a749ddfbecbafe9c28b310258f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `search_case_law`, `search_legislation` and `search` answer inside the call: a complete page, `action_concurrency_busy` with `retryAfterMs` while capacity is full, or `public_read_timeout` with a hint on how to narrow the search. `continuation_token` and the `status: "running"` answer are gone; a request that still sends `continuation_token` is refused with a hint to remove it.
+
+- [#11431](https://github.com/stella/stella/pull/11431) [`bc47d3d`](https://github.com/stella/stella/commit/bc47d3d3bdb652a749ddfbecbafe9c28b310258f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A counterparty check's sanctions list can answer `warming` while the list loads; ask again shortly.
+
+### Patch Changes
+
+- [#11431](https://github.com/stella/stella/pull/11431) [`bc47d3d`](https://github.com/stella/stella/commit/bc47d3d3bdb652a749ddfbecbafe9c28b310258f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A search page merged from several reads reports a stop that depends on the moment (`empty_page`, `exclusion_budget`, `partial_matches_budget`) over `scan_budget` when its parts stopped differently.
+
+- [#11431](https://github.com/stella/stella/pull/11431) [`bc47d3d`](https://github.com/stella/stella/commit/bc47d3d3bdb652a749ddfbecbafe9c28b310258f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A search page merged from several reads keeps `empty_page` when one of them read empty, even beside hits another read found.
+
+- [#11606](https://github.com/stella/stella/pull/11606) [`482eda4`](https://github.com/stella/stella/commit/482eda45a3c9588bdbd13f8fc4ca6905e1c75f9c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Mark `invoices.payments.create` as supporting keyed retries in the capability catalog.
+
+- [#11576](https://github.com/stella/stella/pull/11576) [`fd4e28d`](https://github.com/stella/stella/commit/fd4e28d07847591723a68ba60247fe2ad959f5b5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `batch` waits out a busy server like a rate limit, honouring its `retryAfterMs`, and reports `action_concurrency_busy` if it stays busy.
+
 ## 9.8.0
 
 ### Minor Changes

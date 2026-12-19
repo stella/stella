@@ -38,7 +38,14 @@ import { declareFingerprintFields } from "@stll/errors";
 import { Temporal } from "@stll/time";
 
 import { advisoryLineChannel } from "@/api/db/advisory-line-channel";
-import { member, organization } from "@/api/db/auth-schema";
+import {
+  member,
+  organization,
+  scimGroupMember,
+  scimProjectionGrant,
+  scimSubject,
+  scimUser,
+} from "@/api/db/auth-schema";
 import { CORPUS_SCHEMA_LANE } from "@/api/db/corpus-schema-lane";
 import type {
   OnlineMigrationConnection,
@@ -73,6 +80,7 @@ import {
   entities,
   entityVersions,
   fields,
+  fileChatThreads,
   folioCollabRooms,
   invoiceLines,
   invoices,
@@ -6767,6 +6775,151 @@ export const lockOrganizationRowWithLegalHoldFence = async ({
     noteLifecycleLock(tx, organizationId);
   }
   return rows.length > 0;
+};
+
+/**
+ * For a rewrite of a chat's history: share the organization's hold fence,
+ * then lock the thread as `lockChatThreadForTurnOnTx` does, in one statement.
+ * The row lock is the plan's last step, so the fence is always taken first.
+ * Returns whether the caller can see the thread.
+ */
+export const lockChatThreadWithLegalHoldFence = async ({
+  tx,
+  organizationId,
+  threadId,
+}: {
+  tx: Transaction;
+  organizationId: SafeId<"organization">;
+  threadId: SafeId<"chatThread">;
+}): Promise<boolean> =>
+  executedRows(
+    await tx.execute(
+      sql`WITH fence AS MATERIALIZED (SELECT pg_advisory_xact_lock_shared(${LEGAL_HOLD_ORGANIZATION_LOCK_NAMESPACE}, hashtext(${organizationId}))) SELECT ${chatThreads.id} FROM ${chatThreads} CROSS JOIN fence WHERE ${chatThreads.id} = ${threadId} FOR UPDATE OF ${chatThreads}`,
+    ),
+  ).length === 1;
+
+type FileChatThreadLinksLockOptions = {
+  chatThreadId: SafeId<"chatThread">;
+  entityId: SafeId<"entity">;
+  fieldId: SafeId<"field">;
+  organizationId: SafeId<"organization">;
+  tx: Transaction;
+  userId: SafeId<"user">;
+  workspaceId: SafeId<"workspace">;
+};
+
+type TimerOwner = {
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+};
+
+const timerOwnerLock = ({ organizationId, userId }: TimerOwner) =>
+  sql`pg_advisory_xact_lock(hashtext(${`timer:${organizationId}:${userId}`}))`;
+
+/** Serialize every change to a member's timers in one organization. */
+export const lockTimerOwner = async (tx: Transaction, owner: TimerOwner) => {
+  await tx.execute(sql`SELECT ${timerOwnerLock(owner)}`);
+};
+
+/** A departing member's timers, then the member: one statement, in that order. */
+export const lockDepartingTimerOwner = async (
+  tx: Transaction,
+  owner: TimerOwner,
+) => {
+  await tx.execute(
+    sql`SELECT ${timerOwnerLock(owner)}, pg_advisory_xact_lock(hashtext(${owner.userId}))`,
+  );
+};
+
+/**
+ * Lock the directory (SCIM) rows an account deletion removes, before its
+ * account row and its organizations' hold fences. A directory's write holds
+ * the user's subject when it updates the account and when it removes the
+ * member, which shares the fence, so a deletion that took either first would
+ * wait for that write while it waits for the deletion. A group's write takes
+ * memberships, then grants, then keys of the users it names: the same order.
+ */
+export const lockAccountDirectoryRows = async (
+  tx: Transaction,
+  userId: SafeId<"user">,
+): Promise<void> => {
+  await tx
+    .select({ id: scimSubject.id })
+    .from(scimSubject)
+    .where(eq(scimSubject.userId, userId))
+    .for("update");
+  await tx
+    .select({ id: scimGroupMember.id })
+    .from(scimGroupMember)
+    .where(
+      inArray(
+        scimGroupMember.scimUserId,
+        tx
+          .select({ id: scimUser.id })
+          .from(scimUser)
+          .where(eq(scimUser.userId, userId)),
+      ),
+    )
+    .for("update");
+  await tx
+    .select({ id: scimProjectionGrant.id })
+    .from(scimProjectionGrant)
+    .where(eq(scimProjectionGrant.userId, userId))
+    .for("update");
+  await tx
+    .select({ id: scimUser.id })
+    .from(scimUser)
+    .where(eq(scimUser.userId, userId))
+    .for("update");
+};
+
+/** A link's unique keys: its chat, and the file its member opens it with. */
+const FILE_CHAT_LINK_UNIQUE_KEYS = 2;
+
+/**
+ * Lock the links a new file chat link can conflict with: the chat's own, and
+ * the one the file opens with. Each key is unique, so there is one for each at
+ * most. A link detached from the file does not hold the file's key.
+ */
+export const lockFileChatThreadLinks = async ({
+  chatThreadId,
+  entityId,
+  fieldId,
+  organizationId,
+  tx,
+  userId,
+  workspaceId,
+}: FileChatThreadLinksLockOptions) => {
+  const links = await readBounded(
+    tx
+      .select({
+        chatThreadId: fileChatThreads.chatThreadId,
+        entityId: fileChatThreads.entityId,
+        fieldId: fileChatThreads.fieldId,
+        organizationId: fileChatThreads.organizationId,
+        userId: fileChatThreads.userId,
+        workspaceId: fileChatThreads.workspaceId,
+      })
+      .from(fileChatThreads)
+      .where(
+        or(
+          eq(fileChatThreads.chatThreadId, chatThreadId),
+          and(
+            eq(fileChatThreads.organizationId, organizationId),
+            eq(fileChatThreads.workspaceId, workspaceId),
+            eq(fileChatThreads.userId, userId),
+            eq(fileChatThreads.entityId, entityId),
+            eq(fileChatThreads.fieldId, fieldId),
+            isNull(fileChatThreads.detachedAt),
+          ),
+        ),
+      )
+      .for("update"),
+    FILE_CHAT_LINK_UNIQUE_KEYS,
+  );
+  return links.type === "complete"
+    ? links.rows
+    : panic("More file chat links than unique keys they could share");
 };
 
 /** In-flight upload cancellation keeps content belonging to held matters. */

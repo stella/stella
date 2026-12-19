@@ -15,6 +15,7 @@ import {
   caseLawReplayBatches,
   caseLawSitemapDrainProgress,
   chatSubagentRuns,
+  chatThreadCompactions,
   desktopEditSessions,
   desktopTimeEntryBatches,
   EU_COMPLETION_STATUSES,
@@ -386,6 +387,26 @@ const READER_ANSWER_MESSAGE_TRANSITIONS = defineScopedTransitions({
   initial: ["streaming", "complete"],
 });
 
+const CHAT_THREAD_COMPACTION_TRANSITIONS = defineScopedTransitions({
+  table: chatThreadCompactions,
+  key: "id",
+  scope: [],
+  stateColumn: "status",
+  edges: { active: ["stale"], stale: [] },
+  initial: ["active"],
+  options: {
+    stateIndependentColumns: [
+      "deltaCursor",
+      "modelProvider",
+      "modelId",
+      "memoryExtractedAt",
+      "memoryExtractionAttemptedAt",
+      "memoryExtractionOrganizationId",
+      "memoryExtractionConsentAt",
+    ],
+  },
+});
+
 const DESKTOP_EDIT_SESSION_TRANSITIONS = defineTransitions(
   desktopEditSessions,
   {
@@ -720,7 +741,7 @@ export const TRANSITIONS = {
   caseLawStatuteCitationCountState: { unmanaged: UNMANAGED_REASONS.projection },
   caseLawWithdrawalHolds: WITHDRAWAL_HOLD_TRANSITIONS,
   chatSubagentRuns: CHAT_SUBAGENT_RUN_TRANSITIONS,
-  chatThreadCompactions: { unmanaged: UNMANAGED_REASONS.workerRun },
+  chatThreadCompactions: CHAT_THREAD_COMPACTION_TRANSITIONS,
   chatTurns: { unmanaged: UNMANAGED_REASONS.workerRun },
   contactExtractionUploads: { unmanaged: UNMANAGED_REASONS.fileLifecycle },
   contacts: CONTACT_MONITORING_TRANSITIONS,

@@ -1,11 +1,5 @@
-// The one module that turns colour into PDF content: content-stream operators
-// (`r g b rg`, `r g b RG`) and @libpdf/core colour values. Colours come from
-// @stll/brand or the named neutrals below; `no-raw-pdf-color-operators`
-// rejects an operator or a library colour written with literal channels
-// anywhere else.
-
-import { rgb } from "@libpdf/core";
-import type { Color } from "@libpdf/core";
+// PDF content-stream colours come from @stll/brand or the named neutrals
+// below. The no-raw-pdf-color-operators rule keeps literal channels here.
 
 import { NEUTRAL_SRGB } from "@stll/brand";
 import type { SrgbColor } from "@stll/brand";
@@ -44,7 +38,3 @@ export const pdfFillColor = (color: SrgbColor): string =>
 /** The `RG` operator that sets the stroking colour. */
 export const pdfStrokeColor = (color: SrgbColor): string =>
   `${channels(color)} RG`;
-
-/** The colour as an @libpdf/core value, for its drawing calls. */
-export const libpdfColor = ([red, green, blue]: SrgbColor): Color =>
-  rgb(red, green, blue);

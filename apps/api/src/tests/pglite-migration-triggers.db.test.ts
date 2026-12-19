@@ -47,7 +47,6 @@ const TRIGGERS_NOT_INSTALLED_IN_TESTS = [
   "properties.properties_derive_kinds",
   "search_documents.search_documents_clear_preview_generation",
   "workspace_search_documents.workspace_search_documents_clear_preview_generation",
-  "workspaces.stella_delete_source_matter_memories",
 ] as const;
 
 const NAME = String.raw`"?(\w+)"?`;

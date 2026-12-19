@@ -549,6 +549,26 @@ describe("scrubDocumentProperties", () => {
     expect(malformed.status).toBe("unreadable");
   });
 
+  it("reads PDF Info, document language and displayed page count", async () => {
+    const doc = PDF.create();
+    doc.addPage();
+    doc.setTitle("Příloha");
+    doc.setKeywords(["alpha", "beta"]);
+    doc.setLanguage("cs-CZ");
+    doc.setCreationDate(new Date("2024-03-01T09:15:00Z"));
+    const properties = await availableProperties(
+      toArrayBuffer(await doc.save()),
+      PDF_MIME_TYPE,
+    );
+    expect(valueOf(properties, "title")?.value).toBe("Příloha");
+    expect(valueOf(properties, "keywords")?.value).toBe("alpha, beta");
+    expect(valueOf(properties, "language")?.value).toBe("cs-CZ");
+    expect(valueOf(properties, "createdAt")?.value).toBe(
+      "2024-03-01T09:15:00.000Z",
+    );
+    expect(valueOf(properties, "pages")?.value).toBe(1);
+  });
+
   it("removes PDF Info and the XMP packet that duplicates it", async () => {
     const doc = PDF.create();
     doc.addPage();

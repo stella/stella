@@ -10,8 +10,10 @@ import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { useDomAppearance } from "@/components/dom-theme";
 import type { DomAppearance } from "@/components/dom-theme";
 
-import { chunksOf, decodeChunkInto, encodeChunk } from "./chunks";
+import { chunksOf, decodeChunkInto } from "./chunks";
 import { DocxPages } from "./docx-pages";
+import { transferDocumentEdit } from "./edit-transfer";
+import type { EditReceipt, EditSource, WriteEdit } from "./edit-transfer";
 import { PdfPages } from "./pdf-pages";
 
 type DocumentViewProps = {
@@ -50,12 +52,8 @@ type DocumentViewProps = {
    * One slice of a save, base64, sent before `onEditSaved`. Across the
    * bridge the call answers asynchronously, so each slice is awaited.
    */
-  writeEdit: (offset: number, base64: string) => Promise<void> | void;
-  /**
-   * A save is complete: its size, or null when nothing changed. Whether the
-   * app stored it comes back; edits it did not store go with the next save.
-   */
-  onEditSaved: (size: number | null, final: boolean) => Promise<boolean>;
+  writeEdit: WriteEdit;
+  onEditSaved: (receipt: EditReceipt, final: boolean) => Promise<boolean>;
   /**
    * The first page is on screen. The app's handlers only set state, so the
    * DOM side does not wait on the bridge's reply.
@@ -207,20 +205,8 @@ const DocumentView = ({
     onFailed(message);
   };
   // A save goes back to the app as the file came: in slices, then its end.
-  const saved = async (
-    edited: Uint8Array | null,
-    final: boolean,
-  ): Promise<boolean> => {
-    if (edited !== null) {
-      for (const [offset, length] of chunksOf(edited.length)) {
-        await writeEdit(
-          offset,
-          encodeChunk(edited.subarray(offset, offset + length)),
-        );
-      }
-    }
-    return await onEditSaved(edited === null ? null : edited.length, final);
-  };
+  const saved = async (edit: EditSource, final: boolean) =>
+    await onEditSaved(await transferDocumentEdit(edit, writeEdit), final);
 
   let pages = null;
   if (bytes !== null) {

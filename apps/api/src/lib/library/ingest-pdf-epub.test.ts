@@ -1,8 +1,30 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+
+import { testScannedFile } from "@/api/tests/helpers/scanned-file";
+
 import { ingestEpubChapters } from "./ingest-epub";
-import { ingestPdfPages } from "./ingest-pdf";
+import { ingestPdfBook, ingestPdfPages } from "./ingest-pdf";
+
+test("PDF book sections keep source page numbers across an image-only page", async () => {
+  const bytes = await Bun.file(
+    new URL("../search/__fixtures__/mixed-3pages.pdf", import.meta.url),
+  ).arrayBuffer();
+  const result = await ingestPdfBook(
+    testScannedFile({ bytes, mimeType: PDF_MIME_TYPE }),
+  );
+  if (result.isErr()) {
+    throw result.error;
+  }
+  expect(result.value.completenessManifest.expectedUnits).toBe(3);
+  expect(result.value.completenessManifest.extractedUnits).toBe(2);
+  const pages = result.value.sections.flatMap(
+    (section) => section.pageProvenance?.map((page) => page.pdfPageIndex) ?? [],
+  );
+  expect(pages).toEqual([1, 3]);
+});
 
 describe("ingestPdfPages", () => {
   test("shards text-native PDF pages by detected headings and preserves page provenance", () => {

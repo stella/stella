@@ -2,6 +2,7 @@ import { PDF, rgb } from "@libpdf/core";
 import { describe, expect, test } from "bun:test";
 
 import type { DocumentOcrPayload } from "@/api/lib/document-processing-contract";
+import { openDarklineDocument } from "@/api/lib/files/darkline-document";
 import { createOcrSearchablePdf } from "@/api/lib/ocr-searchable-pdf";
 import {
   createEncryptedPdf,
@@ -56,6 +57,16 @@ describe("searchable PDF derivatives", () => {
       return;
     }
     expect(sourceBytes).toEqual(sourceSnapshot);
+    const render = async (bytes: Uint8Array) => {
+      const pdf = (await openDarklineDocument(bytes)).unwrap();
+      try {
+        return pdf.renderPage({ index: 0, width: 300, height: 400 }).unwrap()
+          .rgba;
+      } finally {
+        pdf.close();
+      }
+    };
+    expect(await render(result.value)).toEqual(await render(sourceBytes));
     const derivative = await PDF.load(result.value);
     const derivativePage = derivative.getPages().at(0);
     expect(derivativePage?.width).toBe(600);
@@ -66,10 +77,11 @@ describe("searchable PDF derivatives", () => {
     expect(derivativePage?.extractText().text).toContain("Zażółć gęślą jaźń");
   });
 
-  test("does not duplicate text on a page that already has a native layer", async () => {
+  test("adds OCR only to the scanned page of a mixed document", async () => {
     const source = PDF.create();
     const page = source.addPage({ width: 600, height: 800 });
     page.drawText("Native text", { x: 40, y: 700, size: 18 });
+    source.addPage({ width: 600, height: 800 }).setRotation(90);
     const payload: DocumentOcrPayload = {
       version: 1,
       pages: [
@@ -81,6 +93,17 @@ describe("searchable PDF derivatives", () => {
               box: [80, 160, 680, 240],
               confidence: 0.99,
               text: "Duplicate OCR text",
+            },
+          ],
+        },
+        {
+          width: 1600,
+          height: 1200,
+          lines: [
+            {
+              box: [80, 160, 680, 240],
+              confidence: 0.99,
+              text: "Rotated scan",
             },
           ],
         },
@@ -100,9 +123,17 @@ describe("searchable PDF derivatives", () => {
     const extracted = derivative.getPages().at(0)?.extractText().text ?? "";
     expect(extracted).toContain("Native text");
     expect(extracted).not.toContain("Duplicate OCR text");
+    const pdf = (await openDarklineDocument(result.value)).unwrap();
+    try {
+      const lines = pdf.lines(1).unwrap();
+      expect(lines.map(({ text }) => text).join(" ")).toContain("Rotated scan");
+      expect(lines[0]?.x).toBeCloseTo(40, 0);
+    } finally {
+      pdf.close();
+    }
   });
 
-  test("keeps supported text when another OCR line uses an unavailable glyph", async () => {
+  test("keeps OCR lines across scripts without an installed font", async () => {
     const source = PDF.create();
     source.addPage({ width: 600, height: 800 });
     const payload: DocumentOcrPayload = {
@@ -139,7 +170,7 @@ describe("searchable PDF derivatives", () => {
     const derivative = await PDF.load(result.value);
     const extracted = derivative.getPages().at(0)?.extractText().text ?? "";
     expect(extracted).toContain("Searchable Latin text");
-    expect(extracted).not.toContain("法律");
+    expect(extracted).toContain("法律");
   });
 
   const scanPayload: DocumentOcrPayload = {

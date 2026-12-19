@@ -29,6 +29,8 @@ export const OXLINT_IGNORE_PATTERNS = [
   "packages/scan-engine/generated/scan_engine.js",
   "packages/heic-decoder/generated/heic_decoder.js",
   "packages/pst-reader/generated/pst_reader.js",
+  "packages/pdf-engine/editor/generated/editor.js",
+  "packages/pdf-engine/generated/darkline.js",
   "packages/recording-wasm/generated/recording.js",
   // Snowball stemmers: generated output plus the upstream JS runtime,
   // transcribed verbatim. Product-code rules would rewrite the algorithm

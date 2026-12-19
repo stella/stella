@@ -204,6 +204,7 @@ const retryKept = async (
   const text = await finalText({
     fetch,
     source,
+    appKind: kept.field === "document" ? "document" : "chat",
     cleanup: kept.cleanup,
     style: kept.style,
     translateTo: kept.translateTo,
@@ -220,6 +221,7 @@ const retryKept = async (
   return {
     type: "transcribed",
     dictated: {
+      raw: joined,
       text: respell(applyLearnedFixes(text, learned), vocabulary),
       names: vocabulary,
     },

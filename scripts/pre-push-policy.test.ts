@@ -15,7 +15,9 @@ const assertLightweightPush = (config: unknown) => {
   expect(isRecord(config)).toBe(true);
   const push = isRecord(config) ? config["pre-push"] : undefined;
   expect(isRecord(config) ? config["extends"] : undefined).toBeUndefined();
-  const pushFiles = "git diff --name-only origin/main...HEAD";
+  // Rename detection reads file contents, which a partial clone would fetch
+  // one by one; without it the filter reads only trees.
+  const pushFiles = "git diff --no-renames --name-only origin/main...HEAD";
   expect(push).toEqual({
     parallel: true,
     commands: {
@@ -43,7 +45,7 @@ const assertLightweightPush = (config: unknown) => {
       "job-classification": {
         files: pushFiles,
         glob: `{${CLASSIFICATION_INPUT_GLOBS.join(",")}}`,
-        run: "bun scripts/check-ci-job-classification.ts --pre-push",
+        run: "bash scripts/pre-push-job-classification.sh",
       },
     },
   });

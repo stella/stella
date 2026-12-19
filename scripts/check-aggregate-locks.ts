@@ -15,6 +15,7 @@ import {
   ownerOnlyRowLockProblems,
   unorderedOwnerRowLockProblems,
 } from "../.oxlint-plugins/aggregate-lock-sites.ts";
+import { readRevisionFiles } from "../packages/scripts/src/git-objects.ts";
 import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import { BASELINE_PATHS } from "./baseline-paths";
 
@@ -423,41 +424,24 @@ const git = (args: string[]) => {
   }
   return result.stdout.toString();
 };
-type AggregateLockGitSource = { file: string; source: string };
-export const parseAggregateLockGitBatch = (
-  data: Buffer,
+const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+/** The requested files the base has; one it has but cannot supply fails. */
+const readAtBase = (
+  base: string,
   files: readonly string[],
-): AggregateLockGitSource[] => {
-  const sources: AggregateLockGitSource[] = [];
-  let offset = 0;
-  for (const file of files) {
-    const end = data.indexOf(10, offset);
-    if (end === -1) {
-      return panic("Incomplete aggregate lock source header");
-    }
-    const header = data.subarray(offset, end).toString("utf-8");
-    offset = end + 1;
-    if (header.endsWith(" missing")) {
-      continue;
-    }
-    const sizeText = /^[a-f0-9]+ blob ([0-9]+)$/u.exec(header)?.at(1);
-    if (sizeText === undefined) {
-      return panic(`Invalid aggregate lock source header: ${header}`);
-    }
-    const size = Number(sizeText);
-    if (!Number.isSafeInteger(size) || data.at(offset + size) !== 10) {
-      return panic("Incomplete aggregate lock source body");
-    }
-    sources.push({
-      file,
-      source: data.subarray(offset, offset + size).toString("utf-8"),
-    });
-    offset += size + 1;
+): Map<string, string> => {
+  const read = readRevisionFiles({
+    repository: process.cwd(),
+    revision: base,
+    files,
+    missingObjects: "fetch",
+  });
+  if (read.type === "failed") {
+    return panic(`Aggregate lock source inventory failed: ${read.detail}`);
   }
-  if (offset !== data.length) {
-    return panic("Unexpected aggregate lock source data");
-  }
-  return sources;
+  return new Map(
+    [...read.contents].map(([file, bytes]) => [file, decoder.decode(bytes)]),
+  );
 };
 const aggregateLockBase = () => {
   const explicitBase = process.env["BASE_SHA"];
@@ -468,52 +452,39 @@ const aggregateLockBase = () => {
       : ["merge-base", "HEAD", requestedBase],
   ).trim();
 };
-const baseHasFile = (base: string, file: string) =>
-  Bun.spawnSync(["git", "cat-file", "-e", `${base}:${file}`]).exitCode === 0;
 const previousAggregateLockNamespaces = (base: string) => {
-  if (baseHasFile(base, AGGREGATE_LOCK_NAMESPACES_PATH)) {
-    return parseAggregateLockNamespaces(
-      git(["show", `${base}:${AGGREGATE_LOCK_NAMESPACES_PATH}`]),
-    );
+  const sources = readAtBase(base, [
+    AGGREGATE_LOCK_NAMESPACES_PATH,
+    AGGREGATE_LOCK_OWNER_PATH,
+  ]);
+  const namespaces = sources.get(AGGREGATE_LOCK_NAMESPACES_PATH);
+  if (namespaces !== undefined) {
+    return parseAggregateLockNamespaces(namespaces);
   }
   // Bootstrap from the base owner source, so the first ledger cannot record
   // a namespace the deployed code does not use.
   return aggregateLockNamespacesFromSource(
-    git(["show", `${base}:${AGGREGATE_LOCK_OWNER_PATH}`]),
+    sources.get(AGGREGATE_LOCK_OWNER_PATH) ??
+      panic(`${AGGREGATE_LOCK_OWNER_PATH} is absent at ${base}`),
   );
 };
 const previousAggregateLocks = (
   rows: readonly AggregateLockBaselineRow[],
   base: string,
 ) => {
-  const existing = Bun.spawnSync([
-    "git",
-    "cat-file",
-    "-e",
-    `${base}:${AGGREGATE_LOCK_BASELINE_PATH}`,
-  ]);
-  if (existing.exitCode === 0) {
-    return parseAggregateLockBaseline(
-      git(["show", `${base}:${AGGREGATE_LOCK_BASELINE_PATH}`]),
-    );
+  const existing = readAtBase(base, [AGGREGATE_LOCK_BASELINE_PATH]).get(
+    AGGREGATE_LOCK_BASELINE_PATH,
+  );
+  if (existing !== undefined) {
+    return parseAggregateLockBaseline(existing);
   }
   // Bootstrap is tied to the base source, so a newly introduced acquisition
   // cannot be enrolled merely by regenerating the first baseline.
   const files = [...new Set(rows.map((row) => row.file))].toSorted();
-  if (files.length === 0) {
-    return [];
-  }
-  const result = Bun.spawnSync(["git", "cat-file", "--batch"], {
-    stdin: Buffer.from(files.map((file) => `${base}:${file}\n`).join("")),
-  });
-  if (result.exitCode !== 0) {
-    return panic(
-      `Aggregate lock source inventory failed: ${result.stderr.toString()}`,
-    );
-  }
-  const sources = parseAggregateLockGitBatch(result.stdout, files);
   return aggregateLockBaseline(
-    sources.flatMap(({ file, source }) => aggregateLockSites(file, source)),
+    [...readAtBase(base, files)].flatMap(([file, source]) =>
+      aggregateLockSites(file, source),
+    ),
   );
 };
 const readAggregateLockSites = () => {

@@ -408,6 +408,7 @@
       "judges": "Giudici",
       "legalArea": "Materia",
       "legalSentence": "Massima",
+      "metadataOmitted": "Voci omesse o abbreviate: {count, number}",
       "paragraphReference": "Paragrafo {number}",
       "popularName": "Nome comune",
       "portraitCredit": "Fonte del ritratto: {source}",

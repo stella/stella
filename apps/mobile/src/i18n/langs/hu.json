@@ -556,8 +556,9 @@
     },
     "details": "Részletek",
     "edit": {
+      "closeUnconfirmed": "Nincs mentendő módosítás. Nem sikerült megerősíteni, hogy a szerkesztési munkamenet véget ért.",
       "done": "Kész",
-      "finishFailed": "A módosításai mentve vannak, de még nem lett belőlük új verzió. Koppintson újra a Kész gombra, vagy lépjen ki: a következő szerkesztés innen folytatódik.",
+      "finishFailed": "A módosításokat mentettük. Nem sikerült ellenőrizni, hogy létrejött-e új verzió. Az újrapróbálkozáshoz koppintson a Kész gombra, vagy nyissa meg újra a dokumentumot az ellenőrzéshez.",
       "leave": "Kilépés",
       "newerVersion": "Időközben a dokumentum egy újabb verzióját mentették, ezért a szerkesztés abból folytatódik. Amit az imént beírt, nem maradt meg.",
       "notSaved": "Még nincs mentve",
@@ -567,7 +568,7 @@
       "saved": "Mentve",
       "saving": "Mentés…",
       "stay": "Maradok",
-      "takenOver": "Valaki más szerkeszti most ezt a dokumentumot. A legutóbbi mentés óta végzett módosításai nem maradtak meg."
+      "takenOver": "Valaki más szerkeszti most ezt a dokumentumot. Ha kilép, a nem mentett módosítások elvesznek."
     },
     "failedTitle": "A dokumentumot nem sikerült megnyitni",
     "failure": {
@@ -958,13 +959,22 @@
     "activityReadyDetail": "Koppints, és nézd át a szöveget a stella alkalmazásban",
     "activityRecording": "Diktálás folyamatban",
     "activityRecordingDetail": "Koppints a Kész gombra a szöveg átnézéséhez",
+    "cleanupFailed": "Nem sikerült javítani a szöveget. A piszkozatod változatlan maradt.",
     "copied": "Kimásolva",
     "copy": "Másolás",
+    "copyFailed": "Nem sikerült kimásolni a szöveget.",
     "documentName": "Diktálás {when}",
+    "export": "Exportálás",
+    "exportMarkdown": "Markdown-fájl (.md)",
+    "exportText": "Szövegfájl (.txt)",
     "none": "Nincs váró diktálás. Indíts egyet a Művelet gombbal, a Sirivel vagy a Vezérlőközpontból.",
     "noneTitle": "Nincs mit átnézni",
+    "raw": "Nyers",
+    "record": "Diktálás rögzítése",
+    "saveDocx": "Word-dokumentum (.docx)",
     "saveFailed": "A szöveget nem sikerült előkészíteni a mentéshez. Próbáld újra.",
     "sendToChat": "Küldés csevegésbe",
+    "shareFailed": "Nem sikerült megosztani a szöveget.",
     "text": "Diktált szöveg"
   },
   "role": {

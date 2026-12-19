@@ -1,9 +1,15 @@
-import { applyLearnedFixes } from "@stll/transcript/corrections";
+import { Result } from "better-result";
+
+import {
+  DOCX_MIME_TYPE,
+  MARKDOWN_MIME_TYPE,
+  PLAIN_TEXT_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 import type { LearnedFix } from "@stll/transcript/corrections";
 
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
-import { finalText, transcribeWithinClass } from "@/state/dictation";
+import { finishDictation, transcribeWithinClass } from "@/state/dictation";
 import {
   DICTATION_CHUNK_RULES,
   DICTATION_TOTAL_MAX_MS,
@@ -117,7 +123,7 @@ type QuickPiece =
 
 /** What a finished dictation came to. */
 export type QuickDictationText =
-  | { readonly type: "text"; readonly text: string }
+  | { readonly type: "text"; readonly raw: string; readonly text: string }
   | { readonly type: "silent" }
   /**
    * A piece could not be transcribed: the pieces in spoken order, to keep
@@ -137,7 +143,7 @@ export type QuickDictationText =
  * picked, or only one of its provider, region side and retention when the
  * server cannot serve it (`transcribeWithinClass`), joined in spoken order,
  * its citations written and tidied by stella AI as the person chose
- * (`finalText`), with the fixes learned from their corrections.
+ * (`finishDictation`), with the fixes learned from their corrections.
  */
 export const transcribeQuickDictation = async ({
   fetch,
@@ -186,29 +192,35 @@ export const transcribeQuickDictation = async ({
   if (joined === "") {
     return { type: "silent" };
   }
-  const text = await finalText({
+  const { text, raw } = await finishDictation({
     fetch,
     source,
-    cleanup: preferences.cleanup,
-    style: preferences.style,
-    translateTo: preferences.translateTo,
-    citations: preferences.citations,
-    spoken: [locale],
-    joined,
+    preferences,
     locale,
+    joined,
+    learned,
+    appKind: "document",
   });
-  return { type: "text", text: applyLearnedFixes(text, learned) };
+  return { type: "text", raw, text };
 };
 
-/** The document a dictation saved to a matter becomes: plain text, named for when it was spoken. */
-export const dictationDocument = ({
-  text,
-  title,
-}: {
-  text: string;
-  title: string;
-}) => ({
-  name: `${title}.txt`,
-  mimeType: "text/plain",
-  contents: text.endsWith("\n") ? text : `${text}\n`,
-});
+export type DictationFormat = "docx" | "txt" | "md";
+
+export const dictationDocument = async (
+  text: string,
+  format: DictationFormat,
+) => {
+  if (format === "docx") {
+    const { markdownToStellaDocx } =
+      await import("@stll/docx-authoring/markdown");
+    const document = await markdownToStellaDocx(text);
+    return document.map((bytes) => ({
+      mimeType: DOCX_MIME_TYPE,
+      contents: new Uint8Array(bytes),
+    }));
+  }
+  return Result.ok({
+    mimeType: format === "md" ? MARKDOWN_MIME_TYPE : PLAIN_TEXT_MIME_TYPE,
+    contents: text.endsWith("\n") ? text : `${text}\n`,
+  });
+};

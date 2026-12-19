@@ -556,8 +556,9 @@
     },
     "details": "Podrobnosti",
     "edit": {
+      "closeUnconfirmed": "Není co uložit. Ukončení úprav se nepodařilo potvrdit.",
       "done": "Hotovo",
-      "finishFailed": "Změny jsou uložené, ale zatím z nich nevznikla nová verze. Klepněte znovu na Hotovo, nebo odejděte: příští úprava na ně naváže.",
+      "finishFailed": "Změny jsou uložené. Nepodařilo se ověřit, zda vznikla nová verze. Zkuste to znovu klepnutím na Hotovo nebo dokument znovu otevřete a zkontrolujte.",
       "leave": "Odejít",
       "newerVersion": "Mezitím byla uložena novější verze tohoto dokumentu, úprava proto pokračuje z ní. To, co jste právě napsali, se nezachovalo.",
       "notSaved": "Zatím neuloženo",
@@ -567,7 +568,7 @@
       "saved": "Uloženo",
       "saving": "Ukládání…",
       "stay": "Zůstat",
-      "takenOver": "Tento dokument teď upravuje někdo jiný. Změny od posledního uložení se nezachovaly."
+      "takenOver": "Tento dokument teď upravuje někdo jiný. Pokud odejdete, přijdete o neuložené změny."
     },
     "failedTitle": "Dokument nelze otevřít",
     "failure": {
@@ -958,13 +959,22 @@
     "activityReadyDetail": "Klepnutím zkontrolujete text v aplikaci stella",
     "activityRecording": "Diktujete",
     "activityRecordingDetail": "Klepněte na Hotovo a zkontrolujte text",
+    "cleanupFailed": "Text se nepodařilo upravit. Koncept zůstal beze změny.",
     "copied": "Zkopírováno",
     "copy": "Kopírovat",
+    "copyFailed": "Text se nepodařilo zkopírovat.",
     "documentName": "Diktát {when}",
+    "export": "Uložit",
+    "exportMarkdown": "Soubor Markdown (.md)",
+    "exportText": "Textový soubor (.txt)",
     "none": "Žádný diktát nečeká. Začněte tlačítkem Akce, Siri nebo v Ovládacím centru.",
     "noneTitle": "Není co zkontrolovat",
+    "raw": "Původní",
+    "record": "Nahrát diktát",
+    "saveDocx": "Dokument Word (.docx)",
     "saveFailed": "Text se nepodařilo připravit k uložení. Zkuste to znovu.",
     "sendToChat": "Poslat do chatu",
+    "shareFailed": "Text se nepodařilo sdílet.",
     "text": "Nadiktovaný text"
   },
   "role": {

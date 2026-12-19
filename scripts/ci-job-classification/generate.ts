@@ -4,6 +4,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { compareCodeUnit } from "../../packages/collation/src/collation";
+import { offlineGitIn } from "../../packages/scripts/src/git-objects";
 import { CLASSIFICATIONS, sha256 } from "./classification-values";
 import { readDecisions } from "./decisions";
 import {
@@ -11,6 +12,7 @@ import {
   CLASSIFICATION_SOURCES_PATH,
   decisionDirectoryForKey,
   decisionPathForKey,
+  isClassificationInput,
 } from "./inputs";
 import {
   deriveJobPrivileges,
@@ -29,7 +31,7 @@ import {
 } from "./references";
 import type { MetadataOrigin, MetadataReferenceKind } from "./references";
 import { isRepositoryWritingJob, ReviewRequiredError } from "./review";
-import { readFilesAtRevision } from "./revision-files";
+import { gitText, readFilesAtRevision } from "./revision-files";
 import { AdmissionError, parseDocument } from "./yaml";
 import type { ParsedDocument } from "./yaml";
 
@@ -114,21 +116,6 @@ export const readClassificationInputs = (
   };
 };
 
-const gitText = (root: string, args: string[]) => {
-  const result = Bun.spawnSync(["git", "-C", root, ...args], {
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  if (result.exitCode !== 0) {
-    throw new AdmissionError({
-      message:
-        new TextDecoder().decode(result.stderr).trim() ||
-        `git ${args.join(" ")} failed`,
-    });
-  }
-  return new TextDecoder().decode(result.stdout);
-};
-
 export const readClassificationInputsAtRevision = (
   root: string,
   revision: string,
@@ -136,7 +123,8 @@ export const readClassificationInputsAtRevision = (
 ) => {
   // Workflows, local actions and the source manifest all live under .github,
   // so one batched read serves them; anything else falls back to git show.
-  // Decision files are read by readDecisions, so they are left out here.
+  // Decision files are read by readDecisions, so they are left out here, and
+  // so is every file that is not an input: CI's sparse checkout lacks those.
   let githubFiles: Map<string, string> | undefined;
   const prefetched = () => {
     githubFiles ??= readFilesAtRevision(
@@ -146,7 +134,7 @@ export const readClassificationInputsAtRevision = (
         .split("\n")
         .filter(
           (file) =>
-            file.length > 0 &&
+            isClassificationInput(file) &&
             !file.startsWith(`${CLASSIFICATION_DECISIONS_PATH}/`),
         ),
     );
@@ -212,18 +200,13 @@ export const readClassificationInputsAtRevision = (
           if (prefetched().has(candidatePath)) {
             return true;
           }
-          const result = Bun.spawnSync(
-            [
-              "git",
-              "-C",
-              root,
+          return (
+            offlineGitIn(root)([
               "cat-file",
               "-e",
               `${revision}:${candidatePath}`,
-            ],
-            { stdout: "ignore", stderr: "ignore" },
+            ]).type === "ok"
           );
-          return result.exitCode === 0;
         });
       if (!file) {
         throw new AdmissionError({

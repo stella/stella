@@ -223,7 +223,7 @@ RUN bun build --compile --aot --no-compile-runtime \
 # The image smoke probes run in the verification stage below, on the runner
 # filesystem, so their native addons and WASM load from the same sidecar
 # layout as the scripts: image-smoke.js initializes the anonymize and QuickJS
-# runtimes plus the embedded file signatures, worker bundles, OCR model and font;
+# runtimes plus the embedded file signatures, worker bundles, OCR model;
 # image-smoke-model-ingress.js exercises the model guard.
 RUN bun build \
     --define __STELLA_RELEASE__=true \
@@ -393,8 +393,6 @@ RUN mkdir -p /app/bundles/runtime/workers && \
       /app/bundles/runtime/workers/xlsx_parser_bg.wasm && \
     cp node_modules/@silurus/ooxml/dist/pptx_parser_bg.wasm \
       /app/bundles/runtime/workers/pptx_parser_bg.wasm && \
-    cp node_modules/@embedpdf/pdfium/dist/pdfium.wasm \
-      /app/bundles/runtime/workers/pdfium.wasm && \
     cp packages/heic-decoder/generated/heic_decoder_bg.wasm \
       /app/bundles/runtime/workers/heic_decoder_bg.wasm && \
     cp packages/pst-reader/generated/pst_reader_bg.wasm \
@@ -428,6 +426,13 @@ RUN cd apps/api && bun src/scripts/fetch-ocr-models.ts /ocr-models
 FROM scratch AS ocr-models
 COPY --from=ocr-models-fetch /ocr-models/ /
 
+# Static CLI, pinned independently for the two API image platforms.
+FROM base AS darkline
+ARG TARGETARCH
+ADD --checksum=sha256:bb80d86e280d4b0382aefb259cc8553150dcb59b852912ab1778842f1ec4ff95 https://github.com/anomalyco/darkline/releases/download/v1.1.0/darkline-1.1.0-linux-x64-musl.tar.gz /darkline-amd64.tar.gz
+ADD --checksum=sha256:69a67d5b51e911543f75164c301f69136873585d014183fa47b0a034ea4b7bf8 https://github.com/anomalyco/darkline/releases/download/v1.1.0/darkline-1.1.0-linux-arm64-musl.tar.gz /darkline-arm64.tar.gz
+RUN tar -xzf "/darkline-${TARGETARCH}.tar.gz" -C /usr/local/bin darkline && /usr/local/bin/darkline --version
+
 FROM base AS document-worker-build
 RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev libseccomp-dev
 COPY apps/api/docker/document-worker.c /tmp/document-worker.c
@@ -435,6 +440,7 @@ RUN gcc -O2 -Wall -Werror -o /document-worker /tmp/document-worker.c -Wl,-Bstati
 
 # The non-root runner shares Bun across AOT services and JavaScript workers. The workspace install stays in the builder.
 FROM base AS runner
+COPY --from=darkline --chmod=0555 /usr/local/bin/darkline /usr/local/bin/darkline
 COPY --from=document-worker-build --chown=10002:10002 /document-worker /usr/local/bin/document-worker
 RUN chmod 6555 /usr/local/bin/document-worker
 # Stamp the running container with the release version so the API can
@@ -449,7 +455,6 @@ ENV RAILWAY_GIT_COMMIT_SHA=${RAILWAY_GIT_COMMIT_SHA}
 ENV NODE_ENV=production
 ENV REQUIRE_PERSONAL_AI_KEY=true
 ENV STELLA_WORKER_DIR=/app/runtime/workers
-ENV STELLA_OCR_PDF_FONT_PATH=/app/runtime/fonts/CabinetGrotesk-Regular.otf
 ENV DOCUMENT_OCR_MODEL_DIR=/app/ocr-models
 ENV TEMPLATE_PACKS_CONTENT_DIR=/app/template-packs-content
 RUN groupadd --system --gid 1001 stella && \
@@ -471,9 +476,6 @@ COPY --chown=stella:stella --from=builder /app/apps/api/drizzle /app/apps/api/dr
 # smoke executes a real model so a broken native closure fails the build.
 COPY --chown=stella:stella --from=builder /app/runtime-onnx/bin /app/runtime/bin
 COPY --chown=stella:stella --from=ocr-models / /app/ocr-models
-COPY --chown=stella:stella --from=install-inputs \
-    /app/apps/landing/public/fonts/CabinetGrotesk-Regular.otf \
-    /app/runtime/fonts/CabinetGrotesk-Regular.otf
 # Bundled template packs: the manifest is compiled into the binary, the DOCX
 # bytes are read from TEMPLATE_PACKS_CONTENT_DIR when a pack is installed.
 # Copied from the unpruned context stage, which fetches the pinned content when

@@ -2140,17 +2140,17 @@ export const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..");
 const git = gitIn(REPOSITORY_ROOT);
 
 /** Fetches every blob of a commit in one round trip, so it can be checked out. */
-export const prefetchCommit = (
-  ref: string,
-  runGit: typeof git = git,
-): GitResult => {
-  const listing = listCommitBlobs(ref, runGit);
+export const prefetchCommit = (ref: string): GitResult => {
+  const listing = listCommitBlobs({
+    repository: REPOSITORY_ROOT,
+    revision: ref,
+  });
   if (listing.type === "failed") {
     return listing;
   }
   return fetchMissingObjects(
     listing.blobs.map(({ object }) => object),
-    runGit,
+    REPOSITORY_ROOT,
   );
 };
 
@@ -2166,13 +2166,11 @@ export const readGitTree = (
   ref: string,
   { repository = REPOSITORY_ROOT }: ReadGitTreeOptions = {},
 ): ReadGitTreeResult => {
-  const runGit = gitIn(repository);
-  const listing = listCommitBlobs(ref, runGit, [
-    "apps/api/src",
-    "packages",
-    PATCH_DIRECTORY,
-    ROOT_MANIFEST,
-  ]);
+  const listing = listCommitBlobs({
+    repository,
+    revision: ref,
+    paths: ["apps/api/src", "packages", PATCH_DIRECTORY, ROOT_MANIFEST],
+  });
   if (listing.type === "failed") {
     return listing;
   }
@@ -2195,7 +2193,7 @@ export const readGitTree = (
       sources.push({ file, object });
     }
   }
-  const read = readBlobs(sources, runGit);
+  const read = readBlobs(sources, repository);
   if (read.type === "failed") {
     return read;
   }

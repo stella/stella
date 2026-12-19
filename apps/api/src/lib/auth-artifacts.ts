@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, not, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { PgTable, PgUpdateSetSource } from "drizzle-orm/pg-core";
 
@@ -44,6 +44,7 @@ import {
   isSyntheticPrincipal,
   SYNTHETIC_SESSION_PREFIX,
 } from "@/api/lib/synthetic-principal/constants";
+import { pdfSigningSessionHeld } from "@/api/lib/workspaces/legal-holds/holds";
 
 /** A statement that is awaited for its effect; no caller here reads the rows. */
 type ExecutableWhereStep = {
@@ -301,6 +302,8 @@ const MEMBER_CREDENTIAL_REVOCATION = {
     tx,
     { organizationId, userId }: MemberCredentialScope,
   ) => {
+    // A session a hold retains stays as the record of the signing. The removal
+    // cancelled the open ones and expired their tokens, under the hold fence.
     await tx
       .delete(pdfSigningSessions)
       .where(
@@ -310,6 +313,7 @@ const MEMBER_CREDENTIAL_REVOCATION = {
             pdfSigningSessions.workspaceId,
             workspaceIdsForOrganization(organizationId),
           ),
+          not(pdfSigningSessionHeld),
         ),
       );
   },

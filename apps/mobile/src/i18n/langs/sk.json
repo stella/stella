@@ -556,8 +556,9 @@
     },
     "details": "Podrobnosti",
     "edit": {
+      "closeUnconfirmed": "Nie sú žiadne zmeny na uloženie. Ukončenie úprav sa nepodarilo potvrdiť.",
       "done": "Hotovo",
-      "finishFailed": "Zmeny sú uložené, ale zatiaľ z nich nevznikla nová verzia. Ťuknite znova na Hotovo alebo odíďte: ďalšia úprava na ne nadviaže.",
+      "finishFailed": "Zmeny sú uložené. Nepodarilo sa overiť, či vznikla nová verzia. Skúste to znova ťuknutím na Hotovo alebo dokument znova otvorte a skontrolujte.",
       "leave": "Odísť",
       "newerVersion": "Medzitým bola uložená novšia verzia tohto dokumentu, úprava preto pokračuje z nej. To, čo ste práve napísali, sa nezachovalo.",
       "notSaved": "Zatiaľ neuložené",
@@ -567,7 +568,7 @@
       "saved": "Uložené",
       "saving": "Ukladá sa…",
       "stay": "Zostať",
-      "takenOver": "Tento dokument teraz upravuje niekto iný. Zmeny od posledného uloženia sa nezachovali."
+      "takenOver": "Tento dokument teraz upravuje niekto iný. Ak odídete, prídete o neuložené zmeny."
     },
     "failedTitle": "Dokument sa nedá otvoriť",
     "failure": {
@@ -958,13 +959,22 @@
     "activityReadyDetail": "Ťuknutím skontrolujete text v aplikácii stella",
     "activityRecording": "Diktujete",
     "activityRecordingDetail": "Ťuknite na Hotovo a skontrolujte text",
+    "cleanupFailed": "Text sa nepodarilo upraviť. Koncept zostal nezmenený.",
     "copied": "Skopírované",
     "copy": "Kopírovať",
+    "copyFailed": "Text sa nepodarilo skopírovať.",
     "documentName": "Diktát {when}",
+    "export": "Exportovať",
+    "exportMarkdown": "Súbor Markdown (.md)",
+    "exportText": "Textový súbor (.txt)",
     "none": "Žiadny diktát nečaká. Začnite tlačidlom Akcia, Siri alebo v Ovládacom centre.",
     "noneTitle": "Nie je čo skontrolovať",
+    "raw": "Pôvodný",
+    "record": "Nahrať diktát",
+    "saveDocx": "Dokument Word (.docx)",
     "saveFailed": "Text sa nepodarilo pripraviť na uloženie. Skúste to znova.",
     "sendToChat": "Poslať do chatu",
+    "shareFailed": "Text sa nepodarilo zdieľať.",
     "text": "Nadiktovaný text"
   },
   "role": {

@@ -154,10 +154,12 @@ comparison_blobs() {
   done
 }
 
+# The variable here too: Git before 2.45 ignores it and fetches each missing
+# blob during the scan, which leaves none to list.
 missing_blobs() {
   comparison_blobs |
     sort -u |
-    git --no-lazy-fetch cat-file --batch-check='%(objectname)' |
+    GIT_NO_LAZY_FETCH=1 git cat-file --batch-check='%(objectname)' |
     awk '$2 == "missing" { print $1 }'
 }
 

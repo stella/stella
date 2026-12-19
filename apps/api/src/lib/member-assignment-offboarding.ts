@@ -108,6 +108,7 @@ import { enqueueContactSearchRepairs } from "@/api/lib/search/projection-repair-
 import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
 import { lockTaskAssignmentMembers } from "@/api/lib/tasks/assignment-membership";
 import { closeRemovedMemberActiveTimer } from "@/api/lib/time-entry-offboarding";
+import { shareLegalHoldFences } from "@/api/lib/workspaces/legal-holds/holds";
 
 type AssignmentScope =
   | { type: "workspace"; workspaceId: SafeId<"workspace"> }
@@ -1831,6 +1832,8 @@ export const removeOrganizationMemberInTransaction = async (
     reassignTo,
   }: Omit<RemoveOrganizationMemberOptions, "tx">,
 ) => {
+  // Before the first row lock: the signing sessions a hold retains stay.
+  await shareLegalHoldFences({ tx, organizationIds: [organizationId] });
   await lockChatOwnerStoredContentTransitionOnTx(tx, {
     organizationId,
     userId,

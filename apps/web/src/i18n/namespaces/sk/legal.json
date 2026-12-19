@@ -408,6 +408,7 @@
       "judges": "Sudcovia",
       "legalArea": "Oblasť práva",
       "legalSentence": "Právna veta",
+      "metadataOmitted": "Počet vynechaných alebo skrátených položiek: {count, number}",
       "paragraphReference": "Odsek {number}",
       "popularName": "Populárny názov",
       "portraitCredit": "Zdroj portrétov: {source}",

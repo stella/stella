@@ -2625,6 +2625,12 @@ const SEEDS = {
     "chat_limit_reminders_on_reset_check",
     `INSERT INTO chat_limit_reminders (thread_id, turn_id, organization_id, user_id, remind_at, on_reset) VALUES ('${ID}', '${ID_2}', 'org', 'user', now(), 'continue')`,
   ),
+  // Written by the owner: the request role may add only its own rewrites.
+  chat_message_rewrites_kept_for_check: noRowSeed(
+    "chat_message_rewrites",
+    "chat_message_rewrites_kept_for_check",
+    `INSERT INTO chat_message_rewrites (id, rewrite_id, thread_id, message_id, fate, kind, kept_for, role, content, message_created_at) VALUES ('${ID}', '${ID_2}', '${ID_3}', '${ENTITY_ID}', 'replaced', 'edit', 'legal_hold', 'user', '{"version":3,"data":[{"type":"text","text":"Message"}]}'::jsonb, now())`,
+  ),
   chat_turns_status_values_check: noRowSeed(
     "chat_turns",
     "chat_turns_status_values_check",

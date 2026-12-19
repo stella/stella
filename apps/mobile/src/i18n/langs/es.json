@@ -556,8 +556,9 @@
     },
     "details": "Detalles",
     "edit": {
+      "closeUnconfirmed": "No hay cambios que guardar. No se pudo confirmar el cierre de la sesión de edición.",
       "done": "Listo",
-      "finishFailed": "Sus cambios están guardados, pero aún no se han convertido en una nueva versión. Vuelva a tocar Listo o salga: la próxima edición continuará desde ellos.",
+      "finishFailed": "Sus cambios están guardados. No se pudo confirmar si se creó una nueva versión. Toque Listo para volver a intentarlo o abra de nuevo el documento para comprobarlo.",
       "leave": "Salir",
       "newerVersion": "Mientras tanto se ha guardado una versión más reciente de este documento, así que la edición continúa desde ella. Lo que acabas de escribir no se ha guardado.",
       "notSaved": "Aún sin guardar",
@@ -567,7 +568,7 @@
       "saved": "Guardado",
       "saving": "Guardando…",
       "stay": "Quedarse",
-      "takenOver": "Otra persona está editando ahora este documento. Sus cambios desde el último guardado no se conservaron."
+      "takenOver": "Otra persona está editando ahora este documento. Si sale del documento, perderá los cambios sin guardar."
     },
     "failedTitle": "No se pudo abrir este documento",
     "failure": {
@@ -958,13 +959,22 @@
     "activityReadyDetail": "Toca para revisar el texto en stella",
     "activityRecording": "Dictando",
     "activityRecordingDetail": "Toca Listo para revisar el texto",
+    "cleanupFailed": "No se pudo pulir el texto. Tu borrador sigue igual.",
     "copied": "Copiado",
     "copy": "Copiar",
+    "copyFailed": "No se pudo copiar el texto.",
     "documentName": "Dictado {when}",
+    "export": "Exportar",
+    "exportMarkdown": "Archivo Markdown (.md)",
+    "exportText": "Archivo de texto (.txt)",
     "none": "No hay ningún dictado pendiente. Empieza uno con el botón de acción, Siri o el centro de control.",
     "noneTitle": "Nada que revisar",
+    "raw": "Sin editar",
+    "record": "Grabar dictado",
+    "saveDocx": "Documento de Word (.docx)",
     "saveFailed": "No se pudo preparar el texto para guardarlo. Inténtalo de nuevo.",
     "sendToChat": "Enviar al chat",
+    "shareFailed": "No se pudo compartir el texto.",
     "text": "Texto dictado"
   },
   "role": {

@@ -67,7 +67,6 @@
         "@better-auth/oauth-provider": "catalog:",
         "@better-auth/scim": "catalog:",
         "@better-auth/sso": "catalog:",
-        "@embedpdf/pdfium": "2.15.1",
         "@firecrawl/anydoc": "0.2.5",
         "@gdp-ts/core": "0.1.0",
         "@google/genai": "^3.8.0",
@@ -131,6 +130,7 @@
         "@stll/money": "workspace:*",
         "@stll/normattiva": "workspace:*",
         "@stll/parameter-store": "workspace:*",
+        "@stll/pdf-engine": "workspace:*",
         "@stll/permissions": "workspace:*",
         "@stll/png-encode": "workspace:*",
         "@stll/portable-path": "workspace:*",
@@ -227,14 +227,12 @@
         "@stll/test-state": "workspace:*",
         "@stll/typescript-config": "workspace:*",
         "@types/d3-scale": "catalog:",
-        "@types/emscripten": "1.41.6",
         "ajv": "catalog:",
         "ajv-formats": "catalog:",
         "bun-types": "catalog:",
         "drizzle-kit": "catalog:",
         "fast-check": "catalog:",
         "openai": "7.71.0",
-        "pdfjs-dist": "^6.5.438",
         "tsrs": "catalog:",
       },
     },
@@ -437,6 +435,7 @@
         "@stll/folio-react": "catalog:",
         "@stll/legal-ast": "workspace:*",
         "@stll/locales": "workspace:*",
+        "@stll/pdf-engine": "workspace:*",
         "@stll/permissions": "workspace:*",
         "@stll/text-normalize": "workspace:*",
         "@stll/transcript": "workspace:*",
@@ -464,7 +463,6 @@
         "expo-widgets": "58.0.32",
         "lucide-react-native": "catalog:",
         "lucide-static": "catalog:",
-        "pdfjs-dist": "^6.5.438",
         "prosemirror-commands": "catalog:",
         "prosemirror-dropcursor": "catalog:",
         "prosemirror-gapcursor": "catalog:",
@@ -651,6 +649,7 @@
         "@stll/markdown-editor": "workspace:*",
         "@stll/mojibake": "workspace:*",
         "@stll/money": "workspace:*",
+        "@stll/pdf-engine": "workspace:*",
         "@stll/permissions": "workspace:*",
         "@stll/portable-path": "workspace:*",
         "@stll/regex-set": "catalog:",
@@ -819,7 +818,7 @@
     },
     "packages/ai-catalog": {
       "name": "@stll/ai-catalog",
-      "version": "0.26.0",
+      "version": "0.27.0",
       "dependencies": {
         "valibot": "catalog:",
       },
@@ -947,7 +946,7 @@
     },
     "packages/business-registries": {
       "name": "@stll/business-registries",
-      "version": "0.16.9",
+      "version": "0.17.0",
       "dependencies": {
         "@stll/agent-input": "workspace:*",
         "@stll/country-codes": "workspace:*",
@@ -1084,7 +1083,7 @@
     },
     "packages/chat": {
       "name": "@stll/chat",
-      "version": "0.6.54",
+      "version": "0.6.57",
       "dependencies": {
         "@ag-ui/core": "1.0.5",
         "@stll/ai-catalog": "workspace:^",
@@ -1132,7 +1131,7 @@
     },
     "packages/cli": {
       "name": "@stll/cli",
-      "version": "9.8.0",
+      "version": "9.11.0",
       "bin": {
         "stella": "./dist/cli.js",
       },
@@ -1667,6 +1666,10 @@
         "bun-types": "catalog:",
       },
     },
+    "packages/pdf-engine": {
+      "name": "@stll/pdf-engine",
+      "version": "0.0.0",
+    },
     "packages/permissions": {
       "name": "@stll/permissions",
       "version": "0.0.0",
@@ -2036,7 +2039,7 @@
     },
     "packages/ui": {
       "name": "@stll/ui",
-      "version": "0.121.0",
+      "version": "0.124.0",
       "dependencies": {
         "better-result": "catalog:",
         "lucide-react": "catalog:",
@@ -2130,7 +2133,7 @@
     },
     "packages/workspace-ui": {
       "name": "@stll/workspace-ui",
-      "version": "0.27.18",
+      "version": "0.27.21",
       "dependencies": {
         "@stll/calculations": "workspace:^",
         "@stll/conditions": "workspace:^",
@@ -2802,8 +2805,6 @@
     "@electric-sql/pglite": ["@electric-sql/pglite@0.6.3", "", {}, "sha512-iTCYXXUbH81ZxLZ2A79/pOSpVfPlP2lzxmWSCKTfvI6C6MoXuouHPl/PJwSPbvdq9YzJX+Vqp0SmsmykrUAYOQ=="],
 
     "@eloqnt/icu-minify": ["@eloqnt/icu-minify@4.16.1", "", { "dependencies": { "@formatjs/icu-messageformat-parser": "^3.4.0" } }, "sha512-buRqfLzvEWAXT5FFiRqhXOICNzOSsbGk3Iz4yiy0Tb23aDbGjBbPe59/PArAlrC0avpQ4SBYIKyLyEMHwyw8bQ=="],
-
-    "@embedpdf/pdfium": ["@embedpdf/pdfium@2.15.1", "", {}, "sha512-qDH4gEkGSQT0iM+07Hpm3LyvoB7PEFbW3Qyk6+LPkEYLJYfHagkHM1OzYlDq2EDOhJRguykTkzdMOT3/w27x5Q=="],
 
     "@emmetio/abbreviation": ["@emmetio/abbreviation@2.3.3", "", { "dependencies": { "@emmetio/scanner": "^1.0.4" } }, "sha512-mgv58UrU3rh4YgbE/TzgLQwJ3pFsHHhCLqY20aJq+9comytTXUDNGG/SMtSeMJdkpxgXSXunBGLD8Boka3JyVA=="],
 
@@ -3887,6 +3888,8 @@
 
     "@stll/parameter-store": ["@stll/parameter-store@workspace:packages/parameter-store"],
 
+    "@stll/pdf-engine": ["@stll/pdf-engine@workspace:packages/pdf-engine"],
+
     "@stll/permissions": ["@stll/permissions@workspace:packages/permissions"],
 
     "@stll/playground": ["@stll/playground@workspace:apps/playground"],
@@ -4304,8 +4307,6 @@
     "@types/d3-time": ["@types/d3-time@3.0.4", "", {}, "sha512-yuzZug1nkAAaBlBBikKZTgzCeA+k1uy4ZFwWANOfKw5z5LRhV0gNA7gNkKm7HoK+HRN0wX3EkxGk0fpbWhmB7g=="],
 
     "@types/debug": ["@types/debug@4.1.13", "", { "dependencies": { "@types/ms": "*" } }, "sha512-KSVgmQmzMwPlmtljOomayoR89W4FynCAi3E8PPs7vmDVPe84hT+vGPKkJfThkmXs0x0jAaa9U8uW8bbfyS2fWw=="],
-
-    "@types/emscripten": ["@types/emscripten@1.41.6", "", {}, "sha512-uN+9i8bFT5CUcZfyIEYDrSueACEyKGbUs5kC/72DGlZZoinh84sJfVV0i8UOJD1asdzkvLPBRrKs41kZ8MdEXg=="],
 
     "@types/esrecurse": ["@types/esrecurse@4.3.1", "", {}, "sha512-xJBAbDifo5hpffDBuHl0Y8ywswbiAp/Wi7Y/GtAgSlZyIABppyurxVueOPE8LUQOxdlgi6Zqce7uoEpqNTeiUw=="],
 

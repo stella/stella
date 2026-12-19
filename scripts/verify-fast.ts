@@ -224,9 +224,30 @@ export const planFastPreflightSteps = (
     });
   }
 
+  if (
+    normalized.some(
+      (file) =>
+        file === "docs/capability-coverage.md" ||
+        file === "apps/web/e2e/core/workflows.ts" ||
+        file.startsWith("apps/api/src/handlers/") ||
+        file.startsWith("apps/api/src/tests/workflows/") ||
+        file === "apps/api/src/tests/helpers/write-workflow.ts" ||
+        file.startsWith("scripts/workflow-evidence") ||
+        file === "scripts/guard-rollouts/workflow-evidence.json",
+    )
+  ) {
+    steps.push({
+      id: "workflow-evidence",
+      name: "Workflow evidence",
+      command: ["bun", "scripts/workflow-evidence.ts", "--base", base],
+      env: { RATCHET_BASE_REF: base },
+    });
+  }
+
   const hasRatchetChange = normalized.some(
     (file) =>
       PACKAGE_MANIFEST_RE.test(file) ||
+      file === "packages/scripts/src/git-objects.ts" ||
       file === "packages/scripts/src/tree-base-revision.ts" ||
       file.startsWith("scripts/ratchet") ||
       TOP_LEVEL_API_LIB_RE.test(file),

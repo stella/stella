@@ -35,6 +35,14 @@ const SLEEP_WORKER = path.resolve(FIXTURES_DIR, "sleep-worker.ts");
 
 describe("spawnWorker", () => {
   test("runs bundled document workers through the image launcher", () => {
+    expect(
+      documentWorkerCommand("/usr/local/bin/darkline", ["text", "-"]),
+    ).toEqual([
+      "/usr/local/bin/document-worker",
+      "/usr/local/bin/darkline",
+      "text",
+      "-",
+    ]);
     const bundle = "/app/runtime/workers/pdf-worker.js";
     expect(documentWorkerCommand(bundle, ["render"])).toEqual([
       "/usr/local/bin/document-worker",

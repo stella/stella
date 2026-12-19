@@ -1,5 +1,10 @@
 [
   {
+    "file": "apps/desktop/src-tauri/src/dictation_gpu.rs",
+    "line": "let mut process = std::process::Command::new(\"worker\"); // kit-allow: inspect env only, no spawn",
+    "reason": "The test inspects the actual worker command environment with get_envs. It never spawns the command or changes process-wide variables."
+  },
+  {
     "file": "apps/desktop/src-tauri/tests/local_file_creation_guard.rs",
     "line": "let output = Command::new(\"cargo\")",
     "reason": "real cargo clippy compile-fail check that the disallowed file-creation lint fires; the process boundary is the subject of the test"

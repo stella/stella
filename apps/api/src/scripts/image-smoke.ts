@@ -3,8 +3,8 @@
  *
  * The container loads several runtimes and external assets lazily: the native
  * anonymization engine and the QuickJS sandbox WASM from bundle sidecars,
- * embedded file signatures, worker bundles with their sidecars, OCR models, and the
- * OCR PDF font. apps/api/Dockerfile bundles this entry like the server and
+ * embedded file signatures, worker bundles with their sidecars and OCR
+ * models. apps/api/Dockerfile bundles this entry like the server and
  * runs it in a throwaway stage on top of the runner filesystem; a missing or
  * unloadable dependency fails the image build.
  *
@@ -36,7 +36,6 @@ import { newQuickJsAsyncContext } from "@/api/lib/quickjs-runtime";
 import {
   RUNTIME_WORKER_FILES,
   RUNTIME_WORKER_SIDECAR_FILES,
-  runtimeOcrPdfFontPath,
   runtimeWorkerDir,
 } from "@/api/lib/runtime-worker-path";
 import { checkBundledPublicTemplates } from "@/api/scripts/image-smoke-template-packs";
@@ -88,15 +87,6 @@ await probe("runtime worker bundles", async () => {
   ).filter((file) => file !== null);
   if (missing.length > 0) {
     panic(`runtime worker dir is missing: ${missing.join(", ")}`);
-  }
-});
-
-await probe("ocr pdf font", async () => {
-  const fontPath =
-    runtimeOcrPdfFontPath() ??
-    panic("STELLA_OCR_PDF_FONT_PATH must be set for the image smoke");
-  if (!(await Bun.file(fontPath).exists())) {
-    panic(`missing OCR PDF font at ${fontPath}`);
   }
 });
 

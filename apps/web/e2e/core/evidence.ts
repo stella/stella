@@ -6,58 +6,93 @@ import type {
   TestInfo,
 } from "@playwright/test";
 import { panic, Result } from "better-result";
+import * as v from "valibot";
+
+import type { ApiOk } from "../helpers/route-mock";
 
 // Only the product's browser traffic can supply writes. Only direct test
 // reads can supply readback, so a query the UI was already making never counts.
+// Named captures bind the first successful write to its resource across
+// reloads and peer tabs. Setup reads never choose a target for the test.
 const writes = [
-  ["create-list", /^PUT \/v1\/lists\/[^/]+$/u],
-  ["propose", /^PUT \/v1\/docx-suggestions\/[^/]+\/entity\/[^/]+$/u],
+  ["create-list", /^PUT \/v1\/lists\/(?<workspaceId>[^/]+)$/u],
+  [
+    "propose",
+    /^PUT \/v1\/docx-suggestions\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)$/u,
+  ],
   [
     "resolve-proposal",
-    /^PATCH \/v1\/docx-suggestions\/[^/]+\/entity\/[^/]+\/suggestion\/[^/]+\/resolve$/u,
+    /^PATCH \/v1\/docx-suggestions\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/suggestion\/[^/]+\/resolve$/u,
   ],
-  ["checkpoint", /^POST \/v1\/desktop-edit-sessions\/[^/]+\/checkpoint$/u],
-  ["finalize", /^POST \/v1\/desktop-edit-sessions\/[^/]+\/finalize$/u],
+  [
+    "checkpoint",
+    /^POST \/v1\/desktop-edit-sessions\/(?<sessionId>[^/]+)\/checkpoint$/u,
+  ],
+  [
+    "finalize",
+    /^POST \/v1\/desktop-edit-sessions\/(?<sessionId>[^/]+)\/finalize$/u,
+  ],
   ["send", /^POST \/v1\/chat$/u],
-  ["rename-chat", /^PATCH \/v1\/chat\/threads\/[^/]+\/title$/u],
-  ["upload", /^POST \/v1\/uploads\/[^/]+\/[^/]+\/finalize$/u],
+  ["rename-chat", /^PATCH \/v1\/chat\/threads\/(?<threadId>[^/]+)\/title$/u],
+  ["upload", /^POST \/v1\/uploads\/(?<workspaceId>[^/]+)\/[^/]+\/finalize$/u],
   [
     "restore",
-    /^POST \/v1\/entities\/[^/]+\/entity\/[^/]+\/versions\/[^/]+\/restore$/u,
+    /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/versions\/[^/]+\/restore$/u,
   ],
-  ["rename-file", /^PATCH \/v1\/entities\/[^/]+\/rename$/u],
-  ["update-matter", /^POST \/v1\/workspaces\/[^/]+$/u],
-  ["save-template", /^POST \/v1\/templates\/[^/]+\/document$/u],
-  ["create-task", /^PUT \/v1\/tasks\/[^/]+$/u],
-  ["update-task", /^PATCH \/v1\/tasks\/[^/]+$/u],
+  ["rename-file", /^PATCH \/v1\/entities\/(?<workspaceId>[^/]+)\/rename$/u],
+  ["update-matter", /^POST \/v1\/workspaces\/(?<workspaceId>[^/]+)$/u],
+  ["save-template", /^POST \/v1\/templates\/(?<templateId>[^/]+)\/document$/u],
+  ["create-task", /^PUT \/v1\/tasks\/(?<workspaceId>[^/]+)$/u],
+  ["update-task", /^PATCH \/v1\/tasks\/(?<workspaceId>[^/]+)$/u],
   ["activate", /^POST \/api\/auth\/organization\/set-active$/u],
   ["accept", /^POST \/v1\/me\/professional-use$/u],
 ] as const;
 
 const reads = [
   ["tasks", /^GET \/v1\/tasks$/u],
-  ["lists", /^GET \/v1\/lists\/[^/]+$/u],
-  ["list-items", /^GET \/v1\/lists\/[^/]+\/[^/]+\/items$/u],
-  ["template", /^GET \/v1\/templates\/[^/]+$/u],
-  ["versions", /^GET \/v1\/entities\/[^/]+\/entity\/[^/]+\/versions$/u],
-  ["entity", /^GET \/v1\/entities\/[^/]+\/entity\/[^/]+$/u],
-  ["tree", /^POST \/v1\/entities\/[^/]+\/filesystem-tree$/u],
-  ["matter", /^GET \/v1\/workspaces\/[^/]+$/u],
-  ["title", /^GET \/v1\/chat\/threads\/[^/]+\/title$/u],
-  ["messages", /^GET \/v1\/chat\/threads\/[^/]+\/messages$/u],
-  ["task", /^GET \/v1\/tasks\/[^/]+\/[^/]+$/u],
+  ["lists", /^GET \/v1\/lists\/(?<workspaceId>[^/]+)$/u],
+  [
+    "list-items",
+    /^GET \/v1\/lists\/(?<workspaceId>[^/]+)\/(?<listId>[^/]+)\/items$/u,
+  ],
+  ["template", /^GET \/v1\/templates\/(?<templateId>[^/]+)$/u],
+  [
+    "versions",
+    /^GET \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/versions$/u,
+  ],
+  [
+    "entity",
+    /^GET \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)$/u,
+  ],
+  ["tree", /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/filesystem-tree$/u],
+  ["matter", /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)$/u],
+  ["title", /^GET \/v1\/chat\/threads\/(?<threadId>[^/]+)\/title$/u],
+  ["messages", /^GET \/v1\/chat\/threads\/([^/]+)\/messages$/u],
+  ["task", /^GET \/v1\/tasks\/(?<workspaceId>[^/]+)\/(?<taskId>[^/]+)$/u],
   ["acceptance", /^GET \/v1\/me\/professional-use$/u],
 ] as const;
 
-export type WorkflowEvidence =
+type BrowserWriteKind = (typeof writes)[number][0] | "send-second-thread";
+type IndependentRead =
   | (typeof reads)[number][0]
-  | (typeof writes)[number][0]
+  | "second-thread-messages"
   | "pending-suggestions"
   | "rejected-suggestions"
   | "session"
-  | "download"
-  | "navigation"
-  | "matter-list";
+  | "download";
+type PageEvent = "navigation" | "matter-list";
+type WorkflowEvidence = BrowserWriteKind | IndependentRead | PageEvent;
+
+// Every registered sequence must end in an independent read after the last
+// browser write, optionally followed by a page transition.
+export type WorkflowSequence =
+  | readonly [BrowserWriteKind, ...WorkflowEvidence[], IndependentRead]
+  | readonly [
+      BrowserWriteKind,
+      ...WorkflowEvidence[],
+      IndependentRead,
+      PageEvent,
+    ];
 
 export const EVIDENCE_ANNOTATION = "core-evidence";
 export const OVERLAPPING_READ_ANNOTATION = "core-overlapping-read";
@@ -66,24 +101,50 @@ export const MOCK_ANNOTATION = "core-mocked-response";
 // A Playwright worker runs one test at a time. A test may have several
 // independently authenticated API contexts, including one created inside
 // the test. The auto fixture owns this subscription until teardown.
-let current:
-  { annotations: TestInfo["annotations"]; boundary: number } | undefined;
+type EvidenceOwner = {
+  annotations: TestInfo["annotations"];
+  boundary: number;
+  pending: Promise<void> | undefined;
+  sessions: Map<string, { workspaceId: string; entityId: string }>;
+  targets: Map<string, string>;
+  chatTurns: Map<string, Set<string>>;
+};
+
+let current: EvidenceOwner | undefined;
+
+// Only evidence kinds leave the worker. Never annotate URLs or payloads.
+const matchesTarget = (
+  owner: EvidenceOwner,
+  fields: Record<string, string> = {},
+) =>
+  Object.entries(fields).every(
+    ([key, value]) =>
+      !owner.targets.has(key) || owner.targets.get(key) === value,
+  );
 
 // A request already in flight can return an earlier snapshot after a write
 // or navigation. Only reads wholly inside one observation interval count.
 const withinReadBoundary = async <T>(
   send: () => Promise<T>,
-  classify: (value: T) => WorkflowEvidence | undefined,
+  classify: (value: T, owner: EvidenceOwner) => WorkflowEvidence | undefined,
 ) => {
   const owner = current;
   const boundary = owner?.boundary;
   const value = await send();
   if (owner && current === owner) {
-    const kind = classify(value);
+    const completedAt = owner.boundary;
+    const pending = owner.pending;
+    if (pending) {
+      await pending;
+      if (pending === owner.pending) {
+        owner.pending = undefined;
+      }
+    }
+    const kind = classify(value, owner);
     if (kind !== undefined) {
       owner.annotations.push({
         type:
-          owner.boundary === boundary
+          completedAt === boundary
             ? EVIDENCE_ANNOTATION
             : OVERLAPPING_READ_ANNOTATION,
         description: kind,
@@ -93,13 +154,45 @@ const withinReadBoundary = async <T>(
   return value;
 };
 
-const record = (kind: WorkflowEvidence) => {
-  current?.annotations.push({ type: EVIDENCE_ANNOTATION, description: kind });
+const record = (owner: EvidenceOwner, kind: WorkflowEvidence) => {
+  owner.annotations.push({ type: EVIDENCE_ANNOTATION, description: kind });
 };
+
+// Response headers establish event order, even when a later body arrives
+// first. Project the identifier immediately and apply it in that order.
+const inOrder = (owner: EvidenceOwner, apply: () => void) => {
+  if (owner.pending) {
+    owner.pending = owner.pending.then(apply);
+  } else {
+    apply();
+  }
+};
+
+const withIdentity = (
+  owner: EvidenceOwner,
+  identity: Promise<string | undefined>,
+  bind: (id: string) => void,
+) => {
+  owner.pending = Promise.all([owner.pending, identity]).then(([, id]) => {
+    if (id) {
+      bind(id);
+    }
+    return undefined;
+  });
+};
+
+const storedTasks = v.object({
+  nextCursor: v.null(),
+  items: v.strictTuple([v.object({ id: v.string() })]),
+});
 
 const classifyRead = (
   method: "GET" | "POST",
-  response: Pick<APIResponse, "url" | "ok">,
+  {
+    response,
+    value,
+  }: { response: Pick<APIResponse, "url" | "ok">; value: unknown },
+  owner: EvidenceOwner,
 ) => {
   if (!response.ok()) {
     return undefined;
@@ -113,9 +206,14 @@ const classifyRead = (
   ) {
     return "session";
   }
+  const suggestions =
+    /^\/v1\/docx-suggestions\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)$/u.exec(
+      path,
+    );
   if (
     method === "GET" &&
-    /^\/v1\/docx-suggestions\/[^/]+\/entity\/[^/]+$/u.test(path)
+    suggestions &&
+    matchesTarget(owner, suggestions.groups)
   ) {
     const status = url.searchParams.get("status");
     if (status === "pending") {
@@ -124,7 +222,42 @@ const classifyRead = (
     return status === "rejected" ? "rejected-suggestions" : undefined;
   }
   for (const [kind, pattern] of reads) {
-    if (pattern.test(`${method} ${path}`)) {
+    const match = pattern.exec(`${method} ${path}`);
+    if (match && matchesTarget(owner, match.groups)) {
+      if (kind === "tasks" || kind === "list-items") {
+        const page = v.safeParse(storedTasks, value);
+        if (
+          !page.success ||
+          page.output.items[0].id !== owner.targets.get("taskId")
+        ) {
+          return undefined;
+        }
+      }
+      if (kind === "tasks") {
+        // A filtered agenda can hide a duplicate task. Require the whole
+        // matter, including completed tasks and other assignees.
+        const query = url.searchParams;
+        return query.size === 3 &&
+          query.get("matterId") === owner.targets.get("workspaceId") &&
+          query.get("assignee") === "any" &&
+          query.get("openOnly") === "false"
+          ? kind
+          : undefined;
+      }
+      if (kind === "list-items" && !owner.targets.has("listId")) {
+        return undefined;
+      }
+      if (kind === "messages") {
+        const id = match.at(1);
+        if (!id || !owner.chatTurns.has(id)) {
+          return undefined;
+        }
+        const [first, second] = owner.chatTurns.keys();
+        if (id === first) {
+          return "messages";
+        }
+        return id === second ? "second-thread-messages" : undefined;
+      }
       return kind;
     }
   }
@@ -136,8 +269,8 @@ export const observeRead = async <T>(
   send: () => Promise<{ response: Pick<APIResponse, "ok" | "url">; value: T }>,
 ) =>
   (
-    await withinReadBoundary(send, ({ response }) =>
-      classifyRead(method, response),
+    await withinReadBoundary(send, (result, owner) =>
+      classifyRead(method, result, owner),
     )
   ).value;
 
@@ -176,20 +309,197 @@ export const observeFulfillment = (request: RequestIdentity | undefined) => {
   current.annotations.push({ type: MOCK_ANNOTATION });
 };
 
-const observeBrowserResponse = (response: {
-  ok: () => boolean;
-  request: () => RequestIdentity;
-}) => {
-  if (!current || !response.ok()) {
+// These routes name only the matter in the URL. Project just identifiers,
+// so no task text or filenames are retained by the observer.
+const entityTarget = v.object({ entityId: v.pipe(v.string(), v.nonEmpty()) });
+const bodyTargets = {
+  "create-task": v.object({
+    listId: v.optional(v.pipe(v.string(), v.nonEmpty())),
+  }),
+  "update-task": v.object({ taskId: v.pipe(v.string(), v.nonEmpty()) }),
+  "rename-file": entityTarget,
+} as const;
+
+type BrowserWrite = RequestIdentity & Partial<Pick<Request, "postDataJSON">>;
+
+const chatSend = v.object({
+  forwardedProps: v.object({
+    threadId: v.pipe(v.string(), v.nonEmpty()),
+    message: v.object({
+      role: v.literal("user"),
+      id: v.pipe(v.string(), v.nonEmpty()),
+    }),
+  }),
+});
+
+// Keep submitted message IDs per thread in insertion order. A retried
+// command isn't another user turn. Only ordinal labels leave the worker.
+const observeSend = (owner: EvidenceOwner, request: BrowserWrite) => {
+  const parsed = Result.try((): unknown => request.postDataJSON?.());
+  if (Result.isError(parsed)) {
+    return;
+  }
+  const sent = v.safeParse(chatSend, parsed.value);
+  if (!sent.success) {
+    return;
+  }
+  const { threadId, message } = sent.output.forwardedProps;
+  const turns = owner.chatTurns.get(threadId) ?? new Set<string>();
+  if (turns.has(message.id)) {
+    return;
+  }
+  turns.add(message.id);
+  owner.chatTurns.set(threadId, turns);
+  const [first, second] = owner.chatTurns.keys();
+  if (threadId === first) {
+    inOrder(owner, () => record(owner, "send"));
+  } else if (threadId === second) {
+    inOrder(owner, () => record(owner, "send-second-thread"));
+  }
+};
+
+const writeTarget = (
+  kind: BrowserWriteKind,
+  request: BrowserWrite,
+  match: RegExpExecArray,
+) => {
+  if (
+    kind !== "create-task" &&
+    kind !== "update-task" &&
+    kind !== "rename-file"
+  ) {
+    return { ...match.groups };
+  }
+  const parsed = Result.try((): unknown => request.postDataJSON?.());
+  if (Result.isError(parsed)) {
     return undefined;
   }
-  const key = signature(response.request());
+  const target = v.safeParse(bodyTargets[kind], parsed.value);
+  if (!target.success) {
+    return undefined;
+  }
+  const fields = { ...match.groups };
+  for (const [name, id] of Object.entries(target.output)) {
+    if (id !== undefined) {
+      fields[name] = id;
+    }
+  }
+  return fields;
+};
+
+type BrowserResponse = Pick<Response, "ok" | "serverAddr"> & {
+  request: () => BrowserWrite;
+  json?: () => Promise<unknown>;
+};
+
+const identityKeys = {
+  open: "sessionId",
+  "create-list": "id",
+  "create-task": "entityId",
+} as const satisfies {
+  open: keyof ApiOk<
+    "v1/entities/:workspaceId/desktop-edit-sessions/open",
+    "post"
+  >;
+  "create-list": keyof ApiOk<"v1/lists/:workspaceId", "put">;
+  "create-task": keyof ApiOk<"v1/tasks/:workspaceId", "put">;
+};
+
+const responseIdentity = async (response: BrowserResponse, key: string) => {
+  const decoded = await Result.tryPromise(async () => await response.json?.());
+  if (Result.isError(decoded)) {
+    return undefined;
+  }
+  const parsed = v.safeParse(
+    v.object({ [key]: v.pipe(v.string(), v.nonEmpty()) }),
+    decoded.value,
+  );
+  return parsed.success ? parsed.output[key] : undefined;
+};
+
+const bindWrite = (
+  owner: EvidenceOwner,
+  kind: BrowserWriteKind,
+  target: Record<string, string>,
+) => {
+  const needsSession = kind === "checkpoint" || kind === "finalize";
+  const sessionId = target["sessionId"];
+  const edited = sessionId ? owner.sessions.get(sessionId) : undefined;
+  if (needsSession && !edited) {
+    return;
+  }
+  const fields = edited ? { ...target, ...edited } : target;
+  if (
+    kind === "create-task" &&
+    owner.targets.has("listId") &&
+    !target["listId"]
+  ) {
+    return;
+  }
+  if (matchesTarget(owner, fields)) {
+    for (const [name, id] of Object.entries(fields)) {
+      owner.targets.set(name, id);
+    }
+    record(owner, kind);
+  }
+};
+
+const observeBrowserResponse = (
+  owner: EvidenceOwner,
+  response: BrowserResponse,
+) => {
+  if (!response.ok()) {
+    return undefined;
+  }
+  const request = response.request();
+  const key = signature(request);
+  const workspaceId =
+    /^POST \/v1\/entities\/([^/]+)\/desktop-edit-sessions\/open$/u
+      .exec(key)
+      ?.at(1);
+  if (workspaceId) {
+    owner.boundary += 1;
+    const body = Result.try((): unknown => request.postDataJSON?.());
+    if (Result.isOk(body)) {
+      const parsed = v.safeParse(entityTarget, body.value);
+      if (parsed.success) {
+        const { entityId } = parsed.output;
+        withIdentity(
+          owner,
+          responseIdentity(response, identityKeys.open),
+          (sessionId) => {
+            owner.sessions.set(sessionId, { workspaceId, entityId });
+          },
+        );
+      }
+    }
+    return "open";
+  }
   for (const [kind, pattern] of writes) {
-    if (pattern.test(key)) {
-      current.boundary += 1;
-      record(kind);
+    const match = pattern.exec(key);
+    if (!match) {
+      continue;
+    }
+    // Even an unrelated write invalidates in-flight reads and needs a peer.
+    owner.boundary += 1;
+    if (kind === "send") {
+      observeSend(owner, request);
       return kind;
     }
+    const target = writeTarget(kind, request, match);
+    if (target && (kind === "create-task" || kind === "create-list")) {
+      withIdentity(
+        owner,
+        responseIdentity(response, identityKeys[kind]),
+        (id) => {
+          const field = kind === "create-task" ? "taskId" : "listId";
+          bindWrite(owner, kind, { ...target, [field]: id });
+        },
+      );
+    } else if (target) {
+      inOrder(owner, () => bindWrite(owner, kind, target));
+    }
+    return kind;
   }
   return undefined;
 };
@@ -208,16 +518,19 @@ export const startWorkflow = (info: Pick<TestInfo, "tags" | "annotations">) => {
   if (current) {
     return panic("Overlapping core workflow observers");
   }
-  const owner = { annotations: info.annotations, boundary: 0 };
+  const owner: EvidenceOwner = {
+    pending: undefined,
+    sessions: new Map(),
+    annotations: info.annotations,
+    boundary: 0,
+    targets: new Map<string, string>(),
+    chatTurns: new Map<string, Set<string>>(),
+  };
   current = owner;
   const checks: Promise<boolean>[] = [];
   return {
-    response: (
-      response: Pick<Response, "ok" | "serverAddr"> & {
-        request: () => RequestIdentity;
-      },
-    ) => {
-      if (current === owner && observeBrowserResponse(response)) {
+    response: (response: BrowserResponse) => {
+      if (current === owner && observeBrowserResponse(owner, response)) {
         // Chromium has no network peer for a synthetic response (including
         // HAR replay). Check asynchronously without reordering evidence.
         checks.push(hasNetworkPeer(response));
@@ -234,13 +547,16 @@ export const startWorkflow = (info: Pick<TestInfo, "tags" | "annotations">) => {
           new URL(response.url()).pathname,
         );
         owner.boundary += 1;
-        record(list ? "matter-list" : "navigation");
+        inOrder(owner, () =>
+          record(owner, list ? "matter-list" : "navigation"),
+        );
       }
     },
     stop: async () => {
       if (current === owner) {
         current = undefined;
       }
+      await owner.pending;
       if ((await Promise.all(checks)).includes(false)) {
         info.annotations.push({ type: MOCK_ANNOTATION });
       }

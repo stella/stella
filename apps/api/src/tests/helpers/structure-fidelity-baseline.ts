@@ -3,8 +3,8 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
 
-import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { STRUCTURE_FIDELITY_RULES } from "@stll/case-law-parsers/structure-fidelity";
+import { listCommitBlobs, readBlobs } from "@stll/scripts/src/git-objects";
 import { sha256Hex } from "@stll/sha256/bun";
 
 const STRUCTURE_FIDELITY_FINDING_KINDS = [
@@ -134,42 +134,29 @@ const contentHashOf = (bytes: Uint8Array<ArrayBuffer>): string => {
   return sha256Hex(Result.try(() => Bun.gunzipSync(bytes)).unwrapOr(bytes));
 };
 
-type ReadBlobsOptions = {
+type ContentHashesOptions = {
   repositoryRoot: string;
-  blobs: ReadonlySet<string>;
+  /** One file of each object. */
+  fileByObject: ReadonlyMap<string, string>;
 };
 
-/** The content hash of every given blob, read through one git process. */
+/** The content hash of every given object, read through one git process. */
 const contentHashesOf = ({
   repositoryRoot,
-  blobs,
-}: ReadBlobsOptions): ReadonlySet<string> => {
-  const result = Bun.spawnSync(["git", "cat-file", "--batch"], {
-    cwd: repositoryRoot,
-    stdin: new TextEncoder().encode([...blobs, ""].join("\n")),
-  });
-  if (result.exitCode !== 0) {
-    return panic(
-      `Cannot read structure-fidelity fixtures: ${result.stderr.toString()}`,
-    );
+  fileByObject,
+}: ContentHashesOptions): ReadonlySet<string> => {
+  const read = readBlobs(
+    Array.from(fileByObject, ([object, file]) => ({ file, object })),
+    repositoryRoot,
+  );
+  if (read.type === "failed") {
+    return panic(`Cannot read structure-fidelity fixtures: ${read.detail}`);
   }
-  const output = new Uint8Array(result.stdout);
-  const hashes = new Set<string>();
-  let offset = 0;
-  // Each object is `<id> blob <size>`, a line break, its bytes, a line break.
-  for (const blob of blobs) {
-    const headerEnd = output.indexOf(0x0a, offset);
-    const header = new TextDecoder().decode(output.slice(offset, headerEnd));
-    const [id, type, length = ""] = header.split(" ");
-    const size = parseIntegerToken(length).unwrapOr(undefined);
-    if (id !== blob || type !== "blob" || size === undefined) {
-      return panic(`Cannot read structure-fidelity fixture ${blob}: ${header}`);
-    }
-    const start = headerEnd + 1;
-    hashes.add(contentHashOf(output.slice(start, start + size)));
-    offset = start + size + 1;
-  }
-  return hashes;
+  return new Set(
+    Array.from(read.contents.values(), (bytes) =>
+      contentHashOf(new Uint8Array(bytes)),
+    ),
+  );
 };
 
 /**
@@ -184,22 +171,20 @@ const newFixtureReader = ({
   baseRevision,
 }: NewFixtureOptions) => {
   const names = new Set<string>();
-  const blobs = new Set<string>();
+  const fileByObject = new Map<string, string>();
   let contents: ReadonlySet<string> | undefined;
-  const tree = git(repositoryRoot, [
-    "ls-tree",
-    "-r",
-    "-z",
-    baseRevision,
-    "--",
-    INGESTION_PATH,
-  ]);
-  for (const entry of tree.split("\0")) {
-    const [meta = "", file] = entry.split("\t");
-    const blob = meta.split(" ").at(2);
-    if (file?.includes("/__fixtures__/") && blob !== undefined) {
+  const listing = listCommitBlobs({
+    repository: repositoryRoot,
+    revision: baseRevision,
+    paths: [INGESTION_PATH],
+  });
+  if (listing.type === "failed") {
+    return panic(`Cannot list structure-fidelity fixtures: ${listing.detail}`);
+  }
+  for (const { file, object } of listing.blobs) {
+    if (file.includes("/__fixtures__/")) {
       names.add(path.basename(file));
-      blobs.add(blob);
+      fileByObject.set(object, file);
     }
   }
   return (label: string): boolean => {
@@ -215,7 +200,7 @@ const newFixtureReader = ({
       return false;
     }
     // Read only where a page has a new name, and then once.
-    contents ??= contentHashesOf({ repositoryRoot, blobs });
+    contents ??= contentHashesOf({ repositoryRoot, fileByObject });
     return !contents.has(contentHashOf(new Uint8Array(readFileSync(only))));
   };
 };

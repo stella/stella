@@ -147,6 +147,8 @@ updates:
     directories:
       - "/apps/desktop/src-tauri"
       - "/packages/heic-decoder"
+      - "/packages/pdf-engine"
+      - "/packages/pdf-engine/editor"
       - "/packages/pst-reader"
       - "/packages/recording-wasm"
       - "/packages/scan-engine"

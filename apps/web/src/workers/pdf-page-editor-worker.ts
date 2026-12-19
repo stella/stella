@@ -1,5 +1,8 @@
 /// <reference lib="webworker" />
 
+import init from "@stll/pdf-engine/editor";
+import editorUrl from "@stll/pdf-engine/editor.wasm?url";
+
 import {
   isPageTransformRequest,
   type PageTransformResponse,
@@ -23,7 +26,8 @@ const handle = async (request: unknown): Promise<PageTransformResponse> => {
         message: "Invalid PDF edit request",
       };
     }
-    const outputs = await transformPagePlan(request);
+    await init({ module_or_path: editorUrl });
+    const outputs = transformPagePlan(request);
     const transferableOutputs = outputs.map((bytes) => {
       const buffer = new ArrayBuffer(bytes.byteLength);
       new Uint8Array(buffer).set(bytes);

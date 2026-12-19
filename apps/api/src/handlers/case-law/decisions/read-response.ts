@@ -42,7 +42,10 @@ import {
   readerTextFields,
 } from "@/api/lib/case-law/reader-text-fields";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { TelemetryError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { responseByteBound } from "@/api/lib/search/response-byte-bound";
 import {
   boundedString,
@@ -357,6 +360,9 @@ const readableDecisionResponseSchema = v.object({
 
 export const readDecisionSuccessResponseSchema = v.object({
   ...readableDecisionResponseSchema.entries,
+  metadataOmitted: v.exactOptional(
+    v.pipe(v.number(), v.integer(), v.minValue(1)),
+  ),
   // A whole read returns the complete official document; a `head` read
   // returns its opening within a fixed budget, then the headings after it.
   documentWindow: documentWindowSchema,
@@ -376,15 +382,34 @@ export const DECISION_READER_NON_DOCUMENT_MAX_BYTES = responseByteBound(
   ]),
 );
 
-// Keys that drive page-level indexing controls must survive truncation when
-// earlier nested metadata exhausts METADATA_NODES.
-const PRIORITY_METADATA_KEYS = ["publisherBlocked"] as const;
+const METADATA_OMISSION = failureSink({
+  event: "case_law.decision_metadata_omitted",
+  expected: [],
+});
 
-const projectMetadata = (metadata: Record<string, unknown>) => {
+// Valibot records discard these keys on the wire.
+const RESERVED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const INDEXING_KEY = "publisherBlocked";
+
+/**
+ * Count a skipped subtree at its root, without walking discarded descendants.
+ * Each shortened key or scalar also counts once. The count lives outside the
+ * publisher's namespace and costs no publisher nodes.
+ */
+const projectMetadata = ({
+  metadata,
+  id,
+  country,
+}: Pick<ReadableDecision, "metadata" | "id" | "country">) => {
   let remaining = METADATA_NODES;
+  let omitted = 0;
   const project = (value: unknown, depth: number): unknown => {
     if (typeof value === "string") {
-      return truncateTextBytes(value, PROSE_BYTES);
+      const text = truncateTextBytes(value, PROSE_BYTES);
+      if (text !== value) {
+        omitted += 1;
+      }
+      return text;
     }
     if (
       typeof value === "number" ||
@@ -393,65 +418,74 @@ const projectMetadata = (metadata: Record<string, unknown>) => {
     ) {
       return value;
     }
-    if (depth === 0) {
-      return null;
-    }
-    if (Array.isArray(value)) {
-      const items: unknown[] = [];
-      for (const item of value) {
-        if (remaining === 0) {
-          break;
+    if (depth > 0) {
+      if (Array.isArray(value)) {
+        const items: unknown[] = [];
+        while (remaining > 0 && items.length < value.length) {
+          remaining -= 1;
+          items.push(project(value[items.length], depth - 1));
         }
-        remaining -= 1;
-        items.push(project(item, depth - 1));
+        omitted += value.length - items.length;
+        return items;
       }
-      return items;
-    }
-    if (isRecord(value)) {
-      const entries: [string, unknown][] = [];
-      for (const [key, item] of Object.entries(value)) {
-        if (remaining === 0) {
-          break;
-        }
-        remaining -= 1;
-        entries.push([
-          truncateTextBytes(key, METADATA_KEY_BYTES),
-          project(item, depth - 1),
-        ]);
+      if (isRecord(value)) {
+        return record(value, depth - 1);
       }
-      return Object.fromEntries(entries);
     }
+    omitted += 1;
     return null;
   };
-  // Root is a metadata object, including an empty object after the node budget.
-  const entries: [string, unknown][] = [];
-  const emitted = new Set<string>();
-  const emitEntry = (key: string, value: unknown): boolean => {
-    if (remaining === 0) {
-      return false;
+
+  function record(input: Readonly<Record<string, unknown>>, depth: number) {
+    const keys = Object.keys(input);
+    // Keep the indexing control ahead of any publisher subtree.
+    const priority = depth === METADATA_DEPTH ? keys.indexOf(INDEXING_KEY) : -1;
+    if (priority > 0) {
+      keys.splice(priority, 1);
+      keys.unshift(INDEXING_KEY);
     }
-    remaining -= 1;
-    emitted.add(key);
-    entries.push([
-      truncateTextBytes(key, METADATA_KEY_BYTES),
-      project(value, METADATA_DEPTH),
-    ]);
-    return true;
-  };
-  for (const key of PRIORITY_METADATA_KEYS) {
-    if (Object.hasOwn(metadata, key) && !emitEntry(key, metadata[key])) {
-      break;
+    const shown = new Map<string, unknown>();
+    let visited = 0;
+    for (const key of keys) {
+      if (remaining === 0) {
+        break;
+      }
+      visited += 1;
+      remaining -= 1;
+      const name = truncateTextBytes(key, METADATA_KEY_BYTES);
+      // An exact sibling owns its name even when it comes later or falls
+      // outside the node budget. Never label another branch with its key.
+      if (
+        RESERVED_KEYS.has(name) ||
+        shown.has(name) ||
+        (name !== key && Object.hasOwn(input, name))
+      ) {
+        omitted += 1;
+        continue;
+      }
+      if (name !== key) {
+        omitted += 1;
+      }
+      shown.set(name, project(input[key], depth));
     }
+    omitted += keys.length - visited;
+    return Object.fromEntries(shown);
   }
-  for (const [key, value] of Object.entries(metadata)) {
-    if (emitted.has(key)) {
-      continue;
-    }
-    if (!emitEntry(key, value)) {
-      break;
-    }
+
+  const projected = record(metadata, METADATA_DEPTH);
+  if (omitted === 0) {
+    return { metadata: projected };
   }
-  return Object.fromEntries(entries);
+  observeFailure(
+    new TelemetryError({
+      message: "Decision metadata exceeded its reader projection",
+    }),
+    {
+      sink: METADATA_OMISSION,
+      ctx: { decisionId: id, jurisdiction: country },
+    },
+  );
+  return { metadata: projected, metadataOmitted: omitted };
 };
 
 /**
@@ -553,7 +587,7 @@ export const projectDecisionReader = (
       text.sourceAttributionUrl,
     ),
     documentUrl: nullableText(decision.documentUrl, text.documentUrl),
-    metadata: projectMetadata(decision.metadata),
+    ...projectMetadata(decision),
     sourceLanguages:
       decision.sourceLanguages
         ?.slice(0, SOURCE_LANGUAGES_MAX)

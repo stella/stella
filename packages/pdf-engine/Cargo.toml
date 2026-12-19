@@ -1,0 +1,22 @@
+[package]
+name = "stella-pdf"
+version = "0.1.0"
+edition = "2024"
+[workspace]
+exclude = ["upstream"]
+[lib]
+crate-type = ["cdylib", "rlib"]
+[dependencies]
+reader-core = {path="upstream/crates/core", default-features=false}
+wasm-bindgen = "=0.2.126"
+[profile.release]
+panic = "abort"
+strip = true
+[patch.crates-io]
+hayro-syntax = { path = "upstream/vendor/hayro-syntax" }
+hayro-interpret = { path = "upstream/vendor/hayro-interpret" }
+hayro-font = { path = "upstream/vendor/hayro-font" }
+hayro-cmap = { path = "upstream/vendor/hayro-cmap" }
+hayro-jpeg2000 = { path = "upstream/vendor/hayro-jpeg2000" }
+hayro-jbig2 = { path = "upstream/vendor/hayro-jbig2" }
+zune-jpeg = { path = "upstream/vendor/zune-jpeg" }

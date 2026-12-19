@@ -19,3 +19,14 @@ legal_holds.released_by      text                null              legal-holds.t
 legal_holds.released_at      timestamptz         null              legal-holds.ts:38
 legal_holds.release_reason   text                null              legal-holds.ts:39
 ```
+
+## matter_deletion_remainders · `matterDeletionRemainders` · legal-holds.ts:102 · rls
+
+A deleted matter with derived records (`MATTER_DERIVED_RECORDS`) a legal hold on another matter still retains.
+
+```text
+matter_deletion_remainders.workspace_id     safeWorkspaceId     pk,not null       legal-holds.ts:105
+matter_deletion_remainders.organization_id  safeOrganizationId  fk,not null       legal-holds.ts:106
+matter_deletion_remainders.deleted_at       timestamptz         default,not null  legal-holds.ts:109
+matter_deletion_remainders.checked_at       timestamptz         default,not null  legal-holds.ts:111  When the sweep last looked; it takes the least recent first.
+```

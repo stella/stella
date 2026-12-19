@@ -105,6 +105,44 @@ describe("decisionPage", () => {
     expect(page.source).toBeNull();
   });
 
+  test.each([
+    { ecli: "ECLI:CZ:NSS:2026:1.As.1.2026.1", expected: "A & B" },
+    { ecli: "ECLI:CZ:US:2026:1.US.1.26.1", expected: "A \uF026 B" },
+    { ecli: null, expected: "A \uF026 B" },
+  ])(
+    "renders symbol-font text within its publisher ($ecli)",
+    ({ ecli, expected }) => {
+      const text = "A \uF026 B";
+      const inlines = [{ type: "text", text }];
+      const page = decisionPage({
+        decision: decision({
+          ecli,
+          headnote: text,
+          blocks: [
+            {
+              type: "paragraph",
+              inlines: [{ type: "bold", children: inlines }],
+            },
+            { type: "table", rows: [[{ inlines }]] },
+          ],
+        }),
+        decided: null,
+        labels: LABELS,
+      });
+      expect(page.headnote?.text).toBe(expected);
+      expect(page.blocks).toMatchObject([
+        { runs: [{ text: expected, strong: true }] },
+        { rows: [{ cells: [{ text: expected }] }] },
+      ]);
+      const plain = decisionPage({
+        decision: decision({ ecli, fulltext: text }),
+        decided: null,
+        labels: LABELS,
+      });
+      expect(plain.blocks).toMatchObject([{ runs: [{ text: expected }] }]);
+    },
+  );
+
   test("keeps links in structured text to the decision's publisher alone", () => {
     const link = (href: string, words: string) => ({
       type: "link",

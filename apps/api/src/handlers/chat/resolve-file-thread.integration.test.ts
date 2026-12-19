@@ -1,13 +1,15 @@
 import { Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Logger } from "drizzle-orm";
-import { eq } from "drizzle-orm";
+import { eq, isNotNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
-import { chatThreads, fileChatThreads } from "@/api/db/schema";
-import { createScopedDb, markRlsDatabase } from "@/api/db/scoped";
+import { chatThreads, fileChatThreads, legalHolds } from "@/api/db/schema";
+import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
+import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
@@ -21,6 +23,7 @@ import {
   readFileChatThreadMapping,
 } from "./file-thread-mapping";
 import { createFileChatThread } from "./file-thread-shared";
+import resolveFileThread from "./resolve-file-thread";
 
 let testDb: TestDatabase;
 let ids: TestIds;
@@ -311,6 +314,98 @@ describe("file-thread materialization with an occupied draft id", () => {
       expect(mapped).toHaveLength(0);
     } finally {
       await testDb.delete(chatThreads).where(eq(chatThreads.id, otherThreadId));
+    }
+  });
+});
+
+describe("opening a file whose chat the member can no longer open", () => {
+  test("gives the file a new chat and keeps the old one under the matter's hold", async () => {
+    // The old chat moved to a matter closed to the member; only its file link
+    // still ties it to the held matter of the file.
+    const oldThreadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
+    const linkId = toSafeId<"fileChatThread">(Bun.randomUUIDv7());
+    const holdId = toSafeId<"legalHold">(Bun.randomUUIDv7());
+    await testDb.insert(chatThreads).values({
+      id: oldThreadId,
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      title: "Supply agreement questions",
+      workspaceId: ids.wsA2,
+      dataWorkspaceIds: [ids.wsA2],
+    });
+    await testDb.insert(fileChatThreads).values({
+      id: linkId,
+      organizationId: ids.orgA,
+      workspaceId: ids.wsA1,
+      userId: ids.userA1,
+      entityId: ids.entityA1,
+      fieldId: ids.fileFieldA1,
+      chatThreadId: oldThreadId,
+    });
+    await testDb.insert(legalHolds).values({
+      id: holdId,
+      organizationId: ids.orgA,
+      scopeType: "matter",
+      workspaceId: ids.wsA1,
+      placedBy: ids.userA2,
+      reason: "Preserve the supply dispute record",
+    });
+    const openFile = async () =>
+      await resolveFileThread.handler(
+        createTestHandlerContext<
+          Parameters<typeof resolveFileThread.handler>[0]
+        >({
+          audit: async () => undefined,
+          body: { entityId: ids.entityA1, fieldId: ids.fileFieldA1 },
+          safeDb: createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
+          scopedDb: createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
+          session: { activeOrganizationId: ids.orgA },
+          user: { id: ids.userA1 },
+          workspaceId: ids.wsA1,
+        }),
+      );
+    const linksOfFile = async () =>
+      await testDb
+        .select({
+          chatThreadId: fileChatThreads.chatThreadId,
+          detached: isNotNull(fileChatThreads.detachedAt),
+        })
+        .from(fileChatThreads)
+        .where(eq(fileChatThreads.fieldId, ids.fileFieldA1));
+    let newThreadId: SafeId<"chatThread"> | undefined;
+    try {
+      const opened = await openFile();
+      const link = (await linksOfFile()).find(
+        ({ chatThreadId }) => chatThreadId !== oldThreadId,
+      );
+      newThreadId = link?.chatThreadId;
+      expect(newThreadId).toBeDefined();
+      expect(opened).toMatchObject({ threadId: newThreadId });
+      // Opened again, the file still has the new chat and no third one.
+      expect(await openFile()).toMatchObject({ threadId: newThreadId });
+
+      const held = await testDb.transaction(
+        async (tx) =>
+          await requireNoHold({
+            tx: testTransaction(tx),
+            organizationId: ids.orgA,
+            target: { type: "thread", threadId: oldThreadId },
+          }),
+      );
+      expect(Result.isError(held)).toBe(true);
+      expect(await linksOfFile()).toEqual(
+        expect.arrayContaining([
+          { chatThreadId: oldThreadId, detached: true },
+          { chatThreadId: newThreadId, detached: false },
+        ]),
+      );
+    } finally {
+      await testDb.delete(legalHolds).where(eq(legalHolds.id, holdId));
+      for (const threadId of [oldThreadId, newThreadId]) {
+        if (threadId !== undefined) {
+          await testDb.delete(chatThreads).where(eq(chatThreads.id, threadId));
+        }
+      }
     }
   });
 });

@@ -556,8 +556,9 @@
     },
     "details": "Dettagli",
     "edit": {
+      "closeUnconfirmed": "Nessuna modifica da salvare. Non è stato possibile confermare la chiusura della sessione di modifica.",
       "done": "Fatto",
-      "finishFailed": "Le modifiche sono salvate, ma non è stato ancora possibile creare una nuova versione. Tocca di nuovo Fatto, oppure esci: la prossima modifica riparte da qui.",
+      "finishFailed": "Le modifiche sono salvate. Non è stato possibile verificare se è stata creata una nuova versione. Tocca Fatto per riprovare o riapri il documento per controllare.",
       "leave": "Esci",
       "newerVersion": "Nel frattempo è stata salvata una versione più recente di questo documento, quindi la modifica prosegue da quella. Quanto hai appena digitato non è stato conservato.",
       "notSaved": "Non ancora salvato",
@@ -567,7 +568,7 @@
       "saved": "Salvato",
       "saving": "Salvataggio…",
       "stay": "Resta",
-      "takenOver": "Un’altra persona sta ora modificando questo documento. Le modifiche successive all’ultimo salvataggio non sono state conservate."
+      "takenOver": "Un’altra persona sta ora modificando questo documento. Se esci, perderai le modifiche non salvate."
     },
     "failedTitle": "Non è stato possibile aprire questo documento",
     "failure": {
@@ -958,13 +959,22 @@
     "activityReadyDetail": "Tocca per rivedere il testo in stella",
     "activityRecording": "Dettatura in corso",
     "activityRecordingDetail": "Tocca Fatto per rivedere il testo",
+    "cleanupFailed": "Impossibile perfezionare il testo. La bozza è rimasta invariata.",
     "copied": "Copiato negli appunti",
     "copy": "Copia",
+    "copyFailed": "Impossibile copiare il testo.",
     "documentName": "Dettatura {when}",
+    "export": "Esporta",
+    "exportMarkdown": "File Markdown (.md)",
+    "exportText": "File di testo (.txt)",
     "none": "Nessuna dettatura in attesa. Avviane una con il tasto Azione, Siri o il Centro di Controllo.",
     "noneTitle": "Niente da rivedere",
+    "raw": "Originale",
+    "record": "Registra dettatura",
+    "saveDocx": "Documento Word (.docx)",
     "saveFailed": "Non è stato possibile preparare il testo per il salvataggio. Riprova.",
     "sendToChat": "Invia alla chat",
+    "shareFailed": "Impossibile condividere il testo.",
     "text": "Testo dettato"
   },
   "role": {
