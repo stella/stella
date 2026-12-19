@@ -487,17 +487,22 @@ const fetchPublisherWithoutControls = async ({
   redirects,
 }: FetchWithoutControlsOptions): Promise<Result<Response, unknown>> =>
   await Result.gen(async function* () {
-    const target = yield* publisherTarget(adapterKey, requestedTarget);
+    const target =
+      redirects === 0
+        ? requestedTarget
+        : yield* publisherTarget(adapterKey, requestedTarget);
     yield* Result.await(reserve());
+    const wireRedirect = requestInit.redirect === "error" ? "error" : "manual";
     const response = yield* Result.await(
       Result.tryPromise({
         try: async () =>
-          await request(target, { ...requestInit, redirect: "manual" }),
+          await request(target, { ...requestInit, redirect: wireRedirect }),
         catch: (error) => error,
       }),
     );
     if (
       requestInit.redirect === "manual" ||
+      requestInit.redirect === "error" ||
       ![301, 302, 303, 307, 308].includes(response.status)
     ) {
       return Result.ok(response);

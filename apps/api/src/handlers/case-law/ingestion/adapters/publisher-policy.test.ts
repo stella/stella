@@ -545,24 +545,25 @@ test("cross-origin redirects are rejected with and without run controls", async 
   const seenUrls: string[] = [];
   testFetchState.set(
     asFetchMock(
-      mock((input: string | URL | Request) => {
+      mock(async (input: string | URL | Request) => {
         const url = String(input);
         seenUrls.push(url);
-        return Promise.resolve(
-          new Response(null, {
-            status: 302,
-            headers: { location: "https://evil.example/secret" },
-          }),
-        );
+        return new Response(null, {
+          status: 302,
+          headers: { location: "https://evil.example/secret" },
+        });
       }),
     ),
   );
-  const request = () =>
-    fetchPublisher("https://publications.europa.eu/resource/cellar/test", {
-      fetchStage: "document",
-      adapterKey: ADAPTER_KEYS.EU_ECJ,
-      timeoutMs: ADAPTER_TIMEOUT.REQUEST,
-    });
+  const request = async () =>
+    await fetchPublisher(
+      "https://publications.europa.eu/resource/cellar/test",
+      {
+        fetchStage: "document",
+        adapterKey: ADAPTER_KEYS.EU_ECJ,
+        timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+      },
+    );
 
   const withoutControls = await rejectionOf(request());
   expect(withoutControls).toBeInstanceOf(PublisherTargetError);

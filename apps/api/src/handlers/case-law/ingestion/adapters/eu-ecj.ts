@@ -3662,8 +3662,8 @@ const comparableManifestationText = (text: string): string =>
   text
     .trim()
     .replaceAll(/\s+/gu, " ")
-    .replaceAll(/\s+([.,;:!?)\]}»”’])/gu, "$1")
-    .replaceAll(/([([{«“‘])\s+/gu, "$1");
+    .replaceAll(/ ([.,;:!?)\]}»”’])/gu, "$1")
+    .replaceAll(/([([{«“‘]) /gu, "$1");
 
 /**
  * The oldest layout's section codes (`I1` the parties, `MO` the grounds, `CO`
@@ -3671,6 +3671,15 @@ const comparableManifestationText = (text: string): string =>
  * name them: `<a href="#MO">Grounds of the judgment</a>`.
  */
 const SECTION_LINK = /^#(?<code>I\d+|MO|CO|VS|DI)$/u;
+
+const HEADING_LEVEL_BY_TAG = new Map<string, number>([
+  ["h1", 1],
+  ["h2", 2],
+  ["h3", 3],
+  ["h4", 4],
+  ["h5", 5],
+  ["h6", 6],
+]);
 
 type NavigationHeading = {
   level: number;
@@ -3696,34 +3705,35 @@ const navigationHeadingsOf = (html: string): readonly NavigationHeading[] => {
       );
     }
   }
-  const headings: NavigationHeading[] = [];
-  for (const anchor of $("a[name]").toArray()) {
-    const $anchor = $(anchor);
-    const code = $anchor.attr("name");
-    const expectedText =
-      code === undefined ? undefined : labelsByCode.get(code);
-    if (expectedText === undefined) {
-      continue;
-    }
-    const firstChild = $anchor.children().first();
-    const nextSibling = $anchor.next();
-    let heading: typeof firstChild | undefined;
-    if (firstChild.is("h1,h2,h3,h4,h5,h6")) {
-      heading = firstChild;
-    } else if (nextSibling.is("h1,h2,h3,h4,h5,h6")) {
-      heading = nextSibling;
-    }
-    if (heading === undefined) {
-      continue;
-    }
-    const tagName = heading.prop("tagName")?.toLowerCase() ?? "";
-    const level = Number(tagName.slice(1));
-    const headingText = comparableManifestationText(visibleHtmlText(heading));
-    if (headingText === expectedText && Number.isInteger(level)) {
-      headings.push({ level, text: headingText });
-    }
-  }
-  return headings;
+  return $("a[name]")
+    .toArray()
+    .flatMap((anchor) => {
+      const $anchor = $(anchor);
+      const code = $anchor.attr("name");
+      const expectedText =
+        code === undefined ? undefined : labelsByCode.get(code);
+      if (expectedText === undefined) {
+        return [];
+      }
+      const firstChild = $anchor.children().first();
+      const nextSibling = $anchor.next();
+      let heading: typeof firstChild | undefined;
+      if (firstChild.is("h1,h2,h3,h4,h5,h6")) {
+        heading = firstChild;
+      } else if (nextSibling.is("h1,h2,h3,h4,h5,h6")) {
+        heading = nextSibling;
+      }
+      if (heading === undefined) {
+        return [];
+      }
+      const level = HEADING_LEVEL_BY_TAG.get(
+        heading.prop("tagName")?.toLowerCase() ?? "",
+      );
+      const headingText = comparableManifestationText(visibleHtmlText(heading));
+      return level !== undefined && headingText === expectedText
+        ? [{ level, text: headingText }]
+        : [];
+    });
 };
 
 const containsPublishedParagraphs = (
