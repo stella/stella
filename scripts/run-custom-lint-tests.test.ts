@@ -232,7 +232,7 @@ test("parallel batches retain a deliberately failing fixture and every passing f
       },
     );
     expect(old.exitCode).toBe(1);
-    expect(status).toBe(old.exitCode);
+    expect(status).toBe(1);
     for (const name of ["first", "second", "violating"]) {
       expect(old.stderr.toString()).toContain(name);
       expect(output.join("\n")).toContain(name);
