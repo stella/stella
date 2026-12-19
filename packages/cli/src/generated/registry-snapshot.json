@@ -10887,7 +10887,7 @@
       "scope": "read"
     },
     "name": "lookup_court_proceeding",
-    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases. Use cz-isir for an insolvency case: status, trustee, claims deadline, filings, incidental disputes and, by document_url, a filing's text. For published decisions use search_case_law. To screen a party use check_counterparty.",
+    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases. Use cz-isir for insolvency: status, trustee, claims deadline, filings, disputes and, by document_url, filing text. For published decisions use search_case_law. To screen a party use check_counterparty.",
     "inputSchema": {
       "type": "object",
       "required": ["source"],
@@ -10929,7 +10929,7 @@
                 "court": {
                   "type": "string",
                   "maxLength": 160,
-                  "description": "Court code (KSPH) or name, unless file_number starts with it."
+                  "description": "Court code (KSPH) or name, if not in file_number."
                 },
                 "file_number": {
                   "type": "string",
