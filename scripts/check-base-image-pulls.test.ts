@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 
 // Relative: CI runs this before the dependency install.
 import { compareCodeUnit } from "../packages/collation/src/collation";
+import { isRepositoryCheckoutAction } from "./ci-job-classification/checkout-actions";
 
 const GITHUB_URL = new URL("../.github/", import.meta.url);
 const PULL_SCRIPT = "scripts/pull-base-images.sh";
@@ -10,7 +11,6 @@ const CI_IMAGE_SCRIPT = "scripts/ci-service-images.ts";
 const CI_BUILD =
   /\bbun\s+[^\n]*scripts\/ci-service-images\.ts["']?\s+--build\s/u;
 const BUILD_PUSH_ACTION = "docker/build-push-action@";
-const CHECKOUT_ACTION = "actions/checkout@";
 /** Checkout ref expressions that are the running workflow's own revision. */
 const WORKFLOW_REVISION_REFS = new Set([
   "github.workflow_sha",
@@ -184,7 +184,7 @@ const scriptFromWorkflowRevision = ({
     .slice(0, index)
     .findLast(
       (step) =>
-        step.uses?.startsWith(CHECKOUT_ACTION) &&
+        isRepositoryCheckoutAction(step.uses) &&
         String(step.with?.["path"] ?? "") === directory,
     );
   const ref = checkout?.with?.["ref"];

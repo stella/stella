@@ -1,5 +1,6 @@
 {
   "ci-checks-rest": {
+    "Fetch comparison blobs": ["**"],
     "Action commit pins": [
       ".github/workflows/**",
       ".github/actions/**",
@@ -887,6 +888,7 @@
     "Test depth repository scripts": ["**"]
   },
   "ci-checks-policy": {
+    "Fetch comparison blobs": ["**"],
     "Published package API reports": ["**"],
     "Resolve static check receipts": ["**"],
     "Run policy checks": ["**"],
@@ -940,6 +942,7 @@
     ]
   },
   "code-quality-web-rest": {
+    "Fetch comparison blobs": ["**"],
     "Restore generated sources": ["**"],
     "Download generated sources": ["**"],
     "Prepare environment": ["**"],
