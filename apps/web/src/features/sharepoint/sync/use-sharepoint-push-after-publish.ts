@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -14,6 +14,10 @@ import {
   type SharepointDocumentRef,
   sharepointLinkOptions,
 } from "@/features/sharepoint/sharepoint-queries";
+import {
+  captureSessionQueryOwner,
+  isCurrentSessionQueryOwner,
+} from "@/lib/account/auth-query-owner";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -21,7 +25,7 @@ import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { toAPIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { useResourceMutation } from "@/lib/workspace-realtime";
+import { resourceMutation } from "@/lib/workspace-realtime";
 
 import type { SharepointConflictPromptState } from "./sharepoint-conflict-dialog";
 import {
@@ -57,25 +61,16 @@ type PushVersionOptions = {
   ) => void;
 };
 
-/**
- * Writes versions published in the editor back to the document's SharePoint
- * file, when the document follows one and the member may write it. A refusal
- * never loses a version: the conflict it records waits for a decision.
- */
-export const useSharepointPushAfterPublish = (
-  document: SharepointDocumentRef,
-): SharepointPublishSync => {
-  const [conflictOpen, setConflictOpen] = useState(false);
-  const t = useTranslations();
-  const queryClient = useQueryClient();
-  // The editor also renders on public routes without a member; nothing is
-  // published there.
-  const member = useMaybeAuthenticatedUser();
-  // A refusal resolves rather than rejects, so it refreshes the document
-  // too: a refused push may have made SharePoint's file its current version.
-  const push = useResourceMutation({
-    resource: { mutation: "pushSharepointLink" },
-    mutationFn: async ({ workspaceId, entityId }: SharepointDocumentRef) =>
+// A refusal resolves rather than rejects, so it refreshes the document
+// too: a refused push may have made SharePoint's file its current version.
+const createSharepointPush = (queryClient: QueryClient) =>
+  resourceMutation({
+    mutation: "pushSharepointLink",
+    queryClient,
+    mutationFn: async (
+      { workspaceId, entityId }: SharepointDocumentRef,
+      stillCurrent: () => boolean,
+    ) =>
       await invokeCapability("sharepoint.links.push", async (request) => {
         const { data, error } = await api.sharepoint
           .links({ workspaceId })({ entityId })
@@ -90,7 +85,13 @@ export const useSharepointPushAfterPublish = (
           workspaceId,
           entityId,
         }).queryKey;
+        if (!stillCurrent()) {
+          return Result.ok(data);
+        }
         await queryClient.cancelQueries({ queryKey: linkKey, exact: true });
+        if (!stillCurrent()) {
+          return Result.ok(data);
+        }
         queryClient.setQueryData(
           linkKey,
           data.link === null
@@ -100,6 +101,22 @@ export const useSharepointPushAfterPublish = (
         return Result.ok(data);
       }),
   });
+
+/**
+ * Writes versions published in the editor back to the document's SharePoint
+ * file, when the document follows one and the member may write it. A refusal
+ * never loses a version: the conflict it records waits for a decision.
+ */
+export const useSharepointPushAfterPublish = (
+  document: SharepointDocumentRef,
+): SharepointPublishSync => {
+  const [conflictOpen, setConflictOpen] = useState(false);
+  const t = useTranslations();
+  const queryClient = useQueryClient();
+  // The editor also renders on public routes without a member; nothing is
+  // published there.
+  const member = useMaybeAuthenticatedUser();
+  const push = createSharepointPush(queryClient);
 
   const failed = (error: unknown) => {
     getAnalytics().captureError(error, {
@@ -112,11 +129,18 @@ export const useSharepointPushAfterPublish = (
     notifyUserError(error, t("sharepoint.conflict.pushFailed"));
   };
 
-  const pushVersionNow = async ({
-    onConflict,
-    onResult,
-  }: PushVersionOptions) => {
-    if (member === null) {
+  const notSaved = () => {
+    stellaToast.add({
+      type: "warning",
+      title: t("sharepoint.conflict.notSavedTitle"),
+    });
+  };
+
+  const pushVersionNow = async (
+    { onConflict, onResult }: PushVersionOptions,
+    stillCurrent: () => boolean,
+  ) => {
+    if (member === null || !stillCurrent()) {
       return;
     }
     const planned = await Result.tryPromise(async () => {
@@ -127,7 +151,7 @@ export const useSharepointPushAfterPublish = (
         }),
       );
       // Most organizations never turn SharePoint on: no link read for them.
-      if (access.type !== SHAREPOINT_ACCESS.enabled) {
+      if (!stillCurrent() || access.type !== SHAREPOINT_ACCESS.enabled) {
         return SHAREPOINT_PUSH_PLAN.skip;
       }
       const link = await queryClient.query(sharepointLinkOptions(document));
@@ -139,6 +163,9 @@ export const useSharepointPushAfterPublish = (
           link.type === SHAREPOINT_LINK_READ.linked ? link.link.mode : null,
       });
     });
+    if (!stillCurrent()) {
+      return;
+    }
     if (Result.isError(planned)) {
       failed(planned.error);
       return;
@@ -147,8 +174,11 @@ export const useSharepointPushAfterPublish = (
       return;
     }
     const pushed = await Result.tryPromise(
-      async () => await push.mutateAsync(document),
+      async () => await push(document, stillCurrent),
     );
+    if (!stillCurrent()) {
+      return;
+    }
     if (Result.isError(pushed)) {
       failed(pushed.error);
       return;
@@ -186,8 +216,40 @@ export const useSharepointPushAfterPublish = (
 
   // Held until the push and the reads it refreshes settle.
   const pushVersion = async (options: PushVersionOptions) => {
+    if (member === null) {
+      return;
+    }
+    const owner = captureSessionQueryOwner(queryClient);
+    if (
+      owner?.userId !== member.id ||
+      owner.organizationId !== member.activeOrganizationId
+    ) {
+      notSaved();
+      return;
+    }
+
+    // A concurrent push returns superseded while the first upload owns
+    // the link. Queue the plan too: the first answer cancels older link
+    // reads. Capture the document here even if the editor unmounts.
+    const queued = queryClient.getMutationCache().build(queryClient, {
+      scope: {
+        id: JSON.stringify([
+          "sharepoint-push",
+          owner.userId,
+          owner.organizationId,
+          document.workspaceId,
+          document.entityId,
+        ]),
+      },
+      retry: false,
+      gcTime: 0,
+      mutationFn: async () =>
+        await pushVersionNow(options, () =>
+          isCurrentSessionQueryOwner(queryClient, owner),
+        ),
+    });
     const release = holdSharepointSave(document.entityId);
-    await pushVersionNow(options).finally(release);
+    await queued.execute(undefined).finally(release);
   };
 
   return {
@@ -199,6 +261,11 @@ export const useSharepointPushAfterPublish = (
           onConflict: () => {
             leaveRoom();
             setConflictOpen(true);
+          },
+          onResult: (result) => {
+            if (result === SHAREPOINT_LINK_PUSH_RESULT.superseded) {
+              notSaved();
+            }
           },
         }),
         "sharepoint.push-after-publish",
@@ -217,10 +284,7 @@ export const useSharepointPushAfterPublish = (
                 });
                 return;
               case SHAREPOINT_LINK_PUSH_RESULT.superseded:
-                stellaToast.add({
-                  type: "warning",
-                  title: t("sharepoint.conflict.notSavedTitle"),
-                });
+                notSaved();
                 return;
               default:
                 result satisfies never;
