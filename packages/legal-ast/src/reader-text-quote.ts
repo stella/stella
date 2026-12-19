@@ -1,3 +1,4 @@
+// parser-output-unchanged: Only library revision recovery opts into unique placement. Existing readers still prefer stored positions.
 /**
  * Where a reader's mark sits in a document whose structure may have changed
  * since it was made.
