@@ -62,7 +62,9 @@ true satisfies {
 type Collection = "files" | "files-archive" | "folders";
 type CollectionPaths = `/v1/${Collection}${"" | "/:id" | "/:id/history"}`;
 type Collections = RouteTree<{
-  [P in CollectionPaths]: { GET: { run: () => Promise<P> } };
+  [P in CollectionPaths]: {
+    GET: { config: Record<never, never>; run: () => Promise<P> };
+  };
 }>["v1"];
 
 type ProjectedPaths = {
