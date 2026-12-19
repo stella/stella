@@ -8,6 +8,7 @@ import { CLASSIFICATIONS, sha256 } from "./classification-values";
 import { readDecisions } from "./decisions";
 import {
   CLASSIFICATION_DECISIONS_PATH,
+  CLASSIFICATION_SOURCES_PATH,
   decisionDirectoryForKey,
   decisionPathForKey,
 } from "./inputs";
@@ -55,8 +56,7 @@ export const readClassificationInputs = (
   root: string,
   { observeRead }: ReadClassificationInputsOptions = {},
 ) => {
-  const read = (file: string): unknown => {
-    const repositoryPath = `.github/${file}`;
+  const read = (repositoryPath: string): unknown => {
     observeRead?.(repositoryPath);
     return JSON.parse(
       readFileSync(path.resolve(root, repositoryPath), "utf-8"),
@@ -64,11 +64,8 @@ export const readClassificationInputs = (
   };
   // This manifest generates conditions in ci.yml. Recording it here keeps a
   // source edit in the same selection set as the workflow digests it changes.
-  read("global-rule-inputs.json");
-  const snapshots = v.parse(
-    SNAPSHOTS,
-    read("ci-job-classification-sources.json"),
-  );
+  read(".github/global-rule-inputs.json");
+  const snapshots = v.parse(SNAPSHOTS, read(CLASSIFICATION_SOURCES_PATH));
   const reader: MetadataReader = {
     workflows: () =>
       [
@@ -161,11 +158,9 @@ export const readClassificationInputsAtRevision = (
       prefetched().get(file) ?? gitText(root, ["show", `${revision}:${file}`])
     );
   };
-  const readGithubJson = (file: string): unknown =>
-    JSON.parse(readCandidate(`.github/${file}`));
   const snapshots = v.parse(
     SNAPSHOTS,
-    readGithubJson("ci-job-classification-sources.json"),
+    JSON.parse(readCandidate(CLASSIFICATION_SOURCES_PATH)),
   );
   // The manifest reaches the digests only through the ci.yml conditions it
   // generates, so its content is not read here. It is recorded as an input
