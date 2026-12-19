@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { openPinSnapshot, pinCode } from "@stll/api-contract/pin-sync";
@@ -69,6 +69,9 @@ const openedPhase = (
       return { status: "error", message: "unavailable" };
     case "failed":
       return { status: "error", message: "unlockFailed" };
+    default:
+      opened satisfies never;
+      return panic("Unknown pin unlock result");
   }
 };
 

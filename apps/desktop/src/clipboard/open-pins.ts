@@ -5,14 +5,19 @@ export const decryptPins: Parameters<
   typeof openPinSnapshot
 >[0]["decrypt"] = async ({ code, ciphertext, additionalData }) => {
   const bytes = Uint8Array.from(atob(ciphertext), (c) => c.codePointAt(0) ?? 0);
+  const digits = "0123456789abcdef";
+  const normalized = code.toLowerCase();
   const keyBytes = new Uint8Array(32);
   for (let i = 0; i < keyBytes.length; i += 1) {
-    keyBytes[i] = Number.parseInt(code.slice(i * 2, i * 2 + 2), 16);
+    const high = digits.indexOf(normalized.charAt(2 * i));
+    const low = digits.indexOf(normalized.charAt(2 * i + 1));
+    keyBytes[i] = high * 16 + low;
   }
-  const key = await crypto.subtle.importKey("raw", keyBytes, "AES-GCM", false, [
+  const imported = crypto.subtle.importKey("raw", keyBytes, "AES-GCM", false, [
     "decrypt",
   ]);
   keyBytes.fill(0);
+  const key = await imported;
   const clear = new Uint8Array(
     await crypto.subtle.decrypt(
       {
@@ -24,7 +29,9 @@ export const decryptPins: Parameters<
       bytes.subarray(12),
     ),
   );
-  const json = new TextDecoder().decode(clear);
-  clear.fill(0);
-  return json;
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(clear);
+  } finally {
+    clear.fill(0);
+  }
 };
