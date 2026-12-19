@@ -9,10 +9,14 @@ import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit"
 type MutationSubmission<TVariables, TData, TError, TContext> = {
   [IDEMPOTENT_SUBMISSION]: TVariables;
   execute: () => Promise<TData>;
-  completion: Pick<
-    UseMutationOptions<TData, TError, TVariables, TContext>,
-    "onSuccess" | "onError" | "onSettled"
-  >;
+  completion: {
+    [K in "onSuccess" | "onError" | "onSettled"]: UseMutationOptions<
+      TData,
+      TError,
+      TVariables,
+      TContext
+    >[K];
+  };
 };
 
 type IdempotentMutationOptions<TData, TError, TVariables, TContext> = Omit<
