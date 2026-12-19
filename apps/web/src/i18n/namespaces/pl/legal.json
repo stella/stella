@@ -408,6 +408,7 @@
       "judges": "Sędziowie",
       "legalArea": "Dziedzina prawa",
       "legalSentence": "Teza orzeczenia",
+      "metadataOmitted": "Liczba pominiętych lub skróconych pozycji: {count, number}",
       "paragraphReference": "Akapit {number}",
       "popularName": "Nazwa potoczna",
       "portraitCredit": "Źródło portretów: {source}",

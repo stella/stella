@@ -408,6 +408,7 @@
       "judges": "Teisėjai",
       "legalArea": "Teisės sritis",
       "legalSentence": "Teisinė tezė",
+      "metadataOmitted": "Praleistų arba sutrumpintų įrašų skaičius: {count, number}",
       "paragraphReference": "{number} pastraipa",
       "popularName": "Populiarus pavadinimas",
       "portraitCredit": "Portretų šaltinis: {source}",
