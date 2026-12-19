@@ -1,3 +1,4 @@
+// parser-output-unchanged: index the same ordered lines without creating iterator pairs.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 // parser-output-unchanged: decision section and metadata types moved to @stll/legal-ast without behavior changes.
@@ -544,7 +545,12 @@ const reflowUsLines = (
   const lines: ParsedLine[] = [];
   let paragraph: Inline[] | null = null;
   let typescript: TypescriptLineLayout | undefined;
-  for (const [index, { line, run }] of printed.entries()) {
+  for (let index = 0; index < printed.length; index += 1) {
+    const current = printed[index];
+    if (current === undefined) {
+      continue;
+    }
+    const { line, run } = current;
     if (line.kind === "note") {
       lines.push({
         kind: "note",
@@ -1138,8 +1144,9 @@ const markBenchRecital = (blocks: Block[]): void => {
   if (start === undefined) {
     return;
   }
-  for (const [index, block] of blocks.entries()) {
-    if (index >= start && block.type === "paragraph") {
+  for (let index = start; index < blocks.length; index += 1) {
+    const block = blocks[index];
+    if (block?.type === "paragraph") {
       blocks[index] = { ...block, role: "intro" };
     }
   }
@@ -1300,8 +1307,9 @@ export const classifyUsDocumentLines = (
     consumedLines: new Set(),
   };
 
-  for (const [i, line] of lines.entries()) {
-    if (state.consumedLines.has(line)) {
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (line === undefined || state.consumedLines.has(line)) {
       continue;
     }
     if (line.kind === "body") {
