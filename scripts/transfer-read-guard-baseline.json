@@ -932,13 +932,6 @@
   },
   {
     "file": "apps/api/src/lib/member-assignment-offboarding.ts",
-    "function": "module/cancelMemberDesktopSessions",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "Batch drain: each page reads memberRemovalCleanupBatchSize rows and the loop runs until the counted owned rows are processed, so the limit is a page size, not a result cap."
-  },
-  {
-    "file": "apps/api/src/lib/member-assignment-offboarding.ts",
     "function": "module/cancelMemberFlowRuns",
     "kind": "constant-limit",
     "count": 1,

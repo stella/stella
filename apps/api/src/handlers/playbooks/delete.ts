@@ -34,38 +34,32 @@ const deletePlaybookDefinition = createSafeRootHandler(
 
     const deleted = yield* Result.await(
       safeDb(async (tx) => {
-        // Confirm org ownership before deleting anything, so a foreign
-        // playbookId can never reach another org's definition.
-        const playbook = await tx.query.playbookDefinitions.findFirst({
-          where: {
-            id: { eq: params.playbookId },
-            organizationId: { eq: organizationId },
-          },
-          columns: { id: true, name: true },
-        });
-        if (!playbook) {
-          return null;
-        }
-
         // The materialized columns are deliberately left standing. The
         // `playbook_definition_id` reference is ON DELETE SET NULL, so they are
         // orphaned rather than dropped: each keeps the answers and verdicts it
         // already holds for every document, keeps grading from the rules copied
         // into its `tool`, and is re-adopted by `playbook_source_id` if the
         // playbook is recreated and run again.
-        await tx
+        const [playbook] = await tx
           .delete(playbookDefinitions)
           .where(
             and(
               eq(playbookDefinitions.id, params.playbookId),
               eq(playbookDefinitions.organizationId, organizationId),
             ),
-          );
+          )
+          .returning({
+            id: playbookDefinitions.id,
+            name: playbookDefinitions.name,
+          });
+        if (!playbook) {
+          return null;
+        }
 
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.DELETE,
           resourceType: AUDIT_RESOURCE_TYPE.PLAYBOOK,
-          resourceId: params.playbookId,
+          resourceId: playbook.id,
           changes: { deleted: { old: { name: playbook.name }, new: null } },
         });
 

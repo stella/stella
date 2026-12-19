@@ -19,6 +19,7 @@ import {
   DEVICE_PRIVACY_AVAILABLE,
   setPrivacyBlurEnabled,
 } from "@/native/device-privacy";
+import { setKeyboardPins } from "@/native/keyboard-dictation";
 import {
   DEFAULT_DEVICE_PRIVACY_PREFERENCES,
   effectivePrivacyBlur,
@@ -115,6 +116,9 @@ export const DeviceLockGate = () => {
 
     const subscription = AppState.addEventListener("change", (next) => {
       if (next === "background") {
+        if (prefsRef.current.appLock) {
+          setKeyboardPins(null);
+        }
         backgroundedAtRef.current = epochMilliseconds();
         return;
       }
@@ -144,6 +148,7 @@ export const DeviceLockGate = () => {
               }));
           backgroundedAtRef.current = null;
           if (shouldLock) {
+            setKeyboardPins(null);
             setGate({ signInId: session.signInId, status: "locked" });
             void attemptUnlock(session.signInId);
           }

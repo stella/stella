@@ -11,6 +11,8 @@ import { abortableTx, safeDbFromScoped } from "@/api/db/safe-db";
 import {
   auditLogs,
   billingDraftUserSettings,
+  BUFFER_OBJECT_CLEANUP_INTENT_STATUS,
+  bufferObjectCleanupIntents,
   contacts,
   desktopEditHandoffs,
   desktopEditSessions,
@@ -54,8 +56,11 @@ import { getAuth, resolveMemberAuthorization } from "@/api/lib/auth";
 import { createSafeId } from "@/api/lib/branded-types";
 import { withAggregateSavepoint } from "@/api/lib/db/aggregate-lock";
 import { withOwnerOrganizationScope } from "@/api/lib/db/owner-organization-scope";
+import { desktopEditMimeTypeForFileType } from "@/api/lib/desktop-edit-file-types";
+import { createFileKey } from "@/api/lib/file-key";
 import { executeFlowStep } from "@/api/lib/flows/flow-executor";
 import { completeRequestReceipt } from "@/api/lib/idempotency/request-receipts";
+import { LIMITS } from "@/api/lib/limits";
 import {
   removeOrganizationMemberInTransaction,
   tryLockMemberCleanupWorkspace,
@@ -64,6 +69,7 @@ import {
   brandPersistedOrganizationId,
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
+import { UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
@@ -1080,7 +1086,14 @@ if (!databaseUrl || !runPostgresTests) {
       const workspaceId = createSafeId<"workspace">();
       const taskId = createSafeId<"entity">();
       const versionId = createSafeId<"entityVersion">();
-      const sessionId = createSafeId<"desktopEditSession">();
+      // The lock orders by UUID. Only the overflow row has a saved checkpoint.
+      const sessionIds = Array.from(
+        { length: LIMITS.memberRemovalCleanupBatchSize + 1 },
+        () => createSafeId<"desktopEditSession">(),
+      ).toSorted();
+      const sessionId = sessionIds.at(-1) ?? panic("Expected a second page");
+      const retainedSessionId = createSafeId<"desktopEditSession">();
+      const checkpointFileId = createSafeId<"userFile">();
       const handoffId = createSafeId<"desktopEditHandoff">();
       const signingId = createSafeId<"pdfSigningSession">();
       const definitionId = createSafeId<"flowDefinition">();
@@ -1132,19 +1145,63 @@ if (!databaseUrl || !runPostgresTests) {
           tool: { version: 1, type: "manual-input" },
           status: "fresh",
         });
-        await db.insert(desktopEditSessions).values({
-          id: sessionId,
+        const firstPage = sessionIds.slice(0, -1).map((id) => ({
+          id,
+          entityId: createSafeId<"entity">(),
+          baseVersionId: createSafeId<"entityVersion">(),
+        }));
+        await db.insert(entities).values(
+          firstPage.map(({ entityId }, index) => ({
+            id: entityId,
+            workspaceId,
+            kind: "document" as const,
+            name: `Document ${String(index)}`,
+          })),
+        );
+        await db.insert(entityVersions).values(
+          firstPage.map(({ entityId, baseVersionId }) => ({
+            id: baseVersionId,
+            entityId,
+            workspaceId,
+          })),
+        );
+        const file = {
           workspaceId,
-          entityId: taskId,
           propertyId,
-          baseVersionId: versionId,
-          createdBy: leaver.userId,
-          fileType: "docx",
-          fileName: "fixture.docx",
-          checkpointFileId: createSafeId<"userFile">(),
-          sessionTokenHash: "0".repeat(64),
+          fileType: "xlsx",
+          fileName: "fixture.xlsx",
           tokenExpiresAt: new Date(Date.now() + 3_600_000),
-        });
+        } as const;
+        await db.insert(desktopEditSessions).values([
+          ...firstPage.map((edit) => ({
+            ...file,
+            ...edit,
+            createdBy: leaver.userId,
+            sessionTokenHash: edit.id.replaceAll("-", "").repeat(2),
+            checkpointFileId: createSafeId<"userFile">(),
+          })),
+          {
+            ...file,
+            id: sessionId,
+            entityId: taskId,
+            baseVersionId: versionId,
+            createdBy: leaver.userId,
+            sessionTokenHash: sessionId.replaceAll("-", "").repeat(2),
+            checkpointFileId,
+            checkpointSizeBytes: 47,
+            checkpointSha256Hex: "3".repeat(64),
+            checkpointUpdatedAt: new Date(stateClock.now()),
+          },
+          {
+            ...file,
+            id: retainedSessionId,
+            entityId: taskId,
+            baseVersionId: versionId,
+            createdBy: owner.userId,
+            sessionTokenHash: retainedSessionId.replaceAll("-", "").repeat(2),
+            checkpointFileId: createSafeId<"userFile">(),
+          },
+        ]);
         await db.insert(desktopEditHandoffs).values({
           id: handoffId,
           workspaceId,
@@ -1320,11 +1377,77 @@ if (!databaseUrl || !runPostgresTests) {
             .where(eq(workObligations.entityId, taskId)),
         ).toEqual([{ owner: null, status: "unassigned" }]);
         expect(
+          await db.$count(
+            desktopEditSessions,
+            and(
+              eq(desktopEditSessions.workspaceId, workspaceId),
+              eq(desktopEditSessions.createdBy, leaver.userId),
+              eq(desktopEditSessions.status, "revoked"),
+            ),
+          ),
+        ).toBe(sessionIds.length);
+        expect(
+          await db.$count(
+            desktopEditSessions,
+            and(
+              eq(desktopEditSessions.id, retainedSessionId),
+              eq(desktopEditSessions.status, "open"),
+            ),
+          ),
+        ).toBe(1);
+        expect(
+          await db.$count(
+            auditLogs,
+            and(
+              eq(auditLogs.workspaceId, workspaceId),
+              eq(
+                auditLogs.resourceType,
+                AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION,
+              ),
+            ),
+          ),
+        ).toBe(sessionIds.length);
+        const [revoked] = await db
+          .select({
+            status: desktopEditSessions.status,
+            closedAt: desktopEditSessions.closedAt,
+            checkpointFileId: desktopEditSessions.checkpointFileId,
+            size: desktopEditSessions.checkpointSizeBytes,
+          })
+          .from(desktopEditSessions)
+          .where(eq(desktopEditSessions.id, sessionId));
+        expect(revoked).toMatchObject({
+          status: "revoked",
+          checkpointFileId,
+          size: 47,
+        });
+        const closedAt =
+          revoked?.closedAt ?? panic("Revoked session must be closed");
+        expect(
           await db
-            .select({ status: desktopEditSessions.status })
-            .from(desktopEditSessions)
-            .where(eq(desktopEditSessions.id, sessionId)),
-        ).toEqual([{ status: "cancelled" }]);
+            .select({
+              objectKey: bufferObjectCleanupIntents.objectKey,
+              status: bufferObjectCleanupIntents.status,
+              nextAttemptAt: bufferObjectCleanupIntents.nextAttemptAt,
+            })
+            .from(bufferObjectCleanupIntents)
+            .where(
+              eq(bufferObjectCleanupIntents.organizationId, organizationId),
+            ),
+        ).toEqual([
+          {
+            objectKey: createFileKey({
+              fileId: checkpointFileId,
+              mimeType: desktopEditMimeTypeForFileType("xlsx"),
+              workspaceId,
+              organizationId,
+            }),
+            status: BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
+            nextAttemptAt: new Date(
+              closedAt.getTime() + UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS,
+            ),
+          },
+        ]);
         // Credential revocation in the same transaction deletes the
         // leaver's handoffs and signing sessions outright.
         expect(
@@ -1421,7 +1544,7 @@ if (!databaseUrl || !runPostgresTests) {
         );
         expect(
           await db.$count(entities, eq(entities.workspaceId, workspaceId)),
-        ).toBe(1);
+        ).toBe(firstPage.length + 1);
         for (const table of [
           mcpUserConnections,
           sharepointConnections,
@@ -1481,6 +1604,9 @@ if (!databaseUrl || !runPostgresTests) {
         });
         expect(accepted.status).toBe(200);
       } finally {
+        await db
+          .delete(bufferObjectCleanupIntents)
+          .where(eq(bufferObjectCleanupIntents.organizationId, organizationId));
         await deleteOrganizationsForTest(db, [organizationId]);
         for (const browser of [owner, leaver, recipient]) {
           await db.delete(user).where(eq(user.id, browser.userId));
@@ -1489,7 +1615,7 @@ if (!databaseUrl || !runPostgresTests) {
     });
   });
 
-  test.each(["stable", "concurrent-close"] as const)(
+  test.each(["stable", "concurrent-close", "self"] as const)(
     "matter removal closes current exchanges and preserves other members: %s",
     async (mode) => {
       await withGatedTestClients(databaseUrl, async ({ openClient }) => {
@@ -1557,6 +1683,28 @@ if (!databaseUrl || !runPostgresTests) {
             status: "fresh",
           });
           const future = new Date(Date.now() + 3_600_000);
+          const checkpointFileId = createSafeId<"userFile">();
+          const sessionId = createSafeId<"desktopEditSession">();
+          await db.insert(desktopEditSessions).values({
+            id: sessionId,
+            workspaceId,
+            entityId,
+            propertyId,
+            baseVersionId: versionId,
+            createdBy: userId,
+            fileType: "docx",
+            fileName: "Review.docx",
+            onExpiry: "finalize",
+            status: mode === "concurrent-close" ? "cancelled" : "open",
+            closedAt:
+              mode === "concurrent-close" ? new Date(stateClock.now()) : null,
+            checkpointFileId,
+            checkpointSizeBytes: 29,
+            checkpointSha256Hex: "2".repeat(64),
+            checkpointUpdatedAt: new Date(stateClock.now()),
+            sessionTokenHash: Bun.randomUUIDv7().replaceAll("-", "").repeat(2),
+            tokenExpiresAt: future,
+          });
           await db.insert(desktopEditHandoffs).values(
             [actorUserId, userId].map((id, index) => ({
               id: createSafeId<"desktopEditHandoff">(),
@@ -1590,12 +1738,13 @@ if (!databaseUrl || !runPostgresTests) {
                 })),
               ),
           );
+          const remover = mode === "self" ? userId : actorUserId;
           const recordAuditEvent = createBackgroundAuditRecorder({
             organizationId,
             workspaceId,
-            userId: actorUserId,
+            userId: remover,
             execution: {
-              performer: { type: "user", id: actorUserId },
+              performer: { type: "user", id: remover },
               trigger: { type: "system", source: "fixture" },
             },
           });
@@ -1609,13 +1758,13 @@ if (!databaseUrl || !runPostgresTests) {
                 safeDb,
                 workspaceId,
                 userId,
-                actorUserId,
+                actorUserId: remover,
                 recordAuditEvent,
                 dependencies,
               }),
             );
           const removed = await (async () => {
-            if (mode === "stable") {
+            if (mode !== "concurrent-close") {
               return await remove();
             }
             const { db: closingDb, sql: closingClient } = openClient();
@@ -1662,6 +1811,45 @@ if (!databaseUrl || !runPostgresTests) {
             return await removal;
           })();
           expect(Result.isOk(removed)).toBe(true);
+          expect(
+            await db
+              .select({
+                status: desktopEditSessions.status,
+                checkpointFileId: desktopEditSessions.checkpointFileId,
+                size: desktopEditSessions.checkpointSizeBytes,
+                hash: desktopEditSessions.checkpointSha256Hex,
+              })
+              .from(desktopEditSessions)
+              .where(eq(desktopEditSessions.id, sessionId)),
+          ).toEqual([
+            {
+              status: mode === "stable" ? "revoked" : "cancelled",
+              checkpointFileId,
+              size: 29,
+              hash: "2".repeat(64),
+            },
+          ]);
+          expect(
+            await db
+              .select({ objectKey: bufferObjectCleanupIntents.objectKey })
+              .from(bufferObjectCleanupIntents)
+              .where(
+                eq(bufferObjectCleanupIntents.organizationId, organizationId),
+              ),
+          ).toEqual(
+            mode === "stable"
+              ? [
+                  {
+                    objectKey: createFileKey({
+                      fileId: checkpointFileId,
+                      mimeType: desktopEditMimeTypeForFileType("docx"),
+                      workspaceId,
+                      organizationId,
+                    }),
+                  },
+                ]
+              : [],
+          );
           const expired = await db
             .select({ expiresAt: desktopEditHandoffs.expiresAt })
             .from(desktopEditHandoffs)
@@ -1700,11 +1888,16 @@ if (!databaseUrl || !runPostgresTests) {
               ),
             );
           expect(signingAudit).toEqual(
-            mode === "stable"
+            mode !== "concurrent-close"
               ? [{ changes: { status: { old: "open", new: "cancelled" } } }]
               : [],
           );
         } finally {
+          await db
+            .delete(bufferObjectCleanupIntents)
+            .where(
+              eq(bufferObjectCleanupIntents.organizationId, organizationId),
+            );
           await deleteOrganizationsForTest(db, [organizationId]);
           await db.delete(user).where(eq(user.id, actorUserId));
           await db.delete(user).where(eq(user.id, userId));

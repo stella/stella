@@ -31,6 +31,8 @@ export const PDF_WORKER_OPERATION = {
   layoutPages: "layout-pages",
   verificationPages: "verification-pages",
   markPages: "mark-pages",
+  /** Independent font decoding for selected pages only. */
+  glyphPages: "glyph-pages",
   /** Renders stdin's first page as a PNG on stdout (`renderPdfFirstPagePng`). */
   thumbnail: "thumbnail",
 } as const;
@@ -50,6 +52,24 @@ export const pdfMarkPagesSchema = v.array(
     }),
     v.check(({ text, boxes }) => boxes.length === text.length * 4),
   ),
+);
+
+export const PDF_GLYPH_PAGE_LIMIT = 64;
+const pageNumber = v.pipe(v.number(), v.integer(), v.minValue(1));
+export const pdfGlyphSelectionSchema = v.pipe(
+  v.array(pageNumber),
+  v.minLength(1),
+  v.maxLength(PDF_GLYPH_PAGE_LIMIT),
+);
+export const pdfGlyphPagesSchema = v.pipe(
+  v.array(
+    v.strictObject({
+      pageNumber,
+      text: v.string(),
+      periods: v.pipe(v.number(), v.integer(), v.minValue(0)),
+    }),
+  ),
+  v.maxLength(PDF_GLYPH_PAGE_LIMIT),
 );
 
 export const pdfLayoutPagesSchema = v.array(

@@ -111,6 +111,13 @@ export const readerBlockByAnchor = (
 ): HTMLElement | null =>
   article.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(anchorId)}"]`);
 
+/** Flush the cleared style so a second jump restarts the same flash. */
+export const flashReaderBlock = (target: HTMLElement) => {
+  delete target.dataset["highlight"];
+  target.getBoundingClientRect();
+  target.dataset["highlight"] = "";
+};
+
 type ClientTop = { top: number };
 
 /** The members of a block a landing reads. */

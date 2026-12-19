@@ -1,3 +1,5 @@
+// parser-output-unchanged: [case-law-citations] RIS archive dates and census checks affect listing traversal only. Citation extraction uses the same decision text and identifiers.
+// parser-output-unchanged: archive bounds and census exceptions determine which rows are listed, not how their contents are read.
 // parser-output-unchanged: Each source declares its language identity; parsed output is unchanged.
 // parser-output-unchanged: Source row controls gate when a cycle may run; parsed output is unchanged.
 // parser-output-unchanged: the cz-ns-sbirka adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
@@ -44,7 +46,38 @@ type SourcePlaceholderPattern = {
   readonly text: string;
 };
 
+type ArchiveDateDiscrepancy = {
+  readonly type: "publisher-date-after-closure";
+  readonly sourceDocumentId: string;
+  readonly publisherDate: string;
+  readonly reason: string;
+};
+
+const risArchiveWithTailCensus = (
+  date: string,
+  checkedOn: `${number}-${number}-${number}`,
+  discrepancies: readonly ArchiveDateDiscrepancy[],
+) =>
+  ({
+    type: "inclusive",
+    date,
+    census: { type: "scan-terminal-month-and-later", checkedOn, discrepancies },
+  }) as const;
+
+// at-uvs.research.md, 2026-12-19: the descending listing and 2014 census
+// both place the final ordinary decision on 1 August, after closure.
+const UVS_ARCHIVE_END = risArchiveWithTailCensus("2014-08-31", "2026-12-19", [
+  {
+    type: "publisher-date-after-closure",
+    sourceDocumentId: "JUT_VO_20010425_03202_00_00",
+    publisherDate: "3001-04-25",
+    reason:
+      "The publisher dates this decision after the archive closed. No corrected decision date is established.",
+  },
+]);
+
 type DateRangeEnd =
+  | ReturnType<typeof risArchiveWithTailCensus>
   | { readonly type: "open" }
   | { readonly type: "inclusive"; readonly date: string };
 
@@ -829,7 +862,7 @@ export const ADAPTER_MANIFESTS = {
     dateRange: {
       type: "decision-date",
       fromInclusive: "2008-07-01",
-      through: { type: "inclusive", date: "2013-12-31" },
+      through: risArchiveWithTailCensus("2013-12-31", "2026-12-19", []),
     },
   },
   [ADAPTER_KEYS.AT_UBAS]: {
@@ -850,7 +883,7 @@ export const ADAPTER_MANIFESTS = {
     dateRange: {
       type: "decision-date",
       fromInclusive: "1998-01-01",
-      through: { type: "inclusive", date: "2008-06-30" },
+      through: risArchiveWithTailCensus("2008-06-30", "2026-12-19", []),
     },
   },
   [ADAPTER_KEYS.AT_UVS]: {
@@ -871,7 +904,7 @@ export const ADAPTER_MANIFESTS = {
     dateRange: {
       type: "decision-date",
       fromInclusive: "1991-02-01",
-      through: { type: "inclusive", date: "2013-12-31" },
+      through: UVS_ARCHIVE_END,
     },
   },
   [ADAPTER_KEYS.AT_VERG]: {
@@ -892,7 +925,7 @@ export const ADAPTER_MANIFESTS = {
     dateRange: {
       type: "decision-date",
       fromInclusive: "1994-04-01",
-      through: { type: "inclusive", date: "2013-12-31" },
+      through: risArchiveWithTailCensus("2013-12-31", "2026-12-19", []),
     },
   },
   [ADAPTER_KEYS.AT_UMSE]: {
@@ -913,7 +946,7 @@ export const ADAPTER_MANIFESTS = {
     dateRange: {
       type: "decision-date",
       fromInclusive: "1995-10-01",
-      through: { type: "inclusive", date: "2013-12-31" },
+      through: risArchiveWithTailCensus("2013-12-31", "2026-12-19", []),
     },
   },
   [ADAPTER_KEYS.AT_BKS]: {
@@ -934,7 +967,7 @@ export const ADAPTER_MANIFESTS = {
     dateRange: {
       type: "decision-date",
       fromInclusive: "2001-10-01",
-      through: { type: "inclusive", date: "2013-12-31" },
+      through: risArchiveWithTailCensus("2013-12-31", "2026-12-19", []),
     },
   },
   [ADAPTER_KEYS.AT_FINDOK]: {

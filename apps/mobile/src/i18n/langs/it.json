@@ -560,6 +560,7 @@
       "closeUnconfirmed": "Nessuna modifica da salvare. Non è stato possibile confermare la chiusura della sessione di modifica.",
       "done": "Fatto",
       "finishFailed": "Le modifiche sono salvate. Non è stato possibile verificare se è stata creata una nuova versione. Tocca Fatto per riprovare o riapri il documento per controllare.",
+      "leaseLost": "La modifica è stata interrotta. Riapri il documento per continuare. Se esci, perderai le modifiche non salvate.",
       "leave": "Esci",
       "mode": "Modalità di modifica",
       "newerVersion": "Nel frattempo è stata salvata una versione più recente di questo documento, quindi la modifica prosegue da quella. Quanto hai appena digitato non è stato conservato.",
@@ -567,6 +568,7 @@
       "notStored": "Non è stato possibile salvare le ultime modifiche. Resta per riprovare, oppure esci senza salvarle.",
       "openFailed": "Al momento questo documento non può essere modificato",
       "read": "Sola lettura",
+      "releaseRequest": "Un’altra persona vuole modificare questo documento. Vuoi terminare le modifiche per consentirle di iniziare?",
       "resumed": "Hai una modifica di questo documento rimasta in sospeso, quindi si riprende da lì. Quanto hai appena digitato non è stato conservato.",
       "saved": "Salvato",
       "saving": "Salvataggio…",
@@ -727,6 +729,8 @@
     "noEmoji": "Nessuna emoji corrispondente",
     "openToDictate": "Tocca per dettare. stella si apre per attivare il microfono.",
     "paste": "Incolla dettatura",
+    "pins": "Elementi fissati sincronizzati",
+    "pinsExpired": "Sblocca gli elementi fissati in stella. → Usa nella tastiera per 5 minuti",
     "ready": "Tocca per dettare, o tieni premuto per parlare",
     "recording": "In ascolto… tocca per fermare",
     "searchEmoji": "Cerca emoji",
@@ -971,6 +975,18 @@
   "pane": {
     "hideList": "Nascondi l’elenco",
     "showList": "Mostra l’elenco"
+  },
+  "pinSync": {
+    "code": "Codice di 32 caratteri",
+    "disable": "Rimuovi dalla tastiera",
+    "enable": "Usa nella tastiera per 5 minuti",
+    "enabled": "Questi elementi fissati sono disponibili nella tastiera di stella per un massimo di 5 minuti.",
+    "failed": "Impossibile sbloccare gli elementi fissati. Controlla il codice e il tuo account.",
+    "hint": "In Clip sul computer, apri il menu di un gruppo, scegli «Invia al telefono», seleziona i gruppi e conferma. Inserisci il codice visualizzato.",
+    "keyboardFailed": "Impossibile modificare l’accesso della tastiera.",
+    "lock": "Blocca elementi fissati",
+    "unavailable": "Nessun gruppo sincronizzato.",
+    "unlock": "Sblocca elementi fissati"
   },
   "quickDictation": {
     "activityReady": "Dettatura pronta",

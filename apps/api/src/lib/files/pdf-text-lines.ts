@@ -8,6 +8,7 @@ import {
 } from "@/api/lib/files/darkline";
 import {
   PDF_WORKER_OPERATION,
+  pdfGlyphPagesSchema,
   pdfLayoutPagesSchema,
   pdfMarkPagesSchema,
   pdfPagesSchema,
@@ -41,8 +42,10 @@ const textReader =
       | "textPages"
       | "layoutPages"
       | "markPages"
+      | "glyphPages"
       | "verificationPages"],
     schema: v.GenericSchema<unknown, T>,
+    args: readonly string[] = [],
   ) =>
   async (
     bytes: Uint8Array,
@@ -52,7 +55,7 @@ const textReader =
   ): Promise<Result<T, SubprocessError>> => {
     const result = await spawnBinaryWorker({
       workerPath: pdfWorkerPath(),
-      args: [operation, ...pageNumbers.map(String)],
+      args: [operation, ...args, ...pageNumbers.map(String)],
       stdin: new Blob([new Uint8Array(bytes)]),
       timeoutMs,
       maxOutputBytes:
@@ -101,6 +104,11 @@ export const readVerificationPages = textReader(
   PDF_WORKER_OPERATION.verificationPages,
   pdfLayoutPagesSchema,
 );
+
+export const readIsolatedPdfGlyphPages = (pageNumbers: readonly number[]) =>
+  textReader(PDF_WORKER_OPERATION.glyphPages, pdfGlyphPagesSchema, [
+    JSON.stringify(pageNumbers),
+  ]);
 
 const readWorkerTextPages = textReader(
   PDF_WORKER_OPERATION.textPages,

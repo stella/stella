@@ -7,6 +7,8 @@
  * here indexes the same unit there.
  */
 
+import type { PDF, PdfRef } from "@libpdf/core";
+
 import { unpackPageGlyphs } from "@stll/api-contract/pdf-mark-placement";
 import {
   pdfPageLinesText,
@@ -94,6 +96,10 @@ export const readPdfPageTexts = async ({
 }: ReadPdfPageTextsOptions): Promise<PdfPageText[]> => {
   const { PDF } = await import("@libpdf/core");
   const pdf = await PDF.load(bytes);
+  return readPages(pdf, pageNumbers);
+};
+
+const readPages = (pdf: PDF, pageNumbers?: ReadonlySet<number>) => {
   const pages: PdfPageText[] = [];
   for (const [pageIndex, page] of pdf.getPages().entries()) {
     const pageNumber = pageIndex + 1;
@@ -112,3 +118,55 @@ export const readPdfPageTexts = async ({
 
 /** The digest a mark keeps of the page text it was placed on. */
 export const pdfPageTextSha256 = (text: string): string => sha256Hex(text);
+
+// Decode a second time without simple fonts' Unicode overrides only inside
+// the disposable worker. Shared fonts require completing the first pass
+// before changing any dictionaries. The original bytes are never saved.
+export const readPdfGlyphPages = (
+  pdf: PDF,
+  pageNumbers: ReadonlySet<number>,
+) => {
+  const original = readPages(pdf, pageNumbers);
+  const damaged = new Set(
+    original
+      .filter((page) => page.text.includes("\uFFFD"))
+      .map((page) => page.pageNumber),
+  );
+  const resolve = (ref: PdfRef) => pdf.getObject(ref);
+  for (const [index, page] of pdf.getPages().entries()) {
+    if (!damaged.has(index + 1)) {
+      continue;
+    }
+    const fonts = page.resolveInheritedResources()?.getDict("Font", resolve);
+    if (!fonts) {
+      continue;
+    }
+    for (const key of fonts.keys()) {
+      const font = fonts.getDict(key.value, resolve);
+      const subtype = font?.getName("Subtype", resolve)?.value;
+      if (
+        (subtype === "Type1" || subtype === "TrueType") &&
+        font?.has("Encoding")
+      ) {
+        font.delete("ToUnicode");
+      }
+    }
+  }
+  const alternate = new Map(
+    damaged.size
+      ? readPages(pdf, damaged).map(
+          (page) => [page.pageNumber, page.text] as const,
+        )
+      : [],
+  );
+  return original.map(({ pageNumber, text }) => {
+    const encoded = alternate.get(pageNumber);
+    // Only attest periods when every unknown glyph is accounted for
+    // and all other characters match, in order, within this decoder.
+    const periods =
+      encoded && encoded === text.replaceAll("\uFFFD", ".")
+        ? text.split("\uFFFD").length - 1
+        : 0;
+    return { pageNumber, text, periods };
+  });
+};

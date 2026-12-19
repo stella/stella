@@ -83,8 +83,12 @@ where applicable. Register one unconditional top-level
 `apps/api/src/tests/workflows/contacts.update.postgres.test.ts`.
 [check: bun scripts/workflow-evidence.ts]
 
-Seed an identified target. Await `verify({ read, refused, refusal, retry,
-success, after })` once inside fixture cleanup. Supply real handler contexts
+Pass the supplied database URL to the awaited Postgres fixture and call
+the verifier inside its callback. Seed an identified target. Set `before`
+from the seed values independently of the read under test, so a filter
+that hides the target fails before an audit event can mask it. Await
+`verify({ read, before, refused, refusal, retry, success, after })` once
+inside fixture cleanup. Supply real handler contexts
 and explicit expected responses and state. Read the stored projection afresh
 by identity, including effect counts where relevant. For external effects,
 inspect the independent receiver or durable handoff. Never return the expected

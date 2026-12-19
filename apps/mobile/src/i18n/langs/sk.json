@@ -560,6 +560,7 @@
       "closeUnconfirmed": "Nie sú žiadne zmeny na uloženie. Ukončenie úprav sa nepodarilo potvrdiť.",
       "done": "Hotovo",
       "finishFailed": "Zmeny sú uložené. Nepodarilo sa overiť, či vznikla nová verzia. Skúste to znova ťuknutím na Hotovo alebo dokument znova otvorte a skontrolujte.",
+      "leaseLost": "Úpravy sa zastavili. Ak chcete pokračovať, dokument znova otvorte. Ak odídete, prídete o neuložené zmeny.",
       "leave": "Odísť",
       "mode": "Režim úprav",
       "newerVersion": "Medzitým bola uložená novšia verzia tohto dokumentu, úprava preto pokračuje z nej. To, čo ste práve napísali, sa nezachovalo.",
@@ -567,6 +568,7 @@
       "notStored": "Posledné zmeny sa nepodarilo uložiť. Zostaňte a skúste to znova, alebo odíďte bez nich.",
       "openFailed": "Tento dokument sa teraz nedá upraviť",
       "read": "Iba na čítanie",
+      "releaseRequest": "Tento dokument chce upraviť niekto iný. Chcete dokončiť úpravy, aby mohol začať?",
       "resumed": "Tento dokument máte rozpracovaný, úprava preto pokračuje odtiaľ. To, čo ste práve napísali, sa nezachovalo.",
       "saved": "Uložené",
       "saving": "Ukladá sa…",
@@ -727,6 +729,8 @@
     "noEmoji": "Žiadne zodpovedajúce emoji",
     "openToDictate": "Ťuknutím začnete diktovať. Otvorí sa aplikácia stella a zapne mikrofón.",
     "paste": "Vložiť diktát",
+    "pins": "Synchronizované pripnuté položky",
+    "pinsExpired": "Odomknite pripnuté položky v aplikácii stella. → Sprístupniť na klávesnici na 5 minút",
     "ready": "Ťuknite a diktujte, alebo podržte a hovorte",
     "recording": "Počúvam… ťuknutím zastavíte",
     "searchEmoji": "Hľadať emoji",
@@ -971,6 +975,18 @@
   "pane": {
     "hideList": "Skryť zoznam",
     "showList": "Zobraziť zoznam"
+  },
+  "pinSync": {
+    "code": "Kód s 32 znakmi",
+    "disable": "Odobrať z klávesnice",
+    "enable": "Sprístupniť na klávesnici na 5 minút",
+    "enabled": "Tieto pripnuté položky sú na klávesnici stella dostupné až 5 minút.",
+    "failed": "Pripnuté položky sa nepodarilo odomknúť. Skontrolujte kód a svoj účet.",
+    "hint": "V klipoch na počítači otvorte ponuku skupiny, zvoľte „Odoslať do telefónu“, vyberte skupiny a potvrďte. Zadajte zobrazený kód.",
+    "keyboardFailed": "Prístup klávesnice sa nepodarilo zmeniť.",
+    "lock": "Zamknúť pripnuté položky",
+    "unavailable": "Zatiaľ sa nesynchronizovali žiadne skupiny.",
+    "unlock": "Odomknúť pripnuté položky"
   },
   "quickDictation": {
     "activityReady": "Diktát je pripravený",

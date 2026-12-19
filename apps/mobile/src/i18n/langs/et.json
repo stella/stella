@@ -560,6 +560,7 @@
       "closeUnconfirmed": "Salvestatavaid muudatusi pole. Redigeerimisseansi lõppu ei õnnestunud kinnitada.",
       "done": "Valmis",
       "finishFailed": "Teie muudatused on salvestatud. Uue versiooni loomist ei õnnestunud kinnitada. Uuesti proovimiseks puudutage nuppu „Valmis“ või avage dokument uuesti, et tulemust kontrollida.",
+      "leaseLost": "Redigeerimine peatus. Jätkamiseks ava dokument uuesti. Lahkumisel kaotad salvestamata muudatused.",
       "leave": "Lahku",
       "mode": "Redigeerimisrežiim",
       "newerVersion": "Vahepeal salvestati selle dokumendi uuem versioon, nii et muutmine jätkub sellest. Äsja kirjutatut ei säilitatud.",
@@ -567,6 +568,7 @@
       "notStored": "Viimaseid muudatusi ei õnnestunud salvestada. Jää ja proovi uuesti või lahku ilma nendeta.",
       "openFailed": "Seda dokumenti ei saa praegu muuta",
       "read": "Kirjutuskaitstud",
+      "releaseRequest": "Keegi teine soovib seda dokumenti redigeerida. Kas lõpetad redigeerimise, et ta saaks alustada?",
       "resumed": "Sellel dokumendil on pooleli jäänud muudatus, nii et jätkate sealt. Äsja kirjutatut ei säilitatud.",
       "saved": "Salvestatud",
       "saving": "Salvestamine…",
@@ -727,6 +729,8 @@
     "noEmoji": "Sobivaid emotikone pole",
     "openToDictate": "Puudutage dikteerimiseks. stella avaneb ja lülitab mikrofoni sisse.",
     "paste": "Kleebi dikteeritu",
+    "pins": "Sünkroonitud kinnitused",
+    "pinsExpired": "Ava kinnitatud üksused rakenduses stella. → Kasuta klaviatuuril 5 minutit",
     "ready": "Puudutage dikteerimiseks või hoidke all ja rääkige",
     "recording": "Kuulan… peatamiseks puudutage",
     "searchEmoji": "Otsi emotikone",
@@ -971,6 +975,18 @@
   "pane": {
     "hideList": "Peida loend",
     "showList": "Näita loendit"
+  },
+  "pinSync": {
+    "code": "32 märgist koosnev kood",
+    "disable": "Eemalda klaviatuurilt",
+    "enable": "Kasuta klaviatuuril 5 minutit",
+    "enabled": "Need kinnitatud üksused on stella klaviatuuril saadaval kuni 5 minutit.",
+    "failed": "Kinnitatud üksusi ei saanud avada. Kontrolli koodi ja oma kontot.",
+    "hint": "Avage arvutis klippide rühma menüü, valige „Saada telefoni“, märkige rühmad ja kinnitage. Sisestage kuvatud kood.",
+    "keyboardFailed": "Klaviatuuri juurdepääsu ei saanud muuta.",
+    "lock": "Lukusta kinnitatud üksused",
+    "unavailable": "Ühtegi rühma pole sünkroonitud.",
+    "unlock": "Ava kinnitatud üksused"
   },
   "quickDictation": {
     "activityReady": "Dikteering on valmis",

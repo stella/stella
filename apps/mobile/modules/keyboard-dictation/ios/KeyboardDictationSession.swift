@@ -1,3 +1,4 @@
+import CryptoKit
 import AVFoundation
 import Foundation
 
@@ -110,7 +111,11 @@ final class KeyboardDictationSession {
     queue.sync {
       if store?.group != group {
         store = KeyboardDictationStore(group: group)
-        if store != nil { observeCommands(group: group) }
+        if let store {
+          // A keyboard grant belongs to the current signed-in app session.
+          _ = store.clearPins()
+          observeCommands(group: group)
+        }
       }
       return store != nil
     }
@@ -314,6 +319,27 @@ final class KeyboardDictationSession {
       publish(notify: true)
       return true
     }
+  }
+
+  func setPins(_ json: String?) -> Bool {
+    queue.sync {
+      guard let store else { return false }
+      let updated = store.offerPins(json)
+      if updated, json != nil {
+        // Reads enforce expiry even if the app is suspended at the deadline.
+        // Rechecking the current lease leaves a newer grant intact.
+        queue.asyncAfter(deadline: .now() + KeyboardPinLease.duration) { [weak self] in
+          guard let self, self.store?.pins() == nil else { return }
+          DispatchQueue.main.async { [weak self] in self?.onStatus?() }
+        }
+      }
+      KeyboardDictationBridge.post(KeyboardDictationBridge.snapshotNotification(group: store.group))
+      return updated
+    }
+  }
+
+  func pinsActive() -> Bool {
+    queue.sync { store?.pins() != nil }
   }
 
   func takeTimer() -> String? {
@@ -954,5 +980,30 @@ final class KeyboardCaptureWriter {
     }
     let rms = (sum / Float(count)).squareRoot()
     return rms > 0 ? 20 * log10(rms) : -160
+  }
+}
+
+
+// App process only. The keyboard receives neither the key nor the encrypted packet.
+enum PinSnapshot {
+  static func open(code: String, ciphertext: String, context: String) -> String? {
+    guard code.utf8.count == 32, code.allSatisfy({ $0.isASCII && $0.isHexDigit }),
+      let bytes = Data(base64Encoded: ciphertext), (29...65_536).contains(bytes.count),
+      let box = try? AES.GCM.SealedBox(combined: bytes)
+    else { return nil }
+
+    var key = Data()
+    defer { key.resetBytes(in: key.startIndex..<key.endIndex) }
+    var remaining = code[...]
+    while !remaining.isEmpty {
+      guard let byte = UInt8(remaining.prefix(2), radix: 16) else { return nil }
+      key.append(byte)
+      remaining = remaining.dropFirst(2)
+    }
+    guard var plaintext = try? AES.GCM.open(
+      box, using: SymmetricKey(data: key), authenticating: Data(context.utf8))
+    else { return nil }
+    defer { plaintext.resetBytes(in: plaintext.startIndex..<plaintext.endIndex) }
+    return String(data: plaintext, encoding: .utf8)
   }
 }

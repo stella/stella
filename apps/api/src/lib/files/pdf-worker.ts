@@ -6,7 +6,7 @@
  * PNG, or renders a file stella lays out itself (an image, plain text, CSV) as
  * a PDF.
  *
- * Usage:  bun run pdf-worker.ts encryption|text-pages|layout-pages|verification-pages|mark-pages|pages|thumbnail|render
+ * Usage:  bun run pdf-worker.ts encryption|text-pages|layout-pages|verification-pages|mark-pages|glyph-pages|pages|thumbnail|render
  *         [type budget]
  *   (`render` takes the file's type and a `PdfRenderBudget` as JSON)
  *   stdin  → raw PDF bytes; for `render`, the file of the given type
@@ -33,7 +33,10 @@ import {
   openDarklineDocument,
 } from "@/api/lib/files/darkline-document";
 import { renderPdfFirstPagePng } from "@/api/lib/files/pdf-first-page";
-import { verificationPage } from "@/api/lib/files/pdf-page-text";
+import {
+  readPdfGlyphPages,
+  verificationPage,
+} from "@/api/lib/files/pdf-page-text";
 import { renderPdf } from "@/api/lib/files/pdf-render";
 import { pdfRenderBudgetSchema } from "@/api/lib/files/pdf-render-budget";
 import { LIMITS } from "@/api/lib/limits";
@@ -44,6 +47,7 @@ import {
   PDF_WORKER_OVER_BUDGET_EXIT_CODE,
   PDF_WORKER_PARSE_ERROR_EXIT_CODE,
   PDF_WORKER_TOO_LARGE_EXIT_CODE,
+  pdfGlyphSelectionSchema,
   pdfWorkerOperationSchema,
 } from "./pdf-worker-protocol";
 
@@ -66,7 +70,7 @@ globalThis.console.log = (...values: unknown[]) => {
 const operation = v.safeParse(pdfWorkerOperationSchema, process.argv.at(2));
 if (!operation.success) {
   process.stderr.write(
-    "pdf-worker: expected encryption, text-pages, layout-pages, verification-pages, mark-pages, pages, thumbnail or render\n",
+    "pdf-worker: expected encryption, text-pages, layout-pages, verification-pages, mark-pages, glyph-pages, pages, thumbnail or render\n",
   );
   process.exit(64);
 }
@@ -130,15 +134,32 @@ if (operationName === PDF_WORKER_OPERATION.thumbnail) {
   process.exit(0);
 }
 
-// Printed pages need form values, annotations and nested image resources.
-if (operationName === PDF_WORKER_OPERATION.pages) {
+if (
+  operationName === PDF_WORKER_OPERATION.pages ||
+  operationName === PDF_WORKER_OPERATION.glyphPages
+) {
+  const selection =
+    operationName === PDF_WORKER_OPERATION.glyphPages
+      ? v.safeParse(
+          pdfGlyphSelectionSchema,
+          Result.try((): unknown =>
+            JSON.parse(process.argv.at(3) ?? ""),
+          ).unwrapOr(null),
+        )
+      : null;
+  if (selection && !selection.success) {
+    process.exit(64);
+  }
   try {
     const { PDF } = await import("@libpdf/core");
     const { readPdfPages } = await import("@/api/lib/files/pdf-pages");
     const source = await PDF.load(
       new Uint8Array(await Bun.stdin.arrayBuffer()),
     );
-    await writeWorkerStdout(JSON.stringify(readPdfPages(source)));
+    const pages = selection
+      ? readPdfGlyphPages(source, new Set(selection.output))
+      : readPdfPages(source);
+    await writeWorkerStdout(JSON.stringify(pages));
     process.exit(0);
   } catch (error) {
     refuse(error);

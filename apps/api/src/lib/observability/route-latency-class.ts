@@ -248,6 +248,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "GET /v1/desktop/matter-candidates": "crud",
   "POST /v1/desktop/matter-candidates/resolve": "crud",
   "GET /v1/desktop/matters": "crud",
+  "GET /v1/desktop/pin-sync": "crud",
   "GET /v1/desktop/presence": "crud",
   "GET /v1/desktop/runner": "stream",
   "GET /v1/dev/public-law-connection": "crud",
@@ -263,6 +264,9 @@ export const ROUTE_LATENCY_CLASSES = {
     "crud",
   "GET /v1/entities/:workspaceId/entity/:entityId/field/:fieldId/file": "crud",
   "GET /v1/entities/:workspaceId/entity/:entityId/similar": "crud",
+  "GET /v1/entities/:workspaceId/entity/:entityId/recovery-drafts": "crud",
+  "GET /v1/entities/:workspaceId/entity/:entityId/recovery-drafts/:sessionId":
+    "download",
   "GET /v1/entities/:workspaceId/entity/:entityId/versions": "crud",
   "GET /v1/entities/:workspaceId/entity/:entityId/versions/:versionId": "crud",
   "GET /v1/entities/:workspaceId/entity/:entityId/versions/:versionId/diff":
@@ -779,6 +783,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "POST /v1/desktop/dictation/transcribe": "ai",
   "POST /v1/desktop/dictation/transcripts": "crud",
   "POST /v1/desktop/dictation/transcripts/audio": "crud",
+  "POST /v1/desktop/pin-sync": "crud",
   "POST /v1/desktop/presence": "crud",
   "POST /v1/dev/clean": "crud",
   "POST /v1/dev/clear-cache": "crud",

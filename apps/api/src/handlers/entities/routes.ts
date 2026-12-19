@@ -38,6 +38,8 @@ import readFieldFile from "@/api/handlers/entities/read-field-file";
 import readGroupCounts from "@/api/handlers/entities/read-group-counts";
 import readKanbanGroup from "@/api/handlers/entities/read-kanban-group";
 import readPropertyFacets from "@/api/handlers/entities/read-property-facets";
+import downloadDraft from "@/api/handlers/entities/recovery-drafts/download";
+import listDrafts from "@/api/handlers/entities/recovery-drafts/list";
 import releaseDesktopEditLock from "@/api/handlers/entities/release-desktop-edit-lock";
 import renameEntity from "@/api/handlers/entities/rename";
 import requestDesktopEditTakeover from "@/api/handlers/entities/request-desktop-edit-takeover";
@@ -123,6 +125,8 @@ const entities = routes({
   "/entity/:entityId/legal-holds/:holdId/release": {
     POST: releaseEntityLegalHold,
   },
+  "/entity/:entityId/recovery-drafts": { GET: listDrafts },
+  "/entity/:entityId/recovery-drafts/:sessionId": { GET: downloadDraft },
   "/entity/:entityId/versions": { GET: readVersions },
   "/entity/:entityId/similar": { GET: readSimilarDocuments },
   "/entity/:entityId/versions/:versionId": {

@@ -268,6 +268,7 @@ const TABLE_CLASSIFICATIONS = {
   clauseVariants: "included",
   clauseVersions: "included",
   clauses: "included",
+  clipboardPinEnvelopes: FORMAT_SCOPE_EXCLUSION,
   conflictCheckMatters: FORMAT_SCOPE_EXCLUSION,
   conflictChecks: FORMAT_SCOPE_EXCLUSION,
   contactExtractionUploads: FORMAT_SCOPE_EXCLUSION,

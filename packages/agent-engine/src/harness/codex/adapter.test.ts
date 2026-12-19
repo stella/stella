@@ -2704,6 +2704,12 @@ describe("Codex background terminals after a turn", () => {
     expect(terminal(collected.events)).toMatchObject({
       type: "turn.completed",
     });
+    const released = await next.value.release();
+    await released?.end();
+    expect(released).toBeNull();
+    expect(received().map(({ method }) => method)).toContain(
+      "thread/backgroundTerminals/clean",
+    );
     const startups = readFileSync(logPath, "utf-8")
       .split("\n")
       .filter((line) => line.includes('"startup"'));

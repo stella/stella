@@ -560,6 +560,7 @@
       "closeUnconfirmed": "No hay cambios que guardar. No se pudo confirmar el cierre de la sesión de edición.",
       "done": "Listo",
       "finishFailed": "Sus cambios están guardados. No se pudo confirmar si se creó una nueva versión. Toque Listo para volver a intentarlo o abra de nuevo el documento para comprobarlo.",
+      "leaseLost": "Se ha detenido la edición. Vuelve a abrir el documento para continuar. Si sales, perderás los cambios sin guardar.",
       "leave": "Salir",
       "mode": "Modo de edición",
       "newerVersion": "Mientras tanto se ha guardado una versión más reciente de este documento, así que la edición continúa desde ella. Lo que acabas de escribir no se ha guardado.",
@@ -567,6 +568,7 @@
       "notStored": "No se pudieron guardar tus últimos cambios. Quédate para intentarlo de nuevo o sal sin ellos.",
       "openFailed": "Ahora no se puede editar este documento",
       "read": "Solo lectura",
+      "releaseRequest": "Otra persona quiere editar este documento. ¿Quieres terminar la edición para que pueda empezar?",
       "resumed": "Tienes una edición sin terminar de este documento, así que continúa desde ahí. Lo que acabas de escribir no se ha guardado.",
       "saved": "Guardado",
       "saving": "Guardando…",
@@ -727,6 +729,8 @@
     "noEmoji": "No se encontraron emojis",
     "openToDictate": "Toca para dictar. stella se abre para activar el micrófono.",
     "paste": "Pegar dictado",
+    "pins": "Elementos fijados sincronizados",
+    "pinsExpired": "Desbloquea los elementos fijados en stella. → Usar en el teclado durante 5 minutos",
     "ready": "Toca para dictar o mantén pulsado para hablar",
     "recording": "Escuchando… toca para detener",
     "searchEmoji": "Buscar emojis",
@@ -971,6 +975,18 @@
   "pane": {
     "hideList": "Ocultar la lista",
     "showList": "Mostrar la lista"
+  },
+  "pinSync": {
+    "code": "Código de 32 caracteres",
+    "disable": "Quitar del teclado",
+    "enable": "Usar en el teclado durante 5 minutos",
+    "enabled": "Estos elementos fijados están disponibles en el teclado de stella durante un máximo de 5 minutos.",
+    "failed": "No se pudieron desbloquear los elementos fijados. Comprueba el código y tu cuenta.",
+    "hint": "En Clips del ordenador, abre el menú de un grupo, elige «Enviar al teléfono», selecciona los grupos y confirma. Introduce el código que aparece.",
+    "keyboardFailed": "No se pudo cambiar el acceso del teclado.",
+    "lock": "Bloquear elementos fijados",
+    "unavailable": "No se ha sincronizado ningún grupo.",
+    "unlock": "Desbloquear elementos fijados"
   },
   "quickDictation": {
     "activityReady": "Dictado listo",

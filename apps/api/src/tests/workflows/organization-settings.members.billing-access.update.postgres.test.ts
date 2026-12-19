@@ -1,4 +1,3 @@
-import { panic } from "better-result";
 import { expect } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 
@@ -12,7 +11,6 @@ import {
   createAuditRecorder,
 } from "@/api/lib/audit-log";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import {
   createTestHandlerContext,
@@ -28,23 +26,31 @@ testPostgresWriteWorkflow(
   async (verify, databaseUrl) => {
     await withGatedTestClients(databaseUrl, async ({ openClient }) => {
       const { db } = openClient();
-      const { organizationId, actorUserId, targetMemberId, cleanup } =
-        await seedMemberBillingScaling(db, 3);
+      const {
+        organizationId,
+        actorUserId,
+        targetMemberId,
+        targetUserId,
+        members,
+        cleanup,
+      } = await seedMemberBillingScaling(db, 3);
+      const initial = members.map((row) => ({ ...row, billingAccess: false }));
       try {
         const database = markRlsDatabase(db);
         const scope = createScopedDb(database, [], organizationId, actorUserId);
         const read = async () =>
           await scope(async (tx) => ({
-            members: await tx
-              .select({
-                id: member.id,
-                userId: member.userId,
-                role: member.role,
-                billingAccess: member.billingAccess,
-              })
-              .from(member)
-              .where(eq(member.organizationId, organizationId))
-              .orderBy(member.id),
+            members: new Set(
+              await tx
+                .select({
+                  id: member.id,
+                  userId: member.userId,
+                  role: member.role,
+                  billingAccess: member.billingAccess,
+                })
+                .from(member)
+                .where(eq(member.organizationId, organizationId)),
+            ),
             grants: await tx
               .select({
                 actor: auditLogs.userId,
@@ -63,12 +69,12 @@ testPostgresWriteWorkflow(
                 ),
               ),
           }));
-        const { members: initial, grants } = await read();
-        expect(grants).toEqual([]);
-        const target =
-          initial.find(({ id }) => id === targetMemberId) ??
-          panic("Missing billing access target");
-        expect(target).toMatchObject({ role: "member", billingAccess: false });
+        expect(initial).toContainEqual({
+          id: targetMemberId,
+          userId: targetUserId,
+          role: "member",
+          billingAccess: false,
+        });
         // Both requests passed admission as owners. A demotion before the
         // write must prevent the former owner from granting themselves access.
         const grant = (userId: typeof actorUserId) =>
@@ -98,14 +104,19 @@ testPostgresWriteWorkflow(
           });
 
         await verify({
-          refused: grant(brandPersistedUserId(target.userId)),
+          before: { members: new Set(initial), grants: [] },
+          refused: grant(targetUserId),
           refusal: { code: 403, response: { message: "Forbidden" } },
           retry: grant(actorUserId),
           success: { memberId: targetMemberId, billingAccess: true },
           read,
           after: {
-            members: initial.map((row) =>
-              row.id === targetMemberId ? { ...row, billingAccess: true } : row,
+            members: new Set(
+              initial.map((row) =>
+                row.id === targetMemberId
+                  ? { ...row, billingAccess: true }
+                  : row,
+              ),
             ),
             grants: [
               {

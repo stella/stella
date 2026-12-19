@@ -19,9 +19,9 @@ type ChapterOptions<Item> = {
   fallbackTitle: string;
   blockOf: (item: Item) => Block;
   headingOf: (item: Item, index: number) => BookHeading | undefined;
-  provenance?: (
+  prepareShard?: (
     items: readonly Item[],
-  ) => NonNullable<IngestedLibrarySection["pageProvenance"]>;
+  ) => Pick<IngestedLibrarySection, "pageProvenance">;
 };
 
 // A publisher's outline can start on a paragraph, and a visible heading
@@ -46,7 +46,7 @@ export const createBookSections = (
     fallbackTitle,
     blockOf,
     headingOf,
-    provenance,
+    prepareShard,
   }: ChapterOptions<Item>) => {
     let currentTitle = fallbackTitle;
     let part = 1;
@@ -66,6 +66,11 @@ export const createBookSections = (
         fallback: slugFallback,
         maxLength: 120,
       });
+      // Resolve local note links only after shard boundaries are known, before
+      // projecting plaintext from the finalized blocks.
+      const metadata = prepareShard?.(
+        items.slice(start, start + blocks.length),
+      );
       sections.push({
         sectionIndex: sections.length,
         slug,
@@ -74,13 +79,7 @@ export const createBookSections = (
         parentSectionIndex: null,
         blocks,
         notes: [],
-        ...(provenance
-          ? {
-              pageProvenance: provenance(
-                items.slice(start, start + blocks.length),
-              ),
-            }
-          : {}),
+        ...metadata,
         plainText: blocks.map((block) => block.plainText).join("\n\n"),
       });
       start += blocks.length;

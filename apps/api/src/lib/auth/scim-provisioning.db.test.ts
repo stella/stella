@@ -24,6 +24,7 @@ import {
 } from "@/api/db/auth-schema";
 import {
   auditLogs,
+  clipboardPinEnvelopes,
   desktopEditSessions,
   entities,
   entityVersions,
@@ -231,6 +232,11 @@ const seedMemberState = async (
     reference: workspaceId,
   });
   await db.insert(workspaceMembers).values({ workspaceId, userId });
+  await db.insert(clipboardPinEnvelopes).values({
+    organizationId,
+    userId,
+    ciphertext: Buffer.alloc(32),
+  });
   await db
     .insert(entities)
     .values({ id: entityId, workspaceId, kind: "task", name: "Draft" });
@@ -376,13 +382,22 @@ const expectOffboarded = async (
       and(eq(member.organizationId, organizationId), eq(member.userId, userId)),
     ),
   ).toBe(0);
+  expect(
+    await db.$count(
+      clipboardPinEnvelopes,
+      and(
+        eq(clipboardPinEnvelopes.organizationId, organizationId),
+        eq(clipboardPinEnvelopes.userId, userId),
+      ),
+    ),
+  ).toBe(0);
   if (seeded.desktopSession !== null) {
     expect(
       await db
         .select({ status: desktopEditSessions.status })
         .from(desktopEditSessions)
         .where(eq(desktopEditSessions.id, seeded.desktopSession)),
-    ).toEqual([{ status: "cancelled" }]);
+    ).toEqual([{ status: "revoked" }]);
   }
   expect(await connectorRowsOf(organizationId, userId)).toEqual({
     mcpUserConnections: 0,

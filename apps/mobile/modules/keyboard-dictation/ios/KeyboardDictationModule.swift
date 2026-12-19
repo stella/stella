@@ -72,6 +72,18 @@ public class KeyboardDictationModule: Module {
       KeyboardDictationSession.shared.end()
     }
 
+    AsyncFunction("openPins") { (code: String, ciphertext: String, context: String) -> String? in
+      PinSnapshot.open(code: code, ciphertext: ciphertext, context: context)
+    }
+
+    Function("setPins") { (json: String?) -> Bool in
+      KeyboardDictationSession.shared.setPins(json)
+    }
+
+    Function("pinsActive") { () -> Bool in
+      KeyboardDictationSession.shared.pinsActive()
+    }
+
     Function("takeTimer") { () -> String? in
       KeyboardDictationSession.shared.takeTimer()
     }

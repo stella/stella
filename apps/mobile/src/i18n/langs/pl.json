@@ -560,6 +560,7 @@
       "closeUnconfirmed": "Nie ma zmian do zapisania. Nie udało się potwierdzić zakończenia sesji edycji.",
       "done": "Gotowe",
       "finishFailed": "Zmiany są zapisane. Nie udało się potwierdzić, czy powstała nowa wersja. Stuknij Gotowe, aby spróbować ponownie, lub otwórz dokument jeszcze raz, aby to sprawdzić.",
+      "leaseLost": "Edycja została zatrzymana. Otwórz dokument ponownie, aby kontynuować. Jeśli wyjdziesz, utracisz niezapisane zmiany.",
       "leave": "Wyjdź",
       "mode": "Tryb edycji",
       "newerVersion": "W międzyczasie zapisano nowszą wersję tego dokumentu, więc edycja jest kontynuowana od niej. To, co przed chwilą wpisano, nie zostało zachowane.",
@@ -567,6 +568,7 @@
       "notStored": "Nie udało się zapisać ostatnich zmian. Zostań, aby spróbować ponownie, albo wyjdź bez nich.",
       "openFailed": "Tego dokumentu nie można teraz edytować",
       "read": "Tylko do odczytu",
+      "releaseRequest": "Ktoś inny chce edytować ten dokument. Czy chcesz zakończyć edycję, aby ta osoba mogła zacząć?",
       "resumed": "Masz niedokończoną edycję tego dokumentu, więc jest ona kontynuowana. To, co przed chwilą wpisano, nie zostało zachowane.",
       "saved": "Zapisano",
       "saving": "Zapisywanie…",
@@ -727,6 +729,8 @@
     "noEmoji": "Brak pasujących emoji",
     "openToDictate": "Stuknij, aby dyktować. Otworzy się aplikacja stella i włączy mikrofon.",
     "paste": "Wklej dyktowanie",
+    "pins": "Zsynchronizowane przypięte elementy",
+    "pinsExpired": "Odblokuj przypięte elementy w aplikacji stella. → Używaj na klawiaturze przez 5 minut",
     "ready": "Stuknij, aby dyktować, lub przytrzymaj, aby mówić",
     "recording": "Słucham… stuknij, aby zatrzymać",
     "searchEmoji": "Szukaj emoji",
@@ -971,6 +975,18 @@
   "pane": {
     "hideList": "Ukryj listę",
     "showList": "Pokaż listę"
+  },
+  "pinSync": {
+    "code": "Kod złożony z 32 znaków",
+    "disable": "Usuń z klawiatury",
+    "enable": "Używaj na klawiaturze przez 5 minut",
+    "enabled": "Te przypięte elementy są dostępne na klawiaturze stella przez maksymalnie 5 minut.",
+    "failed": "Nie udało się odblokować przypiętych elementów. Sprawdź kod i swoje konto.",
+    "hint": "W klipach na komputerze otwórz menu grupy, wybierz „Wyślij na telefon”, zaznacz grupy i potwierdź. Wpisz wyświetlony kod.",
+    "keyboardFailed": "Nie udało się zmienić dostępu klawiatury.",
+    "lock": "Zablokuj przypięte elementy",
+    "unavailable": "Nie zsynchronizowano żadnych grup.",
+    "unlock": "Odblokuj przypięte elementy"
   },
   "quickDictation": {
     "activityReady": "Dyktowanie gotowe",

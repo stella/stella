@@ -560,6 +560,7 @@
       "closeUnconfirmed": "There were no changes to save. We couldn’t confirm that the editing session ended.",
       "done": "Done",
       "finishFailed": "Your changes are saved. We couldn’t confirm whether a new version was created. Tap Done to retry, or reopen the document to check.",
+      "leaseLost": "Editing stopped. Reopen the document to continue. If you leave, you’ll lose any unsaved changes.",
       "leave": "Leave",
       "mode": "Editing mode",
       "newerVersion": "A newer version of this document was saved meanwhile, so the edit continues from it. What you typed just now was not kept.",
@@ -567,6 +568,7 @@
       "notStored": "Your latest changes could not be saved. Stay to try again, or leave without them.",
       "openFailed": "This document cannot be edited right now",
       "read": "Read only",
+      "releaseRequest": "Someone else wants to edit this document. Finish editing so they can start?",
       "resumed": "You have an unfinished edit of this document, so it continues from there. What you typed just now was not kept.",
       "saved": "Saved",
       "saving": "Saving…",
@@ -727,6 +729,8 @@
     "noEmoji": "No matching emoji",
     "openToDictate": "Tap to dictate. stella opens to start the microphone.",
     "paste": "Paste dictation",
+    "pins": "Synced pins",
+    "pinsExpired": "Unlock pins in stella. → Use in keyboard for 5 minutes",
     "ready": "Tap to dictate, or hold to talk",
     "recording": "Listening… tap to stop",
     "searchEmoji": "Search emoji",
@@ -971,6 +975,18 @@
   "pane": {
     "hideList": "Hide the list",
     "showList": "Show the list"
+  },
+  "pinSync": {
+    "code": "32-character code",
+    "disable": "Remove from keyboard",
+    "enable": "Use in keyboard for 5 minutes",
+    "enabled": "These pins are available in the stella keyboard for up to 5 minutes.",
+    "failed": "Could not unlock pins. Check the code and your account.",
+    "hint": "In desktop Clips, open a group’s menu, choose “Send to phone”, select groups and confirm. Enter the code shown on the computer.",
+    "keyboardFailed": "Could not change keyboard access.",
+    "lock": "Lock pins",
+    "unavailable": "No groups have been synced.",
+    "unlock": "Unlock pins"
   },
   "quickDictation": {
     "activityReady": "Dictation ready",

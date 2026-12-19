@@ -252,6 +252,8 @@ export const seedEntityReadScaling = async (db: GatedTestDb, size: number) => {
     workspaceId,
     propertyIds,
     versionEntityId: versionEntity.id,
+    rows,
+    history,
     safeDb,
     cleanup: async () => {
       await deleteMatterBillingRecords(db, { workspaceIds: [workspaceId] });

@@ -385,6 +385,7 @@ const recordProofRun = (
           PROOF_READINESS: "ready",
           PROOF_ENVIRONMENT: "ready",
           WEB_SMOKE: "success",
+          RESPONSE_POLICY: "success",
           API_SMOKE: "success",
           DEPLOYED_JOURNEYS: "success",
           MOCK_JOURNEYS: "success",

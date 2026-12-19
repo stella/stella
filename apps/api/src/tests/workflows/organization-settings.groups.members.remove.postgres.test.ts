@@ -1,9 +1,6 @@
-import { panic } from "better-result";
-import { expect } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
-import { member } from "@/api/db/auth-schema";
 import {
   auditLogs,
   organizationGroupMembers,
@@ -18,7 +15,6 @@ import {
 } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import {
   createTestHandlerContext,
@@ -33,26 +29,24 @@ testPostgresWriteWorkflow(
   async (verify, databaseUrl) => {
     await withGatedTestClients(databaseUrl, async ({ openClient }) => {
       const { db } = openClient();
-      const { organizationId, actorUserId, targetMemberId, cleanup } =
-        await seedMemberBillingScaling(db, 2);
+      const {
+        organizationId,
+        actorUserId,
+        targetUserId: target,
+        cleanup,
+      } = await seedMemberBillingScaling(db, 2);
       try {
         const database = markRlsDatabase(db);
         const scope = createScopedDb(database, [], organizationId, actorUserId);
         const groupId = createSafeId<"organizationGroup">();
         const otherGroupId = createSafeId<"organizationGroup">();
-        const target = await scope(async (tx) => {
-          const [row] = await tx
-            .select({ userId: member.userId })
-            .from(member)
-            .where(
-              and(
-                eq(member.organizationId, organizationId),
-                eq(member.id, targetMemberId),
-              ),
-            );
-          if (!row) {
-            return panic("Missing group member");
-          }
+        // Exercise both dimensions of the delete predicate.
+        const retained = [
+          { groupId, userId: actorUserId },
+          { groupId: otherGroupId, userId: target },
+        ];
+        const roster = [{ groupId, userId: target }, ...retained];
+        await scope(async (tx) => {
           await tx.insert(organizationGroups).values([
             { organizationId, id: groupId, name: "Tax", nameKey: "tax" },
             {
@@ -62,13 +56,9 @@ testPostgresWriteWorkflow(
               nameKey: "finance",
             },
           ]);
-          // Exercise both dimensions of the delete predicate.
-          await tx.insert(organizationGroupMembers).values([
-            { organizationId, groupId, userId: row.userId },
-            { organizationId, groupId, userId: actorUserId },
-            { organizationId, groupId: otherGroupId, userId: row.userId },
-          ]);
-          return brandPersistedUserId(row.userId);
+          await tx
+            .insert(organizationGroupMembers)
+            .values(roster.map((row) => ({ ...row, organizationId })));
         });
         const remove = (userId: typeof actorUserId) =>
           createTestHandlerContext<
@@ -95,19 +85,17 @@ testPostgresWriteWorkflow(
           });
         const read = async () =>
           await scope(async (tx) => ({
-            roster: await tx
-              .select({
-                groupId: organizationGroupMembers.groupId,
-                userId: organizationGroupMembers.userId,
-              })
-              .from(organizationGroupMembers)
-              .where(
-                eq(organizationGroupMembers.organizationId, organizationId),
-              )
-              .orderBy(
-                organizationGroupMembers.groupId,
-                organizationGroupMembers.userId,
-              ),
+            roster: new Set(
+              await tx
+                .select({
+                  groupId: organizationGroupMembers.groupId,
+                  userId: organizationGroupMembers.userId,
+                })
+                .from(organizationGroupMembers)
+                .where(
+                  eq(organizationGroupMembers.organizationId, organizationId),
+                ),
+            ),
             audits: await tx
               .select({
                 actor: auditLogs.userId,
@@ -127,11 +115,9 @@ testPostgresWriteWorkflow(
                 ),
               ),
           }));
-        const initial = await read();
-        expect(initial.roster).toHaveLength(3);
-        expect(initial.audits).toEqual([]);
         await verify({
           read,
+          before: { roster: new Set(roster), audits: [] },
           refused: remove(target),
           refusal: {
             code: 403,
@@ -140,9 +126,7 @@ testPostgresWriteWorkflow(
           retry: remove(actorUserId),
           success: { success: true },
           after: {
-            roster: initial.roster.filter(
-              (row) => row.groupId !== groupId || row.userId !== target,
-            ),
+            roster: new Set(retained),
             audits: [
               {
                 actor: actorUserId,

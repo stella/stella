@@ -38,6 +38,7 @@ export const USER_OWNED_TABLE_NAMES = [
   "chat_tool_grants",
   "chat_turns",
   "clauses",
+  "clipboard_pin_envelopes",
   "conflict_checks",
   "contact_extraction_uploads",
   "contact_import_requests",
