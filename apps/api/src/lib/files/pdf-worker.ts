@@ -132,35 +132,30 @@ if (operationName === PDF_WORKER_OPERATION.thumbnail) {
   process.exit(0);
 }
 
-if (operationName === PDF_WORKER_OPERATION.glyphPages) {
-  const selection = v.safeParse(
-    pdfGlyphSelectionSchema,
-    Result.try((): unknown => JSON.parse(process.argv.at(3) ?? "")).unwrapOr(
-      null,
-    ),
-  );
-  if (!selection.success) {
+if (
+  operationName === PDF_WORKER_OPERATION.pages ||
+  operationName === PDF_WORKER_OPERATION.glyphPages
+) {
+  const selection =
+    operationName === PDF_WORKER_OPERATION.glyphPages
+      ? v.safeParse(
+          pdfGlyphSelectionSchema,
+          Result.try((): unknown =>
+            JSON.parse(process.argv.at(3) ?? ""),
+          ).unwrapOr(null),
+        )
+      : null;
+  if (selection && !selection.success) {
     process.exit(64);
   }
-  try {
-    const pages = await readPdfGlyphPages(
-      new Uint8Array(await Bun.stdin.arrayBuffer()),
-      new Set(selection.output),
-    );
-    await writeWorkerStdout(JSON.stringify(pages));
-    process.exit(0);
-  } catch (error) {
-    refuse(error);
-  }
-}
-
-// Printed pages need form values, annotations and nested image resources.
-if (operationName === PDF_WORKER_OPERATION.pages) {
   try {
     const source = await PDF.load(
       new Uint8Array(await Bun.stdin.arrayBuffer()),
     );
-    await writeWorkerStdout(JSON.stringify(readPdfPages(source)));
+    const pages = selection
+      ? readPdfGlyphPages(source, new Set(selection.output))
+      : readPdfPages(source);
+    await writeWorkerStdout(JSON.stringify(pages));
     process.exit(0);
   } catch (error) {
     refuse(error);

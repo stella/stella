@@ -323,8 +323,9 @@ const extractStatuteOccurrencesFromPiece = ({
     piece.evidence === "heading"
       ? piece.text
           .trim()
-          .split(/(?<=[\p{Nd})])[.:]\s+|\s+[-–\u2014]\s+/u, 1)
+          .split(/(?<=[\p{Nd})])[.:]\s+|(?<=\s)[-–\u2014](?=\s)/u, 1)
           .at(0)
+          ?.trimEnd()
       : undefined;
   const headingStart = headingLabel ? piece.text.indexOf(headingLabel) : 0;
   const scopedHeading =

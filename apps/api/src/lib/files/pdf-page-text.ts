@@ -91,11 +91,10 @@ export const pdfPageTextSha256 = (text: string): string => sha256Hex(text);
 // Decode a second time without simple fonts' Unicode overrides only inside
 // the disposable worker. Shared fonts require completing the first pass
 // before changing any dictionaries. The original bytes are never saved.
-export const readPdfGlyphPages = async (
-  bytes: Uint8Array,
+export const readPdfGlyphPages = (
+  pdf: PDF,
   pageNumbers: ReadonlySet<number>,
 ) => {
-  const pdf = await PDF.load(bytes);
   const original = readPages(pdf, pageNumbers);
   const damaged = new Set(
     original
