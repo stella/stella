@@ -650,6 +650,7 @@
           "examples": [
             "AUT",
             "BRA",
+            "ESP",
             "COE",
             "CZE",
             "EU",
@@ -1003,6 +1004,7 @@
               "admitted": [
                 "AUT",
                 "BRA",
+                "ESP",
                 "COE",
                 "CZE",
                 "EU",
@@ -1038,6 +1040,7 @@
           "examples": [
             "AUT",
             "BRA",
+            "ESP",
             "COE",
             "CZE",
             "EU",
@@ -2398,6 +2401,43 @@
             },
             "url": {
               "type": ["string", "null"]
+            },
+            "sourceAttribution": {
+              "type": "object",
+              "properties": {
+                "publisher": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512
+                },
+                "licence": {
+                  "anyOf": [
+                    {
+                      "examples": [
+                        "AEBOE-IV.2",
+                        "CC0-1.0",
+                        "CC-BY-4.0",
+                        "CC-BY-SA-3.0",
+                        "CC-BY-SA-4.0"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "adaptation": {
+                  "type": "object",
+                  "additionalProperties": true
+                },
+                "exceptionNote": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                }
+              },
+              "required": ["publisher", "licence", "adaptation"]
             }
           },
           "required": [
@@ -2693,6 +2733,10 @@
               "type": "string"
             },
             "text": {
+              "type": "string"
+            },
+            "kind": {
+              "examples": ["image"],
               "type": "string"
             },
             "anonymized": {
@@ -3164,6 +3208,7 @@
           "examples": [
             "AUT",
             "BRA",
+            "ESP",
             "COE",
             "CZE",
             "EU",
