@@ -342,3 +342,20 @@ test("Findok retention distinguishes an unreadable decision from a missing one",
     source: { paragraphs: ["Text"] },
   });
 });
+
+test("Findok retention contains deeply nested HTML serialization failures", async () => {
+  const depth = 4096;
+  const xhtml = `${"<div>".repeat(depth)}<p>Text</p>${"</div>".repeat(depth)}`;
+  const xml = `<Segmente><Segk><txt><![CDATA[${xhtml}]]></txt></Segk></Segmente>`;
+  const result = await project(
+    encodeSourceRawEnvelope({ listing: "{}", "document-xml": xml }),
+  );
+  if (result.type === "source") {
+    expect(result.source).toMatchObject({ paragraphs: ["Text"] });
+  } else {
+    expect(result).toEqual({
+      type: "unreadable",
+      reason: "unreadable-document",
+    });
+  }
+});

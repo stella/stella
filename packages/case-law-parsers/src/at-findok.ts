@@ -10,7 +10,6 @@ import {
   FINDOK_FISCAL_FIELDS as FISCAL_FIELDS,
   FINDOK_SEGMENT_FIELDS as SEGMENT_FIELDS,
   type FindokField as XmlElement,
-  groupFindokOccurrences,
   readFindokOccurrences,
 } from "@stll/api-contract/case-law-findok-fields";
 import type { DecisionTextFidelity } from "@stll/api-contract/case-law-text-field";
@@ -186,7 +185,11 @@ const entryEnvelope = (xml: string) => {
   if (!root) {
     return { type: "invalid", reason: ENTRY_FAILURE.SYNTAX } as const;
   }
-  const { occurrences, namespaces } = readFindokOccurrences(root);
+  const { entry } = readFindokOccurrences(root, xml);
+  if (entry.type === "invalid") {
+    return entry;
+  }
+  const { occurrences, namespaces } = entry;
   if (
     occurrences.length === 1 &&
     occurrences[0].attributes.length === 0 &&
@@ -194,12 +197,7 @@ const entryEnvelope = (xml: string) => {
   ) {
     return { type: "empty", occurrences, namespaces } as const;
   }
-  return {
-    type: "present",
-    occurrences,
-    namespaces,
-    ...groupFindokOccurrences(occurrences),
-  } as const;
+  return entry;
 };
 
 type FiscalEntry = Extract<
@@ -391,6 +389,7 @@ export const listFindokDocumentFields = (xml: string) => {
     occurrences: entry.occurrences,
     namespaces: entry.namespaces,
     names: entry.names,
+    prefixes: entry.prefixes,
   } as const;
 };
 

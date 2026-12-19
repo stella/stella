@@ -1,7 +1,12 @@
 import { panic, Result } from "better-result";
 import { describe, expect, it, test } from "bun:test";
 import fc from "fast-check";
+import { parseXmlDocument } from "slimdom";
 
+import {
+  FINDOK_MEMBER_FACTOR,
+  readFindokOccurrences,
+} from "@stll/api-contract/case-law-findok-fields";
 import {
   listFindokDocumentFields,
   parseFindokDecisionXml as uncheckedParseFindokDecisionXml,
@@ -600,4 +605,65 @@ it("reads deeply nested fiscal XML and embedded XHTML inside Result", () => {
   );
   expect(read.isOk()).toBe(true);
   expect(read.unwrap().unwrap().fulltext).toBe("First\n\nLast");
+});
+
+test(
+  "Findok bounds work and inventory bytes for wide deep and attribute-rich members",
+  () => {
+    assertProperty(
+      "Findok bounds work and inventory bytes for wide deep and attribute-rich members",
+      fc.property(
+        fc.record({
+          width: fc.integer({ min: 0, max: 512 }),
+          depth: fc.integer({ min: 0, max: 128 }),
+          length: fc.integer({ min: 1, max: 1024 }),
+          count: fc.integer({ min: 0, max: 128 }),
+        }),
+        ({ width, depth, length, count }) => {
+          const name = "x".repeat(length);
+          const attributes = Array.from(
+            { length: count },
+            (_, index) => ` a${index}="Ω"`,
+          ).join("");
+          const xml = `<Segmente><Grundk>${"<z>".repeat(depth)}<${name}${attributes}/>${"</z>".repeat(depth)}${"<x/>".repeat(width)}</Grundk></Segmente>`;
+          const root =
+            parseXmlDocument(xml).documentElement ??
+            panic("Missing fiscal root");
+          const { entry, usage } = readFindokOccurrences(root, xml);
+          const limit =
+            new TextEncoder().encode(xml).byteLength * FINDOK_MEMBER_FACTOR;
+          expect(usage.limit).toBe(limit);
+          expect(usage.spent).toBeLessThanOrEqual(limit);
+          if (entry.type === "invalid") {
+            expect(entry.reason).toBe("over-budget");
+            return;
+          }
+          const { occurrences, namespaces, names, prefixes } = entry;
+          expect(occurrences).toHaveLength(width + depth + 3);
+          expect(
+            new TextEncoder().encode(
+              JSON.stringify({ occurrences, namespaces, names, prefixes }),
+            ).byteLength,
+          ).toBeLessThanOrEqual(usage.spent);
+        },
+      ),
+    );
+  },
+  propertyTestTimeout(30_000),
+);
+
+it("interns long field prefixes once for attribute inventory", () => {
+  const name = "x".repeat(4096);
+  const attributes = Array.from(
+    { length: 256 },
+    (_, index) => ` a${index}="v"`,
+  ).join("");
+  const inventory = listFindokDocumentFields(
+    `<Segmente><Grundk><${name}${attributes}/></Grundk></Segmente>`,
+  );
+  if (inventory.type !== "present") {
+    return panic("Missing long field inventory");
+  }
+  expect(inventory.prefixes).toEqual([`Grundk/${name}`]);
+  expect(inventory.names).toContain("#0/@a255");
 });

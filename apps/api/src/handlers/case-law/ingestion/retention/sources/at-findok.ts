@@ -4,7 +4,6 @@ import { parseXmlFragment } from "slimdom";
 import {
   FINDOK_MEMBER_FAILURE_PART,
   FINDOK_SEGMENT_TEXT,
-  groupFindokOccurrences,
   readFindokOccurrences,
 } from "@stll/api-contract/case-law-findok-fields";
 import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
@@ -46,7 +45,10 @@ const embeddedBodies = (xml: string) => {
   if (parsed.value.childElementCount !== 1 || !root) {
     return { type: "invalid" } as const;
   }
-  const entry = groupFindokOccurrences(readFindokOccurrences(root).occurrences);
+  const { entry } = readFindokOccurrences(root, xml);
+  if (entry.type === "invalid") {
+    return entry;
+  }
   const bodies = entry.segmentFields
     .filter((field) => field.localName === FINDOK_SEGMENT_TEXT.text)
     .flatMap((element) => {
@@ -55,7 +57,11 @@ const embeddedBodies = (xml: string) => {
       const markup = body.html() ?? "";
       return body.text().trim() === "" ? [] : [markup];
     });
-  return { type: "present", bodies } as const;
+  return {
+    type: "present",
+    bodies,
+    paragraphs: bodies.flatMap((body) => htmlParagraphs(body)),
+  } as const;
 };
 
 const projectFindokDecision = (sourceRaw: string): RetentionProjection => {
@@ -77,7 +83,14 @@ const projectFindokDecision = (sourceRaw: string): RetentionProjection => {
     // A manifest row the archive did not supply a decision document for.
     return { type: "no-text", reason: RETENTION_TEXT_ABSENCE.NOT_PUBLISHED };
   }
-  const result = embeddedBodies(xml);
+  const projection = Result.try(() => embeddedBodies(xml));
+  if (projection.isErr()) {
+    return {
+      type: "unreadable",
+      reason: RETENTION_PROJECTION_FAILURE.UNREADABLE_DOCUMENT,
+    };
+  }
+  const result = projection.value;
   if (result.type === "invalid") {
     return {
       type: "unreadable",
@@ -95,7 +108,7 @@ const projectFindokDecision = (sourceRaw: string): RetentionProjection => {
     type: "source",
     source: {
       type: "paragraphs",
-      paragraphs: bodies.flatMap((body) => htmlParagraphs(body)),
+      paragraphs: result.paragraphs,
     },
   };
 };
