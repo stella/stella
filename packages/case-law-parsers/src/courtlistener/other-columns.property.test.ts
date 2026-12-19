@@ -6,7 +6,7 @@ import type { OpinionType } from "@stll/case-law-parsers/courtlistener/vocabular
 import { allDocumentBlocks, type Block } from "@stll/legal-ast/document-ast";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
-import { COLUMN_WORK_LIMIT } from "./column-work";
+import { createColumnWork } from "./column-work";
 import { composeCourtListenerText } from "./compose";
 import type { CourtListenerFrontMatter } from "./front-matter";
 import type { OpinionRow } from "./opinion-row";
@@ -14,6 +14,7 @@ import {
   OTHER_COLUMN_STATUS,
   OTHER_COLUMN_STRUCTURE,
   otherColumnsOf,
+  UNALIGNED_REASON,
 } from "./other-columns";
 import { createTextBudget } from "./outcome";
 import {
@@ -157,15 +158,130 @@ describe("columns of one opinion", () => {
       });
       const size = letterCount(missing);
       expect(read.format).toBe("xml_harvard");
-      expect(read.otherColumns).toMatchObject([
+      expect(read.text).toBe([FACTS, REASONS, ORDER].join("\n\n"));
+      expect(read.otherColumns).toEqual([
         {
           format: "html",
           status: "differs",
           missing: { kind: "words", characters: size, longestRun: size },
+          structure: "other",
         },
       ]);
     },
   );
+
+  test("a column that holds more, the first a word subsequence of it, is never shown: the added word may reverse the holding", () => {
+    const read = compose({
+      html_with_citations: html(FACTS, "The court did find fraud."),
+      html: html(FACTS, "The court did not find fraud."),
+    });
+    expect(read.format).toBe("html_with_citations");
+    expect(read.text).toBe([FACTS, "The court did find fraud."].join("\n\n"));
+    expect(read.otherColumns).toEqual([
+      {
+        format: "html",
+        status: "differs",
+        missing: { kind: "words", characters: 3, longestRun: 3 },
+        structure: "same",
+      },
+    ]);
+  });
+
+  test("a second copy of the caption that the decision leaves out is reported", () => {
+    const read = compose(
+      {
+        xml_harvard: xml(CAPTION, ORDER),
+        html: html(CAPTION, CAPTION, ORDER),
+      },
+      { headmatter: `<parties>${CAPTION}</parties>` },
+    );
+    const size = letterCount(CAPTION);
+    expect(read.text).toBe([CAPTION, ORDER].join("\n\n"));
+    expect(read.otherColumns).toMatchObject([
+      {
+        format: "html",
+        status: "differs",
+        missing: { kind: "words", characters: size, longestRun: size },
+      },
+    ]);
+  });
+
+  test("apparatus the opinion already shows does not answer for a second copy", () => {
+    const syllabus = `<opinion type="majority"><syllabus><p>${NOTE}</p></syllabus><p>${ORDER}</p></opinion>`;
+    const read = compose(
+      { xml_harvard: syllabus, html: html(NOTE, NOTE, ORDER) },
+      { syllabus: NOTE },
+    );
+    expect(read.text).toBe([NOTE, ORDER].join("\n\n"));
+    expect(read.otherColumns).toMatchObject([
+      {
+        format: "html",
+        status: "differs",
+        missing: { kind: "words", characters: letterCount(NOTE) },
+      },
+    ]);
+  });
+
+  test.each([
+    ["only printed tags", html(FACTS, `${ORDER} &lt;span class="end"&gt;`)],
+    [
+      "a paragraph and printed tags",
+      html(FACTS, REASONS, `${ORDER} &lt;/strong&gt;`),
+    ],
+    ["another version of the order", html(FACTS, REASONS, AMENDED_ORDER)],
+  ])("a column that adds %s leaves the first as printed", (_, fuller) => {
+    const read = compose({
+      html_with_citations: html(FACTS, ORDER),
+      html: fuller,
+    });
+    expect(read.format).toBe("html_with_citations");
+    expect(read.text).toBe([FACTS, ORDER].join("\n\n"));
+    expect(read.otherColumns).toMatchObject([
+      { format: "html", status: "differs", missing: { kind: "words" } },
+    ]);
+  });
+
+  test.each([
+    ["a digit", "The fine is $1000.", "The fine is $100."],
+    ["a thousands group", "The fine is $1,000.", "The fine is $100."],
+    ["a decimal point", "The fine is $10.50.", "The fine is $1050."],
+    ["a doubled word", "It is not not so.", "It is not so."],
+  ])(
+    "a fuller column that drops %s leaves the first as printed",
+    (_, kept, dropped) => {
+      const read = compose({
+        html_with_citations: html(FACTS, kept),
+        html: html(FACTS, dropped, REASONS),
+      });
+      expect(read.format).toBe("html_with_citations");
+      expect(read.text).toBe([FACTS, kept].join("\n\n"));
+      expect(read.otherColumns).toMatchObject([
+        { format: "html", status: "differs", missing: { kind: "words" } },
+      ]);
+    },
+  );
+
+  test.each([
+    ["a table", `<table><tr><td>${ORDER}</td></tr></table>`],
+    ["a heading", `<h2>${ORDER}</h2>`],
+    ["a quotation", `<blockquote>${ORDER}</blockquote>`],
+  ])("a fuller column that flattens %s has another structure", (_, order) => {
+    const read = compose({
+      html_with_citations: `<div><p>${FACTS}</p>${order}</div>`,
+      html: html(FACTS, REASONS, ORDER),
+    });
+    const size = letterCount(REASONS);
+    expect(read.format).toBe("html_with_citations");
+    expect(read.text).toBe([FACTS, ORDER].join("\n\n"));
+    expect(read.otherColumns).toEqual([
+      {
+        format: "html",
+        status: "differs",
+        missing: { kind: "words", characters: size, longestRun: size },
+        structure: "other",
+      },
+    ]);
+  });
 
   test("a fuller column of the same structure is counted and not shown", () => {
     const read = compose({
@@ -174,7 +290,7 @@ describe("columns of one opinion", () => {
     });
     const size = letterCount(REASONS);
     expect(read.format).toBe("html_with_citations");
-    expect(read.text).not.toContain(REASONS);
+    expect(read.text).toBe([FACTS, ORDER].join("\n\n"));
     expect(read.otherColumns).toEqual([
       {
         format: "html",
@@ -190,7 +306,7 @@ describe("columns of one opinion", () => {
       xml_harvard: xml(FACTS, REASONS, ORDER),
       html: html(FACTS, REASONS, AMENDED_ORDER),
     });
-    expect(read.text).toContain(ORDER);
+    expect(read.text).toBe([FACTS, REASONS, ORDER].join("\n\n"));
     expect(read.otherColumns).toMatchObject([
       { format: "html", status: "differs", missing: { kind: "words" } },
     ]);
@@ -206,32 +322,86 @@ describe("columns of one opinion", () => {
     ]);
   });
 
-  test("numbers alone are reported as numbers", () => {
+  test.each([
+    ["xml_harvard", { xml_harvard: xml(FACTS, REASONS) }],
+    ["html_with_citations", { html_with_citations: html(FACTS, REASONS) }],
+  ] as const)(
+    "numbers alone are reported as numbers beside %s",
+    (format, first) => {
+      const read = compose({
+        ...first,
+        html: html(`[1] ${FACTS}`, `[2] ${REASONS}`),
+      });
+      expect(read.format).toBe(format);
+      expect(read.text).toBe([FACTS, REASONS].join("\n\n"));
+      expect(read.otherColumns).toMatchObject([
+        {
+          format: "html",
+          status: "differs",
+          missing: { kind: "numbers", characters: 2, longestRun: 1 },
+        },
+      ]);
+    },
+  );
+
+  test("a column too different to align is named", () => {
+    // Every sixth of 3,012 words differs, more edits than the allowance.
+    const scattered = (other: string) =>
+      Array.from({ length: 3012 }, (_, at) =>
+        at % 6 === 5 ? other : uniqueWord(at),
+      ).join(" ");
     const read = compose({
-      xml_harvard: xml(FACTS, REASONS),
-      html: html(`[1] ${FACTS}`, `[2] ${REASONS}`),
+      html_with_citations: html(scattered("wharf")),
+      html: html(scattered("timber")),
     });
-    expect(read.otherColumns).toMatchObject([
+    expect(read.format).toBe("html_with_citations");
+    expect(read.otherColumns).toEqual([
       {
         format: "html",
-        status: "differs",
-        missing: { kind: "numbers", characters: 2, longestRun: 1 },
+        status: "unaligned",
+        reason: "too-different",
+        characters: 2510 * 4 + 502 * 6,
+        shownCharacters: 2510 * 4 + 502 * 5,
+        atLeast: { type: "surplus", kind: "words", characters: 502 * 6 },
       },
     ]);
   });
 
-  test("a column too different to align is named", () => {
-    const unrelated = (word: string) =>
-      Array.from({ length: 900 }, (_, at) => word + "o".repeat(at % 5)).join(
-        " ",
-      );
-    const read = compose({
-      html_with_citations: html(unrelated("timber")),
-      html: html(unrelated("wharf")),
+  test("a column shown text could not be is still compared", () => {
+    const payload = html(FACTS, ORDER, "0123456789abcdef".repeat(4));
+    const alone = selectOpinionText({
+      row: opinionRow({ html: payload }),
+      type: "020lead",
+      budget: createTextBudget(),
     });
-    expect(read.format).toBe("html_with_citations");
+    expect(alone.status).toBe("no-usable-text");
+    const read = compose({
+      html_with_citations: html(FACTS, ORDER),
+      html: payload,
+    });
+    expect(read.text).toBe([FACTS, ORDER].join("\n\n"));
+    expect(read.otherColumns).toMatchObject([
+      {
+        format: "html",
+        status: "differs",
+        missing: { characters: 64, longestRun: 64 },
+      },
+    ]);
+  });
+
+  test.each([
+    ["a short decision", 1],
+    ["a decision longer than the edit allowance", 100],
+  ])("a notice in place of the text is named beside %s", (_, copies) => {
+    const paragraphs = Array.from({ length: copies }, (__, at) =>
+      FACTS.replace("third", () => `${at + 1}th`),
+    );
+    const read = compose({
+      html_with_citations: html(...paragraphs, ORDER),
+      html: html("File unavailable"),
+    });
     expect(read.otherColumns).toEqual([
-      { format: "html", status: "unaligned" },
+      { format: "html", status: "unread", reason: "source-placeholder" },
     ]);
   });
 
@@ -244,31 +414,76 @@ describe("columns of one opinion", () => {
       { format: "html", status: "unread", reason: "requires-assets" },
     ]);
   });
+});
 
-  test("a column is named unaligned once the cluster's comparisons are spent", () => {
+test("every limit on the work leaves complete reports, then unaligned ones only", () => {
+  const opinions = ["1", "2"].map((id) => {
     const opinion = {
-      row: opinionRow({
-        html_with_citations: html(FACTS, ORDER),
-        html: html(FACTS, REASONS, ORDER),
-      }),
+      row: opinionRow(
+        {
+          html_with_citations: html(FACTS, ORDER),
+          html_lawbox: html(FACTS, ORDER),
+          html: html(FACTS, REASONS, ORDER),
+          plain_text: [FACTS, NOTE, ORDER].join("\n\n"),
+        },
+        id,
+      ),
       type: "020lead",
     } as const;
     const selection = selectOpinionText({
       ...opinion,
       budget: createTextBudget(),
     });
-    if (selection.status !== "parsed") {
-      return panic(`The opinion is ${selection.status}`);
-    }
-    expect(
-      otherColumnsOf({
-        frontMatter: "",
-        selected: [{ opinion, selection }],
-        work: { spent: COLUMN_WORK_LIMIT },
-      }).get(opinion.row.id),
-    ).toEqual([{ format: "html", status: OTHER_COLUMN_STATUS.UNALIGNED }]);
-    return undefined;
+    return selection.status === "parsed"
+      ? {
+          opinion,
+          format: selection.format,
+          units: selection.text.units,
+          captions: new Set<string>(),
+        }
+      : panic(`The opinion is ${selection.status}`);
   });
+  const reportWithin = (limit: number) => {
+    const work = createColumnWork(limit);
+    const columns = otherColumnsOf({ frontMatter: [], opinions, work });
+    expect(work.left).toBeGreaterThanOrEqual(0);
+    return {
+      work,
+      reports: [...columns].flatMap(([id, others]) =>
+        others.map((column) => ({ id, ...column })),
+      ),
+    };
+  };
+  const enough = 1_000_000;
+  const full = reportWithin(enough);
+  const cost = enough - full.work.left;
+  expect(full.reports.map(({ format, status }) => [format, status])).toEqual([
+    ["html", OTHER_COLUMN_STATUS.DIFFERS],
+    ["plain_text", OTHER_COLUMN_STATUS.DIFFERS],
+    ["html", OTHER_COLUMN_STATUS.DIFFERS],
+    ["plain_text", OTHER_COLUMN_STATUS.DIFFERS],
+  ]);
+  for (let limit = 0; limit < cost; limit += 7) {
+    const { reports, work } = reportWithin(limit);
+    expect(work.status).toBe("spent");
+    const complete = reports.filter(
+      ({ status }) => status !== OTHER_COLUMN_STATUS.UNALIGNED,
+    );
+    expect(complete).toEqual(full.reports.slice(0, complete.length));
+    expect(reports.slice(0, complete.length)).toEqual(complete);
+    expect(reports.length).toBeGreaterThan(complete.length);
+    for (const { format, id, ...report } of reports.slice(complete.length)) {
+      const { row } =
+        opinions.find(({ opinion }) => opinion.row.id === id)?.opinion ??
+        panic("A report names no opinion");
+      expect(report).toEqual({
+        status: OTHER_COLUMN_STATUS.UNALIGNED,
+        reason: UNALIGNED_REASON.WORK_LIMIT,
+        sourceLength: row[format].length,
+        shownSourceLength: row.html_with_citations.length,
+      });
+    }
+  }
 });
 
 test("an opinion that prints only the caption keeps its place", () => {
@@ -303,10 +518,27 @@ type PrintedPart = {
   readonly page: number | null;
 };
 
-/** One opinion, and whether a note stands under it. */
+/** How the two notes under an opinion are called, or that it prints none. */
+type PrintedNotes =
+  "in order" | "first call moved" | "both calls to the first" | "none";
+
+const noteCall = (target: 1 | 2, label: 1 | 2): string =>
+  `<a class="footnote" href="#fn${target}" id="fn${label}_ref">${label}</a>`;
+
+const ORDER_WITH_CALLS: Record<PrintedNotes, string> = {
+  "in order": `The order is${noteCall(1, 1)} affirmed with costs.${noteCall(2, 2)}`,
+  "first call moved": `The order is affirmed${noteCall(1, 1)} with costs.${noteCall(2, 2)}`,
+  "both calls to the first": `The order is${noteCall(1, 1)} affirmed with costs.${noteCall(1, 2)}`,
+  none: "The order is affirmed with costs.",
+};
+
+const printedNote = (label: 1 | 2, text: string): string =>
+  `<div class="footnote" id="fn${label}" label="${label}"><a class="footnote" href="#fn${label}_ref">${label}</a><p>${text}</p></div>`;
+
+/** One opinion of the class the publisher states, with its notes. */
 const printedOpinion = (
   parts: readonly PrintedPart[],
-  note: "note" | "no note",
+  { notes, opinionType }: { notes: PrintedNotes; opinionType: string },
 ): string => {
   const body = parts
     .map(({ element, page, text }) => {
@@ -319,9 +551,9 @@ const printedOpinion = (
         : `<${element}>${inner}</${element}>`;
     })
     .join("");
-  return note === "note"
-    ? `<div>${body}<p>${ORDER}<a class="footnote" href="#fn1" id="fn1_ref">1</a></p><div class="footnote" id="fn1" label="1"><a class="footnote" href="#fn1_ref">1</a><p>${NOTE}</p></div></div>`
-    : `<div>${body}<p>${ORDER}</p></div>`;
+  const printedNotes =
+    notes === "none" ? "" : printedNote(1, NOTE) + printedNote(2, FACTS);
+  return `<div><div class="opinion" opiniontype="${opinionType}">${body}<p>${ORDER_WITH_CALLS[notes]}</p>${printedNotes}</div></div>`;
 };
 
 /** A running paragraph with a page, then any parts; no word stands twice. */
@@ -355,7 +587,10 @@ const STRUCTURE_EDITS = [
   "no page number",
   "a part as running text",
   "more words in a heading or cell",
-  "no note",
+  "no notes",
+  "a note call moved within its sentence",
+  "a note call to another note",
+  "another opinion class",
 ] as const;
 type StructureEdit = (typeof STRUCTURE_EDITS)[number];
 
@@ -377,7 +612,10 @@ const withEdit = (
   };
   switch (edit) {
     case "none":
-    case "no note":
+    case "no notes":
+    case "a note call moved within its sentence":
+    case "a note call to another note":
+    case "another opinion class":
       return [...parts];
     case "another page number":
       return change(
@@ -409,6 +647,27 @@ const withEdit = (
   }
 };
 
+const notesAfter = (edit: StructureEdit): PrintedNotes => {
+  switch (edit) {
+    case "no notes":
+      return "none";
+    case "a note call moved within its sentence":
+      return "first call moved";
+    case "a note call to another note":
+      return "both calls to the first";
+    case "none":
+    case "another page number":
+    case "no page number":
+    case "a part as running text":
+    case "more words in a heading or cell":
+    case "another opinion class":
+      return "in order";
+    default:
+      edit satisfies never;
+      return panic("Unhandled edit");
+  }
+};
+
 test(
   "a fuller column never replaces the first and is counted by its structure",
   () => {
@@ -429,7 +688,10 @@ test(
             uniqueWord(at, "z"),
           ).join(" ");
           const read = compose({
-            [format]: printedOpinion(parts, "note"),
+            [format]: printedOpinion(parts, {
+              notes: "in order",
+              opinionType: "majority",
+            }),
             html: printedOpinion(
               [
                 {
@@ -439,7 +701,11 @@ test(
                 },
                 ...rest,
               ],
-              edit === "no note" ? "no note" : "note",
+              {
+                notes: notesAfter(edit),
+                opinionType:
+                  edit === "another opinion class" ? "concurrence" : "majority",
+              },
             ),
           });
           expect(read.format).toBe(format);
@@ -552,12 +818,18 @@ const tally = (text: string): Map<string, number> => {
   return counts;
 };
 
-const holdsEveryWord = (holder: string, text: string): boolean => {
+/** Letters and digits of the words `text` prints more often than `holder`. */
+const charactersLost = (holder: string, text: string): number => {
   const held = tally(holder);
-  return Array.from(tally(text)).every(
-    ([word, count]) => (held.get(word) ?? 0) >= count,
-  );
+  let lost = 0;
+  for (const [word, count] of tally(text)) {
+    lost += letterCount(word) * Math.max(0, count - (held.get(word) ?? 0));
+  }
+  return lost;
 };
+
+const wordsIn = (text: string): string[] =>
+  Array.from(text.toLowerCase().matchAll(WORD_OR_NUMBER), ([word]) => word);
 
 const joined = (held: readonly Paragraph[]): string =>
   held.map(({ text }) => text).join("\n\n");
@@ -588,12 +860,24 @@ test(
               ? {}
               : { headmatter: `<parties>${caption}</parties>` },
           );
-          // A caption the front matter prints is left out of the opinion.
-          const captions = read.opinions.flatMap(
-            ({ duplicateCaptionParagraphs }) =>
-              Array.from({ length: duplicateCaptionParagraphs }, () => CAPTION),
+          const decision = textOf(read.blocks);
+          // Exactly the first columns, but for captions the front matter prints.
+          const shown = rows.flatMap((columns, index) => {
+            const [first] = columns;
+            const removed =
+              read.opinions[index]?.duplicateCaptionParagraphs ?? 0;
+            return (first?.held ?? []).filter(
+              ({ element, text }) =>
+                removed === 0 ||
+                text !== CAPTION ||
+                (first?.format !== "xml_harvard" &&
+                  first?.format !== "plain_text" &&
+                  (element === "h2" || element === "td")),
+            );
+          });
+          expect(wordsIn(decision)).toEqual(
+            wordsIn([caption ?? "", joined(shown)].join("\n\n")),
           );
-          const decision = [textOf(read.blocks), ...captions].join("\n\n");
           for (const [index, columns] of rows.entries()) {
             const report =
               read.opinions.find(
@@ -601,20 +885,28 @@ test(
               ) ?? panic("The opinion has no report");
             const first = columns[0] ?? panic("The opinion has no column");
             expect(report.format).toBe(first.format);
-            expect(holdsEveryWord(decision, joined(first.held))).toBe(true);
-            for (const { format, held } of columns) {
-              const reported = report.otherColumns.some(
-                (column) =>
-                  column.format === format &&
-                  (column.status === OTHER_COLUMN_STATUS.DIFFERS ||
-                    column.status === OTHER_COLUMN_STATUS.UNALIGNED),
+            for (const { format, held } of columns.slice(1)) {
+              const reported = report.otherColumns.find(
+                (column) => column.format === format,
               );
-              reportedColumns += reported ? 1 : 0;
-              if (!holdsEveryWord(decision, joined(held))) {
-                expect(reported).toBe(true);
+              reportedColumns += reported === undefined ? 0 : 1;
+              // Texts this short always align, so every loss has its size.
+              const lost = charactersLost(decision, joined(held));
+              if (lost > 0) {
+                expect(reported).toMatchObject({
+                  status: OTHER_COLUMN_STATUS.DIFFERS,
+                });
               }
-              if (joined(held) === joined(first.held)) {
-                expect(reported).toBe(false);
+              if (reported?.status === OTHER_COLUMN_STATUS.DIFFERS) {
+                expect(reported.missing.characters).toBeGreaterThanOrEqual(
+                  lost,
+                );
+              }
+              if (
+                joined(held) === joined(first.held) &&
+                report.duplicateCaptionParagraphs === 0
+              ) {
+                expect(reported).toBeUndefined();
               }
             }
           }

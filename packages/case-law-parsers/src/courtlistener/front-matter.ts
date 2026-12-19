@@ -21,27 +21,19 @@ export type CourtListenerFrontMatter = {
   readonly summary?: string;
 };
 
-const APPARATUS = ["headnotes", "syllabus", "summary"] as const;
-
-type FrontMatterField = {
-  readonly field: "headmatter" | (typeof APPARATUS)[number];
-  readonly blocks: readonly Block[];
-  readonly sourceDefects: readonly PublishedTextDefect[];
-  readonly visible: string;
-};
-
-type FrontMatterReading =
-  | { status: "parsed"; fields: readonly FrontMatterField[] }
+type FrontMatterOutcome =
+  | {
+      status: "parsed";
+      blocks: Block[];
+      sourceDefects: PublishedTextDefect[];
+      textFields: { headnotes: string; syllabus: string; summary: string };
+    }
   | {
       status: "held";
       reason: "over-limit" | "requires-assets" | "no-usable-text";
     };
 
-type PlacedFrontMatter = {
-  blocks: Block[];
-  sourceDefects: PublishedTextDefect[];
-  textFields: Record<(typeof APPARATUS)[number], string>;
-};
+const APPARATUS = ["headnotes", "syllabus", "summary"] as const;
 
 /** Semantic runs only: matching body words never suppress publisher apparatus. */
 const semanticTexts = (blocks: readonly Block[], role: string): Set<string> => {
@@ -64,15 +56,18 @@ const semanticTexts = (blocks: readonly Block[], role: string): Set<string> => {
   return texts;
 };
 
-/** The cluster's own text columns, each read on its own. */
-export const readFrontMatter = ({
+export const composeFrontMatter = ({
   budget,
+  existing,
   source,
 }: {
   readonly budget: TextBudget;
+  readonly existing: readonly Block[];
   readonly source: CourtListenerFrontMatter;
-}): FrontMatterReading => {
-  const fields: FrontMatterField[] = [];
+}): FrontMatterOutcome => {
+  const blocks: Block[] = [];
+  const sourceDefects: PublishedTextDefect[] = [];
+  const textFields = { headnotes: "", syllabus: "", summary: "" };
   for (const field of ["headmatter", ...APPARATUS] as const) {
     const value = source[field] ?? "";
     if (value.trim() === "") {
@@ -127,47 +122,26 @@ export const readFrontMatter = ({
     if (defects === null) {
       return { status: "held", reason: "no-usable-text" };
     }
-    fields.push({
-      field,
-      blocks: added,
-      sourceDefects: defects,
-      visible: added.map((block) => block.plainText).join("\n\n"),
-    });
+    if (field !== "headmatter") {
+      const visible = added.map((block) => block.plainText).join("\n\n");
+      switch (field) {
+        case "headnotes":
+          textFields.headnotes = visible;
+          break;
+        case "syllabus":
+          textFields.syllabus = visible;
+          break;
+        case "summary":
+          textFields.summary = visible;
+          break;
+      }
+      if (semanticTexts([...blocks, ...existing], field).has(visible)) {
+        continue;
+      }
+    }
+    sourceDefects.push(...defects);
+    blocks.push(...added);
     budget.blocks += added.length;
   }
-  return { status: "parsed", fields };
-};
-
-/**
- * The front matter as shown above `existing`, the opinions' own blocks. An
- * apparatus field the decision already shows under the same role is not
- * shown again.
- */
-export const placeFrontMatter = (
-  fields: readonly FrontMatterField[],
-  existing: readonly Block[],
-): PlacedFrontMatter => {
-  const blocks: Block[] = [];
-  const sourceDefects: PublishedTextDefect[] = [];
-  for (const { field, visible, ...read } of fields) {
-    if (
-      field !== "headmatter" &&
-      semanticTexts([...blocks, ...existing], field).has(visible)
-    ) {
-      continue;
-    }
-    sourceDefects.push(...read.sourceDefects);
-    blocks.push(...read.blocks);
-  }
-  const visibleOf = (name: FrontMatterField["field"]): string =>
-    fields.find(({ field }) => field === name)?.visible ?? "";
-  return {
-    blocks,
-    textFields: {
-      headnotes: visibleOf("headnotes"),
-      syllabus: visibleOf("syllabus"),
-      summary: visibleOf("summary"),
-    },
-    sourceDefects,
-  };
+  return { status: "parsed", blocks, textFields, sourceDefects };
 };

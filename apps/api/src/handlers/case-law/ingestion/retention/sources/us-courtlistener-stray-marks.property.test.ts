@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { encodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
-import { readFrontMatter } from "@stll/case-law-parsers/courtlistener/front-matter";
+import { composeFrontMatter } from "@stll/case-law-parsers/courtlistener/front-matter";
 import { createTextBudget } from "@stll/case-law-parsers/courtlistener/outcome";
 import { load } from "@stll/html";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
@@ -116,15 +116,16 @@ test(
               .map(({ text }) => text)
               .join(" "),
           );
-          const read = readFrontMatter({
+          const read = composeFrontMatter({
             budget: createTextBudget(),
+            existing: [],
             source: { [field]: source },
           });
           if (read.status !== "parsed") {
             panic(`The front matter is ${read.status}`);
           }
           expect(
-            compact(read.fields.map(({ visible }) => visible).join(" ")),
+            compact(read.blocks.map(({ plainText }) => plainText).join(" ")),
           ).toBe(expected);
           expect(compact(await projected(field, source))).toBe(expected);
         },
