@@ -1569,12 +1569,6 @@
   },
   {
     "file": "apps/api/src/lib/billing/time-timers.ts",
-    "fingerprint": "04a4541da5c2ce0425b9a8ae11b4f38034c69d0e0e9682bfa6d0f26b93b568b5",
-    "count": 1,
-    "reason": "pg_advisory_xact_lock( in apps/api/src/lib/billing/time-timers.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/lib/billing/time-timers.ts",
     "fingerprint": "63f7d8169fdeb868caa4b582e5f54c6c35be98b0bfe0ca7c02eae8b5674eab37",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/billing/time-timers.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
@@ -2823,12 +2817,6 @@
     "fingerprint": "4b93b5570dce433ab518168df216f242d3a95a2ca3566da2f021d11e47980281",
     "count": 1,
     "reason": "pg_advisory_xact_lock( in apps/api/src/lib/templates/write-template.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/lib/time-entry-offboarding.ts",
-    "fingerprint": "0898321459580d9a2370941b7931855ba0061ee7ce2c71cccde2699dcf049796",
-    "count": 1,
-    "reason": "pg_advisory_xact_lock( in apps/api/src/lib/time-entry-offboarding.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
     "file": "apps/api/src/lib/time-entry-offboarding.ts",

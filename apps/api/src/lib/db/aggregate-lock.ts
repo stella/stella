@@ -38,7 +38,14 @@ import { declareFingerprintFields } from "@stll/errors";
 import { Temporal } from "@stll/time";
 
 import { advisoryLineChannel } from "@/api/db/advisory-line-channel";
-import { member, organization } from "@/api/db/auth-schema";
+import {
+  member,
+  organization,
+  scimGroupMember,
+  scimProjectionGrant,
+  scimSubject,
+  scimUser,
+} from "@/api/db/auth-schema";
 import { CORPUS_SCHEMA_LANE } from "@/api/db/corpus-schema-lane";
 import type {
   OnlineMigrationConnection,
@@ -6799,6 +6806,71 @@ type FileChatThreadLinksLockOptions = {
   tx: Transaction;
   userId: SafeId<"user">;
   workspaceId: SafeId<"workspace">;
+};
+
+type TimerOwner = {
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+};
+
+const timerOwnerLock = ({ organizationId, userId }: TimerOwner) =>
+  sql`pg_advisory_xact_lock(hashtext(${`timer:${organizationId}:${userId}`}))`;
+
+/** Serialize every change to a member's timers in one organization. */
+export const lockTimerOwner = async (tx: Transaction, owner: TimerOwner) => {
+  await tx.execute(sql`SELECT ${timerOwnerLock(owner)}`);
+};
+
+/** A departing member's timers, then the member: one statement, in that order. */
+export const lockDepartingTimerOwner = async (
+  tx: Transaction,
+  owner: TimerOwner,
+) => {
+  await tx.execute(
+    sql`SELECT ${timerOwnerLock(owner)}, pg_advisory_xact_lock(hashtext(${owner.userId}))`,
+  );
+};
+
+/**
+ * Lock the directory (SCIM) rows an account deletion removes, before its
+ * account row and its organizations' hold fences. A directory's write holds
+ * the user's subject when it updates the account and when it removes the
+ * member, which shares the fence, so a deletion that took either first would
+ * wait for that write while it waits for the deletion. A group's write takes
+ * memberships, then grants, then keys of the users it names: the same order.
+ */
+export const lockAccountDirectoryRows = async (
+  tx: Transaction,
+  userId: SafeId<"user">,
+): Promise<void> => {
+  await tx
+    .select({ id: scimSubject.id })
+    .from(scimSubject)
+    .where(eq(scimSubject.userId, userId))
+    .for("update");
+  await tx
+    .select({ id: scimGroupMember.id })
+    .from(scimGroupMember)
+    .where(
+      inArray(
+        scimGroupMember.scimUserId,
+        tx
+          .select({ id: scimUser.id })
+          .from(scimUser)
+          .where(eq(scimUser.userId, userId)),
+      ),
+    )
+    .for("update");
+  await tx
+    .select({ id: scimProjectionGrant.id })
+    .from(scimProjectionGrant)
+    .where(eq(scimProjectionGrant.userId, userId))
+    .for("update");
+  await tx
+    .select({ id: scimUser.id })
+    .from(scimUser)
+    .where(eq(scimUser.userId, userId))
+    .for("update");
 };
 
 /** A link's unique keys: its chat, and the file its member opens it with. */

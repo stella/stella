@@ -45,6 +45,7 @@ import {
   lockAccountRow,
   readAccountEmail,
 } from "@/api/lib/db/account-row";
+import { lockAccountDirectoryRows } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
 import { LIMITS } from "@/api/lib/limits";
@@ -300,6 +301,8 @@ export const verifyAndDeleteUser = async (
           },
         },
         beforeConsume: async (tx) => {
+          // Directory rows, the account, then its organizations' hold fences.
+          await lockAccountDirectoryRows(tx, currentUserId);
           await lockAccountRow(tx, currentUserId);
           const { organizationIds } =
             await collectUserOrganizationAndWorkspaceIds(tx, currentUserId);

@@ -16,6 +16,7 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { lockTimerOwner } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type {
   UnbackedProjectionKeys,
@@ -55,12 +56,6 @@ export const timerNotFound = (caller: "owner" | "admin" = "owner") =>
         ? "List organization running timers with time-timers.admin.list before choosing a timer ID."
         : "List your timers before choosing a timer ID.",
   });
-
-export const lockTimerOwner = async (tx: Transaction, owner: TimerOwner) => {
-  await tx.execute(
-    sql`SELECT pg_advisory_xact_lock(hashtext(${`timer:${owner.organizationId}:${owner.userId}`}))`,
-  );
-};
 
 type ReadOwnedTimerOptions = {
   tx: Transaction;
