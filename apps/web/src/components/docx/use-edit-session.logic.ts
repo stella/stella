@@ -18,6 +18,22 @@ export type CheckpointOutcome =
   | { type: "refused"; error: APIError }
   | { type: "unreachable"; error: unknown };
 
+export const resolveCheckpointFailure = (error: APIError) => {
+  // The client resolves a failed transport with status zero. Only an HTTP
+  // response can refuse the checkpoint or establish that the lease was lost.
+  if (error.status === 0) {
+    return { type: "unreachable", error } as const;
+  }
+  if (
+    error.status === 409 ||
+    error.status === 404 ||
+    error.code === "desktop_edit_session_token_expired"
+  ) {
+    return { type: "recover" } as const;
+  }
+  return { type: "refused", error } as const;
+};
+
 /** What leaving the editor does once its final checkpoint has settled. */
 export type CheckpointLeaveAction =
   | { type: "finalize" }

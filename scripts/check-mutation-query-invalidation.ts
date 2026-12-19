@@ -65,6 +65,7 @@ const READER_SPREAD_OVERRIDES = new Set([
   "select",
   "staleTime",
   "gcTime",
+  "networkMode",
   "placeholderData",
   "initialData",
   "refetchInterval",

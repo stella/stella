@@ -1,12 +1,81 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { createApiClient } from "@stll/api-client";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
+import type { WebRoutes } from "@/generated/api-routes.gen";
 import { toAPIError } from "@/lib/errors/api";
 
 import {
   checkpointLeaveAction,
+  resolveCheckpointFailure,
   resolveEditSessionFailure,
   resolveTakenOverSession,
 } from "./use-edit-session.logic";
+
+describe("checkpoint API failures", () => {
+  const checkpointFailure = async (fetcher: () => Promise<Response>) => {
+    const client = createApiClient<WebRoutes>("https://example.test", {
+      fetcher,
+    }).v1;
+    const { error } = await client["desktop-edit-sessions"]({
+      sessionId: "019a0000-0000-7000-8000-000000000008",
+    }).checkpoint.post({
+      file: new File(["draft"], "draft.docx", { type: DOCX_MIME_TYPE }),
+      sessionToken: "a".repeat(64),
+    });
+    return resolveCheckpointFailure(
+      toAPIError(error ?? panic("Expected a failed checkpoint")),
+    );
+  };
+
+  test.each([
+    { kind: "network", cause: new TypeError("Failed to fetch") },
+    { kind: "timeout", cause: new DOMException("Timed out", "TimeoutError") },
+    { kind: "aborted", cause: new DOMException("Aborted", "AbortError") },
+  ])(
+    "a $kind transport failure can retry on reconnect",
+    async ({ kind, cause }) => {
+      const failure = await checkpointFailure(async () => {
+        throw cause;
+      });
+      expect(failure.type).toBe("unreachable");
+      if (failure.type === "unreachable") {
+        expect(failure.error.status).toBe(0);
+        expect(failure.error.transportKind).toBe(kind);
+        expect(failure.error.cause).toBe(cause);
+      }
+    },
+  );
+
+  test("a successful status with a lost response body is unacknowledged", async () => {
+    const failure = await checkpointFailure(
+      async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            pull(controller) {
+              controller.error(new TypeError("Connection interrupted"));
+            },
+          }),
+          { headers: { "content-type": "application/json" } },
+        ),
+    );
+    expect(failure.type).toBe("unreachable");
+  });
+
+  test.each([
+    { status: 403, expected: "refused" },
+    { status: 503, expected: "refused" },
+    { status: 404, expected: "recover" },
+    { status: 409, expected: "recover" },
+  ])("HTTP $status does not arm a reconnect", async ({ status, expected }) => {
+    const failure = await checkpointFailure(async () =>
+      Response.json({ message: "Checkpoint not accepted" }, { status }),
+    );
+    expect(failure.type).toBe(expected);
+  });
+});
 
 describe("leaving after the final checkpoint", () => {
   const untouched = { userEdited: false };
