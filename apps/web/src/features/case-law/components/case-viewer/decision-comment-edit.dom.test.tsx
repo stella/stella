@@ -231,15 +231,10 @@ test("a saved edit shows at once, keeps its passage, and holds once stored", asy
   fireEvent.change(editor(), { target: { value: "Check the delivery date." } });
   fireEvent.keyDown(editor(), { key: "Enter", ctrlKey: true });
 
-  // Before the server answers: the new words, marked edited, on the same
-  // passage, and focus back on the button the edit started from.
-  await waitFor(() =>
-    expect(screen.getByText("Check the delivery date.")).toBeTruthy(),
-  );
-  expect(screen.queryByText(own.body)).toBeNull();
-  expect(screen.getByText(messages.common.edited)).toBeTruthy();
-  const editButton = screen.getByRole("button", { name: EDIT });
-  expect(editButton.ownerDocument.activeElement).toBe(editButton);
+  await waitFor(() => expect(requests).toHaveLength(1));
+  expect(editor()).toHaveProperty("value", "Check the delivery date.");
+  expect(editor().closest("fieldset")).toHaveProperty("disabled", true);
+  expect(screen.queryByRole("button", { name: EDIT })).toBeNull();
   const optimistic = client.getQueryData(queryKey)?.at(0);
   expect(optimistic).toMatchObject({
     blockAnchorId: own.blockAnchorId,
@@ -247,8 +242,7 @@ test("a saved edit shows at once, keeps its passage, and holds once stored", asy
     endOffset: own.endOffset,
     startOffset: own.startOffset,
   });
-  // The cache is painted before the request leaves.
-  await waitFor(() => expect(requests).toHaveLength(1));
+
   expect(requests).toEqual([
     {
       method: "PATCH",
@@ -271,6 +265,8 @@ test("a saved edit shows at once, keeps its passage, and holds once stored", asy
       saved.updatedAt,
     ),
   );
+  const editButton = await screen.findByRole("button", { name: EDIT });
+  expect(editButton.ownerDocument.activeElement).toBe(editButton);
   expect(screen.getByText("Check the delivery date.")).toBeTruthy();
   expect(screen.getByText(messages.common.edited)).toBeTruthy();
 });
@@ -290,8 +286,8 @@ test("Escape leaves the comment as it was and returns focus to Edit", () => {
   expect(requests).toEqual([]);
 });
 
-test("a save the server refuses puts the old words back and says so", async () => {
-  mount([own]);
+test("a refused edit rolls back the cache and keeps the draft for retry", async () => {
+  const client = mount([own]);
   answers.push(
     Response.json({ message: "Service unavailable" }, { status: 503 }),
   );
@@ -303,10 +299,20 @@ test("a save the server refuses puts the old words back and says so", async () =
 
   await waitFor(() => expect(requests).toHaveLength(2));
   expect(requests.map(({ method }) => method)).toEqual(["PATCH", "GET"]);
-  await waitFor(() => expect(screen.getByText(own.body)).toBeTruthy());
-  expect(screen.queryByText("Lost words.")).toBeNull();
-  expect(screen.queryByText(messages.common.edited)).toBeNull();
   expect(await screen.findByText(messages.errors.actionFailed)).toBeTruthy();
+  expect(client.getQueryData(queryKey)?.at(0)?.body).toBe(own.body);
+  expect(editor()).toHaveProperty("value", "Lost words.");
+  expect(editor().closest("fieldset")).toHaveProperty("disabled", false);
+  answers.push(
+    Response.json({ ok: true }),
+    page([{ ...own, body: "Lost words." }]),
+  );
+  fireEvent.keyDown(editor(), { key: "Enter" });
+  await waitFor(() =>
+    expect(screen.queryByRole("textbox") === null).toBe(true),
+  );
+  expect(requests.at(2)).toEqual(requests.at(0));
+  expect(screen.getByText("Lost words.")).toBeTruthy();
 });
 
 test("an emptied comment offers Delete instead of Save", async () => {

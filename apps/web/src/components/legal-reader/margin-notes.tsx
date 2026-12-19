@@ -9,7 +9,7 @@
 import { useRef, useState } from "react";
 import type { RefObject } from "react";
 
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { ReaderAnnotationTargetType } from "@stll/api-contract/legal-reader-annotations";
@@ -31,6 +31,7 @@ import type { CommentEdit } from "@/components/legal-reader/annotations/comment-
 import { isPendingAnnotationId } from "@/components/legal-reader/annotations/use-optimistic-annotation-mutations";
 import { CitedProvisionExpansion } from "@/components/legal-reader/cited-provision-link";
 import {
+  type CommentWrite,
   SelectionCommentComposer,
   SelectionCommentNote,
 } from "@/components/selection-comment";
@@ -97,7 +98,7 @@ export type CommentMarginItem = {
    * Saves an edit of the words and visibility in one call, so the owner can
    * order the writes; absent where a comment is not editable.
    */
-  onEdit?: ((edit: CommentEdit) => void) | undefined;
+  onEdit?: ((edit: CommentEdit) => CommentWrite) | undefined;
   onToggleVisibility: () => void;
 };
 
@@ -108,8 +109,8 @@ export type ComposerMarginItem = {
   startAnchorId: string;
   /** What the comment will sit on, which decides who sharing reaches. */
   targetType: ReaderAnnotationTargetType;
-  onCancel: () => void;
-  onSubmit: (body: string, visibility: "private" | "shared") => void;
+  onClose: () => void;
+  onSubmit: (body: string, visibility: "private" | "shared") => CommentWrite;
 };
 
 export type AnswerMarginItem = ReaderAnswerCardProps & {
@@ -787,12 +788,12 @@ const CommentNote = ({
           kind: "composer",
           startAnchorId: item.startAnchorId,
           targetType: item.targetType,
-          onCancel: stopEditing,
-          onSubmit: (body, visibility) => {
+          onClose: stopEditing,
+          onSubmit: async (body, visibility) => {
             if (body !== item.text || visibility !== item.visibility) {
-              onEdit({ body, visibility });
+              return await onEdit({ body, visibility });
             }
-            stopEditing();
+            return Result.ok(undefined);
           },
         }}
         placement={placement}
