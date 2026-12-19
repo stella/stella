@@ -966,7 +966,7 @@ export const ADAPTER_MANIFESTS = {
     dateRange: {
       type: "decision-date",
       fromInclusive: "2001-10-01",
-      through: { type: "inclusive", date: "2013-12-31" },
+      through: risArchiveWithTailCensus("2013-12-31", "2026-12-19", []),
     },
   },
   [ADAPTER_KEYS.AT_FINDOK]: {
