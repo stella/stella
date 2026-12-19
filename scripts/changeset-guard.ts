@@ -23,7 +23,11 @@
 // CI runs that same relevance check; empty entries remain valid no-release
 // intent.
 //
-//   bun scripts/changeset-guard.ts [--base origin/main] [--packages-only]
+//   bun scripts/changeset-guard.ts [--base <ref>] [--packages-only]
+//
+// A base named with --base must be readable, or the guard fails. Without one
+// it compares with origin/main, and says so when a clone lacks that and the
+// check is skipped.
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -574,7 +578,11 @@ export const report = (verdict: ChangesetVerdict): number => {
   }
 };
 
-type GitRun = { readonly ok: boolean; readonly stdout: string };
+type GitRun = {
+  readonly ok: boolean;
+  readonly stdout: string;
+  readonly stderr: string;
+};
 
 const git = (args: readonly string[], cwd = REPO_ROOT): GitRun => {
   const result = Bun.spawnSync(["git", ...args], {
@@ -582,7 +590,11 @@ const git = (args: readonly string[], cwd = REPO_ROOT): GitRun => {
     stdout: "pipe",
     stderr: "pipe",
   });
-  return { ok: result.exitCode === 0, stdout: result.stdout.toString() };
+  return {
+    ok: result.exitCode === 0,
+    stdout: result.stdout.toString(),
+    stderr: result.stderr.toString(),
+  };
 };
 
 const gitPaths = (args: readonly string[], cwd = REPO_ROOT): string[] => {
@@ -640,12 +652,33 @@ const commitOf = (ref: string): string | null => {
   return result.ok ? result.stdout.trim() : null;
 };
 
-const hasCommit = (ref: string): boolean => commitOf(ref) !== null;
+const listedFiles = new Map<string, ReadonlySet<string>>();
 
-/** A file as committed at `ref`, or null when it is not there. */
+/** Every path in `ref`'s tree, listed once per ref. */
+const filesAt = (ref: string): ReadonlySet<string> => {
+  const listed =
+    listedFiles.get(ref) ??
+    new Set(gitPaths(["ls-tree", "-r", "-z", "--name-only", ref]));
+  listedFiles.set(ref, listed);
+  return listed;
+};
+
+/**
+ * A file as committed at `ref`, or null when the commit holds no such file. A
+ * failed read is not a missing file: it would drop the package from the check.
+ * (The no-install runner loads this module, so it cannot use the reader in
+ * ledger-membership.ts.)
+ */
 const readAt = (ref: string, file: string): string | null => {
+  if (!filesAt(ref).has(file)) {
+    return null;
+  }
   const result = git(["show", `${ref}:${file}`]);
-  return result.ok ? result.stdout : null;
+  return result.ok
+    ? result.stdout
+    : panic(
+        `Could not read ${file} at ${ref}. Make the commit's files local with \`bash scripts/prefetch-comparison-objects.sh ${ref} -- ${file}\`, then run the guard again.`,
+      );
 };
 
 const manifestVersion = (text: string | null, file: string): unknown =>
@@ -695,7 +728,7 @@ const resolvePublishedReference = (
   if (tagged !== null) {
     return { reference: tag, commit: tagged };
   }
-  const versionCommit = git([
+  const versionHistory = git([
     "log",
     "-1",
     "--format=%H",
@@ -703,7 +736,13 @@ const resolvePublishedReference = (
     "HEAD",
     "--",
     manifestFile,
-  ]).stdout.trim();
+  ]);
+  if (!versionHistory.ok) {
+    return panic(
+      `Could not read the history of ${manifestFile} at HEAD. Make it local with \`bash scripts/prefetch-comparison-objects.sh --history -- ${manifestFile}\`, then run the guard again.`,
+    );
+  }
+  const versionCommit = versionHistory.stdout.trim();
   return versionCommit === ""
     ? null
     : {
@@ -790,7 +829,7 @@ const readPublishedChanges = (
  * failing in CI. Fetching one branch without tags keeps it under a second;
  * offline, the local ref is used as it is.
  */
-const resolveBase = (base: string): string | null => {
+const refreshBase = (base: string): void => {
   const separator = base.indexOf("/");
   if (separator > 0) {
     git([
@@ -801,11 +840,28 @@ const resolveBase = (base: string): string | null => {
       base.slice(separator + 1),
     ]);
   }
-  return hasCommit(base) ? base : null;
+};
+
+type Comparison =
+  | { readonly ok: true; readonly mergeBase: string }
+  | { readonly ok: false; readonly reason: string };
+
+const resolveComparison = (base: string): Comparison => {
+  refreshBase(base);
+  if (commitOf(base) === null) {
+    return { ok: false, reason: "it is not a commit in this checkout" };
+  }
+  const result = git(["merge-base", base, "HEAD"]);
+  return result.ok
+    ? { ok: true, mergeBase: result.stdout.trim() }
+    : {
+        ok: false,
+        reason: result.stderr.trim() || "it shares no history with HEAD here",
+      };
 };
 
 const parseArgs = (args: readonly string[]) => {
-  let base = DEFAULT_BASE;
+  let named: string | undefined;
   let check: "all" | "packages" = "all";
   const argv = args.values();
   for (const argument of argv) {
@@ -820,9 +876,9 @@ const parseArgs = (args: readonly string[]) => {
     if (value === undefined) {
       return panic("--base requires a git ref");
     }
-    base = value;
+    named = value;
   }
-  return { base, check };
+  return { named, check };
 };
 
 /**
@@ -839,22 +895,21 @@ const loadDerivedInputs = async (): Promise<
 };
 
 const main = async (args: readonly string[]): Promise<number> => {
-  const { base, check } = parseArgs(args);
-  const resolved = resolveBase(base);
-  if (resolved === null) {
+  const { named, check } = parseArgs(args);
+  const base = named ?? DEFAULT_BASE;
+  const comparison = resolveComparison(base);
+  if (!comparison.ok) {
+    if (named !== undefined) {
+      return panic(
+        `Cannot compare with --base "${named}": ${comparison.reason}. Fetch it with its full history (\`git fetch origin ${named === "" ? "<base>" : named.replace(/^origin\//u, "")}\`, and \`git fetch --unshallow\` in a shallow clone), then run the guard again.`,
+      );
+    }
     process.stderr.write(
-      `changeset-guard: skipped, ${base} is not available locally.\n`,
+      `changeset-guard: skipped, cannot compare with ${base}: ${comparison.reason}. Run \`git fetch origin main\` to check before CI does.\n`,
     );
     return 0;
   }
-
-  const mergeBase = git(["merge-base", resolved, "HEAD"]).stdout.trim();
-  if (mergeBase === "") {
-    process.stderr.write(
-      `changeset-guard: skipped, no merge base with ${resolved}.\n`,
-    );
-    return 0;
-  }
+  const { mergeBase } = comparison;
 
   const policy = loadChangesetPolicy();
   const derivedInputs = await loadDerivedInputs();

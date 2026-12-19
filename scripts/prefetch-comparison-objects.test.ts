@@ -429,9 +429,15 @@ describe("prefetch-comparison-objects.sh", () => {
 
   // The wrapper fails one Git read and passes every other command on.
   test.each([
-    { name: "the first tree listing", match: "diff-tree", call: 1 },
-    { name: "the last object scan", match: "cat-file", call: 2 },
-  ])("a failure of $name is not an empty result", ({ match, call }) => {
+    { name: "the first tree listing", match: "diff-tree", call: 1, args: [] },
+    { name: "the last object scan", match: "cat-file", call: 2, args: [] },
+    {
+      name: "the history listing",
+      match: "--full-history",
+      call: 1,
+      args: ["--history", "--", "kept.txt"],
+    },
+  ])("a failure of $name is not an empty result", ({ match, call, args }) => {
     const { root, origin } = source();
     const clone = blobless(root, origin);
     const bin = path.join(root, "bin");
@@ -448,7 +454,7 @@ exec "${Bun.which("git") ?? "git"}" "$@"
 `,
       { mode: 0o755 },
     );
-    const result = prefetch(clone, [], {
+    const result = prefetch(clone, args, {
       PATH: `${bin}${path.delimiter}${process.env["PATH"] ?? ""}`,
     });
     expect(result.exitCode).not.toBe(0);

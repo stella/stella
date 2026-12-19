@@ -137,7 +137,7 @@ export const readFileAtCommit = ({
   return listed.exitCode === 0 && listed.stdout.toString().trim() === ""
     ? null
     : panic(
-        `Cannot read ${file} at ${commit}: ${shown.stderr.toString().trim()}`,
+        `Cannot read ${file} at ${commit}: ${shown.stderr.toString().trim()}. Make the commit's files local with \`bash scripts/prefetch-comparison-objects.sh ${commit} -- ${file}\`, then run the check again.`,
       );
 };
 

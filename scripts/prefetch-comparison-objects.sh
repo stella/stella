@@ -10,7 +10,8 @@ set -euo pipefail
 # scripts/retry.sh in a step with its own timeout-minutes, after the checkout
 # or fetch that brought the commits in.
 #
-# Usage: prefetch-comparison-objects.sh [<commit>...] [-- <path>...]
+# Usage: prefetch-comparison-objects.sh [--history[=<since>]] [<commit>...]
+#          [-- <path>...]
 # Covers HEAD's parents (past the first, a merge's own heads), the tips of
 # origin/main and of the pull request's base branch (origin/$GITHUB_BASE_REF),
 # which differ for a stacked pull request, $CI_COMPARISON_BASE when set, the
@@ -20,6 +21,9 @@ set -euo pipefail
 # fetch to the files a sparse checkout's reads stay within, and cover HEAD as
 # well. Before a first checkout there is no HEAD, and the named commits alone
 # count.
+# --history adds both sides of every change those commits' histories made to
+# the paths, which it requires, so `git log -p` over one of them stays local
+# too; <since> is a date `git log --since` takes, and limits how far back.
 
 resolve() {
   # The variable, not the option: Git before 2.45 rejects the option, and a
@@ -44,9 +48,17 @@ fi
 
 commits=()
 paths=()
+history=false
+since=""
 while [[ $# -gt 0 ]]; do
   ref="$1"
   shift
+  if [[ "$ref" == --history || "$ref" == --history=?* ]]; then
+    history=true
+    since="${ref#--history}"
+    since="${since#=}"
+    continue
+  fi
   if [[ "$ref" == -- ]]; then
     paths=("$@")
     break
@@ -57,6 +69,10 @@ while [[ $# -gt 0 ]]; do
   fi
   commits+=("$commit")
 done
+if [[ "$history" == true && ${#paths[@]} -eq 0 ]]; then
+  echo "::error::--history requires paths: every path's history is a full clone" >&2
+  exit 2
+fi
 
 head="$(resolve HEAD)" || head=""
 # Optional defaults: no HEAD, a shallow or parentless HEAD and an event
@@ -108,6 +124,17 @@ fi
 # that cannot be read fails the whole listing: errexit does not reach here.
 comparison_blobs() {
   local commit
+  if [[ "$history" == true ]]; then
+    # The full history holds every change a simplified one shows, whichever
+    # of the paths the reader names.
+    git log --full-history --raw --no-abbrev --no-renames --format= \
+      ${since:+"--since=$since"} ${head:+"$head"} "${commits[@]}" -- \
+      "${paths[@]}" |
+      awk '/^:/ {
+        if ($1 != ":160000" && $3 !~ /^0+$/) print $3
+        if ($2 != "160000" && $4 !~ /^0+$/) print $4
+      }' || return
+  fi
   if [[ -n "$head" && ${#paths[@]} -eq 0 ]]; then
     for commit in "${commits[@]}"; do
       git diff-tree -r --raw --no-abbrev --no-renames HEAD "$commit" |

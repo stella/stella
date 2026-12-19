@@ -8,19 +8,43 @@ import {
   STABLE_RELEASE_TAG,
 } from "./promoted-release-policy";
 
-type GitResult = { exitCode: number; stdout: string };
+type GitResult = { exitCode: number; stdout: string; stderr: string };
 export type GitRunner = (args: readonly string[]) => GitResult;
 
+/**
+ * Reads local objects only. In a partial clone a missing blob fails the read at
+ * once instead of being fetched on demand, without a retry or a deadline;
+ * PREFETCH_COMMAND makes them local first.
+ */
 export const git: GitRunner = (args) => {
   const result = Bun.spawnSync(["git", ...args], {
+    env: { ...process.env, GIT_NO_LAZY_FETCH: "1" },
     stdout: "pipe",
     stderr: "pipe",
   });
   return {
     exitCode: result.exitCode,
     stdout: new TextDecoder().decode(result.stdout),
+    stderr: new TextDecoder().decode(result.stderr),
   };
 };
+
+/** Fetches every object the promotion and published version checks read. */
+export const PREFETCH_COMMAND =
+  "bun scripts/check-published-versions.ts --prefetch";
+
+/** One line saying what a failed read was of, why, and how to proceed. */
+export const unreadableMessage = (
+  subject: string,
+  { exitCode, stderr }: GitResult,
+): string => {
+  const cause =
+    stderr.trim().replaceAll(/\s+/gu, " ") ||
+    `git exited with ${String(exitCode)}`;
+  return `cannot read ${subject} (${cause}); run \`git fetch --tags origin\` and \`${PREFETCH_COMMAND}\`, then check again`;
+};
+
+export const CLI_MANIFEST = "packages/cli/package.json";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -204,13 +228,12 @@ export const readPromotedCliTarget = async ({
       message: promotion.message,
     };
   }
-  const path = "packages/cli/package.json";
-  const promoted = gitRunner(["show", `${promotion.ref}:${path}`]);
+  const promoted = gitRunner(["show", `${promotion.ref}:${CLI_MANIFEST}`]);
   if (promoted.exitCode !== 0) {
     return {
       status: "failed" as const,
       reason: "contract_error" as const,
-      message: `${promotion.ref} has no readable CLI manifest; fetch its tag before checking publication`,
+      message: unreadableMessage(`${promotion.ref}:${CLI_MANIFEST}`, promoted),
     };
   }
   const target = readPackageManifest({
@@ -222,7 +245,7 @@ export const readPromotedCliTarget = async ({
     return {
       status: "failed" as const,
       reason: "contract_error" as const,
-      message: `${promotion.ref} has no readable CLI manifest; fetch its tag before checking publication`,
+      message: `${promotion.ref}:${CLI_MANIFEST} is not a valid CLI manifest; check the released commit`,
     };
   }
   if (promotion.promotedAt > now) {
@@ -237,15 +260,28 @@ export const readPromotedCliTarget = async ({
     if (previous.ref === promotion.ref) {
       continue;
     }
-    const previousManifest = gitRunner(["show", `${previous.ref}:${path}`]);
+    const previousManifest = gitRunner([
+      "show",
+      `${previous.ref}:${CLI_MANIFEST}`,
+    ]);
     if (previousManifest.exitCode !== 0) {
-      const tag = gitRunner(["cat-file", "-e", `${previous.ref}^{commit}`]);
-      if (tag.exitCode !== 0) {
+      // Only a release whose tree lists no manifest predates the CLI. Skipping
+      // one that merely could not be read would renew the publication grace.
+      const listed = gitRunner([
+        "ls-tree",
+        "--name-only",
+        previous.ref,
+        "--",
+        CLI_MANIFEST,
+      ]);
+      if (listed.exitCode !== 0 || listed.stdout.trim() !== "") {
         return {
           status: "failed" as const,
           reason: "contract_error" as const,
-          message:
-            "fetch all promoted release tags before checking publication grace",
+          message: unreadableMessage(
+            `${previous.ref}:${CLI_MANIFEST}`,
+            previousManifest,
+          ),
         };
       }
       continue;

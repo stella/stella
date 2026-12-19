@@ -19,7 +19,7 @@ const assertLightweightPush = (config: unknown) => {
   expect(push).toEqual({
     parallel: true,
     commands: {
-      changeset: { run: "bun scripts/changeset-guard.ts --base origin/main" },
+      changeset: { run: "bun scripts/changeset-guard.ts" },
       typecheck: {
         run: "bun scripts/pre-push-typecheck.ts --base origin/main",
       },

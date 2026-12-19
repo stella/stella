@@ -341,6 +341,7 @@
     "scripts/gitleaks.test.ts": ["**"],
     "scripts/global-rule-inputs.test.ts": ["**"],
     "scripts/guard-rollouts.test.ts": ["**"],
+    "scripts/history-reads-fail-closed.test.ts": ["**"],
     "scripts/hook-dependencies.test.ts": ["**"],
     "scripts/hooks-no-type-aware.test.ts": ["**"],
     "scripts/hosted-buildx-cleanup.test.ts": ["**"],

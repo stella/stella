@@ -82,6 +82,12 @@ while read -r local_ref local_oid remote_ref remote_oid; do
     git cat-file -e "${remote_oid}^{commit}" 2>/dev/null; then
     range+=("^${remote_oid}")
   fi
+  # A process substitution would drop the listing's exit status, and a listing
+  # that failed would read as nothing to sign.
+  if ! commits=$(git rev-list "${range[@]}" --not --remotes); then
+    echo "error: cannot list the commits ${local_ref} would publish at ${local_oid}; run \`git fetch origin\`, then push again." >&2
+    exit 1
+  fi
   while read -r commit; do
     [[ -z "${commit}" ]] && continue
     # The header ends at the first blank line; the message cannot fake one.
@@ -90,7 +96,7 @@ while read -r local_ref local_oid remote_ref remote_oid; do
     elif ! signed_by_registered_key "${commit}"; then
       unknown_key+=("${commit}")
     fi
-  done < <(git rev-list "${range[@]}" --not --remotes)
+  done <<< "${commits}"
 done
 
 if [[ "${keys_loaded}" == no ]]; then
