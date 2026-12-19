@@ -229,7 +229,6 @@ export const DOC_SOURCES = {
       "@oxlint/plugins",
       "oxc-parser",
       "oxc-transform-react",
-      "oxlint-tsgolint",
     ],
     markdownPages: {
       pathIncludes: "/docs/",

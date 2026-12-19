@@ -303,7 +303,6 @@ updates:
       oxc:
         patterns:
           - "oxlint"
-          - "oxlint-tsgolint"
           - "oxfmt"
         update-types:
           - "major"
