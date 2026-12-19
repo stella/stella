@@ -9,8 +9,10 @@ import {
   FINDOK_ENVELOPE_FIELDS as ENVELOPE_FIELDS,
   FINDOK_FISCAL_FIELDS as FISCAL_FIELDS,
   FINDOK_SEGMENT_FIELDS as SEGMENT_FIELDS,
-  type FindokXmlField as XmlElement,
-  readFindokGroups,
+  findokFieldText as fieldText,
+  type FindokOccurrence as XmlElement,
+  groupFindokOccurrences,
+  readFindokOccurrences,
 } from "@stll/api-contract/case-law-findok-fields";
 import type { DecisionTextFidelity } from "@stll/api-contract/case-law-text-field";
 import { PROVISION_LINK_CAPABILITIES } from "@stll/api-contract/provision-link-capability";
@@ -108,7 +110,6 @@ const normalizedText = (text: string): string =>
     .replace(/\s+/gu, " ")
     .trim();
 
-const fieldText = (element: XmlElement) => element.textContent ?? "";
 const nonblankTexts = (fields: XmlElement[], ...names: string[]) =>
   fields
     .filter((field) => names.includes(field.localName))
@@ -135,7 +136,6 @@ const ENTRY_FAILURE = {
   DTD: "doctype-not-allowed",
   TOO_SMALL: "too-small",
   SYNTAX: "invalid-syntax",
-  SHAPE: "invalid-shape",
 } as const;
 
 // A DTD can materialize attributes before the DOM exists. Scan only the
@@ -184,15 +184,22 @@ const entryEnvelope = (xml: string) => {
     return { type: "invalid", reason: ENTRY_FAILURE.SYNTAX } as const;
   }
   const root = parsed.value.documentElement;
-  if (!root || root.prefix !== null) {
-    return { type: "invalid", reason: ENTRY_FAILURE.SHAPE } as const;
+  if (!root) {
+    return { type: "invalid", reason: ENTRY_FAILURE.SYNTAX } as const;
   }
-  if (root.childElementCount === 0 && !root.textContent?.trim()) {
-    return root.localName === "root" || root.localName === "Segmente"
-      ? ({ type: "empty" } as const)
-      : ({ type: "invalid", reason: ENTRY_FAILURE.SHAPE } as const);
+  const occurrences = readFindokOccurrences(root);
+  if (
+    occurrences.length === 1 &&
+    occurrences[0].attributes.length === 0 &&
+    occurrences[0].text.type === "blank"
+  ) {
+    return { type: "empty", occurrences } as const;
   }
-  return readFindokGroups(root);
+  return {
+    type: "present",
+    occurrences,
+    ...groupFindokOccurrences(occurrences),
+  } as const;
 };
 
 type FiscalEntry = Extract<
@@ -208,35 +215,6 @@ const missing = { type: "missing" } as const;
 
 const collected = <Value>(values: Value[]) =>
   values.length === 0 ? missing : ({ type: "present", values } as const);
-
-// Positions are zero-based within the unwrapped group, including blank slots.
-// Keep the field position on each attribute to distinguish repeated siblings.
-const additionalFields = (fields: XmlElement[]) => ({
-  extensions: collected(
-    fields.flatMap((field, position) => {
-      if (field.type === "known") {
-        return [];
-      }
-      const value = field.textContent ?? "";
-      const occurrence = { name: field.localName, position, value };
-      return [
-        normalizedText(value) === ""
-          ? ({ type: "blank", ...occurrence } as const)
-          : ({ type: "present", ...occurrence } as const),
-      ];
-    }),
-  ),
-  attributes: collected(
-    fields.flatMap((field, position) =>
-      field.attributes.map(({ name, value }) => ({
-        field: field.localName,
-        position,
-        name,
-        value,
-      })),
-    ),
-  ),
-});
 
 const fiscalProjection = <Origin extends "decision" | "headnote">(
   entry: FiscalEntry,
@@ -283,7 +261,6 @@ const fiscalProjection = <Origin extends "decision" | "headnote">(
       }),
     );
     return {
-      ...additionalFields(group),
       envelope: {
         appdat: read(named(group, ENVELOPE_FIELDS.appdat), literal),
         appdatbis: read(named(group, ENVELOPE_FIELDS.appdatbis), literal),
@@ -316,12 +293,10 @@ const fiscalProjection = <Origin extends "decision" | "headnote">(
   });
   const segments = entry.segments.map((segment) => {
     const field = (name: string) => read(named(segment, name), literal);
-    // The raw member holds the original body. Track every slot without
-    // copying XHTML or whole sentences into searchable metadata.
+    // The occurrence list already holds the publisher text.
     const body = (name: string) => read(named(segment, name), () => ({}));
 
     return {
-      ...additionalFields(segment),
       statutes: read(
         named(segment, SEGMENT_FIELDS.ngesamt),
         unresolvedReference,
@@ -346,7 +321,7 @@ const fiscalProjection = <Origin extends "decision" | "headnote">(
       uebersex_net: field(SEGMENT_FIELDS.uebersex_net),
     };
   });
-  const fields = entry.groups.flat();
+  const fields = entry.headerFields;
   return {
     envelope: envelopeFields(fields),
     ecli: firstNonblankText(fields, ENVELOPE_FIELDS.ecli),
@@ -361,12 +336,13 @@ const fiscalProjection = <Origin extends "decision" | "headnote">(
     statutes: [
       ...new Set([
         ...nonblankTexts(fields, FISCAL_FIELDS.statutes),
-        ...nonblankTexts(entry.segments.flat(), SEGMENT_FIELDS.ngesamt),
+        ...nonblankTexts(entry.segmentFields, SEGMENT_FIELDS.ngesamt),
       ]),
     ],
     fiscalFields: {
       type: "present" as const,
       origin,
+      occurrences: entry.occurrences,
       groups: collected(groups),
       segments: collected(segments),
     },
@@ -409,19 +385,11 @@ export const listFindokDocumentFields = (xml: string) => {
   if (entry.type !== "present") {
     return entry;
   }
-  const names = new Set<string>();
-  const inventory = (group: string, fields: XmlElement[]) => {
-    for (const field of fields) {
-      const path = `${group}/${field.localName}`;
-      names.add(path);
-      for (const attribute of field.attributes) {
-        names.add(`${path}/@${attribute.name}`);
-      }
-    }
-  };
-  inventory("Grundk", entry.groups.flat());
-  inventory("Segk", entry.segments.flat());
-  return { type: "present", names: [...names] } as const;
+  return {
+    type: entry.type,
+    occurrences: entry.occurrences,
+    names: entry.names,
+  } as const;
 };
 
 const envelopeFields = (fields: XmlElement[]): FindokEnvelopeFields => ({
@@ -453,7 +421,7 @@ export const parseFindokHeadnoteXml = (
   if (entry.type !== "present") {
     return { fiscalFields: entry };
   }
-  const fields = entry.segments.flat();
+  const fields = entry.segmentFields;
   const sentences = nonblankTexts(fields, SEGMENT_FIELDS.sentence);
   return {
     headnoteNumbers: distinctTexts(fields, SEGMENT_FIELDS.rsnr),
@@ -490,7 +458,7 @@ const readDecision = (
       }),
     );
   }
-  const xhtmlSegments = named(entry.segments.flat(), SEGMENT_FIELDS.text)
+  const xhtmlSegments = named(entry.segmentFields, SEGMENT_FIELDS.text)
     .map(fieldText)
     .filter((xhtml) => normalizedText(xhtml) !== "");
   if (xhtmlSegments.length === 0) {
@@ -577,12 +545,7 @@ const readDecision = (
     const document = load(xhtml);
     const body = document("body").first();
     if (body.length === 0 || normalizedText(visibleHtmlText(body)) === "") {
-      return Result.err(
-        new ParseXmlError({
-          message: "Findok embedded XHTML has no decision text",
-          cause: undefined,
-        }),
-      );
+      continue;
     }
 
     printed += visibleHtmlText(body);
