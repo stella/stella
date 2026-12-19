@@ -556,7 +556,7 @@
     },
     "details": "Details",
     "edit": {
-      "cancel": "Abbrechen",
+      "cancel": "Aktuellen Modus beibehalten",
       "closeUnconfirmed": "Es gibt keine Änderungen zu speichern. Das Ende der Bearbeitung konnte nicht bestätigt werden.",
       "done": "Fertig",
       "finishFailed": "Ihre Änderungen sind gespeichert. Ob eine neue Version erstellt wurde, ließ sich nicht bestätigen. Tippen Sie für einen weiteren Versuch auf „Fertig“ oder öffnen Sie das Dokument erneut, um nachzusehen.",
@@ -566,11 +566,11 @@
       "notSaved": "Noch nicht gespeichert",
       "notStored": "Ihre letzten Änderungen konnten nicht gespeichert werden. Bleiben Sie, um es erneut zu versuchen, oder verlassen Sie das Dokument ohne sie.",
       "openFailed": "Dieses Dokument kann gerade nicht bearbeitet werden",
-      "read": "Lesen",
+      "read": "Nur lesen",
       "resumed": "Sie haben eine unvollendete Bearbeitung dieses Dokuments; sie wird fortgesetzt. Was Sie gerade getippt haben, wurde nicht übernommen.",
       "saved": "Gespeichert",
       "saving": "Wird gespeichert…",
-      "start": "Bearbeiten",
+      "start": "Direkt bearbeiten",
       "stay": "Bleiben",
       "takenOver": "Jemand anderes bearbeitet dieses Dokument jetzt. Wenn Sie das Dokument verlassen, gehen Ihre ungespeicherten Änderungen verloren.",
       "track": "Änderungen verfolgen"

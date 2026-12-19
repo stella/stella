@@ -556,7 +556,7 @@
     },
     "details": "Detalhes",
     "edit": {
-      "cancel": "Cancelar",
+      "cancel": "Manter o modo atual",
       "closeUnconfirmed": "Não há alterações para salvar. Não foi possível confirmar o encerramento da sessão de edição.",
       "done": "Concluído",
       "finishFailed": "Suas alterações estão salvas. Não foi possível confirmar se uma nova versão foi criada. Toque em Concluído para tentar novamente ou reabra o documento para conferir.",
@@ -566,11 +566,11 @@
       "notSaved": "Ainda não salvo",
       "notStored": "Não foi possível salvar suas últimas alterações. Fique para tentar de novo ou saia sem elas.",
       "openFailed": "Este documento não pode ser editado agora",
-      "read": "Ler",
+      "read": "Somente leitura",
       "resumed": "Você tem uma edição não concluída deste documento, então ela continua de onde parou. O que você acabou de digitar não foi mantido.",
       "saved": "Salvo",
       "saving": "Salvando…",
-      "start": "Editar",
+      "start": "Editar diretamente",
       "stay": "Ficar",
       "takenOver": "Outra pessoa está editando este documento agora. Se você sair, perderá as alterações não salvas.",
       "track": "Controlar alterações"

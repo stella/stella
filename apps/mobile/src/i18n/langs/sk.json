@@ -556,7 +556,7 @@
     },
     "details": "Podrobnosti",
     "edit": {
-      "cancel": "Zrušiť",
+      "cancel": "Ponechať aktuálny režim",
       "closeUnconfirmed": "Nie sú žiadne zmeny na uloženie. Ukončenie úprav sa nepodarilo potvrdiť.",
       "done": "Hotovo",
       "finishFailed": "Zmeny sú uložené. Nepodarilo sa overiť, či vznikla nová verzia. Skúste to znova ťuknutím na Hotovo alebo dokument znova otvorte a skontrolujte.",
@@ -566,11 +566,11 @@
       "notSaved": "Zatiaľ neuložené",
       "notStored": "Posledné zmeny sa nepodarilo uložiť. Zostaňte a skúste to znova, alebo odíďte bez nich.",
       "openFailed": "Tento dokument sa teraz nedá upraviť",
-      "read": "Čítať",
+      "read": "Iba na čítanie",
       "resumed": "Tento dokument máte rozpracovaný, úprava preto pokračuje odtiaľ. To, čo ste práve napísali, sa nezachovalo.",
       "saved": "Uložené",
       "saving": "Ukladá sa…",
-      "start": "Upraviť",
+      "start": "Priame úpravy",
       "stay": "Zostať",
       "takenOver": "Tento dokument teraz upravuje niekto iný. Ak odídete, prídete o neuložené zmeny.",
       "track": "Sledovať zmeny"

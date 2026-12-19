@@ -556,7 +556,7 @@
     },
     "details": "Detalles",
     "edit": {
-      "cancel": "Cancelar",
+      "cancel": "Mantener el modo actual",
       "closeUnconfirmed": "No hay cambios que guardar. No se pudo confirmar el cierre de la sesión de edición.",
       "done": "Listo",
       "finishFailed": "Sus cambios están guardados. No se pudo confirmar si se creó una nueva versión. Toque Listo para volver a intentarlo o abra de nuevo el documento para comprobarlo.",
@@ -566,11 +566,11 @@
       "notSaved": "Aún sin guardar",
       "notStored": "No se pudieron guardar tus últimos cambios. Quédate para intentarlo de nuevo o sal sin ellos.",
       "openFailed": "Ahora no se puede editar este documento",
-      "read": "Leer",
+      "read": "Solo lectura",
       "resumed": "Tienes una edición sin terminar de este documento, así que continúa desde ahí. Lo que acabas de escribir no se ha guardado.",
       "saved": "Guardado",
       "saving": "Guardando…",
-      "start": "Editar",
+      "start": "Editar directamente",
       "stay": "Quedarse",
       "takenOver": "Otra persona está editando ahora este documento. Si sale del documento, perderá los cambios sin guardar.",
       "track": "Control de cambios"

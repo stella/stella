@@ -556,7 +556,7 @@
     },
     "details": "Részletek",
     "edit": {
-      "cancel": "Mégse",
+      "cancel": "Jelenlegi mód megtartása",
       "closeUnconfirmed": "Nincs mentendő módosítás. Nem sikerült megerősíteni, hogy a szerkesztési munkamenet véget ért.",
       "done": "Kész",
       "finishFailed": "A módosításokat mentettük. Nem sikerült ellenőrizni, hogy létrejött-e új verzió. Az újrapróbálkozáshoz koppintson a Kész gombra, vagy nyissa meg újra a dokumentumot az ellenőrzéshez.",
@@ -566,11 +566,11 @@
       "notSaved": "Még nincs mentve",
       "notStored": "A legutóbbi módosításokat nem sikerült menteni. Maradjon, és próbálja újra, vagy lépjen ki nélkülük.",
       "openFailed": "Ez a dokumentum most nem szerkeszthető",
-      "read": "Olvasás",
+      "read": "Csak olvasás",
       "resumed": "Ennek a dokumentumnak van befejezetlen szerkesztése, ezért onnan folytatódik. Amit az imént beírt, nem maradt meg.",
       "saved": "Mentve",
       "saving": "Mentés…",
-      "start": "Szerkesztés",
+      "start": "Közvetlen szerkesztés",
       "stay": "Maradok",
       "takenOver": "Valaki más szerkeszti most ezt a dokumentumot. Ha kilép, a nem mentett módosítások elvesznek.",
       "track": "Változások követése"

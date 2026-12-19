@@ -556,7 +556,7 @@
     },
     "details": "Üksikasjad",
     "edit": {
-      "cancel": "Tühista",
+      "cancel": "Säilita praegune režiim",
       "closeUnconfirmed": "Salvestatavaid muudatusi pole. Redigeerimisseansi lõppu ei õnnestunud kinnitada.",
       "done": "Valmis",
       "finishFailed": "Teie muudatused on salvestatud. Uue versiooni loomist ei õnnestunud kinnitada. Uuesti proovimiseks puudutage nuppu „Valmis“ või avage dokument uuesti, et tulemust kontrollida.",
@@ -566,11 +566,11 @@
       "notSaved": "Veel salvestamata",
       "notStored": "Viimaseid muudatusi ei õnnestunud salvestada. Jää ja proovi uuesti või lahku ilma nendeta.",
       "openFailed": "Seda dokumenti ei saa praegu muuta",
-      "read": "Loe",
+      "read": "Kirjutuskaitstud",
       "resumed": "Sellel dokumendil on pooleli jäänud muudatus, nii et jätkate sealt. Äsja kirjutatut ei säilitatud.",
       "saved": "Salvestatud",
       "saving": "Salvestamine…",
-      "start": "Muuda",
+      "start": "Muuda otse",
       "stay": "Jää",
       "takenOver": "Seda dokumenti muudab nüüd keegi teine. Kui lahkute, lähevad salvestamata muudatused kaotsi.",
       "track": "Jälita muudatusi"

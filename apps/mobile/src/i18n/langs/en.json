@@ -556,7 +556,7 @@
     },
     "details": "Details",
     "edit": {
-      "cancel": "Cancel",
+      "cancel": "Keep current mode",
       "closeUnconfirmed": "There were no changes to save. We couldn’t confirm that the editing session ended.",
       "done": "Done",
       "finishFailed": "Your changes are saved. We couldn’t confirm whether a new version was created. Tap Done to retry, or reopen the document to check.",
@@ -566,11 +566,11 @@
       "notSaved": "Not saved yet",
       "notStored": "Your latest changes could not be saved. Stay to try again, or leave without them.",
       "openFailed": "This document cannot be edited right now",
-      "read": "Read",
+      "read": "Read only",
       "resumed": "You have an unfinished edit of this document, so it continues from there. What you typed just now was not kept.",
       "saved": "Saved",
       "saving": "Saving…",
-      "start": "Edit",
+      "start": "Edit directly",
       "stay": "Stay",
       "takenOver": "Someone else is now editing this document. If you leave, you’ll lose your unsaved changes.",
       "track": "Track changes"

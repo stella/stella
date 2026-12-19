@@ -556,7 +556,7 @@
     },
     "details": "Détails",
     "edit": {
-      "cancel": "Annuler",
+      "cancel": "Conserver le mode actuel",
       "closeUnconfirmed": "Aucune modification à enregistrer. La fin de la session de modification n’a pas pu être confirmée.",
       "done": "Terminé",
       "finishFailed": "Vos modifications sont enregistrées. Impossible de confirmer si une nouvelle version a été créée. Touchez « Terminé » pour réessayer ou rouvrez le document pour vérifier.",
@@ -566,11 +566,11 @@
       "notSaved": "Pas encore enregistré",
       "notStored": "Vos dernières modifications n’ont pas pu être enregistrées. Restez pour réessayer, ou quittez sans elles.",
       "openFailed": "Ce document ne peut pas être modifié pour le moment",
-      "read": "Lire",
+      "read": "Lecture seule",
       "resumed": "Vous avez une modification inachevée de ce document : elle reprend là où vous l’aviez laissée. Ce que vous venez de saisir n’a pas été conservé.",
       "saved": "Enregistré",
       "saving": "Enregistrement…",
-      "start": "Modifier",
+      "start": "Modifier directement",
       "stay": "Rester",
       "takenOver": "Quelqu’un d’autre modifie maintenant ce document. Si vous quittez le document, vous perdrez vos modifications non enregistrées.",
       "track": "Suivre les modifications"

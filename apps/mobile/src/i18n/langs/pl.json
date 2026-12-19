@@ -556,7 +556,7 @@
     },
     "details": "Szczegóły",
     "edit": {
-      "cancel": "Anuluj",
+      "cancel": "Zachowaj bieżący tryb",
       "closeUnconfirmed": "Nie ma zmian do zapisania. Nie udało się potwierdzić zakończenia sesji edycji.",
       "done": "Gotowe",
       "finishFailed": "Zmiany są zapisane. Nie udało się potwierdzić, czy powstała nowa wersja. Stuknij Gotowe, aby spróbować ponownie, lub otwórz dokument jeszcze raz, aby to sprawdzić.",
@@ -566,11 +566,11 @@
       "notSaved": "Jeszcze nie zapisano",
       "notStored": "Nie udało się zapisać ostatnich zmian. Zostań, aby spróbować ponownie, albo wyjdź bez nich.",
       "openFailed": "Tego dokumentu nie można teraz edytować",
-      "read": "Czytaj",
+      "read": "Tylko do odczytu",
       "resumed": "Masz niedokończoną edycję tego dokumentu, więc jest ona kontynuowana. To, co przed chwilą wpisano, nie zostało zachowane.",
       "saved": "Zapisano",
       "saving": "Zapisywanie…",
-      "start": "Edytuj",
+      "start": "Edytuj bezpośrednio",
       "stay": "Zostań",
       "takenOver": "Ktoś inny edytuje teraz ten dokument. Jeśli wyjdziesz, utracisz niezapisane zmiany.",
       "track": "Śledź zmiany"

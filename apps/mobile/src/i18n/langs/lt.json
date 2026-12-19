@@ -556,7 +556,7 @@
     },
     "details": "Išsami informacija",
     "edit": {
-      "cancel": "Atšaukti",
+      "cancel": "Palikti dabartinį režimą",
       "closeUnconfirmed": "Nėra pakeitimų, kuriuos reikėtų išsaugoti. Nepavyko patvirtinti, kad redagavimo seansas baigėsi.",
       "done": "Atlikta",
       "finishFailed": "Jūsų pakeitimai išsaugoti. Nepavyko patvirtinti, ar sukurta nauja versija. Bakstelėkite „Atlikta“, kad bandytumėte dar kartą, arba iš naujo atverkite dokumentą ir patikrinkite.",
@@ -566,11 +566,11 @@
       "notSaved": "Dar neišsaugota",
       "notStored": "Paskutinių pakeitimų išsaugoti nepavyko. Likite ir bandykite dar kartą arba išeikite be jų.",
       "openFailed": "Šio dokumento dabar negalima redaguoti",
-      "read": "Skaityti",
+      "read": "Tik skaityti",
       "resumed": "Šio dokumento redagavimas nebaigtas, todėl tęsiamas nuo ten. Tai, ką ką tik įvedėte, nebuvo išsaugota.",
       "saved": "Išsaugota",
       "saving": "Saugoma…",
-      "start": "Redaguoti",
+      "start": "Redaguoti tiesiogiai",
       "stay": "Likti",
       "takenOver": "Šį dokumentą dabar redaguoja kažkas kitas. Jei išeisite, prarasite neįrašytus pakeitimus.",
       "track": "Sekti keitimus"
