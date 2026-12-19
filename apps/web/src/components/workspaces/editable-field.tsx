@@ -214,7 +214,7 @@ const InlineEditor = ({
       }
       return isCurrentStorageOwner(variables.owner) ? variables : undefined;
     },
-  }).at(-1);
+  }).findLast((write) => write !== undefined);
   const content = pending ? (pending.content ?? undefined) : stored;
 
   const upsertField = useMutation({
@@ -282,8 +282,10 @@ const InlineEditor = ({
       <InlineTextEditor
         displayVariant={displayVariant}
         loadValue={async () => {
-          if (pending?.content?.type === "text") {
-            return pending.content.value;
+          if (pending) {
+            return pending.content?.type === "text"
+              ? pending.content.value
+              : "";
           }
           const entity = await queryClient.query(
             entityOptions(workspaceId, entityId),
