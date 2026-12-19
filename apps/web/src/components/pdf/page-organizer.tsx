@@ -82,6 +82,7 @@ import {
   uploadEntityVersion,
 } from "@/lib/files/upload-entity-version";
 import { usePDFDocument } from "@/lib/pdf/hooks/use-pdf-document";
+import { pdfDocumentKey } from "@/lib/pdf/manual-redaction.logic";
 import { drawCleanScanPage } from "@/lib/pdf/page-editor/clean-scan-canvas";
 import type { PageCleanScan } from "@/lib/pdf/page-editor/clean-scan-placement";
 import {
@@ -101,11 +102,7 @@ import type { PageInfo } from "@/lib/pdf/pdf-context";
 import type { PDFViewerError } from "@/lib/pdf/pdf-errors";
 import { loadPDF } from "@/lib/pdf/pdf-loader";
 import type { PDFDocument } from "@/lib/pdf/pdf-loader";
-import {
-  getCanvasSize,
-  getCanvasTransform,
-  getDevicePixelRatio,
-} from "@/lib/pdf/utils";
+import { getCanvasSize, getDevicePixelRatio } from "@/lib/pdf/utils";
 import { downloadFile } from "@/lib/utils";
 import { createUuid } from "@/lib/uuid";
 import { workspaceOptions } from "@/lib/workspaces/queries";
@@ -423,7 +420,6 @@ const PageThumbnail = ({ cleanScan, page, pageInfo }: PageThumbnailProps) => {
     const renderTask = pageInfo.proxy.render({
       canvas,
       viewport,
-      transform: getCanvasTransform(),
     });
     detached(
       renderTask.promise.catch((error: unknown) => {
@@ -1847,7 +1843,7 @@ export const PDFPageOrganizer = ({
 
   return (
     <MaterializingPDFPageOrganizer
-      key={`${workspaceId}:${props.entityId}:${fieldId}:${sourceDocument.loadingTask.docId}`}
+      key={`${workspaceId}:${props.entityId}:${fieldId}:${pdfDocumentKey(sourceDocument.document.fingerprints)}`}
       {...props}
       fieldId={fieldId}
       matterColor={resolveMatterColor(workspaceId, workspace.color ?? null)}

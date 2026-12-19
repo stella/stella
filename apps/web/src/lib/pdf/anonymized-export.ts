@@ -3,7 +3,6 @@ import { Result } from "better-result";
 import { NEUTRAL_COLORS } from "@stll/brand";
 
 import { ClientOperationError } from "@/lib/errors/client";
-import { hasUnsupportedAnonymizationContent } from "@/lib/pdf/anonymized-export-content.logic";
 import { UnsupportedAnonymizedExportError } from "@/lib/pdf/anonymized-export-errors";
 import {
   manualRedactionAreaToPdfBox,
@@ -16,8 +15,8 @@ import type {
 } from "@/lib/pdf/manual-redaction.logic";
 import type { PDFSearchBox } from "@/lib/pdf/pdf-search";
 import { toPDFSearchViewportBox } from "@/lib/pdf/pdf-search";
-import { loadPdfjs } from "@/lib/pdf/pdfjs-loader";
 import { createRasterWriter } from "@/lib/pdf/raster-pdf";
+import { loadViewer } from "@/lib/pdf/viewer-loader";
 
 const EXPORT_SCALE = 2;
 const MASK_PADDING_PT = 1;
@@ -47,12 +46,12 @@ export const rasterizeAnonymizedPdf = async ({
 }: RasterizeAnonymizedPdfOptions) =>
   await Result.tryPromise({
     try: async () => {
-      const loaded = await loadPdfjs();
+      const loaded = await loadViewer();
       if (loaded.isErr()) {
         return Result.err(loaded.error);
       }
-      const pdfjs = loaded.value;
-      const loadingTask = pdfjs.getDocument({ data: buffer.slice(0) });
+      const getDocument = loaded.value.createReader();
+      const loadingTask = getDocument({ data: buffer.slice(0) });
       let output: ReturnType<typeof createRasterWriter> | undefined;
       try {
         const pdfDocument = await loadingTask.promise;
@@ -119,12 +118,7 @@ export const rasterizeAnonymizedPdf = async ({
           pageNumber += 1
         ) {
           const page = await pdfDocument.getPage(pageNumber);
-          const operators = await page.getOperatorList({
-            annotationMode: pdfjs.AnnotationMode.DISABLE,
-          });
-          if (
-            hasUnsupportedAnonymizationContent(operators.fnArray, pdfjs.OPS)
-          ) {
+          if (!(await page.canMask())) {
             return Result.err(
               new UnsupportedAnonymizedExportError({
                 message:
@@ -147,9 +141,8 @@ export const rasterizeAnonymizedPdf = async ({
           }
           await page.render({
             canvas,
-            canvasContext: context,
             viewport,
-            annotationMode: pdfjs.AnnotationMode.DISABLE,
+            annotations: false,
           }).promise;
           const pageMasks = [...(masks.get(pageNumber - 1) ?? NO_MASKS)];
           for (const area of areas) {
@@ -196,7 +189,6 @@ export const rasterizeAnonymizedPdf = async ({
           });
           canvas.width = 0;
           canvas.height = 0;
-          page.cleanup();
         }
         return Result.ok(await output.finish());
       } finally {

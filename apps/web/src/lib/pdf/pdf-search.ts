@@ -1,20 +1,26 @@
 import {
   mergePdfTextBoxes,
   readPdfPageAnchorText,
+  unpackPageGlyphs,
 } from "@stll/api-contract/pdf-mark-placement";
 import type {
   PdfPageAnchorText,
   PdfPageGlyphText,
 } from "@stll/api-contract/pdf-mark-placement";
-import type { PdfTextBox } from "@stll/api-contract/pdf-page-lines";
+import { DARKLINE_OFFSET_VERSION } from "@stll/api-contract/pdf-page-lines";
+import type {
+  PdfOffsetVersion,
+  PdfTextBox,
+} from "@stll/api-contract/pdf-page-lines";
 import { locateDocumentPassage } from "@stll/legal-ast/passage-locate";
 import type { PdfDocument } from "@stll/pdf-engine";
 import { findSearchMatchRanges } from "@stll/text-normalize";
 
+import { portfolioFiles } from "@/lib/pdf/parse-attachments";
 import { resolvePDFPageSource } from "@/lib/pdf/pdf-page-source";
 import type { PDFPageSource } from "@/lib/pdf/pdf-page-source";
 import type { PDFSearchQuery } from "@/lib/pdf/pdf-search-query";
-import type { PageViewport } from "@/lib/pdf/pdfjs-loader";
+import type { PageViewport } from "@/lib/pdf/viewer-loader";
 import { MAX_SEARCH_PREVIEW_MATCHES } from "@/lib/search-match-navigation";
 import {
   getSearchTextCandidates,
@@ -147,51 +153,7 @@ const readSearchPage = ({
   index,
 }: ViewerSearchPage): PageSearchText => {
   using page = document.searchPage(index);
-  const { text, boxes } = page;
-  const boxesByOffset: PageSearchText["boxesByOffset"] = [];
-  for (let i = 0; i < boxes.length; i += 4) {
-    const x = boxes[i];
-    const y = boxes[i + 1];
-    const width = boxes[i + 2];
-    const height = boxes[i + 3];
-    boxesByOffset.push(
-      x !== undefined &&
-        y !== undefined &&
-        width !== undefined &&
-        height !== undefined &&
-        width > 0 &&
-        height > 0
-        ? { x, y, width, height }
-        : null,
-    );
-  }
-  return { text, boxesByOffset };
-};
-
-// The viewer opens attached PDFs in name-tree order. Only a portfolio
-// needs the attachment reader. Search each attachment without the outer password.
-const portfolioFiles = async ({
-  bytes,
-  password,
-  signal,
-}: FindPDFSearchResultsOptions) => {
-  const { PDF } = await import("@libpdf/core");
-  signal.throwIfAborted();
-  const pdf = await PDF.load(
-    bytes,
-    password ? { credentials: password } : undefined,
-  );
-  const files: Uint8Array[] = [];
-  for (const [name, attachment] of pdf.getAttachments()) {
-    signal.throwIfAborted();
-    if (attachment.filename.trim().toLowerCase().endsWith(".pdf")) {
-      const content = pdf.getAttachment(name);
-      if (content) {
-        files.push(content);
-      }
-    }
-  }
-  return files;
+  return unpackPageGlyphs(page);
 };
 
 type FindPassageMatchOptions = {
@@ -239,10 +201,7 @@ export const findPDFSearchResults = async (
   const { PdfDocument } = await import("@stll/pdf-engine");
   signal.throwIfAborted();
   using root = new PdfDocument(bytes, password);
-  const files =
-    pageSource === "portfolio" && root.pageCount <= 1 && root.hasEmbeddedFiles
-      ? await portfolioFiles(options)
-      : [];
+  const files = pageSource === "portfolio" ? portfolioFiles(root) : [];
   signal.throwIfAborted();
   const attachments: PdfDocument[] = [];
   try {
@@ -255,7 +214,7 @@ export const findPDFSearchResults = async (
     ) {
       for (const file of files) {
         signal.throwIfAborted();
-        attachments.push(new PdfDocument(file));
+        attachments.push(new PdfDocument(file.content));
       }
     }
     const pages: ViewerSearchPage[] = [];
@@ -404,24 +363,39 @@ export const toPDFSearchViewportBox = (
 export type NumberedPageSearchText = PdfPageAnchorText & { pageNumber: number };
 
 type ExtractPDFPageSearchTextsOptions = {
+  pdfOffsetVersion: PdfOffsetVersion;
   bytes: Uint8Array;
   /** 1-based; a number past the last page is skipped. */
   pageNumbers: readonly number[];
   signal: AbortSignal;
 };
 
-/**
- * The anchor text of the document's own pages, read the way the server reads
- * a PDF for verification (`PDF.load(bytes)`, then each page's
- * `extractText()` in reading order), so a server offset into page N's text
- * indexes the same unit here. Embedded portfolio PDFs are not opened.
- */
+/** Legacy marks and verification ranges keep their original reading order. */
 export const extractPDFPageSearchTexts = async ({
   bytes,
   pageNumbers,
+  pdfOffsetVersion,
   signal,
 }: ExtractPDFPageSearchTextsOptions): Promise<NumberedPageSearchText[]> => {
   signal.throwIfAborted();
+  if (pdfOffsetVersion === DARKLINE_OFFSET_VERSION) {
+    const { PdfDocument } = await import("@stll/pdf-engine");
+    signal.throwIfAborted();
+    using doc = new PdfDocument(bytes);
+    const selected: NumberedPageSearchText[] = [];
+    for (const pageNumber of new Set(pageNumbers)) {
+      signal.throwIfAborted();
+      if (pageNumber >= 1 && pageNumber <= doc.pageCount) {
+        using page = doc.searchPage(pageNumber - 1);
+        selected.push({
+          pageNumber,
+          ...unpackPageGlyphs(page),
+          lineOrder: null,
+        });
+      }
+    }
+    return selected;
+  }
   const { PDF } = await import("@libpdf/core");
   const pdf = await PDF.load(bytes);
   signal.throwIfAborted();

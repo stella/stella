@@ -164,7 +164,6 @@
     "apps/web/src/components/pdf/annotations/document-annotations-query.ts:documentMarkPagesOptions:queryOptions:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/components/pdf/annotations/document-annotations-query.ts:selectedMarkPagesOptions:queryOptions:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/components/pdf/annotations/use-document-marks.ts:useDocumentMarks/locate/selectedPages:queryClient.query:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
-    "apps/web/src/components/pdf/annotations/use-document-marks.ts:useDocumentMarks/pagesView:useQuery:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/components/pdf/annotations/use-document-marks.ts:useDocumentMarks/view:useQuery:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/components/pdf/annotations/use-document-marks.ts:useDocumentMarks:useOptimisticMarkMutations:mutation": "Existing mutation pending migration to resourceMutation with its resource declaration.",
     "apps/web/src/components/pdf/page-organizer.tsx:PDFPageOrganizer:usePDFDocument:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",

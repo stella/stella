@@ -6,7 +6,7 @@
  * PNG, or renders a file stella lays out itself (an image, plain text, CSV) as
  * a PDF.
  *
- * Usage:  bun run pdf-worker.ts encryption|text-pages|layout-pages|pages|thumbnail|render
+ * Usage:  bun run pdf-worker.ts encryption|text-pages|layout-pages|verification-pages|mark-pages|pages|thumbnail|render
  *         [type budget]
  *   (`render` takes the file's type and a `PdfRenderBudget` as JSON)
  *   stdin  → raw PDF bytes; for `render`, the file of the given type
@@ -21,11 +21,11 @@
  *   1) is a worker failure, not a verdict on the file.
  */
 
-import { PDF } from "@libpdf/core";
 import { panic, Result } from "better-result";
 import { Console } from "node:console";
 import * as v from "valibot";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { sanitizeErrorForOutput } from "@stll/errors";
 
 import {
@@ -33,7 +33,7 @@ import {
   openDarklineDocument,
 } from "@/api/lib/files/darkline-document";
 import { renderPdfFirstPagePng } from "@/api/lib/files/pdf-first-page";
-import { readPdfPages } from "@/api/lib/files/pdf-pages";
+import { verificationPage } from "@/api/lib/files/pdf-page-text";
 import { renderPdf } from "@/api/lib/files/pdf-render";
 import { pdfRenderBudgetSchema } from "@/api/lib/files/pdf-render-budget";
 import { LIMITS } from "@/api/lib/limits";
@@ -66,7 +66,7 @@ globalThis.console.log = (...values: unknown[]) => {
 const operation = v.safeParse(pdfWorkerOperationSchema, process.argv.at(2));
 if (!operation.success) {
   process.stderr.write(
-    "pdf-worker: expected encryption, text-pages, layout-pages, pages, thumbnail or render\n",
+    "pdf-worker: expected encryption, text-pages, layout-pages, verification-pages, mark-pages, pages, thumbnail or render\n",
   );
   process.exit(64);
 }
@@ -133,6 +133,8 @@ if (operationName === PDF_WORKER_OPERATION.thumbnail) {
 // Printed pages need form values, annotations and nested image resources.
 if (operationName === PDF_WORKER_OPERATION.pages) {
   try {
+    const { PDF } = await import("@libpdf/core");
+    const { readPdfPages } = await import("@/api/lib/files/pdf-pages");
     const source = await PDF.load(
       new Uint8Array(await Bun.stdin.arrayBuffer()),
     );
@@ -162,29 +164,59 @@ try {
     case PDF_WORKER_OPERATION.encryption:
       await writeWorkerStdout(String(pdf.encrypted));
       break;
+    case PDF_WORKER_OPERATION.markPages: {
+      await writeWorkerStdout("[");
+      let separator = "";
+      for (const pageArgument of process.argv.slice(3)) {
+        const pageNumber = parseIntegerToken(pageArgument, {
+          sign: "unsigned",
+        }).unwrapOr(0);
+        if (
+          !Number.isSafeInteger(pageNumber) ||
+          pageNumber < 1 ||
+          pageNumber > pdf.pageCount
+        ) {
+          continue;
+        }
+        const glyphs = pdf.glyphs(pageNumber - 1);
+        if (glyphs.isErr()) {
+          refuse(glyphs.error);
+        }
+        await writeWorkerStdout(
+          separator + JSON.stringify({ pageNumber, ...glyphs.value }),
+        );
+        separator = ",";
+      }
+      await writeWorkerStdout("]");
+      break;
+    }
+    case PDF_WORKER_OPERATION.verificationPages:
     case PDF_WORKER_OPERATION.layoutPages: {
       // Stream one page at a time so the bounded pipe also limits large books.
       await writeWorkerStdout("[");
       for (let index = 0; index < pdf.pageCount; index += 1) {
-        const lines = pdf.lines(index);
-        if (lines.isErr()) {
-          refuse(lines.error);
-        }
         const size = pdf.pageSize(index);
         if (size.isErr()) {
           refuse(size.error);
         }
-        const page = {
-          pointHeight: size.value.pointHeight,
-          text: lines.value.map((line) => line.text).join("\n"),
-          // Darkline measures from the top left. The reader uses PDF user space.
-          lineBoxes: lines.value.map(({ x, y, width, height }) => ({
-            x,
-            y: size.value.pointHeight - y - height,
-            width,
-            height,
-          })),
-        };
+        const { pointHeight } = size.value;
+        const content =
+          operationName === PDF_WORKER_OPERATION.verificationPages
+            ? pdf.glyphs(index).map(verificationPage)
+            : pdf.lines(index).map((lines) => ({
+                text: lines.map((line) => line.text).join("\n"),
+                // Darkline measures from the top left. The reader uses PDF user space.
+                lineBoxes: lines.map(({ x, y, width, height }) => ({
+                  x,
+                  y: pointHeight - y - height,
+                  width,
+                  height,
+                })),
+              }));
+        if (content.isErr()) {
+          refuse(content.error);
+        }
+        const page = { pointHeight, ...content.value };
         await writeWorkerStdout(
           (index === 0 ? "" : ",") + JSON.stringify(page),
         );

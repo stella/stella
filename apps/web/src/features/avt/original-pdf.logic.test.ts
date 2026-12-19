@@ -3,6 +3,7 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import {
+  PDF_OFFSET_VERSION,
   pdfPageLinesText,
   readPdfPageLines,
 } from "@stll/api-contract/pdf-page-lines";
@@ -14,6 +15,7 @@ import {
 } from "@/features/avt/avt.test-fixtures";
 import {
   claimPageNumbers,
+  claimPdfVersion,
   locateClaimsOnPages,
   resolvePdfClaimLocations,
   selectionVisitKey,
@@ -63,6 +65,7 @@ const viewerPages = async (bytes: Uint8Array, pageNumbers: number[]) =>
   new Map(
     (
       await extractPDFPageSearchTexts({
+        pdfOffsetVersion: PDF_OFFSET_VERSION,
         bytes,
         pageNumbers,
         signal: new AbortController().signal,
@@ -272,6 +275,25 @@ describe("locateClaimsOnPages", () => {
       claimId(3),
       claimId(4),
     ]);
+  });
+
+  test("uses the stored extractor for the run, including unversioned claims", () => {
+    expect(claimPdfVersion([pdfClaim(1, 1, 0, 1)])).toBe(
+      "libpdf-reading-utf16-v1",
+    );
+    expect(
+      claimPdfVersion([
+        {
+          anchor: {
+            type: "pdf-page",
+            pageNumber: 1,
+            start: 0,
+            end: 1,
+            pdfOffsetVersion: "darkline-utf16-v2",
+          },
+        },
+      ]),
+    ).toBe("darkline-utf16-v2");
   });
 
   test("the pages to read are the claims' pages, once each", () => {

@@ -16,7 +16,12 @@ import {
   mergePdfTextBoxes,
   readPdfPageAnchorText,
   readPdfPageGlyphText,
+  unpackPageGlyphs,
 } from "@stll/api-contract/pdf-mark-placement";
+import {
+  DARKLINE_OFFSET_VERSION,
+  PDF_OFFSET_VERSION,
+} from "@stll/api-contract/pdf-page-lines";
 import { DocumentEditor } from "@stll/pdf-engine/editor";
 
 import {
@@ -28,7 +33,10 @@ import type {
   MarkedPdfUnchangedReason,
   PdfMark,
 } from "@/api/lib/files/marked-pdf";
-import { pdfPageTextSha256 } from "@/api/lib/files/pdf-page-text";
+import {
+  pdfPageTextSha256,
+  readIsolatedMarkPages,
+} from "@/api/lib/files/pdf-page-text";
 import {
   installRecordingAnalytics,
   installRecordingLogger,
@@ -594,5 +602,59 @@ describe("a signed PDF with the reader's marks", () => {
         reason: MARKED_PDF_UNCHANGED.certified,
       });
     },
+  );
+});
+
+test("exports legacy and Darkline marks together with the original geometry of each", async () => {
+  const source = await createTextPdf();
+  const original = await markOn(source, "seller", {
+    pdfOffsetVersion: PDF_OFFSET_VERSION,
+  });
+  const pages = (
+    await readIsolatedMarkPages(source, new Set([1, 999]))
+  ).unwrap();
+  expect(pages).toHaveLength(1);
+  const page = pages[0] ?? panic("Missing first page");
+  const glyphs = unpackPageGlyphs(page);
+  const quote = "thirty days";
+  const startOffset = page.text.indexOf(quote);
+  expect(startOffset).toBeGreaterThanOrEqual(0);
+  const endOffset = startOffset + quote.length;
+  const current = {
+    ...original,
+    quote,
+    startOffset,
+    endOffset,
+    pdfOffsetVersion: DARKLINE_OFFSET_VERSION,
+    pageTextSha256: pdfPageTextSha256(page.text),
+  };
+  const load = spyOn(PDF, "load");
+  try {
+    const modern = await markedBytes(source, [current]);
+    expect(load).not.toHaveBeenCalled();
+    expect(modern.annotationCount).toBe(1);
+    expect(isPrefix(source, modern.bytes)).toBe(true);
+  } finally {
+    load.mockRestore();
+  }
+  const marked = await markedBytes(source, [original, current]);
+  expect(marked.annotationCount).toBe(2);
+  expect(isPrefix(source, marked.bytes)).toBe(true);
+  const annotations = (await PDF.load(marked.bytes))
+    .getPages()[0]
+    ?.getHighlightAnnotations();
+  expectSameQuads(
+    annotations?.[0]?.quadPoints ?? [],
+    await expectedQuads(source, original),
+  );
+  expectSameQuads(
+    annotations?.[1]?.quadPoints ?? [],
+    rectsToQuadPoints(
+      mergePdfTextBoxes(
+        glyphs.boxesByOffset
+          .slice(startOffset, endOffset)
+          .filter((box) => box !== null),
+      ),
+    ),
   );
 });

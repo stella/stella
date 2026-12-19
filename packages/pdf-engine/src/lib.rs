@@ -46,12 +46,23 @@ impl PdfDocument {
         Ok(self.0.text_page(page).map_err(failure)?.text())
     }
     pub fn render(&self, page: usize, w: u32, h: u32) -> Result<Vec<u8>, JsValue> {
+        self.paint(page, w, h, true)
+    }
+
+    pub fn paint(
+        &self,
+        page: usize,
+        w: u32,
+        h: u32,
+        annotations: bool,
+    ) -> Result<Vec<u8>, JsValue> {
         if w == 0 || h == 0 || w.saturating_mul(h) > 16_777_216 {
             return Err("invalid_size".into());
         }
         let size = self.0.page_size(page).map_err(failure)?;
         let scale = (w as f32 / size.w).max(h as f32 / size.h);
-        let req = RenderRequest::page(page, scale).region(PixelRect { x: 0, y: 0, w, h });
+        let mut req = RenderRequest::page(page, scale).region(PixelRect { x: 0, y: 0, w, h });
+        req.annotations = annotations;
         let bitmap = self.0.render(&req, &CancelToken::new()).map_err(failure)?;
         if bitmap.truncated || bitmap.provisional || bitmap.width != w || bitmap.height != h {
             return Err("incomplete_render".into());
@@ -111,17 +122,38 @@ pub struct SearchPage {
 
 #[wasm_bindgen]
 impl PdfDocument {
-    #[wasm_bindgen(getter, js_name = hasEmbeddedFiles)]
-    pub fn has_embedded_files(&self) -> Result<bool, JsValue> {
+    #[wasm_bindgen(js_name = portfolioFiles)]
+    pub fn portfolio_files(&self) -> Result<Vec<PortfolioFile>, JsValue> {
         use hayro_syntax::object::Dict;
+        if self.0.page_count() > 1 {
+            return Ok(Vec::new());
+        }
         let file = self.0.engine_pdf().ok_or("missing_engine")?;
         let xref = file.xref();
         let root = xref
             .get::<Dict<'_>>(xref.root_id())
             .ok_or("missing_catalog")?;
-        Ok(root
+        if !root
             .get::<Dict<'_>>(b"Names")
-            .is_some_and(|names| names.contains_key(b"EmbeddedFiles")))
+            .is_some_and(|names| names.contains_key(b"EmbeddedFiles"))
+        {
+            return Ok(Vec::new());
+        }
+        // Page annotations are separate from the portfolio name tree.
+        let inspector = reader_ops::inspect::Inspector::from_engine(file);
+        inspector
+            .attachments()
+            .into_iter()
+            .filter(|item| {
+                item.page.is_none() && item.filename.trim().to_ascii_lowercase().ends_with(".pdf")
+            })
+            .map(|item| {
+                Ok(PortfolioFile {
+                    filename: item.filename.trim().to_owned(),
+                    content: inspector.attachment_bytes(item.index).map_err(failure)?,
+                })
+            })
+            .collect()
     }
 
     #[wasm_bindgen(js_name = searchPage)]
@@ -158,4 +190,191 @@ impl PdfDocument {
         }
         Ok(SearchPage { text, boxes })
     }
+}
+
+#[wasm_bindgen(getter_with_clone)]
+pub struct ViewLine {
+    pub text: String,
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub angle: f32,
+}
+
+#[wasm_bindgen]
+impl PdfDocument {
+    pub fn transform(&self, page: usize) -> Result<Vec<f64>, JsValue> {
+        let pdf = self.0.engine_pdf().ok_or("missing_engine")?;
+        let p = pdf.pages().get(page).ok_or("invalid_page")?;
+        Ok(p.initial_transform(true).as_coeffs().to_vec())
+    }
+
+    #[wasm_bindgen(getter, js_name = hasXfa)]
+    pub fn has_xfa(&self) -> Result<bool, JsValue> {
+        use hayro_syntax::object::Dict;
+        let pdf = self.0.engine_pdf().ok_or("missing_engine")?;
+        let xref = pdf.xref();
+        let root = xref
+            .get::<Dict<'_>>(xref.root_id())
+            .ok_or("missing_catalog")?;
+        Ok(root
+            .get::<Dict<'_>>(b"AcroForm")
+            .is_some_and(|f| f.contains_key(b"XFA")))
+    }
+
+    #[wasm_bindgen(js_name = viewLines)]
+    pub fn view_lines(&self, page: usize) -> Result<Vec<ViewLine>, JsValue> {
+        let text = self.0.text_page(page).map_err(failure)?;
+        Ok(text
+            .lines
+            .iter()
+            .filter_map(|line| {
+                let chars = &text.chars[line.chars.clone()];
+                let [a, b, ..] = chars.first()?.quad.points;
+                let angle = (b.y - a.y).atan2(b.x - a.x);
+                let r = line.bbox;
+                let (mut width, mut height) = (r.width(), r.height());
+                if angle.sin().abs() > 0.7 {
+                    std::mem::swap(&mut width, &mut height);
+                }
+                Some(ViewLine {
+                    text: chars.iter().map(|c| c.c).collect(),
+                    x: (r.x0 + r.x1) / 2.,
+                    y: (r.y0 + r.y1) / 2.,
+                    width,
+                    height,
+                    angle,
+                })
+            })
+            .collect())
+    }
+
+    // Return a DOM caret, counted in UTF-16 units across the page's text nodes.
+    pub fn caret(&self, page: usize, x: f32, y: f32) -> Result<usize, JsValue> {
+        let t = self.0.text_page(page).map_err(failure)?;
+        let p = reader_core::Point::new(x, y);
+        let mut pos = t.caret_at(p);
+        if let Some(i) = t.char_near(p) {
+            let [a, b, c, _] = t.chars[i].quad.points;
+            // Darkline's horizontal caret uses the x midpoint. Project onto
+            // the actual advance direction for rotated text.
+            if b.x <= a.x || (b.y - a.y).abs() > (b.x - a.x) * 0.01 {
+                let along =
+                    (x - (a.x + c.x) * 0.5) * (b.x - a.x) + (y - (a.y + c.y) * 0.5) * (b.y - a.y);
+                pos = i + usize::from(along > 0.);
+            }
+        }
+        Ok(t.lines
+            .iter()
+            .take_while(|l| l.chars.start < pos)
+            .map(|l| {
+                t.chars[l.chars.start..l.chars.end.min(pos)]
+                    .iter()
+                    .map(|c| c.c.len_utf16())
+                    .sum::<usize>()
+            })
+            .sum())
+    }
+
+    #[wasm_bindgen(js_name = canMask)]
+    pub fn can_mask(&self, page: usize) -> Result<bool, JsValue> {
+        let pdf = self.0.engine_pdf().ok_or("missing_engine")?;
+        let p = pdf.pages().get(page).ok_or("invalid_page")?;
+        if self.has_xfa()? {
+            return Ok(false);
+        }
+        Ok(match p.page_stream() {
+            Some(data) => text_only(data, p.resources(), 0, &mut 16_777_216),
+            None => !p.raw().contains_key(b"Contents"),
+        })
+    }
+}
+
+// Permit graphics state and text only. Forms must pass the same check.
+// Bound repeated references and use an end marker so parser stops fail closed.
+fn text_only(
+    data: &[u8],
+    res: &hayro_syntax::page::Resources<'_>,
+    depth: u8,
+    budget: &mut usize,
+) -> bool {
+    use hayro_syntax::object::{Dict, Name, Object};
+    if depth > 12 || data.len() + 1 > *budget {
+        return false;
+    }
+    *budget -= data.len() + 1;
+    let mut bytes = data.to_vec();
+    bytes.extend_from_slice(b"\nStellaEnd\n");
+    let mut ops = hayro_syntax::content::UntypedIter::new(&bytes);
+    while let Some(op) = ops.next() {
+        match &**op.operator {
+            b"StellaEnd" => {
+                // Only the appended token can terminate the check.
+                return op.operator.as_ptr() == bytes[data.len() + 1..].as_ptr()
+                    && op.operands().next().is_none();
+            }
+            b"q" | b"Q" | b"cm" | b"w" | b"J" | b"j" | b"M" | b"d" | b"ri" | b"i" | b"BT"
+            | b"ET" | b"Tc" | b"Tw" | b"Tz" | b"TL" | b"Tr" | b"Ts" | b"Td" | b"TD" | b"Tm"
+            | b"T*" | b"Tj" | b"TJ" | b"'" | b"\"" | b"CS" | b"cs" | b"SC" | b"sc" | b"G"
+            | b"g" | b"RG" | b"rg" | b"K" | b"k" | b"MP" | b"DP" | b"BMC" | b"BDC" | b"EMC"
+            | b"BX" | b"EX" => (),
+            b"Tf" | b"gs" | b"Do" => {
+                let Some(Object::Name(n)) = op.operands().find(|o| matches!(o, Object::Name(_)))
+                else {
+                    return false;
+                };
+                match &**op.operator {
+                    b"Tf" => {
+                        let Some(f) = res.get_font(n) else {
+                            return false;
+                        };
+                        if f.get::<Name<'_>>(b"Subtype")
+                            .is_none_or(|s| s.as_ref() == b"Type3")
+                        {
+                            return false;
+                        }
+                    }
+                    b"gs" => {
+                        let Some(g) = res.get_ext_g_state(n) else {
+                            return false;
+                        };
+                        if g.contains_key(b"SMask") || g.contains_key(b"Font") {
+                            return false;
+                        }
+                    }
+                    _ => {
+                        let Some(form) = res.get_x_object(n) else {
+                            return false;
+                        };
+                        if form
+                            .dict()
+                            .get::<Name<'_>>(b"Subtype")
+                            .is_none_or(|s| s.as_ref() != b"Form")
+                        {
+                            return false;
+                        }
+                        let Ok(content) = form.decoded() else {
+                            return false;
+                        };
+                        let nested = form
+                            .dict()
+                            .get::<Dict<'_>>(b"Resources")
+                            .map(hayro_syntax::page::Resources::new);
+                        if !text_only(&content, nested.as_ref().unwrap_or(res), depth + 1, budget) {
+                            return false;
+                        }
+                    }
+                }
+            }
+            _ => return false,
+        }
+    }
+    false
+}
+
+#[wasm_bindgen(getter_with_clone)]
+pub struct PortfolioFile {
+    pub filename: String,
+    pub content: Vec<u8>,
 }

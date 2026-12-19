@@ -5,8 +5,12 @@ import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
-import { readPdfPageTexts } from "@/api/lib/files/pdf-page-text";
+import {
+  readIsolatedMarkPages,
+  readPdfPageTexts,
+} from "@/api/lib/files/pdf-page-text";
 import type { PdfLineBox } from "@/api/lib/files/pdf-page-text";
+import { readVerificationPages } from "@/api/lib/files/pdf-text-lines";
 
 const SIZE = 10;
 const MARGIN = 50;
@@ -228,4 +232,20 @@ describe("a PDF page's text as the server reads it", () => {
       rounded((extracted?.lines ?? []).map(({ bbox }) => bbox)),
     );
   });
+});
+
+test("verification pages keep the viewer's UTF-16 text and one box per line", async () => {
+  const pdf = PDF.create();
+  pdf.addPage({ size: "letter" });
+  const page = pdf.addPage({ size: "letter" });
+  page.drawText("First line", { x: 70, y: 680, size: 12 });
+  page.drawText("Second line", { x: 70, y: 640, size: 12 });
+  const bytes = await pdf.save();
+  const pages = (await readVerificationPages(bytes, 10_000)).unwrap();
+  const marks = (await readIsolatedMarkPages(bytes, new Set([2]))).unwrap();
+  expect(pages).toHaveLength(2);
+  expect(pages[1]?.text).toBe("First line\nSecond line");
+  expect(pages[1]?.text).toBe(marks[0]?.text);
+  expect(pages[1]?.lineBoxes).toHaveLength(2);
+  expect(pages[1]?.lineBoxes[0]?.width).toBeGreaterThan(0);
 });

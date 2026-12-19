@@ -29,9 +29,17 @@ The model input writer uses the upstream resource and content helpers to
 put labels on all four displayed corners.
 
 Live search returns Darkline text with a PDF user-space rectangle for each
-UTF-16 code unit. Matches follow Darkline extraction order. Only portfolio
-enumeration and saved anchor resolution still use LibPDF in this worker's
-shared search module.
+UTF-16 code unit. Detection, overlays and export masks read the same glyph
+coordinates. A page with a mismatched text and rectangle count stops the
+export before subsequent offsets can shift.
+
+The viewer and search share Darkline's attachment inspector for single-page
+portfolios. Keep document name-tree order,
+ignore annotation-only files and open each child without the outer password.
+New document marks use `darkline-utf16-v2` in the viewer, API validation and
+marked downloads. The browser and the isolated PDF worker both use searchPage
+on the pinned Wasm reader. Deploy API support before the web client. Older
+clients still submit LibPDF offsets and verification ranges retain that format.
 
 Metadata scrubbing rewrites reachable objects after replacing Info and
 removing catalog XMP. Invoice exports use the same editor to embed the
@@ -44,18 +52,28 @@ embedding for annotations. Highlight, underline, squiggle and strikeout
 appearances still use the upstream writer. Signed copies retain LibPDF's
 incremental writer and certification checks.
 
+## Browser viewing and redaction
+
+One Darkline worker owns the root and attached PDFs for each viewer.
+Darkline supplies page transforms, pixels, line geometry and pointer carets.
+The DOM text layer keeps ordinary browser selection and quotation actions.
+When resolving a saved quote, use the selection's position on the page to
+disambiguate repeated words across reading orders.
+
+Manual masks bind to a SHA-256 digest of the complete file. Anonymized
+exports check page content and nested forms before masking, render with
+annotations disabled, and rebuild from opaque masked pixels. Keep the
+graphics operator allowlist conservative. Verify rotated pages, mixed
+content refusals and exported pixels in the anonymized export browser tests.
+Dynamic XFA layouts cannot be rendered by this viewer.
+
 ## Removing the remaining dependencies
 
 - **Saved text ranges.** A UTF-16 position is meaningful only in the page
   string used when it was saved. Keep the unversioned placement rules and the
   LibPDF v1 reader until old ranges can be resolved against their original
-  page text. A new version needs identical extraction and glyph placement in
-  the browser and API. Verify placement on both versions of the same file.
-- **Web viewing and anonymization.** The viewer uses PDF.js for selections,
-  cancellation, password prompts, portfolio pages and XFA detection. The
-  anonymized export also inspects drawing operations and refuses unsupported
-  content. A replacement must retain those refusals and demonstrate that
-  exported pages contain no recoverable source text or unmasked pixels.
+  page text. Do not infer the version from the digest. Repeated words may
+  match in both versions at different physical positions.
 - **Structured records.** Printed forms need field values, annotations and
   image-resource counts. Court parsers use font, span and footnote geometry.
   Compare parsed records and paragraph boundaries before changing these

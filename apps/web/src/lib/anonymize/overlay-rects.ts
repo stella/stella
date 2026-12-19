@@ -2,7 +2,7 @@ import { panic } from "better-result";
 
 import type { EntityOverlay } from "@/lib/pdf/anonymization-types";
 import { toPDFSearchViewportBox } from "@/lib/pdf/pdf-search";
-import type { PageViewport } from "@/lib/pdf/pdfjs-loader";
+import type { PageViewport } from "@/lib/pdf/viewer-loader";
 
 export type OverlayRect = {
   left: number;

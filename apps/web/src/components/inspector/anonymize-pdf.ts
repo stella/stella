@@ -176,12 +176,8 @@ const runPipelineAndCommit = async ({
   queryClient: QueryClient;
   run: PipelineRun;
 }): Promise<AnonymizePdfOutcome> => {
-  const [buffer, { PDF }] = await Promise.all([
-    fetchPrintPdf({ workspaceId, fieldId }),
-    import("@libpdf/core"),
-  ]);
-  const pdf = await PDF.load(new Uint8Array(buffer));
-  const extraction = extractPdfAnonymizationText(pdf.getPages());
+  const buffer = await fetchPrintPdf({ workspaceId, fieldId });
+  const extraction = await extractPdfAnonymizationText(buffer);
   if (!extraction.text.trim()) {
     return "no-text";
   }

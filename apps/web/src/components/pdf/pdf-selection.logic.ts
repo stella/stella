@@ -11,6 +11,7 @@ import type {
   SelectionCopyText,
 } from "@/components/selection-toolbar-copy.logic";
 import { TEXT_LAYER_ATTRIBUTE } from "@/lib/pdf/consts";
+import { selectionPoint } from "@/lib/pdf/viewer-text";
 
 /** The first and last page a passage covers, numbered as the viewer shows them. */
 export type PdfPageSpan = { end: number; start: number };
@@ -27,7 +28,7 @@ type LayerSelection = Omit<SelectedLayerText, "pageNumber">;
 
 /**
  * The selected words inside one page's text layer, and where in the layer's
- * text they begin. pdf.js ends each line with a `<br>` rather than a space,
+ * text they begin. The viewer ends each line with a `<br>` rather than a space,
  * so reading the text nodes alone would glue the last word of a line to the
  * first of the next.
  */
@@ -67,7 +68,8 @@ const layerSelection = (range: Range, layer: Element): LayerSelection => {
     }
     parts.push(node.data.slice(start, end));
   }
-  return { before, text: parts.join(""), total };
+  const point = selectionPoint(layer, range);
+  return { before, text: parts.join(""), total, ...(point && { point }) };
 };
 
 type PdfSelectionPassageOptions = {

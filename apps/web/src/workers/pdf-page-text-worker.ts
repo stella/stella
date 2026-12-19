@@ -2,6 +2,9 @@
 
 import { panic } from "better-result";
 
+import { DARKLINE_OFFSET_VERSION } from "@stll/api-contract/pdf-page-lines";
+import engineUrl from "@stll/pdf-engine/darkline.wasm?url";
+
 import type {
   PDFPageTextWorkerRequest,
   PDFPageTextWorkerResponse,
@@ -23,7 +26,12 @@ const handle = async (
   request: PDFPageTextWorkerRequest,
 ): Promise<PDFPageTextWorkerResponse> => {
   try {
+    if (request.pdfOffsetVersion === DARKLINE_OFFSET_VERSION) {
+      const { default: init } = await import("@stll/pdf-engine");
+      await init({ module_or_path: engineUrl });
+    }
     const pages = await extractPDFPageSearchTexts({
+      pdfOffsetVersion: request.pdfOffsetVersion,
       bytes: new Uint8Array(request.bytes),
       pageNumbers: request.pageNumbers,
       // The client ends this worker to cancel, so nothing aborts in here.

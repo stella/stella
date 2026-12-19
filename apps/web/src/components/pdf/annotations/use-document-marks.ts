@@ -6,7 +6,11 @@ import {
   placeMark,
 } from "@stll/api-contract/pdf-mark-placement";
 import type { MarkPlacement } from "@stll/api-contract/pdf-mark-placement";
-import { PDF_OFFSET_VERSION } from "@stll/api-contract/pdf-page-lines";
+import {
+  DARKLINE_OFFSET_VERSION,
+  PDF_OFFSET_VERSION,
+} from "@stll/api-contract/pdf-page-lines";
+import type { PdfOffsetVersion } from "@stll/api-contract/pdf-page-lines";
 import { Temporal } from "@stll/time";
 
 import type {
@@ -42,6 +46,7 @@ import type { PDFPageSource } from "@/lib/pdf/pdf-page-source";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 /** A mark with where it sits on the file the viewer shows. */
 export type DocumentMark = DocumentAnnotation & { placement: MarkPlacement };
@@ -123,24 +128,55 @@ export const useDocumentMarks = ({
   useQueryViewError(view, "useDocumentMarks:query");
   const rows = available && view.type === "items" ? view.items : [];
 
-  const pagesOptions = documentMarkPagesOptions({
-    file,
-    pageNumbers: [...new Set(rows.map((row) => row.pageNumber))],
-  });
-  const pagesView = queryView(useQuery(pagesOptions));
-  useQueryViewError(pagesView, "useDocumentMarks:pages");
-  const pages = pagesView.type === "items" ? pagesView.items : undefined;
+  const pagesFor = (pdfOffsetVersion: PdfOffsetVersion) =>
+    documentMarkPagesOptions({
+      file,
+      pdfOffsetVersion,
+      pageNumbers: [
+        ...new Set(
+          rows
+            .filter(
+              (row) =>
+                (row.pdfOffsetVersion ?? PDF_OFFSET_VERSION) ===
+                pdfOffsetVersion,
+            )
+            .map((row) => row.pageNumber),
+        ),
+      ],
+    });
+  // File bytes and extractor versions are immutable under these keys.
+  const current = queryView(
+    useQuery(
+      resourceQueryOptions(pagesFor(DARKLINE_OFFSET_VERSION), {
+        type: "independent",
+      }),
+    ),
+  );
+  const legacy = queryView(
+    useQuery(
+      resourceQueryOptions(pagesFor(PDF_OFFSET_VERSION), {
+        type: "independent",
+      }),
+    ),
+  );
+  useQueryViewError(current, "useDocumentMarks:pages");
+  useQueryViewError(legacy, "useDocumentMarks:legacy");
 
   const marks = rows
-    .map((row): DocumentMark => ({
-      ...row,
-      placement: placeMark({
-        anchor: row,
-        page: pages?.get(row.pageNumber),
-        pagesRead: pages !== undefined,
-        viewedFieldId: fieldId,
-      }),
-    }))
+    .map((row): DocumentMark => {
+      const pageView =
+        row.pdfOffsetVersion === DARKLINE_OFFSET_VERSION ? current : legacy;
+      const pages = pageView.type === "items" ? pageView.items : undefined;
+      return {
+        ...row,
+        placement: placeMark({
+          anchor: row,
+          page: pages?.get(row.pageNumber),
+          pagesRead: pages !== undefined,
+          viewedFieldId: fieldId,
+        }),
+      };
+    })
     .toSorted(compareMarksInReadingOrder);
 
   const routes = () =>
@@ -167,7 +203,7 @@ export const useDocumentMarks = ({
             spans: spans.map(
               ({ endOffset, pageNumber, quote, startOffset }) =>
                 ({
-                  pdfOffsetVersion: PDF_OFFSET_VERSION,
+                  pdfOffsetVersion: DARKLINE_OFFSET_VERSION,
                   endOffset,
                   pageNumber,
                   quote,
@@ -200,7 +236,7 @@ export const useDocumentMarks = ({
         kind: input.kind,
         mine: true,
         pageNumber: span.pageNumber,
-        pdfOffsetVersion: PDF_OFFSET_VERSION,
+        pdfOffsetVersion: DARKLINE_OFFSET_VERSION,
         pageTextSha256: span.pageTextSha256,
         quote: span.quote,
         quotePrefix: "",

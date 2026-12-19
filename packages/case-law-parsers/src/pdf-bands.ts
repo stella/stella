@@ -44,6 +44,7 @@ import {
   buildFontStyleRanges,
   normalizeSpanText,
   readPdfTextPages,
+  readStandalonePdfTextPages,
 } from "@stll/case-law-parsers/libpdf-utils";
 import type { PdfSpan, PdfTextPage } from "@stll/case-law-parsers/libpdf-utils";
 import type { Inline } from "@stll/legal-ast/document-ast";
@@ -2165,12 +2166,11 @@ const readSetPages = ({
  * `readSetPages` describes. Each note's first line is marked indented, so
  * `assemblePdfParagraphs` reads every note as a paragraph of its own.
  */
-export const extractPdfBodyAndNotes = async (
-  pdfBytes: Uint8Array,
+const bodyAndNotesOf = (
+  textPages: PdfTextPage[],
   paragraphStart: PdfParagraphStart,
-): Promise<PdfBodyAndNotes> => {
-  const textPages = await readPdfTextPages(pdfBytes);
-  return readSetPages({
+): PdfBodyAndNotes =>
+  readSetPages({
     textPages,
     pages: withoutRepeatedFurniture(
       textPages,
@@ -2179,4 +2179,17 @@ export const extractPdfBodyAndNotes = async (
     paragraphStart,
     reading: LETTERHEAD_READING,
   });
+
+export const extractPdfBodyAndNotes = async (
+  pdfBytes: Uint8Array,
+  paragraphStart: PdfParagraphStart,
+) => bodyAndNotesOf(await readPdfTextPages(pdfBytes), paragraphStart);
+
+// parser-output-unchanged: All readers use the original body and footnote logic. Only ISIR opts into the existing portfolio exclusion.
+export const extractStandalonePdfBodyAndNotes = async (
+  pdfBytes: Uint8Array,
+  paragraphStart: PdfParagraphStart,
+) => {
+  const pages = await readStandalonePdfTextPages(pdfBytes);
+  return pages === null ? null : bodyAndNotesOf(pages, paragraphStart);
 };

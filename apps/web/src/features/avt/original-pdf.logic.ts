@@ -1,9 +1,9 @@
 /**
  * Where a verification's claims sit on the original PDF's pages.
  *
- * The server stored each page's text as `readPdfPageLines` orders LibPDF's
- * extraction (a run stored before reading order holds LibPDF's own line
- * order), and a claim's offsets are UTF-16 units into that text. The viewer
+ * Each run uses one extractor for all its blocks. New runs use Darkline,
+ * older runs use LibPDF in reading or line order. Claim offsets count
+ * UTF-16 units into the stored page text. The viewer
  * reads the same bytes with the same extractor and keeps the glyph box behind
  * every unit, in both orders where they differ, so when a page text it reads
  * equals the stored text, a claim's offsets are the viewer's offsets
@@ -15,6 +15,10 @@
 
 import { mergePdfTextBoxes } from "@stll/api-contract/pdf-mark-placement";
 import type { PdfPageAnchorText } from "@stll/api-contract/pdf-mark-placement";
+import {
+  DARKLINE_OFFSET_VERSION,
+  PDF_OFFSET_VERSION,
+} from "@stll/api-contract/pdf-page-lines";
 import { findSearchMatchRanges } from "@stll/text-normalize";
 
 import type { VerificationClaim, VerificationRun } from "@/features/avt/types";
@@ -100,6 +104,18 @@ const boxesForRange = (
       .slice(range.start, range.end)
       .filter((box): box is PDFSearchBox => box !== null),
   );
+
+/** All claims in one run share the same source document read. */
+export const claimPdfVersion = (
+  claims: readonly Pick<VerificationClaim, "anchor">[],
+) =>
+  claims.some(
+    ({ anchor }) =>
+      anchor.type === "pdf-page" &&
+      anchor.pdfOffsetVersion === DARKLINE_OFFSET_VERSION,
+  )
+    ? DARKLINE_OFFSET_VERSION
+    : PDF_OFFSET_VERSION;
 
 /** The pages the run's PDF claims sit on, ascending. */
 export const claimPageNumbers = (

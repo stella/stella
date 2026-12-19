@@ -20,6 +20,10 @@ const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { act, cleanup, renderHook, waitFor } =
   await import("@testing-library/react");
+// Happy DOM has no module worker. Feed the same PDF bytes through Darkline in-process.
+const geometry = await import("@/lib/anonymize/pdf-anonymization-geometry");
+const { extractFixtureBytes } =
+  await import("@/lib/anonymize/pdf-anonymization.fixture");
 const { useFileAnonymizationPipeline } = await import("./anonymize-pdf");
 const { useInspectorAnonymizationStore } =
   await import("./inspector-anonymization-store");
@@ -34,12 +38,18 @@ const { anonymizationAllowlistOptions } =
   await import("@/lib/workspaces/queries/anonymization-allowlist");
 
 beforeEach(() => {
+  spyOn(geometry, "extractPdfAnonymizationText").mockImplementation(
+    extractFixtureBytes,
+  );
   useInspectorAnonymizationStore.setState({
     anonymizationPipelineStatusByFieldId: {},
     anonymizationRetryByFieldId: {},
   });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  mock.restore();
+});
 afterAll(async () => {
   await unregisterDomEnvironment();
 });

@@ -9,6 +9,7 @@ import {
 import {
   PDF_WORKER_OPERATION,
   pdfLayoutPagesSchema,
+  pdfMarkPagesSchema,
   pdfPagesSchema,
   pdfTextPagesSchema,
   pdfWorkerPath,
@@ -36,21 +37,28 @@ const invalidAnswer = (cause: unknown) =>
 const textReader =
   <T>(
     operation: (typeof PDF_WORKER_OPERATION)[
-      "pages" | "textPages" | "layoutPages"],
+      | "pages"
+      | "textPages"
+      | "layoutPages"
+      | "markPages"
+      | "verificationPages"],
     schema: v.GenericSchema<unknown, T>,
   ) =>
   async (
     bytes: Uint8Array,
     timeoutMs: number,
     workerOptions: PdfTextWorkerOptions = {},
+    pageNumbers: readonly number[] = [],
   ): Promise<Result<T, SubprocessError>> => {
     const result = await spawnBinaryWorker({
       workerPath: pdfWorkerPath(),
-      args: [operation],
+      args: [operation, ...pageNumbers.map(String)],
       stdin: new Blob([new Uint8Array(bytes)]),
       timeoutMs,
       maxOutputBytes:
-        operation === PDF_WORKER_OPERATION.layoutPages
+        operation === PDF_WORKER_OPERATION.layoutPages ||
+        operation === PDF_WORKER_OPERATION.verificationPages ||
+        operation === PDF_WORKER_OPERATION.markPages
           ? PDF_LAYOUT_MAX_OUTPUT_BYTES
           : PDF_TEXT_MAX_OUTPUT_BYTES,
       ...workerOptions,
@@ -71,6 +79,11 @@ const textReader =
       : Result.err(invalidAnswer(new v.ValiError(parsed.issues)));
   };
 
+export const readWorkerMarkPages = textReader(
+  PDF_WORKER_OPERATION.markPages,
+  pdfMarkPagesSchema,
+);
+
 /** Each page as printed, its form entries and annotations included. */
 export const readPdfPages = textReader(
   PDF_WORKER_OPERATION.pages,
@@ -81,6 +94,11 @@ export const readPdfPages = textReader(
 // Darkline document worker on every platform for layout-sensitive readers.
 export const readIsolatedPdfLayoutPages = textReader(
   PDF_WORKER_OPERATION.layoutPages,
+  pdfLayoutPagesSchema,
+);
+
+export const readVerificationPages = textReader(
+  PDF_WORKER_OPERATION.verificationPages,
   pdfLayoutPagesSchema,
 );
 

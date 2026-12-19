@@ -550,10 +550,15 @@ export const resolveParagraphScope = (
   ) {
     return { type: "empty", numbering };
   }
+  const source = blocks[start.blockIndex]?.source;
   return {
     type: "resolved",
     scope: {
       kind: "paragraphs",
+      ...(source?.type === "pdf-page" &&
+        source.pdfOffsetVersion && {
+          pdfOffsetVersion: source.pdfOffsetVersion,
+        }),
       from,
       to,
       numbering,

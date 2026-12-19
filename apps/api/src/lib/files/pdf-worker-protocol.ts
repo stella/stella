@@ -29,6 +29,8 @@ export const PDF_WORKER_OPERATION = {
   render: "render",
   textPages: "text-pages",
   layoutPages: "layout-pages",
+  verificationPages: "verification-pages",
+  markPages: "mark-pages",
   /** Renders stdin's first page as a PNG on stdout (`renderPdfFirstPagePng`). */
   thumbnail: "thumbnail",
 } as const;
@@ -38,6 +40,17 @@ export const pdfWorkerOperationSchema = v.picklist(
 );
 
 export const pdfTextPagesSchema = v.array(v.string());
+
+export const pdfMarkPagesSchema = v.array(
+  v.pipe(
+    v.strictObject({
+      pageNumber: v.pipe(v.number(), v.integer(), v.minValue(1)),
+      text: v.string(),
+      boxes: v.array(v.pipe(v.number(), v.finite())),
+    }),
+    v.check(({ text, boxes }) => boxes.length === text.length * 4),
+  ),
+);
 
 export const pdfLayoutPagesSchema = v.array(
   v.strictObject({

@@ -1,5 +1,11 @@
 import { PDF, rgb } from "@libpdf/core";
 
+import {
+  DARKLINE_OFFSET_VERSION,
+  PDF_OFFSET_VERSION,
+} from "@stll/api-contract/pdf-page-lines";
+import { createDetached } from "@stll/errors";
+
 import { extractPdfAnonymizationText } from "../../src/lib/anonymize/pdf-anonymization-geometry";
 import { rasterizeAnonymizedPdf } from "../../src/lib/pdf/anonymized-export";
 import { buildAnonymizedExportMasks } from "../../src/lib/pdf/anonymized-export.logic";
@@ -11,10 +17,12 @@ import type {
   ManualRedactionArea,
   ManualRedactionExport,
 } from "../../src/lib/pdf/manual-redaction.logic";
+import { extractPDFPageSearchTextsInWorker } from "../../src/lib/pdf/pdf-page-text-worker-client";
 import type { PDFSearchBox } from "../../src/lib/pdf/pdf-search";
 import { toPDFSearchViewportBox } from "../../src/lib/pdf/pdf-search";
-import { loadPdfjs } from "../../src/lib/pdf/pdfjs-loader";
-import type { PDFDocumentProxy } from "../../src/lib/pdf/pdfjs-loader";
+import { loadViewer } from "../../src/lib/pdf/viewer-loader";
+import type { PDFDocumentProxy } from "../../src/lib/pdf/viewer-loader";
+import { mountText } from "../../src/lib/pdf/viewer-text";
 
 const PAGE_WIDTH = 400;
 const PAGE_HEIGHT = 160;
@@ -28,9 +36,9 @@ const PRIVATE_TERMS = ["Secret Person", "secret@example.test"] as const;
 const UNDETECTED_SECRET = "Undetected 4711";
 const READER_SCALE = 1.5;
 
-// The harness runs in a browser with every API PDF.js needs.
-const requirePdfjs = async () => {
-  const loaded = await loadPdfjs();
+// The harness runs in a browser with every API Darkline needs.
+const requireViewer = async () => {
+  const loaded = await loadViewer();
   if (loaded.isErr()) {
     throw new TypeError(loaded.error.message);
   }
@@ -79,6 +87,9 @@ type ManualRedactionExportCheck = {
 declare global {
   // oxlint-disable-next-line typescript/consistent-type-definitions -- global Window augmentation requires interface declaration merging
   interface Window {
+    readMarkVersions: () => Promise<number[]>;
+    openPortfolio: () => Promise<string[]>;
+    showViewerText: (rotation: 0 | 90 | 180 | 270) => Promise<ScreenRect>;
     runAnonymizedExportCheck: () => Promise<AnonymizedExportCheck>;
     runUnsupportedExportCheck: () => Promise<boolean[]>;
     runExportLimitCheck: (options: {
@@ -110,7 +121,7 @@ const renderPage = async (
   if (!context) {
     throw new TypeError("Expected a 2D canvas context");
   }
-  await page.render({ canvas, canvasContext: context, viewport }).promise;
+  await page.render({ canvas, viewport }).promise;
   return { canvas, context, page, viewport };
 };
 
@@ -150,7 +161,7 @@ window.runAnonymizedExportCheck = async () => {
 
   const input = await source.save();
   const parsedSource = await PDF.load(input);
-  const extraction = extractPdfAnonymizationText(parsedSource.getPages());
+  const extraction = await extractPdfAnonymizationText(input);
   const masks = buildAnonymizedExportMasks({
     extraction,
     terms: PRIVATE_TERMS,
@@ -164,9 +175,11 @@ window.runAnonymizedExportCheck = async () => {
   ).unwrap();
   const output = await PDF.load(outputBytes);
 
-  const pdfjs = await requirePdfjs();
-  const sourceLoadingTask = pdfjs.getDocument({ data: input.slice() });
-  const outputLoadingTask = pdfjs.getDocument({ data: outputBytes.slice() });
+  const viewer = await requireViewer();
+  const sourceLoadingTask = viewer.createReader()({ data: input.slice() });
+  const outputLoadingTask = viewer.createReader()({
+    data: outputBytes.slice(),
+  });
   const [sourceDocument, outputDocument] = await Promise.all([
     sourceLoadingTask.promise,
     outputLoadingTask.promise,
@@ -250,8 +263,6 @@ window.runAnonymizedExportCheck = async () => {
         visualMeanAbsoluteError: totalDifference / actual.length,
         width: outputRender.canvas.width,
       });
-      sourceRender.page.cleanup();
-      outputRender.page.cleanup();
     }
   } finally {
     await Promise.all([
@@ -414,11 +425,11 @@ window.showManualRedactionPages = async () => {
   manualRedactionSource = input;
   drawnAreas.length = 0;
   const secretBoxes = buildAnonymizedExportMasks({
-    extraction: extractPdfAnonymizationText((await PDF.load(input)).getPages()),
+    extraction: await extractPdfAnonymizationText(input),
     terms: [UNDETECTED_SECRET],
   }).unwrap();
-  const pdfjs = await requirePdfjs();
-  const loadingTask = pdfjs.getDocument({ data: input.slice() });
+  const viewer = await requireViewer();
+  const loadingTask = viewer.createReader()({ data: input.slice() });
   const pdfDocument = await loadingTask.promise;
   const row = document.createElement("div");
   row.style.cssText = "display:flex;gap:16px;align-items:flex-start;";
@@ -444,7 +455,7 @@ window.showManualRedactionPages = async () => {
       if (!context) {
         throw new TypeError("Expected a 2D canvas context");
       }
-      await page.render({ canvas, canvasContext: context, viewport }).promise;
+      await page.render({ canvas, viewport }).promise;
       const surface = document.createElement("div");
       surface.style.cssText = "position:absolute;inset:0;touch-action:none;";
       let start: { x: number; y: number } | null = null;
@@ -492,7 +503,6 @@ window.showManualRedactionPages = async () => {
         right: bounds.left + secret.left + secret.width,
         bottom: bounds.top + secret.top + secret.height,
       });
-      page.cleanup();
     }
   } finally {
     await loadingTask.destroy();
@@ -505,8 +515,8 @@ window.runManualRedactionExportCheck = async () => {
   if (input === null) {
     throw new TypeError("Show the pages before exporting");
   }
-  const pdfjs = await requirePdfjs();
-  const sourceLoadingTask = pdfjs.getDocument({ data: input.slice() });
+  const viewer = await requireViewer();
+  const sourceLoadingTask = viewer.createReader()({ data: input.slice() });
   const sourceDocument = await sourceLoadingTask.promise;
   const documentKey = pdfDocumentKey(sourceDocument.fingerprints);
   const areas = [...drawnAreas];
@@ -526,11 +536,13 @@ window.runManualRedactionExportCheck = async () => {
   const output = await PDF.load(outputBytes);
   const source = await PDF.load(input);
   const secretBoxes = buildAnonymizedExportMasks({
-    extraction: extractPdfAnonymizationText(source.getPages()),
+    extraction: await extractPdfAnonymizationText(input),
     terms: [UNDETECTED_SECRET],
   }).unwrap();
 
-  const outputLoadingTask = pdfjs.getDocument({ data: outputBytes.slice() });
+  const outputLoadingTask = viewer.createReader()({
+    data: outputBytes.slice(),
+  });
   const outputDocument = await outputLoadingTask.promise;
   const secretBlackRatio: ManualRedactionExportCheck["secretBlackRatio"] = [];
   const areaBlackRatio: number[] = [];
@@ -568,8 +580,6 @@ window.runManualRedactionExportCheck = async () => {
           }),
         );
       }
-      sourceRender.page.cleanup();
-      outputRender.page.cleanup();
     }
   } finally {
     await Promise.all([
@@ -597,4 +607,91 @@ window.runManualRedactionExportCheck = async () => {
       ? otherPageSize.error.message
       : null,
   };
+};
+
+window.showViewerText = async (rotation) => {
+  const source = PDF.create();
+  const page = source.addPage({ width: 400, height: 160 });
+  page.setRotation(rotation);
+  page.drawText("Delivery", { x: 45, y: 90, size: 24 });
+  const viewer = await requireViewer();
+  const task = viewer.createReader()({ data: await source.save() });
+  const doc = await task.promise;
+  const proxy = await doc.getPage(1);
+  const viewport = proxy.getViewport({ scale: 1.5 });
+  const layer = document.createElement("div");
+  const canvas = document.createElement("canvas");
+  canvas.width = viewport.width;
+  canvas.height = viewport.height;
+  Object.assign(layer.style, {
+    position: "absolute",
+    left: "0",
+    top: "0",
+    width: `${viewport.width}px`,
+    height: `${viewport.height}px`,
+  });
+  document.body.style.margin = "0";
+  document.body.replaceChildren(canvas, layer);
+  await proxy.render({ canvas, viewport }).promise;
+  mountText({
+    layer,
+    lines: await proxy.lines(),
+    page: proxy,
+    viewport,
+    detached: createDetached((error) => {
+      throw error;
+    }),
+  });
+  const span = layer.querySelector("span");
+  if (!span) {
+    throw new TypeError("Missing selectable text");
+  }
+  const { left, top, right, bottom } = span.getBoundingClientRect();
+  return { left, top, right, bottom };
+};
+
+window.openPortfolio = async () => {
+  const parent = PDF.create();
+  parent.addPage();
+  const child = PDF.create();
+  child.addPage().drawText("Inside portfolio", { x: 25, y: 120, size: 12 });
+  parent.addAttachment("child.PDF", await child.save());
+  parent.addAttachment("notes.txt", new TextEncoder().encode("notes"));
+  const viewer = await requireViewer();
+  const open = viewer.createReader();
+  const task = open({ data: await parent.save() });
+  try {
+    const files = await (await task.promise).getAttachments();
+    const results: string[] = [];
+    for (const { filename, content } of files) {
+      const doc = await open({ data: content }).promise;
+      const lines = await (await doc.getPage(1)).lines();
+      results.push(filename, ...lines.map((line) => line.text));
+    }
+    return results;
+  } finally {
+    await task.destroy();
+  }
+};
+
+window.readMarkVersions = async () => {
+  const source = PDF.create();
+  const page = source.addPage({ width: 400, height: 260 });
+  page.drawText("Delivery", { x: 45, y: 180, size: 14 });
+  page.drawText("Delivery", { x: 115, y: 90, size: 14 });
+  const bytes = await source.save();
+  return await Promise.all(
+    ([PDF_OFFSET_VERSION, DARKLINE_OFFSET_VERSION] as const).map(
+      async (pdfOffsetVersion) => {
+        const [text] = await extractPDFPageSearchTextsInWorker({
+          bytes: Uint8Array.from(bytes).buffer,
+          pageNumbers: [1],
+          pdfOffsetVersion,
+          signal: new AbortController().signal,
+        });
+        const offset = text?.text.lastIndexOf("Delivery") ?? -1;
+        return Math.round(text?.boxesByOffset[offset]?.x ?? -1);
+      },
+    ),
+  );
 };

@@ -1,8 +1,11 @@
+import type { PdfOffsetVersion } from "@stll/api-contract/pdf-page-lines";
+
 import { PDFViewerError } from "@/lib/pdf/pdf-errors";
 import type { NumberedPageSearchText } from "@/lib/pdf/pdf-search";
 
 export type PDFPageTextWorkerRequest = {
   bytes: ArrayBuffer;
+  pdfOffsetVersion: PdfOffsetVersion;
   pageNumbers: readonly number[];
 };
 
@@ -18,14 +21,15 @@ const abortError = () =>
   new DOMException("PDF page text extraction cancelled", "AbortError");
 
 /**
- * The search text of the given pages, extracted off the main thread: LibPDF
- * parses the whole document, which a long PDF must not cost the UI thread.
+ * The search text of the given pages, extracted off the main thread: the
+ * requested version selects the parser and the reading order.
  * One worker per call, ended when it answers or the call is aborted. The
  * bytes are transferred, so callers pass a copy they no longer need.
  */
 export const extractPDFPageSearchTextsInWorker = async ({
   bytes,
   pageNumbers,
+  pdfOffsetVersion,
   signal,
 }: ExtractPDFPageSearchTextsInWorkerOptions): Promise<
   NumberedPageSearchText[]
@@ -86,7 +90,11 @@ export const extractPDFPageSearchTextsInWorker = async ({
       },
       { once: true, signal: controller.signal },
     );
-    const request: PDFPageTextWorkerRequest = { bytes, pageNumbers };
+    const request: PDFPageTextWorkerRequest = {
+      bytes,
+      pageNumbers,
+      pdfOffsetVersion,
+    };
     const sendRequest = worker.postMessage.bind(worker);
     sendRequest(request, [bytes]);
   });

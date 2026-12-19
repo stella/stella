@@ -167,12 +167,6 @@ describe("vite config", () => {
     );
   });
 
-  test("serves the PDF.js worker outside the dependency optimizer", () => {
-    expect(resolveConfig("test").optimizeDeps?.exclude).toContain(
-      "pdfjs-dist/build/pdf.worker.mjs",
-    );
-  });
-
   test("prebundles exactly the drag runtime imports without duplicate entries", () => {
     const included = resolveConfig("test").optimizeDeps?.include ?? [];
     expect(included).not.toHaveLength(0);
@@ -241,7 +235,6 @@ describe("vite config", () => {
     );
 
     expect(pluginNames).toContain("stll-anonymize-wasm");
-    expect(pluginNames).toContain("stella-pdfjs-worker-module-contract");
   });
 });
 

@@ -736,14 +736,6 @@ export const DOC_SOURCE_EXCLUSIONS = [
   },
   {
     checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "pdfjs-dist",
-    explanation:
-      "https://mozilla.github.io/llms.txt and https://mozilla.github.io/pdf.js/llms.txt return no llms.txt. Use the project's own documentation directly.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "postal-mime",
     explanation:
       "https://postal-mime.postalsys.com/llms.txt and https://postal-mime.postalsys.com/docs/llms.txt return no llms.txt. Use the project's own documentation directly.",
