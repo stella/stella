@@ -656,7 +656,7 @@
       "value": "Lauko reikšmė"
     },
     "datePrecision": "Datos tikslumas",
-    "deleteBlockedByMattersCount": "Šis kontaktas vis dar priskirtas kaip klientas bylose. Prieš ištrindami kontaktą, perskirkite arba ištrinkite tas bylas.",
+    "deleteBlockedByMattersCount": "Kontaktų, kurie bylose ar sąskaitose nurodyti kaip klientai, ištrinti negalima. Pirmiausia perskirkite arba ištrinkite tas bylas ir ištrinkite tas sąskaitas. Jei sąskaitos ištrinti negalima, išsaugomas ir jos klientas.",
     "deleteBlockedCount": "Nepašalinti kontaktai: {count}",
     "deleteContact": "Ištrinti kontaktą",
     "deleteContactBlockedByMatters": "Šis kontaktas vis dar priskirtas kaip klientas bylose. Prieš ištrindami kontaktą, perskirkite arba ištrinkite tas bylas.",
