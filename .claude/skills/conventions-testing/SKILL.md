@@ -104,6 +104,12 @@ template/block-directive parsing, filename and header sanitization,
 search/filter/sort helpers, tenant-scope enforcement, and error
 normalization.
 
+When correctness depends on event order, consider [TLA-ts](https://tla-ts.com/llms.txt)
+to explore a bounded model. For example, check that an older save cannot
+clear a newer edit, even when a retry races with a late reply. Replay each
+counterexample against the implementation and turn confirmed failures into
+regression tests. Report the bounds and assumptions of a passing model. [review]
+
 ## Structure
 
 Colocate `foo.test.ts` next to `foo.ts`. For frontend, default
