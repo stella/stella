@@ -1,5 +1,11 @@
 # @stll/business-registries
 
+## 0.17.0
+
+### Minor Changes
+
+- [#11522](https://github.com/stella/stella/pull/11522) [`f94e99b`](https://github.com/stella/stella/commit/f94e99ba91593b6b95cac466984f0427b3de58b1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Read an insolvency court by its code or its name, and name the refused input and the reason for every entity check input refusal. `EntityCheckInputError` now requires `input` and `reason` when constructed.
+
 ## 0.16.9
 
 ### Patch Changes

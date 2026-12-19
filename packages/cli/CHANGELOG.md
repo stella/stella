@@ -1,5 +1,13 @@
 # @stll/cli
 
+## 9.9.1
+
+### Patch Changes
+
+- [#11636](https://github.com/stella/stella/pull/11636) [`e7a1ab9`](https://github.com/stella/stella/commit/e7a1ab91cd5ae97b4b1bf6f655501fe697d19064) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The column flag tool now describes how bulk verification and locking apply to editable documents in the selection.
+
+- [#11522](https://github.com/stella/stella/pull/11522) [`f94e99b`](https://github.com/stella/stella/commit/f94e99ba91593b6b95cac466984f0427b3de58b1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Read an insolvency court by its code or its name, and name the refused input and the reason for every entity check input refusal. `EntityCheckInputError` now requires `input` and `reason` when constructed.
+
 ## 9.9.0
 
 ### Minor Changes

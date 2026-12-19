@@ -30,7 +30,7 @@
       "manualVerification": {
         "artifactsHash": "8f56ab75428299e3d615a81dfba575437ca430e8ec3cd4f58aed0d04a4361923",
         "reason": "Patch release, UX diff negligible",
-        "watchedPathsHash": "596bcee53a46c25fb0635851676c3eff18768e4b40d0e6f16bdd96f9194aeda9"
+        "watchedPathsHash": "7946094b110c5fdbc9b45d44be10246dea54acdfc44cffb29ecaa811f297d595"
       }
     },
     {
@@ -63,7 +63,7 @@
       "manualVerification": {
         "artifactsHash": "2bf87914a026f9902cf7bdc258f9104f65d981ac1e7874414dc0ea654e0c641c",
         "reason": "Patch release, UX diff negligible",
-        "watchedPathsHash": "596bcee53a46c25fb0635851676c3eff18768e4b40d0e6f16bdd96f9194aeda9"
+        "watchedPathsHash": "7946094b110c5fdbc9b45d44be10246dea54acdfc44cffb29ecaa811f297d595"
       }
     },
     {
@@ -96,7 +96,7 @@
       "manualVerification": {
         "artifactsHash": "0003c5f95bbf6e6d5ef11366a560c78bff6677a651c7488df49de3d371839034",
         "reason": "Patch release, UX diff negligible",
-        "watchedPathsHash": "596bcee53a46c25fb0635851676c3eff18768e4b40d0e6f16bdd96f9194aeda9"
+        "watchedPathsHash": "7946094b110c5fdbc9b45d44be10246dea54acdfc44cffb29ecaa811f297d595"
       }
     },
     {
@@ -129,7 +129,7 @@
       "manualVerification": {
         "artifactsHash": "27a416bccca42c3c9118daffda93942df5e7661ad8010bdb47f4e0db061e5f73",
         "reason": "Patch release, UX diff negligible",
-        "watchedPathsHash": "596bcee53a46c25fb0635851676c3eff18768e4b40d0e6f16bdd96f9194aeda9"
+        "watchedPathsHash": "7946094b110c5fdbc9b45d44be10246dea54acdfc44cffb29ecaa811f297d595"
       }
     },
     {
@@ -534,7 +534,7 @@
       "manualVerification": {
         "artifactsHash": "be40a6f150f73073a901f4bec07d90138daf79af87ec9624ed9c966d0e1656ca",
         "reason": "Patch release, UX diff negligible",
-        "watchedPathsHash": "ef46dbed6426f8b4985935f1073259e0e1980b330048827bef1837144e05bca9"
+        "watchedPathsHash": "79c53515c3aa44ee44219433d65aa28bf34027642b8ee83b158098cbbec53e35"
       }
     },
     {
@@ -567,7 +567,7 @@
       "manualVerification": {
         "artifactsHash": "8d5224dfcd00e767390ebe643d2b6aedcd8803994be03dc351d58a6a3faf569f",
         "reason": "Patch release, UX diff negligible",
-        "watchedPathsHash": "ef46dbed6426f8b4985935f1073259e0e1980b330048827bef1837144e05bca9"
+        "watchedPathsHash": "79c53515c3aa44ee44219433d65aa28bf34027642b8ee83b158098cbbec53e35"
       }
     },
     {
@@ -663,7 +663,7 @@
       "manualVerification": {
         "artifactsHash": "4ecee485ce98d10b7251a30add807057ac101d3253b9163830ee01465852b868",
         "reason": "Patch release, UX diff negligible",
-        "watchedPathsHash": "b332d9da30e8a9e0e7a81b9ae78907776284e6c2f3a7854c96dbdd71be953008"
+        "watchedPathsHash": "40b5a5c36e150ff3069774d02460454bbafc27fd293f0ecf4735a70461d7db3f"
       }
     },
     {
@@ -697,7 +697,7 @@
       "manualVerification": {
         "artifactsHash": "c041de7be2a13dcdeea32efa826797eefda08f98897a1501f336275be2d3d6a2",
         "reason": "Patch release, UX diff negligible",
-        "watchedPathsHash": "b332d9da30e8a9e0e7a81b9ae78907776284e6c2f3a7854c96dbdd71be953008"
+        "watchedPathsHash": "40b5a5c36e150ff3069774d02460454bbafc27fd293f0ecf4735a70461d7db3f"
       }
     },
     {

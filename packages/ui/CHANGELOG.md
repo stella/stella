@@ -1,5 +1,11 @@
 # @stll/ui
 
+## 0.123.0
+
+### Minor Changes
+
+- [`0f4b9ab`](https://github.com/stella/stella/commit/0f4b9ab16bc7e2e439f369d1fa8b129280f2aa8b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Replace the `input-otp` dependency in `@stll/ui/input-otp` with an internal accessible implementation, and remove the unused `@dnd-kit`-based sortable kanban helpers (`KanbanSortableBoard`, `useKanbanSortable`, `useKanbanSortableSensors`, `useKanbanDropTarget`, `getKanbanHorizontalEdge`, and the `sortable` prop on `KanbanVirtualCell`) in favor of the Pragmatic Drag and Drop helpers (`registerKanbanCardDrag`, `registerKanbanBoardAutoScroll`).
+
 ## 0.122.0
 
 ### Minor Changes

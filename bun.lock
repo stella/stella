@@ -958,7 +958,7 @@
     },
     "packages/business-registries": {
       "name": "@stll/business-registries",
-      "version": "0.16.9",
+      "version": "0.17.0",
       "dependencies": {
         "@stll/agent-input": "workspace:*",
         "@stll/country-codes": "workspace:*",
@@ -1097,7 +1097,7 @@
     },
     "packages/chat": {
       "name": "@stll/chat",
-      "version": "0.6.55",
+      "version": "0.6.56",
       "dependencies": {
         "@ag-ui/core": "1.0.5",
         "@stll/ai-catalog": "workspace:^",
@@ -1147,7 +1147,7 @@
     },
     "packages/cli": {
       "name": "@stll/cli",
-      "version": "9.9.0",
+      "version": "9.9.1",
       "bin": {
         "stella": "./dist/cli.js",
       },
@@ -2068,7 +2068,7 @@
     },
     "packages/ui": {
       "name": "@stll/ui",
-      "version": "0.122.0",
+      "version": "0.123.0",
       "dependencies": {
         "better-result": "catalog:",
         "lucide-react": "catalog:",
@@ -2165,7 +2165,7 @@
     },
     "packages/workspace-ui": {
       "name": "@stll/workspace-ui",
-      "version": "0.27.19",
+      "version": "0.27.20",
       "dependencies": {
         "@stll/calculations": "workspace:^",
         "@stll/conditions": "workspace:^",
