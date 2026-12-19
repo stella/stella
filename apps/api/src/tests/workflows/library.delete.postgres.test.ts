@@ -226,7 +226,7 @@ testPostgresWriteWorkflow(
                   eq(auditLogs.resourceType, AUDIT_RESOURCE_TYPE.LIBRARY_WORK),
                 ),
               ),
-            intents: await tx.$count(
+            intents: await observer.db.$count(
               bufferObjectCleanupIntents,
               eq(bufferObjectCleanupIntents.organizationId, organizationId),
             ),
