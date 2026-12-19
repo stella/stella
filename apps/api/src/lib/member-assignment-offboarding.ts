@@ -1657,29 +1657,29 @@ const clearMemberScopedData = async (options: ClearMemberScopedDataOptions) => {
     userId,
     workspaceScope: { type: WORKSPACE_ACCESS_MODE.explicit, workspaceIds: [] },
     fn: async (scopedTx) => {
-      const clearedSettings = [];
-      for (const table of [
-        desktopPresence,
-        billingDraftUserSettings,
-      ] as const) {
-        clearedSettings.push(
-          scopedTx.$with(`cleared_setting_${clearedSettings.length}`).as(
-            scopedTx
-              .delete(table)
-              .where(
-                and(
-                  eq(table.organizationId, organizationId),
-                  eq(table.userId, userId),
-                ),
-              )
-              .returning({ userId: table.userId }),
+      const clearedPresence = scopedTx.$with("cleared_presence").as(
+        scopedTx
+          .delete(desktopPresence)
+          .where(
+            and(
+              eq(desktopPresence.organizationId, organizationId),
+              eq(desktopPresence.userId, userId),
+            ),
+          )
+          .returning({ userId: desktopPresence.userId }),
+      );
+      await scopedTx
+        .with(clearedPresence)
+        .delete(billingDraftUserSettings)
+        .where(
+          and(
+            eq(billingDraftUserSettings.organizationId, organizationId),
+            eq(billingDraftUserSettings.userId, userId),
           ),
         );
-      }
       // The member's phones in this organization, with the keys their Lock
       // Screen buttons act with.
       await scopedTx
-        .with(...clearedSettings)
         .delete(timerActivityDevices)
         .where(
           and(
