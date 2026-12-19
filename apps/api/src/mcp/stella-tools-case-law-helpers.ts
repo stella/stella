@@ -37,6 +37,7 @@ import {
   type SearchInputRoles,
   searchPhrasingClass,
 } from "@/api/handlers/case-law/decisions/search-call-shape";
+import { provisionFilterUnavailableBody } from "@/api/handlers/case-law/decisions/search-provision-key";
 import {
   SEARCH_CALL_OUTCOME,
   type SearchCallOutcome,
@@ -60,9 +61,14 @@ import {
   provisionCitedWidelyWarning,
   provisionScopeUnreadWarning,
 } from "@/api/lib/case-law/search-warnings";
+import {
+  readUsProvisionFilter,
+  type UsProvisionRefusalReason,
+} from "@/api/lib/case-law/us-provision-filter";
 import { projectCaseLawCourt } from "@/api/lib/chat/case-law-court-projection";
 import { projectDecisionReference } from "@/api/lib/chat/case-law-result-projections";
 import { SEARCH_CASE_LAW_PROJECTION } from "@/api/lib/chat/projections";
+import { caseLawJurisdictionProvisionKeySource } from "@/api/lib/legal-search/case-law-index-groups";
 import { runInCorpusSearchLane } from "@/api/lib/legal-search/corpus-index-admission";
 import { tokenizeCorpusFreeText } from "@/api/lib/legal-search/corpus-query";
 import { runBeforeRequestDeadline } from "@/api/lib/load/request-latency-budget";
@@ -391,6 +397,10 @@ type CaseLawSearchAnswer =
 const caseLawSearchFailedResult = (
   answer: unknown,
 ): InternalToolErrorResult => {
+  const unfiltered = provisionFilterUnavailableBody(answer);
+  if (unfiltered !== null) {
+    return provisionRefusal(unfiltered.message, unfiltered.hint).result;
+  }
   const status = handlerStatusOf(answer);
   const code = status?.code ?? 500;
   return status?.message && statusCodeToErrorCode(code) !== "internal_error"
@@ -439,7 +449,7 @@ const UNSPELLED_PROVISION =
 const provisionRefusal = (
   message: string,
   hint: string,
-): SearchProvisionRead => ({
+): Extract<SearchProvisionRead, { type: "refused" }> => ({
   type: "refused",
   result: structuredErrorResult({
     code: "validation_error",
@@ -461,6 +471,66 @@ const provisionRefusal = (
  */
 const EU_PROVISION_FILTER_HINT =
   "Omit provision and name the EU provisions in queries.";
+
+const US_PROVISION_EXAMPLE = '"42 U.S.C. § 2000e-2(a)(1)"';
+
+/** What a refused United States provision is, and what to write instead. */
+const US_PROVISION_REFUSALS = {
+  no_section: {
+    message: "The provision names no section of the United States Code",
+    hint: `Write its title, code and section, for example ${US_PROVISION_EXAMPLE}, or name it in queries.`,
+  },
+  regulation: {
+    message: "The provision is a regulation, which no filter covers",
+    hint: "Omit provision and name the regulation in queries.",
+  },
+  range: {
+    message: "The provision names a range",
+    hint: `Pass one section or paragraph without "et seq." or a dash to another, for example ${US_PROVISION_EXAMPLE}; name the others in queries.`,
+  },
+  several_provisions: {
+    message: "The provision names several provisions",
+    hint: `Pass one provision per search, for example ${US_PROVISION_EXAMPLE}; search the others separately, or name them in queries.`,
+  },
+  unread_text: {
+    message: "The provision contains text beside the citation",
+    hint: `Write the section and its paragraphs alone, without spaces between them, a year or other words, for example ${US_PROVISION_EXAMPLE}; put the rest in queries.`,
+  },
+  printed_twice: {
+    message:
+      "The United States Code prints two sections under this number, so it names neither alone",
+    hint: "Omit provision and name the section and its subject in queries.",
+  },
+  too_deep: {
+    message: "The provision names more levels than a filter holds",
+    hint: "Leave out its innermost paragraphs: a section includes all of them.",
+  },
+} as const satisfies Record<
+  UsProvisionRefusalReason,
+  { message: string; hint: string }
+>;
+
+/**
+ * The provision as the key the index answers it by. The index ranks the
+ * decisions for a question, so a call without one is told to add it.
+ */
+const readUsSearchProvision = (
+  text: string,
+  queries: readonly string[] | undefined,
+): SearchProvisionArgRead => {
+  const read = readUsProvisionFilter(text);
+  if (read.type === "refused") {
+    const { message, hint } = US_PROVISION_REFUSALS[read.reason];
+    return provisionRefusal(message, hint);
+  }
+  if (queries === undefined) {
+    return provisionRefusal(
+      "A United States provision narrows a search and lists nothing alone",
+      "Add queries with the question.",
+    );
+  }
+  return { type: "read", body: { provisionKey: read.key }, warnings: [] };
+};
 
 /**
  * Reads the provision a caller names against the country's citation profile,
@@ -937,6 +1007,8 @@ export type SearchProvisionArgRead =
       body: {
         provision?: CaseLawProvisionFilter;
         provisionScope?: CaseLawProvisionScope;
+        /** The same filter, where the index holds the country's citations. */
+        provisionKey?: string;
       };
       warnings: AgentCaseLawSearchWarning[];
     };
@@ -962,6 +1034,9 @@ export const readSearchProvision = async ({
   const text = args.provision;
   if (text === undefined) {
     return { type: "read", body: {}, warnings: [] };
+  }
+  if (caseLawJurisdictionProvisionKeySource(country) === "us_code_reader") {
+    return readUsSearchProvision(text, args.queries);
   }
   const resolved = resolveSearchProvision(text, country);
   if (resolved.type === "refused") {

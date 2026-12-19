@@ -8,6 +8,7 @@ import {
 } from "@/api/lib/files/darkline";
 import {
   PDF_WORKER_OPERATION,
+  pdfPagesSchema,
   pdfTextPagesSchema,
   pdfWorkerPath,
 } from "@/api/lib/files/pdf-worker-protocol";
@@ -19,6 +20,60 @@ type PdfTextWorkerOptions = Pick<
   Parameters<typeof spawnBinaryWorker>[0],
   "maxRssBytes" | "signal"
 >;
+
+const invalidAnswer = (cause: unknown) =>
+  new SubprocessError({
+    message: "PDF text worker returned an invalid response",
+    exitCode: 0,
+    termination: null,
+    cause,
+  });
+
+/** A reader of PDF text, run outside the caller's event loop. */
+const textReader =
+  <T>(
+    operation: (typeof PDF_WORKER_OPERATION)["pages" | "textPages"],
+    schema: v.GenericSchema<unknown, T>,
+  ) =>
+  async (
+    bytes: Uint8Array,
+    timeoutMs: number,
+    workerOptions: PdfTextWorkerOptions = {},
+  ): Promise<Result<T, SubprocessError>> => {
+    const result = await spawnBinaryWorker({
+      workerPath: pdfWorkerPath(),
+      args: [operation],
+      stdin: new Blob([new Uint8Array(bytes)]),
+      timeoutMs,
+      maxOutputBytes: PDF_TEXT_MAX_OUTPUT_BYTES,
+      ...workerOptions,
+    });
+    if (Result.isError(result)) {
+      return Result.err(result.error);
+    }
+    const answer = Result.try({
+      try: (): unknown => JSON.parse(new TextDecoder().decode(result.value)),
+      catch: invalidAnswer,
+    });
+    if (Result.isError(answer)) {
+      return Result.err(answer.error);
+    }
+    const parsed = v.safeParse(schema, answer.value);
+    return parsed.success
+      ? Result.ok(parsed.output)
+      : Result.err(invalidAnswer(new v.ValiError(parsed.issues)));
+  };
+
+/** Each page as printed, its form entries and annotations included. */
+export const readPdfPages = textReader(
+  PDF_WORKER_OPERATION.pages,
+  pdfPagesSchema,
+);
+
+const readWorkerTextPages = textReader(
+  PDF_WORKER_OPERATION.textPages,
+  pdfTextPagesSchema,
+);
 
 /** Every PDF page, including empty ones, parsed outside the caller's event loop. */
 export const readPdfTextPages = async (
@@ -33,31 +88,7 @@ export const readPdfTextPages = async (
       ...workerOptions,
     });
   }
-  const result = await spawnBinaryWorker({
-    workerPath: pdfWorkerPath(),
-    args: [PDF_WORKER_OPERATION.textPages],
-    stdin: new Blob([new Uint8Array(bytes)]),
-    timeoutMs,
-    maxOutputBytes: PDF_TEXT_MAX_OUTPUT_BYTES,
-    ...workerOptions,
-  });
-  if (Result.isError(result)) {
-    return result;
-  }
-  return Result.try({
-    try: () =>
-      v.parse(
-        pdfTextPagesSchema,
-        JSON.parse(new TextDecoder().decode(result.value)),
-      ),
-    catch: (cause) =>
-      new SubprocessError({
-        message: "PDF text worker returned an invalid response",
-        exitCode: 0,
-        termination: null,
-        cause,
-      }),
-  });
+  return await readWorkerTextPages(bytes, timeoutMs, workerOptions);
 };
 
 export const readPdfTextLines = async (

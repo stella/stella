@@ -13,11 +13,7 @@ import type {
   ConnectConnectorOutput,
 } from "@stll/api-contract/chat-connector";
 import { buildCreateDocumentDownloadFileName } from "@stll/api-contract/chat-create-document";
-import {
-  CHAT_QUEUE_ERROR_CODE,
-  QUEUED_MESSAGE_FILES_ON_REMOVE,
-  type QueuedMessageFilesOnRemove,
-} from "@stll/api-contract/chat-queue";
+import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
 import { requiresPerCallChatApproval } from "@stll/api-contract/chat-secret";
 import type { RequestSecretOutput } from "@stll/api-contract/chat-secret";
 import {
@@ -126,6 +122,7 @@ import {
   enqueueChatMessage,
   moveQueuedChatMessage,
   pauseChatQueue,
+  type QueueRemoval,
   readQueuedChatMessage,
   removeQueuedChatMessage,
   resumeChatQueue,
@@ -889,26 +886,19 @@ export const useChatSession = ({
   /** Remove queued message `id` at the `revision` this page read: one
    *  edited since stays queued (the server refuses the removal). */
   const removeFromQueue = useCallback(
-    async (
-      id: string,
-      {
-        files,
-        revision,
-      }: { files: QueuedMessageFilesOnRemove; revision: number },
-    ) => {
+    async (id: string, removal: QueueRemoval) => {
       removedHereRef.current.add(id);
       const removed = await Result.tryPromise(
         async () =>
           await removeQueuedChatMessage({
-            files,
+            removal,
             messageId: id,
-            revision,
             threadId: threadRef.threadId,
           }),
       );
       // Not removed here after all: if it leaves the queue later, the
       // server sent it.
-      if (Result.isError(removed)) {
+      if (Result.isError(removed) || removed.value === "unavailable") {
         removedHereRef.current.delete(id);
       }
       return readQueryResult(removed);
@@ -1463,7 +1453,7 @@ export const useChatSession = ({
         writeQueue(
           async () =>
             await removeFromQueue(id, {
-              files: QUEUED_MESSAGE_FILES_ON_REMOVE.delete,
+              type: "discard",
               revision: item.revision,
             }),
         ),
@@ -1500,19 +1490,17 @@ export const useChatSession = ({
             notifyUserError(whole.error, t("errors.actionFailed"));
             return;
           }
-          draftManager.restoreMessageDraftIntoThread(
-            threadRef,
-            composerDraftOfParts(whole.value.message.parts),
-          );
-          // At the revision put into the composer: one edited since stays.
-          // Its stored files stay too: the composer sends them again.
-          await writeQueue(
-            async () =>
-              await removeFromQueue(id, {
-                files: QUEUED_MESSAGE_FILES_ON_REMOVE.keep,
-                revision: whole.value.revision,
-              }),
-          );
+          await writeQueue(async () => {
+            const result = await removeFromQueue(id, {
+              type: "edit",
+              source: whole.value,
+              accept: (draft) =>
+                draftManager.restoreMessageDraftIntoThread(threadRef, draft),
+            });
+            if (result === "unavailable") {
+              stellaToast.info(t("chat.queue.editNeedsComposer"));
+            }
+          });
         })(),
         "use-chat-session.edit-queued-message",
       );

@@ -322,6 +322,7 @@ jobs:
             scripts/ci-pr-jobs.ts
             scripts/gh-retry.sh
             scripts/merge-target-base.sh
+            scripts/prefetch-comparison-objects.sh
             scripts/retry.sh
           sparse-checkout-cone-mode: false
 
@@ -332,7 +333,9 @@ jobs:
           echo "GH_RETRY_SCRIPT=$RUNNER_TEMP/gh-retry.sh" >> "$GITHUB_ENV"
 
       - name: Preserve network retry tooling across source checkouts
-        run: cp "$GITHUB_WORKSPACE/.workflow-tooling/scripts/retry.sh" "$RUNNER_TEMP/retry.sh"
+        run: |
+          cp "$GITHUB_WORKSPACE/.workflow-tooling/scripts/retry.sh" "$RUNNER_TEMP/retry.sh"
+          cp "$GITHUB_WORKSPACE/.workflow-tooling/scripts/prefetch-comparison-objects.sh" "$RUNNER_TEMP/prefetch-comparison-objects.sh"
 
       - name: Preserve the comparison-base resolver across source checkouts
         run: cp "$GITHUB_WORKSPACE/.workflow-tooling/scripts/merge-target-base.sh" "$RUNNER_TEMP/merge-target-base.sh"
@@ -427,18 +430,29 @@ jobs:
       - name: Resolve comparison base
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         id: target-base
+        timeout-minutes: 5
         env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           TARGET_REF: ${{ github.event.merge_group.base_ref }}
         run: bash "$RUNNER_TEMP/merge-target-base.sh"
 
+      - name: Fetch comparison blobs
+        if: (github.event_name == 'pull_request' && github.event.action != 'enqueued') || github.event_name == 'merge_group'
+        timeout-minutes: 5
+        env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
+          CI_COMPARISON_BASE: ${{ steps.target-base.outputs.base_sha }}
+        run: bash "$RUNNER_TEMP/retry.sh" bash "$RUNNER_TEMP/prefetch-comparison-objects.sh"
+
       - name: Compute stable patch id
         id: patch-id
         timeout-minutes: 5
         if: (github.event_name == 'pull_request' && github.event.action != 'enqueued') || github.event_name == 'merge_group'
         env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -920,14 +934,28 @@ jobs:
           || github.event_name == 'workflow_dispatch'
           )
         # Full history for merge-base diffs, but blobless: commits and trees
-        # are enough to list changed paths, and git fetches any other blob a
-        # step reads (a `git show <base>:<file>`, say) on first access. Jobs
-        # that never look past HEAD keep the default shallow checkout.
+        # are enough to list changed paths, and the next step fetches the
+        # blobs a step reads at a comparison commit (a `git show
+        # <base>:<file>`, say). Jobs that never look past HEAD keep the
+        # default shallow checkout.
         uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
         with:
           fetch-depth: 0
           persist-credentials: false
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
+
+      - name: Fetch comparison blobs
+        if: >-
+          steps.completed-depth.outputs.run_required != 'false'
+          && (
+          steps.check.outputs.trusted == 'true'
+          || github.event_name == 'workflow_dispatch'
+          )
+        timeout-minutes: 5
+        env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
+          CI_COMPARISON_BASE: ${{ steps.target-base.outputs.base_sha }}
+        run: bash "$RUNNER_TEMP/retry.sh" bash "$RUNNER_TEMP/prefetch-comparison-objects.sh"
 
       - name: Check tracked repository hygiene
         if: >-
@@ -1820,6 +1848,16 @@ jobs:
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
           submodules: ${{ needs.ci-plan.outputs.docs_checks_required == 'true' }}
 
+      # A dispatched run can check out a commit older than the script; any other
+      # run without it fails here.
+      - name: Fetch comparison blobs
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (github.event_name != 'workflow_dispatch' || hashFiles('scripts/prefetch-comparison-objects.sh') != '') }}
+        timeout-minutes: 5
+        env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
+          CI_COMPARISON_BASE: ${{ needs.ci-plan.outputs.target_base_sha }}
+        run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
+
       - &setup_bun_package_json
         name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -1884,7 +1922,7 @@ jobs:
         env:
           CI_CHECK_KIND: CONTEXTUAL
           CI_CHECK_CONTEXT: "Reads classification tooling at the workflow revision."
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
         with:
           ref: ${{ github.workflow_sha }}
           path: .workflow-tooling
@@ -1899,8 +1937,27 @@ jobs:
             .github/global-rule-inputs.json
             scripts/check-ci-job-classification.ts
             scripts/ci-job-classification
+            scripts/prefetch-comparison-objects.sh
+            scripts/retry.sh
             packages/collation/src/collation.ts
             packages/sha256/src/node.ts
+
+      # The classification reads .github at the merge base; a sparse checkout
+      # holds blobs only within its cone, so the fetch names the paths read.
+      - name: Fetch classification comparison blobs
+        if: >-
+          !cancelled() && steps.install.outcome == 'success'
+          && needs.ci-plan.outputs.package_checks_required == 'true'
+          && needs.ci-plan.outputs.run_required != 'false'
+          && (needs.ci-plan.outputs.trusted == 'true' || github.event_name == 'workflow_dispatch')
+          && (github.event_name == 'merge_group' || needs.ci-plan.outputs.pr_depth_reused != 'true')
+        env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
+          CI_CHECK_KIND: CONTEXTUAL
+          CI_CHECK_CONTEXT: "Reads classification tooling at the workflow revision."
+        timeout-minutes: 5
+        working-directory: .workflow-tooling
+        run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh -- .github
 
       - name: Check workflow job classifications
         id: job-classification
@@ -2022,7 +2079,7 @@ jobs:
       # Pull helpers follow the workflow revision; Dockerfiles follow the tested source.
       - name: Checkout workflow tooling
         if: needs.ci-plan.outputs.agent_sandbox_docker_required == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
         with:
           ref: ${{ github.workflow_sha }}
           path: .workflow-tooling
@@ -2219,6 +2276,16 @@ jobs:
           persist-credentials: false
           submodules: true
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
+
+      # A dispatched run can check out a commit older than the script; any other
+      # run without it fails here.
+      - name: Fetch comparison blobs
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (github.event_name != 'workflow_dispatch' || hashFiles('scripts/prefetch-comparison-objects.sh') != '') }}
+        timeout-minutes: 5
+        env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
+          CI_COMPARISON_BASE: ${{ needs.ci-plan.outputs.target_base_sha }}
+        run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
 
       - name: Setup Bun
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
@@ -2557,6 +2624,19 @@ jobs:
           submodules: true
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
 
+      # A dispatched run can check out a commit older than the script; any other
+      # run without it fails here.
+      - &checks_checkout_prefetch
+        name: Fetch comparison blobs
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (github.event_name != 'workflow_dispatch' || hashFiles('scripts/prefetch-comparison-objects.sh') != '') }}
+        env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
+          CI_COMPARISON_BASE: ${{ needs.ci-plan.outputs.target_base_sha }}
+          CI_CHECK_KIND: CONTEXTUAL
+          CI_CHECK_CONTEXT: "Operational checkout, installation, preparation, reporting or cancellation; depends on runner state or workflow execution."
+        timeout-minutes: 5
+        run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
+
       - &checks_setup_bun
         name: Setup Bun
         env:
@@ -2742,6 +2822,7 @@ jobs:
       CI_GENERATED_SOURCES_MANIFEST: ${{ github.workspace }}/.cache/ci-generated-sources/manifest.json
     steps:
       - *checks_checkout
+      - *checks_checkout_prefetch
 
       - *checks_setup_bun
 
@@ -2966,7 +3047,7 @@ jobs:
           CI_CHECK_CONTEXT: "Prepares and validates baseline using target revision and external recording context."
         id: network_manifest_prepare
         if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') }}
-        timeout-minutes: 5
+        timeout-minutes: 10
         uses: ./.github/actions/prepare-network-baseline
         with:
           base-sha: ${{ needs.ci-plan.outputs.target_base_sha || github.sha }}
@@ -3479,6 +3560,16 @@ jobs:
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
           submodules: true
 
+      # A dispatched run can check out a commit older than the script; any other
+      # run without it fails here.
+      - &full_checkout_input_sha_prefetch
+        name: Fetch comparison blobs
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (github.event_name != 'workflow_dispatch' || hashFiles('scripts/prefetch-comparison-objects.sh') != '') }}
+        timeout-minutes: 5
+        env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
+        run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
+
       - name: Check desktop browser test scope
         id: desktop-browser-tests
         env:
@@ -3511,6 +3602,7 @@ jobs:
             scripts/ci-browser-scope.ts \
             scripts/ci-package-scope.ts \
             scripts/install-free-ci.ts \
+            scripts/ci-job-classification/checkout-actions.ts \
             scripts/retry.sh \
             scripts/generated-files.ts \
             bunfig.toml \
@@ -3754,6 +3846,15 @@ jobs:
           submodules: true
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
 
+      # A dispatched run can check out a commit older than the script; any other
+      # run without it fails here.
+      - name: Fetch comparison blobs
+        if: github.event_name != 'workflow_dispatch' || hashFiles('scripts/prefetch-comparison-objects.sh') != ''
+        timeout-minutes: 5
+        env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
+        run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
+
       - *setup_bun_package_json
 
       - &code_quality_turbo_cache
@@ -3954,6 +4055,16 @@ jobs:
           submodules: true
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
 
+      # A dispatched run can check out a commit older than the script; any other
+      # run without it fails here.
+      - name: Fetch comparison blobs
+        if: github.event_name != 'workflow_dispatch' || hashFiles('scripts/prefetch-comparison-objects.sh') != ''
+        timeout-minutes: 5
+        env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
+          CI_COMPARISON_BASE: ${{ needs.ci-plan.outputs.target_base_sha }}
+        run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
+
       - *setup_bun_package_json
 
       - *code_quality_turbo_cache
@@ -4095,7 +4206,7 @@ jobs:
 
       - &checkout_service_tooling
         name: Checkout workflow tooling
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
         with:
           ref: ${{ github.workflow_sha }}
           path: .workflow-tooling
@@ -4238,18 +4349,20 @@ jobs:
         run: bun run test:postgres --workers=4 --test-name-pattern='^(?!.*sanctions monitoring full-volume)' --reporter=junit --reporter-outfile="$RUNNER_TEMP/postgres-tests.xml"
 
       - name: Check full Postgres failures for selector misses
-        timeout-minutes: 5
+        timeout-minutes: 15
         if: ${{ !cancelled() && inputs.heavy_only == true && steps.postgres-tests.outcome == 'failure' }}
         env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: "120"
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
           POSTGRES_JUNIT_FILE: ${{ runner.temp }}/postgres-tests.xml
         run: |
+          unshallow=()
           if [[ "$(git rev-parse --is-shallow-repository)" == true ]]; then
-            bash "${GITHUB_WORKSPACE}/scripts/retry.sh" git fetch --filter=blob:none --no-tags --unshallow origin main
-          else
-            bash "${GITHUB_WORKSPACE}/scripts/retry.sh" git fetch --filter=blob:none --no-tags origin main
+            unshallow=(--unshallow)
           fi
+          bash "${GITHUB_WORKSPACE}/scripts/retry.sh" git fetch --filter=blob:none --no-tags "${unshallow[@]}" origin main
+          bash "${GITHUB_WORKSPACE}/scripts/retry.sh" bash "${GITHUB_WORKSPACE}/scripts/prefetch-comparison-objects.sh" FETCH_HEAD
           bun scripts/ci-postgres-selector-miss.ts
 
       - name: Upload Postgres test timings
@@ -4678,7 +4791,7 @@ jobs:
           echo "ref=${ref}" >> "$GITHUB_OUTPUT"
 
       - name: Checkout workflow tooling
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
         with:
           ref: ${{ github.workflow_sha }}
           path: .workflow-tooling
@@ -4847,6 +4960,7 @@ jobs:
       - *preserve_gh_api_tooling
 
       - *full_checkout_input_sha
+      - *full_checkout_input_sha_prefetch
 
       - *setup_bun_package_json
 
@@ -5021,7 +5135,7 @@ jobs:
 
       - &checkout_workflow_tooling
         name: Checkout workflow tooling
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
         with:
           ref: ${{ github.workflow_sha }}
           path: .workflow-tooling
@@ -5245,7 +5359,7 @@ jobs:
       - name: Prepare merge-base network budget
         id: network-budget
         if: startsWith(matrix.mode, 'network-baseline-')
-        timeout-minutes: 5
+        timeout-minutes: 10
         uses: ./.github/actions/prepare-network-baseline
         with:
           base-sha: ${{ needs.ci-plan.outputs.target_base_sha || github.sha }}
@@ -5359,11 +5473,12 @@ jobs:
       )
       )
     runs-on: ubuntu-24.04
-    # Longest leg: 30m setup (incl. 1m budget resolution and the 18m production
-    # stack, whose service, browser and artifact pulls retry within their
-    # budget) + 21m tests + 4m uploads + 2m cancellation/post hooks. Playwright
-    # uses measured p95/max plus the task registry margin.
-    timeout-minutes: 57
+    # Longest leg: network-baseline, 60m of phase deadlines (incl. the 18m
+    # production stack, whose service, browser and artifact pulls retry within
+    # their budget, and 10m to fetch the comparison budget) + 2m cancellation
+    # and post hooks. Playwright uses measured p95/max plus the task registry
+    # margin.
+    timeout-minutes: 62
     permissions:
       contents: read
       packages: read
@@ -5438,7 +5553,7 @@ jobs:
       # specs' workspace events from refetching queries during measurement.
       - name: Prepare merge-base network budget
         id: network-budget
-        timeout-minutes: 2
+        timeout-minutes: 10
         if: matrix.shard == 'network-baseline'
         uses: ./.github/actions/prepare-network-baseline
         with:
@@ -6080,7 +6195,7 @@ jobs:
       - *setup_bun_cached
 
       - name: Checkout workflow tooling
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
         with:
           ref: ${{ github.workflow_sha }}
           path: .workflow-tooling
@@ -6927,12 +7042,8 @@ jobs:
             : "Workflow action dependencies unchanged; review is a no-op.\n");
           JS
 
-      - name: Checkout
-        if: steps.changes.outputs.required == 'true' || steps.actions.outputs.required == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
+      # The action reads both refs through the API; without a `config-file` it
+      # needs no checkout.
       - name: Dependency Review
         if: steps.changes.outputs.required == 'true' || steps.actions.outputs.required == 'true'
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1

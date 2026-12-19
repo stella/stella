@@ -416,6 +416,8 @@ export const desktopDictationRecordingCleanupRequestSchema = v.strictObject({
   locale: localeSchema,
   languages: languagesSchema,
   vocabulary: vocabularySchema,
+  style: v.optional(v.picklist(DESKTOP_DICTATION_CLEANUP_STYLES)),
+  translateTo: v.optional(v.picklist(DESKTOP_DICTATION_TRANSLATION_LANGUAGES)),
   customInstructions: customInstructionsSchema,
 });
 export type DesktopDictationRecordingCleanupRequest = v.InferOutput<

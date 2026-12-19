@@ -296,17 +296,27 @@ test("the quick checks invoke classification after a successful install", () => 
   expect(checkout).toBeGreaterThan(install);
   expect(check).toBeGreaterThan(checkout);
   expect(policy.at(checkout)?.uses).toMatch(
-    /^actions\/checkout@[0-9a-f]{40}$/u,
+    /^stella\/\.github\/actions\/partial-clone-checkout@[0-9a-f]{40}$/u,
   );
   expect(policy.at(checkout)?.with?.["ref"]).toBe(
     githubExpression("github.workflow_sha"),
   );
   expect(policy.at(checkout)?.with?.["persist-credentials"]).toBe(false);
   expect(policy.at(checkout)?.with?.["fetch-depth"]).toBe(0);
-  // The tooling checkout holds exactly what the classification reads.
+  // The tooling checkout holds exactly what the classification reads, and the
+  // scripts that fetch the comparison blobs it reads.
   expect(
-    String(policy.at(checkout)?.with?.["sparse-checkout"]).trim().split("\n"),
-  ).toEqual([...CLASSIFICATION_INPUT_PATHS]);
+    String(policy.at(checkout)?.with?.["sparse-checkout"])
+      .trim()
+      .split("\n")
+      .toSorted(),
+  ).toEqual(
+    [
+      ...CLASSIFICATION_INPUT_PATHS,
+      "scripts/prefetch-comparison-objects.sh",
+      "scripts/retry.sh",
+    ].toSorted(),
+  );
   for (const index of [checkout, check]) {
     const step = policy.at(index);
     expect(step?.if).toBe(

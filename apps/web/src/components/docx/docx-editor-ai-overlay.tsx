@@ -68,7 +68,7 @@ export const DocxEditorAiOverlay = ({
           docxEditable={isUnlocked}
           docxEditorRef={editorRef}
           entityId={entityId}
-          persistence={{ type: "workspace", workspaceId }}
+          persistence={{ type: "workspace", workspaceId, fileFieldId: fieldId }}
           requestDocxEditMode={requestEditMode}
         />
       }

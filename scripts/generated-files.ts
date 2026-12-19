@@ -207,6 +207,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
   "api-image-install-tooling": [
     "packages/scripts/src/generated-files.ts",
     "scripts/*",
+    "scripts/ci-job-classification/checkout-actions.ts",
   ],
   "bun-toolchain": ["packages/portable-path/src/index.ts"],
   "mobile-ui-theme": ["packages/portable-path/src/index.ts"],
@@ -303,8 +304,10 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/src/lib/business-registries/court-proceedings.ts",
     "apps/api/src/lib/business-registries/isir-docket-page.ts",
     "apps/api/src/lib/business-registries/isir-docket.ts",
+    "apps/api/src/lib/business-registries/isir-document.ts",
     "apps/api/src/lib/business-registries/isir-lookup-budget.ts",
     "apps/api/src/lib/business-registries/isir-proceeding.ts",
+    "apps/api/src/lib/business-registries/isir-read.ts",
     "apps/api/src/lib/imports/external-ref-limits.ts",
     "apps/api/src/lib/imports/external-ref.ts",
     "apps/api/src/lib/imports/upsert-by-external-id.ts",
@@ -3468,6 +3471,16 @@ export const GUARD_A_EXCLUSIONS = [
     glob: "apps/api/src/lib/files/pdf-signing/trust/eu-qualified-tsa-*",
     reason:
       "Refreshed by hand from the EU trusted lists over the network (apps/api/src/scripts/update-qualified-tsa-trust.ts); CI cannot regenerate it offline",
+  },
+  {
+    glob: "packages/legal-atlas/src/us-code-sections.ts",
+    reason:
+      "Derived by hand from the publisher's release (packages/legal-atlas/scripts/us-code-sections.ts); CI cannot regenerate it offline",
+  },
+  {
+    glob: "packages/legal-atlas/src/us-regulation-parts.ts",
+    reason:
+      "Derived by hand from the publisher's structure (packages/legal-atlas/scripts/us-regulation-parts.ts); CI cannot regenerate it offline",
   },
   {
     glob: "packages/sanctions/src/fixtures/un.xml",

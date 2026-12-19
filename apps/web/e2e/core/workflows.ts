@@ -8,6 +8,7 @@ import {
 export const CORE_WORKFLOW = {
   close: "@core-docx-close",
   aiEdit: "@core-docx-ai-edit",
+  aiAccept: "@core-docx-ai-accept",
   aiReview: "@core-docx-ai-review",
   allMarkup: "@core-docx-all-markup",
   simpleMarkup: "@core-docx-simple-markup",
@@ -77,6 +78,19 @@ export const REQUIRED_EVIDENCE = {
     "versions",
   ],
   [CORE_WORKFLOW.unchanged]: ["finalize", "versions", "entity"],
+  [CORE_WORKFLOW.aiAccept]: [
+    "send",
+    "propose",
+    "pending-suggestions",
+    "resolve-proposal",
+    "finalize",
+    "versions",
+    "navigation",
+    "pending-suggestions",
+    "versions",
+    "entity",
+    "download",
+  ],
   [CORE_WORKFLOW.aiReview]: [
     "send",
     "propose",

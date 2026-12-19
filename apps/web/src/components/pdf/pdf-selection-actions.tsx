@@ -266,18 +266,27 @@ export const PdfSelectionActions = ({
             "document-annotations.highlight",
           );
         },
-        onComment: (passage) => {
-          detached(
-            (async () => {
-              const located = await markTo(passage.layers);
-              if (located?.type === "located") {
-                setComposing({ quote: passage.quote, spans: located.spans });
-                setPanelOpen(true);
+        onComment:
+          composing === null
+            ? (passage) => {
+                detached(
+                  (async () => {
+                    const located = await markTo(passage.layers);
+                    if (located?.type === "located") {
+                      setComposing(
+                        (current) =>
+                          current ?? {
+                            quote: passage.quote,
+                            spans: located.spans,
+                          },
+                      );
+                      setPanelOpen(true);
+                    }
+                  })(),
+                  "document-annotations.compose",
+                );
               }
-            })(),
-            "document-annotations.compose",
-          );
-        },
+            : undefined,
       }
     : undefined;
 
@@ -421,7 +430,11 @@ export const PdfSelectionActions = ({
               setPanelOpen(false);
               setComposing(null);
             }}
-            onComposed={() => setComposing(null)}
+            onComposed={() =>
+              setComposing((current) =>
+                current === composing ? null : current,
+              )
+            }
           />
         ) : null}
       </div>

@@ -6,9 +6,10 @@
  * isir.justice.cz they reach. The corpus walk spends its share through the
  * `isir-justice-cz` gate: one request every 40 s, 2,160 a day and under two a
  * minute. A lookup (`cz-insolvency`, behind `cz.isir.proceedings` and the
- * counterparty checks) and the public page of a proceeding someone looks up
- * spend from what is left, with margin: one request every 2 s at most, and
- * 600 a day. A request the day's budget cannot pay for is refused, never sent.
+ * counterparty checks), the public page of a proceeding someone looks up and a
+ * filing's document someone asks to read spend from what is left, with margin:
+ * one request every 2 s at most, and 600 a day. A request the day's budget
+ * cannot pay for is refused, never sent.
  */
 import { Result, TaggedError } from "better-result";
 
@@ -77,6 +78,7 @@ export type IsirLookupBudgetDependencies = {
     day: string,
     requests: number,
     limit: number,
+    signal?: AbortSignal,
   ) => Promise<boolean>;
   /** Waits for one request's slot. */
   reserveSlot: (signal?: AbortSignal) => Promise<void>;
@@ -98,8 +100,11 @@ const sharedClient = async (): Promise<PublisherGateClient | null> =>
 
 const defaultDependencies: IsirLookupBudgetDependencies = {
   reserves: publisherGateReserves,
-  takeFromDay: async (day, requests, limit) => {
+  takeFromDay: async (day, requests, limit, signal) => {
     const client = await sharedClient();
+    if (signal?.aborted) {
+      return false;
+    }
     if (client === null) {
       // One process alone in local development keeps its own count.
       const used = (localDays.get(day) ?? 0) + requests;
@@ -142,11 +147,12 @@ const reserveIsirRequests = async (
   const taken = await Result.tryPromise(
     async () =>
       await withTimeout(
-        async () =>
+        async (operationSignal) =>
           await dependencies.takeFromDay(
             dependencies.today(),
             requests,
             ISIR_LOOKUP_DAILY_REQUESTS,
+            operationSignal,
           ),
         {
           label: "isir-lookup-day-count",

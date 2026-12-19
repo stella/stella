@@ -350,7 +350,7 @@ are omitted here. Input union keys are required unless marked `?`.
 - `stella matter list`
   - optional: --ids, --detail (summary|full), --status (active|all)
 - `stella matter lookup-court-proceeding` — no flags; pass `--input` with source
-  - source: type="cz-infosoud": court:string, file_number:string; type="cz-isir": file_number:string. Example: `--input '{"source":{"type":"cz-isir","file_number":"x"}}'`
+  - source: type="cz-infosoud": court:string, file_number:string; type="cz-isir": file_number:string. Example: `--input '{"source":{"type":"cz-isir","file_number":"xxxxx"}}'`
 - `stella matter remove-member`
   - `--matter-id` — Matter ID (string)
   - `--user-id` — Matter member ID (string)

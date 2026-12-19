@@ -6,11 +6,12 @@
  * PNG, or renders a file stella lays out itself (an image, plain text, CSV) as
  * a PDF.
  *
- * Usage:  bun run pdf-worker.ts encryption|text-pages|thumbnail|render
+ * Usage:  bun run pdf-worker.ts encryption|text-pages|pages|thumbnail|render
  *         [type budget]
  *   (`render` takes the file's type and a `PdfRenderBudget` as JSON)
  *   stdin  → raw PDF bytes; for `render`, the file of the given type
  *   stdout → "true"/"false" for encryption, a JSON string array for text,
+ *            printed page details for pages,
  *            PNG bytes for thumbnail, the PDF bytes for render
  *   stderr → error messages (captured by parent)
  *   exit 0 = success, exit 65 (EX_DATAERR) = the parser or decoder refused
@@ -20,6 +21,7 @@
  *   1) is a worker failure, not a verdict on the file.
  */
 
+import { PDF } from "@libpdf/core";
 import { panic, Result } from "better-result";
 import { Console } from "node:console";
 import * as v from "valibot";
@@ -31,6 +33,7 @@ import {
   openDarklineDocument,
 } from "@/api/lib/files/darkline-document";
 import { renderPdfFirstPagePng } from "@/api/lib/files/pdf-first-page";
+import { readPdfPages } from "@/api/lib/files/pdf-pages";
 import { renderPdf } from "@/api/lib/files/pdf-render";
 import { pdfRenderBudgetSchema } from "@/api/lib/files/pdf-render-budget";
 import { LIMITS } from "@/api/lib/limits";
@@ -63,7 +66,7 @@ globalThis.console.log = (...values: unknown[]) => {
 const operation = v.safeParse(pdfWorkerOperationSchema, process.argv.at(2));
 if (!operation.success) {
   process.stderr.write(
-    "pdf-worker: expected encryption, text-pages, thumbnail or render\n",
+    "pdf-worker: expected encryption, text-pages, pages, thumbnail or render\n",
   );
   process.exit(64);
 }
@@ -125,6 +128,19 @@ if (operationName === PDF_WORKER_OPERATION.thumbnail) {
   }
   await writeWorkerStdout(png.value);
   process.exit(0);
+}
+
+// Printed pages need form values, annotations and nested image resources.
+if (operationName === PDF_WORKER_OPERATION.pages) {
+  try {
+    const source = await PDF.load(
+      new Uint8Array(await Bun.stdin.arrayBuffer()),
+    );
+    await writeWorkerStdout(JSON.stringify(readPdfPages(source)));
+    process.exit(0);
+  } catch (error) {
+    refuse(error);
+  }
 }
 
 const opened = await openDarklineDocument(

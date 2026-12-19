@@ -43,7 +43,7 @@ describe("US provision keys", () => {
     for (const text of [
       "42 U.S.C. § 1983",
       "12 C.F.R. § 1026.18(c)(1)(i)",
-      "Treas. Reg. § 1.401(k)-1(a)(4)(iii)",
+      "Treas. Reg. § 1.61-2(a)(4)(iii)",
     ]) {
       const { provision } = keyOf(text);
       const frame = JSON.stringify([

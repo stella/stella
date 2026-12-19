@@ -836,6 +836,7 @@ test("a United States decision's v13 fingerprint moves with its text, its reader
   if (contract?.type !== "provision_keys_v1") {
     throw new TypeError("v13 holds United States decisions with their keys");
   }
+  const { source } = contract.artifact.provisionKeys;
   const readAt = (readerRevision: number, keyBuilderDigest: string) => {
     const descriptor = deriveCorpusIndexProjectionDescriptor(v13, USA_INPUT, {
       ...target,
@@ -845,11 +846,7 @@ test("a United States decision's v13 fingerprint moves with its text, its reader
           ...contract.artifact,
           provisionKeys: {
             ...contract.artifact.provisionKeys,
-            source: {
-              type: "us_code_reader",
-              readerRevision,
-              keyBuilderDigest,
-            },
+            source: { ...source, readerRevision, keyBuilderDigest },
           },
         }),
       },

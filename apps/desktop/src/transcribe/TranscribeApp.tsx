@@ -118,6 +118,7 @@ import {
   cleanedParts,
   CleanedText,
   CleanupOffer,
+  CleanupStyleMenu,
   PaneActions,
   storedCleanup,
   useCleanedEditing,
@@ -1924,6 +1925,18 @@ const TranscriptView = ({
               <Button onClick={editing.discard} size="xs" variant="ghost">
                 {t("cleaned.discardEdits")}
               </Button>
+            ) : null}
+            {cleanup.setForm !== null && hasText ? (
+              <CleanupStyleMenu
+                disabledReason={
+                  cleanup.running ? t("cleaned.running") : undefined
+                }
+                form={cleanup.form}
+                onChange={(next) => {
+                  editing.discard();
+                  cleanup.setForm?.(next);
+                }}
+              />
             ) : null}
             <PaneActions
               copyFormat={copyFormat}

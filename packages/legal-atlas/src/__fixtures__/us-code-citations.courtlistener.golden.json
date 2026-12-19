@@ -547,10 +547,6 @@
   "opinionId": 4162109,
   "citations": [
    [
-    "26 C.F.R. 801.6320",
-    "26 C.F.R. § 801.6320"
-   ],
-   [
     "26 C.F.R. 301.6320-1",
     "Treas. Reg. § 301.6320-1"
    ]
@@ -933,12 +929,7 @@
  },
  {
   "opinionId": 4445116,
-  "citations": [
-   [
-    "26 C.F.R. 301.6223(e)-2T",
-    "Treas. Reg. § 301.6223(e)-2T"
-   ]
-  ]
+  "citations": []
  },
  {
   "opinionId": 4452836,
@@ -1263,12 +1254,7 @@
  },
  {
   "opinionId": 6092370,
-  "citations": [
-   [
-    "42 C.F.R. 416.25-416",
-    "42 CFR §§416.25–416"
-   ]
-  ]
+  "citations": []
  },
  {
   "opinionId": 6112139,
@@ -1310,8 +1296,8 @@
   "opinionId": 6331055,
   "citations": [
    [
-    "26 C.F.R. 1.117",
-    "Treas. Reg. § 1.117"
+    "26 C.F.R. 1.117-3(c)",
+    "Treas. Reg. § 1.117-\n\n3(c)"
    ]
   ]
  },
@@ -1624,8 +1610,8 @@
   "opinionId": 7375419,
   "citations": [
    [
-    "26 C.F.R. 1.117",
-    "Treas. Reg. § 1.117"
+    "26 C.F.R. 1.117-3(c)",
+    "Treas. Reg. § 1.117-\n\n        3(c)"
    ]
   ]
  },
@@ -1640,21 +1626,11 @@
  },
  {
   "opinionId": 7799920,
-  "citations": [
-   [
-    "26 C.F.R. 16.3-1(a)",
-    "Treas. Reg. § 16.3-1(a)"
-   ]
-  ]
+  "citations": []
  },
  {
   "opinionId": 7802162,
-  "citations": [
-   [
-    "26 C.F.R. 301.6231(a)(6)-1(a)(2)",
-    "Treas. Reg. § 301.6231(a)(6)-1(a)(2)"
-   ]
-  ]
+  "citations": []
  },
  {
   "opinionId": 8137754,
@@ -2117,12 +2093,7 @@
  },
  {
   "opinionId": 9366236,
-  "citations": [
-   [
-    "26 C.F.R. 16.3-1(a)",
-    "Treas. Reg. § 16.3-1(a)"
-   ]
-  ]
+  "citations": []
  },
  {
   "opinionId": 9370017,
@@ -2351,12 +2322,7 @@
  },
  {
   "opinionId": 9838918,
-  "citations": [
-   [
-    "26 C.F.R. 1.367(d)-1T(c)(1)",
-    "Treas. Reg. § 1.367(d)-1T(c)(1)"
-   ]
-  ]
+  "citations": []
  },
  {
   "opinionId": 9870463,
@@ -2555,8 +2521,8 @@
   "opinionId": 9966226,
   "citations": [
    [
-    "26 C.F.R. 1.41",
-    "Treas. Reg. § 1.41"
+    "26 C.F.R. 1.41-4(c)(9)",
+    "Treas. Reg. § 1.41-\n4(c)(9)"
    ]
   ]
  },
@@ -2571,12 +2537,7 @@
  },
  {
   "opinionId": 9977269,
-  "citations": [
-   [
-    "26 C.F.R. 1.6011-4T",
-    "Treas. Reg. § 1.6011-4T"
-   ]
-  ]
+  "citations": []
  },
  {
   "opinionId": 9978378,
@@ -2889,8 +2850,8 @@
   "opinionId": 11066672,
   "citations": [
    [
-    "26 C.F.R. 20.2031",
-    "26 CFR § 20.2031"
+    "26 C.F.R. 20.2031-1(b)",
+    "26 CFR § 20.2031–\n1(b)"
    ]
   ]
  },

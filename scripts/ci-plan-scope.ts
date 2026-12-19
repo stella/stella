@@ -617,6 +617,7 @@ export const LEGAL_ATLAS_IMAGE_INPUTS = [
   "scripts/generated-imports*",
   "scripts/generated-files*",
   "scripts/install-free-ci*",
+  "scripts/ci-job-classification/checkout-actions.ts",
   ".dockerignore",
   ".github/workflows/ci.yml",
 ] as const;
