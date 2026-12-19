@@ -20,6 +20,8 @@ import type {
   FolioAISignatureParty,
 } from "@stll/folio-react";
 
+import type { ReviewChangeUndoEditor } from "./review-change-apply.logic";
+
 type DocumentOperationUndoHandle = NonNullable<
   ReturnType<DocxEditorRef["applyDocumentOperations"]>["undoHandle"]
 >;
@@ -162,6 +164,8 @@ export type ReviewSuggestion = {
   revisionIds: readonly number[] | null;
   /** Transactional handle for reversing the committed operation batch. */
   undoHandle: DocumentOperationUndoHandle | null;
+  /** In-memory undo belongs to the applying view, which may differ from the proposing view. */
+  readAppliedEditor?: (() => ReviewChangeUndoEditor | null) | undefined;
   /**
    * The editor-shaped operation, kept on the suggestion for the
    * lifetime of the session. The accept path feeds this to
