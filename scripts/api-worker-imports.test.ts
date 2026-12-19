@@ -146,7 +146,7 @@ launch(
   "lib/billing/invoice-pdf/typst/worker.ts",
 );
 launch(
-  "lib/files/pdf-utils.artifact.test.ts:86",
+  "lib/files/pdf-utils.artifact.test.ts:94",
   "Temporary bundled PDF caller",
   "lib/files/pdf-utils.ts",
   "lib/files/pdf-text-lines.ts",
@@ -155,7 +155,7 @@ launch(
   "lib/files/pdf-render-budget.ts",
 );
 launch(
-  "lib/ocr-local/ocr-local-worker.image-layout.test.ts:87",
+  "lib/ocr-local/ocr-local-worker.image-layout.test.ts:83",
   "Temporary build of the OCR worker",
   "lib/ocr-local/ocr-local-worker.ts",
 );
@@ -170,9 +170,9 @@ launch(
   "scripts/plan-decision-body-restoration.ts",
 );
 launch(
-  "scripts/image-smoke-workers.ts:103",
-  "Runtime OCR bundle under the image worker directory",
-  "lib/ocr-local/ocr-local-worker.ts",
+  "lib/files/darkline.ts:60",
+  "The PDF bridge invokes the pinned native Darkline executable, which loads no Bun modules",
+  "lib/files/darkline.ts",
 );
 launch(
   "scripts/image-smoke.ts:120",
@@ -383,7 +383,7 @@ for (const [index, [file]] of launchSources.entries()) {
   }
 }
 launch(
-  "lib/subprocess.ts:433",
+  "lib/subprocess.ts:439",
   "Text and binary subprocess helper forwards workerPath from its callers",
   ...[...forwarded].map((file) => `/${file}`),
 );
