@@ -60,7 +60,7 @@ import {
 } from "@/api/lib/uploads/near-duplicates/minhash";
 
 /** Bumped whenever a verdict can change; an audit binds to one version. */
-export const TWIN_DETECTOR_VERSION = 12;
+export const TWIN_DETECTOR_VERSION = 13;
 
 /** Public data: the key only fixes the permutations, it hides nothing. */
 const SEEDS = minHashSeeds("case-law-courtlistener-twins-v1");
@@ -1418,8 +1418,10 @@ const DOCKET_LABELS = new Set([
   "appeal",
   "appeals",
   "case",
+  "cases",
   "dkt",
   "docket",
+  "dockets",
   "no",
   "nos",
   "number",
@@ -1444,14 +1446,18 @@ const DOCKET_PRINTED_RE = /[\p{L}\p{N},]+/gu;
  * So "Docket No. 96-05612", "96–5612" and "96 5612" are one number, while
  * "1:96-cv-01234" and "1:96-cv-01235", "CR 96-123" and "CA 96-123", or
  * "18,935" and "18,936" are not. "18,935" and "18-935" may be one docket and
- * are not one number. Where the string labels an entry "Docket",
- * its other entries are calendar numbers ("No. 160, Docket 30630") and do
- * not count. An entry without a digit is no number: its words, when they are
- * no label or "etc.", are a series mark ("No. 12, Civil", "No. 9, Orig.").
+ * are not one number. Where the string labels an entry "Docket"
+ * or a list "Dockets", its other entries are calendar numbers ("No. 160,
+ * Docket 30630") and do not count. An entry without a digit is no number:
+ * its words, when they are no label or "etc.", are a series mark ("No. 12,
+ * Civil", "No. 9, Orig.").
  * Sitting and month words are one too ("No. 12, January Term", "No. 12,
  * Mar"), unless they date the year printed after them ("No. 45, September
  * Term, 1997"). A list does not say which of its numbers a mark belongs to,
- * so every number of the string carries it.
+ * so every number of the string carries it. The words before a list's first
+ * digits ("Civil Nos. 12, 13", "Nos. WD 12, 13", "Civ. 12, 13") belong to
+ * every bare number up to the next label, and are read before each as in
+ * "Civil No. 13".
  *
  * An unlabelled lone four-digit run is read from its own context. It is a
  * year, and no number, beside a sitting word in its entry or ending the
@@ -1702,6 +1708,72 @@ const termRunsRole = (first: string, last: string): DocketEntryRole => {
     : DOCKET_ENTRY_ROLE.NUMBER;
 };
 
+/** An entry's words and numbers as printed, without its labels. */
+const docketPrintedOf = (entry: string): string[] =>
+  sittingTokens(
+    entry.replaceAll(DOCKET_LEADING_ZEROS_RE, "").match(DOCKET_PRINTED_RE) ??
+      [],
+  ).filter((token) => !DOCKET_LABELS.has(token));
+
+/**
+ * The entries labelled "Docket", and the whole list after "Dockets" up to the
+ * next label: "Nos. 100, 101, Dockets 23707, 23708" holds the last two.
+ */
+const docketLabelledOf = (
+  entries: readonly (readonly string[])[],
+): (readonly string[])[] => {
+  let isInList = false;
+  return entries.filter((tokens) => {
+    if (!tokens.some((token) => DOCKET_LABELS.has(token))) {
+      return isInList;
+    }
+    isInList = tokens.includes("dockets");
+    return isInList || tokens.includes("docket");
+  });
+};
+
+const DOCKET_BEFORE_DIGITS_RE = /^[^\p{N}]*/u;
+
+/**
+ * Each entry with the words its list prints once, before its first number:
+ * "civil 13" for the second of "Civil Nos. 12, 13", "Civ. 12, 13" or "Nos.
+ * Civ. 12, 13". The next label ends the list, and an entry with words of its
+ * own before its digits starts another.
+ */
+const withDocketLeads = (
+  entries: readonly string[],
+  isYear: (at: number) => boolean,
+): string[] => {
+  let lead = "";
+  return entries.map((entry, at) => {
+    const before = DOCKET_BEFORE_DIGITS_RE.exec(entry)?.[0] ?? "";
+    const words: readonly string[] = entry.match(/\p{L}+/gu) ?? [];
+    const isLabelled = words.some((word) => DOCKET_LABELS.has(word));
+    // An entry without a digit is a mark of the whole string.
+    if (before === entry && !isLabelled) {
+      return entry;
+    }
+    // "October Term 1997, 45": the words date the year and lead nothing.
+    const own =
+      before === entry
+        ? []
+        : docketPrintedOf(before).filter(
+            (word) =>
+              !(
+                isYear(at) &&
+                (DOCKET_SITTING_WORDS.has(word) || DOCKET_MONTH_WORDS.has(word))
+              ),
+          );
+    if (!isLabelled && own.length === 0) {
+      return isYear(at) ? entry : `${lead}${entry.slice(before.length)}`;
+    }
+    // "CS03-07134, 03-22072": letters that touch the digits stay beside them.
+    const gap = /\p{L}$/u.test(before) ? "" : " ";
+    lead = own.length === 0 ? "" : `${own.join(" ")}${gap}`;
+    return entry;
+  });
+};
+
 const docketNumbersOf = (docket: string | null): DocketNumbers | null => {
   if (docket === null) {
     return null;
@@ -1804,7 +1876,11 @@ const docketNumbersOf = (docket: string | null): DocketNumbers | null => {
   const marks = [...new Set([...entryMarks, ...suffixMarks])].filter(
     (word) => !DOCKET_LABELS.has(word) && !DOCKET_LIST_WORDS.has(word),
   );
-  const labelled = entries.filter((tokens) => tokens.includes("docket"));
+  const labelled = docketLabelledOf(entries);
+  const led = withDocketLeads(
+    written,
+    (at) => roleOf(entries[at] ?? [], at) === DOCKET_ENTRY_ROLE.YEAR,
+  );
   const certain = new Set<string>();
   const possible = new Set<string>();
   const printed: DocketForm[] = [];
@@ -1814,7 +1890,7 @@ const docketNumbersOf = (docket: string | null): DocketNumbers | null => {
       continue;
     }
     const role = roleOf(tokens, at);
-    const entry = written[at] ?? "";
+    const entry = led[at] ?? "";
     const [form, ...others] = docketFormsOf(entry, marks);
     if (role !== DOCKET_ENTRY_ROLE.YEAR) {
       readings.push(form, ...others);
@@ -1826,16 +1902,7 @@ const docketNumbersOf = (docket: string | null): DocketNumbers | null => {
     if (role !== DOCKET_ENTRY_ROLE.YEAR) {
       printed.push(form);
     }
-    const number = [
-      ...sittingTokens(
-        entry
-          .replaceAll(DOCKET_LEADING_ZEROS_RE, "")
-          .match(DOCKET_PRINTED_RE) ?? [],
-      ),
-      ...marks,
-    ]
-      .filter((token) => !DOCKET_LABELS.has(token))
-      .join("-");
+    const number = [...docketPrintedOf(entry), ...marks].join("-");
     switch (role) {
       case DOCKET_ENTRY_ROLE.NUMBER:
         certain.add(number);

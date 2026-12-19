@@ -1211,6 +1211,68 @@ describe("compareTwinCandidates", () => {
     ]);
   });
 
+  test("a word before a list's first digits belongs to every bare number of it", () => {
+    expectOutcomes([
+      ["Nos. WD 42384, 44724", "No. 44724", "no-party-no-docket"],
+      ["Nos. WD 42384, 44724", "WD 44724", "twin"],
+      ["Civ. A. 88-3202, 90-2762", "No. 90-2762", "no-party-no-docket"],
+      ["Civ. A. 88-3202, 90-2762", "Civ. A. No. 90-2762", "twin"],
+      ["Civ. A. 88-3202, 90-2762", "Crim. 90-2762", "docket-differs"],
+      ["ASBCA No. 61987, 62188", "No. 62188", "no-party-no-docket"],
+      ["ASBCA No. 61987, 62188", "ASBCA No. 62188", "twin"],
+      ["No. CS03-07134, 03-22072", "CS03-22072", "twin"],
+      // An entry with words of its own starts another list.
+      ["CR 12, CA 13, 14", "CA 14", "twin"],
+      ["CR 12, CA 13, 14", "CR 14", "docket-differs"],
+      // A word of the date leads no number.
+      ["No. 12, Oct. 1997, 13", "No. 13", "twin"],
+      ["September Term 1997, No. 45", "No. 45", "twin"],
+    ]);
+  });
+
+  test("calendar numbers beside a plural docket label do not count", () => {
+    expectOutcomes([
+      ["Nos. 100, 101, Dockets 23707, 23708", "No. 100", "no-party-no-docket"],
+      ["Nos. 100, 101, Dockets 23707, 23708", "No. 101", "no-party-no-docket"],
+      ["No. 100, Docket 23707", "No. 100", "no-party-no-docket"],
+      ["Dockets 23707, 23708, Nos. 100, 101", "No. 101", "no-party-no-docket"],
+      ["Dockets 23707, 23708, Nos. 100, 101", "No. 23708", "twin"],
+      [
+        "Nos. 100, 101, Dockets 23707, 23708",
+        "Nos. 100, 101, Dockets 23707, 23708",
+        "twin",
+      ],
+    ]);
+  });
+
+  test("a plural label is a label and no series", () => {
+    expectOutcomes([
+      ["Nos. 100, 101, Dockets 23707, 23708", "23708", "twin"],
+      ["Nos. 100, 101, Dockets 23707, 23708", "Docket 23707", "twin"],
+      [
+        "Nos. 100, 101, Dockets 23707, 23708",
+        "Nos. 100, 101, Dockets 23807, 23808",
+        "docket-differs",
+      ],
+      ["Cases 12 and 13", "No. 13", "twin"],
+    ]);
+  });
+
+  test("a word before a list's label belongs to every number of it", () => {
+    expectOutcomes([
+      ["Civil Nos. 12, 13", "No. 12", "no-party-no-docket"],
+      ["Civil Nos. 12, 13", "No. 13", "no-party-no-docket"],
+      ["Civil Nos. 12 and 13", "No. 13", "no-party-no-docket"],
+      ["Civil Nos. 12, 13", "Civil No. 13", "twin"],
+      ["Civil Nos. 12, 13", "Criminal No. 13", "docket-differs"],
+      // The next label ends the list.
+      ["Civil Nos. 12, 13, Criminal No. 14", "Criminal No. 14", "twin"],
+      ["Civil Nos. 12, 13, Criminal No. 14", "Civil No. 14", "docket-differs"],
+      ["Civil Nos. 12, 13, No. 14", "No. 14", "twin"],
+      ["Case Nos. 12, 13", "No. 13", "twin"],
+    ]);
+  });
+
   test("a term before a number of its year stays a mark", () => {
     expectOutcomes([
       ["January Term, 1997-123", "July Term, 1997-123", "docket-differs"],
@@ -1346,7 +1408,15 @@ describe("compareTwinCandidates", () => {
       "parentheses",
       "lead",
       "lead-parentheses",
+      "before-label",
+      "before-one-label",
+      "after-label",
+      "no-label",
     );
+    const isBeforeDigits = (place: string) =>
+      ["before-label", "before-one-label", "after-label", "no-label"].includes(
+        place,
+      );
     assertProperty(
       "a mark belongs to every number of a docket, in parentheses or not",
       fc.property(
@@ -1368,14 +1438,26 @@ describe("compareTwinCandidates", () => {
                 return `${word}, ${printed}`;
               case "lead-parentheses":
                 return `(${word}) ${printed}`;
+              case "before-label":
+                return `${word} Nos. ${list.join(", ")}`;
+              case "before-one-label":
+                return `${word} No. ${list.join(", ")}`;
+              case "after-label":
+                return `Nos. ${word} ${list.join(", ")}`;
+              case "no-label":
+                return `${word} ${list.join(", ")}`;
               default:
                 place satisfies never;
                 return panic("Unknown place of a mark");
             }
           };
-          expect(
-            byDocketAlone(marked(one, onePlace), marked(one, otherPlace)),
-          ).toBe("twin");
+          // A word before the first digits is read before each number, the
+          // others after it: the same word in both places proves nothing.
+          if (isBeforeDigits(onePlace) === isBeforeDigits(otherPlace)) {
+            expect(
+              byDocketAlone(marked(one, onePlace), marked(one, otherPlace)),
+            ).toBe("twin");
+          }
           if (one !== other) {
             expect(
               byDocketAlone(marked(one, onePlace), marked(other, otherPlace)),
