@@ -24,6 +24,7 @@ const ALLOWED_LEAF_IMPORTS = new Set([
   "@/api/db/case-law-content-changed-at",
   "@/api/db/case-law-decision-trigger-inputs",
   "@/api/db/case-law-court-activity-indexes",
+  "@/api/db/case-law-published-flag-indexes",
   "@/api/db/case-law-sitemap-indexes",
   "@/api/db/case-law-parsed-input-state",
   "@/api/db/columns",

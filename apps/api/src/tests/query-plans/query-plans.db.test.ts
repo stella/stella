@@ -5,6 +5,7 @@ import { sql } from "drizzle-orm";
 import type { SQLWrapper } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { compareCodeUnit } from "@stll/collation";
 import { writeRegeneratedFile } from "@stll/test-kit";
 
@@ -49,6 +50,7 @@ import {
   PUBLIC_LAW_PLAN_DISPOSITION,
   QUERY_PLAN_REGISTRY,
 } from "@/api/tests/query-plans/registry";
+import type { QueryPlanMode } from "@/api/tests/query-plans/registry";
 import {
   estimateHeapFetches,
   injectScaleProfile,
@@ -140,25 +142,58 @@ afterAll(async () => {
 
 type PlanRole = (typeof QUERY_PLAN_REGISTRY)[number]["role"];
 
+const explainQuery = async (
+  tx: Transaction,
+  build: (tx: Transaction) => SQLWrapper,
+) =>
+  explainRoot(
+    await tx.execute(sql`EXPLAIN (FORMAT JSON) ${build(tx).getSQL()}`),
+  );
+
 const explainPlanOn =
   (database: ReturnType<typeof drizzle>) =>
   async (
     role: PlanRole,
     build: (tx: Transaction) => SQLWrapper,
-    planMode?: "covering-index",
+    planMode?: QueryPlanMode,
   ) => {
     const run = async (roleTx: Transaction) => {
-      if (planMode === "covering-index") {
-        await roleTx.execute(sql`SET LOCAL enable_seqscan = off`);
-        await roleTx.execute(sql`SET LOCAL enable_bitmapscan = off`);
-        await roleTx.execute(sql`SET LOCAL seq_page_cost = 1000`);
-        await roleTx.execute(sql`SET LOCAL random_page_cost = 1000`);
+      switch (planMode) {
+        case undefined:
+          break;
+        case "covering-index":
+          await roleTx.execute(sql`SET LOCAL enable_seqscan = off`);
+          await roleTx.execute(sql`SET LOCAL enable_bitmapscan = off`);
+          await roleTx.execute(sql`SET LOCAL seq_page_cost = 1000`);
+          await roleTx.execute(sql`SET LOCAL random_page_cost = 1000`);
+          break;
+        case "registered-sources": {
+          // Rolled back once planned: every other contract keeps the seed's.
+          await roleTx.execute(sql`SAVEPOINT registered_sources`);
+          const restored = executedRows(
+            await roleTx.execute(sql`
+              SELECT pg_restore_relation_stats(
+                'schemaname', current_schema()::text,
+                'relname', 'case_law_sources'::text,
+                'reltuples', ${Object.keys(ADAPTER_KEYS).length}::real
+              ) AS restored
+            `),
+          ).at(0);
+          expect(restored).toMatchObject({ restored: true });
+          const plan = await explainQuery(roleTx, build);
+          await roleTx.execute(sql`ROLLBACK TO SAVEPOINT registered_sources`);
+          return plan;
+        }
+        case "executed":
+          return explainRoot(
+            await roleTx.execute(
+              sql`EXPLAIN (ANALYZE, FORMAT JSON) ${build(roleTx).getSQL()}`,
+            ),
+          );
+        default:
+          return planMode satisfies never;
       }
-      const query = build(roleTx);
-      const result = await roleTx.execute(
-        sql`EXPLAIN (FORMAT JSON) ${query.getSQL()}`,
-      );
-      return explainRoot(result);
+      return await explainQuery(roleTx, build);
     };
 
     if (role === "root") {
@@ -175,21 +210,40 @@ const explainOn =
   async (
     role: PlanRole,
     build: (tx: Transaction) => SQLWrapper,
-    planMode?: "covering-index",
+    planMode?: QueryPlanMode,
   ) =>
     scanOccurrences(await explainPlanOn(database)(role, build, planMode));
 
 const explainPhysical = async (
   role: PlanRole,
   build: (tx: Transaction) => SQLWrapper,
-  planMode?: "covering-index",
+  planMode?: QueryPlanMode,
 ) => await explainOn(db)(role, build, planMode);
 
 const explainPhysicalPlan = async (
   role: PlanRole,
   build: (tx: Transaction) => SQLWrapper,
-  planMode?: "covering-index",
+  planMode?: QueryPlanMode,
 ) => await explainPlanOn(db)(role, build, planMode);
+
+test("a contract planned for every registered source leaves the seed's own count", async () => {
+  const sourceCount = async () =>
+    executedRows(
+      await db.execute(sql`
+        SELECT reltuples FROM pg_class
+        WHERE oid = 'case_law_sources'::regclass
+      `),
+    );
+  const before = await sourceCount();
+  const entry =
+    QUERY_PLAN_REGISTRY.find(
+      (candidate) =>
+        "planMode" in candidate && candidate.planMode === "registered-sources",
+    ) ?? panic("No contract plans for every registered source");
+  await explainPhysical(entry.role, entry.build, "registered-sources");
+  expect(before).toEqual([{ reltuples: 1 }]);
+  expect(await sourceCount()).toEqual(before);
+});
 
 test("every guarded table has the physical seed before statistics injection", async () => {
   for (const table of PLAN_GUARD_TABLES) {

@@ -59,6 +59,7 @@ import {
   CASE_LAW_SHARED_TEXT_RULE_EPOCH_INDEX,
   storedDecisionSharedTextRuleEpoch,
 } from "@/api/db/case-law-parsed-input-state";
+import { CASE_LAW_PUBLISHED_FLAG_INDEXES } from "@/api/db/case-law-published-flag-indexes";
 import {
   SITEMAP_CONTENT_MONTH_INDEX,
   SITEMAP_LANGUAGE_GROUP_INDEX,
@@ -916,8 +917,8 @@ const publishedCoverageIndexes = (
     .index("case_law_decisions_source_court_coverage_idx")
     .on(t.sourceId, t.court)
     .where(publishedCaseLawDecisionFor(t)),
-  // Filing-year filtering must be in the index: an entire source may have
-  // invalid dates, so filtering each endpoint candidate walks its full heap.
+  // No read uses it any more: the coverage page takes its year bounds from
+  // the stored population counts. Declared until the migration that drops it.
   p
     .index("case_law_decisions_source_filing_date_coverage_idx")
     .on(t.sourceId, t.decisionDate, t.id)
@@ -1041,6 +1042,65 @@ const listedDateIndexes = (
     )
     .where(listedCaseLawDecisionFor(t)),
 ];
+
+/** The public reads' indexes on `published`; see their declaration for each read. */
+const publishedFlagIndexes = (t: {
+  citationAuthority: PgColumn;
+  citationKey: PgColumn;
+  country: PgColumn;
+  court: PgColumn;
+  createdAt: PgColumn;
+  decisionDate: PgColumn;
+  decisionType: PgColumn;
+  id: PgColumn;
+  language: PgColumn;
+  languageGroupKey: PgColumn;
+  published: PgColumn;
+  sourceId: PgColumn;
+}) => {
+  const dateKey = sql`coalesce(${t.decisionDate}, '-infinity'::date)`;
+  const published = sql`${t.published}`;
+  return [
+    p
+      .index(CASE_LAW_PUBLISHED_FLAG_INDEXES.searchCandidate.name)
+      .on(
+        t.id,
+        t.country,
+        t.sourceId,
+        t.court,
+        t.decisionDate,
+        t.decisionType,
+        t.language,
+        t.citationAuthority,
+        t.languageGroupKey,
+      )
+      .where(published),
+    p
+      .index(CASE_LAW_PUBLISHED_FLAG_INDEXES.languageGroup.name)
+      .on(t.country, t.languageGroupKey, t.id, t.language, t.sourceId)
+      .where(published),
+    p
+      .index(CASE_LAW_PUBLISHED_FLAG_INDEXES.citationMatchKey.name)
+      .on(caseNumberMatchKeySql(t.citationKey), t.country, t.decisionDate, t.id)
+      .where(sql`${isNotNull(t.citationKey)} AND ${published}`),
+    p
+      .index(CASE_LAW_PUBLISHED_FLAG_INDEXES.countryCourtDate.name)
+      .on(t.country, t.court, dateKey, t.id)
+      .where(published),
+    p
+      .index(CASE_LAW_PUBLISHED_FLAG_INDEXES.countryDate.name)
+      .on(t.country, dateKey, t.id)
+      .where(published),
+    p
+      .index(CASE_LAW_PUBLISHED_FLAG_INDEXES.sourceArrivals.name)
+      .on(t.sourceId, t.createdAt)
+      .where(published),
+    p
+      .index(CASE_LAW_PUBLISHED_FLAG_INDEXES.countryLanguageSource.name)
+      .on(t.country, t.language, t.sourceId)
+      .where(published),
+  ];
+};
 
 /** The listing's walk for a decision type: one ordered range per folded type. */
 const listedDecisionTypeDateIndex = (
@@ -1780,6 +1840,7 @@ export const caseLawDecisions = p.pgTable(
     ...caseLawAnalysisReaderDecisionPolicies(),
     ...corpusSampleReaderDecisionPolicies(),
     listedDecisionTypeDateIndex(t),
+    ...publishedFlagIndexes(t),
   ],
 );
 

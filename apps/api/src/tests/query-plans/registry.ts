@@ -34,6 +34,7 @@ import {
   unresolvedCandidateDecisionRowsStatement,
   unresolvedPageDecisionRowsStatement,
 } from "@/api/handlers/case-law/decisions/search";
+import { courtNamesQuery } from "@/api/handlers/case-law/decisions/shelf-courts";
 import { listedShardFileQuery } from "@/api/handlers/case-law/decisions/sitemap";
 import {
   citingDecisionConditions,
@@ -64,6 +65,7 @@ import {
   decisionWorkQuery,
 } from "@/api/lib/case-law/decision-work";
 import type { DecisionWork } from "@/api/lib/case-law/decision-work";
+import { caseLawLanguageMembershipQuery } from "@/api/lib/case-law/filter-country-scope";
 import {
   decisionPageSql,
   ID_PAGE_SIZE,
@@ -84,7 +86,10 @@ import {
   sitemapShardDecisionsQuery,
 } from "@/api/lib/case-law/sitemap-shard-render";
 import { SITEMAP_RANGES_PER_MONTH_MAX } from "@/api/lib/case-law/sitemap-shard-sql";
-import { sourceArrivalsRefreshQuery } from "@/api/lib/case-law/source-arrivals-refresh";
+import {
+  sourceArrivalsCountSql,
+  sourceArrivalsRefreshQuery,
+} from "@/api/lib/case-law/source-arrivals-refresh";
 import {
   corpusProjectionQueryOnlyReplacementClaimQuery,
   corpusProjectionQueryOnlyReplacementIndexIdsQuery,
@@ -144,11 +149,27 @@ import type {
   AccessPath,
   HeapFetchMitigation,
 } from "@/api/tests/query-plans/plan-walker";
+import { onPublishedFlag } from "@/api/tests/query-plans/published-flag";
 import {
   QUERY_PLAN_PROVISION_SUBTREE_ROWS,
   QUERY_PLAN_ROW_COUNT,
   QUERY_PLAN_SAMPLE,
 } from "@/api/tests/query-plans/seed";
+
+/**
+ * How a contract's plan is taken where the seed's own costs cannot show it:
+ * - `covering-index`: the heap priced out, so an index that covers the read
+ *   is the cheapest path.
+ * - `registered-sources`: `case_law_sources` counted as one row per registered
+ *   adapter. The seed holds one source, for which a probe per source costs
+ *   no more than the country's own index.
+ * - `executed`: the plan of a run (`EXPLAIN ANALYZE`). A recursive query's
+ *   worktable scan builds its output only when it first runs, so an unrun
+ *   plan leaves out the subqueries that output computes. The read must not
+ *   write.
+ */
+export type QueryPlanMode =
+  "covering-index" | "registered-sources" | "executed";
 
 type QueryPlanEntry = {
   id: string;
@@ -156,7 +177,7 @@ type QueryPlanEntry = {
   role: "root" | "public-law-reader";
   build: (tx: Transaction) => SQLWrapper;
   seed: "case-law" | "legislation";
-  planMode?: "covering-index";
+  planMode?: QueryPlanMode;
   /** The seed holds rows for this query: a plan over an empty range proves nothing. */
   seededRows?: "required";
   heapFetchMitigation?: HeapFetchMitigation;
@@ -1489,6 +1510,152 @@ export const QUERY_PLAN_REGISTRY = [
       ),
     seed: "case-law",
     contract: planContracts["corpus-storage.oldest-address-holds"],
+  },
+  {
+    id: "case-law.published-flag.decision-work",
+    class: "point",
+    role: "root",
+    build: (tx) =>
+      onPublishedFlag(
+        decisionWorkQuery(tx, QUERY_PLAN_SAMPLE.caseLaw.decisionId).limit(
+          boundedReadLimit(DECISION_WORK_MANIFESTATIONS_MAX),
+        ),
+      ),
+    seed: "case-law",
+    contract: planContracts["case-law.published-flag.decision-work"],
+  },
+  {
+    // The search's keyed read of its candidates, with the columns its own
+    // filters and court weights read.
+    id: "case-law.published-flag.search-servable-candidate-revisions",
+    class: "page",
+    role: "root",
+    build: (tx) =>
+      onPublishedFlag(
+        servableCandidateRevisionsStatement(tx, {
+          body: { country: sampleCountry },
+          courtWeights: courtWeightMapFromSeed(),
+          generation: QUERY_PLAN_SAMPLE.caseLaw.generation,
+          ids: QUERY_PLAN_SAMPLE.caseLaw.candidateIds,
+        }),
+      ),
+    seed: "case-law",
+    heapFetchMitigation: {
+      type: "heapFetchBudget",
+      rows: LIMITS.corpusIndexSearchCandidateLimit,
+      reason:
+        "The decisions of one scan round, probed by the id array the round reached, and heap visits are only for pages not yet all-visible.",
+    },
+    contract:
+      planContracts[
+        "case-law.published-flag.search-servable-candidate-revisions"
+      ],
+  },
+  {
+    id: "case-law.published-flag.docket-identity",
+    class: "point",
+    role: "root",
+    build: (tx) =>
+      onPublishedFlag(
+        decisionIdsByIdentitiesQuery({
+          country: QUERY_PLAN_SAMPLE.caseLaw.country,
+          reads: [
+            {
+              familyKey: null,
+              identity: {
+                type: "identifier",
+                kind: "docket",
+                jurisdiction: "CZE",
+                value: "12 Cdo 3456/2021-7",
+                family: "12 Cdo 3456/2021",
+                selector: { kind: "sheet", value: "7" },
+              },
+            },
+          ],
+          tx,
+        }),
+      ),
+    seed: "case-law",
+    contract: planContracts["case-law.published-flag.docket-identity"],
+  },
+  {
+    id: "case-law.published-flag.sitemap-shard-read",
+    class: "page",
+    role: "root",
+    build: (tx) =>
+      onPublishedFlag(
+        sitemapShardDecisionsQuery(tx, shardConditions, {
+          start: {
+            date: "2010-02-11",
+            id: QUERY_PLAN_SAMPLE.caseLaw.decisionId,
+          },
+          end: null,
+        })
+          .orderBy(...SITEMAP_SHARD_DECISIONS_ORDER)
+          .limit(boundedReadLimit(SITEMAP_RANGE_ROWS_CEILING)),
+      ),
+    seed: "case-law",
+    heapFetchMitigation: {
+      type: "heapFetchBudget",
+      rows: boundedReadLimit(SITEMAP_RANGE_ROWS_CEILING),
+      reason:
+        "The same bounded range as case-law.sitemap-shard-read; each decision's language-group probes visit the heap only for pages not yet all-visible.",
+    },
+    contract: planContracts["case-law.published-flag.sitemap-shard-read"],
+  },
+  {
+    // One descent of the court index per distinct court: the first court's,
+    // then the recursive step's, which only a run of the walk plans.
+    id: "case-law.published-flag.court-names",
+    class: "point",
+    role: "root",
+    build: () =>
+      onPublishedFlag(courtNamesQuery(QUERY_PLAN_SAMPLE.caseLaw.country)),
+    seed: "case-law",
+    planMode: "executed",
+    contract: planContracts["case-law.published-flag.court-names"],
+  },
+  {
+    // A language the country lacks: one it holds ends the probe at the first
+    // row of any scan, while an absent one is told only by its key.
+    id: "case-law.published-flag.language-membership",
+    class: "point",
+    role: "root",
+    build: (tx) =>
+      onPublishedFlag(
+        caseLawLanguageMembershipQuery({
+          tx,
+          country: QUERY_PLAN_SAMPLE.caseLaw.country,
+          language: "zz",
+        }),
+      ),
+    seed: "case-law",
+    planMode: "registered-sources",
+    contract: planContracts["case-law.published-flag.language-membership"],
+  },
+  {
+    // One source's day, as the ingestion invariant counts it.
+    id: "case-law.published-flag.source-arrivals",
+    class: "aggregate",
+    role: "root",
+    build: () => {
+      const until = new Date(QUERY_PLAN_SAMPLE.systemAudit.now);
+      return onPublishedFlag(
+        sourceArrivalsCountSql({
+          since: new Date(until.getTime() - DAY_IN_MS),
+          sourceId: sql`${QUERY_PLAN_SAMPLE.caseLaw.sourceId}::uuid`,
+          until,
+        }),
+      );
+    },
+    seed: "case-law",
+    heapFetchMitigation: {
+      type: "heapFetchBudget",
+      rows: 100_000,
+      reason:
+        "Scheduler-only count of one source's arrivals in one window, read as one range of the index; heap visits are only for pages not yet all-visible.",
+    },
+    contract: planContracts["case-law.published-flag.source-arrivals"],
   },
 ] as const satisfies readonly QueryPlanEntry[];
 
