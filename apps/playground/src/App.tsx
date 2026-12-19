@@ -11,6 +11,7 @@ import { useMountEffect } from "@stll/ui/effects";
 import { EyeIcon, MinusIcon, PenLineIcon, PlusIcon } from "@stll/ui/icons";
 import { Separator } from "@stll/ui/separator";
 
+const FIXTURE_TIMEOUT_MS = 15_000;
 const ZOOM_MIN = 0.25;
 const ZOOM_MAX = 2;
 const ZOOM_STEP = 0.1;
@@ -120,7 +121,9 @@ export const App = () => {
     void (async () => {
       try {
         setStatus("Loading fixture...");
-        const response = await fetch(`/fixtures/${fixtureFile}`);
+        const response = await fetch(`/fixtures/${fixtureFile}`, {
+          signal: AbortSignal.timeout(FIXTURE_TIMEOUT_MS),
+        });
         if (!response.ok) {
           setStatus(
             `Fixture "${fixtureFile}" not found (HTTP ${response.status}). Is apps/playground/public/fixtures linked? See the comment in App.tsx.`,
@@ -362,3 +365,7 @@ export const App = () => {
     </div>
   );
 };
+
+if (import.meta.hot) {
+  import.meta.hot.accept();
+}

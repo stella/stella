@@ -5,8 +5,11 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "dev": "bun --bun vite",
-    "build": "bun --bun vite build",
+    "css": "tailwindcss -i src/styles.css -o src/compiled.css",
+    "css:watch": "bun run css --watch=always",
+    "serve": "bun dev.ts",
+    "dev": "bun run css && bun run --parallel css:watch serve",
+    "build": "bun run css --minify && rm -rf dist && bun build ./index.html --production --outdir dist --external './fonts/*' && cp -R ../../node_modules/@stll/folio-fonts/fonts dist/",
     "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts apps/playground",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix apps/playground"
@@ -29,12 +32,12 @@
     "use-intl": "catalog:"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "catalog:",
+    "@stll/folio-fonts": "catalog:",
+    "@tailwindcss/cli": "4.3.5",
     "@types/react": "catalog:react19",
     "@types/react-dom": "catalog:react19",
-    "@vitejs/plugin-react": "catalog:",
-    "tailwindcss": "catalog:",
-    "vite": "catalog:"
+    "bun-types": "catalog:",
+    "tailwindcss": "catalog:"
   },
   "crawlPosture": "unserved"
 }

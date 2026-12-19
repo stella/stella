@@ -551,12 +551,12 @@
         "use-intl": "catalog:",
       },
       "devDependencies": {
-        "@tailwindcss/vite": "catalog:",
+        "@stll/folio-fonts": "catalog:",
+        "@tailwindcss/cli": "4.3.5",
         "@types/react": "catalog:react19",
         "@types/react-dom": "catalog:react19",
-        "@vitejs/plugin-react": "catalog:",
+        "bun-types": "catalog:",
         "tailwindcss": "catalog:",
-        "vite": "catalog:",
       },
     },
     "apps/skill-runner": {
