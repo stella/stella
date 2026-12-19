@@ -800,7 +800,7 @@
     },
     "packages/agent-input": {
       "name": "@stll/agent-input",
-      "version": "0.7.0",
+      "version": "0.7.1",
       "dependencies": {
         "@stll/country-codes": "workspace:^",
         "@stll/fuzzy-search": "catalog:",
@@ -818,7 +818,7 @@
     },
     "packages/ai-catalog": {
       "name": "@stll/ai-catalog",
-      "version": "0.27.0",
+      "version": "0.27.1",
       "dependencies": {
         "valibot": "catalog:",
       },
@@ -844,7 +844,7 @@
     },
     "packages/anonymize-chat": {
       "name": "@stll/anonymize-chat",
-      "version": "0.5.0",
+      "version": "0.5.1",
       "dependencies": {
         "@stll/anonymize-wasm": "catalog:",
         "@stll/text-normalize": "workspace:*",
@@ -903,7 +903,7 @@
     },
     "packages/auth-model": {
       "name": "@stll/auth-model",
-      "version": "0.14.0",
+      "version": "0.14.1",
       "devDependencies": {
         "@stll/typescript-config": "workspace:*",
         "better-auth": "catalog:",
@@ -946,7 +946,7 @@
     },
     "packages/business-registries": {
       "name": "@stll/business-registries",
-      "version": "0.17.0",
+      "version": "0.17.1",
       "dependencies": {
         "@stll/agent-input": "workspace:*",
         "@stll/country-codes": "workspace:*",
@@ -968,7 +968,7 @@
     },
     "packages/calculations": {
       "name": "@stll/calculations",
-      "version": "0.1.7",
+      "version": "0.1.8",
       "dependencies": {
         "@stll/money": "workspace:^",
         "better-result": "catalog:",
@@ -1083,7 +1083,7 @@
     },
     "packages/chat": {
       "name": "@stll/chat",
-      "version": "0.6.57",
+      "version": "0.6.58",
       "dependencies": {
         "@ag-ui/core": "1.0.5",
         "@stll/ai-catalog": "workspace:^",
@@ -1188,7 +1188,7 @@
     },
     "packages/conditions": {
       "name": "@stll/conditions",
-      "version": "0.4.3",
+      "version": "0.4.4",
       "dependencies": {
         "better-result": "catalog:",
         "valibot": "catalog:",
@@ -1202,7 +1202,7 @@
     },
     "packages/country-codes": {
       "name": "@stll/country-codes",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "devDependencies": {
         "@stll/typescript-config": "workspace:*",
         "bun-types": "catalog:",
@@ -1329,7 +1329,7 @@
     },
     "packages/docx-utils": {
       "name": "@stll/docx-utils",
-      "version": "0.4.1",
+      "version": "0.4.2",
       "dependencies": {
         "@stll/docx-core": "catalog:",
         "better-result": "catalog:",
@@ -1369,7 +1369,7 @@
     },
     "packages/fetch": {
       "name": "@stll/fetch",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "dependencies": {
         "better-result": "catalog:",
       },
@@ -1392,7 +1392,7 @@
     },
     "packages/html": {
       "name": "@stll/html",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "dependencies": {
         "better-result": "catalog:",
         "cheerio": "^1.2.0",
@@ -1599,7 +1599,7 @@
     },
     "packages/mcp-kit": {
       "name": "@stll/mcp-kit",
-      "version": "0.2.9",
+      "version": "0.2.10",
       "dependencies": {
         "@stll/agent-input": "workspace:^",
         "better-result": "catalog:",
@@ -1628,7 +1628,7 @@
     },
     "packages/money": {
       "name": "@stll/money",
-      "version": "0.5.0",
+      "version": "0.5.1",
       "dependencies": {
         "better-result": "catalog:",
       },
@@ -1821,7 +1821,7 @@
     },
     "packages/scan-engine": {
       "name": "@stll/scan-engine",
-      "version": "0.1.7",
+      "version": "0.1.8",
       "dependencies": {
         "@stll/fetch": "workspace:^",
         "better-result": "catalog:",
@@ -1891,7 +1891,7 @@
     },
     "packages/ssr-kit": {
       "name": "@stll/ssr-kit",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "dependencies": {
         "better-result": "catalog:",
       },
@@ -1902,7 +1902,7 @@
     },
     "packages/ssr-testkit": {
       "name": "@stll/ssr-testkit",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "dependencies": {
         "better-result": "catalog:",
       },
@@ -1913,7 +1913,7 @@
     },
     "packages/stable-stringify": {
       "name": "@stll/stable-stringify",
-      "version": "0.2.2",
+      "version": "0.2.3",
       "devDependencies": {
         "@stll/property-testing": "workspace:*",
         "@stll/typescript-config": "workspace:*",
@@ -1923,7 +1923,7 @@
     },
     "packages/start-runtime": {
       "name": "@stll/start-runtime",
-      "version": "0.2.4",
+      "version": "0.2.5",
       "dependencies": {
         "@tanstack/react-start": "^1.170.1",
         "better-result": "catalog:",
@@ -1935,7 +1935,7 @@
     },
     "packages/template-conditions": {
       "name": "@stll/template-conditions",
-      "version": "0.7.1",
+      "version": "0.7.2",
       "dependencies": {
         "@stll/conditions": "workspace:^",
         "better-result": "catalog:",
@@ -1986,7 +1986,7 @@
     },
     "packages/text-normalize": {
       "name": "@stll/text-normalize",
-      "version": "0.9.1",
+      "version": "0.9.2",
       "devDependencies": {
         "@stll/property-testing": "workspace:*",
         "@stll/typescript-config": "workspace:*",
@@ -2039,7 +2039,7 @@
     },
     "packages/ui": {
       "name": "@stll/ui",
-      "version": "0.124.0",
+      "version": "0.124.1",
       "dependencies": {
         "better-result": "catalog:",
         "lucide-react": "catalog:",
@@ -2121,7 +2121,7 @@
     },
     "packages/workspace-model": {
       "name": "@stll/workspace-model",
-      "version": "0.3.3",
+      "version": "0.3.4",
       "dependencies": {
         "@stll/calculations": "workspace:^",
         "@stll/conditions": "workspace:^",
@@ -2133,7 +2133,7 @@
     },
     "packages/workspace-ui": {
       "name": "@stll/workspace-ui",
-      "version": "0.27.21",
+      "version": "0.27.22",
       "dependencies": {
         "@stll/calculations": "workspace:^",
         "@stll/conditions": "workspace:^",
