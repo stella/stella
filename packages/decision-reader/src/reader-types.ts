@@ -37,6 +37,7 @@ export type ReaderDecision = {
   language: string;
   source?: { adapterKey: string };
   sourceAttributionUrl: string | null;
+  metadata?: Readonly<Record<string, unknown>>;
   /** Older API tasks and cached host responses omit provenance during rollout. */
   bodySource?: DecisionBodySource;
   textFields: ReadDecisionTextFields;

@@ -1755,6 +1755,68 @@ test.each([
   },
 );
 
+test.each([
+  { label: "CC BY 4.0", url: "https://creativecommons.org/licenses/by/4.0/" },
+  {
+    label: "CC BY-SA 4.0",
+    url: "https://creativecommons.org/licenses/by-sa/4.0/",
+  },
+])(
+  "the footer links $label while retaining the credit and change notice",
+  ({ label, url }) => {
+    const placements = prepareDecisionTextPlacements({
+      adapters: fakeReaderAdapters,
+      blocks: ast.blocks,
+      annotationAnchors: [],
+      statuteCitationAnchors: [],
+      unresolvedCitationAnchors: [],
+      citationAnchors: [],
+      provisionAnchors: [],
+    });
+    for (const suffix of ["", ` (${url}), adapted for search`]) {
+      const metadata = { sourceAttribution: `Archiv, ${label}${suffix}` };
+      const markup = renderReaderFixture(
+        <DecisionText
+          decision={{ ...decision, metadata }}
+          decisionId={decision.id}
+          isHydrated
+          placements={placements}
+        />,
+      );
+      const footer = markup.slice(markup.indexOf("<footer"));
+      expect(footer).toContain(`href="${decision.sourceAttributionUrl}"`);
+      expect(footer).toContain("Archiv, ");
+      expect(footer).toContain(`href="${url}"`);
+      expect(footer).toContain(`>${label}</a>`);
+      expect(footer.includes("adapted for search")).toBe(suffix !== "");
+    }
+  },
+);
+
+test("a plain publisher credit survives a missing source URL without turning into a link", () => {
+  const placements = prepareDecisionTextPlacements({
+    adapters: fakeReaderAdapters,
+    blocks: ast.blocks,
+    annotationAnchors: [],
+    statuteCitationAnchors: [],
+    unresolvedCitationAnchors: [],
+    citationAnchors: [],
+    provisionAnchors: [],
+  });
+  const metadata = { sourceAttribution: "Αρχείο, https://archive.example/" };
+  const markup = renderReaderFixture(
+    <DecisionText
+      decision={{ ...decision, metadata, sourceAttributionUrl: null }}
+      decisionId={decision.id}
+      isHydrated
+      placements={placements}
+    />,
+  );
+  const footer = markup.slice(markup.indexOf("<footer"));
+  expect(footer).toContain(metadata.sourceAttribution);
+  expect(footer).not.toContain("href=");
+});
+
 test("collection body attribution names its publisher and retrieval date outside quoted text", () => {
   const publication = {
     extent: "unclassified",
