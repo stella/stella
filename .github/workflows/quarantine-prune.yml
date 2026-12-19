@@ -57,7 +57,11 @@ jobs:
         run: |
           set -euo pipefail
 
-          mapfile -d '' tracked_bunfigs < <(git ls-files -z '*bunfig.toml')
+          git ls-files -z '*bunfig.toml' > "$RUNNER_TEMP/tracked-bunfigs"
+          tracked_bunfigs=()
+          while IFS= read -r -d '' file; do
+            tracked_bunfigs+=("$file")
+          done < "$RUNNER_TEMP/tracked-bunfigs"
           bun scripts/check-stll-quarantine-excludes.ts --prune "${tracked_bunfigs[@]}"
 
           if git diff --quiet -- bunfig.toml ':(glob)**/bunfig.toml'; then

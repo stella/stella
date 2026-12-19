@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
 import {
+  findDiscardedGitStatuses,
   findEarlyExitPipelines,
   findStandaloneNegatedShellStatements,
 } from "./check-standalone-negated-shell";
@@ -730,4 +731,63 @@ test("reports an exemption whose file no longer needs it", () => {
   expect(
     earlyExit(".agents/cloud-setup.sh", 'grep -q x <<<"$(producer)"'),
   ).toEqual({ violations: [], staleExemptions: [".agents/cloud-setup.sh"] });
+});
+
+const discardedLines = (file: string, source: string) =>
+  findDiscardedGitStatuses(new Map([[file, source]])).map(({ line }) => line);
+
+test("rejects Git reads whose failure the shell discards", () => {
+  for (const source of [
+    'while read -r tag; do :; done < <(git tag --list "v*")',
+    "mapfile -t files < <(git diff --name-only | sort)",
+    "read -r first < <( git -C repo rev-parse HEAD )",
+    "cmp -s file <(git show HEAD:file)",
+    'read -r -a parents <<< "$(git show -s --format=%P HEAD)"',
+    '[[ -n "$(git status --short)" ]]',
+    'if [[ -f a && -z "$(git status --short | head -c 1)" ]]; then :; fi',
+    "[[ ! -n $(git tag) ]]",
+    '[[ "$(git tag)" ]]',
+    '[ -z "$(git tag)" ]',
+    'if ! test -n "$(git tag)"; then :; fi',
+    '[[ -n "$(echo "$(git tag)")" ]]',
+    'value="$(while read -r a; do :; done < <(git tag))"',
+    "while read -r a; do :; done < <(git tag || true)",
+  ]) {
+    expect(discardedLines("scripts/planted.sh", source), source).toEqual([1]);
+  }
+});
+
+test("reports a discarded Git read on its own line", () => {
+  expect(
+    discardedLines(
+      "scripts/planted.sh",
+      'while read -r tag; do\n  :\ndone < <(git tag)\n[[ -f a &&\n  -n "$(git tag)" ]]',
+    ),
+  ).toEqual([3, 5]);
+  expect(
+    discardedLines(
+      ".github/workflows/planted.yml",
+      "jobs:\n  planted:\n    steps:\n      - run: |\n          set -e\n          mapfile -t files < <(git diff --name-only)",
+    ),
+  ).toEqual([6]);
+});
+
+test("accepts Git reads whose failure reaches the shell", () => {
+  for (const source of [
+    'tags=$(git tag)\nwhile read -r tag; do :; done <<< "$tags"',
+    'git diff --name-only -z > "$list"\nwhile read -r file; do :; done < "$list"',
+    'files=$(git diff --name-only)\n[[ -n "$files" ]]',
+    "if git diff --quiet; then :; fi",
+    "( git fetch )",
+    "while read -r a; do :; done < <(sort file)",
+    '[[ -n "$(cat file)" ]]',
+    // A comparison with a value is not an emptiness test.
+    '[[ "$(git rev-parse HEAD)" == "$sha" ]]',
+    '[[ -n "$sha" && "$(git rev-parse HEAD)" == "$sha" ]]',
+    "echo '[[ -n \"$(git tag)\" ]]'",
+    "# done < <(git tag)",
+    "cat <<'EOF'\ndone < <(git tag)\nEOF",
+  ]) {
+    expect(discardedLines("scripts/passing.sh", source), source).toEqual([]);
+  }
 });

@@ -47,7 +47,11 @@ jobs:
         run: |
           set -euo pipefail
 
-          mapfile -d '' inert_files < <(git ls-files -z 'scripts/ratchet-allowances/*.json')
+          git ls-files -z 'scripts/ratchet-allowances/*.json' > "$RUNNER_TEMP/inert-allowances"
+          inert_files=()
+          while IFS= read -r -d '' file; do
+            inert_files+=("$file")
+          done < "$RUNNER_TEMP/inert-allowances"
           if ((${#inert_files[@]} == 0)); then
             echo "changed=false" >> "$GITHUB_OUTPUT"
             echo "No inert ratchet allowances on main." >> "$GITHUB_STEP_SUMMARY"

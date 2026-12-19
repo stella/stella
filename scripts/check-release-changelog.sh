@@ -63,7 +63,13 @@ if [[ -z "$version" ]]; then
 fi
 
 if [[ -n "$base_ref" ]]; then
-  previous_version="$(git show "$base_ref:VERSION" 2>/dev/null | tr -d '[:space:]' || true)"
+  # A base without the file is a changed version; a base that cannot be read
+  # stops the check.
+  base_file="$(git ls-tree --name-only "$base_ref" -- VERSION)"
+  previous_version=""
+  if [[ -n "$base_file" ]]; then
+    previous_version="$(git show "$base_ref:VERSION" | tr -d '[:space:]')"
+  fi
   if [[ "$previous_version" == "$version" ]]; then
     echo "VERSION unchanged ($version); changelog release file not required."
     exit 0

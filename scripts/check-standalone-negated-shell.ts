@@ -1,7 +1,8 @@
 /**
  * Reject shell statements whose exit status misleads under `set -eo pipefail`:
- * negations that `set -e` silently ignores, and pipelines whose reader can
- * exit before its writer finishes.
+ * negations that `set -e` silently ignores, pipelines whose reader can exit
+ * before its writer finishes, and Git reads whose failure becomes an empty
+ * result.
  */
 
 import {
@@ -39,6 +40,8 @@ type Token = {
   readonly value: string;
   readonly line: number;
   readonly quoted: boolean;
+  /** The command substitutions a word expands, at any depth. */
+  readonly commands?: readonly CommandSubstitution[];
 };
 
 const OPERATORS = [
@@ -80,6 +83,8 @@ type LexState = {
   readonly tokens: Token[];
   readonly heredocs: Heredoc[];
   readonly substitutions: CommandSubstitution[];
+  /** The text inside each `[[ ... ]]`. */
+  readonly conditionals: CommandSubstitution[];
   index: number;
   line: number;
   heredocOperator: "<<" | "<<-" | undefined;
@@ -264,6 +269,7 @@ const readWordPart = (
 
 const readWord = (state: LexState) => {
   const startLine = state.line;
+  const firstCommand = state.substitutions.length;
   let value = "";
   let quoted = false;
   while (state.index < state.source.length) {
@@ -274,7 +280,13 @@ const readWord = (state: LexState) => {
     value += part.text;
     quoted ||= part.quoted;
   }
-  state.tokens.push({ type: "word", value, line: startLine, quoted });
+  state.tokens.push({
+    type: "word",
+    value,
+    line: startLine,
+    quoted,
+    commands: state.substitutions.slice(firstCommand),
+  });
   if (state.heredocOperator !== undefined) {
     state.heredocs.push({
       delimiter: value,
@@ -306,6 +318,7 @@ const readConditionalExpression = (state: LexState) => {
   const { source } = state;
   const startLine = state.line;
   state.index += 2;
+  const start = state.index;
   while (state.index < source.length && !source.startsWith("]]", state.index)) {
     const char = source[state.index];
     if (char === "'" || char === '"') {
@@ -323,6 +336,10 @@ const readConditionalExpression = (state: LexState) => {
     }
     state.index += 1;
   }
+  state.conditionals.push({
+    source: source.slice(start, state.index),
+    line: startLine,
+  });
   state.index = Math.min(source.length, state.index + 2);
   state.tokens.push({
     type: "word",
@@ -349,6 +366,7 @@ const readNewline = (state: LexState) => {
 type LexResult = {
   readonly tokens: Token[];
   readonly substitutions: CommandSubstitution[];
+  readonly conditionals: CommandSubstitution[];
 };
 
 const lexShell = (source: string): LexResult => {
@@ -357,6 +375,7 @@ const lexShell = (source: string): LexResult => {
     tokens: [],
     heredocs: [],
     substitutions: [],
+    conditionals: [],
     index: 0,
     line: 1,
     heredocOperator: undefined,
@@ -410,7 +429,8 @@ const lexShell = (source: string): LexResult => {
     state.heredocOperator =
       operator === "<<" || operator === "<<-" ? operator : undefined;
   }
-  return { tokens: state.tokens, substitutions: state.substitutions };
+  const { tokens, substitutions, conditionals } = state;
+  return { tokens, substitutions, conditionals };
 };
 
 // Quoted words never act as operators, even when their text matches one.
@@ -888,7 +908,7 @@ const exitsEarly = (words: readonly string[]): boolean => {
   );
 };
 
-type EarlyExitSource = ShellSource & {
+type DisplayedSource = ShellSource & {
   // Reports the original line, so substitutions show their whole statement.
   readonly display: (line: number) => string;
 };
@@ -900,7 +920,7 @@ const earlyExitPipeFindings = ({
   lineOffset,
   source,
   display,
-}: EarlyExitSource): ShellStatusFinding[] => {
+}: DisplayedSource): ShellStatusFinding[] => {
   const { tokens, substitutions } = lexShell(source);
   const findings: ShellStatusFinding[] = [];
   for (const [index, token] of tokens.entries()) {
@@ -937,19 +957,152 @@ const earlyExitPipeFindings = ({
   return findings;
 };
 
-const earlyExitPipeBlockFindings = (block: ShellSource) => {
-  const lines = block.source.split("\n");
-  const findings = earlyExitPipeFindings({
-    ...block,
-    display: (line) => lines[line - block.lineOffset - 1] ?? "",
+const isGitWord = (token: Token) =>
+  token.type === "word" && !token.quoted && token.value === "git";
+
+const runsGit = (source: string): boolean => {
+  const { tokens, substitutions } = lexShell(source);
+  return (
+    tokens.some(isGitWord) ||
+    substitutions.some((substitution) => runsGit(substitution.source))
+  );
+};
+
+const expandsGit = ({ commands = [] }: Token) =>
+  commands.some(({ source }) => runsGit(source));
+
+const EMPTINESS_TESTS = new Set(["-n", "-z"]);
+
+// The words of a test that it compares with the empty string: the operand of
+// `-n` or `-z`, or a word that is a whole expression.
+const emptinessOperands = (tokens: readonly Token[]): Token[] =>
+  tokens.filter((token, index) => {
+    if (token.type !== "word") {
+      return false;
+    }
+    const before = tokens[index - 1];
+    const after = tokens[index + 1];
+    const starts =
+      before?.type !== "word" || (!before.quoted && before.value === "!");
+    return (
+      (before?.type === "word" &&
+        !before.quoted &&
+        EMPTINESS_TESTS.has(before.value)) ||
+      (starts && after?.type !== "word")
+    );
   });
-  // A substitution nested in a quoted substitution is lexed at both levels.
+
+const HERE_STRING = new Set(["<<<"]);
+const TEST_COMMANDS = new Set(["[", "test"]);
+
+const endOfCommand = (tokens: readonly Token[], start: number) => {
+  const end = tokens.findIndex(
+    (token, position) =>
+      position >= start &&
+      (token.type === "operator" || (!token.quoted && token.value === "]")),
+  );
+  return end === -1 ? tokens.length : end;
+};
+
+const closingParen = (tokens: readonly Token[], open: number) => {
+  let depth = 0;
+  for (let index = open; index < tokens.length; index += 1) {
+    if (isOperator(tokens[index], OPEN_PAREN)) {
+      depth += 1;
+    } else if (isOperator(tokens[index], CLOSE_PAREN)) {
+      depth -= 1;
+      if (depth === 0) {
+        return index;
+      }
+    }
+  }
+  return tokens.length;
+};
+
+// `set -e` never sees the status of a process substitution, or of a command
+// expanded into a here-string or a test, so a Git read that fails there reads
+// as an empty result.
+const discardedGitFindings = ({
+  file,
+  lineOffset,
+  source,
+  display,
+}: DisplayedSource): ShellStatusFinding[] => {
+  const { tokens, substitutions, conditionals } = lexShell(source);
+  const lines: number[] = [];
+  for (const [index, token] of tokens.entries()) {
+    const previous = tokens[index - 1];
+    // `<(` is a word ending in `<` and the parenthesis that follows it.
+    if (
+      isOperator(token, OPEN_PAREN) &&
+      previous?.type === "word" &&
+      !previous.quoted &&
+      previous.value.endsWith("<") &&
+      tokens
+        .slice(index, closingParen(tokens, index))
+        .some((inner) => isGitWord(inner) || expandsGit(inner))
+    ) {
+      lines.push(token.line);
+    }
+    if (isOperator(previous, HERE_STRING) && expandsGit(token)) {
+      lines.push(token.line);
+    }
+    if (
+      token.type === "word" &&
+      !token.quoted &&
+      TEST_COMMANDS.has(token.value) &&
+      (previous === undefined ||
+        previous.type === "operator" ||
+        previous.value === "!" ||
+        COMMAND_STARTERS.has(previous.value))
+    ) {
+      const operands = tokens.slice(index + 1, endOfCommand(tokens, index + 1));
+      lines.push(
+        ...emptinessOperands(operands)
+          .filter(expandsGit)
+          .map(({ line }) => line),
+      );
+    }
+  }
+  for (const conditional of conditionals) {
+    lines.push(
+      ...emptinessOperands(lexShell(conditional.source).tokens)
+        .filter(expandsGit)
+        .map(({ line }) => conditional.line - 1 + line),
+    );
+  }
   return [
-    ...new Map(findings.map((finding) => [finding.line, finding])).values(),
+    ...lines.map((position) => {
+      const line = lineOffset + position;
+      return { file, line, source: display(line).trim() };
+    }),
+    ...substitutions.flatMap((substitution) =>
+      discardedGitFindings({
+        file,
+        lineOffset: lineOffset + substitution.line - 1,
+        source: substitution.source,
+        display,
+      }),
+    ),
   ];
 };
 
 type ShellRule = (block: ShellSource) => ShellStatusFinding[];
+
+// A substitution nested in a quoted substitution is lexed at both levels, so
+// each line is reported once.
+const perLine =
+  (rule: (source: DisplayedSource) => ShellStatusFinding[]): ShellRule =>
+  (block) => {
+    const lines = block.source.split("\n");
+    const findings = rule({
+      ...block,
+      display: (line) => lines[line - block.lineOffset - 1] ?? "",
+    });
+    return [
+      ...new Map(findings.map((finding) => [finding.line, finding])).values(),
+    ];
+  };
 
 const findShellRuleViolations = (
   sources: ReadonlyMap<string, string>,
@@ -997,7 +1150,10 @@ export type EarlyExitPipeReport = {
 export const findEarlyExitPipelines = (
   sources: ReadonlyMap<string, string>,
 ): EarlyExitPipeReport => {
-  const findings = findShellRuleViolations(sources, earlyExitPipeBlockFindings);
+  const findings = findShellRuleViolations(
+    sources,
+    perLine(earlyExitPipeFindings),
+  );
   const flagged = new Set(findings.map(({ file }) => file));
   return {
     violations: findings.filter(
@@ -1009,7 +1165,11 @@ export const findEarlyExitPipelines = (
   };
 };
 
-const trackedSources = (): Map<string, string> => {
+export const findDiscardedGitStatuses = (
+  sources: ReadonlyMap<string, string>,
+) => findShellRuleViolations(sources, perLine(discardedGitFindings));
+
+export const trackedShellSources = (): Map<string, string> => {
   const files = trackedPaths(REPO_ROOT);
   const sources = new Map<string, string>();
   for (const file of files) {
@@ -1037,7 +1197,7 @@ const RULE_MESSAGES = {
 } as const;
 
 if (import.meta.main) {
-  const sources = trackedSources();
+  const sources = trackedShellSources();
   const earlyExitPipes = findEarlyExitPipelines(sources);
   const findings = [
     ...findStandaloneNegatedShellStatements(sources).map((finding) => ({

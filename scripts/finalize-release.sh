@@ -10,10 +10,14 @@ version=$(git show "$sha:VERSION" | tr -d '[:space:]')
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 2
 final="v$version"
 rc=""
+# Read before the loop: a failed listing must not pass for a commit without a
+# candidate.
+tags=$(git tag --list "v$version-rc.*" --sort=-v:refname)
 while IFS= read -r tag; do
   [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*$ ]] || continue
-  if [[ "$(git rev-parse "$tag^{commit}")" == "$sha" ]]; then rc="$tag"; break; fi
-done < <(git tag --list "v$version-rc.*" --sort=-v:refname)
+  tag_commit=$(git rev-parse "$tag^{commit}")
+  if [[ "$tag_commit" == "$sha" ]]; then rc="$tag"; break; fi
+done <<< "$tags"
 [[ -n "$rc" ]] || { echo "No RC receipt on $sha" >&2; exit 0; }
 # A final tag is written once; release-finalize-eligibility.sh refuses new runs
 # after it exists. One already on this candidate is a finalization that stopped
@@ -22,7 +26,8 @@ done < <(git tag --list "v$version-rc.*" --sort=-v:refname)
 rc_sha=$(git rev-parse "$rc^{commit}")
 [[ "$rc_sha" == "$sha" ]] || exit 1
 if git show-ref --verify --quiet "refs/tags/$final"; then
-  if [[ "$(git rev-parse "$final^{commit}")" != "$sha" ]]; then
+  final_commit=$(git rev-parse "$final^{commit}")
+  if [[ "$final_commit" != "$sha" ]]; then
     echo "Final tag $final already exists" >&2
     exit 1
   fi

@@ -332,6 +332,11 @@
       "fullRangeSeconds": 5,
       "peakRssMiB": 116
     },
+    "Discarded Git status guard": {
+      "minutes": 30,
+      "samples": 0,
+      "peakRssMiB": 4096
+    },
     "Lockfile workspace-version guard": {
       "minutes": 5,
       "samples": 5,

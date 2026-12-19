@@ -17,18 +17,20 @@ is_canonical_url() {
 }
 
 canonical_base_ref() {
-  local origin_url remote
+  local origin_url remote remotes
   origin_url="$(git remote get-url origin 2>/dev/null || true)"
   if is_canonical_url "$origin_url"; then
     echo "origin/main"
     return 0
   fi
+  remotes="$(git remote)" || return 1
   while read -r remote; do
+    [[ -n "$remote" ]] || continue
     if is_canonical_url "$(git remote get-url "$remote")"; then
       echo "$remote/main"
       return 0
     fi
-  done < <(git remote)
+  done <<< "$remotes"
   echo "No remote points at github.com/$CANONICAL_REPOSITORY; add one with" >&2
   echo "  git remote add upstream https://github.com/$CANONICAL_REPOSITORY.git && git fetch upstream" >&2
   echo "or pass --base <ref>." >&2
