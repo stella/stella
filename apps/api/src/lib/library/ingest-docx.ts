@@ -18,6 +18,7 @@ import {
   inferImplicitLegalHeadingLevel,
   isAllBoldInlines,
   isDocxHeadingLabel,
+  isLegalDivisionHeadingText,
   isLegalProvisionHeadingText,
 } from "@stll/docx-legal-ast";
 import {
@@ -173,6 +174,33 @@ const buildTocTree = (sections: IngestedLibrarySection[]): LibraryTocNode[] => {
   return roots;
 };
 
+// A chapter exported on its own may start with a bibliographic line.
+// Inspect the same two opening blocks regardless of the storage boundary.
+const openingTitle = (sections: readonly RawSectionBuilder[]) => {
+  const opening = sections.at(0)?.blocks;
+  const first = opening?.at(0);
+  const second = opening?.at(1) ?? sections.at(1)?.blocks.at(0);
+  for (const block of [first, second]) {
+    if (
+      block?.type !== "paragraph" ||
+      block.plainText.length > OPENING_TITLE_MAX_LENGTH
+    ) {
+      return null;
+    }
+    if (
+      block.plainText.length >= 2 &&
+      isAllBoldInlines(block.inlines) &&
+      (block === first ||
+        /^\p{Nd}+(?:\.\p{Nd}+)+\.?\s+\p{L}|^\p{Nd}+\.\s+\p{L}/u.test(
+          block.plainText,
+        ))
+    ) {
+      return block.plainText;
+    }
+  }
+  return null;
+};
+
 const finalizeRawSections = ({
   rawSections,
   allNotes,
@@ -184,17 +212,10 @@ const finalizeRawSections = ({
   sawExplicitOrImplicitHeading: boolean;
   warnings: string[];
 }): { sections: IngestedLibrarySection[]; totalBlocks: number } => {
-  if (!sawExplicitOrImplicitHeading && rawSections.length > 0) {
-    const firstBlock = rawSections.at(0)?.blocks.at(0);
-    if (
-      firstBlock?.type === "paragraph" &&
-      firstBlock.plainText.length >= 2 &&
-      firstBlock.plainText.length <= OPENING_TITLE_MAX_LENGTH &&
-      isAllBoldInlines(firstBlock.inlines)
-    ) {
-      for (const section of rawSections) {
-        section.baseTitle = firstBlock.plainText;
-      }
+  const title = sawExplicitOrImplicitHeading ? null : openingTitle(rawSections);
+  if (title !== null) {
+    for (const section of rawSections) {
+      section.baseTitle = title;
     }
   }
 
@@ -310,6 +331,7 @@ const planBookOutline = (
       pending.level === resolved.level &&
       !label &&
       !provision &&
+      !isLegalDivisionHeadingText(text) &&
       text.length <= CAPTION_MAX_LENGTH
     ) {
       titles.set(pending.index, text);

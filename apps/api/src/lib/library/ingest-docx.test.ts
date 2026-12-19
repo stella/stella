@@ -781,3 +781,26 @@ test("centered provision labels can carry linked references without absorbing cr
     "§ 42b\u00a0[Read § 42b]",
   );
 });
+
+test("numbered chapter titles after a source line name the whole part even across shards", () => {
+  for (const title of ["2. Remedies", "2.3 Written notice", "2.3.1 Delivery"]) {
+    const content = [
+      makeParagraph("Law of contracts, second edition"),
+      makeParagraph(title, { bold: true }),
+      makeParagraph("Send a letter."),
+    ];
+    const doc = { package: { document: { content } } };
+    expect(
+      ingestDocxDocument(doc).sections.map((section) => section.title),
+    ).toEqual([title]);
+    const split = ingestDocxDocument(doc, { maxBlocksPerShard: 1 });
+    expect(split.sections.map((section) => section.title)).toEqual([
+      title,
+      `${title} (2/3)`,
+      `${title} (3/3)`,
+    ]);
+    expect(split.sections.flatMap((section) => section.blocks)).toEqual(
+      ingestDocxDocument(doc).sections.at(0)?.blocks ?? [],
+    );
+  }
+});

@@ -104,6 +104,9 @@ const IMPLICIT_DIVISION_HEADING_PATTERN =
 const IMPLICIT_PROVISION_HEADING_PATTERN =
   /^(?:§§?\s*\p{Nd}+[a-z]{0,3}|art\.?\s*\p{Nd}+[a-z]?|article\s+\p{Nd}+[a-z]?|artikel\s+\p{Nd}+[a-z]?|articolo\s+\p{Nd}+[a-z]?|artículo\s+\p{Nd}+[a-z]?|artigo\s+\p{Nd}+[a-z]?|artykuł\s+\p{Nd}+[a-z]?|čl\.?\s*\p{Nd}+[a-z]?|článek\s+\p{Nd}+[a-z]?|článok\s+\p{Nd}+[a-z]?|section\s+\p{Nd}+[a-z]?|sec\.?\s*\p{Nd}+[a-z]?|ss?\.\s*\p{Nd}+[a-z]?|rule\s+\p{Nd}+[a-z]?|order\s+\p{Nd}+[a-z]?|regulation\s+\p{Nd}+[a-z]?|reg\.?\s*\p{Nd}+[a-z]?|clause\s+\p{Nd}+[a-z]?|المادة\s+\p{Nd}+)(?:\b|\s|$|(?=\p{P}))/iu;
 
+export const isLegalDivisionHeadingText = (text: string): boolean =>
+  IMPLICIT_DIVISION_HEADING_PATTERN.test(text);
+
 /** Standalone labels can be followed by a separate title at the same outline level. */
 export const isDocxHeadingLabel = (text: string): boolean =>
   /^(?:\p{Nd}+(?:\.\p{Nd}+)*\.?|[IVXLCDM]+\.|\p{Nd}+\/\p{Nd}{4}\s+\p{L}+\.)$/u.test(
@@ -614,7 +617,7 @@ export const inferImplicitLegalHeadingLevel = (
   ) {
     return null;
   }
-  if (IMPLICIT_DIVISION_HEADING_PATTERN.test(plainText)) {
+  if (isLegalDivisionHeadingText(plainText)) {
     return 1;
   }
   if (isLegalProvisionHeadingText(plainText)) {
