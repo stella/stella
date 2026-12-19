@@ -64,6 +64,7 @@ export const DecisionReader = ({
 
   return (
     <>
+      <Stack.Screen options={{ title: decision.caseNumber }} />
       <ShareButton url={`${webOrigin}${decision.webPath}`} />
       <DecisionText
         appearance={scheme === "dark" ? "dark" : "light"}

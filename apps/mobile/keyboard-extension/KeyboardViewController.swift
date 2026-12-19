@@ -1,18 +1,14 @@
 import UIKit
 
-/// The stella keyboard: native-proportioned full keyboard with a quiet single-row
-/// 44 pt accessory strip for cloud dictation, cloud model selection, language
-/// selection, live voice waveform, safe dictation undo, and configurable haptics.
-///
-/// A keyboard may not record, so the stella app records and transcribes through
-/// the signed-in account's cloud models, and the two talk through the App Group
-/// (`KeyboardDictationBridge.swift`, copied in at prebuild).
+/// The app owns the microphone and transcribes through the signed-in account.
+/// The extension exchanges commands and results through the App Group.
 final class KeyboardViewController: UIInputViewController {
   private struct Configuration {
     let group: String
     let scheme: String
     let dictateRoute: String
     let setupRoute: String
+    let timerRoute: String
   }
 
   private enum Mode: Equatable {
@@ -28,6 +24,7 @@ final class KeyboardViewController: UIInputViewController {
   private enum Notice: Equatable {
     case silent
     case failed
+    case openApp
   }
 
   private enum ActionKind: Equatable {
@@ -45,8 +42,8 @@ final class KeyboardViewController: UIInputViewController {
   private var configuration: Configuration?
   private var store: KeyboardDictationStore?
   private var language = KeyboardDictationBridge.languages[0]
-  private var cloudModels: [KeyboardCloudModel] = []
   private var selectedModelId: String?
+  private var cancelledJob: String?
   private var pendingJob: String?
   private var pendingSince: Int64 = 0
   private var lastUndo: KeyboardDictationUndo?
@@ -56,8 +53,6 @@ final class KeyboardViewController: UIInputViewController {
   private var actionKind: ActionKind = .none
   private var lastRenderedMode: Mode?
   private var lastRenderedAction: ActionKind?
-  private var lastRenderedLanguage: String?
-  private var lastRenderedModelKey: String?
   private var lastRenderedNotice: Notice?
   private var holdTimer: Timer?
   private var holding = false
@@ -67,8 +62,7 @@ final class KeyboardViewController: UIInputViewController {
 
   private let accessoryRow = UIView()
   private let leftControls = UIStackView()
-  private let languageButton = UIButton(type: .system)
-  private let modelButton = UIButton(type: .system)
+  private let timerButton = UIButton(type: .system)
   private let cancelButton = UIButton(type: .system)
   private let noticeLabel = UILabel()
   private let waveform = KeyboardWaveformView()
@@ -96,13 +90,6 @@ final class KeyboardViewController: UIInputViewController {
     syncPreferencesFromStore()
     if let store {
       store.write(KeyboardDictationBridge.now(), KeyboardDictationBridge.keyboardSeenKey)
-      let now = KeyboardDictationBridge.now()
-      if let snapshot = store.snapshot, snapshot.phase == .recording, snapshot.isLive(at: now),
-        let jobId = snapshot.jobId
-      {
-        pendingJob = jobId
-        pendingSince = now
-      }
       startObserving(group: store.group)
     }
     keys.returnKeyType = textDocumentProxy.returnKeyType ?? .default
@@ -147,18 +134,10 @@ final class KeyboardViewController: UIInputViewController {
   private func syncPreferencesFromStore() {
     haptics.configure(store?.haptics ?? .off, allowed: hasFullAccess)
     keys.haptics = haptics
-    if let store {
-      if let chosen = store.read(String.self, KeyboardDictationBridge.languageKey),
-        KeyboardDictationBridge.languages.contains(chosen)
-      {
-        language = chosen
-      }
-      cloudModels = store.cloudModels
-      selectedModelId = store.selectedCloudModelId
-    } else {
-      cloudModels = []
-      selectedModelId = nil
-    }
+    language = store?.read(String.self, KeyboardDictationBridge.languageKey)
+      .flatMap { KeyboardDictationBridge.languages.contains($0) ? $0 : nil }
+      ?? KeyboardDictationBridge.languages[0]
+    selectedModelId = store?.selectedCloudModelId
     keys.use(
       store?.read(String.self, KeyboardDictationBridge.layoutKey)
         .flatMap(KeyboardLayoutChoice.init(rawValue:)) ?? .fallback)
@@ -173,6 +152,13 @@ final class KeyboardViewController: UIInputViewController {
       return
     }
     let snapshot = store.snapshot
+    // The app can start recording after the extension has already reappeared.
+    if pendingJob == nil, let snapshot, snapshot.phase == .recording,
+      snapshot.jobId != cancelledJob, snapshot.isLive(at: now)
+    {
+      pendingJob = snapshot.jobId
+      pendingSince = now
+    }
     if let jobId = pendingJob, let result = store.results.first(where: { $0.jobId == jobId }) {
       take(result, store: store)
     }
@@ -259,23 +245,23 @@ final class KeyboardViewController: UIInputViewController {
       nextAction = .none
     }
 
-    let modelKey = "\(selectedModelId ?? "")|\(cloudModels.map(\.id).joined(separator: ","))"
+    let busy = mode == .starting || mode == .transcribing
+    // Keep tracking the release while a held recording starts.
+    micButton.isEnabled = holding || !busy
+    micButton.alpha = busy && !holding ? 0.45 : 1
+
     let unchanged =
       lastRenderedMode == mode && lastRenderedAction == nextAction
-      && lastRenderedLanguage == language && lastRenderedModelKey == modelKey
       && lastRenderedNotice == notice
     guard !unchanged else {
       return
     }
     lastRenderedMode = mode
     lastRenderedAction = nextAction
-    lastRenderedLanguage = language
-    lastRenderedModelKey = modelKey
     lastRenderedNotice = notice
     actionKind = nextAction
 
     let recording = mode == .recording
-    let busy = mode == .starting || mode == .transcribing
     let activeSession = recording || busy || mode == .stalled
 
     // Trailing mic / stop capsule (fixed 48x34pt position across all states).
@@ -288,9 +274,8 @@ final class KeyboardViewController: UIInputViewController {
     mic.baseBackgroundColor = recording ? .systemRed : KeyboardPalette.accessoryCapsule
     mic.baseForegroundColor = recording ? .white : .label
     micButton.configuration = mic
-    micButton.isEnabled = !busy
-    micButton.alpha = busy ? 0.45 : 1
     micButton.accessibilityLabel = recording ? strings.stop : strings.dictate
+    micButton.accessibilityHint = mode == .cold ? strings.openToDictate : nil
 
     if busy {
       spinner.startAnimating()
@@ -308,33 +293,11 @@ final class KeyboardViewController: UIInputViewController {
 
     // Inline notice (only for actionable errors or missing Full Access).
     let noticeText = activeNoticeText()
-    let showingNotice = !activeSession && noticeText != nil
+    let showingNotice = (!activeSession || mode == .stalled) && noticeText != nil
     noticeLabel.isHidden = !showingNotice
     noticeLabel.text = noticeText
 
-    // Language & cloud model capsules (hidden during recording or inline notice).
-    let showChips = !activeSession && !showingNotice
-    languageButton.isHidden = !showChips
-    if showChips {
-      languageButton.configuration = Self.capsuleConfig(
-        title: languageShortLabel(language),
-        trailingSymbol: "chevron.down")
-      languageButton.menu = buildLanguageMenu()
-      languageButton.showsMenuAsPrimaryAction = true
-      languageButton.accessibilityValue = languageName(language)
-    }
-
-    let showModel = showChips && hasFullAccess && !cloudModels.isEmpty
-    modelButton.isHidden = !showModel
-    if showModel {
-      modelButton.configuration = Self.capsuleConfig(
-        title: activeModelLabel(),
-        leadingSymbol: "cloud",
-        trailingSymbol: "chevron.down")
-      modelButton.menu = buildModelMenu()
-      modelButton.showsMenuAsPrimaryAction = true
-      modelButton.accessibilityValue = activeModelFullLabel()
-    }
+    timerButton.isHidden = activeSession || showingNotice
 
     // Secondary icon-only action (Undo or Paste) next to mic when applicable.
     switch nextAction {
@@ -352,7 +315,7 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   private func activeNoticeText() -> String? {
-    if mode == .noFullAccess {
+    if mode == .noFullAccess && notice == nil {
       return strings.fullAccess
     }
     if mode == .stalled {
@@ -361,75 +324,15 @@ final class KeyboardViewController: UIInputViewController {
     switch notice {
     case .silent: return strings.silent
     case .failed: return strings.failed
+    case .openApp: return strings.openFailed
     case nil: return nil
     }
   }
 
-  private func languageShortLabel(_ code: String) -> String {
-    code == "auto" ? strings.languageAutoShort : code.uppercased()
+  @objc private func timerTapped() {
+    haptics.keyTap()
+    open(route: \.timerRoute, query: [])
   }
-
-  private func activeModelFullLabel() -> String {
-    if let selectedModelId,
-      let matched = cloudModels.first(where: { $0.id == selectedModelId })
-    {
-      return matched.label
-    }
-    return strings.modelDefault
-  }
-
-  private func activeModelLabel() -> String {
-    if let selectedModelId,
-      let matched = cloudModels.first(where: { $0.id == selectedModelId })
-    {
-      return matched.label
-    }
-    return strings.modelDefault
-  }
-
-  private func buildLanguageMenu() -> UIMenu {
-    let actions = KeyboardDictationBridge.languages.map { code in
-      UIAction(
-        title: languageName(code),
-        state: code == language ? .on : .off
-      ) { [weak self] _ in
-        guard let self else { return }
-        self.haptics.keyTap()
-        self.language = code
-        self.store?.write(code, KeyboardDictationBridge.languageKey)
-        self.render()
-      }
-    }
-    return UIMenu(title: strings.language, children: actions)
-  }
-
-  private func buildModelMenu() -> UIMenu {
-    let defaultAction = UIAction(
-      title: strings.modelDefault,
-      state: selectedModelId == nil ? .on : .off
-    ) { [weak self] _ in
-      guard let self else { return }
-      self.haptics.keyTap()
-      self.selectedModelId = nil
-      self.store?.remove(KeyboardDictationBridge.cloudModelIdKey)
-      self.render()
-    }
-    let modelActions = cloudModels.map { model in
-      UIAction(
-        title: model.label,
-        state: model.id == selectedModelId ? .on : .off
-      ) { [weak self] _ in
-        guard let self else { return }
-        self.haptics.keyTap()
-        self.selectedModelId = model.id
-        self.store?.write(model.id, KeyboardDictationBridge.cloudModelIdKey)
-        self.render()
-      }
-    }
-    return UIMenu(title: strings.model, children: [defaultAction] + modelActions)
-  }
-
-  // MARK: - Actions
 
   @objc private func micDown() {
     notice = nil
@@ -490,6 +393,7 @@ final class KeyboardViewController: UIInputViewController {
     holdTimer?.invalidate()
     holdTimer = nil
     if holding, let jobId = pendingJob {
+      holding = false
       haptics.dictationStop()
       send(.stop, jobId: jobId)
       render()
@@ -529,6 +433,7 @@ final class KeyboardViewController: UIInputViewController {
   @objc private func cancelTapped() {
     haptics.keyTap()
     if let jobId = pendingJob {
+      cancelledJob = jobId
       send(.cancel, jobId: jobId)
       pendingJob = nil
     }
@@ -595,23 +500,38 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   private func open(route: KeyPath<Configuration, String>, query: [URLQueryItem]) {
+    let job = pendingJob
+    let failed = { [weak self] in
+      guard let self, self.pendingJob == job else { return }
+      if let job, self.store?.read(KeyboardHandoff.self, KeyboardDictationBridge.handoffKey)?.jobId == job {
+        self.store?.remove(KeyboardDictationBridge.handoffKey)
+      }
+      self.pendingJob = nil
+      self.showNotice(.openApp)
+      self.render()
+    }
     guard let configuration,
       var components = URLComponents(string: "\(configuration.scheme)://\(configuration[keyPath: route])")
     else {
+      failed()
       return
     }
     components.queryItems = query.isEmpty ? nil : query
     guard let url = components.url else {
+      failed()
       return
     }
     var responder: UIResponder? = self
     while let current = responder {
       if let application = current as? UIApplication {
-        application.open(url, options: [:], completionHandler: nil)
+        application.open(url, options: [:]) { opened in
+          if !opened { failed() }
+        }
         return
       }
       responder = current.next
     }
+    failed()
   }
 
   // MARK: - Typing
@@ -656,14 +576,6 @@ final class KeyboardViewController: UIInputViewController {
     }
   }
 
-  private func languageName(_ code: String) -> String {
-    guard code != "auto" else {
-      return strings.languageAuto
-    }
-    let own = Locale(identifier: code)
-    return own.localizedString(forLanguageCode: code)?.capitalized(with: own) ?? code
-  }
-
   // MARK: - Darwin notifications
 
   private func startObserving(group: String) {
@@ -706,19 +618,16 @@ final class KeyboardViewController: UIInputViewController {
       let group = info["StellaAppGroup"] as? String,
       let scheme = info["StellaAppScheme"] as? String,
       let dictateRoute = info["StellaKeyboardDictateRoute"] as? String,
-      let setupRoute = info["StellaKeyboardSetupRoute"] as? String
+      let setupRoute = info["StellaKeyboardSetupRoute"] as? String,
+      let timerRoute = info["StellaKeyboardTimerRoute"] as? String
     else {
       return nil
     }
     return Configuration(
-      group: group, scheme: scheme, dictateRoute: dictateRoute, setupRoute: setupRoute)
+      group: group, scheme: scheme, dictateRoute: dictateRoute, setupRoute: setupRoute, timerRoute: timerRoute)
   }
 
-  private static func capsuleConfig(
-    title: String,
-    leadingSymbol: String? = nil,
-    trailingSymbol: String? = nil
-  ) -> UIButton.Configuration {
+  private static func capsuleConfig(title: String) -> UIButton.Configuration {
     var config = UIButton.Configuration.filled()
     config.cornerStyle = .capsule
     config.baseBackgroundColor = KeyboardPalette.accessoryCapsule
@@ -731,19 +640,6 @@ final class KeyboardViewController: UIInputViewController {
       return out
     }
     config.title = title
-    if let leadingSymbol {
-      config.image = UIImage(
-        systemName: leadingSymbol,
-        withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .medium))
-      config.imagePadding = 5
-      config.imagePlacement = .leading
-    } else if let trailingSymbol {
-      config.image = UIImage(
-        systemName: trailingSymbol,
-        withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .semibold))
-      config.imagePadding = 4
-      config.imagePlacement = .trailing
-    }
     return config
   }
 
@@ -766,16 +662,9 @@ final class KeyboardViewController: UIInputViewController {
     accessoryRow.translatesAutoresizingMaskIntoConstraints = false
     view.addSubview(accessoryRow)
 
-    languageButton.titleLabel?.numberOfLines = 1
-    languageButton.accessibilityLabel = strings.language
-    languageButton.setContentHuggingPriority(.required, for: .horizontal)
-    languageButton.setContentCompressionResistancePriority(.required, for: .horizontal)
-
-    modelButton.titleLabel?.numberOfLines = 1
-    modelButton.accessibilityLabel = strings.model
-    modelButton.setContentHuggingPriority(.defaultHigh, for: .horizontal)
-    modelButton.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-    modelButton.isHidden = true
+    timerButton.configuration = Self.iconCapsuleConfig(symbol: "timer")
+    timerButton.accessibilityLabel = strings.newTimer
+    timerButton.addTarget(self, action: #selector(timerTapped), for: .touchUpInside)
 
     cancelButton.titleLabel?.numberOfLines = 1
     cancelButton.addTarget(self, action: #selector(cancelTapped), for: .touchUpInside)
@@ -783,9 +672,9 @@ final class KeyboardViewController: UIInputViewController {
     cancelButton.setContentCompressionResistancePriority(.required, for: .horizontal)
     cancelButton.isHidden = true
 
-    noticeLabel.font = .systemFont(ofSize: 13, weight: .medium)
+    noticeLabel.font = .systemFont(ofSize: 12, weight: .medium)
     noticeLabel.textColor = .secondaryLabel
-    noticeLabel.numberOfLines = 1
+    noticeLabel.numberOfLines = 2
     noticeLabel.lineBreakMode = .byTruncatingTail
     noticeLabel.isHidden = true
 
@@ -793,8 +682,7 @@ final class KeyboardViewController: UIInputViewController {
     leftControls.alignment = .center
     leftControls.spacing = 6
     leftControls.translatesAutoresizingMaskIntoConstraints = false
-    leftControls.addArrangedSubview(languageButton)
-    leftControls.addArrangedSubview(modelButton)
+    leftControls.addArrangedSubview(timerButton)
     leftControls.addArrangedSubview(cancelButton)
     leftControls.addArrangedSubview(noticeLabel)
     accessoryRow.addSubview(leftControls)
@@ -875,10 +763,8 @@ final class KeyboardViewController: UIInputViewController {
       leftControls.trailingAnchor.constraint(
         lessThanOrEqualTo: secondaryActionButton.leadingAnchor, constant: -8),
 
-      languageButton.heightAnchor.constraint(equalToConstant: 34),
-      languageButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 54),
-      modelButton.heightAnchor.constraint(equalToConstant: 34),
-      modelButton.widthAnchor.constraint(lessThanOrEqualToConstant: 150),
+      timerButton.heightAnchor.constraint(equalToConstant: 34),
+      timerButton.widthAnchor.constraint(equalToConstant: 44),
       cancelButton.heightAnchor.constraint(equalToConstant: 34),
 
       waveform.centerXAnchor.constraint(equalTo: accessoryRow.centerXAnchor),

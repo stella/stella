@@ -135,6 +135,7 @@ export const KEYBOARD_DICTATE_ROUTE = "keyboard/dictate";
 
 /** The app route that sets the keyboard up: `src/app/keyboard/setup.tsx`. */
 export const KEYBOARD_SETUP_ROUTE = "keyboard/setup";
+export const KEYBOARD_TIMER_ROUTE = "timers/new";
 
 /**
  * Signs the app target, and only it, with the release profile. Passed to
@@ -390,6 +391,7 @@ const KEYBOARD_STRINGS_FILE = "KeyboardStrings.swift";
 const KEYBOARD_SOURCES = [
   "KeyboardViewController.swift",
   "KeyboardKeys.swift",
+  "KeyboardEmojiPanel.swift",
   "KeyboardHaptics.swift",
   "KeyboardWaveformView.swift",
   "KeyboardUndo.swift",
@@ -423,6 +425,7 @@ const withKeyboardExtension: ConfigPlugin<KeyboardExtension> = (
           STELLA_APP_SCHEME: scheme,
           STELLA_KEYBOARD_DICTATE_ROUTE: KEYBOARD_DICTATE_ROUTE,
           STELLA_KEYBOARD_SETUP_ROUTE: KEYBOARD_SETUP_ROUTE,
+          STELLA_KEYBOARD_TIMER_ROUTE: KEYBOARD_TIMER_ROUTE,
         },
       });
       return mod;
@@ -471,8 +474,22 @@ export const readKeyboardStrings = (
         const messages =
           typeof catalog === "object" &&
           catalog !== null &&
-          "keyboard" in catalog
-            ? catalog.keyboard
+          "keyboard" in catalog &&
+          "timers" in catalog &&
+          typeof catalog.timers === "object" &&
+          catalog.timers !== null &&
+          "newTimer" in catalog.timers &&
+          "link" in catalog &&
+          typeof catalog.link === "object" &&
+          catalog.link !== null &&
+          "openFailed" in catalog.link &&
+          typeof catalog.keyboard === "object" &&
+          catalog.keyboard !== null
+            ? {
+                ...catalog.keyboard,
+                newTimer: catalog.timers.newTimer,
+                openFailed: catalog.link.openFailed,
+              }
             : undefined;
         if (typeof messages !== "object" || messages === null) {
           return panic(`${name} has no keyboard messages`);

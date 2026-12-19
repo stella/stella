@@ -40,6 +40,7 @@ type KeyboardDictationModule = {
   ) => { remove: () => void };
   configure: (group: string) => boolean;
   setKeepWarm: (seconds: number) => boolean;
+  setLanguage?: (language: KeyboardLanguage) => boolean;
   setLayout: (layout: string) => boolean;
   setHaptics?: (haptics: string) => boolean;
   setCloudModels?: (
@@ -174,6 +175,9 @@ export const readKeyboardStatus = (): KeyboardStatus | null => {
 /** Keeps the choice in the App Group; a session under way takes it at once. */
 export const setKeepWarm = (seconds: KeepWarm): boolean =>
   keyboardDictation()?.setKeepWarm(seconds) ?? false;
+
+export const setKeyboardLanguage = (language: KeyboardLanguage): boolean =>
+  keyboardDictation()?.setLanguage?.(language) ?? false;
 
 /** Keeps the keyboard's letter layout, for it to read as it next appears. */
 export const setKeyboardLayout = (layout: KeyboardLayout): boolean =>

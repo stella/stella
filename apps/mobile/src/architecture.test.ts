@@ -33,6 +33,7 @@ import {
   KEYBOARD_DICTATE_ROUTE,
   KEYBOARD_EXTENSION_FOLDER,
   KEYBOARD_SETUP_ROUTE,
+  KEYBOARD_TIMER_ROUTE,
   keyboardStringsSwift,
   readKeyboardStrings,
   SHARE_EXTENSION_FOLDER,
@@ -350,7 +351,11 @@ describe("the app's builds", () => {
   });
 
   test("the keyboard opens routes the app has, and reads only settings the config sets", () => {
-    for (const route of [KEYBOARD_DICTATE_ROUTE, KEYBOARD_SETUP_ROUTE]) {
+    for (const route of [
+      KEYBOARD_DICTATE_ROUTE,
+      KEYBOARD_SETUP_ROUTE,
+      KEYBOARD_TIMER_ROUTE,
+    ]) {
       expect(existsSync(path.join(SOURCE_ROOT, "app", `${route}.tsx`))).toBe(
         true,
       );
@@ -417,7 +422,7 @@ describe("the app's builds", () => {
     ).toEqual([...KEYBOARD_HAPTICS]);
   });
 
-  test("the keyboard types every Czech and Slovak letter, from either layout", () => {
+  test("every iOS layout can type its alphabet with taps and long presses", () => {
     const keys = readFileSync(
       path.join(
         SOURCE_ROOT,
@@ -431,8 +436,62 @@ describe("the app's builds", () => {
       keys.indexOf("static let accents"),
       keys.indexOf("static let symbols"),
     );
-    for (const letter of "ěščřžýáíéúůďťňäôľĺŕó") {
-      expect(accents).toContain(`"${letter}"`);
+    const alternatives = new Map<string, string>();
+    for (const [, base, options] of accents.matchAll(/"(.)": \[([^\]]+)\]/gu)) {
+      if (base && options) {
+        alternatives.set(base, options);
+      }
+    }
+    const rows = new Map<string, string>();
+    for (const [, layouts, top, middle, bottom] of keys.matchAll(
+      /case ([.\w, ]+):\s*return \("([^"]+)", "([^"]+)", "([^"]+)"\)/gu,
+    )) {
+      if (!layouts || !top || !middle || !bottom) {
+        continue;
+      }
+      const letters = top + middle + bottom;
+      expect(new Set(letters).size).toBe([...letters].length);
+      for (const layout of layouts.split(", ")) {
+        rows.set(layout.slice(1), letters);
+      }
+    }
+    const latin = "abcdefghijklmnopqrstuvwxyz";
+    const centralEuropean = `${latin}ěščřžýáíéúůďťňäôľĺŕó`;
+    const alphabets = {
+      qwertz: centralEuropean,
+      qwerty: centralEuropean,
+      sk: centralEuropean,
+      de: `${latin}äöüß`,
+      fr: `${latin}àâæçéèêëîïôœùûüÿ`,
+      es: `${latin}áéíñóúü`,
+      it: `${latin}àèéìòù`,
+      pt: `${latin}áâãàçéêíóôõú`,
+      pl: `${latin}ąćęłńóśźż`,
+      tr: `${latin}çğıöşü`,
+      sv: `${latin}åäö`,
+      da: `${latin}æøå`,
+      no: `${latin}æøå`,
+      fi: `${latin}åäö`,
+      nl: latin,
+      ro: `${latin}ăâîșț`,
+      hu: `${latin}áéíóöőúüű`,
+      el: "αβγδεζηθικλμνξοπρσςτυφχψωάέήίόύώϊϋΐΰ",
+      ru: "абвгдеёжзийклмнопрстуфхцчшщъыьэюя",
+      uk: "абвгґдеєжзиіїйклмнопрстуфхцчшщьюя",
+      ar: "ابتثجحخدذرزسشصضطظعغفقكلمنهويءأإآئؤةى",
+      he: "אבגדהוזחטיךכלםמןנסעףפץצקרשת",
+    } as const satisfies Record<(typeof KEYBOARD_LAYOUTS)[number], string>;
+    for (const layout of KEYBOARD_LAYOUTS) {
+      const typed = new Set<string>();
+      for (const letter of rows.get(layout) ?? "") {
+        typed.add(letter);
+        for (const option of alternatives.get(letter) ?? "") {
+          typed.add(option);
+        }
+      }
+      expect(
+        [...alphabets[layout]].filter((letter) => !typed.has(letter)),
+      ).toEqual([]);
     }
   });
 
@@ -500,6 +559,7 @@ describe("the app's builds", () => {
       ).toEqual(
         [
           "KeyboardDictationBridge.swift",
+          "KeyboardEmojiPanel.swift",
           "KeyboardHaptics.swift",
           "KeyboardKeys.swift",
           "KeyboardStrings.swift",

@@ -4,33 +4,38 @@ import { panic } from "better-result";
 import { requestRecordingPermissionsAsync } from "expo-audio";
 import * as Linking from "expo-linking";
 import { Stack } from "expo-router";
-import { Platform, ScrollView, View } from "react-native";
+import { ActionSheetIOS, Platform, ScrollView, View } from "react-native";
 import { useFormatter, useLocale, useTranslations } from "use-intl";
 
+import { displayLanguageName } from "@stll/locales";
 import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
 
 import { screenStyles } from "@/components/empty-state-screen";
 import { useKeyboardStatus } from "@/components/use-keyboard-status";
-import { CheckIcon } from "@/icons.gen";
+import { CheckIcon, ChevronDownIcon } from "@/icons.gen";
 import {
   endKeyboardSession,
   openKeyboardInputMethodSettings,
   setKeepWarm,
   setKeyboardHaptics,
+  setKeyboardLanguage,
   setKeyboardLayout,
   showKeyboardInputMethodPicker,
   startKeyboardSession,
 } from "@/native/keyboard-dictation";
 import {
+  ANDROID_KEYBOARD_LAYOUTS,
   defaultKeyboardLayout,
   KEEP_WARM_CHOICES,
   KEYBOARD_HAPTICS,
+  KEYBOARD_LANGUAGES,
   KEYBOARD_LAYOUTS,
 } from "@/state/keyboard-dictation";
 import type {
   KeepWarm,
   KeyboardHaptics,
+  KeyboardLanguage,
   KeyboardLayout,
 } from "@/state/keyboard-dictation";
 import { useUiColors } from "@/theme";
@@ -131,6 +136,9 @@ const KeyboardSetupScreen = () => {
         <LayoutSetting layout={status.layout} onChange={refresh} />
       )}
       {isAndroid || status === null ? null : (
+        <LanguageSetting language={status.language} onChange={refresh} />
+      )}
+      {isAndroid || status === null ? null : (
         <KeepWarmSetting
           keepWarm={status.keepWarm}
           onChange={refresh}
@@ -203,12 +211,47 @@ const HapticsSetting = ({
   );
 };
 
-const LAYOUT_LABELS = {
-  qwertz: "layoutQwertz",
-  qwerty: "layoutQwerty",
-} as const satisfies Record<KeyboardLayout, string>;
+const LanguageSetting = ({
+  language,
+  onChange,
+}: {
+  language: KeyboardLanguage;
+  onChange: () => void;
+}) => {
+  const t = useTranslations("keyboard");
+  const ui = useUiColors();
+  const label = (code: KeyboardLanguage) =>
+    code === "auto" ? t("languageAuto") : displayLanguageName(code);
+  const choose = () => {
+    ActionSheetIOS.showActionSheetWithOptions(
+      {
+        title: t("language"),
+        options: [...KEYBOARD_LANGUAGES.map(label), t("cancel")],
+        cancelButtonIndex: KEYBOARD_LANGUAGES.length,
+      },
+      (index) => {
+        const choice = KEYBOARD_LANGUAGES.at(index);
+        if (choice !== undefined && setKeyboardLanguage(choice)) {
+          onChange();
+        }
+      },
+    );
+  };
+  return (
+    <View className="border-border bg-card rounded-xl border px-3">
+      <Button onPress={choose} size="row" variant="ghost">
+        <View className="flex-1 flex-row items-center gap-3">
+          <Text className="flex-1" variant="rowTitle">
+            {t("language")}
+          </Text>
+          <Text variant="caption">{label(language)}</Text>
+          <ChevronDownIcon color={ui.foreground} size={18} />
+        </View>
+      </Button>
+    </View>
+  );
+};
 
-/** The letters the keyboard types; before a pick, the one for the app's language. */
 const LayoutSetting = ({
   layout,
   onChange,
@@ -219,7 +262,37 @@ const LayoutSetting = ({
   const t = useTranslations("keyboardDictation");
   const locale = useLocale();
   const ui = useUiColors();
+  const keyboard = useTranslations("keyboard");
   const selected = layout ?? defaultKeyboardLayout(locale);
+  const label = (choice: KeyboardLayout) => {
+    switch (choice) {
+      case "qwertz":
+        return t("layoutQwertz");
+      case "qwerty":
+        return t("layoutQwerty");
+      default:
+        return displayLanguageName(choice);
+    }
+  };
+  const select = (choice: KeyboardLayout) => {
+    setKeyboardLayout(choice);
+    onChange();
+  };
+  const chooseLayout = () => {
+    ActionSheetIOS.showActionSheetWithOptions(
+      {
+        title: t("layoutTitle"),
+        options: [...KEYBOARD_LAYOUTS.map(label), keyboard("cancel")],
+        cancelButtonIndex: KEYBOARD_LAYOUTS.length,
+      },
+      (index) => {
+        const choice = KEYBOARD_LAYOUTS.at(index);
+        if (choice !== undefined) {
+          select(choice);
+        }
+      },
+    );
+  };
   return (
     <View className="gap-2">
       <View className="px-1">
@@ -228,34 +301,42 @@ const LayoutSetting = ({
         </Text>
       </View>
       <View className="border-border bg-card rounded-xl border px-3">
-        {KEYBOARD_LAYOUTS.map((choice, index) => (
-          <Button
-            accessibilityRole="radio"
-            accessibilityState={{ selected: choice === selected }}
-            key={choice}
-            onPress={() => {
-              setKeyboardLayout(choice);
-              onChange();
-            }}
-            size="row"
-            variant="ghost"
-          >
-            <View
-              className={`flex-1 flex-row items-center gap-3 ${
-                index === KEYBOARD_LAYOUTS.length - 1
-                  ? ""
-                  : "border-border border-b"
-              }`}
-            >
+        {Platform.OS === "ios" ? (
+          <Button onPress={chooseLayout} size="row" variant="ghost">
+            <View className="flex-1 flex-row items-center gap-3">
               <Text className="flex-1" variant="rowTitle">
-                {t(LAYOUT_LABELS[choice])}
+                {label(selected)}
               </Text>
-              {choice === selected ? (
-                <CheckIcon color={ui.foreground} size={18} />
-              ) : null}
+              <ChevronDownIcon color={ui.foreground} size={18} />
             </View>
           </Button>
-        ))}
+        ) : (
+          ANDROID_KEYBOARD_LAYOUTS.map((choice, index) => (
+            <Button
+              accessibilityRole="radio"
+              accessibilityState={{ selected: choice === selected }}
+              key={choice}
+              onPress={() => select(choice)}
+              size="row"
+              variant="ghost"
+            >
+              <View
+                className={`flex-1 flex-row items-center gap-3 ${
+                  index === ANDROID_KEYBOARD_LAYOUTS.length - 1
+                    ? ""
+                    : "border-border border-b"
+                }`}
+              >
+                <Text className="flex-1" variant="rowTitle">
+                  {label(choice)}
+                </Text>
+                {choice === selected ? (
+                  <CheckIcon color={ui.foreground} size={18} />
+                ) : null}
+              </View>
+            </Button>
+          ))
+        )}
       </View>
       <View className="px-1">
         <Text variant="caption">{t("layoutHint")}</Text>

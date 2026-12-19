@@ -27,6 +27,10 @@ public class KeyboardDictationModule: Module {
       KeyboardDictationSession.shared.setKeepWarm(seconds: seconds)
     }
 
+    Function("setLanguage") { (language: String) -> Bool in
+      KeyboardDictationSession.shared.setLanguage(language)
+    }
+
     Function("setLayout") { (layout: String) -> Bool in
       guard let parsed = KeyboardLayoutChoice(rawValue: layout) else {
         return false

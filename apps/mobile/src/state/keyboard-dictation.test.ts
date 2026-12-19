@@ -9,6 +9,7 @@ import {
   KEEP_WARM_CHOICES,
   keepWarmOf,
   KEYBOARD_HANDOFF_WINDOW_MS,
+  KEYBOARD_LAYOUTS,
   keyboardJobs,
   parseKeyboardPieces,
   parseKeyboardStatus,
@@ -120,6 +121,7 @@ describe("the session's answers", () => {
         jobId: JOB,
         keyboardSeenAt: NOW - 5,
         layout: "qwerty",
+        language: "cs",
         haptics: "medium",
         selectedModelId: "openai/gpt-4o-transcribe",
       }),
@@ -128,6 +130,7 @@ describe("the session's answers", () => {
       keepWarm: 900,
       keyboardSeenAt: NOW - 5,
       layout: "qwerty",
+      language: "cs",
       haptics: "medium",
       selectedModelId: "openai/gpt-4o-transcribe",
     });
@@ -142,12 +145,26 @@ describe("the session's answers", () => {
       keepWarm: 0,
       keyboardSeenAt: null,
       layout: null,
+      language: "auto",
       haptics: "off",
       selectedModelId: null,
     });
   });
 
-  test("before a pick, Czech and Slovak speakers type on QWERTZ, everyone else on QWERTY", () => {
+  test("the active layout survives every native status read", () => {
+    for (const layout of KEYBOARD_LAYOUTS) {
+      expect(
+        parseKeyboardStatus({
+          active: false,
+          phase: "ready",
+          keepWarmSeconds: 0,
+          layout,
+        }).layout,
+      ).toBe(layout);
+    }
+  });
+
+  test("before a pick, Android defaults to QWERTZ for Czech and Slovak", () => {
     expect(defaultKeyboardLayout("cs")).toBe("qwertz");
     expect(defaultKeyboardLayout("sk")).toBe("qwertz");
     expect(defaultKeyboardLayout("en")).toBe("qwerty");

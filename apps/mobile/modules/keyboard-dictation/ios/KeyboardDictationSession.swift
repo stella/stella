@@ -128,6 +128,14 @@ final class KeyboardDictationSession {
     }
   }
 
+  func setLanguage(_ language: String) -> Bool {
+    queue.sync {
+      guard let store, KeyboardDictationBridge.languages.contains(language) else { return false }
+      store.write(language, KeyboardDictationBridge.languageKey)
+      return true
+    }
+  }
+
   /// The letters the keyboard types, read by it as it next appears.
   func setLayout(_ layout: KeyboardLayoutChoice) -> Bool {
     queue.sync {
@@ -306,9 +314,9 @@ final class KeyboardDictationSession {
         "keepWarmSeconds": store?.read(Int.self, KeyboardDictationBridge.keepWarmKey) ?? 0,
         "haptics": store?.haptics.rawValue ?? KeyboardHapticsChoice.off.rawValue,
       ]
-      if let layout = store?.read(String.self, KeyboardDictationBridge.layoutKey) {
-        value["layout"] = layout
-      }
+      value["language"] = store?.read(String.self, KeyboardDictationBridge.languageKey)
+      value["layout"] = store?.read(String.self, KeyboardDictationBridge.layoutKey)
+        ?? KeyboardLayoutChoice.fallback.rawValue
       if let selectedModelId = store?.selectedCloudModelId {
         value["selectedModelId"] = selectedModelId
       }
@@ -459,6 +467,9 @@ final class KeyboardDictationSession {
       return
     }
     let now = KeyboardDictationBridge.now()
+    // A Darwin notification can arrive before App Group defaults propagate.
+    // Reconcile on the heartbeat too. Command IDs prevent duplicate captures.
+    handleCommands()
     if phase == .ready, now >= warmUntil {
       endSession()
       return

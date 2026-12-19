@@ -29,7 +29,30 @@ export type KeyboardLanguage = (typeof KEYBOARD_LANGUAGES)[number];
  * The keyboard's letter layouts, as Settings offers them. The keyboard's own
  * list (`KeyboardLayoutChoice` in the bridge) is pinned to this one.
  */
-export const KEYBOARD_LAYOUTS = ["qwertz", "qwerty"] as const;
+export const ANDROID_KEYBOARD_LAYOUTS = ["qwertz", "qwerty"] as const;
+export const KEYBOARD_LAYOUTS = [
+  ...ANDROID_KEYBOARD_LAYOUTS,
+  "sk",
+  "de",
+  "fr",
+  "es",
+  "it",
+  "pt",
+  "pl",
+  "tr",
+  "sv",
+  "da",
+  "no",
+  "fi",
+  "nl",
+  "ro",
+  "hu",
+  "el",
+  "ru",
+  "uk",
+  "ar",
+  "he",
+] as const;
 
 export type KeyboardLayout = (typeof KEYBOARD_LAYOUTS)[number];
 
@@ -48,9 +71,7 @@ export type KeyboardCloudModel = {
 };
 
 /**
- * The layout the keyboard uses before one is picked: Czech QWERTZ for a
- * Czech or Slovak speaker, QWERTY otherwise. The keyboard decides the same
- * by the phone's first language (`KeyboardLayoutChoice.fallback`).
+ * Android reports only an explicit pick. iOS reports its resolved layout.
  */
 export const defaultKeyboardLayout = (locale: string): KeyboardLayout => {
   const language = locale.split("-")[0];
@@ -155,6 +176,7 @@ const statusSchema = v.object({
   warmUntil: v.optional(v.number()),
   jobId: v.optional(v.string()),
   keyboardSeenAt: v.optional(v.number()),
+  language: v.optional(v.picklist(KEYBOARD_LANGUAGES)),
   layout: v.optional(v.picklist(KEYBOARD_LAYOUTS)),
   haptics: v.optional(v.picklist(KEYBOARD_HAPTICS)),
   selectedModelId: v.optional(v.string()),
@@ -176,8 +198,9 @@ export type KeyboardStatus = {
   readonly keepWarm: KeepWarm;
   /** When the keyboard last ran with Full Access; null before it has. */
   readonly keyboardSeenAt: number | null;
-  /** The layout picked in Settings; null before one is. */
+  /** The active layout, or null before a pick on Android. */
   readonly layout: KeyboardLayout | null;
+  readonly language: KeyboardLanguage;
   /** Key and dictation haptic strength; `off` disables all haptics. */
   readonly haptics: KeyboardHaptics;
   /** Cloud dictation model selected on the keyboard; null for default. */
@@ -192,6 +215,7 @@ export const parseKeyboardStatus = (raw: unknown): KeyboardStatus => {
     jobId,
     keepWarmSeconds,
     keyboardSeenAt,
+    language,
     layout,
     phase,
     selectedModelId,
@@ -204,6 +228,7 @@ export const parseKeyboardStatus = (raw: unknown): KeyboardStatus => {
     keepWarm: keepWarmOf(keepWarmSeconds),
     keyboardSeenAt: keyboardSeenAt ?? null,
     layout: layout ?? null,
+    language: language ?? KEYBOARD_LANGUAGES[0],
     haptics: haptics ?? "off",
     selectedModelId:
       selectedModelId !== undefined && selectedModelId !== ""

@@ -40,8 +40,8 @@ describe("decisionPage", () => {
       labels: LABELS,
     });
     expect(page).toEqual({
-      caseNumber: "I. ÚS 1/20",
-      details: ["Ústavní soud", "Nález", "4 May 2020"],
+      court: "Ústavní soud",
+      details: ["Nález", "4 May 2020"],
       ecli: "ECLI:CZ:US:2020:1.US.1.20.1",
       headnote: { label: "Headnote", text: "The court annuls." },
       blocks: [
@@ -98,12 +98,50 @@ describe("decisionPage", () => {
       decided: null,
       labels: LABELS,
     });
-    expect(page.details).toEqual(["Ústavní soud"]);
+    expect(page.details).toEqual([]);
     expect(page.ecli).toBeNull();
     expect(page.headnote).toBeNull();
     expect(page.blocks).toEqual([]);
     expect(page.source).toBeNull();
   });
+
+  test.each([
+    { ecli: "ECLI:CZ:NSS:2026:1.As.1.2026.1", expected: "A & B" },
+    { ecli: "ECLI:CZ:US:2026:1.US.1.26.1", expected: "A \uF026 B" },
+    { ecli: null, expected: "A \uF026 B" },
+  ])(
+    "renders symbol-font text within its publisher ($ecli)",
+    ({ ecli, expected }) => {
+      const text = "A \uF026 B";
+      const inlines = [{ type: "text", text }];
+      const page = decisionPage({
+        decision: decision({
+          ecli,
+          headnote: text,
+          blocks: [
+            {
+              type: "paragraph",
+              inlines: [{ type: "bold", children: inlines }],
+            },
+            { type: "table", rows: [[{ inlines }]] },
+          ],
+        }),
+        decided: null,
+        labels: LABELS,
+      });
+      expect(page.headnote?.text).toBe(expected);
+      expect(page.blocks).toMatchObject([
+        { runs: [{ text: expected, strong: true }] },
+        { rows: [{ cells: [{ text: expected }] }] },
+      ]);
+      const plain = decisionPage({
+        decision: decision({ ecli, fulltext: text }),
+        decided: null,
+        labels: LABELS,
+      });
+      expect(plain.blocks).toMatchObject([{ runs: [{ text: expected }] }]);
+    },
+  );
 
   test("keeps links in structured text to the decision's publisher alone", () => {
     const link = (href: string, words: string) => ({
