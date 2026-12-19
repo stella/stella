@@ -66,7 +66,7 @@ type ProvisionScopeOptions = {
 };
 
 /** The jurisdiction the provision's links are stored under. */
-const linkJurisdictionOf = ({
+export const linkJurisdictionOf = ({
   jurisdiction,
   provision,
 }: ProvisionScopeOptions): string => provision.jurisdiction ?? jurisdiction;

@@ -3,10 +3,15 @@ import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { drizzle } from "drizzle-orm/pglite";
 
-import { SEARCH_PAGE_END, searchPageEnd } from "@stll/api-contract/search";
+import {
+  SEARCH_PAGE_END,
+  SEARCH_TOTAL_NOT_COUNTED,
+  searchPageEnd,
+} from "@stll/api-contract/search";
 
 import {
   caseLawDecisions,
+  caseLawProvisionCitations,
   caseLawSources,
   corpusIndexGenerations,
   corpusIndexProjectionIntents,
@@ -14,15 +19,26 @@ import {
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import { courtWeightMapFromSeed } from "@/api/handlers/case-law/court-weight-seed";
-import { searchCorpusIndexDecisions } from "@/api/handlers/case-law/decisions/search";
+import {
+  searchCorpusIndexDecisions,
+  servedProvisionIndexFilter,
+} from "@/api/handlers/case-law/decisions/search";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
+import {
+  PROVISION_KEYS_MAX_COUNT,
+  PROVISION_LINK_READ_MAX_ROWS,
+  provisionKey,
+} from "@/api/lib/case-law/provision-keys";
 import { resetPublicCaseLawConfigForTesting } from "@/api/lib/case-law/public-case-law-config";
 import { getCorpusIndexClient } from "@/api/lib/legal-search/corpus-index-client";
+import { PROVISION_KEYS_FIELD } from "@/api/lib/legal-search/corpus-index-config";
 import {
+  corpusIndexGroupConfig,
+  type CorpusIndexGroupContract,
   corpusIndexGroupContractForJurisdiction,
   corpusIndexReadTarget,
 } from "@/api/lib/legal-search/corpus-index-group-contract";
@@ -33,9 +49,11 @@ import {
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { buildCaseLawProjectionDocuments } from "@/api/lib/legal-search/corpus-index-projection-builder";
+import { readCaseLawProvisionKeys } from "@/api/lib/legal-search/corpus-index-projection-provision-keys";
 import { readCaseLawRankingSignals } from "@/api/lib/legal-search/corpus-index-projection-ranking-signals";
 import type { DecisionRankingArm } from "@/api/lib/legal-search/corpus-ranked-decision-query";
 import { corpusIndexId } from "@/api/lib/legal-search/index-naming";
+import { LIMITS } from "@/api/lib/limits";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
@@ -533,6 +551,527 @@ describe.skipIf(!runEngineTests)(
         expect(
           result.hits.some(({ decisionId }) => decisionId === FIXTURES.cut.id),
         ).toBe(false);
+      },
+      ENGINE_TIMEOUT_MS,
+    );
+  },
+);
+
+/** The most candidates a scan checks against a provision's links. */
+const PROVISION_CANDIDATE_WINDOW =
+  LIMITS.corpusIndexSearchCandidateLimit * LIMITS.corpusIndexSearchMaxRounds;
+const PROVISION_INDEX_ID = `case_law_v11_provision_${createSafeId<"corpusIndexProjectionIntent">().replaceAll("-", "")}`;
+const PROVISION_TOPIC = "odpovědnost lékaře újma zdraví";
+const CITED_WORK = "89/2012 Sb.";
+const CITED = { work: CITED_WORK, anchor: "par_2910" } as const;
+const CITED_SUBSECTION = {
+  work: CITED_WORK,
+  anchor: "par_2910-odst_1",
+  subsection: "1",
+} as const;
+
+/** One stored link of a fixture, in text order. */
+type CitedLink = {
+  workIdentifier: string;
+  workNumber: number;
+  workYear: number;
+  anchor: string;
+  section: number;
+  subsection: string | null;
+};
+
+/** A section of an act whose keys sort before § 2910's. */
+const earlierAct = (section: number, subsection: string | null): CitedLink => ({
+  workIdentifier: "1/2000 Sb.",
+  workNumber: 1,
+  workYear: 2000,
+  anchor:
+    subsection === null
+      ? `par_${String(section)}`
+      : `par_${String(section)}-odst_${subsection}`,
+  section,
+  subsection,
+});
+
+const cited2910 = (subsection: string | null): CitedLink => ({
+  workIdentifier: CITED_WORK,
+  workNumber: 89,
+  workYear: 2012,
+  anchor: subsection === null ? CITED.anchor : CITED_SUBSECTION.anchor,
+  section: 2910,
+  subsection,
+});
+
+/**
+ * The links each fixture stores, which the projection's own loader
+ * (`readCaseLawProvisionKeys`) writes its keys from:
+ *
+ * - `none`, and § 2910 alone (`section`);
+ * - `capped`: 130 sections of an earlier act, each at a subsection, and
+ *   § 2910 odst. 1. The key cap cuts the subsection's key and keeps the
+ *   section's;
+ * - `rowCapped`: § 2910 after the read's row bound, so no key of it is
+ *   written;
+ * - `sectionCapped`: § 2910 after as many earlier sections as the key cap
+ *   keeps, so its section key is the one cut.
+ */
+const CITATIONS = {
+  none: [],
+  section: [cited2910(null)],
+  capped: [
+    ...Array.from({ length: 130 }, (_, n) => earlierAct(n + 1, "1")),
+    cited2910("1"),
+  ],
+  rowCapped: [
+    ...Array.from({ length: PROVISION_LINK_READ_MAX_ROWS }, () =>
+      earlierAct(1, null),
+    ),
+    cited2910(null),
+  ],
+  sectionCapped: [
+    ...Array.from({ length: PROVISION_KEYS_MAX_COUNT }, (_, n) =>
+      earlierAct(n + 1, null),
+    ),
+    cited2910(null),
+  ],
+} as const satisfies Record<string, readonly CitedLink[]>;
+
+type ProvisionFixture = Fixture & { cites: keyof typeof CITATIONS };
+
+const provisionFixture = (
+  caseNumber: string,
+  text: string,
+  cites: keyof typeof CITATIONS,
+): ProvisionFixture => ({
+  id: createSafeId<"caseLawDecision">(),
+  caseNumber,
+  revision: createSafeId<"corpusIndexProjectionIntent">(),
+  text,
+  cites,
+  ...CZECH_ORIGIN,
+});
+
+/**
+ * More decisions than one scan checks that hold every topic word, densely,
+ * and cite nothing; one that holds each word once in a long decision and
+ * cites § 2910, so it ranks past all of them; one whose key set was capped,
+ * citing § 2910 odst. 1, ranked as low; two ranked as low whose bounds cut
+ * § 2910 whole; one that cites § 2910 and holds no topic word.
+ */
+const PROVISION_FIXTURES = {
+  outranking: Array.from({ length: PROVISION_CANDIDATE_WINDOW + 20 }, (_, n) =>
+    provisionFixture(
+      `25 Cdo ${String(n + 1)}/2026`,
+      "Odpovědnost lékaře, újma, zdraví. Odpovědnost lékaře za újma zdraví.",
+      "none",
+    ),
+  ),
+  citing: provisionFixture(
+    "25 Cdo 9001/2026",
+    `${FILLER}Odpovědnost lékaře podle § 2910 a újma na zdraví. ${FILLER}`,
+    "section",
+  ),
+  capped: provisionFixture(
+    "25 Cdo 9003/2026",
+    `${FILLER}Odpovědnost lékaře podle § 2910 odst. 1 a újma na zdraví. ${FILLER}`,
+    "capped",
+  ),
+  rowCapped: provisionFixture(
+    "25 Cdo 9004/2026",
+    `${FILLER}Odpovědnost lékaře podle § 2910 a újma na zdraví. ${FILLER}`,
+    "rowCapped",
+  ),
+  sectionCapped: provisionFixture(
+    "25 Cdo 9005/2026",
+    `${FILLER}Odpovědnost lékaře podle § 2910 a újma na zdraví. ${FILLER}`,
+    "sectionCapped",
+  ),
+  citingOffTopic: provisionFixture(
+    "25 Cdo 9002/2026",
+    `Nájemní vztah skončil podle § 2910. ${FILLER}`,
+    "section",
+  ),
+} as const;
+
+/**
+ * The stored links of a fixture, in text order: the row probe reads them, and
+ * the projection's loader writes the keys from them.
+ */
+const provisionLinkRows = ({
+  id,
+  cites,
+}: ProvisionFixture): (typeof caseLawProvisionCitations.$inferInsert)[] =>
+  CITATIONS[cites].map((link, index) => ({
+    anchor: link.anchor,
+    confidence: 0.9,
+    decisionDate: "2026-01-01",
+    decisionId: id,
+    jurisdiction: "CZE",
+    section: link.section,
+    subsection: link.subsection,
+    sentenceText: `podle § ${String(link.section)}`,
+    spanEnd: index * 10 + 8,
+    spanStart: index * 10,
+    unit: "section",
+    workCollection: "Sb.",
+    workIdentifier: link.workIdentifier,
+    workNumber: link.workNumber,
+    workYear: link.workYear,
+  }));
+
+describe.skipIf(!runEngineTests)(
+  "a widely cited provision against the engine",
+  () => {
+    let provisionClient: PGlite;
+    let provisionDb: CaseLawPublicReadDb;
+    let provisionKeysByDecision: ReadonlyMap<string, readonly string[]> =
+      new Map();
+    const keysOf = ({ id }: ProvisionFixture) =>
+      provisionKeysByDecision.get(id) ?? panic("No keys read for a fixture");
+    const czeContract = corpusIndexGroupContractForJurisdiction(
+      MANIFEST,
+      "CZE",
+    );
+    const resolution = corpusIndexReadTarget({
+      manifest: MANIFEST,
+      jurisdiction: "CZE",
+      attestedGroups: new Set([czeContract.indexGroup]),
+      enrolledGroups: new Set([czeContract.indexGroup]),
+    });
+    if (resolution.type !== "ready") {
+      throw new TypeError("Expected the Czech group to be ready");
+    }
+    const target = Result.ok({
+      ...resolution.target,
+      route: { ...resolution.target.route, indexId: PROVISION_INDEX_ID },
+      manifest: MANIFEST,
+      serving: {
+        family: "case_law" as const,
+        generation: GENERATION,
+        cluster: MANIFEST.cluster,
+      },
+    });
+    // The same index read under a contract that maps no key field, as a
+    // generation without the field serves it: the links check the window.
+    const { manifest, indexGroup, indexId, indexConfig } = czeContract;
+    const withoutKeys = Result.ok({
+      ...target.value,
+      contract: {
+        type: "base",
+        manifest,
+        indexGroup,
+        indexId,
+        indexConfig,
+      } satisfies CorpusIndexGroupContract,
+    });
+    const indexFilterOf = (provision: typeof CITED | typeof CITED_SUBSECTION) =>
+      servedProvisionIndexFilter(target, { jurisdiction: "CZE", provision });
+
+    const searchCiting = async (
+      served: typeof target | typeof withoutKeys,
+      provision: typeof CITED | typeof CITED_SUBSECTION = CITED,
+    ) => {
+      const result = await searchCorpusIndexDecisions({
+        // A search cited too widely for a set: no citing set is attached.
+        body: {
+          country: "CZE",
+          query: PROVISION_TOPIC,
+          strict: true,
+          limit: 10,
+          facets: ["source"],
+          provision,
+        },
+        caseLawDb: provisionDb,
+        observer: "unobserved",
+        dependencies: {
+          configuredVariant: "off",
+          loadCourtWeights: async () => courtWeightMapFromSeed(),
+          readSourceRegistry: async () =>
+            Result.ok({ excludedSourceIds: [], nameById: new Map() }),
+          readServingTarget: async () => served,
+        },
+      });
+      if (!("hits" in result)) {
+        return panic("Expected a successful indexed search page");
+      }
+      return result;
+    };
+
+    // timeout: builds the PGlite schema, then creates and fills the index.
+    beforeAll(async () => {
+      provisionClient = await createTestPglite();
+      const db = drizzle({ client: provisionClient });
+      provisionDb = asTestRaw<CaseLawPublicReadDb>(
+        async <T>(fn: (tx: CaseLawPublicReadTransaction) => Promise<T>) =>
+          await withPublicLawReaderRole(db, async (roleTx) => {
+            const adaptedTx = {
+              select: roleTx.select.bind(roleTx),
+              query: roleTx.query,
+              execute: async (
+                statement: Parameters<typeof roleTx.execute>[0],
+              ) => {
+                const executed = await roleTx.execute(statement);
+                return Object.assign(executed.rows, { rows: executed.rows });
+              },
+            };
+            return await fn(asTestRaw<CaseLawPublicReadTransaction>(adaptedTx));
+          }),
+      );
+      await provisionClient.exec(
+        "CREATE TEXT SEARCH CONFIGURATION public.stella_unaccent (COPY = pg_catalog.simple)",
+      );
+      const fixtures = [
+        ...PROVISION_FIXTURES.outranking,
+        PROVISION_FIXTURES.citing,
+        PROVISION_FIXTURES.capped,
+        PROVISION_FIXTURES.rowCapped,
+        PROVISION_FIXTURES.sectionCapped,
+        PROVISION_FIXTURES.citingOffTopic,
+      ];
+      await db
+        .insert(caseLawSources)
+        .values([
+          caseLawSourceRow({ adapterKey: "open", id: sourceId, name: "open" }),
+        ]);
+      await db.insert(caseLawDecisions).values(
+        fixtures.map((entry) => ({
+          id: entry.id,
+          sourceId,
+          caseNumber: entry.caseNumber,
+          court: entry.court,
+          country: entry.jurisdiction,
+          language: entry.language,
+          contentHash: "provision",
+        })),
+      );
+      // One statement per fixture keeps each insert within the bind limit.
+      for (const entry of fixtures) {
+        const rows = provisionLinkRows(entry);
+        if (rows.length > 0) {
+          await db.insert(caseLawProvisionCitations).values(rows);
+        }
+      }
+      provisionKeysByDecision = await db.transaction(
+        async (tx) =>
+          await readCaseLawProvisionKeys(
+            testTransaction(tx),
+            fixtures.map(({ id, jurisdiction }) => ({ id, jurisdiction })),
+          ),
+      );
+      await db.insert(corpusIndexGenerations).values({
+        family: "case_law",
+        generation: GENERATION,
+        cluster: MANIFEST.cluster,
+        manifestDigest: corpusIndexManifestDigest(MANIFEST),
+        status: "building",
+      });
+      const signals = await db.transaction(
+        async (tx) =>
+          await readCaseLawRankingSignals(
+            testTransaction(tx),
+            fixtures.map(({ id }) => id),
+          ),
+      );
+      const documents = fixtures.flatMap((entry) =>
+        buildCaseLawProjectionDocuments({
+          manifest: MANIFEST,
+          input: {
+            family: "case_law",
+            documentId: entry.id,
+            sourceId,
+            jurisdiction: entry.jurisdiction,
+            language: entry.language,
+            documentType: null,
+            contentHash: "provision",
+            redistributionEligible: true,
+            redacted: false,
+            listingOnly: false,
+            retired: false,
+            // The keys the projection's loader wrote from the stored links,
+            // capped where they are.
+            provisionKeys: keysOf(entry),
+            rankingSignals:
+              signals.get(entry.id) ?? panic("No signals for a fixture"),
+            vacatedFrom: null,
+            caseNumber: entry.caseNumber,
+            identifiersOmitted: 0,
+            identifiers: [],
+            court: entry.court,
+            courtId: null,
+            decisionDate: null,
+            ecli: null,
+            metadata: null,
+          },
+          payload: { text: entry.text, ast: null },
+          revision: entry.revision,
+          projectionEpoch: 1n,
+        }),
+      );
+      const appliedAt = new Date("2026-11-01T00:00:00.000Z");
+      await db.insert(corpusIndexProjectionIntents).values(
+        fixtures.map((entry) => ({
+          id: entry.revision,
+          family: "case_law" as const,
+          generation: GENERATION,
+          entityId: entry.id,
+          epoch: 1n,
+          fingerprint: FINGERPRINT,
+          indexId: corpusIndexId(GENERATION, entry.jurisdiction),
+          appendStartedAt: appliedAt,
+          appendCommittedAt: appliedAt,
+          expectedDocumentCount: documents.filter(
+            ({ document_id }) => document_id === entry.id,
+          ).length,
+          appliedAt,
+          status: "applied" as const,
+        })),
+      );
+      await db.insert(corpusIndexProjectionStates).values(
+        fixtures.map((entry) => ({
+          family: "case_law" as const,
+          generation: GENERATION,
+          entityId: entry.id,
+          desiredAction: "upsert" as const,
+          desiredEpoch: 1n,
+          desiredFingerprint: FINGERPRINT,
+          desiredIndexId: corpusIndexId(GENERATION, entry.jurisdiction),
+          appliedAction: "upsert" as const,
+          appliedEpoch: 1n,
+          appliedRevision: entry.revision,
+          appliedFingerprint: FINGERPRINT,
+          appliedIndexId: corpusIndexId(GENERATION, entry.jurisdiction),
+          appliedAt,
+        })),
+      );
+      resetPublicCaseLawConfigForTesting(provisionDb);
+
+      const created = await engine.createIndex(
+        corpusIndexGroupConfig({ ...czeContract, indexId: PROVISION_INDEX_ID }),
+        "unobserved",
+      );
+      if (created.isErr()) {
+        throw created.error;
+      }
+      const mutationBase =
+        envBase.CORPUS_INDEX_Q09_ENDPOINT ??
+        envBase.CORPUS_INDEX_Q09_SEARCH_ENDPOINT;
+      const response = await fetch(
+        `${String(mutationBase)}/api/v1/${PROVISION_INDEX_ID}/ingest?commit=force`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/x-ndjson" },
+          body: `${documents.map((document) => JSON.stringify(document)).join("\n")}\n`,
+          signal: AbortSignal.timeout(ENGINE_TIMEOUT_MS),
+        },
+      );
+      if (!response.ok) {
+        throw new Error(`ingest ${String(response.status)}`);
+      }
+    }, ENGINE_TIMEOUT_MS);
+
+    // timeout: deletes the index the engine holds.
+    afterAll(async () => {
+      const deleted = await engine.deleteIndex(
+        PROVISION_INDEX_ID,
+        "unobserved",
+      );
+      await provisionClient.close();
+      if (deleted.isErr()) {
+        throw deleted.error;
+      }
+    }, ENGINE_TIMEOUT_MS);
+
+    test("the served Czech group filters § 2910 by its key, which decides membership, and odst. 1 by the same key, which narrows", () => {
+      expect(indexFilterOf(CITED)).toEqual({
+        field: PROVISION_KEYS_FIELD,
+        key: provisionKey(CITED_WORK, CITED.anchor),
+        type: "section",
+      });
+      expect(indexFilterOf(CITED_SUBSECTION)).toEqual({
+        field: PROVISION_KEYS_FIELD,
+        key: provisionKey(CITED_WORK, CITED.anchor),
+        type: "narrowing",
+      });
+      // A group that maps no field filters by no key.
+      expect(
+        servedProvisionIndexFilter(withoutKeys, {
+          jurisdiction: "CZE",
+          provision: CITED,
+        }),
+      ).toBeNull();
+    });
+
+    // timeout: one search is real engine round trips plus PGlite reads.
+    test(
+      "a citing decision holding every word but ranked past the scan's window is found, and counted",
+      async () => {
+        // The links checked only within the window never reach it.
+        // Every candidate in the window is a non-citer the links reject, and
+        // every citer ranks past it: the page is empty.
+        const windowed = await searchCiting(withoutKeys);
+        expect(windowed.hits).toEqual([]);
+
+        const filtered = await searchCiting(target);
+        // The capped decision cites § 2910 at odst. 1, so it answers § 2910.
+        expect(
+          filtered.hits.map(({ decisionId }) => decisionId).toSorted(),
+        ).toEqual(
+          [
+            PROVISION_FIXTURES.citing.id,
+            PROVISION_FIXTURES.capped.id,
+          ].toSorted(),
+        );
+        expect(filtered.paginationOutcome).toEqual({ type: "complete" });
+        // The count and the facet are the citing decisions' that hold every
+        // word: the off-topic citing decision and the window are not in it.
+        expect(filtered.total).toMatchObject({ count: 2 });
+        expect(
+          filtered.facets?.source.map(({ value, count }) => ({ value, count })),
+        ).toEqual([{ value: sourceId, count: 2 }]);
+      },
+      ENGINE_TIMEOUT_MS,
+    );
+
+    // timeout: one search is real engine round trips plus PGlite reads.
+    test(
+      "a decision whose capped keys lost § 2910 odst. 1 is found by that filter, ranked past the window, and left uncounted",
+      async () => {
+        const filtered = await searchCiting(target, CITED_SUBSECTION);
+        // The section's key brings both citers of § 2910 into the scan; the
+        // links keep the one citing odst. 1.
+        expect(filtered.hits.map(({ decisionId }) => decisionId)).toEqual([
+          PROVISION_FIXTURES.capped.id,
+        ]);
+        expect(filtered.paginationOutcome).toEqual({ type: "complete" });
+        // A count over the section's key would count the § 2910 citer too.
+        expect(filtered.total).toEqual(SEARCH_TOTAL_NOT_COUNTED);
+        expect(filtered.facets).toBeNull();
+      },
+      ENGINE_TIMEOUT_MS,
+    );
+
+    // timeout: one search is real engine round trips plus PGlite reads.
+    test(
+      "a decision whose bounds cut § 2910 whole carries no key of it and is missed by the section filter",
+      async () => {
+        const sectionKey = provisionKey(CITED_WORK, CITED.anchor);
+        // The loader's two bounds: the link rows read, and the keys kept.
+        expect(keysOf(PROVISION_FIXTURES.rowCapped)).toEqual([
+          provisionKey("1/2000 Sb.", "par_1"),
+        ]);
+        expect(keysOf(PROVISION_FIXTURES.sectionCapped)).toHaveLength(
+          PROVISION_KEYS_MAX_COUNT,
+        );
+        expect(keysOf(PROVISION_FIXTURES.sectionCapped)).not.toContain(
+          sectionKey,
+        );
+        // Both cite § 2910 and rank with the found citers, but the key the
+        // engine decides by is not on them. The capped marker in the next
+        // generation's keys contract is what brings them back to the links.
+        const filtered = await searchCiting(target);
+        const shown = filtered.hits.map(({ decisionId }) => decisionId);
+        expect(shown).not.toContain(PROVISION_FIXTURES.rowCapped.id);
+        expect(shown).not.toContain(PROVISION_FIXTURES.sectionCapped.id);
       },
       ENGINE_TIMEOUT_MS,
     );

@@ -1836,8 +1836,10 @@ const searchCaseLawWork = async ({
       `Pass one of the admitted country codes: ${ADMITTED_CASE_LAW_COUNTRIES}.`,
     );
   }
+  const callScope = createCaseLawSearchCallScope();
   const provisionRead = await readSearchProvision({
     args: searchArgs,
+    callScope,
     context,
     country: publicCountry,
   });
@@ -1902,7 +1904,6 @@ const searchCaseLawWork = async ({
     searchArgs,
     subCursors: resolved.cursors,
   });
-  const callScope = createCaseLawSearchCallScope();
   const outcomes = await mapWithConcurrency({
     items: requests.map((request, lane) => ({ ...request, lane })),
     limit: LIMITS.caseLawSearchQueriesMax,

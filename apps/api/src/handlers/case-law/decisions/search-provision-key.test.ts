@@ -2,16 +2,21 @@ import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { courtWeightMapFromSeed } from "@/api/handlers/case-law/court-weight-seed";
-import { searchCorpusIndexDecisions } from "@/api/handlers/case-law/decisions/search";
+import {
+  searchCorpusIndexDecisions,
+  servedProvisionIndexFilter,
+} from "@/api/handlers/case-law/decisions/search";
 import { narrowingFilters } from "@/api/handlers/case-law/decisions/search-interpretation";
 import {
   provisionFilterRefusal,
   provisionFilterUnavailable,
+  provisionKeyFilterOf,
   showsUnjudgedCopy,
 } from "@/api/handlers/case-law/decisions/search-provision-key";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { readUsProvisionFilter } from "@/api/lib/case-law/us-provision-filter";
+import { CorpusServingGenerationAbsentError } from "@/api/lib/legal-search/corpus-index-generation-store";
 import {
   corpusIndexGroupContractForJurisdiction,
   corpusIndexReadTarget,
@@ -111,6 +116,53 @@ describe("a provision key on a search", () => {
     ).toBeNull();
   });
 
+  test("the filter a provision search runs with: none without a provision or a served target", () => {
+    const keyed = targetOf(CORPUS_INDEX_MANIFESTS.case_law_v13);
+    // No provision and no key: the owner names no filter over any contract.
+    expect(
+      provisionKeyFilterOf({ country: COUNTRY }, keyed.contract),
+    ).toBeUndefined();
+    const provision = { work: "89/2012 Sb.", anchor: "par_2910" };
+    const czeTarget = (manifest: CorpusIndexManifest) => {
+      const groups = new Set([
+        corpusIndexGroupContractForJurisdiction(manifest, "CZE").indexGroup,
+      ]);
+      const resolution = corpusIndexReadTarget({
+        manifest,
+        jurisdiction: "CZE",
+        attestedGroups: groups,
+        enrolledGroups: groups,
+      });
+      return resolution.type === "ready"
+        ? {
+            ...resolution.target,
+            manifest,
+            serving: {
+              family: "case_law" as const,
+              generation: manifest.generation,
+              cluster: manifest.cluster,
+            },
+          }
+        : panic("Expected the Czech group to be ready");
+    };
+    const served = Result.ok(czeTarget(CORPUS_INDEX_MANIFESTS.case_law_v11));
+    expect(
+      servedProvisionIndexFilter(served, { jurisdiction: "CZE", provision }),
+    ).toMatchObject({ type: "section" });
+    // A failed read leaves the provision to the links, as the search does.
+    expect(
+      servedProvisionIndexFilter(
+        Result.err(
+          new CorpusServingGenerationAbsentError({
+            message: "No serving corpus generation: case_law",
+            family: "case_law",
+          }),
+        ),
+        { jurisdiction: "CZE", provision },
+      ),
+    ).toBeNull();
+  });
+
   test("a search without one index refuses a key and nothing else", () => {
     expect(
       provisionFilterRefusal(
@@ -133,7 +185,11 @@ describe("a provision key on a search", () => {
 });
 
 test("a page narrowed by a key shows only the copies the key was found on", () => {
-  const filter = { field: "provision_keys", key: "42 U.S.C. 1983|s1983" };
+  const filter = {
+    field: "provision_keys",
+    key: "42 U.S.C. 1983|s1983",
+    type: "named",
+  } as const;
   const [judgedAt, refreshed] = [
     createSafeId<"corpusIndexProjectionIntent">(),
     createSafeId<"corpusIndexProjectionIntent">(),
@@ -157,4 +213,14 @@ test("a page narrowed by a key shows only the copies the key was found on", () =
       shown: new Map([["decision", { appliedRevision: refreshed }]]),
     }),
   ).toBe(false);
+  // A section's key, which the recorded links prove again, is not asked.
+  for (const type of ["section", "narrowing"] as const) {
+    expect(
+      showsUnjudgedCopy({
+        filter: { ...filter, type },
+        judged: new Map(),
+        shown: new Map([["decision", { appliedRevision: refreshed }]]),
+      }),
+    ).toBe(false);
+  }
 });

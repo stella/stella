@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { createCaseLawSearchCallScope } from "@/api/handlers/case-law/decisions/search-call-scope";
 import { provisionFilterUnavailable } from "@/api/handlers/case-law/decisions/search-provision-key";
 import {
   readSearchProvision,
@@ -21,6 +22,7 @@ const read = async ({ provision, queries }: ReadOptions) =>
       strict: false,
       ...(queries === undefined ? {} : { queries: [...queries] }),
     },
+    callScope: createCaseLawSearchCallScope(),
     context: asTestRaw<AuthorizedMcpRequestContext>({}),
     country: "USA",
   });
