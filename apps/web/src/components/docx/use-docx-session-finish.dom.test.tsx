@@ -51,6 +51,7 @@ const renderDesktopSession = (
   editorRef: UseDocxSessionFinishOptions["editorRef"],
 ) => {
   const onClose = mock(() => {});
+  const setAutosaveStatus = mock(() => {});
   const hasSessionChangesRef = { current: editSession.isDirty };
   const finalizedBufferRef: UseDocxSessionFinishOptions["finalizedBufferRef"] =
     {
@@ -76,7 +77,7 @@ const renderDesktopSession = (
         markDirty: () => {},
         saveCheckpoint: editSession.saveCheckpoint,
         sessionId: "session-1",
-        setAutosaveStatus: () => {},
+        setAutosaveStatus,
         timingSurface: "full-view",
       });
       const finish = useDocxSessionFinish({
@@ -93,13 +94,13 @@ const renderDesktopSession = (
         optimisticPreviewRef: { current: null },
         preservedLoadedBufferRef: { current: null },
         previewFile: null,
-        setAutosaveStatus: () => {},
+        setAutosaveStatus,
       });
       return { ...finish, flushPendingChanges, handleChange, isClosing };
     },
     { wrapper },
   );
-  return { onClose, result, finalizedBufferRef };
+  return { onClose, result, finalizedBufferRef, setAutosaveStatus };
 };
 
 // Leaving an unchanged session releases the lock without saving a version.
@@ -430,6 +431,7 @@ test.each([
     await act(async () => {
       const leaving = result.current.handleFinalize();
       await started.promise;
+      result.current.handleChange();
       const handoff = transfer
         ? result.current.flushPendingChanges()
         : undefined;
@@ -480,3 +482,53 @@ test("a handoff waiting on an unsuccessful close still saves its checkpoint", as
   expect(result.current.isClosing).toBe(false);
   expect(save).toHaveBeenCalledTimes(2);
 });
+
+test.each(["offline", "superseded"])(
+  "a missing final buffer after a %s checkpoint reports failure and keeps recovery available",
+  async (phase) => {
+    const first = new ArrayBuffer(1);
+    const latest = new ArrayBuffer(2);
+    const writes: ArrayBuffer[] = [];
+    const snapshots = [first, null, latest];
+    const finalize = mock(async () => true);
+    const { result, setAutosaveStatus } = renderDesktopSession(
+      {
+        isDirty: true,
+        finalize,
+        saveCheckpoint: async (bytes) => {
+          writes.push(bytes);
+          if (writes.length === 1) {
+            if (phase === "offline") {
+              return { type: "unreachable", error: new TypeError("offline") };
+            }
+            result.current.handleChange();
+          }
+          return { type: "saved" };
+        },
+      },
+      {
+        current: {
+          save: async () => snapshots.shift() ?? null,
+          hasPendingChanges: () => true,
+        },
+      },
+    );
+    await act(async () => {
+      if (phase === "offline") {
+        await result.current.flushPendingChanges();
+      }
+      expect(await result.current.handleFinalize()).toBe(false);
+    });
+    expect(setAutosaveStatus).toHaveBeenLastCalledWith("failed");
+    expect(writes).toEqual([first]);
+    await act(async () => {
+      if (phase === "offline") {
+        window.dispatchEvent(new Event("online"));
+      } else {
+        await result.current.flushPendingChanges();
+      }
+    });
+    expect(writes).toEqual([first, latest]);
+    expect(finalize).not.toHaveBeenCalled();
+  },
+);

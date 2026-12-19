@@ -208,8 +208,18 @@ const useSkillMetadataDraft = (
     snapshot ? skillMetadataDraft(snapshot).command : "",
   );
   const [commandError, setCommandError] = useState<string | null>(null);
-  const [textWrites, setTextWrites] = useState<SkillTextWrites>({});
-  const [lastDetailData, setLastDetailData] = useState(snapshot);
+  const [baseline, setBaseline] = useState<{
+    snapshot: SkillMetadataSnapshot | undefined;
+    writes: SkillTextWrites;
+  }>({ snapshot, writes: {} });
+  const { snapshot: lastDetailData, writes: textWrites } = baseline;
+  const setTextWrites = (
+    update: (writes: SkillTextWrites) => SkillTextWrites,
+  ) =>
+    setBaseline((current) => {
+      const writes = update(current.writes);
+      return writes === current.writes ? current : { ...current, writes };
+    });
   // A new server snapshot (a save refetches one) is applied before children
   // render: fields the user has not edited follow it, unsaved edits in the
   // others survive. The command defaults to the slugified name, so it reads as
@@ -220,11 +230,14 @@ const useSkillMetadataDraft = (
       nextDetailData.id === lastDetailData?.id
         ? outstandingSkillTextWrites(textWrites, nextDetailData, readAt)
         : {};
-    if (outstanding !== textWrites) {
-      setTextWrites(outstanding);
-    }
-    if (nextDetailData !== lastDetailData) {
-      setLastDetailData(nextDetailData);
+    // A read can overtake its PATCH response. Reconcile the submitted raw
+    // input against that snapshot when the acknowledgement releases it.
+    const nextBaseline =
+      nextDetailData === lastDetailData && outstanding === textWrites
+        ? baseline
+        : { snapshot: nextDetailData, writes: outstanding };
+    if (nextBaseline !== baseline) {
+      setBaseline(nextBaseline);
       const rebased =
         lastDetailData === undefined
           ? skillMetadataDraft(nextDetailData)
@@ -299,9 +312,12 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
   );
   const openChat = useInspectorTabsStore((s) => s.openChat);
 
-  const detail = useQuery(
-    skillDetailOptions(activeOrganizationId, userId, skillId),
+  const detailOptions = skillDetailOptions(
+    activeOrganizationId,
+    userId,
+    skillId,
   );
+  const detail = useQuery(detailOptions);
   // Everyone who can see a skill opens this page; only its managers get the
   // controls the server would accept from them.
   const access = useSkillEditAccess(skillId);
@@ -514,12 +530,7 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
     });
   };
   const adoptBody = (editorMarkdown: string) => {
-    const key = skillDetailOptions(
-      activeOrganizationId,
-      userId,
-      skillId,
-    ).queryKey;
-    queryClient.setQueryData(key, (current) =>
+    queryClient.setQueryData(detailOptions.queryKey, (current) =>
       current
         ? { ...current, body: toStoredMarkdown(editorMarkdown, current.body) }
         : current,
@@ -630,10 +641,15 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
           error.status >= 400 &&
           error.status < 500 &&
           error.status !== 408;
+        // Another mutation can detach this callback from observer updates.
+        // Only a read after this failure may settle the uncertain write.
+        const readAt =
+          queryClient.getQueryState(detailOptions.queryKey)?.dataUpdatedAt ??
+          detail.dataUpdatedAt;
         setTextWrites((current) =>
           settleSkillTextWrite(current, request, {
             type: "failed",
-            readAt: detail.dataUpdatedAt,
+            readAt,
             outcome: refused ? "refused" : "uncertain",
           }),
         );

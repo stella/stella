@@ -192,6 +192,7 @@ type MountOptions = {
   /** HTTP status the PATCH answers with. */
   patchStatus?: number;
   holdDescription?: Promise<undefined>;
+  holdDetailRead?: Promise<undefined>;
   descriptionResponse?: "lost";
   resourceConflict?: boolean;
   /** What the skill is bound to. */
@@ -208,6 +209,7 @@ const mount = ({
   ownerUserId = user.id,
   patchStatus = 200,
   holdDescription,
+  holdDetailRead,
   descriptionResponse,
   resourceConflict = false,
   binding = UNBOUND,
@@ -425,9 +427,6 @@ const mount = ({
               "description" in body &&
               typeof body.description === "string"
             ) {
-              if (holdDescription !== undefined) {
-                await holdDescription;
-              }
               current = {
                 ...current,
                 description: body.description,
@@ -435,16 +434,24 @@ const mount = ({
                   Date.parse(current.updatedAt) + 1000,
                 ).toISOString(),
               };
+              const saved = current;
+              if (holdDescription !== undefined) {
+                await holdDescription;
+              }
               if (descriptionResponse === "lost") {
                 return Response.json(
                   { message: "Gateway timeout" },
                   { status: 504 },
                 );
               }
+              return Response.json(saved);
             }
             return Response.json(current);
           }
           if (request.method === "GET") {
+            if (holdDetailRead !== undefined) {
+              await holdDetailRead;
+            }
             return Response.json(current);
           }
         }
@@ -487,7 +494,10 @@ const mount = ({
       </FormattingProvider>
     </IntlProvider>,
   );
-  return { patches, posts, requests, downloads, client };
+  const editRemotely = (changes: Partial<SkillDetail>) => {
+    current = { ...current, ...changes };
+  };
+  return { patches, posts, requests, downloads, client, editRemotely };
 };
 
 const openViewSelect = async () => {
@@ -1191,6 +1201,103 @@ test("a refused edit can be reverted without resubmitting or pinning later reads
   );
   expect(await screen.findByDisplayValue(remote)).toBe(input);
   expect(patches).toHaveLength(1);
+});
+
+test.each([false, true])(
+  "a later server edit arrives before the save response (new local edit: %s)",
+  async (editedAgain) => {
+    const hold = Promise.withResolvers<undefined>();
+    const { client, patches, editRemotely } = mount({
+      holdDescription: hold.promise,
+    });
+    const input = screen.getByRole("textbox", {
+      name: messages.common.description,
+    });
+    const queryKey = skillDetailOptions(
+      user.activeOrganizationId,
+      user.id,
+      SKILL_ID,
+    ).queryKey;
+    const remote = "Updated remotely";
+    const local = "Still editing";
+    try {
+      fireEvent.change(input, { target: { value: "Submitted" } });
+      fireEvent.blur(input);
+      await waitFor(() => expect(patches).toHaveLength(1));
+      await client.refetchQueries({ queryKey });
+      expect(client.getQueryData(queryKey)?.description).toBe("Submitted");
+      if (editedAgain) {
+        fireEvent.change(input, { target: { value: local } });
+      }
+      editRemotely({
+        name: "Remote title",
+        description: remote,
+        updatedAt: "2026-01-01T00:00:02.000Z",
+      });
+      await client.refetchQueries({ queryKey });
+      await screen.findByDisplayValue("Remote title");
+      expect(screen.getByDisplayValue(editedAgain ? local : "Submitted")).toBe(
+        input,
+      );
+    } finally {
+      hold.resolve(undefined);
+    }
+    await waitFor(() =>
+      expect(client.isMutating() + client.isFetching()).toBe(0),
+    );
+    expect(await screen.findByDisplayValue(editedAgain ? local : remote)).toBe(
+      input,
+    );
+  },
+);
+
+test("a read before a lost response cannot release a revert while another field saves", async () => {
+  const write = Promise.withResolvers<undefined>();
+  const read = Promise.withResolvers<undefined>();
+  const { client, patches, editRemotely } = mount({
+    descriptionResponse: "lost",
+    holdDescription: write.promise,
+    holdDetailRead: read.promise,
+  });
+  const input = screen.getByRole("textbox", {
+    name: messages.common.description,
+  });
+  const name = screen.getByRole("textbox", { name: messages.common.name });
+  const original = skillDetail(user.id, "auto").description;
+  const key = skillDetailOptions(
+    user.activeOrganizationId,
+    user.id,
+    SKILL_ID,
+  ).queryKey;
+  try {
+    fireEvent.change(input, { target: { value: "Committed remotely" } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(patches).toHaveLength(1));
+    fireEvent.change(name, { target: { value: "New title" } });
+    fireEvent.blur(name);
+    await waitFor(() => expect(client.isMutating()).toBe(2));
+    // A background read still has the old description. The first mutation
+    // no longer receives the observer's updated callbacks.
+    client.setQueryData(key, (current) => current);
+    write.resolve(undefined);
+    await waitFor(() => {
+      expect(client.isMutating()).toBe(0);
+      expect(client.isFetching({ queryKey: key })).toBe(1);
+    });
+    fireEvent.change(input, { target: { value: original } });
+    editRemotely({ enabled: false });
+  } finally {
+    write.resolve(undefined);
+    read.resolve(undefined);
+  }
+  await waitFor(() => {
+    expect(client.getQueryData(key)?.description).toBe("Committed remotely");
+    expect(client.isFetching()).toBe(0);
+  });
+  await screen.findByRole("button", {
+    name: messages.knowledge.agentSkills.enableSkill,
+  });
+  expect(screen.getByDisplayValue(original)).toBe(input);
 });
 
 test("a lost response rereads the applied edit without replacing a newer revert", async () => {

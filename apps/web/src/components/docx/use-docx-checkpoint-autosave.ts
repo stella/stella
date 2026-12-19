@@ -119,7 +119,11 @@ const useCheckpointWriter = ({
   ): WriteSnapshot => {
     const generation = owner.generation;
     const revision = changeRevision.current;
-    owner.retryAfter = null;
+    // A close can stop before it has bytes to upload. Preserve any armed
+    // retry until the upload actually starts.
+    if (mode === "autosave") {
+      owner.retryAfter = null;
+    }
     return async (buffer) => {
       if (owner !== connection.current) {
         return null;
@@ -127,9 +131,14 @@ const useCheckpointWriter = ({
       if (mode === "final") {
         setAutosaveStatus("syncing");
       }
+      owner.retryAfter = null;
       const outcome = await saveCheckpoint(buffer);
       if (owner !== connection.current) {
         return null;
+      }
+      if (outcome.type === "unreachable") {
+        owner.retryAfter = generation;
+        return outcome;
       }
       if (revision !== changeRevision.current) {
         // Acknowledging an older snapshot must not clear the unload guard.
@@ -137,9 +146,6 @@ const useCheckpointWriter = ({
         return mode === "final" && outcome.type === "saved"
           ? { type: "superseded" }
           : null;
-      }
-      if (outcome.type === "unreachable") {
-        owner.retryAfter = generation;
       }
       return outcome;
     };

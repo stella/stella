@@ -136,6 +136,7 @@ const FINAL_SNAPSHOT_LIMIT = 2;
 const checkpointBeforeLeave = async (
   prepare: Parameters<FinishAfterDrain>[0],
   editorRef: UseDocxSessionFinishOptions["editorRef"],
+  setAutosaveStatus: UseDocxSessionFinishOptions["setAutosaveStatus"],
 ) => {
   for (let attempt = 0; attempt < FINAL_SNAPSHOT_LIMIT; attempt++) {
     const write = prepare();
@@ -144,11 +145,13 @@ const checkpointBeforeLeave = async (
     }
     const editor = editorRef.current;
     if (!editor) {
+      setAutosaveStatus("failed");
       notifySaveUnavailable("editorUnmounted");
       return null;
     }
     const buffer = await editor.save({ selective: true });
     if (!buffer) {
+      setAutosaveStatus("failed");
       notifySaveUnavailable("serializeFailed");
       return null;
     }
@@ -272,7 +275,11 @@ export const useDocxSessionFinish = ({
     ) {
       return await commit();
     }
-    const snapshot = await checkpointBeforeLeave(prepare, editorRef);
+    const snapshot = await checkpointBeforeLeave(
+      prepare,
+      editorRef,
+      setAutosaveStatus,
+    );
     if (!snapshot) {
       return false;
     }

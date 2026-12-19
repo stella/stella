@@ -28,6 +28,7 @@ import { toSafeId } from "@/lib/safe-id";
 import { entitiesKeys } from "@/lib/workspaces/queries/entities";
 
 import {
+  resolveCheckpointFailure,
   resolveEditSessionFailure,
   resolveTakenOverSession,
 } from "./use-edit-session.logic";
@@ -293,15 +294,8 @@ export const useEditSession = ({
     const response = sent.value;
 
     if (response.error) {
-      const error = toAPIError(response.error);
-      if (
-        error.status === 409 ||
-        error.status === 404 ||
-        error.code === "desktop_edit_session_token_expired"
-      ) {
-        return keepLocalDraft(file);
-      }
-      return { type: "refused", error };
+      const failure = resolveCheckpointFailure(toAPIError(response.error));
+      return failure.type === "recover" ? keepLocalDraft(file) : failure;
     }
 
     if (response.data.rotatedSessionToken) {
