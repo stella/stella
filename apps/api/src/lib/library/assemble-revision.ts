@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
+  type DocumentProcessingMode,
   type LibraryCompletenessManifest,
   librarySections,
   type LibraryTocNode,
@@ -136,6 +137,7 @@ export const assembleMultiPartLibraryRevision = async ({
   editionId,
   revisionId,
   parts,
+  processingMode,
   caseLawExtractor,
   recordAuditEvent,
 }: {
@@ -144,6 +146,7 @@ export const assembleMultiPartLibraryRevision = async ({
   editionId: SafeId<"libraryEdition">;
   revisionId: SafeId<"libraryRevision">;
   parts: readonly MultiPartRevisionInput[];
+  processingMode: DocumentProcessingMode;
   caseLawExtractor?: LibraryCaseLawCitationExtractor;
   recordAuditEvent: AuditRecorder;
 }): Promise<
@@ -174,7 +177,7 @@ export const assembleMultiPartLibraryRevision = async ({
     let cached = parseCache.get(part.sha256Hex);
     if (!cached) {
       const { result, processorVersion, errorCode } =
-        await ingestLibrarySourceFile(part.file);
+        await ingestLibrarySourceFile(part.file, processingMode);
       if (Result.isError(result)) {
         await markRevisionParseFailed({
           safeDb,

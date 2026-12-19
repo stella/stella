@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { LIBRARY_UNSUPPORTED_FORMAT_CODE } from "@stll/api-contract/library";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -15,6 +15,7 @@ import {
   libraryRevisions,
   librarySections,
   libraryWorks,
+  organizationSettings,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -28,11 +29,20 @@ import { deleteReaderAnnotationHandler } from "@/api/lib/legal-search/reader-ann
 import { listReaderAnnotationsHandler } from "@/api/lib/legal-search/reader-annotations/list";
 import { updateReaderAnnotationHandler } from "@/api/lib/legal-search/reader-annotations/update";
 import {
+  libraryProcessingMode,
+  processLibraryParseRevision,
+} from "@/api/lib/library/process-revision";
+import {
   findLibraryBacklinksForDecision,
   findLibraryBacklinksForProvision,
 } from "@/api/lib/library/reverse-lookup";
 import { validateLibrarySourceFormat } from "@/api/lib/library/source-upload";
-import { executeRowsSafeDb } from "@/api/tests/helpers/pglite-rows-scoped-db";
+import { isLocalDocumentOcrConfigured } from "@/api/lib/ocr-local/recognize-local";
+import { mixedPdfBook } from "@/api/tests/helpers/mixed-pdf-book";
+import {
+  executeRowsSafeDb,
+  executeRowsScopedDb,
+} from "@/api/tests/helpers/pglite-rows-scoped-db";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -235,6 +245,108 @@ const seedFullWorkGraph = async () => {
 };
 
 describe("internal library schema, RLS, and hierarchical provision lookup", () => {
+  test("library OCR follows the uploading organization's processing mode", async () => {
+    await executeRowsScopedDb(scopedDbA())(async (tx) => {
+      expect(await libraryProcessingMode(tx, ids.orgA)).toBe("off");
+      await tx
+        .update(organizationSettings)
+        .set({ documentProcessingMode: "searchable-text" })
+        .where(eq(organizationSettings.organizationId, ids.orgA));
+      expect(await libraryProcessingMode(tx, ids.orgA)).toBe("searchable-text");
+      expect(await libraryProcessingMode(tx, ids.orgB)).toBe("off");
+      await tx
+        .update(organizationSettings)
+        .set({ documentProcessingMode: "off" })
+        .where(eq(organizationSettings.organizationId, ids.orgA));
+    });
+  });
+
+  // timeout: runs the PDF renderer and pinned OCR models before committing the revision.
+  test.skipIf(!isLocalDocumentOcrConfigured())(
+    "an OCR-enabled import publishes searchable page text within its organization",
+    async () => {
+      const { workId, editionId } = await seedFullWorkGraph();
+      const revisionId = createSafeId<"libraryRevision">();
+      const file = await mixedPdfBook();
+      await scopedDbA()(async (tx) => {
+        await tx.insert(libraryRevisions).values({
+          id: revisionId,
+          organizationId: ids.orgA,
+          editionId,
+          revisionNumber: 2,
+          processorVersion: 1,
+          extractorVersion: 1,
+          parseStatus: "queued",
+          citationStatus: "pending",
+          toc: [],
+        });
+        await tx
+          .update(organizationSettings)
+          .set({ documentProcessingMode: "searchable-text" })
+          .where(eq(organizationSettings.organizationId, ids.orgA));
+      });
+      try {
+        const result = await processLibraryParseRevision({
+          safeDb: executeRowsSafeDb(
+            createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
+          ),
+          organizationId: ids.orgA,
+          editionId,
+          revisionId,
+          file,
+          recordAuditEvent: async () => undefined,
+        });
+        expect(result.unwrap().parseStatus).toBe("ready");
+        const stored = await scopedDbA()(async (tx) => ({
+          editions: await tx
+            .select({ activeRevisionId: libraryEditions.activeRevisionId })
+            .from(libraryEditions)
+            .where(eq(libraryEditions.id, editionId)),
+          hits: await tx
+            .select({ id: librarySections.id })
+            .from(librarySections)
+            .where(
+              and(
+                eq(librarySections.revisionId, revisionId),
+                sql`${librarySections.searchVector} @@ plainto_tsquery('simple', 'printed notice')`,
+              ),
+            ),
+          sections: await tx
+            .select()
+            .from(librarySections)
+            .where(eq(librarySections.revisionId, revisionId))
+            .orderBy(librarySections.sectionIndex),
+        }));
+        expect(stored.editions.at(0)?.activeRevisionId).toBe(revisionId);
+        expect(stored.hits).toHaveLength(1);
+        expect(
+          stored.sections.map((section) => section.plainText).join("\n"),
+        ).toContain("Printed notice");
+        expect(
+          stored.sections.flatMap((section) =>
+            section.pageProvenance.map((page) => page.pdfPageIndex),
+          ),
+        ).toEqual([1, 2, 3]);
+        const other = await scopedDbB()(async (tx) =>
+          tx
+            .select()
+            .from(librarySections)
+            .where(eq(librarySections.revisionId, revisionId)),
+        );
+        expect(other).toHaveLength(0);
+      } finally {
+        await scopedDbA()(async (tx) => {
+          await tx
+            .update(organizationSettings)
+            .set({ documentProcessingMode: "off" })
+            .where(eq(organizationSettings.organizationId, ids.orgA));
+          await tx.delete(libraryWorks).where(eq(libraryWorks.id, workId));
+        });
+      }
+    },
+    60_000,
+  );
+
   test("enforces org-level RLS across all seven library tables and cascades deletion", async () => {
     const { workId, editionId, revisionId, sectionId } =
       await seedFullWorkGraph();

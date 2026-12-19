@@ -421,7 +421,7 @@ test("every launch resolves", () => {
   // By file: the launch's line moves with every edit above it.
   const ocrLaunches = launches
     .filter(({ site }) =>
-      site.startsWith(`${api}lib/ocr-local/recognize-local.ts:`),
+      site.startsWith(`${api}lib/ocr-local/local-pages.ts:`),
     )
     .map(({ configuration, worker }) => ({ configuration, worker }));
   expect(ocrLaunches).toEqual([

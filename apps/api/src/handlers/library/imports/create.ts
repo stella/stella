@@ -48,6 +48,7 @@ import {
   deriveLibraryFileMetadata,
   toDerivedMetadataSnapshot,
 } from "@/api/lib/library/derive-metadata";
+import { libraryProcessingMode } from "@/api/lib/library/process-revision";
 import {
   cleanupLibrarySourceObject,
   lockLibrarySourcePublication,
@@ -670,6 +671,7 @@ export const executeCommitLibraryImport = async ({
     editionId: targetEditionId,
     revisionId,
     parts: assemblyInputs,
+    processingMode: persisted.value,
     caseLawExtractor: {
       extractCitations,
       normalizeDecisionIdentifierValueIn,
@@ -843,7 +845,7 @@ const persistLibraryImportRows = async ({
       },
     });
 
-    return { workId: targetWorkId, editionId: targetEditionId, revisionId };
+    return await libraryProcessingMode(tx, organizationId);
   });
 };
 
