@@ -141,7 +141,7 @@
     "autofix": "bash scripts/autofix-local.sh",
     "resolve-derived": "bun --no-install --no-env-file scripts/generated-conflicts.ts resolve-derived",
     "db:push": "bun --filter @stll/api db:push",
-    "clean": "bun --bun turbo run clean && git clean -xdf node_modules",
+    "clean": "bun run --workspaces --if-present clean && git clean -xdf node_modules",
     "sync:well-known": "cp -r .well-known apps/web/public/",
     "setup:dev": "bun run dev",
     "setup:dev:api": "bun run dev:api",

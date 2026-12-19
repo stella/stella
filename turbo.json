@@ -2731,9 +2731,6 @@
       "dependsOn": [],
       "inputs": ["$TURBO_DEFAULT$"],
       "cache": false
-    },
-    "clean": {
-      "cache": false
     }
   }
 }
