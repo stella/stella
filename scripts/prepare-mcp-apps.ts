@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 
 import { readRuntimeMode } from "../packages/runtime-mode/src/index";
+import { CAPABILITY_CACHE_EXCLUSIONS } from "../packages/scripts/src/generated-files";
 import { withGeneratedOutputCache } from "../packages/scripts/src/generated-output-cache";
 import { hasPreparedGeneratedSources } from "../packages/scripts/src/prepared-generated-sources";
 import { checkMcpGeneratedTracking } from "./check-mcp-generated-tracking";
@@ -28,6 +29,7 @@ if (!hasPreparedGeneratedSources(root)) {
       ...owners.flatMap(({ inputs }) => inputs),
       "apps/api/src/**",
       "packages/**",
+      ...CAPABILITY_CACHE_EXCLUSIONS,
       "package.json",
       // The bundles inline dependency code, so a lockfile-only version move
       // (a transitive update) must rebuild them too.
