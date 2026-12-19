@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] Citation groups retain the same token order and offsets.
 // parser-output-unchanged: read the same ordered tokens by index without allocating iterator pairs.
 /**
  * How the Court of Justice and every court citing it name several of its

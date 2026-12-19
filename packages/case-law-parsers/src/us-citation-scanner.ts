@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] Citation events keep the same token spans and trailing sentence boundaries.
 /**
  * The reporter references, short forms and authority barriers in one run of
  * text, in source order, with their pins.
