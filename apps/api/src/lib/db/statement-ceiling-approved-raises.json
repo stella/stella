@@ -1,1 +1,10 @@
-[]
+[
+  {
+    "kind": "scheduler",
+    "key": "reviewOrganization.reset",
+    "from": 963,
+    "to": 966,
+    "date": "2026-12-18",
+    "reason": "Each matter the reset deletes also removes the subagent runs that read it; the organization's runs join the shared chat sweep at no extra statement."
+  }
+]

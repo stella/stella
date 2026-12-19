@@ -116,6 +116,10 @@
       {
         "reason": "Add read_template to the chat tool schema so stored template wording can be inspected with fields intact.",
         "tokens": 40581
+      },
+      {
+        "reason": "spawn_subagents gains effort, document scope and run continuation",
+        "tokens": 41008
       }
     ],
     "anthropic/extended": [
@@ -234,6 +238,10 @@
       {
         "reason": "Add read_template to the chat tool schema so stored template wording can be inspected with fields intact.",
         "tokens": 41084
+      },
+      {
+        "reason": "spawn_subagents gains effort, document scope and run continuation",
+        "tokens": 41510
       }
     ],
     "bedrock/default": [
@@ -336,6 +344,10 @@
       {
         "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
         "tokens": 40087
+      },
+      {
+        "reason": "spawn_subagents gains effort, document scope and run continuation",
+        "tokens": 40661
       }
     ],
     "bedrock/extended": [
@@ -438,6 +450,10 @@
       {
         "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
         "tokens": 40575
+      },
+      {
+        "reason": "spawn_subagents gains effort, document scope and run continuation",
+        "tokens": 41150
       }
     ],
     "google/default": [
@@ -536,6 +552,10 @@
       {
         "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
         "tokens": 38791
+      },
+      {
+        "reason": "spawn_subagents gains effort, document scope and run continuation",
+        "tokens": 39338
       }
     ],
     "google/extended": [
@@ -630,6 +650,10 @@
       {
         "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
         "tokens": 39270
+      },
+      {
+        "reason": "spawn_subagents gains effort, document scope and run continuation",
+        "tokens": 39816
       }
     ],
     "mistral/default": [
@@ -732,6 +756,10 @@
       {
         "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
         "tokens": 41530
+      },
+      {
+        "reason": "spawn_subagents gains effort, document scope and run continuation",
+        "tokens": 42088
       }
     ],
     "mistral/extended": [
@@ -834,6 +862,10 @@
       {
         "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
         "tokens": 42055
+      },
+      {
+        "reason": "spawn_subagents gains effort, document scope and run continuation",
+        "tokens": 42613
       }
     ],
     "openai/default": [
@@ -936,6 +968,10 @@
       {
         "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
         "tokens": 41083
+      },
+      {
+        "reason": "spawn_subagents gains effort, document scope and run continuation",
+        "tokens": 41636
       }
     ],
     "openai/extended": [
@@ -1038,6 +1074,10 @@
       {
         "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
         "tokens": 41598
+      },
+      {
+        "reason": "spawn_subagents gains effort, document scope and run continuation",
+        "tokens": 42151
       }
     ],
     "openrouter-anthropic/default": [
@@ -1140,6 +1180,10 @@
       {
         "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
         "tokens": 41431
+      },
+      {
+        "reason": "spawn_subagents gains effort, document scope and run continuation",
+        "tokens": 42034
       }
     ],
     "openrouter-anthropic/extended": [
@@ -1242,6 +1286,10 @@
       {
         "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
         "tokens": 41942
+      },
+      {
+        "reason": "spawn_subagents gains effort, document scope and run continuation",
+        "tokens": 42546
       }
     ],
     "openrouter/default": [
@@ -1344,6 +1392,10 @@
       {
         "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
         "tokens": 41431
+      },
+      {
+        "reason": "spawn_subagents gains effort, document scope and run continuation",
+        "tokens": 42034
       }
     ],
     "openrouter/extended": [
@@ -1446,6 +1498,10 @@
       {
         "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
         "tokens": 41942
+      },
+      {
+        "reason": "spawn_subagents gains effort, document scope and run continuation",
+        "tokens": 42546
       }
     ]
   },

@@ -565,6 +565,7 @@ const projected = ({
       resolvedMatterParams: {},
       resolvedEntityParams: {},
       dehydratedEntityRefs: new Map(),
+      inputTargets: [],
     },
     source: "native-chat-tool",
     toolName,

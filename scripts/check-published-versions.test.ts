@@ -54,17 +54,22 @@ const runJourney = async ({
   const reads: string[] = [];
   const gitRunner: GitRunner = (args) => {
     reads.push(args.join(" "));
+    if (args.at(0) === "rev-parse") {
+      return { exitCode: 0, stdout: "false\n", stderr: "" };
+    }
     if (args.at(0) === "log") {
       return {
         exitCode: 0,
+        stderr: "",
         stdout: `journey-commit ${bumpedAt}\n- "version": "0.0.0"\n+ "version": "${mainVersion}"`,
       };
     }
     if (args.at(0) !== "show" || (missingTag && args.at(1)?.startsWith("v"))) {
-      return { exitCode: 1, stdout: "" };
+      return { exitCode: 1, stdout: "", stderr: "" };
     }
     return {
       exitCode: 0,
+      stderr: "",
       stdout: JSON.stringify({
         name: "@stll/cli",
         version: args.at(1)?.startsWith("main:")
@@ -228,6 +233,7 @@ describe("promoted CLI publication", () => {
         gitRunner: () => ({
           exitCode: 0,
           stdout: JSON.stringify({ name: "@stll/cli", version: "1.2.3" }),
+          stderr: "",
         }),
         githubToken,
         promotionFetch: async (_url, init) => {
@@ -244,7 +250,7 @@ describe("promoted CLI publication", () => {
     const missingTag = await runJourney({ missingTag: true });
     expect(missingTag.failed).toBe(true);
     expect(missingTag.lines).toContain(
-      "journey-detail registry-@stll/cli v1.0.0 has no readable CLI manifest; fetch its tag before checking publication",
+      "journey-detail registry-@stll/cli cannot read v1.0.0:packages/cli/package.json (git exited with 1); run `git fetch --tags origin` and `bun scripts/check-published-versions.ts --prefetch`, then check again",
     );
     const unavailable = await runJourney({
       promotionFetch: async () => new Response(null, { status: 503 }),
@@ -540,13 +546,18 @@ describe("published registry versions", () => {
         timeoutMs: 50,
         now: NOW,
         directories: ["ui"],
-        gitRunner: (args) => ({
-          exitCode: 0,
-          stdout:
-            args.at(0) === "show"
-              ? JSON.stringify({ name: "@stll/ui", version: "1.2.3" })
-              : history,
-        }),
+        gitRunner: (args) => {
+          const outputs: Record<string, string> = {
+            show: JSON.stringify({ name: "@stll/ui", version: "1.2.3" }),
+            "rev-parse": "false\n",
+            log: history,
+          };
+          return {
+            exitCode: 0,
+            stdout: outputs[args.at(0) ?? ""] ?? "",
+            stderr: "",
+          };
+        },
         registryFetch: async () => new Response(body, { status: httpStatus }),
         log: (line) => {
           lines.push(line);
@@ -1138,9 +1149,10 @@ const runFirstPublish = async ({
     gitRunner: (args) => {
       if (args.at(0) === "ls-tree") {
         return changesets === null
-          ? { exitCode: 128, stdout: "" }
+          ? { exitCode: 128, stdout: "", stderr: "" }
           : {
               exitCode: 0,
+              stderr: "",
               stdout: [
                 ".changeset/README.md",
                 ...Object.keys(changesets),
@@ -1148,9 +1160,13 @@ const runFirstPublish = async ({
               ].join("\n"),
             };
       }
+      if (args.at(0) === "rev-parse") {
+        return { exitCode: 0, stdout: "false\n", stderr: "" };
+      }
       if (args.at(0) === "log") {
         return {
           exitCode: 0,
+          stderr: "",
           stdout: `journey-commit ${bumpedAt}\n- "version": "0.0.0"\n+ "version": "${version}"`,
         };
       }
@@ -1158,13 +1174,14 @@ const runFirstPublish = async ({
       if (file === "packages/fetch/package.json") {
         return {
           exitCode: 0,
+          stderr: "",
           stdout: JSON.stringify({ name: "@stll/fetch", version }),
         };
       }
       const entry = changesets?.[file];
       return entry === undefined
-        ? { exitCode: 1, stdout: "" }
-        : { exitCode: 0, stdout: entry };
+        ? { exitCode: 1, stdout: "", stderr: "" }
+        : { exitCode: 0, stdout: entry, stderr: "" };
     },
     registryFetch: async () => {
       registryReads += 1;
@@ -1261,9 +1278,17 @@ describe("first publish of an enrolled package", () => {
         changesets,
       });
       expect(failed).toBe(true);
-      expect(lines).toEqual([
+      expect(lines.at(-1)).toBe(
         "journey registry-@stll/fetch failed contract_error",
-      ]);
+      );
+      // An unreadable tree says what could not be read and how to fetch it.
+      expect(lines.slice(0, -1)).toEqual(
+        changesets === null
+          ? [
+              "journey-detail registry-@stll/fetch cannot read main:.changeset/ (git exited with 128); run `git fetch --tags origin` and `bun scripts/check-published-versions.ts --prefetch`, then check again",
+            ]
+          : [],
+      );
     },
   );
 });

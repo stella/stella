@@ -254,6 +254,7 @@ const TABLE_CLASSIFICATIONS = {
   chatRunLogEntries: FORMAT_SCOPE_EXCLUSION,
   chatRunLogs: FORMAT_SCOPE_EXCLUSION,
   chatSecrets: FORMAT_SCOPE_EXCLUSION,
+  chatSubagentRuns: FORMAT_SCOPE_EXCLUSION,
   chatThreadCompactions: FORMAT_SCOPE_EXCLUSION,
   chatThreadNames: FORMAT_SCOPE_EXCLUSION,
   chatThreadSearchDocuments: FORMAT_SCOPE_EXCLUSION,

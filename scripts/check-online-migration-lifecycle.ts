@@ -26,9 +26,6 @@ const ENTRY_DIRECTORY = "apps/api/src/db/online-migration-entries";
 const MANIFEST = "apps/landing/src/data/changelog-release-dates.json";
 const EXEMPTIONS = "scripts/online-migration-lifecycle-exemptions.json";
 
-const git = (args: string[]) =>
-  Bun.spawnSync(["git", ...args], { stdout: "pipe", stderr: "pipe" });
-
 const fail = (message: string): never => {
   process.stderr.write(`online migration lifecycle: ${message}\n`);
   process.exit(1);
@@ -71,10 +68,12 @@ const exemptions: Record<string, string> = Object.fromEntries(
   ]),
 );
 
-const readAtRelease = (entryPath: string) => {
-  const shown = git(["show", `${tagRef}:${entryPath}`]);
-  return shown.exitCode === 0 ? shown.stdout.toString() : undefined;
-};
+const readAtRelease = (entryPath: string) =>
+  readFileAtCommit({
+    repoRoot: process.cwd(),
+    commit: tagRef,
+    file: entryPath,
+  }) ?? undefined;
 
 // `--write` drops the exemptions the promoted release has made unnecessary,
 // the one finding a rewrite settles without a person, then checks the rest.

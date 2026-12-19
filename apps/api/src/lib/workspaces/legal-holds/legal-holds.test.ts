@@ -17,6 +17,10 @@ import { legalHoldRefusal } from "./refusal";
 const targets = () =>
   ({
     matter: { type: "matter", workspaceId: createSafeId<"workspace">() },
+    matterDeletion: {
+      type: "matterDeletion",
+      workspaceId: createSafeId<"workspace">(),
+    },
     entity: { type: "entity", entityId: createSafeId<"entity">() },
     entities: { type: "entities", entityIds: [createSafeId<"entity">()] },
     entityVersion: {

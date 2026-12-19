@@ -663,14 +663,6 @@ export const DOC_SOURCE_EXCLUSIONS = [
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-12-18T00:00:00.000Z",
-    dependency: "expo-quick-actions",
-    explanation:
-      "https://raw.githubusercontent.com/EvanBacon/expo-quick-actions/main/llms.txt returns no llms.txt. Use the project's own documentation directly.",
-    expiresAt: "2027-01-17T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
     checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "franc",
     explanation:

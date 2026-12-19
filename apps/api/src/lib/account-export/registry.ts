@@ -95,6 +95,10 @@ export const ACCOUNT_EXPORT_REGISTRY = {
   },
   chat_message_revisions: { type: "exported" },
   chat_messages: { type: "exported" },
+  chat_subagent_runs: {
+    type: "exempt",
+    reason: ACCOUNT_EXPORT_EXEMPT_REASON.derived,
+  },
   chat_secrets: {
     type: "exempt",
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.security,

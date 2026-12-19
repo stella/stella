@@ -17,11 +17,9 @@ import {
   agentInputNormalizationGuidance,
   agentInputNormalizationMetadata,
   COUNTRY_INPUT_MAX_CHARS,
-  normalizeEnumValue,
 } from "@stll/agent-input";
 import {
   BUSINESS_REGISTRY_SEARCH_CAPABILITIES,
-  BUSINESS_REGISTRY_SLUGS,
   CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT,
 } from "@stll/api-contract";
 import {
@@ -192,6 +190,7 @@ import { CASE_LAW_SEARCH_CURSOR_MAX_LENGTH } from "@/api/mcp/case-law-search-inp
 import { COMPAT_SEARCH_CURSOR_MAX_LENGTH } from "@/api/mcp/compat-shared";
 import { MCP_MODES } from "@/api/mcp/constants";
 import { resolveMcpToolOutputContract } from "@/api/mcp/gateway/list-tools";
+import { normalizeObjectInputAtBoundary } from "@/api/mcp/input-normalization";
 import {
   deriveContactDisplayName,
   MATTER_TOOL_SET,
@@ -199,7 +198,10 @@ import {
 import type { ReadCaseLawDecisionSuccess } from "@/api/mcp/public-law-handlers";
 import { getMcpResourceModeConfig } from "@/api/mcp/resource-policy-contract";
 import { DEFAULT_MCP_CLI_ANNOTATIONS } from "@/api/mcp/static-cli-metadata";
-import { listStaticMcpToolDefinitions } from "@/api/mcp/static-tool-definitions";
+import {
+  DEFAULT_MCP_TOOL_DEFINITIONS,
+  listStaticMcpToolDefinitions,
+} from "@/api/mcp/static-tool-definitions";
 import {
   READ_DECISION_BATCH_MAX_TEXT_CHARS,
   READ_DECISION_FULL_MAX_TEXT_CHARS,
@@ -2206,30 +2208,30 @@ describe("OpenAI-compatible MCP tools", () => {
       }
       expect(named.map(({ label }) => label)).toContain("GLEIF");
 
-      // Which register a spelling names is the enum reader's answer; that the
-      // call takes it rather than refusing it is the tool's.
-      const read: { label: string; slug: string }[] = [];
-      for (const { label } of named) {
-        const reading = normalizeEnumValue(label, BUSINESS_REGISTRY_SLUGS);
-        const result = await handleMcpToolCall({
-          args: { registry: label, query: "27074358" },
-          context: createContext(),
-          toolName: uncheckedMcpToolName(
-            "lookup_business_registry",
-            "sends display labels read from the tool description so runtime enum normalization answers",
-          ),
+      // Stop at the handler schema. Dispatch would require each register's
+      // configuration and could contact its publisher for every mention.
+      const definition = DEFAULT_MCP_TOOL_DEFINITIONS.find(
+        (candidate) => candidate.name === "lookup_business_registry",
+      );
+      if (definition === undefined || !("inputSchemaSource" in definition)) {
+        panic("Expected the business registry input schema");
+      }
+      for (const { label, slug } of named) {
+        const reading = normalizeObjectInputAtBoundary({
+          access: definition.access,
+          tool: definition,
+          value: { registry: label, query: "27074358" },
         });
-        const payload = parseToolPayload(result);
-        const refused =
-          isRecord(payload) &&
-          isRecord(payload["error"]) &&
-          payload["error"]["code"] === "validation_error";
-        read.push({
+        if (!reading.ok) {
+          panic(`Registry spelling ${label} was refused: ${reading.hint}`);
+        }
+        expect(
+          v.parse(definition.inputSchemaSource, reading.value),
           label,
-          slug: reading.ok && !refused ? reading.value : "refused",
+        ).toMatchObject({
+          registry: slug,
         });
       }
-      expect(read).toEqual(named);
     });
 
     test("allows a manual lookup outside the advertised home jurisdictions", async () => {

@@ -6,7 +6,10 @@ import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-exec
 import type { TurnAppRead } from "@/api/handlers/chat/tools/show-app-tool";
 import { chatMcpAppForTool } from "@/api/lib/chat/mcp-app-catalog";
 import { projectForChat } from "@/api/lib/chat/projection-schema";
-import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
+import type {
+  ChatReadTarget,
+  ChatRefRegistry,
+} from "@/api/lib/chat/ref-registry";
 import { containsRawUuid } from "@/api/lib/chat/uuid-mask";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -209,6 +212,12 @@ export type RunRegistryReadToolProps = {
    * read found for the person, never for the model.
    */
   onAnswered?: ((answer: RegistryReadAnswer) => void) | undefined;
+  /**
+   * Told, once the read's projection reaches the model, of every document
+   * and matter it named: the targets its input refs resolved to and those
+   * its output names by ref. A refused or failed read reports nothing.
+   */
+  onReadTargets?: ((targets: readonly ChatReadTarget[]) => void) | undefined;
 };
 
 /** One registry read's answer, as the server holds it before projection. */
@@ -501,6 +510,7 @@ export const runRegistryReadTool = async ({
   scopeArgs,
   recordAppRead,
   onAnswered,
+  onReadTargets,
 }: RunRegistryReadToolProps): Promise<Result<unknown, ChatToolError>> => {
   if (!isProjectableRegistryReadToolName(toolName)) {
     return Result.err(
@@ -544,6 +554,7 @@ export const runRegistryReadTool = async ({
   // classified — fails closed before it can reach the model), then strip,
   // ref hydration, and the fail-closed "no tenant UUID reaches the model"
   // invariant in the same walk. Failures carry only paths to telemetry.
+  const outputTargets: ChatReadTarget[] = [];
   const projected = projectForChat({
     dehydration: dehydrated.value,
     payload: finished.data,
@@ -551,10 +562,14 @@ export const runRegistryReadTool = async ({
     schema: entry.projection,
     source: "run-registry-tool",
     toolName,
+    onRefTarget: (target) => {
+      outputTargets.push(target);
+    },
   });
   if (Result.isError(projected)) {
     return projected;
   }
+  onReadTargets?.([...dehydrated.value.inputTargets, ...outputTargets]);
   const appId =
     recordAppRead === undefined
       ? undefined

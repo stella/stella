@@ -6,6 +6,9 @@
 export const CLASSIFICATION_DECISIONS_PATH =
   ".github/ci-job-classification-decisions";
 
+export const CLASSIFICATION_SOURCES_PATH =
+  ".github/ci-job-classification-sources.json";
+
 export const CLASSIFICATION_DECISIONS_FILE = `${CLASSIFICATION_DECISIONS_PATH}/decisions.json`;
 
 export type ClassificationDecision = {
@@ -23,7 +26,7 @@ export const CLASSIFICATION_INPUT_PATHS = [
   ".github/workflows",
   ".github/actions",
   CLASSIFICATION_DECISIONS_PATH,
-  ".github/ci-job-classification-sources.json",
+  CLASSIFICATION_SOURCES_PATH,
   ".github/global-rule-inputs.json",
   "scripts/check-ci-job-classification.ts",
   "scripts/ci-job-classification",

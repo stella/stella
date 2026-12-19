@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import * as v from "valibot";
 
 import { CI_GENERATED_DIRECTORIES } from "../packages/scripts/src/generated-files";
-import { PR_CODE_QUALITY_CANCEL_JOBS } from "./ci-cancellation-contract";
+import { CANCEL_JOBS } from "./ci-cancellation-contract";
 import { CI_GENERATION_COMMANDS } from "./generated-files";
 import { lexShell, programWords } from "./install-free-ci";
 
@@ -57,9 +57,7 @@ const workflow = v.parse(workflowSchema, {
 });
 type Workflow = v.InferOutput<typeof workflowSchema>;
 // The cancellation helpers only end a failed run; they check no sources.
-const cancellationHelpers = new Set<string>(
-  Object.keys(PR_CODE_QUALITY_CANCEL_JOBS),
-);
+const cancellationHelpers = new Set<string>(Object.keys(CANCEL_JOBS));
 const consumerIds = (source: Workflow) =>
   Object.keys(source.jobs).filter(
     (id) =>

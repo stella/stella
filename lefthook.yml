@@ -77,9 +77,11 @@ pre-push:
   parallel: true
   commands:
     # Same rule and pathspecs as CI (scripts/changeset-policy.json), two git
-    # diffs. Skips silently on a branch that touches no released package.
+    # diffs. Skips silently on a branch that touches no released package. It
+    # names no base: only the default one may be missing (an offline clone
+    # without origin/main), and the guard then says it skipped.
     changeset:
-      run: bun scripts/changeset-guard.ts --base origin/main
+      run: bun scripts/changeset-guard.ts
     # Checks each touched TypeScript package once, sequentially.
     typecheck:
       run: bun scripts/pre-push-typecheck.ts --base origin/main

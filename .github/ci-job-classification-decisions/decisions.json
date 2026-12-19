@@ -111,13 +111,13 @@
     "kind": "support",
     "qualifier": "Prerequisites follow the workflow's execution conditions."
   },
-  "candidate:.github/workflows/ci.yml/ci-browser": {
-    "kind": "support",
-    "qualifier": "Prerequisites follow the workflow's execution conditions."
+  "candidate:.github/workflows/ci.yml/ci-browser-cancel": {
+    "kind": "ordinary",
+    "qualifier": "Cancels a merge group after ci-browser fails; no publication or deployment."
   },
-  "candidate:.github/workflows/ci.yml/ci-checks-generated": {
-    "kind": "support",
-    "qualifier": "Prerequisites follow the workflow's execution conditions."
+  "candidate:.github/workflows/ci.yml/ci-checks-generated-cancel": {
+    "kind": "ordinary",
+    "qualifier": "Cancels a merge group after ci-checks-generated fails; no publication or deployment."
   },
   "candidate:.github/workflows/ci.yml/ci-checks-policy": {
     "kind": "support",
@@ -143,21 +143,13 @@
     "kind": "support",
     "qualifier": "Runs scoped package tests and reports quarantined outcomes for the merge verdict."
   },
-  "candidate:.github/workflows/ci.yml/code-quality-api": {
-    "kind": "support",
-    "qualifier": "Runs API code-quality checks required by the merge verdict."
-  },
   "candidate:.github/workflows/ci.yml/code-quality-api-cancel": {
     "kind": "ordinary",
-    "qualifier": "Cancels same-repository pull-request runs after API code-quality failure; no publication or deployment."
-  },
-  "candidate:.github/workflows/ci.yml/code-quality-web-rest": {
-    "kind": "support",
-    "qualifier": "Runs web and remaining code-quality checks required by the merge verdict."
+    "qualifier": "Cancels merge groups and same-repository pull-request runs after API code-quality failure; no publication or deployment."
   },
   "candidate:.github/workflows/ci.yml/code-quality-web-rest-cancel": {
     "kind": "ordinary",
-    "qualifier": "Cancels same-repository pull-request runs after web or remaining code-quality failure; no publication or deployment."
+    "qualifier": "Cancels merge groups and same-repository pull-request runs after web or remaining code-quality failure; no publication or deployment."
   },
   "candidate:.github/workflows/ci.yml/database-migrations-apply-fresh": {
     "kind": "ordinary",
@@ -939,27 +931,27 @@
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
-  "supplier18:.github/workflows/audit-branch-protection.yml/audit": {
+  "supplier19:.github/workflows/audit-branch-protection.yml/audit": {
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
-  "supplier18:.github/workflows/changeset-release-pr.yml/version": {
+  "supplier19:.github/workflows/changeset-release-pr.yml/version": {
     "kind": "priority",
     "qualifier": "Publishes the shared changeset release pull request."
   },
-  "supplier18:.github/workflows/label-sync.yml/sync": {
+  "supplier19:.github/workflows/label-sync.yml/sync": {
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
-  "supplier18:.github/workflows/npm-independent-release.yml/release": {
+  "supplier19:.github/workflows/npm-independent-release.yml/release": {
     "kind": "priority",
     "qualifier": "Publication, tag creation, or deployment follows the workflow's execution conditions."
   },
-  "supplier18:.github/workflows/pr-lint.yml/pr-lint": {
+  "supplier19:.github/workflows/pr-lint.yml/pr-lint": {
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
-  "supplier18:.github/workflows/provenance-update.yml/update": {
+  "supplier19:.github/workflows/provenance-update.yml/update": {
     "kind": "priority",
     "qualifier": "Publishes provenance updates with contents write."
   }

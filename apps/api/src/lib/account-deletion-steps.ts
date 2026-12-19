@@ -52,6 +52,7 @@ import {
   bufferObjectCleanupIntents,
   chatBrowserSiteNotes,
   chatMessages,
+  chatSubagentRuns,
   chatThreads,
   contacts,
   correspondence,
@@ -165,6 +166,10 @@ import {
 import { UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
+import {
+  chatSubagentRunHeld,
+  chatThreadHeld,
+} from "@/api/lib/workspaces/legal-holds/holds";
 import { outsideRetainedMatters } from "@/api/lib/workspaces/legal-holds/retained-matters";
 
 // ── Extracted steps for verifyAndDeleteUser ─────────────────────────────
@@ -894,6 +899,9 @@ const erasableChatThreads = (
 ) =>
   and(
     outsideRetainedMatters(chatThreads.workspaceId, retainedWorkspaceIds),
+    // Also a thread whose own content is not held: a held subagent run in
+    // it, of any member, would go with it through the cascade.
+    not(chatThreadHeld),
     ...(retainedWorkspaceIds.length === 0
       ? []
       : [
@@ -1447,12 +1455,15 @@ export const deleteUserFiles = async ({
 const DELETE_CHAT_THREADS_TABLES = [
   fileChatThreads,
   outboundActions,
+  chatSubagentRuns,
   chatThreads,
 ] as const satisfies readonly PgTable[];
 
 /**
  * 10. AI chat threads — messages and fileChatThreads cascade on thread
- * deletion.
+ * deletion. Subagent runs go by their member first: a run in a thread
+ * shared with the account outlives that thread's owner. A run a legal hold
+ * retains stays (`chatSubagentRunHeld`), as it does through its retention.
  */
 export const deleteChatThreadsAndFileLinks = async ({
   tx,
@@ -1512,6 +1523,11 @@ export const deleteChatThreadsAndFileLinks = async ({
       ],
     })),
   });
+  await tx
+    .delete(chatSubagentRuns)
+    .where(
+      and(eq(chatSubagentRuns.userId, currentUserId), not(chatSubagentRunHeld)),
+    );
   await tx
     .delete(chatThreads)
     .where(

@@ -51,11 +51,7 @@ import {
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { withInterleaving } from "@/api/tests/helpers/transaction-interleaving";
 
-import {
-  holdsBlocking,
-  lockLegalHoldOrganization,
-  requireNoHold,
-} from "./holds";
+import { lockLegalHoldOrganization, requireNoHold } from "./holds";
 import { placeLegalHold, releaseLegalHold } from "./lifecycle";
 
 const databaseUrl = process.env["DATABASE_URL"];
@@ -540,13 +536,13 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           ).toEqual([]);
           const invisible = await otherDb(
             async (tx) =>
-              await holdsBlocking({
+              await requireNoHold({
                 tx,
                 organizationId: otherOrganizationId,
                 target: { type: "organization" },
               }),
           );
-          expect(invisible).toEqual({ type: "clear" });
+          expect(invisible.isOk()).toBe(true);
           const forbiddenRelease = await otherDb(
             async (tx) =>
               await releaseLegalHold({

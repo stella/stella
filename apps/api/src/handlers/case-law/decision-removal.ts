@@ -183,6 +183,7 @@ export const CASE_LAW_DECISION_ROW_REMOVAL: readonly RowRemovalEntry[] = [
     "chat_messages",
     "chat_run_log_entries",
     "chat_run_logs",
+    "chat_subagent_runs",
     "chat_thread_compactions",
     "chat_thread_search_documents",
     "chat_thread_search_preview_passages",

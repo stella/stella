@@ -322,6 +322,7 @@ import {
   restrictChatToolsToScope,
   scopeAllowsTool,
 } from "@/api/handlers/chat/tools/tool-scope";
+import { resolveChatTurnModel } from "@/api/handlers/chat/turn-model";
 import { loadTurnPromptSources } from "@/api/handlers/chat/turn-prompt-sources";
 import {
   type AssistantTurnFailure,
@@ -4042,9 +4043,10 @@ export const createSendMessage = (
             lifecycle,
           ),
         );
+        const owningAssistantMessageId = owningAssistantMessage?.id;
         const usedSkillIds = resumedSkillIds(
           authorizedHistory,
-          owningAssistantMessage?.id,
+          owningAssistantMessageId,
         );
         const chatTools = applyChatToolGrants({
           answeredApprovalToolNames: answeredApprovalToolNamesOf({
@@ -4056,6 +4058,18 @@ export const createSendMessage = (
           tools: getChatTools({
             ...chatToolContext,
             downloadSource: callerDownloadSource(session),
+            // The same selection `streamChat` runs the turn on: a `deep`
+            // subagent runs on the parent's own model.
+            subagentTurnModel: resolveChatTurnModel({
+              messages: chatContext.hydratedMessages,
+              owningAssistantMessageId,
+              requestedModelId: chatModelOverride,
+              requestedReasoningEffort: chatReasoningEffort,
+              canServe: (modelId) =>
+                Result.isOk(
+                  validateTanStackDevModelOverride(modelId, orgAIConfig),
+                ),
+            }),
             sourceScopes,
             mentionedEntities: chatContext.mentionedEntities,
             latestUserMessageUrls,
