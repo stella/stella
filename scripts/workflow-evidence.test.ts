@@ -72,26 +72,32 @@ test("registration binds an unconditional executable call to the actual subject"
   }
 });
 
-test("Postgres registrations must be discoverable by the gated runner", () => {
-  const gated = valid.replaceAll(
-    "testWriteWorkflow",
-    "testPostgresWriteWorkflow",
-  );
+const gated = `
+import archive from "@/api/handlers/workspaces/archive";
+import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
+import { withClients } from "@/api/tests/helpers/client";
+testPostgresWriteWorkflow(archive, "archive a matter", async (verify, url) => {
+  await withClients(url, async fixture => { await verify(fixture); });
+}, "STELLA_RUN_POSTGRES_TESTS");
+`;
+
+test("Postgres registrations verify inside the supplied database scope", () => {
   const path = workflowTest(id, true);
-  expect(registeredWorkflow(id, path, gated)).toBe(false);
-  const runnable = gated.replace("});", '}, "STELLA_RUN_POSTGRES_TESTS");');
-  expect(registeredWorkflow(id, path, runnable)).toBe(true);
-  const step = "await verify(fixture);";
-  expect(
-    registeredWorkflow(
-      id,
-      path,
-      runnable.replace(
-        step,
-        "await withClients(async () => { await verify(fixture); });",
-      ),
+  expect(registeredWorkflow(id, path, gated)).toBe(true);
+  for (const invalid of [
+    gated.replace(', "STELLA_RUN_POSTGRES_TESTS"', ""),
+    gated.replace("(verify, url)", "verify"),
+    gated.replace("withClients(url,", "withClients(unrelated,"),
+    gated.replace("async fixture", "async verify"),
+    gated.replace("await withClients", "void withClients"),
+    gated.replace(
+      "await withClients(url, async fixture => { await verify(fixture); });",
+      "await verify(fixture);",
     ),
-  ).toBe(true);
+  ]) {
+    expect(registeredWorkflow(id, path, invalid)).toBe(false);
+  }
+  const step = "await verify(fixture);";
   for (const body of [
     "",
     "await seedOnly(); /* await verify(fixture); */",
@@ -103,12 +109,12 @@ test("Postgres registrations must be discoverable by the gated runner", () => {
       registeredWorkflow(
         id,
         path,
-        runnable.replace(step, () => body),
+        gated.replace(step, () => body),
       ),
     ).toBe(false);
   }
   expect(
-    registeredWorkflow(id, path, runnable.replace("TESTS", "\\u0054ESTS")),
+    registeredWorkflow(id, path, gated.replace("TESTS", "\\u0054ESTS")),
   ).toBe(false);
   expect(registeredWorkflow(id, path, valid)).toBe(false);
 });
@@ -160,9 +166,6 @@ test("an ordinary registration cannot replace enrolled Postgres coverage", () =>
     writes: [id],
     enforce: () => true,
   };
-  const gated = valid
-    .replaceAll("testWriteWorkflow", "testPostgresWriteWorkflow")
-    .replace("});", '}, "STELLA_RUN_POSTGRES_TESTS");');
   const source = (path: string) => (path === file ? valid : undefined);
   const enrolled = { ...regular, previousFiles: new Set([postgres]), source };
   expect(missingEvidence(enrolled)).toEqual([

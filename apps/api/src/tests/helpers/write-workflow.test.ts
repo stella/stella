@@ -59,6 +59,7 @@ const scenario = (
       retry: "after",
       success: behavior === "nested-error" ? nested : retryResult,
       read: async () => saved,
+      before: { id: 7, name: "before" },
       after,
     },
   };
@@ -85,6 +86,33 @@ test("the workflow verifier rejects partial, misplaced or missing writes and wro
   await rejects(exercise("body-only"), /unexpected refusal/u);
   await rejects(exercise("wrong-status"), /unexpected refusal/u);
   await rejects(exercise("retry-error"), /retry must succeed/u);
+});
+
+test("an audit-only delete cannot pass when the read omits the seeded target", async () => {
+  const events: number[] = [];
+  const subject = {
+    handler: (allowed: boolean) => {
+      if (!allowed) {
+        return status(409, "conflict");
+      }
+      events.push(7);
+      return { deleted: true };
+    },
+  };
+  await rejects(
+    verifyWrite(subject, async (verify) => {
+      await verify({
+        read: async () => ({ ids: [8], events }),
+        before: { ids: [7, 8], events: [] },
+        refused: false,
+        refusal,
+        retry: true,
+        success: { deleted: true },
+        after: { ids: [8], events: [7] },
+      });
+    }),
+    /read did not match seeded state/u,
+  );
 });
 
 test("a fixture cannot skip the check", async () => {

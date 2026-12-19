@@ -20,6 +20,10 @@ testPostgresWriteWorkflow(
           });
         await verify({
           read,
+          before: {
+            entries: { [entryId]: draft, [neighborId]: draft },
+            events: [],
+          },
           refused: input("member"),
           refusal: { code: 404, response: { message: "Time entry not found" } },
           retry: input("owner"),

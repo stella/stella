@@ -7,6 +7,7 @@ import { unwrapStatus } from "@/api/http/status";
 type Subject<Input> = { handler: (input: Input) => unknown };
 type Scenario<Input> = {
   read: () => Promise<unknown>;
+  before: unknown;
   refused: Input;
   refusal: { code: number; response: unknown };
   retry: Input;
@@ -26,50 +27,63 @@ export const verifyWrite = async <Input>(
   const run = subject.handler.bind(subject);
   let started = 0;
   let completed = 0;
-  await setup(async ({ read, refused, refusal, retry, success, after }) => {
-    started++;
-    // A handler can mutate a fixture by reference. Freeze the expected
-    // projections before either invocation can change the oracle.
-    const expected = structuredClone({
-      refusal,
-      success: unwrapStatus(success),
-      after,
-    });
-    const before = structuredClone(await read());
-    ok(
-      Number.isInteger(refusal.code) &&
-        refusal.code >= 400 &&
-        refusal.code < 600,
-    );
-    notDeepStrictEqual(
-      before,
-      expected.after,
-      "retry must change observable state",
-    );
-    ok(
-      (expected.success.code === undefined ||
-        (expected.success.code >= 200 && expected.success.code < 300)) &&
-        (typeof success !== "object" ||
-          success === null ||
-          !("code" in success) ||
-          typeof success.code !== "number" ||
-          success.code < 400),
-      "retry must succeed",
-    );
-    deepStrictEqual(
-      unwrapStatus(await run(refused)),
-      { code: expected.refusal.code, value: expected.refusal.response },
-      "unexpected refusal",
-    );
-    deepStrictEqual(await read(), before, "refusal changed saved state");
-    deepStrictEqual(unwrapStatus(await run(retry)), expected.success);
-    deepStrictEqual(
-      await read(),
-      expected.after,
-      "retry did not persist the expected state",
-    );
-    completed++;
-  });
+  await setup(
+    async ({ read, before, refused, refusal, retry, success, after }) => {
+      started++;
+      // A handler can mutate a fixture by reference. Freeze the expected
+      // projections before either invocation can change the oracle.
+      const expected = structuredClone({
+        before,
+        refusal,
+        success: unwrapStatus(success),
+        after,
+      });
+      // A missing target can make a no-op delete look successful when the
+      // audit event alone changes. Check the seed through the same read path.
+      deepStrictEqual(
+        await read(),
+        expected.before,
+        "read did not match seeded state",
+      );
+      ok(
+        Number.isInteger(refusal.code) &&
+          refusal.code >= 400 &&
+          refusal.code < 600,
+      );
+      notDeepStrictEqual(
+        expected.before,
+        expected.after,
+        "retry must change observable state",
+      );
+      ok(
+        (expected.success.code === undefined ||
+          (expected.success.code >= 200 && expected.success.code < 300)) &&
+          (typeof success !== "object" ||
+            success === null ||
+            !("code" in success) ||
+            typeof success.code !== "number" ||
+            success.code < 400),
+        "retry must succeed",
+      );
+      deepStrictEqual(
+        unwrapStatus(await run(refused)),
+        { code: expected.refusal.code, value: expected.refusal.response },
+        "unexpected refusal",
+      );
+      deepStrictEqual(
+        await read(),
+        expected.before,
+        "refusal changed saved state",
+      );
+      deepStrictEqual(unwrapStatus(await run(retry)), expected.success);
+      deepStrictEqual(
+        await read(),
+        expected.after,
+        "retry did not persist the expected state",
+      );
+      completed++;
+    },
+  );
   ok(
     started === 1 && completed === 1,
     "await exactly one complete refusal and recovery",

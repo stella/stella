@@ -146,7 +146,17 @@ testPostgresWriteWorkflow(
             })
             .where(eq(contacts.id, contactId));
         });
+        const updateEvent = {
+          actor: userId,
+          action: AUDIT_ACTION.UPDATE,
+          target: contactId,
+        };
+        const setupEvents = Array.from({ length: 3 }, () => updateEvent);
         await verify({
+          before: {
+            contact: { currency: "JPY", rate: cents(9_007_199_254_741) },
+            events: setupEvents,
+          },
           read: async () => ({
             contact: await read(),
             events: await db.transaction(async (tx) => {
@@ -180,12 +190,7 @@ testPostgresWriteWorkflow(
           success: { id: contactId },
           after: {
             contact: { currency: "USD", rate: cents(900_719_925_474_100) },
-            // Three setup mutations and the successful retry each record one update.
-            events: Array.from({ length: 4 }, () => ({
-              actor: userId,
-              action: AUDIT_ACTION.UPDATE,
-              target: contactId,
-            })),
+            events: [...setupEvents, updateEvent],
           },
         });
       } finally {

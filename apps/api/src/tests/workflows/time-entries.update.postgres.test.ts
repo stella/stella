@@ -26,6 +26,10 @@ testPostgresWriteWorkflow(
           });
         await verify({
           read,
+          before: {
+            entries: { [entryId]: draft, [neighborId]: draft },
+            events: [],
+          },
           // Direct entity references pass the visibility gate before the
           // handler can check whether a visible work item belongs to this matter.
           refused: input(createSafeId<"entity">()),

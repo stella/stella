@@ -20,6 +20,10 @@ testPostgresWriteWorkflow(
           );
         await verify({
           read,
+          before: {
+            expenses: { [expenseId]: draft, [neighborId]: draft },
+            events: [],
+          },
           refused: input("intern"),
           refusal: {
             code: 403,
