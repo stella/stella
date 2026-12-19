@@ -294,3 +294,61 @@ test("identical intents capture their shared key before asynchronous onMutate wo
   expect(keys.at(0)).toBe(keys.at(1));
   client.clear();
 });
+
+test.each([true, false])(
+  "completion stays with the submitting matter across a scope change (success: %s)",
+  async (succeeds) => {
+    const client = new QueryClient({
+      defaultOptions: { mutations: { retry: false } },
+    });
+    const started = Promise.withResolvers<undefined>();
+    const release = Promise.withResolvers<undefined>();
+    const events: string[] = [];
+    const { result, rerender } = renderHook(
+      ({ matter }: { matter: string }) =>
+        useIdempotentMutation({
+          idempotencyScope: matter,
+          mutationFn: async (name: string) => {
+            started.resolve(undefined);
+            await release.promise;
+            if (!succeeds) {
+              throw new TypeError("refused");
+            }
+            return name;
+          },
+          onMutate: () => matter,
+          onSuccess: (_data, name, origin) => {
+            events.push(`saved ${name} in ${matter} from ${origin}`);
+          },
+          onError: (_error, name, origin) => {
+            events.push(`failed ${name} in ${matter} from ${origin}`);
+          },
+          onSettled: (_data, _error, name, origin) => {
+            events.push(`settled ${name} in ${matter} from ${origin}`);
+          },
+        }),
+      {
+        initialProps: { matter: "A" },
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      },
+    );
+    const first = result.current.mutateAsync("Task");
+    await started.promise;
+    rerender({ matter: "B" });
+    await act(async () => {
+      release.resolve(undefined);
+      if (succeeds) {
+        expect(await first).toBe("Task");
+      } else {
+        expect(await rejectionOf(first)).toMatchObject({ message: "refused" });
+      }
+    });
+    expect(events).toEqual([
+      succeeds ? "saved Task in A from A" : "failed Task in A from A",
+      "settled Task in A from A",
+    ]);
+    client.clear();
+  },
+);

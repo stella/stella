@@ -6,9 +6,13 @@ import { IDEMPOTENT_SUBMISSION } from "@/lib/idempotency/mutation-submission.log
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 
-type MutationSubmission<TVariables, TData> = {
+type MutationSubmission<TVariables, TData, TError, TContext> = {
   [IDEMPOTENT_SUBMISSION]: TVariables;
   execute: () => Promise<TData>;
+  completion: Pick<
+    UseMutationOptions<TData, TError, TVariables, TContext>,
+    "onSuccess" | "onError" | "onSettled"
+  >;
 };
 
 type IdempotentMutationOptions<TData, TError, TVariables, TContext> = Omit<
@@ -53,7 +57,7 @@ const callbacksForSubmission = <TData, TError, TVariables, TContext>(
   }) satisfies MutateOptions<
     TData,
     TError,
-    MutationSubmission<TVariables, TData>,
+    MutationSubmission<TVariables, TData, TError, TContext>,
     TContext
   >;
 
@@ -75,23 +79,34 @@ export const useIdempotentMutation = <
   const submit = useIdempotentSubmit();
   const mutation = useMutation({
     ...options,
-    mutationFn: async (submission: MutationSubmission<TVariables, TData>) =>
-      await submission.execute(),
+    mutationFn: async (
+      submission: MutationSubmission<TVariables, TData, TError, TContext>,
+    ) => await submission.execute(),
     ...(onMutate === undefined
       ? {}
       : {
           onMutate: async (
-            submission: MutationSubmission<TVariables, TData>,
+            submission: MutationSubmission<TVariables, TData, TError, TContext>,
             context: Parameters<typeof onMutate>[1],
           ) => await onMutate(submission[IDEMPOTENT_SUBMISSION], context),
         }),
     onSuccess: (data, submission, result, context) =>
-      onSuccess?.(data, submission[IDEMPOTENT_SUBMISSION], result, context),
+      submission.completion.onSuccess?.(
+        data,
+        submission[IDEMPOTENT_SUBMISSION],
+        result,
+        context,
+      ),
     onError: (error, submission, result, context) =>
-      onError?.(error, submission[IDEMPOTENT_SUBMISSION], result, context),
+      submission.completion.onError?.(
+        error,
+        submission[IDEMPOTENT_SUBMISSION],
+        result,
+        context,
+      ),
     onSettled: (...args) => {
       const [data, error, submission, result, context] = args;
-      return onSettled?.(
+      return submission.completion.onSettled?.(
         data,
         error,
         submission[IDEMPOTENT_SUBMISSION],
@@ -106,6 +121,9 @@ export const useIdempotentMutation = <
     const request = submit.prepare({ body: variables, operation });
     return {
       [IDEMPOTENT_SUBMISSION]: variables,
+      // Query observers refresh pending options on rerender. The completion
+      // belongs to the same render that captured the request and its target.
+      completion: { onSuccess, onError, onSettled },
       execute: async () =>
         await submit.run({ body: variables, operation, request, send }),
     };
