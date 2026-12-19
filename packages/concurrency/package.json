@@ -36,7 +36,7 @@
   "devDependencies": {
     "@anomaly/tear": "catalog:",
     "@stll/property-testing": "workspace:*",
-    "@stll/test-kit": "0.7.0",
+    "@stll/test-kit": "0.8.0",
     "@stll/typescript-config": "workspace:*",
     "bun-types": "catalog:",
     "fast-check": "catalog:"
