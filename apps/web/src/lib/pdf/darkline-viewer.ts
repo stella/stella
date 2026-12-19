@@ -1,7 +1,8 @@
-import { panic, TaggedError } from "better-result";
+import { panic } from "better-result";
 
 import { sha256Hex } from "@stll/sha256/browser";
 
+import { ViewerWorkerError } from "./pdf-errors";
 import { rotationOf, viewportFor } from "./viewer-geometry";
 import type { PageViewport } from "./viewer-geometry";
 import type {
@@ -11,10 +12,6 @@ import type {
   ViewerRequest,
   ViewerResult,
 } from "./viewer-protocol";
-
-class ViewerWorkerError extends TaggedError("ViewerWorkerError")<{
-  message: string;
-}> {}
 
 type Request = (
   request: ViewerRequest,

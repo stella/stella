@@ -29,3 +29,7 @@ export const browserUnsupportedViewerError = (
     message: error.message,
     cause: error,
   });
+
+export class ViewerWorkerError extends TaggedError("ViewerWorkerError")<{
+  message: string;
+}> {}
