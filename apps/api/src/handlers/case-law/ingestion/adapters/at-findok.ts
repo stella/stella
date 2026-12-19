@@ -1466,6 +1466,12 @@ const AT_FINDOK_SOURCE_SURFACES = {
   >,
 } as const satisfies SourceSurfaceCensus;
 
+const SEGMENT_PATHS = {
+  text: `Segk/${FINDOK_SEGMENT_TEXT.text}`,
+  sentence: `Segk/${FINDOK_SEGMENT_TEXT.sentence}`,
+  headnoteSentence: `headnote/Segk/${FINDOK_SEGMENT_TEXT.sentence}`,
+} as const;
+
 /**
  * Every field this service states for a decision, across its three payloads.
  *
@@ -1526,10 +1532,10 @@ const FINDOK_SOURCE_FIELDS_LIST = [
   "Segk/segbez",
   "Segk/segnr2",
   "Segk/stammnr",
-  `Segk/${FINDOK_SEGMENT_TEXT.text}`,
-  `Segk/${FINDOK_SEGMENT_TEXT.sentence}`,
+  SEGMENT_PATHS.text,
+  SEGMENT_PATHS.sentence,
   "Segk/uebersex_net",
-  `headnote/Segk/${FINDOK_SEGMENT_TEXT.sentence}`,
+  SEGMENT_PATHS.headnoteSentence,
 ] as const;
 
 type FindokSourceField = (typeof FINDOK_SOURCE_FIELDS_LIST)[number];
@@ -1687,13 +1693,13 @@ const FINDOK_SOURCE_FIELDS = {
   "Segk/segbez": FISCAL_METADATA,
   "Segk/segnr2": FISCAL_METADATA,
   "Segk/stammnr": FISCAL_METADATA,
-  [`Segk/${FINDOK_SEGMENT_TEXT.sentence}`]: FISCAL_METADATA,
-  [`Segk/${FINDOK_SEGMENT_TEXT.text}`]: {
+  [SEGMENT_PATHS.sentence]: FISCAL_METADATA,
+  [SEGMENT_PATHS.text]: {
     disposition: "stored",
     target: { type: "document" },
   },
   "Segk/uebersex_net": FISCAL_METADATA,
-  [`headnote/Segk/${FINDOK_SEGMENT_TEXT.sentence}`]: {
+  [SEGMENT_PATHS.headnoteSentence]: {
     disposition: "stored",
     target: { type: "textField", key: "legalSentence" },
   },

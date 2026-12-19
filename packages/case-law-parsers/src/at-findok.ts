@@ -187,10 +187,11 @@ const entryEnvelope = (xml: string) => {
     return entry;
   }
   const { occurrences, namespaces } = entry;
+  const root = occurrences.at(0) ?? panic("Parsed Findok envelope has no root");
   if (
     occurrences.length === 1 &&
-    occurrences[0].attributes.length === 0 &&
-    occurrences[0].text.type === "blank"
+    root.attributes.length === 0 &&
+    root.text.type === "blank"
   ) {
     return {
       type: "empty",

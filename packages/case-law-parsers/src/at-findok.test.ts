@@ -695,10 +695,13 @@ it("refuses dense group projections before DOM allocation and inventory", () => 
     sha256Hex,
   );
   expect(reads).toBe(0);
-  expect(entry).toEqual({ type: "invalid", reason: "over-budget" });
-  expect(listFindokDocumentFields(xml)).toEqual(entry);
-  expect(parseFindokHeadnoteXml(xml).fiscalFields).toEqual(entry);
-  expect(parseFindokFiscalEntry(xml, "decision").fiscalFields).toEqual(entry);
+  const expected = { type: "invalid", reason: "over-budget" } as const;
+  expect(entry).toEqual(expected);
+  expect(listFindokDocumentFields(xml)).toEqual(expected);
+  expect(parseFindokHeadnoteXml(xml).fiscalFields).toEqual(expected);
+  expect(parseFindokFiscalEntry(xml, "decision").fiscalFields).toEqual(
+    expected,
+  );
 });
 
 it("limits group reservations incrementally when the initial shape fits", () => {
