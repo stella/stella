@@ -2352,6 +2352,7 @@
     "oxlint": "1.98.0",
     "parse5": "8.1.1",
     "parse5-htmlparser2-tree-adapter": "8.0.2",
+    "postcss": "8.5.35",
     "prosemirror-commands": "1.7.2",
     "prosemirror-dropcursor": "1.8.4",
     "prosemirror-gapcursor": "1.4.1",
