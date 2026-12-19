@@ -1,72 +1,70 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, test } from "bun:test";
 
-import { withFakeTimers } from "@stll/test-kit";
+import { useFakeTimers } from "@stll/test-kit";
 
 import { nextMacrotask } from "./event-loop";
 import { TimeoutError, withTimeout } from "./with-timeout";
 
 describe("withTimeout", () => {
   test("returns the operation result when it settles before the deadline", async () => {
-    await withFakeTimers(async (timers) => {
-      const operation = Promise.withResolvers<string>();
-      const started = Promise.withResolvers<AbortSignal>();
-      let settled = false;
-      const pending = withTimeout(
-        async (signal) => {
-          started.resolve(signal);
-          return await operation.promise;
-        },
-        { label: "fast", timeoutMs: 1000 },
-      ).then((value) => {
-        settled = true;
-        return value;
-      });
-      try {
-        const signal = await started.promise;
-        await timers.advance(999);
-        expect(settled).toBe(false);
-        expect(signal.aborted).toBe(false);
-        expect(timers.pendingTimers()).toBe(1);
-        operation.resolve("ok");
-        expect(await pending).toBe("ok");
-        expect(signal.aborted).toBe(false);
-        expect(timers.pendingTimers()).toBe(0);
-      } finally {
-        operation.resolve("cleanup");
-        await Promise.allSettled([pending]);
-      }
+    using _timers = useFakeTimers();
+    const operation = Promise.withResolvers<string>();
+    const started = Promise.withResolvers<AbortSignal>();
+    let settled = false;
+    const pending = withTimeout(
+      async (signal) => {
+        started.resolve(signal);
+        return await operation.promise;
+      },
+      { label: "fast", timeoutMs: 1000 },
+    ).then((value) => {
+      settled = true;
+      return value;
     });
+    try {
+      const signal = await started.promise;
+      await jest.advanceTimersByTimeAsync(999);
+      expect(settled).toBe(false);
+      expect(signal.aborted).toBe(false);
+      expect(jest.getTimerCount()).toBe(1);
+      operation.resolve("ok");
+      expect(await pending).toBe("ok");
+      expect(signal.aborted).toBe(false);
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      operation.resolve("cleanup");
+      await Promise.allSettled([pending]);
+    }
   });
 
   test("rejects with a TimeoutError when the operation outlives the deadline", async () => {
-    await withFakeTimers(async (timers) => {
-      const operation = Promise.withResolvers<string>();
-      const started = Promise.withResolvers<AbortSignal>();
-      const pending = withTimeout(
-        async (signal) => {
-          started.resolve(signal);
-          return await operation.promise;
-        },
-        { label: "wedged-read", timeoutMs: 10 },
-      )
-        .then(() => undefined)
-        .catch((error: unknown) => error);
-      try {
-        const signal = await started.promise;
-        await timers.advance(9);
-        expect(signal.aborted).toBe(false);
-        await timers.advance(1);
-        expect(signal.aborted).toBe(true);
-        const captured = await pending;
-        expect(captured).toBeInstanceOf(TimeoutError);
-        expect(captured).toMatchObject({ label: "wedged-read", timeoutMs: 10 });
-        expect(signal.reason).toBe(captured);
-        expect(timers.pendingTimers()).toBe(0);
-      } finally {
-        operation.resolve("cleanup");
-        await pending;
-      }
-    });
+    using _timers = useFakeTimers();
+    const operation = Promise.withResolvers<string>();
+    const started = Promise.withResolvers<AbortSignal>();
+    const pending = withTimeout(
+      async (signal) => {
+        started.resolve(signal);
+        return await operation.promise;
+      },
+      { label: "wedged-read", timeoutMs: 10 },
+    )
+      .then(() => undefined)
+      .catch((error: unknown) => error);
+    try {
+      const signal = await started.promise;
+      await jest.advanceTimersByTimeAsync(9);
+      expect(signal.aborted).toBe(false);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(signal.aborted).toBe(true);
+      const captured = await pending;
+      expect(captured).toBeInstanceOf(TimeoutError);
+      expect(captured).toMatchObject({ label: "wedged-read", timeoutMs: 10 });
+      expect(signal.reason).toBe(captured);
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      operation.resolve("cleanup");
+      await pending;
+    }
   });
 
   test("an injected timer decides when the deadline fires", async () => {
@@ -116,34 +114,33 @@ describe("withTimeout", () => {
   });
 
   test("timeoutMs 0 disables the deadline", async () => {
-    await withFakeTimers(async (timers) => {
-      const operation = Promise.withResolvers<string>();
-      const started = Promise.withResolvers<AbortSignal>();
-      let settled = false;
-      const pending = withTimeout(
-        async (signal) => {
-          started.resolve(signal);
-          return await operation.promise;
-        },
-        { label: "disabled", timeoutMs: 0 },
-      ).then((value) => {
-        settled = true;
-        return value;
-      });
-      try {
-        const signal = await started.promise;
-        expect(timers.pendingTimers()).toBe(0);
-        await timers.advance(10_000);
-        expect(settled).toBe(false);
-        expect(signal.aborted).toBe(false);
-        operation.resolve("ok");
-        expect(await pending).toBe("ok");
-        expect(timers.pendingTimers()).toBe(0);
-      } finally {
-        operation.resolve("cleanup");
-        await Promise.allSettled([pending]);
-      }
+    using _timers = useFakeTimers();
+    const operation = Promise.withResolvers<string>();
+    const started = Promise.withResolvers<AbortSignal>();
+    let settled = false;
+    const pending = withTimeout(
+      async (signal) => {
+        started.resolve(signal);
+        return await operation.promise;
+      },
+      { label: "disabled", timeoutMs: 0 },
+    ).then((value) => {
+      settled = true;
+      return value;
     });
+    try {
+      const signal = await started.promise;
+      expect(jest.getTimerCount()).toBe(0);
+      await jest.advanceTimersByTimeAsync(10_000);
+      expect(settled).toBe(false);
+      expect(signal.aborted).toBe(false);
+      operation.resolve("ok");
+      expect(await pending).toBe("ok");
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      operation.resolve("cleanup");
+      await Promise.allSettled([pending]);
+    }
   });
 
   test("a late operation rejection after the timeout does not surface as unhandled", async () => {
@@ -153,7 +150,8 @@ describe("withTimeout", () => {
     };
     process.on("unhandledRejection", onUnhandled);
     try {
-      await withFakeTimers(async (timers) => {
+      {
+        using _timers = useFakeTimers();
         const operation = Promise.withResolvers<string>();
         const started = Promise.withResolvers<AbortSignal>();
         const pending = withTimeout(
@@ -167,7 +165,7 @@ describe("withTimeout", () => {
           .catch((error: unknown) => error);
         try {
           const signal = await started.promise;
-          await timers.advance(5);
+          await jest.advanceTimersByTimeAsync(5);
           expect(signal.aborted).toBe(true);
           const captured = await pending;
           expect(captured).toBeInstanceOf(TimeoutError);
@@ -179,12 +177,12 @@ describe("withTimeout", () => {
               label: "late-op",
             }),
           );
-          expect(timers.pendingTimers()).toBe(0);
+          expect(jest.getTimerCount()).toBe(0);
         } finally {
           operation.resolve("cleanup");
           await pending;
         }
-      });
+      }
       // Rejection reporting belongs to a genuine host turn, not fake time.
       await nextMacrotask();
       expect(rejectedLate).toBe(false);
