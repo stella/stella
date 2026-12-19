@@ -24,6 +24,7 @@ import {
   FLOW_RUN_TASK,
   flowScheduleJobId,
 } from "@/api/lib/scheduler/flow-schedule-identity";
+import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type {
   GatedTestClientScope,
@@ -101,18 +102,23 @@ if (!runPostgres || !databaseUrl) {
           email: `${userId}@example.test`,
           emailVerified: true,
         });
+        const createdAt = new Date("2026-01-01T00:00:00.000Z");
         await db.insert(organization).values({
           id: organizationId,
           name: "Workflow editing",
           slug: organizationId,
-          createdAt: new Date("2026-01-01T00:00:00.000Z"),
+          createdAt,
+        });
+        await recordNewOrganizationAccessState(db, {
+          organizationId,
+          now: createdAt,
         });
         await db.insert(member).values({
           id: mintAuthProviderIdValue(),
           organizationId,
           userId,
           role: "owner",
-          createdAt: new Date("2026-01-01T00:00:00.000Z"),
+          createdAt,
         });
         await db.insert(flowDefinitions).values({
           id,
