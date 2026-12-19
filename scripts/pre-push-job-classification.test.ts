@@ -27,10 +27,14 @@ const environment = {
   RETRY_DELAYS_SECONDS: "0",
 };
 
-const spawn = (cwd: string, command: readonly string[]) => {
+const spawn = (
+  cwd: string,
+  command: readonly string[],
+  extra: Record<string, string> = {},
+) => {
   const result = Bun.spawnSync([...command], {
     cwd,
-    env: environment,
+    env: { ...environment, ...extra },
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -94,7 +98,8 @@ const lacksBaseWorkflow = (clone: string) =>
     `origin/main:${WORKFLOW}`,
   ]).exitCode !== 0;
 
-const prePush = (clone: string) => spawn(clone, ["bash", SCRIPT]);
+const prePush = (clone: string, extra: Record<string, string> = {}) =>
+  spawn(clone, ["bash", SCRIPT], extra);
 
 test("the hook fetches the base files a partial clone lacks, then needs no network", () => {
   const clone = blobless();
@@ -119,4 +124,32 @@ test("without a network, the hook stops before the check and says what to do", (
     "Next: check that `git ls-remote origin HEAD` works, then push again.",
   );
   expect(refused.stdout).not.toContain("Classified");
+});
+
+// Git before 2.45 rejects the option and ignores the variable.
+test("the hook fetches and checks through an older Git", () => {
+  const clone = blobless();
+  const bin = path.join(clone, "..", "bin");
+  mkdirSync(bin);
+  writeFileSync(
+    path.join(bin, "git"),
+    `#!/usr/bin/env bash
+unset GIT_NO_LAZY_FETCH
+for argument in "$@"; do
+  if [[ "$argument" == --no-lazy-fetch ]]; then
+    echo "unknown option: --no-lazy-fetch" >&2
+    exit 129
+  fi
+done
+exec "${Bun.which("git") ?? "git"}" "$@"
+`,
+    { mode: 0o755 },
+  );
+  const older = {
+    PATH: `${bin}${path.delimiter}${process.env["PATH"] ?? ""}`,
+  };
+  const fetched = prePush(clone, older);
+  expect(fetched.exitCode, fetched.stderr).toBe(0);
+  expect(fetched.stdout).toContain("Classified 1 workflows");
+  expect(lacksBaseWorkflow(clone)).toBe(false);
 });
