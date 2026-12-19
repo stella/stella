@@ -661,8 +661,8 @@ export const unaudited = () => {
 });
 
 describe("single-row removal outcomes", () => {
-  const underHandler = (snippet: string) =>
-    lintSingleRule(RULE, snippet, {
+  const underHandler = async (snippet: string) =>
+    await lintSingleRule(RULE, snippet, {
       sourcePath: "apps/api/src/handlers/examples/delete.ts",
       ruleOptionsForRoot: (root) => ({ root }),
     });
