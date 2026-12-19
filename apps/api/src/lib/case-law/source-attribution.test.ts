@@ -129,7 +129,9 @@ describe("decision source credits", () => {
   test.each([true, false])(
     "reads only the historical shapes for listingOnly=%s",
     (listingOnly) => {
-      const adaptation = { type: listingOnly ? "unmodified" : "adapted" };
+      const adaptation = listingOnly
+        ? ({ type: "unmodified" } as const)
+        : ({ type: "adapted" } as const);
       const publisher =
         "System Informacji Skarbowej EUREKA, Ministerstwo Finansów";
       expect(

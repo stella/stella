@@ -17,7 +17,9 @@ it.each([true, false])(
     };
     const credit = {
       publisher: "Bundesministerium für Finanzen, Findok",
-      adaptation: { type: isListingOnly ? "unmodified" : "adapted" },
+      adaptation: isListingOnly
+        ? ({ type: "unmodified" } as const)
+        : ({ type: "adapted" } as const),
     };
     expect(findokAttribution(target)).toEqual({
       ...credit,
