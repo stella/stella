@@ -2453,6 +2453,7 @@ jobs:
       # when the marked sources parse their fixtures identically at the base
       # and this head; with no marker in the change it exits at once.
       - name: "parser-output-proof: Prove unchanged parser output"
+        timeout-minutes: 20
         # Runs where the parser-version guard runs: a change against its base.
         if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.generated_sources.outcome == 'success' && (inputs.pr_depth_only != true && needs.ci-plan.outputs.package_checks_required == 'true') }}
         env:
