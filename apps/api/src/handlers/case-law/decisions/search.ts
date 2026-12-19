@@ -4939,10 +4939,8 @@ const answerCorpusIndexSearch = async (
     const lost =
       rows.size < pageRanked.length ||
       (read === readCaseLawPageDecisionRows &&
-        rows.size < limit &&
-        [...rankedCandidateIds].some(
-          (id) => (hydrated.get(id) ?? null) === null,
-        ));
+        rows.size === 0 &&
+        rankedCandidateIds.size > 0);
     if (lost && (await servedElsewhere())) {
       return Result.err(
         searchIndexUnavailableError(
@@ -5617,7 +5615,10 @@ const answerCorpusIndexSearch = async (
     ]),
   );
   if (Result.isError(pageRows)) {
-    return pageWordsRefusal(pageRows.error);
+    return {
+      answer: pageWordsRefusal(pageRows.error),
+      parts: CASE_LAW_ANSWER_PARTS_NOT_DUE,
+    };
   }
   const byId = new Map(pageRows.value.flatMap((rows) => [...rows]));
 
