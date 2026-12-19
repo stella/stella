@@ -1,7 +1,7 @@
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 import { panic, Result } from "better-result";
-import { parseXmlDocument } from "slimdom";
+import { type Element as XmlElement, parseXmlDocument } from "slimdom";
 
 // parser-output-unchanged: uses parseIntegerToken/parseDecimalToken from @stll/agent-input/numeric-token; parsed values unchanged.
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
@@ -101,27 +101,22 @@ const normalizedText = (text: string): string =>
     .replace(/\s+/gu, " ")
     .trim();
 
-const firstNonblankText = (
-  $: cheerio.CheerioAPI,
-  selector: string,
-): string | undefined => {
-  for (const element of $(selector).toArray()) {
-    const text = normalizedText($(element).text());
-    if (text !== "") {
-      return text;
-    }
-  }
-  return undefined;
-};
-
-const distinctTexts = ($: cheerio.CheerioAPI, selector: string): string[] => [
-  ...new Set(
-    $(selector)
-      .toArray()
-      .map((element) => normalizedText($(element).text()))
-      .filter((text) => text !== ""),
-  ),
+const fieldText = (element: XmlElement) => element.textContent ?? "";
+const nonblankTexts = (fields: XmlElement[], ...names: string[]) =>
+  fields
+    .filter((field) => names.includes(field.localName))
+    .map((field) => normalizedText(fieldText(field)))
+    .filter((text) => text !== "");
+const firstNonblankText = (fields: XmlElement[], name: string) =>
+  nonblankTexts(fields, name).at(0);
+const distinctTexts = (fields: XmlElement[], ...names: string[]) => [
+  ...new Set(nonblankTexts(fields, ...names)),
 ];
+
+export const FINDOK_SEGMENT_TEXT = {
+  text: "txt",
+  sentence: "txtascii",
+} as const;
 
 const SEGMENT_FIELDS = {
   dok_fassungsnr: "dok_fassungsnr",
@@ -136,8 +131,7 @@ const SEGMENT_FIELDS = {
   lastchangedat: "lastchangedat",
   neuzdat: "neuzdat",
   rsnr: "rsnr",
-  text: "txt",
-  sentence: "txtascii",
+  ...FINDOK_SEGMENT_TEXT,
   segbez: "segbez",
   segnr2: "segnr2",
   stammnr: "stammnr",
@@ -169,7 +163,6 @@ const FISCAL_FIELDS = {
   references: "vgesamt_erf",
   referenceSources: "vquelle_erf",
   statutes: "ngesamt_erf",
-  segmentStatutes: `Segk ${SEGMENT_FIELDS.ngesamt}`,
   headings: "uebersex_net",
 } as const;
 
@@ -256,14 +249,31 @@ const entryEnvelope = (xml: string) => {
   if (root.localName !== "Segmente") {
     return { type: "invalid", reason: ENTRY_FAILURE.SHAPE } as const;
   }
-  if (
-    root.getElementsByTagNameNS(root.namespaceURI, "Grundk").length === 0 &&
-    root.getElementsByTagNameNS(root.namespaceURI, "Segk").length === 0
-  ) {
+  const groups = root
+    .getElementsByTagNameNS(root.namespaceURI, "Grundk")
+    .map(groupFields);
+  const segments = root
+    .getElementsByTagNameNS(root.namespaceURI, "Segk")
+    .map(groupFields);
+  if (groups.length === 0 && segments.length === 0) {
     return { type: "invalid", reason: ENTRY_FAILURE.SHAPE } as const;
   }
-  return { type: "present" } as const;
+  return { type: "present", groups, segments } as const;
 };
+
+type FiscalEntry = Extract<
+  ReturnType<typeof entryEnvelope>,
+  { type: "present" }
+>;
+
+// Only publisher field elements and the children of repetition wrappers
+// participate. Comments and processing instructions never become fields.
+const groupFields = (group: XmlElement) =>
+  group.children.flatMap((element) =>
+    element.localName.endsWith("_sub") ? element.children : [element],
+  );
+const named = (fields: XmlElement[], name: string) =>
+  fields.filter((element) => element.localName === name);
 
 const literal = (text: string) => ({ text });
 const missing = { type: "missing" } as const;
@@ -272,21 +282,21 @@ const collected = <Value>(values: Value[]) =>
   values.length === 0 ? missing : ({ type: "present", values } as const);
 
 const fiscalProjection = <Origin extends "decision" | "headnote">(
-  $: cheerio.CheerioAPI,
+  entry: FiscalEntry,
   origin: Origin,
 ) => {
   const occurrences = <Value>(
-    elements: Element[],
+    elements: XmlElement[],
     project: (text: string) => Value,
   ) =>
     elements.map((element) => {
-      const text = $(element).text();
+      const text = fieldText(element);
       return normalizedText(text) === ""
         ? ({ type: "blank" } as const)
         : ({ type: "present", ...project(text) } as const);
     });
   const read = <Value>(
-    elements: Element[],
+    elements: XmlElement[],
     project: (text: string) => Value,
   ) => {
     const values = occurrences(elements, project);
@@ -299,116 +309,102 @@ const fiscalProjection = <Origin extends "decision" | "headnote">(
   };
   // Each Grundk restarts the parallel lists. Zip before filtering, retaining
   // both blank slots and an unmatched tail on either side.
-  const groups = $("Grundk")
-    .toArray()
-    .map((element) => {
-      const group = $(element);
-      const entries = occurrences(
-        group.find(FISCAL_FIELDS.references).toArray(),
-        unresolvedReference,
-      );
-      const labels = occurrences(
-        group.find(FISCAL_FIELDS.referenceSources).toArray(),
-        literal,
-      );
-      const references = Array.from(
-        { length: Math.max(entries.length, labels.length) },
-        (_, index) => ({
-          reference: entries.at(index) ?? missing,
-          source: labels.at(index) ?? missing,
-        }),
-      );
-      return {
-        envelope: {
-          appdat: read(group.find(ENVELOPE_FIELDS.appdat).toArray(), literal),
-          appdatbis: read(
-            group.find(ENVELOPE_FIELDS.appdatbis).toArray(),
-            literal,
-          ),
-          av_veroeffentlicht: read(
-            group.find(ENVELOPE_FIELDS.av_veroeffentlicht).toArray(),
-            literal,
-          ),
-          behoerde: read(
-            group.find(ENVELOPE_FIELDS.behoerde).toArray(),
-            literal,
-          ),
-          betreff: read(group.find(ENVELOPE_FIELDS.betreff).toArray(), literal),
-          doktyptxt: read(
-            group.find(ENVELOPE_FIELDS.doktyptxt).toArray(),
-            literal,
-          ),
-          ecli: read(group.find(ENVELOPE_FIELDS.ecli).toArray(), literal),
-          erstfass: read(
-            group.find(ENVELOPE_FIELDS.erstfass).toArray(),
-            literal,
-          ),
-          fsgnr: read(group.find(ENVELOPE_FIELDS.fsgnr).toArray(), literal),
-          gid: read(group.find(ENVELOPE_FIELDS.gid).toArray(), literal),
-          gz: read(group.find(ENVELOPE_FIELDS.gz).toArray(), literal),
-          lastchangedat: read(
-            group.find(ENVELOPE_FIELDS.lastchangedat).toArray(),
-            literal,
-          ),
-          stammnr: read(group.find(ENVELOPE_FIELDS.stammnr).toArray(), literal),
-          vadat: read(group.find(ENVELOPE_FIELDS.vadat).toArray(), literal),
-        },
-        subjects: read(group.find(FISCAL_FIELDS.subjects).toArray(), literal),
-        terms: read(group.find(FISCAL_FIELDS.terms).toArray(), literal),
-        subjectCodes: read(
-          group.find(FISCAL_FIELDS.subjectCodes).toArray(),
+  const groups = entry.groups.map((group) => {
+    const entries = occurrences(
+      named(group, FISCAL_FIELDS.references),
+      unresolvedReference,
+    );
+    const labels = occurrences(
+      named(group, FISCAL_FIELDS.referenceSources),
+      literal,
+    );
+    const references = Array.from(
+      { length: Math.max(entries.length, labels.length) },
+      (_, index) => ({
+        reference: entries.at(index) ?? missing,
+        source: labels.at(index) ?? missing,
+      }),
+    );
+    return {
+      envelope: {
+        appdat: read(named(group, ENVELOPE_FIELDS.appdat), literal),
+        appdatbis: read(named(group, ENVELOPE_FIELDS.appdatbis), literal),
+        av_veroeffentlicht: read(
+          named(group, ENVELOPE_FIELDS.av_veroeffentlicht),
           literal,
         ),
-        references: collected(references),
-        statutes: read(
-          group.find(FISCAL_FIELDS.statutes).toArray(),
-          unresolvedReference,
+        behoerde: read(named(group, ENVELOPE_FIELDS.behoerde), literal),
+        betreff: read(named(group, ENVELOPE_FIELDS.betreff), literal),
+        doktyptxt: read(named(group, ENVELOPE_FIELDS.doktyptxt), literal),
+        ecli: read(named(group, ENVELOPE_FIELDS.ecli), literal),
+        erstfass: read(named(group, ENVELOPE_FIELDS.erstfass), literal),
+        fsgnr: read(named(group, ENVELOPE_FIELDS.fsgnr), literal),
+        gid: read(named(group, ENVELOPE_FIELDS.gid), literal),
+        gz: read(named(group, ENVELOPE_FIELDS.gz), literal),
+        lastchangedat: read(
+          named(group, ENVELOPE_FIELDS.lastchangedat),
+          literal,
         ),
-        headings: read(group.find(FISCAL_FIELDS.headings).toArray(), literal),
-      };
-    });
-  const segments = $("Segk")
-    .toArray()
-    .map((element) => {
-      const field = (selector: string) =>
-        read($(element).find(selector).toArray(), literal);
-      return {
-        statutes: read(
-          $(element).find(SEGMENT_FIELDS.ngesamt).toArray(),
-          unresolvedReference,
-        ),
-        dok_fassungsnr: field(SEGMENT_FIELDS.dok_fassungsnr),
-        dokformat: field(SEGMENT_FIELDS.dokformat),
-        fsgnr: field(SEGMENT_FIELDS.fsgnr),
-        gid: field(SEGMENT_FIELDS.gid),
-        id_multifassung: field(SEGMENT_FIELDS.id_multifassung),
-        inkraftbis: field(SEGMENT_FIELDS.inkraftbis),
-        inkraftvon: field(SEGMENT_FIELDS.inkraftvon),
-        keinrs: field(SEGMENT_FIELDS.keinrs),
-        korrdat: field(SEGMENT_FIELDS.korrdat),
-        lastchangedat: field(SEGMENT_FIELDS.lastchangedat),
-        neuzdat: field(SEGMENT_FIELDS.neuzdat),
-        rsnr: field(SEGMENT_FIELDS.rsnr),
-        segbez: field(SEGMENT_FIELDS.segbez),
-        segnr2: field(SEGMENT_FIELDS.segnr2),
-        stammnr: field(SEGMENT_FIELDS.stammnr),
-        uebersex_net: field(SEGMENT_FIELDS.uebersex_net),
-      };
-    });
+        stammnr: read(named(group, ENVELOPE_FIELDS.stammnr), literal),
+        vadat: read(named(group, ENVELOPE_FIELDS.vadat), literal),
+      },
+      subjects: read(named(group, FISCAL_FIELDS.subjects), literal),
+      terms: read(named(group, FISCAL_FIELDS.terms), literal),
+      subjectCodes: read(named(group, FISCAL_FIELDS.subjectCodes), literal),
+      references: collected(references),
+      statutes: read(named(group, FISCAL_FIELDS.statutes), unresolvedReference),
+      headings: read(named(group, FISCAL_FIELDS.headings), literal),
+    };
+  });
+  const segments = entry.segments.map((segment) => {
+    const field = (name: string) => read(named(segment, name), literal);
+    // The raw member holds the original body. Track every slot without
+    // copying XHTML or whole sentences into searchable metadata.
+    const body = (name: string) => read(named(segment, name), () => ({}));
+
+    return {
+      statutes: read(
+        named(segment, SEGMENT_FIELDS.ngesamt),
+        unresolvedReference,
+      ),
+      dok_fassungsnr: field(SEGMENT_FIELDS.dok_fassungsnr),
+      dokformat: field(SEGMENT_FIELDS.dokformat),
+      fsgnr: field(SEGMENT_FIELDS.fsgnr),
+      gid: field(SEGMENT_FIELDS.gid),
+      id_multifassung: field(SEGMENT_FIELDS.id_multifassung),
+      inkraftbis: field(SEGMENT_FIELDS.inkraftbis),
+      inkraftvon: field(SEGMENT_FIELDS.inkraftvon),
+      keinrs: field(SEGMENT_FIELDS.keinrs),
+      korrdat: field(SEGMENT_FIELDS.korrdat),
+      lastchangedat: field(SEGMENT_FIELDS.lastchangedat),
+      neuzdat: field(SEGMENT_FIELDS.neuzdat),
+      rsnr: field(SEGMENT_FIELDS.rsnr),
+      [SEGMENT_FIELDS.text]: body(SEGMENT_FIELDS.text),
+      [SEGMENT_FIELDS.sentence]: body(SEGMENT_FIELDS.sentence),
+      segbez: field(SEGMENT_FIELDS.segbez),
+      segnr2: field(SEGMENT_FIELDS.segnr2),
+      stammnr: field(SEGMENT_FIELDS.stammnr),
+      uebersex_net: field(SEGMENT_FIELDS.uebersex_net),
+    };
+  });
+  const fields = entry.groups.flat();
   return {
-    envelope: envelopeFields($),
-    ecli: firstNonblankText($, `Grundk ${ENVELOPE_FIELDS.ecli}`),
-    betreff: firstNonblankText($, `Grundk ${ENVELOPE_FIELDS.betreff}`),
+    envelope: envelopeFields(fields),
+    ecli: firstNonblankText(fields, ENVELOPE_FIELDS.ecli),
+    betreff: firstNonblankText(fields, ENVELOPE_FIELDS.betreff),
     keywords: distinctTexts(
-      $,
-      `Grundk ${FISCAL_FIELDS.subjects}, Grundk ${FISCAL_FIELDS.terms}`,
+      fields,
+      FISCAL_FIELDS.subjects,
+      FISCAL_FIELDS.terms,
     ),
-    subjectCodes: distinctTexts($, `Grundk ${FISCAL_FIELDS.subjectCodes}`),
-    references: distinctTexts($, `Grundk ${FISCAL_FIELDS.references}`),
-    statutes: distinctTexts(
-      $,
-      `Grundk ${FISCAL_FIELDS.statutes}, ${FISCAL_FIELDS.segmentStatutes}`,
-    ),
+    subjectCodes: distinctTexts(fields, FISCAL_FIELDS.subjectCodes),
+    references: distinctTexts(fields, FISCAL_FIELDS.references),
+    statutes: [
+      ...new Set([
+        ...nonblankTexts(fields, FISCAL_FIELDS.statutes),
+        ...nonblankTexts(entry.segments.flat(), SEGMENT_FIELDS.ngesamt),
+      ]),
+    ],
     fiscalFields: {
       type: "present" as const,
       origin,
@@ -422,10 +418,14 @@ const fiscalProjection = <Origin extends "decision" | "headnote">(
 export const parseFindokFiscalEntry = (
   xml: string,
   origin: "headnote" | "decision",
-) => {
-  const entry = entryEnvelope(xml);
-  return entry.type === "present"
-    ? fiscalProjection(load(xml, { xml: true }), origin)
+) => projectEntry(entryEnvelope(xml), origin);
+
+const projectEntry = (
+  entry: ReturnType<typeof entryEnvelope>,
+  origin: "headnote" | "decision",
+) =>
+  entry.type === "present"
+    ? fiscalProjection(entry, origin)
     : {
         fiscalFields: entry,
         envelope: undefined,
@@ -436,7 +436,6 @@ export const parseFindokFiscalEntry = (
         subjectCodes: undefined,
         statutes: undefined,
       };
-};
 
 const headingLevel = (element: Element): 1 | 2 | 3 => {
   const raw = parseIntegerToken(element.tagName.slice(1)).unwrapOr(3);
@@ -446,55 +445,33 @@ const headingLevel = (element: Element): 1 | 2 | 3 => {
   return raw === 2 ? 2 : 3;
 };
 
-/**
- * Every element name the document envelope states, in either entry.
- *
- * A `…_sub` element is the schema's wrapper around a repeated value, so its
- * children are the fields and the wrapper is not one: what the inventory has
- * to account for is `ngesamt`, not the container it repeats inside.
- */
-const groupFields = ($: cheerio.CheerioAPI, group: "Grundk" | "Segk") =>
-  $(group)
-    .children()
-    .toArray()
-    .flatMap((element) =>
-      element.tagName.endsWith("_sub")
-        ? $(element).children().toArray()
-        : [element],
-    );
-
-const segmentFields = ($: cheerio.CheerioAPI, name: string) =>
-  groupFields($, "Segk").filter((element) => element.tagName === name);
-
-export const listFindokDocumentFields = (xml: string): readonly string[] => {
-  const $ = load(xml, { xml: true });
-  const names = new Set<string>();
-  for (const group of ["Grundk", "Segk"] as const) {
-    for (const element of groupFields($, group)) {
-      names.add(`${group}/${element.tagName}`);
-    }
+export const listFindokDocumentFields = (xml: string) => {
+  const entry = entryEnvelope(xml);
+  if (entry.type !== "present") {
+    return entry;
   }
-  return [...names];
+  const names = new Set<string>();
+  for (const field of entry.groups.flat()) {
+    names.add(`Grundk/${field.localName}`);
+  }
+  for (const field of entry.segments.flat()) {
+    names.add(`Segk/${field.localName}`);
+  }
+  return { type: "present", names: [...names] } as const;
 };
 
-const envelopeFields = ($: cheerio.CheerioAPI): FindokEnvelopeFields => ({
-  headings: distinctTexts($, `Grundk ${FISCAL_FIELDS.headings}`),
-  lastChangedAt: firstNonblankText(
-    $,
-    `Grundk ${ENVELOPE_FIELDS.lastchangedat}`,
-  ),
+const envelopeFields = (fields: XmlElement[]): FindokEnvelopeFields => ({
+  headings: distinctTexts(fields, FISCAL_FIELDS.headings),
+  lastChangedAt: firstNonblankText(fields, ENVELOPE_FIELDS.lastchangedat),
   officiallyPublished: firstNonblankText(
-    $,
-    `Grundk ${ENVELOPE_FIELDS.av_veroeffentlicht}`,
+    fields,
+    ENVELOPE_FIELDS.av_veroeffentlicht,
   ),
-  originalCaseNumber: firstNonblankText(
-    $,
-    `Grundk ${ENVELOPE_FIELDS.erstfass}`,
-  ),
-  publishedAt: firstNonblankText($, `Grundk ${ENVELOPE_FIELDS.vadat}`),
-  validUntil: firstNonblankText($, `Grundk ${ENVELOPE_FIELDS.appdatbis}`),
-  versionNumber: firstNonblankText($, `Grundk ${ENVELOPE_FIELDS.fsgnr}`),
-  globalId: firstNonblankText($, `Grundk ${ENVELOPE_FIELDS.gid}`),
+  originalCaseNumber: firstNonblankText(fields, ENVELOPE_FIELDS.erstfass),
+  publishedAt: firstNonblankText(fields, ENVELOPE_FIELDS.vadat),
+  validUntil: firstNonblankText(fields, ENVELOPE_FIELDS.appdatbis),
+  versionNumber: firstNonblankText(fields, ENVELOPE_FIELDS.fsgnr),
+  globalId: firstNonblankText(fields, ENVELOPE_FIELDS.gid),
 });
 
 /**
@@ -512,27 +489,32 @@ export const parseFindokHeadnoteXml = (
   if (entry.type !== "present") {
     return { fiscalFields: entry };
   }
-  const $ = load(xml, { xml: true });
-  const sentences = segmentFields($, SEGMENT_FIELDS.sentence)
-    .map((element) => normalizedText($(element).text()))
-    .filter((text) => text !== "");
+  const fields = entry.segments.flat();
+  const sentences = nonblankTexts(fields, SEGMENT_FIELDS.sentence);
   return {
-    headnoteNumbers: [
-      ...new Set(
-        segmentFields($, SEGMENT_FIELDS.rsnr)
-          .map((element) => normalizedText($(element).text()))
-          .filter((text) => text !== ""),
-      ),
-    ],
+    headnoteNumbers: distinctTexts(fields, SEGMENT_FIELDS.rsnr),
     legalSentence: sentences.length === 0 ? undefined : sentences.join("\n\n"),
-    ...fiscalProjection($, "headnote"),
+    ...fiscalProjection(entry, "headnote"),
   };
 };
 
 export const parseFindokDecisionXml = (
   input: ParseFindokDecisionInput,
-): Result<ParseFindokDecisionOutput, ParseXmlError> => {
+): Result<ParseFindokDecisionOutput, ParseXmlError> =>
+  readDecision(input, entryEnvelope(input.xml));
+
+export const readFindokDecisionEntry = (input: ParseFindokDecisionInput) => {
   const entry = entryEnvelope(input.xml);
+  const result = readDecision(input, entry);
+  return result.isOk()
+    ? ({ type: "full", value: result.value } as const)
+    : ({ type: "partial", value: projectEntry(entry, "decision") } as const);
+};
+
+const readDecision = (
+  input: ParseFindokDecisionInput,
+  entry: ReturnType<typeof entryEnvelope>,
+): Result<ParseFindokDecisionOutput, ParseXmlError> => {
   if (entry.type !== "present") {
     return Result.err(
       new ParseXmlError({
@@ -544,9 +526,8 @@ export const parseFindokDecisionXml = (
       }),
     );
   }
-  const envelope = load(input.xml, { xml: true });
-  const xhtmlSegments = segmentFields(envelope, SEGMENT_FIELDS.text)
-    .map((element) => envelope(element).text())
+  const xhtmlSegments = named(entry.segments.flat(), SEGMENT_FIELDS.text)
+    .map(fieldText)
     .filter((xhtml) => normalizedText(xhtml) !== "");
   if (xhtmlSegments.length === 0) {
     return Result.err(
@@ -690,7 +671,7 @@ export const parseFindokDecisionXml = (
     printed,
     blocks.map((block) => block.plainText).join(""),
   );
-  const fiscal = fiscalProjection(envelope, "decision");
+  const fiscal = fiscalProjection(entry, "decision");
   return Result.ok({
     ...fiscal,
     documentAst: {

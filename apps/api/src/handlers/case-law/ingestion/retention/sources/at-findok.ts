@@ -1,3 +1,6 @@
+import { Result } from "better-result";
+import { parseXmlFragment } from "slimdom";
+
 import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
 // parser-output-unchanged: HTML parser bindings come from their package owner; DOM and serialization behavior are unchanged.
 /**
@@ -24,16 +27,36 @@ import { htmlParagraphs } from "@/api/handlers/case-law/ingestion/retention/sour
 const DOCUMENT_XML_PART = "document-xml";
 
 /** The body of each embedded XHTML document, in segment order. */
-const embeddedBodies = (xml: string): string[] => {
-  const envelope = load(xml, { xml: true });
-  return envelope("Segk txt")
-    .toArray()
-    .flatMap((element) => {
-      const xhtml = load(envelope(element).text());
-      const body = xhtml("body").first();
-      const markup = body.html() ?? "";
-      return body.text().trim() === "" ? [] : [markup];
-    });
+const embeddedBodies = (xml: string) => {
+  // Retention independently inspects the raw member. Fragment parsing
+  // disallows DTDs and needs the document declaration removed.
+  const source = xml.trimStart();
+  const start = /^<\?xml\s/u.test(source) ? source.indexOf("?>") + 2 : 0;
+  const parsed = Result.try(() => parseXmlFragment(source.slice(start)));
+  if (parsed.isErr()) {
+    return { type: "invalid" } as const;
+  }
+  const root = parsed.value.firstElementChild;
+  if (
+    parsed.value.childElementCount !== 1 ||
+    !root ||
+    root.tagName !== "Segmente"
+  ) {
+    return { type: "invalid" } as const;
+  }
+  const bodies = root
+    .getElementsByTagNameNS(root.namespaceURI, "Segk")
+    .flatMap((segment) =>
+      segment
+        .getElementsByTagNameNS(root.namespaceURI, "txt")
+        .flatMap((element) => {
+          const xhtml = load(element.textContent ?? "");
+          const body = xhtml("body").first();
+          const markup = body.html() ?? "";
+          return body.text().trim() === "" ? [] : [markup];
+        }),
+    );
+  return { type: "present", bodies } as const;
 };
 
 const projectFindokDecision = (sourceRaw: string): RetentionProjection => {
@@ -49,7 +72,14 @@ const projectFindokDecision = (sourceRaw: string): RetentionProjection => {
     // A manifest row the archive did not supply a decision document for.
     return { type: "no-text", reason: RETENTION_TEXT_ABSENCE.NOT_PUBLISHED };
   }
-  const bodies = embeddedBodies(xml);
+  const result = embeddedBodies(xml);
+  if (result.type === "invalid") {
+    return {
+      type: "unreadable",
+      reason: RETENTION_PROJECTION_FAILURE.UNREADABLE_ENVELOPE,
+    };
+  }
+  const { bodies } = result;
   if (bodies.length === 0) {
     return {
       type: "unreadable",
