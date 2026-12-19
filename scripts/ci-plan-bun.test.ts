@@ -38,42 +38,48 @@ const configured = v.parse(
 );
 const plan = configured.jobs["ci-plan"];
 
-const assertBunSetupContract = (candidate: typeof plan, context: Context) => {
+/** The steps that run, in order, when every step that runs succeeds. */
+const runningSteps = (candidate: typeof plan, context: Context) => {
   const values = { ...context.values };
   const enabled = (condition = "true") => {
     const result = evaluate(condition, { ...context, values });
     expect(typeof result, `Unresolved condition: ${condition}`).toBe("boolean");
     return result === true;
   };
+  if (!enabled(candidate.if)) {
+    return [];
+  }
+  return candidate.steps.filter((step) => {
+    const runs = enabled(step.if);
+    if (step.id) {
+      values[`steps.${step.id}.outcome`] = runs ? "success" : "skipped";
+    }
+    return runs;
+  });
+};
+
+const assertBunSetupContract = (candidate: typeof plan, context: Context) => {
   // The planner installs Bun once from the trusted tooling copy before the
   // checkout and once from the checkout's own package.json; each version
   // source is set up at most once and every consumer runs after a setup.
   const setups = new Map<string, number>();
   const consumers: string[] = [];
-  if (!enabled(candidate.if)) {
-    return { setups: 0, consumers };
-  }
-  for (const step of candidate.steps) {
-    const runs = enabled(step.if);
-    if (runs && step.uses?.startsWith("oven-sh/setup-bun@")) {
+  for (const step of runningSteps(candidate, context)) {
+    if (step.uses?.startsWith("oven-sh/setup-bun@")) {
       const source = String(step.with?.["bun-version-file"]);
       setups.set(source, (setups.get(source) ?? 0) + 1);
       expect(setups.get(source), `Bun setup count for ${source}`).toBe(1);
     }
     if (
-      runs &&
-      (/\bbun\b/u.test(step.run ?? "") ||
-        step.uses === "$/.github/actions/ci-install" ||
-        step.uses === "./.github/actions/ci-install")
+      /\bbun\b/u.test(step.run ?? "") ||
+      step.uses === "$/.github/actions/ci-install" ||
+      step.uses === "./.github/actions/ci-install"
     ) {
       consumers.push(step.name);
       expect(
         setups.size,
         `Bun setup count before ${step.name}`,
       ).toBeGreaterThan(0);
-    }
-    if (step.id) {
-      values[`steps.${step.id}.outcome`] = runs ? "success" : "skipped";
     }
   }
   expect(
@@ -226,6 +232,54 @@ test("ci-plan sets up Bun exactly once before every Bun consumer across event, d
   expect(skippedPaths).toBeGreaterThan(0);
   expect(consumedArmingStates.false).toBeGreaterThan(0);
   expect(consumedArmingStates.true).toBeGreaterThan(0);
+});
+
+// Runs Git, a script of the checkout, or a resolver that runs Git. Copying a
+// file out of the tooling checkout names a script without running it.
+const READS_CHECKOUT = [
+  /(?:^|[(;&|!]|\b(?:if|then|do|else)\b)\s*git\s/mu,
+  /\b(?:bun|bash|node)\s+(?:-\S+\s+)*"?(?:\.\/)?scripts\//u,
+  /\bbash\s+"\$RUNNER_TEMP\/(?:merge-target-base|prefetch-comparison-objects)\.sh"/u,
+];
+
+test("ci-plan reads the checkout only after making one, on every event", () => {
+  const readers = new Set<string>();
+  for (const combination of contexts) {
+    const { values } = combination;
+    // The trust step answers "true" for every event but a merge group.
+    const context =
+      values["github.event_name"] === "merge_group"
+        ? combination
+        : {
+            ...combination,
+            values: { ...values, "steps.check.outputs.trusted": "true" },
+          };
+    let checkedOut = false;
+    for (const { name, run = "", uses = "", with: input } of runningSteps(
+      plan,
+      context,
+    )) {
+      checkedOut ||=
+        /\/(?:checkout|partial-clone-checkout)@/u.test(uses) &&
+        input?.["path"] === undefined;
+      if (READS_CHECKOUT.some((pattern) => pattern.test(run))) {
+        readers.add(name);
+        expect(
+          checkedOut,
+          `${name} without a checkout on ${JSON.stringify(context.values)}`,
+        ).toBe(true);
+      }
+    }
+  }
+  // One of each form, and one that waits for an earlier step's outcome.
+  for (const reader of [
+    "Resolve comparison base",
+    "Compute stable patch id",
+    "Check changed file scope",
+    "Derive heavy jobs",
+  ]) {
+    expect([...readers]).toContain(reader);
+  }
 });
 
 test("Bun setup contract rejects duplicate setup and missing setup fixtures", () => {
