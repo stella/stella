@@ -325,13 +325,13 @@ const pinnedFetch = async (
         },
       },
       (response) => {
-        const responseHeaders = new Headers();
+        const responseHeaders: [string, string][] = [];
         for (const [name, value] of Object.entries(response.headers)) {
           if (value === undefined) {
             continue;
           }
           for (const item of Array.isArray(value) ? value : [value]) {
-            responseHeaders.append(name, item);
+            responseHeaders.push([name, item]);
           }
         }
         const status = response.statusCode ?? 500;

@@ -14,6 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { childExitStatus } from "../packages/scripts/src/child-exit-status";
 import {
   CHECK_BUDGETS_PATH,
   CHECK_POOL_JOBS,
@@ -356,8 +357,8 @@ test("a regenerated output passes when current, fails when stale, and is put bac
       root: repo,
       index: path.join(repo, ".git/live-tree-index"),
       isOutput: (file) => file.endsWith(".gen.txt"),
-      run: (env) =>
-        Bun.spawnSync(
+      run: (env) => {
+        const result = Bun.spawnSync(
           [
             "bash",
             "-euo",
@@ -371,7 +372,9 @@ test("a regenerated output passes when current, fails when stale, and is put bac
             stdout: "ignore",
             stderr: "ignore",
           },
-        ).exitCode,
+        );
+        return childExitStatus(result);
+      },
     });
   try {
     git(["init", "-q"]);
@@ -784,6 +787,7 @@ const copyVerifySources = (fixture: string) => {
     "scripts/verify-fast.ts",
     "scripts/workflow-steps.ts",
     "scripts/ci-check-pool-registry.ts",
+    "packages/scripts/src/child-exit-status.ts",
     "packages/scripts/src/git-tracked-paths.ts",
   ]) {
     const destination = path.join(fixture, file);
@@ -958,13 +962,11 @@ printf '%s' "\${CI_GENERATED_SOURCES_MANIFEST-unset}" > "$MANIFEST_RECEIPT"
 test("host configuration owns gate separators and validates installer argv", () => {
   const fixture = mkdtempSync(path.join(tmpdir(), "verify-host-config-"));
   try {
-    for (const file of ["verify-admission.ts", "verify-error.ts"]) {
-      copyFileSync(path.join(root, "scripts", file), path.join(fixture, file));
-    }
+    copyVerifySources(fixture);
     writeFileSync(
       path.join(fixture, "host-config-fixture.ts"),
       `
-import { admitLocal, hostConfig } from "./verify-admission.ts";
+import { admitLocal, hostConfig } from "./scripts/verify-admission.ts";
 const config = hostConfig();
 console.log(JSON.stringify(config));
 if (process.argv[2] === "admit") {

@@ -352,14 +352,14 @@
   },
   "scripts": {
     "clean": "git clean -xdf dist .cache .turbo node_modules",
-    "build": "bun --bun tsdown",
+    "build": "rm -rf dist && bun ../../scripts/build-ui-library.ts && cp -R src/styles dist/styles && cp src/components/*.css dist/components/",
     "pack:dry-run": "bun pm pack --dry-run",
     "test": "bun run test:unit",
     "test:unit": "bun test --isolate --path-ignore-patterns '**/*.playwright.spec.ts'",
     "test:property": "bun test --isolate --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')",
     "test:browser": "bun --bun playwright test --config playwright.config.ts",
     "pack:check": "cd ../.. && bun scripts/check-published-exports.ts packages/ui",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/ui",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/ui",
     "prepack": "bun run build"
@@ -391,8 +391,6 @@
     "react": "catalog:react19",
     "react-dom": "catalog:react19",
     "tailwindcss": "catalog:",
-    "tsdown": "catalog:",
-    "tsrs": "catalog:",
     "use-intl": "catalog:",
     "vite": "catalog:"
   },

@@ -27,7 +27,7 @@ export const PRESIGN_URL_EXPIRY_SECONDS = 5 * 60;
 /**
  * Maximum time a `scanning` claim can sit before the next finalize
  * caller is allowed to steal it. Covers the worst-case sync scan
- * (a maximum-size DOCX through YARA + zip-bomb guard). Tuned
+ * (a maximum-size DOCX through file signatures + zip-bomb guard). Tuned
  * down once async scanning lands in phase 6.
  */
 export const FINALIZE_CLAIM_TIMEOUT_MS = 60_000;

@@ -23,7 +23,7 @@ export const git: GitRunner = (args) => {
     stderr: "pipe",
   });
   return {
-    exitCode: result.exitCode,
+    exitCode: result.exitCode ?? 1,
     stdout: new TextDecoder().decode(result.stdout),
     stderr: new TextDecoder().decode(result.stderr),
   };

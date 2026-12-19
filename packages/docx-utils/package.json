@@ -37,12 +37,12 @@
   },
   "scripts": {
     "clean": "git clean -xdf dist .cache .turbo node_modules",
-    "build": "bun --bun tsdown",
+    "build": "rm -rf dist && bun build src/index.ts src/office-formats.ts src/office-metadata.ts --outdir=dist --target=node --packages=external --dts --splitting",
     "pack:dry-run": "bun pm pack --dry-run",
     "test": "bun test src",
     "check:office-fixture-metadata": "bun scripts/check-office-fixture-metadata.ts",
     "test:office-fixture-metadata": "bun test scripts/check-office-fixture-metadata.test.ts",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/docx-utils",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/docx-utils",
     "prepack": "bun run build",
@@ -57,8 +57,6 @@
     "@stll/property-testing": "workspace:*",
     "@stll/typescript-config": "workspace:*",
     "bun-types": "catalog:",
-    "fast-check": "catalog:",
-    "tsdown": "catalog:",
-    "tsrs": "catalog:"
+    "fast-check": "catalog:"
   }
 }

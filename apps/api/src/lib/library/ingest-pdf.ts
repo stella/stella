@@ -1,18 +1,26 @@
 import { Result, TaggedError } from "better-result";
 
-import type { Block, HeadingLevel } from "@stll/legal-ast/document-ast";
+import { isLegalProvisionHeadingText } from "@stll/docx-legal-ast";
+import {
+  isHeadingTitleShape,
+  labelledHeading,
+} from "@stll/legal-ast/case-law-heading";
+import type { HeadingLevel, InlineBlock } from "@stll/legal-ast/document-ast";
+import { readPdfLineJoins } from "@stll/legal-ast/hard-wrapped-lines";
+import { LINE_JOIN } from "@stll/legal-ast/line-wrap";
+import { withoutSoftHyphens } from "@stll/legal-ast/page-furniture";
 
 import type {
   LibraryCompletenessManifest,
   LibraryPageProvenanceEntry,
-  LibraryTocNode,
 } from "@/api/db/schema";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import type { PdfPageText } from "@/api/lib/files/pdf-page-text";
-import { readIsolatedPdfTextPages } from "@/api/lib/files/pdf-text-lines";
+import { readIsolatedPdfLayoutPages } from "@/api/lib/files/pdf-text-lines";
 import { LIMITS } from "@/api/lib/limits";
 
 import {
+  buildTocTree,
   DEFAULT_MAX_BLOCKS_PER_SHARD,
   DEFAULT_MAX_BYTES_PER_SHARD,
   type IngestedLibraryBook,
@@ -20,23 +28,27 @@ import {
 } from "./ingest-docx";
 import { claimSectionSlug } from "./section-slug";
 
-export const LIBRARY_PDF_PROCESSOR_VERSION = 2;
+export const LIBRARY_PDF_PROCESSOR_VERSION = 3;
 
 export class IngestPdfError extends TaggedError("IngestPdfError")<{
   message: string;
   cause?: unknown;
 }> {}
 
-const NUMBERED_HEADING_PATTERN = /^\d+(?:\.\d+){0,2}\.\s+[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ]/u;
+const NUMBERED_HEADING_PATTERN = /^\d+(?:\.\d+){1,2}\.?\s+\p{Lu}/u;
 const RUNNING_HEADER_PROSE_PATTERN =
   /^(?:[Aa]rticle|[Ss]ection|[Čč]l\.|§)\s*\d+[a-z]?\s+\d+\s+\p{Ll}/u;
+
+// Index leaders and unfinished words belong to the page text, not the outline.
+const CONTINUED_OR_INDEX_LINE = /(?:[-\u00ad]$|(?:[.·…]\s*){3})/u;
 
 const detectHeadingLevel = (line: string): HeadingLevel | null => {
   const trimmed = line.trim();
   if (
     trimmed.length === 0 ||
     trimmed.length > 140 ||
-    /[.;,]\s*$/u.test(trimmed) ||
+    CONTINUED_OR_INDEX_LINE.test(trimmed) ||
+    !isHeadingTitleShape(trimmed) ||
     RUNNING_HEADER_PROSE_PATTERN.test(trimmed)
   ) {
     return null;
@@ -44,46 +56,79 @@ const detectHeadingLevel = (line: string): HeadingLevel | null => {
   if (/^(?:část|part|kapitola|chapter|hlava)\s+/iu.test(trimmed)) {
     return 1;
   }
-  if (/^(?:§\s*\d+|čl\.\s*\d+|díl|oddíl|section|article)\b/iu.test(trimmed)) {
-    return 2;
-  }
-  if (NUMBERED_HEADING_PATTERN.test(trimmed)) {
+  if (
+    isLegalProvisionHeadingText(trimmed) ||
+    /^(?:díl|oddíl)\b/iu.test(trimmed) ||
+    labelledHeading(trimmed) !== null ||
+    NUMBERED_HEADING_PATTERN.test(trimmed)
+  ) {
     return 2;
   }
   return null;
 };
 
 type PageBlock = {
-  block: Block;
+  block: InlineBlock;
   pageNumber: number;
-  headingLevel: HeadingLevel | null;
-  headingText: string | null;
-  plainText: string;
   byteLength: number;
 };
 
 const splitPageIntoBlocks = (
   page: PdfPageText,
   nextBlockNumber: () => number,
+  seenHeaders: Set<string>,
 ): PageBlock[] => {
-  const rawParagraphs = page.text
-    .replaceAll("\r\n", "\n")
-    .split(/\n[ \t]*\n/u)
-    .map((chunk) =>
-      chunk
-        .replaceAll(/(\p{L})-[ \t]*\n[ \t]*(\p{L})/gu, "$1$2")
-        .split("\n")
-        .map((line) => line.trim())
-        .filter((line) => line.length > 0)
-        .join(" "),
-    )
-    .filter((chunk) => chunk.length > 0);
+  // Each newline separates printed lines. Keep each page independent
+  // so every reconstructed block still has one unambiguous source page.
+  const rawLines = page.text.split(/\r?\n/u);
+  const boxes =
+    page.lineBoxes?.length === rawLines.length ? page.lineBoxes : null;
+  const lines = rawLines.map((raw, index) => {
+    const text = raw.trim();
+    const headingLevel = detectHeadingLevel(text);
+    const box = boxes?.[index];
+    // Facing pages can mirror the same running head horizontally. Keep
+    // the first occurrence and retain subsequent copies as ordinary text.
+    if (headingLevel !== null && index < 2 && box) {
+      const key = JSON.stringify([
+        text,
+        Math.round(box.y),
+        Math.round(box.height),
+      ]);
+      if (seenHeaders.has(key)) {
+        return { text, headingLevel: null };
+      }
+      seenHeaders.add(key);
+    }
+    return { text, headingLevel };
+  });
+  const joins =
+    boxes !== null
+      ? readPdfLineJoins(
+          lines.map(({ text, headingLevel }, index) => {
+            const box = boxes[index];
+            return headingLevel === null && text !== "" && box
+              ? { text, layout: { ...box, pageIndex: page.pageNumber } }
+              : null;
+          }),
+        )
+      : null;
 
   const items: PageBlock[] = [];
-  for (const text of rawParagraphs) {
+  let paragraph: string[] = [];
+  const flush = (headingLevel: HeadingLevel | null) => {
+    if (paragraph.length === 0) {
+      return;
+    }
+    const text = withoutSoftHyphens(
+      paragraph
+        .join("\n")
+        .replaceAll(/(\p{L})[-\u00ad]\n(?=\p{Ll})/gu, "$1")
+        .replaceAll("\n", " "),
+    );
+    paragraph = [];
     const id = `b-${nextBlockNumber()}`;
-    const headingLevel = detectHeadingLevel(text);
-    const block: Block =
+    const block: InlineBlock =
       headingLevel !== null
         ? {
             id,
@@ -103,12 +148,25 @@ const splitPageIntoBlocks = (
     items.push({
       block,
       pageNumber: page.pageNumber,
-      headingLevel,
-      headingText: headingLevel !== null ? text : null,
-      plainText: text,
       byteLength: Buffer.byteLength(text, "utf-8"),
     });
+  };
+  for (const [index, { text, headingLevel }] of lines.entries()) {
+    if (
+      text === "" ||
+      headingLevel !== null ||
+      joins?.[index] === LINE_JOIN.BREAK
+    ) {
+      flush(null);
+    }
+    if (text !== "") {
+      paragraph.push(text);
+      if (headingLevel !== null) {
+        flush(headingLevel);
+      }
+    }
   }
+  flush(null);
   return items;
 };
 
@@ -156,9 +214,10 @@ export const ingestPdfPages = (
   };
 
   const allItems: PageBlock[] = [];
+  const seenHeaders = new Set<string>();
   let nonEmptyPageCount = 0;
   for (const page of pages) {
-    const pageBlocks = splitPageIntoBlocks(page, nextBlockNumber);
+    const pageBlocks = splitPageIntoBlocks(page, nextBlockNumber, seenHeaders);
     if (pageBlocks.length > 0) {
       nonEmptyPageCount += 1;
       allItems.push(...pageBlocks);
@@ -175,10 +234,10 @@ export const ingestPdfPages = (
   }
 
   const sections: IngestedLibrarySection[] = [];
-  const toc: LibraryTocNode[] = [];
   const nextSuffix = new Map<string, number>();
 
   let currentTitle = fallbackTitle;
+  let part = 1;
   let currentLevel: HeadingLevel = 1;
   let currentItems: PageBlock[] = [];
   let currentBytes = 0;
@@ -188,16 +247,17 @@ export const ingestPdfPages = (
       return;
     }
     const sectionIndex = sections.length;
+    const title = part === 1 ? currentTitle : `${currentTitle} (${part})`;
     const slug = claimSectionSlug(nextSuffix, {
-      title: currentTitle,
+      title,
       fallback: "section",
       maxLength: 120,
     });
-    const plainText = currentItems.map((i) => i.plainText).join("\n\n");
+    const plainText = currentItems.map((i) => i.block.plainText).join("\n\n");
     sections.push({
       sectionIndex,
       slug,
-      title: currentTitle,
+      title,
       headingLevel: currentLevel,
       parentSectionIndex: null,
       blocks: currentItems.map((i) => i.block),
@@ -205,43 +265,23 @@ export const ingestPdfPages = (
       pageProvenance: buildPageProvenance(currentItems),
       plainText,
     });
-    toc.push({
-      sectionId: "",
-      sectionIndex,
-      slug,
-      title: currentTitle,
-      headingLevel: currentLevel,
-      children: [],
-    });
     currentItems = [];
     currentBytes = 0;
   };
 
   for (const item of allItems) {
-    const startsNewHeading =
-      item.headingLevel !== null &&
-      item.headingLevel <= 2 &&
-      currentItems.length > 0;
-    const exceedsBudget =
-      currentItems.length >= maxBlocks ||
-      (currentItems.length > 0 && currentBytes + item.byteLength > maxBytes);
-
-    if (startsNewHeading || exceedsBudget) {
+    if (item.block.type === "heading") {
       flushShard();
-      if (item.headingText !== null && item.headingLevel !== null) {
-        currentTitle = item.headingText;
-        currentLevel = item.headingLevel;
-      } else {
-        currentTitle = `${fallbackTitle} (p. ${item.pageNumber})`;
-        currentLevel = 1;
-      }
+      currentTitle = item.block.plainText;
+      currentLevel = item.block.level;
+      part = 1;
     } else if (
-      currentItems.length === 0 &&
-      item.headingText !== null &&
-      item.headingLevel !== null
+      currentItems.length > 0 &&
+      (currentItems.length >= maxBlocks ||
+        currentBytes + item.byteLength > maxBytes)
     ) {
-      currentTitle = item.headingText;
-      currentLevel = item.headingLevel;
+      flushShard();
+      part += 1;
     }
 
     currentItems.push(item);
@@ -273,7 +313,11 @@ export const ingestPdfPages = (
     warnings,
   };
 
-  return Result.ok({ sections, toc, completenessManifest });
+  return Result.ok({
+    sections,
+    toc: buildTocTree(sections),
+    completenessManifest,
+  });
 };
 
 /**
@@ -284,7 +328,7 @@ export const ingestPdfBook = async (
   file: ScannedFile,
   options: IngestPdfOptions = {},
 ): Promise<Result<IngestedLibraryBook, IngestPdfError>> => {
-  const loaded = await readIsolatedPdfTextPages(
+  const loaded = await readIsolatedPdfLayoutPages(
     new Uint8Array(file.bytes),
     LIMITS.extractionTimeoutMs,
   );
@@ -297,10 +341,9 @@ export const ingestPdfBook = async (
     );
   }
   return ingestPdfPages(
-    loaded.value.map((text, index) => ({
+    loaded.value.map((page, index) => ({
       pageNumber: index + 1,
-      text,
-      lineBoxes: null,
+      ...page,
     })),
     options,
   );

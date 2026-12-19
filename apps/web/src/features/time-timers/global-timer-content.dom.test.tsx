@@ -1,8 +1,8 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, jest, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
-import { withFakeTimers } from "@stll/test-kit";
+import { useFakeTimers } from "@stll/test-kit";
 
 import messages from "@/i18n/langs/en.json";
 
@@ -146,25 +146,24 @@ test("a pending timer keeps its narrative through dismissal and refusal", async 
 test("the header timer does not re-render while no timer runs", async () => {
   const paths = serveNoTimers();
   let commits = 0;
-  await withFakeTimers(async (timers) => {
-    const { queryClient } = mountTimer(() => {
-      commits += 1;
-    });
-    // Let the timers and navigation queries settle without moving the clock.
-    for (let round = 0; round < 10; round += 1) {
-      await act(async () => {
-        await timers.advance(0);
-      });
-    }
-    expect(paths).toContain(TIME_TIMERS_PATH);
-    expect(queryClient.isFetching()).toBe(0);
-    const settled = commits;
-
-    // Several ticks of the one-second clock the elapsed time used to run on.
-    await act(async () => {
-      await timers.advance(3000);
-    });
-
-    expect(commits).toBe(settled);
+  using _timers = useFakeTimers();
+  const { queryClient } = mountTimer(() => {
+    commits += 1;
   });
+  // Let the timers and navigation queries settle without moving the clock.
+  for (let round = 0; round < 10; round += 1) {
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+  }
+  expect(paths).toContain(TIME_TIMERS_PATH);
+  expect(queryClient.isFetching()).toBe(0);
+  const settled = commits;
+
+  // Several ticks of the one-second clock the elapsed time used to run on.
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(3000);
+  });
+
+  expect(commits).toBe(settled);
 });

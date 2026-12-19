@@ -53,7 +53,7 @@ structure.
 Run `bun run typecheck` for workspace checks or `bun run typecheck:repo` for
 repository tooling. These commands use Bun’s native checker locally and in
 CI. For a direct project check, use
-`bun check --no-pretty --all --project=<tsconfig path>`; add `--build` for a
+`bun check -i --no-pretty --all --project=<tsconfig path>`; add `--build` for a
 solution config with project references. Bun's checker is the only type
 checker. The seeded-error probe, which verifies that the checker rejects known
 errors, runs on manual dispatch.

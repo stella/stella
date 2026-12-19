@@ -290,7 +290,7 @@ export const runPluginBudgetLedger = ({
       );
       if (result.exitCode !== 0 && result.exitCode !== 1) {
         panic(
-          `oxlint exited with ${result.exitCode}: ${result.stderr.toString()}`,
+          `oxlint exited with ${result.exitCode ?? result.signalCode ?? "unknown"}: ${result.stderr.toString()}`,
         );
       }
       const output = v.parse(

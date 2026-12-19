@@ -54,7 +54,7 @@ const toArrayBuffer = (bytes: Uint8Array): ArrayBuffer => bytes.slice().buffer;
 
 const samplePage = async () => await blankPagePdf(600, 800);
 
-// RTF needs the native converter; reading an enclosed ZFO member needs YARA.
+// RTF needs the native converter; reading an enclosed ZFO member needs file signatures.
 const checkExtractionWorker = async () => {
   for (const { args, stdin, expected } of [
     {

@@ -318,7 +318,7 @@ and bidi isolation.
 ## Development
 
 ```sh
-bun run build       # tsdown, one output module per source module, with .d.ts
+bun run build       # Bun emits ESM entry points, shared chunks and declarations
 bun run test        # unit tests
 bun run test:unit   # unit tests only
 bun run test:browser # Chromium mobile-input tests

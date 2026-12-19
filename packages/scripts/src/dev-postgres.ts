@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import path from "node:path";
 
+import { childExitStatus } from "./child-exit-status";
 import {
   DockerEndpointError,
   resolveDockerTarget,
@@ -30,26 +31,28 @@ const configurePostgres = (): Result<number, DockerEndpointError> => {
     const configured = resolveInstalledDevDockerKeeper(lifetime).andThen(() =>
       Result.try({
         try: () =>
-          Bun.spawnSync(
-            [
-              "bash",
-              path.resolve(
-                import.meta.dir,
-                "../../../scripts/configure-test-postgres.sh",
-              ),
-              container,
-              owner,
-              database,
-              lifetime.host,
-              "captured",
-            ],
-            {
-              env: lifetime.env,
-              stdin: "inherit",
-              stdout: "inherit",
-              stderr: "inherit",
-            },
-          ).exitCode,
+          childExitStatus(
+            Bun.spawnSync(
+              [
+                "bash",
+                path.resolve(
+                  import.meta.dir,
+                  "../../../scripts/configure-test-postgres.sh",
+                ),
+                container,
+                owner,
+                database,
+                lifetime.host,
+                "captured",
+              ],
+              {
+                env: lifetime.env,
+                stdin: "inherit",
+                stdout: "inherit",
+                stderr: "inherit",
+              },
+            ),
+          ),
         catch: (cause) =>
           new DockerEndpointError({
             message: "Postgres Docker configuration failed.",

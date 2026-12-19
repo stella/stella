@@ -44,6 +44,8 @@ import { parseArgs } from "node:util";
 
 import { repoRelativePath } from "@stll/portable-path";
 
+import { childExitStatus } from "../packages/scripts/src/child-exit-status";
+
 const CHECK = "fix-tests-on-base";
 
 /** Conventional Commit `fix` type, scoped or not, breaking or not. */
@@ -144,7 +146,7 @@ const apiRunner: TestRunner = {
       },
     );
     return {
-      exitCode: result.success ? 0 : Math.max(result.exitCode, 1),
+      exitCode: result.success ? 0 : Math.max(childExitStatus(result), 1),
       junitXml: readIfPresent(junitPath),
       output: `${result.stdout.toString()}${result.stderr.toString()}`,
     };

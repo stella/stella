@@ -307,6 +307,91 @@ for (const currency of ["EUR", "JPY", "KWD", null]) {
   });
 }
 
+test("the rate and its currency cannot reopen on a stale value while the detail refreshes", async () => {
+  const client = createClient();
+  const original = {
+    ...contact(A, null),
+    currency: "GBP",
+    taxId: "ABC",
+    defaultHourlyRate: cents(100),
+  };
+  client.setQueryData(contactOptions(ORGANIZATION, A).queryKey, original);
+  const BillingRows = () => {
+    const { data } = useSuspenseQuery(contactOptions(ORGANIZATION, A));
+    return (
+      <>
+        <RatePage />
+        <EditableRow
+          contact={data}
+          field="currency"
+          label="Currency"
+          value={data.currency}
+        />
+        <EditableRow
+          contact={data}
+          field="taxId"
+          label="Tax ID"
+          value={data.taxId}
+        />
+      </>
+    );
+  };
+  const initial = await mountPage(BillingRows, client);
+  testing.fireEvent.click(initial.view.getByRole("button", { name: "1.00" }));
+  const input = initial.view.getByRole("textbox");
+  testing.fireEvent.change(input, { target: { value: "150.50" } });
+  testing.fireEvent.blur(input);
+  const first = await nextPost();
+  expect(first.body).toEqual({ defaultHourlyRate: 15_050 });
+  initial.view.unmount();
+
+  const { view } = await mountPage(BillingRows, client);
+  const button = (name: string) => view.getByRole("button", { name });
+  const expectPending = () => {
+    expect(button("1.00").getAttribute("aria-disabled")).toBe("true");
+    expect(button("GBP").getAttribute("aria-disabled")).toBe("true");
+    expect(button("ABC").getAttribute("aria-disabled")).toBeNull();
+    testing.fireEvent.click(button("1.00"));
+    expect(view.queryByRole("textbox") === null).toBe(true);
+  };
+  expectPending();
+  const held = {
+    requested: Promise.withResolvers<undefined>(),
+    response: Promise.withResolvers<Response>(),
+  };
+  heldContactReads.set(A, held);
+  await testing.act(async () => {
+    first.response.resolve(Response.json({ id: A }));
+    await held.requested.promise;
+  });
+  expectPending();
+  heldContactReads.delete(A);
+  await testing.act(async () => {
+    held.response.resolve(
+      Response.json({ ...original, defaultHourlyRate: cents(15_050) }),
+    );
+  });
+  await testing.waitFor(() =>
+    expect(button("150.50").getAttribute("aria-disabled")).toBeNull(),
+  );
+  testing.fireEvent.click(button("150.50"));
+  const revert = view.getByRole("textbox");
+  testing.fireEvent.change(revert, { target: { value: "1.00" } });
+  testing.fireEvent.blur(revert);
+  const second = await nextPost(1);
+  expect(second.body).toEqual({ defaultHourlyRate: 100 });
+  serverContacts.set(A, original);
+  await testing.act(async () => {
+    second.response.resolve(Response.json({ id: A }));
+  });
+  await testing.waitFor(() =>
+    expect(button("1.00").getAttribute("aria-disabled")).toBeNull(),
+  );
+  expect(posts).toHaveLength(2);
+  view.unmount();
+  client.clear();
+});
+
 test("ordinary page unmount commits an active hourly-rate draft", async () => {
   const client = createClient();
   client.setQueryData(contactOptions(ORGANIZATION, A).queryKey, {

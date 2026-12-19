@@ -1215,7 +1215,7 @@ export const dockerPruneScopes = (source: string): string[][] =>
 type SourceCommandEntry = {
   file: string;
   args: readonly string[];
-  mode: "run" | "build" | "preload";
+  mode: "run" | "build" | "preload" | "asset";
 };
 
 type ShellSourceCommand = {
@@ -1244,6 +1244,7 @@ type SourceCommandOptions = {
   expand: (command: string, cwd: string) => SourceCommandEntry[];
 };
 type BunFlagPolicy =
+  | "asset"
   | "value"
   | "switch"
   | "optional-value"
@@ -1252,7 +1253,7 @@ type BunFlagPolicy =
   | "workspace"
   | "unsupported";
 
-// Bun 1.4.3 CLI help owns this census; tests reject new undocumented decisions.
+// The pinned Bun CLI help owns this census; tests reject new undocumented decisions.
 const runtimeBunFlags = {
   "--silent": "switch",
   "--elide-lines": "value",
@@ -1271,6 +1272,9 @@ const runtimeBunFlags = {
   "--hot": "switch",
   "--no-clear-screen": "switch",
   "--check": "unsupported",
+  "--runExternalCode": "unsupported",
+  "--aot": "unsupported",
+  "--aot-allow-code-from-disk": "unsupported",
   "--smol": "switch",
   "--interactive": "switch",
   "-r": "preload",
@@ -1371,6 +1375,7 @@ export const BUN_FLAGS = {
   build: {
     ...runtimeBunFlags,
     "--production": "switch",
+    "--development": "switch",
     "--compile": "switch",
     "--compile-exec-argv": "value",
     "--bytecode-order": "unsupported",
@@ -1384,7 +1389,22 @@ export const BUN_FLAGS = {
     "--compile-autoload-package-json": "switch",
     "--no-compile-autoload-package-json": "switch",
     "--compile-executable-path": "unsupported",
-    "--asset": "unsupported",
+    "--asset": "asset",
+    "--aot": "switch",
+    "--explain": "optional-value",
+    "--aot-huge-heap": "switch",
+    "--no-compile-function-source": "switch",
+    "--no-compile-runtime": "switch",
+    "--compile-in-place": "unsupported",
+    "--trim": "switch",
+    "--trim-locales": "value",
+    "--obfuscate": "switch",
+    "--compile-inspector": "switch",
+    "--aot-allow-code-from-disk": "switch",
+    "--aot-harden": "value",
+    "--disallow-code-generation-from-strings": "optional-value",
+    "--aot-order": "unsupported",
+    "--aot-record-order": "switch",
     "--bytecode": "switch",
     "--bytecode-depth": "value",
     "--no-optimize-bytecode": "switch",
@@ -1396,6 +1416,12 @@ export const BUN_FLAGS = {
     "--metafile": "value",
     "--metafile-md": "value",
     "--sourcemap": "optional-value",
+    "--input-sourcemaps": "unsupported",
+    "--tsconfig-raw": "unsupported",
+    "--abs-paths": "value",
+    "--line-limit": "value",
+    "--legal-comments": "value",
+    "--allow-overwrite": "unsupported",
     "--banner": "value",
     "--footer": "value",
     "--format": "value",
@@ -1416,14 +1442,21 @@ export const BUN_FLAGS = {
     "--react-fast-refresh": "switch",
     "--react-compiler": "switch",
     "--no-bundle": "switch",
+    "--dts": "unsupported",
+    "--library": "unsupported",
+    "--tree-shaking": "value",
+    "--drop-labels": "value",
     "--emit-dce-annotations": "switch",
+    "--deprecated-namespace-object-setters": "switch",
     "--no-deprecated-namespace-object-setters": "switch",
     "--minify": "switch",
     "--minify-syntax": "switch",
     "--minify-whitespace": "switch",
     "--minify-identifiers": "switch",
+    "--minify-restructure": "switch",
     "--keep-names": "switch",
     "--css-chunking": "switch",
+    "--css-target": "value",
     "--conditions": "unsupported",
     "--app": "switch",
     "--server-components": "switch",
@@ -1555,17 +1588,17 @@ const sourceCommandEntries = (
         }
         commandCwd = workspaceCwd(context, value);
         packageScript = true;
-      } else if (policy === "preload") {
-        if (!modulePattern.test(value)) {
+      } else if (policy === "preload" || policy === "asset") {
+        if (policy === "preload" && !modulePattern.test(value)) {
           panic(`Unresolved Bun preload: ${value}`);
         }
-        const preload = {
+        const input = {
           file: absolute(commandCwd, value),
           args: [],
-          mode: "preload",
+          mode: policy,
         } satisfies SourceCommandEntry;
-        entries.push(preload);
-        context.consume?.(preload, context.production ?? "conditional");
+        entries.push(input);
+        consumeSourceEntry(context, input);
       }
       continue;
     }
@@ -2496,6 +2529,17 @@ export const checkDockerSource = (
           consume: (entry, production) => {
             if (runStage.hazards.size > 0) {
               panic([...runStage.hazards].join("\n"));
+            }
+            // Embedded bytes must exist in the build stage. Even a .ts asset
+            // is data here, so its imports do not enter the module graph.
+            if (entry.mode === "asset") {
+              if (
+                !runStage.files.has(entry.file) &&
+                !hasDirectory(runStage.files, entry.file)
+              ) {
+                problems.push(`Missing Bun build asset: ${entry.file}`);
+              }
+              return;
             }
             if (entry.file.includes("/dist/")) {
               return;

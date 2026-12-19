@@ -725,7 +725,7 @@ describe("workspace hygiene", () => {
           scripts: {
             typecheck,
             "typecheck:src":
-              "bun check --no-pretty --all --project=tsconfig.src.json",
+              "bun check -i --no-pretty --all --project=tsconfig.src.json",
           },
         }),
       );
@@ -739,7 +739,7 @@ describe("workspace hygiene", () => {
     expect(await validateWorkspaceRoot(rootDir, LOCAL)).toContainEqual({
       path: "apps/api/package.json",
       message:
-        "scripts.typecheck must use bun check --no-pretty --all --project=<tsconfig>; found bun scripts/unchecked-wrapper.ts",
+        "scripts.typecheck must use bun check -i --no-pretty --all --project=<tsconfig>; found bun scripts/unchecked-wrapper.ts",
     });
   });
 
@@ -750,7 +750,7 @@ describe("workspace hygiene", () => {
         name: "@stll/web",
         scripts: {
           check: "echo success",
-          typecheck: "bun check --no-pretty --all --project=tsconfig.json",
+          typecheck: "bun check -i --no-pretty --all --project=tsconfig.json",
         },
       },
     });
@@ -822,7 +822,7 @@ describe("workspace hygiene", () => {
         scripts: {
           "check:docs": "bun scripts/lint.ts --no-type-aware docs.ts",
           "typecheck:plugins":
-            "bun check --no-pretty --all --project=tsconfig.oxlint-plugins.json",
+            "bun check -i --no-pretty --all --project=tsconfig.oxlint-plugins.json",
         },
       },
       webPackageJson: {
@@ -955,7 +955,7 @@ describe("workspace hygiene", () => {
         },
         {
           message:
-            "scripts.typecheck must use bun check --no-pretty --all --project=<tsconfig>; found tsc --noEmit",
+            "scripts.typecheck must use bun check -i --no-pretty --all --project=<tsconfig>; found tsc --noEmit",
           path: "apps/web/package.json",
         },
         {
@@ -1017,7 +1017,7 @@ describe("workspace hygiene", () => {
         dependencies: { typescript6: "catalog:" },
         name: "@stll/scripts",
         scripts: {
-          typecheck: "bun check --no-pretty --all --project=tsconfig.json",
+          typecheck: "bun check -i --no-pretty --all --project=tsconfig.json",
         },
       }),
     );
@@ -1043,7 +1043,7 @@ describe("workspace hygiene", () => {
         dependencies: { compiler: "npm:typescript@6.0.3" },
         name: "@stll/scripts",
         scripts: {
-          typecheck: "bun check --no-pretty --all --project=tsconfig.json",
+          typecheck: "bun check -i --no-pretty --all --project=tsconfig.json",
         },
       }),
     );
@@ -1107,7 +1107,7 @@ const createWorkspaceRoot = ({
       devDependencies: { tsrs: "catalog:" },
       name: "@stll/api",
       scripts: {
-        typecheck: "bun check --no-pretty --all --project=tsconfig.json",
+        typecheck: "bun check -i --no-pretty --all --project=tsconfig.json",
       },
     }),
   );
@@ -1137,7 +1137,7 @@ const createWorkspaceRoot = ({
     JSON.stringify({
       name: "@stll/scripts",
       scripts: {
-        typecheck: "bun check --no-pretty --all --project=tsconfig.json",
+        typecheck: "bun check -i --no-pretty --all --project=tsconfig.json",
       },
     }),
   );

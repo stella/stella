@@ -172,7 +172,7 @@ describe("published export resolution precedence", () => {
 });
 
 describe("import.meta.url targets", () => {
-  // Shaped like tsdown output for a package that spawns a worker and loads a
+  // Shaped like bundle output for a package that spawns a worker and loads a
   // WebAssembly binary from a sibling directory.
   const engine = {
     file: "dist/scan-engine.js",

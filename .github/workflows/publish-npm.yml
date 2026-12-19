@@ -408,7 +408,7 @@ jobs:
           bun-version-file: "package.json"
           no-cache: true
 
-      # --ignore-scripts: the package builds run tsc/tsdown only and do not
+      # --ignore-scripts: the package builds use Bun and do not
       # depend on install lifecycle scripts; other CI jobs build the same
       # packages from --ignore-scripts installs.
       - run: bash scripts/retry.sh bun ci --ignore-scripts

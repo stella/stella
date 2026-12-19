@@ -54,6 +54,7 @@
     "scripts/check-base-image-pulls.test.ts",
     "scripts/check-bridge-version.sh",
     "scripts/check-bridge-version.test.sh",
+    "scripts/check-bun-library-outputs.sh",
     "scripts/check-bun-runtime.test.ts",
     "scripts/check-bun-runtime.ts",
     "scripts/check-ci-event-policy.test.ts",

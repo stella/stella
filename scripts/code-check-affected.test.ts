@@ -1325,7 +1325,7 @@ process.exit(childExitStatus(result));
   });
 });
 
-const BUN_TYPECHECK_COMMAND = "bun check --no-pretty --all --project=";
+const BUN_TYPECHECK_COMMAND = "bun check -i --no-pretty --all --project=";
 
 type TurboTask = Record<string, unknown>;
 
@@ -2436,7 +2436,7 @@ describe("check failure summary", () => {
     const summary = summarizeCheckFailure(
       failure(TURBO_LINT_TYPECHECK, [
         "@stll/errors:lint: cache miss, executing c50df39634620efa",
-        "@stll/errors:typecheck: $ bun check --no-pretty --all --project=tsconfig.json",
+        "@stll/errors:typecheck: $ bun check -i --no-pretty --all --project=tsconfig.json",
         "@stll/errors:typecheck: src/zz-broken.ts(1,14): error TS2322: Type 'string' is not assignable to type 'number'.",
         '@stll/errors:typecheck: error: script "typecheck" exited with code 1',
         ...turboRunSummary("@stll/errors#typecheck"),

@@ -399,33 +399,22 @@ test.each(projectCases)("autofix $name", ({ name, layout, invalid }) => {
       readFileSync(new URL("typecheck-coverage.ts", import.meta.url)),
     );
     mkdirSync(path.join(root, "packages/scripts/src"), { recursive: true });
-    for (const file of [
-      "tsc-native.ts",
-      "child-exit-status.ts",
-      "git-tracked-paths.ts",
-    ]) {
-      writeFileSync(
-        path.join(root, "packages/scripts/src", file),
-        readFileSync(path.join(repo, "packages/scripts/src", file)),
-      );
-    }
-    const compilerPath = path.join(root, "packages/scripts/src/tsc-native.ts");
-    writeFileSync(
-      path.join(root, "packages/scripts/src/tsc-native-real.ts"),
-      readFileSync(compilerPath),
+    copyFileSync(
+      path.join(repo, "packages/scripts/src/git-tracked-paths.ts"),
+      path.join(root, "packages/scripts/src/git-tracked-paths.ts"),
     );
+    // Observe membership probes only, leaving both Bun checks and their output intact.
     writeFileSync(
-      compilerPath,
+      path.join(root, "record-projects.js"),
       `
 import { appendFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-appendFileSync("compiler-projects", process.argv.at(-1) + "\\n");
-const result = Bun.spawnSync([
-  process.execPath,
-  fileURLToPath(new URL("./tsc-native-real.ts", import.meta.url)),
-  ...process.argv.slice(2),
-], { stdout: "inherit", stderr: "inherit" });
-process.exit(result.exitCode);
+const spawnSync = Bun.spawnSync;
+Bun.spawnSync = (command, options) => {
+  if (command[1] === "check" && command.includes("--listFilesOnly")) {
+    appendFileSync("compiler-projects", command[command.indexOf("--project") + 1] + "\\n");
+  }
+  return spawnSync(command, options);
+};
 `,
     );
     writeFileSync(
@@ -518,6 +507,8 @@ process.exit(result.exitCode);
     const result = Bun.spawnSync(
       [
         process.execPath,
+        "--preload",
+        "./record-projects.js",
         "scripts/typecheck-coverage.ts",
         "--autofix",
         // A change that touches only an included fixture must still compile.

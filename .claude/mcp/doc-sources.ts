@@ -265,10 +265,6 @@ export const DOC_SOURCES = {
     dependencies: ["lucide-react", "lucide-react-native", "lucide-static"],
     url: "https://lucide.dev/llms.txt",
   },
-  Tsdown: {
-    dependencies: ["tsdown"],
-    url: "https://tsdown.dev/llms.txt",
-  },
   WXT: {
     dependencies: ["wxt"],
     url: "https://wxt.dev/llms.txt",
@@ -471,14 +467,6 @@ export const DOC_SOURCE_EXCLUSIONS = [
     dependency: "@libpdf/core",
     explanation:
       "https://libpdf.documenso.com/llms.txt returns no llms.txt. Use the project's own documentation directly.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "@litko/yara-x",
-    explanation:
-      "https://raw.githubusercontent.com/cawalch/node-yara-x/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
     expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },

@@ -3,7 +3,7 @@
 // Typecheck coverage guard.
 //
 // A TypeScript file can run through Bun, Vite, Expo, or another loader without
-// belonging to any project that CI typechecks. `tsc --listFilesOnly` is the
+// belonging to any project that CI typechecks. `bun check --listFilesOnly` is the
 // compiler's source of truth for project membership, so this guard unions that
 // output across every CI typecheck project and rejects repository .ts/.tsx
 // files that are absent from the union.
@@ -34,13 +34,12 @@ import { isPathInside, repoRelativePath } from "@stll/portable-path";
 import { workingTreePaths } from "../packages/scripts/src/git-tracked-paths";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
-const TSC_NATIVE = "packages/scripts/src/tsc-native.ts";
 const WORKSPACE_PARENTS = ["apps", "packages"] as const;
 const EXEMPT_PREFIXES = [".oxlint-plugins/__fixtures__/"] as const;
 const CONVENTIONAL_TSCONFIG = "tsconfig.json";
 const ROOT_TSCONFIG = "tsconfig.json";
 const TURBO_CONFIG = "turbo.json";
-// Bun checks report diagnostics without producing incremental build artifacts.
+// Bun's per-project build info stays local to the checkout, outside Turbo outputs.
 const TYPECHECK_CACHE_OUTPUTS = [] as const;
 // Astro remains on its isolated TypeScript 6 checker. It does not invoke the
 // native compiler or produce a build-info file for Turbo to restore.
@@ -172,7 +171,7 @@ const run = (command: string[]): string => {
   });
   if (result.exitCode !== 0) {
     panic(
-      `Command failed (${result.exitCode}): ${command.join(" ")}\n${result.stderr.toString()}${result.stdout.toString()}`,
+      `Command failed (${result.signalCode ?? result.exitCode ?? "unknown"}): ${command.join(" ")}\n${result.stderr.toString()}${result.stdout.toString()}`,
     );
   }
   return result.stdout.toString();
@@ -205,13 +204,22 @@ const lines = (output: string): string[] =>
     .map((line) => line.trim())
     .filter(Boolean);
 
-// Native TypeScript supplies project membership without checking candidate
-// projects. Bun checks only the selected projects before an autofix can run.
+const listProjectFiles = (project: string) => [
+  process.execPath,
+  "check",
+  "--no-script",
+  "--listFilesOnly",
+  "--project",
+  project,
+];
+
+// Bun reports built-in declarations as bundled:///libs/... URLs. Only
+// filesystem paths can own files in this checkout.
 const projectMembership = (project: string): Set<string> =>
   new Set(
-    lines(
-      run([process.execPath, TSC_NATIVE, "--listFilesOnly", "-p", project]),
-    ).map((source) => normalizeRepoPath(path.resolve(REPO_ROOT, source))),
+    lines(run(listProjectFiles(project)))
+      .filter((file) => path.isAbsolute(file))
+      .map(normalizeRepoPath),
   );
 
 const supplementalProjects = (typecheckCommand: string): string[] => {
@@ -715,13 +723,7 @@ const coveredFilesByProject = async (
     items: projects,
     operation: async (project): Promise<[string, Set<string>]> => {
       const projectFiles = new Set<string>();
-      const output = await runAsync([
-        process.execPath,
-        TSC_NATIVE,
-        "-p",
-        project,
-        "--listFilesOnly",
-      ]);
+      const output = await runAsync(listProjectFiles(project));
       for (const file of lines(output)) {
         const relative = repositoryRelativeFile(REPO_ROOT, file, path);
         if (relative === null) {
@@ -741,6 +743,9 @@ const repositoryRelativeFile = (
   file: string,
   pathApi: PathApi,
 ): string | null => {
+  if (!pathApi.isAbsolute(file)) {
+    return null;
+  }
   const absolute = pathApi.resolve(file);
   if (!isPathInside(root, absolute, pathApi)) {
     return null;
@@ -831,6 +836,11 @@ const selfTestGeneratedProjects = (): void => {
 };
 
 const selfTest = (): void => {
+  assert(
+    repositoryRelativeFile(REPO_ROOT, "bundled:///libs/lib.dom.d.ts", path) ===
+      null,
+    "Bun's built-in declarations must not enter the repository inventory",
+  );
   assert(isTypeScriptFile("src/new-file.ts"), "must recognize .ts files");
   assert(isTypeScriptFile("src/env.d.ts"), "must recognize declaration files");
   assert(isTypeScriptFile("src/view.tsx"), "must recognize .tsx files");
@@ -853,7 +863,7 @@ const selfTest = (): void => {
   );
 
   const parsed = supplementalProjects(
-    "bun check --no-pretty --all --project=tsconfig.test.json && bun check --no-pretty --all --project=e2e/tsconfig.json",
+    "bun check -i --no-pretty --all --project=tsconfig.test.json && bun check -i --no-pretty --all --project=e2e/tsconfig.json",
   );
   assert(
     parsed.join(",") === "tsconfig.test.json,e2e/tsconfig.json",

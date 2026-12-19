@@ -88,7 +88,8 @@ test("the React boundary forwards actual commit phase and time to one persistent
 });
 
 test("the non-development boundary leaves children visible without profiling", () => {
-  testState.deleteEnv("DEV");
+  // An absent DEV defaults to true under Bun test. An empty override means false.
+  testState.setEnv("DEV", "");
   testState.setConfig("__stellaRenderCommitCount", 31);
   const label = "Visible";
   const factory = spyOn(monitorOwner, "createRenderStormMonitor");

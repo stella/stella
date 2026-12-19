@@ -397,7 +397,7 @@ if (import.meta.main) {
             stdout: "inherit",
             stderr: "inherit",
             timeout: 120_000,
-          }).exitCode,
+          }).exitCode ?? 1,
       });
       break;
     case "resign":

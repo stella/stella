@@ -776,7 +776,7 @@ const spawnGitHub: GitHubCall = (args) => {
     ["bash", path.join(import.meta.dir, "gh-retry.sh"), ...args],
     { stdout: "pipe", stderr: "pipe" },
   );
-  return { exitCode: result.exitCode, stdout: result.stdout.toString() };
+  return { exitCode: result.exitCode ?? 1, stdout: result.stdout.toString() };
 };
 
 // Never echo API response bodies on failure: even errors can contain private data.

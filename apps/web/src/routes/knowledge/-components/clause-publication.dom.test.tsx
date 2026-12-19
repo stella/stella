@@ -482,6 +482,9 @@ describe("clause detail with the real editor", () => {
         });
       }
       await save.settle(0, HISTORY);
+      await act(async () => {
+        jest.advanceTimersToNextFrame();
+      });
       expect(save.toast).toHaveBeenCalledWith(
         expect.objectContaining({
           type: "success",

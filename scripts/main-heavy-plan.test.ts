@@ -64,7 +64,7 @@ const baselineGit = (args: string[]) => {
   });
   if (childExitStatus(result) !== 0) {
     panic(
-      `Heavy policy baseline unavailable: git ${args.join(" ")}; exit status ${result.exitCode}, signal ${String(result.signalCode)}; ${result.stderr.toString().trim() || "git produced no diagnostic"}`,
+      `Heavy policy baseline unavailable: git ${args.join(" ")}; exit status ${String(result.exitCode)}, signal ${String(result.signalCode)}; ${result.stderr.toString().trim() || "git produced no diagnostic"}`,
     );
   }
   return result.stdout.toString().trim();

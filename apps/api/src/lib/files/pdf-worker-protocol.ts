@@ -28,6 +28,7 @@ export const PDF_WORKER_OPERATION = {
    */
   render: "render",
   textPages: "text-pages",
+  layoutPages: "layout-pages",
   /** Renders stdin's first page as a PNG on stdout (`renderPdfFirstPagePng`). */
   thumbnail: "thumbnail",
 } as const;
@@ -37,6 +38,20 @@ export const pdfWorkerOperationSchema = v.picklist(
 );
 
 export const pdfTextPagesSchema = v.array(v.string());
+
+export const pdfLayoutPagesSchema = v.array(
+  v.strictObject({
+    text: v.string(),
+    lineBoxes: v.array(
+      v.strictObject({
+        x: v.number(),
+        y: v.number(),
+        width: v.number(),
+        height: v.number(),
+      }),
+    ),
+  }),
+);
 
 /**
  * Each page in order: its text lines, the pixels of the images it names, and

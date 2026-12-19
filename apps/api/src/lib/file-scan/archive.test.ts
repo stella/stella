@@ -1,4 +1,3 @@
-import { compile } from "@litko/yara-x";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
@@ -18,14 +17,12 @@ import type { ArchiveInspectionBudget } from "@/api/lib/file-scan/archive";
 import { mapMatchFinding } from "@/api/lib/file-scan/pipeline";
 import { createZipBombGuard } from "@/api/lib/file-scan/scanner";
 import type { Match } from "@/api/lib/file-scan/scanner";
-import { aggregateVerdict } from "@/api/lib/file-scan/verdict";
 import {
-  YARA_MAX_MATCH_BYTES,
-  yaraRuleNames,
-  yaraScanner,
-  yaraWindowedRuleNames,
-  yaraWindowedRules,
-} from "@/api/lib/file-scan/yara";
+  MAX_MATCH_BYTES,
+  signatureScanner,
+  signatureWindowedRules,
+} from "@/api/lib/file-scan/signatures";
+import { aggregateVerdict } from "@/api/lib/file-scan/verdict";
 import { eicarTestFile } from "@/api/tests/fixtures/eicar";
 import { makeZipArchive } from "@/api/tests/fixtures/zip-archive";
 import type { RawZipEntry } from "@/api/tests/fixtures/zip-archive";
@@ -37,7 +34,7 @@ const permissiveGuard = createZipBombGuard({
   maxCompressionRatio: 1_000_000,
 });
 
-const OVERLAP = YARA_MAX_MATCH_BYTES - 1;
+const OVERLAP = MAX_MATCH_BYTES - 1;
 // Small steps put a window boundary every few dozen bytes.
 const STEP = 41;
 
@@ -57,7 +54,7 @@ const scanArchive = async (
   now?: () => number,
 ): Promise<Match[]> =>
   await createArchiveContentScanner({
-    rules: yaraWindowedRules,
+    rules: signatureWindowedRules,
     budget,
     guard: permissiveGuard,
     ...(now === undefined ? {} : { now }),
@@ -91,7 +88,7 @@ const wholeArchiveRules = async (
   entries: readonly Entry[],
 ): Promise<string[]> =>
   rulesOf(
-    await yaraScanner.scan(
+    await signatureScanner.scan(
       Buffer.concat([
         Buffer.alloc(64, 0xff),
         ...entries.flatMap(({ name, content }) => [
@@ -174,11 +171,8 @@ const uniqueNames = (entries: readonly Entry[]): Entry[] =>
   entries.map((entry, index) => ({ ...entry, name: `${index}/${entry.name}` }));
 
 describe("windowed rule set", () => {
-  test("covers every compiled rule", () => {
-    expect(yaraWindowedRuleNames.toSorted()).toEqual(
-      [...yaraRuleNames].toSorted(),
-    );
-    expect([...yaraWindowedRules.countingRules]).toEqual([
+  test("retains every occurrence for relationship counting", () => {
+    expect([...signatureWindowedRules.countingRules]).toEqual([
       "ooxml_external_relationship",
     ]);
   });
@@ -186,14 +180,13 @@ describe("windowed rule set", () => {
   test("the engine reports no match longer than the window overlap allows", () => {
     // Windows overlap by one byte less than this bound; a longer reported
     // match could straddle two windows and be missed.
-    const rules = compile(
-      "rule long { strings: $a = /a[^>]{0,9000}=/ condition: $a }",
-    );
-    const reported = (span: number): boolean =>
-      rules.scan(Buffer.from(`a${" ".repeat(span - 2)}=`)).length > 0;
+    const reported = (span: number) =>
+      signatureWindowedRules
+        .occurrences(Buffer.from(`onload${" ".repeat(span - 7)}=`))
+        .some(({ rule }) => rule === "svg_event_handler");
 
-    expect(reported(YARA_MAX_MATCH_BYTES)).toBe(true);
-    expect(reported(YARA_MAX_MATCH_BYTES + 1)).toBe(false);
+    expect(reported(MAX_MATCH_BYTES)).toBe(true);
+    expect(reported(MAX_MATCH_BYTES + 1)).toBe(false);
   });
 });
 
@@ -369,7 +362,7 @@ describe("archives that cannot be inspected", () => {
     const defect = new TypeError("inspection defect");
     const matches = await createArchiveContentScanner({
       rules: {
-        ...yaraWindowedRules,
+        ...signatureWindowedRules,
         occurrences: () => {
           throw defect;
         },

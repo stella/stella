@@ -74,12 +74,7 @@ const headLevelOf = (match: RegExpExecArray): HeadLevel | null => {
 
 /** Which designators a head can take: an article is never `a)`, an annex is
  *  `1`, `II` or `A` but not a lower-case letter, which is a conjunction. */
-const acceptsToken = (
-  level: HeadLevel,
-  token: Token,
-  text: string,
-): boolean => {
-  const written = text.slice(token.start, token.end);
+const acceptsToken = (level: HeadLevel, token: Token): boolean => {
   switch (level) {
     case "section":
       return token.family === "decimal";
@@ -92,19 +87,19 @@ const acceptsToken = (
     case "letter":
       return (
         token.family === "bracketed" ||
-        (token.family === "letter" && written === written.toLowerCase())
+        (token.family === "letter" && token.core === token.core.toLowerCase())
       );
     case "annex":
       return (
         token.family === "decimal" ||
         token.family === "upperRoman" ||
-        (token.family === "letter" && written === written.toUpperCase())
+        (token.family === "letter" && token.core === token.core.toUpperCase())
       );
     case "recital":
       return (
         token.family === "bracketed" ||
         token.family === "number" ||
-        (token.family === "letter" && written === written.toUpperCase())
+        (token.family === "letter" && token.core === token.core.toUpperCase())
       );
     default: {
       level satisfies never;
@@ -120,26 +115,31 @@ const readToken = (text: string, position: number): Token | null => {
   }
   const [whole, decimal, roman, open, bracketed, number, letter] = match;
   const end = position + whole.length;
-  const shared = { start: position, end, join: null, attached: false } as const;
+  const token = (family: TokenFamily, core: string): Token => ({
+    start: position,
+    end,
+    join: null,
+    attached: false,
+    family,
+    core,
+  });
   if (decimal !== undefined) {
-    return { ...shared, family: "decimal", core: decimal };
+    return token("decimal", decimal);
   }
   if (roman !== undefined) {
     return parseRomanNumeral(roman) === null
       ? null
-      : { ...shared, family: "upperRoman", core: roman };
+      : token("upperRoman", roman);
   }
   if (bracketed !== undefined) {
     // `(?)` leaves group 3 empty rather than undefined.
-    return open === undefined
-      ? null
-      : { ...shared, family: "bracketed", core: bracketed };
+    return open === undefined ? null : token("bracketed", bracketed);
   }
   if (number !== undefined) {
-    return { ...shared, family: "number", core: number };
+    return token("number", number);
   }
   if (letter !== undefined) {
-    return { ...shared, family: "letter", core: letter };
+    return token("letter", letter);
   }
   return null;
 };
@@ -174,7 +174,7 @@ const readSegment = (
 ): Omit<Segment, "join"> | null => {
   const before = matchAt(BEFORE_DESIGNATOR, text, headEnd);
   const first = readToken(text, headEnd + (before?.[0].length ?? 0));
-  if (first === null || !acceptsToken(level, first, text)) {
+  if (first === null || !acceptsToken(level, first)) {
     return null;
   }
   const tokens = [first];
@@ -202,7 +202,7 @@ const readSegment = (
     if (
       next === null ||
       next.family !== first.family ||
-      !acceptsToken(level, next, text) ||
+      !acceptsToken(level, next) ||
       (next.family === "decimal" &&
         matchAt(QUANTITY_AT, text, next.end) !== null)
     ) {
