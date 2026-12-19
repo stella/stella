@@ -556,19 +556,24 @@
     },
     "details": "Dettagli",
     "edit": {
+      "cancel": "Annulla",
       "closeUnconfirmed": "Nessuna modifica da salvare. Non è stato possibile confermare la chiusura della sessione di modifica.",
       "done": "Fatto",
       "finishFailed": "Le modifiche sono salvate. Non è stato possibile verificare se è stata creata una nuova versione. Tocca Fatto per riprovare o riapri il documento per controllare.",
       "leave": "Esci",
+      "mode": "Modalità di modifica",
       "newerVersion": "Nel frattempo è stata salvata una versione più recente di questo documento, quindi la modifica prosegue da quella. Quanto hai appena digitato non è stato conservato.",
       "notSaved": "Non ancora salvato",
       "notStored": "Non è stato possibile salvare le ultime modifiche. Resta per riprovare, oppure esci senza salvarle.",
       "openFailed": "Al momento questo documento non può essere modificato",
+      "read": "Leggi",
       "resumed": "Hai una modifica di questo documento rimasta in sospeso, quindi si riprende da lì. Quanto hai appena digitato non è stato conservato.",
       "saved": "Salvato",
       "saving": "Salvataggio…",
+      "start": "Modifica",
       "stay": "Resta",
-      "takenOver": "Un’altra persona sta ora modificando questo documento. Se esci, perderai le modifiche non salvate."
+      "takenOver": "Un’altra persona sta ora modificando questo documento. Se esci, perderai le modifiche non salvate.",
+      "track": "Revisioni"
     },
     "failedTitle": "Non è stato possibile aprire questo documento",
     "failure": {
@@ -578,6 +583,14 @@
       "noFile": "Questo documento non ha ancora un file.",
       "offline": "Sei offline. Connettiti a Internet e riprova.",
       "unsupported": "Aggiorna l’app per aprire i documenti."
+    },
+    "find": {
+      "close": "Chiudi ricerca",
+      "failed": "Ricerca non riuscita",
+      "next": "Risultato successivo",
+      "noMatches": "Nessun risultato",
+      "previous": "Risultato precedente",
+      "title": "Cerca nel documento"
     },
     "fit": "Adatta",
     "openOriginal": "Apri originale",

@@ -556,19 +556,24 @@
     },
     "details": "Podrobnosti",
     "edit": {
+      "cancel": "Zrušiť",
       "closeUnconfirmed": "Nie sú žiadne zmeny na uloženie. Ukončenie úprav sa nepodarilo potvrdiť.",
       "done": "Hotovo",
       "finishFailed": "Zmeny sú uložené. Nepodarilo sa overiť, či vznikla nová verzia. Skúste to znova ťuknutím na Hotovo alebo dokument znova otvorte a skontrolujte.",
       "leave": "Odísť",
+      "mode": "Režim úprav",
       "newerVersion": "Medzitým bola uložená novšia verzia tohto dokumentu, úprava preto pokračuje z nej. To, čo ste práve napísali, sa nezachovalo.",
       "notSaved": "Zatiaľ neuložené",
       "notStored": "Posledné zmeny sa nepodarilo uložiť. Zostaňte a skúste to znova, alebo odíďte bez nich.",
       "openFailed": "Tento dokument sa teraz nedá upraviť",
+      "read": "Čítať",
       "resumed": "Tento dokument máte rozpracovaný, úprava preto pokračuje odtiaľ. To, čo ste práve napísali, sa nezachovalo.",
       "saved": "Uložené",
       "saving": "Ukladá sa…",
+      "start": "Upraviť",
       "stay": "Zostať",
-      "takenOver": "Tento dokument teraz upravuje niekto iný. Ak odídete, prídete o neuložené zmeny."
+      "takenOver": "Tento dokument teraz upravuje niekto iný. Ak odídete, prídete o neuložené zmeny.",
+      "track": "Sledovať zmeny"
     },
     "failedTitle": "Dokument sa nedá otvoriť",
     "failure": {
@@ -578,6 +583,14 @@
       "noFile": "Tento dokument zatiaľ nemá súbor.",
       "offline": "Ste offline. Pripojte sa na internet a skúste to znova.",
       "unsupported": "Na otváranie dokumentov aktualizujte aplikáciu."
+    },
+    "find": {
+      "close": "Zavrieť hľadanie",
+      "failed": "Hľadanie zlyhalo",
+      "next": "Ďalší výskyt",
+      "noMatches": "Žiadne zhody",
+      "previous": "Predchádzajúci výskyt",
+      "title": "Nájsť v dokumente"
     },
     "fit": "Šírka",
     "openOriginal": "Otvoriť originál",

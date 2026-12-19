@@ -556,19 +556,24 @@
     },
     "details": "Išsami informacija",
     "edit": {
+      "cancel": "Atšaukti",
       "closeUnconfirmed": "Nėra pakeitimų, kuriuos reikėtų išsaugoti. Nepavyko patvirtinti, kad redagavimo seansas baigėsi.",
       "done": "Atlikta",
       "finishFailed": "Jūsų pakeitimai išsaugoti. Nepavyko patvirtinti, ar sukurta nauja versija. Bakstelėkite „Atlikta“, kad bandytumėte dar kartą, arba iš naujo atverkite dokumentą ir patikrinkite.",
       "leave": "Išeiti",
+      "mode": "Redagavimo režimas",
       "newerVersion": "Tuo metu buvo išsaugota naujesnė šio dokumento versija, todėl redagavimas tęsiamas nuo jos. Tai, ką ką tik įvedėte, nebuvo išsaugota.",
       "notSaved": "Dar neišsaugota",
       "notStored": "Paskutinių pakeitimų išsaugoti nepavyko. Likite ir bandykite dar kartą arba išeikite be jų.",
       "openFailed": "Šio dokumento dabar negalima redaguoti",
+      "read": "Skaityti",
       "resumed": "Šio dokumento redagavimas nebaigtas, todėl tęsiamas nuo ten. Tai, ką ką tik įvedėte, nebuvo išsaugota.",
       "saved": "Išsaugota",
       "saving": "Saugoma…",
+      "start": "Redaguoti",
       "stay": "Likti",
-      "takenOver": "Šį dokumentą dabar redaguoja kažkas kitas. Jei išeisite, prarasite neįrašytus pakeitimus."
+      "takenOver": "Šį dokumentą dabar redaguoja kažkas kitas. Jei išeisite, prarasite neįrašytus pakeitimus.",
+      "track": "Sekti keitimus"
     },
     "failedTitle": "Nepavyko atidaryti šio dokumento",
     "failure": {
@@ -578,6 +583,14 @@
       "noFile": "Šis dokumentas dar neturi failo.",
       "offline": "Esate neprisijungę. Prisijunkite prie interneto ir bandykite dar kartą.",
       "unsupported": "Atnaujinkite programėlę, kad galėtumėte atidaryti dokumentus."
+    },
+    "find": {
+      "close": "Uždaryti paiešką",
+      "failed": "Paieška nepavyko",
+      "next": "Kitas atitikmuo",
+      "noMatches": "Atitikmenų nėra",
+      "previous": "Ankstesnis atitikmuo",
+      "title": "Ieškoti dokumente"
     },
     "fit": "Plotis",
     "openOriginal": "Atidaryti originalą",

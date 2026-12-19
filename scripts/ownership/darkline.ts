@@ -19,6 +19,12 @@ export default {
   enforcement: {
     kind: "import",
     specifiers: ["@stll/pdf-engine"],
-    allowed: [],
+    allowed: [
+      {
+        path: "apps/mobile/src/native/pdf-engine.ts",
+        reason:
+          "Reads the bundled Wasm asset in native slices for the mobile viewer. Only the DOM viewer initializes the engine.",
+      },
+    ],
   },
 } as const satisfies OwnershipEntry;

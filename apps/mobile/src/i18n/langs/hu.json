@@ -556,19 +556,24 @@
     },
     "details": "Részletek",
     "edit": {
+      "cancel": "Mégse",
       "closeUnconfirmed": "Nincs mentendő módosítás. Nem sikerült megerősíteni, hogy a szerkesztési munkamenet véget ért.",
       "done": "Kész",
       "finishFailed": "A módosításokat mentettük. Nem sikerült ellenőrizni, hogy létrejött-e új verzió. Az újrapróbálkozáshoz koppintson a Kész gombra, vagy nyissa meg újra a dokumentumot az ellenőrzéshez.",
       "leave": "Kilépés",
+      "mode": "Szerkesztési mód",
       "newerVersion": "Időközben a dokumentum egy újabb verzióját mentették, ezért a szerkesztés abból folytatódik. Amit az imént beírt, nem maradt meg.",
       "notSaved": "Még nincs mentve",
       "notStored": "A legutóbbi módosításokat nem sikerült menteni. Maradjon, és próbálja újra, vagy lépjen ki nélkülük.",
       "openFailed": "Ez a dokumentum most nem szerkeszthető",
+      "read": "Olvasás",
       "resumed": "Ennek a dokumentumnak van befejezetlen szerkesztése, ezért onnan folytatódik. Amit az imént beírt, nem maradt meg.",
       "saved": "Mentve",
       "saving": "Mentés…",
+      "start": "Szerkesztés",
       "stay": "Maradok",
-      "takenOver": "Valaki más szerkeszti most ezt a dokumentumot. Ha kilép, a nem mentett módosítások elvesznek."
+      "takenOver": "Valaki más szerkeszti most ezt a dokumentumot. Ha kilép, a nem mentett módosítások elvesznek.",
+      "track": "Változások követése"
     },
     "failedTitle": "A dokumentumot nem sikerült megnyitni",
     "failure": {
@@ -578,6 +583,14 @@
       "noFile": "Ehhez a dokumentumhoz még nincs fájl.",
       "offline": "Nincs internetkapcsolat. Csatlakozzon az internethez, és próbálja újra.",
       "unsupported": "Frissítse az alkalmazást a dokumentumok megnyitásához."
+    },
+    "find": {
+      "close": "Keresés bezárása",
+      "failed": "Sikertelen keresés",
+      "next": "Következő találat",
+      "noMatches": "Nincs találat",
+      "previous": "Előző találat",
+      "title": "Keresés a dokumentumban"
     },
     "fit": "Szélesség",
     "openOriginal": "Eredeti megnyitása",

@@ -556,19 +556,24 @@
     },
     "details": "Detalhes",
     "edit": {
+      "cancel": "Cancelar",
       "closeUnconfirmed": "Não há alterações para salvar. Não foi possível confirmar o encerramento da sessão de edição.",
       "done": "Concluído",
       "finishFailed": "Suas alterações estão salvas. Não foi possível confirmar se uma nova versão foi criada. Toque em Concluído para tentar novamente ou reabra o documento para conferir.",
       "leave": "Sair",
+      "mode": "Modo de edição",
       "newerVersion": "Uma versão mais recente deste documento foi salva nesse meio-tempo, então a edição continua a partir dela. O que você acabou de digitar não foi mantido.",
       "notSaved": "Ainda não salvo",
       "notStored": "Não foi possível salvar suas últimas alterações. Fique para tentar de novo ou saia sem elas.",
       "openFailed": "Este documento não pode ser editado agora",
+      "read": "Ler",
       "resumed": "Você tem uma edição não concluída deste documento, então ela continua de onde parou. O que você acabou de digitar não foi mantido.",
       "saved": "Salvo",
       "saving": "Salvando…",
+      "start": "Editar",
       "stay": "Ficar",
-      "takenOver": "Outra pessoa está editando este documento agora. Se você sair, perderá as alterações não salvas."
+      "takenOver": "Outra pessoa está editando este documento agora. Se você sair, perderá as alterações não salvas.",
+      "track": "Controlar alterações"
     },
     "failedTitle": "Não foi possível abrir este documento",
     "failure": {
@@ -578,6 +583,14 @@
       "noFile": "Este documento ainda não tem arquivo.",
       "offline": "Você está offline. Conecte-se à internet e tente novamente.",
       "unsupported": "Atualize o app para abrir documentos."
+    },
+    "find": {
+      "close": "Fechar pesquisa",
+      "failed": "Falha na pesquisa",
+      "next": "Próxima ocorrência",
+      "noMatches": "Nenhuma correspondência",
+      "previous": "Ocorrência anterior",
+      "title": "Localizar no documento"
     },
     "fit": "Largura",
     "openOriginal": "Abrir original",

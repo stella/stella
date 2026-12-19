@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 
+import { Result } from "better-result";
 import { IntlProvider } from "use-intl";
 import type { AbstractIntlMessages } from "use-intl";
 
@@ -27,7 +28,8 @@ import {
   useMountEffect,
 } from "@stll/ui/effects";
 
-import type { EditSource } from "./edit-transfer";
+import type { DocumentMode, EditSource } from "./edit-transfer";
+import type { FindRequest, ReportFind } from "./find";
 
 import "@stll/folio-react/editor.css";
 
@@ -94,19 +96,18 @@ const SAVE_PAUSE_MS = 1500;
 
 /**
  * A Word document laid out in pages by folio, as the web shows it, `zoom`
- * times the width folio fits the page to. As on the web there is no edit
- * button: a tap into the text asks for editing (`onEditRequest`). While
- * `editable`, folio edits in place and the edits are saved after each pause
- * in typing, and at once when `saveRequest` changes, which is final.
+ * times the width folio fits the page to. The native mode picker controls
+ * when folio may take over selection from WebKit.
  */
 export const DocxPages = ({
   bytes,
   fileName,
   locale,
   zoom,
-  editable,
+  mode,
+  find,
+  onFound,
   saveRequest,
-  onEditRequest,
   onSaved,
   onReady,
   onFailed,
@@ -117,18 +118,16 @@ export const DocxPages = ({
   locale: string;
   /** The page's width as a factor of folio's fit (see ./zoom.ts). */
   zoom: number;
-  /**
-   * folio takes edits: a Word document the app may open for editing. The
-   * saves wait for the app to hold its edit lock.
-   */
-  editable: boolean;
+  mode: DocumentMode;
+  find: FindRequest;
+  onFound: ReportFind;
   /** Changes to ask for the edits now; such a save ends the editing. */
   saveRequest: number;
-  onEditRequest: () => void;
   onSaved: (edit: EditSource, final: boolean) => Promise<boolean>;
   onReady: () => void;
   onFailed: (message: string) => void;
 }) => {
+  const editable = mode !== "viewing";
   const [uiLocale] = useState(() => resolveUiLocale(locale) ?? "en");
   // folio's own catalogue, not the app's: this provider serves folio alone.
   const messages: AbstractIntlMessages = FOLIO_CATALOGS[uiLocale];
@@ -212,7 +211,35 @@ export const DocxPages = ({
     }
   };
 
+  const [loaded, setLoaded] = useState(false);
+  const previous = useRef<FindRequest>({ query: "", step: 0 });
+  const reportFailure = useLatestCallback(() => onFound(find, null));
+  const { query, step } = find;
+  useExternalSyncEffect(() => {
+    const current = editor.current;
+    if (!loaded || current === null) {
+      return;
+    }
+    const before = previous.current;
+    previous.current = { query, step };
+    const outcome = Result.try(() => {
+      if (query === "") {
+        current.clearFind();
+      } else if (before.query !== query) {
+        current.find(query);
+      } else if (step > before.step) {
+        current.findNext();
+      } else if (step < before.step) {
+        current.findPrevious();
+      }
+    });
+    if (outcome.isErr()) {
+      reportFailure();
+    }
+  }, [loaded, query, step, reportFailure]);
+
   const painted = useLatestCallback(() => {
+    setLoaded(true);
     readFit();
     onReady();
   });
@@ -266,21 +293,46 @@ export const DocxPages = ({
   return (
     <IntlProvider locale={uiLocale} messages={messages}>
       <div
-        className="h-full"
-        // A tap into the text asks for editing, as a click does on the web;
-        // a scroll does not end in a click. The text is editable already,
-        // so the same tap brings up the keyboard: iOS shows it only for a
-        // field focused within the tap.
-        onClickCapture={onEditRequest}
+        // A DOM bundle does not inherit React Native's utility styles. A
+        // definite height lets folio's inner scroll pane shrink to the screen.
+        style={{ height: "100%" }}
+        data-reading={!editable || undefined}
+        onMouseDownCapture={
+          editable
+            ? undefined
+            : (event) => {
+                // Folio cancels mousedown to paint its own selection. WebKit needs
+                // the default gesture to display handles and the system copy menu.
+                event.stopPropagation();
+              }
+        }
+        onContextMenuCapture={
+          editable ? undefined : (event) => event.stopPropagation()
+        }
       >
+        <style>{`
+          [data-reading] .layout-page, [data-reading] .layout-page * {
+            -webkit-touch-callout: default;
+            -webkit-user-select: text !important;
+            user-select: text !important;
+          }
+        `}</style>
         <DocxEditor
           accessibleName={fileName}
           autoOpenReviewSidebar={false}
-          className="h-full"
           documentBuffer={bytes}
           enableWheelZoom={false}
           initialZoom="fit-width"
-          mode={editable ? "editing" : "viewing"}
+          mode={mode}
+          onFindResultChange={(result) => {
+            if (find.query !== "" && result !== null) {
+              onFound(find, {
+                index: result.currentIndex,
+                total: result.totalCount,
+                truncated: false,
+              });
+            }
+          }}
           onError={(error: Error) => {
             if (isNonFatalFolioError(error)) {
               return;
@@ -288,7 +340,6 @@ export const DocxPages = ({
             onFailed(error.message);
           }}
           {...(editable ? { onChange: changed } : {})}
-          onReadonlyEditAttempt={onEditRequest}
           readOnly={!editable}
           ref={editor}
           showHeaderFooterEditing={false}

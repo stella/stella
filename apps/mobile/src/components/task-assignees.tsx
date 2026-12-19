@@ -9,12 +9,12 @@ import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
 import { useChanged } from "@/components/changes";
-import { useCan } from "@/components/role";
+import { TaskFieldRow } from "@/components/task-field-row";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import type { WriteFailure } from "@/components/write-failure";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
-import { CheckIcon } from "@/icons.gen";
+import { CheckIcon, UsersIcon } from "@/icons.gen";
 import type { ApiError } from "@/state/api-request";
 import { listMatterMembers, setTaskAssignee } from "@/state/tasks";
 import type { MatterMember, TaskDetail } from "@/state/tasks";
@@ -30,11 +30,13 @@ type Assignee = { readonly userId: string; readonly name: string | null };
  * list neither drops its result nor lets a second change overlap it.
  */
 export const TaskAssignees = ({
+  disabled,
   initial,
   matterId,
   source,
   taskId,
 }: {
+  disabled: boolean;
   initial: TaskDetail["assignees"];
   matterId: string;
   source: AccessTokenSource;
@@ -55,9 +57,6 @@ export const TaskAssignees = ({
   const [failure, setFailure] = useState<WriteFailure | null>(null);
   const [saving, startSaving] = useTransition();
   const names = assignees.map((assignee) => assignee.name ?? t("someone"));
-  // Assigning is a task edit; a role that cannot edit tasks only sees who.
-  const canAssign = useCan({ entity: ["update"] });
-
   const toggle = (member: MatterMember, assign: boolean) => {
     startSaving(async () => {
       setFailure(null);
@@ -94,41 +93,34 @@ export const TaskAssignees = ({
   };
 
   return (
-    <View className="gap-2">
-      <View className="flex-row items-center justify-between gap-3">
-        <View className="min-w-0 flex-1 gap-0.5">
-          <Text variant="caption">{t("assignedTo")}</Text>
-          <Text numberOfLines={2} variant="rowTitle">
-            {names.length === 0 ? t("nobody") : names.join(", ")}
-          </Text>
+    <View>
+      <TaskFieldRow
+        disabled={disabled}
+        expanded={members !== null && !disabled}
+        icon={UsersIcon}
+        label={t("assignedTo")}
+        loading={saving}
+        onPress={() => {
+          if (members !== null) {
+            setMembers(null);
+            return;
+          }
+          setMembers(listMatterMembers({ fetch, matterId, source }));
+        }}
+        value={names.length === 0 ? t("nobody") : names.join(", ")}
+      />
+      {members === null || disabled ? null : (
+        <View className="px-3">
+          <Suspense fallback={<Loader />}>
+            <MemberList
+              assigned={new Set(assignees.map((assignee) => assignee.userId))}
+              load={members}
+              onToggle={toggle}
+              saving={saving}
+              source={source}
+            />
+          </Suspense>
         </View>
-        {canAssign ? (
-          <Button
-            loading={saving}
-            onPress={() => {
-              if (members !== null) {
-                setMembers(null);
-                return;
-              }
-              setMembers(listMatterMembers({ fetch, matterId, source }));
-            }}
-            size="touch"
-            variant="outline"
-          >
-            {members === null ? t("assign") : t("doneAssigning")}
-          </Button>
-        ) : null}
-      </View>
-      {members === null ? null : (
-        <Suspense fallback={<Loader />}>
-          <MemberList
-            assigned={new Set(assignees.map((assignee) => assignee.userId))}
-            load={members}
-            onToggle={toggle}
-            saving={saving}
-            source={source}
-          />
-        </Suspense>
       )}
       <WriteFailureNotice failure={failure} message={t("assignFailed")} />
     </View>

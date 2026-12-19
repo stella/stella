@@ -10,10 +10,17 @@ import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { useDomAppearance } from "@/components/dom-theme";
 import type { DomAppearance } from "@/components/dom-theme";
 
+import type { ReadAsset } from "./chunks";
 import { chunksOf, decodeChunkInto } from "./chunks";
 import { DocxPages } from "./docx-pages";
 import { transferDocumentEdit } from "./edit-transfer";
-import type { EditReceipt, EditSource, WriteEdit } from "./edit-transfer";
+import type {
+  DocumentMode,
+  EditReceipt,
+  EditSource,
+  WriteEdit,
+} from "./edit-transfer";
+import type { FindRequest, ReportFind } from "./find";
 import { PdfPages } from "./pdf-pages";
 
 type DocumentViewProps = {
@@ -42,12 +49,12 @@ type DocumentViewProps = {
   draftSource?: string | undefined;
   /** The title a draft without one of its own takes. */
   draftTitle?: string | undefined;
-  /** The app holds the Word document's edit lock (see `DocxPages`). */
-  editable: boolean;
+  mode: DocumentMode;
+  find: FindRequest;
+  onFound: ReportFind;
+  readEngine?: ReadAsset;
   /** Changes to ask for the edits now, to finish editing. */
   saveRequest: number;
-  /** A tap into the read-only text of a Word document. */
-  onEditRequest: () => void;
   /**
    * One slice of a save, base64, sent before `onEditSaved`. Across the
    * bridge the call answers asynchronously, so each slice is awaited.
@@ -107,7 +114,7 @@ const CANVAS = "linear-gradient(var(--muted), var(--muted)) var(--background)";
 
 /**
  * One document, drawn by the web's own renderers: a Word document by folio,
- * laid out in pages as in the web app, and a PDF by pdf.js. Both viewers sit
+ * laid out in pages as in the web app, and a PDF by Darkline. Both viewers sit
  * behind this one DOM entry so the app ships one web bundle for them.
  */
 const DocumentView = ({
@@ -121,9 +128,11 @@ const DocumentView = ({
   readChunk,
   draftSource,
   draftTitle,
-  editable,
+  mode,
+  find,
+  onFound,
+  readEngine,
   saveRequest,
-  onEditRequest,
   writeEdit,
   onEditSaved,
   onReady,
@@ -213,6 +222,9 @@ const DocumentView = ({
     pages =
       kind === "pdf" ? (
         <PdfPages
+          find={find}
+          onFound={onFound}
+          readEngine={readEngine}
           bytes={bytes}
           clearance={clearance}
           invert={appearance === "dark"}
@@ -224,13 +236,12 @@ const DocumentView = ({
         // folio scrolls within its own box, so the box ends above the bar.
         <div style={{ height: `calc(100vh - ${String(clearance)}px)` }}>
           <DocxPages
+            find={find}
+            onFound={onFound}
             bytes={bytes}
-            editable={editable}
+            mode={mode}
             fileName={fileName}
             locale={locale}
-            onEditRequest={() => {
-              onEditRequest();
-            }}
             onFailed={failed}
             onReady={ready}
             onSaved={saved}

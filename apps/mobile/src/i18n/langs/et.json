@@ -556,19 +556,24 @@
     },
     "details": "Üksikasjad",
     "edit": {
+      "cancel": "Tühista",
       "closeUnconfirmed": "Salvestatavaid muudatusi pole. Redigeerimisseansi lõppu ei õnnestunud kinnitada.",
       "done": "Valmis",
       "finishFailed": "Teie muudatused on salvestatud. Uue versiooni loomist ei õnnestunud kinnitada. Uuesti proovimiseks puudutage nuppu „Valmis“ või avage dokument uuesti, et tulemust kontrollida.",
       "leave": "Lahku",
+      "mode": "Redigeerimisrežiim",
       "newerVersion": "Vahepeal salvestati selle dokumendi uuem versioon, nii et muutmine jätkub sellest. Äsja kirjutatut ei säilitatud.",
       "notSaved": "Veel salvestamata",
       "notStored": "Viimaseid muudatusi ei õnnestunud salvestada. Jää ja proovi uuesti või lahku ilma nendeta.",
       "openFailed": "Seda dokumenti ei saa praegu muuta",
+      "read": "Loe",
       "resumed": "Sellel dokumendil on pooleli jäänud muudatus, nii et jätkate sealt. Äsja kirjutatut ei säilitatud.",
       "saved": "Salvestatud",
       "saving": "Salvestamine…",
+      "start": "Muuda",
       "stay": "Jää",
-      "takenOver": "Seda dokumenti muudab nüüd keegi teine. Kui lahkute, lähevad salvestamata muudatused kaotsi."
+      "takenOver": "Seda dokumenti muudab nüüd keegi teine. Kui lahkute, lähevad salvestamata muudatused kaotsi.",
+      "track": "Jälita muudatusi"
     },
     "failedTitle": "Dokumenti ei õnnestunud avada",
     "failure": {
@@ -578,6 +583,14 @@
       "noFile": "Sellel dokumendil pole veel faili.",
       "offline": "Olete võrguühenduseta. Looge internetiühendus ja proovige uuesti.",
       "unsupported": "Dokumentide avamiseks värskendage rakendust."
+    },
+    "find": {
+      "close": "Sulge otsing",
+      "failed": "Otsing ebaõnnestus",
+      "next": "Järgmine vaste",
+      "noMatches": "Vasteid pole",
+      "previous": "Eelmine vaste",
+      "title": "Otsi dokumendist"
     },
     "fit": "Laius",
     "openOriginal": "Ava originaal",

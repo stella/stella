@@ -556,19 +556,24 @@
     },
     "details": "Detalles",
     "edit": {
+      "cancel": "Cancelar",
       "closeUnconfirmed": "No hay cambios que guardar. No se pudo confirmar el cierre de la sesión de edición.",
       "done": "Listo",
       "finishFailed": "Sus cambios están guardados. No se pudo confirmar si se creó una nueva versión. Toque Listo para volver a intentarlo o abra de nuevo el documento para comprobarlo.",
       "leave": "Salir",
+      "mode": "Modo de edición",
       "newerVersion": "Mientras tanto se ha guardado una versión más reciente de este documento, así que la edición continúa desde ella. Lo que acabas de escribir no se ha guardado.",
       "notSaved": "Aún sin guardar",
       "notStored": "No se pudieron guardar tus últimos cambios. Quédate para intentarlo de nuevo o sal sin ellos.",
       "openFailed": "Ahora no se puede editar este documento",
+      "read": "Leer",
       "resumed": "Tienes una edición sin terminar de este documento, así que continúa desde ahí. Lo que acabas de escribir no se ha guardado.",
       "saved": "Guardado",
       "saving": "Guardando…",
+      "start": "Editar",
       "stay": "Quedarse",
-      "takenOver": "Otra persona está editando ahora este documento. Si sale del documento, perderá los cambios sin guardar."
+      "takenOver": "Otra persona está editando ahora este documento. Si sale del documento, perderá los cambios sin guardar.",
+      "track": "Control de cambios"
     },
     "failedTitle": "No se pudo abrir este documento",
     "failure": {
@@ -578,6 +583,14 @@
       "noFile": "Este documento aún no tiene archivo.",
       "offline": "No tiene conexión. Conéctese a internet y vuelva a intentarlo.",
       "unsupported": "Actualice la app para abrir documentos."
+    },
+    "find": {
+      "close": "Cerrar búsqueda",
+      "failed": "Error en la búsqueda",
+      "next": "Siguiente coincidencia",
+      "noMatches": "Sin coincidencias",
+      "previous": "Coincidencia anterior",
+      "title": "Buscar en el documento"
     },
     "fit": "Ancho",
     "openOriginal": "Abrir original",

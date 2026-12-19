@@ -556,19 +556,24 @@
     },
     "details": "Detalizēta informācija",
     "edit": {
+      "cancel": "Atcelt",
       "closeUnconfirmed": "Nav izmaiņu, ko saglabāt. Neizdevās apstiprināt, ka rediģēšanas sesija ir beigusies.",
       "done": "Gatavs",
       "finishFailed": "Jūsu izmaiņas ir saglabātas. Neizdevās apstiprināt, vai ir izveidota jauna versija. Pieskarieties pogai “Gatavs”, lai mēģinātu vēlreiz, vai atveriet dokumentu no jauna, lai to pārbaudītu.",
       "leave": "Iziet",
+      "mode": "Rediģēšanas režīms",
       "newerVersion": "Pa to laiku tika saglabāta jaunāka šī dokumenta versija, tāpēc labošana turpinās no tās. Tikko ierakstītais netika saglabāts.",
       "notSaved": "Vēl nav saglabāts",
       "notStored": "Pēdējās izmaiņas neizdevās saglabāt. Palieciet, lai mēģinātu vēlreiz, vai aizejiet bez tām.",
       "openFailed": "Šo dokumentu pašlaik nevar rediģēt",
+      "read": "Lasīt",
       "resumed": "Šim dokumentam ir nepabeigts labojums, tāpēc tas turpinās no turienes. Tikko ierakstītais netika saglabāts.",
       "saved": "Saglabāts",
       "saving": "Saglabā…",
+      "start": "Rediģēt",
       "stay": "Palikt",
-      "takenOver": "Šo dokumentu tagad rediģē kāds cits. Ja aiziesiet, nesaglabātās izmaiņas tiks zaudētas."
+      "takenOver": "Šo dokumentu tagad rediģē kāds cits. Ja aiziesiet, nesaglabātās izmaiņas tiks zaudētas.",
+      "track": "Izsekot izmaiņas"
     },
     "failedTitle": "Šo dokumentu neizdevās atvērt",
     "failure": {
@@ -578,6 +583,14 @@
       "noFile": "Šim dokumentam vēl nav faila.",
       "offline": "Jūs esat bezsaistē. Izveidojiet savienojumu ar internetu un mēģiniet vēlreiz.",
       "unsupported": "Lai atvērtu dokumentus, atjauniniet lietotni."
+    },
+    "find": {
+      "close": "Aizvērt meklēšanu",
+      "failed": "Meklēšana neizdevās",
+      "next": "Nākamā atbilstība",
+      "noMatches": "Nav atbilstību",
+      "previous": "Iepriekšējā atbilstība",
+      "title": "Meklēt dokumentā"
     },
     "fit": "Platums",
     "openOriginal": "Atvērt oriģinālu",
