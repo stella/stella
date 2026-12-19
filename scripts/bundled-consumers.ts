@@ -394,6 +394,75 @@ export const BUNDLED_CONSUMERS = [
     },
   },
   {
+    file: "packages/money/package.json",
+    command:
+      "bun build src/index.ts --outdir=dist --target=node --packages=external --dts",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/mcp-kit/package.json",
+    command:
+      "bun build src/index.ts --outdir=dist --target=node --packages=external --dts",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/fetch/package.json",
+    command:
+      "bun build src/index.ts src/publisher.ts src/body-reader.ts --outdir=dist --target=node --packages=external --dts --splitting",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/workspace-model/package.json",
+    command:
+      "bun build src/properties.ts src/views.ts --outdir=dist --target=node --packages=external --dts --splitting",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/html/package.json",
+    command:
+      "bun build src/load.ts src/nodes.ts src/bounded.ts src/email.ts --outdir=dist --target=node --packages=external --dts --splitting",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/ssr-kit/package.json",
+    command:
+      "bun build src/path-policy.ts src/hydration.ts --outdir=dist --target=node --packages=external --dts --splitting",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/scan-engine/scripts/build.ts",
+    command: "Bun.build(entrypoints: entries)",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
     file: "scripts/build-ui-library.ts",
     command: "Bun.build(entrypoints: modules.toSorted())",
     bootCheck: {

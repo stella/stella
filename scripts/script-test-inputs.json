@@ -569,7 +569,6 @@
     "scripts/toast-error-census.test.ts": ["**"],
     "scripts/transfer-read-guard.test.ts": ["**"],
     "scripts/trigger-advisory-locks.test.ts": ["**"],
-    "scripts/tsdown-declaration-tools.test.ts": ["**"],
     "scripts/type-cost-measurement.test.ts": ["**"],
     "scripts/typecheck-baseline.test.ts": ["**"],
     "scripts/typecheck-cache.test.ts": ["**"],

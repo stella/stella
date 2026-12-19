@@ -37,7 +37,7 @@
   },
   "scripts": {
     "clean": "git clean -xdf dist .cache .turbo node_modules",
-    "build": "bun --bun tsdown",
+    "build": "rm -rf dist && bun build src/load.ts src/nodes.ts src/bounded.ts src/email.ts --outdir=dist --target=node --packages=external --dts --splitting",
     "pack:dry-run": "bun pm pack --dry-run",
     "test": "bun test src",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
@@ -48,8 +48,7 @@
   "devDependencies": {
     "@stll/sha256": "workspace:*",
     "@stll/typescript-config": "workspace:*",
-    "bun-types": "catalog:",
-    "tsdown": "catalog:"
+    "bun-types": "catalog:"
   },
   "dependencies": {
     "better-result": "catalog:",

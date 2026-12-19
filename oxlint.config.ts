@@ -1270,8 +1270,8 @@ const uiStandaloneImports = [
 ];
 
 // Workspace packages that exist only to help tests, each a devDependency of
-// @stll/ui. A ui test file may import them: tsdown builds no test file (see packages/ui/tsdown.config.ts), so the
-// dependency is a devDependency that never ships. Production src stays banned,
+// @stll/ui. scripts/build-ui-library.ts excludes tests from the published
+// entry points, so these imports stay in tests. Production src stays banned,
 // and so does every package not named here.
 const UI_TEST_HELPER_PACKAGES = ["@stll/property-testing"] as const;
 

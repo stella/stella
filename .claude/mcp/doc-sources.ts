@@ -265,10 +265,6 @@ export const DOC_SOURCES = {
     dependencies: ["lucide-react", "lucide-react-native", "lucide-static"],
     url: "https://lucide.dev/llms.txt",
   },
-  Tsdown: {
-    dependencies: ["tsdown"],
-    url: "https://tsdown.dev/llms.txt",
-  },
   WXT: {
     dependencies: ["wxt"],
     url: "https://wxt.dev/llms.txt",

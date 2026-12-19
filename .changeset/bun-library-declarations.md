@@ -1,4 +1,11 @@
 ---
+"@stll/money": patch
+"@stll/mcp-kit": patch
+"@stll/fetch": patch
+"@stll/workspace-model": patch
+"@stll/html": patch
+"@stll/ssr-kit": patch
+"@stll/scan-engine": patch
 "@stll/agent-input": patch
 "@stll/ai-catalog": patch
 "@stll/anonymize-chat": patch
