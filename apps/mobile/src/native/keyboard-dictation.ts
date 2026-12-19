@@ -17,7 +17,6 @@ import type {
   KeyboardHaptics,
   KeyboardLanguage,
   KeyboardLayout,
-  KeyboardMode,
   KeyboardOutcome,
   KeyboardPiece,
   KeyboardStatus,
@@ -43,7 +42,6 @@ type KeyboardDictationModule = {
   setKeepWarm: (seconds: number) => boolean;
   setLayout: (layout: string) => boolean;
   setHaptics?: (haptics: string) => boolean;
-  setMode?: (mode: string) => boolean;
   setCloudModels?: (
     models: readonly KeyboardCloudModel[],
     selectedModelId: string | null,
@@ -184,10 +182,6 @@ export const setKeyboardLayout = (layout: KeyboardLayout): boolean =>
 /** Sets the keyboard's haptic feedback strength (`off` disables all haptics). */
 export const setKeyboardHaptics = (haptics: KeyboardHaptics): boolean =>
   keyboardDictation()?.setHaptics?.(haptics) ?? false;
-
-/** Sets whether the keyboard renders full typing keys or a compact dictation bar. */
-export const setKeyboardMode = (mode: KeyboardMode): boolean =>
-  keyboardDictation()?.setMode?.(mode) ?? false;
 
 /** Syncs Stella's offered cloud dictation models and the active choice into the App Group. */
 export const setKeyboardCloudModels = (
