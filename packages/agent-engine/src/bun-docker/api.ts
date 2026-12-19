@@ -417,7 +417,39 @@ export const removeContainer = async (
   if (res.status === 404) {
     return;
   }
+  if (res.status === 409) {
+    const detail = await res.text();
+    if (REMOVAL_IN_PROGRESS.test(detail)) {
+      await waitForContainerGone(conn, containerId, detail);
+      return;
+    }
+    throw new DockerApiError({
+      message: `Docker API remove ${containerId} → HTTP 409: ${detail}`,
+    });
+  }
   await ensureOk(res, `remove ${containerId}`);
+};
+
+const REMOVAL_IN_PROGRESS = /removal of container .+ is already in progress/u;
+const REMOVAL_POLL_INTERVAL_MS = 100;
+const REMOVAL_POLL_ATTEMPTS = 100;
+
+// A concurrent remove owns the deletion; wait for it so callers can rely on
+// the container being gone once this resolves.
+const waitForContainerGone = async (
+  conn: DockerConn,
+  containerId: string,
+  detail: string,
+): Promise<void> => {
+  for (let attempt = 0; attempt < REMOVAL_POLL_ATTEMPTS; attempt++) {
+    if ((await inspectContainerRunning(conn, containerId)) === null) {
+      return;
+    }
+    await Bun.sleep(REMOVAL_POLL_INTERVAL_MS);
+  }
+  throw new DockerApiError({
+    message: `Docker API remove ${containerId} → HTTP 409: ${detail}`,
+  });
 };
 
 export const imageExists = async (

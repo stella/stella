@@ -8,6 +8,7 @@ import {
   DockerApiError,
   imageExists,
   pullImage,
+  removeContainer,
   UserDefinedDockerNetwork,
 } from "./api";
 
@@ -225,5 +226,57 @@ describe("Docker container isolation", () => {
       "message",
       expect.stringContaining("Docker pull progress line exceeded"),
     );
+  });
+});
+
+describe("Docker container removal", () => {
+  const conn = { socketPath: "/var/run/docker.sock" };
+
+  const mockDaemon = (respond: (method: string) => Response) => {
+    const calls: string[] = [];
+    globalThis.fetch = Object.assign(
+      mock(async (_url, init?: RequestInit) => {
+        const method = init?.method ?? "GET";
+        calls.push(method);
+        return respond(method);
+      }),
+      { preconnect: originalFetch.preconnect.bind(originalFetch) },
+    );
+    return calls;
+  };
+
+  test("waits for a concurrent removal instead of failing", async () => {
+    let inspections = 0;
+    const calls = mockDaemon((method) => {
+      if (method === "DELETE") {
+        return new Response(
+          JSON.stringify({
+            message: "removal of container c1 is already in progress",
+          }),
+          { status: 409 },
+        );
+      }
+      inspections++;
+      return inspections < 2
+        ? new Response(JSON.stringify({ State: { Running: false } }))
+        : new Response(null, { status: 404 });
+    });
+
+    await removeContainer(conn, "c1");
+
+    expect(calls).toEqual(["DELETE", "GET", "GET"]);
+  });
+
+  test("still rejects other removal conflicts", async () => {
+    mockDaemon(
+      () =>
+        new Response(JSON.stringify({ message: "conflict" }), {
+          status: 409,
+        }),
+    );
+
+    const error = await rejectionOf(removeContainer(conn, "c1"));
+
+    expect(error).toBeInstanceOf(DockerApiError);
   });
 });
