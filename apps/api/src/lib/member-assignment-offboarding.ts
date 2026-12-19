@@ -1558,14 +1558,12 @@ const cancelMemberDesktopSessions = async ({
     actor,
     closedAt: new Date(),
   });
-  const desktopCount = await tx.$count(desktopEditSessions, desktopScope);
-  for (
-    let remaining = desktopCount;
-    remaining > 0;
-    remaining -= LIMITS.memberRemovalCleanupBatchSize
-  ) {
-    // db-await-in-loop: lock a bounded desktop session page after assignment cleanup.
-    const sessions = await lockMemberDesktopEditPage(tx, desktopScope);
+  for (;;) {
+    // db-await-in-loop: each transition removes the locked page from the open set.
+    const { rows: sessions, truncated } = await lockMemberDesktopEditPage(
+      tx,
+      desktopScope,
+    );
     if (sessions.length === 0) {
       break;
     }
@@ -1598,6 +1596,9 @@ const cancelMemberDesktopSessions = async ({
     });
     if (changed.length !== sessions.length) {
       panic("Locked desktop sessions changed during member removal");
+    }
+    if (!truncated) {
+      break;
     }
   }
 };

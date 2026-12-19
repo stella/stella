@@ -119,7 +119,7 @@ import {
   CASE_LAW_MAINTENANCE_LANE_LINE,
 } from "@/api/lib/db/case-law-maintenance-lane-key";
 import { executedRows } from "@/api/lib/db/executed-rows";
-import { readBounded } from "@/api/lib/db/read-bounded";
+import { readBounded, readCapped } from "@/api/lib/db/read-bounded";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
 import {
   DOCUMENT_REVIEW_RUN_ACTIVE_STATUSES,
@@ -7489,13 +7489,15 @@ export const lockMemberDesktopEditPage = async (
   tx: Transaction,
   where: SQL | undefined,
 ) =>
-  await tx
-    .select(desktopEditClosureColumns())
-    .from(desktopEditSessions)
-    .where(where ?? panic("A desktop session page must identify its member"))
-    .orderBy(desktopEditSessions.id)
-    .limit(LIMITS.memberRemovalCleanupBatchSize)
-    .for("update");
+  await readCapped(
+    tx
+      .select(desktopEditClosureColumns())
+      .from(desktopEditSessions)
+      .where(where ?? panic("A desktop session page must identify its member"))
+      .orderBy(desktopEditSessions.id)
+      .for("update"),
+    LIMITS.memberRemovalCleanupBatchSize,
+  );
 
 /** Lock the oldest matching session before a handoff, reopen or publication. */
 export const lockDesktopEditSession = async (

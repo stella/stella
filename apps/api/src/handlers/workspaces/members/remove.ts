@@ -84,17 +84,39 @@ const defaultRemoveWorkspaceMemberDependencies = {
   revokeWorkspaceSseAccess,
 } satisfies RemoveWorkspaceMemberDependencies;
 
-type ReadMemberWorkToUnassignOptions = {
+type MemberWorkScope = {
   tx: Transaction;
   workspaceId: SafeId<"workspace">;
   userId: SafeId<"user">;
+};
+
+const lockActiveMemberTimer = async ({
+  tx,
+  workspaceId,
+  userId,
+}: MemberWorkScope) => {
+  const activeTimers = await tx
+    .select({ id: timeEntries.id })
+    .from(timeEntries)
+    .where(
+      and(
+        eq(timeEntries.workspaceId, workspaceId),
+        eq(timeEntries.userId, userId),
+        isNotNull(timeEntries.timerStartedAt),
+        isNull(timeEntries.timerStoppedAt),
+      ),
+    )
+    .limit(1)
+    .for("update");
+
+  return activeTimers.at(0);
 };
 
 const readMemberWorkToUnassign = ({
   tx,
   workspaceId,
   userId,
-}: ReadMemberWorkToUnassignOptions) =>
+}: MemberWorkScope) =>
   tx
     .select({
       entityId: workObligations.entityId,
@@ -314,21 +336,7 @@ export const removeWorkspaceMemberHandler = async function* ({
         );
       }
 
-      const activeTimers = await tx
-        .select({ id: timeEntries.id })
-        .from(timeEntries)
-        .where(
-          and(
-            eq(timeEntries.workspaceId, workspaceId),
-            eq(timeEntries.userId, userId),
-            isNotNull(timeEntries.timerStartedAt),
-            isNull(timeEntries.timerStoppedAt),
-          ),
-        )
-        .limit(1)
-        .for("update");
-
-      if (activeTimers.at(0)) {
+      if (await lockActiveMemberTimer({ tx, workspaceId, userId })) {
         return Result.err(
           new HandlerError({
             status: 409,
