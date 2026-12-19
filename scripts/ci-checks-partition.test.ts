@@ -29,7 +29,7 @@ import { CI_GATES, CONTINUE_ON_ERROR } from "./ci-gate-classes";
 import { rootCheckGate } from "./ci-root-check-gate";
 import { STATIC_RECEIPT_STEP_NAMES } from "./ci-static-checks";
 import { withoutStaticReuseCondition } from "./ci-static-checks.test-support";
-import { CI_GENERATED_OUTPUTS, GENERATORS } from "./generated-files";
+import { GENERATORS } from "./generated-files";
 import {
   DELEGATED_CHECKS_ENV,
   UNCHANGED_CHECKS_ENV,
@@ -1458,14 +1458,11 @@ const currentBaselineStep = (step: ReturnType<typeof legSteps>[number]) => {
       Object.assign(step, { run });
     }
     const anchor = `  packages/cli/src/generated/registry-snapshot.json${continuation}`;
-    const additions = CI_GENERATED_OUTPUTS.cliRegistry
-      .filter((output) => !run.includes(`  ${output}${continuation}`))
-      .map((output) => `  ${output}${continuation}`)
-      .join("\n");
+    const weights = `  ${MCP_CONNECT_WEIGHT_DIRECTORY}${continuation}`;
     let migrated = run;
-    if (additions.length > 0) {
+    if (!run.includes(weights)) {
       expect(migrated).toContain(anchor);
-      migrated = migrated.replace(anchor, () => `${anchor}\n${additions}`);
+      migrated = migrated.replace(anchor, () => `${anchor}\n${weights}`);
     }
     // The connect weight directory is also checked for untracked files, which
     // git diff does not see.

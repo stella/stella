@@ -4,6 +4,7 @@ import {
   CI_GENERATED_OUTPUTS,
   MCP_APP_DIRECTORY_OUTPUTS,
   MCP_APP_GENERATED_OUTPUTS,
+  MCP_CONNECT_WEIGHT_DIRECTORY,
   MODEL_CATALOG_INPUTS,
 } from "../packages/scripts/src/generated-files";
 
@@ -2041,7 +2042,7 @@ const GENERATOR_DECLARATIONS = [
       "packages/cli/src/generated/document-version-upload-transport.ts",
       "packages/cli/src/generated/mcp-contract.ts",
       "packages/cli/src/generated/registry-snapshot.json",
-      ...CI_GENERATED_OUTPUTS.cliRegistry.map((directory) => `${directory}/**`),
+      `${MCP_CONNECT_WEIGHT_DIRECTORY}/**`,
       "packages/cli/src/generated/resource-tree.ts",
       "packages/cli/src/generated/resources-snapshot.json",
       "packages/cli/skills/**",
