@@ -43,25 +43,19 @@ export type EditSession = {
   readonly sessionId: string;
   readonly sessionToken: string;
   readonly fileName: string;
+  /** A lost upload response may hide a committed checkpoint and a rotated token. */
+  readonly draft: "clean" | "uncertain" | "stored";
 };
 
 export type OpenedEditSession = EditSession & {
   /** A short-lived link to the working copy, with any earlier checkpoint. */
   readonly downloadUrl: string;
   /**
-   * Whether the working copy holds an earlier unfinished edit; otherwise it
-   * is the document's current version.
-   */
-  readonly resumedFromCheckpoint: boolean;
-  /**
    * The version the lock is on: the session's edits become the version after
    * it, so they must start from it.
    */
   readonly baseVersionNumber: number;
 };
-
-const lockPath = (workspaceId: string, action: "open" | "release") =>
-  `/v1/entities/${encodeURIComponent(workspaceId)}/desktop-edit-sessions/${action}`;
 
 const sessionPath = (sessionId: string, action: "checkpoint" | "finalize") =>
   `/v1/desktop-edit-sessions/${encodeURIComponent(sessionId)}/${action}`;
@@ -75,14 +69,35 @@ export const openEditSession = async ({
   workspaceId,
   entityId,
   propertyId,
-}: Caller & EditTarget): Promise<Result<OpenedEditSession, ApiError>> =>
-  await requestApi({
+}: Caller & EditTarget): Promise<Result<OpenedEditSession, ApiError>> => {
+  const opened = await requestApi({
     fetch,
     source,
-    path: lockPath(workspaceId, "open"),
+    path: `/v1/entities/${encodeURIComponent(workspaceId)}/desktop-edit-sessions/open`,
     body: { entityId, propertyId },
     schema: openedSchema,
   });
+  return opened.map(
+    ({ resumedFromCheckpoint, ...openedSession }) =>
+      ({
+        ...openedSession,
+        draft: resumedFromCheckpoint ? "stored" : "clean",
+      }) satisfies OpenedEditSession,
+  );
+};
+
+/** Mark the session before the first await, including writing the upload file. */
+export const beginEditCheckpoint = ({
+  sessionId,
+  sessionToken,
+  fileName,
+}: EditSession) =>
+  ({
+    sessionId,
+    sessionToken,
+    fileName,
+    draft: "uncertain",
+  }) as const;
 
 const checkpointSchema = v.object({
   rotatedSessionToken: v.nullish(v.pipe(v.string(), v.minLength(1))),
@@ -99,7 +114,7 @@ export const checkpointEditSession = async ({
   session,
   file,
 }: Caller & {
-  readonly session: EditSession;
+  readonly session: ReturnType<typeof beginEditCheckpoint>;
   readonly file: FormPart;
 }): Promise<Result<EditSession, ApiError>> => {
   const form = new FormData();
@@ -114,49 +129,42 @@ export const checkpointEditSession = async ({
     timeoutMs: CHECKPOINT_TIMEOUT_MS,
   });
   return stored.map(({ rotatedSessionToken }) => ({
-    ...session,
+    sessionId: session.sessionId,
+    fileName: session.fileName,
+    draft: "stored" as const,
     sessionToken: rotatedSessionToken ?? session.sessionToken,
   }));
 };
 
-/** Makes the session's last checkpoint the document's new version. */
-export const finalizeEditSession = async ({
+/** Only a token can close the exact edit we opened. An interrupted
+ * screen must never publish an unseen draft or race a checkpoint. */
+export const closeEditSession = async ({
   fetch,
   source,
   session,
+  reason,
 }: Caller & {
   readonly session: EditSession;
-}): Promise<Result<unknown, ApiError>> =>
-  await requestApi({
+  readonly reason: "finish" | "interrupted";
+}) => {
+  if (reason === "interrupted" && session.draft !== "clean") {
+    return "retained";
+  }
+  if (session.draft === "uncertain") {
+    return "failed";
+  }
+  const finalized = await requestApi({
     fetch,
     source,
     path: sessionPath(session.sessionId, "finalize"),
     body: { sessionToken: session.sessionToken },
-    schema: v.unknown(),
+    schema: v.object({ outcome: v.picklist(["no_changes", "finalized"]) }),
   });
-
-/**
- * Gives the edit lock back without a new version: whether it was given back.
- * A lock that was not runs out on the server by itself, so no caller has
- * more to do about it.
- */
-export const releaseEditLock = async ({
-  fetch,
-  source,
-  workspaceId,
-  entityId,
-  propertyId,
-}: Caller & EditTarget): Promise<boolean> => {
-  const released = await requestApi({
-    fetch,
-    source,
-    path: lockPath(workspaceId, "release"),
-    body: { entityId, propertyId },
-    schema: v.unknown(),
-  });
-  return released.isOk();
+  return finalized.isOk() ? finalized.value.outcome : "failed";
 };
 
-/** The server's answer when someone else has taken the session over. */
+/** Other conflicts, e.g. an inactive matter, do not imply a takeover. */
 export const sessionTakenOver = (error: ApiError): boolean =>
-  error._tag === "ApiRequestError" && error.status === 409;
+  error._tag === "ApiRequestError" &&
+  error.status === 409 &&
+  error.code === "desktop_edit_session_taken_over";

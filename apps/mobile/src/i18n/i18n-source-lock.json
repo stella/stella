@@ -503,7 +503,7 @@
   "document.edit.saved": "Saved",
   "document.edit.saving": "Saving…",
   "document.edit.stay": "Stay",
-  "document.edit.takenOver": "Someone else is now editing this document. Your changes since the last save were not kept.",
+  "document.edit.takenOver": "Someone else is now editing this document. If you leave, you’ll lose your unsaved changes.",
   "document.failedTitle": "This document could not be opened",
   "document.failure.android": "Documents cannot be opened in the Android app yet.",
   "document.failure.dataBoxUnreadable": "This file could not be read as a data-box message or delivery receipt.",

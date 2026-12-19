@@ -567,7 +567,7 @@
       "saved": "Enregistré",
       "saving": "Enregistrement…",
       "stay": "Rester",
-      "takenOver": "Quelqu’un d’autre modifie maintenant ce document. Vos modifications depuis le dernier enregistrement n’ont pas été conservées."
+      "takenOver": "Quelqu’un d’autre modifie maintenant ce document. Si vous quittez le document, vous perdrez vos modifications non enregistrées."
     },
     "failedTitle": "Ce document n’a pas pu être ouvert",
     "failure": {

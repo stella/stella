@@ -567,7 +567,7 @@
       "saved": "Gespeichert",
       "saving": "Wird gespeichert…",
       "stay": "Bleiben",
-      "takenOver": "Jemand anderes bearbeitet dieses Dokument jetzt. Ihre Änderungen seit dem letzten Speichern wurden nicht übernommen."
+      "takenOver": "Jemand anderes bearbeitet dieses Dokument jetzt. Wenn Sie das Dokument verlassen, gehen Ihre ungespeicherten Änderungen verloren."
     },
     "failedTitle": "Dieses Dokument konnte nicht geöffnet werden",
     "failure": {

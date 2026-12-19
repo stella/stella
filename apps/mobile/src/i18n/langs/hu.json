@@ -567,7 +567,7 @@
       "saved": "Mentve",
       "saving": "Mentés…",
       "stay": "Maradok",
-      "takenOver": "Valaki más szerkeszti most ezt a dokumentumot. A legutóbbi mentés óta végzett módosításai nem maradtak meg."
+      "takenOver": "Valaki más szerkeszti most ezt a dokumentumot. Ha kilép, a nem mentett módosítások elvesznek."
     },
     "failedTitle": "A dokumentumot nem sikerült megnyitni",
     "failure": {

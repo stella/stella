@@ -567,7 +567,7 @@
       "saved": "Guardado",
       "saving": "Guardando…",
       "stay": "Quedarse",
-      "takenOver": "Otra persona está editando ahora este documento. Sus cambios desde el último guardado no se conservaron."
+      "takenOver": "Otra persona está editando ahora este documento. Si sale del documento, perderá los cambios sin guardar."
     },
     "failedTitle": "No se pudo abrir este documento",
     "failure": {

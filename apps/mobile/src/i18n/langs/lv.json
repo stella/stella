@@ -567,7 +567,7 @@
       "saved": "Saglabāts",
       "saving": "Saglabā…",
       "stay": "Palikt",
-      "takenOver": "Šo dokumentu tagad rediģē kāds cits. Jūsu izmaiņas kopš pēdējās saglabāšanas netika saglabātas."
+      "takenOver": "Šo dokumentu tagad rediģē kāds cits. Ja aiziesiet, nesaglabātās izmaiņas tiks zaudētas."
     },
     "failedTitle": "Šo dokumentu neizdevās atvērt",
     "failure": {

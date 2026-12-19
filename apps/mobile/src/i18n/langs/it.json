@@ -567,7 +567,7 @@
       "saved": "Salvato",
       "saving": "Salvataggio…",
       "stay": "Resta",
-      "takenOver": "Un’altra persona sta ora modificando questo documento. Le modifiche successive all’ultimo salvataggio non sono state conservate."
+      "takenOver": "Un’altra persona sta ora modificando questo documento. Se esci, perderai le modifiche non salvate."
     },
     "failedTitle": "Non è stato possibile aprire questo documento",
     "failure": {

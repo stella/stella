@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { type RefObject, useMemo, useRef, useState } from "react";
 
 import { Result } from "better-result";
 import { File, Paths } from "expo-file-system";
@@ -8,15 +8,16 @@ import { useTranslations } from "use-intl";
 
 import { useExternalSyncEffect } from "@stll/ui/effects";
 
-import { decodeChunkInto } from "@/components/document-viewer/chunks";
+import { storeDocumentEdit } from "@/components/document-viewer/edit-transfer";
+import type { EditReceipt } from "@/components/document-viewer/edit-transfer";
 import type { AccessTokenSource } from "@/connection/session";
 import { discardOpenedFile, downloadDocument } from "@/native/document-files";
 import type { OpenedFile } from "@/native/document-files";
 import {
+  beginEditCheckpoint,
   checkpointEditSession,
-  finalizeEditSession,
+  closeEditSession,
   openEditSession,
-  releaseEditLock,
   sessionTakenOver,
 } from "@/state/edit-session";
 import type { EditSession, EditTarget } from "@/state/edit-session";
@@ -59,7 +60,7 @@ const storeCheckpoint = async ({
   bytes,
 }: {
   readonly source: AccessTokenSource;
-  readonly session: EditSession;
+  readonly session: ReturnType<typeof beginEditCheckpoint>;
   readonly bytes: Uint8Array;
 }): Promise<Stored> => {
   const file = new File(Paths.cache, `edit-${session.sessionId}.docx`);
@@ -133,7 +134,7 @@ type Opened =
  * `viewedVersion`, the one on screen; otherwise the version on screen is the
  * working copy. Edits of an older version would replace the newer one when
  * they become a version. When the copy cannot be fetched, or the screen is
- * gone by the time the lock is taken, the lock goes straight back.
+ * gone by the time the lock is taken, only a clean session is closed.
  */
 const openForEditing = async ({
   source,
@@ -156,10 +157,9 @@ const openForEditing = async ({
           : undefined,
     };
   }
-  const { downloadUrl, resumedFromCheckpoint, baseVersionNumber, ...session } =
-    opened.value;
+  const { downloadUrl, baseVersionNumber, ...session } = opened.value;
   const reason = replacementFor({
-    resumedFromCheckpoint,
+    resumedFromCheckpoint: session.draft === "stored",
     baseVersionNumber,
     viewedVersion,
   });
@@ -168,7 +168,7 @@ const openForEditing = async ({
       ? Result.ok(null)
       : await downloadDocument(downloadUrl, session.fileName);
   if (Result.isError(copy) || !alive()) {
-    await releaseEditLock({ fetch, source, ...target });
+    await closeEditSession({ fetch, source, session, reason: "interrupted" });
     if (Result.isOk(copy) && copy.value !== null) {
       discardOpenedFile(copy.value);
     }
@@ -182,35 +182,6 @@ const openForEditing = async ({
         ? null
         : { file: copy.value, reason },
   };
-};
-
-/**
- * Ends an edit session: with no checkpoint stored it gives the lock back,
- * otherwise it makes the last checkpoint the document's new version, which
- * can fail and leave the checkpoint for the next edit.
- */
-const closeSession = async ({
-  lock,
-  session,
-  checkpointed,
-}: {
-  readonly lock: {
-    readonly source: AccessTokenSource;
-    readonly target: EditTarget;
-  } | null;
-  readonly session: EditSession | null;
-  readonly checkpointed: boolean;
-}): Promise<"closed" | "finalized" | "failed"> => {
-  if (session === null || lock === null) {
-    return "closed";
-  }
-  const { source, target } = lock;
-  if (!checkpointed) {
-    await releaseEditLock({ fetch, source, ...target });
-    return "closed";
-  }
-  const finalized = await finalizeEditSession({ fetch, source, session });
-  return Result.isError(finalized) ? "failed" : "finalized";
 };
 
 /**
@@ -233,18 +204,6 @@ const askStayOrLeave = ({
     { style: "cancel", text: stay },
     ...(leave === null ? [] : [{ ...leave, style: "destructive" as const }]),
   ]);
-};
-
-/** A save of `size` bytes from the slices the viewer sent, base64. */
-const joinSlices = (
-  slices: readonly (readonly [number, string])[],
-  size: number,
-): Uint8Array => {
-  const bytes = new Uint8Array(size);
-  for (const [offset, base64] of slices) {
-    decodeChunkInto(base64, bytes, offset);
-  }
-  return bytes;
 };
 
 /**
@@ -281,6 +240,26 @@ const useViewerSaves = () => {
   };
 };
 
+const useFinishOnLeave = (
+  phase: EditingPhase,
+  afterFinishRef: RefObject<(() => void) | null>,
+  requestFinish: () => void,
+) => {
+  // Leaving while editing saves first, then leaves.
+  usePreventRemove(phase.status !== "viewing", ({ repeat }) => {
+    afterFinishRef.current = () => {
+      afterFinishRef.current = null;
+      repeat();
+    };
+    if (phase.status === "editing") {
+      requestFinish();
+    } else if (phase.status === "opening") {
+      // The open will handle its own interruption.
+      afterFinishRef.current();
+    }
+  });
+};
+
 type DocumentEditingOptions = {
   readonly source: AccessTokenSource | null;
   /** What to edit, or null when the open file cannot be edited. */
@@ -302,8 +281,7 @@ type DocumentEditingOptions = {
  * viewer reloads read-only and what was typed is dropped, said aloud. The
  * viewer saves after each pause, and each save is stored as a checkpoint. Done, or leaving the screen, saves
  * the rest and makes it the document's new version; with nothing changed it
- * gives the lock back. A checkpoint that cannot become a version yet is not
- * lost: the next edit of the document, here or on the web, resumes from it.
+ * gives the lock back. A live checkpoint can be resumed on the next open.
  *
  * `onFinished` runs once a new version exists, so the screen can show it.
  */
@@ -327,20 +305,14 @@ export const useDocumentEditing = ({
     [source, target],
   );
   const session = useRef<EditSession | null>(null);
-  // Whether a checkpoint of this session is stored, so finishing makes a
-  // version rather than giving the lock back.
-  const checkpointed = useRef(false);
   const workingCopy = useRef<OpenedFile | null>(null);
-  // False once the screen is gone: an open answering after that gives the
-  // lock straight back.
+  // A late open must leave any resumed checkpoint intact.
   const alive = useRef(true);
   // The open in flight, which saves wait for.
   const opening = useRef<Promise<unknown> | null>(null);
   const saves = useViewerSaves();
   // What to do once finishing has settled, such as leaving the screen.
   const afterFinish = useRef<(() => void) | null>(null);
-
-  const editing = phase.status !== "viewing";
 
   // Reloads the viewer read-only, dropping what was typed into it; a tap
   // into the text asks to edit again.
@@ -351,7 +323,6 @@ export const useDocumentEditing = ({
 
   const toViewing = () => {
     session.current = null;
-    checkpointed.current = false;
     saves.clear();
     setSaveState("saved");
     setPhase({ status: "viewing" });
@@ -398,16 +369,15 @@ export const useDocumentEditing = ({
       return "failed";
     }
     setSaveState("saving");
-    const stored = await storeCheckpoint({ source, session: current, bytes });
+    const pending = beginEditCheckpoint(current);
+    session.current = pending;
+    const stored = await storeCheckpoint({ source, session: pending, bytes });
+    if (session.current !== pending || !alive.current) {
+      return "failed";
+    }
     if (stored.outcome === "stored") {
       session.current = stored.session;
-      checkpointed.current = true;
       setSaveState("saved");
-    } else if (stored.outcome === "takenOver") {
-      toViewing();
-      // Nothing typed into the viewer from now on could be saved.
-      reloadReadOnly();
-      Alert.alert(t("takenOver"));
     } else {
       setSaveState("notSaved");
     }
@@ -416,9 +386,9 @@ export const useDocumentEditing = ({
 
   /**
    * Finishing did not complete: the editing stays open, or the screen is
-   * left anyway after `dropped` has run.
+   * left anyway without publishing an uncertain upload.
    */
-  const stayOrLeave = (message: string, dropped: () => void) => {
+  const stayOrLeave = (message: string) => {
     const leave = afterFinish.current;
     afterFinish.current = null;
     setPhase({ status: "editing", file: workingCopy.current });
@@ -431,7 +401,6 @@ export const useDocumentEditing = ({
           : {
               text: t("leave"),
               onPress: () => {
-                dropped();
                 session.current = null;
                 leave();
               },
@@ -440,14 +409,24 @@ export const useDocumentEditing = ({
   };
 
   const finish = async () => {
-    const closed = await closeSession({
-      lock,
-      session: session.current,
-      checkpointed: checkpointed.current,
+    const current = session.current;
+    if (current === null || source === null) {
+      stayOrLeave(t("notStored"));
+      return;
+    }
+    const closed = await closeEditSession({
+      fetch,
+      source,
+      session: current,
+      reason: "finish",
     });
-    if (closed === "failed") {
-      // Leaving keeps the checkpoint; the next edit resumes from it.
-      stayOrLeave(t("finishFailed"), () => undefined);
+    if (!alive.current || session.current !== current) {
+      return;
+    }
+    if (closed === "failed" || closed === "retained") {
+      stayOrLeave(
+        current.draft === "uncertain" ? t("notStored") : t("finishFailed"),
+      );
       return;
     }
     toViewing();
@@ -457,14 +436,10 @@ export const useDocumentEditing = ({
     }
   };
 
-  /**
-   * A save from the viewer is complete: `size` bytes, or null when nothing
-   * changed since the last one. A final save then finishes the editing,
-   * unless it could not be stored. Whether the viewer may count its edits as
-   * stored comes back: when not, it keeps them for the next save.
-   */
+  // A failed export is still dirty. Only an acknowledged transfer or an
+  // explicitly unchanged viewer may proceed to the version boundary.
   const editSaved = async (
-    size: number | null,
+    receipt: EditReceipt,
     final: boolean,
   ): Promise<boolean> => {
     await opening.current;
@@ -474,17 +449,14 @@ export const useDocumentEditing = ({
     if (slices === null) {
       return true;
     }
-    const outcome =
-      size === null ? "stored" : await checkpoint(joinSlices(slices, size));
-    if (outcome === "failed") {
-      if (final) {
-        // The viewer keeps these edits. Leaving drops them: an earlier
-        // checkpoint stays for the next edit, else the lock goes back.
-        stayOrLeave(t("notStored"), () => {
-          if (!checkpointed.current && source !== null && target !== null) {
-            void releaseEditLock({ fetch, source, ...target });
-          }
-        });
+    const outcome = await storeDocumentEdit(receipt, slices, checkpoint);
+    if (outcome !== "stored") {
+      setSaveState("notSaved");
+      // The viewer still owns the unsent bytes, even after losing its token.
+      if (final && alive.current) {
+        stayOrLeave(outcome === "takenOver" ? t("takenOver") : t("notStored"));
+      } else if (outcome === "takenOver") {
+        Alert.alert(t("takenOver"));
       }
       return false;
     }
@@ -509,28 +481,21 @@ export const useDocumentEditing = ({
     setSaveRequest((count) => count + 1);
   };
 
-  // Leaving while editing saves first, then leaves.
-  usePreventRemove(editing, ({ repeat }) => {
-    afterFinish.current = () => {
-      afterFinish.current = null;
-      repeat();
-    };
-    if (phase.status === "editing") {
-      requestFinish();
-    } else if (phase.status === "opening") {
-      // The open has not answered; leave and give the lock back below.
-      afterFinish.current();
-    }
-  });
+  useFinishOnLeave(phase, afterFinish, requestFinish);
 
-  // A screen gone mid-edit, by a path that is not a navigation, still gives
-  // the lock back or keeps its checkpoint for the next edit.
+  // Unexpected unmounts can interrupt a checkpoint before its reply arrives.
   useExternalSyncEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
-      if (session.current !== null && !checkpointed.current && lock !== null) {
-        void releaseEditLock({ fetch, source: lock.source, ...lock.target });
+      if (session.current !== null && lock !== null) {
+        void closeEditSession({
+          fetch,
+          source: lock.source,
+          session: session.current,
+          reason: "interrupted",
+        });
+        session.current = null;
       }
       if (workingCopy.current !== null) {
         discardOpenedFile(workingCopy.current);
@@ -543,7 +508,7 @@ export const useDocumentEditing = ({
     saveState,
     saveRequest,
     /** Whether the viewer takes edits: a Word document not refused. */
-    canEdit: target !== null && !refused,
+    canEdit: target !== null && !refused && phase.status !== "finishing",
     /** Part of the viewer's key: a change reloads it. */
     revision,
     requestEdit: () => {

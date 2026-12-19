@@ -567,7 +567,7 @@
       "saved": "Zapisano",
       "saving": "Zapisywanie…",
       "stay": "Zostań",
-      "takenOver": "Ktoś inny edytuje teraz ten dokument. Zmiany od ostatniego zapisu nie zostały zachowane."
+      "takenOver": "Ktoś inny edytuje teraz ten dokument. Jeśli wyjdziesz, utracisz niezapisane zmiany."
     },
     "failedTitle": "Nie udało się otworzyć tego dokumentu",
     "failure": {

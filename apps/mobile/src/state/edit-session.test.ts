@@ -11,9 +11,10 @@ import {
 import { ExpoFormData } from "@/connection/test-support/expo-form-data";
 
 import {
+  beginEditCheckpoint,
   checkpointEditSession,
+  closeEditSession,
   openEditSession,
-  releaseEditLock,
   sessionTakenOver,
 } from "./edit-session";
 
@@ -53,7 +54,7 @@ type Sent = {
   readonly body: unknown;
 };
 
-const server = (answer: () => Response) => {
+const server = (answer: (url: string) => Response) => {
   const sent: Sent[] = [];
   const fetch: Fetch = async (url, init) => {
     sent.push({
@@ -62,7 +63,7 @@ const server = (answer: () => Response) => {
       headers: new Headers(init?.headers),
       body: init?.body,
     });
-    return answer();
+    return answer(url);
   };
   return { fetch, sent };
 };
@@ -77,6 +78,7 @@ const EDITING = {
   sessionId: "session-1",
   sessionToken: "t".repeat(64),
   fileName: "Smlouva.docx",
+  draft: "clean",
 } as const;
 
 // The edited document as the phone hands it over, here under no type: what
@@ -118,7 +120,6 @@ describe("opening a document for editing", () => {
     expect(result.unwrap()).toEqual({
       ...EDITING,
       downloadUrl: "https://storage.example.com/working-copy?signature=abc",
-      resumedFromCheckpoint: false,
       baseVersionNumber: 3,
     });
     expect(sent.map(({ url, method }) => [method, url])).toEqual([
@@ -143,12 +144,13 @@ describe("storing a checkpoint", () => {
     const result = await checkpointEditSession({
       fetch,
       source: sourceFor(fetch),
-      session: EDITING,
+      session: beginEditCheckpoint(EDITING),
       file: EDITED,
     });
 
     expect(result.unwrap()).toEqual({
       ...EDITING,
+      draft: "stored",
       sessionToken: "r".repeat(64),
     });
     const [request] = sent;
@@ -174,45 +176,166 @@ describe("storing a checkpoint", () => {
     const result = await checkpointEditSession({
       fetch,
       source: sourceFor(fetch),
-      session: EDITING,
+      session: beginEditCheckpoint(EDITING),
       file: EDITED,
     });
 
-    expect(result.unwrap()).toEqual(EDITING);
+    expect(result.unwrap()).toEqual({ ...EDITING, draft: "stored" });
   });
 
   test.each([
-    [409, true],
-    [500, false],
-    [413, false],
-  ])("a %i refusal is a take-over: %p", async (status, takenOver) => {
-    const { fetch } = server(() =>
-      Response.json({ message: "refused" }, { status }),
-    );
+    { status: 409, code: "desktop_edit_session_taken_over", takenOver: true },
+    { status: 409, code: undefined, takenOver: false },
+    { status: 500, code: undefined, takenOver: false },
+    { status: 413, code: undefined, takenOver: false },
+  ])(
+    "classifies a checkpoint refusal: %o",
+    async ({ status, code, takenOver }) => {
+      const { fetch } = server(() =>
+        Response.json({ message: "refused", code }, { status }),
+      );
 
-    const result = await checkpointEditSession({
-      fetch,
-      source: sourceFor(fetch),
-      session: EDITING,
-      file: EDITED,
-    });
+      const result = await checkpointEditSession({
+        fetch,
+        source: sourceFor(fetch),
+        session: beginEditCheckpoint(EDITING),
+        file: EDITED,
+      });
 
-    expect(result.isErr() && sessionTakenOver(result.error)).toBe(takenOver);
-  });
+      expect(result.isErr() && sessionTakenOver(result.error)).toBe(takenOver);
+    },
+  );
 });
 
-describe("giving the lock back", () => {
-  test.each([
-    [200, true],
-    [503, false],
-  ])("a %i answer means given back: %p", async (status, released) => {
-    const { fetch, sent } = server(() => Response.json({}, { status }));
+describe("closing the session that owns the working copy", () => {
+  const finalizeUrl =
+    "https://stella.example.com/v1/desktop-edit-sessions/session-1/finalize";
 
-    expect(
-      await releaseEditLock({ fetch, source: sourceFor(fetch), ...TARGET }),
-    ).toBe(released);
-    expect(sent[0]?.url).toBe(
-      "https://stella.example.com/v1/entities/matter-1/desktop-edit-sessions/release",
+  test("interruption before a resumed download finishes preserves the draft; Done without typing publishes it", async () => {
+    const { fetch, sent } = server((url) =>
+      url === finalizeUrl
+        ? Response.json({ outcome: "finalized", versionNumber: 4 })
+        : Response.json({
+            baseVersionNumber: 3,
+            downloadUrl: "https://storage.example.com/working-copy",
+            fileName: EDITING.fileName,
+            resumedFromCheckpoint: true,
+            sessionId: EDITING.sessionId,
+            sessionToken: EDITING.sessionToken,
+          }),
     );
+    const caller = { fetch, source: sourceFor(fetch) };
+    const session = (await openEditSession({ ...caller, ...TARGET })).unwrap();
+    expect(session.draft).toBe("stored");
+    expect(
+      await closeEditSession({ ...caller, session, reason: "interrupted" }),
+    ).toBe("retained");
+    expect(sent).toHaveLength(1);
+    expect(
+      await closeEditSession({ ...caller, session, reason: "finish" }),
+    ).toBe("finalized");
+    expect(sent).toHaveLength(2);
+    expect(sent.at(1)?.url).toBe(finalizeUrl);
+    expect(JSON.parse(String(sent.at(1)?.body))).toEqual({
+      sessionToken: EDITING.sessionToken,
+    });
   });
+
+  test.each([{ reason: "interrupted" }, { reason: "finish" }] as const)(
+    "a clean %o closes by token without creating a version",
+    async ({ reason }) => {
+      const { fetch, sent } = server(() =>
+        Response.json({ outcome: "no_changes" }),
+      );
+      expect(
+        await closeEditSession({
+          fetch,
+          source: sourceFor(fetch),
+          session: EDITING,
+          reason,
+        }),
+      ).toBe("no_changes");
+      expect(sent).toHaveLength(1);
+      expect(sent.at(0)?.url).toBe(finalizeUrl);
+      expect(JSON.parse(String(sent.at(0)?.body))).toEqual({
+        sessionToken: EDITING.sessionToken,
+      });
+    },
+  );
+
+  test("an acknowledged checkpoint retains its rotated token until Done", async () => {
+    const rotatedSessionToken = "r".repeat(64);
+    const { fetch, sent } = server((url) =>
+      url === finalizeUrl
+        ? Response.json({ outcome: "finalized", versionNumber: 4 })
+        : Response.json({ rotatedSessionToken }),
+    );
+    const caller = { fetch, source: sourceFor(fetch) };
+    const session = (
+      await checkpointEditSession({
+        ...caller,
+        session: beginEditCheckpoint(EDITING),
+        file: EDITED,
+      })
+    ).unwrap();
+    expect(
+      await closeEditSession({ ...caller, session, reason: "interrupted" }),
+    ).toBe("retained");
+    expect(sent).toHaveLength(1);
+    expect(
+      await closeEditSession({ ...caller, session, reason: "finish" }),
+    ).toBe("finalized");
+    expect(sent.at(1)?.url).toBe(finalizeUrl);
+    expect(JSON.parse(String(sent.at(1)?.body))).toEqual({
+      sessionToken: rotatedSessionToken,
+    });
+  });
+
+  test("an interrupted first checkpoint stays protected through a lost reply", async () => {
+    const started = Promise.withResolvers<undefined>();
+    const reply = Promise.withResolvers<Response>();
+    const requests: string[] = [];
+    const fetch: Fetch = async (url) => {
+      requests.push(url);
+      if (!url.endsWith("/checkpoint")) {
+        return Response.json({ outcome: "finalized" });
+      }
+      started.resolve(undefined);
+      return await reply.promise;
+    };
+    const session = beginEditCheckpoint(EDITING);
+    const caller = { fetch, source: sourceFor(fetch), session };
+    const upload = checkpointEditSession({ ...caller, file: EDITED });
+    await started.promise;
+    expect(await closeEditSession({ ...caller, reason: "interrupted" })).toBe(
+      "retained",
+    );
+    reply.resolve(new Response("incomplete", { status: 200 }));
+    expect((await upload).isErr()).toBe(true);
+    expect(await closeEditSession({ ...caller, reason: "interrupted" })).toBe(
+      "retained",
+    );
+    expect(await closeEditSession({ ...caller, reason: "finish" })).toBe(
+      "failed",
+    );
+    expect(requests).toEqual([
+      "https://stella.example.com/v1/desktop-edit-sessions/session-1/checkpoint",
+    ]);
+  });
+
+  test.each([409, 503, 200])(
+    "refused or unrecognized close (%i) never falls back to release by target",
+    async (status) => {
+      const { fetch, sent } = server(() => Response.json({}, { status }));
+      expect(
+        await closeEditSession({
+          fetch,
+          source: sourceFor(fetch),
+          session: EDITING,
+          reason: "finish",
+        }),
+      ).toBe("failed");
+      expect(sent.map(({ url }) => url)).toEqual([finalizeUrl]);
+    },
+  );
 });

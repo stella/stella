@@ -567,7 +567,7 @@
       "saved": "Uložené",
       "saving": "Ukladá sa…",
       "stay": "Zostať",
-      "takenOver": "Tento dokument teraz upravuje niekto iný. Zmeny od posledného uloženia sa nezachovali."
+      "takenOver": "Tento dokument teraz upravuje niekto iný. Ak odídete, prídete o neuložené zmeny."
     },
     "failedTitle": "Dokument sa nedá otvoriť",
     "failure": {

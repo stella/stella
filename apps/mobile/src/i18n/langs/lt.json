@@ -567,7 +567,7 @@
       "saved": "Išsaugota",
       "saving": "Saugoma…",
       "stay": "Likti",
-      "takenOver": "Šį dokumentą dabar redaguoja kažkas kitas. Jūsų pakeitimai po paskutinio išsaugojimo nebuvo išlaikyti."
+      "takenOver": "Šį dokumentą dabar redaguoja kažkas kitas. Jei išeisite, prarasite neįrašytus pakeitimus."
     },
     "failedTitle": "Nepavyko atidaryti šio dokumento",
     "failure": {

@@ -1,0 +1,80 @@
+import { Result } from "better-result";
+
+import { chunksOf, decodeChunkInto, encodeChunk } from "./chunks";
+
+export type EditSource =
+  | { type: "unchanged" }
+  | {
+      type: "changed";
+      serialize: () => Promise<ArrayBuffer | null | undefined>;
+    };
+
+export type EditReceipt =
+  | { type: "unchanged" }
+  | { type: "failed" }
+  | { type: "snapshot"; size: number };
+
+export type WriteEdit = (
+  offset: number,
+  base64: string,
+) => Promise<void> | void;
+
+// Only a clean viewer may signal unchanged. Failed exports and interrupted
+// transfers must reach the native save path so Done keeps the editor open.
+export const transferDocumentEdit = async (
+  edit: EditSource,
+  write: WriteEdit,
+): Promise<EditReceipt> => {
+  if (edit.type === "unchanged") {
+    return edit;
+  }
+  const transfer = await Result.tryPromise(async () => {
+    const buffer = await edit.serialize();
+    if (!buffer?.byteLength) {
+      return null;
+    }
+    const bytes = new Uint8Array(buffer);
+    for (const [offset, length] of chunksOf(bytes.length)) {
+      await write(offset, encodeChunk(bytes.subarray(offset, offset + length)));
+    }
+    return bytes.length;
+  });
+  return Result.isError(transfer) || transfer.value === null
+    ? { type: "failed" }
+    : { type: "snapshot", size: transfer.value };
+};
+
+type Stored = "stored" | "takenOver" | "failed";
+
+export const storeDocumentEdit = async (
+  receipt: EditReceipt,
+  slices: readonly (readonly [number, string])[],
+  checkpoint: (bytes: Uint8Array) => Promise<Stored>,
+): Promise<Stored> => {
+  switch (receipt.type) {
+    case "failed":
+      return "failed";
+    case "unchanged":
+      return slices.length === 0 ? "stored" : "failed";
+    case "snapshot": {
+      const decoded = Result.try(() => {
+        if (receipt.size <= 0 || !Number.isSafeInteger(receipt.size)) {
+          return null;
+        }
+        const bytes = new Uint8Array(receipt.size);
+        let next = 0;
+        for (const [offset, base64] of slices) {
+          if (offset !== next) {
+            return null;
+          }
+          next += decodeChunkInto(base64, bytes, offset);
+        }
+        return next === receipt.size ? bytes : null;
+      });
+      if (Result.isError(decoded) || decoded.value === null) {
+        return "failed";
+      }
+      return await checkpoint(decoded.value);
+    }
+  }
+};

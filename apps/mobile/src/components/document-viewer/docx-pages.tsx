@@ -27,6 +27,8 @@ import {
   useMountEffect,
 } from "@stll/ui/effects";
 
+import type { EditSource } from "./edit-transfer";
+
 import "@stll/folio-react/editor.css";
 
 import { bundledFontUrl } from "@/components/dom-theme";
@@ -123,12 +125,7 @@ export const DocxPages = ({
   /** Changes to ask for the edits now; such a save ends the editing. */
   saveRequest: number;
   onEditRequest: () => void;
-  /**
-   * One save: the whole document, or null when nothing changed since the
-   * last save. The next save waits for this one. Whether it was stored comes
-   * back; edits that were not stay for the next save.
-   */
-  onSaved: (bytes: Uint8Array | null, final: boolean) => Promise<boolean>;
+  onSaved: (edit: EditSource, final: boolean) => Promise<boolean>;
   onReady: () => void;
   onFailed: (message: string) => void;
 }) => {
@@ -143,18 +140,14 @@ export const DocxPages = ({
   const pause = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const saveOnce = async (final: boolean) => {
-    if (!dirty.current) {
-      await onSaved(null, final);
-      return;
-    }
+    const edit = dirty.current
+      ? ({
+          type: "changed",
+          serialize: async () => await editor.current?.save(),
+        } as const)
+      : ({ type: "unchanged" } as const);
     dirty.current = false;
-    const buffer = await editor.current?.save();
-    if (buffer === null || buffer === undefined) {
-      dirty.current = true;
-      await onSaved(null, final);
-      return;
-    }
-    if (!(await onSaved(new Uint8Array(buffer), final))) {
+    if (!(await onSaved(edit, final)) && edit.type === "changed") {
       dirty.current = true;
     }
   };

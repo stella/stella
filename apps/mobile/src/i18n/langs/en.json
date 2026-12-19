@@ -567,7 +567,7 @@
       "saved": "Saved",
       "saving": "Saving…",
       "stay": "Stay",
-      "takenOver": "Someone else is now editing this document. Your changes since the last save were not kept."
+      "takenOver": "Someone else is now editing this document. If you leave, you’ll lose your unsaved changes."
     },
     "failedTitle": "This document could not be opened",
     "failure": {
