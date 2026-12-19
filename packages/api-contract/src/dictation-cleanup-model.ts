@@ -227,10 +227,12 @@ const {
   sentenceEndMarks,
   transcriptCharactersPerBreak,
 } = DESKTOP_DICTATION_CLEANUP_PLAUSIBILITY;
-const FORMATTING_COMMANDS = Object.values(formattingCommands).flatMap(
-  (phrases) => phrases.map(phraseWords),
+const phrasesByFirstWord = (phrases: readonly string[]) =>
+  Map.groupBy(phrases.map(phraseWords), ([word]) => word);
+const FORMATTING_COMMANDS = phrasesByFirstWord(
+  Object.values(formattingCommands).flat(),
 );
-const CORRECTION_MARKERS = correctionMarkers.map(phraseWords);
+const CORRECTION_MARKERS = phrasesByFirstWord(correctionMarkers);
 const SENTENCE_END_MARKS: ReadonlySet<string> = new Set(sentenceEndMarks);
 const NEGATION_WORDS: ReadonlySet<string> = new Set(
   Object.values(negations).flatMap(({ words }) => words),
@@ -247,9 +249,9 @@ const MIN_NEGATED_STEM_LENGTH = 2;
 const CONTENT_CHARACTER = /[\p{Alphabetic}\p{N}]/u;
 const CHUNK = /[^\p{White_Space}]+/gu;
 
-/** A run of the transcript between whitespace, by its UTF-16 offsets, and
+/** A run of the transcript between whitespace, by its UTF-16 end offset, and
  *  whether punctuation opens or closes it ("42," closes with a comma). */
-type Chunk = { start: number; end: number; opens: boolean; closes: boolean };
+type Chunk = { end: number; opens: boolean; closes: boolean };
 
 /** A word of the transcript, lowercased and reduced to letters and digits,
  *  with the chunk it came from; `null` for a sentence end. */
@@ -271,7 +273,6 @@ const transcriptTokens = (
     const characters = Array.from(text);
     const chunk = chunks.length;
     chunks.push({
-      start: match.index,
       end: match.index + match[0].length,
       opens: !isContent(characters[0]),
       closes: !isContent(characters.at(-1)),
@@ -297,16 +298,27 @@ const transcriptTokens = (
 
 /** The longest of `phrases` that the tokens from `start` spell, if any. */
 const longestMatch = (
-  phrases: readonly string[][],
+  phrases: ReturnType<typeof phrasesByFirstWord>,
   tokens: readonly Token[],
   start: number,
 ): readonly string[] => {
+  const candidates = phrases.get(tokens[start]?.word);
   let longest: readonly string[] = [];
-  for (const words of phrases) {
-    if (
-      words.length > longest.length &&
-      words.every((word, offset) => tokens[start + offset]?.word === word)
+  if (candidates === undefined) {
+    return longest;
+  }
+  for (const words of candidates) {
+    if (words.length <= longest.length) {
+      continue;
+    }
+    let offset = 1;
+    while (
+      offset < words.length &&
+      tokens[start + offset]?.word === words[offset]
     ) {
+      offset += 1;
+    }
+    if (offset === words.length) {
       longest = words;
     }
   }
@@ -359,9 +371,14 @@ const spokenItems = (tokens: readonly Token[]): Spoken[] => {
       spoken.push({
         kind: marker.length > 0 ? "marker" : "content",
         words,
-        chunks: tokens
-          .slice(index, index + words.length)
-          .flatMap((spelled) => (spelled === null ? [] : [spelled.chunk])),
+        chunks:
+          words.length === 1
+            ? [token.chunk]
+            : tokens
+                .slice(index, index + words.length)
+                .flatMap((spelled) =>
+                  spelled === null ? [] : [spelled.chunk],
+                ),
       });
       index += words.length;
     }
@@ -466,15 +483,12 @@ const dictatedContent = (
  *  them to the number ("2 000" is 2000); any other character ends it, so
  *  "20:24" is two numbers. */
 const digitRuns = (text: string): { digits: string; start: number }[] => {
-  const characters: { at: number; character: string }[] = [];
-  let offset = 0;
-  for (const character of text) {
-    characters.push({ at: offset, character });
-    offset += character.length;
-  }
   const runs: { digits: string; start: number }[] = [];
   let run: { digits: string; start: number } | null = null;
-  for (const [index, { at, character }] of characters.entries()) {
+  let offset = 0;
+  for (const character of text) {
+    const at = offset;
+    offset += character.length;
     const value = digitValue(character);
     if (value !== null) {
       run ??= { digits: "", start: at };
@@ -484,10 +498,11 @@ const digitRuns = (text: string): { digits: string; start: number }[] => {
     const groups =
       run !== null &&
       DIGIT_GROUP_SEPARATORS.has(character) &&
-      [1, 2, 3].every(
-        (ahead) => digitValue(characters[index + ahead]?.character) !== null,
-      ) &&
-      digitValue(characters[index + 4]?.character) === null;
+      // Every digit accepted by digitValue occupies one UTF-16 code unit.
+      digitValue(text[offset]) !== null &&
+      digitValue(text[offset + 1]) !== null &&
+      digitValue(text[offset + 2]) !== null &&
+      digitValue(text[offset + 3]) === null;
     if (!groups && run !== null) {
       runs.push(run);
       run = null;
@@ -520,18 +535,22 @@ const changedMeaning = (
   answer: string,
   translated: boolean,
 ): DictationCleanupRejection | null => {
-  const isConsumed = (offset: number): boolean =>
-    [...consumed].some(
-      (chunk) =>
-        offset >= (chunks[chunk]?.start ?? 0) &&
-        offset < (chunks[chunk]?.end ?? 0),
-    );
   const answerNumbers = tally(digitRuns(answer).map(({ digits }) => digits));
-  const heldNumbers = tally(
-    digitRuns(transcript).flatMap(({ digits, start }) =>
-      isConsumed(start) ? [] : [digits],
-    ),
-  );
+  const heldDigits: string[] = [];
+  let chunkIndex = 0;
+  for (const { digits, start } of digitRuns(transcript)) {
+    if (consumed.size > 0) {
+      // Runs and chunks are in source order. Every digit starts inside a chunk.
+      while (start >= (chunks[chunkIndex]?.end ?? Infinity)) {
+        chunkIndex += 1;
+      }
+      if (consumed.has(chunkIndex)) {
+        continue;
+      }
+    }
+    heldDigits.push(digits);
+  }
+  const heldNumbers = tally(heldDigits);
   for (const [digits, count] of heldNumbers) {
     if ((answerNumbers.get(digits) ?? 0) < count) {
       return "lost-number";
