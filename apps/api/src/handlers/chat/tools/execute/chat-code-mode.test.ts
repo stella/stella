@@ -621,7 +621,7 @@ describe("the chat read script policy", () => {
   ])(
     "a script calling the direct-only read %s fails before any request",
     async (name, args) => {
-      const fetchSpy = mock(() => Promise.resolve(Response.error()));
+      const fetchSpy = mock(async () => Response.error());
       testFetchState.set(asFetchMock(fetchSpy));
       try {
         const execute =

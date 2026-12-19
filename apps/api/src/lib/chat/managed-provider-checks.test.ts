@@ -46,9 +46,9 @@ const structuredOptions = {
 
 describe("managed request catalog checks", () => {
   test("disabled checks make no catalog requests", async () => {
-    const fetchSpy = mock(() =>
-      Promise.reject(new TypeError("Unexpected catalog request")),
-    );
+    const fetchSpy = mock(async () => {
+      throw new TypeError("Unexpected catalog request");
+    });
     testFetchState.set(asFetchMock(fetchSpy));
     try {
       testState.setConfig("FEATURE_MANAGED_PROVIDER_CHECKS", false);
