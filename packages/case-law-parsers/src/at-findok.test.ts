@@ -58,7 +58,7 @@ describe("Austrian Findok XML parser", () => {
       sourceUrl: "https://findok.bmf.gv.at/",
       xml,
     };
-    expect(listFindokDocumentFields(xml)).toEqual({
+    expect(listFindokDocumentFields(xml)).toMatchObject({
       type: "present",
       names: ["Grundk/matbez_erf", "Segk/txt", "Segk/txtascii", "Segk/rsnr"],
     });
@@ -337,19 +337,19 @@ describe("Austrian Findok XML parser", () => {
   });
 
   it.each([
-    ["<wrong/>", "invalid"],
+    ["<wrong/>", "empty"],
     [
       '<x:Segmente xmlns:x="urn:x"><x:Grundk><x:gz>A</x:gz></x:Grundk></x:Segmente>',
-      "invalid",
+      "present",
     ],
     [
       '<Segmente xmlns:x="urn:x"><Grundk><x:vgesamt_erf>A</x:vgesamt_erf></Grundk></Segmente>',
-      "invalid",
+      "present",
     ],
     ["<root/>", "empty"],
     ["<Segmente/>", "empty"],
     ["<Segmente><Segment></Segmente>", "invalid"],
-    ["<root><Segk/></root>", "invalid"],
+    ["<root><Segk/></root>", "present"],
     [
       "<Segmente><Segment><Segk><rsnr>1</rsnr></Segk></Segment></Segmente>",
       "present",

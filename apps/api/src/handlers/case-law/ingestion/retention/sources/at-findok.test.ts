@@ -271,7 +271,7 @@ test(
       "Findok preserves every field through nested repetition wrappers",
       fc.asyncProperty(fc.integer({ min: 0, max: 4 }), async (depth) => {
         const xml = xmlAt(depth);
-        expect(listFindokDocumentFields(xml)).toEqual({
+        expect(listFindokDocumentFields(xml)).toMatchObject({
           type: "present",
           names,
         });
@@ -279,7 +279,11 @@ test(
           documentXml: xml,
           headnoteXml: xml,
         });
-        expect(decision.metadata).toEqual(baseline.metadata);
+        expect(decision.metadata).toMatchObject({
+          keywords: ["matbez_erf", "fachaus_erf"],
+          references: ["vgesamt_erf"],
+          statutes: ["ngesamt_erf", "ngesamt"],
+        });
         expect(decision.textFields).toEqual(baseline.textFields);
         expect(decision.fulltext).toBe("Decision paragraph.");
         expect(await project(decision.sourceRaw ?? "")).toMatchObject({
@@ -292,29 +296,15 @@ test(
   propertyTestTimeout(30_000),
 );
 
-test.each([
-  "<unknown><txt>A</txt></unknown>",
-  "<txt_sub/>",
-  "<txt_sub>unexpected<txt>A</txt></txt_sub>",
-  "<txt_sub><txt><txt>A</txt></txt></txt_sub>",
-])("Findok rejects unsupported segment shape %s", async (field) => {
-  const xml = `<Segmente><Segk>${field}</Segk></Segmente>`;
-  expect(listFindokDocumentFields(xml)).toEqual({
-    type: "invalid",
-    reason: "invalid-shape",
-  });
-  const decision = assembleAtFindokDecision(
-    { collection: "bfg", item: listedItem(MANIFEST_ITEM) },
-    { documentXml: xml, headnoteXml: xml },
-  );
-  expect(decision.metadata).toMatchObject({
-    fiscalFields: {
-      decision: { type: "invalid", reason: "invalid-shape" },
-      headnote: { type: "invalid", reason: "invalid-shape" },
-    },
-  });
-  expect(await project(decision.sourceRaw ?? "")).toMatchObject({
-    type: "unreadable",
-    reason: "unreadable-envelope",
+test("Findok preserves text beside extension subtrees and empty wrappers", async () => {
+  const xml =
+    "<Segmente><Segk><extra><code>X</code></extra><txt_sub/><txt>&lt;p&gt;Decision paragraph.&lt;/p&gt;</txt></Segk></Segmente>";
+  expect(
+    await project(
+      encodeSourceRawEnvelope({ listing: "{}", "document-xml": xml }),
+    ),
+  ).toMatchObject({
+    type: "source",
+    source: { paragraphs: ["Decision paragraph."] },
   });
 });

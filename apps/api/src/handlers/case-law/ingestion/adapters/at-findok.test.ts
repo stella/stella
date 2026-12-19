@@ -1,13 +1,17 @@
 import { panic } from "better-result";
 import { describe, expect, it } from "bun:test";
+import fc from "fast-check";
 
+import type { FindokOccurrence } from "@stll/api-contract/case-law-findok-fields";
 import { PublisherPageError } from "@stll/case-law-adapters/publisher-page";
 import { readPublisherCooldown } from "@stll/case-law-adapters/publisher-policy";
 import {
   decodeSourceRawEnvelope,
   PUBLISHER_REQUEST,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { listFindokDocumentFields } from "@stll/case-law-parsers/at-findok";
 import { ZipArchive } from "@stll/docx-core/zip";
+import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
 import {
   assembleAtFindokDecision,
@@ -20,6 +24,29 @@ import "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { toPlainText } from "@/api/lib/case-law/plain-text";
 import { loadDocxArchive } from "@/api/lib/docx-archive";
 import { readOfResponse } from "@/api/tests/helpers/publisher-read";
+
+// Independent inverse of the flat inventory for bounded generated trees.
+const serializeOccurrences = (entries: FindokOccurrence[]) => {
+  const render = (index: number): string => {
+    const field = entries.at(index) ?? panic("Missing occurrence");
+    const attributes = field.attributes
+      .map(({ name, value }) => ` ${name}="${Bun.escapeHTML(value)}"`)
+      .join("");
+    const children = entries.flatMap((entry, child) =>
+      entry.parent === index ? [child] : [],
+    );
+    const content = field.text.runs;
+    const runAt = (offset: number) =>
+      Bun.escapeHTML(
+        content.find((run) => run.beforeChild === offset)?.value ?? "",
+      );
+    const body = children
+      .map((child, offset) => `${runAt(offset)}${render(child)}`)
+      .join("");
+    return `<${field.name}${attributes}>${body}${runAt(children.length)}</${field.name}>`;
+  };
+  return render(0);
+};
 
 const LISTING_CREDIT = {
   publisher: "Bundesministerium für Finanzen, Findok",
@@ -499,40 +526,30 @@ describe("Austrian Findok adapter", () => {
     });
     const fiscal = (field: string) => ({
       type: "present",
-      groups: {
-        values: [
-          {
-            extensions: {
-              type: "present",
-              values: [
-                { type: "present", name: "extra", position: 0, value: "X" },
-                { type: "blank", name: "extra", position: 3, value: "" },
-              ],
-            },
-            attributes: {
-              type: "present",
-              values: [
-                { field: "vgesamt_erf", position: 1, name: "id", value: "42" },
-                { field: "vgesamt_erf", position: 2, name: "id", value: "43" },
-              ],
-            },
-          },
-        ],
-      },
-      segments: {
-        values: [
-          {
-            extensions: {
-              values: [
-                { type: "present", name: "newField", position: 0, value: "Y" },
-              ],
-            },
-            attributes: {
-              values: [{ field, position: 1, name: "lang", value: "de" }],
-            },
-          },
-        ],
-      },
+      occurrences: [
+        { path: "Segmente" },
+        { path: "Segmente/Grundk[1]" },
+        {
+          path: "Segmente/Grundk[1]/extra[1]",
+          text: { type: "present", runs: [{ value: "X" }] },
+        },
+        { path: "Segmente/Grundk[1]/vgesamt_erf_sub[1]" },
+        ...["42", "43"].map((value, index) => ({
+          path: `Segmente/Grundk[1]/vgesamt_erf_sub[1]/vgesamt_erf[${index + 1}]`,
+          attributes: [{ name: "id", value }],
+          text: { runs: [{ value: index === 0 ? "R" : "S" }] },
+        })),
+        { path: "Segmente/Grundk[1]/extra[2]", text: { type: "blank" } },
+        { path: "Segmente/Segk[1]" },
+        {
+          path: "Segmente/Segk[1]/newField[1]",
+          text: { runs: [{ value: "Y" }] },
+        },
+        {
+          path: `Segmente/Segk[1]/${field}[1]`,
+          attributes: [{ name: "lang", value: "de" }],
+        },
+      ],
     });
     expect(decision).toMatchObject({
       fulltext: "Decision paragraph.",
@@ -560,6 +577,73 @@ describe("Austrian Findok adapter", () => {
     expect(rebuilt).toEqual({ type: "built", decision });
   });
 
+  it(
+    "Findok occurrence inventory round-trips mixed publisher trees across both reads",
+    async () => {
+      const attribute = fc.constantFrom(
+        "",
+        ' id="42"',
+        ' lang="de" label="A&amp;B"',
+      );
+      const text = fc.constantFrom("", " ", "Ω", "A&amp;B");
+      const layer = fc.record({
+        name: fc.constantFrom(
+          "extra",
+          "code",
+          "matbez_erf_sub",
+          "vgesamt_erf_sub",
+          "Grundk",
+          "Segment",
+          "Segk",
+          "container",
+        ),
+        attribute,
+        before: text,
+        after: text,
+      });
+      await assertProperty(
+        "Findok occurrence inventory round-trips mixed publisher trees across both reads",
+        fc.asyncProperty(
+          fc.array(layer, { maxLength: 5 }),
+          fc.array(attribute, { minLength: 6, maxLength: 6 }),
+          text,
+          async (layers, attrs, value) => {
+            let nested = `<code${attrs[0]}>${value}</code>`;
+            for (const node of layers) {
+              nested = `<${node.name}${node.attribute}>${node.before}${nested}${node.after}</${node.name}>`;
+            }
+            const xml = `<Segmente${attrs[1]}><Grundk></Grundk><Grundk${attrs[2]}><extra>${nested}</extra><matbez_erf_sub></matbez_erf_sub><vgesamt_erf_sub${attrs[3]}><vgesamt_erf${attrs[4]}>R</vgesamt_erf></vgesamt_erf_sub></Grundk><Segk><txt${attrs[5]}>&lt;p&gt;Decision paragraph.&lt;/p&gt;</txt><txtascii>Sentence</txtascii></Segk></Segmente>`;
+            const inventory = listFindokDocumentFields(xml);
+            if (inventory.type !== "present") {
+              return panic("Missing occurrence inventory");
+            }
+            expect(serializeOccurrences(inventory.occurrences)).toBe(xml);
+            expect(inventory.occurrences.map((node) => node.path)).toContain(
+              "Segmente/Grundk[2]/vgesamt_erf_sub[1]/vgesamt_erf[1]",
+            );
+            const { decision, adapter } = await fetchArchive({
+              xml,
+              headnote: xml,
+            });
+            expect(decision.fulltext).toBe("Decision paragraph.");
+            expect(decision.metadata).toMatchObject({ references: ["R"] });
+            const parts =
+              decodeSourceRawEnvelope(decision.sourceRaw ?? "") ??
+              panic("Missing source XML");
+            expect(parts["document-xml"]).toBe(xml);
+            expect(parts["headnote-xml"]).toBe(xml);
+            const rebuilt = await reconciliationOf(adapter).buildDecision({
+              collection: "bfg",
+              item: MANIFEST_ITEM,
+            });
+            expect(rebuilt).toEqual({ type: "built", decision });
+          },
+        ),
+      );
+    },
+    propertyTestTimeout(60_000),
+  );
+
   const metadataXml =
     "<Segmente><Segment><Grundk><betreff>Fiscal subject</betreff><ecli>ECLI:AT:BFG:2026:TEST.1</ecli><gid>V42</gid><appdatbis>31.12.2026</appdatbis><fachaus_erf>Ω</fachaus_erf><vgesamt_erf>R</vgesamt_erf></Grundk></Segment></Segmente>";
   const sentenceXml =
@@ -580,11 +664,16 @@ describe("Austrian Findok adapter", () => {
       failure: "invalid-syntax",
     },
     {
+      xml: "<root/>",
+      headnote: undefined,
+      decisionState: "empty",
+      headnoteState: "missing",
+    },
+    {
       xml: "<other><Grundk/></other>",
       headnote: sentenceXml,
-      decisionState: "invalid",
+      decisionState: "present",
       headnoteState: "present",
-      failure: "invalid-shape",
     },
     {
       xml: "<Segmente></Grundk>",
@@ -666,7 +755,7 @@ describe("Austrian Findok adapter", () => {
             },
           },
         });
-      } else {
+      } else if (headnote === sentenceXml) {
         expect(decision.metadata).toMatchObject({ headnoteKeywords: ["Ω"] });
       }
       const parts = decodeSourceRawEnvelope(decision.sourceRaw ?? "");
@@ -681,11 +770,7 @@ describe("Austrian Findok adapter", () => {
     },
   );
 
-  for (const xml of [
-    "<root/>",
-    "<Segmente><Segment></Segmente>",
-    "<Segmente><Segment>",
-  ]) {
+  for (const xml of ["<Segmente><Segment></Segmente>", "<Segmente><Segment>"]) {
     it(`isolates malformed or unexpected decision XML ${xml}`, async () => {
       const zip = new ZipArchive();
       zip.set("Gesamt/152257.Entscheidungstext.xml", xml);
@@ -716,7 +801,11 @@ describe("Austrian Findok adapter", () => {
     });
   }
   it.each([
-    { name: "missing XML member", entry: "Rechtssaetze", xml: "<root/>" },
+    {
+      name: "missing decision and malformed headnote",
+      entry: "Rechtssaetze",
+      xml: "<root>",
+    },
     {
       name: "unusable XML member",
       entry: "Entscheidungstext",

@@ -903,7 +903,9 @@ const buildListingOnly = (
   const partial =
     reason === DETAIL_STATUS.INVALID_XML &&
     (fiscal.fiscalFields.decision.type === "present" ||
-      fiscal.fiscalFields.headnote.type === "present");
+      fiscal.fiscalFields.headnote.type === "present" ||
+      fiscal.fiscalFields.decision.type === "empty" ||
+      fiscal.fiscalFields.headnote.type === "empty");
   const decisionDate = parseDate(item.appdat);
   const raw = storedRaw({ item, ...entries });
   return attributedDecision({

@@ -51,129 +51,143 @@ export const FINDOK_FISCAL_FIELDS = {
   headings: "uebersex_net",
 } as const;
 
-type Scalar = {
+type XmlNode = {
+  readonly nodeType: number;
+  readonly nodeValue: string | null;
+};
+
+type XmlElement = XmlNode & {
+  readonly tagName: string;
+  readonly localName: string;
   readonly attributes: readonly {
     readonly name: string;
     readonly value: string;
   }[];
-  readonly localName: string;
-  readonly textContent: string | null;
-};
-
-export type FindokXmlField = Scalar & {
-  readonly type: "known" | "extension";
-};
-
-type XmlElement = Scalar & {
-  readonly prefix: string | null;
-  readonly namespaceURI: string | null;
   readonly children: readonly XmlElement[];
-  readonly childNodes: readonly {
-    readonly nodeType: number;
-    readonly nodeValue: string | null;
-  }[];
+  readonly childNodes: readonly XmlNode[];
 };
 
-const INVALID_SHAPE = { type: "invalid", reason: "invalid-shape" } as const;
-const REPETITION_SUFFIX = "_sub";
-const TEXT_NODE = 3;
-const CDATA_SECTION_NODE = 4;
-const fieldsByGroup = {
-  Grundk: [
-    ...Object.values(FINDOK_ENVELOPE_FIELDS),
-    ...Object.values(FINDOK_FISCAL_FIELDS),
-  ],
-  Segk: Object.values(FINDOK_SEGMENT_FIELDS),
-} as const;
+const ELEMENT = 1;
+const TEXT = 3;
+const CDATA = 4;
 
-const hasDirectText = (node: XmlElement) =>
-  node.childNodes.some(
-    (child) =>
-      (child.nodeType === TEXT_NODE || child.nodeType === CDATA_SECTION_NODE) &&
-      (child.nodeValue ?? "").trim() !== "",
-  );
+type TextRun = { beforeChild: number; value: string };
 
-// Depth-first traversal with an explicit stack keeps repeated fields in
-// document order without using the JS call stack for publisher-controlled depth.
-const unwrapFields = (group: XmlElement, allowed: readonly string[]) => {
-  const fields: FindokXmlField[] = [];
-  const pending = group.children.toReversed();
-  while (pending.length > 0) {
-    const node = pending.pop();
-    if (
-      !node ||
-      node.prefix !== null ||
-      node.namespaceURI !== group.namespaceURI
-    ) {
-      return INVALID_SHAPE;
+export type FindokOccurrence = {
+  path: string;
+  parent: number | null;
+  name: string;
+  localName: string;
+  attributes: { name: string; value: string }[];
+  text: { type: "blank" | "present"; runs: TextRun[] };
+};
+
+type PendingElement = {
+  node: XmlElement;
+  path: string;
+  parent: number | null;
+};
+
+// A run's offset counts element children. Comments and instructions neither
+// contribute characters nor split a run. Keep whitespace even on blank nodes.
+export const readFindokOccurrences = (root: XmlElement) => {
+  const occurrences: FindokOccurrence[] = [];
+  const pending: PendingElement[] = [
+    { node: root, path: root.tagName, parent: null },
+  ];
+  for (let item = pending.pop(); item; item = pending.pop()) {
+    const { node, path, parent } = item;
+    const index = occurrences.length;
+    const ordinals = new Map<string, number>();
+    const children: PendingElement[] = [];
+    const runs: TextRun[] = [];
+    for (const child of node.childNodes) {
+      if (child.nodeType === ELEMENT) {
+        const element = node.children[children.length];
+        const name = element.tagName;
+        const ordinal = (ordinals.get(name) ?? 0) + 1;
+        ordinals.set(name, ordinal);
+        children.push({
+          node: element,
+          parent: index,
+          path: `${path}/${name}[${ordinal}]`,
+        });
+      } else if (child.nodeType === TEXT || child.nodeType === CDATA) {
+        const beforeChild = children.length;
+        const value = child.nodeValue ?? "";
+        const previous = runs.at(-1);
+        if (previous?.beforeChild === beforeChild) {
+          previous.value += value;
+        } else {
+          runs.push({ beforeChild, value });
+        }
+      }
     }
-    if (node.localName.endsWith(REPETITION_SUFFIX)) {
-      if (node.children.length === 0 || hasDirectText(node)) {
-        return INVALID_SHAPE;
-      }
-      for (const child of node.children.toReversed()) {
-        pending.push(child);
-      }
-    } else {
-      if (node.children.length !== 0) {
-        return INVALID_SHAPE;
-      }
-      fields.push({
-        type: allowed.includes(node.localName) ? "known" : "extension",
-        localName: node.localName,
-        textContent: node.textContent,
-        attributes: node.attributes.map(({ name, value }) => ({ name, value })),
+    occurrences.push({
+      path,
+      parent,
+      name: node.tagName,
+      localName: node.localName,
+      attributes: node.attributes.map(({ name, value }) => ({ name, value })),
+      text: {
+        type: runs.some((run) => run.value.trim() !== "") ? "present" : "blank",
+        runs,
+      },
+    });
+    for (const child of children.toReversed()) {
+      pending.push(child);
+    }
+  }
+  return occurrences;
+};
+
+// A field belongs to its nearest publisher group, regardless of wrapper names.
+export const groupFindokOccurrences = (occurrences: FindokOccurrence[]) => {
+  const groups: FindokOccurrence[][] = [];
+  const segments: FindokOccurrence[][] = [];
+  const headerFields: FindokOccurrence[] = [];
+  const segmentFields: FindokOccurrence[] = [];
+  type Owner = {
+    name: string;
+    fields: FindokOccurrence[];
+    ordered: FindokOccurrence[];
+  };
+  const owners: (Owner | undefined)[] = [];
+  const names = new Set<string>();
+  const parents = new Set(occurrences.map((field) => field.parent));
+  for (const [index, occurrence] of occurrences.entries()) {
+    const { localName, parent, name } = occurrence;
+    const owner = parent === null ? undefined : owners[parent];
+    let key = name;
+    if (localName === "Grundk" || localName === "Segk") {
+      const fields: FindokOccurrence[] = [];
+      const header = localName === "Grundk";
+      const destination = header ? groups : segments;
+      destination.push(fields);
+      owners.push({
+        name: localName,
+        fields,
+        ordered: header ? headerFields : segmentFields,
       });
+    } else {
+      if (owner) {
+        owner.fields.push(occurrence);
+        owner.ordered.push(occurrence);
+        key = `${owner.name}/${name}`;
+      }
+      owners.push(owner);
+      // The coverage contract uses stable names across records. The full
+      // inventory retains ordinal paths, including structural elements.
+      if (!parents.has(index) || occurrence.text.type === "present") {
+        names.add(key);
+      }
+    }
+    for (const attribute of occurrence.attributes) {
+      names.add(`${key}/@${attribute.name}`);
     }
   }
-  return { type: "present", fields } as const;
+  return { groups, segments, headerFields, segmentFields, names: [...names] };
 };
 
-// The raw retention check and the decision reader share only the XML
-// structure. Each independently selects and interprets the publisher text.
-export const readFindokGroups = (root: XmlElement) => {
-  if (
-    root.localName !== "Segmente" ||
-    root.prefix !== null ||
-    hasDirectText(root)
-  ) {
-    return INVALID_SHAPE;
-  }
-  const groups: FindokXmlField[][] = [];
-  const segments: FindokXmlField[][] = [];
-  for (const container of root.children) {
-    if (
-      container.prefix !== null ||
-      container.namespaceURI !== root.namespaceURI ||
-      hasDirectText(container)
-    ) {
-      return INVALID_SHAPE;
-    }
-    const nodes =
-      container.localName === "Segment" ? container.children : [container];
-    if (nodes.length === 0) {
-      return INVALID_SHAPE;
-    }
-    for (const node of nodes) {
-      const name = node.localName;
-      if (
-        (name !== "Grundk" && name !== "Segk") ||
-        node.prefix !== null ||
-        node.namespaceURI !== root.namespaceURI ||
-        hasDirectText(node)
-      ) {
-        return INVALID_SHAPE;
-      }
-      const result = unwrapFields(node, fieldsByGroup[name]);
-      if (result.type === "invalid") {
-        return result;
-      }
-      const destination = name === "Grundk" ? groups : segments;
-      destination.push(result.fields);
-    }
-  }
-  if (groups.length === 0 && segments.length === 0) {
-    return INVALID_SHAPE;
-  }
-  return { type: "present", groups, segments } as const;
-};
+export const findokFieldText = (field: FindokOccurrence) =>
+  field.text.runs.map((run) => run.value).join("");
