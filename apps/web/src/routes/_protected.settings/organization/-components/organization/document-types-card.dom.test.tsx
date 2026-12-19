@@ -106,7 +106,7 @@ test("a document type keeps the failed edit for retry and the next draft through
     name: messages.settings.organization.documentTypes.labelAria,
   });
   if (!(field instanceof HTMLInputElement)) {
-    return panic("Missing document type input");
+    panic("Missing document type input");
   }
   const edit = (value: string) => {
     fireEvent.focus(field);
