@@ -100,16 +100,47 @@ export const listCommitBlobs = (
   };
 };
 
+/** The remote a partial clone fetches its missing objects from, if it is one. */
+const promisorRemote = (runGit: RunGit): string | undefined => {
+  const promisors = runGit([
+    "config",
+    "--type=bool",
+    "--get-regexp",
+    String.raw`^remote\..+\.promisor$`,
+  ]);
+  return promisors.type === "ok"
+    ? /^remote\.(.+)\.promisor true$/mu
+        .exec(new TextDecoder().decode(promisors.output))
+        ?.at(1)
+    : undefined;
+};
+
+/**
+ * Only a partial clone fetches on demand, and only Git 2.45 and later know the
+ * option, so a complete clone runs without it.
+ */
+const refusingLazyFetch = (
+  runGit: RunGit,
+  promisor: string | undefined,
+): RunGit =>
+  promisor === undefined
+    ? runGit
+    : (args, input) => runGit(["--no-lazy-fetch", ...args], input);
+
+/** Runs Git so that no command fetches an object this clone lacks. */
+export const withoutLazyFetch = (runGit: RunGit): RunGit =>
+  refusingLazyFetch(runGit, promisorRemote(runGit));
+
 type FindMissingObjectsResult =
   { type: "ok"; missing: string[] } | { type: "failed"; detail: string };
 
-/** The objects the repository does not hold, found without fetching any. */
+/** The objects the repository does not hold; `offlineGit` fetches none. */
 const findMissingObjects = (
   objects: readonly string[],
-  runGit: RunGit,
+  offlineGit: RunGit,
 ): FindMissingObjectsResult => {
-  const check = runGit(
-    ["--no-lazy-fetch", "cat-file", "--batch-check=%(objectname)"],
+  const check = offlineGit(
+    ["cat-file", "--batch-check=%(objectname)"],
     `${objects.join("\n")}\n`,
   );
   if (check.type === "failed") {
@@ -137,7 +168,8 @@ export const fetchMissingObjects = (
   objects: readonly string[],
   runGit: RunGit,
 ): GitResult => {
-  const check = findMissingObjects(objects, runGit);
+  const remote = promisorRemote(runGit);
+  const check = findMissingObjects(objects, refusingLazyFetch(runGit, remote));
   if (check.type === "failed") {
     return check;
   }
@@ -145,17 +177,6 @@ export const fetchMissingObjects = (
   if (missing.length === 0) {
     return { type: "ok", output: new Uint8Array() };
   }
-  const promisors = runGit([
-    "config",
-    "--get-regexp",
-    String.raw`^remote\..+\.promisor$`,
-  ]);
-  const remote =
-    promisors.type === "ok"
-      ? /^remote\.(.+)\.promisor true$/mu
-          .exec(new TextDecoder().decode(promisors.output))
-          ?.at(1)
-      : undefined;
   if (remote === undefined) {
     return {
       type: "failed",
@@ -245,11 +266,6 @@ export const readBlobs = (
   return fetched.type === "failed" ? fetched : readBlobBatch(blobs, runGit);
 };
 
-const withoutLazyFetch =
-  (runGit: RunGit): RunGit =>
-  (args, input) =>
-    runGit(["--no-lazy-fetch", ...args], input);
-
 type ReadRevisionFilesOptions = {
   revision: string;
   /** Paths from the repository root. */
@@ -311,7 +327,7 @@ export const readRevisionFiles = ({
   if (missingObjects === "fail" && blobs.length > 0) {
     const check = findMissingObjects(
       blobs.map(({ object }) => object),
-      runGit,
+      git,
     );
     if (check.type === "failed") {
       return check;

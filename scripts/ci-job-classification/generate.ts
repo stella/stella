@@ -30,7 +30,7 @@ import {
 } from "./references";
 import type { MetadataOrigin, MetadataReferenceKind } from "./references";
 import { isRepositoryWritingJob, ReviewRequiredError } from "./review";
-import { NO_LAZY_FETCH, readFilesAtRevision } from "./revision-files";
+import { gitText, offlineGit, readFilesAtRevision } from "./revision-files";
 import { AdmissionError, parseDocument } from "./yaml";
 import type { ParsedDocument } from "./yaml";
 
@@ -113,21 +113,6 @@ export const readClassificationInputs = (
       return file;
     },
   };
-};
-
-const gitText = (root: string, args: string[]) => {
-  const result = Bun.spawnSync(["git", NO_LAZY_FETCH, "-C", root, ...args], {
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  if (result.exitCode !== 0) {
-    throw new AdmissionError({
-      message:
-        new TextDecoder().decode(result.stderr).trim() ||
-        `git ${args.join(" ")} failed`,
-    });
-  }
-  return new TextDecoder().decode(result.stdout);
 };
 
 export const readClassificationInputsAtRevision = (
@@ -214,19 +199,10 @@ export const readClassificationInputsAtRevision = (
           if (prefetched().has(candidatePath)) {
             return true;
           }
-          const result = Bun.spawnSync(
-            [
-              "git",
-              NO_LAZY_FETCH,
-              "-C",
-              root,
-              "cat-file",
-              "-e",
-              `${revision}:${candidatePath}`,
-            ],
-            { stdout: "ignore", stderr: "ignore" },
+          return (
+            offlineGit(root)(["cat-file", "-e", `${revision}:${candidatePath}`])
+              .type === "ok"
           );
-          return result.exitCode === 0;
         });
       if (!file) {
         throw new AdmissionError({

@@ -13,7 +13,7 @@ import {
   CLASSIFICATION_DECISIONS_PATH,
   type ClassificationDecision,
 } from "./inputs";
-import { NO_LAZY_FETCH, readFilesAtRevision } from "./revision-files";
+import { gitText, readFilesAtRevision } from "./revision-files";
 import { AdmissionError } from "./yaml";
 
 // Reading and writing the committed job classification decisions file. Kept
@@ -26,21 +26,6 @@ type DecisionSource =
 
 type ReadDecisionsOptions = {
   observeRead?: ((file: string) => void) | undefined;
-};
-
-const git = (root: string, args: string[]) => {
-  const result = Bun.spawnSync(["git", NO_LAZY_FETCH, "-C", root, ...args], {
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  if (result.exitCode !== 0) {
-    throw new AdmissionError({
-      message:
-        new TextDecoder().decode(result.stderr).trim() ||
-        `git ${args.join(" ")} failed`,
-    });
-  }
-  return new TextDecoder().decode(result.stdout);
 };
 
 const parseRecord = (text: string) => {
@@ -71,7 +56,7 @@ const readLegacyRevisionDecisions = (
       file.slice(prefix.length, -"/decision.json".length),
     );
     const record = parseRecord(
-      contents.get(file) ?? git(root, ["show", `${revision}:${file}`]),
+      contents.get(file) ?? gitText(root, ["show", `${revision}:${file}`]),
     );
     decisions[key] = {
       kind: record["kind"],
@@ -86,7 +71,7 @@ export const readDecisions = (
   { observeRead }: ReadDecisionsOptions = {},
 ): Record<string, unknown> => {
   if (source.type === "git-revision") {
-    const files = git(source.root, [
+    const files = gitText(source.root, [
       "ls-tree",
       "-r",
       "--name-only",
@@ -116,7 +101,7 @@ export const readDecisions = (
     }
     observeRead?.(CLASSIFICATION_DECISIONS_FILE);
     return parseRecord(
-      git(source.root, [
+      gitText(source.root, [
         "show",
         `${source.revision}:${CLASSIFICATION_DECISIONS_FILE}`,
       ]),

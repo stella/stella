@@ -8,6 +8,7 @@ import {
   listCommitBlobs,
   readBlobs,
   readRevisionFiles,
+  type RunGit,
 } from "./git-objects";
 import { repositoryGitEnv } from "./git-tracked-paths";
 
@@ -155,20 +156,37 @@ test("a path that is not a file and a revision that does not resolve fail", () =
 
 test("a read that may not fetch starts no Git command that could", () => {
   const commands: string[][] = [];
-  const recording: typeof runGit = (args, input) => {
+  const partial: RunGit = (args, input) => {
     commands.push(args);
-    return runGit(args, input);
+    return runGit(["-c", "remote.origin.promisor=true", ...args], input);
   };
-  expect(readFiles(["a.txt", "absent.txt"], { runGit: recording }).type).toBe(
+  expect(readFiles(["a.txt", "absent.txt"], { runGit: partial }).type).toBe(
     "ok",
   );
-  // One listing, one check for missing objects, one read.
+  // The clone's kind, one listing, one check for missing objects, one read.
   expect(commands.map((args) => args.slice(0, 2))).toEqual([
+    ["config", "--type=bool"],
     ["--no-lazy-fetch", "ls-tree"],
     ["--no-lazy-fetch", "cat-file"],
     ["--no-lazy-fetch", "cat-file"],
   ]);
 });
+
+test.each(["fetch", "fail"] as const)(
+  "a complete clone's revision files read through an older Git (missing objects: %s)",
+  (missingObjects) => {
+    const olderGit: RunGit = (args, input) =>
+      args.includes("--no-lazy-fetch")
+        ? { type: "failed", detail: "unknown option: --no-lazy-fetch" }
+        : runGit(args, input);
+    expect(
+      readFiles([...Object.keys(FILES), "absent.txt"], {
+        runGit: olderGit,
+        missingObjects,
+      }),
+    ).toEqual({ type: "ok", contents: FILES, absent: ["absent.txt"] });
+  },
+);
 
 test("a blobless clone fails without fetching, or fetches, but never reports absent", () => {
   const clone = path.join(root, "blobless-clone");

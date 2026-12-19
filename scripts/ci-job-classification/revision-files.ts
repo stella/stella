@@ -1,11 +1,22 @@
 import {
   gitIn,
   readRevisionFiles,
+  withoutLazyFetch,
 } from "../../packages/scripts/src/git-objects";
 import { AdmissionError } from "./yaml";
 
 /** Classification git reads fail on content this clone lacks; none fetches. */
-export const NO_LAZY_FETCH = "--no-lazy-fetch";
+export const offlineGit = (root: string) => withoutLazyFetch(gitIn(root));
+
+export const gitText = (root: string, args: string[]) => {
+  const result = offlineGit(root)(args);
+  if (result.type === "failed") {
+    throw new AdmissionError({
+      message: result.detail || `git ${args.join(" ")} failed`,
+    });
+  }
+  return new TextDecoder().decode(result.output);
+};
 
 // One batched read serves every requested file at a revision. A `git show`
 // per file costs a process and a repository open each, which made reading the
