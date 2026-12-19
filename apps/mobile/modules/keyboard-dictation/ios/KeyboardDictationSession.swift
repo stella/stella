@@ -587,7 +587,7 @@ final class KeyboardDictationSession {
     if preferredMicrophone == "system" {
       try session.setCategory(
         .playAndRecord, mode: .default,
-        options: [.mixWithOthers, .allowBluetooth, .allowBluetoothA2DP, .defaultToSpeaker])
+        options: [.mixWithOthers, .allowBluetoothHFP, .allowBluetoothA2DP, .defaultToSpeaker])
       try? session.setPreferredInput(nil)
     } else {
       // Mixed with what else plays, from the phone's own microphone, so music

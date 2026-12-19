@@ -483,7 +483,7 @@ final class KeyboardKeys: UIView {
     guard bounds.width > 0, bounds.height > 0, keyRows.count == 4 else {
       return
     }
-    let scale = max(window?.screen.scale ?? UIScreen.main.scale, 1)
+    let scale = max(traitCollection.displayScale, 1)
     let compact = bounds.width > 500
     let inset = KeyboardMetrics.horizontalInset
     let colGap = KeyboardMetrics.columnGap
