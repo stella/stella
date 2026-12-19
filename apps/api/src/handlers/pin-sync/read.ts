@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
-import * as v from "valibot";
+import type * as v from "valibot";
+
+import { pinResponse } from "@stll/api-contract/pin-sync";
 
 import { clipboardPinEnvelopes } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -9,20 +11,13 @@ import {
   createSafeRootHandler,
   safeHandlerResponseSchemas,
 } from "@/api/lib/api-handlers";
-import { userIdSchema } from "@/api/lib/custom-schema";
 import type {
   UnbackedProjectionKeys,
   UnprojectedColumns,
 } from "@/api/lib/projection-totality";
 
-const envelope = v.strictObject({
-  userId: userIdSchema,
-  organizationId: v.string(),
-  ciphertext: v.string(),
-});
-
 type Row = typeof clipboardPinEnvelopes.$inferSelect;
-type Envelope = v.InferOutput<typeof envelope>;
+type Envelope = NonNullable<v.InferOutput<typeof pinResponse>["envelope"]>;
 // The replacement timestamp is internal bookkeeping.
 true satisfies UnprojectedColumns<Row, Envelope, "updatedAt"> extends never
   ? true
@@ -30,10 +25,6 @@ true satisfies UnprojectedColumns<Row, Envelope, "updatedAt"> extends never
 true satisfies UnbackedProjectionKeys<Row, Envelope, "updatedAt"> extends never
   ? true
   : never;
-
-export const pinSnapshotSchema = v.strictObject({
-  envelope: v.nullable(envelope),
-});
 
 export const readPinSnapshot = async (
   tx: Transaction,
@@ -69,7 +60,7 @@ export default createSafeRootHandler(
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: { type: "internal", reason: "native_tool_ui" },
     access: "read",
-    response: safeHandlerResponseSchemas(pinSnapshotSchema),
+    response: safeHandlerResponseSchemas(pinResponse),
   },
   async function* ({ safeDb, session, user }) {
     const organizationId = session.activeOrganizationId;

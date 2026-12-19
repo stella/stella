@@ -1,12 +1,21 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { userIdSchema } from "./safe-id";
+
+export const MAX_PIN_BYTES = 65_536;
+export const pinCiphertext = v.pipe(
+  v.string(),
+  v.maxLength(4 * Math.ceil(MAX_PIN_BYTES / 3)),
+  v.base64(),
+);
+
 export const pinResponse = v.strictObject({
   envelope: v.nullable(
     v.strictObject({
-      userId: v.string(),
-      organizationId: v.string(),
-      ciphertext: v.pipe(v.string(), v.maxLength(87_384), v.base64()),
+      userId: userIdSchema,
+      organizationId: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
+      ciphertext: pinCiphertext,
     }),
   ),
 });

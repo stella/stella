@@ -2,6 +2,12 @@ import { Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import {
+  MAX_PIN_BYTES,
+  pinCiphertext,
+  pinResponse,
+} from "@stll/api-contract/pin-sync";
+
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import { clipboardPinEnvelopes } from "@/api/db/schema";
 import {
@@ -19,25 +25,22 @@ import { authorizeDesktopAccount } from "@/api/lib/business-registries/desktop/a
 import { lockMemberAccessRow } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
-import { pinSnapshotSchema, readPinSnapshot } from "./read";
+import { readPinSnapshot } from "./read";
 
 // The desktop owns the selection and encryption key. The server sees a
 // single bounded envelope, with no group ids, source metadata or search.
-const maxBytes = 65_536;
 const change = v.variant("type", [
   v.strictObject({ type: v.literal("receive") }),
   v.strictObject({ type: v.literal("remove") }),
   v.strictObject({
     type: v.literal("replace"),
     ciphertext: v.pipe(
-      v.string(),
-      v.maxLength(4 * Math.ceil(maxBytes / 3)),
-      v.base64(),
+      pinCiphertext,
       v.check((value) => {
         const bytes = Buffer.from(value, "base64");
         return (
           bytes.length >= 29 &&
-          bytes.length <= maxBytes &&
+          bytes.length <= MAX_PIN_BYTES &&
           bytes.toString("base64") === value
         );
       }),
@@ -46,7 +49,7 @@ const change = v.variant("type", [
 ]);
 
 const reply = v.union([
-  pinSnapshotSchema,
+  pinResponse,
   v.strictObject({ saved: v.literal(true) }),
 ]);
 
