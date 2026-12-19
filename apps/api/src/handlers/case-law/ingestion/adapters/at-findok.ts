@@ -117,7 +117,9 @@ const attributedDecision = (raw: RawIngestionResult): IngestionResult => {
     ...decision,
     metadata: {
       ...decision.metadata,
-      sourceAttribution: toPlainTextMetadataObject(credit).unwrap(),
+      sourceAttribution: toPlainTextMetadataObject(credit).unwrap(
+        "Findok credits contain only plain-text publisher and licence data",
+      ),
     },
   };
 };
