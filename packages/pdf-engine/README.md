@@ -3,8 +3,8 @@
 Use Darkline for new PDF work. Extend the shared bindings here when a caller
 needs another Darkline operation. Keep the native CLI and both Wasm modules
 on the same revision. The reader embeds fonts and character maps. Page
-assembly, image and text previews, raster-only exports, model labels and
-metadata inspection use the separate editor module.
+assembly, previews, raster exports, model labels, metadata, invoices and
+text markup use the separate editor module.
 
 Run `bash packages/pdf-engine/build.sh` and
 `bash packages/pdf-engine/editor/build.sh` to rebuild. Each script lists its
@@ -28,6 +28,22 @@ stamps. Darkline writes the preview pages and embeds their Unicode maps.
 The model input writer uses the upstream resource and content helpers to
 put labels on all four displayed corners.
 
+Live search returns Darkline text with a PDF user-space rectangle for each
+UTF-16 code unit. Matches follow Darkline extraction order. Only portfolio
+enumeration and saved anchor resolution still use LibPDF in this worker's
+shared search module.
+
+Metadata scrubbing rewrites reachable objects after replacing Info and
+removing catalog XMP. Invoice exports use the same editor to embed the
+ISDOC attachment, output intent and XMP. Validate both layouts with and
+without attachments using veraPDF's PDF/A-3b profile.
+
+Unsigned marked downloads append Darkline text markup and verify the
+original byte prefix. The Wasm patch omits free-text box layout and font
+embedding for annotations. Highlight, underline, squiggle and strikeout
+appearances still use the upstream writer. Signed copies retain LibPDF's
+incremental writer and certification checks.
+
 ## Removing the remaining dependencies
 
 - **Saved text ranges.** A UTF-16 position is meaningful only in the page
@@ -44,9 +60,6 @@ put labels on all four displayed corners.
   image-resource counts. Court parsers use font, span and footnote geometry.
   Compare parsed records and paragraph boundaries before changing these
   extractors. Plain text does not carry this information.
-- **Writing.** Replace the remaining LibPDF writers operation by operation.
-  Check marked copies and invoice conformance. For metadata removal, check the
-  rewritten bytes as well as the visible properties.
 - **Signatures.** Keep the signature policy at every write boundary. A
   replacement needs to preserve existing signed revisions and support the
   timestamp and archival validation workflows.

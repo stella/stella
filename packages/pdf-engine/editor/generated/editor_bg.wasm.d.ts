@@ -1,5 +1,6 @@
 /* tslint:disable */
 export const memory: WebAssembly.Memory;
+export const __wbg_documenteditor_free: (a: number, b: number) => void;
 export const __wbg_get_properties_author: (a: number, b: number) => void;
 export const __wbg_get_properties_created: (a: number, b: number) => void;
 export const __wbg_get_properties_creator: (a: number, b: number) => void;
@@ -10,7 +11,6 @@ export const __wbg_get_properties_pages: (a: number) => number;
 export const __wbg_get_properties_producer: (a: number, b: number) => void;
 export const __wbg_get_properties_subject: (a: number, b: number) => void;
 export const __wbg_get_properties_title: (a: number, b: number) => void;
-export const __wbg_ocrpdf_free: (a: number, b: number) => void;
 export const __wbg_pageeditor_free: (a: number, b: number) => void;
 export const __wbg_pdfsources_free: (a: number, b: number) => void;
 export const __wbg_properties_free: (a: number, b: number) => void;
@@ -62,7 +62,42 @@ export const __wbg_set_properties_title: (
   c: number,
 ) => void;
 export const __wbg_textpdf_free: (a: number, b: number) => void;
-export const ocrpdf_layer: (
+export const documenteditor_append: (a: number, b: number) => void;
+export const documenteditor_attach: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number,
+  g: number,
+  h: number,
+  i: number,
+  j: number,
+  k: number,
+  l: number,
+  m: number,
+  n: number,
+) => void;
+export const documenteditor_invoice: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number,
+  g: number,
+  h: number,
+  i: number,
+  j: number,
+  k: number,
+  l: number,
+  m: number,
+  n: number,
+  o: number,
+  p: number,
+) => void;
+export const documenteditor_layer: (
   a: number,
   b: number,
   c: number,
@@ -71,9 +106,35 @@ export const ocrpdf_layer: (
   f: number,
   g: number,
 ) => void;
-export const ocrpdf_new: (a: number, b: number, c: number, d: number) => void;
-export const ocrpdf_protected: (a: number) => number;
-export const ocrpdf_save: (a: number, b: number) => void;
+export const documenteditor_mark: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number,
+  g: number,
+  h: number,
+  i: number,
+  j: number,
+  k: number,
+  l: number,
+  m: number,
+) => void;
+export const documenteditor_new: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+) => void;
+export const documenteditor_protected: (a: number) => number;
+export const documenteditor_save: (a: number, b: number) => void;
+export const documenteditor_scrub: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+) => void;
 export const pageeditor_image: (
   a: number,
   b: number,

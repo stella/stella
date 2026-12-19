@@ -17,6 +17,7 @@ import {
   readPdfPageAnchorText,
   readPdfPageGlyphText,
 } from "@stll/api-contract/pdf-mark-placement";
+import { DocumentEditor } from "@stll/pdf-engine/editor";
 
 import {
   MARKED_PDF_UNCHANGED,
@@ -164,7 +165,9 @@ describe("a downloaded PDF with the reader's marks", () => {
           ? spyOn(page, "extractText").mockImplementation(() => {
               throw failure;
             })
-          : spyOn(pdf, "save").mockRejectedValue(failure);
+          : spyOn(DocumentEditor.prototype, "append").mockImplementation(() => {
+              throw failure;
+            });
       spyOn(PDF, "load").mockResolvedValue(pdf);
       const analytics = installRecordingAnalytics();
       const logs = installRecordingLogger();

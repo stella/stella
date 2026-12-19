@@ -20,8 +20,7 @@ import {
   DARKLINE_ENCRYPTED,
   openDarklineDocument,
 } from "@/api/lib/files/darkline-document";
-import { openOcrPdf } from "@/api/lib/files/darkline-page-editor";
-import { rawBytesCarrySignature } from "@/api/lib/files/pdf-signatures";
+import { openPdfEditor } from "@/api/lib/files/darkline-page-editor";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 
@@ -138,9 +137,6 @@ const addTextLayer = async ({
   payload: DocumentOcrPayload;
   source: Uint8Array;
 }): Promise<Uint8Array> => {
-  if (rawBytesCarrySignature(source)) {
-    return source;
-  }
   const opened = await openDarklineDocument(source);
   if (opened.isErr()) {
     return opened.error.code === DARKLINE_ENCRYPTED
@@ -174,10 +170,13 @@ const addTextLayer = async ({
   if (pages.length === 0) {
     return source;
   }
-  using editor = await openOcrPdf(source, payload.pages.length);
-  if (editor.protected) {
-    return source;
+  const writable = await openPdfEditor(source, payload.pages.length);
+  if (writable.isErr()) {
+    return writable.error === "signed" || writable.error === "encrypted"
+      ? source
+      : fail("Cannot open PDF for OCR editing");
   }
+  using editor = writable.value;
   for (const { index, page } of pages) {
     const boxes = new Float64Array(page.lines.length * 4);
     const lines = page.lines.map(

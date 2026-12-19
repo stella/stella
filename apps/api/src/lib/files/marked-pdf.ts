@@ -46,6 +46,7 @@ import type {
   MarkPageText,
 } from "@stll/api-contract/pdf-mark-placement";
 
+import { openPdfEditor } from "@/api/lib/files/darkline-page-editor";
 import { pdfPageTextSha256 } from "@/api/lib/files/pdf-page-text";
 import {
   appendAnnotationRevision,
@@ -357,6 +358,15 @@ export const writeMarksIntoPdf = async ({
         pdf,
         new Set(written.map(({ mark }) => mark.pageNumber)),
       );
+      // Keep signed revisions on the same incremental path as signing.
+      const writable = await openPdfEditor(source);
+      if (writable.isErr() && writable.error !== "signed") {
+        return Result.ok({
+          status: "unchanged",
+          reason: MARKED_PDF_UNCHANGED.cannotAppend,
+        });
+      }
+      using editor = writable.isOk() ? writable.value : null;
       let annotationCount = 0;
       for (const { mark, annotation } of written) {
         const read = pages.get(mark.pageNumber);
@@ -370,12 +380,30 @@ export const writeMarksIntoPdf = async ({
           continue;
         }
         const { color, contents, subtype, title } = annotation;
-        addMarkup(read.page, subtype, {
-          rects: placement.boxes,
-          color: pdfMarkColor(color),
-          ...(contents.length > 0 && { contents }),
-          ...(title.length > 0 && { title }),
-        });
+        if (editor) {
+          editor.mark(
+            mark.pageNumber - 1,
+            subtype,
+            new Float64Array(
+              placement.boxes.flatMap(({ x, y, width, height }) => [
+                x,
+                y,
+                width,
+                height,
+              ]),
+            ),
+            new Float64Array(MARK_SRGB[color]),
+            contents || undefined,
+            title || undefined,
+          );
+        } else {
+          addMarkup(read.page, subtype, {
+            rects: placement.boxes,
+            color: pdfMarkColor(color),
+            ...(contents.length > 0 && { contents }),
+            ...(title.length > 0 && { title }),
+          });
+        }
         annotationCount += 1;
       }
       if (annotationCount === 0) {
@@ -385,6 +413,21 @@ export const writeMarksIntoPdf = async ({
         });
       }
 
+      if (editor) {
+        const bytes = editor.append();
+        if (
+          bytes.length <= source.length ||
+          !Buffer.from(bytes.buffer, bytes.byteOffset, source.length).equals(
+            source,
+          )
+        ) {
+          return Result.ok({
+            status: "unchanged",
+            reason: MARKED_PDF_UNCHANGED.cannotAppend,
+          });
+        }
+        return Result.ok({ status: "marked", bytes, annotationCount });
+      }
       const appended = await appendAnnotationRevision(pdf);
       return appended.map((bytes) => ({
         status: "marked",

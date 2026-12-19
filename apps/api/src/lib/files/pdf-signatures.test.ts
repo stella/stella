@@ -3,11 +3,11 @@ import type { PdfRef } from "@libpdf/core";
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { openPdfEditor } from "@/api/lib/files/darkline-page-editor";
 import {
   appendSigningRevision,
   isSignedPdf,
   PdfRevisionAppendError,
-  savePdfRewrite,
 } from "@/api/lib/files/pdf-signatures";
 import {
   createEncryptedPdf,
@@ -129,38 +129,23 @@ describe("PDF rewrites", () => {
     created.setMetadata({ author: "Jana Autorka" });
     const source = await created.save();
     expect(latin1(source)).toContain("Jana Autorka");
-    const pdf = await PDF.load(source);
-    pdf.setMetadata({ author: "" });
-
-    const result = await savePdfRewrite({ pdf, source });
-
-    expect(result.status).toBe("saved");
-    if (result.status !== "saved") {
-      return;
-    }
-    expect(latin1(result.bytes)).not.toContain("Jana Autorka");
-    expect((await PDF.load(result.bytes)).getAuthor()).toBeFalsy();
+    using editor = (await openPdfEditor(source)).unwrap();
+    const bytes = editor.scrub("2026-09-30T08:00:00Z");
+    expect(latin1(bytes)).not.toContain("Jana Autorka");
+    expect((await PDF.load(bytes)).getAuthor()).toBeFalsy();
   });
 
   test("refuses to rewrite a signed PDF the form no longer shows", async () => {
     const source = await createSignedPdf({
       hidingRevision: "inherit-signature-value",
     });
-    const pdf = await PDF.load(source);
-    pdf.setMetadata({ author: "" });
-
-    expect(await savePdfRewrite({ pdf, source })).toEqual({ status: "signed" });
+    const result = await openPdfEditor(source);
+    expect(result.isErr() && result.error).toBe("signed");
   });
 
   test("refuses to rewrite an encrypted PDF", async () => {
-    const source = await createEncryptedPdf();
-    const pdf = await PDF.load(source);
-    expect(pdf.isEncrypted).toBe(true);
-    pdf.setMetadata({ author: "" });
-
-    expect(await savePdfRewrite({ pdf, source })).toEqual({
-      status: "encrypted",
-    });
+    const result = await openPdfEditor(await createEncryptedPdf());
+    expect(result.isErr() && result.error).toBe("encrypted");
   });
 
   test("an appended signing revision never falls back to a rewrite", async () => {

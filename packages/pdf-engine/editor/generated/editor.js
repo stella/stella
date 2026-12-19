@@ -1,80 +1,26 @@
 /* @ts-self-types="./editor.d.ts" */
 
 /**
- * Only the OCR layer changes. Preserve the existing page tree and resources.
+ * Edit an existing PDF without reassembling its pages.
  */
-export class OcrPdf {
+export class DocumentEditor {
   __destroy_into_raw() {
     const ptr = this.__wbg_ptr;
     this.__wbg_ptr = 0;
-    OcrPdfFinalization.unregister(this);
+    DocumentEditorFinalization.unregister(this);
     return ptr;
   }
   free() {
     const ptr = this.__destroy_into_raw();
-    wasm.__wbg_ocrpdf_free(ptr, 0);
-  }
-  /**
-   * Boxes are normalized to the displayed page, with the origin at top left.
-   * @param {number} page
-   * @param {string[]} lines
-   * @param {Float64Array} boxes
-   */
-  layer(page, lines, boxes) {
-    try {
-      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-      const ptr0 = passArrayJsValueToWasm0(lines, wasm.__wbindgen_export);
-      const len0 = WASM_VECTOR_LEN;
-      const ptr1 = passArrayF64ToWasm0(boxes, wasm.__wbindgen_export);
-      const len1 = WASM_VECTOR_LEN;
-      wasm.ocrpdf_layer(retptr, this.__wbg_ptr, page, ptr0, len0, ptr1, len1);
-      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-      if (r1) {
-        throw takeObject(r0);
-      }
-    } finally {
-      wasm.__wbindgen_add_to_stack_pointer(16);
-    }
-  }
-  /**
-   * @param {Uint8Array} bytes
-   * @param {number} pages
-   */
-  constructor(bytes, pages) {
-    try {
-      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-      const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_export);
-      const len0 = WASM_VECTOR_LEN;
-      wasm.ocrpdf_new(retptr, ptr0, len0, pages);
-      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-      var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-      if (r2) {
-        throw takeObject(r1);
-      }
-      this.__wbg_ptr = r0;
-      OcrPdfFinalization.register(this, this.__wbg_ptr, this);
-      return this;
-    } finally {
-      wasm.__wbindgen_add_to_stack_pointer(16);
-    }
-  }
-  /**
-   * The caller also checks the raw source for signatures in older revisions.
-   * @returns {boolean}
-   */
-  get protected() {
-    const ret = wasm.ocrpdf_protected(this.__wbg_ptr);
-    return ret !== 0;
+    wasm.__wbg_documenteditor_free(ptr, 0);
   }
   /**
    * @returns {Uint8Array}
    */
-  save() {
+  append() {
     try {
       const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-      wasm.ocrpdf_save(retptr, this.__wbg_ptr);
+      wasm.documenteditor_append(retptr, this.__wbg_ptr);
       var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
       var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
       var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -89,8 +35,337 @@ export class OcrPdf {
       wasm.__wbindgen_add_to_stack_pointer(16);
     }
   }
+  /**
+   * The attachment writer supplies the name tree, MIME name and relationship.
+   * PDF/A also needs the file date in Params and the catalog's AF array.
+   * @param {string} name
+   * @param {Uint8Array} bytes
+   * @param {string} mime
+   * @param {string} description
+   * @param {string} relationship
+   * @param {string} date
+   */
+  attach(name, bytes, mime, description, relationship, date) {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      const ptr0 = passStringToWasm0(
+        name,
+        wasm.__wbindgen_export,
+        wasm.__wbindgen_export2,
+      );
+      const len0 = WASM_VECTOR_LEN;
+      const ptr1 = passArray8ToWasm0(bytes, wasm.__wbindgen_export);
+      const len1 = WASM_VECTOR_LEN;
+      const ptr2 = passStringToWasm0(
+        mime,
+        wasm.__wbindgen_export,
+        wasm.__wbindgen_export2,
+      );
+      const len2 = WASM_VECTOR_LEN;
+      const ptr3 = passStringToWasm0(
+        description,
+        wasm.__wbindgen_export,
+        wasm.__wbindgen_export2,
+      );
+      const len3 = WASM_VECTOR_LEN;
+      const ptr4 = passStringToWasm0(
+        relationship,
+        wasm.__wbindgen_export,
+        wasm.__wbindgen_export2,
+      );
+      const len4 = WASM_VECTOR_LEN;
+      const ptr5 = passStringToWasm0(
+        date,
+        wasm.__wbindgen_export,
+        wasm.__wbindgen_export2,
+      );
+      const len5 = WASM_VECTOR_LEN;
+      wasm.documenteditor_attach(
+        retptr,
+        this.__wbg_ptr,
+        ptr0,
+        len0,
+        ptr1,
+        len1,
+        ptr2,
+        len2,
+        ptr3,
+        len3,
+        ptr4,
+        len4,
+        ptr5,
+        len5,
+      );
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      if (r1) {
+        throw takeObject(r0);
+      }
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+  /**
+   * @param {string} title
+   * @param {string} lang
+   * @param {string} creator
+   * @param {string} producer
+   * @param {string} date
+   * @param {Uint8Array} xmp
+   * @param {Uint8Array} profile
+   * @returns {Uint8Array}
+   */
+  invoice(title, lang, creator, producer, date, xmp, profile) {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      const ptr0 = passStringToWasm0(
+        title,
+        wasm.__wbindgen_export,
+        wasm.__wbindgen_export2,
+      );
+      const len0 = WASM_VECTOR_LEN;
+      const ptr1 = passStringToWasm0(
+        lang,
+        wasm.__wbindgen_export,
+        wasm.__wbindgen_export2,
+      );
+      const len1 = WASM_VECTOR_LEN;
+      const ptr2 = passStringToWasm0(
+        creator,
+        wasm.__wbindgen_export,
+        wasm.__wbindgen_export2,
+      );
+      const len2 = WASM_VECTOR_LEN;
+      const ptr3 = passStringToWasm0(
+        producer,
+        wasm.__wbindgen_export,
+        wasm.__wbindgen_export2,
+      );
+      const len3 = WASM_VECTOR_LEN;
+      const ptr4 = passStringToWasm0(
+        date,
+        wasm.__wbindgen_export,
+        wasm.__wbindgen_export2,
+      );
+      const len4 = WASM_VECTOR_LEN;
+      const ptr5 = passArray8ToWasm0(xmp, wasm.__wbindgen_export);
+      const len5 = WASM_VECTOR_LEN;
+      const ptr6 = passArray8ToWasm0(profile, wasm.__wbindgen_export);
+      const len6 = WASM_VECTOR_LEN;
+      wasm.documenteditor_invoice(
+        retptr,
+        this.__wbg_ptr,
+        ptr0,
+        len0,
+        ptr1,
+        len1,
+        ptr2,
+        len2,
+        ptr3,
+        len3,
+        ptr4,
+        len4,
+        ptr5,
+        len5,
+        ptr6,
+        len6,
+      );
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+      var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+      if (r3) {
+        throw takeObject(r2);
+      }
+      var v8 = getArrayU8FromWasm0(r0, r1).slice();
+      wasm.__wbindgen_export4(r0, r1 * 1, 1);
+      return v8;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+  /**
+   * Boxes are normalized to the displayed page, with the origin at top left.
+   * @param {number} page
+   * @param {string[]} lines
+   * @param {Float64Array} boxes
+   */
+  layer(page, lines, boxes) {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      const ptr0 = passArrayJsValueToWasm0(lines, wasm.__wbindgen_export);
+      const len0 = WASM_VECTOR_LEN;
+      const ptr1 = passArrayF64ToWasm0(boxes, wasm.__wbindgen_export);
+      const len1 = WASM_VECTOR_LEN;
+      wasm.documenteditor_layer(
+        retptr,
+        this.__wbg_ptr,
+        page,
+        ptr0,
+        len0,
+        ptr1,
+        len1,
+      );
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      if (r1) {
+        throw takeObject(r0);
+      }
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+  /**
+   * Saved text boxes are in PDF user space. Transform both corners to the
+   * displayed crop before handing the rectangles to the annotation writer.
+   * @param {number} page
+   * @param {string} style
+   * @param {Float64Array} boxes
+   * @param {Float64Array} color
+   * @param {string | null} [contents]
+   * @param {string | null} [author]
+   */
+  mark(page, style, boxes, color, contents, author) {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      const ptr0 = passStringToWasm0(
+        style,
+        wasm.__wbindgen_export,
+        wasm.__wbindgen_export2,
+      );
+      const len0 = WASM_VECTOR_LEN;
+      const ptr1 = passArrayF64ToWasm0(boxes, wasm.__wbindgen_export);
+      const len1 = WASM_VECTOR_LEN;
+      const ptr2 = passArrayF64ToWasm0(color, wasm.__wbindgen_export);
+      const len2 = WASM_VECTOR_LEN;
+      var ptr3 = isLikeNone(contents)
+        ? 0
+        : passStringToWasm0(
+            contents,
+            wasm.__wbindgen_export,
+            wasm.__wbindgen_export2,
+          );
+      var len3 = WASM_VECTOR_LEN;
+      var ptr4 = isLikeNone(author)
+        ? 0
+        : passStringToWasm0(
+            author,
+            wasm.__wbindgen_export,
+            wasm.__wbindgen_export2,
+          );
+      var len4 = WASM_VECTOR_LEN;
+      wasm.documenteditor_mark(
+        retptr,
+        this.__wbg_ptr,
+        page,
+        ptr0,
+        len0,
+        ptr1,
+        len1,
+        ptr2,
+        len2,
+        ptr3,
+        len3,
+        ptr4,
+        len4,
+      );
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      if (r1) {
+        throw takeObject(r0);
+      }
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+  /**
+   * @param {Uint8Array} bytes
+   * @param {number | null} [pages]
+   */
+  constructor(bytes, pages) {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_export);
+      const len0 = WASM_VECTOR_LEN;
+      wasm.documenteditor_new(
+        retptr,
+        ptr0,
+        len0,
+        isLikeNone(pages) ? Number.MAX_SAFE_INTEGER : pages >>> 0,
+      );
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+      if (r2) {
+        throw takeObject(r1);
+      }
+      this.__wbg_ptr = r0;
+      DocumentEditorFinalization.register(this, this.__wbg_ptr, this);
+      return this;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+  /**
+   * The caller also checks the raw source for signatures in older revisions.
+   * @returns {boolean}
+   */
+  get protected() {
+    const ret = wasm.documenteditor_protected(this.__wbg_ptr);
+    return ret !== 0;
+  }
+  /**
+   * @returns {Uint8Array}
+   */
+  save() {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.documenteditor_save(retptr, this.__wbg_ptr);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+      var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+      if (r3) {
+        throw takeObject(r2);
+      }
+      var v1 = getArrayU8FromWasm0(r0, r1).slice();
+      wasm.__wbindgen_export4(r0, r1 * 1, 1);
+      return v1;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+  /**
+   * @param {string} date
+   * @returns {Uint8Array}
+   */
+  scrub(date) {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      const ptr0 = passStringToWasm0(
+        date,
+        wasm.__wbindgen_export,
+        wasm.__wbindgen_export2,
+      );
+      const len0 = WASM_VECTOR_LEN;
+      wasm.documenteditor_scrub(retptr, this.__wbg_ptr, ptr0, len0);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+      var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+      if (r3) {
+        throw takeObject(r2);
+      }
+      var v2 = getArrayU8FromWasm0(r0, r1).slice();
+      wasm.__wbindgen_export4(r0, r1 * 1, 1);
+      return v2;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
 }
-if (Symbol.dispose) OcrPdf.prototype[Symbol.dispose] = OcrPdf.prototype.free;
+if (Symbol.dispose)
+  DocumentEditor.prototype[Symbol.dispose] = DocumentEditor.prototype.free;
 
 export class PageEditor {
   static __wrap(ptr) {
@@ -987,10 +1262,10 @@ function __wbg_get_imports() {
   };
 }
 
-const OcrPdfFinalization =
+const DocumentEditorFinalization =
   typeof FinalizationRegistry === "undefined"
     ? { register: () => {}, unregister: () => {} }
-    : new FinalizationRegistry((ptr) => wasm.__wbg_ocrpdf_free(ptr, 1));
+    : new FinalizationRegistry((ptr) => wasm.__wbg_documenteditor_free(ptr, 1));
 const PageEditorFinalization =
   typeof FinalizationRegistry === "undefined"
     ? { register: () => {}, unregister: () => {} }

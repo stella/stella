@@ -16,6 +16,9 @@
 @@ -70 +68 @@
 -pub use ops::{Op, OpResult, ReplaceImage};
 +pub use ops::{Op, OpResult, ReplaceImage, set_pages};
+@@ -72 +70 @@
+-pub use pages::{Metadata, get_metadata};
++pub use pages::{Metadata, get_metadata, set_metadata};
 --- a/crates/ops/src/edit/ops.rs
 +++ b/crates/ops/src/edit/ops.rs
 @@ -207,2 +206,0 @@
@@ -93,3 +96,18 @@
 @@ -135 +135 @@
 -pub(crate) fn add_text_layer(d: &mut EditDoc, page: usize, words: &[LayerWord]) -> Result<()> {
 +pub fn add_text_layer(d: &mut EditDoc, page: usize, words: &[LayerWord]) -> Result<()> {
+--- a/crates/ops/src/edit/annots.rs
++++ b/crates/ops/src/edit/annots.rs
+@@ -823 +823,4 @@
+-        Shape::FreeText { rect, size, align, border_color, fill_color, .. } => {
++        #[cfg(target_arch = "wasm32")]
++        Shape::FreeText { .. } => return Err(invalid("text boxes unavailable")),
++        #[cfg(not(target_arch = "wasm32"))]
++        Shape::FreeText { rect, size, align, border_color, fill_color, .. } => {
+@@ -1328 +1331,2 @@
+-        Shape::FreeText { font, .. } => font.clone(),
++        #[cfg(not(target_arch = "wasm32"))]
++        Shape::FreeText { font, .. } => font.clone(),
+@@ -1344 +1348 @@
+-    let fallbacks = set.fonts(d);
++    let fallbacks = if cfg!(target_arch = "wasm32") { Vec::new() } else { set.fonts(d) };

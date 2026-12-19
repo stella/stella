@@ -1,17 +1,52 @@
 /* tslint:disable */
 
 /**
- * Only the OCR layer changes. Preserve the existing page tree and resources.
+ * Edit an existing PDF without reassembling its pages.
  */
-export class OcrPdf {
+export class DocumentEditor {
   free(): void;
   [Symbol.dispose](): void;
+  append(): Uint8Array;
+  /**
+   * The attachment writer supplies the name tree, MIME name and relationship.
+   * PDF/A also needs the file date in Params and the catalog's AF array.
+   */
+  attach(
+    name: string,
+    bytes: Uint8Array,
+    mime: string,
+    description: string,
+    relationship: string,
+    date: string,
+  ): void;
+  invoice(
+    title: string,
+    lang: string,
+    creator: string,
+    producer: string,
+    date: string,
+    xmp: Uint8Array,
+    profile: Uint8Array,
+  ): Uint8Array;
   /**
    * Boxes are normalized to the displayed page, with the origin at top left.
    */
   layer(page: number, lines: string[], boxes: Float64Array): void;
-  constructor(bytes: Uint8Array, pages: number);
+  /**
+   * Saved text boxes are in PDF user space. Transform both corners to the
+   * displayed crop before handing the rectangles to the annotation writer.
+   */
+  mark(
+    page: number,
+    style: string,
+    boxes: Float64Array,
+    color: Float64Array,
+    contents?: string | null,
+    author?: string | null,
+  ): void;
+  constructor(bytes: Uint8Array, pages?: number | null);
   save(): Uint8Array;
+  scrub(date: string): Uint8Array;
   /**
    * The caller also checks the raw source for signatures in older revisions.
    */
@@ -142,6 +177,7 @@ export type InitInput =
 
 export interface InitOutput {
   readonly memory: WebAssembly.Memory;
+  readonly __wbg_documenteditor_free: (a: number, b: number) => void;
   readonly __wbg_get_properties_author: (a: number, b: number) => void;
   readonly __wbg_get_properties_created: (a: number, b: number) => void;
   readonly __wbg_get_properties_creator: (a: number, b: number) => void;
@@ -152,7 +188,6 @@ export interface InitOutput {
   readonly __wbg_get_properties_producer: (a: number, b: number) => void;
   readonly __wbg_get_properties_subject: (a: number, b: number) => void;
   readonly __wbg_get_properties_title: (a: number, b: number) => void;
-  readonly __wbg_ocrpdf_free: (a: number, b: number) => void;
   readonly __wbg_pageeditor_free: (a: number, b: number) => void;
   readonly __wbg_pdfsources_free: (a: number, b: number) => void;
   readonly __wbg_properties_free: (a: number, b: number) => void;
@@ -204,7 +239,42 @@ export interface InitOutput {
     c: number,
   ) => void;
   readonly __wbg_textpdf_free: (a: number, b: number) => void;
-  readonly ocrpdf_layer: (
+  readonly documenteditor_append: (a: number, b: number) => void;
+  readonly documenteditor_attach: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number,
+    h: number,
+    i: number,
+    j: number,
+    k: number,
+    l: number,
+    m: number,
+    n: number,
+  ) => void;
+  readonly documenteditor_invoice: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number,
+    h: number,
+    i: number,
+    j: number,
+    k: number,
+    l: number,
+    m: number,
+    n: number,
+    o: number,
+    p: number,
+  ) => void;
+  readonly documenteditor_layer: (
     a: number,
     b: number,
     c: number,
@@ -213,9 +283,35 @@ export interface InitOutput {
     f: number,
     g: number,
   ) => void;
-  readonly ocrpdf_new: (a: number, b: number, c: number, d: number) => void;
-  readonly ocrpdf_protected: (a: number) => number;
-  readonly ocrpdf_save: (a: number, b: number) => void;
+  readonly documenteditor_mark: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number,
+    h: number,
+    i: number,
+    j: number,
+    k: number,
+    l: number,
+    m: number,
+  ) => void;
+  readonly documenteditor_new: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+  ) => void;
+  readonly documenteditor_protected: (a: number) => number;
+  readonly documenteditor_save: (a: number, b: number) => void;
+  readonly documenteditor_scrub: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+  ) => void;
   readonly pageeditor_image: (
     a: number,
     b: number,

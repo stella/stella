@@ -14,7 +14,7 @@
  * or silently change the document's protection.
  */
 
-import type { PDF, SaveOptions } from "@libpdf/core";
+import type { PDF } from "@libpdf/core";
 import { Result, TaggedError } from "better-result";
 
 /** An appended revision was asked for where only a rewrite is possible. */
@@ -89,40 +89,6 @@ export const carriesSignatureValue = ({ pdf, source }: PdfSource): boolean =>
     ?.getSignatureFields()
     .some((field) => field.isSigned()) === true ||
   rawBytesCarrySignature(source);
-
-type PdfRewriteBlocker = "encrypted" | "signed";
-
-/** Why `pdf` must not be rewritten, or null when a full save is safe. */
-const findPdfRewriteBlocker = ({
-  pdf,
-  source,
-}: PdfSource): PdfRewriteBlocker | null => {
-  if (pdf.isEncrypted) {
-    return "encrypted";
-  }
-  return isSignedPdf({ pdf, source }) ? "signed" : null;
-};
-
-export type SavePdfRewriteResult =
-  { status: "saved"; bytes: Uint8Array } | { status: PdfRewriteBlocker };
-
-/**
- * Fully rewrites `pdf`, or answers why it must stay as `source` is. Callers
- * refuse the operation or keep `source`; they never fall back to another save.
- */
-export const savePdfRewrite = async ({
-  pdf,
-  source,
-  options = {},
-}: PdfSource & {
-  options?: Omit<SaveOptions, "incremental">;
-}): Promise<SavePdfRewriteResult> => {
-  const blocker = findPdfRewriteBlocker({ pdf, source });
-  if (blocker !== null) {
-    return { status: blocker };
-  }
-  return { status: "saved", bytes: await pdf.save(options) };
-};
 
 /**
  * Appends a signing revision: the incremental update a signature, the

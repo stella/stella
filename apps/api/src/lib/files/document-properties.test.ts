@@ -13,7 +13,10 @@ import { ZipArchive } from "@stll/docx-core/zip";
 
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
-import { createSignedPdf } from "@/api/tests/helpers/signed-pdf";
+import {
+  createEncryptedPdf,
+  createSignedPdf,
+} from "@/api/tests/helpers/signed-pdf";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import {
@@ -590,6 +593,7 @@ describe("scrubDocumentProperties", () => {
       "Acme PDF 9",
     ]);
     const reloaded = await PDF.load(result);
+    expect(reloaded.getCatalog().get("Metadata")).toBeUndefined();
     expect(reloaded.getAuthor()).toBeFalsy();
     expect(reloaded.getTitle()).toBeFalsy();
     // The copy is dated when it was produced, not when the original was drafted.
@@ -597,6 +601,19 @@ describe("scrubDocumentProperties", () => {
       "2026-01-01T00:00:00.000Z",
     );
   });
+
+  it.each([undefined, "fixture-user"])(
+    "preserves password protection when scrubbing a PDF",
+    async (password) => {
+      const source = await createEncryptedPdf(password);
+      expect(
+        await scrubDocumentProperties({
+          bytes: toArrayBuffer(source),
+          mimeType: PDF_MIME_TYPE,
+        }),
+      ).toEqual({ status: "password-protected" });
+    },
+  );
 
   it("refuses a signed PDF rather than silently breaking the signature", async () => {
     const doc = PDF.create();
