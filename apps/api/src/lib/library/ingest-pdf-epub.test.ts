@@ -227,3 +227,116 @@ describe("ingestPdfPages paragraph and heading segmentation", () => {
     }
   });
 });
+
+test("uses printed numerals only for consecutive runs in the same margin", async () => {
+  const pdf = PDF.create();
+  for (const [index, label] of [
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "17",
+    "18",
+    "19",
+    "20",
+  ].entries()) {
+    const page = pdf.addPage({ width: 600, height: 800 });
+    page.drawText("Book text.", { x: 50, y: 640, size: 12 });
+    page.drawText(label, {
+      x: index % 2 ? 52 : 510,
+      y: index === 2 ? 400 : 36,
+      size: 11,
+    });
+  }
+  const bytes = new Uint8Array(await pdf.save()).buffer;
+  const book = (
+    await ingestPdfBook(testScannedFile({ bytes, mimeType: PDF_MIME_TYPE }))
+  ).unwrap();
+  const provenance = book.sections.flatMap(
+    (section) => section.pageProvenance ?? [],
+  );
+  expect(provenance.map((entry) => entry.pdfPageIndex)).toEqual([
+    1, 2, 3, 4, 5, 6, 7, 8, 9,
+  ]);
+  expect(provenance.map((entry) => entry.printedPage)).toEqual([
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    "17",
+    "18",
+    "19",
+    "20",
+  ]);
+});
+
+test("reports undecodable text without discarding readable passages or inferring truncation", () => {
+  const pages = Array.from({ length: 8 }, (_, index) => ({
+    pageNumber: index + 1,
+    text: "An unreadable \uFFFD character.",
+    lineBoxes: null,
+  }));
+  const book = ingestPdfPages(pages).unwrap();
+  expect(book.completenessManifest.truncated).toBe(false);
+  expect(book.completenessManifest.warnings).toHaveLength(1);
+  expect(book.completenessManifest.warnings.at(0)).toContain("8 PDF pages");
+  expect(book.sections.at(0)?.plainText).toBe(
+    pages.map((page) => page.text).join("\n\n"),
+  );
+});
+
+test("recognizes mirrored running heads and leaves consecutive chapter headings alone", () => {
+  const headers = [
+    "Chapter 1 101",
+    "102 Chapter 1",
+    "Chapter 1 103",
+    "104 Chapter 1",
+    "Chapter 5",
+    "Chapter 6",
+    "Chapter 7",
+  ];
+  const book = ingestPdfPages(
+    headers.map((header, index) => ({
+      pageNumber: index + 1,
+      pointHeight: 800,
+      text: `${header}\nBody.`,
+      lineBoxes: [
+        { x: 30, y: 754, width: 510, height: 12 },
+        { x: 30, y: 620, width: 50, height: 12 },
+      ],
+    })),
+  ).unwrap();
+  expect(
+    book.sections.flatMap(
+      (section) =>
+        section.pageProvenance?.map((page) => page.printedPage) ?? [],
+    ),
+  ).toEqual(["101", "102", "103", "104", undefined, undefined, undefined]);
+  expect(book.sections.map((section) => section.title)).toEqual([
+    "Document",
+    ...headers.slice(4),
+  ]);
+  expect(book.sections.at(0)?.plainText).toContain("Chapter 1 101");
+});
+
+test("uses geometry for page numbers extracted separately from a running head", () => {
+  const book = ingestPdfPages(
+    [1, 2, 3].map((pageNumber) => ({
+      pageNumber,
+      pointHeight: 800,
+      text: `Title\nAuthor\n${pageNumber + 60}\nArticle 8 \uFFFD \uFFFD \uFFFD 23`,
+      lineBoxes: [740, 740, 740, 660].map((y, index) => ({
+        x: 40 + index * 100,
+        y,
+        width: 70,
+        height: 12,
+      })),
+    })),
+  ).unwrap();
+  expect(book.sections).toHaveLength(1);
+  expect(
+    book.sections.at(0)?.pageProvenance?.map((page) => page.printedPage),
+  ).toEqual(["61", "62", "63"]);
+});

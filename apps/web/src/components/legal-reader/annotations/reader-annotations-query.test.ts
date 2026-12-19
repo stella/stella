@@ -11,7 +11,10 @@ describe("collectAnnotationPages", () => {
 
       switch (cursor) {
         case undefined:
-          return { items: ["first"], nextCursor: "second-page" };
+          return { items: ["first"], nextCursor: "empty-page" };
+        case "empty-page":
+          // A whole page of historical marks can be unplaceable.
+          return { items: [], nextCursor: "second-page" };
         case "second-page":
           return { items: ["second"], nextCursor: "third-page" };
         case "third-page":
@@ -22,6 +25,11 @@ describe("collectAnnotationPages", () => {
     });
 
     expect(items).toEqual(["first", "second", "third"]);
-    expect(requestedCursors).toEqual([undefined, "second-page", "third-page"]);
+    expect(requestedCursors).toEqual([
+      undefined,
+      "empty-page",
+      "second-page",
+      "third-page",
+    ]);
   });
 });

@@ -4,7 +4,7 @@ import { panic, Result } from "better-result";
 
 import { NEUTRAL_COLORS } from "@stll/brand";
 import init, { PdfDocument } from "@stll/pdf-engine";
-import engine from "@stll/pdf-engine/darkline.wasm";
+import { readPageLines } from "@stll/pdf-engine/lines";
 import {
   useExternalSyncEffect,
   useLatestCallback,
@@ -12,8 +12,11 @@ import {
 } from "@stll/ui/effects";
 import { useComposedRefs } from "@stll/ui/effects-refs";
 
-import { bundledFontUrl } from "@/components/dom-theme";
-
+import { readBundledAsset } from "./chunks";
+import type { ReadAsset } from "./chunks";
+import type { FindRequest, ReportFind } from "./find";
+import { pageMatches, PDF_FIND_LIMIT, pdfHitIndex } from "./pdf-find";
+import type { PdfHit } from "./pdf-find";
 import { anchoredScroll, canvasScale, scaledScroll } from "./zoom";
 
 /** The canvas showing between pages and around them, as on the web. */
@@ -23,9 +26,8 @@ const PAGE_GAP = 12;
 const DARK_PAGE_FILTER = "invert(1) hue-rotate(180deg)";
 
 let loading: ReturnType<typeof init> | undefined;
-const openDocument = async (bytes: Uint8Array) => {
-  const url = bundledFontUrl(engine) ?? panic("Missing PDF engine asset");
-  loading ??= init({ module_or_path: url });
+const openDocument = async (bytes: Uint8Array, read: ReadAsset) => {
+  loading ??= init({ module_or_path: readBundledAsset(read) });
   const result = await Result.tryPromise(async () => await loading);
   if (result.isErr()) {
     loading = undefined;
@@ -34,11 +36,89 @@ const openDocument = async (bytes: Uint8Array) => {
   return Result.try(() => new PdfDocument(bytes));
 };
 
+type PdfSearch = {
+  pdf: PdfDocument;
+  query: string;
+  matches: { hits: PdfHit[]; truncated: boolean } | null;
+};
+
+const usePdfFind = (
+  pdf: PdfDocument | null,
+  { query, step }: FindRequest,
+  onFound: ReportFind,
+) => {
+  const report = useLatestCallback(onFound);
+  const [search, setSearch] = useState<PdfSearch | null>(null);
+  const current = search?.pdf === pdf && search.query === query ? search : null;
+
+  // Navigation and resizing reuse the completed scan. Yield after each page so
+  // clearing Find or replacing the document can cancel before the next read.
+  useExternalSyncEffect(() => {
+    if (pdf === null || query === "") {
+      return undefined;
+    }
+    const hits: PdfHit[] = [];
+    let page = 0;
+    const scan = () => {
+      const result = Result.try(() => {
+        hits.push(
+          ...pageMatches({
+            page,
+            pageWidth: pdf.width(page),
+            lines: readPageLines(pdf, page),
+            query,
+            remaining: PDF_FIND_LIMIT - hits.length,
+          }),
+        );
+        page += 1;
+        return page === pdf.pageCount || hits.length > PDF_FIND_LIMIT;
+      });
+      if (result.isErr()) {
+        setSearch({ pdf, query, matches: null });
+      } else if (result.value) {
+        const truncated = hits.length > PDF_FIND_LIMIT;
+        setSearch({
+          pdf,
+          query,
+          matches: { hits: hits.slice(0, PDF_FIND_LIMIT), truncated },
+        });
+      } else {
+        timer = window.setTimeout(scan, 0);
+      }
+    };
+    let timer = window.setTimeout(scan, 0);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [pdf, query]);
+
+  const total = current?.matches?.hits.length ?? 0;
+  const index = pdfHitIndex({ step, total });
+  useExternalSyncEffect(() => {
+    if (current !== null) {
+      report(
+        { query, step },
+        current.matches === null
+          ? null
+          : {
+              index,
+              total,
+              truncated: current.matches.truncated,
+            },
+      );
+    }
+  }, [current, index, query, report, step, total]);
+  return current?.matches?.hits.at(index);
+};
+
 /**
  * A PDF drawn by Darkline, each page when it nears the screen, `zoom` times
  * the screen's width.
  */
 export const PdfPages = ({
+  readEngine,
+  find,
+  onFound,
   bytes,
   clearance,
   invert,
@@ -46,6 +126,9 @@ export const PdfPages = ({
   onReady,
   onFailed,
 }: {
+  readEngine: ReadAsset | undefined;
+  find: FindRequest;
+  onFound: ReportFind;
   bytes: Uint8Array;
   /** Room under the last page, in CSS pixels, for what the app floats there. */
   clearance: number;
@@ -66,6 +149,10 @@ export const PdfPages = ({
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   const painted = useRef(false);
 
+  const read = useLatestCallback(
+    async (offset: number, length: number) =>
+      await (readEngine ?? panic("Missing PDF asset reader"))(offset, length),
+  );
   const failed = useLatestCallback((error: unknown) => {
     onFailed(String(error));
   });
@@ -94,7 +181,7 @@ export const PdfPages = ({
     };
     painted.current = false;
     const open = async () => {
-      const opened = await openDocument(bytes);
+      const opened = await openDocument(bytes, read);
       if (opened.isErr()) {
         if (current) {
           failed(opened.error);
@@ -131,7 +218,7 @@ export const PdfPages = ({
       window.removeEventListener("resize", resized);
       active?.free();
     };
-  }, [bytes, failed]);
+  }, [bytes, failed, read]);
 
   // A new zoom keeps the point at the middle of the screen on the same spot
   // of the same page. The offsets are read as the person scrolls, before a
@@ -164,6 +251,11 @@ export const PdfPages = ({
     });
   }, [layout, zoom]);
   const holdScroller = useComposedRefs(scrolling, setScroller);
+  const hit = usePdfFind(
+    layout?.source === bytes ? layout.pdf : null,
+    find,
+    onFound,
+  );
 
   if (layout === null || layout.source !== bytes) {
     return null;
@@ -187,6 +279,7 @@ export const PdfPages = ({
       {layout.ratios.map((ratio, index) => (
         <PdfPage
           height={ratio * layout.width * zoom}
+          hit={hit?.page === index ? hit : undefined}
           invert={invert}
           // Pages never reorder; the number is the page's identity.
           key={`page-${String(index + 1)}`}
@@ -203,6 +296,7 @@ export const PdfPages = ({
 };
 
 const PdfPage = ({
+  hit,
   invert,
   pdf,
   number,
@@ -212,6 +306,7 @@ const PdfPage = ({
   onPainted,
   onFailed,
 }: {
+  hit: PdfHit | undefined;
   invert: boolean;
   pdf: PdfDocument;
   number: number;
@@ -298,19 +393,47 @@ const PdfPage = ({
     };
   }, [pdf, number, width, scroller, painted, failed]);
 
+  const firstMark = useRef<HTMLDivElement>(null);
+  useLayoutSyncEffect(() => {
+    firstMark.current?.scrollIntoView({ block: "center", inline: "center" });
+  }, [hit]);
+
   return (
-    <canvas
-      ref={canvas}
+    <div
       style={{
-        background: NEUTRAL_COLORS.white,
-        boxShadow: "0 0 0 1px var(--border)",
-        display: "block",
-        filter: invert ? DARK_PAGE_FILTER : "none",
+        position: "relative",
         height,
-        // A page narrower than the screen sits in its middle.
         margin: `0 auto ${String(PAGE_GAP)}px`,
         width,
       }}
-    />
+    >
+      <canvas
+        ref={canvas}
+        style={{
+          background: NEUTRAL_COLORS.white,
+          boxShadow: "0 0 0 1px var(--border)",
+          display: "block",
+          filter: invert ? DARK_PAGE_FILTER : "none",
+          height,
+          width,
+        }}
+      />
+      {hit?.boxes.map((box, index) => (
+        <div
+          aria-hidden
+          key={`${String(box.y)}-${String(box.x)}-${String(index)}`}
+          ref={index === 0 ? firstMark : null}
+          style={{
+            position: "absolute",
+            pointerEvents: "none",
+            background: "var(--highlight)",
+            top: box.y * width,
+            left: box.x * width,
+            height: box.height * width,
+            width: box.width * width,
+          }}
+        />
+      ))}
+    </div>
   );
 };

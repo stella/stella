@@ -27,6 +27,11 @@ export default {
         reason:
           "Bun geometry tests open the real reader directly to supply the same glyph buffers as the browser worker.",
       },
+      {
+        path: "apps/mobile/src/native/pdf-engine.ts",
+        reason:
+          "Reads the bundled Wasm asset in native slices for the mobile viewer. Only the DOM viewer initializes the engine.",
+      },
     ],
   },
 } as const satisfies OwnershipEntry;

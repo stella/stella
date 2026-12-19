@@ -356,9 +356,11 @@ describe("the app's builds", () => {
       KEYBOARD_SETUP_ROUTE,
       KEYBOARD_TIMER_ROUTE,
     ]) {
-      expect(existsSync(path.join(SOURCE_ROOT, "app", `${route}.tsx`))).toBe(
-        true,
-      );
+      expect(
+        [`${route}.tsx`, `${route}/index.tsx`].some((file) =>
+          existsSync(path.join(SOURCE_ROOT, "app", file)),
+        ),
+      ).toBe(true);
     }
     const extension = path.join(SOURCE_ROOT, "..", KEYBOARD_EXTENSION_FOLDER);
     const plist = readFileSync(
@@ -555,6 +557,26 @@ describe("the app's builds", () => {
         platformProjectRoot,
         projectRoot: path.join(SOURCE_ROOT, ".."),
       });
+      const emoji = path.join(
+        platformProjectRoot,
+        "StellaKeyboard",
+        "KeyboardEmoji.bundle",
+      );
+      for (const language of [...UI_LOCALES, ...KEYBOARD_LAYOUTS]) {
+        const code = language
+          .replace(/^qwertz$/u, "cs")
+          .replace(/^qwerty$/u, "en")
+          .replace(/-.+$/u, "");
+        expect(
+          readFileSync(path.join(emoji, `${code}.txt`), "utf-8"),
+        ).toContain("👍\t");
+      }
+      expect(readFileSync(path.join(emoji, "cs.txt"), "utf-8")).toContain(
+        "srdce",
+      );
+      expect(readFileSync(path.join(emoji, "LICENSE.txt"), "utf-8")).toContain(
+        "UNICODE LICENSE",
+      );
       expect(
         readdirSync(
           path.join(platformProjectRoot, "StellaKeyboard"),
@@ -562,6 +584,7 @@ describe("the app's builds", () => {
       ).toEqual(
         [
           "KeyboardDictationBridge.swift",
+          "KeyboardEmoji.bundle",
           "KeyboardEmojiPanel.swift",
           "KeyboardHaptics.swift",
           "KeyboardKeys.swift",

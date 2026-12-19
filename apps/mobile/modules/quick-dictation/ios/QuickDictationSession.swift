@@ -47,6 +47,10 @@ public final class QuickDictationSession {
   /// can open on a finished dictation.
   nonisolated static let changed = Notification.Name("app.stll.quick-dictation.changed")
 
+  // A delayed callback can outlive a recording, and a sheet can reopen
+  // on the same recording. Each has a separate lifetime.
+  private var generation = UUID()
+  private var reader: String?
   private var recording: Recording?
   private var meter: Timer?
   private var interruption: NSObjectProtocol?
@@ -64,7 +68,7 @@ public final class QuickDictationSession {
 
   public func press() async -> QuickDictationPress {
     if recording != nil {
-      await finish()
+      await finish(generation)
       return .finished
     }
     if Self.finishedMarker() != nil {
@@ -79,13 +83,21 @@ public final class QuickDictationSession {
   }
 
   /// Drops what is being recorded or waits, and its Live Activity.
-  func cancel() async {
-    stopRecording()
-    Self.removeFolder()
-    if let configuration = QuickDictationStore.load() {
+  func cancel(signingOut: Bool = false) async throws {
+    let configuration = QuickDictationStore.load()
+    if signingOut {
+      QuickDictationStore.clear()
+    }
+    retire()
+    // A failed deletion must not make cancelled audio available again,
+    // even after relaunch or a different account signing in.
+    UserDefaults.standard.set(true, forKey: Self.pendingRemoval)
+    let removal = Result { try Self.removeFolder() }
+    if let configuration {
       await QuickDictationActivity.end(name: configuration.activityName)
     }
     announce()
+    try removal.get()
   }
 
   // MARK: The app's side
@@ -93,24 +105,36 @@ public final class QuickDictationSession {
   /// The finished dictation's pieces, in spoken order, finishing a recording
   /// first; nil when there is none. They stay until `discard`, so a
   /// transcription that fails can be tried again.
-  func take() async -> [URL]? {
-    if recording != nil {
-      await finish()
-    }
-    guard Self.finishedMarker() != nil else {
+  func take(reader id: String) async throws -> [URL]? {
+    let expected = generation
+    guard recording != nil || Self.finishedMarker() != nil else {
       return nil
     }
+    reader = id
+    if recording != nil {
+      await finish(expected)
+    }
+    guard generation == expected, reader == id else { return nil }
     if let configuration = QuickDictationStore.load() {
       await QuickDictationActivity.end(name: configuration.activityName)
     }
-    return Self.pieces()
+    guard generation == expected, reader == id else { return nil }
+    let pieces = try Self.pieces()
+    guard !pieces.isEmpty else { throw CocoaError(.fileReadNoSuchFile) }
+    return pieces
   }
 
-  func discard() {
-    if recording == nil {
-      Self.removeFolder()
-      announce()
-    }
+  func discard(reader id: String) throws {
+    guard recording == nil, reader == id else { return }
+    try Self.removeFolder()
+    retire()
+    announce()
+  }
+
+  private func retire() {
+    generation = UUID()
+    reader = nil
+    if recording != nil { stopRecording() }
   }
 
   /// At launch: a dictation cut short by the app's end becomes a finished
@@ -119,13 +143,17 @@ public final class QuickDictationSession {
     guard recording == nil else {
       return
     }
+    if UserDefaults.standard.bool(forKey: Self.pendingRemoval) {
+      try? Self.removeFolder()
+      return
+    }
     let now = Date()
     if let marker = Self.finishedMarker() {
       let keepMs = QuickDictationStore.load()?.rules.keepMs ?? 0
       if now.timeIntervalSince(marker.finishedAt) * 1000 > keepMs {
-        Self.removeFolder()
+        try? Self.removeFolder()
       }
-    } else if !Self.pieces().isEmpty {
+    } else if let pieces = try? Self.pieces(), !pieces.isEmpty {
       Self.writeMarker(FinishedMarker(startedAt: now, finishedAt: now))
     }
   }
@@ -144,14 +172,16 @@ public final class QuickDictationSession {
     case .granted:
       break
     }
+    retire()
+    let expected = generation
     let startedAt = Date()
     do {
+      try Self.removeFolder()
       let audio = AVAudioSession.sharedInstance()
       try audio.setCategory(.record, mode: .default)
       try audio.setActive(true)
-      Self.removeFolder()
       try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
-      let recorder = try Self.recordPiece(index: 0)
+      let recorder = try Self.recordPiece(expected, index: 0)
       recording = Recording(
         configuration: configuration,
         startedAt: startedAt,
@@ -159,13 +189,13 @@ public final class QuickDictationSession {
       )
     } catch {
       Self.releaseMicrophone()
-      Self.removeFolder()
+      try? Self.removeFolder()
       return .refused(.failed)
     }
-    watchInterruptions()
+    watchInterruptions(expected)
     meter = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in
       Task { @MainActor in
-        QuickDictationSession.shared.read()
+        QuickDictationSession.shared.read(expected)
       }
     }
     await QuickDictationActivity.show(
@@ -180,8 +210,8 @@ public final class QuickDictationSession {
 
   /// One reading of the recorder: ends the dictation at its limit and cuts
   /// the piece at a pause, as `watchChunk` in `state/dictation-chunks` does.
-  private func read() {
-    guard let current = recording else {
+  private func read(_ expected: UUID) {
+    guard generation == expected, let current = recording else {
       return
     }
     let rules = current.configuration.rules
@@ -189,7 +219,7 @@ public final class QuickDictationSession {
     let pieceMs = current.recorder.currentTime * 1000
     if current.doneMs + pieceMs >= rules.totalMaxMs {
       Task {
-        await finish()
+        await finish(expected)
       }
       return
     }
@@ -216,17 +246,18 @@ public final class QuickDictationSession {
     current.doneMs += pieceMs
     current.quietSinceMs = nil
     current.pieceIndex += 1
+    let expected = generation
     do {
-      current.recorder = try Self.recordPiece(index: current.pieceIndex)
+      current.recorder = try Self.recordPiece(expected, index: current.pieceIndex)
     } catch {
       Task {
-        await finish()
+        await finish(expected)
       }
     }
   }
 
-  private func finish() async {
-    guard let current = recording else {
+  private func finish(_ expected: UUID) async {
+    guard generation == expected, let current = recording else {
       return
     }
     stopRecording()
@@ -263,7 +294,7 @@ public final class QuickDictationSession {
 
   /// A call or another app taking the microphone ends the dictation with
   /// what was said so far.
-  private func watchInterruptions() {
+  private func watchInterruptions(_ expected: UUID) {
     interruption = NotificationCenter.default.addObserver(
       forName: AVAudioSession.interruptionNotification,
       object: AVAudioSession.sharedInstance(),
@@ -274,7 +305,7 @@ public final class QuickDictationSession {
         return
       }
       Task { @MainActor in
-        await QuickDictationSession.shared.finish()
+        await QuickDictationSession.shared.finish(expected)
       }
     }
   }
@@ -325,8 +356,8 @@ public final class QuickDictationSession {
     folder.appendingPathComponent("finished.json")
   }
 
-  private static func recordPiece(index: Int) throws -> AVAudioRecorder {
-    let url = folder.appendingPathComponent(String(format: "piece-%03d.m4a", index))
+  private static func recordPiece(_ id: UUID, index: Int) throws -> AVAudioRecorder {
+    let url = folder.appendingPathComponent(String(format: "piece-\(id.uuidString)-%03d.m4a", index))
     let recorder = try AVAudioRecorder(url: url, settings: settings)
     recorder.isMeteringEnabled = true
     guard recorder.record() else {
@@ -336,15 +367,18 @@ public final class QuickDictationSession {
   }
 
   /// The pieces, in spoken order: their names sort as they were recorded.
-  private static func pieces() -> [URL] {
-    let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+  private static func pieces() throws -> [URL] {
+    let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
     return names
       .filter { $0.hasPrefix("piece-") && $0.hasSuffix(".m4a") }
       .sorted()
       .map { folder.appendingPathComponent($0) }
   }
 
+  private static let pendingRemoval = "app.stll.quick-dictation.pendingRemoval"
+
   private static func finishedMarker() -> FinishedMarker? {
+    guard !UserDefaults.standard.bool(forKey: pendingRemoval) else { return nil }
     guard let data = try? Data(contentsOf: marker) else {
       return nil
     }
@@ -357,8 +391,13 @@ public final class QuickDictationSession {
     }
   }
 
-  private static func removeFolder() {
-    try? FileManager.default.removeItem(at: folder)
+  private static func removeFolder() throws {
+    do {
+      try FileManager.default.removeItem(at: folder)
+    } catch CocoaError.fileNoSuchFile {
+      // Already removed by the system.
+    }
+    UserDefaults.standard.removeObject(forKey: pendingRemoval)
   }
 
   private static func microphone() -> MicrophoneAccess {

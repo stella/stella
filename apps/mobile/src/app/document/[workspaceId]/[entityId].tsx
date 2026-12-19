@@ -29,6 +29,8 @@ import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
 import DocumentView from "@/components/document-viewer/document-view.dom";
+import type { DocumentMode } from "@/components/document-viewer/edit-transfer";
+import { useDocumentFind } from "@/components/document-viewer/find-bar";
 import { FIT_ZOOM, pageAppearance } from "@/components/document-viewer/zoom";
 import type { ViewerAppearance } from "@/components/document-viewer/zoom";
 import { EInvoiceDetails } from "@/components/e-invoice-details";
@@ -60,6 +62,7 @@ import {
   readOpenedFile,
 } from "@/native/document-files";
 import type { OpenedFile } from "@/native/document-files";
+import { readPdfEngine } from "@/native/pdf-engine";
 import {
   isOffline,
   readDocumentEmailPart,
@@ -164,7 +167,7 @@ const UNANSWERED = new Promise<never>(() => {
 
 /**
  * One document of a matter, opened from its row. A Word document is laid out
- * by folio, a PDF drawn by pdf.js, and a data box export shown as source
+ * by folio, a PDF drawn by Darkline, and a data box export shown as source
  * text. Other files open in Quick Look. Downloaded files are temporary.
  */
 const DocumentScreen = () => {
@@ -208,6 +211,7 @@ const OpenedDocument = ({
   const [phase, setPhase] = useState<Phase>({ status: "opening" });
   const [ready, setReady] = useState(false);
   const insets = useSafeAreaInsets();
+  const search = useDocumentFind();
   const [zoom, setZoom] = useState(FIT_ZOOM);
   const [appearance, setAppearance] = useState<ViewerAppearance>("system");
   // The viewer's web view may still ask for bytes, or be answered, after this
@@ -259,7 +263,9 @@ const OpenedDocument = ({
   // Any other file opens in Quick Look straight away; closing it returns here,
   // where it can be opened again.
   const quickLook =
-    phase.status === "open" && phase.file.viewer === "quick-look"
+    phase.status === "open" &&
+    (phase.file.viewer === "quick-look" ||
+      (phase.file.viewer === "pdf" && phase.unrendered))
       ? phase.opened
       : null;
   useExternalSyncEffect(() => {
@@ -268,8 +274,7 @@ const OpenedDocument = ({
     }
   }, [quickLook, preview]);
 
-  // A Word document is editable from the start; the first tap into its
-  // text opens it for editing.
+  const [editMode, setEditMode] = useState<"editing" | "suggesting">("editing");
   const editableProperty =
     phase.status === "open" && phase.file.viewer === "docx"
       ? phase.file.propertyId
@@ -288,6 +293,20 @@ const OpenedDocument = ({
     // The edit is the document's new version: open it afresh.
     onFinished: onRetry,
   });
+  const mode = editing.canEdit ? editMode : "viewing";
+  const chooseMode = (next: DocumentMode) => {
+    if (!mounted.current || next === mode) {
+      return;
+    }
+    if (next === "viewing") {
+      editing.requestFinish();
+      return;
+    }
+    setEditMode(next);
+    if (mode === "viewing") {
+      editing.requestEdit();
+    }
+  };
   const editingFile =
     editing.phase.status === "editing" || editing.phase.status === "finishing"
       ? editing.phase.file
@@ -303,6 +322,11 @@ const OpenedDocument = ({
       ? phase.file.unscannedContent
       : [];
 
+  const searchable =
+    ready &&
+    phase.status === "open" &&
+    !phase.unrendered &&
+    phase.file.viewer !== "quick-look";
   const body = (() => {
     if (source === null || phase.status === "opening") {
       return <Loader style={styles.center} />;
@@ -365,12 +389,15 @@ const OpenedDocument = ({
     return (
       <View style={screenStyles.screen}>
         <DocumentView
+          find={search.find}
+          onFound={search.onFound}
           appearance={pageAppearance(
             appearance,
             scheme === "dark" ? "dark" : "light",
           )}
           dom={{ style: { flex: 1 } }}
-          editable={editing.canEdit}
+          mode={mode}
+          readEngine={readPdfEngine}
           // A new file, or a reload that drops what was typed, remounts it.
           fileName={file.fileName}
           key={`${opened.uri}#${String(editing.revision)}`}
@@ -379,11 +406,6 @@ const OpenedDocument = ({
           onFailed={() => {
             if (mounted.current) {
               setPhase({ ...phase, unrendered: true });
-            }
-          }}
-          onEditRequest={() => {
-            if (mounted.current) {
-              editing.requestEdit();
             }
           }}
           onEditSaved={async (receipt, final) =>
@@ -411,6 +433,13 @@ const OpenedDocument = ({
         />
         {ready ? (
           <ViewerControls
+            modePicker={
+              Platform.OS === "ios" &&
+              editableProperty !== null &&
+              (editing.phase.status === "viewing" || editing.canEdit)
+                ? { mode, select: chooseMode }
+                : undefined
+            }
             appearance={appearance}
             onAppearance={setAppearance}
             onZoom={setZoom}
@@ -436,33 +465,38 @@ const OpenedDocument = ({
     <View style={[screenStyles.screen, { backgroundColor: colors.background }]}>
       <Stack.Screen
         options={{
-          headerRight: () =>
-            editing.phase.status === "viewing" ? (
-              <Button
-                accessibilityLabel={t("details")}
-                hitSlop={8}
-                onPress={() => {
-                  router.push({
-                    pathname: "/matter/[workspaceId]/[entityId]",
-                    params: { workspaceId, entityId },
-                  });
-                }}
-                size="icon-sm"
-                variant="ghost"
-              >
-                <LucideGlyphs color={colors.text} name="info" size={22} />
-              </Button>
-            ) : (
-              <EditingStatus
-                onDone={editing.requestFinish}
-                phase={editing.phase.status}
-                saveState={editing.saveState}
-              />
-            ),
+          headerRight: () => (
+            <View className="flex-row items-center gap-2">
+              {searchable ? search.button : null}
+              {editing.phase.status === "viewing" ? (
+                <Button
+                  accessibilityLabel={t("details")}
+                  hitSlop={8}
+                  onPress={() => {
+                    router.push({
+                      pathname: "/matter/[workspaceId]/[entityId]",
+                      params: { workspaceId, entityId },
+                    });
+                  }}
+                  size="icon-sm"
+                  variant="ghost"
+                >
+                  <LucideGlyphs color={colors.text} name="info" size={22} />
+                </Button>
+              ) : (
+                <EditingStatus
+                  onDone={editing.requestFinish}
+                  phase={editing.phase.status}
+                  saveState={editing.saveState}
+                />
+              )}
+            </View>
+          ),
           title,
         }}
       />
       <UnscannedContentNotice reasons={unscannedContent} />
+      {searchable ? search.bar : null}
       {body}
     </View>
   );

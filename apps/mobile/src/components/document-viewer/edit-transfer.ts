@@ -2,6 +2,8 @@ import { panic, Result } from "better-result";
 
 import { chunksOf, decodeChunkInto, encodeChunk } from "./chunks";
 
+export type DocumentMode = "viewing" | "editing" | "suggesting";
+
 export type EditSource =
   | { type: "unchanged" }
   | {

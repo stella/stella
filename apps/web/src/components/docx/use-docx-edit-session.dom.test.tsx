@@ -1,8 +1,10 @@
-import { type Ref, useImperativeHandle } from "react";
+import { type Ref, useImperativeHandle, useRef } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   SHAREPOINT_FILE_LINK_MODE,
   SHAREPOINT_FILE_LINK_STATUS,
@@ -37,6 +39,7 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { useSharepointPushAfterPublish } =
   await import("@/features/sharepoint/sync/use-sharepoint-push-after-publish");
+const { useDocxEditOpening } = await import("./use-docx-edit-opening");
 const { useDocxEditSession } = await import("./use-docx-session-finish");
 
 afterEach(async () => {
@@ -58,7 +61,8 @@ const FINALIZED = {
 } as const;
 const DOWNLOAD_URL = "https://files.example.test/engagement-letter.docx";
 
-type EditSession = ReturnType<typeof useDocxEditSession>;
+type EditSession = ReturnType<typeof useDocxEditSession> &
+  Pick<ReturnType<typeof useDocxEditOpening>, "handleLockedEditAttempt">;
 
 /** The browser editor's wiring: the push hook beside the edit session. */
 const Editor = ({
@@ -85,7 +89,33 @@ const Editor = ({
     sharepoint,
     workspaceId: WORKSPACE_ID,
   });
-  useImperativeHandle(sessionRef, () => editSession);
+  const { handleLockedEditAttempt } = useDocxEditOpening({
+    canUnlock: true,
+    collaboration: {
+      canEditCollaboratively: false,
+      collaborationEnabled: false,
+      isCollaborativeEditing: false,
+      requestCollaboration: () => panic("Unexpected collaboration request"),
+    },
+    compatibility: { canSafelyEdit: true },
+    editSession,
+    fieldId: "019a0000-0000-7000-8000-000000000006",
+    isEditing: false,
+    onBlockedUnlock: undefined,
+    onClose,
+    pendingEditRequestRef: useRef(false),
+    previewFile: {
+      fileId: "preview",
+      fileName: "Engagement letter.docx",
+      mimeType: DOCX_MIME_TYPE,
+      originalMimeType: DOCX_MIME_TYPE,
+      buffer: new ArrayBuffer(4),
+    },
+  });
+  useImperativeHandle(sessionRef, () => ({
+    ...editSession,
+    handleLockedEditAttempt,
+  }));
   return null;
 };
 
@@ -99,7 +129,11 @@ type FinalizeAnswer =
  * A synced document whose editor may write its SharePoint file; `finalized`
  * is how the API answers the save.
  */
-const mount = (finalized: FinalizeAnswer = FINALIZED) => {
+const mount = (
+  finalized: FinalizeAnswer = FINALIZED,
+  download?: { resumedFromCheckpoint: boolean; read: () => Promise<Response> },
+) => {
+  const checkpoints: Request[] = [];
   const releases: string[] = [];
   const finalizedRequests: {
     request: Request;
@@ -113,6 +147,9 @@ const mount = (finalized: FinalizeAnswer = FINALIZED) => {
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
       if (request.url === DOWNLOAD_URL) {
+        if (download) {
+          return await download.read();
+        }
         return new Response(new Uint8Array([80, 75, 3, 4]));
       }
       const { pathname } = new URL(request.url);
@@ -120,12 +157,13 @@ const mount = (finalized: FinalizeAnswer = FINALIZED) => {
         return Response.json({
           sessionId: "019a0000-0000-7000-8000-000000000008",
           sessionToken: "session-token",
-          resumedFromCheckpoint: false,
+          resumedFromCheckpoint: download?.resumedFromCheckpoint ?? false,
           downloadUrl: DOWNLOAD_URL,
           fileName: "Engagement letter.docx",
         });
       }
       if (pathname.endsWith("/checkpoint")) {
+        checkpoints.push(request);
         if (finalized.outcome === "takenOver") {
           return Response.json(
             {
@@ -258,6 +296,8 @@ const mount = (finalized: FinalizeAnswer = FINALIZED) => {
     };
   };
   return {
+    sessionRef,
+    checkpoints,
     finalizedRequests,
     releases,
     pushes,
@@ -338,6 +378,79 @@ test("a save with no changes writes nothing to SharePoint", async () => {
 
   expect(server.onClose).toHaveBeenCalledTimes(1);
   expect(server.pushes).toEqual([]);
+});
+
+test.each([true, false])(
+  "a failed download body lets the same preview retry (resumed: %s)",
+  async (resumedFromCheckpoint) => {
+    const bytes = new Uint8Array([80, 75, 3, 4, 17]);
+    const read = mock(async () => new Response(bytes)).mockImplementationOnce(
+      async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            pull(controller) {
+              controller.error(new TypeError("Connection interrupted"));
+            },
+          }),
+        ),
+    );
+    const server = mount(
+      { outcome: "no_changes" },
+      { resumedFromCheckpoint, read },
+    );
+    const current = () =>
+      server.sessionRef.current ?? panic("The editor did not render");
+    act(() => current().handleLockedEditAttempt());
+    await waitFor(() => expect(server.onClose).toHaveBeenCalledTimes(1));
+    expect(current().state.status).toBe("idle");
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(server.finalizedRequests).toHaveLength(
+      resumedFromCheckpoint ? 0 : 1,
+    );
+    expect(await current().saveCheckpoint(bytes.buffer)).toEqual({
+      type: "noSession",
+    });
+    expect(server.checkpoints).toHaveLength(0);
+
+    act(() => current().handleLockedEditAttempt());
+    await waitFor(() => expect(current().state.status).toBe("editing"));
+    expect(current().state).toMatchObject({ buffer: bytes.buffer });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(server.finalizedRequests).toHaveLength(
+      resumedFromCheckpoint ? 0 : 1,
+    );
+  },
+);
+
+test("credentials cannot write or seal a resumed draft before its bytes arrive", async () => {
+  const downloading = Promise.withResolvers<undefined>();
+  const draft = Promise.withResolvers<Response>();
+  const server = mount(FINALIZED, {
+    resumedFromCheckpoint: true,
+    read: async () => {
+      downloading.resolve(undefined);
+      return await draft.promise;
+    },
+  });
+  const session =
+    server.sessionRef.current ?? panic("The editor did not render");
+  await act(async () => {
+    const opening = session.open();
+    await downloading.promise;
+    const early = await session.saveCheckpoint(new ArrayBuffer(17));
+    window.dispatchEvent(new Event("pagehide"));
+    draft.resolve(new Response(new Uint8Array([80, 75, 3, 4])));
+    expect(await opening).toBe(true);
+    expect(early).toEqual({ type: "noSession" });
+  });
+  expect(server.checkpoints).toHaveLength(0);
+  expect(server.finalizedRequests).toHaveLength(0);
+  await act(async () => {
+    expect(
+      await server.sessionRef.current?.saveCheckpoint(new ArrayBuffer(8)),
+    ).toEqual({ type: "saved" });
+  });
+  expect(server.checkpoints).toHaveLength(1);
 });
 
 test("unmount leaves a persisted browser draft available for recovery", async () => {

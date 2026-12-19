@@ -12,6 +12,7 @@ import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
 
 import { screenStyles } from "@/components/empty-state-screen";
+import { PickerRow } from "@/components/picker-row";
 import { useKeyboardStatus } from "@/components/use-keyboard-status";
 import { CheckIcon, ChevronDownIcon } from "@/icons.gen";
 import {
@@ -176,7 +177,7 @@ const HapticsSetting = ({
       </View>
       <View className="border-border bg-card rounded-xl border px-3">
         {KEYBOARD_HAPTICS.map((choice, index) => (
-          <Button
+          <PickerRow
             accessibilityRole="radio"
             accessibilityState={{ selected: choice === haptics }}
             key={choice}
@@ -184,24 +185,15 @@ const HapticsSetting = ({
               setKeyboardHaptics(choice);
               onChange();
             }}
-            size="row"
-            variant="ghost"
+            last={index === KEYBOARD_HAPTICS.length - 1}
           >
-            <View
-              className={`flex-1 flex-row items-center gap-3 ${
-                index === KEYBOARD_HAPTICS.length - 1
-                  ? ""
-                  : "border-border border-b"
-              }`}
-            >
-              <Text className="flex-1" variant="rowTitle">
-                {t(HAPTICS_LABELS[choice])}
-              </Text>
-              {choice === haptics ? (
-                <CheckIcon color={ui.foreground} size={18} />
-              ) : null}
-            </View>
-          </Button>
+            <Text className="flex-1" variant="rowTitle">
+              {t(HAPTICS_LABELS[choice])}
+            </Text>
+            {choice === haptics ? (
+              <CheckIcon color={ui.foreground} size={18} />
+            ) : null}
+          </PickerRow>
         ))}
       </View>
       <View className="px-1">
@@ -311,29 +303,20 @@ const LayoutSetting = ({
           </Button>
         ) : (
           ANDROID_KEYBOARD_LAYOUTS.map((choice, index) => (
-            <Button
+            <PickerRow
               accessibilityRole="radio"
               accessibilityState={{ selected: choice === selected }}
               key={choice}
               onPress={() => select(choice)}
-              size="row"
-              variant="ghost"
+              last={index === ANDROID_KEYBOARD_LAYOUTS.length - 1}
             >
-              <View
-                className={`flex-1 flex-row items-center gap-3 ${
-                  index === ANDROID_KEYBOARD_LAYOUTS.length - 1
-                    ? ""
-                    : "border-border border-b"
-                }`}
-              >
-                <Text className="flex-1" variant="rowTitle">
-                  {label(choice)}
-                </Text>
-                {choice === selected ? (
-                  <CheckIcon color={ui.foreground} size={18} />
-                ) : null}
-              </View>
-            </Button>
+              <Text className="flex-1" variant="rowTitle">
+                {label(choice)}
+              </Text>
+              {choice === selected ? (
+                <CheckIcon color={ui.foreground} size={18} />
+              ) : null}
+            </PickerRow>
           ))
         )}
       </View>
@@ -388,7 +371,7 @@ const KeepWarmSetting = ({
       </View>
       <View className="border-border bg-card rounded-xl border px-3">
         {KEEP_WARM_CHOICES.map((choice, index) => (
-          <Button
+          <PickerRow
             accessibilityRole="radio"
             accessibilityState={{ selected: choice === keepWarm }}
             key={choice}
@@ -396,24 +379,15 @@ const KeepWarmSetting = ({
               setKeepWarm(choice);
               onChange();
             }}
-            size="row"
-            variant="ghost"
+            last={index === KEEP_WARM_CHOICES.length - 1}
           >
-            <View
-              className={`flex-1 flex-row items-center gap-3 ${
-                index === KEEP_WARM_CHOICES.length - 1
-                  ? ""
-                  : "border-border border-b"
-              }`}
-            >
-              <Text className="flex-1" variant="rowTitle">
-                {label(choice)}
-              </Text>
-              {choice === keepWarm ? (
-                <CheckIcon color={ui.foreground} size={18} />
-              ) : null}
-            </View>
-          </Button>
+            <Text className="flex-1" variant="rowTitle">
+              {label(choice)}
+            </Text>
+            {choice === keepWarm ? (
+              <CheckIcon color={ui.foreground} size={18} />
+            ) : null}
+          </PickerRow>
         ))}
       </View>
       <View className="px-1">

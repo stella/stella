@@ -12,6 +12,7 @@ import { Text } from "@stll/ui/text";
 
 import { ChatAttachmentChip } from "@/components/chat-attachment-chip";
 import DocumentView from "@/components/document-viewer/document-view.dom";
+import { useDocumentFind } from "@/components/document-viewer/find-bar";
 import { FIT_ZOOM } from "@/components/document-viewer/zoom";
 import {
   type DraftCheckNote,
@@ -144,6 +145,7 @@ const DraftPages = ({
   const locale = useLocale();
   const scheme = useColorScheme();
   const insets = useSafeAreaInsets();
+  const search = useDocumentFind();
   const [failed, setFailed] = useState(false);
 
   return (
@@ -152,26 +154,29 @@ const DraftPages = ({
         <Text className="flex-1" numberOfLines={1} variant="rowTitle">
           {draft.fileName}
         </Text>
+        {failed ? null : search.button}
         <Button onPress={onClose} size="sm" variant="ghost">
           {t("documentClose")}
         </Button>
       </View>
+      {failed ? null : search.bar}
       {failed ? (
         <View className="p-4">
           <Text variant="error">{t("documentFailed")}</Text>
         </View>
       ) : (
         <DocumentView
+          find={search.find}
+          onFound={search.onFound}
           appearance={scheme === "dark" ? "dark" : "light"}
           clearance={insets.bottom}
           dom={{ style: styles.fill }}
           draftSource={draft.source}
           draftTitle={draftTitleFallback(draft.name)}
-          editable={false}
+          mode="viewing"
           fileName={draft.fileName}
           kind="docx"
           locale={locale}
-          onEditRequest={IGNORED}
           onEditSaved={NOT_SAVED}
           onFailed={() => {
             setFailed(true);

@@ -11,12 +11,14 @@ import type { ConfigPlugin, ExportedConfig } from "expo/config-plugins";
 import {
   cpSync,
   existsSync,
+  mkdirSync,
   readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import { gunzipSync } from "node:zlib";
 
 // The interface languages come from `@stll/locales` itself, so iOS is told
 // exactly the languages the app ships.
@@ -135,7 +137,7 @@ export const KEYBOARD_DICTATE_ROUTE = "keyboard/dictate";
 
 /** The app route that sets the keyboard up: `src/app/keyboard/setup.tsx`. */
 export const KEYBOARD_SETUP_ROUTE = "keyboard/setup";
-export const KEYBOARD_TIMER_ROUTE = "timers/new";
+export const KEYBOARD_TIMER_ROUTE = "timers";
 
 /**
  * Signs the app target, and only it, with the release profile. Passed to
@@ -291,6 +293,7 @@ type ExtensionTarget = {
   version: string;
   /** The Swift files in the target's folder. */
   sources: readonly string[];
+  resources?: readonly string[];
   /** What differs per build, read by the target's Info.plist and entitlements. */
   settings: Readonly<Record<string, string>>;
 };
@@ -306,6 +309,7 @@ const addExtensionTarget = (
     buildNumber,
     bundleIdentifier,
     name,
+    resources = [],
     settings,
     sources,
     version,
@@ -322,7 +326,7 @@ const addExtensionTarget = (
   // The xcode package reuses a reference with the same file name, and Xcode
   // refuses one file in two groups, so every name here is the target's own.
   const group = project.addPbxGroup(
-    [...sources, infoPlist, `${name}.entitlements`],
+    [...sources, ...resources, infoPlist, `${name}.entitlements`],
     name,
     name,
   );
@@ -347,7 +351,12 @@ const addExtensionTarget = (
     "Sources",
     target.uuid,
   );
-  project.addBuildPhase([], "PBXResourcesBuildPhase", "Resources", target.uuid);
+  project.addBuildPhase(
+    [...resources],
+    "PBXResourcesBuildPhase",
+    "Resources",
+    target.uuid,
+  );
   project.addBuildPhase(
     [],
     "PBXFrameworksBuildPhase",
@@ -387,6 +396,7 @@ type KeyboardExtension = {
 };
 
 /** The keyboard's own sources, the bridge copied beside them and its generated messages. */
+const KEYBOARD_EMOJI_BUNDLE = "KeyboardEmoji.bundle";
 const KEYBOARD_STRINGS_FILE = "KeyboardStrings.swift";
 const KEYBOARD_SOURCES = [
   "KeyboardViewController.swift",
@@ -419,6 +429,7 @@ const withKeyboardExtension: ConfigPlugin<KeyboardExtension> = (
         buildNumber: mod.ios?.buildNumber ?? "1",
         version: mod.version ?? APP_VERSION,
         sources: KEYBOARD_SOURCES,
+        resources: [KEYBOARD_EMOJI_BUNDLE],
         settings: {
           STELLA_APP_GROUP: appGroup,
           STELLA_APP_NAME: displayName,
@@ -448,6 +459,23 @@ export const copyKeyboardExtension = ({
   cpSync(path.join(projectRoot, KEYBOARD_EXTENSION_FOLDER), destination, {
     recursive: true,
   });
+  // Ship independent locale files so the extension never decodes the entire index.
+  const archive = path.join(destination, "KeyboardEmojiKeywords.gz");
+  const bundle = path.join(destination, KEYBOARD_EMOJI_BUNDLE);
+  mkdirSync(bundle);
+  const files: unknown = JSON.parse(
+    gunzipSync(readFileSync(archive)).toString("utf-8"),
+  );
+  if (files === null || typeof files !== "object") {
+    panic("Invalid keyboard emoji archive");
+  }
+  for (const [code, keywords] of Object.entries(files)) {
+    if (!/^(?:[a-z]{2}|LICENSE)$/u.test(code) || typeof keywords !== "string") {
+      panic("Invalid keyboard emoji locale");
+    }
+    writeFileSync(path.join(bundle, `${code}.txt`), keywords);
+  }
+  rmSync(archive);
   cpSync(
     path.join(projectRoot, KEYBOARD_BRIDGE),
     path.join(destination, path.basename(KEYBOARD_BRIDGE)),
@@ -475,10 +503,10 @@ export const readKeyboardStrings = (
           typeof catalog === "object" &&
           catalog !== null &&
           "keyboard" in catalog &&
-          "timers" in catalog &&
-          typeof catalog.timers === "object" &&
-          catalog.timers !== null &&
-          "newTimer" in catalog.timers &&
+          "matter" in catalog &&
+          typeof catalog.matter === "object" &&
+          catalog.matter !== null &&
+          "startTimer" in catalog.matter &&
           "link" in catalog &&
           typeof catalog.link === "object" &&
           catalog.link !== null &&
@@ -487,7 +515,7 @@ export const readKeyboardStrings = (
           catalog.keyboard !== null
             ? {
                 ...catalog.keyboard,
-                newTimer: catalog.timers.newTimer,
+                startTimer: catalog.matter.startTimer,
                 openFailed: catalog.link.openFailed,
               }
             : undefined;

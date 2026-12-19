@@ -227,3 +227,72 @@ describe("extractLibraryRevisionCitations", () => {
     expect(caseHit?.targetReferenceLabel?.length).toBe(512);
   });
 });
+
+test("links EU article ranges with explicit evidence and keeps ambiguous prose unbound", async () => {
+  const title = "Article 12";
+  const text = "See Article 7 of Directive 95/46/EC. Compare Article 3.";
+  const scoped = "eli/treaty/teu_2016/oj";
+  const extract = async (scopeActEli: string | null) =>
+    (
+      await extractLibraryRevisionCitations({
+        sections: [
+          {
+            id: createSafeId<"librarySection">(),
+            sectionIndex: 0,
+            slug: "chapter",
+            title,
+            scopeActEli,
+            notes: [],
+            blocks: [
+              {
+                id: "h",
+                anchorId: "h",
+                plainText: title,
+                type: "heading",
+                level: 1,
+                inlines: [{ type: "text", text: title }],
+              },
+              {
+                id: "p",
+                anchorId: "p",
+                plainText: text,
+                type: "paragraph",
+                inlines: [{ type: "text", text }],
+              },
+            ],
+          },
+        ],
+        workKind: "commentary",
+        workPrimaryActEli: null,
+        editionPrimaryActEliOverride: null,
+        jurisdiction: "EU",
+        language: "en",
+        editorialCutoffDate: "2020-01-01",
+      })
+    ).unwrap();
+  const hits = await extract(scoped);
+  expect(hits).toHaveLength(2);
+  expect(hits.at(0)).toMatchObject({
+    targetEli: scoped,
+    targetProvisionAnchor: "art_12",
+    targetReferenceLabel: "12016M/TXT",
+    relation: "comments_on",
+    actContextBasis: "section_scope",
+  });
+  expect(hits.at(1)).toMatchObject({
+    targetEli: "eli/dir/1995/46/oj",
+    targetProvisionAnchor: "art_7",
+    targetReferenceLabel: "31995L0046",
+    relation: "cites",
+    actContextBasis: "explicit",
+  });
+  for (const hit of hits) {
+    expect(
+      (hit.blockAnchorId === "h" ? title : text).slice(
+        hit.startOffset,
+        hit.endOffset,
+      ),
+    ).toBe(hit.rawText);
+  }
+  expect(await extract(null)).toHaveLength(1);
+});

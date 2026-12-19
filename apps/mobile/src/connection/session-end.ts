@@ -17,7 +17,9 @@ const BEFORE_SESSION_END_TIMEOUT_MS = 2000;
 
 export type SessionEndBoundary = {
   /** Adds a handler; the returned function removes it again. */
-  readonly register: (handler: BeforeSessionEnd) => () => void;
+  readonly register: (
+    handler: (...args: Parameters<BeforeSessionEnd>) => void | Promise<void>,
+  ) => () => void;
   /**
    * Runs every handler at once and resolves when each has finished, failed
    * or run out of time. A failure is the handler's to report; the session

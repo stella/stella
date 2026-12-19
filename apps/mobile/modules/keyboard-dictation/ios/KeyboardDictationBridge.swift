@@ -27,9 +27,7 @@ enum KeyboardDictationBridge {
   static let cloudModelsKey = "keyboardDictation.cloudModels"
   /// Active cloud dictation model id (empty or absent means server default).
   static let cloudModelIdKey = "keyboardDictation.cloudModelId"
-  /// The dictation the keyboard opens the app to record. The app records
-  /// only a link that matches it, so no other app's link starts a recording.
-  static let handoffKey = "keyboardDictation.handoff"
+  static let timerResultKey = "keyboard.timerResult"
 
   /// The languages the keyboard's language key offers, `auto` first: the
   /// transcription then hears which one is spoken. Pinned to the app's list
@@ -132,6 +130,16 @@ enum KeyboardCommandKind: String, Codable {
 }
 
 /// What the keyboard leaves in the App Group as it opens the app to record.
+struct KeyboardTimerRequest: Codable {
+  let id: UUID
+  let sentAt: Int64
+}
+
+struct KeyboardTimerResult: Codable {
+  let id: UUID
+  let started: Bool
+}
+
 struct KeyboardHandoff: Codable, Equatable {
   let jobId: String
   let language: String
@@ -210,6 +218,33 @@ struct KeyboardDictationStore {
     }
     self.group = group
     self.defaults = defaults
+  }
+
+  // Defaults propagate asynchronously across processes. A launch or a
+  // Darwin notification must never overtake the request that caused it.
+  enum Request: String {
+    case microphone, timer
+  }
+
+  private func file(_ request: Request) -> URL? {
+    FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?
+      .appendingPathComponent("keyboard-\(request.rawValue).json")
+  }
+
+  func submit<Value: Encodable>(_ value: Value, for request: Request) -> Bool {
+    guard let url = file(request), let data = try? JSONEncoder().encode(value) else { return false }
+    return (try? data.write(to: url, options: .atomic)) != nil
+  }
+
+  func pending<Value: Decodable>(_ type: Value.Type, for request: Request) -> Value? {
+    guard let url = file(request), let data = try? Data(contentsOf: url) else { return nil }
+    return try? JSONDecoder().decode(type, from: data)
+  }
+
+  @discardableResult
+  func consume(_ request: Request) -> Bool {
+    guard let url = file(request) else { return false }
+    return (try? FileManager.default.removeItem(at: url)) != nil
   }
 
   func read<Value: Decodable>(_ type: Value.Type, _ key: String) -> Value? {

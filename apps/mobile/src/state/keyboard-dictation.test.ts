@@ -14,6 +14,7 @@ import {
   parseKeyboardPieces,
   parseKeyboardStatus,
   readKeyboardHandoff,
+  startKeyboardHandoff,
   transcriptionLanguage,
 } from "./keyboard-dictation";
 import type { KeyboardOutcome, KeyboardPiece } from "./keyboard-dictation";
@@ -97,6 +98,74 @@ describe("the keyboard's link", () => {
   test("automatic tells the transcription no language", () => {
     expect(transcriptionLanguage("auto")).toBeUndefined();
     expect(transcriptionLanguage("sk")).toBe("sk");
+  });
+});
+
+describe("keyboard microphone startup", () => {
+  const request = { type: "record", jobId: JOB, language: "cs" } as const;
+  const options = {
+    current: () => true,
+    active: () => true,
+    wait: async () => undefined,
+    claim: () => request,
+    permission: async () => ({ granted: true }),
+    open: () => "started" as const,
+  };
+
+  test("foreground and permission transitions retry one claim only", async () => {
+    let active = false;
+    let claims = 0;
+    let attempts = 0;
+    const waits: number[] = [];
+    const result = await startKeyboardHandoff({
+      ...options,
+      active: () => active,
+      wait: async (ms) => {
+        waits.push(ms);
+        active = true;
+      },
+      claim: () => {
+        claims += 1;
+        return request;
+      },
+      permission: async () => {
+        active = false;
+        return { granted: true };
+      },
+      open: (job) => {
+        expect(job).toBe(request);
+        attempts += 1;
+        return attempts === 3 ? "started" : "failed";
+      },
+    });
+    expect(result.type).toBe("started");
+    expect(claims).toBe(1);
+    expect(waits).toEqual([100, 100, 250, 500]);
+  });
+
+  test("a departed screen cannot record after a permission prompt", async () => {
+    let mounted = true;
+    const result = await startKeyboardHandoff({
+      ...options,
+      current: () => mounted,
+      permission: async () => {
+        mounted = false;
+        return { granted: true };
+      },
+    });
+    expect(result.type).toBe("ignored");
+  });
+
+  test("a declined prompt and an unavailable audio session have distinct outcomes", async () => {
+    expect(
+      await startKeyboardHandoff({
+        ...options,
+        permission: async () => ({ granted: false }),
+      }),
+    ).toEqual({ type: "denied" });
+    expect(
+      await startKeyboardHandoff({ ...options, open: () => "failed" }),
+    ).toEqual({ type: "failed", request });
   });
 });
 

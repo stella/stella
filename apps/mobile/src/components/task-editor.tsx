@@ -9,7 +9,7 @@ import {
 } from "react";
 
 import { Result } from "better-result";
-import { Alert, Platform, View } from "react-native";
+import { ActionSheetIOS, Alert, Platform, View } from "react-native";
 import { useFormatter, useTimeZone, useTranslations } from "use-intl";
 
 import {
@@ -22,21 +22,31 @@ import {
 import { Button } from "@stll/ui/button";
 import { Input } from "@stll/ui/input";
 import { Loader } from "@stll/ui/loader";
+import { Separator } from "@stll/ui/separator";
 import { TaskName, useTaskDisplayName } from "@stll/ui/task-name";
-import { Text } from "@stll/ui/text";
+import { Text, textFontFamily } from "@stll/ui/text";
 
 import { useChanged } from "@/components/changes";
-import { ChoiceChip } from "@/components/choice-chip";
 import { DueDatePicker } from "@/components/due-date-picker";
 import { SectionTitle } from "@/components/matter-team";
+import { PickerRow } from "@/components/picker-row";
 import { RoleFailureNotice, useCan } from "@/components/role";
 import { TaskAssignees } from "@/components/task-assignees";
+import { TaskFieldRow } from "@/components/task-field-row";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import type { WriteFailure } from "@/components/write-failure";
 import { epochMilliseconds } from "@/connection/clock";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
-import { CircleCheckIcon, CircleIcon, LinkIcon } from "@/icons.gen";
+import {
+  CalendarIcon,
+  CheckIcon,
+  CircleCheckIcon,
+  CircleIcon,
+  FlagIcon,
+  LinkIcon,
+} from "@/icons.gen";
+import type { LucideIcon } from "@/icons.gen";
 import type { ApiError } from "@/state/api-request";
 import { pickerDate } from "@/state/picked-day";
 import type { TaskDraft } from "@/state/task-edit";
@@ -252,10 +262,11 @@ const TaskFields = ({
   };
 
   return (
-    <View className="gap-5">
+    <View className="gap-4 pb-4">
       <RoleFailureNotice />
       <Input
         accessibilityLabel={t("name")}
+        className="min-h-11 text-xl"
         disabled={!editable || saving}
         multiline
         onChangeText={(text) => {
@@ -269,6 +280,10 @@ const TaskFields = ({
         }}
         placeholder={placeholder.label}
         returnKeyType="done"
+        scrollEnabled={false}
+        style={{ fontFamily: textFontFamily("title") }}
+        textAlignVertical="top"
+        unstyled
         submitBehavior="blurAndSubmit"
         value={draft.name.text}
       />
@@ -292,64 +307,67 @@ const TaskFields = ({
         <Text variant="caption">{t("readOnly")}</Text>
       ) : null}
       <WriteFailureNotice failure={failure} message={t("saveFailed")} />
-      <View className="gap-2">
-        <SectionTitle title={t("statusTitle")} />
-        <View className="flex-row flex-wrap gap-2">
-          {TASK_STATUSES.map((status) => (
-            <ChoiceChip
-              disabled={!editable || saving}
-              key={status}
-              label={matter(`status.${status}`)}
-              onPress={() => {
-                if (status !== values.status) {
-                  save({ type: "status", value: status });
-                }
-              }}
-              selected={status === values.status}
-            />
-          ))}
-          {/* A status this build does not know shows as it is. */}
-          {isTaskStatus(values.status) ? null : (
-            <Text variant="caption">{values.status}</Text>
-          )}
-        </View>
-      </View>
-      <View className="gap-2">
-        <SectionTitle title={t("priorityTitle")} />
-        <View className="flex-row flex-wrap gap-2">
-          {ENTITY_PRIORITIES.map((priority) => (
-            <ChoiceChip
-              disabled={!editable || saving}
-              key={priority}
-              label={t(`priority.${priority}`)}
-              onPress={() => {
-                if (priority !== values.priority) {
-                  save({ type: "priority", value: priority });
-                }
-              }}
-              selected={
-                priority ===
-                (isEntityPriority(values.priority) ? values.priority : "none")
-              }
-            />
-          ))}
-        </View>
-      </View>
-      <TaskDue
-        disabled={!editable || saving}
-        dueDate={values.dueDate}
-        onChange={(dueDate) => {
-          if (dueDate !== values.dueDate) {
-            save({ type: "dueDate", value: dueDate });
+      <View className="bg-secondary overflow-hidden rounded-xl">
+        <TaskChoiceRow
+          disabled={!editable || saving}
+          icon={isTaskClosed(values.status) ? CircleCheckIcon : CircleIcon}
+          label={t("statusTitle")}
+          value={
+            isTaskStatus(values.status)
+              ? matter(`status.${values.status}`)
+              : values.status
           }
-        }}
-      />
-      <TaskAssignees
-        initial={task.assignees}
-        matterId={matterId}
-        source={source}
-        taskId={taskId}
-      />
+          choices={TASK_STATUSES.map((status) => ({
+            key: status,
+            label: matter(`status.${status}`),
+            selected: status === values.status,
+            choose: () => {
+              if (status !== values.status) {
+                save({ type: "status", value: status });
+              }
+            },
+          }))}
+        />
+        <Separator />
+        <TaskChoiceRow
+          disabled={!editable || saving}
+          icon={FlagIcon}
+          label={t("priorityTitle")}
+          value={
+            isEntityPriority(values.priority)
+              ? t(`priority.${values.priority}`)
+              : values.priority
+          }
+          choices={ENTITY_PRIORITIES.map((priority) => ({
+            key: priority,
+            label: t(`priority.${priority}`),
+            selected: priority === values.priority,
+            choose: () => {
+              if (priority !== values.priority) {
+                save({ type: "priority", value: priority });
+              }
+            },
+          }))}
+        />
+        <Separator />
+        <TaskDue
+          disabled={!editable || saving}
+          dueDate={values.dueDate}
+          onChange={(dueDate) => {
+            if (dueDate !== values.dueDate) {
+              save({ type: "dueDate", value: dueDate });
+            }
+          }}
+        />
+        <Separator />
+        <TaskAssignees
+          disabled={!editable || saving}
+          initial={task.assignees}
+          matterId={matterId}
+          source={source}
+          taskId={taskId}
+        />
+      </View>
       <Subtasks
         editable={editable}
         initial={task.children}
@@ -358,15 +376,87 @@ const TaskFields = ({
       />
       <LinkedItems task={task} />
       {deletable ? (
-        <Button
-          disabled={saving}
-          onPress={remove}
-          variant="destructive-outline"
-        >
+        <Button disabled={saving} onPress={remove} variant="destructive-ghost">
           {t("delete")}
         </Button>
       ) : null}
     </View>
+  );
+};
+
+const TaskChoiceRow = ({
+  choices,
+  disabled,
+  icon,
+  label,
+  value,
+}: {
+  choices: readonly {
+    key: string;
+    label: string;
+    selected: boolean;
+    choose: () => void;
+  }[];
+  disabled: boolean;
+  icon: LucideIcon;
+  label: string;
+  value: string;
+}) => {
+  const t = useTranslations("tasks");
+  const ui = useUiColors();
+  const [expanded, setExpanded] = useState(false);
+  const open = () => {
+    if (Platform.OS !== "ios") {
+      setExpanded((current) => !current);
+      return;
+    }
+    ActionSheetIOS.showActionSheetWithOptions(
+      {
+        title: label,
+        message: value,
+        options: [...choices.map((choice) => choice.label), t("cancel")],
+        cancelButtonIndex: choices.length,
+      },
+      (index) => {
+        if (index >= 0 && index < choices.length) {
+          choices.at(index)?.choose();
+        }
+      },
+    );
+  };
+  return (
+    <>
+      <TaskFieldRow
+        disabled={disabled}
+        {...(Platform.OS === "ios" ? {} : { expanded })}
+        icon={icon}
+        label={label}
+        onPress={open}
+        value={value}
+      />
+      {expanded && !disabled ? (
+        <View className="px-3">
+          {choices.map((choice) => (
+            <Button
+              accessibilityRole="radio"
+              accessibilityState={{ checked: choice.selected }}
+              key={choice.key}
+              onPress={() => {
+                setExpanded(false);
+                choice.choose();
+              }}
+              size="row"
+              variant="ghost"
+            >
+              <Text className="flex-1">{choice.label}</Text>
+              {choice.selected ? (
+                <CheckIcon color={ui.foreground} size={18} />
+              ) : null}
+            </Button>
+          ))}
+        </View>
+      ) : null}
+    </>
   );
 };
 
@@ -392,47 +482,50 @@ const TaskDue = ({
   const [picking, setPicking] = useState(false);
   const pickedOn = dueDate ?? today.add({ days: 1 }).toString();
 
+  const value =
+    shown === "pick" && dueDate !== null
+      ? format.dateTime(pickerDate(dueDate, { timeZone, plainTime: "12:00" }), {
+          day: "numeric",
+          month: "short",
+          timeZone,
+          weekday: "short",
+        })
+      : t(`dueChoice.${shown}`);
+  const presets = DUE_CHOICES.map((choice) => ({
+    key: choice.key,
+    label: t(`dueChoice.${choice.key}`),
+    selected: shown === choice.key,
+    choose: () => {
+      setPicking(false);
+      onChange(chosenDueDate({ days: choice.days, picked: null }, today));
+    },
+  }));
+  const calendar = {
+    key: "pick",
+    label: t("dueChoice.pick"),
+    selected: shown === "pick",
+    choose: () => setPicking(true),
+  };
   return (
-    <View className="gap-2">
-      <SectionTitle title={t("dueTitle")} />
-      <View className="flex-row flex-wrap gap-2">
-        {DUE_CHOICES.map((choice) => (
-          <ChoiceChip
-            disabled={disabled}
-            key={choice.key}
-            label={t(`dueChoice.${choice.key}`)}
-            onPress={() => {
-              setPicking(false);
-              onChange(
-                chosenDueDate({ days: choice.days, picked: null }, today),
-              );
-            }}
-            selected={!picking && shown === choice.key}
-          />
-        ))}
-        {Platform.OS === "web" ? null : (
-          <ChoiceChip
-            disabled={disabled}
-            label={
-              shown === "pick" && dueDate !== null
-                ? format.dateTime(
-                    pickerDate(dueDate, { timeZone, plainTime: "12:00" }),
-                    {
-                      day: "numeric",
-                      month: "short",
-                      timeZone,
-                      weekday: "short",
-                    },
-                  )
-                : t("dueChoice.pick")
-            }
-            onPress={() => {
-              setPicking((open) => !open);
-            }}
-            selected={picking || shown === "pick"}
-          />
-        )}
-      </View>
+    <View>
+      {picking && !disabled ? (
+        <TaskFieldRow
+          disabled={false}
+          expanded
+          icon={CalendarIcon}
+          label={t("dueTitle")}
+          onPress={() => setPicking(false)}
+          value={value}
+        />
+      ) : (
+        <TaskChoiceRow
+          choices={Platform.OS === "web" ? presets : [...presets, calendar]}
+          disabled={disabled}
+          icon={CalendarIcon}
+          label={t("dueTitle")}
+          value={value}
+        />
+      )}
       {picking && !disabled ? (
         <DueDatePicker
           day={pickedOn}
@@ -520,7 +613,7 @@ const Subtasks = ({
         {initial.map((child, index) => {
           const done = isTaskClosed(statuses.get(child.id) ?? TASK_STATUS.OPEN);
           return (
-            <Button
+            <PickerRow
               accessibilityRole="checkbox"
               accessibilityState={{ checked: done }}
               disabled={!editable || saving}
@@ -528,27 +621,20 @@ const Subtasks = ({
               onPress={() => {
                 toggle(child.id);
               }}
-              size="row"
-              variant="ghost"
+              last={index === initial.length - 1}
             >
-              <View
-                className={`flex-1 flex-row items-center gap-3 ${
-                  index === 0 ? "" : "border-border border-t"
-                }`}
-              >
-                {done ? (
-                  <CircleCheckIcon color={ui.successForeground} size={18} />
-                ) : (
-                  <CircleIcon color={ui.mutedForeground} size={18} />
-                )}
-                <TaskName
-                  className="flex-1"
-                  name={child.name}
-                  numberOfLines={2}
-                  variant="rowTitle"
-                />
-              </View>
-            </Button>
+              {done ? (
+                <CircleCheckIcon color={ui.successForeground} size={18} />
+              ) : (
+                <CircleIcon color={ui.mutedForeground} size={18} />
+              )}
+              <TaskName
+                className="flex-1"
+                name={child.name}
+                numberOfLines={2}
+                variant="rowTitle"
+              />
+            </PickerRow>
           );
         })}
       </View>

@@ -5,9 +5,9 @@ import { View } from "react-native";
 import { useTranslations } from "use-intl";
 
 import { listRowMatches } from "@stll/api-contract/list-search";
-import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
 
+import { PickerRow } from "@/components/picker-row";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import { CheckIcon } from "@/icons.gen";
@@ -67,7 +67,7 @@ export const MemberChooser = ({
         const isLocked = locked.has(member.userId);
         const isChosen = isLocked || chosen.has(member.userId);
         return (
-          <Button
+          <PickerRow
             accessibilityRole="checkbox"
             accessibilityState={{ checked: isChosen }}
             disabled={disabled || isLocked}
@@ -75,30 +75,23 @@ export const MemberChooser = ({
             onPress={() => {
               onToggle(member, !isChosen);
             }}
-            size="row"
-            variant="ghost"
+            last={index === shown.length - 1}
           >
-            <View
-              className={`flex-1 flex-row items-center gap-3 ${
-                index === shown.length - 1 ? "" : "border-border border-b"
-              }`}
-            >
-              <View className="min-w-0 flex-1 gap-0.5">
-                <Text numberOfLines={1} variant="rowTitle">
-                  {member.userId === self ? t("you") : member.name}
-                </Text>
-                <Text numberOfLines={1} variant="caption">
-                  {member.email}
-                </Text>
-              </View>
-              {isChosen ? (
-                <CheckIcon
-                  color={isLocked ? ui.mutedForeground : ui.foreground}
-                  size={18}
-                />
-              ) : null}
+            <View className="min-w-0 flex-1 gap-0.5">
+              <Text numberOfLines={1} variant="rowTitle">
+                {member.userId === self ? t("you") : member.name}
+              </Text>
+              <Text numberOfLines={1} variant="caption">
+                {member.email}
+              </Text>
             </View>
-          </Button>
+            {isChosen ? (
+              <CheckIcon
+                color={isLocked ? ui.mutedForeground : ui.foreground}
+                size={18}
+              />
+            ) : null}
+          </PickerRow>
         );
       })}
     </View>

@@ -3,7 +3,7 @@ import { Suspense, use, useRef, useState, useTransition } from "react";
 import { panic, Result } from "better-result";
 import { randomUUID } from "expo-crypto";
 import { File, Paths } from "expo-file-system";
-import { Stack, useNavigation, useRouter } from "expo-router";
+import { Stack, useNavigation, usePreventRemove, useRouter } from "expo-router";
 import { Alert, ScrollView, Share, View } from "react-native";
 import { useFormatter, useLocale, useTranslations } from "use-intl";
 
@@ -56,23 +56,10 @@ import type {
 const DictationScreen = () => {
   const { state } = useSession();
   const [attempt, setAttempt] = useState(0);
-  // Whether the last try failed with the recording still here: it waits for
-  // a retry while the sheet is open, and goes as the sheet closes. A retry
-  // remounts the loader, so this outlives each try.
-  const failed = useRef(false);
-  useMountEffect(() => () => {
-    if (failed.current) {
-      void discardQuickDictation().catch(() => undefined);
-    }
-  });
   return state.status === "signed-in" ? (
     <DictationLoader
       key={attempt}
-      onFailed={() => {
-        failed.current = true;
-      }}
       onRetry={() => {
-        failed.current = false;
         setAttempt((count) => count + 1);
       }}
       source={state.source}
@@ -96,23 +83,22 @@ type Reading =
   | { readonly type: "failed"; readonly signedOut: boolean };
 
 const DictationLoader = ({
-  onFailed,
   onRetry,
   source,
 }: {
-  onFailed: () => void;
   onRetry: () => void;
   source: AccessTokenSource;
 }) => {
   const locale = useLocale();
   const kept = useKeptDictations();
+  const [reader] = useState(randomUUID);
   const [reading] = useState(
-    async () => await readDictation({ source, locale, kept }),
+    async () => await readDictation({ reader, source, locale, kept }),
   );
   return (
     <Suspense fallback={<Transcribing />}>
       <LoadedDictation
-        onFailed={onFailed}
+        reader={reader}
         onRetry={onRetry}
         reading={reading}
         source={source}
@@ -135,22 +121,24 @@ const Transcribing = () => {
 };
 
 const LoadedDictation = ({
-  onFailed,
+  reader,
   onRetry,
   reading,
   source,
 }: {
-  onFailed: () => void;
   onRetry: () => void;
+  reader: string;
   reading: Promise<Reading>;
   source: AccessTokenSource;
 }) => {
   const settings = useTranslations("settings");
   const tabs = useTranslations("tabs");
+  const t = useTranslations("quickDictation");
   const router = useRouter();
   const { end } = useSession();
   const read = use(reading);
-  const failed = read.type === "failed";
+  const chat = useTranslations("chat");
+  const [leaving, setLeaving] = useState(false);
   const [recorded, setRecorded] = useState<Dictated>();
   const review =
     recorded === undefined ? read : ({ type: "text", ...recorded } as const);
@@ -161,11 +149,48 @@ const LoadedDictation = ({
     }
   }, [end, read, source]);
 
+  // A transcription can outlive its sheet. Only a committed editor has
+  // received the text, so a sheet closed during transcription leaves the
+  // recording available for the next open.
   useExternalSyncEffect(() => {
-    if (failed) {
-      onFailed();
+    if (read.type === "text") {
+      void discardQuickDictation(reader).catch(() => {
+        Alert.alert(t("discardFailed"));
+      });
     }
-  }, [failed, onFailed]);
+  }, [t, read, reader]);
+
+  usePreventRemove(
+    !leaving && read.type === "failed" && !read.signedOut,
+    ({ repeat }) => {
+      if (source.session() === undefined) {
+        setLeaving(true);
+        repeat();
+        return;
+      }
+      Alert.alert(
+        chat("dictationDiscardTitle"),
+        chat("dictationDiscardMessage"),
+        [
+          { style: "cancel", text: chat("dictationKeep") },
+          {
+            style: "destructive",
+            text: chat("dictationDiscard"),
+            onPress: () => {
+              void discardQuickDictation(reader)
+                .then(() => {
+                  setLeaving(true);
+                  return repeat();
+                })
+                .catch(() => {
+                  Alert.alert(t("discardFailed"));
+                });
+            },
+          },
+        ],
+      );
+    },
+  );
 
   const close = () => {
     router.back();
@@ -284,6 +309,52 @@ const withDictationFile = async ({
 const VERSIONS = ["raw", "polished"] as const;
 type Version = (typeof VERSIONS)[number];
 
+const useDraftDismissal = ({
+  source,
+  edited,
+  busy,
+}: {
+  source: AccessTokenSource;
+  edited: boolean;
+  busy: boolean;
+}) => {
+  const navigation = useNavigation();
+  const chat = useTranslations("chat");
+  const scan = useTranslations("scan");
+  const sending = useRef(false);
+  const [leaving, setLeaving] = useState(false);
+  usePreventRemove(!leaving && (edited || busy), ({ repeat }) => {
+    const leave = () => {
+      setLeaving(true);
+      repeat();
+    };
+    // A completed matter upload dismisses both sheets together.
+    if (
+      sending.current ||
+      !navigation.isFocused() ||
+      source.session() === undefined
+    ) {
+      leave();
+      return;
+    }
+    if (busy) {
+      return;
+    }
+    Alert.alert(chat("dictationDiscardTitle"), undefined, [
+      { style: "cancel", text: scan("keepEditing") },
+      {
+        style: "destructive",
+        text: chat("dictationDiscard"),
+        onPress: leave,
+      },
+    ]);
+  });
+
+  return () => {
+    sending.current = true;
+  };
+};
+
 const DictationText = ({
   initial,
   source,
@@ -319,6 +390,13 @@ const DictationText = ({
   const [spokenAt] = useState(epochMilliseconds);
   const prepared = useRef<File | null>(null);
   const empty = text.trim() === "" || cleaning || preparing;
+
+  const markSending = useDraftDismissal({
+    source,
+    edited:
+      drafts.raw !== (initial.raw ?? "") || drafts.polished !== initial.text,
+    busy: cleaning || preparing,
+  });
 
   useMountEffect(() => () => {
     const file = prepared.current;
@@ -446,6 +524,7 @@ const DictationText = ({
   };
 
   const sendToChat = () => {
+    markSending();
     router.replace({
       pathname: "/thread/[threadId]",
       params: {
@@ -590,6 +669,7 @@ const DictationText = ({
  * cannot keep it, it stays here for a retry.
  */
 const readDictation = async ({
+  reader,
   source,
   locale,
   kept,
@@ -597,9 +677,10 @@ const readDictation = async ({
   source: AccessTokenSource;
   locale: string;
   kept: KeptDictations | null;
+  reader: string;
 }): Promise<Reading> => {
   const outcome = await Result.tryPromise(async (): Promise<Reading> => {
-    const pieces = await takeQuickDictation();
+    const pieces = await takeQuickDictation(reader);
     if (pieces === null) {
       return { type: "none" };
     }
@@ -614,10 +695,8 @@ const readDictation = async ({
       readDictationChoice(deviceAccountStore, session),
       readLearnedFixes(deviceAccountStore, session).catch(() => []),
     ]);
-    // Choices the phone cannot read send nothing anywhere: the recording is
-    // deleted unheard and the dictation fails.
+    // Keep the original for Retry if preferences are temporarily unreadable.
     if (choice.isErr()) {
-      await discardQuickDictation();
       return { type: "failed", signedOut: false };
     }
     const preferences = choice.value;
@@ -629,8 +708,11 @@ const readDictation = async ({
       preferences,
       source,
     });
-    if (text.type !== "failed") {
-      await discardQuickDictation();
+    if (text.type === "text") {
+      return text;
+    }
+    if (text.type === "silent") {
+      await discardQuickDictation(reader);
       return text;
     }
     const isKept =
@@ -664,7 +746,7 @@ const readDictation = async ({
       return { type: "failed", signedOut: text.signedOut };
     }
     // Its recordings are kept elsewhere now.
-    await discardQuickDictation();
+    await discardQuickDictation(reader);
     return { type: "kept", refused: text.refused, refusedFor: text.refusedFor };
   });
   return Result.isOk(outcome)

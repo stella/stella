@@ -1,5 +1,15 @@
 # @stll/chat
 
+## 0.6.58
+
+### Patch Changes
+
+- [#11654](https://github.com/stella/stella/pull/11654) [`6846584`](https://github.com/stella/stella/commit/6846584e8541b42391a1851afbf77d6b757c6999) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Build the ESM entry points and their TypeScript declarations with Bun 1.5.
+- Updated dependencies [[`6846584`](https://github.com/stella/stella/commit/6846584e8541b42391a1851afbf77d6b757c6999)]:
+  - @stll/html@0.2.1
+  - @stll/ai-catalog@0.27.1
+  - @stll/ui@0.124.1
+
 ## 0.6.57
 
 ### Patch Changes

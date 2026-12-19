@@ -41,6 +41,7 @@ export const pdfTextPagesSchema = v.array(v.string());
 
 export const pdfLayoutPagesSchema = v.array(
   v.strictObject({
+    pointHeight: v.number(),
     text: v.string(),
     lineBoxes: v.array(
       v.strictObject({

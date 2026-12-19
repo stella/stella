@@ -46,7 +46,8 @@ final class QuickDictationCancelObserver {
         return
       }
       Task { @MainActor in
-        await QuickDictationSession.shared.cancel()
+        // No sheet to report a file error here. Restore retries pending removal.
+        try? await QuickDictationSession.shared.cancel()
       }
     }
   }

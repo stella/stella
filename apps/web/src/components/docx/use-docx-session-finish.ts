@@ -21,6 +21,7 @@ import type {
 } from "./docx-browser-editor.logic";
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
 import type { DocxBrowserCollaboration } from "./use-docx-browser-collaboration";
+import type { FinishAfterDrain } from "./use-docx-checkpoint-autosave";
 import { useEditSession } from "./use-edit-session";
 import type { EditSession } from "./use-edit-session";
 import { checkpointLeaveAction } from "./use-edit-session.logic";
@@ -127,15 +128,53 @@ export const useDocxEditSession = ({
     },
   });
 
+// Folio can deliver the last change notification after the locked snapshot
+// was taken. Re-read once under the same lock only after a successful upload.
+// A second invalidation leaves the editor open with its dirty guard intact.
+const FINAL_SNAPSHOT_LIMIT = 2;
+
+const checkpointBeforeLeave = async (
+  prepare: Parameters<FinishAfterDrain>[0],
+  editorRef: UseDocxSessionFinishOptions["editorRef"],
+  setAutosaveStatus: UseDocxSessionFinishOptions["setAutosaveStatus"],
+) => {
+  for (let attempt = 0; attempt < FINAL_SNAPSHOT_LIMIT; attempt++) {
+    const write = prepare();
+    if (!write) {
+      return null;
+    }
+    const editor = editorRef.current;
+    if (!editor) {
+      setAutosaveStatus("failed");
+      notifySaveUnavailable("editorUnmounted");
+      return null;
+    }
+    const buffer = await editor.save({ selective: true });
+    if (!buffer) {
+      setAutosaveStatus("failed");
+      notifySaveUnavailable("serializeFailed");
+      return null;
+    }
+    const checkpoint = await write(buffer);
+    if (!checkpoint) {
+      return null;
+    }
+    if (checkpoint.type !== "superseded") {
+      return { buffer, checkpoint };
+    }
+  }
+  return null;
+};
+
 export type UseDocxSessionFinishOptions = {
-  finishAfterCheckpoints: (finish: () => Promise<boolean>) => Promise<boolean>;
+  finishAfterCheckpoints: (finish: FinishAfterDrain) => Promise<boolean>;
   collaboration: Pick<
     DocxBrowserCollaboration,
     | "cancelCollaboration"
     | "isCollaborativeEditing"
     | "publishCollaborationVersion"
   >;
-  editSession: Pick<EditSession, "finalize" | "isDirty" | "saveCheckpoint">;
+  editSession: Pick<EditSession, "finalize" | "isDirty">;
   editorRef: RefObject<Pick<
     DocxEditorRef,
     "save" | "hasPendingChanges"
@@ -178,11 +217,7 @@ export const useDocxSessionFinish = ({
     isCollaborativeEditing,
     publishCollaborationVersion,
   } = collaboration;
-  const {
-    finalize: finalizeActiveSession,
-    isDirty,
-    saveCheckpoint: saveActiveCheckpoint,
-  } = editSession;
+  const { finalize: finalizeActiveSession, isDirty } = editSession;
   const t = useTranslations();
 
   // The server owns the no-change decision. A resumed checkpoint can
@@ -199,7 +234,7 @@ export const useDocxSessionFinish = ({
     return result.value;
   };
 
-  const finalize = async () => {
+  const finalize: FinishAfterDrain = async (prepare) => {
     // Soft, non-blocking reminder: if AI suggestions are still pending
     // for this entity, note it once before finalizing. Purely
     // informational — finalize proceeds either way (the suggestions
@@ -240,20 +275,16 @@ export const useDocxSessionFinish = ({
     ) {
       return await commit();
     }
-    // Changes were made, but the editor holding them is gone.
-    if (!ref) {
-      notifySaveUnavailable("editorUnmounted");
+    const snapshot = await checkpointBeforeLeave(
+      prepare,
+      editorRef,
+      setAutosaveStatus,
+    );
+    if (!snapshot) {
       return false;
     }
-
-    const buffer = await ref.save({ selective: true });
-    if (!buffer) {
-      notifySaveUnavailable("serializeFailed");
-      return false;
-    }
-
-    setAutosaveStatus("syncing");
-    const leave = checkpointLeaveAction(await saveActiveCheckpoint(buffer), {
+    const { checkpoint, buffer } = snapshot;
+    const leave = checkpointLeaveAction(checkpoint, {
       userEdited: hasSessionChangesRef.current,
     });
     switch (leave.type) {
