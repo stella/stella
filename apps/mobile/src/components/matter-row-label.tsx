@@ -14,7 +14,7 @@ const TITLE_GAP = 12;
 export const MatterRowLabel = ({
   children,
   matter,
-  caption = matter.client?.displayName,
+  caption: customCaption,
   titleLines = 1,
 }: {
   children?: ReactNode;
@@ -23,6 +23,8 @@ export const MatterRowLabel = ({
   titleLines?: 1 | 2;
 }) => {
   const locale = useLocale();
+  const caption =
+    customCaption === undefined ? matter.client?.displayName : customCaption;
   return (
     <View className="flex-1 gap-0.5">
       <View className="flex-row items-center" style={{ gap: TITLE_GAP }}>
