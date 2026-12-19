@@ -3,6 +3,7 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import {
+  PDF_OFFSET_VERSION,
   pdfPageLinesText,
   readPdfPageLines,
 } from "@stll/api-contract/pdf-page-lines";
@@ -64,6 +65,7 @@ const viewerPages = async (bytes: Uint8Array, pageNumbers: number[]) =>
   new Map(
     (
       await extractPDFPageSearchTexts({
+        pdfOffsetVersion: PDF_OFFSET_VERSION,
         bytes,
         pageNumbers,
         signal: new AbortController().signal,

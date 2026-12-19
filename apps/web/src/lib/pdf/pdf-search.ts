@@ -363,7 +363,7 @@ export const toPDFSearchViewportBox = (
 export type NumberedPageSearchText = PdfPageAnchorText & { pageNumber: number };
 
 type ExtractPDFPageSearchTextsOptions = {
-  pdfOffsetVersion?: PdfOffsetVersion;
+  pdfOffsetVersion: PdfOffsetVersion;
   bytes: Uint8Array;
   /** 1-based; a number past the last page is skipped. */
   pageNumbers: readonly number[];

@@ -31,9 +31,7 @@ const handle = async (
       await init({ module_or_path: engineUrl });
     }
     const pages = await extractPDFPageSearchTexts({
-      ...(request.pdfOffsetVersion && {
-        pdfOffsetVersion: request.pdfOffsetVersion,
-      }),
+      pdfOffsetVersion: request.pdfOffsetVersion,
       bytes: new Uint8Array(request.bytes),
       pageNumbers: request.pageNumbers,
       // The client ends this worker to cancel, so nothing aborts in here.

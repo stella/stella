@@ -5,7 +5,7 @@ import type { NumberedPageSearchText } from "@/lib/pdf/pdf-search";
 
 export type PDFPageTextWorkerRequest = {
   bytes: ArrayBuffer;
-  pdfOffsetVersion?: PdfOffsetVersion;
+  pdfOffsetVersion: PdfOffsetVersion;
   pageNumbers: readonly number[];
 };
 
@@ -93,7 +93,7 @@ export const extractPDFPageSearchTextsInWorker = async ({
     const request: PDFPageTextWorkerRequest = {
       bytes,
       pageNumbers,
-      ...(pdfOffsetVersion && { pdfOffsetVersion }),
+      pdfOffsetVersion,
     };
     const sendRequest = worker.postMessage.bind(worker);
     sendRequest(request, [bytes]);
