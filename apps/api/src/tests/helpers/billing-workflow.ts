@@ -40,6 +40,7 @@ const resources = {
     AUDIT_RESOURCE_TYPE.EXPENSE,
   ],
   "time-entries": [AUDIT_RESOURCE_TYPE.TIME_ENTRY],
+  "time-timers": [AUDIT_RESOURCE_TYPE.TIME_TIMER],
 };
 
 const makeScope = () => ({
@@ -123,24 +124,32 @@ const workflow = (
     suffix:
       | ""
       | "/batch"
+      | { timerId: SafeId<"timeTimer"> }
       | {
           invoiceId: SafeId<"invoice">;
           child?: { path: string; route: string };
         } = "",
   ) => {
     const userId = actors[role];
-    const path =
-      typeof suffix === "string"
-        ? suffix
-        : `/${suffix.invoiceId}${suffix.child?.path ?? ""}`;
-    const route =
-      typeof suffix === "string"
-        ? suffix
-        : `/:invoiceId${suffix.child?.route ?? ""}`;
-    const request = new Request(
-      `https://example.test/v1/${resource}/${workspaceId}${path}`,
-      { method },
-    );
+    const target = () => {
+      if (typeof suffix === "string") {
+        return {
+          path: `${workspaceId}${suffix}`,
+          route: `:workspaceId${suffix}`,
+        };
+      }
+      if ("timerId" in suffix) {
+        return { path: suffix.timerId, route: ":id" };
+      }
+      return {
+        path: `${workspaceId}/${suffix.invoiceId}${suffix.child?.path ?? ""}`,
+        route: `:workspaceId/:invoiceId${suffix.child?.route ?? ""}`,
+      };
+    };
+    const { path, route } = target();
+    const request = new Request(`https://example.test/v1/${resource}/${path}`, {
+      method,
+    });
     return {
       workspaceId,
       memberRole: sessionMemberRole(role),
@@ -151,7 +160,7 @@ const workflow = (
         userId,
       }),
       request,
-      route: `/v1/${resource}/:workspaceId${route}`,
+      route: `/v1/${resource}/${route}`,
       safeDb: createSafeDb(database, scope, organizationId, userId),
       scopedDb: createScopedDb(database, scope, organizationId, userId),
       audit: createAuditRecorder({

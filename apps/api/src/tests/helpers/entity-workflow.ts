@@ -166,7 +166,16 @@ const entityWorkflow = async (seed: Matter) => {
           ),
         ),
     }));
-  return { ...documents, workspaceId, userId, context, scopedDb, read };
+  return {
+    ...documents,
+    organizationId,
+    workspaceId,
+    userId,
+    propertyIds: seed.propertyIds,
+    context,
+    scopedDb,
+    read,
+  };
 };
 
 export type EntityWorkflow = Awaited<ReturnType<typeof entityWorkflow>>;
