@@ -1170,7 +1170,8 @@ private final class AccentCallout: UIView {
   init(options: [String]) {
     self.options = options
     super.init(frame: .zero)
-    backgroundColor = KeyboardPalette.accessoryCapsule
+    // The top row overlaps the toolbar. Keep its controls out of the accent choices.
+    backgroundColor = KeyboardPalette.characterKey
     layer.cornerRadius = 12
     layer.cornerCurve = .continuous
 
