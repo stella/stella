@@ -824,6 +824,14 @@ const fiscalMetadata = (
   decision: ReturnType<typeof parseFindokFiscalEntry> | undefined,
   headnotes: ReturnType<typeof parseFindokHeadnoteXml> | undefined,
 ) => ({
+  ecli: decision?.ecli,
+  validUntil: decision?.envelope?.validUntil,
+  officiallyPublished: decision?.envelope?.officiallyPublished,
+  originalCaseNumber: decision?.envelope?.originalCaseNumber,
+  versionNumber: decision?.envelope?.versionNumber,
+  findokGid: decision?.envelope?.globalId,
+  modified: decision?.envelope?.lastChangedAt,
+  published: decision?.envelope?.publishedAt,
   keywords: decision?.keywords,
   references: decision?.references,
   subjectCodes: decision?.subjectCodes,
@@ -849,12 +857,11 @@ const buildListingOnly = (
     entries === undefined || entries.headnoteXml === undefined
       ? undefined
       : parseFindokHeadnoteXml(entries.headnoteXml);
-  const fiscal = fiscalMetadata(
+  const parsed =
     entries === undefined || entries.documentXml === undefined
       ? undefined
-      : parseFindokFiscalEntry(entries.documentXml, "decision"),
-    headnotes,
-  );
+      : parseFindokFiscalEntry(entries.documentXml, "decision");
+  const fiscal = fiscalMetadata(parsed, headnotes);
   if (item.type === "quarantine") {
     const raw = storedRaw({ item, ...entries });
     const caseNumber = isRecord(item.raw)
@@ -907,13 +914,8 @@ const buildListingOnly = (
     decisionType: item.dokumenttyp.toLocaleLowerCase("de-AT"),
     sourceUrl: artifactUrl(item.pathPdf),
     documentUrl: artifactUrl(item.pathPdf),
-    // The manifest states a subject line for every row, so even a row whose
-    // archive never opened carries the publisher's own summary of it.
-    textFields: decisionTextFields({
-      betreff: item.titel,
-      headnoteEntryRead: headnotes !== undefined,
-      legalSentence: headnotes?.legalSentence,
-    }),
+    // A rejected manifest title must still be validated on replay.
+    ...decisionFields(item, partial ? parsed : undefined, headnotes),
     metadata: checkedDecisionMetadata({
       collection,
       stammNr: item.stammNr,
@@ -934,32 +936,20 @@ const buildListingOnly = (
   });
 };
 
-type FindokTextFieldsOptions = {
-  readonly betreff: string | undefined;
-  /** Whether the archive carried a headnote entry at all. */
-  readonly headnoteEntryRead: boolean;
-  readonly legalSentence: string | undefined;
-};
-
-/**
- * What this publisher itself wrote about the decision.
- *
- * Two of the four are real here: the subject line it prints over every
- * document, and the legal sentences it files as a document of their own. A
- * headnote entry that was read and could not be parsed is stated as such
- * rather than as a decision the ministry wrote no sentence for.
- */
-const decisionTextFields = ({
-  betreff,
-  headnoteEntryRead,
-  legalSentence,
-}: FindokTextFieldsOptions): DecisionTextFields => ({
-  ...absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
-  summary: findokTitleField(betreff),
-  legalSentence:
-    headnoteEntryRead && legalSentence === undefined
-      ? absentTextField(TEXT_ABSENCE_REASON.PARSE_FAILED)
-      : sourceTextField(ADAPTER_KEYS.AT_FINDOK, legalSentence),
+const decisionFields = (
+  item: FindokDocumentItem,
+  decision: ReturnType<typeof parseFindokFiscalEntry> | undefined,
+  headnotes: ReturnType<typeof parseFindokHeadnoteXml> | undefined,
+) => ({
+  ecli: decision?.ecli,
+  textFields: {
+    ...absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
+    summary: findokTitleField(decision?.betreff ?? item.titel),
+    legalSentence:
+      headnotes !== undefined && headnotes.legalSentence === undefined
+        ? absentTextField(TEXT_ABSENCE_REASON.PARSE_FAILED)
+        : sourceTextField(ADAPTER_KEYS.AT_FINDOK, headnotes?.legalSentence),
+  } satisfies DecisionTextFields,
 });
 
 type BuildDecisionOptions = {
@@ -1224,7 +1214,6 @@ export const assembleAtFindokDecision = (
     sourceDocumentId: item.dokumentId,
     sourceDocumentIdRepairAliases: item.sourceDocumentIdRepairAliases,
     caseNumber: item.gz,
-    ecli: parsed.ecli,
     court: item.behoerde,
     country: ADAPTER_MANIFESTS[ADAPTER_KEYS.AT_FINDOK].country,
     language: LANGUAGE,
@@ -1233,27 +1222,15 @@ export const assembleAtFindokDecision = (
     fulltext: parsed.fulltext,
     sourceUrl: artifactUrl(item.pathPdf),
     documentUrl: artifactUrl(item.pathPdf),
-    textFields: decisionTextFields({
-      betreff: parsed.betreff ?? item.titel,
-      headnoteEntryRead: headnoteXml !== undefined,
-      legalSentence: headnotes?.legalSentence,
-    }),
+    ...decisionFields(item, parsed, headnotes),
     metadata: checkedDecisionMetadata({
       collection,
-      ecli: parsed.ecli,
       court: item.behoerde,
       decisionDate,
       decisionType,
       stammNr: item.stammNr,
       archivePath: item.pathZip,
       validFrom: item.gueltigAb,
-      validUntil: parsed.envelope.validUntil,
-      officiallyPublished: parsed.envelope.officiallyPublished,
-      originalCaseNumber: parsed.envelope.originalCaseNumber,
-      versionNumber: parsed.envelope.versionNumber,
-      findokGid: parsed.envelope.globalId,
-      modified: parsed.envelope.lastChangedAt,
-      published: parsed.envelope.publishedAt,
       inFindokSince: item.inFindokSeitDate,
       ...fiscalMetadata(parsed, headnotes),
       textFidelity: parsed.textFidelity,

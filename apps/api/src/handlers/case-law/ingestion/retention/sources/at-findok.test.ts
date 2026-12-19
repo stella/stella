@@ -67,6 +67,20 @@ const expectRetained = async (decision: IngestionResult) => {
 };
 
 describe("Findok retention projection", () => {
+  test("checks direct and wrapped decision paragraphs in publisher order", async () => {
+    const projection = await project(
+      encodeSourceRawEnvelope({
+        listing: "{}",
+        "document-xml":
+          "<Segmente><Segment><Segk><txt><![CDATA[<body><p>First paragraph.</p></body>]]></txt><txt_sub><txt><![CDATA[<body><p>Second paragraph.</p></body>]]></txt></txt_sub></Segk></Segment></Segmente>",
+      }),
+    );
+    expect(projection).toMatchObject({
+      type: "source",
+      source: { paragraphs: ["First paragraph.", "Second paragraph."] },
+    });
+  });
+
   test("the synthetic decision keeps its publisher text", async () => {
     await expectRetained(await atFindokFixture().buildDecision());
   });

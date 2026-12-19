@@ -26,7 +26,7 @@ const DOCUMENT_XML_PART = "document-xml";
 /** The body of each embedded XHTML document, in segment order. */
 const embeddedBodies = (xml: string): string[] => {
   const envelope = load(xml, { xml: true });
-  return envelope("Segk > txt")
+  return envelope("Segk txt")
     .toArray()
     .flatMap((element) => {
       const xhtml = load(envelope(element).text());
