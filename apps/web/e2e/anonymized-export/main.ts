@@ -681,7 +681,7 @@ window.readMarkVersions = async () => {
   page.drawText("Delivery", { x: 115, y: 90, size: 14 });
   const bytes = await source.save();
   return await Promise.all(
-    [PDF_OFFSET_VERSION, DARKLINE_OFFSET_VERSION].map(
+    ([PDF_OFFSET_VERSION, DARKLINE_OFFSET_VERSION] as const).map(
       async (pdfOffsetVersion) => {
         const [text] = await extractPDFPageSearchTextsInWorker({
           bytes: Uint8Array.from(bytes).buffer,
