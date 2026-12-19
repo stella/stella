@@ -204,12 +204,14 @@ const keptMessageColumns = ({
  * Keep the message a rewrite replaces and the messages after it that it
  * removes, as they stand, before the rewrite changes them: one row each under
  * one rewrite id, with `editorUserId`, the person whose send makes the
- * rewrite. A rewrite of someone else's message is audited, naming whose.
- * The caller holds the thread lock.
+ * rewrite. In a held chat also the earlier versions of a removed answer, which
+ * its row's deletion cascades: one row for each, dated by the edit that
+ * replaced it. A rewrite of someone else's message is audited, naming whose.
+ * The caller holds the thread lock and read `keeping` under it.
  */
 export const keepChatMessageRewriteOnTx = async ({
   editorUserId,
-  keptFor,
+  keeping,
   kind,
   recordAuditEvent,
   removedMessageIds,
@@ -219,7 +221,7 @@ export const keepChatMessageRewriteOnTx = async ({
   workspaceId,
 }: {
   editorUserId: SafeId<"user">;
-  keptFor: ChatMessageRewriteKeptFor;
+  keeping: ChatRewriteKeeping;
   kind: ChatMessageRewriteKind;
   recordAuditEvent: AuditRecorder;
   removedMessageIds: readonly SafeId<"chatMessage">[];
@@ -228,6 +230,10 @@ export const keepChatMessageRewriteOnTx = async ({
   tx: Transaction;
   workspaceId: SafeId<"workspace"> | null;
 }): Promise<void> => {
+  if (keeping.type === "nothing") {
+    return;
+  }
+  const isHeld = keeping.type === "held" || keeping.held;
   const messageIds = [replacedMessageId, ...removedMessageIds];
   const rewriteId = createSafeId<"chatMessageRewrite">();
   const kept = await tx
@@ -238,7 +244,10 @@ export const keepChatMessageRewriteOnTx = async ({
           ...keptMessageColumns({
             editorUserId,
             fate: sql`CASE WHEN ${chatMessages.id} = ${replacedMessageId} THEN ${CHAT_MESSAGE_REWRITE_FATE.replaced} ELSE ${CHAT_MESSAGE_REWRITE_FATE.removed} END`,
-            keptFor,
+            keptFor:
+              keeping.type === "held"
+                ? CHAT_MESSAGE_REWRITE_KEPT_FOR.legalHold
+                : CHAT_MESSAGE_REWRITE_KEPT_FOR.thread,
             kind,
             rewriteId,
           }),
@@ -254,6 +263,37 @@ export const keepChatMessageRewriteOnTx = async ({
         ),
     )
     .returning({ userId: chatMessageRewrites.authorUserId });
+  if (isHeld && removedMessageIds.length > 0) {
+    await tx.insert(chatMessageRewrites).select(
+      tx
+        .select({
+          ...keptMessageColumns({
+            editorUserId,
+            fate: sql`${CHAT_MESSAGE_REWRITE_FATE.removed}::text`,
+            keptFor: CHAT_MESSAGE_REWRITE_KEPT_FOR.legalHold,
+            kind,
+            rewriteId: createSafeId<"chatMessageRewrite">(),
+          }),
+          authorUserId: chatMessageRevisions.createdBy,
+          content: chatMessageRevisions.content,
+          messageCreatedAt: chatMessageRevisions.createdAt,
+        })
+        .from(chatMessageRevisions)
+        .innerJoin(
+          chatMessages,
+          and(
+            eq(chatMessages.id, chatMessageRevisions.messageId),
+            eq(chatMessages.threadId, chatMessageRevisions.threadId),
+          ),
+        )
+        .where(
+          and(
+            eq(chatMessageRevisions.threadId, threadId),
+            inArray(chatMessageRevisions.messageId, [...removedMessageIds]),
+          ),
+        ),
+    );
+  }
   const others = [
     ...new Set(
       kept.flatMap((message) =>
@@ -276,93 +316,6 @@ export const keepChatMessageRewriteOnTx = async ({
         rewroteMessagesOf: others,
       },
     });
-  }
-};
-
-/**
- * Keep what a rewrite of a held chat removes besides the messages: the
- * earlier versions of an edited answer, which its row's deletion cascades.
- * One row for each version, dated by the edit that replaced it.
- */
-const keepRemovedRevisionsOnTx = async ({
-  editorUserId,
-  kind,
-  removedMessageIds,
-  threadId,
-  tx,
-}: {
-  editorUserId: SafeId<"user">;
-  kind: ChatMessageRewriteKind;
-  removedMessageIds: readonly SafeId<"chatMessage">[];
-  threadId: SafeId<"chatThread">;
-  tx: Transaction;
-}): Promise<void> => {
-  // audit: skip - a copy kept for the hold; the caller audits the removal.
-  await tx.insert(chatMessageRewrites).select(
-    tx
-      .select({
-        ...keptMessageColumns({
-          editorUserId,
-          fate: sql`${CHAT_MESSAGE_REWRITE_FATE.removed}::text`,
-          keptFor: CHAT_MESSAGE_REWRITE_KEPT_FOR.legalHold,
-          kind,
-          rewriteId: createSafeId<"chatMessageRewrite">(),
-        }),
-        authorUserId: chatMessageRevisions.createdBy,
-        content: chatMessageRevisions.content,
-        messageCreatedAt: chatMessageRevisions.createdAt,
-      })
-      .from(chatMessageRevisions)
-      .innerJoin(
-        chatMessages,
-        and(
-          eq(chatMessages.id, chatMessageRevisions.messageId),
-          eq(chatMessages.threadId, chatMessageRevisions.threadId),
-        ),
-      )
-      .where(
-        and(
-          eq(chatMessageRevisions.threadId, threadId),
-          inArray(chatMessageRevisions.messageId, [...removedMessageIds]),
-        ),
-      ),
-  );
-};
-
-/**
- * Keep what a rewrite is about to replace and remove, as `keeping` (read
- * under the thread lock by `chatRewriteKeepingOnTx`) says.
- */
-export const keepRewrittenHistoryOnTx = async ({
-  keeping,
-  ...rewrite
-}: Omit<Parameters<typeof keepChatMessageRewriteOnTx>[0], "keptFor"> & {
-  keeping: ChatRewriteKeeping;
-}): Promise<void> => {
-  switch (keeping.type) {
-    case "nothing":
-      return;
-    case "edit-history":
-      await keepChatMessageRewriteOnTx({
-        ...rewrite,
-        keptFor: CHAT_MESSAGE_REWRITE_KEPT_FOR.thread,
-      });
-      if (!keeping.held) {
-        return;
-      }
-      break;
-    case "held":
-      await keepChatMessageRewriteOnTx({
-        ...rewrite,
-        keptFor: CHAT_MESSAGE_REWRITE_KEPT_FOR.legalHold,
-      });
-      break;
-    default:
-      keeping satisfies never;
-      panic("Unhandled chat rewrite keeping");
-  }
-  if (rewrite.removedMessageIds.length > 0) {
-    await keepRemovedRevisionsOnTx(rewrite);
   }
 };
 

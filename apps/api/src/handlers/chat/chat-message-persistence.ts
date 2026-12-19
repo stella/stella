@@ -80,7 +80,7 @@ import { shouldMarkThreadUsedAnonymization } from "@/api/handlers/chat/thread-an
 import { lockedChatThreadContextModeOnTx } from "@/api/handlers/chat/thread-shares/access";
 import {
   chatRewriteKeepingOnTx,
-  keepRewrittenHistoryOnTx,
+  keepChatMessageRewriteOnTx,
   rewriteTooLongError,
   rewriteWhileOthersQueuedError,
   sharedRewriteWaitsForOnTx,
@@ -1269,7 +1269,8 @@ const runPersistMessage = async ({
       await historyRewrite?.removeMessages();
 
       await reconcileChatCompactionChainOnTx({
-        deletedMessageIds: historyRewrite?.removedMessageIds ?? [],
+        deletedMessageIds:
+          historyRewrite === undefined ? [] : historyRewrite.removedMessageIds,
         persistencePlan,
         threadId,
         tx,
@@ -1718,7 +1719,7 @@ export const persistAcceptedMessageWithClaim = async ({
                   removedMessageIds: deleteMessageIds,
                   // Kept before anything is replaced or removed, as it stood.
                   removeMessages: async () => {
-                    await keepRewrittenHistoryOnTx({
+                    await keepChatMessageRewriteOnTx({
                       editorUserId: userId,
                       keeping: rewrite.keeping,
                       kind: rewrite.kind,

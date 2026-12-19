@@ -5,7 +5,6 @@ import { CHAT_MESSAGE_REWRITE_KIND } from "@stll/api-contract/chat-thread-shares
 import type { ChatMessageRewriteKind } from "@stll/api-contract/chat-thread-shares";
 
 import {
-  CHAT_MESSAGE_REWRITE_KEPT_FOR,
   chatMessageRewrites,
   chatMessages,
   chatThreads,
@@ -142,7 +141,7 @@ const rewrite = async ({
 }) => {
   const written = await dbOf(editor)(async (tx) => {
     await keepChatMessageRewriteOnTx({
-      keptFor: CHAT_MESSAGE_REWRITE_KEPT_FOR.thread,
+      keeping: { type: "edit-history", held: false },
       editorUserId: editor,
       kind,
       recordAuditEvent: NO_AUDIT,

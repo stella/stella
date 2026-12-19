@@ -106,41 +106,6 @@ const API_KEY_ORGANIZATION_SCOPE = {
   (organizationId: SafeId<"organization">) => SQL | undefined
 >;
 
-type PdfSigningSessionsOfUser = {
-  userId: SafeId<"user">;
-  scope:
-    | { type: "account" }
-    | { type: "organization"; organizationId: SafeId<"organization"> };
-};
-
-/**
- * Deletes a user's PDF signing sessions, with the certificates and signatures
- * in them, except those an active legal hold retains as a record of the
- * signing. `clearMemberAssignments` cancels the open ones and expires their
- * tokens in the same transaction, so a session that stays signs nothing. The
- * caller holds the legal hold fence of every organization in scope.
- */
-export const deletePdfSigningSessionsOfUser = async (
-  tx: AuthArtifactTransaction,
-  { userId, scope }: PdfSigningSessionsOfUser,
-): Promise<void> => {
-  // audit: skip - removeOrganizationMemberInTransaction records the membership event and delete-account the deletion request, each in this transaction.
-  await tx
-    .delete(pdfSigningSessions)
-    .where(
-      and(
-        eq(pdfSigningSessions.createdBy, userId),
-        scope.type === "organization"
-          ? inArray(
-              pdfSigningSessions.workspaceId,
-              workspaceIdsForOrganization(scope.organizationId),
-            )
-          : undefined,
-        not(pdfSigningSessionHeld),
-      ),
-    );
-};
-
 /**
  * Every kind of credential a member can hold in an organization, and how
  * leaving that organization ends it. Membership removal runs all of them in
@@ -337,10 +302,20 @@ const MEMBER_CREDENTIAL_REVOCATION = {
     tx,
     { organizationId, userId }: MemberCredentialScope,
   ) => {
-    await deletePdfSigningSessionsOfUser(tx, {
-      userId,
-      scope: { type: "organization", organizationId },
-    });
+    // A session a hold retains stays as the record of the signing. The removal
+    // cancelled the open ones and expired their tokens, under the hold fence.
+    await tx
+      .delete(pdfSigningSessions)
+      .where(
+        and(
+          eq(pdfSigningSessions.createdBy, userId),
+          inArray(
+            pdfSigningSessions.workspaceId,
+            workspaceIdsForOrganization(organizationId),
+          ),
+          not(pdfSigningSessionHeld),
+        ),
+      );
   },
   folioCollabRoomToken: async (
     tx,

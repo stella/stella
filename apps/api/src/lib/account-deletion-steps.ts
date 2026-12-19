@@ -123,7 +123,6 @@ import {
 } from "@/api/lib/audit-log";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import {
-  deletePdfSigningSessionsOfUser,
   revokeAllUserOAuthTokens,
   revokeAllUserSessions,
 } from "@/api/lib/auth-artifacts";
@@ -171,6 +170,7 @@ import {
   aiMemoryHeld,
   chatSubagentRunHeld,
   chatThreadHeld,
+  pdfSigningSessionHeld,
 } from "@/api/lib/workspaces/legal-holds/holds";
 import { outsideRetainedMatters } from "@/api/lib/workspaces/legal-holds/retained-matters";
 
@@ -1228,10 +1228,14 @@ export const deletePdfSigningSessions = async ({
   RetainedMatterContentOptions,
   "retainedWorkspaceIds"
 >): Promise<void> => {
-  await deletePdfSigningSessionsOfUser(tx, {
-    userId: brandPersistedUserId(currentUserId),
-    scope: { type: "account" },
-  });
+  await tx
+    .delete(pdfSigningSessions)
+    .where(
+      and(
+        eq(pdfSigningSessions.createdBy, currentUserId),
+        not(pdfSigningSessionHeld),
+      ),
+    );
 };
 
 export type DeletePendingUploadsParams = {

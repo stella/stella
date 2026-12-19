@@ -17,7 +17,6 @@ import {
 import { member, organization, user } from "@/api/db/auth-schema";
 import {
   auditLogs,
-  CHAT_MESSAGE_REWRITE_KEPT_FOR,
   chatMessageRevisions,
   chatMessageRewrites,
   chatMessages,
@@ -1586,7 +1585,7 @@ const rewriteTests = () => {
         "colleague",
       )(async (tx) => {
         await keepChatMessageRewriteOnTx({
-          keptFor: CHAT_MESSAGE_REWRITE_KEPT_FOR.thread,
+          keeping: { type: "edit-history", held: false },
           editorUserId: fixture.people.colleague,
           kind: "edit",
           recordAuditEvent: async (_tx, event) => {
@@ -1698,7 +1697,7 @@ const rewriteTests = () => {
         "owner",
       )(async (tx) => {
         await keepChatMessageRewriteOnTx({
-          keptFor: CHAT_MESSAGE_REWRITE_KEPT_FOR.thread,
+          keeping: { type: "edit-history", held: false },
           editorUserId: fixture.people.owner,
           kind: "regenerate",
           recordAuditEvent: async () => {
@@ -1765,7 +1764,7 @@ const rewriteTests = () => {
         )(async (tx) => {
           if (keepFirst) {
             await keepChatMessageRewriteOnTx({
-              keptFor: CHAT_MESSAGE_REWRITE_KEPT_FOR.thread,
+              keeping: { type: "edit-history", held: false },
               editorUserId: fixture.people.colleague,
               kind: "edit",
               recordAuditEvent: async () => {
