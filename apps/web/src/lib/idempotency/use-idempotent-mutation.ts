@@ -30,7 +30,10 @@ type IdempotentMutationOptions<TData, TError, TVariables, TContext> = Omit<
 const callbacksForSubmission = <TData, TError, TVariables, TContext>(
   select: (
     submission: MutationSubmission<TVariables, TData, TError, TContext>,
-  ) => MutateOptions<TData, TError, TVariables, TContext> | undefined,
+  ) =>
+    | MutateOptions<TData, TError, TVariables, TContext>
+    | MutationSubmission<TVariables, TData, TError, TContext>["lifecycle"]
+    | undefined,
 ) =>
   ({
     onSuccess: (data, submission, result, context) =>
@@ -85,8 +88,8 @@ export const useIdempotentMutation = <
     mutationFn: async (
       submission: MutationSubmission<TVariables, TData, TError, TContext>,
     ) => await submission.execute(),
-    onMutate: (submission, context) =>
-      submission.lifecycle.onMutate?.(
+    onMutate: async (submission, context) =>
+      await submission.lifecycle.onMutate?.(
         submission[IDEMPOTENT_SUBMISSION],
         context,
       ),
