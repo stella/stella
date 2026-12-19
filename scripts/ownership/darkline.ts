@@ -8,8 +8,10 @@ export default {
     "apps/api/src/lib/files/darkline-page-editor.ts",
     "apps/mobile/src/components/document-viewer/pdf-pages.tsx",
     "apps/web/src/lib/pdf/page-editor/page-editor-transform.ts",
+    "apps/web/src/lib/pdf/pdf-search.ts",
     "apps/web/src/workers/pdf-page-editor-worker.ts",
     "apps/web/src/workers/pdf-preview-worker.ts",
+    "apps/web/src/workers/pdf-search-worker.ts",
     "apps/web/src/workers/raster-pdf-worker.ts",
   ],
   summary:

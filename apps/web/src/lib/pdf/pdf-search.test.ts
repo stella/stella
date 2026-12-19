@@ -1,14 +1,20 @@
 import { PDF } from "@libpdf/core";
 import { Result } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 
 import { mergePdfTextBoxes } from "@stll/api-contract/pdf-mark-placement";
+import init from "@stll/pdf-engine";
+import enginePath from "@stll/pdf-engine/darkline.wasm" with { type: "file" };
 
 import {
   findPDFSearchResults,
   toPDFSearchViewportBox,
 } from "@/lib/pdf/pdf-search";
 import { MAX_SEARCH_PREVIEW_MATCHES } from "@/lib/search-match-navigation";
+
+beforeAll(async () => {
+  await init({ module_or_path: await Bun.file(enginePath).arrayBuffer() });
+});
 
 const createSearchablePDF = async () => {
   const pdf = PDF.create();
@@ -25,7 +31,7 @@ const createSearchablePDF = async () => {
 };
 
 describe("canonical PDF search", () => {
-  test("finds case-insensitive text and returns LibPDF geometry", async () => {
+  test("finds case-insensitive text and returns PDF user-space geometry", async () => {
     const result = await findPDFSearchResults({
       bytes: await createSearchablePDF(),
       pageSource: "portfolio",
@@ -38,6 +44,23 @@ describe("canonical PDF search", () => {
     expect(result?.matches.at(0)?.boxes.length).toBeGreaterThan(0);
     expect(result?.matches.at(0)?.boxes.at(0)?.width).toBeGreaterThan(0);
     expect(result?.matches.at(0)?.boxes.at(0)?.height).toBeGreaterThan(0);
+  });
+
+  test("returns the same user-space match on a rotated page", async () => {
+    const pdf = PDF.create();
+    const page = pdf.addPage({ width: 600, height: 800 });
+    page.drawText("Rotated", { x: 70, y: 680, size: 20 });
+    page.setRotation(90);
+    const result = await findPDFSearchResults({
+      bytes: await pdf.save(),
+      pageSource: "document",
+      searchText: "Rotated",
+      signal: new AbortController().signal,
+    });
+    const box = result?.matches[0]?.boxes[0];
+    expect(box?.x).toBeCloseTo(70, 0);
+    expect(box?.y).toBeLessThan(680);
+    expect((box?.y ?? 0) + (box?.height ?? 0)).toBeGreaterThan(680);
   });
 
   test("normalizes OCR and embedded-text diacritic differences", async () => {
@@ -128,7 +151,7 @@ describe("canonical PDF search", () => {
     });
 
     expect(result?.matches.map((match) => match.boxes.at(0)?.x)).toEqual([
-      100, 400,
+      400, 100,
     ]);
     const offsets = result?.matches.map((match) => match.textOffset) ?? [];
     expect(offsets).toHaveLength(2);
@@ -330,7 +353,7 @@ describe("canonical PDF search", () => {
     expect(result?.truncated).toBe(true);
   });
 
-  test("stops before loading LibPDF when the search is cancelled", async () => {
+  test("stops before opening the document when the search is cancelled", async () => {
     const abortController = new AbortController();
     abortController.abort();
 

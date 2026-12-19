@@ -7,6 +7,9 @@ exclude = ["upstream"]
 [lib]
 crate-type = ["cdylib", "rlib"]
 [dependencies]
+# The same vendored syntax and geometry types exposed by reader-core.
+hayro-syntax = { path = "upstream/vendor/hayro-syntax", default-features = false }
+kurbo = "0.13"
 reader-core = {path="upstream/crates/core", default-features=false}
 wasm-bindgen = "=0.2.126"
 [profile.release]

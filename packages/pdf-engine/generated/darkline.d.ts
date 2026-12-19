@@ -21,10 +21,24 @@ export class PdfDocument {
   lines(page: number): PageLine[];
   constructor(bytes: Uint8Array, password?: string | null);
   render(page: number, w: number, h: number): Uint8Array;
+  searchPage(page: number): SearchPage;
   text(page: number): string;
   width(page: number): number;
   readonly encrypted: boolean;
+  readonly hasEmbeddedFiles: boolean;
   readonly pageCount: number;
+}
+
+/**
+ * Live search uses PDF user space and one rectangle per UTF-16 unit.
+ * Keep the text and rectangles together so joining lines cannot shift matches.
+ */
+export class SearchPage {
+  private constructor();
+  free(): void;
+  [Symbol.dispose](): void;
+  boxes: Float32Array;
+  text: string;
 }
 
 export function init(): void;
@@ -39,15 +53,23 @@ export interface InitOutput {
   readonly __wbg_get_pageline_width: (a: number) => number;
   readonly __wbg_get_pageline_x: (a: number) => number;
   readonly __wbg_get_pageline_y: (a: number) => number;
+  readonly __wbg_get_searchpage_boxes: (a: number, b: number) => void;
   readonly __wbg_pageline_free: (a: number, b: number) => void;
   readonly __wbg_pdfdocument_free: (a: number, b: number) => void;
+  readonly __wbg_searchpage_free: (a: number, b: number) => void;
   readonly __wbg_set_pageline_height: (a: number, b: number) => void;
   readonly __wbg_set_pageline_text: (a: number, b: number, c: number) => void;
   readonly __wbg_set_pageline_width: (a: number, b: number) => void;
   readonly __wbg_set_pageline_x: (a: number, b: number) => void;
   readonly __wbg_set_pageline_y: (a: number, b: number) => void;
+  readonly __wbg_set_searchpage_boxes: (
+    a: number,
+    b: number,
+    c: number,
+  ) => void;
   readonly init: () => void;
   readonly pdfdocument_encrypted: (a: number) => number;
+  readonly pdfdocument_hasEmbeddedFiles: (a: number, b: number) => void;
   readonly pdfdocument_height: (a: number, b: number, c: number) => void;
   readonly pdfdocument_lines: (a: number, b: number, c: number) => void;
   readonly pdfdocument_new: (
@@ -65,8 +87,11 @@ export interface InitOutput {
     d: number,
     e: number,
   ) => void;
+  readonly pdfdocument_searchPage: (a: number, b: number, c: number) => void;
   readonly pdfdocument_text: (a: number, b: number, c: number) => void;
   readonly pdfdocument_width: (a: number, b: number, c: number) => void;
+  readonly __wbg_set_searchpage_text: (a: number, b: number, c: number) => void;
+  readonly __wbg_get_searchpage_text: (a: number, b: number) => void;
   readonly __wbindgen_add_to_stack_pointer: (a: number) => number;
   readonly __wbindgen_export: (a: number, b: number, c: number) => void;
   readonly __wbindgen_export2: (a: number, b: number) => number;

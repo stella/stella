@@ -100,3 +100,62 @@ impl PdfDocument {
         Ok(runs)
     }
 }
+
+/// Live search uses PDF user space and one rectangle per UTF-16 unit.
+/// Keep the text and rectangles together so joining lines cannot shift matches.
+#[wasm_bindgen(getter_with_clone)]
+pub struct SearchPage {
+    pub text: String,
+    pub boxes: Vec<f32>,
+}
+
+#[wasm_bindgen]
+impl PdfDocument {
+    #[wasm_bindgen(getter, js_name = hasEmbeddedFiles)]
+    pub fn has_embedded_files(&self) -> Result<bool, JsValue> {
+        use hayro_syntax::object::Dict;
+        let file = self.0.engine_pdf().ok_or("missing_engine")?;
+        let xref = file.xref();
+        let root = xref
+            .get::<Dict<'_>>(xref.root_id())
+            .ok_or("missing_catalog")?;
+        Ok(root
+            .get::<Dict<'_>>(b"Names")
+            .is_some_and(|names| names.contains_key(b"EmbeddedFiles")))
+    }
+
+    #[wasm_bindgen(js_name = searchPage)]
+    pub fn search_page(&self, page: usize) -> Result<SearchPage, JsValue> {
+        let file = self.0.engine_pdf().ok_or("missing_engine")?;
+        let p = file.pages().get(page).ok_or("invalid_page")?;
+        let to_user = kurbo::Affine::new(p.initial_transform(true).as_coeffs()).inverse();
+        let content = self.0.text_page(page).map_err(failure)?;
+        let mut text = String::new();
+        let mut boxes = Vec::with_capacity(content.chars.len() * 4);
+        for line in &content.lines {
+            if !text.is_empty() {
+                text.push('\n');
+                boxes.extend([0.0; 4]);
+            }
+            for ch in &content.chars[line.chars.clone()] {
+                text.push(ch.c);
+                let b = ch.quad.bbox();
+                let r = to_user.transform_rect_bbox(kurbo::Rect::new(
+                    b.x0 as f64,
+                    b.y0 as f64,
+                    b.x1 as f64,
+                    b.y1 as f64,
+                ));
+                for _ in 0..ch.c.len_utf16() {
+                    boxes.extend([
+                        r.x0 as f32,
+                        r.y0 as f32,
+                        r.width() as f32,
+                        r.height() as f32,
+                    ]);
+                }
+            }
+        }
+        Ok(SearchPage { text, boxes })
+    }
+}
