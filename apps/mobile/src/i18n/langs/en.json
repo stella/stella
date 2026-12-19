@@ -977,12 +977,12 @@
     "showList": "Show the list"
   },
   "pinSync": {
-    "code": "32-character code",
+    "code": "64-character code",
     "disable": "Remove from keyboard",
     "enable": "Use in keyboard for 5 minutes",
     "enabled": "These pins are available in the stella keyboard for up to 5 minutes.",
     "failed": "Could not unlock pins. Check the code and your account.",
-    "hint": "In desktop Clips, open a group’s menu, choose “Send to phone”, select groups and confirm. Enter the code shown on the computer.",
+    "hint": "In desktop Clips, open a group’s menu, choose “Share pin groups”, select groups and confirm. Enter the code shown on the computer.",
     "keyboardFailed": "Could not change keyboard access.",
     "lock": "Lock pins",
     "unavailable": "No groups have been synced.",

@@ -987,7 +987,7 @@ final class KeyboardCaptureWriter {
 // App process only. The keyboard receives neither the key nor the encrypted packet.
 enum PinSnapshot {
   static func open(code: String, ciphertext: String, context: String) -> String? {
-    guard code.utf8.count == 32, code.allSatisfy({ $0.isASCII && $0.isHexDigit }),
+    guard code.utf8.count == 64, code.allSatisfy({ $0.isASCII && $0.isHexDigit }),
       let bytes = Data(base64Encoded: ciphertext), (29...65_536).contains(bytes.count),
       let box = try? AES.GCM.SealedBox(combined: bytes)
     else { return nil }

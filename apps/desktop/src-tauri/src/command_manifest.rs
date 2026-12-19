@@ -134,6 +134,7 @@ macro_rules! with_stella_commands {
       appearance::get_desktop_appearance => "get_desktop_appearance",
       appearance::set_desktop_appearance => "set_desktop_appearance",
       clipboard_pin_commands::clipboard_publish_pins => "clipboard_publish_pins",
+      clipboard_pin_commands::clipboard_receive_pins => "clipboard_receive_pins",
       clipboard_pin_commands::clipboard_remove_pins => "clipboard_remove_pins",
       clipboard_commands::clipboard_get_snapshot => "clipboard_get_snapshot",
       clipboard_commands::clipboard_get_capture_update => "clipboard_get_capture_update",

@@ -1,6 +1,8 @@
 import { requireOptionalNativeModule } from "expo";
 import { Platform } from "react-native";
 
+import type { PinGroups } from "@stll/api-contract/pin-sync";
+
 import { KEYBOARD_DICTATION } from "@/env";
 import {
   DICTATION_CHUNK_RULES,
@@ -206,10 +208,15 @@ export const keyboardPinsAvailable = () =>
 export const keyboardPinsActive = () =>
   keyboardDictation()?.pinsActive?.() ?? false;
 export const setKeyboardPins = (
-  groups: readonly { name: string; pins: readonly string[] }[] | null,
+  offer: {
+    label: string;
+    groups: PinGroups;
+  } | null,
 ) =>
   keyboardDictation()?.setPins?.(
-    groups === null ? null : JSON.stringify(groups),
+    offer === null
+      ? null
+      : JSON.stringify(Platform.OS === "android" ? offer : offer.groups),
   ) ?? false;
 
 /** The keyboard never receives the account token or details of the timer. */

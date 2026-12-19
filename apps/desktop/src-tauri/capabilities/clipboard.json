@@ -31,6 +31,7 @@
     "allow-clipboard-duplicate-item",
     "allow-clipboard-clear-history",
     "allow-clipboard-publish-pins",
+    "allow-clipboard-receive-pins",
     "allow-clipboard-remove-pins",
     "allow-clipboard-create-group",
     "allow-clipboard-delete-group",

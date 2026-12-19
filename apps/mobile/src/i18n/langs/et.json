@@ -977,12 +977,12 @@
     "showList": "Näita loendit"
   },
   "pinSync": {
-    "code": "32 märgist koosnev kood",
+    "code": "64 märgist koosnev kood",
     "disable": "Eemalda klaviatuurilt",
     "enable": "Kasuta klaviatuuril 5 minutit",
     "enabled": "Need kinnitatud üksused on stella klaviatuuril saadaval kuni 5 minutit.",
     "failed": "Kinnitatud üksusi ei saanud avada. Kontrolli koodi ja oma kontot.",
-    "hint": "Avage arvutis klippide rühma menüü, valige „Saada telefoni“, märkige rühmad ja kinnitage. Sisestage kuvatud kood.",
+    "hint": "Avage arvutis klippide rühma menüü, valige „Jaga kinnitatud üksuste rühmi“, märkige rühmad ja kinnitage. Sisestage kuvatud kood.",
     "keyboardFailed": "Klaviatuuri juurdepääsu ei saanud muuta.",
     "lock": "Lukusta kinnitatud üksused",
     "unavailable": "Ühtegi rühma pole sünkroonitud.",

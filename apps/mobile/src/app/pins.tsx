@@ -4,6 +4,8 @@ import { Stack } from "expo-router";
 import { AppState, ScrollView, View } from "react-native";
 import { useTranslations } from "use-intl";
 
+import { pinCode } from "@stll/api-contract/pin-sync";
+import type { PinGroups } from "@stll/api-contract/pin-sync";
 import { Button } from "@stll/ui/button";
 import { useIsMounted, useMountEffect } from "@stll/ui/effects";
 import { Input } from "@stll/ui/input";
@@ -21,8 +23,7 @@ import {
   setKeyboardPins,
 } from "@/native/keyboard-dictation";
 import { readDevicePrivacyPreferences } from "@/state/device-privacy";
-import { pinCode, unlockPins } from "@/state/pin-sync";
-import type { PinGroups } from "@/state/pin-sync";
+import { unlockPins } from "@/state/pin-sync";
 
 const PinsScreen = () => {
   const t = useTranslations("keyboard");
@@ -55,6 +56,7 @@ const PinsScreen = () => {
 const PinSelection = ({ source }: { source: AccessTokenSource }) => {
   const { end } = useSession();
   const t = useTranslations("pinSync");
+  const keyboard = useTranslations("keyboard");
   const [code, setCode] = useState("");
   const [groups, setGroups] = useState<PinGroups>();
   const [canOffer, setCanOffer] = useState(false);
@@ -109,7 +111,12 @@ const PinSelection = ({ source }: { source: AccessTokenSource }) => {
     });
   };
   const publish = (next: PinGroups | null) => {
-    if (source.session() === undefined || !setKeyboardPins(next)) {
+    if (
+      source.session() === undefined ||
+      !setKeyboardPins(
+        next === null ? null : { label: keyboard("pins"), groups: next },
+      )
+    ) {
       setError("keyboardFailed");
       return;
     }
@@ -139,7 +146,7 @@ const PinSelection = ({ source }: { source: AccessTokenSource }) => {
             autoCapitalize="none"
             autoCorrect={false}
             autoComplete="off"
-            maxLength={32}
+            maxLength={64}
             editable={!busy}
           />
           <Button

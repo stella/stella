@@ -43,6 +43,20 @@ class KeyboardDictationModule : Module() {
       }
     }
 
+    OnDestroy { KeyboardPins.clear() }
+
+    AsyncFunction("openPins") { code: String, ciphertext: String, context: String ->
+      KeyboardPins.open(code, ciphertext, context)
+    }
+
+    Function("setPins") { json: String? ->
+      KeyboardPins.offer(appContext.reactContext, json)
+    }
+
+    Function("pinsActive") {
+      appContext.reactContext?.let { KeyboardPins.active(it) != null } ?: false
+    }
+
     Function("configure") { _: String ->
       val context = appContext.reactContext ?: return@Function false
       KeyboardDictationSession.configure(context)

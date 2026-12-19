@@ -977,12 +977,12 @@
     "showList": "Mostrar a lista"
   },
   "pinSync": {
-    "code": "Código de 32 caracteres",
+    "code": "Código de 64 caracteres",
     "disable": "Remover do teclado",
     "enable": "Usar no teclado por 5 minutos",
     "enabled": "Estes itens fixados ficam disponíveis no teclado do stella por até 5 minutos.",
     "failed": "Não foi possível desbloquear os itens fixados. Confira o código e a sua conta.",
-    "hint": "Em Clipes no computador, abra o menu de um grupo, escolha “Enviar para o celular”, selecione os grupos e confirme. Digite o código exibido.",
+    "hint": "Em Clipes no computador, abra o menu de um grupo, escolha “Compartilhar grupos de itens fixados”, selecione os grupos e confirme. Digite o código exibido.",
     "keyboardFailed": "Não foi possível alterar o acesso do teclado.",
     "lock": "Bloquear itens fixados",
     "unavailable": "Nenhum grupo foi sincronizado.",

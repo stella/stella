@@ -977,12 +977,12 @@
     "showList": "Zobrazit seznam"
   },
   "pinSync": {
-    "code": "Kód o 32 znacích",
+    "code": "Kód o 64 znacích",
     "disable": "Odebrat z klávesnice",
     "enable": "Zpřístupnit na klávesnici na 5 minut",
     "enabled": "Tyto připnuté položky jsou na klávesnici stella dostupné až 5 minut.",
     "failed": "Připnuté položky se nepodařilo odemknout. Zkontrolujte kód a svůj účet.",
-    "hint": "V Klipech na počítači otevřete nabídku skupiny, zvolte „Odeslat na telefon“, vyberte skupiny a potvrďte. Zadejte zobrazený kód.",
+    "hint": "V Klipech na počítači otevřete nabídku skupiny, zvolte „Sdílet skupiny připnutých položek“, vyberte skupiny a potvrďte. Zadejte zobrazený kód.",
     "keyboardFailed": "Přístup klávesnice se nepodařilo změnit.",
     "lock": "Zamknout připnuté položky",
     "unavailable": "Zatím se nesynchronizovaly žádné skupiny.",

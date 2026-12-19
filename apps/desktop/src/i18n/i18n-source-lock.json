@@ -559,11 +559,11 @@
   "clipboard.pinSync.accountRequired": "Connect your account in stella settings first.",
   "clipboard.pinSync.checking": "Checking the linked account…",
   "clipboard.pinSync.choose": "Select at least one group.",
-  "clipboard.pinSync.codeHelp": "In the stella app, open More → Synced pins and type this code.",
-  "clipboard.pinSync.codeTitle": "Enter this code on your phone",
+  "clipboard.pinSync.codeHelp": "On desktop, go to Clips → Synced pins. In the stella app, open More → Synced pins and type this code.",
+  "clipboard.pinSync.codeTitle": "Enter this code on your other device",
   "clipboard.pinSync.failed": "Couldn’t send these groups. Check that they contain plain text, then reopen this dialog and try again.",
   "clipboard.pinSync.nativeConfirm": "Send plain text from the selected groups to this stella account?",
-  "clipboard.pinSync.publish": "Send to phone",
+  "clipboard.pinSync.publish": "Share pin groups",
   "clipboard.pinSync.remove": "Remove synced pins",
   "clipboard.pinSync.removeDescription": "Delete your synced pins for this organization? Your local clips will stay on this computer.",
   "clipboard.pinSync.removeFailed": "Couldn’t remove synced pins. Try again.",
@@ -1622,5 +1622,12 @@
   "tray.transcriptionProgress": "Transcription in progress: {done} of {total} min",
   "tray.transcriptionProgressSoFar": "Transcription in progress: {done} min so far",
   "tray.transcriptionReady": "Transcription ready",
-  "tray.updatesManaged": "Updates managed by your organization"
+  "tray.updatesManaged": "Updates managed by your organization",
+  "clipboard.pinSync.code": "64-character code",
+  "clipboard.pinSync.receive": "Synced pins",
+  "clipboard.pinSync.unlock": "Unlock pins",
+  "clipboard.pinSync.unavailable": "No groups have been synced.",
+  "clipboard.pinSync.unlockFailed": "Could not unlock pins. Check the code and your account.",
+  "clipboard.pinSync.showCode": "Show code",
+  "clipboard.pinSync.hideCode": "Hide code"
 }
