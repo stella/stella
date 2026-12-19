@@ -32,6 +32,7 @@ import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-del
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
 
 const resources = {
+  "billing-codes": AUDIT_RESOURCE_TYPE.BILLING_CODE,
   expenses: AUDIT_RESOURCE_TYPE.EXPENSE,
   "time-entries": AUDIT_RESOURCE_TYPE.TIME_ENTRY,
 };

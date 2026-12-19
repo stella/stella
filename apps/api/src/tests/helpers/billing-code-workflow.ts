@@ -1,0 +1,111 @@
+import { and, eq } from "drizzle-orm";
+
+import { billingCodes, timeEntries } from "@/api/db/schema";
+import { createSafeId } from "@/api/lib/branded-types";
+import { cents } from "@/api/lib/money";
+import {
+  type BillingWorkflow,
+  withBillingWorkflow,
+} from "@/api/tests/helpers/billing-workflow";
+
+const seedBillingCodes = async ({
+  db,
+  organizationId,
+  workspaceId,
+  userId,
+  scopedRead,
+  readEvents,
+  context,
+}: BillingWorkflow) => {
+  const activityId = createSafeId<"billingCode">();
+  const taskId = createSafeId<"billingCode">();
+  const entryId = createSafeId<"timeEntry">();
+  // Task and activity codes have separate namespaces, even in one matter.
+  const activity = {
+    type: "activity",
+    code: "A1",
+    label: "Research",
+    active: true,
+  } as const;
+  const task = { ...activity, type: "task", label: "Review" } as const;
+  await db.insert(billingCodes).values([
+    {
+      id: activityId,
+      organizationId,
+      workspaceId,
+      scope: "matter",
+      ...activity,
+    },
+    { id: taskId, organizationId, workspaceId, scope: "matter", ...task },
+  ]);
+  const recorded = {
+    id: entryId,
+    taskCode: task.code,
+    activityCode: activity.code,
+    rateAtEntry: cents(12_000),
+    currency: "USD",
+  };
+  await db.insert(timeEntries).values({
+    ...recorded,
+    organizationId,
+    workspaceId,
+    userId,
+    dateWorked: "2026-01-02",
+    timezoneId: "UTC",
+    narrative: "Research lease terms",
+    durationMinutes: 60,
+    billedMinutes: 60,
+  });
+  const read = async () =>
+    await scopedRead(async (tx) => {
+      const codes = await tx
+        .select({
+          id: billingCodes.id,
+          type: billingCodes.type,
+          code: billingCodes.code,
+          label: billingCodes.label,
+          active: billingCodes.active,
+        })
+        .from(billingCodes)
+        .where(
+          and(
+            eq(billingCodes.organizationId, organizationId),
+            eq(billingCodes.workspaceId, workspaceId),
+          ),
+        );
+      const entries = await tx
+        .select({
+          id: timeEntries.id,
+          taskCode: timeEntries.taskCode,
+          activityCode: timeEntries.activityCode,
+          rateAtEntry: timeEntries.rateAtEntry,
+          currency: timeEntries.currency,
+        })
+        .from(timeEntries)
+        .where(
+          and(
+            eq(timeEntries.organizationId, organizationId),
+            eq(timeEntries.workspaceId, workspaceId),
+          ),
+        );
+      return {
+        codes: Object.fromEntries(codes.map(({ id, ...code }) => [id, code])),
+        entries,
+        events: await readEvents(tx),
+      };
+    });
+  const before = {
+    codes: { [activityId]: activity, [taskId]: task },
+    entries: [recorded],
+    events: [],
+  };
+  return { context, read, activityId, taskId, userId, before };
+};
+
+export const withBillingCodeWorkflow = async (
+  databaseUrl: string,
+  run: (fixture: Awaited<ReturnType<typeof seedBillingCodes>>) => Promise<void>,
+) =>
+  await withBillingWorkflow(databaseUrl, "billing-codes", async (fixture) => {
+    await run(await seedBillingCodes(fixture));
+  });
