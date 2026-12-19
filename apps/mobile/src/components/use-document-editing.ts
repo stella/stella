@@ -471,7 +471,7 @@ export const useDocumentEditing = ({
         break;
       default:
         closed satisfies never;
-        return panic("Unknown document close result");
+        panic("Unknown document close result");
     }
     toViewing();
     afterFinish.current?.();
