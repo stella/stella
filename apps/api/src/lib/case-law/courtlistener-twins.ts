@@ -60,7 +60,7 @@ import {
 } from "@/api/lib/uploads/near-duplicates/minhash";
 
 /** Bumped whenever a verdict can change; an audit binds to one version. */
-export const TWIN_DETECTOR_VERSION = 9;
+export const TWIN_DETECTOR_VERSION = 10;
 
 /** Public data: the key only fixes the permutations, it hides nothing. */
 const SEEDS = minHashSeeds("case-law-courtlistener-twins-v1");
@@ -1372,6 +1372,12 @@ const DOCKET_LABELS = new Set([
   "numbers",
 ]);
 
+/** Words that close a list of numbers and name no series: "Nos. 12, 13, etc.". */
+const DOCKET_LIST_WORDS = new Set(["al", "et", "etc"]);
+
+/** A printed number's words and digit runs; the comma of "18,935" stays in it. */
+const DOCKET_PRINTED_RE = /[\p{L}\p{N},]+/gu;
+
 /**
  * The docket numbers a docket string holds. Each entry of a consolidated
  * caption is one number: its tokens with the labels ("No.", "Docket"),
@@ -1381,9 +1387,13 @@ const DOCKET_LABELS = new Set([
  * dockets of one court than it joins copies.
  * So "Docket No. 96-05612", "96–5612" and "96 5612" are one number, while
  * "1:96-cv-01234" and "1:96-cv-01235", "CR 96-123" and "CA 96-123", or
- * "18,935" and "18,936" are not. Where the string labels an entry "Docket",
+ * "18,935" and "18,936" are not. "18,935" and "18-935" may be one docket and
+ * are not one number. Where the string labels an entry "Docket",
  * its other entries are calendar numbers ("No. 160, Docket 30630") and do
- * not count. An entry without a digit is no number.
+ * not count. An entry without a digit is no number: its words, when they are
+ * no label, sitting, month or "etc.", are a series mark ("No. 12, Civil",
+ * "No. 9, Orig."). A list does not say which of its numbers a mark belongs
+ * to, so every number of the string carries it.
  *
  * An unlabelled lone four-digit run is read from its own context. It is a
  * year, and no number, beside a sitting word in its entry or ending the
@@ -1506,9 +1516,12 @@ const docketRangeOf = (entry: string): string[][] => {
 };
 
 /** The forms of one entry: as printed first, then what else it may stand for. */
-const docketFormsOf = (entry: string): [DocketForm, ...DocketForm[]] => {
+const docketFormsOf = (
+  entry: string,
+  marks: readonly string[],
+): [DocketForm, ...DocketForm[]] => {
   const letters = new Set(
-    (entry.match(/\p{L}+/gu) ?? [])
+    [...(entry.match(/\p{L}+/gu) ?? []), ...marks]
       .filter(
         (word) => !DOCKET_LABELS.has(word) && !DOCKET_RANGE_WORDS.has(word),
       )
@@ -1629,6 +1642,16 @@ const docketNumbersOf = (docket: string | null): DocketNumbers | null => {
   const numberedCount = entries.filter(
     (tokens) => runsOf(tokens).length > 0,
   ).length;
+  const marks = entries
+    .filter((tokens) => runsOf(tokens).length === 0)
+    .flat()
+    .filter(
+      (word) =>
+        !DOCKET_LABELS.has(word) &&
+        !DOCKET_SITTING_WORDS.has(word) &&
+        !DOCKET_MONTH_WORDS.has(word) &&
+        !DOCKET_LIST_WORDS.has(word),
+    );
   const roleOf = (tokens: readonly string[], at: number): DocketEntryRole => {
     const runs = runsOf(tokens);
     const lastBefore = entries[at - 1]?.at(-1) ?? "";
@@ -1690,7 +1713,8 @@ const docketNumbersOf = (docket: string | null): DocketNumbers | null => {
       continue;
     }
     const role = roleOf(tokens, at);
-    const [form, ...others] = docketFormsOf(written[at] ?? "");
+    const entry = written[at] ?? "";
+    const [form, ...others] = docketFormsOf(entry, marks);
     if (role !== DOCKET_ENTRY_ROLE.YEAR) {
       readings.push(form, ...others);
     }
@@ -1701,7 +1725,14 @@ const docketNumbersOf = (docket: string | null): DocketNumbers | null => {
     if (role !== DOCKET_ENTRY_ROLE.YEAR) {
       printed.push(form);
     }
-    const number = tokens
+    const number = [
+      ...sittingTokens(
+        entry
+          .replaceAll(DOCKET_LEADING_ZEROS_RE, "")
+          .match(DOCKET_PRINTED_RE) ?? [],
+      ),
+      ...marks,
+    ]
       .filter((token) => !DOCKET_LABELS.has(token))
       .join("-");
     switch (role) {

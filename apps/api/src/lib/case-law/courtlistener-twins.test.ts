@@ -1121,6 +1121,96 @@ describe("compareTwinCandidates", () => {
     }
   });
 
+  // Texts naming no party: only equal docket numbers make the pair a twin.
+  const byDocketAlone = (left: string, right: string) => {
+    const text = opinion(5, 900).replace("metropolitan ", "");
+    const verdict = compareTwinCandidates(
+      cluster("1", { docketNumber: left, text }),
+      cluster("2", { docketNumber: right, publisherSource: "U", text }),
+    );
+    return verdict.kind === "twin" ? "twin" : verdict.reason;
+  };
+
+  test("a series mark after a comma and a thousands comma are part of the number", () => {
+    for (const [left, right, outcome] of [
+      ["No. 12, Civil", "No. 12, Criminal", "docket-differs"],
+      ["No. 96-123, CR", "No. 96-123, CA", "docket-differs"],
+      ["12, MAL", "12, EAL", "docket-differs"],
+      ["Congressional, 5072", "Indian Depredations, 5072", "docket-differs"],
+      ["No. 9, Orig.", "No. 9", "no-party-no-docket"],
+      ["Nos. 8, 9, Orig.", "No. 8", "no-party-no-docket"],
+      ["18,935", "18-935", "no-party-no-docket"],
+      ["Nos. 12,13", "No. 12-13", "no-party-no-docket"],
+      ["No. 9, Orig.", "9, Orig.", "twin"],
+      // Two numbers, and words that are no series.
+      ["Nos. 12, 13", "No. 12", "twin"],
+      ["Nos. 12, 13", "No. 13", "twin"],
+      ["Nos. 12, 13", "No. 12-13", "docket-differs"],
+      ["No. 45, September Term, 1997", "No. 45", "twin"],
+      ["Nos. 12, 13, etc.", "No. 12", "twin"],
+    ] as const) {
+      expect([left, right, byDocketAlone(left, right)]).toEqual([
+        left,
+        right,
+        outcome,
+      ]);
+    }
+  });
+
+  test("dockets that differ by a series mark or a comma are never one certain number", () => {
+    const mark = fc.constantFrom(
+      "",
+      "CR",
+      "CA",
+      "Civil",
+      "Misc.",
+      "Orig.",
+      "MAL",
+      "EAL",
+    );
+    const separator = fc.constantFrom(", ", "; ", ",");
+    const list = fc.array(fc.integer({ min: 1, max: 1599 }), {
+      minLength: 1,
+      maxLength: 3,
+    });
+    assertProperty(
+      "dockets that differ by a series mark or a comma are never one certain number",
+      fc.property(
+        list,
+        mark,
+        mark,
+        separator,
+        fc.boolean(),
+        fc.integer({ min: 1000, max: 999_999 }),
+        (numbers, one, other, between, leads, thousands) => {
+          const marked = (word: string) => {
+            const printed = `Nos. ${numbers.join(", ")}`;
+            if (word === "") {
+              return printed;
+            }
+            return leads
+              ? `${word}${between}${printed}`
+              : `${printed}${between}${word}`;
+          };
+          expect(byDocketAlone(marked(one), marked(one))).toBe("twin");
+          if (one !== other) {
+            expect(byDocketAlone(marked(one), marked(other))).not.toBe("twin");
+          }
+          // Each number of an unmarked list is one of its own.
+          for (const number of numbers) {
+            expect(byDocketAlone(marked(""), `No. ${number}`)).toBe("twin");
+          }
+          const high = Math.floor(thousands / 1000);
+          const low = String(thousands % 1000).padStart(3, "0");
+          expect(
+            byDocketAlone(`No. ${high},${low}`, `No. ${high}-${low}`),
+          ).not.toBe("twin");
+        },
+      ),
+      { numRuns: 100 },
+    );
+  });
+
   test("a term without a number is no docket", () => {
     const unnamed = opinion(5, 900).replace("metropolitan ", "");
     for (const term of [
