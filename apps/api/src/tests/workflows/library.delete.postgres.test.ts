@@ -189,6 +189,11 @@ testPostgresWriteWorkflow(
           const statuses = (await Promise.all(competing)).map(
             (result) => unwrapStatus(result).code,
           );
+          // The scoped transaction occupies the observer's only connection.
+          const intents = await observer.db.$count(
+            bufferObjectCleanupIntents,
+            eq(bufferObjectCleanupIntents.organizationId, organizationId),
+          );
           return await scope(async (tx) => ({
             works: new Set(
               await tx
@@ -226,10 +231,7 @@ testPostgresWriteWorkflow(
                   eq(auditLogs.resourceType, AUDIT_RESOURCE_TYPE.LIBRARY_WORK),
                 ),
               ),
-            intents: await observer.db.$count(
-              bufferObjectCleanupIntents,
-              eq(bufferObjectCleanupIntents.organizationId, organizationId),
-            ),
+            intents,
             objects: new Set(store.objects.keys()),
             removed: store.requests
               .filter(({ method }) => method === "DELETE")
