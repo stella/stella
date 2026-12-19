@@ -45,7 +45,11 @@ import { SSE_SILENCE_BOUND_MS } from "@stll/api-contract/sse-heartbeat";
 import { hedgedAttempts } from "@stll/concurrency/hedged-attempts";
 
 import { SignedOutError } from "@/connection/errors";
-import { fetchWithTimeout } from "@/connection/http";
+import {
+  fetchWithTimeout,
+  isAborted,
+  readBeforeAbort,
+} from "@/connection/http";
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
 import {
@@ -835,6 +839,7 @@ export const streamConnectTimeout = (bodyLength: number): number =>
 
 /** One request of a stream: how to end it, and when it gives up. */
 type ChatAttempt = {
+  readonly signal: AbortSignal;
   readonly abort: () => void;
   readonly deadline: ReturnType<typeof setTimeout>;
 };
@@ -932,15 +937,14 @@ const readChatStream = async ({
   // Kept outside the request so a stream that breaks part way still reports
   // the last event it delivered.
   let lastId = lastEventId;
-  const isAborted = () => signal.aborted;
   const ended = await withAccessToken(source, async (token) => {
-    if (isAborted()) {
+    if (isAborted(signal)) {
       return Result.ok({ lastEventId: lastId });
     }
     const connectMs = streamConnectTimeout(body?.length ?? 0);
     const attempts: ChatAttempt[] = [];
     const open = async (deadlineMs: number) => {
-      if (isAborted()) {
+      if (isAborted(signal)) {
         return await Promise.reject(new DOMException("Aborted", "AbortError"));
       }
       const controller = new AbortController();
@@ -949,26 +953,32 @@ const readChatStream = async ({
       };
       signal.addEventListener("abort", abort);
       const attempt: ChatAttempt = {
+        signal: controller.signal,
         abort,
         deadline: setTimeout(abort, deadlineMs),
       };
       attempts.push(attempt);
-      const response = await fetch(url, {
-        method,
-        headers: {
-          Accept: "text/event-stream",
-          Authorization: `Bearer ${token}`,
-          ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-          ...(lastEventId === undefined
-            ? {}
-            : { "Last-Event-ID": lastEventId }),
-          ...(commandId === undefined
-            ? {}
-            : { [CHAT_COMMAND_ID_HEADER]: commandId }),
-        },
-        ...(body === undefined ? {} : { body }),
-        signal: controller.signal,
-      });
+      const response = await readBeforeAbort(
+        fetch(url, {
+          method,
+          headers: {
+            Accept: "text/event-stream",
+            Authorization: `Bearer ${token}`,
+            ...(body === undefined
+              ? {}
+              : { "Content-Type": "application/json" }),
+            ...(lastEventId === undefined
+              ? {}
+              : { "Last-Event-ID": lastEventId }),
+            ...(commandId === undefined
+              ? {}
+              : { [CHAT_COMMAND_ID_HEADER]: commandId }),
+          },
+          ...(body === undefined ? {} : { body }),
+          signal: controller.signal,
+        }),
+        controller.signal,
+      );
       return { attempt, response };
     };
     const opened =
@@ -989,16 +999,18 @@ const readChatStream = async ({
         }
       }
     };
+    if (isAborted(signal)) {
+      release();
+      return Result.ok({ lastEventId: lastId });
+    }
     if (Result.isError(opened)) {
       release();
-      return signal.aborted
-        ? Result.ok({ lastEventId: lastId })
-        : Result.err(
-            new ApiRequestError({
-              message: `The stream from ${url} broke`,
-              cause: opened.error,
-            }),
-          );
+      return Result.err(
+        new ApiRequestError({
+          message: `The stream from ${url} broke`,
+          cause: opened.error,
+        }),
+      );
     }
     const { attempt, response } = opened.value;
     const abort = attempt.abort;
@@ -1019,7 +1031,9 @@ const readChatStream = async ({
           // one is aborted and the status still answers.
           const refusal: unknown = response.ok
             ? undefined
-            : await response.json().catch(() => undefined);
+            : await readBeforeAbort(response.json(), attempt.signal).catch(
+                () => undefined,
+              );
           clearTimeout(attempt.deadline);
           return {
             status: response.status,
@@ -1031,31 +1045,23 @@ const readChatStream = async ({
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         const parse = createSseParser();
-        for (;;) {
-          let silenceTimer: ReturnType<typeof setTimeout> | undefined;
-          const silent = new Promise<never>((_resolve, reject) => {
-            silenceTimer = setTimeout(() => {
-              reject(
-                new ApiRequestError({
-                  message: `The stream from ${url} went silent`,
-                }),
-              );
-              // Releases the connection; a read the platform does not end on
-              // abort has already lost the race above.
-              abort();
-            }, SSE_SILENCE_BOUND_MS);
+        while (!isAborted(signal)) {
+          const silenceTimer = setTimeout(abort, SSE_SILENCE_BOUND_MS);
+          const chunk = await readBeforeAbort(
+            reader.read(),
+            attempt.signal,
+          ).finally(() => {
+            clearTimeout(silenceTimer);
           });
-          const chunk = await Promise.race([reader.read(), silent]).finally(
-            () => {
-              clearTimeout(silenceTimer);
-            },
-          );
-          if (chunk.done) {
+          if (chunk.done || isAborted(signal)) {
             break;
           }
           for (const event of parse(
             decoder.decode(chunk.value, { stream: true }),
           )) {
+            if (isAborted(signal)) {
+              break;
+            }
             lastId = event.id ?? lastId;
             const parsed = parseChatEvent(event.data);
             if (parsed !== undefined) {
@@ -1074,10 +1080,11 @@ const readChatStream = async ({
             }),
     });
     release(attempt);
+    if (isAborted(signal)) {
+      return Result.ok({ lastEventId: lastId });
+    }
     if (Result.isError(read)) {
-      return signal.aborted
-        ? Result.ok({ lastEventId: lastId })
-        : Result.err(read.error);
+      return Result.err(read.error);
     }
     const { status, code, refusal } = read.value;
     if (status < 200 || status >= 300) {
