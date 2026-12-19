@@ -20,12 +20,7 @@ import { useTranslations } from "use-intl";
 
 import { sleep } from "@stll/concurrency/sleep";
 import type { DocxEditorRef, FolioAIEditApplyMode } from "@stll/folio-react";
-import {
-  useIsMounted,
-  useKeyedState,
-  useLatest,
-  useLatestCallback,
-} from "@stll/ui/effects";
+import { useLatest, useLatestCallback } from "@stll/ui/effects";
 import { stellaToast } from "@stll/ui/toast";
 
 import {
@@ -43,6 +38,7 @@ import {
 } from "@/components/ai-suggestions/review-bar.logic";
 import {
   applyReviewChange,
+  captureReviewEditor,
   skipEveryMember,
   undoAcceptedMembers,
 } from "@/components/ai-suggestions/review-change-apply.logic";
@@ -80,6 +76,7 @@ import type {
 } from "@/components/docx/docx-browser-editor.logic";
 import { useDocxReviewViewGuidance } from "@/components/docx/use-docx-editor-mode";
 import { getWordEditAuthorName } from "@/features/chat/hooks/use-chat-user-context";
+import { useAsyncOwner } from "@/hooks/use-async-owner";
 import type { TranslationKey } from "@/i18n/types";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -135,7 +132,9 @@ const EDIT_MODE_BLOCKED_MESSAGES = {
 
 export type UseReviewActionsOptions = {
   entityId: string;
-  persistence: { type: "local" } | { type: "workspace"; workspaceId: string };
+  persistence:
+    | { type: "local" }
+    | { type: "workspace"; workspaceId: string; fileFieldId: string };
   docxEditorRef: RefObject<DocxEditorRef | null>;
   /** Whether the editor currently accepts edit operations. */
   docxEditable: boolean;
@@ -192,23 +191,26 @@ export const useReviewActions = ({
   // THEMSELVES, not as "AI".
   const user = useAuthenticatedUser();
   const wordAuthor = getWordEditAuthorName(user);
-  // A return to the same document is a new visit. Persist writes against
-  // their original scope, but only touch a still-attached editor.
-  const isMounted = useIsMounted();
-  const [visit] = useKeyedState(
+  const owner = useAsyncOwner(
     JSON.stringify([
-      entityId,
+      user.activeOrganizationId,
+      user.id,
       persistence.type === "workspace" ? persistence.workspaceId : null,
+      entityId,
+      persistence.type === "workspace" ? persistence.fileFieldId : null,
     ]),
-    () => Symbol("review-visit"),
   );
-  const current = useLatest({ visit, docxEditorRef });
-  const ownsEditor = (getEditor: ReturnType<typeof captureDocxEditor>) =>
-    isMounted() &&
-    current.current.visit === visit &&
-    current.current.docxEditorRef === docxEditorRef &&
-    getEditor() !== null;
-
+  const latestRef = useLatest(docxEditorRef);
+  // Folio renews its imperative handle as editability changes. Compare the
+  // registered ref across unlock, and the actual view for editor undo.
+  const isCurrent = () =>
+    owner.isCurrent() && latestRef.current === docxEditorRef;
+  const captureView = () => {
+    const readEditor = captureReviewEditor(docxEditorRef);
+    return () => isCurrent() && readEditor() !== null;
+  };
+  // Persistence and claim cleanup stay bound to the initiating record,
+  // even when a later render has supplied a different action target.
   const persistedWorkspaceId = () => {
     if (persistence.type === "local") {
       return panic("A local DOCX suggestion cannot be persisted");
@@ -237,6 +239,9 @@ export const useReviewActions = ({
       return false;
     }
     const editMode = await requestDocxEditMode();
+    if (!isCurrent()) {
+      return false;
+    }
     if (editMode.type === "editing") {
       return true;
     }
@@ -535,12 +540,14 @@ export const useReviewActions = ({
   // Undo the editor ops an accept landed and put every member back to pending.
   const rollbackAcceptedChange = (
     outcomes: MemberApplyOutcomes,
-    getEditor: ReturnType<typeof captureDocxEditor>,
+    sameView: () => boolean,
   ) => {
-    undoAcceptedMembers(
-      getEditor(),
-      outcomes.map(({ outcome }) => outcome),
-    );
+    if (sameView()) {
+      undoAcceptedMembers(
+        docxEditorRef.current,
+        outcomes.map(({ outcome }) => outcome),
+      );
+    }
     for (const { member } of outcomes) {
       updateSuggestion(entityId, member.id, {
         status: "pending",
@@ -572,11 +579,11 @@ export const useReviewActions = ({
     if (resolutions.length === 0) {
       return [];
     }
-    const getEditor = captureDocxEditor(docxEditorRef);
+    const sameView = captureView();
     return await persistChange({
       context: "accept",
       resolutions,
-      rollback: () => rollbackAcceptedChange(outcomes, getEditor),
+      rollback: () => rollbackAcceptedChange(outcomes, sameView),
     });
   };
 
@@ -639,7 +646,7 @@ export const useReviewActions = ({
       entityId,
       (async () => {
         const unlocked = await ensureUnlocked();
-        if (!unlocked) {
+        if (!unlocked || !isCurrent() || getEditor() === null) {
           // Release the claim so a cancelled unlock leaves the card actionable.
           releaseClaim(change.members, "applying");
           return;
@@ -647,15 +654,15 @@ export const useReviewActions = ({
         // Yield to the macrotask queue so the "applying" status can paint before
         // the synchronous editor apply.
         await sleep(0);
-        if (!ownsEditor(getEditor)) {
-          releaseClaim(change.members, "applying");
-          return;
-        }
         // Re-read the LIVE rows: the background persist can land in the unlock/paint
         // gap and `reconcileServerIds` renames rows (client ref -> server id) and
         // flips `persisted` true. Driving the outcome + the resolve off the
         // captured members would write to stale client ids (a no-op after the
         // rename), stranding rows "applying" while the server stays pending.
+        if (!isCurrent() || getEditor() === null) {
+          releaseClaim(change.members, "applying");
+          return;
+        }
         const live = readLiveMembers(change, "applying");
         // The claim or the editable view may have changed during the await.
         if (live === null || reviewViewBlocksWrite()) {
@@ -690,7 +697,8 @@ export const useReviewActions = ({
       const getEditor = captureDocxEditor(docxEditorRef);
       if (
         !(await ensureUnlocked()) ||
-        !ownsEditor(getEditor) ||
+        !isCurrent() ||
+        getEditor() === null ||
         reviewViewBlocksWrite()
       ) {
         return;
@@ -813,7 +821,7 @@ export const useReviewActions = ({
   });
 
   const revertChange = useLatestCallback((change: ReviewChange) => {
-    const getEditor = captureDocxEditor(docxEditorRef);
+    const sameView = captureView();
     const status = reviewChangeStatus(change);
     // Restoring a rejected or skipped proposal can stage it back into Folio.
     if (
@@ -933,7 +941,7 @@ export const useReviewActions = ({
             // ORIGINALLY accepted under, not whatever the picker shows now.
             // The live rows are read again: while the revert was in flight the
             // staging bridge may have re-staged them.
-            if (!ownsEditor(getEditor)) {
+            if (!sameView()) {
               return false;
             }
             const live = readLiveMembers(change, "pending");

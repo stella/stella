@@ -3,6 +3,8 @@
  * single document-operation batch, or none of them.
  */
 
+import type { RefObject } from "react";
+
 import { panic } from "better-result";
 
 import type {
@@ -150,6 +152,20 @@ export type ReviewChangeUndoEditor = Pick<
   ReviewChangeApplyEditor,
   "rejectAIEditOperation" | "undoDocumentOperations"
 >;
+
+// A revision id or undo handle only makes sense in the view that issued
+// it. Folio refreshes its imperative handle even within the same view.
+export const captureReviewEditor = (ref: RefObject<DocxEditorRef | null>) => {
+  const view = ref.current?.getEditorRef()?.getView();
+  return () => {
+    const editor = ref.current;
+    return view !== undefined &&
+      view !== null &&
+      editor?.getEditorRef()?.getView() === view
+      ? editor
+      : null;
+  };
+};
 
 /**
  * Take a change's accepted operations back out of the document. Tracked marks

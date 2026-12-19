@@ -94,6 +94,7 @@ import {
   PENDING_REVIEW_PROMPT_STATUS,
   PendingReviewNewThreadPrompt,
 } from "@/components/ai-suggestions/pending-review-new-thread-prompt";
+import { captureReviewEditor } from "@/components/ai-suggestions/review-change-apply.logic";
 import { replayResolvedSuggestions } from "@/components/ai-suggestions/review-change-resolution.logic";
 import { queueChatReview } from "@/components/ai-suggestions/review-inspector";
 import { reviewOperationSkipReason } from "@/components/ai-suggestions/review-operation-utils";
@@ -551,6 +552,7 @@ const persistQueuedSuggestions = async ({
   items,
   docxEditorRef,
 }: PersistQueuedSuggestionsOptions): Promise<void> => {
+  const readEditor = captureReviewEditor(docxEditorRef);
   const result = await createDocxSuggestionsRequest({
     queryClient,
     workspaceId,
@@ -623,7 +625,7 @@ const persistQueuedSuggestions = async ({
   }
   const replayResults = await replayResolvedSuggestions({
     rows: replayTargets,
-    readEditor: () => docxEditorRef.current,
+    readEditor,
     resolve: async (row) =>
       await resolveDocxSuggestionRequest({
         queryClient,

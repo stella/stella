@@ -408,7 +408,7 @@ export const PlaybookFacet = ({
   const targetEditorRef = registration?.editorRef ?? fallbackEditorRef;
   const reviewActions = useReviewActions({
     entityId,
-    persistence: { type: "workspace", workspaceId },
+    persistence: { type: "workspace", workspaceId, fileFieldId },
     docxEditorRef: targetEditorRef,
     docxEditable: registration?.editable ?? false,
     requestDocxEditMode: registration?.requestEditMode,
