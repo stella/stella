@@ -1083,10 +1083,8 @@ describe.skipIf(!runEngineTests)(
         expect(
           new Set(firstRounds.map(({ query }) => JSON.stringify(query))).size,
         ).toBe(1);
-        const [scanInput] = firstRounds;
-        if (scanInput === undefined) {
-          return panic("The windowed search read no scan round");
-        }
+        const scanInput =
+          firstRounds.at(0) ?? panic("The windowed search read no scan round");
         const ranks = await engineRanksOf(
           scanInput,
           PROVISION_PAGE_REACH + PROVISION_CANDIDATE_WINDOW,
