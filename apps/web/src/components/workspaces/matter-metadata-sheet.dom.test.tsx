@@ -7,7 +7,7 @@ import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
 const originalFetch = globalThis.fetch;
-const originalUrl = import.meta.env.VITE_API_URL;
+const originalUrl = import.meta.env["VITE_API_URL"];
 Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
 const writes: unknown[] = [];
 // Only the seeded matters are read; every other request is refused.
