@@ -3,11 +3,7 @@ import { and, asc, eq, gt, inArray, isNull, lt, not, sql } from "drizzle-orm";
 
 import { mapWithConcurrency } from "@stll/concurrency";
 
-import {
-  bufferObjectCleanupIntents,
-  desktopEditSessions,
-  workspaces,
-} from "@/api/db/schema";
+import { desktopEditSessions, workspaces } from "@/api/db/schema";
 import { finalizeExpiredDocxDraft } from "@/api/handlers/entities/finalize-desktop-edit-session";
 import { isHttpStatusResponse } from "@/api/http/status";
 import { recordAuditGroups } from "@/api/lib/audit-log";
@@ -20,7 +16,7 @@ import {
   buildExpiryAuditEvents,
   selectTransitionedExpirableSessions,
 } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-audit";
-import { buildDesktopEditCheckpointCleanupIntents } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
+import { scheduleDesktopEditCheckpointCleanup } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
 import {
   type DesktopEditSessionExpiryNotificationPublisher,
   type ExpiredDesktopEditSessionNotification,
@@ -201,7 +197,7 @@ export const expireDesktopEditSessions = async (
       const organizationBySession = new Map(
         batch.map((row) => [row.id, row.organizationId]),
       );
-      const cleanupIntents = buildDesktopEditCheckpointCleanupIntents({
+      await scheduleDesktopEditCheckpointCleanup(tx, {
         now,
         sessions: transitioned.map((session) => ({
           ...session,
@@ -210,11 +206,6 @@ export const expireDesktopEditSessions = async (
             panic("Expired desktop edit session left its batch"),
         })),
       });
-      if (cleanupIntents.length > 0) {
-        // audit: skip; exact-key cleanup is atomically owned by the audited
-        // open-to-expired transition and retried by the cleanup scheduler.
-        await tx.insert(bufferObjectCleanupIntents).values(cleanupIntents);
-      }
       const auditEvents = buildExpiryAuditEvents(batch, expiredIds);
       const auditEventsByActor = new Map<
         string,

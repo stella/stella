@@ -107,6 +107,10 @@ import { outboundActionScalingScenarios } from "./outbound-actions";
 import { outlookClientMetadataScalingScenario } from "./outlook-client-metadata";
 import { rateCardScalingScenarios } from "./rate-cards";
 import { recordingTranscriptionsScalingScenarios } from "./recording-transcriptions";
+import {
+  recoveryDraftDownloadScalingScenario,
+  recoveryDraftListScalingScenario,
+} from "./recovery-drafts";
 import { savedSearchReadScalingScenario } from "./saved-searches";
 import {
   type HandlerOwner,
@@ -224,6 +228,8 @@ const measuredApiScenarios = [
   outlookClientMetadataScalingScenario,
   ...documentAnnotationScalingScenarios,
   ...recordingTranscriptionsScalingScenarios,
+  recoveryDraftListScalingScenario,
+  recoveryDraftDownloadScalingScenario,
   ...similarDocumentsScalingScenarios,
   markedPdfDownloadScalingScenario,
   myOpenTasksScalingScenario,

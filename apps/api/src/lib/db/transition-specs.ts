@@ -410,12 +410,13 @@ const CHAT_THREAD_COMPACTION_TRANSITIONS = defineScopedTransitions({
 const DESKTOP_EDIT_SESSION_TRANSITIONS = defineTransitions(
   desktopEditSessions,
   {
-    open: ["finalized", "cancelled", "expired"],
+    open: ["finalized", "cancelled", "revoked", "expired"],
     finalized: [],
     cancelled: [],
+    revoked: [],
     expired: [],
   },
-  { terminal: ["finalized", "cancelled", "expired"] },
+  { terminal: ["finalized", "cancelled", "revoked", "expired"] },
 );
 
 const PDF_SIGNING_SESSION_TRANSITIONS = defineTransitions(

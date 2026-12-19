@@ -68,6 +68,7 @@ import {
   workspacesNavigationOptions,
 } from "@/lib/workspaces/queries";
 import { workspacesKeys } from "@/lib/workspaces/queries.logic";
+import { recoveryDraftsOptions } from "@/lib/workspaces/queries/entity-versions";
 import {
   entityViewKeys,
   entityViewsOptions,
@@ -533,6 +534,19 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     reason: OWN_EDIT_SESSION,
   },
   "entities/list.ts": { kind: "caller-marker", reason: OWN_EDIT_SESSION },
+  "entities/recovery-drafts/list.ts": {
+    kind: "keyed",
+    calls: ['api.entities().entity()["recovery-drafts"].get'],
+    files: ["lib/workspaces/queries/entity-versions.ts"],
+    keys: () => [
+      recoveryDraftsOptions({
+        organizationId: ORG,
+        userId: USER,
+        workspaceId: WORKSPACE,
+        entityId: "entity-probe",
+      }).queryKey,
+    ],
+  },
   "entities/read-kanban-group.ts": {
     kind: "caller-marker",
     reason: OWN_EDIT_SESSION,

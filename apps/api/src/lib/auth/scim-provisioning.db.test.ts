@@ -382,7 +382,7 @@ const expectOffboarded = async (
         .select({ status: desktopEditSessions.status })
         .from(desktopEditSessions)
         .where(eq(desktopEditSessions.id, seeded.desktopSession)),
-    ).toEqual([{ status: "cancelled" }]);
+    ).toEqual([{ status: "revoked" }]);
   }
   expect(await connectorRowsOf(organizationId, userId)).toEqual({
     mcpUserConnections: 0,
