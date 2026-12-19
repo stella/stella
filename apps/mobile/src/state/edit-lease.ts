@@ -91,7 +91,7 @@ export const watchEditLease = async ({
       onOpen();
       const reader = response.body.getReader();
       const parse = createSseParser();
-      const decoder = new TextDecoder();
+      const decoder = new TextDecoder("utf-8", { fatal: true });
       let tail = "";
       while (connected()) {
         const chunk = await reader.read();

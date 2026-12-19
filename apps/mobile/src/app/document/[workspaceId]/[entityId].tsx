@@ -46,7 +46,11 @@ import { LegalFilePreviewText } from "@/components/legal-file-preview-text";
 import { MailboxMessages } from "@/components/mailbox-messages";
 import { LucideGlyphs } from "@/components/ui/lucide-glyphs";
 import { UnscannedContentNotice } from "@/components/unscanned-content-notice";
-import { useDocumentEditing } from "@/components/use-document-editing";
+import {
+  type EditingPhase,
+  type SaveState,
+  useDocumentEditing,
+} from "@/components/use-document-editing";
 import { useOpenDeliveredFile } from "@/components/use-open-delivered-file";
 import {
   viewerBarClearance,
@@ -941,8 +945,8 @@ const EditingStatus = ({
   saveState,
   onDone,
 }: {
-  phase: "opening" | "editing" | "finishing";
-  saveState: "saved" | "saving" | "notSaved";
+  phase: Exclude<EditingPhase["status"], "viewing">;
+  saveState: SaveState;
   onDone: () => void;
 }) => {
   const t = useTranslations("document.edit");

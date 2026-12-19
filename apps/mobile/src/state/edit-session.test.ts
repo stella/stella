@@ -490,6 +490,33 @@ describe("foreground document lease", () => {
     ).toBe("leaseLost");
   });
 
+  test("corrupt UTF-8 cannot turn into a takeover prompt", async () => {
+    const encoder = new TextEncoder();
+    const corrupt = new Uint8Array([
+      ...encoder.encode(
+        'data: {"type":"takeover-requested","data":{"requestedBy":"',
+      ),
+      0xff,
+      ...encoder.encode('","requestedAt":"2026-01-21T11:00:00.000Z"}}\n\n'),
+    ]);
+    const requests: string[] = [];
+    let attempts = 0;
+    const result = await watchEditLease({
+      ...follow(async () => {
+        attempts++;
+        return attempts === 1
+          ? new Response(corrupt)
+          : new Response(null, { status: 401 });
+      }),
+      onRequest: (at) => {
+        requests.push(at);
+      },
+    });
+    expect(result).toBe("leaseLost");
+    expect(attempts).toBe(2);
+    expect(requests).toEqual([]);
+  });
+
   test("bounds reconnects even when the server keeps closing just after accepting", async () => {
     const delays: number[] = [];
     const result = await watchEditLease({
