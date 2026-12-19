@@ -175,6 +175,7 @@ try {
           refuse(size.error);
         }
         const page = {
+          pointHeight: size.value.pointHeight,
           text: lines.value.map((line) => line.text).join("\n"),
           // Darkline measures from the top left. The reader uses PDF user space.
           lineBoxes: lines.value.map(({ x, y, width, height }) => ({

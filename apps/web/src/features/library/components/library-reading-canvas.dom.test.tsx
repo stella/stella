@@ -24,7 +24,12 @@ afterAll(async () => await unregisterDomEnvironment());
 
 test("a book keeps the current passage on rerender, lands below the toolbar on find and resets on section change", () => {
   const term = "notice";
-  const page = (sectionId: string, matchIndex: number | null) => (
+  const linkedText = "Linked passage";
+  const page = (
+    sectionId: string,
+    matchIndex: number | null,
+    passage: string | null = null,
+  ) => (
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <TooltipProvider>
         <LibraryReadingCanvas
@@ -32,8 +37,10 @@ test("a book keeps the current passage on rerender, lands below the toolbar on f
           blocks={[]}
           matchIndex={matchIndex}
           query={term}
+          passage={passage}
           textScale={createReaderTextScale({})}
         >
+          <p data-anchor="b-9">{linkedText}</p>
           <TextMark {...SEARCH_HIT_MARK} data-reader-match-index="0">
             {term}
           </TextMark>
@@ -53,9 +60,22 @@ test("a book keeps the current passage on rerender, lands below the toolbar on f
   view.rerender(page("delivery", null));
   expect(viewport().scrollTop).toBe(320);
   const scroll = spyOn(original, "scrollTo");
+  const passage = view.getByText(linkedText);
+  passage.getBoundingClientRect = () => new DOMRect(0, 250, 48, 16);
+  view.rerender(page("delivery", null, "b-9"));
+  expect(passage.dataset["readerLanding"]).toBe("");
+  expect(scroll).toHaveBeenCalledWith({
+    behavior: "instant",
+    top: 570 - READER_BREADCRUMB_CLEARANCE,
+  });
+  scroll.mockClear();
+  original.scrollTop = 320;
+  view.rerender(page("delivery", null, "b-9"));
+  expect(scroll).not.toHaveBeenCalled();
   const target = view.getAllByText(term).at(1) ?? panic("Missing match");
   target.getBoundingClientRect = () => new DOMRect(0, 500, 48, 16);
   view.rerender(page("delivery", 1));
+  expect(passage.dataset["readerLanding"]).toBeUndefined();
   expect(scroll).toHaveBeenCalledWith({
     behavior: "instant",
     top: 820 - READER_BREADCRUMB_CLEARANCE,

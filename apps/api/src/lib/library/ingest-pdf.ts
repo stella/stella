@@ -1,5 +1,6 @@
 import { Result, TaggedError } from "better-result";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { isLegalProvisionHeadingText } from "@stll/docx-legal-ast";
 import {
   isHeadingTitleShape,
@@ -8,7 +9,11 @@ import {
 import type { HeadingLevel, InlineBlock } from "@stll/legal-ast/document-ast";
 import { readPdfLineJoins } from "@stll/legal-ast/hard-wrapped-lines";
 import { LINE_JOIN } from "@stll/legal-ast/line-wrap";
-import { withoutSoftHyphens } from "@stll/legal-ast/page-furniture";
+import {
+  bookPageNumberToken,
+  hasReplacementCharacter,
+  withoutSoftHyphens,
+} from "@stll/legal-ast/page-furniture";
 
 import type {
   LibraryCompletenessManifest,
@@ -19,16 +24,10 @@ import type { PdfPageText } from "@/api/lib/files/pdf-page-text";
 import { readIsolatedPdfLayoutPages } from "@/api/lib/files/pdf-text-lines";
 import { LIMITS } from "@/api/lib/limits";
 
-import {
-  buildTocTree,
-  DEFAULT_MAX_BLOCKS_PER_SHARD,
-  DEFAULT_MAX_BYTES_PER_SHARD,
-  type IngestedLibraryBook,
-  type IngestedLibrarySection,
-} from "./ingest-docx";
-import { claimSectionSlug } from "./section-slug";
+import { createBookSections, type ShardOptions } from "./book-sections";
+import { buildTocTree, type IngestedLibraryBook } from "./ingest-docx";
 
-export const LIBRARY_PDF_PROCESSOR_VERSION = 3;
+export const LIBRARY_PDF_PROCESSOR_VERSION = 4;
 
 export class IngestPdfError extends TaggedError("IngestPdfError")<{
   message: string;
@@ -70,7 +69,6 @@ const detectHeadingLevel = (line: string): HeadingLevel | null => {
 type PageBlock = {
   block: InlineBlock;
   pageNumber: number;
-  byteLength: number;
 };
 
 const splitPageIntoBlocks = (
@@ -148,7 +146,6 @@ const splitPageIntoBlocks = (
     items.push({
       block,
       pageNumber: page.pageNumber,
-      byteLength: Buffer.byteLength(text, "utf-8"),
     });
   };
   for (const [index, { text, headingLevel }] of lines.entries()) {
@@ -170,8 +167,86 @@ const splitPageIntoBlocks = (
   return items;
 };
 
+type BookPage = PdfPageText & { pointHeight?: number };
+
+const MARGIN_FRACTION = 0.1;
+const MIN_PRINTED_RUN = 3;
+const WARNING_PAGE_LIMIT = 5;
+
+const printedCandidate = ({ text, lineBoxes, pointHeight }: BookPage) => {
+  if (!lineBoxes || pointHeight === undefined || pointHeight <= 0) {
+    return null;
+  }
+  const lines = text.split(/\r?\n/u);
+  if (lines.length !== lineBoxes.length || lines.length < 2) {
+    return null;
+  }
+  let candidate = null;
+  for (const index of [0, lines.length - 1]) {
+    const box = lineBoxes.at(index);
+    const line = lines.at(index);
+    if (!box || !line || box.height <= 0) {
+      continue;
+    }
+    const center = (box.y + box.height / 2) / pointHeight;
+    if (
+      center < 0 ||
+      center > 1 ||
+      (index === 0 ? center < 1 - MARGIN_FRACTION : center > MARGIN_FRACTION)
+    ) {
+      continue;
+    }
+    const token = bookPageNumberToken(line);
+    if (!token) {
+      continue;
+    }
+    if (candidate) {
+      return null;
+    }
+    const number = parseIntegerToken(token, { sign: "unsigned" }).unwrapOr(
+      null,
+    );
+    if (number !== null) {
+      candidate = { number, center };
+    }
+  }
+  return candidate;
+};
+
+// Require printed evidence on every page. Never extrapolate into plates,
+// unnumbered pages or a new volume that restarts its numbering.
+const printedPageLabels = (pages: readonly BookPage[]) => {
+  const labels = new Map<number, string>();
+  let run: { page: number; number: number; center: number }[] = [];
+  for (const page of pages) {
+    const candidate = printedCandidate(page);
+    const previous = run.at(-1);
+    if (
+      !candidate ||
+      !previous ||
+      previous.page + 1 !== page.pageNumber ||
+      previous.number + 1 !== candidate.number ||
+      Math.abs(previous.center - candidate.center) > 0.01
+    ) {
+      run = [];
+    }
+    if (!candidate) {
+      continue;
+    }
+    run.push({ page: page.pageNumber, ...candidate });
+    if (run.length === MIN_PRINTED_RUN) {
+      for (const entry of run) {
+        labels.set(entry.page, String(entry.number));
+      }
+      run.shift();
+    }
+  }
+  return labels;
+};
+
 const buildPageProvenance = (
   items: readonly PageBlock[],
+  labels: ReadonlyMap<number, string>,
 ): LibraryPageProvenanceEntry[] => {
   const entries: LibraryPageProvenanceEntry[] = [];
   for (const item of items) {
@@ -183,15 +258,14 @@ const buildPageProvenance = (
         startBlockAnchorId: item.block.anchorId,
         endBlockAnchorId: item.block.anchorId,
         pdfPageIndex: item.pageNumber,
+        printedPage: labels.get(item.pageNumber),
       });
     }
   }
   return entries;
 };
 
-export type IngestPdfOptions = {
-  maxBlocksPerShard?: number;
-  maxBytesPerShard?: number;
+export type IngestPdfOptions = ShardOptions & {
   fallbackTitle?: string;
 };
 
@@ -200,11 +274,10 @@ export type IngestPdfOptions = {
  * page provenance without filesystem or PDF parser side effects.
  */
 export const ingestPdfPages = (
-  pages: readonly PdfPageText[],
+  pages: readonly BookPage[],
   options: IngestPdfOptions = {},
 ): Result<IngestedLibraryBook, IngestPdfError> => {
-  const maxBlocks = options.maxBlocksPerShard ?? DEFAULT_MAX_BLOCKS_PER_SHARD;
-  const maxBytes = options.maxBytesPerShard ?? DEFAULT_MAX_BYTES_PER_SHARD;
+  const { sections, appendChapter } = createBookSections("section", options);
   const fallbackTitle = options.fallbackTitle ?? "Document";
 
   let blockCounter = 0;
@@ -215,6 +288,7 @@ export const ingestPdfPages = (
 
   const allItems: PageBlock[] = [];
   const seenHeaders = new Set<string>();
+  const labels = printedPageLabels(pages);
   let nonEmptyPageCount = 0;
   for (const page of pages) {
     const pageBlocks = splitPageIntoBlocks(page, nextBlockNumber, seenHeaders);
@@ -233,61 +307,16 @@ export const ingestPdfPages = (
     );
   }
 
-  const sections: IngestedLibrarySection[] = [];
-  const nextSuffix = new Map<string, number>();
-
-  let currentTitle = fallbackTitle;
-  let part = 1;
-  let currentLevel: HeadingLevel = 1;
-  let currentItems: PageBlock[] = [];
-  let currentBytes = 0;
-
-  const flushShard = () => {
-    if (currentItems.length === 0) {
-      return;
-    }
-    const sectionIndex = sections.length;
-    const title = part === 1 ? currentTitle : `${currentTitle} (${part})`;
-    const slug = claimSectionSlug(nextSuffix, {
-      title,
-      fallback: "section",
-      maxLength: 120,
-    });
-    const plainText = currentItems.map((i) => i.block.plainText).join("\n\n");
-    sections.push({
-      sectionIndex,
-      slug,
-      title,
-      headingLevel: currentLevel,
-      parentSectionIndex: null,
-      blocks: currentItems.map((i) => i.block),
-      notes: [],
-      pageProvenance: buildPageProvenance(currentItems),
-      plainText,
-    });
-    currentItems = [];
-    currentBytes = 0;
-  };
-
-  for (const item of allItems) {
-    if (item.block.type === "heading") {
-      flushShard();
-      currentTitle = item.block.plainText;
-      currentLevel = item.block.level;
-      part = 1;
-    } else if (
-      currentItems.length > 0 &&
-      (currentItems.length >= maxBlocks ||
-        currentBytes + item.byteLength > maxBytes)
-    ) {
-      flushShard();
-      part += 1;
-    }
-
-    currentItems.push(item);
-    currentBytes += item.byteLength;
-  }
-  flushShard();
+  appendChapter({
+    items: allItems,
+    fallbackTitle,
+    blockOf: (item) => item.block,
+    headingOf: ({ block }) =>
+      block.type === "heading"
+        ? { title: block.plainText, level: block.level }
+        : undefined,
+    provenance: (items) => buildPageProvenance(items, labels),
+  });
 
   const missingPageCount = pages.length - nonEmptyPageCount;
   const warnings =
@@ -296,6 +325,18 @@ export const ingestPdfPages = (
           `${missingPageCount} of ${pages.length} page(s) contained no extractable text and may require OCR.`,
         ]
       : [];
+  const damagedPages = pages.filter((page) =>
+    hasReplacementCharacter(page.text),
+  );
+  if (damagedPages.length > 0) {
+    const sample = damagedPages
+      .slice(0, WARNING_PAGE_LIMIT)
+      .map((page) => page.pageNumber)
+      .join(", ");
+    warnings.push(
+      `Replacement characters appear on ${damagedPages.length} PDF ${damagedPages.length === 1 ? "page" : "pages"}. Check the original before quoting (${sample}${damagedPages.length > WARNING_PAGE_LIMIT ? ", …" : ""}).`,
+    );
+  }
   // Ordinary books frequently contain blank separator or verso pages; only
   // mark the revision truncated/incomplete when >20% of pages lack text.
   const truncated =

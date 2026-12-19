@@ -1,54 +1,71 @@
 import { Result, TaggedError } from "better-result";
 
-import { load } from "@stll/html";
+import { sanitizeUrl } from "@stll/case-law-parsers/sanitize-url";
+import {
+  ownTableRows,
+  walkInlines,
+} from "@stll/case-law-parsers/shared-inlines";
+import { visibleHtmlText } from "@stll/case-law-parsers/visible-html-text";
+import { createElement, type Element, isTag } from "@stll/html/nodes";
 import type {
   Block,
   HeadingLevel,
   TableCell,
 } from "@stll/legal-ast/document-ast";
+import { normalizeInlineLine } from "@stll/legal-ast/inline-line";
 
-import type {
-  LibraryCompletenessManifest,
-  LibraryTocNode,
-} from "@/api/db/schema";
+import type { LibraryCompletenessManifest } from "@/api/db/schema";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import {
-  openDocumentArchive,
-  readArchiveEntry,
-} from "@/api/lib/files/document-archive";
-import {
-  epubPackageContents,
-  epubPackageDocumentPath,
+  decodeEpubChapter,
+  openEpubPackage,
 } from "@/api/lib/files/epub-document";
-import { parseStandaloneXml } from "@/api/lib/files/xml-document-package";
 
 import {
-  DEFAULT_MAX_BLOCKS_PER_SHARD,
-  DEFAULT_MAX_BYTES_PER_SHARD,
-  type IngestedLibraryBook,
-  type IngestedLibrarySection,
-} from "./ingest-docx";
-import { claimSectionSlug } from "./section-slug";
+  type BookHeading,
+  createBookSections,
+  type ShardOptions,
+} from "./book-sections";
+import {
+  type EpubNavigation,
+  loadEpubHtml,
+  readEpubNavigation,
+} from "./epub-navigation";
+import { buildTocTree, type IngestedLibraryBook } from "./ingest-docx";
 
-export const LIBRARY_EPUB_PROCESSOR_VERSION = 1;
+export const LIBRARY_EPUB_PROCESSOR_VERSION = 2;
 
 export class IngestEpubError extends TaggedError("IngestEpubError")<{
   message: string;
   cause?: unknown;
 }> {}
 
-const CONTAINER_PATH = "META-INF/container.xml";
 const MAX_PACKAGE_XML_BYTES = 4 * 1024 * 1024;
+// Leave space for a shard suffix within the stored title.
+const MAX_BASE_TITLE_LENGTH = 480;
 const MAX_CHAPTER_BYTES = 16 * 1024 * 1024;
-const MAX_TOTAL_READ_BYTES = 256 * 1024 * 1024;
-const BLOCK_SELECTOR =
-  "h1, h2, h3, h4, h5, h6, p, blockquote, li, table, div, section, article";
-const CONTAINER_TAGS: ReadonlySet<string> = new Set([
+const BLOCK_TAGS = new Set([
+  "p",
+  "blockquote",
+  "li",
+  "ol",
+  "ul",
+  "dl",
+  "dt",
+  "dd",
   "div",
   "section",
   "article",
+  "main",
+  "aside",
+  "figure",
+  "figcaption",
+  "nav",
+  "header",
+  "footer",
+  "address",
+  "pre",
 ]);
-
 const epubError = (message: string, cause?: unknown) =>
   new IngestEpubError({ message, cause });
 
@@ -89,197 +106,132 @@ export type EpubChapterInput = {
 const extractBlocksFromChapterHtml = (
   html: string,
   nextBlockNumber: () => number,
-): { title: string | null; blocks: Block[] } => {
-  const $ = load(html);
-  const body = $("body");
-  const elements =
-    body.length > 0 ? body.find(BLOCK_SELECTOR) : $(BLOCK_SELECTOR);
+  targets: ReadonlyMap<string, BookHeading> | undefined,
+) => {
+  const loaded = loadEpubHtml(html);
+  if (loaded.isErr()) {
+    return Result.err(
+      epubError("Could not read EPUB chapter markup", loaded.error),
+    );
+  }
+  const $ = loaded.value;
   const blocks: Block[] = [];
-  const pageTitle = normalizeSpace($("head title").first().text());
-
-  elements.each((_, el) => {
-    const node = $(el);
-    if (el.tagName !== "table" && node.parents("table").length > 0) {
+  const outline = new Map<number, BookHeading>();
+  const marked = new Set<string>();
+  const root = targets?.get("");
+  if (root) {
+    outline.set(0, root);
+  }
+  const mark = (el: Element) => {
+    const id = el.attribs["id"] ?? el.attribs["name"];
+    if (!id) {
       return;
     }
-    const tag = el.tagName.toLowerCase();
-    const headingLevel = headingLevelFromTag(tag);
+    const target = targets?.get(id);
+    if (target && !marked.has(id) && !outline.has(blocks.length)) {
+      marked.add(id);
+      outline.set(blocks.length, target);
+    }
+  };
 
-    if (headingLevel !== null) {
-      const text = normalizeSpace(node.text());
-      if (text.length === 0) {
+  const readLine = (el: Element) => {
+    const { plainText, inlines } = normalizeInlineLine(
+      walkInlines($, $(el), {
+        sanitizeHref: sanitizeUrl,
+        parseImgAlt: true,
+        parseSpanStyle: true,
+        superscripts: true,
+      }),
+    );
+    return { plainText, inlines };
+  };
+  const emitTable = (table: Element) => {
+    const rows: TableCell[][] = [];
+    ownTableRows($(table)).each((_, tr) => {
+      const cells: TableCell[] = [];
+      $(tr)
+        .children("th,td")
+        .each((__, cell) => {
+          cells.push({
+            ...readLine(cell),
+            ...(cell.tagName === "th" ? { header: true as const } : {}),
+          });
+        });
+      if (cells.length) {
+        rows.push(cells);
+      }
+    });
+    if (rows.length) {
+      const id = `b-${nextBlockNumber()}`;
+      const plainText = rows
+        .map((row) => row.map((cell) => cell.plainText).join("\t"))
+        .join("\n");
+      blocks.push({ id, anchorId: id, type: "table", plainText, rows });
+    }
+  };
+
+  // Flush only the direct inline runs around child blocks. Reading a
+  // container's entire text duplicates nested list items and loses emphasis.
+  const walk = (el: Element) => {
+    mark(el);
+    if (el.tagName === "table") {
+      emitTable(el);
+      return;
+    }
+    const level = headingLevelFromTag(el.tagName);
+    let run: Element["children"] = [];
+    const flush = () => {
+      if (run.length === 0) {
+        return;
+      }
+      const line = readLine(createElement("span", {}, run));
+      run = [];
+      if (!line.plainText) {
         return;
       }
       const id = `b-${nextBlockNumber()}`;
-      blocks.push({
-        id,
-        anchorId: id,
-        type: "heading",
-        level: headingLevel,
-        plainText: text,
-        inlines: [{ type: "text", text }],
-      });
-      return;
-    }
-
-    if (tag === "table") {
-      const rows: TableCell[][] = [];
-      node.find("tr").each((__, tr) => {
-        const cells: TableCell[] = [];
-        $(tr)
-          .find("th, td")
-          .each((___, cellEl) => {
-            const cellText = normalizeSpace($(cellEl).text());
-            cells.push({
-              ...(cellEl.tagName.toLowerCase() === "th"
-                ? { header: true as const }
-                : {}),
-              plainText: cellText,
-              inlines: [{ type: "text", text: cellText }],
-            });
-          });
-        if (cells.length > 0) {
-          rows.push(cells);
+      blocks.push(
+        level === null
+          ? { id, anchorId: id, type: "paragraph", ...line }
+          : { id, anchorId: id, type: "heading", level, ...line },
+      );
+    };
+    for (const child of el.children) {
+      if (
+        isTag(child) &&
+        (BLOCK_TAGS.has(child.tagName) ||
+          child.tagName === "table" ||
+          headingLevelFromTag(child.tagName) !== null)
+      ) {
+        flush();
+        walk(child);
+      } else {
+        if (isTag(child) && targets) {
+          mark(child);
+          $(child)
+            .find("[id], a[name]")
+            .each((_, nested) => mark(nested));
         }
-      });
-      if (rows.length > 0) {
-        const id = `b-${nextBlockNumber()}`;
-        const plainText = rows
-          .map((r) => r.map((c) => c.plainText).join("\t"))
-          .join("\n");
-        blocks.push({
-          id,
-          anchorId: id,
-          type: "table",
-          plainText,
-          rows,
-        });
+        run.push(child);
       }
-      return;
     }
-
-    if (tag === "blockquote" && node.children("p").length > 0) {
-      return;
-    }
-    if (CONTAINER_TAGS.has(tag) && node.find(BLOCK_SELECTOR).length > 0) {
-      return;
-    }
-    const text = normalizeSpace(node.text());
-    if (text.length === 0) {
-      return;
-    }
-    const id = `b-${nextBlockNumber()}`;
-    blocks.push({
-      id,
-      anchorId: id,
-      type: "paragraph",
-      plainText: text,
-      inlines: [{ type: "text", text }],
-    });
-  });
-
-  // Fallback for EPUB chapters that wrap prose directly inside leaf <div> or
-  // <section> elements without <p> tags so content is never silently dropped.
-  if (blocks.length === 0) {
-    const rawFallbackText = normalizeSpace(
-      body.length > 0 ? body.text() : $.root().text(),
-    );
-    if (rawFallbackText.length > 0) {
-      const id = `b-${nextBlockNumber()}`;
-      blocks.push({
-        id,
-        anchorId: id,
-        type: "paragraph",
-        plainText: rawFallbackText,
-        inlines: [{ type: "text", text: rawFallbackText }],
-      });
-    }
-  }
-
-  const firstHeadingBlock = blocks.find((block) => block.type === "heading");
-  const title =
-    firstHeadingBlock?.plainText ?? (pageTitle.length > 0 ? pageTitle : null);
-
-  return { title, blocks };
-};
-
-const splitBlocksIntoShards = ({
-  baseTitle,
-  blocks,
-  maxBlocks,
-  maxBytes,
-  nextSuffix,
-  startingSectionIndex,
-}: {
-  baseTitle: string;
-  blocks: readonly Block[];
-  maxBlocks: number;
-  maxBytes: number;
-  nextSuffix: Map<string, number>;
-  startingSectionIndex: number;
-}): { sections: IngestedLibrarySection[]; toc: LibraryTocNode[] } => {
-  const sections: IngestedLibrarySection[] = [];
-  const toc: LibraryTocNode[] = [];
-  let shardBlocks: Block[] = [];
-  let shardBytes = 0;
-  let partNumber = 1;
-
-  const flush = () => {
-    if (shardBlocks.length === 0) {
-      return;
-    }
-    const shardTitle =
-      partNumber === 1 ? baseTitle : `${baseTitle} (${partNumber})`;
-    const slug = claimSectionSlug(nextSuffix, {
-      title: shardTitle,
-      fallback: "chapter",
-      maxLength: 120,
-    });
-    const plainText = shardBlocks.map((b) => b.plainText).join("\n\n");
-    const sectionIndex = startingSectionIndex + sections.length;
-    sections.push({
-      sectionIndex,
-      slug,
-      title: shardTitle,
-      headingLevel: 1,
-      parentSectionIndex: null,
-      blocks: shardBlocks,
-      notes: [],
-      pageProvenance: [],
-      plainText,
-    });
-    toc.push({
-      sectionId: "",
-      sectionIndex,
-      slug,
-      title: shardTitle,
-      headingLevel: 1,
-      children: [],
-    });
-    shardBlocks = [];
-    shardBytes = 0;
-    partNumber += 1;
+    flush();
   };
-
-  for (const block of blocks) {
-    const byteLength = Buffer.byteLength(block.plainText, "utf-8");
-    if (
-      shardBlocks.length >= maxBlocks ||
-      (shardBlocks.length > 0 && shardBytes + byteLength > maxBytes)
-    ) {
-      flush();
-    }
-    shardBlocks.push(block);
-    shardBytes += byteLength;
+  const body = $("body").get(0);
+  if (body) {
+    walk(body);
   }
-  flush();
-
-  return { sections, toc };
-};
-
-export type IngestEpubOptions = {
-  maxBlocksPerShard?: number;
-  maxBytesPerShard?: number;
+  outline.delete(blocks.length);
+  const unmatched = (targets?.size ?? 0) - outline.size;
+  if (!outline.size) {
+    for (const [index, block] of blocks.entries()) {
+      if (block.type === "heading") {
+        outline.set(index, { title: block.plainText, level: block.level });
+      }
+    }
+  }
+  const title = normalizeSpace(visibleHtmlText($("head title").first()));
+  return Result.ok({ title, blocks, outline, unmatched });
 };
 
 /**
@@ -288,10 +240,10 @@ export type IngestEpubOptions = {
  */
 export const ingestEpubChapters = (
   chapters: readonly EpubChapterInput[],
-  options: IngestEpubOptions = {},
+  options: ShardOptions = {},
+  navigation?: EpubNavigation,
 ): Result<IngestedLibraryBook, IngestEpubError> => {
-  const maxBlocks = options.maxBlocksPerShard ?? DEFAULT_MAX_BLOCKS_PER_SHARD;
-  const maxBytes = options.maxBytesPerShard ?? DEFAULT_MAX_BYTES_PER_SHARD;
+  const { sections, appendChapter } = createBookSections("chapter", options);
 
   let blockCounter = 0;
   const nextBlockNumber = () => {
@@ -299,34 +251,35 @@ export const ingestEpubChapters = (
     return blockCounter;
   };
 
-  const sections: IngestedLibrarySection[] = [];
-  const toc: LibraryTocNode[] = [];
-  const nextSuffix = new Map<string, number>();
   let totalBlocks = 0;
   let extractedChapters = 0;
   let skippedChapters = 0;
+  let unmatchedTargets = 0;
 
   for (const [chapterIndex, chapter] of chapters.entries()) {
-    const { title, blocks } = extractBlocksFromChapterHtml(
+    const extracted = extractBlocksFromChapterHtml(
       chapter.html,
       nextBlockNumber,
+      navigation?.get(chapter.path),
     );
+    if (extracted.isErr()) {
+      return extracted;
+    }
+    const { title, blocks, outline, unmatched } = extracted.value;
+    unmatchedTargets += unmatched;
     if (blocks.length === 0) {
       skippedChapters += 1;
       continue;
     }
     extractedChapters += 1;
-    const baseTitle = title ?? `Chapter ${chapterIndex + 1}`;
-    const sharded = splitBlocksIntoShards({
-      baseTitle,
-      blocks,
-      maxBlocks,
-      maxBytes,
-      nextSuffix,
-      startingSectionIndex: sections.length,
+    const fallbackTitle =
+      title.slice(0, MAX_BASE_TITLE_LENGTH) || `Chapter ${chapterIndex + 1}`;
+    appendChapter({
+      items: blocks,
+      fallbackTitle,
+      blockOf: (block) => block,
+      headingOf: (_, index) => outline.get(index),
     });
-    sections.push(...sharded.sections);
-    toc.push(...sharded.toc);
     totalBlocks += blocks.length;
   }
 
@@ -343,6 +296,11 @@ export const ingestEpubChapters = (
         ]
       : [];
 
+  if (unmatchedTargets > 0) {
+    warnings.push(
+      `${unmatchedTargets} EPUB outline target(s) had no distinct readable destination.`,
+    );
+  }
   const completenessManifest: LibraryCompletenessManifest = {
     sourceFormat: "epub",
     expectedUnits: chapters.length,
@@ -355,7 +313,11 @@ export const ingestEpubChapters = (
     warnings,
   };
 
-  return Result.ok({ sections, toc, completenessManifest });
+  return Result.ok({
+    sections,
+    toc: buildTocTree(sections),
+    completenessManifest,
+  });
 };
 
 /**
@@ -364,113 +326,61 @@ export const ingestEpubChapters = (
  */
 export const ingestEpubBook = async (
   file: ScannedFile,
-  options: IngestEpubOptions = {},
+  options: ShardOptions = {},
 ): Promise<Result<IngestedLibraryBook, IngestEpubError>> => {
-  const archive = await openDocumentArchive(new Uint8Array(file.bytes));
-  if (Result.isError(archive)) {
-    return Result.err(epubError("Failed to open EPUB archive", archive.error));
-  }
-  const entries = archive.value;
-
-  const containerEntry = entries.get(CONTAINER_PATH);
-  if (containerEntry === undefined) {
-    return Result.err(
-      epubError("EPUB archive is missing META-INF/container.xml"),
-    );
-  }
-  if (containerEntry.uncompressedSize > MAX_PACKAGE_XML_BYTES) {
-    return Result.err(epubError("EPUB container.xml exceeds maximum size"));
-  }
-  const containerBytes = readArchiveEntry(containerEntry);
-  if (Result.isError(containerBytes)) {
-    return Result.err(
-      epubError("Failed to read EPUB container.xml", containerBytes.error),
-    );
-  }
-
-  const containerXml = parseStandaloneXml(
-    containerBytes.value,
-    MAX_PACKAGE_XML_BYTES,
-  );
-  if (Result.isError(containerXml)) {
-    return Result.err(
-      epubError("Invalid EPUB container.xml", containerXml.error),
-    );
-  }
-
-  const opfPath = epubPackageDocumentPath(containerXml.value);
-  if (opfPath === null) {
-    return Result.err(
-      epubError("EPUB container.xml does not declare a rootfile package path"),
-    );
-  }
-
-  const opfEntry = entries.get(opfPath);
-  if (opfEntry === undefined) {
-    return Result.err(
-      epubError("EPUB package OPF document is missing from archive"),
-    );
-  }
-  if (opfEntry.uncompressedSize > MAX_PACKAGE_XML_BYTES) {
-    return Result.err(epubError("EPUB package OPF exceeds maximum size"));
-  }
-  const opfBytes = readArchiveEntry(opfEntry);
-  if (Result.isError(opfBytes)) {
-    return Result.err(
-      epubError("EPUB package OPF document could not be read", opfBytes.error),
-    );
-  }
-
-  const opfXml = parseStandaloneXml(opfBytes.value, MAX_PACKAGE_XML_BYTES);
-  if (Result.isError(opfXml)) {
-    return Result.err(epubError("Invalid EPUB package OPF XML", opfXml.error));
-  }
-
-  const contents = epubPackageContents(opfXml.value, opfPath);
-  if (Result.isError(contents)) {
+  const contents = await openEpubPackage(new Uint8Array(file.bytes), "library");
+  if (contents.isErr()) {
     return Result.err(epubError(contents.error.message, contents.error));
   }
-  const chapterPaths = [...new Set(contents.value.chapters)];
-
-  const decoder = new TextDecoder("utf-8", { fatal: true });
+  const { readBytes, navigation: references } = contents.value;
+  const chapterPaths = new Set(contents.value.chapters);
   const chapters: EpubChapterInput[] = [];
-  let totalReadBytes = 0;
-
   for (const path of chapterPaths) {
-    const entry = entries.get(path);
-    if (entry === undefined) {
+    const part = readBytes(path, MAX_CHAPTER_BYTES);
+    if (part.isErr()) {
+      return Result.err(epubError(part.error.message, part.error));
+    }
+    if (part.value === null) {
       return Result.err(
-        epubError(`EPUB chapter ${path} is missing from archive`),
+        epubError("An EPUB chapter is missing from the archive"),
       );
     }
-    if (
-      entry.uncompressedSize > MAX_CHAPTER_BYTES ||
-      totalReadBytes + entry.uncompressedSize > MAX_TOTAL_READ_BYTES
-    ) {
-      return Result.err(
-        epubError(
-          "EPUB decompressed content exceeds maximum allowed library book size",
-        ),
-      );
-    }
-    const chapterBytes = readArchiveEntry(entry);
-    if (Result.isError(chapterBytes)) {
-      return Result.err(
-        epubError(`Failed to read EPUB chapter ${path}`, chapterBytes.error),
-      );
-    }
-    const decoded = Result.try(() => decoder.decode(chapterBytes.value));
+    const decoded = decodeEpubChapter(part.value);
     if (Result.isError(decoded)) {
       return Result.err(
-        epubError(
-          `EPUB chapter ${path} is not valid UTF-8 text`,
-          decoded.error,
-        ),
+        epubError(`EPUB chapter ${path} could not be decoded`, decoded.error),
       );
     }
-    totalReadBytes += chapterBytes.value.byteLength;
     chapters.push({ path, html: decoded.value });
   }
 
-  return ingestEpubChapters(chapters, options);
+  let navigation: EpubNavigation | undefined;
+  for (const reference of references) {
+    let html = chapters.find(
+      (chapter) => chapter.path === reference.path,
+    )?.html;
+    if (html === undefined) {
+      const part = readBytes(reference.path, MAX_PACKAGE_XML_BYTES);
+      if (part.isErr() || part.value === null) {
+        continue;
+      }
+      const decoded = decodeEpubChapter(part.value);
+      if (decoded.isErr()) {
+        continue;
+      }
+      html = decoded.value;
+    }
+    const parsed = readEpubNavigation(html, reference, chapterPaths);
+    if (parsed.isOk() && parsed.value.size > 0) {
+      navigation = parsed.value;
+      break;
+    }
+  }
+  const result = ingestEpubChapters(chapters, options, navigation);
+  if (result.isOk() && references.length > 0 && !navigation) {
+    result.value.completenessManifest.warnings.push(
+      "The EPUB outline could not be read. Chapter headings were used instead.",
+    );
+  }
+  return result;
 };

@@ -30,8 +30,22 @@ const DOCKET_PREFIX = String.raw`(?:(?:sp\.|č\.)\s*(?:zn\.|j\.)\s*)?`;
 const DOCKET_SHEET = String.raw`(?:\s*-\s*\d+)?`;
 const DOCKET = String.raw`${DOCKET_PREFIX}(?<headerDocket>(?:\d+\s*)?\p{Lu}\p{L}*\s*\d+\s*\/\s*\d{4})${DOCKET_SHEET}`;
 
+/** Keep this signal consistent between import diagnostics and the visible passage. */
+export const hasReplacementCharacter = (text: string) =>
+  text.includes("\uFFFD");
+
 /** A page number, bare or between dashes: `2`, `-2-`, `- 2 -`. */
-const PAGE_NUMBER = String.raw`[-–]?\s*\d{1,3}\s*[-–]?`;
+const pageNumberPattern = (digits: string, dash: string) =>
+  String.raw`${dash}?\s*${digits}\s*${dash}?`;
+const PAGE_NUMBER = pageNumberPattern(String.raw`\d{1,3}`, "[-–]");
+const BOOK_PAGE_NUMBER_LINE_RE = new RegExp(
+  String.raw`^\s*${pageNumberPattern(String.raw`([1-9]\d{0,4})`, "[-–\u2014]")}\s*$`,
+  "u",
+);
+
+/** Longer labels belong only to books with corroborating layout evidence. */
+export const bookPageNumberToken = (line: string) =>
+  BOOK_PAGE_NUMBER_LINE_RE.exec(line)?.at(1);
 
 /**
  * The running header, unanchored, for a parser that composes it with page

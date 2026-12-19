@@ -227,3 +227,62 @@ describe("ingestPdfPages paragraph and heading segmentation", () => {
     }
   });
 });
+
+test("uses printed numerals only for consecutive runs in the same margin", async () => {
+  const pdf = PDF.create();
+  for (const [index, label] of [
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "17",
+    "18",
+    "19",
+    "20",
+  ].entries()) {
+    const page = pdf.addPage({ width: 600, height: 800 });
+    page.drawText("Book text.", { x: 50, y: 640, size: 12 });
+    page.drawText(label, {
+      x: index % 2 ? 52 : 510,
+      y: index === 2 ? 400 : 36,
+      size: 11,
+    });
+  }
+  const bytes = new Uint8Array(await pdf.save()).buffer;
+  const book = (
+    await ingestPdfBook(testScannedFile({ bytes, mimeType: PDF_MIME_TYPE }))
+  ).unwrap();
+  const provenance = book.sections.flatMap(
+    (section) => section.pageProvenance ?? [],
+  );
+  expect(provenance.map((entry) => entry.pdfPageIndex)).toEqual([
+    1, 2, 3, 4, 5, 6, 7, 8, 9,
+  ]);
+  expect(provenance.map((entry) => entry.printedPage)).toEqual([
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    "17",
+    "18",
+    "19",
+    "20",
+  ]);
+});
+
+test("reports undecodable text without discarding readable passages or inferring truncation", () => {
+  const pages = Array.from({ length: 8 }, (_, index) => ({
+    pageNumber: index + 1,
+    text: "An unreadable \uFFFD character.",
+    lineBoxes: null,
+  }));
+  const book = ingestPdfPages(pages).unwrap();
+  expect(book.completenessManifest.truncated).toBe(false);
+  expect(book.completenessManifest.warnings).toHaveLength(1);
+  expect(book.completenessManifest.warnings.at(0)).toContain("8 PDF pages");
+  expect(book.sections.at(0)?.plainText).toBe(
+    pages.map((page) => page.text).join("\n\n"),
+  );
+});

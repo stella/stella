@@ -263,6 +263,8 @@ const placed = (
   ...rawSpanOf(text, span),
 });
 
+type PositionPolicy = "prefer-stored" | "require-unique";
+
 /** Places stored marks in one version of a document's text. */
 export type ReaderTextQuoteLocator = (
   selector: ReaderTextQuoteSelector,
@@ -279,8 +281,9 @@ export type ReaderTextQuoteLocator = (
  * the quote inside one block whose surroundings in that run agree with the
  * whole stored context, and the mark is placed only on such a candidate:
  *
- * - at its stored position, when that is one, which settles every mark on a
- *   text nobody re-parsed by reading one block;
+ * - by default at its stored position, which settles every mark on a
+ *   text nobody re-parsed by reading one block. Across revisions use
+ *   require-unique to ignore possibly reused positions;
  * - at the only candidate, when there is one;
  * - nowhere otherwise: no candidate means the words or the text around them
  *   changed, several mean nothing the mark holds tells them apart.
@@ -292,6 +295,7 @@ export type ReaderTextQuoteLocator = (
  */
 export const createReaderTextQuoteLocator = (
   pieces: readonly ReaderTextPiece[],
+  positionPolicy: PositionPolicy = "prefer-stored",
 ): ReaderTextQuoteLocator => {
   // Each block is compacted once, on first use, and read by both paths: a
   // text nobody re-parsed reads only the blocks its marks name, however many
@@ -383,7 +387,8 @@ export const createReaderTextQuoteLocator = (
     if (quote.needle.length === 0) {
       return { status: "orphaned", reason: "quote_not_found" };
     }
-    const stayed = inPlace(selector, quote);
+    const stayed =
+      positionPolicy === "prefer-stored" ? inPlace(selector, quote) : null;
     if (stayed !== null) {
       return stayed;
     }
@@ -403,11 +408,15 @@ export const createReaderTextQuoteLocator = (
         }
       }
     }
-    const atStoredPosition = candidates.find(
-      ({ piece, span }) =>
-        piece.anchorId === selector.blockAnchorId &&
-        rawSpanOf(piece.compact, span).startOffset === selector.startOffset,
-    );
+    const atStoredPosition =
+      positionPolicy === "prefer-stored"
+        ? candidates.find(
+            ({ piece, span }) =>
+              piece.anchorId === selector.blockAnchorId &&
+              rawSpanOf(piece.compact, span).startOffset ===
+                selector.startOffset,
+          )
+        : undefined;
     if (atStoredPosition !== undefined) {
       return placed(atStoredPosition.piece, atStoredPosition.span);
     }
@@ -436,8 +445,9 @@ type PlacedReaderMarks<T extends ReaderTextQuoteSelector> = {
 export const placeReaderMarks = <T extends ReaderTextQuoteSelector>(
   marks: readonly T[],
   pieces: readonly ReaderTextPiece[],
+  positionPolicy?: PositionPolicy,
 ): PlacedReaderMarks<T> => {
-  const locate = createReaderTextQuoteLocator(pieces);
+  const locate = createReaderTextQuoteLocator(pieces, positionPolicy);
   const result: PlacedReaderMarks<T> = { placed: [], orphaned: [] };
   for (const mark of marks) {
     const placement = locate(mark);

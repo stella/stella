@@ -1,11 +1,12 @@
 import { type ReactElement, useRef, useState } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { getRouteApi, useNavigate } from "@tanstack/react-router";
+import { getRouteApi, useLinkProps, useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
 import type { ReaderAnnotationVisibility } from "@stll/api-contract/legal-reader-annotations";
+import { isUuid } from "@stll/api-contract/safe-id";
 import type {
   AnnotationAnchorSource,
   buildAnnotationAnchors,
@@ -18,8 +19,8 @@ import {
 import type { ReaderMarkRange } from "@stll/decision-reader/reader-search";
 import { readerAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
 import type { Block } from "@stll/legal-ast/document-ast";
+import { hasReplacementCharacter } from "@stll/legal-ast/page-furniture";
 import { placeReaderMarks } from "@stll/legal-ast/reader-text-quote";
-import type { ReaderTextPiece } from "@stll/legal-ast/reader-text-quote";
 import { createSearchQueryMatcher } from "@stll/text-normalize/search-query-matcher";
 import { Button } from "@stll/ui/button";
 import {
@@ -36,6 +37,7 @@ import {
   CopyFromMenuIcon,
   GlobeIcon,
   InfoIcon,
+  LinkIcon,
   ListTreeIcon,
   LockIcon,
   Maximize2Icon,
@@ -74,8 +76,14 @@ import {
   useOpenLibraryCitation,
 } from "@/features/library/library-citation-anchors";
 import {
+  libraryPageRange,
+  resolveLibraryPassage,
+  selectedLibraryPages,
+} from "@/features/library/library-passage";
+import {
   libraryEditionOptions,
   libraryEditionSearchOptions,
+  type LibrarySection,
   librarySectionCitationsOptions,
   librarySectionOptions,
 } from "@/features/library/library-queries";
@@ -102,14 +110,7 @@ import { useLibraryNavStore } from "@/stores/knowledge/library-nav-store";
 const routeApi = getRouteApi("/knowledge/library_/$workId/$editionId");
 
 const SEARCH_DELAY_MS = 220;
-
-const buildReaderTextPieces = (blocks: readonly Block[]): ReaderTextPiece[] =>
-  blocks.flatMap((block) =>
-    readerAnchorPiecesOf(block).map((piece) => ({
-      anchorId: piece.anchorId,
-      text: piece.text,
-    })),
-  );
+const EMPTY_SECTION_ID = "00000000-0000-0000-0000-000000000000";
 
 const buildShardMatchRanges = (
   blocks: readonly Block[],
@@ -141,6 +142,8 @@ const FloatingSelectionToolbar = ({
   annotations: { isCreating, createComment, createHighlight },
   onCompose,
   onCopyCitation,
+  copyControl,
+  sectionId,
   onAskAi,
   onDismiss,
 }: {
@@ -151,12 +154,25 @@ const FloatingSelectionToolbar = ({
   >;
   onCompose: () => void;
   onCopyCitation: () => void;
+  copyControl: ReturnType<typeof useCopyControl>;
+  sectionId: string;
   onAskAi: () => void;
   onDismiss: () => void;
 }) => {
   const t = useTranslations();
   const [visibility, setVisibility] =
     useState<ReaderAnnotationVisibility>("private");
+  const params = routeApi.useParams({
+    select: ({ workId, editionId }) => ({ workId, editionId }),
+  });
+  const { href } = useLinkProps({
+    to: "/knowledge/library/$workId/$editionId",
+    params,
+    search: {
+      section: sectionId,
+      passage: selection.anchors.at(0)?.blockAnchorId,
+    },
+  });
   const commentOpen = selection.mode === "comment";
   const [commentBody, setCommentBody] = useState("");
 
@@ -168,14 +184,14 @@ const FloatingSelectionToolbar = ({
     onClose: onDismiss,
   });
   const top = Math.max(56, selection.rect.top - 48);
-  const left = Math.max(
-    180,
-    Math.min(window.innerWidth - 220, selection.rect.left),
-  );
+  const left =
+    window.innerWidth < 480
+      ? window.innerWidth / 2
+      : Math.max(230, Math.min(window.innerWidth - 230, selection.rect.left));
 
   return (
     <div
-      className="bg-popover text-popover-foreground fixed z-50 -translate-x-1/2 rounded-md border shadow-lg"
+      className="bg-popover text-popover-foreground fixed z-50 max-w-[calc(100vw-1rem)] -translate-x-1/2 rounded-md border shadow-lg"
       onMouseDown={(event) => {
         if (!(
           event.target instanceof HTMLTextAreaElement ||
@@ -189,7 +205,7 @@ const FloatingSelectionToolbar = ({
       tabIndex={-1}
     >
       <BlockingFields pending={submission.pending}>
-        <div className="flex items-center gap-1 px-2 py-1.5">
+        <div className="flex flex-wrap items-center gap-1 px-2 py-1.5">
           {!commentOpen && (
             <>
               <MarkColorSwatches
@@ -217,6 +233,24 @@ const FloatingSelectionToolbar = ({
                 {t("internalLibrary.citeAction")}
               </Button>
 
+              {href ? (
+                <Button
+                  aria-label={t("common.copyLink")}
+                  onClick={() => {
+                    detached(
+                      copyControl.copy(
+                        new URL(href, window.location.origin).href,
+                      ),
+                      "library.copy-passage-link",
+                    );
+                    onDismiss();
+                  }}
+                  size="icon-xs"
+                  variant="ghost"
+                >
+                  <LinkIcon className="size-3.5" />
+                </Button>
+              ) : null}
               <CapabilityAction action={{ capability: "ai" }}>
                 {(capabilityProps) => (
                   <Button
@@ -639,38 +673,6 @@ const LibraryReaderLeftRail = ({
   );
 };
 
-const formatSectionPageLabel = (
-  provenance: readonly {
-    printedPage?: string | undefined;
-    pdfPageIndex?: number | undefined;
-  }[],
-): string | null => {
-  const resolvePage = (
-    entry:
-      | { printedPage?: string | undefined; pdfPageIndex?: number | undefined }
-      | undefined,
-  ): string | null => {
-    if (!entry) {
-      return null;
-    }
-    if (entry.printedPage && entry.printedPage.length > 0) {
-      return entry.printedPage;
-    }
-    if (entry.pdfPageIndex !== undefined) {
-      return String(entry.pdfPageIndex + 1);
-    }
-    return null;
-  };
-  const firstPage = resolvePage(provenance.at(0));
-  if (firstPage === null) {
-    return null;
-  }
-  const lastPage = resolvePage(provenance.at(-1));
-  return lastPage !== null && lastPage !== firstPage
-    ? `p. ${firstPage}-${lastPage}`
-    : `p. ${firstPage}`;
-};
-
 const LibraryReaderHeader = ({
   editionLabel,
   pageLabel,
@@ -782,6 +784,7 @@ const LibraryReaderHeader = ({
 };
 
 type SectionNavItem = {
+  slug: string;
   id: string;
   title: string;
 };
@@ -959,7 +962,7 @@ const useLibraryReaderTextAnchors = ({
     ...librarySectionCitationsOptions({
       organizationId,
       editionId,
-      sectionId: sectionId ?? "00000000-0000-0000-0000-000000000000",
+      sectionId: sectionId ?? EMPTY_SECTION_ID,
     }),
     enabled: sectionId !== null,
   });
@@ -971,7 +974,10 @@ const useLibraryReaderTextAnchors = ({
 
   const placement =
     activeBlocks.length > 0
-      ? placeReaderMarks(annotationItems, buildReaderTextPieces(activeBlocks))
+      ? placeReaderMarks(
+          annotationItems,
+          activeBlocks.flatMap(readerAnchorPiecesOf),
+        )
       : { placed: [], orphaned: [] };
   const annotationSources: AnnotationAnchorSource[] = placement.placed.map(
     (item) => ({
@@ -1100,13 +1106,44 @@ const useLibraryReaderSectionSelection = ({
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const urlSectionId = routeApi.useSearch({
-    select: (search) => search.section ?? null,
+    select: (search) => search.section,
   });
-  const resolvedSelectedId =
-    urlSectionId !== null && sections.some((s) => s.id === urlSectionId)
+  const passage = routeApi.useSearch({ select: (search) => search.passage });
+  const current = sections.find((item) => item.id === urlSectionId);
+  // A published revision allocates new section IDs. Recover the old slug and
+  // paragraph from the authorized edition instead of putting book text in URLs.
+  const priorId =
+    passage &&
+    !current &&
+    sections.length > 0 &&
+    urlSectionId &&
+    isUuid(urlSectionId)
       ? urlSectionId
       : null;
-  const activeSectionId = resolvedSelectedId ?? sections.at(0)?.id ?? null;
+  const prior = useQuery({
+    ...librarySectionOptions({
+      organizationId,
+      editionId,
+      sectionId: priorId ?? EMPTY_SECTION_ID,
+    }),
+    enabled: priorId !== null,
+  });
+  const previous = priorId ? prior.data : undefined;
+  const selected =
+    current ??
+    (previous && sections.find((item) => item.slug === previous.slug));
+  const activeSectionId =
+    priorId && prior.isPending
+      ? null
+      : (selected?.id ?? sections.at(0)?.id ?? null);
+  const sectionQuery = useQuery({
+    ...librarySectionOptions({
+      organizationId,
+      editionId,
+      sectionId: activeSectionId ?? EMPTY_SECTION_ID,
+    }),
+    enabled: activeSectionId !== null,
+  });
   const activeSectionIndex = sections.findIndex(
     (s) => s.id === activeSectionId,
   );
@@ -1123,7 +1160,11 @@ const useLibraryReaderSectionSelection = ({
     detached(
       navigate({
         replace: true,
-        search: (previous) => ({ ...previous, section: sectionId }),
+        search: (search) => ({
+          ...search,
+          section: sectionId,
+          passage: undefined,
+        }),
         to: ".",
       }),
       "library.select-section",
@@ -1142,6 +1183,11 @@ const useLibraryReaderSectionSelection = ({
   };
 
   return {
+    passage,
+    sectionQuery,
+    priorView: priorId ? queryView(prior) : null,
+    selected,
+    previous,
     activeSectionId,
     activeSectionIndex,
     prevSection,
@@ -1285,10 +1331,78 @@ const usePublishLibraryBreadcrumb = (
   }, [editionId, workTitle, handleBackToLibrary, setNavOpen, clearNav]);
 };
 
-const buildActiveSectionBlocks = (
-  data: { blocks: Block[]; notes: { blocks: Block[] }[] } | undefined,
-): Block[] =>
+const buildActiveSectionBlocks = (data: LibrarySection | undefined): Block[] =>
   data ? [...data.blocks, ...data.notes.flatMap((note) => note.blocks)] : [];
+
+const useReaderPassage = ({
+  navigation: {
+    passage,
+    selected,
+    previous,
+    priorView,
+    sectionQuery: { data: section },
+  },
+  blocks,
+  selection,
+}: {
+  navigation: ReturnType<typeof useLibraryReaderSectionSelection>;
+  blocks: readonly Block[];
+  selection: FloatingSelectionState | null;
+}) => {
+  const t = useTranslations();
+  const pages = optionalArray(section?.pageProvenance);
+  const formatPages = (page: string | null) =>
+    page === null ? null : t("common.page", { page });
+  const target =
+    passage && selected && section
+      ? resolveLibraryPassage({
+          passage,
+          blocks,
+          priorBlocks: previous
+            ? buildActiveSectionBlocks(previous)
+            : undefined,
+        })
+      : null;
+  const unavailable =
+    Boolean(passage) &&
+    !target &&
+    section !== undefined &&
+    priorView?.type !== "error";
+  return {
+    target,
+    pageLabel: formatPages(libraryPageRange(pages)),
+    selectionPageLabel:
+      selection && section
+        ? formatPages(
+            selectedLibraryPages({
+              pages,
+              blocks: section.blocks,
+              anchors: selection.anchors,
+            }),
+          )
+        : null,
+    notices: (
+      <>
+        {blocks.some((block) => hasReplacementCharacter(block.plainText)) ? (
+          <p role="status" className="text-muted-foreground text-sm">
+            {t("internalLibrary.checkOriginalText")}
+          </p>
+        ) : null}
+        {priorView?.type === "error" ? (
+          <QueryViewFeedback
+            view={priorView}
+            message={t("inspector.review.passageUnavailable")}
+          />
+        ) : null}
+        {unavailable ? (
+          <p role="status" className="text-muted-foreground text-sm">
+            {t("inspector.review.passageUnavailable")}
+          </p>
+        ) : null}
+      </>
+    ),
+  };
+};
 
 const buildSelectionCitationHandlers = ({
   selectionState,
@@ -1384,15 +1498,7 @@ const MemberLibraryReaderPage = () => {
     jumpToBlock,
   } = useLibrarySelection(readerArticleRef);
 
-  const {
-    activeSectionId,
-    activeSectionIndex,
-    prevSection,
-    nextSection,
-    selectSection,
-    selectPrevSection,
-    selectNextSection,
-  } = useLibraryReaderSectionSelection({
+  const navigation = useLibraryReaderSectionSelection({
     editionId,
     organizationId,
     sections,
@@ -1403,14 +1509,16 @@ const MemberLibraryReaderPage = () => {
     },
   });
 
-  const sectionQuery = useQuery({
-    ...librarySectionOptions({
-      organizationId,
-      editionId,
-      sectionId: activeSectionId ?? "00000000-0000-0000-0000-000000000000",
-    }),
-    enabled: activeSectionId !== null,
-  });
+  const {
+    activeSectionId,
+    activeSectionIndex,
+    prevSection,
+    nextSection,
+    selectSection,
+    selectPrevSection,
+    selectNextSection,
+    sectionQuery,
+  } = navigation;
   const sectionView = queryView(sectionQuery);
 
   const sectionAnnotations = useLibrarySectionAnnotations({
@@ -1452,6 +1560,11 @@ const MemberLibraryReaderPage = () => {
   });
 
   const activeBlocks = buildActiveSectionBlocks(sectionQuery.data);
+  const passage = useReaderPassage({
+    navigation,
+    blocks: activeBlocks,
+    selection: selectionState,
+  });
 
   const annotationAnchorsByPieceId = useLibraryReaderTextAnchors({
     organizationId,
@@ -1461,7 +1574,7 @@ const MemberLibraryReaderPage = () => {
     activeBlocks,
   });
 
-  if (editionQuery.isLoading) {
+  if (editionQuery.isLoading || (sections.length > 0 && !activeSectionId)) {
     return <LibraryReaderPending />;
   }
 
@@ -1494,10 +1607,6 @@ const MemberLibraryReaderPage = () => {
   const clampedMatchIndex =
     totalMatches > 0 ? activeMatchIndex % totalMatches : 0;
 
-  const pageLabel = formatSectionPageLabel(
-    optionalArray(sectionQuery.data?.pageProvenance),
-  );
-
   const { copySelectedCitation, askAiAboutSelection } =
     buildSelectionCitationHandlers({
       selectionState,
@@ -1505,7 +1614,7 @@ const MemberLibraryReaderPage = () => {
       workTitle: work.title,
       editionLabel: edition.editionLabel,
       sectionTitle: sectionQuery.data?.title ?? null,
-      pageLabel,
+      pageLabel: passage.selectionPageLabel,
       copyControl,
       dismissSelection,
     });
@@ -1531,7 +1640,7 @@ const MemberLibraryReaderPage = () => {
           setOpen("leftOpen", !showLeftRail || leftTab !== "contents");
           setLeftTab("contents");
         }}
-        pageLabel={pageLabel}
+        pageLabel={passage.pageLabel}
         sectionPosition={activeSectionIndex === -1 ? 0 : activeSectionIndex + 1}
         showInspector={showInspector}
         showLeftRail={showLeftRail}
@@ -1595,8 +1704,10 @@ const MemberLibraryReaderPage = () => {
           aiMode="enabled"
           className={cn("min-w-0 flex-1", LEGAL_READER_LAYOUT_CLASS_NAME)}
         >
-          {selectionState ? (
+          {selectionState && activeSectionId ? (
             <FloatingSelectionToolbar
+              copyControl={copyControl}
+              sectionId={activeSectionId}
               annotations={sectionAnnotations}
               onAskAi={askAiAboutSelection}
               onCompose={compose}
@@ -1607,12 +1718,14 @@ const MemberLibraryReaderPage = () => {
           ) : null}
 
           <LibraryReadingCanvas
+            passage={passage.target}
             sectionId={activeSectionId}
             blocks={optionalArray(sectionQuery.data?.blocks)}
             textScale={textScale}
             matchIndex={totalMatches > 0 ? clampedMatchIndex : null}
             query={submittedQuery}
           >
+            {passage.notices}
             <LibraryReaderArticle
               annotationAnchorsByPieceId={annotationAnchorsByPieceId}
               articleRef={readerArticleRef}
