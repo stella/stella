@@ -25,7 +25,7 @@ export const PDF_WORKER_OPERATION = {
    * within the `PdfRenderBudget` (JSON) in the argument after it.
    */
   render: "render",
-  textLines: "text-lines",
+  textPages: "text-pages",
   /** Renders stdin's first page as a PNG on stdout (`renderPdfFirstPagePng`). */
   thumbnail: "thumbnail",
 } as const;
@@ -34,4 +34,4 @@ export const pdfWorkerOperationSchema = v.picklist(
   Object.values(PDF_WORKER_OPERATION),
 );
 
-export const pdfTextLinesSchema = v.array(v.string());
+export const pdfTextPagesSchema = v.array(v.string());

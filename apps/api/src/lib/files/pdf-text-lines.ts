@@ -8,7 +8,7 @@ import {
 } from "@/api/lib/files/darkline";
 import {
   PDF_WORKER_OPERATION,
-  pdfTextLinesSchema,
+  pdfTextPagesSchema,
   pdfWorkerPath,
 } from "@/api/lib/files/pdf-worker-protocol";
 import { spawnBinaryWorker } from "@/api/lib/subprocess";
@@ -20,27 +20,22 @@ type PdfTextWorkerOptions = Pick<
   "maxRssBytes" | "signal"
 >;
 
-/** Every PDF text line, parsed outside the caller's event loop. */
-export const readPdfTextLines = async (
+/** Every PDF page, including empty ones, parsed outside the caller's event loop. */
+export const readPdfTextPages = async (
   bytes: Uint8Array,
   timeoutMs: number,
   workerOptions: PdfTextWorkerOptions = {},
 ): Promise<Result<string[], SubprocessError>> => {
   if (hasNativePdfWorker()) {
-    const pages = await readDarklinePages({
+    return await readDarklinePages({
       stdin: new Blob([new Uint8Array(bytes)]),
       timeoutMs,
       ...workerOptions,
     });
-    return pages.isErr()
-      ? pages
-      : Result.ok(
-          pages.value.flatMap((page) => (page === "" ? [] : page.split("\n"))),
-        );
   }
   const result = await spawnBinaryWorker({
     workerPath: pdfWorkerPath(),
-    args: [PDF_WORKER_OPERATION.textLines],
+    args: [PDF_WORKER_OPERATION.textPages],
     stdin: new Blob([new Uint8Array(bytes)]),
     timeoutMs,
     maxOutputBytes: PDF_TEXT_MAX_OUTPUT_BYTES,
@@ -52,7 +47,7 @@ export const readPdfTextLines = async (
   return Result.try({
     try: () =>
       v.parse(
-        pdfTextLinesSchema,
+        pdfTextPagesSchema,
         JSON.parse(new TextDecoder().decode(result.value)),
       ),
     catch: (cause) =>
@@ -64,3 +59,12 @@ export const readPdfTextLines = async (
       }),
   });
 };
+
+export const readPdfTextLines = async (
+  bytes: Uint8Array,
+  timeoutMs: number,
+  workerOptions: PdfTextWorkerOptions = {},
+): Promise<Result<string[], SubprocessError>> =>
+  (await readPdfTextPages(bytes, timeoutMs, workerOptions)).map((pages) =>
+    pages.flatMap((page) => (page === "" ? [] : page.split("\n"))),
+  );

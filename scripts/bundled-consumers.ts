@@ -464,11 +464,11 @@ export const BUNDLED_CONSUMERS = [
   {
     file: "apps/legal-atlas-runner/Dockerfile",
     command:
-      "bun build --define __STELLA_RELEASE__=true --minify --keep-names --target bun --outdir apps/legal-atlas-runner/dist/workers --entry-naming pdf-worker.js apps/api/src/lib/files/pdf-worker.ts",
+      "bun build --define __STELLA_RELEASE__=true --minify --keep-names --target bun --public-path /app/workers/ --outdir /app/workers --entry-naming pdf-worker.js apps/api/src/lib/files/pdf-worker.ts",
     bootCheck: {
       type: "docker-run",
       dockerfile: "apps/legal-atlas-runner/Dockerfile",
-      run: 'RUN status=0; printf \'not a pdf\' | bun apps/legal-atlas-runner/dist/workers/pdf-worker.js text-lines >/dev/null 2>&1 || status=$?; [ "$status" -eq 65 ] || { echo "ERROR: pdf worker smoke exited $status, expected 65" >&2; exit 1; }',
+      run: 'RUN status=0; printf \'not a pdf\' | bun /app/workers/pdf-worker.js text-pages >/dev/null 2>&1 || status=$?; [ "$status" -eq 65 ] || { echo "ERROR: pdf worker smoke exited $status, expected 65" >&2; exit 1; }',
     },
   },
   {

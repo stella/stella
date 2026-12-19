@@ -44,10 +44,10 @@ RUN bun build \
       --minify \
       --keep-names \
       --target bun \
-      --outdir apps/legal-atlas-runner/dist/workers \
+      --public-path /app/workers/ --outdir /app/workers \
       --entry-naming pdf-worker.js \
       apps/api/src/lib/files/pdf-worker.ts
-RUN status=0; printf 'not a pdf' | bun apps/legal-atlas-runner/dist/workers/pdf-worker.js text-lines >/dev/null 2>&1 || status=$?; [ "$status" -eq 65 ] || { echo "ERROR: pdf worker smoke exited $status, expected 65" >&2; exit 1; }
+RUN status=0; printf 'not a pdf' | bun /app/workers/pdf-worker.js text-pages >/dev/null 2>&1 || status=$?; [ "$status" -eq 65 ] || { echo "ERROR: pdf worker smoke exited $status, expected 65" >&2; exit 1; }
 RUN DATABASE_URL=postgres://smoke:smoke@localhost:5432/smoke \
     S3_ENDPOINT=http://localhost \
     S3_BUCKET=smoke \
@@ -70,7 +70,7 @@ COPY --chown=stella:stella --from=builder /app/apps/legal-atlas-runner/dist/inde
 COPY --chown=stella:stella --from=builder /app/apps/legal-atlas-runner/dist/index.js.map /app/legal-atlas.js.map
 COPY --chown=stella:stella --from=builder /app/apps/legal-atlas-runner/dist/eu-ecj-refetch.js /app/eu-ecj-refetch.js
 COPY --chown=stella:stella --from=builder /app/apps/legal-atlas-runner/dist/eu-ecj-refetch.js.map /app/eu-ecj-refetch.js.map
-COPY --chown=stella:stella --from=builder /app/apps/legal-atlas-runner/dist/workers/pdf-worker.js /app/workers/pdf-worker.js
+COPY --chown=stella:stella --from=builder /app/workers/ /app/workers/
 # Where stella resolves its subprocess workers (see the pdf worker above).
 ENV STELLA_WORKER_DIR=/app/workers
 WORKDIR /app

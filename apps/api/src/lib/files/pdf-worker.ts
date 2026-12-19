@@ -2,11 +2,11 @@
  * Sandboxed PDF worker.
  *
  * Runs as a standalone Bun subprocess. Inspects a PDF's encryption, extracts
- * every text line of a PDF in reading order, renders a PDF's first page as a
+ * every page of PDF text in reading order, renders a PDF's first page as a
  * PNG, or renders a file stella lays out itself (an image, plain text, CSV) as
  * a PDF.
  *
- * Usage:  bun run pdf-worker.ts encryption|text-lines|thumbnail|render
+ * Usage:  bun run pdf-worker.ts encryption|text-pages|thumbnail|render
  *         [type budget]
  *   (`render` takes the file's type and a `PdfRenderBudget` as JSON)
  *   stdin  → raw PDF bytes; for `render`, the file of the given type
@@ -63,7 +63,7 @@ globalThis.console.log = (...values: unknown[]) => {
 const operation = v.safeParse(pdfWorkerOperationSchema, process.argv.at(2));
 if (!operation.success) {
   process.stderr.write(
-    "pdf-worker: expected encryption, text-lines, thumbnail or render\n",
+    "pdf-worker: expected encryption, text-pages, thumbnail or render\n",
   );
   process.exit(64);
 }
@@ -146,20 +146,16 @@ try {
     case PDF_WORKER_OPERATION.encryption:
       await writeWorkerStdout(String(pdf.encrypted));
       break;
-    case PDF_WORKER_OPERATION.textLines: {
-      const lines: string[] = [];
+    case PDF_WORKER_OPERATION.textPages: {
+      const pages: string[] = [];
       for (let index = 0; index < pdf.pageCount; index += 1) {
         const text = pdf.text(index);
         if (text.isErr()) {
           refuse(text.error);
         }
-        if (text.value !== "") {
-          for (const line of text.value.split("\n")) {
-            lines.push(line);
-          }
-        }
+        pages.push(text.value);
       }
-      await writeWorkerStdout(JSON.stringify(lines));
+      await writeWorkerStdout(JSON.stringify(pages));
       break;
     }
     default:

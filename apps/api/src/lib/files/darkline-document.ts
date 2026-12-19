@@ -38,6 +38,26 @@ export const openDarklineDocument = async (bytes: Uint8Array) => {
             catch: failure("read text"),
           }),
         pageCount: document.pageCount,
+        lines: (index: number) =>
+          Result.try({
+            try: () => {
+              const lines = document.lines(index);
+              try {
+                return lines.map(({ text, x, y, width, height }) => ({
+                  text,
+                  x,
+                  y,
+                  width,
+                  height,
+                }));
+              } finally {
+                for (const line of lines) {
+                  line.free();
+                }
+              }
+            },
+            catch: failure("read lines"),
+          }),
         pageSize: (index: number) =>
           Result.try({
             try: () => ({

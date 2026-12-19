@@ -59,3 +59,44 @@ impl PdfDocument {
         Ok(bitmap.data)
     }
 }
+
+/// Geometry in displayed page points, measured from the top left.
+#[wasm_bindgen(getter_with_clone)]
+pub struct PageLine {
+    pub text: String,
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+#[wasm_bindgen]
+impl PdfDocument {
+    pub fn lines(&self, page: usize) -> Result<Vec<PageLine>, JsValue> {
+        let text = self.0.text_page(page).map_err(failure)?;
+        let mut runs = Vec::new();
+        // Keep real spaces inside words and phrases. A wide gap inserted
+        // by the reader between columns separates two independent runs.
+        for line in &text.lines {
+            for chars in text.chars[line.chars.clone()].split(|c| {
+                let b = c.quad.bbox();
+                c.synthetic && b.x1 - b.x0 > 0.6 * c.size
+            }) {
+                if chars.is_empty() {
+                    continue;
+                }
+                let b = chars
+                    .iter()
+                    .fold(reader_core::Rect::EMPTY, |r, c| r.union(&c.quad.bbox()));
+                runs.push(PageLine {
+                    text: chars.iter().map(|c| c.c).collect(),
+                    x: b.x0,
+                    y: b.y0,
+                    width: b.x1 - b.x0,
+                    height: b.y1 - b.y0,
+                });
+            }
+        }
+        Ok(runs)
+    }
+}

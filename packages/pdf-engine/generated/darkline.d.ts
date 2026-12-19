@@ -1,9 +1,24 @@
 /* tslint:disable */
 
+/**
+ * Geometry in displayed page points, measured from the top left.
+ */
+export class PageLine {
+  private constructor();
+  free(): void;
+  [Symbol.dispose](): void;
+  height: number;
+  text: string;
+  width: number;
+  x: number;
+  y: number;
+}
+
 export class PdfDocument {
   free(): void;
   [Symbol.dispose](): void;
   height(page: number): number;
+  lines(page: number): PageLine[];
   constructor(bytes: Uint8Array, password?: string | null);
   render(page: number, w: number, h: number): Uint8Array;
   text(page: number): string;
@@ -19,10 +34,22 @@ export type InitInput =
 
 export interface InitOutput {
   readonly memory: WebAssembly.Memory;
+  readonly __wbg_get_pageline_height: (a: number) => number;
+  readonly __wbg_get_pageline_text: (a: number, b: number) => void;
+  readonly __wbg_get_pageline_width: (a: number) => number;
+  readonly __wbg_get_pageline_x: (a: number) => number;
+  readonly __wbg_get_pageline_y: (a: number) => number;
+  readonly __wbg_pageline_free: (a: number, b: number) => void;
   readonly __wbg_pdfdocument_free: (a: number, b: number) => void;
+  readonly __wbg_set_pageline_height: (a: number, b: number) => void;
+  readonly __wbg_set_pageline_text: (a: number, b: number, c: number) => void;
+  readonly __wbg_set_pageline_width: (a: number, b: number) => void;
+  readonly __wbg_set_pageline_x: (a: number, b: number) => void;
+  readonly __wbg_set_pageline_y: (a: number, b: number) => void;
   readonly init: () => void;
   readonly pdfdocument_encrypted: (a: number) => number;
   readonly pdfdocument_height: (a: number, b: number, c: number) => void;
+  readonly pdfdocument_lines: (a: number, b: number, c: number) => void;
   readonly pdfdocument_new: (
     a: number,
     b: number,
@@ -41,14 +68,14 @@ export interface InitOutput {
   readonly pdfdocument_text: (a: number, b: number, c: number) => void;
   readonly pdfdocument_width: (a: number, b: number, c: number) => void;
   readonly __wbindgen_add_to_stack_pointer: (a: number) => number;
-  readonly __wbindgen_export: (a: number, b: number) => number;
-  readonly __wbindgen_export2: (
+  readonly __wbindgen_export: (a: number, b: number, c: number) => void;
+  readonly __wbindgen_export2: (a: number, b: number) => number;
+  readonly __wbindgen_export3: (
     a: number,
     b: number,
     c: number,
     d: number,
   ) => number;
-  readonly __wbindgen_export3: (a: number, b: number, c: number) => void;
   readonly __wbindgen_start: () => void;
 }
 
