@@ -18,7 +18,7 @@ describe("server bundle build", () => {
     expect(registered).toHaveLength(1);
     expect(serverBundleArgv(dockerfile, "/tmp/served-bundle")).toEqual(
       (registered[0] ?? "")
-        .replace("/app/bundles/server", "/tmp/served-bundle/server")
+        .replace("/app/bundles/server.aot", "/tmp/served-bundle/server.aot")
         .split(" "),
     );
   });
@@ -35,12 +35,12 @@ describe("server bundle build", () => {
 
   test("refuses a server build whose image output location moved", () => {
     const moved = dockerfile.replace(
-      "--outfile /app/bundles/server",
-      "--outfile /srv/bundles/server",
+      "--outfile /app/bundles/server.aot",
+      "--outfile /srv/bundles/server.aot",
     );
     expect(moved).not.toBe(dockerfile);
     expect(() => serverBundleArgv(moved, "/tmp/x")).toThrow(
-      "--outfile /app/bundles/server exactly once",
+      "--outfile /app/bundles/server.aot exactly once",
     );
   });
 

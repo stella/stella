@@ -134,7 +134,6 @@
     "@google/genai": "^3.8.0",
     "@jitl/quickjs-wasmfile-release-asyncify": "0.32.0",
     "@libpdf/core": "catalog:",
-    "@litko/yara-x": "^0.14.0",
     "@modelcontextprotocol/server": "2.5.0",
     "@myriaddreamin/typst-ts-web-compiler": "0.7.0",
     "@openrouter/sdk": "1.5.201",

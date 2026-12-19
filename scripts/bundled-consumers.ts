@@ -246,7 +246,7 @@ export const BUNDLED_CONSUMERS = [
   {
     file: "apps/api/Dockerfile",
     command:
-      "bun build --compile --aot --define __STELLA_RELEASE__=true --minify --keep-names --no-compile-autoload-dotenv --no-compile-autoload-bunfig --asset apps/api/scripts/__fixtures__/case-law --asset apps/api/src/handlers/visual-sandbox/fixtures/showcase/change-of-control-exposure.html --outfile /app/bundles/server apps/api/src/server.ts",
+      "bun build --compile --aot --no-compile-runtime --define __STELLA_RELEASE__=true --minify --keep-names --no-compile-autoload-dotenv --no-compile-autoload-bunfig --asset apps/api/scripts/__fixtures__/case-law --asset apps/api/src/handlers/visual-sandbox/fixtures/showcase/change-of-control-exposure.html --outfile /app/bundles/server.aot apps/api/src/server.ts",
     bootCheck: {
       type: "ci-job",
       workflow: ".github/workflows/ci.yml",
@@ -256,7 +256,7 @@ export const BUNDLED_CONSUMERS = [
   {
     file: "apps/api/Dockerfile",
     command:
-      "bun build --define __STELLA_RELEASE__=true --minify --keep-names --target bun --outdir /app/bundles --public-path /app/ --entry-naming collab.js apps/collab/src/index.ts",
+      "bun build --compile --aot --no-compile-runtime --define __STELLA_RELEASE__=true --minify --keep-names --no-compile-autoload-dotenv --no-compile-autoload-bunfig --outfile /app/bundles/collab.aot apps/collab/src/index.ts",
     bootCheck: {
       type: "ci-job",
       workflow: ".github/workflows/ci.yml",

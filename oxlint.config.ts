@@ -7808,19 +7808,6 @@ const config = defineConfig({
       },
     },
     {
-      // YARA's compile/scan returns loosely-typed RuleMatch; the local
-      // Scanner/Match types are strict but oxlint still infers `any`
-      // through the yara-x FFI boundary.
-      files: ["apps/api/src/lib/file-scan/yara.ts"],
-      rules: {
-        "typescript/no-unsafe-assignment": "off",
-        "typescript/no-unsafe-member-access": "off",
-        "typescript/no-unsafe-return": "off",
-        "typescript/no-unsafe-argument": "off",
-        "typescript/no-unsafe-call": "off",
-      },
-    },
-    {
       files: ["apps/web/**/*.{ts,tsx}"],
       excludeFiles: [
         // E2E runs in Node and uses UUIDv4 prefixes as parallel-worker suffixes;

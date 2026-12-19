@@ -224,9 +224,7 @@ const startRenderer = (
   };
   const child = Bun.spawn({
     cmd: [
-      // In an AOT server process.execPath points back to the API executable.
-      "bun",
-      "--no-env-file",
+      process.execPath,
       rendererPath(),
       String(limits.maxMemoryGrowthBytes),
     ],

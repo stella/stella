@@ -3456,7 +3456,6 @@ export const GUARD_A_EXCLUSIONS = [
     reason: "Upstream fixture",
   },
   { glob: ".oxlint-plugins/__fixtures__/*", reason: "Upstream fixture" },
-  { glob: "**/yara-x.d.ts", reason: "Hand-written declaration" },
   {
     glob: "**/snowball/__fixtures__/vocabulary.ts",
     reason: "Hand-written fixture",

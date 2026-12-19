@@ -72,9 +72,9 @@ RUN bun apps/api/scripts/generate-mcp-app-contracts.ts && bun packages/mcp-apps/
 # when it loads. The committed example environment supplies static
 # validation defaults; no runtime configuration enters the derived catalog.
 RUN NODE_ENV=test bun --env-file=apps/api/.env.example apps/api/scripts/generate-capability-runtime.ts
-# Compile on the runner architecture. Only the API embeds a runtime.
-# Its executable carries source positions and reads deployment settings at launch.
-RUN bun build --compile --aot \
+# Compile on the runner architecture. Both services use the image's pinned Bun runtime.
+# The compiled program carries source positions and reads deployment settings at launch.
+RUN bun build --compile --aot --no-compile-runtime \
     --define __STELLA_RELEASE__=true \
     --minify \
     --keep-names \
@@ -82,21 +82,20 @@ RUN bun build --compile --aot \
     --no-compile-autoload-bunfig \
     --asset apps/api/scripts/__fixtures__/case-law \
     --asset apps/api/src/handlers/visual-sandbox/fixtures/showcase/change-of-control-exposure.html \
-    --outfile /app/bundles/server \
+    --outfile /app/bundles/server.aot \
     apps/api/src/server.ts
 # JavaScript bundles use absolute asset paths because the runner starts in
 # /app/apps/api. Long-running worker bundles also ship stripped source maps.
 # Dedicated Hocuspocus collaboration service. The infrastructure runs it from
 # the same immutable image with command override ["/app/collab"], through the
 # apps/api/docker/collab launcher.
-RUN bun build \
+RUN bun build --compile --aot --no-compile-runtime \
     --define __STELLA_RELEASE__=true \
     --minify \
     --keep-names \
-    --target bun \
-    --outdir /app/bundles \
-    --public-path /app/ \
-    --entry-naming collab.js \
+    --no-compile-autoload-dotenv \
+    --no-compile-autoload-bunfig \
+    --outfile /app/bundles/collab.aot \
     apps/collab/src/index.ts
 # Operator scripts and the image smoke probes build together with
 # --splitting: code they share ships once, as /app/chunk-*.js, instead of once
@@ -224,7 +223,7 @@ RUN bun build \
 # The image smoke probes run in the verification stage below, on the runner
 # filesystem, so their native addons and WASM load from the same sidecar
 # layout as the scripts: image-smoke.js initializes the anonymize and QuickJS
-# runtimes plus the external YARA rules, worker bundles, OCR model and font;
+# runtimes plus the embedded file signatures, worker bundles, OCR model and font;
 # image-smoke-model-ingress.js exercises the model guard.
 RUN bun build \
     --define __STELLA_RELEASE__=true \
@@ -434,8 +433,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev l
 COPY apps/api/docker/document-worker.c /tmp/document-worker.c
 RUN gcc -O2 -Wall -Werror -o /document-worker /tmp/document-worker.c -Wl,-Bstatic -lseccomp -Wl,-Bdynamic
 
-# The non-root runner uses the AOT server and the base image's Bun for
-# workers and operator scripts. The workspace install stays in the builder.
+# The non-root runner shares Bun across AOT services and JavaScript workers. The workspace install stays in the builder.
 FROM base AS runner
 COPY --from=document-worker-build --chown=10002:10002 /document-worker /usr/local/bin/document-worker
 RUN chmod 6555 /usr/local/bin/document-worker
@@ -452,7 +450,6 @@ ENV NODE_ENV=production
 ENV REQUIRE_PERSONAL_AI_KEY=true
 ENV STELLA_WORKER_DIR=/app/runtime/workers
 ENV STELLA_OCR_PDF_FONT_PATH=/app/runtime/fonts/CabinetGrotesk-Regular.otf
-ENV STELLA_YARA_RULES_DIR=/app/yara
 ENV DOCUMENT_OCR_MODEL_DIR=/app/ocr-models
 ENV TEMPLATE_PACKS_CONTENT_DIR=/app/template-packs-content
 RUN groupadd --system --gid 1001 stella && \
@@ -477,9 +474,6 @@ COPY --chown=stella:stella --from=ocr-models / /app/ocr-models
 COPY --chown=stella:stella --from=install-inputs \
     /app/apps/landing/public/fonts/CabinetGrotesk-Regular.otf \
     /app/runtime/fonts/CabinetGrotesk-Regular.otf
-COPY --chown=stella:stella --from=builder /app/apps/api/src/lib/file-scan/yara /app/yara
-# The isolated extraction worker inherits no application environment.
-RUN ln -s /app/yara /app/runtime/workers/yara
 # Bundled template packs: the manifest is compiled into the binary, the DOCX
 # bytes are read from TEMPLATE_PACKS_CONTENT_DIR when a pack is installed.
 # Copied from the unpruned context stage, which fetches the pinned content when
@@ -492,7 +486,7 @@ WORKDIR /app/apps/api
 
 USER stella
 EXPOSE 3001 3002
-CMD ["/app/server"]
+CMD ["bun", "--aot-program-file", "/app/server.aot"]
 
 # Throwaway verification stage: run the runtime-asset probe on the exact
 # runner filesystem, so a missing or unloadable hand-copied asset fails the

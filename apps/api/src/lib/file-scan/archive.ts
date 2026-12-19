@@ -37,7 +37,7 @@ import type { Match, Scanner } from "@/api/lib/file-scan/scanner";
 import type {
   PatternOccurrence,
   WindowedRuleSet,
-} from "@/api/lib/file-scan/yara";
+} from "@/api/lib/file-scan/signatures";
 import {
   hasZipMagic,
   readZipIndex,

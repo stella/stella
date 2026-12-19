@@ -73,7 +73,6 @@
         "@google/genai": "^3.8.0",
         "@jitl/quickjs-wasmfile-release-asyncify": "0.32.0",
         "@libpdf/core": "catalog:",
-        "@litko/yara-x": "^0.14.0",
         "@modelcontextprotocol/server": "2.5.0",
         "@myriaddreamin/typst-ts-web-compiler": "0.7.0",
         "@openrouter/sdk": "1.5.201",
@@ -3166,20 +3165,6 @@
     "@libpdf/core": ["@libpdf/core@0.5.4", "", { "dependencies": { "@noble/ciphers": "^2.2.0", "@noble/hashes": "^2.2.0", "@scure/base": "^2.2.0", "asn1js": "^3.0.10", "lru-cache": "^11.5.1", "pako": "^2.1.0", "pkijs": "^3.4.0" }, "peerDependencies": { "@google-cloud/kms": "^5.0.0", "@google-cloud/secret-manager": "^6.0.0" }, "optionalPeers": ["@google-cloud/kms", "@google-cloud/secret-manager"] }, "sha512-ebuHhVY5FuQ1a9vVEqSq3Zzvov1nzG3HYiqiL6b7NRRdMxtMS2u4qHRIiOO65uy11TG/iRkOrNgvdecyUtbw2g=="],
 
     "@lifeomic/attempt": ["@lifeomic/attempt@3.1.0", "", {}, "sha512-QZqem4QuAnAyzfz+Gj5/+SLxqwCAw2qmt7732ZXodr6VDWGeYLG6w1i/vYLa55JQM9wRuBKLmXmiZ2P0LtE5rw=="],
-
-    "@litko/yara-x": ["@litko/yara-x@0.14.0", "", { "optionalDependencies": { "@litko/yara-x-darwin-arm64": "0.14.0", "@litko/yara-x-darwin-x64": "0.14.0", "@litko/yara-x-linux-arm64-gnu": "0.14.0", "@litko/yara-x-linux-x64-gnu": "0.14.0", "@litko/yara-x-win32-arm64-msvc": "0.14.0", "@litko/yara-x-win32-x64-msvc": "0.14.0" } }, "sha512-HNl+gttJJ7EaG9OGHiJaxpOZ2ez0RXuKUEC+1e+HFrwSINljAHTtfHv6flX9X/Zxz9bPTkddpAVip/NPpYf0Ow=="],
-
-    "@litko/yara-x-darwin-arm64": ["@litko/yara-x-darwin-arm64@0.14.0", "", { "os": "darwin", "cpu": "arm64" }, "sha512-odnYOvy2jWVgnLVt5VvBGEZOsmZ3v9SqlPI9vMwqVjrKOa/VJhDZRpvKjBgjpbQo6T6BwVwXqrH7DrZEx8zKLw=="],
-
-    "@litko/yara-x-darwin-x64": ["@litko/yara-x-darwin-x64@0.14.0", "", { "os": "darwin", "cpu": "x64" }, "sha512-Nq+1+Dd7FC2WJCBSvMrYz+lEMRh2+BxvVHf+2YNQFu53ZKSokN1ekx8kEiwvzQcW2XIgUiVBzGs6ejcxpflZAw=="],
-
-    "@litko/yara-x-linux-arm64-gnu": ["@litko/yara-x-linux-arm64-gnu@0.14.0", "", { "os": "linux", "cpu": "arm64" }, "sha512-iMT/UkrPDWRWRBKhfCS3mkCJhWWAW96ET+vzt4OuXOzpPKqyr2SclSUvadv0kxMdRhQLckjUNKxNB1Dbc9mULg=="],
-
-    "@litko/yara-x-linux-x64-gnu": ["@litko/yara-x-linux-x64-gnu@0.14.0", "", { "os": "linux", "cpu": "x64" }, "sha512-I7GtfTB9tPJv8Nqk8XmSoAXCJvsnPCHhCYCdx4d0/WFIAG/63e2/g2DZxz9u1gWczSU645y8xM0/6ns7agFcUA=="],
-
-    "@litko/yara-x-win32-arm64-msvc": ["@litko/yara-x-win32-arm64-msvc@0.14.0", "", { "os": "win32", "cpu": "arm64" }, "sha512-GLQ2gBBAGMtAvF3a6i2mfVroGJcWD6lKcAWTD1JtVpJjHk9FEePqtKqrJZcF0anhXxZnBCDjBsDva0erHqadcQ=="],
-
-    "@litko/yara-x-win32-x64-msvc": ["@litko/yara-x-win32-x64-msvc@0.14.0", "", { "os": "win32", "cpu": "x64" }, "sha512-0dWC4UrV/iMKMmYG6D/30Gj67WPRhTdklMmROF2kr0p0Y/EE++qyag5R1+zUFHGKtDTtGGKA4OnhXb0tPpUhIA=="],
 
     "@manypkg/find-root": ["@manypkg/find-root@3.1.0", "", { "dependencies": { "@manypkg/tools": "^2.1.0" } }, "sha512-BcSqCyKhBVZ5YkSzOiheMCV41kqAFptW6xGqYSTjkVTl9XQpr+pqHhwgGCOHQtjDCv7Is6EFyA14Sm5GVbVABA=="],
 

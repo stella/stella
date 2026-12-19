@@ -1,7 +1,7 @@
 /**
  * Coverage contract: every compiled rule has a positive fixture that it
  * matches through the full `scanFile` pipeline, and no rule matches any of
- * the benign fixtures. Rule names are read from the rule files, so a new
+ * the benign fixtures. Rule names are read from the signature registry, so a new
  * rule fails this test until a fixture is written for it.
  */
 import { PDF } from "@libpdf/core";
@@ -13,7 +13,7 @@ import { compileLegalSourceToDocx } from "@stll/docx-core";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { scanFile } from "@/api/lib/file-scan/scan";
-import { yaraRuleNames } from "@/api/lib/file-scan/yara";
+import { signatureNames } from "@/api/lib/file-scan/signatures";
 import { eicarTestFile } from "@/api/tests/fixtures/eicar";
 
 const encoder = new TextEncoder();
@@ -170,7 +170,7 @@ const POSITIVE_FIXTURES: Record<string, () => Promise<Fixture> | Fixture> = {
 const scanFixture = async (fixture: Fixture): Promise<readonly string[]> =>
   Result.unwrap(await scanFile(fixture)).findings.map((f) => f.rule);
 
-describe("yara rule coverage", () => {
+describe("signature coverage", () => {
   test.each([
     ["f.md", "text/markdown", "![image](url(https://example.test/a.png))"],
     [
@@ -191,7 +191,7 @@ describe("yara rule coverage", () => {
     },
   );
   test("every compiled rule has a positive fixture", () => {
-    const uncovered = yaraRuleNames.filter(
+    const uncovered = signatureNames.filter(
       (rule) => !(rule in POSITIVE_FIXTURES),
     );
     expect(uncovered).toEqual([]);
@@ -199,7 +199,7 @@ describe("yara rule coverage", () => {
 
   test("no fixture exists for a rule that was removed", () => {
     const orphaned = Object.keys(POSITIVE_FIXTURES).filter(
-      (rule) => !yaraRuleNames.includes(rule),
+      (rule) => !signatureNames.includes(rule),
     );
     expect(orphaned).toEqual([]);
   });
@@ -264,6 +264,6 @@ describe("benign fixtures match no rule", () => {
 
   test.each(Object.entries(benign))("%s", async (_name, build) => {
     const rules = await scanFixture(await build());
-    expect(rules.filter((rule) => yaraRuleNames.includes(rule))).toEqual([]);
+    expect(rules.filter((rule) => signatureNames.includes(rule))).toEqual([]);
   });
 });

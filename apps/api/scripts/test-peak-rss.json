@@ -21848,6 +21848,22 @@
         "job": "measure-2"
       }
     },
+    "src/lib/file-scan/signatures-coverage.test.ts": {
+      "peakMb": 225,
+      "baselineMb": 225,
+      "source": {
+        "runId": "49057020868",
+        "job": "measure-1"
+      }
+    },
+    "src/lib/file-scan/signatures.artifact.test.ts": {
+      "peakMb": 260,
+      "baselineMb": 226,
+      "source": {
+        "runId": "49057020868",
+        "job": "measure-2"
+      }
+    },
     "src/lib/file-scan/stored-file.test.ts": {
       "peakMb": 232,
       "baselineMb": 232,
@@ -21878,22 +21894,6 @@
       "source": {
         "runId": "49057020868",
         "job": "measure-3"
-      }
-    },
-    "src/lib/file-scan/yara-coverage.test.ts": {
-      "peakMb": 225,
-      "baselineMb": 225,
-      "source": {
-        "runId": "49057020868",
-        "job": "measure-1"
-      }
-    },
-    "src/lib/file-scan/yara.artifact.test.ts": {
-      "peakMb": 260,
-      "baselineMb": 226,
-      "source": {
-        "runId": "49057020868",
-        "job": "measure-2"
       }
     },
     "src/lib/files/asic-container.test.ts": {

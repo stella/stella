@@ -54,7 +54,7 @@ const blankPagePdf = async (): Promise<Uint8Array> => {
   return await saveCreatedPdf(document);
 };
 
-// RTF needs the native converter; reading an enclosed ZFO member needs YARA.
+// RTF needs the native converter; reading an enclosed ZFO member needs file signatures.
 const checkExtractionWorker = async () => {
   for (const { args, stdin, expected } of [
     {

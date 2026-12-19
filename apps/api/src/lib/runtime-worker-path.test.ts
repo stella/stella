@@ -8,7 +8,6 @@ import {
   RUNTIME_WORKER_FILES,
   runtimeOcrPdfFontPath,
   runtimeWorkerDir,
-  runtimeYaraRulesDir,
 } from "@/api/lib/runtime-worker-path";
 
 const WORKER_DIR_ENV = "STELLA_WORKER_DIR";
@@ -18,7 +17,6 @@ describe("runtime worker paths", () => {
   test.each([
     { name: "STELLA_WORKER_DIR", read: runtimeWorkerDir },
     { name: "STELLA_OCR_PDF_FONT_PATH", read: runtimeOcrPdfFontPath },
-    { name: "STELLA_YARA_RULES_DIR", read: runtimeYaraRulesDir },
   ])(
     "external asset paths reject Bun's virtual filesystem ($name)",
     ({ name, read }) => {

@@ -3,7 +3,7 @@
  *
  * The container loads several runtimes and external assets lazily: the native
  * anonymization engine and the QuickJS sandbox WASM from bundle sidecars,
- * compiled YARA rules, worker bundles with their sidecars, OCR models, and the
+ * embedded file signatures, worker bundles with their sidecars, OCR models, and the
  * OCR PDF font. apps/api/Dockerfile bundles this entry like the server and
  * runs it in a throwaway stage on top of the runner filesystem; a missing or
  * unloadable dependency fails the image build.
@@ -24,7 +24,7 @@ import { validateIco } from "@stll/business-registries/ares";
 import { buildScreeningIndex, DEFAULT_CUTOFF, screen } from "@stll/sanctions";
 import { TextSearch } from "@stll/text-search";
 
-import { yaraRuleFileCount, yaraScanner } from "@/api/lib/file-scan/yara";
+import { signatureScanner } from "@/api/lib/file-scan/signatures";
 import {
   boldStampFonts,
   loadStampFontLicenses,
@@ -62,15 +62,12 @@ await probe("quickjs sandbox wasm", async () => {
   }
 });
 
-await probe("yara rules", async () => {
-  if (yaraRuleFileCount === 0) {
-    panic("no YARA rule files were compiled; rules directory missing?");
-  }
-  const matches = await yaraScanner.scan(
-    new TextEncoder().encode("image smoke probe"),
+await probe("file signatures", async () => {
+  const matches = await signatureScanner.scan(
+    Buffer.from("<svg><script></script></svg>"),
   );
-  if (!Array.isArray(matches)) {
-    panic("yara scan returned no match list");
+  if (!matches.some(({ rule }) => rule === "svg_script_tag")) {
+    panic("Image scanner did not recognize the SVG fixture");
   }
 });
 
@@ -152,15 +149,15 @@ await probe("model ingress script bundle", async () => {
 // /api/src/... rather than /apps/api/src/....
 const SOURCE_FRAME = /\/api\/src\/\S+\.ts:\d+:\d+/u;
 const LONG_RUNNING_BUNDLES = [
-  ["/app/server"],
+  ["/app/server.aot"],
   ["/app/document-processing-worker.js"],
   ["/app/legal-atlas.js", "run", "case-law-ingest", "__smoke__"],
 ] as const;
 for (const [bundle, ...args] of LONG_RUNNING_BUNDLES) {
   await probe(`${bundle} frames map to source`, async () => {
     const command =
-      bundle === "/app/server"
-        ? [bundle]
+      bundle === "/app/server.aot"
+        ? ["bun", "--aot-program-file", bundle]
         : ["bun", "--no-env-file", bundle, ...args];
     const subprocess = Bun.spawn(command, {
       stdout: "pipe",

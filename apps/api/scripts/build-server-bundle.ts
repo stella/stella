@@ -16,7 +16,7 @@ import { scanBundledConsumers } from "../../../scripts/bundled-consumers";
 
 const DOCKERFILE = "apps/api/Dockerfile";
 const SERVER_ENTRY = "apps/api/src/server.ts";
-const SERVER_OUTPUT = "/app/bundles/server";
+const SERVER_OUTPUT = "/app/bundles/server.aot";
 
 /** The Dockerfile's server build as argv, writing to `outdir` instead. */
 export const serverBundleArgv = (
@@ -52,7 +52,7 @@ export const serverBundleArgv = (
       `${DOCKERFILE}'s server bundle build must pass --outfile ${SERVER_OUTPUT} exactly once`,
     );
   }
-  argv[position + 1] = path.join(outdir, "server");
+  argv[position + 1] = path.join(outdir, "server.aot");
   return argv;
 };
 

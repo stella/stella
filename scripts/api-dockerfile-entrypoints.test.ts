@@ -206,21 +206,34 @@ test("the outfile guard detects every script bundle when regressed individually"
   ).toEqual([]);
 });
 
-test("only the API server embeds a runtime and starts without config autoloading", () => {
+test("API and collaboration share the image runtime without config autoloading", () => {
   const compiled = bundleBuilds(stage("builder")).filter((bundle) =>
     /--compile(?:\s|$)/u.test(bundle),
   );
-  expect(compiled.map(buildOutput)).toEqual(["/app/bundles/server"]);
-  expect(compiled.flatMap(buildEntries)).toEqual(["apps/api/src/server.ts"]);
+  expect(compiled.map(buildOutput)).toEqual([
+    "/app/bundles/server.aot",
+    "/app/bundles/collab.aot",
+  ]);
+  expect(compiled.flatMap(buildEntries)).toEqual([
+    "apps/api/src/server.ts",
+    "apps/collab/src/index.ts",
+  ]);
   for (const flag of [
     "--aot",
+    "--no-compile-runtime",
     "--no-compile-autoload-dotenv",
     "--no-compile-autoload-bunfig",
   ]) {
-    expect(compiled.at(0)?.split(" ")).toContain(flag);
+    for (const command of compiled) {
+      expect(command.split(" ")).toContain(flag);
+    }
   }
-  expect(runnerOutputs("/app/bundles/server")).toEqual(["/app/server"]);
-  expect(logicalInstructions(stage("runner"))).toContain('CMD ["/app/server"]');
+  for (const file of ["server.aot", "collab.aot"]) {
+    expect(runnerOutputs(`/app/bundles/${file}`)).toEqual([`/app/${file}`]);
+  }
+  expect(logicalInstructions(stage("runner"))).toContain(
+    'CMD ["bun", "--aot-program-file", "/app/server.aot"]',
+  );
 });
 
 // Bun emits a `with { type: "file" }` import as "./name-hash.ext" unless the
@@ -250,7 +263,6 @@ test("every bundle resolves its file assets from its runner directory", () => {
 // long-running services keep their own bundles; every other /app script joins
 // the one split build.
 const STANDALONE_BUNDLES = [
-  "/app/bundles/collab.js",
   "/app/bundles/document-processing-worker.js",
   "/app/bundles/file-derivative-worker.js",
 ];

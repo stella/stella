@@ -67,7 +67,6 @@ smoke_secret=$(openssl rand -hex 32)
   cd apps/api
   exec env -i PATH="$PATH" HOME="${HOME:-/tmp}" \
     NODE_ENV=production REQUIRE_PERSONAL_AI_KEY=true PORT="$port" \
-    STELLA_YARA_RULES_DIR="$repo/apps/api/src/lib/file-scan/yara" \
     DATABASE_URL="$DATABASE_URL" REDIS_URL="$REDIS_URL" \
     DB_LOAD_GATE_EBS_SIGNAL=disabled DB_LOAD_GATE_BUSY_WINDOWS='[]' \
     BETTER_AUTH_SECRET="$(openssl rand -hex 32)" BETTER_AUTH_URL="$origin" \
@@ -87,7 +86,7 @@ smoke_secret=$(openssl rand -hex 32)
     GOTENBERG_URL=http://127.0.0.1:9 GOTENBERG_USERNAME=served GOTENBERG_PASSWORD=served \
     POSTHOG_HOST=http://127.0.0.1:9 POSTHOG_KEY=phc_ \
     S3_BUCKET=served-journeys S3_ENDPOINT=http://127.0.0.1:9 S3_REGION=us-east-1 \
-    "$bundle/server"
+    bun --aot-program-file "$bundle/server.aot"
 ) > "$api_log" 2>&1 &
 api_pid=$!
 
