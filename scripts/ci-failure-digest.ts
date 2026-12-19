@@ -198,13 +198,6 @@ export const digestFile = (
 // ---------------------------------------------------------------------------
 // Line normalization
 
-// ANSI CSI and OSC sequences, which start with ESC and OSC ends with BEL.
-const ESC = String.fromCodePoint(0x1b);
-const BEL = String.fromCodePoint(0x07);
-const ANSI = new RegExp(
-  `${ESC}\\[[0-?]*[ -/]*[@-~]|${ESC}\\][^${BEL}]*${BEL}`,
-  "gu",
-);
 const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z ?/u;
 // Turbo prefixes task output with `<package>:<task>: `.
 // Turbo prefixes task output with `<package>:<task>: `; a scoped package can
@@ -215,8 +208,6 @@ const EXIT_MARKER = /^##\[error\]Process completed with exit code \d+\.?$/u;
 const GROUP_RUN = "##[group]Run ";
 const BACKGROUND_WAIT = "Waiting for all background step(s)";
 const POST_JOB = "Post job cleanup.";
-
-export const stripAnsi = (value: string): string => value.replaceAll(ANSI, "");
 
 export const truncate = (value: string, width = MAX_LINE_WIDTH): string => {
   const flat = value.replaceAll(/\s+/gu, " ").trim();
@@ -270,7 +261,7 @@ const scanned = (raw: string): string =>
   raw.length > MAX_SCAN_WIDTH ? raw.slice(0, MAX_SCAN_WIDTH) : raw;
 
 const logLine = (raw: string): LogLine => {
-  const text = stripAnsi(scanned(raw).replace(TIMESTAMP, "")).replace(
+  const text = Bun.stripANSI(scanned(raw).replace(TIMESTAMP, "")).replace(
     /\r$/u,
     "",
   );
@@ -1566,7 +1557,7 @@ export const splitSteps = (log: string): LogSegment[] => {
   };
   let inHeader = false;
   for (const raw of log.split("\n")) {
-    const text = stripAnsi(scanned(raw).replace(TIMESTAMP, ""));
+    const text = Bun.stripANSI(scanned(raw).replace(TIMESTAMP, ""));
     if (text.startsWith(GROUP_RUN)) {
       segments.push(current);
       current = { startedAt: timestampOf(raw), lines: [] };
@@ -1602,7 +1593,7 @@ export const splitSteps = (log: string): LogSegment[] => {
     .map((segment) => ({
       ...segment,
       failed: segment.lines.some((raw) => {
-        const text = stripAnsi(scanned(raw).replace(TIMESTAMP, ""));
+        const text = Bun.stripANSI(scanned(raw).replace(TIMESTAMP, ""));
         // A background step reported as failed fails the wait step.
         return EXIT_MARKER.test(text) || text.trimEnd().endsWith(": Failed");
       }),
