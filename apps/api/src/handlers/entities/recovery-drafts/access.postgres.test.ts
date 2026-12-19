@@ -396,16 +396,16 @@ describe.skipIf(!enabled)("recovery drafts (PostgreSQL)", () => {
             readScalingViolations({
               small: small.page,
               large: large.page,
-              // Scope setup, membership and assignment locks, reach and list.
-              budget: { maxStatements: 6, maxTransactionRoundTrips: 2 },
+              // Resource visibility (2), then scoped access and list (5).
+              budget: { maxStatements: 7, maxTransactionRoundTrips: 4 },
             }),
           ).toEqual([]);
           expect(
             writeScalingViolations({
               small: small.attachment,
               large: large.attachment,
-              // Two scoped reads around storage, live field read and lock, and audit.
-              budget: { maxStatements: 15, maxTransactionRoundTrips: 4 },
+              // The same lookup, then a second grant (5), field read and lock (2), and audit.
+              budget: { maxStatements: 15, maxTransactionRoundTrips: 6 },
             }),
           ).toEqual([]);
           expect(
