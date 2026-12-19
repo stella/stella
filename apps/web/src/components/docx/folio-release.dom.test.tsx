@@ -556,7 +556,7 @@ test("DOCX approval stays with the initiating review across mode changes, switch
     expect(editor().createAIEditSnapshot()?.blocks.at(0)?.text).toBe(
       "Seed paragraph.",
     );
-    const response = Promise.withResolvers<Response>();
+    let response = Promise.withResolvers<Response>();
     const originalFetch = globalThis.fetch;
     const writes: string[] = [];
     globalThis.fetch = Object.assign(
@@ -571,16 +571,30 @@ test("DOCX approval stays with the initiating review across mode changes, switch
       { preconnect: () => undefined },
     );
     try {
-      await act(async () =>
-        result.current.acceptChange(liveChange("server-row")),
+      const acceptAndLeave = async () => {
+        writes.length = 0;
+        await act(async () =>
+          result.current.acceptChange(liveChange("server-row")),
+        );
+        await waitFor(() =>
+          expect(writes).toEqual([
+            "/v1/docx-suggestions/review-matter/entity/review-views/suggestion/server-row/resolve",
+          ]),
+        );
+        expect(liveChange("server-row").members[0].status).toBe("accepted");
+        switchReview(otherId);
+      };
+      // The visit changed, but the original editor still owns this undo.
+      await acceptAndLeave();
+      switchReview(entityId);
+      response.resolve(Response.json({ updated: false }));
+      await act(async () => settleReviewSessionWrites(entityId));
+      expect(liveChange("server-row").members[0].status).toBe("pending");
+      expect(editor().createAIEditSnapshot()?.blocks.at(0)?.text).toBe(
+        "Seed paragraph.",
       );
-      await waitFor(() =>
-        expect(writes).toEqual([
-          "/v1/docx-suggestions/review-matter/entity/review-views/suggestion/server-row/resolve",
-        ]),
-      );
-      expect(liveChange("server-row").members[0].status).toBe("accepted");
-      switchReview(otherId);
+      response = Promise.withResolvers<Response>();
+      await acceptAndLeave();
       rendered.rerender(surface("all-markup", otherId));
       await act(async () => {
         editor().ensureEditorView({ focus: false });

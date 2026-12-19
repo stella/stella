@@ -94,7 +94,6 @@ import {
   PENDING_REVIEW_PROMPT_STATUS,
   PendingReviewNewThreadPrompt,
 } from "@/components/ai-suggestions/pending-review-new-thread-prompt";
-import { captureReviewEditor } from "@/components/ai-suggestions/review-change-apply.logic";
 import { replayResolvedSuggestions } from "@/components/ai-suggestions/review-change-resolution.logic";
 import { queueChatReview } from "@/components/ai-suggestions/review-inspector";
 import { reviewOperationSkipReason } from "@/components/ai-suggestions/review-operation-utils";
@@ -526,12 +525,6 @@ type PersistQueuedSuggestionsOptions = {
   entityId: string;
   chatThreadId: ChatThreadId | undefined;
   items: readonly ReviewSuggestion[];
-  /**
-   * Live editor ref. A failed persist-window replay (below) rolls the
-   * local accept/reject BACK to pending to match the still-pending server
-   * row; undoing an already-applied editor op needs this ref.
-   */
-  docxEditorRef: RefObject<DocxEditorRef | null>;
 };
 
 /**
@@ -550,9 +543,7 @@ const persistQueuedSuggestions = async ({
   entityId,
   chatThreadId,
   items,
-  docxEditorRef,
 }: PersistQueuedSuggestionsOptions): Promise<void> => {
-  const readEditor = captureReviewEditor(docxEditorRef);
   const result = await createDocxSuggestionsRequest({
     queryClient,
     workspaceId,
@@ -625,7 +616,6 @@ const persistQueuedSuggestions = async ({
   }
   const replayResults = await replayResolvedSuggestions({
     rows: replayTargets,
-    readEditor,
     resolve: async (row) =>
       await resolveDocxSuggestionRequest({
         queryClient,
@@ -1466,7 +1456,6 @@ const FileChatOverlayInner = ({
               entityId: activeFile.entityId,
               chatThreadId,
               items,
-              docxEditorRef,
             }),
           ),
           "file-chat-overlay.persist-queued-suggestions",

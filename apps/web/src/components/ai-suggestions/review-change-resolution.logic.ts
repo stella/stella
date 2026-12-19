@@ -8,10 +8,7 @@ import {
   isOutdatedApply,
   undoAcceptedMembers,
 } from "@/components/ai-suggestions/review-change-apply.logic";
-import type {
-  MemberApplyOutcomes,
-  ReviewChangeUndoEditor,
-} from "@/components/ai-suggestions/review-change-apply.logic";
+import type { MemberApplyOutcomes } from "@/components/ai-suggestions/review-change-apply.logic";
 import {
   findLiveSuggestion,
   REVIEW_SUGGESTION_ORIGIN,
@@ -114,8 +111,6 @@ const groupByApplyTransaction = (
 
 type ReplayResolvedSuggestionsOptions = {
   rows: readonly ReplayRow[];
-  /** Read at rollback time: the editor can remount while the writes run. */
-  readEditor: () => ReviewChangeUndoEditor | null;
   resolve: (row: ReplayRow) => Promise<DocxWriteResult>;
   revert: (row: ReviewSuggestion) => Promise<DocxWriteResult>;
   readLive: (id: string) => ReviewSuggestion | undefined;
@@ -136,7 +131,6 @@ type ReplayResolvedSuggestionsOptions = {
  */
 export const replayResolvedSuggestions = async ({
   rows,
-  readEditor,
   resolve,
   revert,
   readLive,
@@ -160,12 +154,16 @@ export const replayResolvedSuggestions = async ({
               return current === undefined ? [] : [current];
             });
             const accepted = live.filter((row) => row.status === "accepted");
-            undoAcceptedMembers(readEditor(), accepted);
+            undoAcceptedMembers(
+              accepted.at(0)?.readAppliedEditor?.() ?? null,
+              accepted,
+            );
             for (const row of accepted) {
               updateSuggestion(row.id, {
                 status: "pending",
                 revisionIds: null,
                 undoHandle: null,
+                readAppliedEditor: undefined,
                 applyMode: null,
               });
             }

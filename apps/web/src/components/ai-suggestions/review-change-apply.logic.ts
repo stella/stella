@@ -156,12 +156,12 @@ export type ReviewChangeUndoEditor = Pick<
 // A revision id or undo handle only makes sense in the view that issued
 // it. Folio refreshes its imperative handle even within the same view.
 export const captureReviewEditor = (ref: RefObject<DocxEditorRef | null>) => {
-  const view = ref.current?.getEditorRef()?.getView();
+  const current = ref.current?.getEditorRef()?.getView();
+  const original = current ? new WeakRef(current) : null;
   return () => {
+    const view = original?.deref();
     const editor = ref.current;
-    return view !== undefined &&
-      view !== null &&
-      editor?.getEditorRef()?.getView() === view
+    return view !== undefined && editor?.getEditorRef()?.getView() === view
       ? editor
       : null;
   };
