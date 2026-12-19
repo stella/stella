@@ -168,7 +168,7 @@ describe("Austrian Findok adapter", () => {
           `<fachaus_erf_sub><fachaus_erf>Δ</fachaus_erf></fachaus_erf_sub><vgesamt_erf_sub>${fields}</vgesamt_erf_sub></Grundk>`,
       );
       const headnoteXml =
-        "<Segmente><Segment><Grundk><fachaus_erf>Ω</fachaus_erf><vgesamt_erf>Γ</vgesamt_erf></Grundk><Segk><ngesamt>§ 9</ngesamt><txtascii>Ω</txtascii></Segk></Segment></Segmente>";
+        "<Segmente><Segment><Grundk><behoerde>Ω</behoerde><doktyptxt>H</doktyptxt><gz>H2</gz><stammnr>42</stammnr><gid>H3</gid><appdat>02.01.2014</appdat><appdatbis>31.12.2014</appdatbis><fachaus_erf>Ω</fachaus_erf><vgesamt_erf>Γ</vgesamt_erf></Grundk><Segk><ngesamt>§ 9</ngesamt><txtascii>Ω</txtascii></Segk></Segment></Segmente>";
       const payload = { collection: "bfg", item } as const;
       const decision = assembleAtFindokDecision(payload, {
         documentXml,
@@ -186,31 +186,53 @@ describe("Austrian Findok adapter", () => {
         fiscalFields: {
           decision: {
             origin: "decision",
-            references: references.map((text) => ({
-              reference: {
-                type: "present",
-                text,
-                resolution: {
-                  type: "unresolved",
-                  jurisdiction: "AUT",
-                  reason: "no_profile",
-                },
-              },
-              source: { type: "missing" },
-            })),
-          },
-          headnote: {
-            origin: "headnote",
-            segmentStatutes: {
+            envelope: {
+              gz: { type: "present", values: [{ text: "RV/7500368/2026" }] },
+            },
+            references: {
               type: "present",
-              values: [
-                {
+              values: references.map((text) => ({
+                reference: {
                   type: "present",
-                  text: "§ 9",
+                  text,
                   resolution: {
                     type: "unresolved",
                     jurisdiction: "AUT",
                     reason: "no_profile",
+                  },
+                },
+                source: { type: "missing" },
+              })),
+            },
+          },
+          headnote: {
+            origin: "headnote",
+            envelope: {
+              behoerde: { values: [{ text: "Ω" }] },
+              doktyptxt: { values: [{ text: "H" }] },
+              gz: { values: [{ text: "H2" }] },
+              stammnr: { values: [{ text: "42" }] },
+              gid: { values: [{ text: "H3" }] },
+              appdat: { values: [{ text: "02.01.2014" }] },
+              appdatbis: { values: [{ text: "31.12.2014" }] },
+            },
+            segments: {
+              type: "present",
+              values: [
+                {
+                  statutes: {
+                    type: "present",
+                    values: [
+                      {
+                        type: "present",
+                        text: "§ 9",
+                        resolution: {
+                          type: "unresolved",
+                          jurisdiction: "AUT",
+                          reason: "no_profile",
+                        },
+                      },
+                    ],
                   },
                 },
               ],

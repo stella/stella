@@ -121,6 +121,43 @@ const distinctTexts = ($: cheerio.CheerioAPI, selector: string): string[] => [
   ),
 ];
 
+const SEGMENT_FIELDS = {
+  dok_fassungsnr: "dok_fassungsnr",
+  dokformat: "dokformat",
+  fsgnr: "fsgnr",
+  gid: "gid",
+  id_multifassung: "id_multifassung",
+  inkraftbis: "inkraftbis",
+  inkraftvon: "inkraftvon",
+  keinrs: "keinrs",
+  korrdat: "korrdat",
+  lastchangedat: "lastchangedat",
+  neuzdat: "neuzdat",
+  rsnr: "rsnr",
+  segbez: "segbez",
+  segnr2: "segnr2",
+  stammnr: "stammnr",
+  uebersex_net: "uebersex_net",
+  ngesamt: "ngesamt",
+} as const;
+
+const ENVELOPE_FIELDS = {
+  appdat: "Grundk > appdat",
+  appdatbis: "Grundk > appdatbis",
+  av_veroeffentlicht: "Grundk > av_veroeffentlicht",
+  behoerde: "Grundk > behoerde",
+  betreff: "Grundk > betreff",
+  doktyptxt: "Grundk > doktyptxt",
+  ecli: "Grundk > ecli",
+  erstfass: "Grundk > erstfass",
+  fsgnr: "Grundk > fsgnr",
+  gid: "Grundk > gid",
+  gz: "Grundk > gz",
+  lastchangedat: "Grundk > lastchangedat",
+  stammnr: "Grundk > stammnr",
+  vadat: "Grundk > vadat",
+} as const;
+
 const FISCAL_FIELDS = {
   subjects: "Grundk matbez_erf",
   terms: "Grundk fachaus_erf",
@@ -128,7 +165,7 @@ const FISCAL_FIELDS = {
   references: "vgesamt_erf",
   referenceSources: "vquelle_erf",
   statutes: "Grundk ngesamt_erf",
-  segmentStatutes: "Segk ngesamt",
+  segmentStatutes: `Segk ${SEGMENT_FIELDS.ngesamt}`,
   headings: "Grundk uebersex_net",
 } as const;
 
@@ -151,11 +188,21 @@ const entryEnvelope = (xml: string) => {
     return { type: "invalid" } as const;
   }
   const root = parsed.value.documentElement;
-  if (!root) {
+  // The XML selectors below match unqualified names. Reject prefixed
+  // descendants too, including a prefixed child in an otherwise valid group.
+  if (
+    !root ||
+    root.prefix !== null ||
+    Array.from(root.getElementsByTagNameNS("*", "*")).some(
+      (node) => node.prefix !== null || node.namespaceURI !== root.namespaceURI,
+    )
+  ) {
     return { type: "invalid" } as const;
   }
   if (root.childElementCount === 0 && !root.textContent?.trim()) {
-    return { type: "empty" } as const;
+    return root.localName === "root" || root.localName === "Segmente"
+      ? ({ type: "empty" } as const)
+      : ({ type: "invalid" } as const);
   }
   if (root.localName !== "Segmente") {
     return { type: "invalid" } as const;
@@ -171,6 +218,9 @@ const entryEnvelope = (xml: string) => {
 
 const literal = (text: string) => ({ text });
 const missing = { type: "missing" } as const;
+
+const collected = <Value>(values: Value[]) =>
+  values.length === 0 ? missing : ({ type: "present", values } as const);
 
 const fiscalProjection = <Origin extends "decision" | "headnote">(
   $: cheerio.CheerioAPI,
@@ -226,22 +276,26 @@ const fiscalProjection = <Origin extends "decision" | "headnote">(
       const field = (selector: string) =>
         read($(element).find(selector).toArray(), literal);
       return {
-        dok_fassungsnr: field("dok_fassungsnr"),
-        dokformat: field("dokformat"),
-        fsgnr: field("fsgnr"),
-        gid: field("gid"),
-        id_multifassung: field("id_multifassung"),
-        inkraftbis: field("inkraftbis"),
-        inkraftvon: field("inkraftvon"),
-        keinrs: field("keinrs"),
-        korrdat: field("korrdat"),
-        lastchangedat: field("lastchangedat"),
-        neuzdat: field("neuzdat"),
-        rsnr: field("rsnr"),
-        segbez: field("segbez"),
-        segnr2: field("segnr2"),
-        stammnr: field("stammnr"),
-        uebersex_net: field("uebersex_net"),
+        statutes: read(
+          $(element).find(SEGMENT_FIELDS.ngesamt).toArray(),
+          unresolvedReference,
+        ),
+        dok_fassungsnr: field(SEGMENT_FIELDS.dok_fassungsnr),
+        dokformat: field(SEGMENT_FIELDS.dokformat),
+        fsgnr: field(SEGMENT_FIELDS.fsgnr),
+        gid: field(SEGMENT_FIELDS.gid),
+        id_multifassung: field(SEGMENT_FIELDS.id_multifassung),
+        inkraftbis: field(SEGMENT_FIELDS.inkraftbis),
+        inkraftvon: field(SEGMENT_FIELDS.inkraftvon),
+        keinrs: field(SEGMENT_FIELDS.keinrs),
+        korrdat: field(SEGMENT_FIELDS.korrdat),
+        lastchangedat: field(SEGMENT_FIELDS.lastchangedat),
+        neuzdat: field(SEGMENT_FIELDS.neuzdat),
+        rsnr: field(SEGMENT_FIELDS.rsnr),
+        segbez: field(SEGMENT_FIELDS.segbez),
+        segnr2: field(SEGMENT_FIELDS.segnr2),
+        stammnr: field(SEGMENT_FIELDS.stammnr),
+        uebersex_net: field(SEGMENT_FIELDS.uebersex_net),
       };
     });
   return {
@@ -258,17 +312,35 @@ const fiscalProjection = <Origin extends "decision" | "headnote">(
     fiscalFields: {
       type: "present" as const,
       origin,
+      envelope: {
+        appdat: read($(ENVELOPE_FIELDS.appdat).toArray(), literal),
+        appdatbis: read($(ENVELOPE_FIELDS.appdatbis).toArray(), literal),
+        av_veroeffentlicht: read(
+          $(ENVELOPE_FIELDS.av_veroeffentlicht).toArray(),
+          literal,
+        ),
+        behoerde: read($(ENVELOPE_FIELDS.behoerde).toArray(), literal),
+        betreff: read($(ENVELOPE_FIELDS.betreff).toArray(), literal),
+        doktyptxt: read($(ENVELOPE_FIELDS.doktyptxt).toArray(), literal),
+        ecli: read($(ENVELOPE_FIELDS.ecli).toArray(), literal),
+        erstfass: read($(ENVELOPE_FIELDS.erstfass).toArray(), literal),
+        fsgnr: read($(ENVELOPE_FIELDS.fsgnr).toArray(), literal),
+        gid: read($(ENVELOPE_FIELDS.gid).toArray(), literal),
+        gz: read($(ENVELOPE_FIELDS.gz).toArray(), literal),
+        lastchangedat: read(
+          $(ENVELOPE_FIELDS.lastchangedat).toArray(),
+          literal,
+        ),
+        stammnr: read($(ENVELOPE_FIELDS.stammnr).toArray(), literal),
+        vadat: read($(ENVELOPE_FIELDS.vadat).toArray(), literal),
+      },
       subjects: read($(FISCAL_FIELDS.subjects).toArray(), literal),
       terms: read($(FISCAL_FIELDS.terms).toArray(), literal),
       subjectCodes: read($(FISCAL_FIELDS.subjectCodes).toArray(), literal),
-      references,
+      references: collected(references),
       statutes: read($(FISCAL_FIELDS.statutes).toArray(), unresolvedReference),
-      segmentStatutes: read(
-        $(FISCAL_FIELDS.segmentStatutes).toArray(),
-        unresolvedReference,
-      ),
       headings: read($(FISCAL_FIELDS.headings).toArray(), literal),
-      segments,
+      segments: collected(segments),
     },
   };
 };
@@ -326,14 +398,14 @@ export const listFindokDocumentFields = (xml: string): readonly string[] => {
 };
 
 const envelopeFields = ($: cheerio.CheerioAPI): FindokEnvelopeFields => ({
-  headings: distinctTexts($, "Grundk uebersex_net"),
-  lastChangedAt: optionalText($, "Grundk > lastchangedat"),
-  officiallyPublished: optionalText($, "Grundk > av_veroeffentlicht"),
-  originalCaseNumber: optionalText($, "Grundk > erstfass"),
-  publishedAt: optionalText($, "Grundk > vadat"),
-  validUntil: optionalText($, "Grundk > appdatbis"),
-  versionNumber: optionalText($, "Grundk > fsgnr"),
-  globalId: optionalText($, "Grundk > gid"),
+  headings: distinctTexts($, FISCAL_FIELDS.headings),
+  lastChangedAt: optionalText($, ENVELOPE_FIELDS.lastchangedat),
+  officiallyPublished: optionalText($, ENVELOPE_FIELDS.av_veroeffentlicht),
+  originalCaseNumber: optionalText($, ENVELOPE_FIELDS.erstfass),
+  publishedAt: optionalText($, ENVELOPE_FIELDS.vadat),
+  validUntil: optionalText($, ENVELOPE_FIELDS.appdatbis),
+  versionNumber: optionalText($, ENVELOPE_FIELDS.fsgnr),
+  globalId: optionalText($, ENVELOPE_FIELDS.gid),
 });
 
 /**
@@ -526,9 +598,9 @@ export const parseFindokDecisionXml = (
     printed,
     blocks.map((block) => block.plainText).join(""),
   );
-  const ecli = optionalText(envelope, "Grundk > ecli");
+  const ecli = optionalText(envelope, ENVELOPE_FIELDS.ecli);
   const fiscal = fiscalProjection(envelope, "decision");
-  const betreff = optionalText(envelope, "Grundk > betreff");
+  const betreff = optionalText(envelope, ENVELOPE_FIELDS.betreff);
   return Result.ok({
     betreff,
     envelope: envelopeFields(envelope),

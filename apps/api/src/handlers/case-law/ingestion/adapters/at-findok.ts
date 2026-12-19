@@ -811,6 +811,16 @@ const findokTitleField = (raw: string | undefined) => {
   return sourceTextField(ADAPTER_KEYS.AT_FINDOK, raw);
 };
 
+const DETAIL_STATUS = {
+  ITEM_BUILD_FAILED: "item_build_failed",
+  HEADNOTE_ONLY: "detail-headnote-only",
+  INVALID_XML: "detail-xml-unparseable",
+  NOT_FETCHED: "detail-not-fetched",
+  NOT_FOUND: "detail-http-404",
+  GONE: "detail-http-410",
+  NO_PUBLISHER_ID: "publisher-id-unavailable",
+} as const;
+
 const fiscalMetadata = (
   decision: ReturnType<typeof parseFindokFiscalEntry> | { type: "missing" },
   headnotes: ReturnType<typeof parseFindokHeadnoteXml> | undefined,
@@ -828,7 +838,7 @@ const fiscalMetadata = (
 
 const buildListingOnly = (
   payload: FindokListingPayload,
-  reason: string,
+  reason: (typeof DETAIL_STATUS)[keyof typeof DETAIL_STATUS],
   entries?: AtFindokDecisionPayloads,
 ): IngestionResult => {
   const { item, collection } = payload;
@@ -862,7 +872,7 @@ const buildListingOnly = (
       textFields: absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
       metadata: checkedDecisionMetadata({
         collection,
-        detailStatus: "item_build_failed",
+        detailStatus: DETAIL_STATUS.ITEM_BUILD_FAILED,
         listingFailure: item.reason,
         ...fiscal,
       }),
@@ -900,9 +910,9 @@ const buildListingOnly = (
       validFrom: item.gueltigAb,
       inFindokSince: item.inFindokSeitDate,
       detailStatus:
-        reason === "detail-xml-unparseable" &&
+        reason === DETAIL_STATUS.INVALID_XML &&
         headnotes?.fiscalFields.type === "present"
-          ? "detail-headnote-only"
+          ? DETAIL_STATUS.HEADNOTE_ONLY
           : reason,
       ...fiscal,
     }),
@@ -956,12 +966,12 @@ const buildDecision = async ({
 }: BuildDecisionOptions): Promise<IngestionResult> => {
   const { item } = payload;
   if (item.type === "quarantine") {
-    return buildListingOnly(payload, "item_build_failed");
+    return buildListingOnly(payload, DETAIL_STATUS.ITEM_BUILD_FAILED);
   }
   if (item.sourceDocumentIdRepairAliases === undefined) {
-    return buildListingOnly(payload, "publisher-id-unavailable");
+    return buildListingOnly(payload, DETAIL_STATUS.NO_PUBLISHER_ID);
   }
-  const listing = buildListingOnly(payload, "detail-not-fetched");
+  const listing = buildListingOnly(payload, DETAIL_STATUS.NOT_FETCHED);
   if (listing.plainTextOutcome.type === "item_build_failed") {
     return listing;
   }
@@ -975,8 +985,12 @@ const buildDecision = async ({
     timeoutMs: ADAPTER_TIMEOUT.REQUEST,
   });
   if (outcome.type === "absent") {
-    const status = outcome.evidence === "http-410" ? 410 : 404;
-    return buildListingOnly(payload, `detail-http-${status}`);
+    return buildListingOnly(
+      payload,
+      outcome.evidence === "http-410"
+        ? DETAIL_STATUS.GONE
+        : DETAIL_STATUS.NOT_FOUND,
+    );
   }
   if (outcome.type !== "present") {
     return await Promise.reject(
@@ -1112,7 +1126,7 @@ const buildDecision = async ({
   // A checked ZIP can contain a readable headnote beside a broken decision.
   // Only a shape or syntax failure can be recovered from its sibling.
   const headnoteOnly =
-    decision.metadata["detailStatus"] === "detail-headnote-only";
+    decision.metadata["detailStatus"] === DETAIL_STATUS.HEADNOTE_ONLY;
   if (
     validatedXml.isErr() &&
     !(
@@ -1136,7 +1150,7 @@ const buildDecision = async ({
         ...pageEvidence,
         isEmpty: () => false,
         inspect: () =>
-          decision.metadata["detailStatus"] === "detail-xml-unparseable"
+          decision.metadata["detailStatus"] === DETAIL_STATUS.INVALID_XML
             ? Result.err({ type: "expected-content-invalid" })
             : Result.ok(decision),
       }),
@@ -1165,15 +1179,15 @@ export const assembleAtFindokDecision = (
 ): IngestionResult => {
   const { item, collection } = payload;
   if (item.type === "quarantine") {
-    return buildListingOnly(payload, "item_build_failed", {
+    return buildListingOnly(payload, DETAIL_STATUS.ITEM_BUILD_FAILED, {
       documentXml,
       headnoteXml,
     });
   }
   const raw = storedRaw({ item, documentXml, headnoteXml });
-  const listing = buildListingOnly(payload, "detail-not-fetched");
+  const listing = buildListingOnly(payload, DETAIL_STATUS.NOT_FETCHED);
   if (listing.plainTextOutcome.type === "item_build_failed") {
-    return buildListingOnly(payload, "item_build_failed", {
+    return buildListingOnly(payload, DETAIL_STATUS.ITEM_BUILD_FAILED, {
       documentXml,
       headnoteXml,
     });
@@ -1193,7 +1207,7 @@ export const assembleAtFindokDecision = (
     xml: documentXml,
   });
   if (Result.isError(parseResult)) {
-    return buildListingOnly(payload, "detail-xml-unparseable", {
+    return buildListingOnly(payload, DETAIL_STATUS.INVALID_XML, {
       documentXml,
       headnoteXml,
     });
@@ -1537,16 +1551,7 @@ const FINDOK_SOURCE_FIELDS = {
     disposition: "stored",
     target: { type: "textField", key: "summary" },
   },
-  "Grundk/appdat": {
-    disposition: "stored",
-    target: {
-      type: "raw",
-      part: FINDOK_PART.DOCUMENT_XML,
-      path: [],
-      reason:
-        "The stored source envelope retains this publisher XML field and its segment/version structure.",
-    },
-  },
+  "Grundk/appdat": FISCAL_METADATA,
   "Grundk/appdatbis": {
     disposition: "stored",
     target: { type: "metadata", key: "validUntil" },
@@ -1555,30 +1560,12 @@ const FINDOK_SOURCE_FIELDS = {
     disposition: "stored",
     target: { type: "metadata", key: "officiallyPublished" },
   },
-  "Grundk/behoerde": {
-    disposition: "stored",
-    target: {
-      type: "raw",
-      part: FINDOK_PART.DOCUMENT_XML,
-      path: [],
-      reason:
-        "The stored source envelope retains this publisher XML field and its segment/version structure.",
-    },
-  },
+  "Grundk/behoerde": FISCAL_METADATA,
   "Grundk/betreff": {
     disposition: "stored",
     target: { type: "textField", key: "summary" },
   },
-  "Grundk/doktyptxt": {
-    disposition: "stored",
-    target: {
-      type: "raw",
-      part: FINDOK_PART.DOCUMENT_XML,
-      path: [],
-      reason:
-        "The stored source envelope retains this publisher XML field and its segment/version structure.",
-    },
-  },
+  "Grundk/doktyptxt": FISCAL_METADATA,
   "Grundk/ecli": {
     disposition: "stored",
     target: { type: "result", key: "ecli" },
@@ -1599,16 +1586,7 @@ const FINDOK_SOURCE_FIELDS = {
     disposition: "stored",
     target: { type: "metadata", key: "findokGid" },
   },
-  "Grundk/gz": {
-    disposition: "stored",
-    target: {
-      type: "raw",
-      part: FINDOK_PART.DOCUMENT_XML,
-      path: [],
-      reason:
-        "The stored source envelope retains this publisher XML field and its segment/version structure.",
-    },
-  },
+  "Grundk/gz": FISCAL_METADATA,
   "Grundk/lastchangedat": {
     disposition: "stored",
     target: { type: "metadata", key: "modified" },
@@ -1625,16 +1603,7 @@ const FINDOK_SOURCE_FIELDS = {
     disposition: "stored",
     target: { type: "metadata", key: "statutes" },
   },
-  "Grundk/stammnr": {
-    disposition: "stored",
-    target: {
-      type: "raw",
-      part: FINDOK_PART.DOCUMENT_XML,
-      path: [],
-      reason:
-        "The stored source envelope retains this publisher XML field and its segment/version structure.",
-    },
-  },
+  "Grundk/stammnr": FISCAL_METADATA,
   "Grundk/uebersex_net": {
     disposition: "stored",
     target: { type: "document" },
@@ -1682,32 +1651,13 @@ const FINDOK_SOURCE_FIELDS = {
   SourceFieldDisposition
 >;
 
-const HEADNOTE_XML_FIELD = {
-  disposition: "stored",
-  target: {
-    type: "raw",
-    part: FINDOK_PART.HEADNOTE_XML,
-    path: [],
-    reason:
-      "The headnote XML preserves its own labels, identifiers and segment structure independently of the decision.",
-  },
-} as const satisfies SourceFieldDisposition;
-
 const HEADNOTE_FIELDS = Object.fromEntries(
   FINDOK_SOURCE_FIELDS_LIST.filter(
     (field) =>
       (field.startsWith("Grundk/") || field.startsWith("Segk/")) &&
       field !== "Segk/txt" &&
       field !== "Segk/ngesamt",
-  ).map(
-    (field) =>
-      [
-        `headnote/${field}`,
-        FINDOK_SOURCE_FIELDS[field] === FISCAL_METADATA
-          ? FISCAL_METADATA
-          : HEADNOTE_XML_FIELD,
-      ] as const,
-  ),
+  ).map((field) => [`headnote/${field}`, FISCAL_METADATA] as const),
 );
 
 /** Every field the stored envelope states, read from the payloads themselves. */
@@ -1759,7 +1709,7 @@ const buildFindokPageItems = async ({
   const out: FindokDocumentWalk = { decisions: [], failed: 0 };
   for (const item of pageItems) {
     const payload = { collection, item };
-    const listing = () => buildListingOnly(payload, "detail-not-fetched");
+    const listing = () => buildListingOnly(payload, DETAIL_STATUS.NOT_FETCHED);
     if (prior?.documentId === item.dokumentId) {
       const heldListing = listing();
       if (
@@ -2143,7 +2093,10 @@ export const createAtFindokAdapter = (
           return { type: "built", decision };
         }
         const status = decision.metadata["detailStatus"];
-        if (status === "detail-http-404" || status === "detail-http-410") {
+        if (
+          status === DETAIL_STATUS.NOT_FOUND ||
+          status === DETAIL_STATUS.GONE
+        ) {
           return { type: "detail-unavailable" };
         }
         if (typeof status !== "string") {
