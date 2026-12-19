@@ -51,12 +51,20 @@ export const FINDOK_FISCAL_FIELDS = {
   headings: "uebersex_net",
 } as const;
 
-export type FindokXmlField = {
+type Scalar = {
+  readonly attributes: readonly {
+    readonly name: string;
+    readonly value: string;
+  }[];
   readonly localName: string;
   readonly textContent: string | null;
 };
 
-type XmlElement = FindokXmlField & {
+export type FindokXmlField = Scalar & {
+  readonly type: "known" | "extension";
+};
+
+type XmlElement = Scalar & {
   readonly prefix: string | null;
   readonly namespaceURI: string | null;
   readonly children: readonly XmlElement[];
@@ -107,10 +115,15 @@ const unwrapFields = (group: XmlElement, allowed: readonly string[]) => {
         pending.push(child);
       }
     } else {
-      if (node.children.length !== 0 || !allowed.includes(node.localName)) {
+      if (node.children.length !== 0) {
         return INVALID_SHAPE;
       }
-      fields.push(node);
+      fields.push({
+        type: allowed.includes(node.localName) ? "known" : "extension",
+        localName: node.localName,
+        textContent: node.textContent,
+        attributes: node.attributes.map(({ name, value }) => ({ name, value })),
+      });
     }
   }
   return { type: "present", fields } as const;

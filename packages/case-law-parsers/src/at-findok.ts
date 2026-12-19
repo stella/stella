@@ -209,6 +209,35 @@ const missing = { type: "missing" } as const;
 const collected = <Value>(values: Value[]) =>
   values.length === 0 ? missing : ({ type: "present", values } as const);
 
+// Positions are zero-based within the unwrapped group, including blank slots.
+// Keep the field position on each attribute to distinguish repeated siblings.
+const additionalFields = (fields: XmlElement[]) => ({
+  extensions: collected(
+    fields.flatMap((field, position) => {
+      if (field.type === "known") {
+        return [];
+      }
+      const value = field.textContent ?? "";
+      const occurrence = { name: field.localName, position, value };
+      return [
+        normalizedText(value) === ""
+          ? ({ type: "blank", ...occurrence } as const)
+          : ({ type: "present", ...occurrence } as const),
+      ];
+    }),
+  ),
+  attributes: collected(
+    fields.flatMap((field, position) =>
+      field.attributes.map(({ name, value }) => ({
+        field: field.localName,
+        position,
+        name,
+        value,
+      })),
+    ),
+  ),
+});
+
 const fiscalProjection = <Origin extends "decision" | "headnote">(
   entry: FiscalEntry,
   origin: Origin,
@@ -254,6 +283,7 @@ const fiscalProjection = <Origin extends "decision" | "headnote">(
       }),
     );
     return {
+      ...additionalFields(group),
       envelope: {
         appdat: read(named(group, ENVELOPE_FIELDS.appdat), literal),
         appdatbis: read(named(group, ENVELOPE_FIELDS.appdatbis), literal),
@@ -291,6 +321,7 @@ const fiscalProjection = <Origin extends "decision" | "headnote">(
     const body = (name: string) => read(named(segment, name), () => ({}));
 
     return {
+      ...additionalFields(segment),
       statutes: read(
         named(segment, SEGMENT_FIELDS.ngesamt),
         unresolvedReference,
@@ -379,12 +410,17 @@ export const listFindokDocumentFields = (xml: string) => {
     return entry;
   }
   const names = new Set<string>();
-  for (const field of entry.groups.flat()) {
-    names.add(`Grundk/${field.localName}`);
-  }
-  for (const field of entry.segments.flat()) {
-    names.add(`Segk/${field.localName}`);
-  }
+  const inventory = (group: string, fields: XmlElement[]) => {
+    for (const field of fields) {
+      const path = `${group}/${field.localName}`;
+      names.add(path);
+      for (const attribute of field.attributes) {
+        names.add(`${path}/@${attribute.name}`);
+      }
+    }
+  };
+  inventory("Grundk", entry.groups.flat());
+  inventory("Segk", entry.segments.flat());
   return { type: "present", names: [...names] } as const;
 };
 
