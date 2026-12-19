@@ -135,7 +135,6 @@ const MIN_XML_BYTES = 3;
 const ENTRY_FAILURE = {
   DTD: "doctype-not-allowed",
   TOO_SMALL: "too-small",
-  SYNTAX: "invalid-syntax",
 } as const;
 
 // A DTD can materialize attributes before the DOM exists. Scan only the
@@ -179,15 +178,11 @@ const entryEnvelope = (xml: string) => {
   if (hasXmlDoctype(xml)) {
     return { type: "invalid", reason: ENTRY_FAILURE.DTD } as const;
   }
-  const parsed = Result.try(() => parseXmlDocument(xml));
-  if (parsed.isErr()) {
-    return { type: "invalid", reason: ENTRY_FAILURE.SYNTAX } as const;
-  }
-  const root = parsed.value.documentElement;
-  if (!root) {
-    return { type: "invalid", reason: ENTRY_FAILURE.SYNTAX } as const;
-  }
-  const { entry, usage } = readFindokOccurrences(root, xml, sha256Hex);
+  const { entry, usage } = readFindokOccurrences(
+    () => parseXmlDocument(xml).documentElement,
+    xml,
+    sha256Hex,
+  );
   if (entry.type === "invalid") {
     return entry;
   }
@@ -391,13 +386,13 @@ const projectMember = <Origin extends "headnote" | "decision">(
     headnoteNumbers: distinctTexts(fields, SEGMENT_FIELDS.rsnr),
     legalSentence: sentences.length === 0 ? undefined : sentences.join("\n\n"),
   };
-  // Replace the provisional occurrence charge with the entire serialized
+  // Replace provisional projection reservations with the entire serialized
   // projection, including the final stored occurrence representation, once.
   const metadata =
     origin === "decision" ? projection : { ...projection, ...headnote };
   const bytes = new TextEncoder().encode(JSON.stringify(metadata)).byteLength;
-  const { spent, occurrenceBytes, limit } = entry.usage;
-  if (spent - occurrenceBytes + bytes > limit) {
+  const { spent, reserved, limit } = entry.usage;
+  if (spent - reserved + bytes > limit) {
     return { type: "invalid", reason: "over-budget" } as const;
   }
   return {
