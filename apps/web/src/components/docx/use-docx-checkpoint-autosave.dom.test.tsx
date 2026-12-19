@@ -228,6 +228,26 @@ test("a pending close owns the final snapshot even after a missed reconnect", as
   expect(finish).toHaveBeenCalledTimes(1);
 });
 
+test("a final snapshot serialized for a replaced session is never uploaded", async () => {
+  const { result, rerender, saveCheckpoint, response } = delayedUpload();
+  const started = Promise.withResolvers<undefined>();
+  const serialized = Promise.withResolvers<ArrayBuffer>();
+  // Settle even an erroneous upload so the assertion detects it directly.
+  response.resolve({ type: "saved" });
+  const leaving = result.current.finishAfterCheckpoints(async (write) => {
+    started.resolve(undefined);
+    const outcome = await write(await serialized.promise);
+    return outcome?.type === "saved";
+  });
+  await started.promise;
+  rerender("session-2");
+  await act(async () => {
+    serialized.resolve(new ArrayBuffer(4));
+    expect(await leaving).toBe(false);
+  });
+  expect(saveCheckpoint).not.toHaveBeenCalled();
+});
+
 test("a replacement session cannot inherit a pending reconnect or late failure", async () => {
   const { result, response, started, rerender, save, setAutosaveStatus } =
     delayedUpload();

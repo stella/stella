@@ -21,6 +21,7 @@ import type {
 } from "./docx-browser-editor.logic";
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
 import type { DocxBrowserCollaboration } from "./use-docx-browser-collaboration";
+import type { FinishAfterDrain } from "./use-docx-checkpoint-autosave";
 import { useEditSession } from "./use-edit-session";
 import type { EditSession } from "./use-edit-session";
 import { checkpointLeaveAction } from "./use-edit-session.logic";
@@ -128,14 +129,14 @@ export const useDocxEditSession = ({
   });
 
 export type UseDocxSessionFinishOptions = {
-  finishAfterCheckpoints: (finish: () => Promise<boolean>) => Promise<boolean>;
+  finishAfterCheckpoints: (finish: FinishAfterDrain) => Promise<boolean>;
   collaboration: Pick<
     DocxBrowserCollaboration,
     | "cancelCollaboration"
     | "isCollaborativeEditing"
     | "publishCollaborationVersion"
   >;
-  editSession: Pick<EditSession, "finalize" | "isDirty" | "saveCheckpoint">;
+  editSession: Pick<EditSession, "finalize" | "isDirty">;
   editorRef: RefObject<Pick<
     DocxEditorRef,
     "save" | "hasPendingChanges"
@@ -178,11 +179,7 @@ export const useDocxSessionFinish = ({
     isCollaborativeEditing,
     publishCollaborationVersion,
   } = collaboration;
-  const {
-    finalize: finalizeActiveSession,
-    isDirty,
-    saveCheckpoint: saveActiveCheckpoint,
-  } = editSession;
+  const { finalize: finalizeActiveSession, isDirty } = editSession;
   const t = useTranslations();
 
   // The server owns the no-change decision. A resumed checkpoint can
@@ -199,7 +196,7 @@ export const useDocxSessionFinish = ({
     return result.value;
   };
 
-  const finalize = async () => {
+  const finalize: FinishAfterDrain = async (write) => {
     // Soft, non-blocking reminder: if AI suggestions are still pending
     // for this entity, note it once before finalizing. Purely
     // informational — finalize proceeds either way (the suggestions
@@ -252,8 +249,11 @@ export const useDocxSessionFinish = ({
       return false;
     }
 
-    setAutosaveStatus("syncing");
-    const leave = checkpointLeaveAction(await saveActiveCheckpoint(buffer), {
+    const checkpoint = await write(buffer);
+    if (checkpoint === null) {
+      return false;
+    }
+    const leave = checkpointLeaveAction(checkpoint, {
       userEdited: hasSessionChangesRef.current,
     });
     switch (leave.type) {

@@ -7,6 +7,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import type { DocxBrowserEditorActions } from "./use-docx-browser-editor-actions";
 import type { UseDocxSessionFinishOptions } from "./use-docx-session-finish";
+import type { EditSession } from "./use-edit-session";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/document" });
 
@@ -45,7 +46,8 @@ const wrapper = ({ children }: { children: ReactNode }) => (
 );
 
 const renderDesktopSession = (
-  editSession: UseDocxSessionFinishOptions["editSession"],
+  editSession: UseDocxSessionFinishOptions["editSession"] &
+    Pick<EditSession, "saveCheckpoint">,
   editorRef: UseDocxSessionFinishOptions["editorRef"],
 ) => {
   const onClose = mock(() => {});
@@ -168,7 +170,8 @@ test.each([
     const { unmount } = renderHook(
       () => {
         const finish = useDocxSessionFinish({
-          finishAfterCheckpoints: async (complete) => await complete(),
+          finishAfterCheckpoints: async (complete) =>
+            await complete(saveCheckpoint),
           collaboration: {
             cancelCollaboration: disconnect,
             isCollaborativeEditing: true,
@@ -177,7 +180,6 @@ test.each([
           editSession: {
             finalize,
             isDirty: changed,
-            saveCheckpoint,
           },
           editorRef: { current: null },
           entityId: "entity-1",
@@ -305,6 +307,64 @@ test("an unchanged session waits for the trailing checkpoint before releasing th
   });
   expect(events).toEqual(["checkpoint-1", "checkpoint-2", "finalize"]);
 });
+
+test.each([
+  { early: true, transfer: false },
+  { early: false, transfer: false },
+  { early: true, transfer: true },
+  { early: false, transfer: true },
+])(
+  "reconnect retries a failed final checkpoint without closing (early $early, handoff $transfer)",
+  async ({ early, transfer }) => {
+    const started = Promise.withResolvers<undefined>();
+    const fail = Promise.withResolvers<undefined>();
+    const finalize = mock(async () => true);
+    const original = new ArrayBuffer(1);
+    const latest = new ArrayBuffer(2);
+    const writes: ArrayBuffer[] = [];
+    const save = mock(async () => latest).mockImplementationOnce(
+      async () => original,
+    );
+    const { result, onClose } = renderDesktopSession(
+      {
+        isDirty: true,
+        saveCheckpoint: async (bytes) => {
+          writes.push(bytes);
+          if (writes.length === 1) {
+            started.resolve(undefined);
+            await fail.promise;
+            return { type: "unreachable", error: new TypeError("offline") };
+          }
+          return { type: "saved" };
+        },
+        finalize,
+      },
+      { current: { save, hasPendingChanges: () => true } },
+    );
+
+    await act(async () => {
+      const leaving = result.current.handleFinalize();
+      await started.promise;
+      const handoff = transfer
+        ? result.current.flushPendingChanges()
+        : undefined;
+      if (early) {
+        window.dispatchEvent(new Event("online"));
+      }
+      fail.resolve(undefined);
+      expect(await leaving).toBe(false);
+      await handoff;
+      if (!early) {
+        expect(writes).toEqual(transfer ? [original, latest] : [original]);
+        window.dispatchEvent(new Event("online"));
+      }
+    });
+    expect(result.current.isClosing).toBe(false);
+    expect(writes).toEqual([original, latest]);
+    expect(finalize).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  },
+);
 
 test("a handoff waiting on an unsuccessful close still saves its checkpoint", async () => {
   const started = Promise.withResolvers<undefined>();
