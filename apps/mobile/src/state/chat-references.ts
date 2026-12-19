@@ -217,3 +217,19 @@ export const decisionRoute = (
     ...(caseNumber === undefined ? {} : { caseNumber }),
   },
 });
+
+/** A signed-in web session opens the same conversation. No mobile credentials
+ * or message content travel with the link. */
+export const chatWebUrl = ({
+  issuer,
+  matterId,
+  threadId,
+}: {
+  issuer: string;
+  matterId: string | undefined;
+  threadId: string;
+}): string => {
+  const scope =
+    matterId === undefined ? "" : `workspaces/${encodeURIComponent(matterId)}/`;
+  return new URL(`/chat/${scope}${encodeURIComponent(threadId)}`, issuer).href;
+};
