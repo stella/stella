@@ -533,6 +533,7 @@
       "name": "@stll/playground",
       "version": "0.1.0",
       "dependencies": {
+        "@stll/fetch": "workspace:*",
         "@stll/folio-react": "catalog:",
         "@stll/ui": "workspace:*",
         "prosemirror-commands": "catalog:",

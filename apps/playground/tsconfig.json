@@ -3,6 +3,6 @@
   "compilerOptions": {
     "types": ["bun-types"]
   },
-  "include": ["src", "build.ts", "dev.ts"],
+  "include": ["src", "copy-fonts.ts", "dev.ts"],
   "exclude": ["dist", "node_modules"]
 }

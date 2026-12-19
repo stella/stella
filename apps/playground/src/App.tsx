@@ -1,5 +1,6 @@
 import React, { useCallback, useRef, useState } from "react";
 
+import { fetchWithTimeout } from "@stll/fetch";
 import { createEmptyDocument, DocxEditor } from "@stll/folio-react";
 import type {
   Document as FolioDocument,
@@ -121,8 +122,8 @@ export const App = () => {
     void (async () => {
       try {
         setStatus("Loading fixture...");
-        const response = await fetch(`/fixtures/${fixtureFile}`, {
-          signal: AbortSignal.timeout(FIXTURE_TIMEOUT_MS),
+        const response = await fetchWithTimeout(`/fixtures/${fixtureFile}`, {
+          timeout: { type: "total", ms: FIXTURE_TIMEOUT_MS },
         });
         if (!response.ok) {
           setStatus(

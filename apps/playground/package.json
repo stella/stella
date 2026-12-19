@@ -5,16 +5,17 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "css": "tailwindcss -i src/styles.css -o src/compiled.css",
+    "css": "bun --bun tailwindcss -i src/styles.css -o src/compiled.css",
     "css:watch": "bun run css --watch=always",
     "serve": "bun dev.ts",
     "dev": "bun run css && bun run --parallel css:watch serve",
-    "build": "bun run css --minify && bun build.ts",
+    "build": "bun run css --minify && rm -rf dist && bun build ./index.html --production --outdir dist --external './fonts/*' && bun copy-fonts.ts",
     "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts apps/playground",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix apps/playground"
   },
   "dependencies": {
+    "@stll/fetch": "workspace:*",
     "@stll/folio-react": "catalog:",
     "@stll/ui": "workspace:*",
     "prosemirror-commands": "catalog:",
