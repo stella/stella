@@ -1180,6 +1180,8 @@ export const admitFiniteAction = async function* <
 
 type HandlerAdmissionDependencies<TContext> = {
   authorize?: (ctx: TContext) => Promise<Result<void, HandlerError>>;
+  /** Reconcile current state after successful writes and authorized replays. Must be idempotent and capture failures without throwing. */
+  reconcileWrite?: (ctx: TContext, body: unknown) => Promise<void>;
   /**
    * Runs before a stored response is replayed, with that response's body,
    * for a replay whose answer depends on what the stored response names.
@@ -1211,6 +1213,7 @@ type ScopedOperationInput<
   admit: typeof withActionAdmission;
   authorize?: HandlerAdmissionDependencies<TContext>["authorize"];
   authorizeReplay?: HandlerAdmissionDependencies<TContext>["authorizeReplay"];
+  reconcileWrite?: HandlerAdmissionDependencies<TContext>["reconcileWrite"];
 };
 
 export const runCheckedScopedHandler = async <
@@ -1231,8 +1234,15 @@ export const runCheckedScopedHandler = async <
   /** The live request's response state; the proof's copy by default. */
   responseSet: ResponseSet = scratch.ctx.set,
 ): Promise<SafeHandlerResult<TResult>> => {
-  const { ctx, config, handler, admit, authorize, authorizeReplay } =
-    cloneOperationInput(proof.input.value);
+  const {
+    ctx,
+    config,
+    handler,
+    admit,
+    authorize,
+    authorizeReplay,
+    reconcileWrite,
+  } = cloneOperationInput(proof.input.value);
   const admission = config.actionAdmission;
   const run = async (handlerContext: TContext) =>
     await runSafeHandler({
@@ -1266,7 +1276,15 @@ export const runCheckedScopedHandler = async <
         );
       }
     }
-    return await run(ctx);
+    const result = await run(ctx);
+    if (reconcileWrite !== undefined) {
+      const { code, value } = unwrapStatus(result);
+      const statusCode = code ?? responseSet.status ?? 200;
+      if (statusCode >= 200 && statusCode < 300) {
+        await reconcileWrite(ctx, value);
+      }
+    }
+    return result;
   }
   if (config.idempotency === undefined) {
     return await runSafeHandler({
@@ -1303,6 +1321,12 @@ export const runCheckedScopedHandler = async <
                 : {
                     authorizeReplay: async (body: unknown) =>
                       await authorizeReplay(ctx, body),
+                  }),
+              ...(reconcileWrite === undefined
+                ? {}
+                : {
+                    reconcileReceipt: async (body: unknown) =>
+                      await reconcileWrite(ctx, body),
                   }),
               checkResponse: (body) => {
                 const memberRole = readAuthorizedMemberRole(ctx);
@@ -1489,6 +1513,7 @@ const createSafeScopedHandler = <
   {
     authorize,
     authorizeReplay,
+    reconcileWrite,
     admit = withActionAdmission,
     checkAccountOperation = checkRestrictedAccountOperation,
     announce = announceResourceSetUpdates,
@@ -1574,6 +1599,7 @@ const createSafeScopedHandler = <
             admit,
             ...(authorize === undefined ? {} : { authorize }),
             ...(authorizeReplay === undefined ? {} : { authorizeReplay }),
+            ...(reconcileWrite === undefined ? {} : { reconcileWrite }),
           },
           check: async ({
             ctx: checkedContext,

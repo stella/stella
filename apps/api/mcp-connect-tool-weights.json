@@ -296,10 +296,10 @@
     {
       "name": "lookup_court_proceeding",
       "nameChars": 23,
-      "descriptionChars": 342,
-      "inputSchemaChars": 1318,
-      "totalChars": 1683,
-      "estimatedTokens": 671
+      "descriptionChars": 352,
+      "inputSchemaChars": 1286,
+      "totalChars": 1661,
+      "estimatedTokens": 661
     },
     {
       "name": "mint_web_handoff",
@@ -608,9 +608,9 @@
     {
       "name": "search",
       "nameChars": 6,
-      "descriptionChars": 521,
+      "descriptionChars": 520,
       "inputSchemaChars": 276,
-      "totalChars": 803,
+      "totalChars": 802,
       "estimatedTokens": 291
     },
     {
@@ -719,7 +719,7 @@
     }
   ],
   "totals": {
-    "characters": 156451,
-    "estimatedTokens": 62298
+    "characters": 156428,
+    "estimatedTokens": 62288
   }
 }

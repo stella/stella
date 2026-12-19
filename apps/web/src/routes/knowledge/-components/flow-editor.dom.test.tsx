@@ -109,6 +109,7 @@ const mountWorkflow = async (
   let session = MEMBER_SESSION;
   let read = initial;
   let failRead = false;
+  let loseCreateResponse = false;
   let heldRead: ReturnType<typeof deferred<Response>> | undefined;
   let heldWrite: ReturnType<typeof deferred<Response>> | undefined;
   const holds: ReturnType<typeof deferred<Response>>[] = [];
@@ -146,6 +147,10 @@ const mountWorkflow = async (
         creates.push(
           v.parse(v.record(v.string(), v.unknown()), await request.json()),
         );
+        if (loseCreateResponse) {
+          loseCreateResponse = false;
+          return Response.json({ message: "Gateway timeout" }, { status: 504 });
+        }
         return Response.json({ id: initial.id });
       }
       if (path === "/v1/flows") {
@@ -330,6 +335,9 @@ const mountWorkflow = async (
     latest: () => {
       read = latest;
       conflict = false;
+    },
+    loseNextCreateResponse: () => {
+      loseCreateResponse = true;
     },
     failRead: () => {
       failRead = true;
@@ -814,6 +822,35 @@ for (const { operation } of [
     expect(f.saved).not.toHaveBeenCalled();
   });
 }
+
+test("retrying a workflow after a lost response sends the same creation key", async () => {
+  const f = await mountWorkflow("create");
+  f.loseNextCreateResponse();
+  f.save();
+  await waitFor(() => {
+    expect(f.creates).toHaveLength(1);
+    expect(
+      f.rendered
+        .getByLabelText(messages.common.name, { selector: "#flow-name" })
+        .closest("fieldset")?.disabled,
+    ).toBe(false);
+  });
+  expect(f.completed()).toBe(0);
+  f.save();
+  await waitFor(() => expect(f.completed()).toBe(1));
+  expect(f.creates).toHaveLength(2);
+  expect(f.creates.at(1)).toEqual(f.creates.at(0));
+  const keys = f.requests
+    .filter(
+      (request) =>
+        request.method === "POST" &&
+        new URL(request.url).pathname === "/v1/flows",
+    )
+    .map((request) => request.headers.get("Idempotency-Key"));
+  expect(keys).toHaveLength(2);
+  expect(keys.at(0)).toBeTruthy();
+  expect(keys.at(1)).toBe(keys.at(0));
+});
 
 test("creating a workflow keeps the creation body free of a replacement version", async () => {
   const f = await mountWorkflow("create");

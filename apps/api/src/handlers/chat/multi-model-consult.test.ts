@@ -294,6 +294,7 @@ describe("runConsultWorkers", () => {
         if (worker.id === "worker-1") {
           return {
             outcome: "completed",
+            transcript: [],
             text: "Anthropic answer: cap applies.",
             usage: {
               promptTokens: 100,
@@ -304,6 +305,7 @@ describe("runConsultWorkers", () => {
         }
         return {
           outcome: "failed",
+          transcript: [],
           reason: "run-error",
           message: "The subagent run failed (provider_error).",
           usage: undefined,
@@ -343,6 +345,7 @@ describe("runConsultWorkers", () => {
       abortSignal: new AbortController().signal,
       executeWorker: async () => ({
         outcome: "failed",
+        transcript: [],
         reason: "run-error",
         message: "The subagent run failed (provider_error).",
         usage: undefined,
@@ -376,6 +379,7 @@ describe("runConsultWorkers", () => {
           const finish = () =>
             resolve({
               outcome: "failed",
+              transcript: [],
               reason: "run-error",
               message: "Aborted",
               usage: undefined,
@@ -426,6 +430,7 @@ describe("runConsultWorkers", () => {
         if (worker.id === "worker-1") {
           return {
             outcome: "completed",
+            transcript: [],
             text: "Worker 1 complete answer",
             usage: { promptTokens: 50, completionTokens: 12, totalTokens: 62 },
           };
@@ -433,6 +438,7 @@ describe("runConsultWorkers", () => {
         await secondGate.promise;
         return {
           outcome: "failed",
+          transcript: [],
           reason: "empty",
           message: "Empty response",
           usage: undefined,
@@ -590,6 +596,7 @@ describe("runConsultWorkers", () => {
           clock += 1500;
           return {
             outcome: "completed",
+            transcript: [],
             text: "Final worker 1 answer",
             usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 },
           };
@@ -599,6 +606,7 @@ describe("runConsultWorkers", () => {
         clock += 500;
         return {
           outcome: "completed",
+          transcript: [],
           text: "Final worker 2 answer",
           usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 },
         };
@@ -704,6 +712,7 @@ describe("runConsultWorkers", () => {
           await w1Gate.promise;
           return {
             outcome: "completed",
+            transcript: [],
             text: "Worker 1 done",
             usage: { promptTokens: 5, completionTokens: 5, totalTokens: 10 },
           };
@@ -711,6 +720,7 @@ describe("runConsultWorkers", () => {
         await w2Gate.promise;
         return {
           outcome: "completed",
+          transcript: [],
           text: "Worker 2 done",
           usage: { promptTokens: 5, completionTokens: 5, totalTokens: 10 },
         };

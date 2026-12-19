@@ -157,6 +157,7 @@ jobs:
       - name: Verify main ancestry
         if: steps.selection.outputs.run == 'true'
         id: ancestor
+        timeout-minutes: 5
         working-directory: ${{ runner.temp }}/main-pr-depth-validation
         env:
           SHA: ${{ inputs.sha || github.sha }}

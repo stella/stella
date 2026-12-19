@@ -549,9 +549,24 @@ const gitOrExit = (args: readonly string[]): string => {
   return result.stdout;
 };
 
+/**
+ * A file as a revision holds it, or undefined when it holds none. A lockfile
+ * that cannot be read is not a missing one: its pins would go unchecked. (The
+ * guard runs before the install, so it cannot use the reader in
+ * ledger-membership.ts.)
+ */
 const readAtRef = (ref: string, file: string): string | undefined => {
   const result = git(["show", `${ref}:${file}`]);
-  return result.ok ? result.stdout : undefined;
+  if (result.ok) {
+    return result.stdout;
+  }
+  if (gitOrExit(["ls-tree", "--name-only", ref, "--", file]).trim() !== "") {
+    console.error(
+      `Cannot read ${file} at ${ref}. Make the commit's files local with \`bash scripts/prefetch-comparison-objects.sh ${ref} -- ${file}\`, then run the guard again.`,
+    );
+    process.exit(2);
+  }
+  return undefined;
 };
 
 const optionValue = (args: readonly string[], flag: string) => {

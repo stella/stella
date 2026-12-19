@@ -2059,11 +2059,15 @@ export const TOOLING_ENV_KEYS = new Set([
   // Route tests append the declared reads they proved read only to this file.
   "ROUTE_EFFECT_PROOF_FILE",
   "RETRY_ATTEMPTS",
+  // scripts/retry.sh: seconds after which a running attempt is stopped.
+  "RETRY_ATTEMPT_TIMEOUT_SECONDS",
   "RETRY_DELAYS_SECONDS",
   // scripts/retry.sh: `warning` for callers that tolerate the failure.
   "RETRY_FAILURE_LEVEL",
   // scripts/retry.sh: the only exit codes that repeat (runtime crashes).
   "RETRY_ONLY_EXIT_CODES",
+  // scripts/retry.sh: how many bounded attempts this one runs inside.
+  "RETRY_NESTING",
   // scripts/retry.sh: exit codes that are an answer, not a failure to retry.
   "RETRY_PASSTHROUGH_EXIT_CODES",
   // Credential used only by the restricted account canary.

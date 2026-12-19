@@ -55,24 +55,20 @@ export const ClaimComments = ({
     onDelete: () => {
       detached(remove(comment.id), "avt.claim-comment-remove");
     },
-    onEdit: (edit) => {
-      detached(
-        saveCommentEdit({
-          comment: {
-            body: comment.body ?? "",
-            id: comment.id,
-            visibility: comment.visibility,
-          },
-          edit,
-          // A failed write has already rolled back and told the reviewer why.
-          update: async (change) =>
-            (await Result.tryPromise(async () => update(change))).map(
-              () => undefined,
-            ),
-        }),
-        "avt.claim-comment-edit",
-      );
-    },
+    onEdit: async (edit) =>
+      saveCommentEdit({
+        comment: {
+          body: comment.body ?? "",
+          id: comment.id,
+          visibility: comment.visibility,
+        },
+        edit,
+        // A failed write has already rolled back and told the reviewer why.
+        update: async (change) =>
+          (await Result.tryPromise(async () => update(change))).map(
+            () => undefined,
+          ),
+      }),
     onToggleVisibility: () => {
       detached(
         update({
@@ -94,11 +90,11 @@ export const ClaimComments = ({
         {
           id: "composer",
           kind: "composer",
-          onCancel: () => setComposing(false),
-          onSubmit: (body, visibility) => {
-            detached(create(body, visibility), "avt.claim-comment-create");
-            setComposing(false);
-          },
+          onClose: () => setComposing(false),
+          onSubmit: async (body, visibility) =>
+            (await Result.tryPromise(async () => create(body, visibility))).map(
+              () => undefined,
+            ),
           startAnchorId: anchorId,
           targetType: "verification-claim",
         },

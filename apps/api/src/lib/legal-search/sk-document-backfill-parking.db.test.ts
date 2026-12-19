@@ -298,6 +298,7 @@ type FetchSeededOptions = {
   rawStorage?: SkDocumentRawStorage;
   answer: () => Promise<Response>;
   observe?: DocumentStageObserver;
+  signal?: AbortSignal;
 };
 
 /** One pass of the unit the walk runs, over a seeded decision. */
@@ -306,6 +307,7 @@ const fetchSeeded = async ({
   label,
   observe,
   rawStorage = memorySkDocumentRawStorage().storage,
+  signal = new AbortController().signal,
 }: FetchSeededOptions) =>
   await fetchDecisionDocument({
     checkRetention: () => undefined,
@@ -320,7 +322,7 @@ const fetchSeeded = async ({
         }),
       ),
     scopedDb,
-    signal: new AbortController().signal,
+    signal,
   });
 
 const insertFetchable = async (
@@ -426,10 +428,67 @@ describe("a failure that may affect every document", () => {
     }
   });
 
-  test("a publisher that is down or refusing this client throws and parks nothing", async () => {
+  test("a refused request comes back typed and parks nothing the first time", async () => {
     const parkedBefore = await countParkedDocuments(scopedDb, sourceId);
 
-    for (const status of [500, 502, 503, 504, 401, 403, 429]) {
+    for (const status of [401, 403]) {
+      const label = `refused-${status}`;
+      await insertFetchable(label);
+
+      const outcome = await fetchSeeded({
+        label,
+        answer: async () =>
+          await Promise.resolve(new Response(null, { status })),
+      });
+
+      expect({ status, outcome }).toEqual({
+        status,
+        outcome: {
+          status: "publisher-refused",
+          refusal: expect.any(AdapterFetchError),
+        },
+      });
+      // A refusal counts as all but the last attempt: the next one parks it.
+      expect({ status, state: await fetchState(label) }).toEqual({
+        status,
+        state: {
+          fulltext: null,
+          documentFetchAttempts: MAX_DOCUMENT_FETCH_ATTEMPTS - 1,
+        },
+      });
+    }
+    expect(await countParkedDocuments(scopedDb, sourceId)).toBe(parkedBefore);
+  });
+
+  test("a refusal that an abort raced counts no attempt past the claim", async () => {
+    const label = "refused-aborted";
+    await insertFetchable(label);
+    const walk = new AbortController();
+
+    const thrown = await rejectionOf(
+      fetchSeeded({
+        label,
+        answer: async () => {
+          walk.abort();
+          return await Promise.resolve(new Response(null, { status: 403 }));
+        },
+        signal: walk.signal,
+      }),
+    );
+
+    // The abort is the walk stopping, not an outcome of this document, and
+    // the fence refuses every write after it: only the claim counted.
+    expect(thrown).not.toHaveProperty("resolved");
+    expect(await fetchState(label)).toEqual({
+      fulltext: null,
+      documentFetchAttempts: 1,
+    });
+  });
+
+  test("a publisher that is down or slowing this client throws and parks nothing", async () => {
+    const parkedBefore = await countParkedDocuments(scopedDb, sourceId);
+
+    for (const status of [500, 502, 503, 504, 429]) {
       const label = `outage-${status}`;
       await insertFetchable(label);
 

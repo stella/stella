@@ -57,17 +57,18 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Resolve comparison base
-        timeout-minutes: 5
+        timeout-minutes: 10
         id: target-base
         uses: ./.github/actions/merge-target-base
-      - uses: stella/.github/actions/setup-bun-cached@6addb5b2b11b202554eee18beedcc84fadd09fee
+      - uses: stella/.github/actions/setup-bun-cached@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           bun-version-file: package.json
           save: ${{ github.ref == 'refs/heads/main' }}
       - name: Select preview changes
-        timeout-minutes: 5
+        timeout-minutes: 10
         id: scope
         env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
           BASE_SHA: ${{ steps.target-base.outputs.base_sha }}
           EVENT_NAME: ${{ github.event_name }}
         # A merge group runs the preview when it changes a path of this
@@ -78,6 +79,7 @@ jobs:
             exit 0
           fi
           if "$BASH" "${GITHUB_WORKSPACE}/scripts/retry.sh" git fetch --no-tags --depth=1 origin "$BASE_SHA" \
+            && "$BASH" "${GITHUB_WORKSPACE}/scripts/retry.sh" "$BASH" "${GITHUB_WORKSPACE}/scripts/prefetch-comparison-objects.sh" "$BASE_SHA" \
             && answer=$(bun scripts/visual-preview-scope.ts "$BASE_SHA"); then
             echo "$answer" >> "$GITHUB_OUTPUT"
           else

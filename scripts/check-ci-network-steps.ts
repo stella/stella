@@ -35,6 +35,19 @@ import * as v from "valibot";
 //   a call needs its own entry, so a new pull or download cannot hide in a
 //   script, and no workflow may override the download settings the budget
 //   reads.
+//   The shared retrying checkout is budgeted too (CHECKOUT_RETRY_MINUTES). Its
+//   job's deadline holds one retry, the deadlines of the steps that run
+//   unconditionally, the longest deadline of a conditional step, and a minute
+//   for the steps without one. Each of those deadlines is a number on a step
+//   outside a parallel group, so the sum can be read.
+// - prefetch: a blobless clone fetches each blob a later read lacks on its
+//   own, with no retry or deadline. A job whose partial-clone checkout holds
+//   the whole tree and history (no sparse-checkout, a fetch-depth other than
+//   1) runs
+//   scripts/prefetch-comparison-objects.sh as its first step after the
+//   checkout, and a step that fetches more commits into a blobless clone
+//   runs it too, so reads of comparison commits stay local. A sparse
+//   checkout is blobless as well; its reads are not covered yet.
 //
 // Actions such as actions/cache, actions/setup-*, oven-sh/setup-bun and
 // ./.github/actions/docker-login are cache-first or retry internally and are
@@ -44,13 +57,17 @@ import * as v from "valibot";
 // entries the base revision does not have.
 import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import { BASELINE_PATHS } from "./baseline-paths";
+import {
+  CHECKOUT_RETRY_MINUTES,
+  RETRYING_CHECKOUT_ACTION,
+} from "./ci-job-classification/checkout-actions";
 import { buildBudgetMs, IMAGE_MODE_BUDGET_MS } from "./ci-service-images";
 import { addedEntries } from "./ledger-membership";
 import { flattenWorkflowSteps } from "./workflow-steps";
 
 const ALLOWLIST_REL = BASELINE_PATHS.ciNetworkSteps;
 
-export type NetworkRule = "retry" | "timeout" | "budget";
+export type NetworkRule = "retry" | "timeout" | "budget" | "prefetch";
 
 /** What the environment of a scanned command already guarantees. */
 export type ShellContext = {
@@ -424,7 +441,12 @@ export const scanShell = (
     }),
   );
 
-type ScriptReference = { file: string; wrapped: boolean };
+type ScriptReference = {
+  file: string;
+  wrapped: boolean;
+  /** Whether the segment runs the script, not merely names it. */
+  invoked: boolean;
+};
 
 // Any mention of a repository script counts as running it: over-reporting
 // is cheaper than missing an invocation behind `if !`, `$(...)`, `source` or a
@@ -432,6 +454,70 @@ type ScriptReference = { file: string; wrapped: boolean };
 const SCRIPT_REFERENCE =
   /(?:(?:\$\{?GITHUB_WORKSPACE\}?|\$\{\{\s*github\.workspace\s*\}\})\/(?<workspace>[\w./-]+\.sh)|(?:\$\{?GITHUB_ACTION_PATH\}?|\$\{\{\s*github\.action_path\s*\}\})\/(?<action>[\w./-]+\.sh)|(?<![\w./-])\.\/(?<dot>[\w./-]+\.sh)|(?<=^|[^\w./-]|\.[\w-]+\/)(?<rooted>(?:scripts|\.github|apps|packages)\/[\w./-]+\.sh))/gu;
 const RETRY_SCRIPTS = new Set(["scripts/retry.sh", "scripts/gh-retry.sh"]);
+// Jobs stage copies of scripts/*.sh in $RUNNER_TEMP, or run them from a tooling
+// checkout, so a later checkout cannot replace them. The steps that stage a
+// copy name it too, so only an invocation counts as running it.
+const STAGED_SCRIPT_REFERENCE =
+  /(?:\$\{?RUNNER_TEMP\}?|\$\{\{\s*runner\.temp\s*\}\})\/(?:[\w.-]+\/)*(?<copy>[\w.-]+\.sh)|(?:\$\{?GITHUB_WORKSPACE\}?|\$\{\{\s*github\.workspace\s*\}\})\/\.(?!github\/)[\w-]+\/scripts\/(?<tooling>[\w./-]+\.sh)/gu;
+const INTERPRETER_END =
+  /(?<=^|[\s(`"'])(?:bash|sh|source|\.|"?\$\{?BASH\}?"?)\s+(?:-\w+\s+)*$/u;
+
+// The quoted word a shell runs as a command of its own.
+const COMMAND_STRING = /(?:^|\s)(?:-\w*c|eval)\s+$/u;
+
+/**
+ * Whether `text` ends inside a quoted argument, which a command takes as data.
+ * `$(` starts a fresh context, and a command string is no argument.
+ */
+const endsInArgument = (text: string): boolean => {
+  const open: { mark: "'" | '"' | "("; at: number }[] = [];
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text.charAt(index);
+    const context = open.at(-1)?.mark;
+    if (character === "\\" && context !== "'") {
+      index += 1;
+    } else if (context === "'" || (context === '"' && character === '"')) {
+      if (character === context) {
+        open.pop();
+      }
+    } else if (character === "$" && text.charAt(index + 1) === "(") {
+      open.push({ mark: "(", at: index });
+      index += 1;
+    } else if (character === '"' || (character === "'" && context !== '"')) {
+      open.push({ mark: character, at: index });
+    } else if (character === ")" && context === "(") {
+      open.pop();
+    }
+  }
+  const last = open.at(-1);
+  return (
+    last !== undefined &&
+    last.mark !== "(" &&
+    !COMMAND_STRING.test(text.slice(0, last.at))
+  );
+};
+
+/** Whether the path starting at `at` is the command its segment runs. */
+const invokedAt = (segment: string, at: number): boolean => {
+  if (PROSE.test(segment)) {
+    return false;
+  }
+  // The rest of the path and its quote precede a match inside a longer path.
+  let end = at;
+  while (end > 0 && !/[\s"'(`]/u.test(segment.charAt(end - 1))) {
+    end -= 1;
+  }
+  if (/["']/u.test(segment.charAt(end - 1))) {
+    end -= 1;
+  }
+  const before = segment.slice(0, end);
+  const interpreter = INTERPRETER_END.exec(before);
+  return (
+    (interpreter !== null &&
+      !endsInArgument(before.slice(0, interpreter.index))) ||
+    before.replace(CONTROL_PREFIX, "").trim() === ""
+  );
+};
 
 const joined = (dir: string, file: string): string =>
   path.posix.normalize(path.posix.join(dir, file));
@@ -488,10 +574,10 @@ const scriptDirectoryReferences = (
   segment: string,
   names: readonly string[],
   dir: string,
-): string[] =>
+): { file: string; at: number }[] =>
   names.flatMap((name) =>
     [`$${name}/`, `\${${name}}/`].flatMap((prefix) => {
-      const files: string[] = [];
+      const files: { file: string; at: number }[] = [];
       for (
         let at = segment.indexOf(prefix);
         at >= 0;
@@ -503,7 +589,7 @@ const scriptDirectoryReferences = (
         }
         const file = segment.slice(at + prefix.length, end);
         if (file.endsWith(".sh")) {
-          files.push(joined(dir, file));
+          files.push({ file: joined(dir, file), at });
         }
       }
       return files;
@@ -521,20 +607,33 @@ const scriptReferences = (
   return logicalLines(source).flatMap((line) =>
     segments(line).flatMap((segment) => {
       const wrapped = startsWithRetry(segment);
-      const files = [
+      const found = [
         ...[...segment.matchAll(SCRIPT_REFERENCE)].flatMap((match) =>
-          referencedFiles(match.groups ?? {}, actionDir, cwd),
+          referencedFiles(match.groups ?? {}, actionDir, cwd).map((file) => ({
+            file,
+            at: match.index,
+          })),
         ),
+        ...[...segment.matchAll(STAGED_SCRIPT_REFERENCE)].flatMap((match) => {
+          const name = match.groups?.["copy"] ?? match.groups?.["tooling"];
+          return name !== undefined && invokedAt(segment, match.index)
+            ? [{ file: joined("scripts", name), at: match.index }]
+            : [];
+        }),
         ...(actionDir === null
           ? []
           : scriptDirectoryReferences(segment, directoryVariables, actionDir)),
       ];
+      const invoked = new Map<string, boolean>();
+      for (const { file, at } of found) {
+        invoked.set(file, invoked.get(file) === true || invokedAt(segment, at));
+      }
       // Test scripts stub the network commands they exercise.
-      return [...new Set(files)]
+      return [...invoked]
         .filter(
-          (file) => !RETRY_SCRIPTS.has(file) && !file.endsWith(".test.sh"),
+          ([file]) => !RETRY_SCRIPTS.has(file) && !file.endsWith(".test.sh"),
         )
-        .map((file) => ({ file, wrapped }));
+        .map(([file, runs]) => ({ file, wrapped, invoked: runs }));
     }),
   );
 };
@@ -681,6 +780,38 @@ export const runFetches = (
   return fetches;
 };
 
+type ScriptSearch = {
+  target: string;
+  actionDir: string | null;
+  cwd: string;
+  depth?: number;
+};
+
+/** Whether a source runs a repository script, itself or through another one. */
+const runsScript = (
+  repo: Repository,
+  source: string,
+  { target, actionDir, cwd, depth = 1 }: ScriptSearch,
+): boolean =>
+  scriptReferences(source, actionDir, cwd).some(({ file, invoked }) => {
+    if (!invoked) {
+      return false;
+    }
+    if (file === target) {
+      return true;
+    }
+    const script = depth < MAX_SCRIPT_DEPTH ? repo.read(file) : null;
+    return (
+      script !== null &&
+      runsScript(repo, script, {
+        target,
+        actionDir: path.posix.dirname(file),
+        cwd,
+        depth: depth + 1,
+      })
+    );
+  });
+
 const LOCAL_ACTION =
   /^(?:\.\/|\$\/)(?:\.[\w-]+\/)?(\.github\/actions\/[\w./-]+?)\/?$/u;
 
@@ -801,6 +932,111 @@ const budgetMessage = (
     ? `${retries}; declare a numeric timeout-minutes of at least ${minutes} (the retries plus a minute of its own work) so a retry is never cut short`
     : `${retries}; its job needs a numeric timeout-minutes of at least ${minutes} too, since a step deadline never extends the job's`;
 };
+
+const stepMinutes = (step: Record<string, unknown>): number => {
+  const timeout = step["timeout-minutes"];
+  return typeof timeout === "number" ? timeout : 0;
+};
+
+/**
+ * Why a deadline cuts the shared checkout's retry short, on the first checkout
+ * of the job, or undefined when none does. Conditional steps may exclude each
+ * other, so only the longest counts. A job without a deadline has GitHub's
+ * six hours; under one, a step whose time cannot be read here fails the job
+ * instead of counting as none.
+ */
+const checkoutRetryShortfall = (
+  job: Record<string, unknown>,
+): { step: string; message: string } | undefined => {
+  const steps = (Array.isArray(job["steps"]) ? job["steps"] : []).filter(
+    record,
+  );
+  const isCheckout = ({ uses }: Record<string, unknown>) =>
+    typeof uses === "string" && uses.startsWith(RETRYING_CHECKOUT_ACTION);
+  const first = steps.findIndex((step) =>
+    flattenWorkflowSteps([step]).some(isCheckout),
+  );
+  const firstStep = steps[first];
+  if (firstStep === undefined) {
+    return undefined;
+  }
+  const short = (deadline: unknown, minutes: number) =>
+    deadline !== undefined &&
+    (typeof deadline !== "number" || deadline < minutes);
+
+  const shortStep = steps.findIndex((step) =>
+    flattenWorkflowSteps([step]).some(
+      (leaf) =>
+        isCheckout(leaf) &&
+        short(leaf["timeout-minutes"], CHECKOUT_RETRY_MINUTES),
+    ),
+  );
+  const cutStep = steps[shortStep];
+  if (cutStep !== undefined) {
+    return {
+      step: stepName(cutStep, shortStep),
+      message: `one checkout retry takes up to ${String(CHECKOUT_RETRY_MINUTES)} min; drop the step's timeout-minutes or make it a number of at least ${String(CHECKOUT_RETRY_MINUTES)}`,
+    };
+  }
+
+  const unmeasured = steps.findIndex(
+    (step) =>
+      "parallel" in step ||
+      !["undefined", "number"].includes(typeof step["timeout-minutes"]),
+  );
+  const unmeasuredStep = steps[unmeasured];
+  if (job["timeout-minutes"] !== undefined && unmeasuredStep !== undefined) {
+    return {
+      step: stepName(unmeasuredStep, unmeasured),
+      message:
+        "the job's deadline must hold one checkout retry beside this step, whose time cannot be read here; give it a numeric timeout-minutes, and list the steps of a parallel group one by one",
+    };
+  }
+
+  const others = steps.filter((step) => !isCheckout(step));
+  const always = others
+    .filter((step) => step["if"] === undefined)
+    .reduce((total, step) => total + stepMinutes(step), 0);
+  const conditional = Math.max(
+    0,
+    ...others.filter((step) => step["if"] !== undefined).map(stepMinutes),
+  );
+  const needed =
+    CHECKOUT_RETRY_MINUTES +
+    always +
+    conditional +
+    STEP_HEADROOM_MS / MINUTE_MS;
+  return short(job["timeout-minutes"], needed)
+    ? {
+        step: stepName(firstStep, first),
+        message: `the job needs a numeric timeout-minutes of at least ${String(needed)}: ${String(CHECKOUT_RETRY_MINUTES)} for one checkout retry, ${String(always + conditional)} for its other steps' deadlines and a minute for the rest`,
+      }
+    : undefined;
+};
+
+/** Jobs whose deadlines leave no room for one retry of the shared checkout. */
+const checkoutRetryViolations = (
+  repo: Repository,
+  workflows: readonly string[],
+): NetworkViolation[] =>
+  workflows.flatMap((file) => {
+    const parsed: unknown = Bun.YAML.parse(repo.read(file) ?? "");
+    const jobs = record(parsed) && record(parsed["jobs"]) ? parsed["jobs"] : {};
+    return Object.entries(jobs).flatMap(([job, rawJob]) => {
+      const shortfall = record(rawJob)
+        ? checkoutRetryShortfall(rawJob)
+        : undefined;
+      return shortfall === undefined
+        ? []
+        : [
+            {
+              id: violationId(file, job, shortfall.step, "budget"),
+              rule: "budget" as const,
+              message: `${file}: ${job}: ${shortfall.step}: ${shortfall.message}`,
+            },
+          ];
+    });
+  });
 
 const describe = (fetches: readonly NetworkFetch[]): string =>
   [...new Set(fetches.map((fetch) => `${fetch.kind} (${fetch.source})`))].join(
@@ -1097,7 +1333,217 @@ const MINUTE_MS = 60_000;
 /** Time a budgeted step keeps for its own work beside the retries. */
 export const STEP_HEADROOM_MS = MINUTE_MS;
 
-type ActionSummary = { fetches: NetworkFetch[]; budgeted: BudgetedUse[] };
+type ActionSummary = {
+  fetches: NetworkFetch[];
+  budgeted: BudgetedUse[];
+  /** Whether one of its steps runs the prefetch. */
+  prefetched: boolean;
+};
+
+export const PREFETCH_SCRIPT = "scripts/prefetch-comparison-objects.sh";
+const BASE_RESOLVER_SCRIPT = "scripts/merge-target-base.sh";
+const COMPARISON_BASE_VARIABLE = "CI_COMPARISON_BASE";
+const PLANNED_BASE_OUTPUT = /\bneeds\.[\w-]+\.outputs\.target_base_sha\b/u;
+const GIT_HISTORY_FETCHES = new Set(["git fetch", "git pull"]);
+
+/** Whether a checkout leaves a whole blobless tree, and whether with history. */
+const bloblessCheckout = (
+  step: Record<string, unknown>,
+): "none" | "blobless" | "blobless-history" => {
+  const uses = step["uses"];
+  const inputs = record(step["with"]) ? step["with"] : {};
+  const sparse = inputs["sparse-checkout"];
+  if (
+    typeof uses !== "string" ||
+    !uses.startsWith(RETRYING_CHECKOUT_ACTION) ||
+    (typeof sparse === "string" && sparse.trim() !== "")
+  ) {
+    return "none";
+  }
+  const depth = inputs["fetch-depth"];
+  return depth === undefined || depth === 1 || depth === "1"
+    ? "blobless"
+    : "blobless-history";
+};
+
+/** Fetches of more commits, other than the prefetch's own object fetch. */
+const historyFetches = (fetches: readonly NetworkFetch[]): NetworkFetch[] =>
+  fetches.filter(
+    (fetch) =>
+      GIT_HISTORY_FETCHES.has(fetch.kind) && fetch.source !== PREFETCH_SCRIPT,
+  );
+
+/** Whether a step's commands prefetch, and fetch no history after that. */
+const endsPrefetched = (
+  repo: Repository,
+  run: string,
+  context: RunContext,
+): boolean => {
+  const { actionDir, cwd = "." } = context;
+  const search = { target: PREFETCH_SCRIPT, actionDir, cwd };
+  let prefetched = false;
+  for (const command of logicalLines(run).flatMap(segments)) {
+    prefetched =
+      runsScript(repo, command, search) ||
+      (prefetched &&
+        historyFetches(runFetches(repo, command, context)).length === 0);
+  }
+  return prefetched;
+};
+
+/**
+ * Whether a job compares with the base its run planned: it reads the plan's
+ * base, or a base an earlier step of its own resolved.
+ */
+const readsPlannedBase = (
+  job: Record<string, unknown>,
+  earlierStepIds: readonly string[],
+): boolean => {
+  const text = JSON.stringify(job);
+  return (
+    text.includes(`"${COMPARISON_BASE_VARIABLE}"`) ||
+    PLANNED_BASE_OUTPUT.test(text) ||
+    earlierStepIds.some((id) => text.includes(`steps.${id}.outputs.base_sha`))
+  );
+};
+
+type PrefetchRuleOptions = {
+  file: string;
+  job: string;
+  definition: Record<string, unknown>;
+  workflow: Record<string, unknown>;
+};
+
+type PrefetchCommand = {
+  name: string;
+  step: Record<string, unknown>;
+  runsCommands: boolean;
+  /** The step's working directory, where its git commands run. */
+  directory: string;
+  fetches: readonly NetworkFetch[];
+  /** The step prefetches, after any history it fetches itself. */
+  prefetched: boolean;
+  /** The step runs the base resolver, which reads commits and no blobs. */
+  resolvesBase: boolean;
+};
+
+/** The prefetch rule over one job's steps, in order. */
+const createPrefetchRule = ({
+  file,
+  job,
+  definition,
+  workflow,
+}: PrefetchRuleOptions) => {
+  // Checkout directories holding a blobless clone.
+  const bloblessClones = new Set<string>();
+  const earlierStepIds: string[] = [];
+  // Clone directory to the step whose commits still lack their blobs.
+  const awaitingPrefetch = new Map<string, string>();
+  return {
+    /** Records a checkout step; false when the step is not a blobless checkout. */
+    checkout: (step: Record<string, unknown>, name: string): boolean => {
+      const checkout = bloblessCheckout(step);
+      if (checkout === "none") {
+        return false;
+      }
+      const inputs = record(step["with"]) ? step["with"] : {};
+      const location = inputs["path"];
+      const directory =
+        typeof location === "string" ? joined(".", location) : ".";
+      bloblessClones.add(directory);
+      if (checkout === "blobless-history") {
+        awaitingPrefetch.set(directory, name);
+      }
+      return true;
+    },
+    command: ({
+      name,
+      step,
+      runsCommands,
+      directory,
+      fetches,
+      prefetched,
+      resolvesBase,
+    }: PrefetchCommand): NetworkViolation[] => {
+      const violations: NetworkViolation[] = [];
+      const report = (stepLabel: string, message: string) => {
+        violations.push({
+          id: violationId(file, job, stepLabel, "prefetch"),
+          rule: "prefetch",
+          message: `${file}: ${job}: ${stepLabel}: ${message}`,
+        });
+      };
+      const bases = [...earlierStepIds];
+      if (typeof step["id"] === "string") {
+        earlierStepIds.push(step["id"]);
+      }
+      if (resolvesBase && !prefetched) {
+        // The prefetch takes the base this step resolves, so it comes next.
+        if (bloblessClones.has(directory) && !awaitingPrefetch.has(directory)) {
+          awaitingPrefetch.set(directory, name);
+        }
+        return violations;
+      }
+      if (prefetched && awaitingPrefetch.delete(directory)) {
+        if (
+          readsPlannedBase(definition, bases) &&
+          envValue([step, definition, workflow], COMPARISON_BASE_VARIABLE) ===
+            undefined
+        ) {
+          report(
+            name,
+            `the job compares with the planned base, so set ${COMPARISON_BASE_VARIABLE} to it in this step's env; the prefetch covers that commit only when named`,
+          );
+        }
+      } else if (runsCommands) {
+        for (const label of awaitingPrefetch.values()) {
+          report(
+            label,
+            `the first step after a blobless checkout with history, or after ${BASE_RESOLVER_SCRIPT}, runs ${PREFETCH_SCRIPT} through scripts/retry.sh, so reads of comparison commits never fetch blobs one at a time`,
+          );
+        }
+        awaitingPrefetch.clear();
+      }
+      const fetchesHistory = historyFetches(fetches);
+      if (
+        fetchesHistory.some((fetch) =>
+          fetch.command.includes("--filter=blob:none"),
+        )
+      ) {
+        bloblessClones.add(directory);
+      }
+      if (
+        bloblessClones.has(directory) &&
+        fetchesHistory.length > 0 &&
+        !prefetched
+      ) {
+        report(
+          name,
+          `${describe(fetchesHistory)} brings commits into a blobless clone without their blobs; run ${PREFETCH_SCRIPT} after it in the same step, naming those commits`,
+        );
+      }
+      return violations;
+    },
+  };
+};
+
+/** A partial clone through actions/checkout, which does not retry it. */
+const isUnretriedPartialClone = (step: Record<string, unknown>): boolean => {
+  const { uses, with: inputs } = step;
+  return (
+    typeof uses === "string" &&
+    uses.startsWith("actions/checkout@") &&
+    record(inputs) &&
+    inputs["filter"] === "blob:none"
+  );
+};
+
+const byId = (left: NetworkViolation, right: NetworkViolation): number => {
+  if (left.id === right.id) {
+    return 0;
+  }
+  return left.id < right.id ? -1 : 1;
+};
 
 /** Violations across the given workflow and composite action sources. */
 export const networkViolations = (
@@ -1120,7 +1566,11 @@ export const networkViolations = (
     if (cached !== undefined) {
       return cached;
     }
-    const summary: ActionSummary = { fetches: [], budgeted: [] };
+    const summary: ActionSummary = {
+      fetches: [],
+      budgeted: [],
+      prefetched: false,
+    };
     if (stack.has(dir)) {
       return summary;
     }
@@ -1141,14 +1591,20 @@ export const networkViolations = (
       const name = stepName(rawStep, index);
       const run = rawStep["run"];
       if (typeof run === "string") {
-        const fetches = runFetches(repo, run, {
+        // Composite actions have no defaults; only the step can set it.
+        const cwd = workingDirectory({}, {}, rawStep);
+        const context = {
           actionDir: dir,
           label: file,
-          // Composite actions have no defaults; only the step can set it.
-          cwd: workingDirectory({}, {}, rawStep),
+          cwd,
           declared,
           shell: shellContext(rawStep),
-        });
+        };
+        const fetches = runFetches(repo, run, context);
+        // A later fetch brings commits an earlier prefetch did not cover.
+        summary.prefetched =
+          endsPrefetched(repo, run, context) ||
+          (summary.prefetched && historyFetches(fetches).length === 0);
         summary.fetches.push(...fetches);
         summary.budgeted.push(...budgetedUses(repo, run, file));
         const unwrapped = fetches.filter((fetch) => !fetch.wrapped);
@@ -1166,6 +1622,9 @@ export const networkViolations = (
         const inner = summarizeAction(nested, stack);
         summary.fetches.push(...inner.fetches);
         summary.budgeted.push(...inner.budgeted);
+        summary.prefetched =
+          inner.prefetched ||
+          (summary.prefetched && historyFetches(inner.fetches).length === 0);
       }
     }
     stack.delete(dir);
@@ -1188,17 +1647,21 @@ export const networkViolations = (
         continue;
       }
       let browserImagePulled = false;
+      const prefetchRule = createPrefetchRule({
+        file,
+        job,
+        definition: rawJob,
+        workflow: parsed,
+      });
       for (const [index, step] of flattenWorkflowSteps(
         rawJob["steps"],
       ).entries()) {
         const name = stepName(step, index);
         const uses = step["uses"];
-        const withInputs = record(step["with"]) ? step["with"] : {};
-        if (
-          typeof uses === "string" &&
-          uses.startsWith("actions/checkout@") &&
-          withInputs["filter"] === "blob:none"
-        ) {
+        if (prefetchRule.checkout(step, name)) {
+          continue;
+        }
+        if (isUnretriedPartialClone(step)) {
           add({
             id: violationId(file, job, name, "retry"),
             rule: "retry",
@@ -1208,14 +1671,24 @@ export const networkViolations = (
         const fetches: NetworkFetch[] = [];
         const budgeted: BudgetedUse[] = [];
         const run = step["run"];
+        const directory = workingDirectory(parsed, rawJob, step);
+        let prefetched = false;
+        let resolvesBase = false;
         if (typeof run === "string") {
           budgeted.push(...budgetedUses(repo, run, file));
-          const own = runFetches(repo, run, {
+          const context = {
             declared,
             actionDir: null,
             label: file,
-            cwd: workingDirectory(parsed, rawJob, step),
+            cwd: directory,
             shell: shellContext(step, rawJob, parsed),
+          };
+          const own = runFetches(repo, run, context);
+          prefetched = endsPrefetched(repo, run, context);
+          resolvesBase = runsScript(repo, run, {
+            target: BASE_RESOLVER_SCRIPT,
+            actionDir: null,
+            cwd: directory,
           });
           // A download inside an invoked script hangs the step exactly like
           // an inline one, so script fetches count for the timeout rule too.
@@ -1234,6 +1707,18 @@ export const networkViolations = (
           const summary = summarizeAction(action, new Set());
           fetches.push(...summary.fetches);
           budgeted.push(...summary.budgeted);
+          prefetched ||= summary.prefetched;
+        }
+        for (const violation of prefetchRule.command({
+          name,
+          step,
+          runsCommands: typeof run === "string" || action !== null,
+          directory,
+          fetches,
+          prefetched,
+          resolvesBase,
+        })) {
+          add(violation);
         }
         const counted = payableUses(budgeted, browserImagePulled);
         browserImagePulled ||= budgeted.some(isBrowserImageUse);
@@ -1258,15 +1743,11 @@ export const networkViolations = (
   for (const violation of [
     ...unbudgetedScripts(repo, scripts),
     ...budgetOverrides(repo, [...workflows, ...actions]),
+    ...checkoutRetryViolations(repo, workflows),
   ]) {
     add(violation);
   }
-  return [...violations.values()].toSorted((left, right) => {
-    if (left.id === right.id) {
-      return 0;
-    }
-    return left.id < right.id ? -1 : 1;
-  });
+  return [...violations.values()].toSorted(byId);
 };
 
 const AllowlistSchema = v.array(
@@ -1274,7 +1755,7 @@ const AllowlistSchema = v.array(
     id: v.pipe(
       v.string(),
       v.regex(
-        /^[^#]+#[^#]+#[^#]+#(?:retry|timeout|budget)$/u,
+        /^[^#]+#[^#]+#[^#]+#(?:retry|timeout|budget|prefetch)$/u,
         "id is file#job#step#rule",
       ),
     ),

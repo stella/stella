@@ -3,6 +3,8 @@ import path from "node:path";
 
 import { repoRelativePath } from "@stll/portable-path";
 
+import { SCRIPT_TEST_TIMEOUT_MS } from "./script-test-timeout";
+
 type TestFileGroup = { directory: string; files: string[] };
 
 const hasTestScript = (directory: string) => {
@@ -63,7 +65,13 @@ if (import.meta.main) {
   for (const { directory, files: grouped } of groupTestFiles(root, files)) {
     const command =
       directory === "."
-        ? ["bun", "test", ...grouped]
+        ? [
+            "bun",
+            "test",
+            "--timeout",
+            String(SCRIPT_TEST_TIMEOUT_MS),
+            ...grouped,
+          ]
         : ["bun", "run", "test", ...grouped];
     const run = Bun.spawnSync(command, {
       cwd: path.join(root, directory),

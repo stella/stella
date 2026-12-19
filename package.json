@@ -90,6 +90,7 @@
     "incident:verify": "bun run --cwd=apps/api --silent incident:verify",
     "check:auth-md-spec": "bun packages/scripts/src/auth-md-spec-drift.ts",
     "check:bun-runtime": "bun scripts/check-bun-runtime.ts",
+    "check:discarded-git-status": "bun scripts/check-discarded-git-status.ts",
     "check:resolutions": "bun scripts/check-resolution-ranges.ts",
     "check:lockfile-ages": "bun scripts/check-lockfile-release-ages.ts",
     "check:docker-host-mounts": "bun scripts/check-docker-host-mounts.ts",

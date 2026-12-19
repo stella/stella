@@ -131,6 +131,8 @@ const Dialog = <Payload,>({
 };
 
 const DialogPortal = DialogPrimitive.Portal;
+// For compound dialogs whose host already supplies the portal and backdrop.
+const DialogPopupSurface = DialogPrimitive.Popup;
 
 function DialogTrigger({
   tooltip,
@@ -376,6 +378,7 @@ export {
   DialogBackdrop,
   DialogBackdrop as DialogOverlay,
   DialogPopup,
+  DialogPopupSurface,
   DialogPopup as DialogContent,
   DialogHeader,
   DialogFooter,

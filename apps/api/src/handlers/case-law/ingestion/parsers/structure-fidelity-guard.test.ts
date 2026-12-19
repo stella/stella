@@ -139,7 +139,8 @@ test(
     // a role its language's grammar reads otherwise: fix the parser through
     // the shared owners (hard-wrapped-lines.ts, page-furniture.ts,
     // letter-spacing.ts, the `@stll/legal-ast` role grammars), never by
-    // raising the baseline.
+    // raising the baseline. A page recorded since the merge base lists its
+    // first findings there, one by one.
     expect(added).toEqual([]);
     // A finding the parsers no longer produce leaves the baseline, so the
     // ratchet keeps the gain.

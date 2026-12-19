@@ -1,3 +1,4 @@
+// parser-output-unchanged: [at-findok] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: Manifest and archive readers retain their accepted inputs and reject non-data responses before parsing.
 // parser-output-unchanged: Archive classification leaves the same XML entry in use for accepted documents.
 // parser-output-unchanged: [at-findok] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -46,6 +47,7 @@ import {
   PUBLISHER_REQUEST,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
   sourceTotalListed,
+  sourceTotalRefusalOf,
   storedSourceSurface,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type {
@@ -2053,7 +2055,11 @@ export const createAtFindokAdapter = (
         // The two manifests' own entries, counted here.
         return sourceTotalListed(ufs.items.length + bfg.items.length);
       } catch (error) {
-        return { type: "probe-failed", errorTag: errorTag(error) };
+        return {
+          type: "probe-failed",
+          errorTag: errorTag(error),
+          refusal: sourceTotalRefusalOf(error),
+        };
       }
     },
 

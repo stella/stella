@@ -345,6 +345,29 @@ export const caseLawIndexGroupCountriesAt = (
 };
 
 /**
+ * Where a jurisdiction's decisions get their provision keys in the
+ * generations whose group contract maps them, or null for a jurisdiction that
+ * never carries any. Whether one generation maps them is its contract's
+ * answer (`corpusIndexProvisionKeysField`), not this one's.
+ */
+export const caseLawJurisdictionProvisionKeySource = (
+  jurisdiction: string,
+): ProvisionKeySourceKind | null => {
+  if (!isCaseLawJurisdictionKey(jurisdiction)) {
+    return null;
+  }
+  const rehomed = isRehomedJurisdiction(jurisdiction)
+    ? caseLawIndexGroupProvisionKeySource(
+        CASE_LAW_INDEX_GROUP_REHOMES[jurisdiction].group,
+      )
+    : null;
+  return (
+    rehomed ??
+    caseLawIndexGroupProvisionKeySource(CASE_LAW_INDEX_GROUP_OF[jurisdiction])
+  );
+};
+
+/**
  * Load recorded links only where the jurisdiction supports them. Each
  * generation's contract still decides whether to fingerprint and write them.
  */

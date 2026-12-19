@@ -252,7 +252,7 @@ test("published editor echoes agent comments and saves applied operations for re
   );
 });
 
-test("projected review keeps AI suggestions actionable until the editor returns to All Markup", async () => {
+test("DOCX approval stays with the initiating review across mode changes, switches and retries", async () => {
   const { QueryClient, QueryClientProvider } =
     await import("@tanstack/react-query");
   const { AuthenticatedUserProvider } =
@@ -267,14 +267,19 @@ test("projected review keeps AI suggestions actionable until the editor returns 
     await import("@/components/ai-suggestions/review-suggestion-staging");
   const { stellaToast } = await import("@stll/ui/toast");
   const entityId = "review-views";
+  const otherEntity = "review-next";
   const editorRef = React.createRef<DocxEditorRef>();
   const document = await parseDocx(
     await createDocx(createEmptyDocument({ initialText: "Seed paragraph." })),
   );
   const editor = () => editorRef.current ?? panic("Missing editor");
-  const surface = (mode: "all-markup" | "final" | "original") => (
+  const surface = (
+    mode: "all-markup" | "final" | "original",
+    key = entityId,
+  ) => (
     <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
       <DocxEditor
+        key={key}
         accessibleName="Review view"
         document={document}
         ref={editorRef}
@@ -352,19 +357,29 @@ test("projected review keeps AI suggestions actionable until the editor returns 
       image: null,
       timezoneId: "UTC",
     };
-    const unlock = Promise.withResolvers<{ type: "editing" }>();
+    let unlock = Promise.withResolvers<{ type: "editing" }>();
     let waitingForUnlock = false;
-    const { result } = renderHook(
-      () =>
+    let workspaceId = "review-matter";
+    const {
+      result,
+      rerender: switchReview,
+      unmount,
+    } = renderHook(
+      (target: string) =>
         useReviewActions({
-          entityId,
+          entityId: target,
           docxEditorRef: editorRef,
           docxEditable: false,
           requestDocxEditMode: async () =>
             waitingForUnlock ? await unlock.promise : { type: "editing" },
-          persistence: { type: "local" },
+          persistence: {
+            type: "workspace",
+            workspaceId,
+            fileFieldId: target,
+          },
         }),
       {
+        initialProps: entityId,
         wrapper: ({ children }) => (
           <QueryClientProvider client={client}>
             <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
@@ -439,6 +454,44 @@ test("projected review keeps AI suggestions actionable until the editor returns 
     rendered.rerender(surface("all-markup"));
     const { settleReviewSessionWrites } =
       await import("@/components/ai-suggestions/review-session-writes");
+    // A replacement session may reuse client operation ids. Neither single
+    // nor bulk approval may follow the currently visible editor after unlock.
+    const otherId = "other-review";
+    try {
+      act(() => store.appendSuggestions(otherId, [proposal("bulk")]));
+      const switchDuringApproval = async (returnToFirst: boolean) => {
+        unlock = Promise.withResolvers<{ type: "editing" }>();
+        act(() => {
+          accepting = result.current.acceptChange(liveChange("server-row"));
+          acceptingAll = result.current.acceptAll([liveChange("bulk")]);
+        });
+        expect(statuses()).toEqual(["rejected", "applying", "pending"]);
+        switchReview(otherId);
+        if (returnToFirst) {
+          switchReview(entityId);
+        }
+        await act(async () => {
+          unlock.resolve({ type: "editing" });
+          await Promise.all([accepting, acceptingAll]);
+          await settleReviewSessionWrites(entityId);
+          await settleReviewSessionWrites(otherId);
+        });
+        expect(statuses()).toEqual(["rejected", "pending", "pending"]);
+        expect(
+          useReviewStore
+            .getState()
+            .sessions[otherId]?.map(({ status }) => status),
+        ).toEqual(["pending"]);
+        expect(editor().createAIEditSnapshot()?.blocks.at(0)?.text).toBe(
+          "Seed paragraph.",
+        );
+        switchReview(entityId);
+      };
+      await switchDuringApproval(false);
+      await switchDuringApproval(true);
+    } finally {
+      store.resetSession(otherId);
+    }
     const obsolete = (id: string): ReviewSuggestion => ({
       ...proposal(id),
       pendingOperation: {
@@ -467,10 +520,167 @@ test("projected review keeps AI suggestions actionable until the editor returns 
       type: "warning",
       title: "The text changed after this suggestion was made.",
     });
+    // A normal rerender during unlock must still allow the edit and undo.
+    act(() => result.current.setApplyMode("direct"));
+    unlock = Promise.withResolvers<{ type: "editing" }>();
+    act(() => {
+      accepting = result.current.acceptChange(liveChange("bulk"));
+    });
+    switchReview(entityId);
+    await act(async () => {
+      unlock.resolve({ type: "editing" });
+      await accepting;
+      await settleReviewSessionWrites(entityId);
+    });
+    expect(liveChange("bulk").members[0].status).toBe("accepted");
+    expect(editor().createAIEditSnapshot()?.blocks.at(0)?.text).toBe(
+      "New text.",
+    );
+    act(() => result.current.revertChange(liveChange("bulk")));
+    expect(editor().createAIEditSnapshot()?.blocks.at(0)?.text).toBe(
+      "Seed paragraph.",
+    );
+
+    waitingForUnlock = false;
+    // A fresh decision on return must still produce a durable edit.
+    await act(async () => {
+      await result.current.acceptChange(liveChange("bulk"));
+      await settleReviewSessionWrites(entityId);
+    });
+    expect(liveChange("bulk").members[0].status).toBe("accepted");
+    const bytes = await act(async () => editor().save());
+    if (!bytes) {
+      panic("Missing saved review document");
+    }
+    act(() => result.current.revertChange(liveChange("bulk")));
+    expect(editor().createAIEditSnapshot()?.blocks.at(0)?.text).toBe(
+      "Seed paragraph.",
+    );
+    let response = Promise.withResolvers<Response>();
+    const originalFetch = globalThis.fetch;
+    const writes: string[] = [];
+    globalThis.fetch = Object.assign(
+      async (input: string | URL | Request, init?: RequestInit) => {
+        const request = new Request(input, init);
+        if (request.method === "PATCH") {
+          writes.push(new URL(request.url).pathname);
+          return response.promise;
+        }
+        throw new TypeError("Unexpected review request");
+      },
+      { preconnect: () => undefined },
+    );
+    try {
+      const acceptAndLeave = async () => {
+        writes.length = 0;
+        await act(async () =>
+          result.current.acceptChange(liveChange("server-row")),
+        );
+        await waitFor(() =>
+          expect(writes).toEqual([
+            "/v1/docx-suggestions/review-matter/entity/review-views/suggestion/server-row/resolve",
+          ]),
+        );
+        expect(liveChange("server-row").members[0].status).toBe("accepted");
+        switchReview(otherId);
+      };
+      // The visit changed, but the original editor still owns this undo.
+      await acceptAndLeave();
+      switchReview(entityId);
+      response.resolve(Response.json({ updated: false }));
+      await act(async () => settleReviewSessionWrites(entityId));
+      expect(liveChange("server-row").members[0].status).toBe("pending");
+      expect(editor().createAIEditSnapshot()?.blocks.at(0)?.text).toBe(
+        "Seed paragraph.",
+      );
+      response = Promise.withResolvers<Response>();
+      await acceptAndLeave();
+      rendered.rerender(surface("all-markup", otherId));
+      await act(async () => {
+        editor().ensureEditorView({ focus: false });
+      });
+      await waitFor(() =>
+        expect(editor().createAIEditSnapshot()?.blocks.at(0)?.text).toBe(
+          "Seed paragraph.",
+        ),
+      );
+      const undo = jest.spyOn(editor(), "undoDocumentOperations");
+      response.resolve(Response.json({ updated: false }));
+      await act(async () => settleReviewSessionWrites(entityId));
+      expect(liveChange("server-row").members[0].status).toBe("pending");
+      expect(useReviewStore.getState().sessions[otherId]).toBeUndefined();
+      expect(undo).not.toHaveBeenCalled();
+      undo.mockRestore();
+      expect(editor().createAIEditSnapshot()?.blocks.at(0)?.text).toBe(
+        "Seed paragraph.",
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+      response.resolve(Response.json({ updated: false }));
+    }
+    await act(async () => editor().loadDocumentBuffer(bytes));
+    await waitFor(() =>
+      expect(editor().createAIEditSnapshot()?.blocks.at(0)?.text).toBe(
+        "New text.",
+      ),
+    );
+
+    // Local operation ids can coincide across documents. Neither the single
+    // claim nor the deferred bulk claim may follow the reviewer to a new one
+    // across workspace changes, editor remounts, or unmount.
+    waitingForUnlock = true;
+    const destination = [
+      { ...proposal("server-row"), status: "applying" as const },
+      proposal("bulk"),
+    ];
+    store.appendSuggestions(otherEntity, destination);
+    for (const leave of [
+      () => {
+        workspaceId = "new-workspace";
+        switchReview(entityId);
+      },
+      async () => {
+        const previous = editor().getEditor();
+        rendered.rerender(surface("all-markup", "replacement"));
+        await act(async () => {
+          editor().ensureEditorView({ focus: false });
+        });
+        await waitFor(() =>
+          expect(editor().createAIEditSnapshot()).not.toBeNull(),
+        );
+        expect(editor().getEditor()).not.toBe(previous);
+      },
+      unmount,
+    ] as const) {
+      workspaceId = "review-matter";
+      switchReview(entityId);
+      const gate = Promise.withResolvers<{ type: "editing" }>();
+      unlock = gate;
+      let single: Promise<void> | undefined;
+      let batch: Promise<void> | undefined;
+      act(() => {
+        single = result.current.acceptChange(liveChange("server-row"));
+        batch = result.current.acceptAll([liveChange("bulk")]);
+      });
+      expect(statuses()).toEqual(["rejected", "applying", "pending"]);
+      await leave();
+      const before = editor().createAIEditSnapshot()?.blocks;
+      await act(async () => {
+        gate.resolve({ type: "editing" });
+        await Promise.all([single, batch]);
+        await settleReviewSessionWrites(entityId);
+      });
+      expect(statuses()).toEqual(["rejected", "pending", "pending"]);
+      expect(useReviewStore.getState().sessions[otherEntity]).toEqual(
+        destination,
+      );
+      expect(editor().createAIEditSnapshot()?.blocks).toEqual(before);
+    }
     client.clear();
   } finally {
     warning.mockRestore();
     toast.mockRestore();
+    store.resetSession(otherEntity);
     store.resetSession(entityId);
   }
 });

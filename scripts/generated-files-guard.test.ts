@@ -16,12 +16,14 @@ import {
   matchesGeneratedGlob,
 } from "./generated-files";
 import {
+  affectedCheckedGenerators,
   affectedGeneratorIds,
   changedSince,
   DELEGATED_CHECKS_ENV,
   delegatedGeneratorIds,
   generatorInputCensus,
   guardSelectionSources,
+  missingSubmodule,
   runGeneratorChecks,
   UNCHANGED_CHECKS_ENV,
   unchangedGeneratorIds,
@@ -247,12 +249,66 @@ test("a renamed input reports both the removed and destination paths", async () 
     expect(runGit(["add", "-A"]).exitCode).toBe(0);
     expect(runGit(["commit", "-qm", "move input"]).exitCode).toBe(0);
 
-    const changed = changedSince(base, root);
+    const changed = changedSince({ base, workingTree: false, root });
     expect(changed).toContain("scripts/generate-bun-toolchain.ts");
     expect(changed).toContain("docs/unrelated.md");
     expect(affectedGeneratorIds(GENERATORS, changed)).toContain(
       "bun-toolchain",
     );
+
+    // Only a local run counts edits that are not committed yet.
+    await writeFile(path.join(root, "docs/unrelated.md"), "edited");
+    await writeFile(path.join(root, "scripts/new.ts"), "untracked");
+    const head = runGit(["rev-parse", "HEAD"]).stdout.toString().trim();
+    expect(changedSince({ base: head, workingTree: false, root })).toEqual([]);
+    expect(
+      changedSince({ base: head, workingTree: true, root }).toSorted(),
+    ).toEqual(["docs/unrelated.md", "scripts/new.ts"]);
+  } finally {
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
+test("the affected families include the ones another CI step checks", () => {
+  const ids = (files: readonly string[] | null) =>
+    affectedCheckedGenerators(files).map(({ id }) => id);
+  expect(ids([])).toEqual(
+    GENERATORS.filter(
+      (entry: Generator) => entry.checkAlways !== undefined,
+    ).map(({ id }) => id),
+  );
+  expect(
+    ids(["apps/api/src/handlers/visual-sandbox/generated/runtime.js.txt"]),
+  ).toContain("visual-sandbox-bundle");
+  expect(ids(null)).toEqual(
+    GENERATORS.filter(
+      (entry: Generator) =>
+        entry.check !== null || entry.checkedBy !== undefined,
+    ).map(({ id }) => id),
+  );
+});
+
+test("a check in a submodule that is not checked out names the command that fetches it", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "generator-submodule-"));
+  try {
+    const family = checkedGenerator("ai-instructions");
+    expect(missingSubmodule(family, root)).toBeUndefined();
+    await writeFile(
+      path.join(root, ".gitmodules"),
+      '[submodule ".ai/shared"]\n\tpath = .ai/shared\n\turl = https://example.com/shared.git\n',
+    );
+    expect(missingSubmodule(family, root)).toContain(
+      "git submodule update --init .ai/shared",
+    );
+    expect(
+      missingSubmodule(checkedGenerator("bun-toolchain"), root),
+    ).toBeUndefined();
+    await mkdir(path.join(root, ".ai/shared/scripts"), { recursive: true });
+    await writeFile(
+      path.join(root, ".ai/shared/scripts/sync-ai-skills.sh"),
+      "",
+    );
+    expect(missingSubmodule(family, root)).toBeUndefined();
   } finally {
     await rm(root, { force: true, recursive: true });
   }
@@ -337,12 +393,14 @@ test("runs every manifest check exactly once and continues after failed and reje
   ]);
 });
 
-test("overlaps at most two audited checks and keeps new or changed commands exclusive", async () => {
+test("overlaps at most two audited checks and keeps every other command exclusive", async () => {
+  const { checkMemory: _audited, ...unaudited } =
+    checkedGenerator("bun-toolchain");
   const checks = [
     generator("cloud-setup"),
     generator("bun-toolchain"),
     {
-      ...checkedGenerator("bun-toolchain"),
+      ...unaudited,
       id: "new-command",
       check: ["bun", "different-generator.ts"],
     },

@@ -980,6 +980,19 @@
       "browseWeb": "Naršoma internete",
       "generic": "Atliekama dalinė užduotis"
     },
+    "subagentTask": {
+      "continued": "Tęsinys",
+      "effort": {
+        "deep": "Išsamiai",
+        "quick": "Greitai",
+        "standard": "Įprastai"
+      },
+      "question": "Klausimas asistentui",
+      "status": {
+        "budgetExhausted": "Nebaigta",
+        "needsInput": "Turi klausimą"
+      }
+    },
     "suggestTitle": "Pasiūlyti pavadinimą",
     "suggestTitleUnavailableAnonymized": "Anonimizuotiems pokalbiams pavadinimų pasiūlymai negalimi.",
     "suggestingTitle": "Siūlomas pavadinimas…",

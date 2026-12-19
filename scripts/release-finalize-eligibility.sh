@@ -64,12 +64,16 @@ else
 fi
 
 rc=""
-while IFS= read -r tag; do
-  if [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*$ ]]; then
+# Lists every candidate tag and compares here, so a commit this checkout lacks
+# is untagged while a failed listing fails the run.
+tag_fields='%(refname:strip=2) %(objectname) %(*objectname)'
+tags=$(git for-each-ref --sort=-v:refname --format="$tag_fields" 'refs/tags/v*-rc.*')
+while read -r tag object commit; do
+  if [[ "${commit:-$object}" == "$sha" && "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*$ ]]; then
     rc="$tag"
     break
   fi
-done < <(git tag --points-at "$sha" --list 'v*-rc.*' --sort=-v:refname)
+done <<< "$tags"
 [[ -n "$rc" ]] || refuse untagged-commit "no release candidate tag targets $sha"
 [[ -z "$named_rc" || "$named_rc" == "$rc" ]] ||
   refuse candidate-mismatch "the run names $named_rc but $sha carries $rc"

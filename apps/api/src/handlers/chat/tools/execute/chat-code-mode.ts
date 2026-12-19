@@ -70,6 +70,15 @@ import { READ_TOOL_REF_FIELD_MAP } from "@/api/handlers/chat/tools/registry-adap
 import { runRegistryReadTool } from "@/api/handlers/chat/tools/registry-adapter/run-registry-tool";
 import type { RunRegistryReadToolProps } from "@/api/handlers/chat/tools/registry-adapter/run-registry-tool";
 import { toToolInputSchema } from "@/api/handlers/chat/tools/registry-adapter/tool-input-schema";
+import {
+  holdReadToSubagentDocuments,
+  SUBAGENT_ALL_DOCUMENTS,
+  type SubagentDocumentScope,
+} from "@/api/handlers/chat/tools/subagent-document-scope";
+import {
+  recordSubagentRegistryRead,
+  type SubagentReadSink,
+} from "@/api/handlers/chat/tools/subagent-read-attribution";
 import { raiseChatToolError } from "@/api/handlers/chat/tools/tool-failure";
 import { renderProjectionShape } from "@/api/lib/chat/projection-schema";
 import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
@@ -509,6 +518,10 @@ type BuildChatCodeModeProps = Omit<
    * item is refused (`holdReadToMentionedEntities`).
    */
   mentionedEntities?: readonly MentionedEntity[] | undefined;
+  /** A subagent's documents; a read outside them is refused. */
+  subagentDocumentScope?: SubagentDocumentScope | undefined;
+  /** A subagent run's record of what each answered read showed its model. */
+  subagentReads?: SubagentReadSink | undefined;
   /** Rebuild live authority before each registry read in a delayed script. */
   resolveCurrentExecutionContext?: ResolveCurrentChatExecutionContext;
   /** Keeps the reads a chat app presents for the turn's `show_app`. */
@@ -521,6 +534,8 @@ export const buildChatCodeMode = (
   const {
     sourceScopes = [],
     mentionedEntities = [],
+    subagentDocumentScope = SUBAGENT_ALL_DOCUMENTS,
+    subagentReads,
     documentedReads,
     recordAppRead,
     refRegistry,
@@ -567,6 +582,15 @@ export const buildChatCodeMode = (
             refRegistry,
             recordAppRead,
             onAnswered: step.answered,
+            onReadTargets:
+              subagentReads === undefined
+                ? undefined
+                : (targets) =>
+                    recordSubagentRegistryRead({
+                      toolName,
+                      targets,
+                      reads: subagentReads,
+                    }),
             scopeArgs: async (args) => {
               const corpusScoped = await scopeCorpusRead({
                 scopes: sourceScopes,
@@ -577,9 +601,18 @@ export const buildChatCodeMode = (
               if (Result.isError(corpusScoped)) {
                 return corpusScoped;
               }
-              return await holdReadToMentionedEntities({
+              const documentScoped = holdReadToSubagentDocuments({
                 toolName,
                 args: corpusScoped.value,
+                scope: subagentDocumentScope,
+                refRegistry,
+              });
+              if (Result.isError(documentScoped)) {
+                return documentScoped;
+              }
+              return await holdReadToMentionedEntities({
+                toolName,
+                args: documentScoped.value,
                 mentionedEntities,
                 refRegistry,
                 entityNameOf: entityNameLookupOf(currentContext.value),

@@ -1,4 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { Result } from "better-result";
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
 
 import type { MarkdownHybridEditorProps } from "@stll/markdown-editor";
@@ -54,7 +55,7 @@ const setup = (role: string) => {
       end: number;
       body: string;
       revisionId: string;
-    }) => {},
+    }) => Result.ok(undefined),
   );
   const view = (comments: SkillCommentRow[]) => (
     <IntlProvider locale="cs" messages={messages}>
@@ -141,7 +142,9 @@ test("a member comments on a read-only skill and sees one note over the saved so
   fireEvent.keyDown(field, { key: "Enter", shiftKey: true });
   fireEvent.keyDown(field, { key: "Enter", isComposing: true });
   expect(save).not.toHaveBeenCalled();
-  fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
+  await act(async () => {
+    fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
+  });
   expect(save).toHaveBeenCalledTimes(1);
   expect(save).toHaveBeenCalledWith({
     revisionId,

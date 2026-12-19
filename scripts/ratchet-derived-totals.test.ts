@@ -764,6 +764,73 @@ test.concurrent(
   30_000,
 );
 
+// timeout: clones the fixture repository and starts Bun over it.
+test.concurrent(
+  "the debt read from a commit is the debt a scan of its checkout finds",
+  async () => {
+    await withClone(async (root) => {
+      const violating = 'throw new Error("debt");\n';
+      const files = {
+        "apps/api/src/lib/direct.ts": violating,
+        "apps/web/src/components/view.tsx":
+          "try {\n  run();\n} catch (error) {\n  report(error);\n}\n",
+        "packages/sample/src/nested/deep.ts": `${"// ž\n".repeat(50)}${violating}`,
+        "packages/sample/src/clean.ts": "export const clean = 1;\n",
+        "packages/sample/src/empty.ts": "",
+        // Not selected: excluded, hidden, or outside the metrics' globs.
+        "apps/api/src/lib/direct.test.ts": violating,
+        "apps/web/src/.hidden/view.ts": violating,
+        "packages/sample/src/.hidden.ts": violating,
+        "packages/sample/scripts/tool.ts": violating,
+        "packages/sample/src/data.json": "{}\n",
+      };
+      for (const [relative, contents] of Object.entries(files)) {
+        write({ root, relative, contents });
+      }
+      symlinkSync("direct.ts", path.join(root, "apps/api/src/lib/linked.ts"));
+      await commit(root, "debt in every shape");
+      const measured = await succeed(root, [
+        process.execPath,
+        "--eval",
+        `import { measureResultBoundaryDebt, RATCHET_METRICS, scanAll } from "./scripts/ratchet";
+const metrics = RATCHET_METRICS.filter(({ id }) => ["throw-outside-boundary", "try-catch-outside-boundary"].includes(id));
+const scanned = Object.values(scanAll(process.cwd(), { metrics })).flatMap(({ files }) => Object.keys(files));
+console.log(JSON.stringify({ read: [...measureResultBoundaryDebt("HEAD")].toSorted(), scanned: [...new Set(scanned)].toSorted() }));`,
+      ]);
+      const debt = [
+        "apps/api/src/lib/direct.ts",
+        "apps/web/src/components/view.tsx",
+        "packages/sample/src/nested/deep.ts",
+      ];
+      expect(JSON.parse(measured)).toEqual({ read: debt, scanned: debt });
+    });
+  },
+  30_000,
+);
+
+// Git knows its empty tree without storing it.
+const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+
+// timeout: clones the fixture repository and starts Bun over it.
+test.concurrent(
+  "a base in which the result-boundary metrics select nothing fails",
+  async () => {
+    await withClone(async (root) => {
+      const result = await run(root, [
+        process.execPath,
+        "--eval",
+        'import { measureResultBoundaryDebt } from "./scripts/ratchet"; measureResultBoundaryDebt(process.argv.at(-1) ?? "");',
+        EMPTY_TREE,
+      ]);
+      expect(result.code).not.toBe(0);
+      expect(result.output).toContain(
+        "throw-outside-boundary selects no file of",
+      );
+    });
+  },
+  30_000,
+);
+
 const ALLOWANCE = "scripts/ratchet-allowances/fixture-increase.json";
 const fund = (root: string, allowance: unknown, relative = ALLOWANCE) =>
   write({ root, relative, contents: `${JSON.stringify(allowance)}\n` });

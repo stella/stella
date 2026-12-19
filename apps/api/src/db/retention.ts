@@ -29,6 +29,10 @@ export const TABLE_RETENTION = {
     boundedBy:
       "One row per file a member attached to, or a local run handed back in, a chat thread; deleted with its thread and cascade-deleted with its account.",
   },
+  chat_subagent_runs: {
+    ttlColumn: "updated_at",
+    sweeper: "chat.sweepSubagentRuns",
+  },
   chat_secrets: {
     boundedBy:
       "One receipt per thread tool call, cascade-deleted with its thread; encrypted payloads expire through chat.purgeSecrets.",

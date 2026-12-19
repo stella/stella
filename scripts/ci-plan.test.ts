@@ -44,11 +44,13 @@ import {
   serializeApiTestFilesOutput,
 } from "./ci-api-test-plan";
 import {
+  CANCEL_JOBS,
   CANONICAL_CANCEL_STEP,
-  PR_CODE_QUALITY_CANCEL_IF,
-  PR_CODE_QUALITY_CANCEL_JOBS,
-  PR_CODE_QUALITY_CANCEL_STEP,
-  PR_CODE_QUALITY_JOBS,
+  CODE_QUALITY_CANCEL_IF,
+  CODE_QUALITY_CANCEL_JOBS,
+  CODE_QUALITY_CANCEL_STEP,
+  MERGE_GROUP_CANCEL_IF,
+  MERGE_GROUP_CANCEL_JOBS,
 } from "./ci-cancellation-contract";
 import { markdownReaders, requiresPackageChecks } from "./ci-package-scope";
 import {
@@ -636,7 +638,6 @@ const resultJob = v.parse(
   ciJobs["ci-result"],
 );
 
-const CANCEL_REUSABLE_JOB = "marketing-screenshots-cancel";
 const MAIN_ONLY_JOBS = new Set(["api-test-durations"]);
 const CANCELLATION_EXCEPTIONS = new Set([
   // These moved jobs retain the exact least-privilege grants from their
@@ -648,9 +649,9 @@ const CANCELLATION_EXCEPTIONS = new Set([
   "query-perf",
   "fix-tests-on-base",
   "heavy-web-build",
-  "marketing-screenshots",
-  CANCEL_REUSABLE_JOB,
-  ...Object.keys(PR_CODE_QUALITY_CANCEL_JOBS),
+  // Their cancellation runs in a separate job, without a checkout.
+  ...Object.values(CANCEL_JOBS),
+  ...Object.keys(CANCEL_JOBS),
   ...MAIN_ONLY_JOBS,
 ]);
 const cancellationJobSchema = v.looseObject({
@@ -673,47 +674,47 @@ const cancellationJobSchema = v.looseObject({
 const regularCancellationJobs = () =>
   Object.entries(ciJobs).filter(([id]) => !CANCELLATION_EXCEPTIONS.has(id));
 
-test("only dedicated helpers end a failed code quality pull request run", () => {
-  const helpers = Object.entries(PR_CODE_QUALITY_CANCEL_JOBS);
-  for (const [id, dependency] of helpers) {
-    const helper = v.parse(
-      v.looseObject({
-        needs: v.string(),
-        if: v.string(),
-        "timeout-minutes": v.number(),
-        permissions: v.record(v.string(), v.string()),
-        steps: v.array(v.unknown()),
-      }),
-      ciJobs[id],
-    );
-    expect(helper.needs, id).toBe(dependency);
-    expect(helper.if, id).toBe(PR_CODE_QUALITY_CANCEL_IF);
-    expect(helper["timeout-minutes"], id).toBe(1);
-    expect(helper.permissions, id).toEqual({ actions: "write" });
-    expect(helper.steps, id).toEqual([PR_CODE_QUALITY_CANCEL_STEP]);
+const cancelHelperSchema = v.strictObject({
+  needs: v.string(),
+  if: v.string(),
+  "runs-on": v.string(),
+  "timeout-minutes": v.number(),
+  permissions: v.record(v.string(), v.string()),
+  steps: v.array(v.unknown()),
+});
+
+test("a separate cancelling job checks nothing out and leaves its job without the write scope", () => {
+  const expected = [
+    {
+      jobs: MERGE_GROUP_CANCEL_JOBS,
+      condition: MERGE_GROUP_CANCEL_IF,
+      step: CANONICAL_CANCEL_STEP,
+    },
+    {
+      jobs: CODE_QUALITY_CANCEL_JOBS,
+      condition: CODE_QUALITY_CANCEL_IF,
+      step: CODE_QUALITY_CANCEL_STEP,
+    },
+  ];
+  for (const { jobs, condition, step } of expected) {
+    for (const [id, dependency] of Object.entries(jobs)) {
+      const helper = v.parse(cancelHelperSchema, ciJobs[id]);
+      expect(helper.needs, id).toBe(dependency);
+      expect(helper.if, id).toBe(condition);
+      expect(helper["timeout-minutes"], id).toBe(1);
+      expect(helper.permissions, id).toEqual({ actions: "write" });
+      expect(helper.steps, id).toEqual([step]);
+      const followed = v.parse(cancellationJobSchema, ciJobs[dependency]);
+      expect(followed.permissions?.["actions"], dependency).not.toBe("write");
+    }
   }
-  for (const id of PR_CODE_QUALITY_JOBS) {
-    const steps = v.parse(cancellationJobSchema, ciJobs[id]).steps ?? [];
-    expect(
-      steps.some(({ name }) => name === PR_CODE_QUALITY_CANCEL_STEP.name),
-      id,
-    ).toBe(false);
-    expect(steps.at(-1)?.name, id).toBe(CANONICAL_CANCEL_STEP.name);
-  }
-  expect(helpers.map(([id]) => id).toSorted()).toEqual(
-    Object.keys(PR_CODE_QUALITY_CANCEL_JOBS).toSorted(),
-  );
-  expect(PR_CODE_QUALITY_CANCEL_STEP.with.script).not.toContain("merge group");
+  // ci-result finds these jobs by suffix, so the suffix names nothing else.
   expect(
-    new Set(
-      helpers.map(
-        ([id]) =>
-          v.parse(cancellationJobSchema, ciJobs[id]).steps?.at(0)?.with?.[
-            "script"
-          ],
-      ),
-    ).size,
-  ).toBe(1);
+    Object.keys(ciJobs)
+      .filter((id) => id.endsWith("-cancel"))
+      .toSorted(),
+  ).toEqual(Object.keys(CANCEL_JOBS).toSorted());
+  expect(CODE_QUALITY_CANCEL_STEP.with.script).not.toContain("merge group");
 });
 
 test("every eligible CI job cancels a failed merge group in its final step with job-scoped permission", () => {
@@ -727,8 +728,7 @@ test("every eligible CI job cancels a failed merge group in its final step with 
     const body = v.parse(cancellationJobSchema, value);
     expect(body.permissions?.["actions"] === "write", id).toBe(
       eligible.has(id) ||
-        id === CANCEL_REUSABLE_JOB ||
-        Object.hasOwn(PR_CODE_QUALITY_CANCEL_JOBS, id) ||
+        Object.hasOwn(CANCEL_JOBS, id) ||
         MAIN_ONLY_JOBS.has(id),
     );
     const cancellations =
@@ -737,7 +737,7 @@ test("every eligible CI job cancels a failed merge group in its final step with 
     expect(cancellations.length, id).toBe(
       Number(
         eligible.has(id) ||
-          id === CANCEL_REUSABLE_JOB ||
+          Object.hasOwn(MERGE_GROUP_CANCEL_JOBS, id) ||
           id === "pr-heavy-gate",
       ),
     );
@@ -747,7 +747,7 @@ test("every eligible CI job cancels a failed merge group in its final step with 
     const tail = body.steps?.at(-1);
     expect(tail, id).toEqual({
       ...CANONICAL_CANCEL_STEP,
-      if: "failure() && github.event_name == 'merge_group'",
+      if: MERGE_GROUP_CANCEL_IF,
     });
   }
   const permissions = v.parse(
@@ -767,7 +767,9 @@ test("every eligible CI job cancels a failed merge group in its final step with 
   expect(jobIf(ciJobs["heavy-web-build"])).toContain(
     "needs.ci-plan.outputs.heavy_web_build_required == 'true'",
   );
-  expect(resultJob.needs).not.toContain(CANCEL_REUSABLE_JOB);
+  for (const id of Object.keys(CANCEL_JOBS)) {
+    expect(resultJob.needs).not.toContain(id);
+  }
   for (const id of [
     "route-smoke",
     "e2e-production-shard",
@@ -781,20 +783,9 @@ test("every eligible CI job cancels a failed merge group in its final step with 
 
 test("all failure tails and screenshot cancellation use the canonical same-run API step", async () => {
   const helper = v.parse(
-    v.looseObject({
-      needs: v.string(),
-      if: v.string(),
-      "timeout-minutes": v.number(),
-      permissions: v.record(v.string(), v.string()),
-      steps: v.array(v.unknown()),
-    }),
-    ciJobs[CANCEL_REUSABLE_JOB],
+    cancelHelperSchema,
+    ciJobs["marketing-screenshots-cancel"],
   );
-  expect(helper.needs).toBe("marketing-screenshots");
-  expect(helper.if).toBe("failure() && github.event_name == 'merge_group'");
-  expect(helper["timeout-minutes"]).toBe(1);
-  expect(helper.permissions).toEqual({ actions: "write" });
-  expect(helper.steps).toEqual([CANONICAL_CANCEL_STEP]);
   const cancel = CANONICAL_CANCEL_STEP;
   for (const event of [
     "pull_request",
@@ -953,6 +944,8 @@ type EvaluateResultOptions = {
   /** The failed job's merge-group cancel step ran and handed the run's
    *  cancellation off, so the job itself ended with its failure. */
   handedOffCancellation?: boolean;
+  /** A separate cancelling job is in the run, with this conclusion. */
+  cancelJobConclusion?: CancelJobConclusion;
   jobConclusion?: "cancelled" | "failure" | "timed_out";
   heavyOnly?: boolean;
   outcomeScript?: string;
@@ -1191,6 +1184,19 @@ const fixtureJobSteps = ({
     : []),
 ];
 
+type CancelJobConclusion = "success" | "skipped" | null;
+const separateCancelJobs = (conclusion: CancelJobConclusion | undefined) =>
+  conclusion === undefined
+    ? []
+    : [
+        {
+          name: "ci-browser-cancel",
+          conclusion,
+          steps: [],
+          check_run_url: null,
+        },
+      ];
+
 const resultGateCase = ({
   event,
   results,
@@ -1208,6 +1214,7 @@ const resultGateCase = ({
   matrixTimeoutSibling = false,
   embeddedStepFailure = false,
   handedOffCancellation = false,
+  cancelJobConclusion,
   jobConclusion,
   heavyOnly = false,
   outcomeScript = resultStep.run,
@@ -1281,6 +1288,7 @@ const resultGateCase = ({
     });
     checkAnnotations[checkId] = [annotations];
   }
+  jobs.push(...separateCancelJobs(cancelJobConclusion));
   if (matrixTimeoutSibling) {
     const checkId = "999";
     jobs.push({
@@ -1441,10 +1449,10 @@ const reportOnlyJobs = Object.entries(ciJobs).flatMap(([job, body]) =>
     ? [job]
     : [],
 );
-// Jobs that only collect diagnostics after a gated job failed. ci-result does
-// not wait for them: the failure they report already fails the run.
+// Jobs that only collect diagnostics or end the run after a gated job failed.
+// ci-result does not wait for them: that failure already fails the run.
 const diagnosticJobs = Object.entries(ciJobs).flatMap(([job, body]) =>
-  Object.hasOwn(PR_CODE_QUALITY_CANCEL_JOBS, job) ||
+  Object.hasOwn(CANCEL_JOBS, job) ||
   (jobIf(body).includes("needs.") &&
     /needs\.[\w-]+\.result == 'failure'/u.test(jobIf(body)))
     ? [job]
@@ -1473,9 +1481,6 @@ test("the result gate evaluates every job in the workflow", () => {
       Object.keys(ciJobs).filter(
         (job) =>
           job !== "ci-result" &&
-          // It only shortens a failing run; gating on it would let a failed
-          // cancellation request block the result (bound above).
-          job !== CANCEL_REUSABLE_JOB &&
           !MAIN_ONLY_JOBS.has(job) &&
           !reportOnlyJobs.includes(job) &&
           !diagnosticJobs.includes(job),
@@ -1483,7 +1488,7 @@ test("the result gate evaluates every job in the workflow", () => {
     ),
   );
   for (const job of diagnosticJobs) {
-    const helperDependency = Object.entries(PR_CODE_QUALITY_CANCEL_JOBS).find(
+    const helperDependency = Object.entries(CANCEL_JOBS).find(
       ([helper]) => helper === job,
     )?.[1];
     const failedOn = helperDependency
@@ -2080,7 +2085,6 @@ test("the required-jobs record names every workflow job once and carries the ver
     new Set([
       "ci-plan",
       "ci-result",
-      CANCEL_REUSABLE_JOB,
       ...MAIN_ONLY_JOBS,
       ...reportOnlyJobs,
       ...diagnosticJobs,
@@ -2366,6 +2370,34 @@ test("a failed job that handed off its run's cancellation is named as the cause"
       );
       expect(stdout, item.job).toContain("Merge group failed: ");
     }
+  }
+  // A separate cancelling job names the cause too, whatever its own state;
+  // one that was skipped ended nothing, and no other event reads it.
+  const separate: {
+    event: Event;
+    cancelJobConclusion: CancelJobConclusion;
+    named: boolean;
+  }[] = [
+    { event: EVENT.mergeGroup, cancelJobConclusion: "success", named: true },
+    { event: EVENT.mergeGroup, cancelJobConclusion: null, named: true },
+    { event: EVENT.mergeGroup, cancelJobConclusion: "skipped", named: false },
+    { event: EVENT.pullRequest, cancelJobConclusion: "success", named: false },
+  ];
+  for (const { item, exitCode, stdout } of evaluateResults(
+    separate,
+    ({ event, cancelJobConclusion }) => ({
+      event,
+      results: { "ci-browser": "failure" },
+      cancellationEvidence: "missing",
+      embeddedStepFailure: true,
+      cancelJobConclusion,
+    }),
+  )) {
+    expect(exitCode).toBe(1);
+    expect(
+      stdout.includes("::error::CI job failed:"),
+      JSON.stringify(item),
+    ).toBe(item.named);
   }
   // The gate recognises the hand-off by the canonical step's own name.
   expect(resultStep.run).toContain(
@@ -5303,11 +5335,14 @@ test("Postgres service shards take their matrix and n from the plan", () => {
   expect(job.strategy.matrix.shard).toBe(
     `\${{ fromJSON(needs.ci-plan.outputs.postgres_shards) }}`,
   );
+  // The shard's own work keeps its 15 minutes; the rest of the job's limit
+  // holds one checkout retry and the selector check after a failure.
+  const shardWorkMinutes = 15;
   expect(POSTGRES_SHARD_TEST_BUDGET_SECONDS).toBeLessThanOrEqual(
-    job["timeout-minutes"] * 60 * 0.7,
+    shardWorkMinutes * 60 * 0.7,
   );
   expect(job.strategy["fail-fast"]).toBe(false);
-  expect(job["timeout-minutes"]).toBe(15);
+  expect(job["timeout-minutes"]).toBe(28);
   const steps = jobSteps(ciJobs["postgres-service-suites"]);
   const runner = steps.find(
     (step) => step.name === "Run Postgres-gated API suites",
@@ -9725,6 +9760,7 @@ test("the planner derives the PR heavy jobs from everything waiting on the gate"
   expect(PR_HEAVY_JOBS).toEqual([
     "api-test-durations",
     "ci-browser",
+    "ci-browser-cancel",
     "ci-tests",
     "e2e-landing",
     "e2e-production-shard",

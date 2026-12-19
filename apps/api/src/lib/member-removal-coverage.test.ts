@@ -34,6 +34,7 @@ const JSON_MEMBER_REFERENCE_COLUMNS = [
   "chat_message_rewrites.content",
   "chat_run_log_entries.chunk",
   "chat_run_logs.reference_summary",
+  "chat_subagent_runs.transcript",
   "desktop_runner_app_calls.result",
   "desktop_runner_commands.payload",
   "desktop_runner_events.message",
@@ -59,6 +60,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   // Matter ids and a closed legal-basis literal; no member identifiers.
   "account_deletion_requests.erasure_report",
   "chat_message_revisions.edit",
+  // Ref bindings name contacts, documents, matters, properties and sources.
+  "chat_subagent_runs.ref_bindings",
   // A queued user message and its send options: text, the member's stored
   // file references, matter, skill and model choices; no member ids.
   "chat_queued_messages.request",
@@ -462,6 +465,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "User-owned matter content or preferences; current organization/matter membership gates access.",
   "chat_secrets.user_id":
     "Short-lived private input receipt in the user's own thread; current organization membership gates access and the payload expires within a day.",
+  "chat_subagent_runs.user_id":
+    "A member's own delegated run in their thread; current organization/matter membership gates access and the run expires within thirty days.",
   "chat_threads.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
   "chat_thread_shares.invited_by_user_id":
@@ -682,6 +687,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "Run log history; tool payloads name members as they were.",
   "chat_run_logs.reference_summary":
     "Derived conversation context can retain member identifiers in text; it grants no membership and expires with the run log.",
+  "chat_subagent_runs.transcript":
+    "A delegated run's conversation; tool payloads name members as they were, it grants no membership and expires within thirty days.",
   "desktop_runner_app_calls.result":
     "Answers the server gave the member's own runs, deleted with their runner on organization removal; tool results name people as they were.",
   "desktop_runner_commands.payload":

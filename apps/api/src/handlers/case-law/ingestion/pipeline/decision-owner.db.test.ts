@@ -30,6 +30,7 @@ import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawDecisionAliases,
   caseLawDecisionAliasMovedIdentities,
   caseLawDecisions,
@@ -301,6 +302,7 @@ const linkRepublished = async (
     await tx.insert(caseLawDecisionAliases).values({
       retiredDecisionId: retiredId,
       canonicalDecisionId: canonicalId,
+      pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
     });
     await tx.insert(caseLawDecisionAliasMovedIdentities).values(
       moved.map((identity) => ({

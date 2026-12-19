@@ -99,6 +99,7 @@ import {
   installPgliteInvoiceLinkSeller,
   installPgliteInvoiceObjects,
   installPgliteLegalHoldDeleteBackstop,
+  installPgliteLegalHoldReads,
   installPgliteLegislationExpressionIdentity,
   installPgliteLegislationPayloadRevision,
   installPgliteMatterTimerPresence,
@@ -315,6 +316,7 @@ export const CASE_LAW_SOURCE_INGESTION_UPDATE_COLUMNS = [
   "observation_order",
   "checkpoint_observation_order",
   "removal_checkpoint",
+  "arrivals_removed_in",
   "ingestion_lease_token",
   "ingestion_lease_expires_at",
   "ingestion_lease_reconciliation",
@@ -611,6 +613,9 @@ export const ROLE_GRANT_STATEMENTS = [
   `,
   `
     GRANT SELECT ("ingestion_lease_reconciliation") ON TABLE "case_law_sources" TO stella_ingestion
+  `,
+  `
+    GRANT SELECT ("arrivals_removed_in") ON TABLE "case_law_sources" TO stella_ingestion
   `,
   // Ingestion-owned case-law tables the migrations grant one by one, as they
   // were added. `pglite-role-grants.test.ts` holds this list and the
@@ -1182,6 +1187,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
     await installPgliteCorrespondenceSources(tx);
   });
   await installPgliteLegalHoldDeleteBackstop(db);
+  await installPgliteLegalHoldReads(db);
   // On by default: every suite that commits a canonical row is checked.
   await installCorpusProjectionSeedingGuard(client);
 

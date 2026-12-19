@@ -250,17 +250,14 @@ describe("required dependency review workflow boundary", () => {
     expect(selectorStep.if).toBeUndefined();
   });
 
-  test("conditions setup and trusted checkout/review on actual selector outputs within the same job", () => {
+  test("conditions setup and review on actual selector outputs and checks out no code", () => {
     const setup = job.steps.find((step) =>
       step.uses?.startsWith("oven-sh/setup-bun@"),
-    );
-    const checkout = job.steps.find((step) =>
-      isRepositoryCheckoutAction(step.uses),
     );
     const review = job.steps.find((step) =>
       step.uses?.startsWith("actions/dependency-review-action@"),
     );
-    if (!setup || !checkout || !review) {
+    if (!setup || !review) {
       throw new TypeError("Missing dependency review execution steps");
     }
     expect(setup.if).toBe("steps.changes.outputs.workflows == 'true'");
@@ -272,11 +269,14 @@ describe("required dependency review workflow boundary", () => {
     expect(setup.with?.["no-cache"]).toBeUndefined();
     const reviewCondition =
       "steps.changes.outputs.required == 'true' || steps.actions.outputs.required == 'true'";
-    expect(checkout.if).toBe(reviewCondition);
     expect(review.if).toBe(reviewCondition);
-    expect(checkout.with?.["persist-credentials"]).toBe(false);
+    // The review reads a checkout only for a local configuration file.
+    expect(
+      job.steps.some((step) => isRepositoryCheckoutAction(step.uses)),
+    ).toBe(false);
+    expect(review.with?.["config-file"]).toBeUndefined();
     // A merge group reviews against the target branch that ci-plan resolved,
-    // not the previous queue entry; no checked-out code runs in this job.
+    // not the previous queue entry.
     expect(JSON.stringify(selectorStep["env"])).toContain(
       "needs.ci-plan.outputs.target_base_sha",
     );
@@ -289,7 +289,7 @@ describe("required dependency review workflow boundary", () => {
       `\${{ github.event.merge_group.head_sha || '' }}`,
     );
     expect(job.steps.indexOf(selectorStep)).toBeLessThan(
-      job.steps.indexOf(checkout),
+      job.steps.indexOf(review),
     );
   });
 });

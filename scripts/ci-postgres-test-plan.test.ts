@@ -488,7 +488,7 @@ test("malformed or stale selections widen, while none and valid selected plans s
   ).toEqual({ mode: "selected", files: ["src/db.test.ts"] });
 });
 
-// Measured p95 is 14.7 s; this test must discover and graph the real Postgres suites.
+// timeout: Discovery and selection scan the real API import graph under nightly filesystem tracing.
 test("verification suites participate in general Postgres discovery and changed-file selection", async () => {
   const runner = packageJson.ciGateTestRunners["test:postgres"];
   const discovered = await discoverGatedTestFiles({ apiRoot, ...runner });
@@ -527,6 +527,12 @@ test("verification suites participate in general Postgres discovery and changed-
       expect(selection.files, file).toContain(file);
     }
   }
+}, 30_000);
+
+// This checks a source-to-suite dependency independently. Including the
+// suite itself in this graph query would make the assertion vacuous.
+// timeout: The source-only query rebuilds the real API import graph under nightly filesystem tracing.
+test("a verification source review change selects the handler suite", async () => {
   const sourceReview = await planPostgresTests({
     event: "pull_request",
     scopeUnknown: false,

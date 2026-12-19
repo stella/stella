@@ -7,6 +7,9 @@ import * as v from "valibot";
 import {
   spawnSubagentsInputSchema,
   spawnSubagentsOutputSchema,
+  startEffortOf,
+  SUBAGENT_ACTION,
+  SUBAGENT_RESULT_STATUS,
 } from "@stll/api-contract/spawn-subagents";
 import {
   Accordion,
@@ -19,15 +22,15 @@ import { Loader } from "@stll/ui/loader";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { MessageResponse } from "@/components/ai-elements/message";
-import type {
-  ChatUITools,
-  RegisteredChatUIToolCallPart,
-} from "@/components/chat/chat-ui-tools-types";
+import type { RegisteredChatUIToolCallPart } from "@/components/chat/chat-ui-tools-types";
 import {
   getSpawnSubagentsCallStatus,
   keySpawnSubagents,
   maskSubagentIdentifiers,
   SPAWN_SUBAGENTS_CALL_STATUS,
+  SUBAGENT_EFFORT_LABEL_KEY,
+  subagentPromptText,
+  subagentQuestionText,
   subagentTitleRuns,
 } from "@/components/chat/spawn-subagents-card.logic";
 import type { SpawnSubagentsCallStatus } from "@/components/chat/spawn-subagents-card.logic";
@@ -38,8 +41,8 @@ type SpawnSubagentsPart = Omit<
   "input" | "output"
 > & { input?: unknown; output?: unknown };
 
-type SpawnSubagentsInput = ChatUITools["spawn_subagents"]["input"];
-type SpawnSubagentsOutput = ChatUITools["spawn_subagents"]["output"];
+type SpawnSubagentsInput = v.InferOutput<typeof spawnSubagentsInputSchema>;
+type SpawnSubagentsOutput = v.InferOutput<typeof spawnSubagentsOutputSchema>;
 
 type SpawnSubagentsCardProps = {
   part: SpawnSubagentsPart;
@@ -199,31 +202,22 @@ const SpawnSubagentsSubtaskList = ({
                         }
                       })}
                     </TruncatedText>
-                    <SubtaskStatus
-                      callStatus={callStatus}
-                      status={result?.status}
-                    />
+                    <span className="flex shrink-0 items-center gap-1">
+                      <SubtaskLabel subagent={subagent} />
+                      <SubtaskStatus
+                        callStatus={callStatus}
+                        status={result?.status}
+                      />
+                    </span>
                   </span>
                 </AccordionTrigger>
                 <AccordionPanel>
                   <div className="space-y-2">
-                    {result?.status === "completed" && result.result && (
-                      <MessageResponse
-                        {...(streamdownComponents === undefined
-                          ? {}
-                          : { components: streamdownComponents })}
-                        className="text-sm"
-                      >
-                        {result.result}
-                      </MessageResponse>
-                    )}
-                    {result?.status === "failed" && result.error && (
-                      <p
-                        className="text-destructive text-xs whitespace-pre-wrap"
-                        dir="auto"
-                      >
-                        {maskSubagentIdentifiers(result.error)}
-                      </p>
+                    {result !== undefined && (
+                      <SubtaskResult
+                        result={result}
+                        streamdownComponents={streamdownComponents}
+                      />
                     )}
                     <Accordion hiddenUntilFound={false}>
                       <AccordionItem value="prompt">
@@ -231,27 +225,18 @@ const SpawnSubagentsSubtaskList = ({
                           {t("chat.toolCall.input")}
                         </AccordionTrigger>
                         <AccordionPanel>
-                          {subagent.model && (
-                            <bdi className="text-muted-foreground text-2xs">
-                              {subagent.model}
-                            </bdi>
-                          )}
+                          {subagent.action !== SUBAGENT_ACTION.continue &&
+                            subagent.model && (
+                              <bdi className="text-muted-foreground text-2xs">
+                                {subagent.model}
+                              </bdi>
+                            )}
                           <pre
                             className="text-xs wrap-break-word whitespace-pre-wrap"
                             dir="auto"
                           >
                             {maskSubagentIdentifiers(
-                              [
-                                subagent.task,
-                                subagent.context,
-                                subagent.expectedOutput,
-                              ]
-                                .filter(
-                                  (text): text is string =>
-                                    typeof text === "string" &&
-                                    text.trim() !== "",
-                                )
-                                .join("\n\n"),
+                              subagentPromptText(subagent),
                             )}
                           </pre>
                         </AccordionPanel>
@@ -268,6 +253,87 @@ const SpawnSubagentsSubtaskList = ({
   );
 };
 
+type SubtaskLabelProps = {
+  subagent: SpawnSubagentsInput["subagents"][number];
+};
+
+/** How much a started subagent works, or that it continues an earlier run. */
+const SubtaskLabel = ({ subagent }: SubtaskLabelProps) => {
+  const t = useTranslations();
+  const label = (() => {
+    switch (subagent.action) {
+      case undefined:
+      case SUBAGENT_ACTION.start:
+        return t(SUBAGENT_EFFORT_LABEL_KEY[startEffortOf(subagent)]);
+      case SUBAGENT_ACTION.continue:
+        return t("chat.subagentTask.continued");
+      default:
+        subagent satisfies never;
+        return panic(`Unhandled subagent action: ${String(subagent)}`);
+    }
+  })();
+  return (
+    <span className="text-muted-foreground text-2xs rounded-sm px-1.5 py-0.5">
+      {label}
+    </span>
+  );
+};
+
+type SubtaskResultProps = {
+  result: SpawnSubagentsOutput["results"][number];
+  streamdownComponents: SpawnSubagentsCardProps["streamdownComponents"];
+};
+
+/** What a subagent returned: its answer, its question, or why it stopped. */
+const SubtaskResult = ({
+  result,
+  streamdownComponents,
+}: SubtaskResultProps) => {
+  const t = useTranslations();
+  switch (result.status) {
+    case SUBAGENT_RESULT_STATUS.completed:
+      return result.result ? (
+        <MessageResponse
+          {...(streamdownComponents === undefined
+            ? {}
+            : { components: streamdownComponents })}
+          className="text-sm"
+        >
+          {result.result}
+        </MessageResponse>
+      ) : null;
+    case SUBAGENT_RESULT_STATUS.needsInput:
+      return (
+        <div className="space-y-1">
+          <p className="text-muted-foreground text-xs font-medium">
+            {t("chat.subagentTask.question")}
+          </p>
+          <p className="text-xs whitespace-pre-wrap" dir="auto">
+            {subagentQuestionText(result.question)}
+          </p>
+        </div>
+      );
+    case SUBAGENT_RESULT_STATUS.budgetExhausted:
+      return (
+        <p
+          className="text-muted-foreground text-xs whitespace-pre-wrap"
+          dir="auto"
+        >
+          {maskSubagentIdentifiers(result.error)}
+        </p>
+      );
+    case SUBAGENT_RESULT_STATUS.failed:
+      return result.error ? (
+        <p className="text-destructive text-xs whitespace-pre-wrap" dir="auto">
+          {maskSubagentIdentifiers(result.error)}
+        </p>
+      ) : null;
+    default:
+      result satisfies never;
+      return panic(`Unhandled subagent result: ${String(result)}`);
+  }
+};
+
 type SubtaskStatusProps = {
   callStatus: SpawnSubagentsCallStatus;
   status: SpawnSubagentsOutput["results"][number]["status"] | undefined;
@@ -277,14 +343,26 @@ const SubtaskStatus = ({ callStatus, status }: SubtaskStatusProps) => {
   const t = useTranslations();
 
   switch (status) {
-    case "completed":
+    case SUBAGENT_RESULT_STATUS.completed:
       return (
         <span className="bg-muted/40 text-muted-foreground text-2xs flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 font-medium">
           <CheckIcon aria-hidden="true" className="size-3" />
           {t("common.done")}
         </span>
       );
-    case "failed":
+    case SUBAGENT_RESULT_STATUS.needsInput:
+      return (
+        <span className="bg-muted/40 text-foreground text-2xs flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 font-medium">
+          {t("chat.subagentTask.status.needsInput")}
+        </span>
+      );
+    case SUBAGENT_RESULT_STATUS.budgetExhausted:
+      return (
+        <span className="bg-muted/40 text-muted-foreground text-2xs flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 font-medium">
+          {t("chat.subagentTask.status.budgetExhausted")}
+        </span>
+      );
+    case SUBAGENT_RESULT_STATUS.failed:
       return (
         <span className="bg-destructive/10 text-destructive border-destructive/60 text-2xs flex shrink-0 items-center gap-1 rounded-sm border px-1.5 py-0.5 font-medium">
           {t("common.failed")}

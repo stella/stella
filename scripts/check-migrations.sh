@@ -26,7 +26,13 @@ if ! git rev-parse --verify "$BASE_REF" >/dev/null 2>&1; then
   BASE_REF="origin/main"
 fi
 
-CHANGED_FILES="$(git diff --name-only "$BASE_REF"...HEAD)"
+# The working tree against where the branch left its base, so a migration that
+# is not committed yet is checked too.
+MERGE_BASE="$(git merge-base "$BASE_REF" HEAD)"
+CHANGED_FILES="$(
+  git diff --name-only "$MERGE_BASE" &&
+    bun "$script_dir/git-path-list.ts" untracked . apps/api/drizzle
+)"
 
 # The folder name identifies a migration in the deployed ledger. Reject
 # deletion or renaming of a migration already present at the merge base.

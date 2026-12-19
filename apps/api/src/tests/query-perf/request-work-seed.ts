@@ -241,7 +241,7 @@ const foldPopulation = async (database: GatedTestDb) => {
  * at every size, so the planner picks production's plans and picks them
  * alike at N and 2N; a page that differs is then work, not a plan flip.
  */
-const settle = async (database: GatedTestDb) => {
+export const settleRequestWorkCorpus = async (database: GatedTestDb) => {
   await database.execute(
     sql`CLUSTER case_law_population_counts USING case_law_population_counts_pkey`,
   );
@@ -423,9 +423,10 @@ export const seedRequestWorkCorpus = async (
   await growRejectedPopulations(database, 1);
   if (broadTopic) {
     await seedBroadTopic(database);
-    // Its rows are folded, clustered and vacuumed like every other step's,
-    // so the other shapes read the same steady state.
+    // Its rows are folded, clustered, vacuumed and analyzed like every other
+    // step's, so the other shapes read the same steady state.
     await foldPopulation(database);
+    await settleRequestWorkCorpus(database);
   }
 };
 
@@ -770,7 +771,7 @@ export const growRejectedPopulations = async (
     }
   }
   await foldPopulation(database);
-  await settle(database);
+  await settleRequestWorkCorpus(database);
 };
 
 /** Rows of each growing population, to prove a size step grew every one. */

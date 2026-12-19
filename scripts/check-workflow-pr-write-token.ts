@@ -4,6 +4,7 @@ import { panic, TaggedError } from "better-result";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { isRepositoryCheckoutAction } from "./ci-job-classification/checkout-actions";
 import { stellaSharedBumpSteps, stellaSharedShift } from "./stella-shared-ref";
 
 class WorkflowPrivilegePolicyError extends TaggedError(
@@ -269,7 +270,7 @@ export const WORKFLOW_PRIVILEGE_ALLOWLIST = {
       ],
     },
     calls:
-      "stella/.github/.github/workflows/npm-independent-release.yml@6addb5b2b11b202554eee18beedcc84fadd09fee",
+      "stella/.github/.github/workflows/npm-independent-release.yml@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b",
     privileges: {
       write: ["contents", "id-token"],
       secrets: ["STELLA_RELEASE_APP_ID", "STELLA_RELEASE_APP_PRIVATE_KEY"],
@@ -313,13 +314,13 @@ export const WORKFLOW_PRIVILEGE_ALLOWLIST = {
     },
   },
   ".github/workflows/ci.yml:database-migrations-check": {
-    reason: "ci-plan trusted is false for Dependabot pull requests",
+    reason: "the job uses the scope only to cancel a failed merge group",
     covers: PULL_REQUEST_DEPENDABOT,
     requires: CI_PLAN_TRUSTED,
     privileges: ACTIONS_WRITE,
   },
   ".github/workflows/ci.yml:database-migrations-apply-fresh": {
-    reason: "ci-plan trusted is false for Dependabot pull requests",
+    reason: "the job uses the scope only to cancel a failed merge group",
     covers: PULL_REQUEST_DEPENDABOT,
     requires: CI_PLAN_TRUSTED,
     privileges: ACTIONS_WRITE,
@@ -1057,7 +1058,7 @@ const READ_ONLY_ACTIONS = new Set([
 const actionNameOf = (uses: string): string =>
   uses.toLowerCase().split("@")[0] ?? "";
 const isCheckoutAction = (uses: string): boolean =>
-  actionNameOf(uses) === "actions/checkout";
+  isRepositoryCheckoutAction(uses.toLowerCase());
 
 // Commands that bring another revision into the workspace. The GitHub CLI
 // subcommands match without the `gh` prefix, so a wrapper script counts too.

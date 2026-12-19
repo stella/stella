@@ -5,6 +5,6 @@
   "seq_page_cost": "1",
   "effective_cache_size": "3876152kB",
   "effective_io_concurrency": "16",
-  "default_statistics_target": "100",
+  "default_statistics_target": "2000",
   "max_parallel_workers_per_gather": "2"
 }

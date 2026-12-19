@@ -2325,6 +2325,29 @@ export const installPgliteLegalHoldDeleteBackstop = async (
   }
 };
 
+/** Install the hold checks' owner-run reads. */
+export const installPgliteLegalHoldReads = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const statements = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261218191721_chat_subagent_runs",
+      "migration.sql",
+    ),
+  ).filter((statement) =>
+    /^(?:CREATE FUNCTION|REVOKE ALL ON FUNCTION|GRANT EXECUTE ON FUNCTION)\s/u.test(
+      executableSql(statement),
+    ),
+  );
+  if (statements.length !== 6) {
+    panic("Expected two hold reads, each with its revoke and its grant");
+  }
+  for (const statement of statements) {
+    await db.execute(sql.raw(statement));
+  }
+};
+
 /** Install migration-owned timer signals and grants omitted by schema push. */
 /** Install the chat stored-content egress fences on threads and memberships. */
 export const installPgliteChatStoredContentEgress = async (
@@ -2540,6 +2563,7 @@ export const installPgliteDecisionAliases = async (
     "20261003123000_case_law_decision_aliases",
     "20261020130000_cross_source_decision_aliases",
     "20261209080142_case_law_decision_uuid_guard_shared",
+    "20261218170000_case_law_decision_alias_pair_kind",
   ]
     .flatMap((migration) =>
       readMigrationStatements(

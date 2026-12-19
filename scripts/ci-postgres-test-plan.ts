@@ -88,9 +88,6 @@ const hasApiWideningRule = (file: string) =>
   Object.values(API_ALL_RULES).some((rule) => rule.test(file));
 
 const isPostgresNoImpactPath = (file: string, root: string) => {
-  if (hasApiWideningRule(file)) {
-    return false;
-  }
   for (const [name, { pattern }] of Object.entries(POSTGRES_NO_IMPACT_PATHS)) {
     if (!pattern.test(file)) {
       continue;
@@ -141,7 +138,9 @@ export const planPostgresTests = async ({
   if (
     (event !== "merge_group" && event !== "pull_request") ||
     scopeUnknown ||
-    changed.length === 0
+    changed.length === 0 ||
+    // A full-suite rule is conclusive before discovery or import-graph work.
+    changed.some(hasApiWideningRule)
   ) {
     return { mode: "all" };
   }
@@ -159,7 +158,6 @@ export const planPostgresTests = async ({
       changed.some(
         (file) =>
           !isPostgresNoImpactPath(file, root) &&
-          !hasApiWideningRule(file) &&
           !file.startsWith(".github/") &&
           !/^(?:apps|packages)\/[^/]+\/.+\.(?:[cm]?[jt]s|[jt]sx)$/u.test(file),
       )

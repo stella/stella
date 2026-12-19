@@ -13,7 +13,7 @@ import { treeBaseRevision } from "@stll/scripts/src/tree-base-revision";
 
 import { testProcessBudgets } from "../apps/api/scripts/test-process-supervisor";
 import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
-import { CANONICAL_CANCEL_STEP } from "./ci-cancellation-contract";
+import { CANCEL_JOBS, CANONICAL_CANCEL_STEP } from "./ci-cancellation-contract";
 import {
   CHECK_POOL_JOBS,
   CHECK_POOL_STEP_NAMES,
@@ -35,6 +35,7 @@ import {
 } from "./generated-files-guard";
 import { stepConditionCovers } from "./github-expression";
 import { customLintTestCommand } from "./run-custom-lint-tests";
+import { SCRIPT_TEST_TIMEOUT_MS } from "./script-test-timeout";
 import { jobCachePolicy } from "./workflow-cache-policy.ts";
 import { flattenWorkflowSteps, isWorkflowBarrier } from "./workflow-steps";
 
@@ -138,6 +139,8 @@ const cancellationJobSchema = (
     }),
   );
 const headCancellationSchema = cancellationJobSchema(CANONICAL_CANCEL_STEP);
+/** Jobs a separate job cancels for, so they end without the canonical step. */
+const CANCELLED_SEPARATELY = new Set<string>(Object.values(CANCEL_JOBS));
 const partitionJobSchema = (
   cancellation: ReturnType<typeof cancellationJobSchema>,
 ) =>
@@ -460,8 +463,10 @@ const setupPrerequisites = new Set([
   "Prepare environment",
 ]);
 // Generation and hydration are preparation; their complete consumer and
-// provenance contract is owned by ci-generated-sources.test.ts.
+// provenance contract is owned by ci-generated-sources.test.ts. The blob
+// prefetch completes the checkout; check-ci-network-steps.ts owns its placement.
 const preparationSteps = new Set([
+  "Fetch comparison blobs",
   "Generate web sources",
   "Generate web route tree",
   "Generate web compiler sources",
@@ -1227,6 +1232,19 @@ const expectScope = ({
     isDeepStrictEqual(scope["permissions"], { contents: "read" })
   ) {
     originalScope["permissions"] = { contents: "read" };
+  }
+  // A leg a separate job cancels for keeps the read scope that its artifact
+  // downloads need, which its former write scope covered.
+  if (
+    job !== undefined &&
+    CANCELLED_SEPARATELY.has(job) &&
+    isDeepStrictEqual(originalScope["permissions"], { contents: "read" }) &&
+    isDeepStrictEqual(scope["permissions"], {
+      contents: "read",
+      actions: "read",
+    })
+  ) {
+    originalScope["permissions"] = scope["permissions"];
   }
   // Normalize only an added handoff. A baseline that owns it must retain it.
   if (hydrationDependency) {
@@ -2587,7 +2605,7 @@ test("repository checks run in one pool after preparation and before receipts", 
 
 const CONTENDED_TEST_TIMEOUTS = {
   "Test capability shard merge and package parity": 400_000,
-  "Test remaining repository scripts": 35_000,
+  "Test remaining repository scripts": SCRIPT_TEST_TIMEOUT_MS,
   "Test release image CI gate": 50_000,
   "Test api scripts": 12_000,
   "Test CLI runtime package parity": 240_000,
@@ -3430,6 +3448,14 @@ const expectCancellationNormalization = (
       (step) => !isWorkflowBarrier(step),
     );
     const normalized = v.parse(schema, original);
+    if (
+      CANCELLED_SEPARATELY.has(id) &&
+      !leaves.some((step) => step["name"] === CANONICAL_CANCEL_STEP.name)
+    ) {
+      // The wider leaves are the subject of Bun’s typed equality matcher.
+      expect(leaves).toEqual(normalized.steps);
+      continue;
+    }
     // The wider leaves are the subject of Bun’s typed equality matcher.
     expect(leaves.slice(0, -1)).toEqual(normalized.steps);
     const tail = leaves.at(-1);

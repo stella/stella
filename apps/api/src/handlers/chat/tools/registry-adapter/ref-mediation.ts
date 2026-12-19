@@ -2,7 +2,10 @@ import { panic, Result } from "better-result";
 
 import type { SafeId } from "@/api/lib/branded-types";
 import type { DehydratedInput } from "@/api/lib/chat/projection-schema";
-import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
+import type {
+  ChatReadTarget,
+  ChatRefRegistry,
+} from "@/api/lib/chat/ref-registry";
 import type { ChatToolError } from "@/api/lib/errors/tagged-errors";
 
 import { mapInputRefLeaves } from "./input-ref-path";
@@ -59,6 +62,7 @@ export const dehydrateRefs = ({
   const resolvedMatterParams = new Map<string, SafeId<"workspace">>();
   const resolvedEntityParams = new Map<string, SafeId<"workspace">>();
   const dehydratedEntityRefs = new Map<string, string>();
+  const inputTargets: ChatReadTarget[] = [];
 
   type ResolveLeafArgs = {
     kind: InputRefParam["kind"];
@@ -75,15 +79,17 @@ export const dehydrateRefs = ({
       return refRegistry.resolveMatterRefs([raw]).map((resolved) => {
         const workspaceId = takeSingle(resolved);
         resolvedMatterParams.set(location, workspaceId);
+        inputTargets.push({ kind: "matter", workspaceId });
         return workspaceId;
       });
     }
     if (kind === "entity") {
       return refRegistry.resolveEntityRefTargets([raw]).map((resolved) => {
-        const { entityId, workspaceId } = takeSingle(resolved);
-        resolvedEntityParams.set(location, workspaceId);
-        dehydratedEntityRefs.set(entityId, raw);
-        return entityId;
+        const target = takeSingle(resolved);
+        resolvedEntityParams.set(location, target.workspaceId);
+        dehydratedEntityRefs.set(target.entityId, raw);
+        inputTargets.push({ kind: "entity", target });
+        return target.entityId;
       });
     }
     if (kind === "property") {
@@ -131,6 +137,7 @@ export const dehydrateRefs = ({
     resolvedMatterParams: Object.fromEntries(resolvedMatterParams),
     resolvedEntityParams: Object.fromEntries(resolvedEntityParams),
     dehydratedEntityRefs,
+    inputTargets,
   });
 };
 

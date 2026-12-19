@@ -17,6 +17,7 @@ import {
   programWords,
   SOURCE_FILE,
 } from "./install-free-ci";
+import { readFileAtCommit } from "./ledger-membership";
 import { parseSyntax } from "./parse-memo";
 import { flattenWorkflowSteps } from "./workflow-steps";
 
@@ -946,6 +947,8 @@ export const catalogGeneratorNetworkViolations = (
   );
 };
 
+const OFFLINE_CHECK_EXCEPTIONS_PATH = "scripts/offline-check-exceptions.json";
+
 export const offlineCheckExceptionGrowth = (
   current: readonly OfflineCheckException[],
   baseline: readonly OfflineCheckException[],
@@ -960,13 +963,35 @@ export const offlineCheckExceptionGrowth = (
     );
 };
 
+type ExceptionGrowthSinceOptions = {
+  repoRoot: string;
+  commit: string;
+  current: readonly OfflineCheckException[];
+};
+
+/** Growth since `commit`; none when it predates the exceptions file. */
+export const offlineCheckExceptionGrowthSince = ({
+  repoRoot,
+  commit,
+  current,
+}: ExceptionGrowthSinceOptions): string[] => {
+  const baseline = readFileAtCommit({
+    repoRoot,
+    commit,
+    file: OFFLINE_CHECK_EXCEPTIONS_PATH,
+  });
+  return baseline === null
+    ? []
+    : offlineCheckExceptionGrowth(
+        current,
+        parseOfflineCheckExceptions(JSON.parse(baseline)),
+      );
+};
+
 if (import.meta.main) {
   const exceptions = parseOfflineCheckExceptions(
     JSON.parse(
-      readFileSync(
-        path.join(root, "scripts/offline-check-exceptions.json"),
-        "utf-8",
-      ),
+      readFileSync(path.join(root, OFFLINE_CHECK_EXCEPTIONS_PATH), "utf-8"),
     ),
   );
   const workflow: unknown = Bun.YAML.parse(
@@ -1036,22 +1061,13 @@ if (import.meta.main) {
       message: "Offline check baseline unavailable",
     });
   }
-  const old = Bun.spawnSync(
-    [
-      "git",
-      "show",
-      `${base.stdout.toString().trim()}:scripts/offline-check-exceptions.json`,
-    ],
-    { cwd: root },
+  violations.push(
+    ...offlineCheckExceptionGrowthSince({
+      repoRoot: root,
+      commit: base.stdout.toString().trim(),
+      current: exceptions,
+    }),
   );
-  if (old.exitCode === 0) {
-    violations.push(
-      ...offlineCheckExceptionGrowth(
-        exceptions,
-        parseOfflineCheckExceptions(JSON.parse(old.stdout.toString())),
-      ),
-    );
-  }
   for (const violation of violations) {
     console.error(violation);
   }

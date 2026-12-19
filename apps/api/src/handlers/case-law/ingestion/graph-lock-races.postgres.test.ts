@@ -1338,8 +1338,8 @@ if (!databaseUrl || !enabled) {
               name: "alias",
               run: async (tx) =>
                 await tx.execute(sql`INSERT INTO case_law_decision_aliases
-                    (retired_decision_id, canonical_decision_id)
-                    VALUES (${retiredId()}::uuid, ${survivorId()}::uuid)`),
+                    (retired_decision_id, canonical_decision_id, pair_kind)
+                    VALUES (${retiredId()}::uuid, ${survivorId()}::uuid, 'republished')`),
             },
             {
               name: "delete",
@@ -1413,8 +1413,8 @@ if (!databaseUrl || !enabled) {
           name: "alias",
           run: async (tx: Transaction) =>
             await tx.execute(sql`INSERT INTO case_law_decision_aliases
-                (retired_decision_id, canonical_decision_id)
-                VALUES (${id(retired)}::uuid, ${id(canonical)}::uuid)`),
+                (retired_decision_id, canonical_decision_id, pair_kind)
+                VALUES (${id(retired)}::uuid, ${id(canonical)}::uuid, 'republished')`),
         });
         const results = await withInterleaving({
           databaseUrl,

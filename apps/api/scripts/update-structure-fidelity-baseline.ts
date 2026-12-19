@@ -4,7 +4,8 @@
  * The baseline only shrinks: run this after a parser change removed findings,
  * never to accept new ones. A new finding is a parser defect to fix through
  * the shared owners (`hard-wrapped-lines.ts`, `page-furniture.ts`,
- * `letter-spacing.ts`).
+ * `letter-spacing.ts`). Only a page recorded since the merge base brings its
+ * first findings, each listed here like any other.
  *
  * Usage: bun apps/api/scripts/update-structure-fidelity-baseline.ts
  */

@@ -13,7 +13,7 @@ import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
  * Update adapter test fixtures from live APIs.
  *
  * Records a fresh first-page response from each adapter
- * and saves it to __fixtures__/ for use in unit tests,
+ * and saves it to __fixtures__/current/ for use in unit tests,
  * beside the `.provenance.json` sidecar pinning its bytes.
  * Run this periodically (or after a source changes) to
  * keep fixtures in sync with real API responses.
@@ -31,6 +31,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry-lazy";
 import { runStandalonePublisherProbe } from "@/api/handlers/case-law/ingestion/standalone-publisher-probe";
 import { encodeGzipJson } from "@/api/lib/gzip-json";
+import { currentPageFilename } from "@/api/tests/case-law/page-fixtures";
 import {
   formatProvenance,
   provenancePathOf,
@@ -74,7 +75,7 @@ const writeFixture = async (
   data: FixtureRecord,
   sourceUrl: string,
 ): Promise<string> => {
-  const filename = `${adapter}-page.json.gz`;
+  const filename = currentPageFilename(adapter);
   const bytes = encodeGzipJson(data);
   await Promise.all([
     Bun.write(new URL(filename, FIXTURES_DIR), bytes),
@@ -109,10 +110,10 @@ const updateAdapter = async (
         error: `Adapter reads its publisher only through a controlled source cycle: ${adapterKey}`,
       };
     }
-    // Generous budget: adapters that rate-limit per-decision detail
-    // fetches (cz-us) need several minutes for a full first page, and a
-    // truncated capture weakens the fixture-based parser coverage.
-    const fetchTimeoutMs = 600_000;
+    // A RIS page can require two serial detail reads per decision. At six
+    // admitted requests per minute, 100 decisions need over half an hour.
+    // The recorder keeps the publisher's per-request limits and pacing.
+    const fetchTimeoutMs = 40 * 60_000;
     const minimumHoldMs = adapter.reconciliation.publisherRefusalHoldMs;
     const result =
       minimumHoldMs === undefined
@@ -144,6 +145,11 @@ const updateAdapter = async (
     // a session bootstrap, a search POST and a per-decision fetch look
     // alike from outside, and a sidecar citing the wrong one reads as
     // verified provenance forever after.
+    if (page.decisions.length === 0) {
+      return {
+        error: `${adapterKey}: refusing to replace a recording with an empty page`,
+      };
+    }
     if (page.sourceUrl === undefined) {
       return {
         error: `${adapterKey}: page names no listing request to cite as a source`,

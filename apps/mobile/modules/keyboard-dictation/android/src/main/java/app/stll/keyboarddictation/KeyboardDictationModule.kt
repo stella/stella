@@ -63,11 +63,6 @@ class KeyboardDictationModule : Module() {
       KeyboardDictationSession.setHaptics(context, haptics)
     }
 
-    Function("setMode") { mode: String ->
-      val context = appContext.reactContext ?: return@Function false
-      KeyboardDictationSession.setMode(context, mode)
-    }
-
     Function("setCloudModels") { models: List<CloudModelRecord>, selectedModelId: String? ->
       val context = appContext.reactContext ?: return@Function false
       KeyboardDictationSession.setCloudModels(

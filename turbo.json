@@ -286,6 +286,7 @@
         "$TURBO_ROOT$/packages/portable-path/src/index.ts",
         "$TURBO_ROOT$/packages/scripts/src/child-exit-status.ts",
         "$TURBO_ROOT$/packages/scripts/src/generated-artifact-format.ts",
+        "$TURBO_ROOT$/packages/scripts/src/git-objects.ts",
         "$TURBO_ROOT$/packages/scripts/src/git-tracked-paths.ts",
         "$TURBO_ROOT$/packages/scripts/src/syntax-tree.ts",
         "$TURBO_ROOT$/packages/sha256/src/node.ts",

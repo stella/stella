@@ -53,7 +53,7 @@ const STORAGE_DELETIONS = new Set([
   "deleteObjects",
 ]);
 const HOLD_CHECKS = new Set([
-  "holdsBlocking",
+  "heldContactIds",
   "requireNoHold",
   "heldMatterIdsForAccount",
 ]);

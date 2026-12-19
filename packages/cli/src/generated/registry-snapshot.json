@@ -6,7 +6,7 @@
       "scope": "search"
     },
     "name": "search",
-    "description": "Search knowledge across accessible matters using the OpenAI-compatible search tool shape. Where this deployment enables the public legal corpus, the same query also returns case-law decisions and statutes from every jurisdiction the corpus holds, the organization's practice jurisdictions first. An id is a bare UUID (a matter document), `decision:<uuid>` (a case-law decision), or `statute:<eli>` (a statute). Pass an id back to fetch verbatim. Use legal citation `url` for the reader and `source_url` for the publisher.",
+    "description": "Search knowledge across accessible matters (OpenAI-compatible search shape). With the public legal corpus enabled, it also returns case-law decisions and statutes from practice jurisdictions and the EU first, the rest if those answer thin (all if none set); jurisdictionsNotSearched lists any skipped. An id is a bare UUID (a matter document), `decision:<uuid>` (a case-law decision), or `statute:<eli>` (a statute). Pass an id back to fetch verbatim. Legal citations: `url` opens the reader, `source_url` the publisher.",
     "inputSchema": {
       "type": "object",
       "required": ["query"],
@@ -79,6 +79,29 @@
             }
           },
           "required": ["type"]
+        },
+        "jurisdictionsNotSearched": {
+          "type": "object",
+          "properties": {
+            "caseLaw": {
+              "type": "array",
+              "items": {
+                "examples": ["CZE", "EU", "HUN", "POL", "SVK"],
+                "type": "string"
+              }
+            },
+            "legislation": {
+              "type": "array",
+              "items": {
+                "examples": ["CZE", "SVK"],
+                "type": "string"
+              }
+            },
+            "hint": {
+              "type": "string"
+            }
+          },
+          "required": ["caseLaw", "legislation", "hint"]
         }
       },
       "required": ["results"]
@@ -10887,7 +10910,7 @@
       "scope": "read"
     },
     "name": "lookup_court_proceeding",
-    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases. Use cz-isir for an insolvency case: status, filings with links and incidental disputes. For published decision texts use search_case_law. To screen a person or company use check_counterparty.",
+    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases. Use cz-isir for insolvency: status, trustee, claims deadline, filings, disputes and, by document_url, filing text. For published decisions use search_case_law. To screen a party use check_counterparty.",
     "inputSchema": {
       "type": "object",
       "required": ["source"],
@@ -10901,20 +10924,19 @@
               "properties": {
                 "type": {
                   "enum": ["cz-infosoud"],
-                  "description": "Czech courts (InfoSoud)",
                   "type": "string"
                 },
                 "court": {
                   "type": "string",
                   "maxLength": 160,
                   "pattern": "\\S",
-                  "description": "Official court code, such as 'NS', or the full Czech court name, such as 'Nejvyšší soud'."
+                  "description": "Court code ('NS') or full Czech court name ('Nejvyšší soud')."
                 },
                 "file_number": {
                   "type": "string",
                   "maxLength": 64,
                   "pattern": "^(?<cisloSenatu>\\d{1,15})\\s*(?<druhVeci>[A-Za-z]+)\\s*(?<bcVec>\\d{1,15})\\s*(?:[/_]\\s*|\\s+)(?<rocnik>[1-9]\\d{3})$",
-                  "description": "Spisová značka as one string, for example '21 C 123/2024'. Omit any court suffix."
+                  "description": "Spisová značka, such as '21 C 123/2024', without a court suffix."
                 }
               },
               "required": ["type", "court", "file_number"],
@@ -10925,25 +10947,28 @@
               "properties": {
                 "type": {
                   "enum": ["cz-isir"],
-                  "description": "Czech insolvency register (ISIR)",
                   "type": "string"
                 },
                 "court": {
                   "type": "string",
                   "maxLength": 160,
-                  "description": "Court code (KSPH) or name, unless file_number starts with it."
+                  "description": "Court code (KSPH) or name, if not in file_number."
                 },
                 "file_number": {
                   "type": "string",
-                  "minLength": 1,
                   "maxLength": 64,
                   "description": "For example 'KSPH 38 INS 1234/2024'."
+                },
+                "document_url": {
+                  "type": "string",
+                  "maxLength": 128,
+                  "description": "A filing's documentUrl or attachmentUrl, to read."
                 },
                 "cursor": {
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 512,
-                  "description": "nextCursor, for older filings."
+                  "description": "nextCursor, for older filings or more text."
                 }
               },
               "required": ["type", "file_number"],
@@ -11046,11 +11071,16 @@
               "type": "object",
               "properties": {
                 "status": {
-                  "examples": ["listed", "unavailable"],
+                  "examples": ["listed", "document", "unavailable"],
                   "type": "string"
                 },
                 "readAt": {
                   "type": "string"
+                },
+                "details": {
+                  "description": "What the register states about the proceeding; a null value is not stated. Null as a whole when it could not be read: open source_url.",
+                  "type": ["object", "null"],
+                  "additionalProperties": true
                 },
                 "disputes": {
                   "description": "Incidental disputes (ICm), on the first page only. Look one up with cz-infosoud, passing this proceeding's court (the name, not courtCode).",
@@ -11066,7 +11096,7 @@
                     "type": "object",
                     "additionalProperties": true
                   },
-                  "description": "Filings of sections A to D, newest first. Creditors' claims (section P) are only at source_url."
+                  "description": "Filings of sections A to D, newest first. Read one with document_url. Creditors' claims (section P) are only at source_url."
                 },
                 "filingsTotal": {
                   "type": "number"
@@ -11074,11 +11104,39 @@
                 "nextCursor": {
                   "type": ["string", "null"]
                 },
+                "documentUrl": {
+                  "type": "string"
+                },
+                "filing": {
+                  "type": "object",
+                  "additionalProperties": true
+                },
+                "pageCount": {
+                  "type": "number"
+                },
+                "pages": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                },
+                "pagesNotFullyRead": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Pages of the whole document whose text is missing or incomplete, such as '3' or '4-100', mostly scans. Tell the user; saving the file to a matter may make scans readable."
+                },
                 "reason": {
                   "examples": [
                     "daily_limit_reached",
                     "register_unavailable",
-                    "page_not_readable"
+                    "page_not_readable",
+                    "document_not_readable",
+                    "too_large",
+                    "server_busy",
+                    "read_interrupted"
                   ],
                   "type": "string"
                 },

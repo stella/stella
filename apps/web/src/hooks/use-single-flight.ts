@@ -1,5 +1,9 @@
 import { useRef, useState } from "react";
 
+import type { useAsyncOwner } from "./use-async-owner";
+
+const FORM_LIFETIME = Symbol("form");
+
 type SingleFlight = {
   /**
    * Run `submit` unless one is already in flight. The guard is set before
@@ -20,21 +24,27 @@ type SingleFlight = {
 };
 
 /** One in-flight submit per form: every create form submits through this. */
-export const useSingleFlight = (): SingleFlight => {
-  const inFlight = useRef(false);
-  const [pending, setPending] = useState(false);
+export const useSingleFlight = (
+  owner?: ReturnType<typeof useAsyncOwner>,
+): SingleFlight => {
+  const token = owner?.id ?? FORM_LIFETIME;
+  const inFlight = useRef<symbol | null>(null);
+  const [active, setActive] = useState<symbol | null>(null);
 
   const run = async <T>(submit: () => Promise<T>) => {
-    if (inFlight.current) {
+    if (inFlight.current === token || owner?.isCurrent() === false) {
       return undefined;
     }
-    inFlight.current = true;
-    setPending(true);
+    inFlight.current = token;
+    setActive(token);
     try {
       return await submit();
     } finally {
-      inFlight.current = false;
-      setPending(false);
+      // An earlier visit can settle after a new form has already submitted.
+      if (inFlight.current === token) {
+        inFlight.current = null;
+        setActive(null);
+      }
     }
   };
 
@@ -46,5 +56,10 @@ export const useSingleFlight = (): SingleFlight => {
     });
   };
 
-  return { run, runSettled, pending, isPending: () => inFlight.current };
+  return {
+    run,
+    runSettled,
+    pending: active === token,
+    isPending: () => inFlight.current === token,
+  };
 };

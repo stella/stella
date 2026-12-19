@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { Result } from "better-result";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
 import type { DecisionReaderAdapters } from "@stll/decision-reader/reader-adapters";
@@ -122,7 +123,7 @@ describe("notes drawn in the text's own flow", () => {
       {
         ...ownComment,
         id: "pending:1:0",
-        onEdit: () => undefined,
+        onEdit: async () => Result.ok(undefined),
       },
     ]);
 

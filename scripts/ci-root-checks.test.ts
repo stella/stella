@@ -364,6 +364,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   "ci-checks-rest/Schema introspection invariants": [
     ".oxlint-plugins/retained-promise-sites.ts",
     "packages/scripts/src/generated-artifact-format.ts",
+    "packages/scripts/src/git-objects.ts",
     "packages/scripts/src/git-tracked-paths.ts",
     "packages/scripts/src/tree-base-revision.ts",
     "packages/scripts/src/typescript-program.ts",
@@ -558,6 +559,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   "ci-checks-rest/Test local workflow verification": [
     "packages/scripts/src/git-tracked-paths.ts",
     "scripts/ci-check-pool-registry.ts",
+    "scripts/generated-files.ts",
     "scripts/prepare-typecheck-base.test.ts",
     "scripts/verify-admission.ts",
     "scripts/verify-fast.ts",
@@ -663,6 +665,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "packages/scripts/src/generated-input-identity.ts",
     "packages/scripts/src/git-tracked-paths.ts",
     "scripts/capability-catalog-sources.ts",
+    "scripts/blobless-clone.test-support.ts",
     "scripts/changeset-guard.test.ts",
     "scripts/changeset-guard.ts",
     "scripts/ci-check-pool-registry.ts",

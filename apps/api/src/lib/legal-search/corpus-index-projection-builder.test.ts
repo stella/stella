@@ -2033,12 +2033,24 @@ const citedSection = fc.oneof(
       title: fc.integer({ min: 1, max: 54 }),
       number: fc.integer({ min: 100, max: 9999 }),
       letters: fc.constantFrom("", "a", "e", "bb"),
-      tail: fc.constantFrom("", "-2", "-17"),
     })
-    .map(({ title, number, letters, tail }) => ({
-      work: `${String(title)} U.S.C. ${String(number)}${letters}${tail}`,
-      printed: `${String(title)} U.S.C. § ${String(number)}${letters}${tail}`,
-      anchor: `s${String(number)}${letters}${tail}`,
+    .map(({ title, number, letters }) => ({
+      work: `${String(title)} U.S.C. ${String(number)}${letters}`,
+      printed: `${String(title)} U.S.C. § ${String(number)}${letters}`,
+      anchor: `s${String(number)}${letters}`,
+    })),
+  fc
+    .constantFrom(
+      { title: 42, section: "2000e-2" },
+      { title: 42, section: "2000e-16" },
+      { title: 42, section: "1395w-4" },
+      { title: 43, section: "270-3" },
+      { title: 48, section: "1424-2" },
+    )
+    .map(({ title, section }) => ({
+      work: `${String(title)} U.S.C. ${section}`,
+      printed: `${String(title)} U.S.C. § ${section}`,
+      anchor: `s${section}`,
     })),
   fc
     .record({

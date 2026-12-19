@@ -235,7 +235,7 @@ export const executeAuthorizedWorkspaceDeletion = async (
           const hold = await requireNoHold({
             tx,
             organizationId,
-            target: { type: "matter", workspaceId },
+            target: { type: "matterDeletion", workspaceId },
           });
           if (hold.isErr()) {
             // Refused before any write: the locks taken so far end with the

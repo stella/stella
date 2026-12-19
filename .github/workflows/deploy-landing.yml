@@ -27,22 +27,29 @@ jobs:
     # The private workflow refuses non-main refs as well.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 16
     permissions:
       contents: read
     outputs:
       affected: ${{ steps.scope.outputs.affected }}
     steps:
       - name: Checkout
-        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/partial-clone-checkout@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           # The pushed range can span several commits; blobless keeps the
           # history cheap and fetches only the files the check reads.
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Fetch comparison blobs
+        timeout-minutes: 5
+        env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
+          CI_COMPARISON_BASE: ${{ github.event.before }}
+        run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
+
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/setup-bun-cached@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
@@ -75,7 +82,7 @@ jobs:
     if: needs.scope.outputs.affected == 'true'
     name: Build landing
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 21
     permissions:
       contents: read
     outputs:
@@ -83,7 +90,7 @@ jobs:
       artifact-digest: ${{ steps.upload.outputs.artifact-digest }}
     steps:
       - name: Checkout
-        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/partial-clone-checkout@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           # The landing build dates sitemap entries from git history and
           # emits none on a shallow checkout. Blobless keeps the full
@@ -91,8 +98,14 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Fetch comparison blobs
+        timeout-minutes: 5
+        env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
+        run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
+
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/setup-bun-cached@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 
@@ -126,20 +139,26 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 26
     permissions:
       contents: read
     # Release App key lives in this environment (main and v* tags only).
     environment: release-app
     steps:
       - name: Checkout
-        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/partial-clone-checkout@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Fetch comparison blobs
+        timeout-minutes: 5
+        env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
+        run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
+
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/setup-bun-cached@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
@@ -150,11 +169,14 @@ jobs:
       # replace it. Anything that cannot be decided deploys; the deploy side
       # still refuses a build older than the live site.
       - name: Check whether a newer deploy covers this one
-        timeout-minutes: 5
+        timeout-minutes: 10
         id: covered
+        env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
         run: |
           covered=false
-          if ! bash "${GITHUB_WORKSPACE}/scripts/retry.sh" git fetch --quiet --filter=blob:none origin main; then
+          if ! bash "${GITHUB_WORKSPACE}/scripts/retry.sh" git fetch --quiet --filter=blob:none origin main ||
+            ! bash "${GITHUB_WORKSPACE}/scripts/retry.sh" bash "${GITHUB_WORKSPACE}/scripts/prefetch-comparison-objects.sh" FETCH_HEAD; then
             echo "::warning::Could not fetch main; deploying."
           else
             main_sha="$(git rev-parse FETCH_HEAD)"

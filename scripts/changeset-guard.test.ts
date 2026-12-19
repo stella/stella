@@ -14,6 +14,7 @@ import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
 
+import { unreachableBloblessClone } from "./blobless-clone.test-support";
 import { CAPABILITY_CATALOG_RELEASE_INPUTS } from "./capability-catalog-sources";
 import {
   checkChangesetPackages,
@@ -699,6 +700,94 @@ describe("catalog versions a published package ships", () => {
       }),
     ).toEqual([note]);
   });
+});
+
+describe("the base the guard compares with", () => {
+  const guard = (root: string, args: readonly string[]) => {
+    const result = Bun.spawnSync(
+      ["bun", "scripts/changeset-guard.ts", ...args],
+      { cwd: root, stderr: "pipe" },
+    );
+    return { exitCode: result.exitCode, stderr: result.stderr.toString() };
+  };
+
+  test("a named base that cannot be compared fails and says what to fetch", () => {
+    const root = createGuardFixture("stella-changeset-base-");
+    try {
+      commitAll(root, "base");
+      const unrelated = git(root, [
+        "-c",
+        "commit.gpgsign=false",
+        "commit-tree",
+        "HEAD^{tree}",
+        "-m",
+        "unrelated",
+      ]).trim();
+      for (const base of ["", "1".repeat(40), unrelated]) {
+        const { exitCode, stderr } = guard(root, [
+          "--base",
+          base,
+          "--packages-only",
+        ]);
+        expect(exitCode, base).toBe(1);
+        expect(stderr).toContain(`Cannot compare with --base "${base}"`);
+        expect(stderr).toContain("git fetch origin");
+      }
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  test("a clone without the default base skips, and says so", () => {
+    const root = createGuardFixture("stella-changeset-base-");
+    try {
+      commitAll(root, "base");
+      const { exitCode, stderr } = guard(root, []);
+      expect(exitCode).toBe(0);
+      expect(stderr).toContain("skipped, cannot compare with origin/main");
+      expect(stderr).toContain("git fetch origin main");
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+});
+
+test("an unreadable version history is not a package that was never published", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "stella-changeset-history-"));
+  const origin = createGuardFixture("stella-changeset-origin-");
+  try {
+    const manifestFile = "packages/docx-utils/package.json";
+    const write = (file: string, text: string) => {
+      mkdirSync(path.dirname(path.join(origin, file)), { recursive: true });
+      writeFileSync(path.join(origin, file), text);
+    };
+    write("package.json", "{}\n");
+    write(manifestFile, '{"name":"@stll/docx-utils", "version": "0.1.0"}\n');
+    commitAll(origin, "publish");
+    write(
+      manifestFile,
+      '{"name":"@stll/docx-utils", "version": "0.1.0", "type": "module"}\n',
+    );
+    commitAll(origin, "base");
+    const base = git(origin, ["rev-parse", "HEAD"]).trim();
+    write("packages/docx-utils/src/index.ts", "export const value = 1;\n");
+    write(
+      ".changeset/change.md",
+      '---\n"@stll/docx-utils": patch\n---\n\nA change.\n',
+    );
+    commitAll(origin, "change");
+    expect(runPackageCheck(origin, base).exitCode).toBe(0);
+
+    const { clone } = unreachableBloblessClone(root, origin);
+    const unread = runPackageCheck(clone, base);
+    expect(unread.exitCode).not.toBe(0);
+    expect(unread.stderr.toString()).toContain(
+      `Could not read the history of ${manifestFile} at HEAD`,
+    );
+  } finally {
+    rmSync(origin, { force: true, recursive: true });
+    rmSync(root, { force: true, recursive: true });
+  }
 });
 
 describe("capability catalog sources", () => {

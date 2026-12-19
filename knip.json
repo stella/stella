@@ -216,7 +216,7 @@
       "entry": ["src/load.ts", "src/**/*.test.ts"]
     },
     "packages/legal-atlas": {
-      "entry": ["src/**/*.test.ts"]
+      "entry": ["src/**/*.test.ts", "scripts/*.ts"]
     },
     "packages/legal-ast": {
       "entry": ["src/**/*.test.ts"]

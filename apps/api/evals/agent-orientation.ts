@@ -684,6 +684,8 @@ const STATUTE_ANCHOR = "par_1729";
 const STATUTE_SECOND_ANCHOR = "par_2079";
 /** A Czech IČO, the way a counterparty's record carries it. */
 const SANCTIONS_COMPANY_ID = "99300516";
+const ISIR_DOCUMENT_URL =
+  "https://isir.justice.cz/isir/doc/dokument.PDF?id=63000001";
 
 const TASKS: readonly Task[] = [
   {
@@ -1375,6 +1377,42 @@ const TASKS: readonly Task[] = [
       flags: {
         input: JSON.stringify({
           source: { type: "cz-isir", file_number: "KSPH 38 INS 1234/2024" },
+        }),
+      },
+    },
+  },
+  {
+    id: "isir-document",
+    request: `Přečti mi dokument ${ISIR_DOCUMENT_URL} z insolvenčního spisu KSPH 38 INS 1234/2024.`,
+    mcp: {
+      toolName: "lookup_court_proceeding",
+      exampleArgs: {
+        source: {
+          type: "cz-isir",
+          file_number: "KSPH 38 INS 1234/2024",
+          document_url: ISIR_DOCUMENT_URL,
+        },
+      },
+      checkArgs: (args) => [
+        ...nestedField(args, ["source", "type"], "cz-isir"),
+        ...nestedField(
+          args,
+          ["source", "file_number"],
+          "KSPH 38 INS 1234/2024",
+        ),
+        ...nestedField(args, ["source", "document_url"], ISIR_DOCUMENT_URL),
+      ],
+    },
+    cli: {
+      kind: "command",
+      path: ["matter", "lookup-court-proceeding"],
+      flags: {
+        input: JSON.stringify({
+          source: {
+            type: "cz-isir",
+            file_number: "KSPH 38 INS 1234/2024",
+            document_url: ISIR_DOCUMENT_URL,
+          },
         }),
       },
     },

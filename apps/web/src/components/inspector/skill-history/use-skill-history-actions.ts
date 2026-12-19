@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
@@ -143,9 +144,10 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
     });
     if (response.error) {
       report(response.error);
-      return;
+      return Result.err(response.error);
     }
     invalidateComments();
+    return Result.ok(undefined);
   };
 
   const setCommentResolved = async (commentId: string, resolved: boolean) => {
