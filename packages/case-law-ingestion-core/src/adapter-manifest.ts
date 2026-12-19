@@ -52,19 +52,20 @@ type ArchiveDateDiscrepancy = {
   readonly reason: string;
 };
 
-const closedRisArchive = (
+const risArchiveWithTailCensus = (
   date: string,
-  discrepancies: readonly ArchiveDateDiscrepancy[] = [],
+  checkedOn: `${number}-${number}-${number}`,
+  discrepancies: readonly ArchiveDateDiscrepancy[],
 ) =>
   ({
     type: "inclusive",
     date,
-    census: { type: "scan-terminal-month-and-later", discrepancies },
+    census: { type: "scan-terminal-month-and-later", checkedOn, discrepancies },
   }) as const;
 
 // at-uvs.research.md, 2026-12-19: the descending listing and 2014 census
 // both place the final ordinary decision on 1 August, after closure.
-const UVS_ARCHIVE_END = closedRisArchive("2014-08-31", [
+const UVS_ARCHIVE_END = risArchiveWithTailCensus("2014-08-31", "2026-12-19", [
   {
     type: "publisher-date-after-closure",
     sourceDocumentId: "JUT_VO_20010425_03202_00_00",
@@ -75,7 +76,7 @@ const UVS_ARCHIVE_END = closedRisArchive("2014-08-31", [
 ]);
 
 type DateRangeEnd =
-  | ReturnType<typeof closedRisArchive>
+  | ReturnType<typeof risArchiveWithTailCensus>
   | { readonly type: "open" }
   | { readonly type: "inclusive"; readonly date: string };
 
@@ -860,7 +861,7 @@ export const ADAPTER_MANIFESTS = {
     dateRange: {
       type: "decision-date",
       fromInclusive: "2008-07-01",
-      through: closedRisArchive("2013-12-31"),
+      through: { type: "inclusive", date: "2013-12-31" },
     },
   },
   [ADAPTER_KEYS.AT_UBAS]: {
@@ -881,7 +882,7 @@ export const ADAPTER_MANIFESTS = {
     dateRange: {
       type: "decision-date",
       fromInclusive: "1998-01-01",
-      through: closedRisArchive("2008-06-30"),
+      through: { type: "inclusive", date: "2008-06-30" },
     },
   },
   [ADAPTER_KEYS.AT_UVS]: {
@@ -923,7 +924,7 @@ export const ADAPTER_MANIFESTS = {
     dateRange: {
       type: "decision-date",
       fromInclusive: "1994-04-01",
-      through: closedRisArchive("2013-12-31"),
+      through: { type: "inclusive", date: "2013-12-31" },
     },
   },
   [ADAPTER_KEYS.AT_UMSE]: {
@@ -944,7 +945,7 @@ export const ADAPTER_MANIFESTS = {
     dateRange: {
       type: "decision-date",
       fromInclusive: "1995-10-01",
-      through: closedRisArchive("2013-12-31"),
+      through: { type: "inclusive", date: "2013-12-31" },
     },
   },
   [ADAPTER_KEYS.AT_BKS]: {
@@ -965,7 +966,7 @@ export const ADAPTER_MANIFESTS = {
     dateRange: {
       type: "decision-date",
       fromInclusive: "2001-10-01",
-      through: closedRisArchive("2013-12-31"),
+      through: { type: "inclusive", date: "2013-12-31" },
     },
   },
   [ADAPTER_KEYS.AT_FINDOK]: {

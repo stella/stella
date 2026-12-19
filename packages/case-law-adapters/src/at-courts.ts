@@ -177,10 +177,12 @@ export type AtRisSourceDefinition = {
   key: AtRisAdapterKey;
   archive?: {
     readonly lastSlice: string;
-    readonly census: Extract<
-      (typeof ADAPTER_MANIFESTS)[AtRisAdapterKey]["dateRange"]["through"],
-      { type: "inclusive" }
-    >["census"];
+    readonly census:
+      | Extract<
+          (typeof ADAPTER_MANIFESTS)[AtRisAdapterKey]["dateRange"]["through"],
+          { census: unknown }
+        >["census"]
+      | undefined;
   };
 };
 
@@ -216,7 +218,10 @@ export const defineAtRisSource = <const TKey extends AtRisAdapterKey>({
         key,
         archive: {
           lastSlice: dateRange.through.date.slice(0, 7),
-          census: dateRange.through.census,
+          census:
+            "census" in dateRange.through
+              ? dateRange.through.census
+              : undefined,
         },
       };
     default: {
@@ -483,7 +488,7 @@ const listingQuery = (
     DokumenteProSeite: "OneHundred",
     Seitennummer: String(page),
     "Sortierung.SortDirection":
-      source.archive !== undefined && slice === undefined
+      source.archive?.census !== undefined && slice === undefined
         ? "Descending"
         : "Ascending",
     "Sortierung.SortedByColumn": "Datum",
@@ -494,9 +499,13 @@ const listingQuery = (
       panic(`Invalid RIS month slice: ${slice}`);
     }
     params.set("EntscheidungsdatumVon", range.from);
-    // The closed archive's last month includes the tail so a later addition
-    // cannot disappear outside the cursor. Keep every earlier month bounded.
-    if (source.archive?.lastSlice !== slice) {
+    // Only include the tail when the publisher's open-ended query has been
+    // checked for this archive. Every other month stays bounded.
+    if (
+      source.archive === undefined ||
+      source.archive.census === undefined ||
+      source.archive.lastSlice !== slice
+    ) {
       params.set("EntscheidungsdatumBis", range.to);
     }
   }
@@ -1459,8 +1468,19 @@ type FetchListingOptions = {
   courtFilter?: string | undefined;
 };
 
-/** A parsed listing beside the request that served it. */
-type RisListingFetch = RisListingPage & { url: string };
+const ARCHIVE_CENSUS_FAILURE = {
+  MISSING_DATE: "missing-publisher-date",
+  LATER_DATE: "unexpected-publisher-date-after-closure",
+} as const;
+
+type ArchiveCensusFailure =
+  (typeof ARCHIVE_CENSUS_FAILURE)[keyof typeof ARCHIVE_CENSUS_FAILURE];
+
+/** A failed census never invalidates the other decisions on a listing. */
+type RisListingFetch = RisListingPage & {
+  url: string;
+  censusFailure: ArchiveCensusFailure | undefined;
+};
 
 const fetchListing = async ({
   cursor,
@@ -1511,9 +1531,10 @@ const fetchListing = async ({
   if (settled.isErr()) {
     throw settled.error;
   }
+  let censusFailure: ArchiveCensusFailure | undefined;
   const { archive } = source;
   if (
-    archive !== undefined &&
+    archive?.census !== undefined &&
     (slice === undefined || slice === archive.lastSlice)
   ) {
     for (const item of settled.value.items) {
@@ -1533,20 +1554,28 @@ const fetchListing = async ({
           entry.sourceDocumentId === sourceDocumentId &&
           entry.publisherDate === publisherDate,
       );
-      if (discrepancy === undefined) {
-        throw new AdapterFetchError({
-          message: `RIS archive census outside terminal month ${archive.lastSlice}: ${sourceDocumentId ?? "missing identity"} at ${publisherDate ?? "missing date"}`,
+      if (discrepancy !== undefined) {
+        getIngestionDiagnosticsSink().warn("case_law.ris.archive_discrepancy", {
           adapterKey: source.key,
-          cursor,
+          ...discrepancy,
         });
+        continue;
       }
+      const type =
+        publisherDate === undefined
+          ? ARCHIVE_CENSUS_FAILURE.MISSING_DATE
+          : ARCHIVE_CENSUS_FAILURE.LATER_DATE;
+      censusFailure ??= type;
       getIngestionDiagnosticsSink().warn("case_law.ris.archive_discrepancy", {
         adapterKey: source.key,
-        ...discrepancy,
+        type,
+        sourceDocumentId: sourceDocumentId ?? null,
+        publisherDate: publisherDate ?? null,
+        lastSlice: archive.lastSlice,
       });
     }
   }
-  return { ...settled.value, url };
+  return { ...settled.value, url, censusFailure };
 };
 
 const nextSliceCursor = (
@@ -1735,6 +1764,9 @@ const createAdapter = <const TKey extends AtRisAdapterKey>(
           signal,
           source,
         });
+        if (all.censusFailure !== undefined) {
+          return sourceTotalProbeFailed(all.censusFailure, null);
+        }
         if (!source.excludeForeignCourts) {
           return sourceTotalRead(all.total);
         }

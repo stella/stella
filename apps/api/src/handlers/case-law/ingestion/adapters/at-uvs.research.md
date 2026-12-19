@@ -42,4 +42,7 @@ The open-ended ascending query from 2014-08-01 returned two decisions,
 dated 2014-08-01 and 3001-04-25. The latter is JUT_VO_20010425_03202_00_00.
 Scan the entire tail in the terminal month. Only that identity and date
 together are a known discrepancy. Any other later decision requires a fresh
-census before advancing the cursor.
+census before trusting the total. The scan reports discrepancies and keeps
+each listing row intact, including its neighbours. Only the count probe
+fails on an unexpected later or absent date. Other archives keep bounded
+terminal months until their open-ended queries have been verified.
