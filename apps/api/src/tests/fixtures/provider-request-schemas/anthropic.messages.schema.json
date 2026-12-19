@@ -4602,6 +4602,37 @@
       },
       "type": "object"
     },
+    "BetaRequestMCPImageBlock": {
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BetaBase64ImageSource"
+            }
+          ]
+        },
+        "transformations": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BetaRequestImageTransformations"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "type": {
+          "const": "image",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "type"
+      ],
+      "type": "object"
+    },
     "BetaRequestMCPServerToolConfiguration": {
       "additionalProperties": false,
       "properties": {
@@ -4722,7 +4753,14 @@
             },
             {
               "items": {
-                "$ref": "#/$defs/BetaRequestTextBlock"
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/BetaRequestTextBlock"
+                  },
+                  {
+                    "$ref": "#/$defs/BetaRequestMCPImageBlock"
+                  }
+                ]
               },
               "type": "array"
             }

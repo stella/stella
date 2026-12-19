@@ -1026,6 +1026,100 @@
       ],
       "type": "object"
     },
+    "ConfigurationToolDefinition": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FunctionToolParam"
+        },
+        {
+          "$ref": "#/$defs/FileSearchTool"
+        },
+        {
+          "$ref": "#/$defs/ComputerTool"
+        },
+        {
+          "$ref": "#/$defs/ComputerUsePreviewTool"
+        },
+        {
+          "$ref": "#/$defs/WebSearchTool"
+        },
+        {
+          "$ref": "#/$defs/MCPTool"
+        },
+        {
+          "$ref": "#/$defs/CodeInterpreterTool"
+        },
+        {
+          "$ref": "#/$defs/ClockToolParam"
+        },
+        {
+          "$ref": "#/$defs/ProgrammaticToolCallingParam"
+        },
+        {
+          "$ref": "#/$defs/ImageGenTool"
+        },
+        {
+          "$ref": "#/$defs/FunctionShellToolParam"
+        },
+        {
+          "$ref": "#/$defs/CustomToolParam"
+        },
+        {
+          "$ref": "#/$defs/NamespaceToolParam"
+        },
+        {
+          "$ref": "#/$defs/ToolSearchToolParam"
+        },
+        {
+          "$ref": "#/$defs/WebSearchPreviewTool"
+        },
+        {
+          "$ref": "#/$defs/ApplyPatchToolParam"
+        },
+        {
+          "$ref": "#/$defs/ResponseVideoReadTool"
+        }
+      ]
+    },
+    "ConfigurationToolEntry": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ToolDefinitionEntryParam"
+        },
+        {
+          "$ref": "#/$defs/ToolReferenceEntryParam"
+        }
+      ]
+    },
+    "ConfigurationToolRef": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FunctionToolRefParam"
+        },
+        {
+          "$ref": "#/$defs/CustomToolRefParam"
+        },
+        {
+          "$ref": "#/$defs/NamespaceToolRefParam"
+        },
+        {
+          "$ref": "#/$defs/McpToolRefParam"
+        },
+        {
+          "$ref": "#/$defs/HostedToolRefParam"
+        }
+      ]
+    },
+    "ConfigurationToolUpdate": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ReplaceToolUpdateParam"
+        },
+        {
+          "$ref": "#/$defs/IncrementalToolUpdateParam"
+        }
+      ]
+    },
     "ContainerAutoParam": {
       "properties": {
         "file_ids": {
@@ -1634,6 +1728,28 @@
       ],
       "type": "object"
     },
+    "CustomToolRefParam": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "namespace": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "custom",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "name"
+      ],
+      "type": "object"
+    },
     "CyberAccessProgramEnum": {
       "enum": [
         "standard",
@@ -2001,6 +2117,9 @@
         },
         {
           "$ref": "#/$defs/InputFileContent"
+        },
+        {
+          "$ref": "#/$defs/ToolAudioContent"
         }
       ]
     },
@@ -2607,6 +2726,28 @@
       ],
       "type": "object"
     },
+    "FunctionToolRefParam": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "namespace": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "function",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "name"
+      ],
+      "type": "object"
+    },
     "GrammarSyntax1": {
       "enum": [
         "lark",
@@ -2631,6 +2772,34 @@
         "type",
         "code",
         "message"
+      ],
+      "type": "object"
+    },
+    "HostedToolRefParam": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "code_interpreter",
+            "programmatic_tool_calling",
+            "clock",
+            "tool_search",
+            "file_search",
+            "web_search",
+            "web_search_preview",
+            "web_search_preview_2025_03_11",
+            "web_search_2025_08_26",
+            "image_generation",
+            "computer",
+            "computer_use_preview",
+            "shell",
+            "apply_patch"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
       ],
       "type": "object"
     },
@@ -3080,6 +3249,25 @@
         "message.output_text.logprobs"
       ],
       "type": "string"
+    },
+    "IncrementalToolUpdateParam": {
+      "additionalProperties": false,
+      "properties": {
+        "add": {
+          "items": {
+            "$ref": "#/$defs/ConfigurationToolEntry"
+          },
+          "type": "array"
+        },
+        "remove": {
+          "items": {
+            "$ref": "#/$defs/ConfigurationToolRef"
+          },
+          "type": "array"
+        }
+      },
+      "required": [],
+      "type": "object"
     },
     "InlineSkillParam": {
       "properties": {
@@ -3767,7 +3955,14 @@
           "$ref": "#/$defs/MCPToolCall"
         },
         {
-          "$ref": "#/$defs/CustomToolCallOutput"
+          "allOf": [
+            {
+              "$ref": "#/$defs/CustomToolCallOutput"
+            }
+          ],
+          "not": {
+            "$ref": "#/$defs/ToolOutputWithAudio"
+          }
         },
         {
           "$ref": "#/$defs/CustomToolCall"
@@ -4281,6 +4476,29 @@
       "required": [],
       "type": "object"
     },
+    "McpToolRefParam": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "server_label": {
+          "maxLength": 128,
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]*$",
+          "type": "string"
+        },
+        "type": {
+          "const": "mcp",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "server_label"
+      ],
+      "type": "object"
+    },
     "MessagePhase": {
       "enum": [
         "commentary",
@@ -4331,6 +4549,7 @@
             "gpt-rosalind-research",
             "gpt-6-rosalind",
             "gpt-6.2-astra-law",
+            "gpt-6.3-astra-law",
             "gpt-6-astra-healthcare",
             "gpt-6.1-sol-healthcare",
             "gpt-6.2-astra-healthcare",
@@ -4664,6 +4883,24 @@
         "name",
         "description",
         "tools"
+      ],
+      "type": "object"
+    },
+    "NamespaceToolRefParam": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "namespace",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "name"
       ],
       "type": "object"
     },
@@ -5198,6 +5435,21 @@
       ],
       "type": "object"
     },
+    "ReplaceToolUpdateParam": {
+      "additionalProperties": false,
+      "properties": {
+        "replace": {
+          "items": {
+            "$ref": "#/$defs/ConfigurationToolEntry"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "replace"
+      ],
+      "type": "object"
+    },
     "ReplayTool": {
       "anyOf": [
         {
@@ -5287,6 +5539,9 @@
             "format"
           ],
           "type": "object"
+        },
+        "tools": {
+          "$ref": "#/$defs/ConfigurationToolUpdate"
         },
         "type": {
           "const": "configuration_update",
@@ -5479,6 +5734,12 @@
           "$ref": "#/$defs/ResponsesAudioUserMessage"
         },
         {
+          "$ref": "#/$defs/ResponsesFunctionCallOutputItemParam"
+        },
+        {
+          "$ref": "#/$defs/ResponsesCustomToolCallOutputItemParam"
+        },
+        {
           "allOf": [
             {
               "$ref": "#/$defs/InputItem"
@@ -5508,15 +5769,221 @@
           "type": "string"
         },
         "type": {
-          "enum": [
-            "message"
-          ],
+          "const": "message",
           "type": "string"
         }
       },
       "required": [
         "role",
         "content"
+      ],
+      "type": "object"
+    },
+    "ResponsesCustomToolCallOutputItemParam": {
+      "properties": {
+        "call_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "caller": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ToolCallCallerParam"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "output": {
+          "contains": {
+            "properties": {
+              "type": {
+                "const": "input_audio"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/InputTextContentParam"
+              },
+              {
+                "$ref": "#/$defs/InputImageContentParamAutoParam"
+              },
+              {
+                "$ref": "#/$defs/InputFileContentParam"
+              },
+              {
+                "allOf": [
+                  {
+                    "$ref": "#/$defs/InputAudioParam"
+                  }
+                ],
+                "properties": {
+                  "type": {
+                    "const": "input_audio",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "type": "array"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FunctionCallItemStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "type": {
+          "const": "custom_tool_call_output",
+          "type": "string"
+        }
+      },
+      "required": [
+        "call_id",
+        "type",
+        "output"
+      ],
+      "type": "object"
+    },
+    "ResponsesFunctionCallOutputItemParam": {
+      "properties": {
+        "call_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "caller": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ToolCallCallerParam"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "namespace": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[a-zA-Z0-9_-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "output": {
+          "contains": {
+            "properties": {
+              "type": {
+                "const": "input_audio"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/InputTextContentParam"
+              },
+              {
+                "$ref": "#/$defs/InputImageContentParamAutoParam"
+              },
+              {
+                "$ref": "#/$defs/InputFileContentParam"
+              },
+              {
+                "allOf": [
+                  {
+                    "$ref": "#/$defs/InputAudioParam"
+                  }
+                ],
+                "properties": {
+                  "type": {
+                    "const": "input_audio",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "type": "array"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FunctionCallItemStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "type": {
+          "const": "function_call_output",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "output"
       ],
       "type": "object"
     },
@@ -5538,6 +6005,20 @@
           "$ref": "#/$defs/VideoReferenceParam"
         }
       ]
+    },
+    "ReturnedInputAudioFormat": {
+      "properties": {
+        "sample_rate": {
+          "type": "integer"
+        },
+        "type": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
     },
     "ScreenshotParam": {
       "properties": {
@@ -5879,6 +6360,56 @@
         }
       ]
     },
+    "ToolAudioContent": {
+      "anyOf": [
+        {
+          "required": [
+            "file_id"
+          ]
+        },
+        {
+          "required": [
+            "audio_url"
+          ]
+        }
+      ],
+      "not": {
+        "required": [
+          "audio_url",
+          "file_id"
+        ]
+      },
+      "properties": {
+        "audio_url": {
+          "format": "uri",
+          "type": "string"
+        },
+        "file_id": {
+          "type": "string"
+        },
+        "format": {
+          "$ref": "#/$defs/ReturnedInputAudioFormat"
+        },
+        "prompt_cache_breakpoint": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PromptCacheBreakpointParam"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "type": {
+          "const": "input_audio",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
     "ToolCallCaller": {
       "anyOf": [
         {
@@ -6042,6 +6573,51 @@
       },
       "required": [
         "type"
+      ],
+      "type": "object"
+    },
+    "ToolDefinitionEntryParam": {
+      "additionalProperties": false,
+      "properties": {
+        "definition": {
+          "$ref": "#/$defs/ConfigurationToolDefinition"
+        }
+      },
+      "required": [
+        "definition"
+      ],
+      "type": "object"
+    },
+    "ToolOutputWithAudio": {
+      "properties": {
+        "output": {
+          "contains": {
+            "properties": {
+              "type": {
+                "const": "input_audio"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "output"
+      ],
+      "type": "object"
+    },
+    "ToolReferenceEntryParam": {
+      "additionalProperties": false,
+      "properties": {
+        "reference": {
+          "$ref": "#/$defs/ConfigurationToolRef"
+        }
+      },
+      "required": [
+        "reference"
       ],
       "type": "object"
     },
