@@ -25,7 +25,12 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@stll/ui/dialog";
-import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
+import {
+  useExternalSyncEffect,
+  useIsMounted,
+  useKeyedState,
+  useLatestCallback,
+} from "@stll/ui/effects";
 import { LanguagesIcon } from "@stll/ui/icons";
 import { Label } from "@stll/ui/label";
 import { Loader } from "@stll/ui/loader";
@@ -53,6 +58,7 @@ import {
   openDocumentTranslationOutput,
   type TranslationChoice,
 } from "@/components/translate-document-dialog.logic";
+import { useAsyncOwner } from "@/hooks/use-async-owner";
 import { useLastTranslationTarget } from "@/hooks/use-last-translation-target";
 import { useMessageLocale } from "@/i18n/message-locale";
 import { useAnalytics } from "@/lib/analytics/provider";
@@ -164,6 +170,32 @@ const translationStartDisabledReason = ({
 export const TranslateDocumentDialog = (
   props: TranslateDocumentDialogProps,
 ) => {
+  const activeOrganizationId = useRouteContext({
+    from: "/_protected",
+    select: (ctx) => ctx.user.activeOrganizationId,
+  });
+  // A started job belongs to the file and keeps polling through version
+  // changes. Consent to translate comments belongs to just one revision.
+  return (
+    <TranslationSession
+      key={JSON.stringify([
+        activeOrganizationId,
+        props.workspaceId,
+        props.viewId,
+        props.entityId,
+        props.fieldId,
+      ])}
+      {...props}
+      activeOrganizationId={activeOrganizationId}
+    />
+  );
+};
+
+const TranslationSession = (
+  props: TranslateDocumentDialogProps & { activeOrganizationId: string },
+) => {
+  const { activeOrganizationId } = props;
+  const isMounted = useIsMounted();
   const idempotentSubmit = useIdempotentSubmit();
   const {
     workspaceId,
@@ -179,14 +211,11 @@ export const TranslateDocumentDialog = (
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const activeOrganizationId = useRouteContext({
-    from: "/_protected",
-    select: (ctx) => ctx.user.activeOrganizationId,
-  });
   const { lastTarget, rememberTarget } = useLastTranslationTarget();
 
   const [triggerOpen, setTriggerOpen] = useState(false);
   const open = props.mode === "controlled" ? props.open : triggerOpen;
+  const dialog = useAsyncOwner(JSON.stringify([open, entityVersionKey]));
   const {
     data: availability,
     error: availabilityError,
@@ -204,14 +233,13 @@ export const TranslateDocumentDialog = (
   const [selectedChoice, setChoice] = useState<TranslationChoice>(
     DEFAULT_TRANSLATION_CHOICE,
   );
-  const documentKey = `${entityId}:${fieldId}`;
-  const [targetSelection, setTargetSelection] = useState<{
-    documentKey: string;
-    language: DeepLTargetLanguageCode;
-  } | null>(null);
+  const [targetSelection, setTargetSelection] =
+    useState<DeepLTargetLanguageCode | null>(null);
   const [runId, setRunId] = useState<string | null>(null);
   const [commentPolicyState, setCommentPolicyState] =
-    useState<DocumentTranslationCommentPolicyState>({ type: "unchecked" });
+    useKeyedState<DocumentTranslationCommentPolicyState>(entityVersionKey, {
+      type: "unchecked",
+    });
   const activeCommentPolicyState = commentPolicyStateForSource({
     state: commentPolicyState,
     entityId,
@@ -271,13 +299,12 @@ export const TranslateDocumentDialog = (
         });
   const isDeepL = choice === "translated:deepl";
   const targetLang =
-    targetSelection?.documentKey === documentKey
-      ? targetSelection.language
-      : defaultDocumentTranslationTarget({
-          lastUsedTarget: lastTarget,
-          supportedTargets: DOCUMENT_TRANSLATION_TARGET_CODES,
-          uiLocale: locale,
-        });
+    targetSelection ??
+    defaultDocumentTranslationTarget({
+      lastUsedTarget: lastTarget,
+      supportedTargets: DOCUMENT_TRANSLATION_TARGET_CODES,
+      uiLocale: locale,
+    });
   const runQuery = useQuery({
     ...documentTranslationRunOptions({
       workspaceId,
@@ -295,6 +322,7 @@ export const TranslateDocumentDialog = (
     const result = await Result.tryPromise(
       async () =>
         await openDocumentTranslationOutput({
+          isCurrent: dialog.isCurrent,
           closeDialog: () => setDialogOpen(false),
           prepareDestination: async () =>
             await ensureRouteQueryData(
@@ -317,10 +345,15 @@ export const TranslateDocumentDialog = (
       fingerprintKey: "TranslateDocumentDialog:failure",
       scope: { type: "handler", handlerId: "TranslateDocumentDialog:failure" },
     });
+    if (!isMounted()) {
+      return;
+    }
     notifyUserError(result.error, t("translate.error.title"), {
       description: userErrorFromThrown(result.error, t("errors.actionFailed")),
     });
-    setDialogOpen(true);
+    if (dialog.isCurrent()) {
+      setDialogOpen(true);
+    }
   });
 
   useExternalSyncEffect(() => {
@@ -494,25 +527,28 @@ export const TranslateDocumentDialog = (
       })();
       return {
         data,
-        sourceEntityId: entityId,
-        sourceFieldId: fieldId,
+        origin: dialog,
         submittedTarget: targetLang,
       };
     },
-    onSuccess: ({ data, sourceEntityId, sourceFieldId, submittedTarget }) => {
+    onSuccess: ({ data, origin, submittedTarget }) => {
+      if (!isMounted()) {
+        return;
+      }
       if (data.type === "commentPolicyRequired") {
+        if (!origin.isCurrent()) {
+          return;
+        }
         setCommentPolicyState({
           type: "required",
-          entityId: sourceEntityId,
-          fieldId: sourceFieldId,
+          entityId,
+          fieldId,
           policy: null,
         });
-        setDialogOpen(true);
         return;
       }
       rememberTarget(submittedTarget);
       setRunId(data.runId);
-      setDialogOpen(true);
     },
     onError: (error: unknown) => {
       analytics.captureError(error, {
@@ -522,6 +558,9 @@ export const TranslateDocumentDialog = (
           handlerId: "TranslateDocumentDialog:failure-4",
         },
       });
+      if (!isMounted()) {
+        return;
+      }
       notifyUserError(error, t("translate.error.title"), {
         description: userErrorFromThrown(error, t("errors.actionFailed")),
       });
@@ -701,9 +740,7 @@ export const TranslateDocumentDialog = (
               <DocumentLanguagePicker
                 id="translate-target"
                 label={t("translate.dialog.targetLanguage")}
-                onChange={(language) =>
-                  setTargetSelection({ documentKey, language })
-                }
+                onChange={(language) => setTargetSelection(language)}
                 value={targetLang}
               />
               {commentsFound ? (
