@@ -621,6 +621,7 @@ describe("API deployment health receipt", () => {
     );
     const success = {
       WEB_SMOKE: "success",
+      RESPONSE_POLICY: "success",
       API_SMOKE: "success",
       DEPLOYED_JOURNEYS: "success",
       MOCK_JOURNEYS: "success",
@@ -637,6 +638,7 @@ describe("API deployment health receipt", () => {
       { outcomes: success, state: "success" },
       ...[
         "WEB_SMOKE",
+        "RESPONSE_POLICY",
         "API_SMOKE",
         "MCP_SMOKE",
         "DEPLOYED_JOURNEYS",

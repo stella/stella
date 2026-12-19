@@ -282,6 +282,7 @@ const runRecord = async (deploySha: string, statusOwnerRun = 9) => {
       STUB_CALLS_PATH: callsPath,
       STUB_STATUS_OWNER_RUN: String(statusOwnerRun),
       WEB_SMOKE: "success",
+      RESPONSE_POLICY: "success",
       DEPLOYED_JOURNEYS: "success",
       MOCK_JOURNEYS: "success",
     },

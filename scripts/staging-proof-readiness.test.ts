@@ -85,6 +85,7 @@ test("every journey and readiness combination has a verdict", () => {
           environment === "environment-unavailable" ? environment : "ready",
         PROOF_ENVIRONMENT: environment,
         WEB_SMOKE: "success",
+        RESPONSE_POLICY: "success",
         API_SMOKE: "success",
         MOCK_JOURNEYS: "success",
         DEPLOYED_JOURNEYS: outcome,
