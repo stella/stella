@@ -16,7 +16,7 @@ import {
   queryPerfDatabaseName,
   type QueryPerfProfileId,
 } from "./profiles";
-import { disableAutovacuum } from "./seeded-tables";
+import { assertWholeTableStatistics, disableAutovacuum } from "./seeded-tables";
 import {
   QUERY_PERF_CONNECTION_SETTINGS,
   QUERY_PERF_DIAGNOSTIC_CONNECTION_SETTINGS,
@@ -217,10 +217,15 @@ export const runQueryPerfProfile = async <T>({
           "disable autovacuum",
           async () => await disableAutovacuum(db),
         );
-        return await deadline.run(
+        const value = await deadline.run(
           "profile",
           async () => await run(db, deadline, fixture.openClient),
         );
+        await deadline.run(
+          "whole-table statistics",
+          async () => await assertWholeTableStatistics(db),
+        );
+        return value;
       } catch (error) {
         await dumpQueryPerfDiagnostics({
           adminUrl: queryPerfAdminUrl(databaseUrl).toString(),
