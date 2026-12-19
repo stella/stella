@@ -144,7 +144,7 @@ const ONLY_ITS_OWN_CASE: DecisionDocketReadings = {
  * The ASCII hyphen leads, where a character class reads it as a literal, so a
  * consumer can append its own members without minting a reversed range.
  */
-export const DECISION_DASH_CLASS_SOURCE = String.raw`-‐-―−`;
+export const DECISION_DASH_CLASS_SOURCE = String.raw`-\u2010-\u2015\u2212`;
 
 /** ECMAScript whitespace, shared with the SQL identifier fold. */
 export const DECISION_IDENTIFIER_WHITESPACE =

@@ -431,7 +431,7 @@ export const createCassetteFetch = (
         };
         const sdkResponse = new Response(recordedResponse.body, {
           status: recordedResponse.status,
-          headers: response.headers,
+          headers: [...response.headers],
         });
         return { entry, response: sdkResponse };
       } catch (error) {
