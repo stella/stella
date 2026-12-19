@@ -19,6 +19,7 @@ import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-ra
  * sentence the row stores as a text field, not as decision text.
  */
 import { load } from "@stll/html";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import {
   RETENTION_PROJECTION_FAILURE,
@@ -45,7 +46,7 @@ const embeddedBodies = (xml: string) => {
   if (parsed.value.childElementCount !== 1 || !root) {
     return { type: "invalid" } as const;
   }
-  const { entry } = readFindokOccurrences(root, xml);
+  const { entry } = readFindokOccurrences(root, xml, sha256Hex);
   if (entry.type === "invalid") {
     return entry;
   }

@@ -15,6 +15,7 @@ import {
 } from "@stll/case-law-parsers/at-findok";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import { PARSER_FIXTURES_DIR } from "./parser-fixtures-dir";
 
@@ -629,7 +630,7 @@ test(
           const root =
             parseXmlDocument(xml).documentElement ??
             panic("Missing fiscal root");
-          const { entry, usage } = readFindokOccurrences(root, xml);
+          const { entry, usage } = readFindokOccurrences(root, xml, sha256Hex);
           const limit =
             new TextEncoder().encode(xml).byteLength * FINDOK_MEMBER_FACTOR;
           expect(usage.limit).toBe(limit);
@@ -665,5 +666,15 @@ it("interns long field prefixes once for attribute inventory", () => {
     return panic("Missing long field inventory");
   }
   expect(inventory.prefixes).toEqual([`Grundk/${name}`]);
-  expect(inventory.names).toContain("#0/@a255");
+  const stable = `#${sha256Hex(`Grundk/${name}`)}/@a255`;
+  expect(inventory.names).toContain(stable);
+  const other = "y".repeat(100);
+  const reordered = listFindokDocumentFields(
+    `<Segmente><Grundk><${other} a255="x"/><${name} a255="y"/></Grundk></Segmente>`,
+  );
+  if (reordered.type !== "present") {
+    return panic("Missing reordered inventory");
+  }
+  expect(reordered.names).toContain(stable);
+  expect(reordered.names).toContain(`#${sha256Hex(`Grundk/${other}`)}/@a255`);
 });

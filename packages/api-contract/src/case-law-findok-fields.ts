@@ -103,10 +103,11 @@ const FIELD_PASSES = 64;
 const SHORT_PREFIX_BYTES = 48;
 const OVER_BUDGET = { type: "invalid", reason: "over-budget" } as const;
 
-const memberBudget = (xml: string) => {
+const memberBudget = (xml: string, hash: (text: string) => string) => {
   const encoder = new TextEncoder();
   const limit = encoder.encode(xml).byteLength * FINDOK_MEMBER_FACTOR;
   let spent = 0;
+  let occurrenceBytes = 0;
   const charge = (units: number) => {
     if (units > limit - spent) {
       return false;
@@ -118,7 +119,21 @@ const memberBudget = (xml: string) => {
   // property names are charged once at the start of the member.
   const emit = (value: unknown) =>
     charge(encoder.encode(JSON.stringify(value)).byteLength + 1);
-  return { charge, emit, usage: () => ({ spent, limit }) };
+  const occurrence = (value: FindokOccurrence) => {
+    const bytes = encoder.encode(JSON.stringify(value)).byteLength;
+    if (!charge(bytes + 1)) {
+      return false;
+    }
+    occurrenceBytes += bytes;
+    return true;
+  };
+  return {
+    charge,
+    emit,
+    occurrence,
+    hash,
+    usage: () => ({ spent, limit, occurrenceBytes }),
+  };
 };
 
 type Budget = ReturnType<typeof memberBudget>;
@@ -205,7 +220,7 @@ const walkMember = (root: XmlElement, budget: Budget) => {
         runs,
       },
     };
-    if (!budget.emit(occurrence)) {
+    if (!budget.occurrence(occurrence)) {
       return OVER_BUDGET;
     }
     occurrences.push(occurrence);
@@ -306,7 +321,7 @@ const groupFindokOccurrences = (
   if (!budget.charge(occurrences.length)) {
     return OVER_BUDGET;
   }
-  const prefixes = new Map<string, number>();
+  const prefixes = new Map<string, string>();
   const encoder = new TextEncoder();
   const prefixOf = (key: string) => {
     // Preserve short coverage labels. An unbounded element name must only
@@ -319,7 +334,7 @@ const groupFindokOccurrences = (
       if (!budget.emit(key)) {
         return undefined;
       }
-      id = prefixes.size;
+      id = budget.hash(key);
       prefixes.set(key, id);
     }
     return `#${id}`;
@@ -428,8 +443,12 @@ const groupFindokOccurrences = (
   };
 };
 
-export const readFindokOccurrences = (root: XmlElement, xml: string) => {
-  const budget = memberBudget(xml);
+export const readFindokOccurrences = (
+  root: XmlElement,
+  xml: string,
+  hash: (text: string) => string,
+) => {
+  const budget = memberBudget(xml, hash);
   const entry = walkMember(root, budget);
   return { entry, usage: budget.usage() };
 };

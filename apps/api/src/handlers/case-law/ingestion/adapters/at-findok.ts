@@ -137,7 +137,10 @@ const RECONCILIATION_PAGE_SIZE = 100;
 const MANIFEST_CACHE_MS = 15 * 60_000;
 const MAX_MANIFEST_BYTES = 64 * 1024 * 1024;
 const MAX_ARCHIVE_BYTES = 20 * 1024 * 1024;
-const MAX_XML_BYTES = 12 * 1024 * 1024;
+// Each member is attempted exactly once. Reserve both allowances even if
+// the first checksum fails after inflating its entire entry.
+const XML_MEMBER_BYTES = 12 * 1024 * 1024;
+const FISCAL_ARCHIVE_WORK_BYTES = 2 * XML_MEMBER_BYTES;
 const START_DIGEST = "start";
 const QUARANTINE_ID_PREFIX = "findok-quarantine:";
 const SOURCE_FIRST_YEAR = Number.parseInt(
@@ -1007,8 +1010,8 @@ const readFiscalArchive = async (compressed: Uint8Array, stammNr: number) =>
       const archive = await loadDocxArchive(compressed, {
         entryValidation: "on-read",
         maxEntries: 20,
-        maxEntryBytes: MAX_XML_BYTES,
-        maxTotalBytes: MAX_XML_BYTES,
+        maxEntryBytes: XML_MEMBER_BYTES,
+        maxTotalBytes: FISCAL_ARCHIVE_WORK_BYTES,
       });
       const member = async (path: string): Promise<FiscalMember> => {
         const result = await Result.tryPromise(() =>

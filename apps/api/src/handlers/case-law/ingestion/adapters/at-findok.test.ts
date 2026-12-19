@@ -1,8 +1,10 @@
 import { panic } from "better-result";
 import { describe, expect, it } from "bun:test";
 import fc from "fast-check";
+import * as v from "valibot";
 
 import {
+  FINDOK_MEMBER_FACTOR,
   FINDOK_MEMBER_FAILURE_PART,
   type FindokOccurrence,
   findokOccurrencePath,
@@ -28,6 +30,42 @@ import "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { toPlainText } from "@/api/lib/case-law/plain-text";
 import { loadDocxArchive } from "@/api/lib/docx-archive";
 import { readOfResponse } from "@/api/tests/helpers/publisher-read";
+
+const storedMemberSchema = v.object({
+  encoding: v.literal("percent"),
+  occurrences: v.array(
+    v.object({
+      parent: v.nullable(v.number()),
+      name: v.string(),
+      localName: v.string(),
+      ordinal: v.number(),
+      namespaceIndex: v.nullable(v.number()),
+      attributes: v.array(v.object({ name: v.string(), value: v.string() })),
+      text: v.object({
+        type: v.picklist(["blank", "present"]),
+        runs: v.array(v.object({ beforeChild: v.number(), value: v.string() })),
+      }),
+    }),
+  ),
+});
+
+const fromStored = (member: v.InferOutput<typeof storedMemberSchema>) =>
+  serializeOccurrences(
+    member.occurrences.map((field) => ({
+      ...field,
+      attributes: field.attributes.map(({ name, value }) => ({
+        name,
+        value: decodeURIComponent(value),
+      })),
+      text: {
+        type: field.text.type,
+        runs: field.text.runs.map(({ beforeChild, value }) => ({
+          beforeChild,
+          value: decodeURIComponent(value),
+        })),
+      },
+    })),
+  );
 
 // Independent inverse of the flat inventory for bounded generated trees.
 const serializeOccurrences = (entries: FindokOccurrence[]) => {
@@ -694,17 +732,33 @@ describe("Austrian Findok adapter", () => {
                 findokOccurrencePath(inventory.occurrences, index),
               ),
             ).toContain("Segmente/Grundk[2]/vgesamt_erf_sub[1]/vgesamt_erf[1]");
-            const { decision, adapter } = await fetchArchive({
-              xml,
-              headnote: xml,
-            });
+            const headnote = xml.replace(
+              "Decision paragraph.",
+              "Separate note.",
+            );
+            const { decision, adapter } = await fetchArchive({ xml, headnote });
+            const stored = v.parse(
+              v.object({
+                decision: storedMemberSchema,
+                headnote: storedMemberSchema,
+              }),
+              decision.metadata["fiscalFields"],
+            );
+            expect(fromStored(stored.decision)).toBe(xml);
+            expect(fromStored(stored.headnote)).toBe(headnote);
+            expect(
+              Buffer.byteLength(JSON.stringify(decision.metadata)),
+            ).toBeLessThanOrEqual(
+              FINDOK_MEMBER_FACTOR *
+                (Buffer.byteLength(xml) + Buffer.byteLength(headnote)),
+            );
             expect(decision.fulltext).toBe("Decision paragraph.");
             expect(decision.metadata).toMatchObject({ references: ["R"] });
             const parts =
               decodeSourceRawEnvelope(decision.sourceRaw ?? "") ??
               panic("Missing source XML");
             expect(parts["document-xml"]).toBe(xml);
-            expect(parts["headnote-xml"]).toBe(xml);
+            expect(parts["headnote-xml"]).toBe(headnote);
             const rebuilt = await reconciliationOf(adapter).buildDecision({
               collection: "bfg",
               item: MANIFEST_ITEM,
@@ -748,6 +802,60 @@ describe("Austrian Findok adapter", () => {
       });
       expect(rebuilt).toEqual({ type: "built", decision });
     },
+  );
+
+  it("keeps a readable headnote when a failing decision uses its full ZIP allowance", async () => {
+    const { decision } = await fetchArchive({
+      xml: "x".repeat(12 * 1024 * 1024),
+      headnote:
+        "<Segmente><Segk><txtascii>Sentence</txtascii></Segk></Segmente>",
+      unreadable: "decision",
+    });
+    expect(decision.textFields.legalSentence).toMatchObject({
+      type: "present",
+      text: "Sentence",
+    });
+    expect(decision.metadata).toMatchObject({
+      fiscalFields: {
+        decision: { type: "invalid", reason: "archive-read-failed" },
+        headnote: { type: "present" },
+      },
+    });
+  });
+
+  it(
+    "Findok bounds stored metadata after projecting empty groups",
+    async () => {
+      const check = async (count: number) => {
+        const xml = `<Segmente>${"<Segk/>".repeat(count)}</Segmente>`;
+        const headnote =
+          "<Segmente><Segk><txtascii>Sentence</txtascii></Segk></Segmente>";
+        const { decision } = await fetchArchive({ xml, headnote });
+        expect(
+          Buffer.byteLength(JSON.stringify(decision.metadata)),
+        ).toBeLessThanOrEqual(
+          FINDOK_MEMBER_FACTOR *
+            (Buffer.byteLength(xml) + Buffer.byteLength(headnote)),
+        );
+        expect(decision.textFields.legalSentence).toMatchObject({
+          type: "present",
+          text: "Sentence",
+        });
+        if (count === 100) {
+          expect(decision.metadata).toMatchObject({
+            fiscalFields: {
+              decision: { type: "invalid", reason: "over-budget" },
+            },
+          });
+        }
+      };
+      await check(100);
+      await assertProperty(
+        "Findok bounds stored metadata after projecting empty groups",
+        fc.asyncProperty(fc.integer({ min: 1, max: 128 }), check),
+      );
+    },
+    propertyTestTimeout(60_000),
   );
 
   const metadataXml =
