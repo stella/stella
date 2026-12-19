@@ -87,6 +87,7 @@
       "passed": "Vérifié par rapport aux sources",
       "revised": "Vérifié par rapport aux sources. Une version corrigée suit."
     },
+    "draftStorageFailed": "La récupération des brouillons est indisponible sur cet appareil.",
     "edit": {
       "action": "Modifier",
       "cancel": "Annuler",

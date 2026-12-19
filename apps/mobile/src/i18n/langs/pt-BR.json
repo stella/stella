@@ -87,6 +87,7 @@
       "passed": "Verificado com base nas fontes",
       "revised": "Verificado com base nas fontes. Uma versão corrigida vem a seguir."
     },
+    "draftStorageFailed": "A recuperação de rascunhos não está disponível neste dispositivo.",
     "edit": {
       "action": "Editar",
       "cancel": "Cancelar",

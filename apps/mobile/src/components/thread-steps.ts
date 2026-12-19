@@ -10,6 +10,7 @@ import type { UserFileLinks } from "@/state/user-file-image";
  */
 export const ThreadSteps = createContext<
   | {
+      readonly fresh: boolean;
       readonly source: AccessTokenSource;
       readonly threadId: string;
       /** The storage links of the thread's files, kept while they work. */

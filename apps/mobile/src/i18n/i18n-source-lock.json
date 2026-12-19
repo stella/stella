@@ -76,6 +76,7 @@
   "chat.draftCheck.needsUser": "Checked against the sources. {count, plural, one {# point needs your decision.} other {# points need your decision.}}",
   "chat.draftCheck.passed": "Checked against the sources",
   "chat.draftCheck.revised": "Checked against the sources. A corrected version follows.",
+  "chat.draftStorageFailed": "Draft recovery is unavailable on this device.",
   "chat.edit.action": "Edit",
   "chat.edit.cancel": "Cancel",
   "chat.edit.input": "Edited message",

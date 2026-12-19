@@ -87,6 +87,7 @@
       "passed": "Verificato sulle fonti",
       "revised": "Verificato sulle fonti. Segue una versione corretta."
     },
+    "draftStorageFailed": "Il recupero delle bozze non è disponibile su questo dispositivo.",
     "edit": {
       "action": "Modifica",
       "cancel": "Annulla",
