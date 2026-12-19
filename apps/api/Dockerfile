@@ -433,12 +433,11 @@ FROM scratch AS ocr-models
 COPY --from=ocr-models-fetch /ocr-models/ /
 
 # Static CLI, pinned independently for the two API image platforms.
-FROM base AS darkline-amd64
-ADD --checksum=sha256:bb80d86e280d4b0382aefb259cc8553150dcb59b852912ab1778842f1ec4ff95 https://github.com/anomalyco/darkline/releases/download/v1.1.0/darkline-1.1.0-linux-x64-musl.tar.gz /darkline.tar.gz
-FROM base AS darkline-arm64
-ADD --checksum=sha256:69a67d5b51e911543f75164c301f69136873585d014183fa47b0a034ea4b7bf8 https://github.com/anomalyco/darkline/releases/download/v1.1.0/darkline-1.1.0-linux-arm64-musl.tar.gz /darkline.tar.gz
-FROM darkline-${TARGETARCH} AS darkline
-RUN tar -xzf /darkline.tar.gz -C /usr/local/bin darkline && /usr/local/bin/darkline --version
+FROM base AS darkline
+ARG TARGETARCH
+ADD --checksum=sha256:bb80d86e280d4b0382aefb259cc8553150dcb59b852912ab1778842f1ec4ff95 https://github.com/anomalyco/darkline/releases/download/v1.1.0/darkline-1.1.0-linux-x64-musl.tar.gz /darkline-amd64.tar.gz
+ADD --checksum=sha256:69a67d5b51e911543f75164c301f69136873585d014183fa47b0a034ea4b7bf8 https://github.com/anomalyco/darkline/releases/download/v1.1.0/darkline-1.1.0-linux-arm64-musl.tar.gz /darkline-arm64.tar.gz
+RUN tar -xzf "/darkline-${TARGETARCH}.tar.gz" -C /usr/local/bin darkline && /usr/local/bin/darkline --version
 
 FROM base AS document-worker-build
 RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev libseccomp-dev

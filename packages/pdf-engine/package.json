@@ -13,6 +13,7 @@
   "scripts": {
     "build:editor": "bash editor/build.sh",
     "build:wasm": "bash build.sh",
+    "lint": "cd ../.. && bun scripts/lint.ts packages/pdf-engine",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.json"
   }
 }

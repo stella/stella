@@ -1,4 +1,3 @@
-// parser-output-unchanged: [sk-courts] The sk-courts adapter disables the optional collection reader and keeps its decision parser unchanged.
 import { Result, TaggedError } from "better-result";
 
 import { initSync, PdfDocument } from "@stll/pdf-engine";

@@ -240,6 +240,8 @@ const TRANSITIVE_GENERATOR_INPUTS = {
   ],
   "chat-transcripts": ["packages/scripts/src/child-exit-status.ts"],
   "cli-registry": [
+    "packages/pdf-engine/generated/**",
+    "packages/pdf-engine/editor/generated/**",
     // The registry imports handlers that embed the derived capability
     // runtime, whose generator derives the catalog from the handler graph.
     "apps/api/scripts/*",
@@ -376,6 +378,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/src/lib/memory/*",
     "apps/api/src/lib/notifications/*",
     "apps/api/src/lib/observability/data-invariants/*",
+    "apps/api/src/lib/ocr-local/native-pages.ts",
     "apps/api/src/lib/ocr-local/recognize-local.ts",
     "apps/api/src/lib/push/apns-config.ts",
     "apps/api/src/lib/push/push-delivery-queue.ts",
@@ -1412,6 +1415,8 @@ const GENERATOR_DECLARATIONS = [
       "packages/*/src/**",
       "packages/*/package.json",
       "packages/api-contract/assets/*",
+      "packages/pdf-engine/generated/**",
+      "packages/pdf-engine/editor/generated/**",
       "packages/catalogue/entries/**",
       "packages/skills/blueprints/**",
       "packages/skills/skills/**",

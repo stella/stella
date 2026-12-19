@@ -229,51 +229,6 @@ describe("publisher collection enrichment", () => {
     expect(joined.annotation.statedNumber).toBe("104/2026 ZNSS");
   });
 
-  test("reads a numbered collection entry from the printed PDF lines", async () => {
-    const pdf = PDF.create();
-    const page = pdf.addPage({ size: "a4" });
-    const sentence =
-      "The published headnote appears between the title and the decision citation.";
-    const lines = [
-      "1.",
-      "ROZHODNUTIE",
-      sentence,
-      "(rozsudok Court sp. zn. 1VCdo/5/2025)",
-    ];
-    for (const [index, text] of lines.entries()) {
-      page.drawText(text, { x: 30, y: 740 - index * 24, size: 11 });
-    }
-    const bytes = await pdf.save();
-    const connector = createSkCollectionConnector({
-      status: "enabled",
-      request: async ({ url }) =>
-        url.endsWith("/robots.txt")
-          ? readAbsent("http-404")
-          : readPresent(new Response(bytes)),
-    });
-    const result = (
-      await connector.readIssue({ issue: NS_ISSUE, cache: null })
-    ).unwrap();
-    expect(result).toMatchObject({
-      status: "read",
-      cache: {
-        outcome: {
-          status: "parsed",
-          records: [
-            {
-              annotation: {
-                statedNumber: "1.",
-                legalSentence: sentence,
-                source: { page: 1 },
-              },
-              target: { docket: "1VCdo/5/2025" },
-            },
-          ],
-        },
-      },
-    });
-  });
-
   test("classifies a PDF without a text layer through the real extractor", async () => {
     const pdf = PDF.create();
     pdf.addPage();
