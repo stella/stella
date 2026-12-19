@@ -246,7 +246,7 @@ export const BUNDLED_CONSUMERS = [
   {
     file: "apps/api/Dockerfile",
     command:
-      "bun build --define __STELLA_RELEASE__=true --minify --keep-names --sourcemap=linked --target bun --outdir /app/bundles --public-path /app/ --entry-naming server.js apps/api/src/server.ts",
+      "bun build --compile --aot --define __STELLA_RELEASE__=true --minify --keep-names --no-compile-autoload-dotenv --no-compile-autoload-bunfig --asset apps/api/scripts/__fixtures__/case-law --asset apps/api/src/handlers/visual-sandbox/fixtures/showcase/change-of-control-exposure.html --outfile /app/bundles/server apps/api/src/server.ts",
     bootCheck: {
       type: "ci-job",
       workflow: ".github/workflows/ci.yml",

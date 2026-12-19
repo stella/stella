@@ -87,7 +87,7 @@ smoke_secret=$(openssl rand -hex 32)
     GOTENBERG_URL=http://127.0.0.1:9 GOTENBERG_USERNAME=served GOTENBERG_PASSWORD=served \
     POSTHOG_HOST=http://127.0.0.1:9 POSTHOG_KEY=phc_ \
     S3_BUCKET=served-journeys S3_ENDPOINT=http://127.0.0.1:9 S3_REGION=us-east-1 \
-    bun --no-env-file "$bundle/server.js"
+    "$bundle/server"
 ) > "$api_log" 2>&1 &
 api_pid=$!
 

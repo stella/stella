@@ -144,21 +144,25 @@ await probe("model ingress script bundle", async () => {
   }
 });
 
-// Error fingerprints group by source positions, so the long-running bundles
-// must map their frames through the shipped, content-stripped source maps.
+// Error fingerprints need source positions from the AOT executable and
+// the stripped source maps that accompany the JavaScript workers.
 // Started without configuration, each fails environment validation; its stack
 // must name a source file rather than a bundle offset.
 // The case-law runner maps relative to its own package, so its frames read
 // /api/src/... rather than /apps/api/src/....
 const SOURCE_FRAME = /\/api\/src\/\S+\.ts:\d+:\d+/u;
 const LONG_RUNNING_BUNDLES = [
-  ["/app/server.js"],
+  ["/app/server"],
   ["/app/document-processing-worker.js"],
   ["/app/legal-atlas.js", "run", "case-law-ingest", "__smoke__"],
 ] as const;
 for (const [bundle, ...args] of LONG_RUNNING_BUNDLES) {
   await probe(`${bundle} frames map to source`, async () => {
-    const subprocess = Bun.spawn(["bun", "--no-env-file", bundle, ...args], {
+    const command =
+      bundle === "/app/server"
+        ? [bundle]
+        : ["bun", "--no-env-file", bundle, ...args];
+    const subprocess = Bun.spawn(command, {
       stdout: "pipe",
       stderr: "pipe",
       timeout: 30_000,

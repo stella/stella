@@ -72,25 +72,20 @@ RUN bun apps/api/scripts/generate-mcp-app-contracts.ts && bun packages/mcp-apps/
 # when it loads. The committed example environment supplies static
 # validation defaults; no runtime configuration enters the derived catalog.
 RUN NODE_ENV=test bun --env-file=apps/api/.env.example apps/api/scripts/generate-capability-runtime.ts
-# The server and collab are bundles run by the image's Bun, not --compile
-# binaries: each compiled binary embeds another full copy of the runtime.
-# Every bundle sets --public-path to the directory it lands in on the runner.
-# Without it Bun emits `with { type: "file" }` asset paths as "./name-hash.ext",
-# which resolve against the working directory instead of the bundle.
-# Long-running bundles ship a linked source map so error frames name source
-# positions; the strip step drops the embedded source text, which runtime
-# mapping never reads.
-RUN bun build \
+# Compile on the runner architecture. Only the API embeds a runtime.
+# Its executable carries source positions and reads deployment settings at launch.
+RUN bun build --compile --aot \
     --define __STELLA_RELEASE__=true \
     --minify \
     --keep-names \
-    --sourcemap=linked \
-    --target bun \
-    --outdir /app/bundles \
-    --public-path /app/ \
-    --entry-naming server.js \
-    apps/api/src/server.ts && \
-    bun apps/api/scripts/strip-source-map-content.ts /app/bundles/server.js.map
+    --no-compile-autoload-dotenv \
+    --no-compile-autoload-bunfig \
+    --asset apps/api/scripts/__fixtures__/case-law \
+    --asset apps/api/src/handlers/visual-sandbox/fixtures/showcase/change-of-control-exposure.html \
+    --outfile /app/bundles/server \
+    apps/api/src/server.ts
+# JavaScript bundles use absolute asset paths because the runner starts in
+# /app/apps/api. Long-running worker bundles also ship stripped source maps.
 # Dedicated Hocuspocus collaboration service. The infrastructure runs it from
 # the same immutable image with command override ["/app/collab"], through the
 # apps/api/docker/collab launcher.
@@ -439,11 +434,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev l
 COPY apps/api/docker/document-worker.c /tmp/document-worker.c
 RUN gcc -O2 -Wall -Werror -o /document-worker /tmp/document-worker.c -Wl,-Bstatic -lseccomp -Wl,-Bdynamic
 
-# Run the API as non-root. Built from the bare base image: every entrypoint is
-# a `bun build --target bun` bundle (the scripts share /app/chunk-*.js) run by
-# the image's Bun, so the runtime image ships one runtime plus those outputs
-# and the asset trees they read at runtime; the workspace install (node_modules, manifest tree)
-# stays in the build stages.
+# The non-root runner uses the AOT server and the base image's Bun for
+# workers and operator scripts. The workspace install stays in the builder.
 FROM base AS runner
 COPY --from=document-worker-build --chown=10002:10002 /document-worker /usr/local/bin/document-worker
 RUN chmod 6555 /usr/local/bin/document-worker
@@ -500,8 +492,7 @@ WORKDIR /app/apps/api
 
 USER stella
 EXPOSE 3001 3002
-# --no-env-file: a release never reads a .env from its working directory.
-CMD ["bun", "--no-env-file", "/app/server.js"]
+CMD ["/app/server"]
 
 # Throwaway verification stage: run the runtime-asset probe on the exact
 # runner filesystem, so a missing or unloadable hand-copied asset fails the

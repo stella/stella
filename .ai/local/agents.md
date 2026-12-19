@@ -64,8 +64,9 @@ solution configs with project references. Manual checks dispatch offers
 dispatch. Every PR retains Bun checks.
 Editors keep the TypeScript language service because Bun provides no LSP.
 Compiler-API tools use `tsrs`, and `apps/landing` keeps `typescript`
-(`catalog:ts6`) because `astro check` needs it. Package declarations come
-from Oxc (`dts: { generator: "oxc" }`) or tsrs.
+(`catalog:ts6`) because `astro check` needs it. For ESM libraries with explicit entry points, use
+`bun build --packages=external --dts` and check published exports. Packages
+with custom layouts also use tsdown with Oxc or tsrs.
 
 To see a change working, `bun run agent:up` starts this checkout's own
 seeded, signed-in stack; `agent:cli` and `agent:drive` exercise it and
