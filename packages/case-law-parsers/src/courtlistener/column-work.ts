@@ -1,9 +1,10 @@
 /**
  * What comparing the columns of one cluster may cost, over all its opinions.
  *
- * A unit is one token read, indexed, compared or held, one place read by an
- * alignment, one DOM node of a column read for comparison, or one mark of its
- * structure. A count, not a time, so one record always reads the same.
+ * A unit is one token read, indexed, compared or held, one text or block
+ * visited, one place read by an alignment, one DOM node of a column read for
+ * comparison, or one mark of its structure. A count, not a time, so one record
+ * always reads the same.
  *
  * Work is charged before it is done. The first charge that does not fit ends
  * the comparison of the whole cluster: no later one fits either, however

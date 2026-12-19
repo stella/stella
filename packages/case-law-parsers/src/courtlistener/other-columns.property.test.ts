@@ -6,7 +6,7 @@ import type { OpinionType } from "@stll/case-law-parsers/courtlistener/vocabular
 import { allDocumentBlocks, type Block } from "@stll/legal-ast/document-ast";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
-import { createColumnWork } from "./column-work";
+import { COLUMN_WORK_LIMIT, createColumnWork } from "./column-work";
 import { composeCourtListenerText } from "./compose";
 import type { CourtListenerFrontMatter } from "./front-matter";
 import type { OpinionRow } from "./opinion-row";
@@ -416,33 +416,54 @@ describe("columns of one opinion", () => {
   });
 });
 
-test("every limit on the work leaves complete reports, then unaligned ones only", () => {
-  const opinions = ["1", "2"].map((id) => {
-    const opinion = {
-      row: opinionRow(
-        {
-          html_with_citations: html(FACTS, ORDER),
-          html_lawbox: html(FACTS, ORDER),
-          html: html(FACTS, REASONS, ORDER),
-          plain_text: [FACTS, NOTE, ORDER].join("\n\n"),
-        },
-        id,
-      ),
-      type: "020lead",
-    } as const;
-    const selection = selectOpinionText({
-      ...opinion,
-      budget: createTextBudget(),
-    });
-    return selection.status === "parsed"
-      ? {
-          opinion,
-          format: selection.format,
-          units: selection.text.units,
-          captions: new Set<string>(),
-        }
-      : panic(`The opinion is ${selection.status}`);
+/** One opinion as the decision prints it, with the columns behind it. */
+const composedOpinion = (columns: Columns, id: string) => {
+  const opinion = { row: opinionRow(columns, id), type: "020lead" } as const;
+  const selection = selectOpinionText({
+    ...opinion,
+    budget: createTextBudget(),
   });
+  return selection.status === "parsed"
+    ? {
+        opinion,
+        format: selection.format,
+        units: selection.text.units,
+        captions: new Set<string>(),
+      }
+    : panic(`The opinion is ${selection.status}`);
+};
+
+test("opinions whose columns agree cost the same however many there are", () => {
+  const costOf = (count: number): number => {
+    const opinions = Array.from({ length: count }, (_, at) =>
+      composedOpinion(
+        { html_with_citations: html(ORDER), html: html(ORDER) },
+        String(at + 1),
+      ),
+    );
+    const work = createColumnWork();
+    const columns = otherColumnsOf({ frontMatter: [], opinions, work });
+    expect([...columns.values()].flat()).toEqual([]);
+    return COLUMN_WORK_LIMIT - work.left;
+  };
+  // The front matter is read once.
+  const front = 2 * costOf(1) - costOf(2);
+  expect(front).toBeLessThanOrEqual(1);
+  expect(costOf(1000) - front).toBe(1000 * (costOf(1) - front));
+});
+
+test("every limit on the work leaves complete reports, then unaligned ones only", () => {
+  const opinions = ["1", "2"].map((id) =>
+    composedOpinion(
+      {
+        html_with_citations: html(FACTS, ORDER),
+        html_lawbox: html(FACTS, ORDER),
+        html: html(FACTS, REASONS, ORDER),
+        plain_text: [FACTS, NOTE, ORDER].join("\n\n"),
+      },
+      id,
+    ),
+  );
   const reportWithin = (limit: number) => {
     const work = createColumnWork(limit);
     const columns = otherColumnsOf({ frontMatter: [], opinions, work });

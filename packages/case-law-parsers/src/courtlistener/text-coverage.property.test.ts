@@ -279,6 +279,34 @@ describe("what one text holds that another lacks", () => {
     expect(work.status).toBe("spent");
   });
 
+  test("no more texts are read than the work allows, however many there are", () => {
+    const limit = 500;
+    const readings = [compareColumnText, surplusText].map((read) => {
+      let visited = 0;
+      const sibling = readText("notice");
+      const elsewhere = {
+        *[Symbol.iterator]() {
+          for (; visited < 100 * limit; visited += 1) {
+            yield sibling;
+          }
+        },
+      };
+      const work = createColumnWork(limit);
+      read({
+        holder: readText(NOTICE),
+        text: readText(COUNT),
+        elsewhere,
+        work,
+      });
+      return { visited, status: work.status };
+    });
+    for (const { status, visited } of readings) {
+      expect(status).toBe("spent");
+      expect(visited).toBeGreaterThan(0);
+      expect(visited).toBeLessThanOrEqual(limit);
+    }
+  });
+
   test("one word repeated through three texts stays within the limit", () => {
     const work = createColumnWork();
     const repeated = (count: number) =>

@@ -23,12 +23,13 @@ import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-ra
 import type { COURTLISTENER_TEXT_FORMATS } from "@stll/case-law-parsers/courtlistener/select";
 import { load } from "@stll/html";
 import { type AnyNode, type Element, isTag, isText } from "@stll/html/nodes";
-import { escapeMarks, type StartTag } from "@stll/html/stray-marks";
+import { type EscapedMarkup, escapeMarks } from "@stll/html/stray-marks";
 
 // Type-only: the part names stay the adapter's, without running its code.
 import type { COURTLISTENER_RAW_PART } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/raw";
 import {
   RETENTION_PROJECTION_FAILURE,
+  RETENTION_SUSPECT,
   RETENTION_TEXT_ABSENCE,
   type RetentionPolicy,
   type RetentionProjection,
@@ -122,34 +123,8 @@ const XML_DECLARATION = /^\s*<\?xml[^?]*\?>/u;
 const HARVARD_ROOT = /^<opinion[\s>/]/u;
 const BLANK_LINE = /\n[ \t\f]*\n/u;
 
-/** Elements a document may leave without an end tag. */
-const UNCLOSED_ELEMENTS = new Set(
-  "area base body br col colgroup dd dt embed head hr html img input li link meta option p param source tbody td tfoot th thead tr wbr".split(
-    " ",
-  ),
-);
-
-const ELEMENT_NAME = /^[a-z][\w-]*(?::[a-z][\w-]*)?$/u;
-const ATTRIBUTE_NAME = /^[a-z_:][\w:.-]*$/u;
-
-/**
- * Whether a start tag names an element rather than opening a sentence. Scans
- * print a `<` before plain words in headnotes, and a reader of markup would
- * drop the words that follow one.
- */
-const isElement = (tag: StartTag): boolean => {
-  if (tag.isClosed || UNCLOSED_ELEMENTS.has(tag.name)) {
-    return true;
-  }
-  if (!ELEMENT_NAME.test(tag.name) || !tag.hasRegularAttributes) {
-    return false;
-  }
-  const bareWords = tag.attributes.filter(({ isBare }) => isBare);
-  return (
-    bareWords.length < 2 &&
-    tag.attributes.every(({ name }) => ATTRIBUTE_NAME.test(name))
-  );
-};
+/** What the columns read so far hold, counted over the whole record. */
+type ReadCounts = { overlongTags: number };
 
 const classesOf = (element: Element): readonly string[] =>
   (element.attribs["class"] ?? "").split(/\s+/u);
@@ -180,29 +155,58 @@ const plainParagraphs = (text: string): string[] =>
     .map(collapsed)
     .filter((paragraph) => paragraph !== "");
 
+// A column may nest its markup deeper than the call stack, so every walk of its
+// tree keeps a stack of its own.
+
 /** The text of an inline run, pagination and hidden markup left out. */
-const runText = (node: AnyNode): string => {
-  if (isText(node)) {
-    return node.data;
+const runText = (root: AnyNode): string => {
+  let text = "";
+  const rest = [root];
+  for (let node = rest.pop(); node !== undefined; node = rest.pop()) {
+    if (isText(node)) {
+      text += node.data;
+      continue;
+    }
+    if (!isTag(node) || HIDDEN_ELEMENTS.has(node.name) || isPagination(node)) {
+      continue;
+    }
+    if (node.name === "br") {
+      text += "\n";
+      continue;
+    }
+    for (const child of node.children.toReversed()) {
+      rest.push(child);
+    }
   }
-  if (!isTag(node) || HIDDEN_ELEMENTS.has(node.name) || isPagination(node)) {
-    return "";
-  }
-  if (node.name === "br") {
-    return "\n";
-  }
-  return node.children.map(runText).join("");
+  return text;
 };
 
 /**
- * Whether a node continues the line it sits in. Pagination does: a page that
- * broke mid-word ("investí-<page-number>*963</page-number>gate") is one word.
+ * The nodes under `roots` that end the line they sit in. Pagination never
+ * does: a page that broke mid-word
+ * ("investí-<page-number>*963</page-number>gate") is one word. Run-level
+ * markup does where anything inside it does.
  */
-const isInline = (node: AnyNode): boolean =>
-  !isTag(node) ||
-  isPagination(node) ||
-  ((INLINE_ELEMENTS.has(node.name) || node.name === "br") &&
-    node.children.every(isInline));
+const lineBreakers = (roots: readonly AnyNode[]): ReadonlySet<AnyNode> => {
+  const parentsFirst = [...roots];
+  for (const node of parentsFirst) {
+    for (const child of isTag(node) ? node.children : []) {
+      parentsFirst.push(child);
+    }
+  }
+  const breakers = new Set<AnyNode>();
+  for (const node of parentsFirst.toReversed()) {
+    if (
+      isTag(node) &&
+      !isPagination(node) &&
+      ((!INLINE_ELEMENTS.has(node.name) && node.name !== "br") ||
+        node.children.some((child) => breakers.has(child)))
+    ) {
+      breakers.add(node);
+    }
+  }
+  return breakers;
+};
 
 /**
  * The paragraphs of a markup tree: an inline run is one paragraph, and any
@@ -210,7 +214,9 @@ const isInline = (node: AnyNode): boolean =>
  * cell, a Harvard `author`) starts and ends one. A `pre` block keeps the
  * paragraphs its blank lines separate.
  */
-const collectParagraphs = (nodes: readonly AnyNode[], paragraphs: string[]) => {
+const treeParagraphs = (roots: readonly AnyNode[]): string[] => {
+  const breakers = lineBreakers(roots);
+  const paragraphs: string[] = [];
   let run = "";
   const flush = () => {
     const text = collapsed(run);
@@ -219,8 +225,16 @@ const collectParagraphs = (nodes: readonly AnyNode[], paragraphs: string[]) => {
     }
     run = "";
   };
-  for (const node of nodes) {
-    if (isInline(node)) {
+  const open = [{ nodes: roots, next: 0 }];
+  for (let level = open.at(-1); level !== undefined; level = open.at(-1)) {
+    const node = level.nodes[level.next];
+    level.next += 1;
+    if (node === undefined) {
+      flush();
+      open.pop();
+      continue;
+    }
+    if (!breakers.has(node)) {
       run += runText(node);
       continue;
     }
@@ -229,24 +243,30 @@ const collectParagraphs = (nodes: readonly AnyNode[], paragraphs: string[]) => {
       continue;
     }
     if (node.name === "pre") {
-      paragraphs.push(...plainParagraphs(runText(node)));
+      for (const paragraph of plainParagraphs(runText(node))) {
+        paragraphs.push(paragraph);
+      }
       continue;
     }
-    collectParagraphs(node.children, paragraphs);
+    open.push({ nodes: node.children, next: 0 });
   }
-  flush();
+  return paragraphs;
 };
 
-const markupParagraphs = (markup: string, xml: boolean): string[] => {
-  const $ = xml
-    ? load(markup.replace(XML_DECLARATION, ""), { xml: true })
-    : load(escapeMarks(markup, isElement).markup);
-  const nodes = xml
-    ? $.root().contents().toArray()
-    : $("body").first().contents().toArray();
-  const paragraphs: string[] = [];
-  collectParagraphs(nodes, paragraphs);
-  return paragraphs;
+const xmlParagraphs = (markup: string): string[] =>
+  treeParagraphs(
+    load(markup.replace(XML_DECLARATION, ""), { xml: true })
+      .root()
+      .contents()
+      .toArray(),
+  );
+
+const htmlParagraphs = (
+  { markup, overlongTags }: EscapedMarkup,
+  counts: ReadCounts,
+): string[] => {
+  counts.overlongTags += overlongTags;
+  return treeParagraphs(load(markup)("body").first().contents().toArray());
 };
 
 /** Whether a `plain_text` column holds an HTML document after all. */
@@ -267,20 +287,27 @@ const holdsHtmlDocument = (text: string): boolean => {
   return structural;
 };
 
-const columnParagraphs = (
-  column: (typeof TEXT_COLUMNS)[number],
-  text: string,
-): string[] => {
+type ColumnParagraphsOptions = {
+  readonly column: (typeof TEXT_COLUMNS)[number];
+  readonly text: string;
+  readonly counts: ReadCounts;
+};
+
+const columnParagraphs = ({
+  column,
+  counts,
+  text,
+}: ColumnParagraphsOptions): string[] => {
   if (
     column === "xml_harvard" ||
     HARVARD_ROOT.test(text.replace(XML_DECLARATION, "").trimStart())
   ) {
-    return markupParagraphs(text, true);
+    return xmlParagraphs(text);
   }
   if (column === "plain_text" && !holdsHtmlDocument(text)) {
     return plainParagraphs(text);
   }
-  return markupParagraphs(text, false);
+  return htmlParagraphs(escapeMarks(text), counts);
 };
 
 const stringField = (row: Record<string, unknown>, name: string): string => {
@@ -338,13 +365,16 @@ const holdsOpinionText = (paragraphs: readonly string[]): boolean => {
  * precedence. A blank, placeholder or undecodable column is passed over, as
  * a reader would pass over it.
  */
-const opinionColumns = (row: Record<string, unknown>): string[][] =>
+const opinionColumns = (
+  row: Record<string, unknown>,
+  counts: ReadCounts,
+): string[][] =>
   TEXT_COLUMNS.flatMap((column) => {
     const text = stringField(row, column);
     if (text.trim() === "") {
       return [];
     }
-    const paragraphs = columnParagraphs(column, text);
+    const paragraphs = columnParagraphs({ column, text, counts });
     return holdsOpinionText(paragraphs) ? [paragraphs] : [];
   });
 
@@ -382,6 +412,12 @@ const heldPassages = (
   return held;
 };
 
+type OpinionParagraphsOptions = {
+  readonly front: readonly string[];
+  readonly rows: readonly Record<string, unknown>[];
+  readonly counts: ReadCounts;
+};
+
 /**
  * The opinions' text, read from every column. Each row's first column is
  * read whole; a paragraph of another column joins it where most of its
@@ -389,11 +425,12 @@ const heldPassages = (
  * other typography does not, and a paragraph too short to hold a passage, as
  * running heads and page numbers are, is not judged.
  */
-const opinionParagraphs = (
-  front: readonly string[],
-  rows: readonly Record<string, unknown>[],
-): string[] => {
-  const columns = rows.map(opinionColumns);
+const opinionParagraphs = ({
+  counts,
+  front,
+  rows,
+}: OpinionParagraphsOptions): string[] => {
+  const columns = rows.map((row) => opinionColumns(row, counts));
   const paragraphs = columns.flatMap((read) => read.slice(0, 1).flat());
   const others = columns.flatMap((read) =>
     read.slice(1).map((column) =>
@@ -418,7 +455,9 @@ const opinionParagraphs = (
           passages.length,
       )
       .map(({ paragraph }) => paragraph);
-    paragraphs.push(...added);
+    for (const paragraph of added) {
+      paragraphs.push(paragraph);
+    }
     for (const passage of heldPassages(added.map(lettersOf).join(""), wanted)) {
       held.add(passage);
     }
@@ -426,15 +465,19 @@ const opinionParagraphs = (
   return paragraphs;
 };
 
-const frontMatterParagraphs = (cluster: Record<string, unknown>): string[] =>
+const frontMatterParagraphs = (
+  cluster: Record<string, unknown>,
+  counts: ReadCounts,
+): string[] =>
   FRONT_MATTER_COLUMNS.flatMap((column) => {
     const text = stringField(cluster, column);
     if (text.trim() === "") {
       return [];
     }
+    const escaped = escapeMarks(text);
     // The snapshot mixes plain and HTML apparatus within each column.
-    return column === "headmatter" || escapeMarks(text, isElement).hasTag
-      ? markupParagraphs(text, false)
+    return column === "headmatter" || escaped.hasTag
+      ? htmlParagraphs(escaped, counts)
       : plainParagraphs(text);
   });
 
@@ -475,19 +518,21 @@ const projectCourtListenerCluster = (
       reason: RETENTION_PROJECTION_FAILURE.MISSING_TEXT_PART,
     };
   }
-  const front = frontMatterParagraphs(cluster);
+  const counts: ReadCounts = { overlongTags: 0 };
+  const front = frontMatterParagraphs(cluster, counts);
   const rows = opinions.filter(isRecord);
   const isFurtherEdition = (row: Record<string, unknown>): boolean =>
     furtherEditionRowIds.has(stringField(row, "id"));
   const paragraphs = [
     ...front,
-    ...opinionParagraphs(
+    ...opinionParagraphs({
       front,
-      rows.filter((row) => !isFurtherEdition(row)),
-    ),
+      rows: rows.filter((row) => !isFurtherEdition(row)),
+      counts,
+    }),
   ];
   const furtherEditions = rows.filter(isFurtherEdition).flatMap((row) => {
-    const edition = opinionParagraphs(front, [row]);
+    const edition = opinionParagraphs({ front, rows: [row], counts });
     return edition.length === 0
       ? []
       : [
@@ -504,6 +549,16 @@ const projectCourtListenerCluster = (
     type: "source",
     source: paragraphSource(paragraphs),
     ...(furtherEditions.length === 0 ? {} : { furtherEditions }),
+    ...(counts.overlongTags === 0
+      ? {}
+      : {
+          suspects: [
+            {
+              suspect: RETENTION_SUSPECT.OVERLONG_TAG,
+              count: counts.overlongTags,
+            },
+          ],
+        }),
   };
 };
 

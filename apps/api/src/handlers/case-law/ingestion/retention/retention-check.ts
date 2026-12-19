@@ -33,6 +33,13 @@ export const RETENTION_UNVERIFIABLE = "case_law.retention.unverifiable";
  */
 export const RETENTION_UNCHECKED = "case_law.retention.unchecked";
 
+/**
+ * A stored raw that may hide words from the check itself, as its projection
+ * counted them. The check cannot tell whether words are lost, so it is an info
+ * line to count and sample, not an error.
+ */
+export const RETENTION_SUSPECTED = "case_law.retention.suspected";
+
 /** Why a parsed decision's retention went unmeasured. */
 export const RETENTION_UNVERIFIABLE_REASON = {
   /** A source declared unparsed nevertheless built a document. */
@@ -122,6 +129,11 @@ const reportProjection = (
       reportTextAbsence(subject, projection.reason);
       return;
     case "source": {
+      if (projection.suspects !== undefined) {
+        for (const { count, suspect } of projection.suspects) {
+          logger.info(RETENTION_SUSPECTED, { ...subject, suspect, count });
+        }
+      }
       const options = {
         ...projection.options,
         ...(sourcePolicy === undefined ? {} : { sourcePolicy }),

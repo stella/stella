@@ -36,17 +36,26 @@ export type PrintedMark = {
   readonly wordsBefore: number;
 };
 
-/** The notes of `units` by the address a call links to: place and label. */
+/**
+ * The notes of `units` by the address a call links to: place and label. Null
+ * if the work ends first.
+ */
 const notesByHref = (
   units: readonly TextUnit[],
-): ReadonlyMap<string, readonly [place: number, label: string]> => {
+  work: ColumnWork,
+): ReadonlyMap<string, readonly [place: number, label: string]> | null => {
   const notes = new Map<string, readonly [place: number, label: string]>();
-  for (const block of units.flatMap(({ blocks }) => blocks)) {
-    const note = "note" in block ? block.note : undefined;
-    if (note?.noteId !== undefined) {
-      const href = `#${encodeURIComponent(note.noteId)}`;
-      if (!notes.has(href)) {
-        notes.set(href, [notes.size + 1, note.label]);
+  for (const { blocks } of units) {
+    if (!spendWork(work, 1 + blocks.length)) {
+      return null;
+    }
+    for (const block of blocks) {
+      const note = "note" in block ? block.note : undefined;
+      if (note?.noteId !== undefined) {
+        const href = `#${encodeURIComponent(note.noteId)}`;
+        if (!notes.has(href)) {
+          notes.set(href, [notes.size + 1, note.label]);
+        }
       }
     }
   }
@@ -66,7 +75,10 @@ export const printedStructure = ({
   units,
   work,
 }: PrintedStructureOptions): readonly PrintedMark[] | null => {
-  const notes = notesByHref(units);
+  const notes = notesByHref(units, work);
+  if (notes === null) {
+    return null;
+  }
   const marks: PrintedMark[] = [];
   /** Words of the blocks and cells read whole. */
   let words = 0;
