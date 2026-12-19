@@ -44,11 +44,12 @@ const DASH_RE = /[\u00AD\u2010-\u2015\u2212]/gu;
 
 /**
  * Between the dockets of a consolidated caption ("Nos. 96-5612, 96-5613 and
- * 96-5614"). A comma between two digits is a thousands separator ("No.
- * 18,935"), not a second docket. Puerto Rico prints "Nos. 4467 y 4480".
+ * 96-5614", "Nos. 14807,14808"). A comma between a digit and exactly three
+ * digits may be a thousands separator ("No. 18,935"), so it is no boundary.
+ * Puerto Rico prints "Nos. 4467 y 4480".
  */
 const DOCKET_SEPARATOR_RE =
-  /[;&]|(?<!\p{N}),|,(?!\p{N})|\band\b|(?<=\p{N}\s)y(?=\s\p{N})|(?<=\p{N})\.\s+(?=(?:\p{L}+\.?\s+){1,2}nos?\b)/u;
+  /[;&]|(?<!\p{N}),|,(?!\p{N}{3}(?!\p{N}))|\band\b|(?<=\p{N}\s)y(?=\s\p{N})|(?<=\p{N})\.\s+(?=(?:\p{L}+\.?\s+){1,2}nos?\b)/u;
 
 /**
  * Parentheses beside the number: a judge's initials ("99-2496 (GK)") or the
@@ -147,7 +148,7 @@ const DOCKET_RANGE_JOINT_RE =
   /\p{N}\s*-\s*\p{N}+(?:[^\p{L}\p{N}-][^\p{N}]*)?$/u;
 /**
  * Between two runs that no letter, dash, colon or underscore joins: "45/46",
- * "45 46", "14807,14808".
+ * "45 46", "140,142".
  */
 const DOCKET_LIST_JOINT_RE = /(?<=\p{N})[^\p{L}\p{N}:_-]+(?=\p{N})/u;
 /** A comma between thousands: "18,935". */

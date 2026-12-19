@@ -1176,7 +1176,7 @@ describe("compareTwinCandidates", () => {
       ["No. 9, Orig.", "No. 9", "no-party-no-docket"],
       ["Nos. 8, 9, Orig.", "No. 8", "no-party-no-docket"],
       ["18,935", "18-935", "no-party-no-docket"],
-      ["Nos. 12,13", "No. 12-13", "no-party-no-docket"],
+      ["Nos. 12,13", "No. 12-13", "docket-differs"],
       ["No. 9, Orig.", "9, Orig.", "twin"],
       // Two numbers, and words that are no series.
       ["Nos. 12, 13", "No. 12", "twin"],
@@ -1308,10 +1308,6 @@ describe("compareTwinCandidates", () => {
       ["Nos. 75-7061/7062", "Nos. 75-7061, 75-7062", "no-party-no-docket"],
       ["Nos. 1214/16", "No. 1216", "no-party-no-docket"],
       ["No. 45/46", "No. 45-46", "twin"],
-      ["Nos. 14807,14808", "14808_1", "no-party-no-docket"],
-      ["Nos. 140,142 and 143", "No. 141", "docket-differs"],
-      ["Nos. 4467 y 4480", "No. 4480", "twin"],
-      ["No. Y-125", "Y-125", "twin"],
       // Its neighbour's shape says nothing of it.
       ["Nos. 11409-11, 27722-11", "No. 11409-11", "no-party-no-docket"],
       ["Nos. 11409-11, 27722-11", "No. 27722-11", "twin"],
@@ -1325,6 +1321,65 @@ describe("compareTwinCandidates", () => {
       ["Nos. 96-1234, 96-1235", "No. 96-1235", "twin"],
       ["Nos. 96-cv-120, 96-cv-121", "No. 96-cv-121", "twin"],
     ]);
+  });
+
+  test("a comma lists two numbers unless exactly three digits follow it", () => {
+    expectOutcomes([
+      ["Nos. 14807,14808", "No. 14808", "twin"],
+      ["Nos. 14807,14808", "No. 14809", "docket-differs"],
+      ["14807,14808", "No. 14807", "twin"],
+      ["97-1306,97-1361", "No. 97-1361", "twin"],
+      ["Nos. 13,346,13,382", "Nos. 13,346, 13,382", "no-party-no-docket"],
+      ["Nos. 4467 y 4480", "No. 4480", "twin"],
+      ["No. Y-125", "Y-125", "twin"],
+      // "18,935" is one number, and under a plural label one or two.
+      ["No. 70,604", "70,604", "twin"],
+      ["No. 70,604", "No. 70604", "no-party-no-docket"],
+      ["No. 70,604", "No. 604", "docket-differs"],
+      ["Nos. 70,604", "No. 70604", "no-party-no-docket"],
+      ["Nos. 70,604", "No. 604", "no-party-no-docket"],
+      ["Nos. 140,142 and 143", "No. 142", "no-party-no-docket"],
+      ["Nos. 140,142 and 143", "No. 141", "docket-differs"],
+    ]);
+  });
+
+  test("a comma lists numbers alike with and without a space after it", () => {
+    // Three digits after a comma may close a thousands group.
+    const listed = fc
+      .tuple(
+        fc.option(fc.integer({ min: 10, max: 99 }), { nil: null }),
+        fc.integer({ min: 1, max: 99_999 }),
+      )
+      .filter(([prefix, main]) => prefix !== null || String(main).length !== 3)
+      .map(([prefix, main]) =>
+        prefix === null ? String(main) : `${prefix}-${main}`,
+      );
+    assertProperty(
+      "a comma lists numbers alike with and without a space after it",
+      fc.property(
+        fc.constantFrom("", "No. ", "Nos. ", "Docket Nos. ", "Civil Nos. "),
+        fc.array(listed, { minLength: 2, maxLength: 5 }),
+        listed,
+        (label, numbers, other) => {
+          const [close, spaced] = [",", ", "].map(
+            (comma) => `${label}${numbers.join(comma)}`,
+          );
+          if (close === undefined || spaced === undefined) {
+            return panic("Two printings were mapped");
+          }
+          for (const number of [...numbers, other]) {
+            const single = `No. ${number}`;
+            expect([close, single, byDocketAlone(close, single)]).toEqual([
+              close,
+              single,
+              byDocketAlone(spaced, single),
+            ]);
+          }
+          return undefined;
+        },
+      ),
+      { numRuns: 200 },
+    );
   });
 
   test("a heading holds until the next label, also over a number with its own lead", () => {
