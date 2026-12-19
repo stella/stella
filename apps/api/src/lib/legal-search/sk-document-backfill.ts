@@ -47,6 +47,7 @@ import {
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { releaseRejectedPublisherBody } from "@stll/case-law-adapters/publisher-read";
 import { ingestionStopKindOf } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import type { DeferredDocumentAdapterKey } from "@stll/case-law-ingestion-core/adapter-manifest";
 import {
@@ -429,9 +430,7 @@ const servedPdfBytes = async (response: Response): Promise<PdfFetchResult> => {
     headers: response.headers,
   });
   if (admitted.isErr()) {
-    await Result.tryPromise(async () => {
-      await response.body?.cancel();
-    });
+    await releaseRejectedPublisherBody(response);
     return { type: "refused", refusal: admitted.error };
   }
   const body = await Result.tryPromise({
