@@ -120,11 +120,23 @@ const workflow = (
   const context = (
     method: "PATCH" | "DELETE" | "POST",
     role: keyof typeof actors,
-    suffix: "" | "/batch" | { invoiceId: SafeId<"invoice"> } = "",
+    suffix:
+      | ""
+      | "/batch"
+      | {
+          invoiceId: SafeId<"invoice">;
+          child?: { path: string; route: string };
+        } = "",
   ) => {
     const userId = actors[role];
-    const path = typeof suffix === "string" ? suffix : `/${suffix.invoiceId}`;
-    const route = typeof suffix === "string" ? suffix : "/:invoiceId";
+    const path =
+      typeof suffix === "string"
+        ? suffix
+        : `/${suffix.invoiceId}${suffix.child?.path ?? ""}`;
+    const route =
+      typeof suffix === "string"
+        ? suffix
+        : `/:invoiceId${suffix.child?.route ?? ""}`;
     const request = new Request(
       `https://example.test/v1/${resource}/${workspaceId}${path}`,
       { method },

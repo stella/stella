@@ -205,6 +205,7 @@ type InvoiceFixture = Pick<
   "workspaceId" | "userId" | "context"
 > & {
   read: () => ReturnType<typeof readInvoices>;
+  before: Awaited<ReturnType<typeof readInvoices>>;
   target: Draft;
   sibling: Draft;
 };
@@ -221,6 +222,13 @@ export const withInvoiceWorkflow = async (
       userId: fixture.userId,
       context: fixture.context,
       read: async () => await readInvoices(fixture),
+      before: {
+        invoices: new Set([target.invoice, sibling.invoice]),
+        lines: new Set([...target.lines, ...sibling.lines]),
+        time: new Set([target.time, sibling.time]),
+        expenses: new Set([target.expense, sibling.expense]),
+        events: new Set(),
+      },
       target,
       sibling,
     });

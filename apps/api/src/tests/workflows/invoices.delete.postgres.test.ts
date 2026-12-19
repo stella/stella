@@ -11,7 +11,15 @@ testPostgresWriteWorkflow(
   async (verify, databaseUrl) => {
     await withInvoiceWorkflow(
       databaseUrl,
-      async ({ context, workspaceId, userId, read, target, sibling }) => {
+      async ({
+        context,
+        workspaceId,
+        userId,
+        read,
+        before,
+        target,
+        sibling,
+      }) => {
         const invoiceId = target.invoice.id;
         const input = (role: "intern" | "owner") =>
           createTestHandlerContext<Parameters<typeof deleteInvoice.handler>[0]>(
@@ -24,13 +32,7 @@ testPostgresWriteWorkflow(
         const released = { status: BILLING_STATUS.APPROVED, invoiceId: null };
         await verify({
           read,
-          before: {
-            invoices: new Set([target.invoice, sibling.invoice]),
-            lines: new Set([...target.lines, ...sibling.lines]),
-            time: new Set([target.time, sibling.time]),
-            expenses: new Set([target.expense, sibling.expense]),
-            events: new Set(),
-          },
+          before,
           refused: input("intern"),
           refusal: {
             code: 403,
