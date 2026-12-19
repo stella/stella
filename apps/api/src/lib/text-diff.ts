@@ -10,7 +10,6 @@
  */
 
 import { panic } from "better-result";
-import { diffArrays, diffWordsWithSpace } from "diff";
 
 type VersionDiffRun = {
   kind: "same" | "del" | "ins";
@@ -196,7 +195,7 @@ export const buildWordDiffRuns = (
   oldLine: string,
   newLine: string,
 ): VersionDiffRun[] =>
-  diffWordsWithSpace(oldLine, newLine).map((part) => ({
+  Bun.diff.words(oldLine, newLine).map((part) => ({
     kind: toRunKind(part),
     text: part.value,
   }));
@@ -213,7 +212,7 @@ export const buildLineDiffSegments = (
   prevText: string,
   nextText: string,
 ): VersionDiffSegment[] => {
-  const changes = diffArrays(toLines(prevText), toLines(nextText));
+  const changes = Bun.diff.arrays(toLines(prevText), toLines(nextText));
   const hasChanges = changes.some((c) => c.added || c.removed);
   if (!hasChanges) {
     return [];

@@ -173,7 +173,6 @@
         "better-result": "catalog:",
         "bullmq": "6.7.13",
         "d3-scale": "catalog:",
-        "diff": "catalog:",
         "disposable-email-domains-js": "catalog:",
         "drizzle-orm": "catalog:",
         "entities": "^9.0.0",
@@ -1321,7 +1320,6 @@
         "@stll/template-conditions": "workspace:*",
         "@stll/text-normalize": "workspace:*",
         "better-result": "catalog:",
-        "diff": "catalog:",
         "slimdom": "^4.3.5",
         "valibot": "catalog:",
       },
@@ -2373,7 +2371,7 @@
     "ajv-formats": "3.0.1",
     "better-auth": "1.7.30",
     "better-result": "3.0.1",
-    "bun-types": "1.4.5",
+    "bun-types": "1.5.0",
     "cldr-misc-full": "49.0.0",
     "d3-scale": "4.0.3",
     "diff": "9.0.0",
@@ -4623,7 +4621,7 @@
 
     "bullmq": ["bullmq@6.7.13", "", { "dependencies": { "cron-parser": "5.10.7", "msgpackr": "2.1.4", "node-abort-controller": "3.1.1", "semver": "7.8.6", "tslib": "2.9.1" }, "peerDependencies": { "bullmq-otel": ">=2.0.0", "ioredis": ">=5.0.0", "pg": ">=8.0.0", "redis": ">=5.0.0" }, "optionalPeers": ["bullmq-otel", "ioredis", "pg", "redis"] }, "sha512-j+aacyKNmR0LJReD/IKgsWWTeM74oI40rj/fwhloKPWqaXwp/yO4DePlMiV7UuewqCf8rLO70ymdbaGpoh14fw=="],
 
-    "bun-types": ["bun-types@1.4.5", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-ECHn+9dhL3wv0G6u0+7dQvrnaimXiRDxxerYBmhTaLyJEEuvTPWk2Fye3XIf5Y++JIIiHKfQw4Z7V5D8KuiXbg=="],
+    "bun-types": ["bun-types@1.5.0", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-HRxf3tNMrtEtkN0nxmBQYyMGxXufB67mFDxuDqxjvBsPsl7w1sdegPZbB7m8I57YhK+wMCNQt3yaKI4NFATr6w=="],
 
     "bundle-name": ["bundle-name@4.1.1", "", { "dependencies": { "run-applescript": "^7.0.0" } }, "sha512-DdH81/zPLVS11EUgWq3tEu/xn+EzljlMYooDNdzWEnFha3R3NBMpMV1UqYIpjYHV/SgpFKMIX1Oh7o06SjM/oA=="],
 

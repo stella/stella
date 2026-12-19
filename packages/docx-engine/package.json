@@ -130,7 +130,6 @@
     "@stll/template-conditions": "workspace:*",
     "@stll/text-normalize": "workspace:*",
     "better-result": "catalog:",
-    "diff": "catalog:",
     "slimdom": "^4.3.5",
     "valibot": "catalog:"
   },
