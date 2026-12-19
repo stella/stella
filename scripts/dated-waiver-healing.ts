@@ -761,7 +761,7 @@ const probeEntry = async ({
     const baseFiles = Object.fromEntries(
       changes.map(({ source, before }) => [source, before]),
     );
-    await validateRemovalModules(files);
+    validateRemovalModules(files);
     if (isolated) {
       for (const { source, after } of changes) {
         writeFileSync(path.join(checkout, source), after);
