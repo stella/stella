@@ -18,8 +18,9 @@ import type { Block } from "@stll/legal-ast/document-ast";
 
 import { withoutCaptions } from "./caption-paragraphs";
 import { type ColumnWork, spendWork } from "./column-work";
+import type { ComparableText } from "./moved-passages";
 import type { TextCandidateUnusable, TextUnit } from "./outcome";
-import { printedStructure } from "./printed-structure";
+import { type PrintedMark, printedStructure } from "./printed-structure";
 import {
   columnUsability,
   type CourtListenerTextFormat,
@@ -28,7 +29,6 @@ import {
   parseLowerColumn,
 } from "./select";
 import {
-  type ComparableText,
   comparableText,
   compareColumnText,
   isSameText,
@@ -40,6 +40,7 @@ import {
   textSize,
 } from "./text-coverage";
 import { COURTLISTENER_TEXT_USABILITY } from "./usability";
+import { type Parting, sharedWordsBefore } from "./word-alignment";
 
 export const OTHER_COLUMN_STATUS = {
   /** Holds text the decision lacks, or prints a passage more often. */
@@ -52,7 +53,10 @@ export const OTHER_COLUMN_STATUS = {
 
 /** Counted over a replay: how often a fuller column prints one structure. */
 export const OTHER_COLUMN_STRUCTURE = {
-  /** The opinions, notes, pages, headings and tables of the shown column. */
+  /**
+   * Every word of the shown column, and its opinions, notes, calls, pages,
+   * headings and tables, each at the same place among those words.
+   */
   SAME: "same",
   OTHER: "other",
 } as const;
@@ -125,6 +129,82 @@ const wordsOf = (
   work: ColumnWork,
 ): ComparableText | null =>
   comparableText(blocks.map(({ plainText }) => plainText).join("\n\n"), work);
+
+type CompareStructureOptions = {
+  readonly shown: ComposedOpinion;
+  readonly units: readonly TextUnit[];
+  readonly partings: readonly Parting[];
+  /** Words of the holder before the shown opinion. */
+  readonly frontWords: number;
+  readonly work: ColumnWork;
+};
+
+/**
+ * Whether `units` print the shown structure, or null if the work ends. Where
+ * they lack a shown word, no place among the words is proven the same: a note
+ * call moved past a repeated word reads as that word moved past the call.
+ */
+const compareStructure = ({
+  frontWords,
+  partings,
+  shown,
+  units,
+  work,
+}: CompareStructureOptions):
+  | (typeof OTHER_COLUMN_STRUCTURE)[keyof typeof OTHER_COLUMN_STRUCTURE]
+  | null => {
+  const lacksShownWord = partings.some(
+    ({ holder, holderAt }) =>
+      holder.length > 0 && holderAt + holder.length > frontWords,
+  );
+  if (lacksShownWord) {
+    return OTHER_COLUMN_STRUCTURE.OTHER;
+  }
+  const composed = new Set(
+    blocksOf(withoutCaptions(units, shown.captions).units),
+  );
+  const first = printedStructure({
+    units: shown.units,
+    leftOut: new Set(),
+    work,
+  });
+  const other =
+    first === null
+      ? null
+      : printedStructure({
+          units,
+          leftOut: new Set(
+            blocksOf(units).filter((block) => !composed.has(block)),
+          ),
+          work,
+        });
+  if (
+    first === null ||
+    other === null ||
+    !spendWork(work, 2 * partings.length + first.length + other.length)
+  ) {
+    return null;
+  }
+  const placesOf = (marks: readonly PrintedMark[], wordsAhead: number) =>
+    marks.map(({ wordsBefore }) => wordsAhead + wordsBefore);
+  const firstPlaces = sharedWordsBefore({
+    partings,
+    side: "holder",
+    places: placesOf(first, frontWords),
+  });
+  const otherPlaces = sharedWordsBefore({
+    partings,
+    side: "text",
+    places: placesOf(other, 0),
+  });
+  return first.length === other.length &&
+    first.every(
+      ({ mark }, at) =>
+        mark === other[at]?.mark && firstPlaces[at] === otherPlaces[at],
+    )
+    ? OTHER_COLUMN_STRUCTURE.SAME
+    : OTHER_COLUMN_STRUCTURE.OTHER;
+};
 
 type ComparedTexts = {
   readonly words: ComparableText;
@@ -206,23 +286,21 @@ const readOtherColumn = ({
   }
   switch (comparison.status) {
     case TEXT_COMPARISON.DIFFERS: {
-      const composed = withoutCaptions(parsed.text.units, shown.captions);
-      const first = printedStructure(shown.units, work);
-      const other =
-        first === null ? null : printedStructure(composed.units, work);
-      if (first === null || other === null) {
-        return unaligned;
-      }
-      return {
-        format,
-        status: OTHER_COLUMN_STATUS.DIFFERS,
-        missing: comparison.missing,
-        structure:
-          first.length === other.length &&
-          first.every((mark, at) => mark === other[at])
-            ? OTHER_COLUMN_STRUCTURE.SAME
-            : OTHER_COLUMN_STRUCTURE.OTHER,
-      };
+      const structure = compareStructure({
+        shown,
+        units: parsed.text.units,
+        partings: comparison.partings,
+        frontWords: holder.tokens.length - words.tokens.length,
+        work,
+      });
+      return structure === null
+        ? unaligned
+        : {
+            format,
+            status: OTHER_COLUMN_STATUS.DIFFERS,
+            missing: comparison.missing,
+            structure,
+          };
     }
     case TEXT_COMPARISON.UNALIGNED: {
       const atLeast = surplusText({ elsewhere: siblings, holder, text, work });

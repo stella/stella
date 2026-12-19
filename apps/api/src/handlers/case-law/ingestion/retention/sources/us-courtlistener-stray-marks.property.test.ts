@@ -48,9 +48,6 @@ const unclosedQuote = fc
 /** Tags around words; what their attributes hold is no text. */
 const tag = fc.constantFrom(
   ["<em>", "</em>"],
-  ['<span title="a < b">', "</span>"],
-  ['<span title="a > b" lang=en>', "</span>"],
-  ["<span title='say \"a\"' hidden>", "</span>"],
   ["<a name=x>", "</a>"],
   ["<custom-mark wide>", ""],
   ['<custom-mark kind="x" wide>', ""],
@@ -61,12 +58,35 @@ const tag = fc.constantFrom(
   ["<br clear=all>", ""],
 );
 
-const run = fc.oneof(
-  words.map((text): Printed => ({ markup: ` ${text} `, text })),
-  fc.tuple(tag, words).map(([[opening = "", closing = ""], text]): Printed => ({
+/** What a quoted value may hold: anything but its own quote. */
+const quotedValue = fc
+  .array(
+    fc.constantFrom("<", ">", "<p>", "</p>", "</span>", "<b c", "/", "=", " a"),
+    { maxLength: 6 },
+  )
+  .map((parts) => parts.join(""));
+const quotedTag = fc
+  .record({
+    name: fc.constantFrom("span", "em", "made-up"),
+    quote: fc.constantFrom('"', "'"),
+    title: quotedValue,
+    label: quotedValue,
+    flags: fc.constantFrom("", " wide", " wide tall", "\n"),
+  })
+  .map(({ flags, label, name, quote, title }) => [
+    `<${name} title=${quote}${title}${quote} data-label=${quote}${label}${quote}${flags}>`,
+    `</${name}>`,
+  ]);
+
+const taggedWords = fc
+  .tuple(fc.oneof(tag, quotedTag), words)
+  .map(([[opening = "", closing = ""], text]): Printed => ({
     markup: ` ${opening}${text}${closing} `,
     text,
-  })),
+  }));
+const run = fc.oneof(
+  words.map((text): Printed => ({ markup: ` ${text} `, text })),
+  taggedWords,
   fc.tuple(strayMark, words).map(([mark, text]): Printed => ({
     markup: ` ${mark}${text} `,
     text: `${mark}${text}`,
@@ -77,6 +97,12 @@ const paragraphs = fc.array(fc.array(run, { minLength: 1, maxLength: 5 }), {
   minLength: 1,
   maxLength: 4,
 });
+
+/**
+ * A stray mark whose lost quote is closed by a later one, with nothing glued
+ * to it: byte for byte a start tag, so its words cannot be told from a value.
+ */
+const READS_AS_VALID_TAG = /<foo bar="[^"]*"[\s/>]/u;
 
 const compact = (text: string): string => text.replaceAll(/\s+/gu, "");
 
@@ -124,10 +150,13 @@ test(
           if (read.status !== "parsed") {
             panic(`The front matter is ${read.status}`);
           }
-          expect(
-            compact(read.blocks.map(({ plainText }) => plainText).join(" ")),
-          ).toBe(expected);
-          expect(compact(await projected(field, source))).toBe(expected);
+          const shown = compact(
+            read.blocks.map(({ plainText }) => plainText).join(" "),
+          );
+          if (!READS_AS_VALID_TAG.test(source)) {
+            expect(shown).toBe(expected);
+          }
+          expect(compact(await projected(field, source))).toBe(shown);
         },
       ),
       { numRuns: 300 },

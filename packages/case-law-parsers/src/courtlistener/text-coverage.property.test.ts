@@ -35,8 +35,18 @@ const compareWithin = (
     elsewhere: elsewhere.map(readText),
     work,
   });
-const compare = (holder: string, text: string, ...elsewhere: string[]) =>
-  compareWithin(createColumnWork(), holder, text, ...elsewhere);
+/** What a comparison reports; word-alignment.property.test.ts owns the rest. */
+const compare = (holder: string, text: string, ...elsewhere: string[]) => {
+  const comparison = compareWithin(
+    createColumnWork(),
+    holder,
+    text,
+    ...elsewhere,
+  );
+  return comparison.status === TEXT_COMPARISON.DIFFERS
+    ? { status: comparison.status, missing: comparison.missing }
+    : comparison;
+};
 
 /** Letters alone, so a word is one token: 0 is "qaaa", 1 is "qaab". */
 const uniqueWord = (index: number): string =>
@@ -170,16 +180,30 @@ describe("what one text holds that another lacks", () => {
     });
   });
 
-  test("words scattered through a passage only the holder prints are no match", () => {
+  test("words are matched in order however far apart the holder prints them", () => {
     const headnote = Array.from({ length: 60 }, (_, at) =>
       at % 20 === 10 ? ["fraud", "was", "found"][(at - 10) / 20] : "notice",
     ).join(" ");
-    expect(compare(headnote, "fraud was found")).toEqual({
+    expect(compare(headnote, "fraud was found").status).toBe(
+      TEXT_COMPARISON.HELD,
+    );
+    expect(compare(headnote, "found was fraud").status).toBe(
+      TEXT_COMPARISON.DIFFERS,
+    );
+  });
+
+  test("numbers printed between the words are all that is missing", () => {
+    expect(
+      compare(
+        "the court will affirm today",
+        "the 1 court 2 will 3 affirm 4 today",
+      ),
+    ).toEqual({
       status: TEXT_COMPARISON.DIFFERS,
       missing: {
-        kind: MISSING_TEXT_KIND.WORDS,
-        characters: 13,
-        longestRun: 13,
+        kind: MISSING_TEXT_KIND.NUMBERS,
+        characters: 4,
+        longestRun: 1,
       },
     });
   });
@@ -311,6 +335,190 @@ test(
   },
   propertyTestTimeout(20_000),
 );
+
+test(
+  "tokens inserted anywhere are all that is missing",
+  () => {
+    assertProperty(
+      "tokens inserted anywhere are all that is missing",
+      fc.property(
+        tokens,
+        fc.array(fc.tuple(fc.nat(), token), { minLength: 1, maxLength: 60 }),
+        (words, inserted) => {
+          let fuller = words;
+          for (const [draw, added] of inserted) {
+            fuller = fuller.toSpliced(draw % (fuller.length + 1), 0, added);
+          }
+          const size = inserted
+            .map(([, added]) => added.replaceAll(/[.,]/gu, "").length)
+            .reduce((sum, length) => sum + length, 0);
+          const numbers = inserted.every(([, added]) => /^\d/u.test(added));
+          expect(compare(fuller.join(" "), words.join(" ")).status).toBe(
+            TEXT_COMPARISON.HELD,
+          );
+          const read = compareColumnText({
+            holder: readText(words.join(" ")),
+            text: readText(fuller.join(" ")),
+            elsewhere: [],
+            work: createColumnWork(),
+          });
+          if (read.status !== TEXT_COMPARISON.DIFFERS) {
+            return panic(`The inserted tokens are ${read.status}`);
+          }
+          expect(read.partings.flatMap(({ holder }) => holder)).toEqual([]);
+          expect(read.missing.characters).toBe(size);
+          expect(read.missing.kind).toBe(
+            numbers ? MISSING_TEXT_KIND.NUMBERS : MISSING_TEXT_KIND.WORDS,
+          );
+          return undefined;
+        },
+      ),
+      { numRuns: 300 },
+    );
+  },
+  propertyTestTimeout(20_000),
+);
+
+const COMMON_WORDS = ["the", "of", "and", "in"] as const;
+const commonWord = fc.constantFrom(...COMMON_WORDS);
+
+test(
+  "common words two unlike passages share change nothing that is measured",
+  () => {
+    assertProperty(
+      "common words two unlike passages share change nothing that is measured",
+      fc.property(
+        fc.array(fc.array(commonWord, { maxLength: 2 }), {
+          minLength: 1,
+          maxLength: 20,
+        }),
+        fc.array(fc.array(commonWord, { maxLength: 2 }), {
+          minLength: 1,
+          maxLength: 20,
+        }),
+        fc.nat({ max: 10 }),
+        fc.nat({ max: 10 }),
+        (inText, inHolder, before, after) => {
+          let next = 0;
+          const unique = () => {
+            next += 1;
+            return uniqueWord(next);
+          };
+          const context = (length: number) =>
+            Array.from({ length }, unique).join(" ");
+          const start = context(before);
+          const end = context(after);
+          // Every gap of one or two common words lies between words of its own.
+          const passage = (gaps: readonly (readonly string[])[]) =>
+            [unique(), ...gaps.flatMap((gap) => [...gap, unique()])].join(" ");
+          const added = passage(inText);
+          const held = passage(inHolder);
+          const heldWithoutThem = held
+            .split(" ")
+            .filter((word) => !COMMON_WORDS.some((common) => common === word))
+            .join(" ");
+          const text = `${start} ${added} ${end}`;
+          const size = added.replaceAll(" ", "").length;
+          const expected = {
+            status: TEXT_COMPARISON.DIFFERS,
+            missing: {
+              kind: MISSING_TEXT_KIND.WORDS,
+              characters: size,
+              longestRun: size,
+            },
+          };
+          expect(compare(`${start} ${heldWithoutThem} ${end}`, text)).toEqual(
+            expected,
+          );
+          expect(compare(`${start} ${held} ${end}`, text)).toEqual(expected);
+        },
+      ),
+      { numRuns: 300 },
+    );
+  },
+  propertyTestTimeout(20_000),
+);
+
+test(
+  "a passage is held once for each time the holder prints it, in any order",
+  () => {
+    const words = fc.array(
+      fc.oneof(commonWord, fc.integer({ min: 0, max: 400 }).map(uniqueWord)),
+      { minLength: 8, maxLength: 30 },
+    );
+    assertProperty(
+      "a passage is held once for each time the holder prints it, in any order",
+      fc.property(words, words, (one, other) => {
+        const first = one.join(" ");
+        const second = other.join(" ");
+        const swapped = compare(`${first} ${second}`, `${second} ${first}`);
+        // Every word is answered for at most once, so the surplus is missing.
+        expect(
+          compare(`${first} ${second}`, `${second} ${first} ${second}`).status,
+        ).toBe(TEXT_COMPARISON.DIFFERS);
+        if (swapped.status === TEXT_COMPARISON.DIFFERS) {
+          // Moving one passage may leave at most the words of the other.
+          expect(swapped.missing.characters).toBeLessThan(
+            Math.max(first.length, second.length),
+          );
+        }
+      }),
+      { numRuns: 300 },
+    );
+  },
+  propertyTestTimeout(20_000),
+);
+
+describe("words matched between unlike passages", () => {
+  test("a passage moved past a stray match is held whole", () => {
+    expect(
+      compare(`${NOTICE} Then came the rest. ${COUNT}`, `${COUNT} ${NOTICE}`)
+        .status,
+    ).toBe(TEXT_COMPARISON.HELD);
+  });
+
+  test("a word missing where it stands is not held by the passage elsewhere", () => {
+    const found = "the court did find fraud in the sale of these goods";
+    const notFound = found.replace("did find", "did not find");
+    expect(
+      compare(
+        `${found} ${NOTICE} ${notFound}`,
+        `${notFound} ${NOTICE} ${notFound}`,
+      ),
+    ).toEqual({
+      status: TEXT_COMPARISON.DIFFERS,
+      missing: {
+        kind: MISSING_TEXT_KIND.WORDS,
+        characters: 3,
+        longestRun: 3,
+      },
+    });
+  });
+
+  test("a word between two changed numbers does not make them words", () => {
+    expect(compare("page 12 of 15", "page 13 of 16")).toEqual({
+      status: TEXT_COMPARISON.DIFFERS,
+      missing: {
+        kind: MISSING_TEXT_KIND.NUMBERS,
+        characters: 6,
+        longestRun: 6,
+      },
+    });
+  });
+
+  test("three words in a row are a match, not chance", () => {
+    expect(
+      compare("smith was bound by contract", "jones was bound by statute"),
+    ).toEqual({
+      status: TEXT_COMPARISON.DIFFERS,
+      missing: {
+        kind: MISSING_TEXT_KIND.WORDS,
+        characters: 12,
+        longestRun: 7,
+      },
+    });
+  });
+});
 
 test(
   "a comparison within its work answers in full and one unit less not at all",

@@ -6,7 +6,12 @@
  * Both are read as tokens, words and whole numbers, and aligned: each token of
  * one answers for one equal token of the other, so a repeated word, a digit or
  * a space inside a word that one of them drops is seen. A passage printed in
- * another place is held where the holder has that passage left over.
+ * another place is held where the holder prints it in a row.
+ *
+ * As many words as can be are matched, so a word added in one place never hides
+ * a match in another. Unlike passages share common words, and those matches say
+ * nothing about the passages: a word or two between them is measured as part of
+ * the passage, though still matched.
  *
  * A text holds more than another where the other's words are a subsequence of
  * its own, whatever the added words say: "did not find" holds more than "did
@@ -16,13 +21,12 @@ import { normalizeUnicode } from "@stll/text-normalize";
 
 import { type ColumnWork, spendWork } from "./column-work";
 import {
-  partingsOf,
-  PASSAGE_TOKENS,
-  passageAt,
-  type PassagePositions,
-  passagePositions,
-  type Tokens,
-} from "./word-alignment";
+  type Answers,
+  answersOf,
+  type ComparableText,
+  textOfTokens,
+} from "./moved-passages";
+import { type Parting, partingsOf, type Tokens } from "./word-alignment";
 
 /**
  * A number with the marks inside it ("1,050", "10.50", ".50"), or a word's
@@ -42,7 +46,7 @@ export const MISSING_TEXT_KIND = {
 /** What a text holds and its holder lacks. */
 export type MissingText = {
   readonly kind: (typeof MISSING_TEXT_KIND)[keyof typeof MISSING_TEXT_KIND];
-  /** Letters and digits missing, over every run. */
+  /** Letters and digits of every run, with the chance matches inside it. */
   readonly characters: number;
   /** Letters and digits of the longest run. */
   readonly longestRun: number;
@@ -65,45 +69,26 @@ export type TextComparison =
   | {
       readonly status: typeof TEXT_COMPARISON.DIFFERS;
       readonly missing: MissingText;
+      readonly partings: readonly Parting[];
     }
   /** Too different, or too costly, to align: what is missing is not known. */
   | { readonly status: typeof TEXT_COMPARISON.UNALIGNED };
 
 const UNALIGNED: TextComparison = { status: TEXT_COMPARISON.UNALIGNED };
 
-/** A text read once and compared many times. */
-export type ComparableText = {
-  readonly tokens: Tokens;
-  /** Where each passage stands, built and charged once; null if work ends. */
-  readonly passages: (work: ColumnWork) => PassagePositions | null;
-};
-
 const comparable = (text: string): string =>
   normalizeUnicode(text, "NFKC").toLowerCase();
 
 const isNumber = (token: string): boolean => NUMBER.test(token);
-
-const textOfTokens = (tokens: Tokens): ComparableText => {
-  let positions: PassagePositions | undefined;
-  return {
-    tokens,
-    passages: (work) => {
-      if (positions === undefined) {
-        if (!spendWork(work, tokens.length * PASSAGE_TOKENS)) {
-          return null;
-        }
-        positions = passagePositions(tokens);
-      }
-      return positions;
-    },
-  };
-};
 
 /** `text` read for comparison, or null if the work ends first. */
 export const comparableText = (
   text: string,
   work: ColumnWork,
 ): ComparableText | null => {
+  if (work.status === "spent") {
+    return null;
+  }
   const tokens: string[] = [];
   for (const [token] of comparable(text).matchAll(TOKEN)) {
     if (!spendWork(work, 1)) {
@@ -138,122 +123,126 @@ export const isSameText = (
   left.tokens.length === right.tokens.length &&
   left.tokens.every((token, at) => token === right.tokens[at]);
 
-/** Equal to no token, so no passage runs from one parting into the next. */
-const PARTING_END = "";
+/** Fewer matched tokens than this between unlike passages match by chance. */
+const ISLAND_TOKENS = 3;
 
-/** A text some passages of which are already matched, each token once. */
-type Remainder = {
-  readonly source: ComparableText;
-  readonly used: Set<number>;
+/** Partings measured as one passage, by its places in the text. */
+type Stretch = {
+  readonly textAt: number;
+  readonly textEnd: number;
+  readonly inHolder: boolean;
+  readonly inText: boolean;
 };
 
-type MatchLengthOptions = {
-  readonly run: Tokens;
-  readonly from: number;
-  readonly remainder: Remainder;
-  readonly at: number;
-  readonly work: ColumnWork;
+const joinedStretch = (before: Stretch, after: Stretch): Stretch | null => {
+  const passages = [
+    before.inHolder,
+    before.inText,
+    after.inHolder,
+    after.inText,
+  ].filter(Boolean).length;
+  return passages >= 3 && after.textAt - before.textEnd < ISLAND_TOKENS
+    ? {
+        textAt: before.textAt,
+        textEnd: after.textEnd,
+        inHolder: true,
+        inText: true,
+      }
+    : null;
 };
 
 /**
- * How many tokens of `run` from `from` on stand unmatched at `at`, or null if
- * the work ends first.
+ * `partings`, joined over the chance matches between them. Such an island has
+ * a passage of one list on both sides and one of the other list beside it.
+ * Where the other list prints nothing of its own there, the words are its
+ * running text with something inserted, as a line number is, and stay matched.
  */
-const matchLength = ({
-  at,
-  from,
-  remainder: { source, used },
-  run,
-  work,
-}: MatchLengthOptions): number | null => {
-  for (let length = 0; ; length += 1) {
-    if (!spendWork(work, 1)) {
-      return null;
-    }
-    if (
-      from + length >= run.length ||
-      run[from + length] !== source.tokens[at + length] ||
-      used.has(at + length)
-    ) {
-      return length;
-    }
-  }
-};
-
-/**
- * The parts of `run` that no remainder prints as a passage, or null once the
- * work is spent. Each token of a remainder answers once, so a passage printed
- * twice needs two.
- */
-const withoutMovedPassages = (
-  run: Tokens,
-  remainders: readonly Remainder[],
-  work: ColumnWork,
-): Tokens[] | null => {
-  const left: Tokens[] = [];
-  let open = 0;
-  let at = 0;
-  while (at + PASSAGE_TOKENS <= run.length) {
-    if (!spendWork(work, PASSAGE_TOKENS + remainders.length)) {
-      return null;
-    }
-    const passage = passageAt(run, at);
-    let best: { remainder: Remainder; from: number; length: number } | null =
-      null;
-    for (const remainder of remainders) {
-      const positions = remainder.source.passages(work);
-      if (positions === null) {
-        return null;
+const stretchesOf = (partings: readonly Parting[]): Stretch[] => {
+  const stretches: Stretch[] = [];
+  for (const { holder, text, textAt } of partings) {
+    let last: Stretch = {
+      textAt,
+      textEnd: textAt + text.length,
+      inHolder: holder.length > 0,
+      inText: text.length > 0,
+    };
+    // A stretch that grew may reach the one before it.
+    for (;;) {
+      const before = stretches.at(-1);
+      const joined = before === undefined ? null : joinedStretch(before, last);
+      if (joined === null) {
+        break;
       }
-      for (const from of positions.get(passage) ?? []) {
-        const length = matchLength({
-          run,
-          from: at,
-          remainder,
-          at: from,
-          work,
-        });
-        if (length === null) {
-          return null;
-        }
-        if (length >= PASSAGE_TOKENS && length > (best?.length ?? 0)) {
-          best = { remainder, from, length };
-        }
-      }
+      stretches.pop();
+      last = joined;
     }
-    if (best === null) {
-      at += 1;
-      continue;
-    }
-    for (let each = 0; each < best.length; each += 1) {
-      best.remainder.used.add(best.from + each);
-    }
-    if (at > open) {
-      left.push(run.slice(open, at));
-    }
-    at += best.length;
-    open = at;
+    stretches.push(last);
   }
-  if (open < run.length) {
-    left.push(run.slice(open));
-  }
-  return left;
+  return stretches;
 };
 
 /** In code points: a letter outside the basic plane is one letter. */
-const sizeOf = (run: Tokens): number =>
+export const sizeOf = (run: Tokens): number =>
   Array.from(run.join("").replaceAll(NUMBER_MARKS, "")).length;
 
-const missingTextOf = (runs: readonly Tokens[]): MissingText => {
+/** A measured passage, and the tokens of it that nothing answers for. */
+type MissingRun = {
+  readonly passage: readonly string[];
+  readonly unmatched: readonly string[];
+};
+
+type MissingRunsOptions = {
+  readonly tokens: Tokens;
+  readonly stretches: readonly Stretch[];
+  readonly answers: Answers;
+};
+
+/**
+ * The stretches less the passages that moved out of them, and whatever a moved
+ * passage left unmatched between them. One with every token matched is held.
+ */
+const missingRunsOf = ({
+  answers: { moved, unmatched },
+  stretches,
+  tokens,
+}: MissingRunsOptions): MissingRun[] => {
+  const runs: MissingRun[] = [];
+  let open: { passage: string[]; unmatched: string[] } | null = null;
+  let next = 0;
+  for (const [place, token] of tokens.entries()) {
+    while ((stretches[next]?.textEnd ?? Number.POSITIVE_INFINITY) <= place) {
+      next += 1;
+    }
+    const isMeasured =
+      !moved.has(place) &&
+      (unmatched.has(place) ||
+        (stretches[next]?.textAt ?? Number.POSITIVE_INFINITY) <= place);
+    if (!isMeasured) {
+      open = null;
+      continue;
+    }
+    if (open === null) {
+      open = { passage: [], unmatched: [] };
+      runs.push(open);
+    }
+    open.passage.push(token);
+    if (unmatched.has(place)) {
+      open.unmatched.push(token);
+    }
+  }
+  return runs.filter((run) => run.unmatched.length > 0);
+};
+
+const missingTextOf = (runs: readonly MissingRun[]): MissingText => {
   let characters = 0;
   let longestRun = 0;
-  for (const run of runs) {
-    const size = sizeOf(run);
+  for (const { passage } of runs) {
+    const size = sizeOf(passage);
     characters += size;
     longestRun = Math.max(longestRun, size);
   }
   return {
-    kind: runs.every((run) => run.every(isNumber))
+    kind: runs.every(({ unmatched }) => unmatched.every(isNumber))
       ? MISSING_TEXT_KIND.NUMBERS
       : MISSING_TEXT_KIND.WORDS,
     characters,
@@ -263,6 +252,17 @@ const missingTextOf = (runs: readonly Tokens[]): MissingText => {
 
 /** Letters and digits of a text. */
 export const textSize = ({ tokens }: ComparableText): number => sizeOf(tokens);
+
+type CompareColumnTextOptions = {
+  readonly holder: ComparableText;
+  readonly text: ComparableText;
+  /**
+   * Answers for whole passages only: a word it shares with `text` says
+   * nothing about the word missing here.
+   */
+  readonly elsewhere: readonly ComparableText[];
+  readonly work: ColumnWork;
+};
 
 /**
  * The tokens `text` prints more often than `holder` and `elsewhere` together,
@@ -292,28 +292,18 @@ export const surplusText = ({
     left.set(token, held - 1);
     return held <= 0;
   });
-  const { characters, kind } = missingTextOf([surplus]);
+  const { characters, kind } = missingTextOf([
+    { passage: surplus, unmatched: surplus },
+  ]);
   return surplus.length === 0
     ? { type: "order-only" }
     : { type: "surplus", kind, characters };
 };
 
-type CompareColumnTextOptions = {
-  readonly holder: ComparableText;
-  readonly text: ComparableText;
-  /**
-   * Answers for whole passages only: a word it shares with `text` says
-   * nothing about the word missing here.
-   */
-  readonly elsewhere: readonly ComparableText[];
-  readonly work: ColumnWork;
-};
-
 /**
  * Whether `holder`, with the passages of `elsewhere`, prints all of `text`.
  * It does where every word of `text` is matched in order, and `differs` names
- * the runs that are not. Words scattered through a passage only the holder
- * prints are no match. Work that ends leaves no partial answer.
+ * the runs that are not. Work that ends leaves no partial answer.
  */
 export const compareColumnText = ({
   elsewhere,
@@ -327,43 +317,34 @@ export const compareColumnText = ({
   if (isSameText(holder, text)) {
     return { status: TEXT_COMPARISON.HELD };
   }
-  const passages = holder.passages(work);
-  const partings =
-    passages === null
-      ? null
-      : partingsOf({
-          holder: holder.tokens,
-          passages,
-          text: text.tokens,
-          work,
-        });
+  const partings = partingsOf({
+    holder: holder.tokens,
+    text: text.tokens,
+    work,
+  });
   if (partings === null) {
     return UNALIGNED;
   }
-  const missing = partings.filter((parting) => parting.text.length > 0);
-  if (missing.length === 0) {
+  if (partings.every((parting) => parting.text.length === 0)) {
     return { status: TEXT_COMPARISON.HELD };
   }
-  // The left-over stretches are no longer than the holder, with one end each.
-  if (!spendWork(work, holder.tokens.length + partings.length)) {
+  const answers = answersOf({ elsewhere, holder, partings, text, work });
+  if (
+    answers === null ||
+    !spendWork(work, text.tokens.length + 2 * partings.length)
+  ) {
     return UNALIGNED;
   }
-  const leftOver = textOfTokens(
-    partings.flatMap((parting) => [...parting.holder, PARTING_END]),
-  );
-  const remainders = [leftOver, ...elsewhere].map((source): Remainder => ({
-    source,
-    used: new Set(),
-  }));
-  const runs: Tokens[] = [];
-  for (const parting of missing) {
-    const left = withoutMovedPassages(parting.text, remainders, work);
-    if (left === null) {
-      return UNALIGNED;
-    }
-    runs.push(...left);
-  }
+  const runs = missingRunsOf({
+    tokens: text.tokens,
+    stretches: stretchesOf(partings),
+    answers,
+  });
   return runs.length === 0
     ? { status: TEXT_COMPARISON.HELD }
-    : { status: TEXT_COMPARISON.DIFFERS, missing: missingTextOf(runs) };
+    : {
+        status: TEXT_COMPARISON.DIFFERS,
+        missing: missingTextOf(runs),
+        partings,
+      };
 };
