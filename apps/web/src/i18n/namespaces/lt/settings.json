@@ -643,7 +643,12 @@
       "privateCredentialOnly": "Tik privatūs prisijungimo duomenys",
       "searchPlaceholder": "Ieškoti ryšių",
       "title": "Ryšiai",
-      "turnedOff": "Išjungta"
+      "turnedOff": "Išjungta",
+      "writePolicyAllowWrites": "Leisti rašyti",
+      "writePolicyAskBeforeWriting": "Klausti prieš rašant",
+      "writePolicyLabel": "Rašymo prieiga: {name}",
+      "writePolicyReadOnly": "Tik skaitymui",
+      "writePolicyUpdateError": "Nepavyko atnaujinti rašymo prieigos"
     },
     "organization": {
       "activeMembers": "Aktyvūs nariai",

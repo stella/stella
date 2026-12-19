@@ -643,7 +643,12 @@
       "privateCredentialOnly": "Somente credencial privada",
       "searchPlaceholder": "Buscar conexões",
       "title": "Conexões",
-      "turnedOff": "Desativada"
+      "turnedOff": "Desativada",
+      "writePolicyAllowWrites": "Permitir gravação",
+      "writePolicyAskBeforeWriting": "Perguntar antes de gravar",
+      "writePolicyLabel": "Acesso de gravação para {name}",
+      "writePolicyReadOnly": "Somente leitura",
+      "writePolicyUpdateError": "Não foi possível atualizar o acesso de gravação"
     },
     "organization": {
       "activeMembers": "Membros ativos",

@@ -69,6 +69,7 @@ const row = ({
 
 const activeConnection = {
   responseDisposition: "normal",
+  writePolicy: "ask_before_writing",
   allowedTools: null,
   connectorId,
   description: "Registry connector",
@@ -294,6 +295,59 @@ describe("external MCP gateway tools", () => {
     expect(parsed?.error.code).toBe("rate_limited");
     expect(parsed?.error.retryable).toBe(true);
     expect(result.isError).toBe(true);
+    expect(proxyMcpToolCallMock).not.toHaveBeenCalled();
+  });
+
+  test("read_only writePolicy hides and blocks non-read-only tools in the gateway", async () => {
+    const readTool = {
+      exposedName: "mcp__registry__lookup",
+      inputSchema: { type: "object", properties: {} },
+      rawName: "lookup",
+      readOnlyHint: true,
+    } satisfies CachedMcpToolDefinition;
+    const writeTool = {
+      exposedName: "mcp__registry__delete",
+      inputSchema: { type: "object", properties: {} },
+      rawName: "delete",
+      readOnlyHint: false,
+    } satisfies CachedMcpToolDefinition;
+    const unannotatedTool = {
+      exposedName: "mcp__registry__unknown",
+      inputSchema: { type: "object", properties: {} },
+      rawName: "unknown",
+    } satisfies CachedMcpToolDefinition;
+
+    loadActiveMcpConnectionsForUserMock.mockResolvedValue({
+      status: "loaded",
+      connections: [{ ...activeConnection, writePolicy: "read_only" }],
+    });
+
+    const listContext = createContext([
+      [row({ cachedTools: [readTool, writeTool, unannotatedTool] })],
+    ]);
+    const listed = await listGatewayExternalMcpTools({
+      mode: "advanced",
+      context: listContext,
+      dependencies,
+    });
+    expect(listed.map((t) => t.cachedTool.exposedName)).toEqual([
+      "mcp__registry__lookup",
+    ]);
+
+    const callContext = createContext([
+      [row({ cachedTools: [readTool, writeTool, unannotatedTool] })],
+    ]);
+    const callResult = await callGatewayExternalMcpTool({
+      mode: "advanced",
+      args: {},
+      context: callContext,
+      toolName: "mcp__registry__delete",
+      dependencies,
+    });
+    const item = callResult.content.at(0);
+    const parsed: ToolErrorEnvelope | undefined =
+      item?.type === "text" ? JSON.parse(item.text) : undefined;
+    expect(parsed?.error.code).toBe("unknown_tool");
     expect(proxyMcpToolCallMock).not.toHaveBeenCalled();
   });
 });

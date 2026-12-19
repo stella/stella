@@ -643,7 +643,12 @@
       "privateCredentialOnly": "Ainult privaatne mandaat",
       "searchPlaceholder": "Otsi ühendusi",
       "title": "Ühendused",
-      "turnedOff": "Välja lülitatud"
+      "turnedOff": "Välja lülitatud",
+      "writePolicyAllowWrites": "Luba kirjutamine",
+      "writePolicyAskBeforeWriting": "Küsi enne kirjutamist",
+      "writePolicyLabel": "Kirjutamisõigus teenusele {name}",
+      "writePolicyReadOnly": "Ainult lugemiseks",
+      "writePolicyUpdateError": "Kirjutamisõiguse värskendamine ebaõnnestus"
     },
     "organization": {
       "activeMembers": "Aktiivsed liikmed",

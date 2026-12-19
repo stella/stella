@@ -643,7 +643,12 @@
       "privateCredentialOnly": "Pouze soukromé přihlašovací údaje",
       "searchPlaceholder": "Hledat připojení",
       "title": "Připojení",
-      "turnedOff": "Vypnuto"
+      "turnedOff": "Vypnuto",
+      "writePolicyAllowWrites": "Povolit zápis",
+      "writePolicyAskBeforeWriting": "Zeptat se před zápisem",
+      "writePolicyLabel": "Oprávnění k zápisu pro {name}",
+      "writePolicyReadOnly": "Pouze pro čtení",
+      "writePolicyUpdateError": "Nepodařilo se aktualizovat oprávnění k zápisu"
     },
     "organization": {
       "activeMembers": "Aktivní členové",

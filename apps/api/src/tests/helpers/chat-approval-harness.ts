@@ -553,6 +553,7 @@ export const createApprovalHarness = ({
                   slug: "external",
                   toolNames: ["delete"],
                   exposedToolNames: [APPROVAL_TOOL_NAME],
+                  writePolicy: "allow_writes",
                 },
               ],
         source: createStellaMcpToolSource({
