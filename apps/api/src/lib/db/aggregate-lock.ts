@@ -6769,6 +6769,27 @@ export const lockOrganizationRowWithLegalHoldFence = async ({
   return rows.length > 0;
 };
 
+/**
+ * For a rewrite of a chat's history: share the organization's hold fence,
+ * then lock the thread as `lockChatThreadForTurnOnTx` does, in one statement.
+ * The row lock is the plan's last step, so the fence is always taken first.
+ * Returns whether the caller can see the thread.
+ */
+export const lockChatThreadWithLegalHoldFence = async ({
+  tx,
+  organizationId,
+  threadId,
+}: {
+  tx: Transaction;
+  organizationId: SafeId<"organization">;
+  threadId: SafeId<"chatThread">;
+}): Promise<boolean> =>
+  executedRows(
+    await tx.execute(
+      sql`WITH fence AS MATERIALIZED (SELECT pg_advisory_xact_lock_shared(${LEGAL_HOLD_ORGANIZATION_LOCK_NAMESPACE}, hashtext(${organizationId}))) SELECT ${chatThreads.id} FROM ${chatThreads} CROSS JOIN fence WHERE ${chatThreads.id} = ${threadId} FOR UPDATE OF ${chatThreads}`,
+    ),
+  ).length === 1;
+
 /** In-flight upload cancellation keeps content belonging to held matters. */
 export const lockAccountDeletionPendingUploads = async ({
   tx,

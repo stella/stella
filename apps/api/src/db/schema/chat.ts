@@ -667,12 +667,32 @@ const CHAT_MESSAGE_REWRITE_FATES = [
 type ChatMessageRewriteFate = (typeof CHAT_MESSAGE_REWRITE_FATES)[number];
 
 /**
- * The messages a rewrite (an edit or a regeneration) in a shared thread
- * replaced or removed, kept as they stood, one row each and grouped by
- * `rewriteId`, so nothing anyone wrote or was answered is lost. The editor
- * is the person whose send made the rewrite, written by the server. Rows are
- * inserted and read, never changed; they go with their thread. A thread
- * keeps them from its first shared rewrite on; one never shared keeps none.
+ * Who a kept message is for: `thread`, whoever reads the thread, as its edit
+ * history; `legal_hold`, the hold that retained the chat when its history was
+ * rewritten. No reader of the thread is shown the second, so a chat shared
+ * later does not show what its owner replaced before.
+ */
+export const CHAT_MESSAGE_REWRITE_KEPT_FOR = {
+  thread: "thread",
+  legalHold: "legal_hold",
+} as const;
+
+const CHAT_MESSAGE_REWRITE_KEPT_FORS = [
+  CHAT_MESSAGE_REWRITE_KEPT_FOR.thread,
+  CHAT_MESSAGE_REWRITE_KEPT_FOR.legalHold,
+] as const;
+
+export type ChatMessageRewriteKeptFor =
+  (typeof CHAT_MESSAGE_REWRITE_KEPT_FORS)[number];
+
+/**
+ * The messages a rewrite (an edit or a regeneration) replaced or removed in a
+ * shared thread, or in one an active legal hold retains, kept as they stood,
+ * one row each and grouped by `rewriteId`, so nothing anyone wrote or was
+ * answered is lost. The editor is the person whose send made the rewrite,
+ * written by the server. Rows are inserted and read, never changed; they go
+ * with their thread. A thread keeps its edit history from its first shared
+ * rewrite on.
  */
 export const chatMessageRewrites = p.pgTable(
   "chat_message_rewrites",
@@ -686,6 +706,11 @@ export const chatMessageRewrites = p.pgTable(
     messageId: safeUuid<"chatMessage">("message_id").notNull(),
     fate: p.varchar({ length: 16 }).$type<ChatMessageRewriteFate>().notNull(),
     kind: p.varchar({ length: 16 }).$type<ChatMessageRewriteKind>().notNull(),
+    keptFor: p
+      .varchar("kept_for", { length: 16 })
+      .$type<ChatMessageRewriteKeptFor>()
+      .notNull()
+      .default(CHAT_MESSAGE_REWRITE_KEPT_FOR.thread),
     role: p.varchar({ length: 16 }).$type<ChatMessageRole>().notNull(),
     /** Who wrote the message (for an answer, who asked for it). */
     authorUserId: p
@@ -730,6 +755,15 @@ export const chatMessageRewrites = p.pgTable(
       "chat_message_rewrites_kind_check",
       sql`${table.kind} IN (${sql.join(
         CHAT_MESSAGE_REWRITE_KINDS.map((kind) => sql.raw(`'${kind}'`)),
+        sql`, `,
+      )})`,
+    ),
+    p.check(
+      "chat_message_rewrites_kept_for_check",
+      sql`${table.keptFor} IN (${sql.join(
+        CHAT_MESSAGE_REWRITE_KEPT_FORS.map((keptFor) =>
+          sql.raw(`'${keptFor}'`),
+        ),
         sql`, `,
       )})`,
     ),

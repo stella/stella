@@ -27,6 +27,7 @@ import {
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
+  lockChatThreadWithLegalHoldFence,
   lockLegalHoldOrganizations,
   lockOrganizationRowWithLegalHoldFence,
   readLockedLegalHolds,
@@ -178,6 +179,31 @@ export const lockOrganizationForWholeOrganizationWork = async ({
     holdStateOf(tx).fences.set(organizationId, "update");
   }
   return exists;
+};
+
+/**
+ * Open a rewrite of a chat's history: share the organization's fence and lock
+ * the thread, in one statement. A later statement reads `chatThreadHeld` of
+ * the thread, which then sees every hold placed before the fence.
+ */
+export const lockChatThreadForHistoryRewrite = async ({
+  tx,
+  organizationId,
+  threadId,
+}: {
+  tx: Transaction;
+  organizationId: SafeId<"organization">;
+  threadId: SafeId<"chatThread">;
+}): Promise<void> => {
+  const { fences } = holdStateOf(tx);
+  const locked = await lockChatThreadWithLegalHoldFence({
+    tx,
+    organizationId,
+    threadId,
+  });
+  if (locked && !fences.has(organizationId)) {
+    fences.set(organizationId, "share");
+  }
 };
 
 /**

@@ -126,3 +126,11 @@ AS $$
       )
   );
 $$;
+--> statement-breakpoint
+
+-- Whom a kept message is for: the thread's readers, as its edit history, or
+-- the legal hold that retained the chat when its history was rewritten. The
+-- default is a constant, so no existing row is rewritten; each one is part of
+-- an edit history.
+ALTER TABLE "chat_message_rewrites" ADD COLUMN "kept_for" varchar(16) DEFAULT 'thread' NOT NULL;--> statement-breakpoint
+ALTER TABLE "chat_message_rewrites" ADD CONSTRAINT "chat_message_rewrites_kept_for_check" CHECK ("kept_for" IN ('thread', 'legal_hold')) NOT VALID;

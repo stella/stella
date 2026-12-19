@@ -240,9 +240,6 @@ export const reconcileChatCompactionChainOnTx = async ({
     case "insert":
     case "none":
       return;
-    case "replace-last-assistant":
-      await invalidateChatCompactionChains({ threadIds: sql`${threadId}`, tx });
-      return;
     case "update": {
       // Epoch first: its row lock orders the checkpoint read after any advance
       // that committed, and any later advance after this write.

@@ -158,6 +158,13 @@ const HOLD_CHECKS = new Set([
   "requireNoHold",
   "heldMatterIdsForAccount",
 ]);
+/**
+ * Checks a domain module makes for its own deletes: each takes the fence,
+ * reads the `...Held` rule after it, and says what the delete must keep.
+ */
+const DOMAIN_HOLD_CHECKS = new Map([
+  ["chatRewriteKeepingOnTx", "/chat/thread-shares/rewrites"],
+]);
 /** The calls that take the fence without checking a target. */
 const HOLD_FENCES = new Set([
   "lockLegalHoldOrganization",
@@ -356,10 +363,6 @@ const EXCEPTIONS = new Map([
     "Comparison staging object cleanup delegates to the guarded organization-file deletion owner.",
   ],
   [
-    "handlers/chat/chat-message-persistence.ts",
-    "An edit or a regenerated answer replaces messages of the live chat, which stays; a shared chat keeps what it replaced (keepChatMessageRewriteOnTx).",
-  ],
-  [
     "handlers/chat/resolve-file-thread.ts",
     "Detaches a file from a chat its reader cannot open before it links a new one; the file and the chat both stay.",
   ],
@@ -432,6 +435,13 @@ const censusSource = (
   for (const statement of topLevelImports(program)) {
     for (const { local, imported } of namedImports(statement)) {
       imports.set(local, imported);
+      const domainModule = DOMAIN_HOLD_CHECKS.get(imported);
+      if (
+        domainModule !== undefined &&
+        statement.source.value.endsWith(domainModule)
+      ) {
+        ownerChecks.add(local);
+      }
       if (!statement.source.value.includes("/legal-holds/")) {
         continue;
       }
@@ -930,6 +940,26 @@ describe("legal hold deletion path census", () => {
     `,
       ),
     ).toHaveLength(1);
+  });
+
+  test("a chat rewrite's own check covers its delete, only from its module", () => {
+    const source = (module: string) => `
+      import { chatRewriteKeepingOnTx } from "${module}";
+      await safeDb(async (tx) => {
+        const keeping = await chatRewriteKeepingOnTx({ tx, threadId });
+        await store({ remove: async () => { await tx.delete(chatMessages); } });
+      });
+    `;
+    const path = "handlers/fixture/rewrite.ts";
+    expect(
+      uncoveredModule(
+        path,
+        source("@/api/handlers/chat/thread-shares/rewrites"),
+      ),
+    ).toEqual([]);
+    expect(uncoveredModule(path, source("@/api/lib/unrelated"))).toHaveLength(
+      1,
+    );
   });
 
   test("a guard in one transaction does not cover a second delete call", () => {
