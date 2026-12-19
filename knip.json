@@ -334,11 +334,12 @@
         "tailwindcss",
         "uniwind"
       ],
+      // scripts/build-ui-library.ts emits a separate entry for each source module.
       "entry": [
-        "src/components/*.tsx",
-        "src/hooks/*.ts",
-        "src/inspector/*.{ts,tsx}",
-        "src/lib/*.ts",
+        "src/**/*.{ts,tsx}",
+        "!src/**/*.test.{ts,tsx}",
+        "!src/**/*.playwright.spec.{ts,tsx}",
+        "!src/**/fixtures/**",
         "scripts/*.ts"
       ]
     },
