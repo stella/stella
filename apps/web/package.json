@@ -24,7 +24,7 @@
     "clean": "git clean -xdf .cache .turbo node_modules",
     "typegen": "bun run generate:messages && bun scripts/sync-withdrawn-decision-labels.ts",
     "glossary": "bun ../../packages/scripts/src/glossary-gen.ts src/i18n",
-    "typecheck": "([ -n \"$TURBO_HASH\" ] || bun run --cwd ../.. generate) && bun check --no-pretty --all --project=tsconfig.json && bun check --no-pretty --all --project=e2e/tsconfig.json && bun check --no-pretty --all --project=e2e/unit/tsconfig.json",
+    "typecheck": "([ -n \"$TURBO_HASH\" ] || bun run --cwd ../.. generate) && bun check -i --no-pretty --all --project=tsconfig.json && bun check -i --no-pretty --all --project=e2e/tsconfig.json && bun check -i --no-pretty --all --project=e2e/unit/tsconfig.json",
     "lint": "cd ../.. && ([ -n \"$TURBO_HASH\" ] || bun run generate) && bun scripts/lint.ts apps/web && bun test scripts/mutation-query-census.test.ts scripts/check-mutation-query-invalidation.test.ts && bun scripts/check-mutation-query-invalidation.ts --check",
     "lint:fix": "cd ../.. && ([ -n \"$TURBO_HASH\" ] || bun run generate) && bun scripts/lint.ts --fix apps/web",
     "i18n:accept": "bun ../../packages/scripts/src/i18n-namespaces.ts build src/i18n && bun ../../packages/scripts/src/i18n-check.ts src/i18n/langs --accept",

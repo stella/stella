@@ -52,7 +52,7 @@
     "prepack": "bun run build",
     "pack:dry-run": "bun pm pack --dry-run",
     "test": "bun run codegen:runtime && bun test",
-    "typecheck": "bun run codegen:runtime && bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun run codegen:runtime && bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "bun run codegen:runtime && cd ../.. && bun scripts/lint.ts packages/cli",
     "lint:fix": "bun run codegen:runtime && cd ../.. && bun scripts/lint.ts --fix packages/cli",
     "codegen:runtime": "bun ../scripts/src/prepare-cli-runtime.ts",

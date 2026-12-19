@@ -156,7 +156,7 @@
     "clean": "git clean -xdf .cache .turbo node_modules",
     "test": "bun test src scripts",
     "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/legal-atlas",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/legal-atlas"
   },

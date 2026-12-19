@@ -56,7 +56,7 @@
     "test": "bun test src",
     "test:defaults": "bun test src/model-defaults-ledger.test.ts",
     "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/ai-catalog",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/ai-catalog",
     "prepack": "bun run build"

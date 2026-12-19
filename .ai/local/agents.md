@@ -64,7 +64,7 @@ code. Commands use scoped workspace filters, for example
 
 `bun run typecheck` uses Bun’s native checker through the workspace
 tasks. Direct project checks use
-`bun check --no-pretty --all --project=<tsconfig path>`; add `--build` for
+`bun check -i --no-pretty --all --project=<tsconfig path>`; add `--build` for
 solution configs with project references. Manual checks dispatch offers
 `typecheck-probe` to verify seeded-error rejection; it runs only on explicit
 dispatch. Every PR retains Bun checks.

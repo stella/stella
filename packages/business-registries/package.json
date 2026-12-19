@@ -101,7 +101,7 @@
     "build": "rm -rf dist && bun scripts/build.ts",
     "pack:dry-run": "bun pm pack --dry-run",
     "test": "bun test src",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/business-registries",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/business-registries",
     "prepack": "bun run build",

@@ -13,7 +13,7 @@
     "probe:deployment": "bun scripts/probe-deployment.ts",
     "serve": "bun scripts/serve.ts",
     "test": "bun test src scripts",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "validate:manifest": "bun scripts/validate-manifest.ts"
   },
   "dependencies": {

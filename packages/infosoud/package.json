@@ -53,7 +53,7 @@
     "release:check": "bun run lint && bun run typecheck && bun run test && bun run build && bun run pack:dry-run",
     "test": "bun test src",
     "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/infosoud",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/infosoud",
     "prepack": "bun run build"

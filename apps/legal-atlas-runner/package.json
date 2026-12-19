@@ -28,7 +28,7 @@
     "start": "bun src/index.ts",
     "smoke": "bun src/index.ts smoke",
     "test": "bun test src",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts apps/legal-atlas-runner",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix apps/legal-atlas-runner",
     "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')"

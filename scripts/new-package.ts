@@ -132,7 +132,7 @@ const packageJsonTemplate = ({
         clean: "git clean -xdf .cache .turbo node_modules",
         test: "bun test src",
         ...(withPropertyTests ? { "test:property": PROPERTY_TEST_SCRIPT } : {}),
-        typecheck: "bun check --no-pretty --all --project=tsconfig.json",
+        typecheck: "bun check -i --no-pretty --all --project=tsconfig.json",
         lint: `cd ../.. && bun scripts/lint.ts packages/${name}`,
         "lint:fix": `cd ../.. && bun scripts/lint.ts --fix packages/${name}`,
       },

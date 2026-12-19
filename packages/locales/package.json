@@ -44,7 +44,7 @@
     "build": "rm -rf dist && bun build src/index.ts src/languages.ts --root=src --outdir=dist --target=node --packages=external --dts --sourcemap=linked --splitting",
     "pack:dry-run": "bun pm pack --dry-run",
     "test": "bun test src",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/locales",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/locales",
     "prepack": "bun run build"

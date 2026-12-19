@@ -16,7 +16,7 @@
     "test": "bun run test:unit",
     "test:e2e": "bun run build && bun --bun wxt build -b chrome --mode e2e && bun scripts/assert-manifest.ts e2e && bun --bun playwright test -c playwright.config.ts",
     "test:unit": "bun test src scripts",
-    "typecheck": "bun --bun wxt prepare && bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun --bun wxt prepare && bun check -i --no-pretty --all --project=tsconfig.json",
     "zip": "bun --bun wxt zip -b chrome && bun scripts/assert-manifest.ts"
   },
   "dependencies": {

@@ -8,7 +8,7 @@
     "build": "bun build --target=bun --define 'process.env.NODE_ENV=\"production\"' --packages=external --outfile dist/index.js src/index.ts",
     "dev": "NODE_ENV=development STELLA_LOCAL_DEV=1 bun --watch src/index.ts",
     "start": "bun src/index.ts",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts apps/collab",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix apps/collab",
     "test": "bun test",

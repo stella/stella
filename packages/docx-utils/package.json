@@ -42,7 +42,7 @@
     "test": "bun test src",
     "check:office-fixture-metadata": "bun scripts/check-office-fixture-metadata.ts",
     "test:office-fixture-metadata": "bun test scripts/check-office-fixture-metadata.test.ts",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/docx-utils",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/docx-utils",
     "prepack": "bun run build",

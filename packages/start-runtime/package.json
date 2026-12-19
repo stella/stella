@@ -38,7 +38,7 @@
     "build": "rm -rf dist && bun build src/runtime.ts src/local-module-loader.ts src/test-request.ts --root=src --outdir=dist --target=bun --packages=external --dts --splitting",
     "pack:dry-run": "bun pm pack --dry-run",
     "test": "bun test src",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/start-runtime",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/start-runtime",
     "prepack": "bun run build"

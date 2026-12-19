@@ -51,7 +51,7 @@
     "test": "bun run test:bun && bun run test:tear",
     "test:bun": "bun test src",
     "test:tear": "bun ../../scripts/run-tear.ts",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/chat",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/chat",
     "prepack": "bun run build",

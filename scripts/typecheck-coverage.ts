@@ -863,7 +863,7 @@ const selfTest = (): void => {
   );
 
   const parsed = supplementalProjects(
-    "bun check --no-pretty --all --project=tsconfig.test.json && bun check --no-pretty --all --project=e2e/tsconfig.json",
+    "bun check -i --no-pretty --all --project=tsconfig.test.json && bun check -i --no-pretty --all --project=e2e/tsconfig.json",
   );
   assert(
     parsed.join(",") === "tsconfig.test.json,e2e/tsconfig.json",

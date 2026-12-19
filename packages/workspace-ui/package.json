@@ -61,7 +61,7 @@
     "build": "rm -rf dist && bun ../../scripts/build-ui-library.ts",
     "pack:dry-run": "bun pm pack --dry-run",
     "test": "bun test src",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/workspace-ui",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/workspace-ui",
     "prepack": "bun run build",
