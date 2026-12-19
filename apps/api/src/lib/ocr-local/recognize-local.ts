@@ -41,57 +41,63 @@ export const recognizePdfTextLocally = async ({
   resolveModelDir?: () => string | undefined;
   runWorker?: typeof spawnWorker;
 }): Promise<Result<DocumentOcrResult, DocumentOcrError>> =>
-  await Result.tryPromise({
-    try: async () => {
-      const modelDir = resolveModelDir();
-      if (!modelDir) {
-        throw new DocumentOcrError({
-          code: "not_configured",
-          message: "DOCUMENT_OCR_MODEL_DIR is required by the OCR worker",
-        });
-      }
+  Result.flatten(
+    await Result.tryPromise({
+      try: async () => {
+        const modelDir = resolveModelDir();
+        if (!modelDir) {
+          return Result.err(
+            new DocumentOcrError({
+              code: "not_configured",
+              message: "DOCUMENT_OCR_MODEL_DIR is required by the OCR worker",
+            }),
+          );
+        }
 
-      // The read refuses an oversized source by its length, before its body.
-      const source = await withRunSource(
-        async () =>
-          await readTenantS3ArrayBuffer({
-            key: sourceKey,
-            maxBytes: LIMITS.documentOcrSourceMaxBytes,
-            scope,
-            signal,
-          }),
-      );
-      signal.throwIfAborted();
-      const pages = await recognizeIndexedLocalPages({
-        source: new Blob([source]),
-        signal,
-        modelDir,
-        runWorker,
-      });
-      if (pages.isErr()) {
-        throw pages.error;
-      }
-      return validateOcrResult(
-        assembleDocumentOcrResult(pages.value.map((page) => page.content)),
-      );
-    },
-    catch: (cause) => {
-      if (cause instanceof DocumentOcrError) {
-        return cause;
-      }
-      return S3ObjectTooLargeError.is(cause)
-        ? new DocumentOcrError({
-            code: "response_too_large",
-            message: "OCR source document exceeded the allowed size",
-            cause,
-          })
-        : new DocumentOcrError({
-            code: "request_failed",
-            message: "Local OCR failed",
-            cause,
-          });
-    },
-  });
+        // The read refuses an oversized source by its length, before its body.
+        const source = await withRunSource(
+          async () =>
+            await readTenantS3ArrayBuffer({
+              key: sourceKey,
+              maxBytes: LIMITS.documentOcrSourceMaxBytes,
+              scope,
+              signal,
+            }),
+        );
+        signal.throwIfAborted();
+        const pages = await recognizeIndexedLocalPages({
+          source: new Blob([source]),
+          signal,
+          modelDir,
+          runWorker,
+        });
+        if (pages.isErr()) {
+          return Result.err(pages.error);
+        }
+        return Result.ok(
+          validateOcrResult(
+            assembleDocumentOcrResult(pages.value.map((page) => page.content)),
+          ),
+        );
+      },
+      catch: (cause) => {
+        if (cause instanceof DocumentOcrError) {
+          return cause;
+        }
+        return S3ObjectTooLargeError.is(cause)
+          ? new DocumentOcrError({
+              code: "response_too_large",
+              message: "OCR source document exceeded the allowed size",
+              cause,
+            })
+          : new DocumentOcrError({
+              code: "request_failed",
+              message: "Local OCR failed",
+              cause,
+            });
+      },
+    }),
+  );
 
 export const isLocalDocumentOcrConfigured = (): boolean =>
   envDocumentProcessingWorker.DOCUMENT_OCR_MODEL_DIR !== undefined;
