@@ -1134,18 +1134,6 @@
     "reason": "builder-for in apps/api/src/handlers/organization-settings/correspondence/allowed-senders/create.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
-    "file": "apps/api/src/handlers/organization-settings/correspondence/allowed-senders/scope/add.ts",
-    "fingerprint": "ee47ac42c533f40b322dc285742b6ae6cde50dc4bf668e4010462c4af904be03",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/organization-settings/correspondence/allowed-senders/scope/add.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/handlers/organization-settings/correspondence/allowed-senders/scope/remove.ts",
-    "fingerprint": "8225105c16c6000341a81cae4c2869da47210a2edaf847fcc4c7705875bb673b",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/organization-settings/correspondence/allowed-senders/scope/remove.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
     "file": "apps/api/src/handlers/organization-settings/update.ts",
     "fingerprint": "939a41ef5abaae42b9dc4e8a11e2cf17d26a02422209beced1d98261b2dbb789",
     "count": 1,

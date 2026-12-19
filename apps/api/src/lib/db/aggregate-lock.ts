@@ -76,6 +76,7 @@ import {
   chatRunLogs,
   chatThreads,
   contacts,
+  correspondenceAllowedSenders,
   desktopEditSessions,
   documentReviewRuns,
   entities,
@@ -7476,6 +7477,35 @@ export const lockChatRunLogForAppend = async (
     .limit(1);
   return log;
 };
+
+/** Serialize matter grants and removals with revocation on the approval row. */
+export const lockSharedMailboxSender = async (
+  tx: Transaction,
+  {
+    organizationId,
+    senderId,
+  }: {
+    organizationId: SafeId<"organization">;
+    senderId: SafeId<"correspondenceAllowedSender">;
+  },
+) =>
+  (
+    await tx
+      .select({
+        id: correspondenceAllowedSenders.id,
+        scope: correspondenceAllowedSenders.scope,
+        revokedAt: correspondenceAllowedSenders.revokedAt,
+      })
+      .from(correspondenceAllowedSenders)
+      .where(
+        and(
+          eq(correspondenceAllowedSenders.id, senderId),
+          eq(correspondenceAllowedSenders.organizationId, organizationId),
+          eq(correspondenceAllowedSenders.kind, "shared_mailbox"),
+        ),
+      )
+      .for("update")
+  ).at(0);
 
 /** Hold the citing skill and exact passage through publication. A coalesced
  * save can replace the passages without changing the revision identity. */
