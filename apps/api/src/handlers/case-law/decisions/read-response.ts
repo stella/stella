@@ -387,10 +387,9 @@ const METADATA_OMISSION = failureSink({
   event: "case_law.decision_metadata_omitted",
   expected: [],
 });
-
 // Valibot records discard these keys on the wire.
 const RESERVED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-const INDEXING_KEY = "publisherBlocked";
+const PRIORITY_METADATA_KEYS = ["publisherBlocked", "sourceAttribution"] as const;
 
 /**
  * Count a skipped subtree at its root, without walking discarded descendants.
@@ -441,10 +440,14 @@ const projectMetadata = ({
   function record(input: Readonly<Record<string, unknown>>, depth: number) {
     const keys = Object.keys(input);
     // Keep the indexing control ahead of any publisher subtree.
-    const priority = depth === METADATA_DEPTH ? keys.indexOf(INDEXING_KEY) : -1;
-    if (priority > 0) {
-      keys.splice(priority, 1);
-      keys.unshift(INDEXING_KEY);
+    if (depth === METADATA_DEPTH) {
+      for (const key of PRIORITY_METADATA_KEYS.toReversed()) {
+        const priority = keys.indexOf(key);
+        if (priority > 0) {
+          keys.splice(priority, 1);
+          keys.unshift(key);
+        }
+      }
     }
     const shown = new Map<string, unknown>();
     let visited = 0;
