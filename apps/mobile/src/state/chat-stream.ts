@@ -663,12 +663,14 @@ export const chatContinueBody = ({
   readonly runTarget: LocalRunTarget | undefined;
   readonly threadId: string;
 }) => {
+  // Snapshot-less cloud replies use the API's assistant message form.
+  // Never send locally generated card keys as server interrupt ids.
+  const binding = parentRunId === null ? {} : { parentRunId, resume };
   const forwarded = {
     ...turnScope({ anonymized, matterId, runId, threadId }),
     ...(runTarget === undefined ? {} : { runTarget }),
     message: { id: messageId, role: "assistant", parts },
-    parentRunId,
-    resume,
+    ...binding,
   };
   return {
     threadId,
@@ -679,8 +681,7 @@ export const chatContinueBody = ({
     context: [],
     forwardedProps: forwarded,
     data: forwarded,
-    parentRunId,
-    resume,
+    ...binding,
   };
 };
 
@@ -768,7 +769,7 @@ export const chatEditBody = ({
 /** The paused message an answer continues, and what the answer carries. */
 type ChatContinuation = {
   readonly messageId: string;
-  readonly parentRunId: string;
+  readonly parentRunId: string | null;
   readonly parts: readonly unknown[];
   readonly resume: readonly unknown[];
 };

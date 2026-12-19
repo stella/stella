@@ -3,7 +3,11 @@ import { describe, expect, test } from "bun:test";
 import { toChatSourceCitationHref } from "@stll/api-contract";
 import { toSafeId } from "@stll/api-contract/safe-id";
 
-import { chatTextReference, referenceTarget } from "./chat-references";
+import {
+  chatTextReference,
+  chatWebUrl,
+  referenceTarget,
+} from "./chat-references";
 import type { ChatTextReference } from "./chat-references";
 
 const MATTER = "0191a3c4-5e6f-7a8b-9c0d-1e2f3a4b5c6d";
@@ -112,4 +116,14 @@ describe("where a reference in chat text opens", () => {
       chatTextReference("#stella-unresolved-ref", "draft", undefined),
     ).toBe("unresolved");
   });
+});
+
+test("opening a paused chat on the web keeps the issuer and matter, without sign-in parameters", () => {
+  const issuer = "https://example.org/api/auth?state=private";
+  expect(
+    chatWebUrl({ issuer, matterId: undefined, threadId: "one/two?x" }),
+  ).toBe("https://example.org/chat/one%2Ftwo%3Fx");
+  expect(chatWebUrl({ issuer, matterId: MATTER, threadId: "one" })).toBe(
+    `https://example.org/chat/workspaces/${MATTER}/one`,
+  );
 });

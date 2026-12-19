@@ -263,6 +263,7 @@ const ThreadEnd = ({
   answerable,
   inputNotice,
   onAnswer,
+  onRefresh,
   pending,
   self,
   source,
@@ -274,6 +275,7 @@ const ThreadEnd = ({
   self: ChatThreadPerson | undefined;
   inputNotice: InputNotice | undefined;
   onAnswer: (reply: PendingAnswer) => void;
+  onRefresh: () => Promise<boolean>;
   pending: PendingInput | null;
   source: AccessTokenSource;
   threadId: string;
@@ -304,6 +306,7 @@ const ThreadEnd = ({
           busy={turn.busy}
           notice={inputNotice}
           onAnswer={onAnswer}
+          onRefresh={onRefresh}
           pending={pending}
           source={source}
           threadId={threadId}
@@ -481,6 +484,20 @@ const ThreadMessages = ({
     })();
   };
 
+  // Refresh only the transcript. Reloading the whole screen would discard
+  // an unsent message when returning from the browser.
+  const refreshPending = async () => {
+    const latest = await showStoredThread();
+    if (latest === null) {
+      return false;
+    }
+    setInputNotice(undefined);
+    if (latest.pendingInput === null && latest.activeTurnId !== null) {
+      turn.follow(latest.activeTurnId, undefined);
+    }
+    return true;
+  };
+
   const answer = (reply: PendingAnswer) => {
     if (pending === null || pending.type === "elsewhere") {
       return;
@@ -502,12 +519,7 @@ const ThreadMessages = ({
    * the thread is read again and that turn followed.
    */
   const followServerTurn = () => {
-    void (async () => {
-      const activeTurnId = (await showStoredThread())?.activeTurnId ?? null;
-      if (activeTurnId !== null) {
-        turn.follow(activeTurnId, undefined);
-      }
-    })();
+    void refreshPending();
   };
 
   const { send, steerOffered } = sendRoutingOf({
@@ -579,6 +591,7 @@ const ThreadMessages = ({
               answerable={actsOn(pausedEntryOf(entries, pending))}
               inputNotice={inputNotice}
               onAnswer={answer}
+              onRefresh={refreshPending}
               pending={pending}
               self={self}
               source={source}

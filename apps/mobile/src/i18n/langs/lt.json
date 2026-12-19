@@ -122,8 +122,9 @@
     },
     "elsewhereBrowser": "Šis žingsnis vyksta jūsų kompiuterio naršyklėje, per stella plėtinį. Norėdami jį užbaigti, atidarykite šį pokalbį ten, stella.",
     "elsewhereConnector": "Šis žingsnis prijungia programą. Saugumo sumetimais programos prijungiamos stella kompiuteryje, ne programėlėje.",
-    "elsewhereOther": "Į šį žingsnį šioje programėlės versijoje atsakyti negalima. Užbaikite jį stella kompiuteryje.",
+    "elsewhereReview": "Peržiūrėkite siūlomus pakeitimus dokumentų rengyklėje. Tada grįžkite čia ir atnaujinkite pokalbį.",
     "elsewhereSecret": "Šiam žingsniui reikia rakto. Saugumo sumetimais raktai pridedami stella kompiuteryje, ne programėlėje.",
+    "elsewhereUnreadable": "Programėlei nepavyko įkelti kito veiksmo. Norėdami tęsti, atnaujinkite pokalbį arba atverkite jį naršyklėje.",
     "emptyDescription": "Čia bus rodomi nauji pokalbiai ir naujausios gijos.",
     "emptyTitle": "Pokalbių dar nėra",
     "failure": {
@@ -248,6 +249,7 @@
     "newChat": "Naujas pokalbis",
     "noMatchesDescription": "Nė vieno pokalbio pavadinime ar byloje nėra „{search}“.",
     "noMatchesTitle": "Atitinkančių pokalbių nėra",
+    "openChatWeb": "Atverti pokalbį naršyklėje",
     "pickDescription": "Pasirinkite giją iš sąrašo arba pradėkite naują mygtuku +.",
     "pickFailed": "Nepavyko atidaryti failų parinkiklio. Bandykite dar kartą.",
     "pickTitle": "Pasirinkite pokalbį",
@@ -302,6 +304,7 @@
       "sendNow": "Siųsti dabar"
     },
     "reasoning": "Mąstymas",
+    "refreshChat": "Atnaujinti pokalbį",
     "removeAttachment": "Pašalinti {name}",
     "resend": "Siųsti dar kartą",
     "retry": "Bandyti dar kartą",

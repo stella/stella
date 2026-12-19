@@ -122,8 +122,9 @@
     },
     "elsewhereBrowser": "Esta etapa roda no navegador do seu computador, pela extensão da stella. Abra esta conversa na stella lá para concluí-la.",
     "elsewhereConnector": "Esta etapa conecta um app. Por segurança, apps são conectados na stella no seu computador, não no app.",
-    "elsewhereOther": "Esta etapa não pode ser respondida nesta versão do app. Conclua-a na stella no seu computador.",
+    "elsewhereReview": "Revise as alterações propostas no editor de documentos. Depois, volte aqui e atualize a conversa.",
     "elsewhereSecret": "Esta etapa precisa de uma chave. Por segurança, chaves são adicionadas na stella no seu computador, não no app.",
+    "elsewhereUnreadable": "O aplicativo não conseguiu carregar a próxima etapa. Atualize a conversa ou abra-a na web para continuar.",
     "emptyDescription": "Novas conversas e tópicos recentes aparecerão aqui.",
     "emptyTitle": "Ainda não há conversas",
     "failure": {
@@ -248,6 +249,7 @@
     "newChat": "Nova conversa",
     "noMatchesDescription": "Nenhum título de conversa ou caso contém “{search}”.",
     "noMatchesTitle": "Nenhuma conversa correspondente",
+    "openChatWeb": "Abrir conversa na web",
     "pickDescription": "Escolha uma conversa da lista ou comece uma nova com +.",
     "pickFailed": "Não foi possível abrir o seletor de arquivos. Tente novamente.",
     "pickTitle": "Escolha uma conversa",
@@ -302,6 +304,7 @@
       "sendNow": "Enviar agora"
     },
     "reasoning": "Raciocínio",
+    "refreshChat": "Atualizar conversa",
     "removeAttachment": "Remover {name}",
     "resend": "Reenviar",
     "retry": "Tentar novamente",
