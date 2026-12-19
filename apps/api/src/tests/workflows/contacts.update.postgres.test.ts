@@ -84,8 +84,8 @@ testPostgresWriteWorkflow(
               body: { currency },
             },
           );
-        const update = (currency: string) =>
-          updateContact.handler(input(currency));
+        const update = async (currency: string) =>
+          await updateContact.handler(input(currency));
         const read = async () =>
           await db.transaction(async (tx) => {
             await tx.execute(

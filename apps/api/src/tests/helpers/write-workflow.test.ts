@@ -7,7 +7,7 @@ import { verifyWrite } from "./write-workflow";
 
 const refusal = { code: 409, response: "conflict" };
 const success = { id: 7 };
-const exercise = (
+const exercise = async (
   behavior:
     | "persist"
     | "drop"
@@ -51,7 +51,7 @@ const exercise = (
       return retryResult;
     },
   };
-  return verifyWrite(subject, async (verify) => {
+  await verifyWrite(subject, async (verify) => {
     await verify({
       refused: "refuse",
       refusal,

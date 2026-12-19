@@ -56,14 +56,15 @@ const reads = [
   ["tree", /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/filesystem-tree$/u],
   ["matter", /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)$/u],
   ["title", /^GET \/v1\/chat\/threads\/(?<threadId>[^/]+)\/title$/u],
-  ["messages", /^GET \/v1\/chat\/threads\/[^/]+\/messages$/u],
+  ["messages", /^GET \/v1\/chat\/threads\/([^/]+)\/messages$/u],
   ["task", /^GET \/v1\/tasks\/(?<workspaceId>[^/]+)\/(?<taskId>[^/]+)$/u],
   ["acceptance", /^GET \/v1\/me\/professional-use$/u],
 ] as const;
 
-type BrowserWriteKind = (typeof writes)[number][0];
+type BrowserWriteKind = (typeof writes)[number][0] | "send-second-thread";
 type IndependentRead =
   | (typeof reads)[number][0]
+  | "second-thread-messages"
   | "pending-suggestions"
   | "rejected-suggestions"
   | "session"
@@ -93,6 +94,7 @@ type EvidenceOwner = {
   annotations: TestInfo["annotations"];
   boundary: number;
   targets: Map<string, string>;
+  chatTurns: Map<string, Set<string>>;
 };
 
 let current: EvidenceOwner | undefined;
@@ -170,6 +172,17 @@ const classifyRead = (
   for (const [kind, pattern] of reads) {
     const match = pattern.exec(`${method} ${path}`);
     if (match && matchesTarget(owner, match.groups)) {
+      if (kind === "messages") {
+        const id = match.at(1);
+        if (!id || !owner.chatTurns.has(id)) {
+          return undefined;
+        }
+        const [first, second] = owner.chatTurns.keys();
+        if (id === first) {
+          return "messages";
+        }
+        return id === second ? "second-thread-messages" : undefined;
+      }
       return kind;
     }
   }
@@ -230,6 +243,42 @@ const patchTargets = {
 
 type BrowserWrite = RequestIdentity & Partial<Pick<Request, "postDataJSON">>;
 
+const chatSend = v.object({
+  forwardedProps: v.object({
+    threadId: v.pipe(v.string(), v.nonEmpty()),
+    message: v.object({
+      role: v.literal("user"),
+      id: v.pipe(v.string(), v.nonEmpty()),
+    }),
+  }),
+});
+
+// Keep submitted message IDs per thread in insertion order. A retried
+// command isn't another user turn. Only ordinal labels leave the worker.
+const observeSend = (owner: EvidenceOwner, request: BrowserWrite) => {
+  const parsed = Result.try((): unknown => request.postDataJSON?.());
+  if (Result.isError(parsed)) {
+    return;
+  }
+  const sent = v.safeParse(chatSend, parsed.value);
+  if (!sent.success) {
+    return;
+  }
+  const { threadId, message } = sent.output.forwardedProps;
+  const turns = owner.chatTurns.get(threadId) ?? new Set<string>();
+  if (turns.has(message.id)) {
+    return;
+  }
+  turns.add(message.id);
+  owner.chatTurns.set(threadId, turns);
+  const [first, second] = owner.chatTurns.keys();
+  if (threadId === first) {
+    record("send");
+  } else if (threadId === second) {
+    record("send-second-thread");
+  }
+};
+
 const writeTarget = (
   kind: BrowserWriteKind,
   request: BrowserWrite,
@@ -262,6 +311,10 @@ const observeBrowserResponse = (response: {
     }
     // Even an unrelated write invalidates in-flight reads and needs a peer.
     current.boundary += 1;
+    if (kind === "send") {
+      observeSend(current, request);
+      return kind;
+    }
     const target = writeTarget(kind, request, match);
     if (target && matchesTarget(current, target)) {
       for (const [name, id] of Object.entries(target)) {
@@ -292,6 +345,7 @@ export const startWorkflow = (info: Pick<TestInfo, "tags" | "annotations">) => {
     annotations: info.annotations,
     boundary: 0,
     targets: new Map<string, string>(),
+    chatTurns: new Map<string, Set<string>>(),
   };
   current = owner;
   const checks: Promise<boolean>[] = [];

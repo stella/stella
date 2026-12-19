@@ -197,9 +197,89 @@ test("a second matter's write cannot finish the first matter's visibility round 
   } finally {
     await workflow.stop();
   }
-  expect(annotations.map(({ description }) => description)).toEqual(
-    REQUIRED_EVIDENCE[tag],
+  expect(annotations.map(({ description }) => description)).toEqual([
+    ...REQUIRED_EVIDENCE[tag],
+  ]);
+});
+
+const observeConversation = (
+  tag: typeof CORE_WORKFLOW.newThread | typeof CORE_WORKFLOW.sendAfterStop,
+) => {
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
+  onTestFinished(async () => await workflow.stop());
+  const ok = () => true;
+  return {
+    send: ({ threadId, id }: { threadId: string; id: string }) =>
+      workflow.response({
+        ok,
+        request: () => ({
+          method: () => "POST",
+          url: () => "http://localhost/v1/chat",
+          postDataJSON: () => ({
+            forwardedProps: { threadId, message: { id, role: "user" } },
+          }),
+        }),
+        serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+      }),
+    read: async (id: string) =>
+      await observeRead("GET", async () => ({
+        response: {
+          ok,
+          url: () => `http://localhost/v1/chat/threads/${id}/messages`,
+        },
+        value: undefined,
+      })),
+    reload: () =>
+      workflow.navigation({ ok, url: () => "http://localhost/chat" }),
+    failures: () =>
+      workflowFailures(
+        passing.map((run) =>
+          run.tags.includes(tag)
+            ? { ...run, results: [{ status: "passed", annotations }] }
+            : run,
+        ),
+      ),
+  };
+};
+
+test("/new needs independent reads for both submitted threads, even when history polling repeats", async () => {
+  const { send, read, reload, failures } = observeConversation(
+    CORE_WORKFLOW.newThread,
   );
+  send({ threadId: "first", id: "opening" });
+  send({ threadId: "second", id: "question" });
+  await read("second");
+  await read("second");
+  await read("unrelated");
+  reload();
+  expect(failures()).toHaveLength(1);
+  await read("first");
+  reload();
+  expect(failures()).toEqual([]);
+});
+
+test("a replayed send or another thread cannot complete a stopped conversation", async () => {
+  const { send, read, reload, failures } = observeConversation(
+    CORE_WORKFLOW.sendAfterStop,
+  );
+  send({ threadId: "first", id: "opening" });
+  send({ threadId: "first", id: "stopped" });
+  send({ threadId: "first", id: "stopped" });
+  send({ threadId: "other", id: "unrelated" });
+  await read("first");
+  reload();
+  await read("first");
+  expect(failures()).toHaveLength(1);
+
+  send({ threadId: "first", id: "followup" });
+  await read("first");
+  reload();
+  await read("other");
+  expect(failures()).toHaveLength(1);
+  await read("first");
+  expect(failures()).toEqual([]);
 });
 
 test("only real post-write reads and completed downloads count", async () => {

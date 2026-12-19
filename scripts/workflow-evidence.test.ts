@@ -58,6 +58,32 @@ test("Postgres registrations must be discoverable by the gated runner", () => {
   expect(registeredWorkflow(id, path, gated)).toBe(false);
   const runnable = gated.replace("});", '}, "STELLA_RUN_POSTGRES_TESTS");');
   expect(registeredWorkflow(id, path, runnable)).toBe(true);
+  const step = "await verify(fixture);";
+  expect(
+    registeredWorkflow(
+      id,
+      path,
+      runnable.replace(
+        step,
+        "await withClients(async () => { await verify(fixture); });",
+      ),
+    ),
+  ).toBe(true);
+  for (const body of [
+    "",
+    "await seedOnly(); /* await verify(fixture); */",
+    "verify(fixture);",
+    "await verify();",
+    step.repeat(2),
+  ]) {
+    expect(
+      registeredWorkflow(
+        id,
+        path,
+        runnable.replace(step, () => body),
+      ),
+    ).toBe(false);
+  }
   expect(
     registeredWorkflow(id, path, runnable.replace("TESTS", "\\u0054ESTS")),
   ).toBe(false);
@@ -80,6 +106,20 @@ test("new gaps, deleted tests and weakened registrations fail while legacy gaps 
   expect(missingEvidence(added)).toHaveLength(1);
   const source = (path: string) => (path === file ? valid : undefined);
   expect(missingEvidence({ ...added, source })).toEqual([]);
+  // An unchanged file left by a retired capability does not establish
+  // enrollment when the write is introduced again.
+  const revived = {
+    ...added,
+    previousFiles: new Set([file]),
+    enforce: () => false,
+  };
+  expect(missingEvidence({ ...revived, source })).toEqual([]);
+  expect(
+    missingEvidence({
+      ...revived,
+      source: (path) => source(path)?.replace("await verify(fixture);", ""),
+    }),
+  ).toHaveLength(1);
   expect(
     missingEvidence({
       ...current,

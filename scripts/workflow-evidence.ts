@@ -8,7 +8,11 @@ import {
   isWellFormedCapabilityId,
 } from "../apps/api/scripts/lib/capability-catalog";
 import { CORE_WORKFLOW } from "../apps/web/e2e/core/workflows";
-import { parseSource, walk } from "../packages/scripts/src/syntax-tree";
+import {
+  type ArrowFunctionExpression,
+  parseSource,
+  walk,
+} from "../packages/scripts/src/syntax-tree";
 import { treeBaseRevision } from "../packages/scripts/src/tree-base-revision";
 import { guardEnforcesFile } from "./guard-rollouts";
 
@@ -43,6 +47,8 @@ export const writeCapabilities = (markdown: string) => {
     }
     ids.add(id);
     switch (access) {
+      case undefined:
+        return panic("Missing capability access");
       case "read":
         break;
       case "write":
@@ -57,6 +63,28 @@ export const writeCapabilities = (markdown: string) => {
     panic("No write capabilities found");
   }
   return writes;
+};
+
+const awaitsVerification = (setup: ArrowFunctionExpression) => {
+  const verify = setup.params.at(0);
+  if (verify?.type !== "Identifier") {
+    return false;
+  }
+  // Postgres may only run in the merge queue. Require the verification
+  // step here too, leaving proof of completion to the runtime helper.
+  let calls = 0;
+  walk(setup.body, (node) => {
+    if (
+      node.type === "AwaitExpression" &&
+      node.argument.type === "CallExpression" &&
+      node.argument.callee.type === "Identifier" &&
+      node.argument.callee.name === verify.name &&
+      node.argument.arguments.length === 1
+    ) {
+      calls++;
+    }
+  });
+  return calls === 1;
 };
 
 export const registeredWorkflow = (
@@ -135,16 +163,18 @@ export const registeredWorkflow = (
   ) {
     return false;
   }
-  return (
-    subject?.type === "Identifier" &&
-    subjects.has(subject.name) &&
-    title?.type === "Literal" &&
-    typeof title.value === "string" &&
-    title.value.trim().length > 0 &&
-    setup?.type === "ArrowFunctionExpression" &&
-    setup.async &&
-    setup.params.length > 0
-  );
+  if (
+    subject?.type !== "Identifier" ||
+    !subjects.has(subject.name) ||
+    title?.type !== "Literal" ||
+    typeof title.value !== "string" ||
+    !title.value.trim() ||
+    setup?.type !== "ArrowFunctionExpression" ||
+    !setup.async
+  ) {
+    return false;
+  }
+  return awaitsVerification(setup);
 };
 
 type Inventory = {
@@ -165,7 +195,8 @@ export const missingEvidence = ({
   const failures: string[] = [];
   for (const id of writes) {
     const files = [workflowTest(id), workflowTest(id, true)];
-    const enrolled = files.some((file) => previousFiles.has(file));
+    const enrolled =
+      previous.has(id) && files.some((file) => previousFiles.has(file));
     const present = files.filter((file) => source(file) !== undefined);
     // Existing gaps may only shrink. Removing a test while retaining the
     // capability must fail even when there are no added lines in the diff.
@@ -183,7 +214,7 @@ export const missingEvidence = ({
         !registeredWorkflow(id, file, source(file) ?? "")
       ) {
         failures.push(
-          `${file}: register the matching default handler with the write workflow helper`,
+          `${file}: register the matching default handler with the write workflow helper and await its verifier once`,
         );
       }
     }

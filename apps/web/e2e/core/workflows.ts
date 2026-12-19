@@ -142,8 +142,8 @@ export const REQUIRED_EVIDENCE = {
   [CORE_WORKFLOW.chat]: ["rename-chat", "title"],
   [CORE_WORKFLOW.newThread]: [
     "send",
-    "send",
-    "messages",
+    "send-second-thread",
+    "second-thread-messages",
     "messages",
     "navigation",
   ],

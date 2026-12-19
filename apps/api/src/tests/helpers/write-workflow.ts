@@ -80,7 +80,7 @@ export const testWriteWorkflow = <Input>(
   subject: Subject<Input>,
   title: string,
   setup: Setup<Input>,
-) => test(title, () => verifyWrite(subject, setup));
+) => test(title, async () => await verifyWrite(subject, setup));
 
 export const testPostgresWriteWorkflow = <Input>(
   subject: Subject<Input>,
@@ -97,5 +97,9 @@ export const testPostgresWriteWorkflow = <Input>(
   }
   const databaseUrl =
     process.env["DATABASE_URL"] || panic("Missing Postgres test database");
-  testWriteWorkflow(subject, title, (verify) => setup(verify, databaseUrl));
+  testWriteWorkflow(
+    subject,
+    title,
+    async (verify) => await setup(verify, databaseUrl),
+  );
 };
