@@ -491,7 +491,8 @@ jobs:
           # matches, so the merge changed nothing on the pull request side.
           merge_parent=""
           if [[ "$EVENT_NAME" == pull_request ]]; then
-            read -r _ first_parent second_parent other_parents < <(git rev-list --parents -n 1 "$head")
+            head_parents=$(git rev-list --parents -n 1 "$head")
+            read -r _ first_parent second_parent other_parents <<< "$head_parents"
             if [[ -n "${second_parent:-}" && -z "${other_parents:-}" ]] && git merge-base --is-ancestor "$second_parent" "$PR_BASE_SHA"; then
               # Reuse only an automatic, conflict-free merge of the two parents.
               # A manually resolved merge may keep the patch id while changing

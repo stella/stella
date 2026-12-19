@@ -24,6 +24,7 @@ import {
 } from "./guard-rollout-policy.ts";
 import {
   changedLineNumbers,
+  guardEnforcesFile,
   guardEnforcesLine as productionGuardEnforcesLine,
 } from "./guard-rollouts.ts";
 
@@ -139,6 +140,29 @@ test("a rollout past its deadline still enforces only changed lines", () => {
   };
   expect(guardEnforcesLine({ ...options, line: 3 })).toBe(false);
   expect(guardEnforcesLine({ ...options, line: 4 })).toBe(true);
+});
+
+test("a whole-file finding is enforced by any change to the file", () => {
+  const enforced = (changedLines: ReadonlyMap<string, ReadonlySet<number>>) =>
+    guardEnforcesFile({
+      guard: "fixture-guard",
+      rollouts: [
+        {
+          id: "fixture-guard",
+          type: "changed-lines",
+          expiresAt: "2026-10-20T00:00:00.000Z",
+          check: ["bun", "scripts/check-fixture.ts"],
+        },
+      ],
+      file: "scripts/path.ts",
+      changedLines,
+    });
+  expect(enforced(new Map([["scripts/path.ts", new Set([4])]]))).toBe(true);
+  // Only lost lines.
+  expect(enforced(new Map([["scripts/path.ts", new Set<number>()]]))).toBe(
+    true,
+  );
+  expect(enforced(new Map([["scripts/other.ts", new Set([4])]]))).toBe(false);
 });
 
 test("a full scope enforces unchanged lines of the guards it names only", () => {

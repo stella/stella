@@ -19,7 +19,8 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 base=$(git merge-base HEAD "$BASE_SHA")
 # GitHub's PR merge ref includes newer main commits than the event's recorded
 # base. Its first parent is the main tree actually under test.
-read -r -a parents <<< "$(git show -s --format=%P HEAD)"
+head_parents=$(git show -s --format=%P HEAD)
+read -r -a parents <<< "$head_parents"
 if [[ "${GITHUB_EVENT_NAME:-}" == pull_request && ${#parents[@]} == 2 ]] &&
   git merge-base --is-ancestor "$BASE_SHA" "${parents[0]}"; then
   base=${parents[0]}

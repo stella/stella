@@ -33,13 +33,18 @@ resolve() {
 }
 
 promisor=""
+# Exit 1 means no remote has the setting; any other failure stops the run.
+promisors="$(git config --type=bool --get-regexp '^remote\..+\.promisor$')" || {
+  status=$?
+  ((status == 1)) || exit "$status"
+}
 while read -r key value; do
   if [[ "$value" == true ]]; then
     promisor="${key#remote.}"
     promisor="${promisor%.promisor}"
     break
   fi
-done < <(git config --type=bool --get-regexp '^remote\..+\.promisor$' || true)
+done <<< "$promisors"
 # A shallow checkout can lack a named commit; its caller fetches that itself.
 if [[ -z "$promisor" ]]; then
   echo "Not a partial clone: every object is local."

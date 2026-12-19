@@ -88,6 +88,7 @@ test("prune step leaves removals in the working tree for the managed pathspec", 
       env: {
         ...process.env,
         GITHUB_OUTPUT: output,
+        RUNNER_TEMP: dir,
         GITHUB_STEP_SUMMARY: path.join(dir, ".summary"),
       },
       stderr: "pipe",

@@ -72,6 +72,7 @@
     "scripts/check-desktop-rust-inputs.test.ts": ["**"],
     "scripts/check-desktop-support-floor.test.ts": ["**"],
     "scripts/check-dev-runner-config-guard.test.ts": ["**"],
+    "scripts/check-discarded-git-status.test.ts": ["**"],
     "scripts/check-docker-host-mounts.test.ts": ["**"],
     "scripts/check-duplicate-raster-assets.test.ts": [
       "apps/**/*.{png,jpg,jpeg,webp,gif}"

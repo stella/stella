@@ -45,12 +45,22 @@ fi
 
 # The proposal only ever touches the managed paths, so any other file it
 # carries also makes it stale.
-mapfile -t desired_files < <(git diff --name-only -- "$@" | sort)
-mapfile -t existing_entries < <(
+# Both listings are read before they are compared: a failed one must not pass
+# for an empty one, since two empty listings read as current.
+desired="$(git diff --name-only -- "$@" | sort)"
+existing="$(
   bash "$gh_retry_script" api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$number/files" |
     jq -r '.[][] | "\(.filename)\t\(.status // "modified")"' |
     sort
-)
+)"
+desired_files=()
+existing_entries=()
+while IFS= read -r file; do
+  [[ -z "$file" ]] || desired_files+=("$file")
+done <<< "$desired"
+while IFS= read -r entry; do
+  [[ -z "$entry" ]] || existing_entries+=("$entry")
+done <<< "$existing"
 
 current=true
 if [[ "${#desired_files[@]}" -ne "${#existing_entries[@]}" ]]; then

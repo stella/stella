@@ -477,6 +477,7 @@
       "scripts/workflow-steps.ts"
     ],
     "Bun runtime guard": ["**"],
+    "Discarded Git status guard": ["**"],
     "Patched dependencies apply": [
       "package.json",
       "bun.lock",

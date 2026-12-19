@@ -179,8 +179,10 @@ rebuild_paths=(
 # candidates to ancestors of the current tag: a retried run that
 # executes after a NEWER tag already exists must not pick that tag and
 # diff forward against it. bash 3.2 on macOS runners has no `mapfile`,
-# so stream `git tag` through a while-read loop.
+# so read the listing through a while-read loop; it is taken first, so a
+# failed listing stops here instead of reading as "no prior release".
 previous_tag=""
+tags="$(git tag --sort=-creatordate --merged "$current_tag" --list 'v*')"
 while IFS= read -r tag; do
   [[ -z "$tag" || "$tag" == "$current_tag" ]] && continue
 
@@ -197,7 +199,7 @@ while IFS= read -r tag; do
     previous_tag="$tag"
     break
   fi
-done < <(git tag --sort=-creatordate --merged "$current_tag" --list 'v*')
+done <<<"$tags"
 
 if [[ -z "$previous_tag" ]]; then
   echo "No prior '$current_channel' release with a desktop manifest; building." >&2

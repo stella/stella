@@ -425,10 +425,352 @@ describe("a listing that fails stops the step that reads it", () => {
     expect(replayed.exitCode, replayed.stderr).toBe(0);
     // One replayed declaration, then the checked-out tree.
     expect(readFileSync(replayed.prepared, "utf-8")).toBe("prepare\nprepare\n");
-    const unlisted = prepare("log --reverse");
-    expect(unlisted.stderr).toContain("injected failure");
-    expect(unlisted.exitCode).not.toBe(0);
+    for (const failing of ["show -s --format=%P HEAD", "log --reverse"]) {
+      const unlisted = prepare(failing);
+      expect(unlisted.stderr, failing).toContain("injected failure");
+      expect(unlisted.exitCode, failing).not.toBe(0);
+    }
   });
+
+  type Reader = {
+    name: string;
+    /** The Git calls that fail, one run each. */
+    failing: readonly string[];
+    /** Prepares a repository and returns the command that reads it. */
+    reader: (
+      root: string,
+      origin: string,
+    ) => {
+      command: readonly string[];
+      env?: Readonly<Record<string, string>>;
+      bun?: string;
+    };
+    /** What the run reports when nothing fails. */
+    reports: string;
+  };
+
+  const write = (root: string, name: string, text: string) => {
+    const file = path.join(root, name);
+    writeFileSync(file, text);
+    return file;
+  };
+  /** A repository whose `bun` only prints the commands it is given. */
+  const forkCheckout = (
+    root: string,
+    origin: string,
+    files: Readonly<Record<string, string>>,
+  ) => {
+    copySources(origin, [
+      "scripts/fork-contributor-commands.sh",
+      "scripts/retry.sh",
+    ]);
+    commitFiles(origin, files);
+    return {
+      command: ["bash", "scripts/fork-contributor-commands.sh"],
+      env: { RUNNER_TEMP: root },
+      bun: 'echo "$*"',
+    };
+  };
+  const pruneStep = (workflow: string) =>
+    String(
+      workflowJobSteps(
+        Bun.YAML.parse(
+          readFileSync(
+            path.join(REPO_ROOT, ".github/workflows", workflow),
+            "utf-8",
+          ),
+        ),
+        "prune",
+      ).find((step) => step["id"] === "prune")?.["run"],
+    );
+
+  const readers: Reader[] = [
+    {
+      name: "a release candidate number",
+      failing: ["tag --list", "rev-parse v1.2.3-rc.4^{commit}"],
+      reader: (_root, origin) => {
+        const earlier = commitFiles(origin, { VERSION: "1.2.3\n" });
+        fixtureGit(origin, ["tag", "v1.2.3-rc.4", earlier]);
+        const sha = commitFiles(origin, { "fix.txt": "fixed\n" });
+        return {
+          command: ["bash", script("release-rc-number.sh"), "1.2.3", sha],
+        };
+      },
+      reports: "tag=v1.2.3-rc.5\nexisting=false\n",
+    },
+    {
+      name: "the finalization of a candidate",
+      failing: ["tag --list"],
+      reader: (_root, origin) => {
+        const sha = commitFiles(origin, { VERSION: "1.2.3\n" });
+        return {
+          command: ["bash", script("finalize-release.sh"), "fixture/app", sha],
+        };
+      },
+      reports: "No RC receipt on",
+    },
+    {
+      name: "the eligibility of a candidate",
+      failing: ["for-each-ref"],
+      reader: (root, origin) => {
+        commitFiles(origin, { VERSION: "1.2.3\n" });
+        fixtureGit(origin, ["tag", "v1.2.3-rc.1"]);
+        const event = {
+          repository: { full_name: "fixture/app" },
+          context: "release/prod-gate",
+          state: "success",
+          sender: { type: "User" },
+          // A commit this checkout does not hold carries no candidate.
+          sha: "f".repeat(40),
+        };
+        return {
+          command: [
+            "bash",
+            script("release-finalize-eligibility.sh"),
+            write(root, "event.json", JSON.stringify(event)),
+            "fixture/app",
+          ],
+        };
+      },
+      reports: "reason=untagged-commit\n",
+    },
+    {
+      name: "the history behind a release receipt",
+      failing: ["rev-list --first-parent"],
+      reader: (root, origin) => {
+        const previous = commitFiles(origin, { VERSION: "1.2.2\n" });
+        commitFiles(origin, { "fix.txt": "fixed\n" });
+        const sha = commitFiles(origin, { VERSION: "1.2.3\n" });
+        return {
+          command: [
+            "bash",
+            script("check-release-receipt-coverage.sh"),
+            "stella/stella",
+            sha,
+          ],
+          env: {
+            GH_RETRY_SCRIPT: write(root, "gh-retry.sh", 'echo "none none"\n'),
+            RELEASE_TREE_PROOF_VERIFIER: write(root, "verify.sh", "exit 0\n"),
+          },
+          bun: `if [[ " $* " == *" --previous-release "* ]]; then echo ${previous}; fi`,
+        };
+      },
+      reports: "Merge-group receipt on",
+    },
+    {
+      name: "the previous desktop release",
+      failing: ["tag --sort=-creatordate"],
+      reader: (_root, origin) => {
+        commitFiles(origin, { VERSION: "1.2.3\n" });
+        fixtureGit(origin, ["tag", "v1.2.3"]);
+        return {
+          command: [
+            "bash",
+            script("detect-desktop-release-changes.sh"),
+            "v1.2.3",
+          ],
+          env: { GH_TOKEN: "fixture" },
+        };
+      },
+      reports: "should_build=true\nprevious_tag=\n",
+    },
+    {
+      name: "the last green main commit",
+      failing: ["rev-list --first-parent"],
+      reader: (root, origin) => {
+        commitFiles(origin, { "file.txt": "first\n" });
+        const sha = commitFiles(origin, { "file.txt": "second\n" });
+        return {
+          command: ["bash", script("main-pr-depth-green-base.sh")],
+          env: {
+            GH_RETRY: write(root, "gh-retry.sh", "echo read >&2; echo '[]'\n"),
+            REPOSITORY: "fixture/app",
+            SHA: sha,
+          },
+        };
+      },
+      reports: "read\n",
+    },
+    {
+      name: "a refresh proposal",
+      failing: ["diff --name-only"],
+      reader: (root, origin) => {
+        commitFiles(origin, { "file.txt": "kept\n" });
+        const gh = `case "$*" in
+  "pr list "*) printf '42\\t%s\\tfalse\\n' ${"a".repeat(40)} ;;
+  *) echo '[[]]' ;;
+esac
+`;
+        return {
+          command: [
+            "bash",
+            "-c",
+            'bash "$1" refresh file.txt && cat "$GITHUB_OUTPUT"',
+            "decision",
+            script("refresh-pr-decision.sh"),
+          ],
+          env: {
+            GH_RETRY_SCRIPT: write(root, "gh-retry.sh", gh),
+            GITHUB_REPOSITORY: "fixture/app",
+            GITHUB_OUTPUT: path.join(root, "output"),
+          },
+        };
+      },
+      reports: "outcome=current\n",
+    },
+    {
+      name: "the version a changelog is compared with",
+      failing: ["ls-tree --name-only HEAD", "show HEAD:VERSION"],
+      reader: (_root, origin) => {
+        // A prerelease needs no changelog, so a lost base would pass.
+        commitFiles(origin, { VERSION: "1.2.3-rc.1\n" });
+        return {
+          command: [
+            "bash",
+            script("check-release-changelog.sh"),
+            "--base",
+            "HEAD",
+          ],
+        };
+      },
+      reports: "VERSION unchanged (1.2.3-rc.1)",
+    },
+    {
+      name: "the submodule list of a fork checkout",
+      failing: ["config --file"],
+      reader: (root, origin) =>
+        forkCheckout(root, origin, {
+          ".gitmodules": '[submodule "shared"]\n\tpath = shared\n',
+        }),
+      reports: "verify --list --base HEAD",
+    },
+    {
+      name: "the partial clone setting",
+      failing: ["config --type=bool"],
+      reader: (_root, origin) => {
+        commitFiles(origin, { "file.txt": "kept\n" });
+        return {
+          command: ["bash", script("prefetch-comparison-objects.sh"), "HEAD"],
+        };
+      },
+      reports: "Not a partial clone",
+    },
+    {
+      name: "the parents of a pull request's merge commit",
+      failing: ["rev-list --parents"],
+      reader: (root, origin) => {
+        const base = commitFiles(origin, { "file.txt": "kept\n" });
+        return {
+          command: [
+            "bash",
+            "-c",
+            'bash "$1" && cat "$GITHUB_OUTPUT"',
+            "base",
+            script("merge-target-base.sh"),
+          ],
+          env: {
+            EVENT_NAME: "pull_request",
+            PR_BASE_SHA: base,
+            PR_HEAD_SHA: base,
+            GITHUB_OUTPUT: path.join(root, "output"),
+          },
+        };
+      },
+      reports: "base_sha=",
+    },
+    {
+      name: "the tracked install settings",
+      failing: ["ls-files -z"],
+      reader: (root, origin) => {
+        commitFiles(origin, { "bunfig.toml": "[install]\n" });
+        return {
+          command: ["bash", "-c", pruneStep("quarantine-prune.yml")],
+          env: {
+            RUNNER_TEMP: root,
+            GITHUB_OUTPUT: path.join(root, "output"),
+            GITHUB_STEP_SUMMARY: path.join(root, "summary"),
+          },
+          bun: 'echo "$*"',
+        };
+      },
+      reports: "--prune bunfig.toml\n",
+    },
+    {
+      name: "the ratchet allowances on main",
+      failing: ["ls-files -z"],
+      reader: (root, origin) => {
+        commitFiles(origin, { "file.txt": "kept\n" });
+        const summary = path.join(root, "summary");
+        return {
+          command: [
+            "bash",
+            "-c",
+            `trap 'cat "$GITHUB_STEP_SUMMARY"' EXIT\n${pruneStep("ratchet-allowances-prune.yml")}`,
+          ],
+          env: {
+            RUNNER_TEMP: root,
+            GITHUB_OUTPUT: path.join(root, "output"),
+            GITHUB_STEP_SUMMARY: summary,
+          },
+        };
+      },
+      reports: "No inert ratchet allowances on main.",
+    },
+  ];
+
+  test("a checkout without submodules runs the fork commands", () => {
+    for (const files of [
+      { "file.txt": "kept\n" },
+      { ".gitmodules": "# none\n" },
+    ]) {
+      const root = temporaryRoot();
+      const origin = createOrigin(root);
+      const { command, env, bun } = forkCheckout(root, origin, files);
+      const result = runIn(origin, command, {
+        ...env,
+        PATH: commands(root, bun),
+      });
+      expect(result.exitCode, result.stderr).toBe(0);
+      expect(result.stdout).toContain("verify --list --base HEAD");
+    }
+  });
+
+  test("a base without a VERSION file counts as a changed version", () => {
+    const origin = createOrigin(temporaryRoot());
+    const base = commitFiles(origin, { "file.txt": "kept\n" });
+    commitFiles(origin, { VERSION: "1.2.3-rc.1\n" });
+    const changed = runIn(origin, [
+      "bash",
+      script("check-release-changelog.sh"),
+      "--base",
+      base,
+    ]);
+    expect(changed.exitCode, changed.stderr).toBe(0);
+    expect(changed.stdout).toContain("is a prerelease");
+  });
+
+  for (const { name, failing, reader, reports } of readers) {
+    test(`${name} is not decided on a failed listing`, () => {
+      const run = (refused?: string) => {
+        const root = temporaryRoot();
+        const origin = createOrigin(root);
+        const { command, env = {}, bun = "exit 0" } = reader(root, origin);
+        return runIn(origin, command, {
+          ...env,
+          PATH: commands(root, bun, refused),
+        });
+      };
+      const read = run();
+      expect(read.exitCode, read.stderr).toBe(0);
+      expect(read.stdout + read.stderr).toContain(reports);
+      for (const refused of failing) {
+        const unread = run(refused);
+        expect(unread.stderr, refused).toContain("injected failure");
+        expect(unread.exitCode, refused).not.toBe(0);
+        expect(unread.stdout, refused).not.toContain(reports);
+      }
+    });
+  }
 });
 
 describe("prefetch-comparison-objects.sh --history", () => {

@@ -168,7 +168,8 @@ for commit in "${commits[@]}"; do
   jq -e --arg tree "$tree" '.commit.tree.sha == $tree' <<< "$metadata" >/dev/null || refuse 'repository tree does not match local commit'
 done
 tree=$(git rev-parse --verify "$sha^{tree}")
-[[ "$tree" == "$(git rev-parse --verify "$proof^{tree}")" ]] || refuse 'trees differ'
+proof_tree=$(git rev-parse --verify "$proof^{tree}")
+[[ "$tree" == "$proof_tree" ]] || refuse 'trees differ'
 main=$(git rev-parse --verify 'origin/main^{commit}')
 history=$(git rev-list --first-parent "$main")
 if [[ "$allow_pr_head" == false && $'\n'"$history"$'\n' == *$'\n'"$sha"$'\n'* ]]; then
@@ -209,9 +210,10 @@ else
   release_version=$(git show "$sha:VERSION" | tr -d '[:space:]')
   allow_merged=false
   if [[ "$allow_pr_head" == false ]]; then
+    tags=$(git tag --points-at "$sha" --list "v$release_version-rc.*")
     while IFS= read -r tag; do
       if [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*$ ]]; then allow_merged=true; break; fi
-    done < <(git tag --points-at "$sha" --list "v$release_version-rc.*")
+    done <<< "$tags"
   fi
   jq -e --arg repo "$repo" --arg sha "$sha" --arg title "chore: release v$release_version" --argjson allow_merged "$allow_merged" '
     [.[][] | select(.draft == false and .title == $title and

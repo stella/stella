@@ -74,6 +74,7 @@
     "scripts/check-dead-columns.ts",
     "scripts/check-desktop-rust-inputs.test.ts",
     "scripts/check-desktop-rust-inputs.ts",
+    "scripts/check-discarded-git-status.ts",
     "scripts/check-docker-host-mounts.test.ts",
     "scripts/check-docker-host-mounts.ts",
     "scripts/check-gh-retry.test.ts",
