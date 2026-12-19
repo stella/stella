@@ -105,9 +105,19 @@ proof starts. A deployed journey that reads such data names itself to
 `/smoke/scheduled-jobs/journey-prerequisites`, which brings the jobs declared
 for it in `apps/api/src/lib/smoke-session/journey-prerequisites.ts` ahead of
 every other due job and reports each one's latest run. The journey waits up to
-10 minutes for those runs and fails with the run's error, or the list's own
-failure code, when a run cannot refresh what the journey reads. The route has
-the same smoke-secret and staging-origin gates as `/smoke/scheduled-jobs`.
+31 minutes for those runs and fails with the run's error, or the list's own
+failure code when a run cannot refresh what the journey reads.
+
+If a successful refresh job records a transport or access failure for a
+previously verified, now stale EU list, the staging journey checks the
+Commission feed independently without credentials. A refusal, server error
+or redirect loop produces a warning. The API must report that exact stale
+edition as unavailable, return no EU matches, withhold overall clearance,
+and screen another list verified during the run. A reachable feed, an
+inconclusive probe, a failed job, a held update or a parsing error still
+blocks promotion. Production freshness limits remain unchanged.
+
+The route has the same smoke-secret and staging-origin gates as `/smoke/scheduled-jobs`.
 
 Hosted deployment configuration must set `DEPLOY_ENVIRONMENT=staging` on the
 staging API and `DEPLOY_ENVIRONMENT=production` on the production API. The marker
