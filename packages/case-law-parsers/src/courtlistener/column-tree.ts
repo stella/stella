@@ -89,6 +89,11 @@ const XML_NODE_START = /<(?!\/\p{L})|>(?=[^<])/gu;
 export const xmlNodesWithin = (xml: string, most: number): number | null => {
   // The root, and the text before any markup.
   let nodes = xml === "" || xml.startsWith("<") ? 1 : 2;
+  // Markup still open at the end of the text leaves its rest as a text, a
+  // closing tag too.
+  if (xml.lastIndexOf("<") > xml.lastIndexOf(">")) {
+    nodes += 1;
+  }
   for (const { index } of xml.matchAll(XML_NODE_START)) {
     // A CDATA section is a node that holds another, its text.
     nodes += xml.startsWith("<![", index) ? 2 : 1;
