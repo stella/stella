@@ -1,3 +1,5 @@
+// parser-output-unchanged: [case-law-citations] Only the Spanish ECLI court registry gains a name.
+// parser-output-unchanged: Only the Spanish ECLI court registry gains a name.
 // parser-output-unchanged: The CE ECLI court entry leaves all existing court tables unchanged.
 // parser-output-unchanged: Citation registries add short codes; existing ingestion court definitions and the derived ECLI court names are unchanged.
 /** Court names and citation short codes, shared by ingestion and readers. */
@@ -240,6 +242,7 @@ export const EU_ECLI_COURT_REGISTRY = {
 } as const satisfies Readonly<Record<string, RegisteredCourt>>;
 
 export const ECLI_COURT_REGISTRY = {
+  ES: { TC: { name: "Tribunal Constitucional", shortCode: "TC" } },
   CE: {
     ECHR: { name: "European Court of Human Rights", shortCode: "ECHR" },
   },

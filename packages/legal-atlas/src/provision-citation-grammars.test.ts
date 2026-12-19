@@ -28,6 +28,7 @@ type GrammarFixture = {
 const FIXTURES = {
   AUT: null,
   BRA: null,
+  ESP: null,
   COE: null,
   CZE: {
     anchors: ["par_46-odst_1-pism_a", "par_60-odst_3", "par_120"],

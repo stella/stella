@@ -847,6 +847,7 @@ export const unavailableLawResolver: LawResolver = async () =>
 export const LAW_RESOLVERS = {
   AUT: unavailableLawResolver,
   BRA: unavailableLawResolver,
+  ESP: unavailableLawResolver,
   COE: unavailableLawResolver,
   CZE: resolveCzechLaw,
   EU: unavailableLawResolver,

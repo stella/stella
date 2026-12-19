@@ -100,6 +100,7 @@ test("every group declared before a group contract keeps its manifest's exact co
     "bra",
     "coe",
     "cs_sk",
+    "esp",
     "eu",
     "gbr",
     "hun",
@@ -392,6 +393,7 @@ test("a global read names created groups exactly and bridges a later group until
       `${id("pol")}2`,
       id("usa"),
       id("coe"),
+      id("esp"),
       `${id("usa")}_shadow`,
     ]) {
       expect([stray, matchesIndexTarget(bridged.route.indexId, stray)]).toEqual(
@@ -514,6 +516,7 @@ test("v8 vouches for the groups it was created with, Hungary among them", () => 
     ["aut", "base"],
     ["bra", "base"],
     ["coe", "base"],
+    ["esp", "base"],
     ["gbr", "base"],
     ["usa", "court_partition_v1"],
   ]);
@@ -538,6 +541,7 @@ test("the registry records exactly the groups a manifest cannot vouch for", () =
     ).toEqual([
       ["bra", "base"],
       ["coe", "base"],
+      ["esp", "base"],
       ["gbr", "base"],
       ["hun", "base"],
       ["usa", "court_partition_v1"],
@@ -589,6 +593,7 @@ test("the group map is per generation: Czech keeps cs_sk until v9 and every othe
       "bra",
       "coe",
       "cs_sk",
+      "esp",
       "eu",
       "gbr",
       "hun",
@@ -604,6 +609,7 @@ test("the group map is per generation: Czech keeps cs_sk until v9 and every othe
     "bra",
     "coe",
     "cze",
+    "esp",
     "eu",
     "gbr",
     "hun",
@@ -615,6 +621,7 @@ test("the group map is per generation: Czech keeps cs_sk until v9 and every othe
     "AUT",
     "BRA",
     "COE",
+    "ESP",
     "EU",
     "GBR",
     "HUN",
@@ -638,6 +645,7 @@ test("the group map is per generation: Czech keeps cs_sk until v9 and every othe
     aut: "base",
     bra: "base",
     coe: "base",
+    esp: "base",
     cs_sk: "base",
     cze: "provision_keys_v1",
     eu: "base",

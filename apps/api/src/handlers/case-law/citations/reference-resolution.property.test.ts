@@ -41,6 +41,7 @@ import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resoluti
 const REACH_BEFORE_COURT_COUNTRIES = {
   AUT: ["AUT", "EU"],
   BRA: ["BRA"],
+  ESP: ["ESP", "EU"],
   COE: ["COE"],
   CZE: ["CZE", "EU"],
   EU: ["EU"],

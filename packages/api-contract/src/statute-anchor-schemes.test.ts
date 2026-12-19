@@ -66,6 +66,7 @@ describe("statute anchor schemes", () => {
     ).toEqual({
       AUT: { type: "flat" },
       BRA: { type: "flat" },
+      ESP: { type: "flat" },
       COE: { type: "flat" },
       CZE: { type: "nested", separator: "-" },
       EU: { type: "nested", separator: "-" },

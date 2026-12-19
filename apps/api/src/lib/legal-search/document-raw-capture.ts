@@ -74,6 +74,11 @@ export const DOCUMENT_RAW_CAPTURE = {
   },
   [ADAPTER_KEYS.PL_SN]: document,
   [ADAPTER_KEYS.PL_KIO]: document,
+  [ADAPTER_KEYS.ES_TC_BOE]: {
+    type: "inline",
+    parts: ["detail"],
+    objectPrefixes: [],
+  },
   [ADAPTER_KEYS.PL_TK]: {
     type: "inline",
     parts: ["case-page"],

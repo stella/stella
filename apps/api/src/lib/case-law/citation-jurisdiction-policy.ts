@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] The new reach applies only to citations originating in Spain.
 // parser-output-unchanged: [case-law-citations] adds the reach of a key change several decisions share, read by the reopen drain only; extracted citations are unchanged.
 /**
  * Which decisions a citation written in one jurisdiction is allowed to reach.
@@ -126,6 +127,11 @@ export const CITATION_RESOLUTION_JURISDICTION_POLICY = {
   BRA: {
     alsoResolvesTo: [],
     alsoResolvesToByEcli: [],
+    alsoResolvesToWhenNamed: [],
+  },
+  ESP: {
+    alsoResolvesTo: ["EU"],
+    alsoResolvesToByEcli: ["COE"],
     alsoResolvesToWhenNamed: [],
   },
   COE: {

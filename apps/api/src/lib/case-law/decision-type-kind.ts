@@ -200,6 +200,13 @@ export const JURISDICTION_DECISION_TYPE_KINDS = {
     arrêt: "judgment",
     décision: "decision",
   },
+  [ADAPTER_MANIFESTS[ADAPTER_KEYS.ES_TC_BOE].country]: {
+    auto: "order",
+    "corrección de errores": DECISION_TYPE_KIND_OTHER,
+    declaración: "decision",
+    otro: DECISION_TYPE_KIND_OTHER,
+    sentencia: "judgment",
+  },
 } as const satisfies Record<string, Record<string, DecisionTypeKind>>;
 
 const KIND_BY_KEY: ReadonlyMap<string, DecisionTypeKind> = new Map(

@@ -57,6 +57,7 @@ import {
 import type { DocumentIssuer, GuidanceKind } from "./document-kind.js";
 import {
   flattenInlineText,
+  imagePlaceholderTextCheck,
   inlineSchema,
   isKnownInlineType,
   persistedInlineArraySchema,
@@ -874,11 +875,12 @@ const paragraphNumberFinite = v.finite();
 /**
  * Actions JSON Schema cannot express. A JSON number is always finite, and the
  * https rule reads the parsed URL; a converter publishes the remaining number
- * and URL string while both actions still run at runtime.
+ * and URL string. The inline image marker also requires a matching text value.
  */
 export const DOCUMENT_AST_RUNTIME_ONLY_ACTIONS = [
   paragraphNumberFinite,
   imageSrcHttpsCheck,
+  imagePlaceholderTextCheck,
 ] as const;
 
 const paragraphEntries = {

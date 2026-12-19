@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import type { Block, ParagraphBlock } from "@stll/legal-ast/document-ast";
+import { IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
 import { assertProperty } from "@stll/property-testing";
 
 import { BlockRenderer } from "./document-ast-text";
@@ -24,6 +25,7 @@ const messages = {
   "folio.comment": "Comment",
   "legalReader.annotations.highlight": "Highlight",
   "caseLaw.reader.headMatter": "Head matter",
+  "caseLaw.reader.imagePlaceholder": "[Image]",
   "caseLaw.reader.otherEdition": "Other edition",
   "caseLaw.reader.searchAdaptation": "The text was adapted for search.",
   "caseLaw.notesFilter.ai": "AI",
@@ -78,6 +80,18 @@ const paragraph = (
   plainText: text,
   type: "paragraph",
   ...extra,
+});
+
+test("inline images without descriptions use the reader locale", () => {
+  const markup = renderBlocks([
+    paragraph("figure", IMAGE_PLACEHOLDER.text, {
+      inlines: [IMAGE_PLACEHOLDER],
+    }),
+  ]);
+  expect(markup).toContain(
+    `aria-label="${messages["caseLaw.reader.imagePlaceholder"]}"`,
+  );
+  expect(markup.split(IMAGE_PLACEHOLDER.text)).toHaveLength(2);
 });
 
 test("empty sections retain their addressable structure", () => {

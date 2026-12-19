@@ -30,6 +30,27 @@ const POLARITY_WORDS = {
   cs: ["ne", "není", "nejsou", "ani", "aniž", "bez", "kromě", "nikoli"],
   de: ["nicht", "kein", "keine", "ohne", "außer", "niemals"],
   en: ["no", "not", "never", "neither", "nor", "without", "except"],
+  es: [
+    "no",
+    "ni",
+    "nunca",
+    "jamás",
+    "tampoco",
+    "nadie",
+    "nada",
+    "ningún",
+    "ninguno",
+    "ninguna",
+    "ningunos",
+    "ningunas",
+    "sin",
+    "salvo",
+    "excepto",
+    "menos",
+    "obstante",
+    "contra",
+    "fuera",
+  ],
   hu: ["nem", "ne", "sem", "nélkül", "kivéve", "soha", "semmilyen"],
   pl: ["nie", "ani", "bez", "oprócz", "żaden"],
   pt: ["não", "nem", "nunca", "sem", "exceto", "salvo", "nenhum"],
@@ -73,6 +94,24 @@ const CONTENT_WORDS = {
     "eviction",
     "court",
     "claim",
+  ],
+  es: [
+    "alquiler",
+    "arrendamiento",
+    "vivienda",
+    "renta",
+    "deuda",
+    "desahucio",
+    "contrato",
+    "daños",
+    "tribunal",
+    "demanda",
+    "amparo",
+    "recurso",
+    "estado",
+    "poder",
+    "debe",
+    "excepción",
   ],
   hu: [
     "bérlet",
@@ -142,6 +181,14 @@ describe("function word lists", () => {
     expect(corpusMorphologyLanguage("USA")).toBe("en");
     expect(CORPUS_MORPHOLOGY_LANGUAGES).toContain("en");
     expect(functionWordsFor("en")?.has("the")).toBe(true);
+  });
+
+  test("Spanish questions keep the dispute and its exception searchable", () => {
+    const words = functionWordsFor(corpusMorphologyLanguage("ESP"));
+    const query = "Cuándo es nulo el contrato sin firma salvo excepción";
+    expect(
+      query.split(" ").filter((word) => !words?.has(functionWordKey(word))),
+    ).toEqual(["nulo", "contrato", "sin", "firma", "salvo", "excepción"]);
   });
 
   test("every entry is already its own comparison key", () => {

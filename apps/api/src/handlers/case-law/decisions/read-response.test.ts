@@ -18,6 +18,7 @@ import {
   provisionCitationSchema,
   provisionCitationText,
 } from "@stll/api-contract/provision-citation";
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   courtListenerClusterReference,
   DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
@@ -269,6 +270,88 @@ test("decision readers bound every non-document Unicode field and retain officia
     ),
     { numRuns: 12 },
   );
+});
+
+test("BOE relationships survive exhausted metadata budgets with whole entries and exact omissions", () => {
+  const decision = decisionWithText("Texto");
+  const source = { ...decision.source, adapterKey: ADAPTER_KEYS.ES_TC_BOE };
+  const ids = Array.from({ length: 70 }, (_, i) => `BOE-A-2024-${i + 1}`);
+  const vote = {
+    role: "unknown" as const,
+    byline: "Voto particular de doña Alba Loma.",
+    authors: { type: "corroborated" as const, names: ["Alba Loma"] },
+    headingBlockId: "b2",
+    bodyBlockIds: Array.from({ length: 178 }, (_, i) => `b${i + 3}`),
+  };
+  const oversized = {
+    ...vote,
+    authors: {
+      type: "corroborated",
+      names: Array.from({ length: 17 }, () => "Alba Loma"),
+    },
+  };
+  const span = { start: 0, end: 5 };
+  const mentions = [
+    { ...span, type: "act" },
+    { ...span, type: "gap:unverified", spanKind: "clause", work: null },
+    { ...span, type: "range", from: "14", to: "16", work: "CE" },
+    ...Array.from({ length: 67 }, () => ({
+      ...span,
+      type: "article" as const,
+      article: "24.2",
+      qualifier: "párrafo segundo",
+      work: "CE",
+    })),
+  ] as const;
+  const metadata = {
+    padding: ids,
+    provisionMentions: mentions,
+    votes: [oversized, ...Array.from({ length: 9 }, () => vote)],
+    correctsBoeIds: ids,
+    correctedByBoeIds: ids.slice(0, 1),
+    referencedBoeIds: ids,
+  };
+  for (const window of [
+    DOCUMENT_WINDOW_KIND.whole,
+    DOCUMENT_WINDOW_KIND.head,
+  ]) {
+    const read = projectDecisionReader(
+      { ...decision, source, metadata },
+      window,
+    );
+    expect(schemaIssues(read)).toEqual([]);
+    expect(read.metadata).toEqual({ padding: ids.slice(0, 31) });
+    expect(read.metadataOmitted).toBe(ids.length - 31);
+    expect(read.boeRelationships).toEqual({
+      provisionMentions: { items: mentions.slice(0, 64), omitted: 6 },
+      votes: { items: Array.from({ length: 7 }, () => vote), omitted: 3 },
+      correctsBoeIds: { items: ids.slice(0, 64), omitted: 6 },
+      correctedByBoeIds: { items: ids.slice(0, 1), omitted: 0 },
+      referencedBoeIds: { items: ids.slice(0, 64), omitted: 6 },
+    });
+  }
+  const invalid = projectDecisionReader({
+    ...decision,
+    source,
+    metadata: {
+      votes: "unreadable",
+      provisionMentions: [
+        { ...span, type: "article", article: "24", work: "x".repeat(513) },
+        ...mentions.slice(0, 1),
+      ],
+    },
+  });
+  expect(invalid.boeRelationships?.provisionMentions).toEqual({
+    items: mentions.slice(0, 1),
+    omitted: 1,
+  });
+  expect(invalid.boeRelationships?.votes).toEqual({ items: [], omitted: null });
+  const other = projectDecisionReader({
+    ...decision,
+    metadata: { votes: ["other"] },
+  });
+  expect(other).not.toHaveProperty("boeRelationships");
+  expect(other.metadata).toEqual({ votes: ["other"] });
 });
 
 test("decision readers serve the publisher's language list whole, past the metadata budget", () => {

@@ -19,6 +19,7 @@ import type {
   ParagraphRole,
 } from "@stll/legal-ast/document-ast";
 import { getParagraphNumberPieceId } from "@stll/legal-ast/document-search-pieces";
+import { IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
 import type { StatuteAnchorScheme } from "@stll/legal-ast/statute-anchor-scheme";
 import {
   statuteListMarkerEnd,
@@ -425,6 +426,21 @@ const renderTextSegment = ({
   return content;
 };
 
+const ImagePlaceholder = () => {
+  const label = useReaderMessages()["caseLaw.reader.imagePlaceholder"];
+  // Selection anchors count the single source character in every locale.
+  return (
+    <span role="img" aria-label={label}>
+      <span className="sr-only" aria-hidden>
+        {IMAGE_PLACEHOLDER.text}
+      </span>
+      <span data-reader-chrome="" className="select-none">
+        {label}
+      </span>
+    </span>
+  );
+};
+
 const renderInline = ({
   context,
   key,
@@ -439,6 +455,9 @@ const renderInline = ({
   if (node.type === "text") {
     const segmentStart = offset.value;
     offset.value += node.text.length;
+    if (node.kind === IMAGE_PLACEHOLDER.kind) {
+      return <ImagePlaceholder key={key} />;
+    }
 
     return (
       <Fragment key={key}>

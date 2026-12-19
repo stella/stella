@@ -352,6 +352,7 @@ const COLOR_BY_JURISDICTION = {
   BRA: "var(--chart-2)",
   COE: "var(--chart-1)",
   CZE: "var(--chart-2)",
+  ESP: "var(--chart-4)",
   EU: "var(--chart-3)",
   GBR: "var(--chart-4)",
   HUN: "var(--chart-5)",

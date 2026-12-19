@@ -1,0 +1,12 @@
+The Spanish function words in src/function-words.ts are adapted from
+Apache Spark ML 4.0.0, with selections and additions for legal queries.
+https://github.com/apache/spark/blob/v4.0.0/mllib/src/main/resources/org/apache/spark/ml/feature/stopwords/spanish.txt
+
+Apache Spark
+Copyright 2014 and onwards The Apache Software Foundation.
+
+This product includes software developed at
+The Apache Software Foundation (http://www.apache.org/).
+
+Licensed under the Apache License, Version 2.0. See the repository's
+LICENSE file or https://www.apache.org/licenses/LICENSE-2.0.

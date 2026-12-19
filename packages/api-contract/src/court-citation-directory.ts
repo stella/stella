@@ -1909,6 +1909,7 @@ const grammarOf = (
 export const COURT_CITATION_GRAMMARS = {
   AUT: { kind: "no-identity-surface" },
   BRA: { kind: "no-identity-surface" },
+  ESP: { kind: "no-identity-surface" },
   COE: { kind: "no-identity-surface" },
   CZE: grammarOf("CZE", {
     ecliJurisdiction: "CZ",
