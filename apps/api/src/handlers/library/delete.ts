@@ -160,7 +160,7 @@ const deleteLibraryWork = createSafeRootHandler(
             const candidates = batch.map(({ objectKey }) => objectKey);
             const storedKey = sql<string>`${librarySourceFiles.objectKey}`;
             const retained = await tx
-              .select({ key: storedKey })
+              .select({ key: storedKey.as("key") })
               .from(librarySourceFiles)
               .where(
                 and(
