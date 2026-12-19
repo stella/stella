@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 
 import { visibleHtmlText } from "@stll/case-law-parsers/visible-html-text";
 import { load } from "@stll/html";
+import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
 import { escapeStrayMarks } from "./stray-marks";
 
@@ -27,7 +29,7 @@ describe("a < that opens no tag stays text", () => {
     ['<p>See <foo bar="baz</p><p>Held "a > b".</p>', '<foo bar="bazHeld "a'],
     ['<p>See <p title="baz</p><p>Held.</p>', '<p title="bazHeld.'],
     ['<p title="lost<p>Held "yes > end', 'Held "yes > end'],
-    ['<p title="a > b <c>">Text.</p>', 'title="a > b'],
+    ["<p>Posted at <http://example.org> today.</p>", "<http://example.org>"],
   ])("%s", (markup, kept) => {
     expect(visible(markup)).toContain(kept);
   });
@@ -36,6 +38,9 @@ describe("a < that opens no tag stays text", () => {
     '<p class=plain id=\\"b1-2\\">Text.</p>',
     '<p title="a > b">Text.</p>',
     '<p title="a < b">Text.</p>',
+    '<p title="a<b">Order affirmed.</p>',
+    '<p title="a > b <c>">Text.</p>',
+    '<custom-mark title="<p>x</p>" wide tall>Text.</custom-mark>',
     "<custom-mark wide/ >Text.",
     '<a href="x"class="y">Text.</a>',
     "<center>Text.<br clear=all><hr noshade></center>",
@@ -50,3 +55,58 @@ describe("a < that opens no tag stays text", () => {
     expect(escapeStrayMarks(markup)).toBe(markup);
   });
 });
+
+/** Anything but the quote around it, with what reads as a tag outside one. */
+const quotedValue = fc
+  .array(
+    fc.constantFrom(
+      "<",
+      ">",
+      "<b",
+      "<p>",
+      "</p>",
+      "</span>",
+      "/",
+      "=",
+      " ",
+      "a",
+    ),
+    { maxLength: 8 },
+  )
+  .map((parts) => parts.join(""));
+const element = fc
+  .record({
+    name: fc.constantFrom("p", "span", "a", "made-up"),
+    attributes: fc.array(
+      fc.record({
+        quote: fc.constantFrom('"', "'"),
+        value: quotedValue,
+      }),
+      { maxLength: 4 },
+    ),
+    text: fc.constantFrom("Order affirmed.", "1 &lt; 2", ""),
+  })
+  .map(({ attributes, name, text }) => {
+    const printed = attributes.map(
+      ({ quote, value }, at) => ` data-${at}=${quote}${value}${quote}`,
+    );
+    return `<${name}${printed.join("")}>${text}</${name}>`;
+  });
+
+test(
+  "valid markup stays byte for byte, whatever its quoted values hold",
+  () => {
+    assertProperty(
+      "valid markup stays byte for byte, whatever its quoted values hold",
+      fc.property(
+        fc.array(element, { minLength: 1, maxLength: 6 }),
+        (elements) => {
+          const markup = elements.join(" ");
+          expect(escapeStrayMarks(markup)).toBe(markup);
+        },
+      ),
+      { numRuns: 500 },
+    );
+  },
+  propertyTestTimeout(20_000),
+);

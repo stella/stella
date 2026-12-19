@@ -11,7 +11,7 @@ import {
   type PublishedTextDefect,
   publishedTextDefects,
 } from "./source-defects";
-import { escapeStrayMarks } from "./stray-marks";
+import { holdsTag } from "./stray-marks";
 import { courtListenerValidationPolicy } from "./validation-policy";
 
 export type CourtListenerFrontMatter = {
@@ -78,7 +78,7 @@ export const composeFrontMatter = ({
     const text =
       field === "headmatter"
         ? value
-        : `<${field}>${/<[a-z][^>]*>/iu.test(escapeStrayMarks(value)) ? value : Bun.escapeHTML(value)}</${field}>`;
+        : `<${field}>${holdsTag(value) ? value : Bun.escapeHTML(value)}</${field}>`;
     const parsed = parseHeadmatter({
       text,
       prefix: `cl-${field}`,

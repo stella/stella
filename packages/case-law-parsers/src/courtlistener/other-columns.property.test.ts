@@ -514,22 +514,27 @@ const uniqueWord = (index: number, start = "q"): string =>
 type PrintedPart = {
   readonly element: "p" | "h2" | "blockquote" | "td";
   readonly text: string;
-  /** The page number printed after the words. */
   readonly page: number | null;
+  readonly pageAt?: "after the words" | "before the last word";
 };
 
 /** How the two notes under an opinion are called, or that it prints none. */
 type PrintedNotes =
-  "in order" | "first call moved" | "both calls to the first" | "none";
+  | "in order"
+  | "first call moved"
+  | "first call after the equal word"
+  | "both calls to the first"
+  | "none";
 
 const noteCall = (target: 1 | 2, label: 1 | 2): string =>
   `<a class="footnote" href="#fn${target}" id="fn${label}_ref">${label}</a>`;
 
 const ORDER_WITH_CALLS: Record<PrintedNotes, string> = {
-  "in order": `The order is${noteCall(1, 1)} affirmed with costs.${noteCall(2, 2)}`,
-  "first call moved": `The order is affirmed${noteCall(1, 1)} with costs.${noteCall(2, 2)}`,
-  "both calls to the first": `The order is${noteCall(1, 1)} affirmed with costs.${noteCall(1, 2)}`,
-  none: "The order is affirmed with costs.",
+  "in order": `The order is affirmed,${noteCall(1, 1)} affirmed with costs.${noteCall(2, 2)}`,
+  "first call moved": `The order is${noteCall(1, 1)} affirmed, affirmed with costs.${noteCall(2, 2)}`,
+  "first call after the equal word": `The order is affirmed, affirmed${noteCall(1, 1)} with costs.${noteCall(2, 2)}`,
+  "both calls to the first": `The order is affirmed,${noteCall(1, 1)} affirmed with costs.${noteCall(1, 2)}`,
+  none: "The order is affirmed, affirmed with costs.",
 };
 
 const printedNote = (label: 1 | 2, text: string): string =>
@@ -541,11 +546,18 @@ const printedOpinion = (
   { notes, opinionType }: { notes: PrintedNotes; opinionType: string },
 ): string => {
   const body = parts
-    .map(({ element, page, text }) => {
-      const inner =
+    .map(({ element, page, pageAt = "after the words", text }) => {
+      const words = text.split(" ");
+      const at = pageAt === "after the words" ? words.length : words.length - 1;
+      const inner = (
         page === null
-          ? text
-          : `${text} <span class="star-pagination">*${page}</span>`;
+          ? words
+          : words.toSpliced(
+              at,
+              0,
+              `<span class="star-pagination">*${page}</span>`,
+            )
+      ).join(" ");
       return element === "td"
         ? `<table><tr><td>${inner}</td></tr></table>`
         : `<${element}>${inner}</${element}>`;
@@ -589,8 +601,10 @@ const STRUCTURE_EDITS = [
   "more words in a heading or cell",
   "no notes",
   "a note call moved within its sentence",
+  "a note call moved between two equal words",
   "a note call to another note",
   "another opinion class",
+  "a page number moved by a word",
 ] as const;
 type StructureEdit = (typeof STRUCTURE_EDITS)[number];
 
@@ -614,9 +628,15 @@ const withEdit = (
     case "none":
     case "no notes":
     case "a note call moved within its sentence":
+    case "a note call moved between two equal words":
     case "a note call to another note":
     case "another opinion class":
       return [...parts];
+    case "a page number moved by a word":
+      return change(
+        ({ page }) => page !== null,
+        (part) => ({ ...part, pageAt: "before the last word" }),
+      );
     case "another page number":
       return change(
         ({ page }) => page !== null,
@@ -653,8 +673,11 @@ const notesAfter = (edit: StructureEdit): PrintedNotes => {
       return "none";
     case "a note call moved within its sentence":
       return "first call moved";
+    case "a note call moved between two equal words":
+      return "first call after the equal word";
     case "a note call to another note":
       return "both calls to the first";
+    case "a page number moved by a word":
     case "none":
     case "another page number":
     case "no page number":
@@ -693,14 +716,7 @@ test(
               opinionType: "majority",
             }),
             html: printedOpinion(
-              [
-                {
-                  element: first.element,
-                  text: `${added} ${first.text}`,
-                  page: first.page,
-                },
-                ...rest,
-              ],
+              [{ ...first, text: `${added} ${first.text}` }, ...rest],
               {
                 notes: notesAfter(edit),
                 opinionType:

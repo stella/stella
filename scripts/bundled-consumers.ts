@@ -515,7 +515,7 @@ export const BUNDLED_CONSUMERS = [
   {
     file: "packages/html/package.json",
     command:
-      "bun build src/load.ts src/nodes.ts src/bounded.ts src/email.ts --outdir=dist --target=node --packages=external --dts --splitting",
+      "bun build src/load.ts src/nodes.ts src/bounded.ts src/email.ts src/stray-marks.ts --outdir=dist --target=node --packages=external --dts --splitting",
     bootCheck: {
       type: "ci-job",
       workflow: ".github/workflows/ci.yml",

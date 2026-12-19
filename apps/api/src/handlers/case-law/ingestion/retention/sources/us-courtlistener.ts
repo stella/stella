@@ -23,6 +23,7 @@ import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-ra
 import type { COURTLISTENER_TEXT_FORMATS } from "@stll/case-law-parsers/courtlistener/select";
 import { load } from "@stll/html";
 import { type AnyNode, type Element, isTag, isText } from "@stll/html/nodes";
+import { escapeMarks, type StartTag } from "@stll/html/stray-marks";
 
 // Type-only: the part names stay the adapter's, without running its code.
 import type { COURTLISTENER_RAW_PART } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/raw";
@@ -119,7 +120,6 @@ const STRUCTURAL_ROOTS = new Set([
 
 const XML_DECLARATION = /^\s*<\?xml[^?]*\?>/u;
 const HARVARD_ROOT = /^<opinion[\s>/]/u;
-const MARKUP = /<[a-z][^>]*>/iu;
 const BLANK_LINE = /\n[ \t\f]*\n/u;
 
 /** Elements a document may leave without an end tag. */
@@ -129,112 +129,26 @@ const UNCLOSED_ELEMENTS = new Set(
   ),
 );
 
-const ELEMENT_NAME = /^[a-z][\w:-]*$/iu;
-const ATTRIBUTE_NAME = /^[a-z_:][\w:.-]*$/iu;
-const BARE_VALUE = /^[^"'=`]+$/u;
-const ANY_TAG = /<\/?[a-z]/iu;
-const END_TAG_NAME = /<\/([a-z][\w:-]*)/giu;
-const SPACE = /\s/u;
-
-type ReadTag = {
-  readonly name: string;
-  /** Named values and one bare word at most; more bare words are a sentence. */
-  readonly wellFormed: boolean;
-};
-
-/** The start tag whose name begins at `from`, or null where none ends. */
-const readTag = (markup: string, from: number): ReadTag | null => {
-  let at = from;
-  const take = (ends: (character: string) => boolean): string => {
-    const start = at;
-    while (at < markup.length && !ends(markup.charAt(at))) {
-      at += 1;
-    }
-    return markup.slice(start, at);
-  };
-  const skipSpace = () => take((character) => !SPACE.test(character));
-  const isBracket = (character: string) =>
-    character === "<" || character === ">";
-
-  const name = take(
-    (character) =>
-      SPACE.test(character) || character === "/" || isBracket(character),
-  );
-  if (!ELEMENT_NAME.test(name)) {
-    return null;
-  }
-  let bareWords = 0;
-  let wellFormed = true;
-  while (at < markup.length) {
-    const spaced = skipSpace() !== "";
-    const attribute = take(
-      (character) =>
-        SPACE.test(character) || character === "=" || isBracket(character),
-    );
-    const beforeValue = at;
-    skipSpace();
-    if (markup.charAt(at) === "=") {
-      at += 1;
-      skipSpace();
-      const quote = markup.charAt(at);
-      let value: string;
-      if (quote === '"' || quote === "'") {
-        at += 1;
-        value = take((character) => character === quote);
-        // A value that runs over a tag has lost its closing quote.
-        if (at === markup.length || ANY_TAG.test(value)) {
-          return null;
-        }
-        at += 1;
-      } else {
-        value = take(
-          (character) => SPACE.test(character) || isBracket(character),
-        );
-        wellFormed &&= BARE_VALUE.test(value);
-      }
-      wellFormed &&= spaced && ATTRIBUTE_NAME.test(attribute);
-      continue;
-    }
-    at = beforeValue;
-    for (const word of attribute.split("/")) {
-      if (word !== "") {
-        bareWords += 1;
-        wellFormed &&= ATTRIBUTE_NAME.test(word);
-      }
-    }
-    if (markup.charAt(at) === ">") {
-      return {
-        name: name.toLowerCase(),
-        wellFormed: wellFormed && bareWords <= 1,
-      };
-    }
-    if (markup.charAt(at) === "<") {
-      return null;
-    }
-  }
-  return null;
-};
+const ELEMENT_NAME = /^[a-z][\w-]*(?::[a-z][\w-]*)?$/u;
+const ATTRIBUTE_NAME = /^[a-z_:][\w:.-]*$/u;
 
 /**
- * `markup` with every `<` before a letter that starts no tag escaped. Scans
- * print such signs in headnotes, and a reader of markup would drop the words
- * that follow one.
+ * Whether a start tag names an element rather than opening a sentence. Scans
+ * print a `<` before plain words in headnotes, and a reader of markup would
+ * drop the words that follow one.
  */
-export const withStrayMarksEscaped = (markup: string): string => {
-  const closed = new Set(
-    Array.from(markup.matchAll(END_TAG_NAME), ([, name = ""]) =>
-      name.toLowerCase(),
-    ),
+const isElement = (tag: StartTag): boolean => {
+  if (tag.isClosed || UNCLOSED_ELEMENTS.has(tag.name)) {
+    return true;
+  }
+  if (!ELEMENT_NAME.test(tag.name) || !tag.hasRegularAttributes) {
+    return false;
+  }
+  const bareWords = tag.attributes.filter(({ isBare }) => isBare);
+  return (
+    bareWords.length < 2 &&
+    tag.attributes.every(({ name }) => ATTRIBUTE_NAME.test(name))
   );
-  return markup.replace(/<(?=[a-z])/giu, (mark, at: number) => {
-    const tag = readTag(markup, at + 1);
-    return tag !== null &&
-      (tag.wellFormed ||
-        UNCLOSED_ELEMENTS.has(tag.name) ||
-        closed.has(tag.name))
-      ? mark
-      : "&lt;";
-  });
 };
 
 const classesOf = (element: Element): readonly string[] =>
@@ -326,7 +240,7 @@ const collectParagraphs = (nodes: readonly AnyNode[], paragraphs: string[]) => {
 const markupParagraphs = (markup: string, xml: boolean): string[] => {
   const $ = xml
     ? load(markup.replace(XML_DECLARATION, ""), { xml: true })
-    : load(withStrayMarksEscaped(markup));
+    : load(escapeMarks(markup, isElement).markup);
   const nodes = xml
     ? $.root().contents().toArray()
     : $("body").first().contents().toArray();
@@ -519,7 +433,7 @@ const frontMatterParagraphs = (cluster: Record<string, unknown>): string[] =>
       return [];
     }
     // The snapshot mixes plain and HTML apparatus within each column.
-    return column === "headmatter" || MARKUP.test(withStrayMarksEscaped(text))
+    return column === "headmatter" || escapeMarks(text, isElement).hasTag
       ? markupParagraphs(text, false)
       : plainParagraphs(text);
   });
