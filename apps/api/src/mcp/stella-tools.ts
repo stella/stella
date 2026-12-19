@@ -272,6 +272,7 @@ import {
   mismatchedSearchCursorResult,
   PARTIAL_MATCH_WARNING_CODES,
   phrasingResultSet,
+  readCaseLawQueryPages,
   readSearchProvision,
   resolveCaseLawSearchCursors,
   runCaseLawPhrasing,
@@ -283,7 +284,6 @@ import {
   searchCaseLawCallProfile,
   type SearchCaseLawData,
   type SearchProvisionArgRead,
-  settleCaseLawQueryPages,
   stoppedOnTimeBudget,
   timedOutPhrasingNote,
   validateSearchQueryPage,
@@ -1925,7 +1925,13 @@ const searchCaseLawWork = async ({
     },
   });
 
-  const read = await settleCaseLawQueryPages(outcomes, cursor);
+  const read = readCaseLawQueryPages(outcomes, cursor);
+  if (read.type === "rejected") {
+    // Re-await only the rejected search to propagate its original failure
+    // through the tool boundary, just as an unmerged search would.
+    await read.run;
+    return panic("A rejected case-law search answered when read again");
+  }
   if (read.type === "failed") {
     return read.result;
   }

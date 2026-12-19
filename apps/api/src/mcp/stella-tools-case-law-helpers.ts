@@ -1190,7 +1190,7 @@ const caseLawSearchRejectionForBoundary = (
  * nothing", which is a different answer. `none_finished` is every phrasing
  * run this call having run out of time, however each one expired.
  */
-const readCaseLawQueryPages = (
+export const readCaseLawQueryPages = (
   outcomes: readonly CaseLawSearchCallOutcome[],
   cursor: string | undefined,
 ):
@@ -1261,24 +1261,6 @@ const readCaseLawQueryPages = (
   return expired === null
     ? { type: "pages", pages }
     : { type: "none_finished", result: expired };
-};
-/**
- * Each phrasing's page or the call's failure. A rejected search the call
- * hands to the tool boundary is read again: that rejects with its original
- * failure, exactly as an unmerged search would.
- */
-export const settleCaseLawQueryPages = async (
-  outcomes: readonly CaseLawSearchCallOutcome[],
-  cursor: string | undefined,
-): Promise<
-  Exclude<ReturnType<typeof readCaseLawQueryPages>, { type: "rejected" }>
-> => {
-  const read = readCaseLawQueryPages(outcomes, cursor);
-  if (read.type !== "rejected") {
-    return read;
-  }
-  await read.run;
-  return panic("A rejected case-law search answered when read again");
 };
 
 /**
