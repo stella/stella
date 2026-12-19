@@ -1,4 +1,4 @@
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactElement, useRef, useState } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
@@ -1228,7 +1228,7 @@ const ReaderSidePane = ({
   onClose,
   open,
 }: {
-  children: ReactNode;
+  children: ReactElement;
   compact: boolean;
   title: string;
   side: "inline-start" | "inline-end";
