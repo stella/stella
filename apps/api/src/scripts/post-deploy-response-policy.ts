@@ -16,7 +16,7 @@
  *   meta tag with one of its declared values (apps/web/src/lib/public-seo.ts).
  *
  * Whether public Knowledge is enabled is detected from the API and the web
- * root head, the way the staging browser smoke does; the checks run either
+ * sign-in page head, the way the staging browser smoke does; the checks run either
  * way. Pack, template and starter ids come from the public Knowledge JSON.
  * When the API and the web origin both report a build commit and the two
  * differ, the run stops before any check. Like post-deploy-smoke.ts it
@@ -31,6 +31,7 @@
 import { panic, TaggedError } from "better-result";
 import * as v from "valibot";
 
+import { WEB_ROOT_SIGNED_OUT_PATH } from "@stll/api-contract/web-root";
 import { loadCatalogue } from "@stll/catalogue";
 import { printError, sanitizeErrorForOutput } from "@stll/errors";
 import { fetchWithTimeout } from "@stll/fetch";
@@ -421,6 +422,21 @@ export const resolvePublicKnowledgeState = ({
   return { state: apiEnabled ? "enabled" : "disabled" };
 };
 
+export const probePublicKnowledge = async (
+  apiStatus: number,
+  readHead: (path: string) => Promise<ResponseSnapshot>,
+): Promise<PublicKnowledgeProbe> => {
+  const web = await readHead(WEB_ROOT_SIGNED_OUT_PATH);
+  if (web.status === 200 && mediaType(web.headers) !== "text/html") {
+    return { state: "inconsistent", detail: "web probe expected HTML" };
+  }
+  return resolvePublicKnowledgeState({
+    apiStatus,
+    webStatus: web.status,
+    webState: classifyPublicKnowledgeHead(web.body),
+  });
+};
+
 // ---------------------------------------------------------------------------
 // Public ids and targets
 // ---------------------------------------------------------------------------
@@ -759,17 +775,24 @@ const main = async (): Promise<boolean> => {
     `${PUBLIC_KNOWLEDGE_API}${TEMPLATE_PACKS}`,
     "application/json",
   );
-  const webProbe = await run.read(config.webUrl, "/", "text/html");
-  const probe = resolvePublicKnowledgeState({
-    apiStatus: apiProbe.status,
-    webStatus: webProbe.status,
-    webState: classifyPublicKnowledgeHead(webProbe.body),
-  });
+  const probe = await probePublicKnowledge(
+    apiProbe.status,
+    async (path) => await run.read(config.webUrl, path, "text/html"),
+  );
   if (probe.state === "inconsistent") {
     run.failures.push(`public Knowledge state: ${probe.detail}`);
+    process.stdout.write(
+      `${JSON.stringify({
+        target: config.webUrl,
+        result: "fail",
+        publicKnowledge: probe.state,
+        failures: run.failures,
+        observations: run.observations,
+      })}\n`,
+    );
+    return false;
   }
-  const publicKnowledge: PublicKnowledgeState =
-    probe.state === "enabled" ? "enabled" : "disabled";
+  const publicKnowledge = probe.state;
 
   const publicIds =
     publicKnowledge === "enabled"

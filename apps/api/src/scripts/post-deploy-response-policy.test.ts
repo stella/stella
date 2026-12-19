@@ -21,6 +21,7 @@ import {
   MEMBER_JSON_CACHE_CONTROL,
   MEMBER_JSON_POLICY_PATHS,
   parseCacheControl,
+  probePublicKnowledge,
   resolvePublicKnowledgeState,
   RESPONSE_CLASS,
 } from "@/api/scripts/post-deploy-response-policy";
@@ -444,6 +445,33 @@ describe("head meta tags", () => {
 });
 
 describe("public Knowledge state", () => {
+  test("reads a rendered sign-in page and rejects redirects and non-HTML", async () => {
+    const html = new Headers({ "content-type": "text/html; charset=utf-8" });
+    const enabled = await probePublicKnowledge(
+      200,
+      async (path) =>
+        await Promise.resolve({
+          status: path === "/auth" ? 200 : 302,
+          headers: html,
+          body: '<head><meta name="public-knowledge" content="enabled"></head>',
+        }),
+    );
+    expect(enabled).toEqual({ state: "enabled" });
+    for (const response of [
+      { status: 302, headers: html },
+      {
+        status: 200,
+        headers: new Headers({ "content-type": "application/json" }),
+      },
+    ]) {
+      const probe = await probePublicKnowledge(
+        404,
+        async () => await Promise.resolve({ ...response, body: "" }),
+      );
+      expect(probe.state).toBe("inconsistent");
+    }
+  });
+
   test("requires API and web to agree", () => {
     expect(
       resolvePublicKnowledgeState({
