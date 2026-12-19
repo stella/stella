@@ -107,7 +107,6 @@ const deleteLibraryWork = createSafeRootHandler(
           parts,
           DESTRUCTIVE_EFFECT_CHUNK_INSERT_BATCH_SIZE,
         )) {
-          // db-await-in-loop: bound parameters per delete on the same transaction connection.
           const orphans = await tx
             .delete(librarySourceFiles)
             .where(
