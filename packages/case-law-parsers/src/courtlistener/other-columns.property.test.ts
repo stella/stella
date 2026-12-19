@@ -17,6 +17,7 @@ import {
   UNALIGNED_REASON,
 } from "./other-columns";
 import { createTextBudget } from "./outcome";
+import { plainTextStructureOf } from "./plain-text-structure";
 import {
   COURTLISTENER_TEXT_FORMATS,
   type CourtListenerTextFormat,
@@ -541,6 +542,30 @@ describe("a later column is charged for every node it builds", () => {
     expect(read.columns).toMatchObject([
       { status: OTHER_COLUMN_STATUS.UNALIGNED, reason: "work-limit" },
     ]);
+  });
+
+  const PROBED = `${"<div></div>".repeat(490)}<p>Disposition affirmed.</p>`;
+  test("a tree built only to choose the parser has cost its nodes", () => {
+    const work = createColumnWork(500);
+    expect(plainTextStructureOf(PROBED, createTextBudget(work))).toBe("html");
+    // What is left cannot hold the second tree of the same text.
+    expect(work).toMatchObject({ status: "open" });
+    expect(work.left).toBeLessThan(10);
+    for (const columns of [
+      { plain_text: PROBED },
+      { html: `<pre></pre>${PROBED}` },
+    ]) {
+      const read = readWithin(columns, 500);
+      expect(read.work.status).toBe("spent");
+      expect(read.columns).toMatchObject([
+        { status: OTHER_COLUMN_STATUS.UNALIGNED, reason: "work-limit" },
+      ]);
+      const unlimited = readWithin(columns);
+      expect(COLUMN_WORK_LIMIT - unlimited.work.left).toBeGreaterThan(980);
+      expect(unlimited.columns).toMatchObject([
+        { status: OTHER_COLUMN_STATUS.DIFFERS },
+      ]);
+    }
   });
 
   test.each([

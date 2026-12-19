@@ -17,7 +17,7 @@ import { panic } from "better-result";
 import type { Block } from "@stll/legal-ast/document-ast";
 
 import { withoutCaptions } from "./caption-paragraphs";
-import { type ColumnWork, spendWork } from "./column-work";
+import { type ColumnWork, hasEnded, spendWork } from "./column-work";
 import type { ComparableText } from "./moved-passages";
 import type { TextCandidateUnusable, TextUnit } from "./outcome";
 import { type PrintedMark, printedStructure } from "./printed-structure";
@@ -264,12 +264,8 @@ const readOtherColumn = ({
   work,
 }: ReadOtherColumnOptions): OtherTextColumn | null => {
   const unaligned = pastTheWork(shown, format);
-  const { domNodes, parsed } = parseLowerColumn(
-    shown.opinion,
-    format,
-    work.left,
-  );
-  if (!spendWork(work, domNodes)) {
+  const parsed = parseLowerColumn(shown.opinion, format, work);
+  if (hasEnded(work)) {
     return unaligned;
   }
   switch (parsed.status) {
@@ -310,7 +306,7 @@ const readOtherColumn = ({
   if (comparison.status === TEXT_COMPARISON.HELD) {
     return null;
   }
-  if (work.status === "spent") {
+  if (hasEnded(work)) {
     return unaligned;
   }
   const usability = columnUsability(parsed.text.units);

@@ -13,6 +13,7 @@
 // parser-output-unchanged: imports the document AST from its package owner
 import type { Block } from "@stll/legal-ast/document-ast";
 
+import type { ColumnWork } from "./column-work";
 import type { UnitPosition } from "./opinion-class";
 import type { CourtListenerTextUsability } from "./usability";
 
@@ -143,19 +144,17 @@ export type FormatParse =
  */
 export type TextBudget = {
   domNodes: number;
-  /**
-   * Nodes of trees built only to tell which parser reads a text, each within
-   * what `domNodes` leaves. Work done, though no part of the text parsed.
-   */
-  probedNodes: number;
   blocks: number;
+  /**
+   * What the nodes built for a column read for comparison are charged to; null
+   * for a text that may be shown, which only the limits above refuse.
+   */
+  readonly work: ColumnWork | null;
 };
 
-export const createTextBudget = (): TextBudget => ({
-  domNodes: 0,
-  probedNodes: 0,
-  blocks: 0,
-});
+export const createTextBudget = (
+  work: ColumnWork | null = null,
+): TextBudget => ({ domNodes: 0, blocks: 0, work });
 
 /** The blocks one more candidate may emit before the cluster is over. */
 export const blockAllowance = (budget: TextBudget): number =>

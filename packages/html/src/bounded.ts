@@ -78,9 +78,22 @@ const chargedAdapter = (charge: (allocation: Allocation) => void) =>
     },
   }) satisfies typeof adapter;
 
+/**
+ * Options of the HTML parser alone. The XML parser builds its tree without the
+ * tree adapter that counts, so no option may choose it or another adapter.
+ */
+export type HtmlLoadOptions = Omit<
+  CheerioOptions,
+  "treeAdapter" | "xml" | "xmlMode"
+> & {
+  readonly treeAdapter?: never;
+  readonly xml?: never;
+  readonly xmlMode?: never;
+};
+
 type LoadChargedOptions = {
   readonly html: string;
-  readonly options?: CheerioOptions | undefined;
+  readonly options?: HtmlLoadOptions | undefined;
   readonly isDocument: boolean;
   /** Throws to stop the parse: parse5 has no other way. */
   readonly charge: (allocation: Allocation) => void;

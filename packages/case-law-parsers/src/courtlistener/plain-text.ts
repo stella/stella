@@ -18,8 +18,6 @@
  * paragraph is scoped alone.
  */
 
-import { panic } from "better-result";
-
 import {
   isExcludedHtmlTag,
   visibleHtmlText,
@@ -30,7 +28,7 @@ import { type AnyNode, isTag, isText } from "@stll/html/nodes";
 import type { Inline } from "@stll/legal-ast/document-ast";
 
 import { conservesText, createUnitBuilder, graphicsIn } from "./blocks";
-import { chargeAsProbe, depthLimit, loadHtml } from "./column-tree";
+import { loadHtml, rootOf, spendDomNodes } from "./column-tree";
 import type { FormatInput } from "./harvard-xml";
 import { unitClass } from "./opinion-class";
 import {
@@ -221,7 +219,7 @@ const textOf = (node: AnyNode): string => {
 /**
  * A body of `<pre>` runs. Citation links between the runs are unwrapped to
  * their words. `null` where other top-level markup makes the body HTML,
- * decided from the top level alone.
+ * decided from the top level alone before the tree counts as displayed.
  */
 export const parsePreformatted = (input: FormatInput): FormatParse | null => {
   if (input.text.trim() === "") {
@@ -242,7 +240,7 @@ export const parsePreformatted = (input: FormatInput): FormatParse | null => {
   if (tree.status === "over-limit") {
     return tree;
   }
-  const { $, nodes } = tree;
+  const { $ } = tree;
   const foreign = $.root()
     .children()
     .toArray()
@@ -253,14 +251,12 @@ export const parsePreformatted = (input: FormatInput): FormatParse | null => {
         !isExcludedHtmlTag(part.name.toLowerCase()),
     );
   if (foreign) {
-    chargeAsProbe(input.budget, nodes);
     return null;
   }
-  const root =
-    $.root().toArray().at(0) ?? panic("A loaded fragment has no root");
-  const tooDeep = depthLimit(root);
-  if (tooDeep !== null) {
-    return tooDeep;
+  const root = rootOf($);
+  const refused = spendDomNodes(input.budget, root);
+  if (refused !== null) {
+    return refused;
   }
   const graphics = graphicsIn(root);
   if (Object.keys(graphics).length > 0) {
