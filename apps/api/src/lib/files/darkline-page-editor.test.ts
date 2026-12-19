@@ -45,15 +45,30 @@ test("model labels appear in all four corners on rotated pages", async () => {
   try {
     for (const [index, page] of pdf.getPages().entries()) {
       expect(page.rotation).toBe(index * 90);
-      expect(page.extractText().text.split(`F1-000${index + 1}`)).toHaveLength(
-        5,
-      );
+      const label = `F1-000${index + 1}`;
+      const text = rendered.text(index).unwrap();
+      // Check the reading order used by the workflow, including vertical
+      // source text on pages rotated a quarter turn.
+      expect(text.split(label)).toHaveLength(5);
       const { width, height } = page;
       const { rgba } = rendered.renderPage({ index, width, height }).unwrap();
       for (const x of [1, width - 2]) {
         for (const y of [1, height - 2]) {
           const pixel = (y * width + x) * 4;
           expect([...rgba.slice(pixel, pixel + 4)]).toEqual([0, 0, 0, 255]);
+          // White lettering inside each black rectangle.
+          const left = x === 1 ? 4 : width - 36;
+          const top = y === 1 ? 4 : height - 14;
+          let ink = 0;
+          for (let row = top; row < top + 10; row += 1) {
+            for (let col = left; col < left + 31; col += 1) {
+              if ((rgba[(row * width + col) * 4] ?? 0) > 128) {
+                ink += 1;
+              }
+            }
+          }
+          expect(ink).toBeGreaterThan(20);
+          expect(ink).toBeLessThan(200);
         }
       }
     }
