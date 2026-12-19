@@ -201,6 +201,28 @@ test("planFastPreflightSteps plans module-ownership check", () => {
   }
 });
 
+test("workflow evidence compares product and test changes with the selected base", () => {
+  for (const file of [
+    "apps/api/src/handlers/tasks/create.ts",
+    "docs/capability-coverage.md",
+    "apps/api/src/tests/workflows/tasks.create.test.ts",
+    "apps/web/e2e/core/workflows.ts",
+    "scripts/workflow-evidence.ts",
+    "scripts/guard-rollouts/workflow-evidence.json",
+  ]) {
+    const steps = planFastPreflightSteps([file], "deadbeef");
+    expect(steps.find((step) => step.id === "workflow-evidence")).toEqual({
+      id: "workflow-evidence",
+      name: "Workflow evidence",
+      command: ["bun", "scripts/workflow-evidence.ts", "--base", "deadbeef"],
+      env: { RATCHET_BASE_REF: "deadbeef" },
+    });
+  }
+  expect(ids(planFastPreflightSteps(["README.md"], "deadbeef"))).not.toContain(
+    "workflow-evidence",
+  );
+});
+
 test("the ratchet runs against the selected base when its resolver, metrics or inputs change", () => {
   for (const file of [
     "packages/errors/package.json",

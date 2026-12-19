@@ -64,6 +64,11 @@
       "fullRangeSeconds": 336,
       "peakRssMiB": 4602
     },
+    "Workflow evidence": {
+      "minutes": 30,
+      "samples": 0,
+      "peakRssMiB": 4096
+    },
     "Deployment feature guard": {
       "minutes": 5,
       "samples": 10,

@@ -594,6 +594,26 @@ const runtimeText = (
   return parts.join("\n");
 };
 
+// The write harness invokes its first argument. Root only that binding so a
+// fixture's own production imports cannot stand in for a missing handler.
+const workflowSubject = async (file: string, source: ts.SourceFile) => {
+  const id =
+    /^apps\/api\/src\/tests\/workflows\/([^/]+?)(?:\.postgres)?\.test\.ts$/u
+      .exec(file)
+      ?.at(1);
+  if (!id) {
+    return undefined;
+  }
+  const { registeredWorkflow } = await import("./workflow-evidence");
+  if (!registeredWorkflow(id, file, source.text)) {
+    return undefined;
+  }
+  const registration = source.statements.find(ts.isExpressionStatement);
+  return registration && ts.isCallExpression(registration.expression)
+    ? registration.expression.arguments.at(0)
+    : undefined;
+};
+
 const runtimeSymbols = (
   roots: readonly ts.Node[],
   symbolsByIdentifier: SymbolMap,
@@ -1412,6 +1432,10 @@ const analyzeReachabilityBatch = async ({
       const text = source.text;
       const { roots: reachableRuntime, symbolsByIdentifier } =
         await runtimeRoots(source, checker);
+      const subject = await workflowSubject(file, source);
+      if (subject) {
+        reachableRuntime.push(subject);
+      }
       const usedSymbols = runtimeSymbols(reachableRuntime, symbolsByIdentifier);
       const invokedSymbols = invokedRuntimeSymbols(
         reachableRuntime,

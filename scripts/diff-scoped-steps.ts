@@ -277,6 +277,9 @@ export const DIFF_SCOPED_STEPS = {
   "ci.yml:ci-checks-policy#Test subject reachability census": fullTree(
     "Scans the whole tree against a shrink-only baseline.",
   ),
+  "ci.yml:ci-checks-policy#Workflow evidence": diffComplete(
+    "The obligation to supply workflow evidence belongs to the change that introduces the surface or edits the test.",
+  ),
   "ci.yml:ci-checks-policy#Deployment feature guard": fullTree(
     "Scans the whole tree against a shrink-only baseline.",
   ),

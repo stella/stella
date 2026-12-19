@@ -4,7 +4,7 @@ import fc from "fast-check";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { createContext, runInContext } from "node:vm";
+import { createContext, runInContext, Script } from "node:vm";
 import * as v from "valibot";
 
 import { compareCodeUnit } from "@stll/collation";
@@ -2967,6 +2967,9 @@ type ConditionContextOptions = {
   event: string;
   cancelled: boolean;
 };
+// Conditions repeat across generated plans. Share compiled code only.
+// Each evaluation must still see that plan's live step outcomes.
+const compiledConditions = new Map<string, Script>();
 const conditionEvaluator = ({
   outcomes,
   scopes,
@@ -2984,16 +2987,17 @@ const conditionEvaluator = ({
     needs: { "ci-plan": { outputs: { ...scopes, root_checks: "" } } },
   });
   return (condition: string) => {
-    const expression = condition.startsWith(`\${{`)
-      ? condition.slice(4, -3)
-      : condition;
-    return v.parse(
-      v.boolean(),
-      runInContext(
+    let script = compiledConditions.get(condition);
+    if (!script) {
+      const expression = condition.startsWith("${{")
+        ? condition.slice(4, -3)
+        : condition;
+      script = new Script(
         expression.replaceAll("needs.ci-plan", 'needs["ci-plan"]'),
-        context,
-      ),
-    );
+      );
+      compiledConditions.set(condition, script);
+    }
+    return v.parse(v.boolean(), script.runInContext(context));
   };
 };
 

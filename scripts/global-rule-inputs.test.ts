@@ -127,12 +127,17 @@ describe("global rule inputs", () => {
 
   test("every declaration matches a tracked file", () => {
     const { changeScoped, globs } = loadGlobalRuleInputs();
+    const paths = new Set(trackedFiles);
     for (const glob of globs) {
+      if (!glob.includes("*")) {
+        expect(paths.has(glob), glob).toBeTrue();
+        continue;
+      }
       const matcher = new Bun.Glob(glob);
       expect(trackedFiles.some((path) => matcher.match(path))).toBeTrue();
     }
     for (const { path } of changeScoped) {
-      expect(trackedFiles).toContain(path);
+      expect(paths.has(path), path).toBeTrue();
     }
   });
 
