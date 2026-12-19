@@ -1,0 +1,207 @@
+import type { ComponentProps } from "react";
+
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, afterEach, expect, test } from "bun:test";
+
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+import { aiUnavailableResponse } from "@/__fixtures__/ai-availability";
+import messages from "@/i18n/langs/en.json";
+import { toSafeId } from "@/lib/safe-id";
+import type { WorkspaceProperty } from "@/lib/types";
+
+GlobalRegistrator.register({ url: "http://localhost:3000/" });
+Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
+const originalFetch = globalThis.fetch;
+const { act, cleanup, fireEvent, render, waitFor } =
+  await import("@testing-library/react");
+const { QueryClient, QueryClientProvider } =
+  await import("@tanstack/react-query");
+const { IntlProvider } = await import("use-intl");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
+const { EditableField } = await import("./editable-field");
+
+const property = {
+  id: toSafeId<"property">(Bun.randomUUIDv7()),
+  workspaceId: toSafeId<"workspace">(Bun.randomUUIDv7()),
+  name: "Count",
+  createdAt: "2026-01-01T00:00:00Z",
+  kinds: null,
+  status: "fresh",
+  content: { version: 1, type: "int" },
+  tool: { version: 1, type: "manual-input" },
+} satisfies WorkspaceProperty;
+
+afterEach(() => {
+  cleanup();
+  globalThis.fetch = originalFetch;
+});
+afterAll(unregisterDomEnvironment);
+
+const setup = () => {
+  const entityId = Bun.randomUUIDv7();
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  const first = Promise.withResolvers<undefined>();
+  const second = Promise.withResolvers<undefined>();
+  const writes: unknown[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: string | Request | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const path = new URL(request.url).pathname;
+      if (path.endsWith("/organization-settings/ai-availability")) {
+        return Response.json(aiUnavailableResponse());
+      }
+      if (
+        request.method !== "POST" ||
+        path !== `/v1/fields/${property.workspaceId}`
+      ) {
+        return new Response(null, { status: 404 });
+      }
+      writes.push(await request.json());
+      await (writes.length === 1 ? first.promise : second.promise);
+      return Response.json({});
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const cell = (
+    view: string,
+    column: WorkspaceProperty,
+    content: ComponentProps<typeof EditableField>["content"],
+  ) => (
+    <QueryClientProvider client={client}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale="en" timeZone="UTC">
+          <AuthenticatedUserProvider
+            user={{
+              id: "user",
+              activeOrganizationId: "org",
+              email: "member@example.test",
+              name: "Member",
+              image: null,
+              preferredName: null,
+              timezoneId: "UTC",
+              wordEditShortcut: null,
+            }}
+          >
+            <EditableField
+              key={view}
+              workspaceId={property.workspaceId}
+              entityId={entityId}
+              entityKind="folder"
+              propertyId={property.id}
+              property={column}
+              content={content}
+            />
+          </AuthenticatedUserProvider>
+        </FormattingProvider>
+      </IntlProvider>
+    </QueryClientProvider>
+  );
+  return { cell, first, second, client, writes, entityId };
+};
+
+for (const initial of [12, null]) {
+  test(`reverting an integer to ${initial} in a reopened cell supersedes a pending save`, async () => {
+    const { cell, client, first, second, writes, entityId } = setup();
+    const valueOf = (value: number) =>
+      ({ type: "int", version: 1, value, currency: null }) as const;
+    const field = (view: string, value: number | null) =>
+      cell(view, property, value === null ? undefined : valueOf(value));
+    const ui = render(field("table", initial));
+    const edit = (value: string) => {
+      fireEvent.click(ui.getByRole("button"));
+      const input = ui.getByRole("textbox");
+      fireEvent.change(input, { target: { value } });
+      fireEvent.blur(input);
+    };
+    const reverted = initial === null ? "" : String(initial);
+    try {
+      edit("19");
+      await waitFor(() => expect(writes).toHaveLength(1));
+      ui.rerender(field("inspector", initial));
+      expect(ui.getByRole("button").textContent).toContain("19");
+      edit(reverted);
+      await waitFor(() => expect(client.isMutating()).toBe(2));
+      expect(writes).toHaveLength(1);
+      first.resolve(undefined);
+      await waitFor(() => expect(writes).toHaveLength(2));
+      expect(writes).toEqual(
+        [valueOf(19), initial === null ? null : valueOf(initial)].map(
+          (content) => ({
+            entityId,
+            propertyId: property.id,
+            content,
+          }),
+        ),
+      );
+      ui.rerender(field("inspector", 19));
+      expect(ui.getByRole("button").textContent).not.toContain("19");
+      ui.rerender(field("inspector", initial));
+      second.resolve(undefined);
+      await waitFor(() => expect(client.isMutating()).toBe(0));
+      ui.rerender(field("inspector", 42));
+      expect(ui.getByRole("button").textContent).toContain("42");
+    } finally {
+      first.resolve(undefined);
+      second.resolve(undefined);
+      client.clear();
+    }
+  });
+}
+test("selecting a second tag before the first save settles keeps both selections", async () => {
+  const { cell, client, first, second, writes, entityId } = setup();
+  const column = {
+    ...property,
+    content: {
+      version: 1,
+      type: "multi-select",
+      fallback: null,
+      options: [
+        { value: "Draft", color: "gray" },
+        { value: "Review", color: "amber" },
+        { value: "Urgent", color: "red" },
+      ],
+    },
+  } satisfies WorkspaceProperty;
+  const tags = (...value: string[]) =>
+    ({ type: "multi-select", version: 1, value }) as const;
+  const ui = render(cell("table", column, tags("Draft")));
+  const pick = async (label: string) => {
+    const option = await ui.findByRole("option", { name: label });
+    await act(async () => {
+      fireEvent.pointerDown(option, { pointerType: "mouse" });
+      fireEvent.click(option);
+    });
+  };
+  try {
+    await act(async () => {
+      fireEvent.click(ui.getByRole("button"));
+    });
+    await pick("Review");
+    await waitFor(() => expect(writes).toHaveLength(1));
+    await pick("Urgent");
+    await waitFor(() => expect(client.isMutating()).toBe(2));
+    expect(writes).toHaveLength(1);
+    first.resolve(undefined);
+    await waitFor(() => expect(writes).toHaveLength(2));
+    const final = tags("Draft", "Review", "Urgent");
+    expect(writes).toEqual(
+      [tags("Draft", "Review"), final].map((content) => ({
+        entityId,
+        propertyId: property.id,
+        content,
+      })),
+    );
+    ui.rerender(cell("table", column, final));
+    second.resolve(undefined);
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+  } finally {
+    first.resolve(undefined);
+    second.resolve(undefined);
+    client.clear();
+  }
+});
