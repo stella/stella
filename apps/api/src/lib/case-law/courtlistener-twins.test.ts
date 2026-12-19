@@ -1157,9 +1157,62 @@ describe("compareTwinCandidates", () => {
     }
   });
 
+  const expectOutcomes = (
+    pairs: readonly (readonly [left: string, right: string, outcome: string])[],
+  ) => {
+    for (const [left, right, outcome] of pairs) {
+      expect([left, right, byDocketAlone(left, right)]).toEqual([
+        left,
+        right,
+        outcome,
+      ]);
+    }
+  };
+
+  test("a series in parentheses reads as printed without them, initials do not", () => {
+    expectOutcomes([
+      ["No. 96-123 (CR)", "No. 96-123 (CA)", "docket-differs"],
+      ["No. 12 (Civil)", "No. 12 (Criminal)", "docket-differs"],
+      ["No. 96-123 (C.R.)", "No. 96-123 CR", "twin"],
+      ["No. 96-123 (CR)", "No. 96-123", "no-party-no-docket"],
+      ["No. 96-123 (GK)", "No. 96-123 (JMF)", "twin"],
+      ["No. 96-123 (GK)", "No. 96-123", "twin"],
+    ]);
+  });
+
+  test("a month after a comma reads as without it, unless it dates a year", () => {
+    expectOutcomes([
+      ["No. 12, Mar", "No. 12, May", "docket-differs"],
+      ["No. 12 Mar", "No. 12 May", "docket-differs"],
+      ["No. 12, Mar", "No. 12 Mar", "twin"],
+      ["No. 12, Mar", "No. 12", "no-party-no-docket"],
+      ["No. 12, Mar, 1997", "No. 12", "twin"],
+    ]);
+  });
+
+  test("a term after a comma reads as without it, unless it dates a year", () => {
+    expectOutcomes([
+      ["No. 12, January Term", "No. 12, July Term", "docket-differs"],
+      ["No. 12 January Term", "No. 12 July Term", "docket-differs"],
+      ["No. 12, January Term", "No. 12 January Term", "twin"],
+      ["No. 12, January Term", "No. 12", "no-party-no-docket"],
+      ["No. 12, January Term, 1997", "No. 12", "twin"],
+      ["Jan. T., 1921, No. 12", "No. 12", "twin"],
+      [
+        "41, September Term, 1988. No. 95, September Term, 1988",
+        "No. 41",
+        "twin",
+      ],
+    ]);
+  });
+
   test("dockets that differ by a series mark or a comma are never one certain number", () => {
     const mark = fc.constantFrom(
       "",
+      "January Term",
+      "July Term",
+      "Mar",
+      "May",
       "CR",
       "CA",
       "Civil",

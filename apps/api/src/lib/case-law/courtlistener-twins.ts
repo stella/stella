@@ -60,7 +60,7 @@ import {
 } from "@/api/lib/uploads/near-duplicates/minhash";
 
 /** Bumped whenever a verdict can change; an audit binds to one version. */
-export const TWIN_DETECTOR_VERSION = 10;
+export const TWIN_DETECTOR_VERSION = 11;
 
 /** Public data: the key only fixes the permutations, it hides nothing. */
 const SEEDS = minHashSeeds("case-law-courtlistener-twins-v1");
@@ -1302,8 +1302,36 @@ type Prepared = {
 const DOCKET_SEPARATOR_RE =
   /[;&]|(?<!\p{N}),|,(?!\p{N})|\band\b|(?<=\p{N})\.\s+(?=(?:\p{L}+\.?\s+){1,2}nos?\b)/u;
 
-/** A judge's or division's initials after the number: "99-2496 (GK)". */
+/**
+ * Parentheses after the number: a judge's initials ("99-2496 (GK)"), which
+ * publishers print or leave out, or the number's series ("96-123 (CR)").
+ */
 const DOCKET_SUFFIX_RE = /\([^)]*\)/gu;
+
+/** The series courts print in parentheses; anything else there is no part of the number. */
+const DOCKET_SUFFIX_SERIES = new Set([
+  "bk",
+  "ca",
+  "chancery",
+  "civ",
+  "civil",
+  "cr",
+  "crim",
+  "criminal",
+  "cv",
+  "equity",
+  "law",
+  "mc",
+  "misc",
+  "orig",
+  "original",
+]);
+
+/** "(C.R.)" reads as "CR" printed without parentheses. */
+const docketSuffixWord = (suffix: string): string => {
+  const word = suffix.replaceAll(/[^\p{L}\p{N}]/gu, "");
+  return DOCKET_SUFFIX_SERIES.has(word) ? ` ${word} ` : " ";
+};
 
 /** Leading zeros of a digit run: "96-cv-01234" is "96-cv-1234". */
 const DOCKET_LEADING_ZEROS_RE = /(?<!\p{N})0+(?=\p{N})/gu;
@@ -1382,7 +1410,8 @@ const DOCKET_PRINTED_RE = /[\p{L}\p{N},]+/gu;
  * The docket numbers a docket string holds. Each entry of a consolidated
  * caption is one number: its tokens with the labels ("No.", "Docket"),
  * initials in parentheses and the leading zeros of each digit run dropped,
- * and the remaining tokens joined by "-". A trailing "_1" stays part of the
+ * and the remaining tokens joined by "-". A series in parentheses ("(CR)")
+ * is a token like any other. A trailing "_1" stays part of the
  * number: across a whole edition's dockets, dropping it joins more distinct
  * dockets of one court than it joins copies.
  * So "Docket No. 96-05612", "96–5612" and "96 5612" are one number, while
@@ -1391,9 +1420,11 @@ const DOCKET_PRINTED_RE = /[\p{L}\p{N},]+/gu;
  * are not one number. Where the string labels an entry "Docket",
  * its other entries are calendar numbers ("No. 160, Docket 30630") and do
  * not count. An entry without a digit is no number: its words, when they are
- * no label, sitting, month or "etc.", are a series mark ("No. 12, Civil",
- * "No. 9, Orig."). A list does not say which of its numbers a mark belongs
- * to, so every number of the string carries it.
+ * no label or "etc.", are a series mark ("No. 12, Civil", "No. 9, Orig.").
+ * Sitting and month words are one too ("No. 12, January Term", "No. 12,
+ * Mar"), unless they date the year printed after them ("No. 45, September
+ * Term, 1997"). A list does not say which of its numbers a mark belongs to,
+ * so every number of the string carries it.
  *
  * An unlabelled lone four-digit run is read from its own context. It is a
  * year, and no number, beside a sitting word in its entry or ending the
@@ -1629,7 +1660,7 @@ const docketNumbersOf = (docket: string | null): DocketNumbers | null => {
     return null;
   }
   const written = foldSearchMatchText(docket.replaceAll(DASH_RE, "-"))
-    .replaceAll(DOCKET_SUFFIX_RE, " ")
+    .replaceAll(DOCKET_SUFFIX_RE, docketSuffixWord)
     .split(DOCKET_SEPARATOR_RE);
   const entries = written.map((entry) =>
     sittingTokens(
@@ -1637,21 +1668,10 @@ const docketNumbersOf = (docket: string | null): DocketNumbers | null => {
         [],
     ),
   );
-  const runsOf = (tokens: readonly string[]) =>
-    tokens.join(" ").match(/\p{N}+/gu) ?? [];
+  const runsOf = (tokens: readonly string[]) => docketRunsOf(tokens.join(" "));
   const numberedCount = entries.filter(
     (tokens) => runsOf(tokens).length > 0,
   ).length;
-  const marks = entries
-    .filter((tokens) => runsOf(tokens).length === 0)
-    .flat()
-    .filter(
-      (word) =>
-        !DOCKET_LABELS.has(word) &&
-        !DOCKET_SITTING_WORDS.has(word) &&
-        !DOCKET_MONTH_WORDS.has(word) &&
-        !DOCKET_LIST_WORDS.has(word),
-    );
   const roleOf = (tokens: readonly string[], at: number): DocketEntryRole => {
     const runs = runsOf(tokens);
     const lastBefore = entries[at - 1]?.at(-1) ?? "";
@@ -1703,6 +1723,27 @@ const docketNumbersOf = (docket: string | null): DocketNumbers | null => {
       ? DOCKET_ENTRY_ROLE.NUMBER
       : DOCKET_ENTRY_ROLE.EITHER;
   };
+  const marks = entries.flatMap((tokens, at) => {
+    if (runsOf(tokens).length > 0) {
+      return [];
+    }
+    const next = entries[at + 1];
+    // The year may also open the next entry: "41, September Term, 1988. No. 95".
+    const datesNext =
+      next !== undefined &&
+      (roleOf(next, at + 1) === DOCKET_ENTRY_ROLE.YEAR ||
+        (DOCKET_SITTING_WORDS.has(tokens.at(-1) ?? "") &&
+          DOCKET_YEAR_RUN_RE.test(next.at(0) ?? "")));
+    return tokens.filter(
+      (word) =>
+        !DOCKET_LABELS.has(word) &&
+        !DOCKET_LIST_WORDS.has(word) &&
+        !(
+          datesNext &&
+          (DOCKET_SITTING_WORDS.has(word) || DOCKET_MONTH_WORDS.has(word))
+        ),
+    );
+  });
   const labelled = entries.filter((tokens) => tokens.includes("docket"));
   const certain = new Set<string>();
   const possible = new Set<string>();
