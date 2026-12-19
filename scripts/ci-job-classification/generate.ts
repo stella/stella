@@ -4,6 +4,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { compareCodeUnit } from "../../packages/collation/src/collation";
+import { offlineGitIn } from "../../packages/scripts/src/git-objects";
 import { CLASSIFICATIONS, sha256 } from "./classification-values";
 import { readDecisions } from "./decisions";
 import {
@@ -30,7 +31,7 @@ import {
 } from "./references";
 import type { MetadataOrigin, MetadataReferenceKind } from "./references";
 import { isRepositoryWritingJob, ReviewRequiredError } from "./review";
-import { gitText, offlineGit, readFilesAtRevision } from "./revision-files";
+import { gitText, readFilesAtRevision } from "./revision-files";
 import { AdmissionError, parseDocument } from "./yaml";
 import type { ParsedDocument } from "./yaml";
 
@@ -200,8 +201,11 @@ export const readClassificationInputsAtRevision = (
             return true;
           }
           return (
-            offlineGit(root)(["cat-file", "-e", `${revision}:${candidatePath}`])
-              .type === "ok"
+            offlineGitIn(root)([
+              "cat-file",
+              "-e",
+              `${revision}:${candidatePath}`,
+            ]).type === "ok"
           );
         });
       if (!file) {

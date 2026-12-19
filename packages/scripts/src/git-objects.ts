@@ -5,11 +5,28 @@ export type GitResult =
 
 export type RunGit = (args: string[], input?: string) => GitResult;
 
-export const gitIn =
-  (repository: string): RunGit =>
+/**
+ * Whether a Git process may fetch objects a partial clone lacks. This goes
+ * through the environment: Git before 2.45 rejects `--no-lazy-fetch`, and
+ * ignores GIT_NO_LAZY_FETCH and fetches.
+ */
+const OBJECT_ACCESS_ENV = {
+  fetch: {},
+  /** Newer Git reports a missing object; older Git fetches it. */
+  report: { GIT_NO_LAZY_FETCH: "1" },
+  /**
+   * An empty list allows no protocol, whatever the configuration or the
+   * inherited environment allow, so older Git fails instead of fetching.
+   */
+  refuse: { GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "" },
+} as const satisfies Record<string, Record<string, string>>;
+
+const gitWithAccess =
+  (repository: string, access: keyof typeof OBJECT_ACCESS_ENV): RunGit =>
   (args, input) => {
     const result = Bun.spawnSync(["git", ...args], {
       cwd: repository,
+      env: { ...process.env, ...OBJECT_ACCESS_ENV[access] },
       stdin: input === undefined ? "ignore" : new TextEncoder().encode(input),
       stdout: "pipe",
       stderr: "pipe",
@@ -18,6 +35,13 @@ export const gitIn =
       ? { type: "ok", output: result.stdout }
       : { type: "failed", detail: result.stderr.toString().trim() };
   };
+
+export const gitIn = (repository: string): RunGit =>
+  gitWithAccess(repository, "fetch");
+
+/** Runs Git so that no command fetches an object this clone lacks. */
+export const offlineGitIn = (repository: string): RunGit =>
+  gitWithAccess(repository, "refuse");
 
 type TreeEntry = {
   mode: string;
@@ -70,13 +94,26 @@ export type CommitBlob = {
 type ListCommitBlobsResult =
   { type: "ok"; blobs: CommitBlob[] } | { type: "failed"; detail: string };
 
+type ListCommitBlobsOptions = {
+  repository: string;
+  revision: string;
+  paths?: readonly string[];
+};
+
 /** The blobs of a commit, under `paths` when given; submodules have none. */
-export const listCommitBlobs = (
-  ref: string,
-  runGit: RunGit,
-  paths: readonly string[] = [],
-): ListCommitBlobsResult => {
-  const listing = runGit(["ls-tree", "-r", "-z", ref, "--", ...paths]);
+export const listCommitBlobs = ({
+  repository,
+  revision,
+  paths = [],
+}: ListCommitBlobsOptions): ListCommitBlobsResult => {
+  const listing = gitIn(repository)([
+    "ls-tree",
+    "-r",
+    "-z",
+    revision,
+    "--",
+    ...paths,
+  ]);
   if (listing.type === "failed") {
     return listing;
   }
@@ -100,6 +137,46 @@ export const listCommitBlobs = (
   };
 };
 
+type FindMissingObjectsResult =
+  { type: "ok"; missing: string[] } | { type: "failed"; detail: string };
+
+/** The objects the repository does not hold, as `runGit` reports them. */
+const findMissingObjects = (
+  objects: readonly string[],
+  runGit: RunGit,
+): FindMissingObjectsResult => {
+  if (objects.length === 0) {
+    return { type: "ok", missing: [] };
+  }
+  const check = runGit(
+    ["cat-file", "--batch-check=%(objectname)"],
+    `${objects.join("\n")}\n`,
+  );
+  if (check.type === "failed") {
+    return check;
+  }
+  const lines = new TextDecoder().decode(check.output).split("\n");
+  if (lines.pop() !== "" || lines.length !== objects.length) {
+    return {
+      type: "failed",
+      detail: `Git answered ${String(lines.length)} of ${String(objects.length)} object checks`,
+    };
+  }
+  const missing: string[] = [];
+  for (const [index, object] of objects.entries()) {
+    const line = lines.at(index);
+    if (line === `${object} missing`) {
+      missing.push(object);
+    } else if (line !== object) {
+      return {
+        type: "failed",
+        detail: `Invalid git object check for ${object}: ${String(line)}`,
+      };
+    }
+  }
+  return { type: "ok", missing };
+};
+
 /** The remote a partial clone fetches its missing objects from, if it is one. */
 const promisorRemote = (runGit: RunGit): string | undefined => {
   const promisors = runGit([
@@ -115,69 +192,6 @@ const promisorRemote = (runGit: RunGit): string | undefined => {
     : undefined;
 };
 
-// A setting for one protocol outranks `protocol.allow`, so each is named.
-const REFUSE_EVERY_TRANSPORT = [
-  "protocol.allow",
-  "protocol.file.allow",
-  "protocol.git.allow",
-  "protocol.http.allow",
-  "protocol.https.allow",
-  "protocol.ssh.allow",
-].flatMap((setting) => ["-c", `${setting}=never`]);
-
-/**
- * Only a partial clone fetches on demand, so a complete one runs as it is. Git
- * before 2.45 rejects the option; `olderGitArgs` takes its place there.
- */
-const refusingLazyFetch = (
-  runGit: RunGit,
-  promisor: string | undefined,
-  olderGitArgs: readonly string[],
-): RunGit =>
-  promisor === undefined
-    ? runGit
-    : (args, input) => {
-        const result = runGit(["--no-lazy-fetch", ...args], input);
-        return result.type === "failed" &&
-          result.detail.includes("--no-lazy-fetch")
-          ? runGit([...olderGitArgs, ...args], input)
-          : result;
-      };
-
-/**
- * Runs Git so that no command fetches an object this clone lacks. Older Git
- * still tries to, and fails because it may use no transport.
- */
-export const withoutLazyFetch = (runGit: RunGit): RunGit =>
-  refusingLazyFetch(runGit, promisorRemote(runGit), REFUSE_EVERY_TRANSPORT);
-
-type FindMissingObjectsResult =
-  { type: "ok"; missing: string[] } | { type: "failed"; detail: string };
-
-/** The objects the repository does not hold, as `runGit` reports them. */
-const findMissingObjects = (
-  objects: readonly string[],
-  runGit: RunGit,
-): FindMissingObjectsResult => {
-  const check = runGit(
-    ["cat-file", "--batch-check=%(objectname)"],
-    `${objects.join("\n")}\n`,
-  );
-  if (check.type === "failed") {
-    return check;
-  }
-  return {
-    type: "ok",
-    missing: new TextDecoder()
-      .decode(check.output)
-      .split("\n")
-      .flatMap((line) => {
-        const [object, state] = line.split(" ");
-        return state === "missing" && object !== undefined ? [object] : [];
-      }),
-  };
-};
-
 /**
  * CI checks out a blobless clone (`filter: blob:none`), which holds only the
  * blobs its checkout wrote; `cat-file --batch` would fetch every other one in
@@ -186,14 +200,13 @@ const findMissingObjects = (
  */
 export const fetchMissingObjects = (
   objects: readonly string[],
-  runGit: RunGit,
+  repository: string,
 ): GitResult => {
-  const remote = promisorRemote(runGit);
   // This read may fetch, so on older Git the check itself fetches what is
   // missing, one object at a time.
   const check = findMissingObjects(
     objects,
-    refusingLazyFetch(runGit, remote, []),
+    gitWithAccess(repository, "report"),
   );
   if (check.type === "failed") {
     return check;
@@ -202,6 +215,8 @@ export const fetchMissingObjects = (
   if (missing.length === 0) {
     return { type: "ok", output: new Uint8Array() };
   }
+  const runGit = gitIn(repository);
+  const remote = promisorRemote(runGit);
   if (remote === undefined) {
     return {
       type: "failed",
@@ -279,23 +294,25 @@ const readBlobBatch = (
 /** Every blob's bytes by file, in one batch; a blob Git cannot supply fails. */
 export const readBlobs = (
   blobs: readonly Pick<CommitBlob, "file" | "object">[],
-  runGit: RunGit,
+  repository: string,
 ): ReadBlobsResult => {
   if (blobs.length === 0) {
     return { type: "ok", contents: new Map() };
   }
   const fetched = fetchMissingObjects(
     blobs.map(({ object }) => object),
-    runGit,
+    repository,
   );
-  return fetched.type === "failed" ? fetched : readBlobBatch(blobs, runGit);
+  return fetched.type === "failed"
+    ? fetched
+    : readBlobBatch(blobs, gitIn(repository));
 };
 
 type ReadRevisionFilesOptions = {
+  repository: string;
   revision: string;
   /** Paths from the repository root. */
   files: readonly string[];
-  runGit: RunGit;
   /**
    * What to do about a file whose content this clone lacks: fetch every such
    * file in one round trip, or fail without using the network.
@@ -318,12 +335,13 @@ type ReadRevisionFilesResult =
  * lacks and a path that is not a file all fail rather than read as absent.
  */
 export const readRevisionFiles = ({
+  repository,
   revision,
   files,
-  runGit,
   missingObjects,
 }: ReadRevisionFilesOptions): ReadRevisionFilesResult => {
-  const git = missingObjects === "fail" ? withoutLazyFetch(runGit) : runGit;
+  const git =
+    missingObjects === "fail" ? offlineGitIn(repository) : gitIn(repository);
   const listing = git(["ls-tree", "-r", "-t", "-z", "--full-tree", revision]);
   if (listing.type === "failed") {
     return listing;
@@ -349,7 +367,7 @@ export const readRevisionFiles = ({
     }
     blobs.push(entry);
   }
-  if (missingObjects === "fail" && blobs.length > 0) {
+  if (missingObjects === "fail") {
     const check = findMissingObjects(
       blobs.map(({ object }) => object),
       git,
@@ -367,7 +385,7 @@ export const readRevisionFiles = ({
   const read =
     missingObjects === "fail"
       ? readBlobBatch(blobs, git)
-      : readBlobs(blobs, git);
+      : readBlobs(blobs, repository);
   return read.type === "failed"
     ? read
     : { type: "ok", contents: read.contents, absent };

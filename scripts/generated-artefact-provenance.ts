@@ -6,10 +6,7 @@ import {
   MODEL_OPERATION_BOUNDARIES,
   MODEL_OPERATION_NAMES,
 } from "../apps/api/src/lib/ai-generation/model-operation-registry.ts";
-import {
-  gitIn,
-  readRevisionFiles,
-} from "../packages/scripts/src/git-objects.ts";
+import { readRevisionFiles } from "../packages/scripts/src/git-objects.ts";
 import { untrackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import {
   ancestorsOf,
@@ -1335,9 +1332,9 @@ export const checkArtefactProvenance = ({
   }
   const revision = baseResult.stdout.toString().trim();
   const read = readRevisionFiles({
+    repository: root,
     revision,
     files: [LEDGER, ...Object.keys(ledger)],
-    runGit: gitIn(root),
     missingObjects: "fetch",
   });
   if (read.type === "failed") {

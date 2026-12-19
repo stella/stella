@@ -1,15 +1,12 @@
 import {
-  gitIn,
+  offlineGitIn,
   readRevisionFiles,
-  withoutLazyFetch,
 } from "../../packages/scripts/src/git-objects";
 import { AdmissionError } from "./yaml";
 
-/** Classification git reads fail on content this clone lacks; none fetches. */
-export const offlineGit = (root: string) => withoutLazyFetch(gitIn(root));
-
+// Classification git reads fail on content this clone lacks; none fetches.
 export const gitText = (root: string, args: string[]) => {
-  const result = offlineGit(root)(args);
+  const result = offlineGitIn(root)(args);
   if (result.type === "failed") {
     throw new AdmissionError({
       message: result.detail || `git ${args.join(" ")} failed`,
@@ -29,9 +26,9 @@ export const readFilesAtRevision = (
   files: readonly string[],
 ): Map<string, string> => {
   const read = readRevisionFiles({
+    repository: root,
     revision,
     files,
-    runGit: gitIn(root),
     missingObjects: "fail",
   });
   if (read.type === "failed") {

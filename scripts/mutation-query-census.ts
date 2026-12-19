@@ -11,7 +11,6 @@ import {
   API_CLIENT_REQUEST_METHODS,
 } from "../.oxlint-plugins/api-client-chain.ts";
 import {
-  gitIn,
   listCommitBlobs,
   readBlobs,
 } from "../packages/scripts/src/git-objects";
@@ -2886,8 +2885,11 @@ const CENSUS_TREE_PATHS = ["apps/web", "packages"];
 
 /** The census's files as one commit holds them. */
 export const revisionTree = (root: string, revision: string): CensusTree => {
-  const runGit = gitIn(root);
-  const listing = listCommitBlobs(revision, runGit, CENSUS_TREE_PATHS);
+  const listing = listCommitBlobs({
+    repository: root,
+    revision,
+    paths: CENSUS_TREE_PATHS,
+  });
   if (listing.type === "failed") {
     return panic(`Cannot list the files of ${revision}: ${listing.detail}`);
   }
@@ -2897,7 +2899,7 @@ export const revisionTree = (root: string, revision: string): CensusTree => {
         /\.(?:[cm]?[jt]sx?|json)$/u.test(file) &&
         !file.includes("/node_modules/"),
     ),
-    runGit,
+    root,
   );
   if (read.type === "failed") {
     return panic(`Cannot read the files of ${revision}: ${read.detail}`);

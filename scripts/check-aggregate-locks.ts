@@ -15,10 +15,7 @@ import {
   ownerOnlyRowLockProblems,
   unorderedOwnerRowLockProblems,
 } from "../.oxlint-plugins/aggregate-lock-sites.ts";
-import {
-  gitIn,
-  readRevisionFiles,
-} from "../packages/scripts/src/git-objects.ts";
+import { readRevisionFiles } from "../packages/scripts/src/git-objects.ts";
 import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import { BASELINE_PATHS } from "./baseline-paths";
 
@@ -434,9 +431,9 @@ const readAtBase = (
   files: readonly string[],
 ): Map<string, string> => {
   const read = readRevisionFiles({
+    repository: process.cwd(),
     revision: base,
     files,
-    runGit: gitIn(process.cwd()),
     missingObjects: "fetch",
   });
   if (read.type === "failed") {
