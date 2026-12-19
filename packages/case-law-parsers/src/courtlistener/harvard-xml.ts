@@ -30,7 +30,7 @@ import {
   sourceTextOf,
   walkBody,
 } from "./blocks";
-import { depthLimit, loadXml } from "./column-tree";
+import { loadXml, rootOf, spendDomNodes } from "./column-tree";
 import { unitClass } from "./opinion-class";
 import {
   blockAllowance,
@@ -213,10 +213,11 @@ export const parseHarvardXml = ({
   if (tree.status === "over-limit") {
     return tree;
   }
-  const { $, root } = tree;
-  const tooDeep = depthLimit(root);
-  if (tooDeep !== null) {
-    return tooDeep;
+  const { $ } = tree;
+  const root = rootOf($);
+  const refused = spendDomNodes(budget, root);
+  if (refused !== null) {
+    return refused;
   }
   if (!isWellFormedFragment(body)) {
     return {

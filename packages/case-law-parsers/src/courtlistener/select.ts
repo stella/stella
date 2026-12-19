@@ -19,6 +19,7 @@ import type { OpinionRow } from "@stll/case-law-parsers/courtlistener/opinion-ro
 import type { OpinionType } from "@stll/case-law-parsers/courtlistener/vocabulary";
 import { validateAst } from "@stll/case-law-parsers/validate-ast";
 
+import type { ColumnWork } from "./column-work";
 import {
   type FormatInput,
   parseHarvardXml,
@@ -26,7 +27,6 @@ import {
 } from "./harvard-xml";
 import { COURTLISTENER_HTML_PARSERS } from "./html";
 import {
-  COURTLISTENER_TEXT_LIMITS,
   type CourtListenerTextLimit,
   createTextBudget,
   type FormatParse,
@@ -285,30 +285,18 @@ export const lowerColumnFormats = (
   ).filter((format) => row[format].trim() !== "");
 
 /**
- * One lower column, parsed on a budget of its own: it is compared with the
+ * One lower column, parsed on limits of its own: it is compared with the
  * selected text, so one that costs too much says nothing against the opinion.
  * It is never shown, so it skips the checks of shown text; its parser still
- * refuses a column whose text it does not keep. No tree is built past
- * `domNodes`, and `domNodes` of the result counts every node built, whatever
- * the outcome: a refused column has cost its work too.
+ * refuses a column whose text it does not keep. Every node built for it is
+ * charged to `work`, whatever the outcome.
  */
 export const parseLowerColumn = (
   opinion: CourtListenerTextOpinion,
   format: CourtListenerTextFormat,
-  domNodes: number,
-) => {
-  const budget = createTextBudget();
-  const unavailable = Math.max(
-    0,
-    COURTLISTENER_TEXT_LIMITS.DOM_NODES - domNodes,
-  );
-  budget.domNodes = unavailable;
-  const { parsed } = parseColumn({ ...opinion, budget, format });
-  return {
-    parsed,
-    domNodes: budget.domNodes - unavailable + budget.probedNodes,
-  };
-};
+  work: ColumnWork,
+): FormatParse =>
+  parseColumn({ ...opinion, budget: createTextBudget(work), format }).parsed;
 
 /**
  * The first usable column of `row`, or why there is none. Scan-layout XML

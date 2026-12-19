@@ -1,12 +1,14 @@
 import { Result } from "better-result";
-import { expect, test } from "bun:test";
+import { expect, expectTypeOf, test } from "bun:test";
 
 import {
   HtmlAllocationBudgetExceeded,
+  type HtmlLoadOptions,
   HtmlNodeLimitExceeded,
   loadWithAllocationBudget,
   loadWithNodeLimit,
 } from "./bounded";
+import type { CheerioOptions, htmlTreeAdapter } from "./load";
 
 const PARAGRAPHS = "<p>a</p>".repeat(100);
 
@@ -43,6 +45,17 @@ test("a node limit counts the nodes built, not their attributes", () => {
   expect(
     Result.isError(refused) && HtmlNodeLimitExceeded.is(refused.error),
   ).toBe(true);
+});
+
+test("no option chooses a parser or a tree that is not counted", () => {
+  expectTypeOf<{ sourceCodeLocationInfo: true }>().toExtend<HtmlLoadOptions>();
+  expectTypeOf<{ xml: true }>().not.toExtend<HtmlLoadOptions>();
+  expectTypeOf<{ xml: { xmlMode: false } }>().not.toExtend<HtmlLoadOptions>();
+  expectTypeOf<{ xmlMode: boolean }>().not.toExtend<HtmlLoadOptions>();
+  expectTypeOf<CheerioOptions>().not.toExtend<HtmlLoadOptions>();
+  expectTypeOf<{
+    treeAdapter: typeof htmlTreeAdapter;
+  }>().not.toExtend<HtmlLoadOptions>();
 });
 
 test("nodes that repair adds count, however little the markup prints", () => {

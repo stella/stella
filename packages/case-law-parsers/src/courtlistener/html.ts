@@ -44,7 +44,7 @@ import {
   sourceTextOf,
   walkBody,
 } from "./blocks";
-import { depthLimit, loadHtml } from "./column-tree";
+import { loadHtml, rootOf, spendDomNodes } from "./column-tree";
 import type { FormatInput } from "./harvard-xml";
 import { unitClass } from "./opinion-class";
 import {
@@ -728,12 +728,9 @@ const loadDocument = (budget: TextBudget, html: string) => {
     isDocument: true,
     options: { sourceCodeLocationInfo: true },
   });
-  if (tree.status === "over-limit") {
-    return tree;
-  }
-  const root =
-    tree.$.root().toArray().at(0) ?? panic("A loaded document has no root");
-  return depthLimit(root) ?? tree;
+  return tree.status === "over-limit"
+    ? tree
+    : (spendDomNodes(budget, rootOf(tree.$)) ?? tree);
 };
 
 const parseHtml =
