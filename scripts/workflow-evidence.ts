@@ -147,7 +147,7 @@ const awaitsVerification = (
     return false;
   }
   let calls = 0;
-  let shadowed = false;
+  let shadowed = 0;
   walk(scope, (node) => {
     if (
       node !== setup &&
@@ -158,7 +158,7 @@ const awaitsVerification = (
         (param) => param.type === "Identifier" && param.name === verify.name,
       )
     ) {
-      shadowed = true;
+      shadowed++;
     }
     if (
       node.type === "AwaitExpression" &&
@@ -170,7 +170,7 @@ const awaitsVerification = (
       calls++;
     }
   });
-  return !shadowed && calls === 1;
+  return shadowed === 0 && calls === 1;
 };
 
 export const registeredWorkflow = (

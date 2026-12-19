@@ -111,10 +111,14 @@ const workflow = (
 ) => {
   const database = markRlsDatabase(db);
   const scope = [workspaceId];
-  const context = (method: "PATCH" | "DELETE", role: keyof typeof actors) => {
+  const context = (
+    method: "PATCH" | "DELETE",
+    role: keyof typeof actors,
+    suffix: "" | "/batch" = "",
+  ) => {
     const userId = actors[role];
     const request = new Request(
-      `https://example.test/v1/${resource}/${workspaceId}`,
+      `https://example.test/v1/${resource}/${workspaceId}${suffix}`,
       { method },
     );
     return {
@@ -127,7 +131,7 @@ const workflow = (
         userId,
       }),
       request,
-      route: `/v1/${resource}/:workspaceId`,
+      route: `/v1/${resource}/:workspaceId${suffix}`,
       safeDb: createSafeDb(database, scope, organizationId, userId),
       scopedDb: createScopedDb(database, scope, organizationId, userId),
       audit: createAuditRecorder({
