@@ -153,21 +153,26 @@ export const readTrackedLine = (line: PdfTextLine): PdfTextLine => {
   return { ...line, spans, text: spans.map((span) => span.text).join("") };
 };
 
-/**
- * Every page's text layer, in page order, with letter-spaced runs read by
- * their glyph positions (see {@link untrackedBlanks}).
- */
-export const readPdfTextPages = async (
-  pdfBytes: Uint8Array,
-): Promise<PdfTextPage[]> => {
-  const pdf = await PDF.load(pdfBytes);
-  return pdf.getPages().map((page) => {
+const textPagesOf = (pdf: PDF): PdfTextPage[] =>
+  pdf.getPages().map((page) => {
     const text = page.extractText();
     const lines = text.lines.map(readTrackedLine);
     return lines.every((line, index) => line === text.lines[index])
       ? text
       : { ...text, lines, text: lines.map((line) => line.text).join("\n") };
   });
+
+/**
+ * Every page's text layer, in page order, with letter-spaced runs read by
+ * their glyph positions (see {@link untrackedBlanks}).
+ */
+export const readPdfTextPages = async (pdfBytes: Uint8Array) =>
+  textPagesOf(await PDF.load(pdfBytes));
+
+// parser-output-unchanged: [cz-isir] reuse the same loaded file for the attachment check and the original text extraction.
+export const readStandalonePdfTextPages = async (pdfBytes: Uint8Array) => {
+  const pdf = await PDF.load(pdfBytes);
+  return pdf.getAttachments().size > 0 ? null : textPagesOf(pdf);
 };
 
 // ── Types ────────────────────────────────────────────────

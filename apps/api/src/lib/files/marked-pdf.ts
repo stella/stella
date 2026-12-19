@@ -15,8 +15,8 @@
  *
  * Anything that cannot take the annotations without harm keeps the stored
  * bytes unchanged: a certification whose permission forbids annotations
- * (ISO 32000-1 12.8.2.2, P = 1 or 2), an encrypted file, a file LibPDF
- * cannot read or can only rewrite. The download never fails over its marks.
+ * (ISO 32000-1 12.8.2.2, P = 1 or 2), an encrypted file, a file that cannot be
+ * read or can only be rewritten. The download never fails over its marks.
  */
 
 import { PDF, PdfDict, rgb } from "@libpdf/core";
@@ -49,13 +49,15 @@ import type {
 import { DARKLINE_OFFSET_VERSION } from "@stll/api-contract/pdf-page-lines";
 
 import { openPdfEditor } from "@/api/lib/files/darkline-page-editor";
-import { pdfPageTextSha256 } from "@/api/lib/files/pdf-page-text";
+import {
+  pdfPageTextSha256,
+  readIsolatedMarkPages,
+} from "@/api/lib/files/pdf-page-text";
 import {
   appendAnnotationRevision,
   PdfRevisionAppendError,
 } from "@/api/lib/files/pdf-signatures";
 import { readDocMdpPermission } from "@/api/lib/files/pdf-signing/doc-mdp";
-import { readIsolatedMarkPages } from "@/api/lib/files/pdf-text-lines";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
@@ -294,9 +296,9 @@ type WriteMarksOptions = {
 const readLegacyMarkPages = (
   pdf: PDF,
   pageNumbers: ReadonlySet<number>,
-): Map<number, { page: PDFPage; text: MarkPageText }> => {
+): Map<number, MarkPageText> => {
   const pages = pdf.getPages();
-  const read = new Map<number, { page: PDFPage; text: MarkPageText }>();
+  const read = new Map<number, MarkPageText>();
   for (const pageNumber of pageNumbers) {
     const page = pages.at(pageNumber - 1);
     if (pageNumber < 1 || page === undefined) {
@@ -306,18 +308,50 @@ const readLegacyMarkPages = (
       page.extractText(),
     );
     read.set(pageNumber, {
-      page,
-      text: {
-        ...glyphText,
-        sha256: pdfPageTextSha256(glyphText.text),
-        lineOrder:
-          lineOrder === null
-            ? null
-            : { ...lineOrder, sha256: pdfPageTextSha256(lineOrder.text) },
-      },
+      ...glyphText,
+      sha256: pdfPageTextSha256(glyphText.text),
+      lineOrder:
+        lineOrder === null
+          ? null
+          : { ...lineOrder, sha256: pdfPageTextSha256(lineOrder.text) },
     });
   }
   return read;
+};
+
+const readExportPages = async (
+  source: Uint8Array,
+  current: ReadonlySet<number>,
+  legacy: ReadonlySet<number>,
+  signed: boolean,
+) => {
+  const pdf = signed || legacy.size > 0 ? await PDF.load(source) : null;
+  if (pdf && (pdf.isEncrypted || pdf.canSaveIncrementally() !== null)) {
+    return Result.err(MARKED_PDF_UNCHANGED.cannotAppend);
+  }
+  if (pdf && signaturesForbidAnnotations(pdf, source)) {
+    return Result.err(MARKED_PDF_UNCHANGED.certified);
+  }
+
+  const legacyPages =
+    pdf && legacy.size > 0 ? readLegacyMarkPages(pdf, legacy) : undefined;
+  const signedPages = signed ? pdf?.getPages() : undefined;
+  const currentPages = new Map<number, MarkPageText>();
+  if (current.size > 0) {
+    const extracted = await readIsolatedMarkPages(source, current);
+    if (extracted.isErr()) {
+      return Result.err(MARKED_PDF_UNCHANGED.unreadable);
+    }
+    for (const glyphs of extracted.value) {
+      currentPages.set(glyphs.pageNumber, {
+        ...unpackPageGlyphs(glyphs),
+        sha256: pdfPageTextSha256(glyphs.text),
+        lineOrder: null,
+        pdfOffsetVersion: DARKLINE_OFFSET_VERSION,
+      });
+    }
+  }
+  return Result.ok({ pdf, legacyPages, currentPages, signedPages });
 };
 
 /**
@@ -343,55 +377,12 @@ export const writeMarksIntoPdf = async ({
           reason: MARKED_PDF_UNCHANGED.noMarks,
         });
       }
-      const pdf = await PDF.load(source);
-      if (pdf.isEncrypted || pdf.canSaveIncrementally() !== null) {
-        return Result.ok({
-          status: "unchanged",
-          reason: MARKED_PDF_UNCHANGED.cannotAppend,
-        });
-      }
-      if (signaturesForbidAnnotations(pdf, source)) {
-        return Result.ok({
-          status: "unchanged",
-          reason: MARKED_PDF_UNCHANGED.certified,
-        });
-      }
-
       const current = new Set<number>();
       const legacy = new Set<number>();
       for (const { mark } of written) {
         const numbers =
           mark.pdfOffsetVersion === DARKLINE_OFFSET_VERSION ? current : legacy;
         numbers.add(mark.pageNumber);
-      }
-      const legacyPages = readLegacyMarkPages(pdf, legacy);
-      const currentPages = new Map<
-        number,
-        { page: PDFPage; text: MarkPageText }
-      >();
-      if (current.size > 0) {
-        const extracted = await readIsolatedMarkPages(source, current);
-        if (extracted.isErr()) {
-          return Result.ok({
-            status: "unchanged",
-            reason: MARKED_PDF_UNCHANGED.unreadable,
-          });
-        }
-        const pages = pdf.getPages();
-        for (const glyphs of extracted.value) {
-          const page = pages.at(glyphs.pageNumber - 1);
-          if (page) {
-            currentPages.set(glyphs.pageNumber, {
-              page,
-              text: {
-                ...unpackPageGlyphs(glyphs),
-                sha256: pdfPageTextSha256(glyphs.text),
-                lineOrder: null,
-                pdfOffsetVersion: DARKLINE_OFFSET_VERSION,
-              },
-            });
-          }
-        }
       }
       // Keep signed revisions on the same incremental path as signing.
       const writable = await openPdfEditor(source);
@@ -402,16 +393,28 @@ export const writeMarksIntoPdf = async ({
         });
       }
       using editor = writable.isOk() ? writable.value : null;
+      // Darkline checks encryption and signatures when opening the editor.
+      // Only older offsets or a signed revision need a second parser.
+      const pages = await readExportPages(
+        source,
+        current,
+        legacy,
+        editor === null,
+      );
+      if (pages.isErr()) {
+        return Result.ok({ status: "unchanged", reason: pages.error });
+      }
+      const { pdf, legacyPages, currentPages, signedPages } = pages.value;
       let annotationCount = 0;
       for (const { mark, annotation } of written) {
         const read = (
           mark.pdfOffsetVersion === DARKLINE_OFFSET_VERSION
             ? currentPages
             : legacyPages
-        ).get(mark.pageNumber);
+        )?.get(mark.pageNumber);
         const placement = placeMark({
           anchor: mark,
-          page: read?.text,
+          page: read,
           pagesRead: true,
           viewedFieldId,
         });
@@ -436,7 +439,11 @@ export const writeMarksIntoPdf = async ({
             title || undefined,
           );
         } else {
-          addMarkup(read.page, subtype, {
+          const page = signedPages?.at(mark.pageNumber - 1);
+          if (!page) {
+            continue;
+          }
+          addMarkup(page, subtype, {
             rects: placement.boxes,
             color: pdfMarkColor(color),
             ...(contents.length > 0 && { contents }),
@@ -466,6 +473,9 @@ export const writeMarksIntoPdf = async ({
           });
         }
         return Result.ok({ status: "marked", bytes, annotationCount });
+      }
+      if (!pdf) {
+        return panic("Missing signed revision");
       }
       const appended = await appendAnnotationRevision(pdf);
       return appended.map((bytes) => ({

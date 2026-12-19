@@ -18,8 +18,10 @@ import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { readStoredFile } from "@/api/lib/file-scan/stored-file";
-import { readPdfPageTexts } from "@/api/lib/files/pdf-page-text";
-import { readIsolatedMarkPages } from "@/api/lib/files/pdf-text-lines";
+import {
+  readIsolatedMarkPages,
+  readPdfPageTexts,
+} from "@/api/lib/files/pdf-page-text";
 import { displayedPdfFileId } from "@/api/lib/files/read-file";
 import { createFileKey } from "@/api/lib/files/utils";
 import { placeDocumentSpans } from "@/api/lib/legal-search/reader-annotations/matter-document.logic";

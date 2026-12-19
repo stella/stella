@@ -328,6 +328,16 @@ describe("readCzIsirDocumentParagraphs", () => {
     ).toBe(true);
   });
 
+  test("any attachment takes precedence over the text layer, even on a multi-page file", async () => {
+    const pdf = PDF.create();
+    pdf.addPage({ size: "a4" });
+    pdf.addPage({ size: "a4" });
+    pdf.addAttachment("note.txt", new TextEncoder().encode("note"));
+    expect(await readCzIsirDocumentParagraphs(await pdf.save())).toEqual(
+      Result.err("portfolio"),
+    );
+  });
+
   test("a PDF with nothing on its text layer is a scan", async () => {
     const pdf = PDF.create();
     pdf.addPage({ size: "a4" });

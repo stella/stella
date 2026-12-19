@@ -14,7 +14,6 @@ import {
   pdfTextPagesSchema,
   pdfWorkerPath,
 } from "@/api/lib/files/pdf-worker-protocol";
-import { LIMITS } from "@/api/lib/limits";
 import { spawnBinaryWorker } from "@/api/lib/subprocess";
 
 const PDF_TEXT_MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
@@ -75,16 +74,10 @@ const textReader =
       : Result.err(invalidAnswer(new v.ValiError(parsed.issues)));
   };
 
-const markPages = textReader(
+export const readWorkerMarkPages = textReader(
   PDF_WORKER_OPERATION.markPages,
   pdfMarkPagesSchema,
 );
-
-/** Only requested pages, with one rectangle per UTF-16 unit. */
-export const readIsolatedMarkPages = async (
-  bytes: Uint8Array,
-  pageNumbers: ReadonlySet<number>,
-) => await markPages(bytes, LIMITS.extractionTimeoutMs, {}, [...pageNumbers]);
 
 /** Each page as printed, its form entries and annotations included. */
 export const readPdfPages = textReader(

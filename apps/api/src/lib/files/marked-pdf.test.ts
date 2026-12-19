@@ -33,8 +33,10 @@ import type {
   MarkedPdfUnchangedReason,
   PdfMark,
 } from "@/api/lib/files/marked-pdf";
-import { pdfPageTextSha256 } from "@/api/lib/files/pdf-page-text";
-import { readIsolatedMarkPages } from "@/api/lib/files/pdf-text-lines";
+import {
+  pdfPageTextSha256,
+  readIsolatedMarkPages,
+} from "@/api/lib/files/pdf-page-text";
 import {
   installRecordingAnalytics,
   installRecordingLogger,
@@ -626,6 +628,15 @@ test("exports legacy and Darkline marks together with the original geometry of e
     pdfOffsetVersion: DARKLINE_OFFSET_VERSION,
     pageTextSha256: pdfPageTextSha256(page.text),
   };
+  const load = spyOn(PDF, "load");
+  try {
+    const modern = await markedBytes(source, [current]);
+    expect(load).not.toHaveBeenCalled();
+    expect(modern.annotationCount).toBe(1);
+    expect(isPrefix(source, modern.bytes)).toBe(true);
+  } finally {
+    load.mockRestore();
+  }
   const marked = await markedBytes(source, [original, current]);
   expect(marked.annotationCount).toBe(2);
   expect(isPrefix(source, marked.bytes)).toBe(true);

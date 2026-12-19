@@ -46,6 +46,7 @@ import type { PDFPageSource } from "@/lib/pdf/pdf-page-source";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 /** A mark with where it sits on the file the viewer shows. */
 export type DocumentMark = DocumentAnnotation & { placement: MarkPlacement };
@@ -143,8 +144,21 @@ export const useDocumentMarks = ({
         ),
       ],
     });
-  const current = queryView(useQuery(pagesFor(DARKLINE_OFFSET_VERSION)));
-  const legacy = queryView(useQuery(pagesFor(PDF_OFFSET_VERSION)));
+  // File bytes and extractor versions are immutable under these keys.
+  const current = queryView(
+    useQuery(
+      resourceQueryOptions(pagesFor(DARKLINE_OFFSET_VERSION), {
+        type: "independent",
+      }),
+    ),
+  );
+  const legacy = queryView(
+    useQuery(
+      resourceQueryOptions(pagesFor(PDF_OFFSET_VERSION), {
+        type: "independent",
+      }),
+    ),
+  );
   useQueryViewError(current, "useDocumentMarks:pages");
   useQueryViewError(legacy, "useDocumentMarks:legacy");
 

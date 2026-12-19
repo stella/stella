@@ -21,11 +21,11 @@
  *   1) is a worker failure, not a verdict on the file.
  */
 
-import { PDF } from "@libpdf/core";
 import { panic, Result } from "better-result";
 import { Console } from "node:console";
 import * as v from "valibot";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { sanitizeErrorForOutput } from "@stll/errors";
 
 import {
@@ -33,7 +33,6 @@ import {
   openDarklineDocument,
 } from "@/api/lib/files/darkline-document";
 import { renderPdfFirstPagePng } from "@/api/lib/files/pdf-first-page";
-import { readPdfPages } from "@/api/lib/files/pdf-pages";
 import { renderPdf } from "@/api/lib/files/pdf-render";
 import { pdfRenderBudgetSchema } from "@/api/lib/files/pdf-render-budget";
 import { LIMITS } from "@/api/lib/limits";
@@ -133,6 +132,8 @@ if (operationName === PDF_WORKER_OPERATION.thumbnail) {
 // Printed pages need form values, annotations and nested image resources.
 if (operationName === PDF_WORKER_OPERATION.pages) {
   try {
+    const { PDF } = await import("@libpdf/core");
+    const { readPdfPages } = await import("@/api/lib/files/pdf-pages");
     const source = await PDF.load(
       new Uint8Array(await Bun.stdin.arrayBuffer()),
     );
@@ -165,8 +166,10 @@ try {
     case PDF_WORKER_OPERATION.markPages: {
       await writeWorkerStdout("[");
       let separator = "";
-      for (const token of process.argv.slice(3)) {
-        const pageNumber = Number(token);
+      for (const pageArgument of process.argv.slice(3)) {
+        const pageNumber = parseIntegerToken(pageArgument, {
+          sign: "unsigned",
+        }).unwrapOr(0);
         if (
           !Number.isSafeInteger(pageNumber) ||
           pageNumber < 1 ||

@@ -7,14 +7,24 @@
  * here indexes the same unit there.
  */
 
-import { PDF } from "@libpdf/core";
-
 import {
   pdfPageLinesText,
   readPdfPageLines,
 } from "@stll/api-contract/pdf-page-lines";
 import type { PdfPageLine } from "@stll/api-contract/pdf-page-lines";
 import { sha256Hex } from "@stll/sha256/bun";
+
+import { readWorkerMarkPages } from "@/api/lib/files/pdf-text-lines";
+import { LIMITS } from "@/api/lib/limits";
+
+/** Only requested pages, with one rectangle per UTF-16 unit. */
+export const readIsolatedMarkPages = async (
+  bytes: Uint8Array,
+  pageNumbers: ReadonlySet<number>,
+) =>
+  await readWorkerMarkPages(bytes, LIMITS.extractionTimeoutMs, {}, [
+    ...pageNumbers,
+  ]);
 
 /** Where one extracted line sits on its page, in PDF points. */
 export type PdfLineBox = {
@@ -66,6 +76,7 @@ export const readPdfPageTexts = async ({
   bytes,
   pageNumbers,
 }: ReadPdfPageTextsOptions): Promise<PdfPageText[]> => {
+  const { PDF } = await import("@libpdf/core");
   const pdf = await PDF.load(bytes);
   const pages: PdfPageText[] = [];
   for (const [pageIndex, page] of pdf.getPages().entries()) {
