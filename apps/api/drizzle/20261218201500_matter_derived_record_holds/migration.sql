@@ -133,4 +133,14 @@ $$;
 -- default is a constant, so no existing row is rewritten; each one is part of
 -- an edit history.
 ALTER TABLE "chat_message_rewrites" ADD COLUMN "kept_for" varchar(16) DEFAULT 'thread' NOT NULL;--> statement-breakpoint
-ALTER TABLE "chat_message_rewrites" ADD CONSTRAINT "chat_message_rewrites_kept_for_check" CHECK ("kept_for" IN ('thread', 'legal_hold')) NOT VALID;
+ALTER TABLE "chat_message_rewrites" ADD CONSTRAINT "chat_message_rewrites_kept_for_check" CHECK ("kept_for" IN ('thread', 'legal_hold')) NOT VALID;--> statement-breakpoint
+
+-- A file given a new chat keeps its link to the one its member can no longer
+-- open, as detached: the link ties that chat to the file's matter. Only the
+-- chat a file opens with takes the file's slot. Every existing link is one.
+ALTER TABLE "file_chat_threads" ADD COLUMN "detached_at" timestamp with time zone;--> statement-breakpoint
+-- squawk-ignore require-concurrent-index-deletion -- rebuilt in this transaction; file_chat_threads holds one row for each file a member opened a chat on, and the one-second lock timeout bounds the wait
+DROP INDEX "file_chat_threads_scope_uidx";--> statement-breakpoint
+-- stella-migration-safety: reviewed add-unique-constraint - writers: apps/api/src/handlers/chat/file-thread-shared.ts, apps/api/src/handlers/entities/upload.ts; the index it replaces already refuses a second row for a file and member, and this one admits more; the previous release writes no detached row and runs unchanged under it, so a rollback leaves the index in place
+-- squawk-ignore require-concurrent-index-creation -- built over those rows within the five-second statement timeout
+CREATE UNIQUE INDEX "file_chat_threads_scope_uidx" ON "file_chat_threads" ("organization_id","workspace_id","user_id","entity_id","field_id") WHERE "detached_at" IS NULL;

@@ -73,6 +73,7 @@ import {
   entities,
   entityVersions,
   fields,
+  fileChatThreads,
   folioCollabRooms,
   invoiceLines,
   invoices,
@@ -6789,6 +6790,65 @@ export const lockChatThreadWithLegalHoldFence = async ({
       sql`WITH fence AS MATERIALIZED (SELECT pg_advisory_xact_lock_shared(${LEGAL_HOLD_ORGANIZATION_LOCK_NAMESPACE}, hashtext(${organizationId}))) SELECT ${chatThreads.id} FROM ${chatThreads} CROSS JOIN fence WHERE ${chatThreads.id} = ${threadId} FOR UPDATE OF ${chatThreads}`,
     ),
   ).length === 1;
+
+type FileChatThreadLinksLockOptions = {
+  chatThreadId: SafeId<"chatThread">;
+  entityId: SafeId<"entity">;
+  fieldId: SafeId<"field">;
+  organizationId: SafeId<"organization">;
+  tx: Transaction;
+  userId: SafeId<"user">;
+  workspaceId: SafeId<"workspace">;
+};
+
+/** A link's unique keys: its chat, and the file its member opens it with. */
+const FILE_CHAT_LINK_UNIQUE_KEYS = 2;
+
+/**
+ * Lock the links a new file chat link can conflict with: the chat's own, and
+ * the one the file opens with. Each key is unique, so there is one for each at
+ * most. A link detached from the file does not hold the file's key.
+ */
+export const lockFileChatThreadLinks = async ({
+  chatThreadId,
+  entityId,
+  fieldId,
+  organizationId,
+  tx,
+  userId,
+  workspaceId,
+}: FileChatThreadLinksLockOptions) => {
+  const links = await readBounded(
+    tx
+      .select({
+        chatThreadId: fileChatThreads.chatThreadId,
+        entityId: fileChatThreads.entityId,
+        fieldId: fileChatThreads.fieldId,
+        organizationId: fileChatThreads.organizationId,
+        userId: fileChatThreads.userId,
+        workspaceId: fileChatThreads.workspaceId,
+      })
+      .from(fileChatThreads)
+      .where(
+        or(
+          eq(fileChatThreads.chatThreadId, chatThreadId),
+          and(
+            eq(fileChatThreads.organizationId, organizationId),
+            eq(fileChatThreads.workspaceId, workspaceId),
+            eq(fileChatThreads.userId, userId),
+            eq(fileChatThreads.entityId, entityId),
+            eq(fileChatThreads.fieldId, fieldId),
+            isNull(fileChatThreads.detachedAt),
+          ),
+        ),
+      )
+      .for("update"),
+    FILE_CHAT_LINK_UNIQUE_KEYS,
+  );
+  return links.type === "complete"
+    ? links.rows
+    : panic("More file chat links than unique keys they could share");
+};
 
 /** In-flight upload cancellation keeps content belonging to held matters. */
 export const lockAccountDeletionPendingUploads = async ({

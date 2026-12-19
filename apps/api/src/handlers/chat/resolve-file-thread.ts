@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { fileChatThreads } from "@/api/db/schema";
@@ -95,11 +95,12 @@ const resolveFileThread = createSafeHandler(
       }
 
       if (mapping !== undefined) {
-        // Keep the inaccessible historical thread intact, but detach the
-        // destination file from it. The unique mapping slot can then point to
-        // a new B-scoped thread that the current user may actually open.
+        // Keep the inaccessible historical thread and its link intact, but
+        // detach the link. The file's one mapping slot can then point to a new
+        // B-scoped thread that the current user may actually open.
         await tx
-          .delete(fileChatThreads)
+          .update(fileChatThreads)
+          .set({ detachedAt: sql`now()` })
           .where(eq(fileChatThreads.id, mapping.id));
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.UPDATE,

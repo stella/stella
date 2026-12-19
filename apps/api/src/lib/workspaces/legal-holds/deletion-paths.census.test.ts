@@ -363,10 +363,6 @@ const EXCEPTIONS = new Map([
     "Comparison staging object cleanup delegates to the guarded organization-file deletion owner.",
   ],
   [
-    "handlers/chat/resolve-file-thread.ts",
-    "Detaches a file from a chat its reader cannot open before it links a new one; the file and the chat both stay.",
-  ],
-  [
     "lib/auth-artifacts.ts",
     "Ends a former member's signing sessions with their other credentials; a finished signing stays in the signed document version.",
   ],

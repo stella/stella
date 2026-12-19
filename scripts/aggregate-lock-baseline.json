@@ -904,12 +904,6 @@
   },
   {
     "file": "apps/api/src/handlers/entities/upload.ts",
-    "fingerprint": "b79125d91c6eab3e75f76c7d116fb206807a209af72c8201de6c25acbbd36432",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/entities/upload.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/handlers/entities/upload.ts",
     "fingerprint": "c7dbde2755755987135a22d275c6164313472a7a0d2cf3164e4e2012dc178dba",
     "count": 1,
     "reason": "builder-for in apps/api/src/handlers/entities/upload.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."

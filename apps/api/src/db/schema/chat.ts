@@ -1392,6 +1392,12 @@ export const fileChatThreads = p.pgTable(
     chatThreadId: safeUuid<"chatThread">("chat_thread_id")
       .notNull()
       .references(() => chatThreads.id, { onDelete: "cascade" }),
+    /**
+     * When the file was given another chat, because its member can no longer
+     * open this one. The row stays: it still says which file the chat was
+     * about, and so which matter's legal hold retains it.
+     */
+    detachedAt: timestamptz("detached_at"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     updatedAt: timestamptz("updated_at")
       .notNull()
@@ -1407,6 +1413,7 @@ export const fileChatThreads = p.pgTable(
         [table.fieldId, { target: "fields", kind: "owned-content" }],
       ]),
     ),
+    // One chat at a time opens with the file.
     p
       .uniqueIndex("file_chat_threads_scope_uidx")
       .on(
@@ -1415,7 +1422,8 @@ export const fileChatThreads = p.pgTable(
         table.userId,
         table.entityId,
         table.fieldId,
-      ),
+      )
+      .where(sql`${table.detachedAt} IS NULL`),
     p
       .uniqueIndex("file_chat_threads_chat_thread_id_uidx")
       .on(table.chatThreadId),
