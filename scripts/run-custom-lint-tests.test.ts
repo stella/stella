@@ -1,4 +1,3 @@
-import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import {
   mkdirSync,
@@ -9,7 +8,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { API } from "tsrs/async";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
@@ -22,7 +20,7 @@ import {
   runCustomLintTests,
 } from "./run-custom-lint-tests";
 
-test("the runner census preserves standard array join types", async () => {
+test("the runner census preserves standard array join types", () => {
   const directory = mkdtempSync(path.join(tmpdir(), "runner-census-types-"));
   const filename = path.join(directory, "fixture.ts");
   try {
@@ -48,24 +46,26 @@ rows.push(dataRow);
           target: "ESNext",
           module: "Preserve",
           moduleResolution: "Bundler",
-          types: [],
+          allowImportingTsExtensions: true,
+          typeRoots: [path.resolve(import.meta.dir, "../node_modules")],
+          types: ["bun-types"],
         },
       }),
     );
-    const api = new API({ cwd: directory });
-    try {
-      const snapshot = await api.createSnapshot({ openProjects: [config] });
-      const project =
-        snapshot.getConfiguredProject(config) ??
-        panic("The array join type fixture was not loaded");
-      expect(
-        (await project.program.getSemanticDiagnostics([filename])).map(
-          ({ text }) => text,
-        ),
-      ).toEqual([]);
-    } finally {
-      await api.close();
-    }
+    const result = Bun.spawnSync(
+      [
+        process.execPath,
+        "check",
+        "--no-pretty",
+        "--all",
+        "--project=tsconfig.json",
+      ],
+      { cwd: directory },
+    );
+    expect(
+      result.exitCode,
+      result.stdout.toString() + result.stderr.toString(),
+    ).toBe(0);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
