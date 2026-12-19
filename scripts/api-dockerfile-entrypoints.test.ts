@@ -228,6 +228,11 @@ test("API and collaboration share the image runtime without config autoloading",
       expect(command.split(" ")).toContain(flag);
     }
   }
+  expect(
+    compiled
+      .filter((command) => command.includes("--aot-allow-code-from-disk"))
+      .flatMap(buildEntries),
+  ).toEqual(["apps/api/src/server.ts"]);
   for (const file of ["server.aot", "collab.aot"]) {
     expect(runnerOutputs(`/app/bundles/${file}`)).toEqual([`/app/${file}`]);
   }

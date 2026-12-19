@@ -73,8 +73,8 @@ RUN bun apps/api/scripts/generate-mcp-app-contracts.ts && bun packages/mcp-apps/
 # validation defaults; no runtime configuration enters the derived catalog.
 RUN NODE_ENV=test bun --env-file=apps/api/.env.example apps/api/scripts/generate-capability-runtime.ts
 # Compile on the runner architecture. Both services use the image's pinned Bun runtime.
-# The compiled program carries source positions and reads deployment settings at launch.
-RUN bun build --compile --aot --no-compile-runtime \
+# The API loads the separately bundled sanctions and recording workers from disk.
+RUN bun build --compile --aot --no-compile-runtime --aot-allow-code-from-disk \
     --define __STELLA_RELEASE__=true \
     --minify \
     --keep-names \
@@ -454,9 +454,9 @@ ENV DOCUMENT_OCR_MODEL_DIR=/app/ocr-models
 ENV TEMPLATE_PACKS_CONTENT_DIR=/app/template-packs-content
 RUN groupadd --system --gid 1001 stella && \
     useradd --system --uid 1001 --gid stella --no-create-home stella
-COPY --chown=stella:stella --from=builder /app/bundles/ /app/
+COPY --chown=0:0 --from=builder /app/bundles/ /app/
 # The collab task definition runs ["/app/collab"]: a launcher for the bundle.
-COPY --chown=stella:stella --from=install-inputs /app/apps/api/docker/collab /app/collab
+COPY --chown=0:0 --from=install-inputs /app/apps/api/docker/collab /app/collab
 # The snippet report reads its query set from a file passed with `--queries`.
 COPY --chown=stella:stella --from=builder /app/apps/api/src/scripts/corpus-snippet-compare.sample.json /app/corpus-snippet-compare.sample.json
 COPY --chown=stella:stella --from=builder /app/apps/legal-atlas-runner/dist/index.js /app/legal-atlas.js
