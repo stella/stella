@@ -208,7 +208,7 @@ test("matter edits survive refused writes and failed reads until the user switch
     nameErrorId !== null
       ? view.container.querySelector(`[id="${nameErrorId}"]`)?.textContent
       : null,
-  ).toBe("Unavailable");
+  ).toBe(messages.errors.actionFailed);
 
   const reference = view.getByPlaceholderText(
     messages.workspaces.referencePlaceholder,
@@ -228,7 +228,7 @@ test("matter edits survive refused writes and failed reads until the user switch
     referenceErrorId !== null
       ? view.container.querySelector(`[id="${referenceErrorId}"]`)?.textContent
       : null,
-  ).toBe("Unavailable");
+  ).toBe(messages.errors.actionFailed);
   expect(view.getByDisplayValue("L-2")).toBe(reference);
   expect(nameValue()).toBe("Draft name");
 
