@@ -14,15 +14,25 @@ const CLOSING_TAG = /<\/([A-Za-z][A-Za-z0-9:_-]*)/gu;
 const BEFORE_VALUE = /[^<>=]*/uy;
 /**
  * An attribute's value, up to where an HTML reader ends it. A quoted one that
- * runs over an end tag has lost its closing quote.
+ * runs over another tag has lost its closing quote.
  */
 const VALUE =
-  /[=]\s*(?:"(?:[^"<]|<(?!\/[A-Za-z]))*"|'(?:[^'<]|<(?!\/[A-Za-z]))*'|(?![\s"'])[^\s<>]*)/uy;
+  /[=]\s*(?:"(?:[^"<]|<(?!\/?[A-Za-z]))*"|'(?:[^'<]|<(?!\/?[A-Za-z]))*'|(?![\s"'])[^\s<>]*)/uy;
 
 const NAMED_VALUE =
   /\s[A-Za-z_:][\w:.-]*\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+)/gu;
-/** Nothing, or one bare word: several are a sentence, not attributes. */
-const AT_MOST_ONE_FLAG = /^(?:\s+[A-Za-z_:][\w:.-]*)?\s*\/?$/u;
+/** A slash between attributes is a space to an HTML reader. */
+const BETWEEN_FLAGS = /[\s/]+/u;
+const FLAG = /^[A-Za-z_:][\w:.-]*$/u;
+
+/** No bare word, or one: several are a sentence, not attributes. */
+const hasAtMostOneFlag = (attributes: string): boolean => {
+  const flags = attributes
+    .replace(NAMED_VALUE, " ")
+    .split(BETWEEN_FLAGS)
+    .filter((flag) => flag !== "");
+  return flags.length <= 1 && flags.every((flag) => FLAG.test(flag));
+};
 
 /** HTML elements whose end tag is absent or may be left out. */
 const OPEN_ENDED_ELEMENTS = new Set([
@@ -108,7 +118,7 @@ export const escapeStrayMarks = (markup: string): string => {
     const opens =
       OPEN_ENDED_ELEMENTS.has(element) ||
       isClosedName(element) ||
-      AT_MOST_ONE_FLAG.test(attributes.replace(NAMED_VALUE, ""));
+      hasAtMostOneFlag(attributes);
     return opens ? mark : "&lt;";
   });
 };

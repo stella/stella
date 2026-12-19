@@ -107,6 +107,10 @@
       "types": "./src/courtlistener/source-defects.ts",
       "import": "./src/courtlistener/source-defects.ts"
     },
+    "./courtlistener/stray-marks": {
+      "types": "./src/courtlistener/stray-marks.ts",
+      "import": "./src/courtlistener/stray-marks.ts"
+    },
     "./courtlistener/usability": {
       "types": "./src/courtlistener/usability.ts",
       "import": "./src/courtlistener/usability.ts"
