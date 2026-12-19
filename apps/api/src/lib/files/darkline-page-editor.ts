@@ -5,6 +5,7 @@ import {
   PdfSources,
   properties,
   RasterPdf,
+  TextPdf,
 } from "@stll/pdf-engine/editor";
 import editorPath from "@stll/pdf-engine/editor.wasm" with { type: "file" };
 
@@ -15,6 +16,17 @@ const initialize = async () => {
     initSync({ module: await Bun.file(editorPath).arrayBuffer() });
     initialized = true;
   }
+};
+
+/** Caller owns the source set and releases it after assembly. */
+export const createPdfSources = async () => {
+  await initialize();
+  return new PdfSources();
+};
+
+export const createTextPdf = async () => {
+  await initialize();
+  return new TextPdf();
 };
 
 /** An opaque white page, sized in PDF points. */
@@ -32,8 +44,7 @@ export const readDarklineProperties = async (bytes: Uint8Array) => {
 
 /** Parse once for a set of citations. Only the cited page goes to the model. */
 export const openCitationPdf = async (bytes: Uint8Array) => {
-  await initialize();
-  const sources = new PdfSources();
+  const sources = await createPdfSources();
   let loaded: number | undefined;
   try {
     loaded = sources.source(bytes);
@@ -87,8 +98,7 @@ export const labelPdfForModel = async (
   bytes: Uint8Array,
   label: (pageIndex: number) => string,
 ) => {
-  await initialize();
-  using inputs = new PdfSources();
+  using inputs = await createPdfSources();
   const source = inputs.source(bytes);
   const pageCount = inputs.pageCount(source);
   const labels = Array.from({ length: pageCount }, (_, index) => label(index));

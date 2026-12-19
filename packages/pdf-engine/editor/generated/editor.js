@@ -50,6 +50,49 @@ export class PageEditor {
     }
   }
   /**
+   * Append an encoded image from the API worker. Placement is page size
+   * followed by the six coefficients of the EXIF display transform.
+   * @param {number} width
+   * @param {number} height
+   * @param {boolean} grey
+   * @param {boolean} jpeg
+   * @param {Uint8Array} data
+   * @param {Uint8Array} alpha
+   * @param {Float64Array} placement
+   */
+  imagePage(width, height, grey, jpeg, data, alpha, placement) {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      const ptr0 = passArray8ToWasm0(data, wasm.__wbindgen_export);
+      const len0 = WASM_VECTOR_LEN;
+      const ptr1 = passArray8ToWasm0(alpha, wasm.__wbindgen_export);
+      const len1 = WASM_VECTOR_LEN;
+      const ptr2 = passArrayF64ToWasm0(placement, wasm.__wbindgen_export);
+      const len2 = WASM_VECTOR_LEN;
+      wasm.pageeditor_imagePage(
+        retptr,
+        this.__wbg_ptr,
+        width,
+        height,
+        grey,
+        jpeg,
+        ptr0,
+        len0,
+        ptr1,
+        len1,
+        ptr2,
+        len2,
+      );
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      if (r1) {
+        throw takeObject(r0);
+      }
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+  /**
    * @param {number} source
    * @param {number} page
    * @param {number} rotation
@@ -659,6 +702,135 @@ if (Symbol.dispose)
   RasterPdf.prototype[Symbol.dispose] = RasterPdf.prototype.free;
 
 /**
+ * Text and CSV previews use the application's existing shaping and subsetting.
+ * Only generated text commands and trusted subset fonts cross this boundary.
+ */
+export class TextPdf {
+  __destroy_into_raw() {
+    const ptr = this.__wbg_ptr;
+    this.__wbg_ptr = 0;
+    TextPdfFinalization.unregister(this);
+    return ptr;
+  }
+  free() {
+    const ptr = this.__destroy_into_raw();
+    wasm.__wbg_textpdf_free(ptr, 0);
+  }
+  /**
+   * The following pages share one set of subsets until the next run.
+   */
+  beginRun() {
+    wasm.textpdf_beginRun(this.__wbg_ptr);
+  }
+  /**
+   * @param {string} resource
+   * @param {string} name
+   * @param {Uint8Array} file
+   * @param {Uint8Array} cmap
+   * @param {Float64Array} metrics
+   * @param {Uint32Array} widths
+   */
+  font(resource, name, file, cmap, metrics, widths) {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      const ptr0 = passStringToWasm0(
+        resource,
+        wasm.__wbindgen_export,
+        wasm.__wbindgen_export2,
+      );
+      const len0 = WASM_VECTOR_LEN;
+      const ptr1 = passStringToWasm0(
+        name,
+        wasm.__wbindgen_export,
+        wasm.__wbindgen_export2,
+      );
+      const len1 = WASM_VECTOR_LEN;
+      const ptr2 = passArray8ToWasm0(file, wasm.__wbindgen_export);
+      const len2 = WASM_VECTOR_LEN;
+      const ptr3 = passArray8ToWasm0(cmap, wasm.__wbindgen_export);
+      const len3 = WASM_VECTOR_LEN;
+      const ptr4 = passArrayF64ToWasm0(metrics, wasm.__wbindgen_export);
+      const len4 = WASM_VECTOR_LEN;
+      const ptr5 = passArray32ToWasm0(widths, wasm.__wbindgen_export);
+      const len5 = WASM_VECTOR_LEN;
+      wasm.textpdf_font(
+        retptr,
+        this.__wbg_ptr,
+        ptr0,
+        len0,
+        ptr1,
+        len1,
+        ptr2,
+        len2,
+        ptr3,
+        len3,
+        ptr4,
+        len4,
+        ptr5,
+        len5,
+      );
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      if (r1) {
+        throw takeObject(r0);
+      }
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+  constructor() {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.textpdf_new(retptr);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+      if (r2) {
+        throw takeObject(r1);
+      }
+      this.__wbg_ptr = r0;
+      TextPdfFinalization.register(this, this.__wbg_ptr, this);
+      return this;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+  /**
+   * @param {number} width
+   * @param {number} height
+   * @param {Uint8Array} commands
+   */
+  page(width, height, commands) {
+    const ptr0 = passArray8ToWasm0(commands, wasm.__wbindgen_export);
+    const len0 = WASM_VECTOR_LEN;
+    wasm.textpdf_page(this.__wbg_ptr, width, height, ptr0, len0);
+  }
+  /**
+   * @returns {Uint8Array}
+   */
+  save() {
+    try {
+      const ptr = this.__destroy_into_raw();
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.textpdf_save(retptr, ptr);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+      var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+      if (r3) {
+        throw takeObject(r2);
+      }
+      var v1 = getArrayU8FromWasm0(r0, r1).slice();
+      wasm.__wbindgen_export4(r0, r1 * 1, 1);
+      return v1;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+}
+if (Symbol.dispose) TextPdf.prototype[Symbol.dispose] = TextPdf.prototype.free;
+
+/**
  * @param {Uint8Array} bytes
  * @returns {Properties}
  */
@@ -739,6 +911,10 @@ const RasterPdfFinalization =
   typeof FinalizationRegistry === "undefined"
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry((ptr) => wasm.__wbg_rasterpdf_free(ptr, 1));
+const TextPdfFinalization =
+  typeof FinalizationRegistry === "undefined"
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry((ptr) => wasm.__wbg_textpdf_free(ptr, 1));
 
 function addHeapObject(obj) {
   if (heap_next === heap.length) heap.push(heap.length + 1);
@@ -793,6 +969,17 @@ function getStringFromWasm0(ptr, len) {
   return decodeText(ptr >>> 0, len);
 }
 
+let cachedUint32ArrayMemory0 = null;
+function getUint32ArrayMemory0() {
+  if (
+    cachedUint32ArrayMemory0 === null ||
+    cachedUint32ArrayMemory0.byteLength === 0
+  ) {
+    cachedUint32ArrayMemory0 = new Uint32Array(wasm.memory.buffer);
+  }
+  return cachedUint32ArrayMemory0;
+}
+
 let cachedUint8ArrayMemory0 = null;
 function getUint8ArrayMemory0() {
   if (
@@ -823,6 +1010,13 @@ let heap_next = heap.length;
 
 function isLikeNone(x) {
   return x === undefined || x === null;
+}
+
+function passArray32ToWasm0(arg, malloc) {
+  const ptr = malloc(arg.length * 4, 4) >>> 0;
+  getUint32ArrayMemory0().set(arg, ptr / 4);
+  WASM_VECTOR_LEN = arg.length;
+  return ptr;
 }
 
 function passArray8ToWasm0(arg, malloc) {
@@ -938,6 +1132,7 @@ function __wbg_finalize_init(instance, module) {
   wasmModule = module;
   cachedDataViewMemory0 = null;
   cachedFloat64ArrayMemory0 = null;
+  cachedUint32ArrayMemory0 = null;
   cachedUint8ArrayMemory0 = null;
   return wasm;
 }

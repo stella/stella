@@ -325,6 +325,25 @@ describe("plain text rendered in-process", () => {
     }
   });
 
+  test("reused font names retain each page's own subset across runs", async () => {
+    const lines = [CZECH, CHINESE, "Final page"];
+    const bytes = await plainTextToPdf(
+      { text: lines.join("\f"), shortened: false },
+      await loadStampFonts(),
+      { pagesMax: 3, pagesPerFontRun: 1 },
+    );
+    const { items, pageCount } = await textItems(bytes);
+    expect(pageCount).toBe(lines.length);
+    for (const [index, line] of lines.entries()) {
+      expect(
+        readsBack(
+          items.filter(({ page }) => page === index + 1),
+          line,
+        ),
+      ).toBe(true);
+    }
+  });
+
   test("an Arabic line aligns right, a Czech line left", async () => {
     const { items, pageWidths } = await textItems(
       await rendered(

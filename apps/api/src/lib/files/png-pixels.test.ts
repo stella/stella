@@ -145,8 +145,55 @@ describe("reading the pixels of an 8-bit PNG", () => {
     ]);
   });
 
+  const onePixel = (
+    colorType: number,
+    samples: number[],
+    transparency?: number[],
+  ) => {
+    const ihdr = new Uint8Array(13);
+    ihdr.set([1], 3);
+    ihdr.set([1, 8, colorType], 7);
+    return Buffer.concat([
+      Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      chunk("IHDR", ihdr),
+      ...(colorType === 3 ? [chunk("PLTE", Uint8Array.from([1, 2, 3]))] : []),
+      ...(transparency === undefined
+        ? []
+        : [chunk("tRNS", Uint8Array.from(transparency))]),
+      chunk("IDAT", deflateSync(Uint8Array.from([0, ...samples]))),
+      chunk("IEND", new Uint8Array()),
+    ]);
+  };
+
   test.each([
-    ["a palette PNG", () => splitPng(8, 2, "palette")],
+    {
+      type: 0,
+      samples: [71],
+      transparency: [0, 71],
+      expected: [71, 71, 71, 0],
+    },
+    { type: 4, samples: [71, 60], expected: [71, 71, 71, 60] },
+    {
+      type: 2,
+      samples: [3, 4, 5],
+      transparency: [0, 3, 0, 4, 0, 5],
+      expected: [3, 4, 5, 0],
+    },
+    { type: 3, samples: [0], transparency: [93], expected: [1, 2, 3, 93] },
+  ])(
+    "preserves transparency for PNG type $type",
+    ({ type, samples, transparency, expected }) => {
+      const pixels = readPngPixels(onePixel(type, samples, transparency));
+      expect(Array.from(pixels?.rgba ?? [])).toEqual(expected);
+    },
+  );
+
+  test("rejects missing palette entries and surplus decoded pixels", () => {
+    expect(readPngPixels(onePixel(3, [1]))).toBeNull();
+    expect(readPngPixels(onePixel(0, [0, 1]))).toBeNull();
+  });
+
+  test.each([
     ["a 16-bit PNG", () => declaredPng({ width: 8, height: 8, bitDepth: 16 })],
     [
       "an interlaced PNG",
@@ -157,7 +204,7 @@ describe("reading the pixels of an 8-bit PNG", () => {
       () => declaredPng({ width: 8, height: 8 }),
     ],
     ["bytes that are not a PNG", () => new TextEncoder().encode("not a png")],
-  ])("%s is left to the embedder", (_name, build) => {
+  ])("refuses %s", (_name, build) => {
     expect(readPngPixels(build())).toBeNull();
   });
 });

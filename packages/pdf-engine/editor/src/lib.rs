@@ -10,7 +10,7 @@ struct Page {
     pick: Pick,
     rotation: i32,
     crop: Option<[f64; 4]>,
-    scan: Option<(Ref, [f64; 6])>,
+    scan: Option<(Ref, [f64; 8])>,
 }
 
 #[wasm_bindgen]
@@ -85,6 +85,44 @@ impl PdfSources {
     }
 }
 
+fn image_stream(
+    doc: &mut EditDoc,
+    width: u32,
+    height: u32,
+    grey: bool,
+    binary: bool,
+    jpeg: bool,
+    data: Vec<u8>,
+    mask: Option<Ref>,
+) -> Ref {
+    let mut d = Dict::new();
+    d.set("Type", Obj::name(b"XObject"));
+    d.set("Subtype", Obj::name(b"Image"));
+    d.set("Width", Obj::Int(width as i64));
+    d.set("Height", Obj::Int(height as i64));
+    d.set(
+        "ColorSpace",
+        if grey {
+            Obj::name(b"DeviceGray")
+        } else {
+            Obj::name(b"DeviceRGB")
+        },
+    );
+    d.set("BitsPerComponent", Obj::Int(if binary { 1 } else { 8 }));
+    d.set(
+        "Filter",
+        if jpeg {
+            Obj::name(b"DCTDecode")
+        } else {
+            Obj::name(b"FlateDecode")
+        },
+    );
+    if let Some(mask) = mask {
+        d.set("SMask", mask);
+    }
+    stream(doc, d, data)
+}
+
 #[wasm_bindgen]
 impl PageEditor {
     pub fn image(
@@ -98,21 +136,66 @@ impl PageEditor {
         if row == 0 || height == 0 || row.checked_mul(height) != Some(pixels.len() as u32) {
             return Err("invalid_pixels".into());
         }
-        let mut d = Dict::new();
-        d.set("Type", Obj::name(b"XObject"));
-        d.set("Subtype", Obj::name(b"Image"));
-        d.set("Width", Obj::Int(width as i64));
-        d.set("Height", Obj::Int(height as i64));
-        d.set("ColorSpace", Obj::name(b"DeviceGray"));
-        d.set("BitsPerComponent", Obj::Int(if binary { 1 } else { 8 }));
-        d.set("Filter", Obj::name(b"FlateDecode"));
-        let image = stream(
+        let image = image_stream(
             &mut self.doc,
-            d,
+            width,
+            height,
+            true,
+            binary,
+            false,
             reader_ops::pdf::write::deflate(&pixels, 6),
+            None,
         );
         self.images.push(image);
         Ok(self.images.len() - 1)
+    }
+    /// Append an encoded image from the API worker. Placement is page size
+    /// followed by the six coefficients of the EXIF display transform.
+    #[wasm_bindgen(js_name = imagePage)]
+    pub fn image_page(
+        &mut self,
+        width: u32,
+        height: u32,
+        grey: bool,
+        jpeg: bool,
+        data: Vec<u8>,
+        alpha: Vec<u8>,
+        placement: Vec<f64>,
+    ) -> Result<(), JsValue> {
+        let coords: [f64; 8] = placement.try_into().map_err(|_| "invalid_placement")?;
+        if width == 0
+            || height == 0
+            || data.is_empty()
+            || coords[0] <= 0.
+            || coords[1] <= 0.
+            || !coords.iter().all(|v| v.is_finite())
+        {
+            return Err("invalid_image".into());
+        }
+        let mask = (!alpha.is_empty()).then(|| {
+            image_stream(
+                &mut self.doc,
+                width,
+                height,
+                true,
+                false,
+                false,
+                alpha,
+                None,
+            )
+        });
+        let image = image_stream(&mut self.doc, width, height, grey, false, jpeg, data, mask);
+        self.pages.push(Page {
+            pick: Pick {
+                source: 0,
+                page: 0,
+                rotate: 0,
+            },
+            rotation: 0,
+            crop: None,
+            scan: Some((image, coords)),
+        });
+        Ok(())
     }
     pub fn page(
         &mut self,
@@ -136,14 +219,9 @@ impl PageEditor {
         };
         let (source, page, scan) = if let Some(index) = image {
             let reference = *self.images.get(index).ok_or("invalid_image")?;
-            (
-                0,
-                0,
-                Some((
-                    reference,
-                    placement.try_into().map_err(|_| "invalid_placement")?,
-                )),
-            )
+            let [pw, ph, x, y, w, h]: [f64; 6] =
+                placement.try_into().map_err(|_| "invalid_placement")?;
+            (0, 0, Some((reference, [pw, ph, w, 0., 0., h, x, y])))
         } else {
             (source, page, None)
         };
@@ -166,13 +244,14 @@ impl PageEditor {
         for (index, plan) in self.pages.into_iter().enumerate() {
             let r = doc.page(index).map_err(|e| e.code())?;
             let mut d = doc.get_dict(r).ok_or("invalid_page")?;
-            let base = if let Some((image, [pw, ph, x, y, w, h])) = plan.scan {
+            let base = if let Some((image, [pw, ph, w, skew_y, skew_x, h, x, y])) = plan.scan {
                 let mut objects = Dict::new();
                 objects.set("Scan", image);
                 let mut resources = Dict::new();
                 resources.set("XObject", Obj::Dict(objects));
                 d.set("Resources", Obj::Dict(resources));
-                let commands = format!("q {w:.8} 0 0 {h:.8} {x:.8} {y:.8} cm /Scan Do Q");
+                let commands =
+                    format!("q {w:.8} {skew_y:.8} {skew_x:.8} {h:.8} {x:.8} {y:.8} cm /Scan Do Q");
                 d.set(
                     "Contents",
                     stream(&mut doc, Dict::new(), commands.into_bytes()),
@@ -302,30 +381,15 @@ impl RasterPdf {
             }
         }
         rgba.truncate(3 * pixels);
-        let mut d = Dict::new();
-        d.set("Type", Obj::name(b"XObject"));
-        d.set("Subtype", Obj::name(b"Image"));
-        d.set("Width", Obj::Int(width as i64));
-        d.set("Height", Obj::Int(height as i64));
-        d.set("ColorSpace", Obj::name(b"DeviceRGB"));
-        d.set("BitsPerComponent", Obj::Int(8));
-        d.set("Filter", Obj::name(b"FlateDecode"));
-        let image = stream(
-            &mut output.doc,
-            d,
+        output.image_page(
+            width,
+            height,
+            false,
+            false,
             reader_ops::pdf::write::deflate(&rgba, 6),
-        );
-        output.pages.push(Page {
-            pick: Pick {
-                source: 0,
-                page: 0,
-                rotate: 0,
-            },
-            rotation: 0,
-            crop: None,
-            scan: Some((image, [points_w, points_h, 0., 0., points_w, points_h])),
-        });
-        Ok(())
+            vec![],
+            vec![points_w, points_h, points_w, 0., 0., points_h, 0., 0.],
+        )
     }
 
     pub fn finish(&mut self) -> Result<Vec<u8>, JsValue> {
@@ -399,6 +463,132 @@ impl PdfSources {
             commands.push_str("Q\n");
             add_content(&mut doc, &mut dict, commands.as_bytes(), false);
             doc.set(page, Obj::Dict(dict));
+        }
+        rewrite(doc)
+    }
+}
+
+/// Text and CSV previews use the application's existing shaping and subsetting.
+/// Only generated text commands and trusted subset fonts cross this boundary.
+#[wasm_bindgen]
+pub struct TextPdf {
+    doc: EditDoc,
+    fonts: Dict,
+    pages: Vec<Dict>,
+}
+
+fn compressed(doc: &mut EditDoc, mut dict: Dict, bytes: &[u8]) -> Ref {
+    dict.set("Filter", Obj::name(b"FlateDecode"));
+    stream(doc, dict, reader_ops::pdf::write::deflate(bytes, 6))
+}
+
+#[wasm_bindgen]
+impl TextPdf {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Result<Self, JsValue> {
+        Ok(Self {
+            doc: EditDoc::open(PdfSources::new()?.blank),
+            fonts: Dict::new(),
+            pages: Vec::new(),
+        })
+    }
+
+    /// The following pages share one set of subsets until the next run.
+    #[wasm_bindgen(js_name = beginRun)]
+    pub fn begin_run(&mut self) {
+        self.fonts = Dict::new();
+    }
+
+    pub fn font(
+        &mut self,
+        resource: &str,
+        name: &str,
+        file: &[u8],
+        cmap: &[u8],
+        metrics: &[f64],
+        widths: &[u32],
+    ) -> Result<(), JsValue> {
+        let [left, bottom, right, top, italic, ascent, descent, cap] = *metrics else {
+            return Err("invalid_font_metrics".into());
+        };
+        if widths.len() % 2 != 0 {
+            return Err("invalid_widths".into());
+        }
+        let mut lengths = Dict::new();
+        lengths.set("Length1", Obj::Int(file.len() as i64));
+        let binary = compressed(&mut self.doc, lengths, file);
+        let unicode = compressed(&mut self.doc, Dict::new(), cmap);
+        let mut descriptor = Dict::new();
+        descriptor.set("Type", Obj::name(b"FontDescriptor"));
+        descriptor.set("FontName", Obj::name(name.as_bytes()));
+        descriptor.set("Flags", Obj::Int(4));
+        descriptor.set("FontBBox", rect([left, bottom, right, top]));
+        descriptor.set("ItalicAngle", Obj::Real(italic));
+        descriptor.set("Ascent", Obj::Real(ascent));
+        descriptor.set("Descent", Obj::Real(descent));
+        descriptor.set("CapHeight", Obj::Real(cap));
+        descriptor.set("StemV", Obj::Int(80));
+        descriptor.set("FontFile2", binary);
+        let mut system = Dict::new();
+        system.set("Registry", Obj::Str(b"Adobe".to_vec()));
+        system.set("Ordering", Obj::Str(b"Identity".to_vec()));
+        system.set("Supplement", Obj::Int(0));
+        let mut cid = Dict::new();
+        cid.set("Type", Obj::name(b"Font"));
+        cid.set("Subtype", Obj::name(b"CIDFontType2"));
+        cid.set("BaseFont", Obj::name(name.as_bytes()));
+        cid.set("CIDSystemInfo", Obj::Dict(system));
+        cid.set("FontDescriptor", self.doc.add(Obj::Dict(descriptor)));
+        cid.set("CIDToGIDMap", Obj::name(b"Identity"));
+        let mut advances = Vec::new();
+        for pair in widths.chunks_exact(2) {
+            advances.push(Obj::Int(pair[0] as i64));
+            advances.push(Obj::Array(vec![Obj::Int(pair[1] as i64)]));
+        }
+        cid.set("W", Obj::Array(advances));
+        let mut font = Dict::new();
+        font.set("Type", Obj::name(b"Font"));
+        font.set("Subtype", Obj::name(b"Type0"));
+        font.set("BaseFont", Obj::name(name.as_bytes()));
+        font.set("Encoding", Obj::name(b"Identity-H"));
+        font.set(
+            "DescendantFonts",
+            Obj::Array(vec![Obj::Ref(self.doc.add(Obj::Dict(cid)))]),
+        );
+        font.set("ToUnicode", unicode);
+        self.fonts.set(resource, self.doc.add(Obj::Dict(font)));
+        Ok(())
+    }
+
+    pub fn page(&mut self, width: f64, height: f64, commands: &[u8]) {
+        let mut resources = Dict::new();
+        resources.set("Font", Obj::Dict(self.fonts.clone()));
+        let mut page = Dict::new();
+        page.set("Type", Obj::name(b"Page"));
+        page.set("MediaBox", rect([0., 0., width, height]));
+        page.set("Resources", Obj::Dict(resources));
+        page.set("Contents", compressed(&mut self.doc, Dict::new(), commands));
+        self.pages.push(page);
+    }
+
+    pub fn save(self) -> Result<Vec<u8>, JsValue> {
+        let mut doc = self.doc;
+        let picks = (0..self.pages.len())
+            .map(|_| Pick {
+                source: 0,
+                page: 0,
+                rotate: 0,
+            })
+            .collect();
+        edit::set_pages(&mut doc, &picks, &assembly_options()).map_err(|e| e.code())?;
+        for (index, mut page) in self.pages.into_iter().enumerate() {
+            let r = doc.page(index).map_err(|e| e.code())?;
+            let old = doc.get_dict(r).ok_or("invalid_page")?;
+            page.set(
+                "Parent",
+                old.get(b"Parent").ok_or("invalid_parent")?.clone(),
+            );
+            doc.set(r, Obj::Dict(page));
         }
         rewrite(doc)
     }

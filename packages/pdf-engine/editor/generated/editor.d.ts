@@ -10,6 +10,19 @@ export class PageEditor {
     binary: boolean,
     pixels: Uint8Array,
   ): number;
+  /**
+   * Append an encoded image from the API worker. Placement is page size
+   * followed by the six coefficients of the EXIF display transform.
+   */
+  imagePage(
+    width: number,
+    height: number,
+    grey: boolean,
+    jpeg: boolean,
+    data: Uint8Array,
+    alpha: Uint8Array,
+    placement: Float64Array,
+  ): void;
   page(
     source: number,
     page: number,
@@ -80,6 +93,30 @@ export class RasterPdf {
   constructor();
 }
 
+/**
+ * Text and CSV previews use the application's existing shaping and subsetting.
+ * Only generated text commands and trusted subset fonts cross this boundary.
+ */
+export class TextPdf {
+  free(): void;
+  [Symbol.dispose](): void;
+  /**
+   * The following pages share one set of subsets until the next run.
+   */
+  beginRun(): void;
+  font(
+    resource: string,
+    name: string,
+    file: Uint8Array,
+    cmap: Uint8Array,
+    metrics: Float64Array,
+    widths: Uint32Array,
+  ): void;
+  constructor();
+  page(width: number, height: number, commands: Uint8Array): void;
+  save(): Uint8Array;
+}
+
 export function properties(bytes: Uint8Array): Properties;
 
 export type InitInput =
@@ -147,6 +184,7 @@ export interface InitOutput {
     b: number,
     c: number,
   ) => void;
+  readonly __wbg_textpdf_free: (a: number, b: number) => void;
   readonly pageeditor_image: (
     a: number,
     b: number,
@@ -155,6 +193,20 @@ export interface InitOutput {
     e: number,
     f: number,
     g: number,
+  ) => void;
+  readonly pageeditor_imagePage: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number,
+    h: number,
+    i: number,
+    j: number,
+    k: number,
+    l: number,
   ) => void;
   readonly pageeditor_page: (
     a: number,
@@ -204,6 +256,32 @@ export interface InitOutput {
   ) => void;
   readonly rasterpdf_finish: (a: number, b: number) => void;
   readonly rasterpdf_new: (a: number) => void;
+  readonly textpdf_beginRun: (a: number) => void;
+  readonly textpdf_font: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number,
+    h: number,
+    i: number,
+    j: number,
+    k: number,
+    l: number,
+    m: number,
+    n: number,
+  ) => void;
+  readonly textpdf_new: (a: number) => void;
+  readonly textpdf_page: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+  ) => void;
+  readonly textpdf_save: (a: number, b: number) => void;
   readonly __wbindgen_export: (a: number, b: number) => number;
   readonly __wbindgen_export2: (
     a: number,

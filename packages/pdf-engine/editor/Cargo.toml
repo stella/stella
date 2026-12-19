@@ -13,6 +13,7 @@ wasm-bindgen = "=0.2.126"
 [profile.release]
 panic = "abort"
 strip = true
+opt-level = "s"
 [patch.crates-io]
 hayro-syntax = { path = "upstream/vendor/hayro-syntax" }
 hayro-interpret = { path = "upstream/vendor/hayro-interpret" }

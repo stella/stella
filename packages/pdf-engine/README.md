@@ -3,8 +3,8 @@
 Use Darkline for new PDF work. Extend the shared bindings here when a caller
 needs another Darkline operation. Keep the native CLI and both Wasm modules
 on the same revision. The reader embeds fonts and character maps. Page
-assembly, raster-only exports, model labels and metadata inspection use the
-separate editor module.
+assembly, image and text previews, raster-only exports, model labels and
+metadata inspection use the separate editor module.
 
 Run `bash packages/pdf-engine/build.sh` and
 `bash packages/pdf-engine/editor/build.sh` to rebuild. Each script lists its
@@ -16,8 +16,11 @@ function. Dispatching through the complete operation enum would link unrelated
 operations into the browser worker. On upgrades, compare the function with
 the upstream operation and test duplicate pages, inherited boxes, rotations,
 and cleaned scans. The Wasm patch also omits native form submission and the
-unused JPEG recompression and greyscale conversion operations. Rendered pages
-use lossless compression. The model input writer uses the upstream resource
+unused JPEG recompression and greyscale conversion operations. The raster export
+accepts masked pixels and composites them over white. Image previews use a
+separate entry point that preserves JPEG streams, EXIF transforms and alpha
+masks. Text and CSV previews share shaping and font subsetting with signature
+stamps. Darkline writes the preview pages and embeds their Unicode maps. The model input writer uses the upstream resource
 and content helpers to put labels on all four displayed corners.
 
 ## Removing the remaining dependencies
@@ -37,8 +40,7 @@ and content helpers to put labels on all four displayed corners.
   Compare parsed records and paragraph boundaries before changing these
   extractors. Plain text does not carry this information.
 - **Writing.** Replace the remaining LibPDF writers operation by operation.
-  Check image orientation, text shaping, searchable OCR layers,
-  marked copies and invoice conformance. For metadata removal, check the
+  Check searchable OCR layers, marked copies and invoice conformance. For metadata removal, check the
   rewritten bytes as well as the visible properties.
 - **Signatures.** Keep the signature policy at every write boundary. A
   replacement needs to preserve existing signed revisions and support the

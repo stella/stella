@@ -60,6 +60,7 @@ export const __wbg_set_properties_title: (
   b: number,
   c: number,
 ) => void;
+export const __wbg_textpdf_free: (a: number, b: number) => void;
 export const pageeditor_image: (
   a: number,
   b: number,
@@ -68,6 +69,20 @@ export const pageeditor_image: (
   e: number,
   f: number,
   g: number,
+) => void;
+export const pageeditor_imagePage: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number,
+  g: number,
+  h: number,
+  i: number,
+  j: number,
+  k: number,
+  l: number,
 ) => void;
 export const pageeditor_page: (
   a: number,
@@ -117,6 +132,32 @@ export const rasterpdf_append: (
 ) => void;
 export const rasterpdf_finish: (a: number, b: number) => void;
 export const rasterpdf_new: (a: number) => void;
+export const textpdf_beginRun: (a: number) => void;
+export const textpdf_font: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number,
+  g: number,
+  h: number,
+  i: number,
+  j: number,
+  k: number,
+  l: number,
+  m: number,
+  n: number,
+) => void;
+export const textpdf_new: (a: number) => void;
+export const textpdf_page: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+) => void;
+export const textpdf_save: (a: number, b: number) => void;
 export const __wbindgen_export: (a: number, b: number) => number;
 export const __wbindgen_export2: (
   a: number,
