@@ -980,6 +980,19 @@
       "browseWeb": "Prehliadanie webu",
       "generic": "Práca na čiastkovej úlohe"
     },
+    "subagentTask": {
+      "continued": "Pokračovanie",
+      "effort": {
+        "deep": "Dôkladne",
+        "quick": "Rýchlo",
+        "standard": "Štandardne"
+      },
+      "question": "Otázka pre asistenta",
+      "status": {
+        "budgetExhausted": "Nedokončené",
+        "needsInput": "Má otázku"
+      }
+    },
     "suggestTitle": "Navrhnúť názov",
     "suggestTitleUnavailableAnonymized": "Návrhy názvu nie sú dostupné pre anonymizované konverzácie.",
     "suggestingTitle": "Navrhujem názov…",

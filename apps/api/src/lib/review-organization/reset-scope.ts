@@ -164,6 +164,7 @@ export const REVIEW_RESET_CLEARED_TABLES = [
   "chat_run_logs",
   "chat_queue_holds",
   "chat_queued_messages",
+  "chat_subagent_runs",
   "chat_secrets",
   "chat_threads",
   "chat_browser_site_grants",
@@ -304,14 +305,16 @@ export const REVIEW_RESET_SHARED_STATEMENTS: readonly (readonly (typeof REVIEW_R
       "chat_limit_reminders",
       "chat_tool_grants",
     ],
-    // A chat's command receipts, run logs and queue: rows of the
-    // organization's chats that the owner removes directly, in one statement.
+    // A chat's command receipts, run logs, queue and subagent runs: rows of
+    // the organization's chats that the owner removes directly, in one
+    // statement.
     [
       "chat_command_receipts",
       "chat_run_log_entries",
       "chat_run_logs",
       "chat_queue_holds",
       "chat_queued_messages",
+      "chat_subagent_runs",
     ],
     // Independent search history deletion barriers under one owner policy.
     ["search_history_country_clears", "search_history_tombstones"],

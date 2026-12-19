@@ -99,6 +99,7 @@ import {
   installPgliteInvoiceLinkSeller,
   installPgliteInvoiceObjects,
   installPgliteLegalHoldDeleteBackstop,
+  installPgliteLegalHoldReads,
   installPgliteLegislationExpressionIdentity,
   installPgliteLegislationPayloadRevision,
   installPgliteMatterTimerPresence,
@@ -1182,6 +1183,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
     await installPgliteCorrespondenceSources(tx);
   });
   await installPgliteLegalHoldDeleteBackstop(db);
+  await installPgliteLegalHoldReads(db);
   // On by default: every suite that commits a canonical row is checked.
   await installCorpusProjectionSeedingGuard(client);
 

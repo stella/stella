@@ -41,6 +41,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import type { ActiveChatSkillContext } from "@/api/handlers/chat/active-skill-context";
+import { createSubagentReadLedger } from "@/api/handlers/chat/subagent-runs";
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
 import { resolveToolWorkspaceIds } from "@/api/handlers/chat/tools/authorized-workspace-ids";
 import { BROWSER_CONTROL_TOOL_NAME } from "@/api/handlers/chat/tools/browser-control-tool";
@@ -2919,10 +2920,14 @@ describe("a code-mode script", () => {
       editApplyMode: "manual",
       delegationDepth: 1,
       projectToolSet: (registered) =>
-        projectToolMapForSubagent(
-          registered,
-          createSubagentProposalBuffer().sink,
-        ),
+        projectToolMapForSubagent(registered, {
+          proposalSink: createSubagentProposalBuffer().sink,
+          reads: createSubagentReadLedger({
+            type: "attributed",
+            documentIds: [],
+            workspaceIds: [],
+          }),
+        }),
     });
     // The fixture reaches the fault: the full set offers the client-only
     // tool, the subagent's projection drops it.

@@ -135,6 +135,10 @@ import {
   purgeChatSecrets,
 } from "@/api/lib/scheduler/tasks/chat-secret-retention";
 import {
+  SWEEP_CHAT_SUBAGENT_RUNS_TASK,
+  sweepChatSubagentRuns,
+} from "@/api/lib/scheduler/tasks/chat-subagent-run-retention";
+import {
   CHAT_THREAD_COMPACTOR_TASK,
   compactChatThreads,
 } from "@/api/lib/scheduler/tasks/chat-thread-compactor";
@@ -417,6 +421,7 @@ const SCHEDULER_TASKS = {
   [CHAT_THREAD_COMPACTOR_TASK]: compactChatThreads,
   [SWEEP_CHAT_COMMAND_RECEIPTS_TASK]: sweepChatCommandReceipts,
   [SWEEP_CHAT_RUN_LOGS_TASK]: sweepChatRunLogs,
+  [SWEEP_CHAT_SUBAGENT_RUNS_TASK]: sweepChatSubagentRuns,
   [PURGE_CHAT_SECRETS_TASK]: purgeChatSecrets,
   [SWEEP_ACTION_COSTS_TASK]: sweepActionCostRecords,
   [SWEEP_REGISTRATIONS_TASK]: sweepRegistrationRecords,

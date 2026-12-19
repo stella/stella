@@ -8,7 +8,11 @@ import { isSafeIdValue } from "@stll/api-contract/safe-id";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { isPersistedJsonValue } from "@/api/lib/chat/persisted-message-content";
-import type { ChatRefKind, ChatRefRegistry } from "@/api/lib/chat/ref-registry";
+import type {
+  ChatReadTarget,
+  ChatRefKind,
+  ChatRefRegistry,
+} from "@/api/lib/chat/ref-registry";
 import type { ToolOutputDegradeSource } from "@/api/lib/chat/tool-output-degrade";
 import {
   parseStrippingUndeclaredKeys,
@@ -469,7 +473,7 @@ const buildMediationLists = (
     switch (annotation.role) {
       case "ref": {
         recordRefField({ kind: annotation.kind, path });
-        return;
+        break;
       }
       case "entityRef": {
         recordRefField({
@@ -477,23 +481,23 @@ const buildMediationLists = (
           path,
           workspace: annotation.workspace,
         });
-        return;
+        break;
       }
       case "passthroughId": {
         passthroughIdPaths.add(path);
-        return;
+        break;
       }
       case "publicUrl": {
         publicUrlPaths.add(path);
-        return;
+        break;
       }
       case "strip": {
         stripPaths.add(path);
-        return;
+        break;
       }
       case "json":
       case "contentText": {
-        return;
+        break;
       }
       default: {
         annotation satisfies never;
@@ -642,6 +646,8 @@ export type DehydratedInput = {
   resolvedEntityParams: Record<string, SafeId<"workspace">>;
   /** entity uuid -> the ref it was dehydrated from, for reuse on output. */
   dehydratedEntityRefs: Map<string, string>;
+  /** Every document and matter the call's input refs resolved to. */
+  inputTargets: readonly ChatReadTarget[];
 };
 
 /**
@@ -671,6 +677,7 @@ type ProjectWalkContext = {
   raw: Record<string, unknown>;
   refRegistry: ChatRefRegistry;
   dehydration: DehydratedInput;
+  onRefTarget: ((target: ChatReadTarget) => void) | undefined;
   /**
    * Offending paths of the terminal UUID invariant, recorded during the walk:
    * a UUID-bearing string at any position not licensed by a `passthroughId`
@@ -856,6 +863,7 @@ const projectEntityLeaf = ({
 
   // The output entity IS one the request named on input: reuse the ref already
   // minted for it, so no workspace lookup is needed.
+  // It is already among `dehydration.inputTargets`, so it is not reported.
   const reused = ctx.dehydration.dehydratedEntityRefs.get(value);
   if (reused !== undefined) {
     return reused;
@@ -870,10 +878,12 @@ const projectEntityLeaf = ({
     return OMITTED;
   }
 
-  return ctx.refRegistry.toEntityRef({
+  const target = {
     entityId: brandPersistedEntityId(value),
     workspaceId: brandPersistedWorkspaceId(workspaceUuid),
-  });
+  };
+  ctx.onRefTarget?.({ kind: "entity", target });
+  return ctx.refRegistry.toEntityRef(target);
 };
 
 type ProjectRefLeafArgs = {
@@ -894,7 +904,9 @@ const projectRefLeaf = ({
   }
   switch (kind) {
     case "matter": {
-      return ctx.refRegistry.toMatterRef(brandPersistedWorkspaceId(value));
+      const workspaceId = brandPersistedWorkspaceId(value);
+      ctx.onRefTarget?.({ kind: "matter", workspaceId });
+      return ctx.refRegistry.toMatterRef(workspaceId);
     }
     case "contact": {
       return ctx.refRegistry.toContactRef(brandPersistedContactId(value));
@@ -1153,6 +1165,11 @@ export type ProjectForChatOptions<TPayload> = {
   /** Telemetry context only; never part of the transform. */
   source: ProjectionTelemetrySource;
   toolName: string;
+  /**
+   * Told of each document and matter the output names by a ref it hydrates.
+   * The request's own input entity, reused on output, is not repeated.
+   */
+  onRefTarget?: ((target: ChatReadTarget) => void) | undefined;
 };
 
 /**
@@ -1185,6 +1202,7 @@ export const projectForChat = <TPayload>({
   dehydration,
   source,
   toolName,
+  onRefTarget,
 }: ProjectForChatOptions<TPayload>): Result<unknown, ChatToolError> => {
   const parsed = strictParseProjection({ payload, schema });
   if (Result.isError(parsed)) {
@@ -1218,6 +1236,7 @@ export const projectForChat = <TPayload>({
 
   const ctx: ProjectWalkContext = {
     dehydration,
+    onRefTarget,
     raw: output,
     refRegistry,
     uuidViolations: [],

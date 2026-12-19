@@ -177,6 +177,24 @@ export const corpusScopeDroppedTools = (
 const isCorpusReadToolName = (name: string): name is CorpusReadToolName =>
   Object.hasOwn(CORPUS_READ_TOOLS, name);
 
+/** Guidance reads: public soft law no source chip can name. */
+const GUIDANCE_READ_TOOL_NAMES = {
+  search_guidance: true,
+  read_guidance: true,
+} as const satisfies Record<
+  Extract<RegistryReadToolName, "search_guidance" | "read_guidance">,
+  true
+>;
+
+/**
+ * Whether `name` reads only public law (a corpus, a public source or
+ * guidance), never a tenant's own data.
+ */
+export const isPublicLawReadName = (name: string): boolean =>
+  Object.hasOwn(GUIDANCE_READ_TOOL_NAMES, name) ||
+  isPublicSourceName(name) ||
+  isCorpusReadToolName(name);
+
 const scopedCountries = (
   scopes: readonly ChatSourceScope[],
   corpus: ChatCorpus,
@@ -312,7 +330,7 @@ export const scopeCorpusRead = async ({
     return Result.ok(args);
   }
   // No chip can name guidance, so a scoped turn reads none of it.
-  if (toolName === "search_guidance" || toolName === "read_guidance") {
+  if (Object.hasOwn(GUIDANCE_READ_TOOL_NAMES, toolName)) {
     return Result.err(outOfScopeError(scopes));
   }
   if (isPublicSourceName(toolName)) {

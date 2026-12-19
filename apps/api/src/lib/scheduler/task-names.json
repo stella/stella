@@ -40,6 +40,7 @@
     "chat.sendLimitReminders",
     "chat.sweepCommandReceipts",
     "chat.sweepRunLogs",
+    "chat.sweepSubagentRuns",
     "corpusIndex.backfillJobDetail",
     "corpusIndex.pruneCancelledIntents",
     "corpusIndex.pruneChangeLog",

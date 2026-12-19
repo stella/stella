@@ -173,6 +173,7 @@ const consultHost = host<ConsultHarness, Act, Reply, Snap>({
         if (gate === undefined) {
           return {
             outcome: "failed",
+            transcript: [],
             reason: "run-error",
             message: "unknown worker",
             usage: EMPTY_USAGE,
@@ -218,6 +219,7 @@ const consultHost = host<ConsultHarness, Act, Reply, Snap>({
           kind: "result",
           value: {
             outcome: "completed",
+            transcript: [],
             text: `Answer from worker-${a.index + 1}`,
             usage: EMPTY_USAGE,
           },
@@ -234,6 +236,7 @@ const consultHost = host<ConsultHarness, Act, Reply, Snap>({
           kind: "result",
           value: {
             outcome: "failed",
+            transcript: [],
             reason: "run-error",
             message: `Provider failed for worker-${a.index + 1}`,
             usage: EMPTY_USAGE,
@@ -267,6 +270,7 @@ const consultHost = host<ConsultHarness, Act, Reply, Snap>({
               kind: "result",
               value: {
                 outcome: "failed",
+                transcript: [],
                 reason: "run-error",
                 message: "Cancelled",
                 usage: EMPTY_USAGE,
@@ -319,6 +323,7 @@ const consultHost = host<ConsultHarness, Act, Reply, Snap>({
           kind: "result",
           value: {
             outcome: "failed",
+            transcript: [],
             reason: "run-error",
             message: "Closed",
             usage: EMPTY_USAGE,
