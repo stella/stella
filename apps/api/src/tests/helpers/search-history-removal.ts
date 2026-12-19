@@ -24,6 +24,16 @@ const seedRemoval = async (fixture: HistoryFixture) => {
   const { db, userId, otherUserId, organizationId, otherOrganizationId } =
     fixture;
   const owner = { userId, organizationId };
+  const neighbors = [
+    { ...owner, userId: otherUserId },
+    { ...owner, organizationId: otherOrganizationId },
+  ];
+  await db.insert(searchHistoryOwners).values([owner, ...neighbors]);
+  const unchangedOwners = neighbors.map((scope) => ({
+    ...scope,
+    clearedAt: null,
+    legacyCutoff: false,
+  }));
   const prepare = async (
     scope: typeof owner,
     query: string,
@@ -75,20 +85,22 @@ const seedRemoval = async (fixture: HistoryFixture) => {
           .where(inArray(searchHistoryEntries.organizationId, organizationIds))
       ).map(({ id }) => id),
     ),
-    owners: (
-      await db
-        .select({
-          organizationId: searchHistoryOwners.organizationId,
-          userId: searchHistoryOwners.userId,
-          clearedAt: searchHistoryOwners.clearedAt,
-          legacyClearedAt: searchHistoryOwners.legacyClearedAt,
-        })
-        .from(searchHistoryOwners)
-        .where(inArray(searchHistoryOwners.organizationId, organizationIds))
-    ).map(({ legacyClearedAt, ...row }) => ({
-      ...row,
-      legacyCutoff: legacyClearedAt !== null,
-    })),
+    owners: new Set(
+      (
+        await db
+          .select({
+            organizationId: searchHistoryOwners.organizationId,
+            userId: searchHistoryOwners.userId,
+            clearedAt: searchHistoryOwners.clearedAt,
+            legacyClearedAt: searchHistoryOwners.legacyClearedAt,
+          })
+          .from(searchHistoryOwners)
+          .where(inArray(searchHistoryOwners.organizationId, organizationIds))
+      ).map(({ legacyClearedAt, ...row }) => ({
+        ...row,
+        legacyCutoff: legacyClearedAt !== null,
+      })),
+    ),
     clears: await db
       .select({
         organizationId: searchHistoryCountryClears.organizationId,
@@ -126,7 +138,10 @@ const seedRemoval = async (fixture: HistoryFixture) => {
   });
   const before = {
     ids: new Set(entries.map(({ id }) => id)),
-    owners: [],
+    owners: new Set([
+      ...unchangedOwners,
+      { ...owner, clearedAt: null, legacyCutoff: false },
+    ]),
     clears: [],
     tombstones: [],
     events: [],
@@ -144,6 +159,7 @@ const seedRemoval = async (fixture: HistoryFixture) => {
     otherOrganizationId,
     otherMember,
     survivorIds,
+    unchangedOwners,
   };
 };
 export const withHistoryRemoval = async (

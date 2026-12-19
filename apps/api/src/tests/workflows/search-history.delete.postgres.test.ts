@@ -32,7 +32,7 @@ testPostgresWriteWorkflow(
           success: { id: target.id },
           after: {
             ids: before.ids.difference(new Set([target.id])),
-            owners: [{ ...owner, clearedAt: null, legacyCutoff: false }],
+            owners: before.owners,
             clears: [],
             tombstones: [
               { ...owner, kind: "search", lookupKey: target.lookupKey },

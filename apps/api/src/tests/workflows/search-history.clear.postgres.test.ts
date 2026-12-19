@@ -17,6 +17,7 @@ testPostgresWriteWorkflow(
         owner,
         otherOrganizationId,
         survivorIds,
+        unchangedOwners,
       }) => {
         const input = (expectedOrganizationId: typeof owner.organizationId) =>
           createTestHandlerContext<Parameters<typeof clear.handler>[0]>({
@@ -38,7 +39,10 @@ testPostgresWriteWorkflow(
           success: { deleted: 3 },
           after: {
             ids: new Set(survivorIds),
-            owners: [{ ...owner, clearedAt: null, legacyCutoff: true }],
+            owners: new Set([
+              ...unchangedOwners,
+              { ...owner, clearedAt: null, legacyCutoff: true },
+            ]),
             clears: [{ ...owner, country: "CZE" }],
             tombstones: [],
             events: [
