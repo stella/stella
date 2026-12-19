@@ -16,9 +16,10 @@ set -euo pipefail
 # which differ for a stacked pull request, $CI_COMPARISON_BASE when set, the
 # base the event payload records (a pull request's can trail all of the above),
 # the merge bases of each of those with HEAD and with each merged head, and
-# every named commit, which must resolve. Paths limit the fetch to the files a
-# sparse checkout's reads stay within, and cover HEAD as well. Before a first
-# checkout there is no HEAD, and the named commits alone count.
+# every named commit, which must resolve in a partial clone. Paths limit the
+# fetch to the files a sparse checkout's reads stay within, and cover HEAD as
+# well. Before a first checkout there is no HEAD, and the named commits alone
+# count.
 
 resolve() {
   # The variable, not the option: Git before 2.45 rejects the option, and a
@@ -26,6 +27,20 @@ resolve() {
   GIT_NO_LAZY_FETCH=1 git rev-parse --verify --quiet --end-of-options \
     "$1^{commit}" 2>/dev/null
 }
+
+promisor=""
+while read -r key value; do
+  if [[ "$value" == true ]]; then
+    promisor="${key#remote.}"
+    promisor="${promisor%.promisor}"
+    break
+  fi
+done < <(git config --type=bool --get-regexp '^remote\..+\.promisor$' || true)
+# A shallow checkout can lack a named commit; its caller fetches that itself.
+if [[ -z "$promisor" ]]; then
+  echo "Not a partial clone: every object is local."
+  exit 0
+fi
 
 commits=()
 paths=()
@@ -42,19 +57,6 @@ while [[ $# -gt 0 ]]; do
   fi
   commits+=("$commit")
 done
-
-promisor=""
-while read -r key value; do
-  if [[ "$value" == true ]]; then
-    promisor="${key#remote.}"
-    promisor="${promisor%.promisor}"
-    break
-  fi
-done < <(git config --type=bool --get-regexp '^remote\..+\.promisor$' || true)
-if [[ -z "$promisor" ]]; then
-  echo "Not a partial clone: every object is local."
-  exit 0
-fi
 
 head="$(resolve HEAD)" || head=""
 # Optional defaults: no HEAD, a shallow or parentless HEAD and an event

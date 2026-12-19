@@ -362,10 +362,17 @@ describe("prefetch-comparison-objects.sh", () => {
     const result = prefetch(origin);
     expect(result.exitCode, result.stderr).toBe(0);
     expect(result.stdout).toContain("Not a partial clone");
+  });
 
-    const unresolved = prefetch(origin, ["no-such-ref"]);
-    expect(unresolved.exitCode).toBe(1);
-    expect(unresolved.stderr).toContain("Cannot resolve no-such-ref");
+  test("a shallow checkout may lack the base its caller fetches later", () => {
+    const { root, origin, base } = source();
+    const clone = path.join(root, "shallow");
+    git(root, ["clone", "--quiet", "--depth=1", `file://${origin}`, clone]);
+    expect(spawn(clone, ["git", "cat-file", "-e", base]).exitCode).not.toBe(0);
+
+    const result = prefetch(clone, [base]);
+    expect(result.exitCode, result.stderr).toBe(0);
+    expect(result.stdout).toContain("Not a partial clone");
   });
 
   test.each(["the event payload", "the planned base"])(
