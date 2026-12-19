@@ -252,12 +252,14 @@ dependency_install() {
   install -d -m 700 -o "$OUTPUT_UID" -g "$OUTPUT_GID" "$BUN_CACHE"
   # Report hostnames only: lockfile/config URLs may contain credentials.
   # These are known install hosts; lifecycle scripts can contact other hosts.
-  download_hosts="$(HOME="$OUTPUT_HOME" "$NODE_DIR/bin/node" -e '
+  # Inspect configuration as data before install, outside project and user preloads.
+  download_hosts="$(cd / && runuser -u "$OUTPUT_USER" -- env HOME=/ XDG_CONFIG_HOME=/ REPO="$REPO_ROOT" USER_HOME="$OUTPUT_HOME" CONFIG_HOME="${XDG_CONFIG_HOME:-$OUTPUT_HOME}" "$BUN_DIR/bun" --no-env-file -e '
 const fs = require("node:fs");
 const path = require("node:path");
+process.chdir(process.env.REPO);
 const hosts = new Set(["registry.npmjs.org"]);
 const inputs = [process.env.BUN_CONFIG_REGISTRY ?? "", process.env.NPM_CONFIG_REGISTRY ?? "", process.env.npm_config_registry ?? ""];
-for (const file of ["bun.lock", ".npmrc", "bunfig.toml", path.join(process.env.HOME, ".npmrc"), path.join(process.env.HOME, ".bunfig.toml"), path.join(process.env.XDG_CONFIG_HOME ?? process.env.HOME, ".bunfig.toml")]) {
+for (const file of ["bun.lock", ".npmrc", "bunfig.toml", path.join(process.env.USER_HOME, ".npmrc"), path.join(process.env.USER_HOME, ".bunfig.toml"), path.join(process.env.CONFIG_HOME, ".bunfig.toml")]) {
   if (fs.existsSync(file)) inputs.push(fs.readFileSync(file, "utf8"));
 }
 for (const input of inputs) {

@@ -169,7 +169,7 @@
     "@stll/concurrency": "workspace:*",
     "@stll/env": "workspace:*",
     "@stll/html": "workspace:*",
-    "@stll/oxlint-config": "5.1.0",
+    "@stll/oxlint-config": "6.0.0",
     "@stll/portable-path": "workspace:*",
     "@stll/property-testing": "workspace:*",
     "@stll/scripts": "workspace:*",

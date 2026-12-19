@@ -3,20 +3,6 @@
     "install": "bun install --frozen-lockfile --ignore-scripts",
     "services": ["postgres", "valkey"],
     "tools": { "gitleaks": "8.30.1" },
-    "envFile": "apps/api/.env.test",
-    "runtimeArchiveSha256": {
-      "node": {
-        "26.15.1": {
-          "amd64": "382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae",
-          "arm64": "47740c479c839dec174bfffccda8207540211c4d33031759fa168472f2fa6420"
-        }
-      },
-      "bun": {
-        "1.5.0": {
-          "amd64": "a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e",
-          "arm64": "24f0230bcb70747cf48920197a22ba4e057d67636381a3a764b6a77f7062f159"
-        }
-      }
-    }
+    "envFile": "apps/api/.env.test"
   }
 }
