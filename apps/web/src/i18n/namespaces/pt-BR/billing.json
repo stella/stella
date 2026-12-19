@@ -656,7 +656,7 @@
       "value": "Valor do campo"
     },
     "datePrecision": "Precisão da data",
-    "deleteBlockedByMattersCount": "Contatos que são clientes em casos ou faturas não podem ser excluídos. Primeiro, reatribua ou exclua esses casos e exclua essas faturas. Uma fatura já enviada ao cliente é mantida, assim como o seu cliente.",
+    "deleteBlockedByMattersCount": "Contatos que são clientes em casos ou faturas não podem ser excluídos. Primeiro, reatribua ou exclua esses casos e exclua essas faturas. Se uma fatura não puder ser excluída, o cliente dela também será mantido.",
     "deleteBlockedCount": "Contatos não removidos: {count}",
     "deleteContact": "Excluir contato",
     "deleteContactBlockedByMatters": "Este contato ainda está atribuído como cliente em casos. Reatribua ou exclua esses casos antes de excluir o contato.",

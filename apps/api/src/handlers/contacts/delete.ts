@@ -149,7 +149,7 @@ export const deleteContactHandler = async function* ({
         new HandlerError({
           status: 409,
           message:
-            "Reassign or delete this contact's matters and delete its invoices before deleting it",
+            "Reassign or delete this contact's matters and delete its invoices before deleting it. If an invoice cannot be deleted, the contact stays on record too.",
         }),
       );
     }

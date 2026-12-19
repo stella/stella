@@ -656,7 +656,7 @@
       "value": "Field value"
     },
     "datePrecision": "Date precision",
-    "deleteBlockedByMattersCount": "Contacts that are clients on matters or invoices cannot be deleted. Reassign or delete those matters and delete those invoices first. An invoice already sent to the client stays on record, and so does its client.",
+    "deleteBlockedByMattersCount": "Contacts that are clients on matters or invoices cannot be deleted. Reassign or delete those matters and delete those invoices first. If an invoice cannot be deleted, its client stays on record too.",
     "deleteBlockedCount": "Contacts not removed: {count}",
     "deleteContact": "Delete contact",
     "deleteContactBlockedByMatters": "This contact is still assigned as a client on matters. Reassign or delete those matters before deleting the contact.",

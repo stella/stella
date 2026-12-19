@@ -656,7 +656,7 @@
       "value": "Hodnota poľa"
     },
     "datePrecision": "Presnosť dátumu",
-    "deleteBlockedByMattersCount": "Kontakty, ktoré sú klientmi v spisoch alebo na faktúrach, nie je možné odstrániť. Najprv tieto spisy priraďte inému klientovi alebo ich odstráňte a tieto faktúry odstráňte. Faktúra už odoslaná klientovi zostáva v evidencii, a s ňou aj jej klient.",
+    "deleteBlockedByMattersCount": "Kontakty, ktoré sú klientmi v spisoch alebo na faktúrach, nie je možné odstrániť. Najprv tieto spisy priraďte inému klientovi alebo ich odstráňte a tieto faktúry odstráňte. Ak faktúru nie je možné odstrániť, zostáva v evidencii aj jej klient.",
     "deleteBlockedCount": "Neodstránené kontakty: {count}",
     "deleteContact": "Vymazať kontakt",
     "deleteContactBlockedByMatters": "Tento kontakt je stále priradený ako klient v spisoch. Pred odstránením kontaktu tieto spisy priraďte inému klientovi alebo ich odstráňte.",
