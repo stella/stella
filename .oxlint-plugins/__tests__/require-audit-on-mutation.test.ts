@@ -659,3 +659,42 @@ export const unaudited = () => {
     ),
   ).toEqual([9]);
 });
+
+describe("single-row removal outcomes", () => {
+  const underHandler = (snippet: string) =>
+    lintSingleRule(RULE, snippet, {
+      sourcePath: "apps/api/src/handlers/examples/delete.ts",
+      ruleOptionsForRoot: (root) => ({ root }),
+    });
+  const start = "export async function remove(tx, recordAuditEvent) {";
+  const audit = "  await recordAuditEvent(tx, { resourceId: id });";
+  test("a prior read and a discarded returning clause cannot establish removal", async () => {
+    const snippet = [
+      start,
+      "  const existing = await tx.query.rows.findFirst();",
+      "  await tx.delete(rows).where(and(eq(rows.organizationId, org), eq(rows.id, id)));",
+      audit,
+      "}",
+      "export async function other(tx, recordAuditEvent) {",
+      "  await tx.delete(rows).where(eq(id, rows.id)).returning();",
+      audit,
+      "}",
+    ].join("\n");
+    expect(await underHandler(snippet)).toEqual([3, 7]);
+  });
+  test("accepts checked outcomes and leaves bulk, sibling and separate transaction writes alone", async () => {
+    const snippet = [
+      start,
+      "  const [removed] = await tx.delete(rows).where(eq(rows.id, id)).returning();",
+      "  if (!removed) return;",
+      "  await tx.delete(parts).where(eq(parts.parentId, removed.id));",
+      "  await tx.delete(rows).where(inArray(rows.id, ids));",
+      "  await tx.delete(rows).where(eq(other.id, id));",
+      "  await db.delete(rows).where(eq(rows.id, id));",
+      "  if (clean) { await tx.delete(rows).where(eq(rows.id, id)); }",
+      audit,
+      "}",
+    ].join("\n");
+    expect(await underHandler(snippet)).toEqual([]);
+  });
+});
