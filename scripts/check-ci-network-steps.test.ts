@@ -149,7 +149,7 @@ describe("comparison blob prefetch", () => {
     [PREFETCH]: readFileSync(PREFETCH, "utf-8"),
   });
   const historyCheckout = `      - name: Checkout
-        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/partial-clone-checkout@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           fetch-depth: 0
 `;
@@ -198,9 +198,9 @@ describe("comparison blob prefetch", () => {
   test("a shallow or sparse checkout has no history to prefetch", () => {
     const report = check(
       files(`      - name: Checkout
-        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/partial-clone-checkout@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
       - name: Checkout tooling
-        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/partial-clone-checkout@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           path: .tooling
           fetch-depth: 0
@@ -287,7 +287,7 @@ ${order.map((step) => steps[step]).join("")}`,
 
   test("each clone needs a prefetch of its own", () => {
     const second = `      - name: Checkout tooling
-        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/partial-clone-checkout@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           fetch-depth: 0
           path: .tooling
@@ -1397,7 +1397,7 @@ describe("checkout retry budget", () => {
     const steps = [
       {
         name: "Checkout",
-        uses: `${RETRYING_CHECKOUT_ACTION}6addb5b2b11b202554eee18beedcc84fadd09fee`,
+        uses: `${RETRYING_CHECKOUT_ACTION}1213d3f5eba28aa3c223dfc67b94fbd28b90d83b`,
         "timeout-minutes": checkoutLimit,
       },
       ...always.map((minutes) => ({
