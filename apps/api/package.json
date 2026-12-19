@@ -293,7 +293,7 @@
     "bun-types": "catalog:",
     "drizzle-kit": "catalog:",
     "fast-check": "catalog:",
-    "openai": "7.71.0",
+    "openai": "7.74.0",
     "tsrs": "catalog:"
   },
   "ciGateTestRunners": {
