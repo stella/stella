@@ -1615,6 +1615,8 @@
         "src/*/generated/app.css.txt",
         "src/shared/generated/messages.json",
         "src/shared/generated/schemas.json",
+        "src/shared/generated/input-schemas.json",
+        "src/shared/generated/input-projections.json",
         "src/shared/generated/reader-messages.json",
         "src/shared/generated/reader-inputs.json",
         "src/shared/generated/contracts.js",

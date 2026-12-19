@@ -12,6 +12,13 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { repoRelativePath } from "@stll/portable-path";
+
+import {
+  MCP_APP_DIRECTORY_OUTPUTS,
+  MCP_APP_GENERATED_OUTPUTS,
+} from "./generated-files";
+
 const root = path.resolve(import.meta.dir, "../../..");
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -209,9 +216,16 @@ test("web sources generate once across compiler tasks and restore until source i
     ) {
       panic("Missing MCP app producer outputs");
     }
-    const mcpOutputs = mcpTask["outputs"].map((output) =>
-      output.replaceAll("**", "fixture.ts").replaceAll("*", "fixture"),
-    );
+    // Derive the fixture from the generator inventory independently of
+    // Turbo, so a missing output cannot silently disappear from the test.
+    const mcpOutputs = [
+      ...Object.values(MCP_APP_GENERATED_OUTPUTS)
+        .flat()
+        .map((file) => repoRelativePath("packages/mcp-apps", file)),
+      ...MCP_APP_DIRECTORY_OUTPUTS.map(
+        (file) => `src/fixture/generated/${file}`,
+      ),
+    ];
     write(
       "packages/mcp-apps/package.json",
       JSON.stringify({
@@ -360,6 +374,12 @@ test("web sources generate once across compiler tasks and restore until source i
       "packages/api-contract/src/example.test.ts",
       "packages/mcp-apps/src/fixture/view.test.tsx",
     ];
+    const generated = mcpOutputs.map((file) =>
+      path.join(directory, "packages/mcp-apps", file),
+    );
+    for (const file of generated) {
+      rmSync(file);
+    }
     for (const file of testModules) {
       write(file, "export const testOnly = true;\n");
     }
@@ -367,6 +387,9 @@ test("web sources generate once across compiler tasks and restore until source i
     expect(readFileSync(path.join(directory, "runs.log"), "utf-8")).toBe(
       executions,
     );
+    for (const file of generated) {
+      expect(readFileSync(file, "utf-8"), file).toBe("generated MCP bytes");
+    }
     for (const file of testModules) {
       write(file, "export const testOnly = false;\n");
     }
