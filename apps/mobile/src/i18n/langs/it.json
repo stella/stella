@@ -556,8 +556,9 @@
     },
     "details": "Dettagli",
     "edit": {
+      "closeUnconfirmed": "Nessuna modifica da salvare. Non è stato possibile confermare la chiusura della sessione di modifica.",
       "done": "Fatto",
-      "finishFailed": "Le modifiche sono salvate, ma non è stato ancora possibile creare una nuova versione. Tocca di nuovo Fatto, oppure esci: la prossima modifica riparte da qui.",
+      "finishFailed": "Le modifiche sono salvate. Non è stato possibile verificare se è stata creata una nuova versione. Tocca Fatto per riprovare o riapri il documento per controllare.",
       "leave": "Esci",
       "newerVersion": "Nel frattempo è stata salvata una versione più recente di questo documento, quindi la modifica prosegue da quella. Quanto hai appena digitato non è stato conservato.",
       "notSaved": "Non ancora salvato",

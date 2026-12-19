@@ -1,6 +1,6 @@
 import { type RefObject, useMemo, useRef, useState } from "react";
 
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { File, Paths } from "expo-file-system";
 import { usePreventRemove } from "expo-router/react-navigation";
 import { Alert } from "react-native";
@@ -17,6 +17,7 @@ import {
   beginEditCheckpoint,
   checkpointEditSession,
   closeEditSession,
+  finishEditSession,
   openEditSession,
   sessionTakenOver,
 } from "@/state/edit-session";
@@ -260,6 +261,39 @@ const useFinishOnLeave = (
   });
 };
 
+const useInterruptedEditCleanup = ({
+  lock,
+  aliveRef,
+  sessionRef,
+  workingCopyRef,
+}: {
+  lock: { source: AccessTokenSource; target: EditTarget } | null;
+  aliveRef: RefObject<boolean>;
+  sessionRef: RefObject<EditSession | null>;
+  workingCopyRef: RefObject<OpenedFile | null>;
+}) => {
+  // Unexpected unmounts can interrupt a checkpoint before its reply arrives.
+  useExternalSyncEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+      if (sessionRef.current !== null && lock !== null) {
+        void closeEditSession({
+          fetch,
+          source: lock.source,
+          session: sessionRef.current,
+          reason: "interrupted",
+        });
+        sessionRef.current = null;
+      }
+      if (workingCopyRef.current !== null) {
+        discardOpenedFile(workingCopyRef.current);
+        workingCopyRef.current = null;
+      }
+    };
+  }, [aliveRef, lock, sessionRef, workingCopyRef]);
+};
+
 type DocumentEditingOptions = {
   readonly source: AccessTokenSource | null;
   /** What to edit, or null when the open file cannot be edited. */
@@ -414,20 +448,30 @@ export const useDocumentEditing = ({
       stayOrLeave(t("notStored"));
       return;
     }
-    const closed = await closeEditSession({
-      fetch,
-      source,
-      session: current,
-      reason: "finish",
-    });
+    const closed = await finishEditSession({ fetch, source, session: current });
     if (!alive.current || session.current !== current) {
       return;
     }
-    if (closed === "failed" || closed === "retained") {
-      stayOrLeave(
-        current.draft === "uncertain" ? t("notStored") : t("finishFailed"),
-      );
-      return;
+    switch (closed) {
+      case "retryCheckpoint":
+        stayOrLeave(t("notStored"));
+        return;
+      case "retryFinish":
+        // Preserve the saved working copy for a retry, but a lost reply
+        // may mean the server has already consumed this token.
+        setRefused(true);
+        stayOrLeave(t("finishFailed"));
+        return;
+      case "closeUnconfirmed":
+        reloadReadOnly();
+        Alert.alert(t("closeUnconfirmed"));
+        break;
+      case "finalized":
+      case "no_changes":
+        break;
+      default:
+        closed satisfies never;
+        return panic("Unknown document close result");
     }
     toViewing();
     afterFinish.current?.();
@@ -483,25 +527,12 @@ export const useDocumentEditing = ({
 
   useFinishOnLeave(phase, afterFinish, requestFinish);
 
-  // Unexpected unmounts can interrupt a checkpoint before its reply arrives.
-  useExternalSyncEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-      if (session.current !== null && lock !== null) {
-        void closeEditSession({
-          fetch,
-          source: lock.source,
-          session: session.current,
-          reason: "interrupted",
-        });
-        session.current = null;
-      }
-      if (workingCopy.current !== null) {
-        discardOpenedFile(workingCopy.current);
-      }
-    };
-  }, [lock]);
+  useInterruptedEditCleanup({
+    lock,
+    aliveRef: alive,
+    sessionRef: session,
+    workingCopyRef: workingCopy,
+  });
 
   return {
     phase,

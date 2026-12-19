@@ -556,8 +556,9 @@
     },
     "details": "Išsami informacija",
     "edit": {
+      "closeUnconfirmed": "Nėra pakeitimų, kuriuos reikėtų išsaugoti. Nepavyko patvirtinti, kad redagavimo seansas baigėsi.",
       "done": "Atlikta",
-      "finishFailed": "Jūsų pakeitimai išsaugoti, bet iš jų dar nesukurta nauja versija. Dar kartą bakstelėkite Atlikta arba išeikite: kitas redagavimas tęsis nuo jų.",
+      "finishFailed": "Jūsų pakeitimai išsaugoti. Nepavyko patvirtinti, ar sukurta nauja versija. Bakstelėkite „Atlikta“, kad bandytumėte dar kartą, arba iš naujo atverkite dokumentą ir patikrinkite.",
       "leave": "Išeiti",
       "newerVersion": "Tuo metu buvo išsaugota naujesnė šio dokumento versija, todėl redagavimas tęsiamas nuo jos. Tai, ką ką tik įvedėte, nebuvo išsaugota.",
       "notSaved": "Dar neišsaugota",

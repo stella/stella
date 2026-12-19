@@ -556,8 +556,9 @@
     },
     "details": "Podrobnosti",
     "edit": {
+      "closeUnconfirmed": "Není co uložit. Ukončení úprav se nepodařilo potvrdit.",
       "done": "Hotovo",
-      "finishFailed": "Změny jsou uložené, ale zatím z nich nevznikla nová verze. Klepněte znovu na Hotovo, nebo odejděte: příští úprava na ně naváže.",
+      "finishFailed": "Změny jsou uložené. Nepodařilo se ověřit, zda vznikla nová verze. Zkuste to znovu klepnutím na Hotovo nebo dokument znovu otevřete a zkontrolujte.",
       "leave": "Odejít",
       "newerVersion": "Mezitím byla uložena novější verze tohoto dokumentu, úprava proto pokračuje z ní. To, co jste právě napsali, se nezachovalo.",
       "notSaved": "Zatím neuloženo",

@@ -14,6 +14,7 @@ import {
   beginEditCheckpoint,
   checkpointEditSession,
   closeEditSession,
+  finishEditSession,
   openEditSession,
   sessionTakenOver,
 } from "./edit-session";
@@ -323,7 +324,43 @@ describe("closing the session that owns the working copy", () => {
     ]);
   });
 
-  test.each([409, 503, 200])(
+  test("a lost clean close reply retires the edit without confirming release", async () => {
+    const active = new Set([EDITING.sessionToken]);
+    const { fetch, sent } = server(() => {
+      active.delete(EDITING.sessionToken);
+      throw new TypeError("Connection lost after the server closed the edit");
+    });
+    const caller = { fetch, source: sourceFor(fetch), session: EDITING };
+    expect(await finishEditSession(caller)).toBe("closeUnconfirmed");
+    expect(active.size).toBe(0);
+    expect(sent.map(({ url }) => url)).toEqual([finalizeUrl]);
+    expect(JSON.parse(String(sent.at(0)?.body))).toEqual({
+      sessionToken: EDITING.sessionToken,
+    });
+  });
+
+  test("an unconfirmed finish cannot discard stored or uncertain edits", async () => {
+    const { fetch, sent } = server(() => Response.json({}, { status: 404 }));
+    const caller = { fetch, source: sourceFor(fetch) };
+    expect(await finishEditSession({ ...caller, session: EDITING })).toBe(
+      "closeUnconfirmed",
+    );
+    expect(
+      await finishEditSession({
+        ...caller,
+        session: { ...EDITING, draft: "stored" },
+      }),
+    ).toBe("retryFinish");
+    expect(
+      await finishEditSession({
+        ...caller,
+        session: beginEditCheckpoint(EDITING),
+      }),
+    ).toBe("retryCheckpoint");
+    expect(sent.map(({ url }) => url)).toEqual([finalizeUrl, finalizeUrl]);
+  });
+
+  test.each([404, 409, 503, 200])(
     "refused or unrecognized close (%i) never falls back to release by target",
     async (status) => {
       const { fetch, sent } = server(() => Response.json({}, { status }));

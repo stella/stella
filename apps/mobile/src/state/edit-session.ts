@@ -1,4 +1,4 @@
-import type { Result } from "better-result";
+import { panic, type Result } from "better-result";
 import * as v from "valibot";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -161,6 +161,29 @@ export const closeEditSession = async ({
     schema: v.object({ outcome: v.picklist(["no_changes", "finalized"]) }),
   });
   return finalized.isOk() ? finalized.value.outcome : "failed";
+};
+
+/** A clean close can have cancelled the token even if the reply was lost.
+ * Never reopen that token for writing. Stored work still needs a publication
+ * decision, while an uncertain upload still belongs to the viewer. */
+export const finishEditSession = async (
+  caller: Caller & { readonly session: EditSession },
+) => {
+  const result = await closeEditSession({ ...caller, reason: "finish" });
+  if (result === "finalized" || result === "no_changes") {
+    return result;
+  }
+  switch (caller.session.draft) {
+    case "clean":
+      return "closeUnconfirmed";
+    case "stored":
+      return "retryFinish";
+    case "uncertain":
+      return "retryCheckpoint";
+    default:
+      caller.session.draft satisfies never;
+      return panic("Unknown document draft state");
+  }
 };
 
 /** Other conflicts, e.g. an inactive matter, do not imply a takeover. */

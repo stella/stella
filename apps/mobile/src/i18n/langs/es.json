@@ -556,8 +556,9 @@
     },
     "details": "Detalles",
     "edit": {
+      "closeUnconfirmed": "No hay cambios que guardar. No se pudo confirmar el cierre de la sesión de edición.",
       "done": "Listo",
-      "finishFailed": "Sus cambios están guardados, pero aún no se han convertido en una nueva versión. Vuelva a tocar Listo o salga: la próxima edición continuará desde ellos.",
+      "finishFailed": "Sus cambios están guardados. No se pudo confirmar si se creó una nueva versión. Toque Listo para volver a intentarlo o abra de nuevo el documento para comprobarlo.",
       "leave": "Salir",
       "newerVersion": "Mientras tanto se ha guardado una versión más reciente de este documento, así que la edición continúa desde ella. Lo que acabas de escribir no se ha guardado.",
       "notSaved": "Aún sin guardar",

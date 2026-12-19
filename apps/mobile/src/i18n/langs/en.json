@@ -556,8 +556,9 @@
     },
     "details": "Details",
     "edit": {
+      "closeUnconfirmed": "There were no changes to save. We couldn’t confirm that the editing session ended.",
       "done": "Done",
-      "finishFailed": "Your changes are saved, but they could not become a new version yet. Tap Done again, or leave: the next edit continues from them.",
+      "finishFailed": "Your changes are saved. We couldn’t confirm whether a new version was created. Tap Done to retry, or reopen the document to check.",
       "leave": "Leave",
       "newerVersion": "A newer version of this document was saved meanwhile, so the edit continues from it. What you typed just now was not kept.",
       "notSaved": "Not saved yet",
