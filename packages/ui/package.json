@@ -372,7 +372,7 @@
     "unicode-segmenter": "0.17.3"
   },
   "devDependencies": {
-    "@atlaskit/pragmatic-drag-and-drop": "^4.0.0",
+    "@atlaskit/pragmatic-drag-and-drop": "^4.0.1",
     "@atlaskit/pragmatic-drag-and-drop-auto-scroll": "^3.2.1",
     "@base-ui/react": "catalog:",
     "@happy-dom/global-registrator": "21.0.4",
@@ -381,7 +381,7 @@
     "@stll/property-testing": "workspace:*",
     "@stll/typescript-config": "workspace:*",
     "@tailwindcss/vite": "catalog:",
-    "@tanstack/react-virtual": "^3.14.33",
+    "@tanstack/react-virtual": "^3.15.0",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
     "@types/react": "catalog:react19",
@@ -395,7 +395,7 @@
     "vite": "catalog:"
   },
   "peerDependencies": {
-    "@atlaskit/pragmatic-drag-and-drop": "^4.0.0",
+    "@atlaskit/pragmatic-drag-and-drop": "^4.0.1",
     "@atlaskit/pragmatic-drag-and-drop-auto-scroll": "^3.2.1",
     "@base-ui/react": "^1.7.0",
     "@playwright/test": "^1.64.1",
