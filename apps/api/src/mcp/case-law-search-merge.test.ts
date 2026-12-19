@@ -216,7 +216,7 @@ const phrasingPagesOver = (
 describe("merging the pages of several phrasings", () => {
   test("shows each judgment once, in any version, as a full match if any phrasing found it one, full matches first, never folds two decisions of one language, and reads each as one of its own versions", () => {
     assertProperty(
-      "merged case-law phrasings keep full matches first and each judgment once",
+      "shows each judgment once, in any version, as a full match if any phrasing found it one, full matches first, never folds two decisions of one language, and reads each as one of its own versions",
       fc.property(
         corpus.chain((groups) =>
           fc
@@ -396,7 +396,7 @@ const resumedFrom = (outcome: PhrasingOutcome) => {
 describe("the end of a merged page, over every phrasing outcome", () => {
   test("is total, resumes each phrasing where it stopped, and keeps a stopped phrasing's stop on every later page", () => {
     assertProperty(
-      "merged case-law page end is total over phrasing outcomes and cursors",
+      "is total, resumes each phrasing where it stopped, and keeps a stopped phrasing's stop on every later page",
       fc.property(
         fc.array(phrasingOutcome, { minLength: 1, maxLength: 4 }),
         fc.nat({ max: 5 }),
@@ -474,7 +474,7 @@ describe("the end of a merged page, over every phrasing outcome", () => {
 
   test("no sequence of merged pages runs a phrasing's first page again once it answered, nor an ended phrasing at all", () => {
     assertProperty(
-      "merged case-law pages never revisit a phrasing that answered",
+      "no sequence of merged pages runs a phrasing's first page again once it answered, nor an ended phrasing at all",
       fc.property(
         fc
           .integer({ min: 2, max: 4 })

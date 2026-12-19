@@ -760,7 +760,7 @@ describe("a ranked search paged through both phases", () => {
 
   test("no partial match precedes a full one, across pages by cursor or by offset, and none is lost or repeated", () => {
     assertProperty(
-      "ranked phases page full matches before partial ones",
+      "no partial match precedes a full one, across pages by cursor or by offset, and none is lost or repeated",
       fc.property(
         decisions,
         fc.integer({ min: 1, max: 12 }),

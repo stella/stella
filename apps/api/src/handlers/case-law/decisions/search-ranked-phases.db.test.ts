@@ -1011,7 +1011,7 @@ describe("any planted mix", () => {
   // timeout: each run is a cursor walk and its offset pages against PGlite.
   test("pages by cursor and by offset, full matches first, each judgment once", async () => {
     await assertProperty(
-      "ranked phases page full matches before partial ones through the handler",
+      "pages by cursor and by offset, full matches first, each judgment once",
       fc.asyncProperty(
         models,
         fc.integer({ min: 1, max: 5 }),

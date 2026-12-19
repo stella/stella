@@ -842,7 +842,7 @@ describe("one rule says which rows of a group are one work", () => {
 
   test("the citation reads, a page's versions and a decision's versions agree on every group", async () => {
     await assertProperty(
-      "decision work, page alternates and detail alternates read one work rule",
+      "the citation reads, a page's versions and a decision's versions agree on every group",
       fc.asyncProperty(
         // One language repeated up to past the ceiling, in two spellings of
         // one language, beside others that may occur once or twice.

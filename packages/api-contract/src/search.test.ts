@@ -79,7 +79,7 @@ const PHASE_ENDS: readonly SearchPhaseCompletion[] = [
 
 test("a phase finishes only when its read reached its end and the page showed every match it found", () => {
   assertProperty(
-    "a later phase that left matches unread never finishes",
+    "a phase finishes only when its read reached its end and the page showed every match it found",
     fc.property(
       fc.constantFrom(...SCAN_STOPS),
       fc.option(fc.constant("cursor"), { nil: null }),
