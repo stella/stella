@@ -36,7 +36,7 @@ export type DeclaredSchedulerJobId =
  * sanctions lists it screens against, available for screening. A job that
  * refreshes something else adds its own field here and its read in the store.
  */
-export type JourneyPrerequisiteCheck = {
+type JourneyPrerequisiteCheck = {
   sanctionsSources: readonly [SanctionsSource, ...SanctionsSource[]];
 };
 
