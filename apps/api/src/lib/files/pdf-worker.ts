@@ -151,14 +151,11 @@ if (
     process.exit(64);
   }
   try {
-    const { PDF } = await import("@libpdf/core");
     const { readPdfPages } = await import("@/api/lib/files/pdf-pages");
-    const source = await PDF.load(
-      new Uint8Array(await Bun.stdin.arrayBuffer()),
-    );
+    const source = new Uint8Array(await Bun.stdin.arrayBuffer());
     const pages = selection
-      ? readPdfGlyphPages(source, new Set(selection.output))
-      : readPdfPages(source);
+      ? await readPdfGlyphPages(source, new Set(selection.output))
+      : await readPdfPages(source);
     await writeWorkerStdout(JSON.stringify(pages));
     process.exit(0);
   } catch (error) {

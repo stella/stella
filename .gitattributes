@@ -25,3 +25,6 @@ packages/cli/capabilities/*.json linguist-generated=true
 
 # Three-way key-level JSON merge for i18n source locks (fails closed on same-key collisions).
 **/i18n-source-lock.json merge=i18n-source-lock
+
+# Preserve byte offsets and fixed-width cross-reference rows in PDF fixtures.
+apps/web/src/routes/dev/-components/*.pdf binary

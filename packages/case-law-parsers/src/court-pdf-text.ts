@@ -232,7 +232,8 @@ const readPage = (pdf: PdfDocument, index: number): PdfTextPage => {
     const [style = -1, fontSize = 0, x = 0, y = 0, width = 0, height = 0] =
       glyphs.subarray(at, at + 6);
     // Darkline's horizontal quad runs from -220 to 880 font units.
-    const baseline = y + height / 5;
+    // Stabilize the inclusive two-point cutoff across f32 quad rounding.
+    const baseline = Math.round((y + height / 5) * 1000) / 1000;
     chars.push({
       char,
       bbox: { x, y, width, height },

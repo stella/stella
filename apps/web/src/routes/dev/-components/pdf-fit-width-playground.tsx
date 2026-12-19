@@ -1,8 +1,8 @@
 import { useState } from "react";
 
-import { PDF } from "@libpdf/core";
 import { Result } from "better-result";
 
+import { fetchWithTimeout } from "@stll/fetch";
 import { useMountEffect } from "@stll/ui/effects";
 
 import { DockedChatStackProvider } from "@/components/chat/docked-chat-stack";
@@ -19,10 +19,7 @@ import {
 import { useAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
 
-/** A4 landscape, in points. */
-const PAGE_WIDTH = 842;
-const PAGE_HEIGHT = 595;
-const PAGE_COUNT = 2;
+import landscapeUrl from "./fit-width.pdf?url";
 
 /** The panes the fixture is drawn in: an inspector at its default and a wide one. */
 const PANES = [
@@ -34,22 +31,11 @@ type PaneName = (typeof PANES)[number]["name"];
 
 const NOOP = () => undefined;
 
-const landscapePdf = async (): Promise<ArrayBuffer> => {
-  const pdf = PDF.create();
-  for (let index = 0; index < PAGE_COUNT; index += 1) {
-    const page = pdf.addPage({ width: PAGE_WIDTH, height: PAGE_HEIGHT });
-    // Ink up to the corners, where a clipped edge or a floating control
-    // would hide it.
-    page.drawText(`Landscape page ${index + 1}`, {
-      x: 24,
-      y: PAGE_HEIGHT - 36,
-      size: 14,
-    });
-    page.drawText("Top right", { x: PAGE_WIDTH - 96, y: PAGE_HEIGHT - 36 });
-    page.drawText("Bottom right", { x: PAGE_WIDTH - 112, y: 24 });
-  }
-  return new Uint8Array(await pdf.save()).buffer;
-};
+// Two landscape pages with ink at the corners expose clipped edges.
+const landscapePdf = async () =>
+  await (
+    await fetchWithTimeout(landscapeUrl, { timeoutMs: 10_000 })
+  ).arrayBuffer();
 
 type FixtureState =
   | { status: "loading" }

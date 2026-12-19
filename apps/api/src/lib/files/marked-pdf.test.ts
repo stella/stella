@@ -4,6 +4,7 @@ import {
   PdfName,
   PdfNumber,
   rectsToQuadPoints,
+  rgb,
 } from "@libpdf/core";
 import { panic } from "better-result";
 import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
@@ -25,7 +26,6 @@ import { DocumentEditor } from "@stll/pdf-engine/editor";
 
 import {
   MARKED_PDF_UNCHANGED,
-  pdfMarkColor,
   writeMarksIntoPdf,
 } from "@/api/lib/files/marked-pdf";
 import type {
@@ -210,7 +210,7 @@ describe("a downloaded PDF with the reader's marks", () => {
     const [annotation] = await pageOneAnnotations(marked.bytes);
     expect(annotation?.type).toBe("Highlight");
     expect(annotation?.contents).toBe(null);
-    expect(annotation?.color).toEqual(pdfMarkColor("yellow"));
+    expect(annotation?.color).toEqual(rgb(1, 0.85, 0.2));
     const highlights =
       (await PDF.load(marked.bytes))
         .getPages()
@@ -264,7 +264,7 @@ describe("a downloaded PDF with the reader's marks", () => {
       READER_ANNOTATION_STYLES.map((style) => subtypes[style]),
     );
     for (const annotation of annotations) {
-      expect(annotation.color).toEqual(pdfMarkColor("green"));
+      expect(annotation.color).toEqual(rgb(0.49, 0.85, 0.4));
     }
   });
 
@@ -282,7 +282,7 @@ describe("a downloaded PDF with the reader's marks", () => {
     const [annotation] = await pageOneAnnotations(marked.bytes);
     expect(annotation?.type).toBe("Highlight");
     expect(annotation?.contents).toBe("Check against clause 7.");
-    expect(annotation?.color).toEqual(pdfMarkColor("sky"));
+    expect(annotation?.color).toEqual(rgb(0.4, 0.75, 0.95));
   });
 
   test("writes a mark from another version only where its page reads the same", async () => {
@@ -427,7 +427,7 @@ describe("the plain Download's copy, with highlights only", () => {
         .at(0)
         ?.getHighlightAnnotations() ?? [];
     expect(written?.title).toBe(null);
-    expect(written?.color).toEqual(pdfMarkColor("yellow"));
+    expect(written?.color).toEqual(rgb(1, 0.85, 0.2));
     expectSameQuads(
       written?.quadPoints ?? [],
       await expectedQuads(source, highlight),

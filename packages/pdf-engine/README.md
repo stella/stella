@@ -75,13 +75,14 @@ graphics operator allowlist conservative. Verify rotated pages, mixed
 content refusals and exported pixels in the anonymized export browser tests.
 Dynamic XFA layouts cannot be rendered by this viewer.
 
-## Remaining LibPDF uses
+## Isolated PDF reads
 
-- **Printed insolvency forms.** The registry reader checks filled fields,
-  flattened annotations and nested image resources before claiming a page
-  was read completely. Court decisions use Darkline's positioned glyphs.
-- **Damaged fonts.** The library worker checks suspect glyphs against an
-  independent decoder and the font's original encoding.
-- **Signatures.** Keep the signature policy at every write boundary. A
-  replacement needs to preserve existing signed revisions and support the
-  timestamp and archival validation workflows.
+The registry worker uses Darkline to compare visible form values against
+their existing printed appearances. It checks nested images and flags
+incomplete pages. The library worker checks damaged simple fonts against
+their explicit encoding on selected pages. Both operations use disposable
+in-memory copies. Never store these copies or serve them as downloads.
+
+Production LibPDF use is confined to signing, signature policy and signed
+incremental updates. Fixture generators may use LibPDF as an independent
+writer for tests.

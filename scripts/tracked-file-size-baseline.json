@@ -31,8 +31,8 @@
   },
   {
     "path": "packages/pdf-engine/editor/generated/editor_bg.wasm",
-    "maxBytes": 2300000,
-    "reason": "Pinned Darkline page assembly module loaded only by the web page editor worker."
+    "maxBytes": 2312000,
+    "reason": "Darkline editor shared by web editing and API workers. Printed form inspection and alternate simple-font decoding add 96,080 bytes to the 2,215,337-byte module."
   },
   {
     "path": "packages/pdf-engine/generated/darkline_bg.wasm",

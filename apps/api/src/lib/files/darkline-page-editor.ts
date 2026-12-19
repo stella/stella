@@ -2,8 +2,10 @@ import { panic, Result } from "better-result";
 
 import {
   DocumentEditor,
+  encodedCopy,
   initSync,
   PdfSources,
+  PrintInspection,
   properties,
   RasterPdf,
   TextPdf,
@@ -124,4 +126,41 @@ export const labelPdfForModel = async (
   const pageCount = inputs.pageCount(source);
   const labels = Array.from({ length: pageCount }, (_, index) => label(index));
   return { content: inputs.labelPages(source, labels), pageCount };
+};
+
+/** For the isolated reader only. Never persist or deliver the inspection copy. */
+export const inspectPrintedPdf = async (bytes: Uint8Array) => {
+  await initialize();
+  const inspection = new PrintInspection(bytes);
+  try {
+    const pages = Array.from({ length: inspection.pageCount }, (_, index) => {
+      using page = inspection.page(index);
+      return {
+        values: page.values,
+        boxes: page.boxes,
+        incomplete: page.incomplete,
+      };
+    });
+    const flattened = inspection.flattened();
+    return {
+      pages: pages.map((page, index) => ({
+        ...page,
+        imagePixels: inspection.imagePixels(index),
+      })),
+      bytes: flattened ?? bytes,
+    };
+  } finally {
+    inspection.free();
+  }
+};
+
+export const readFontEncodingCopy = async (
+  bytes: Uint8Array,
+  pages: number[],
+) => {
+  await initialize();
+  return encodedCopy(
+    bytes,
+    Uint32Array.from(pages, (n) => n - 1),
+  );
 };

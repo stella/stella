@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 checksums() {
-  shasum -a 256 Cargo.lock Cargo.toml build.sh pages.patch src/lib.rs generated/editor*
+  shasum -a 256 Cargo.lock Cargo.toml build.sh pages.patch src/lib.rs src/inspection.rs generated/editor*
 }
 if [[ ${1:-} == --check ]]; then
   checksums | diff -u generated/SHA256SUMS -

@@ -3,14 +3,19 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { readPdfPageAnchorText } from "@stll/api-contract/pdf-mark-placement";
 import { assertProperty } from "@stll/property-testing";
 
 import {
   readIsolatedMarkPages,
-  readPdfRecoveryPages,
+  readPdfGlyphPages,
+  verificationPage,
 } from "@/api/lib/files/pdf-page-text";
 import type { PdfLineBox } from "@/api/lib/files/pdf-page-text";
-import { readVerificationPages } from "@/api/lib/files/pdf-text-lines";
+import {
+  readIsolatedPdfLayoutPages,
+  readVerificationPages,
+} from "@/api/lib/files/pdf-text-lines";
 
 const SIZE = 10;
 const MARGIN = 50;
@@ -105,11 +110,21 @@ const pdfOf = async (draws: readonly Draw[]) => {
   return await pdf.save();
 };
 
-const pageOne = async (bytes: Uint8Array) =>
-  readPdfRecoveryPages(await PDF.load(bytes), new Set([1]))[0] ??
-  panic("the fixture has no first page");
+// Keep historical anchor fixtures independent of the current reader.
+const pageOne = async (bytes: Uint8Array) => {
+  const extracted =
+    (await PDF.load(bytes)).getPages().at(0)?.extractText() ??
+    panic("the fixture has no first page");
+  const { text, boxesByOffset } = readPdfPageAnchorText(extracted);
+  return verificationPage({
+    text,
+    boxes: boxesByOffset.flatMap((box) =>
+      box ? [box.x, box.y, box.width, box.height] : [0, 0, 0, 0],
+    ),
+  });
+};
 
-describe("the library recovery reader's page coordinates", () => {
+describe("historical PDF anchor coordinates", () => {
   test("columns read in order whatever order the PDF draws its text in", async () => {
     await assertProperty(
       "columns read in order whatever order the PDF draws its text in",
@@ -227,10 +242,30 @@ describe("the library recovery reader's page coordinates", () => {
       boxes.map(({ x, y, width, height }) =>
         [x, y, width, height].map((value) => value.toFixed(6)),
       );
-    expect(rounded(page.lineBoxes ?? [])).toEqual(
+    expect(rounded(page.lineBoxes)).toEqual(
       rounded((extracted?.lines ?? []).map(({ bbox }) => bbox)),
     );
   });
+});
+
+test("font recovery follows the book reader's physical pages and column order", async () => {
+  const bytes = await pdfOf([
+    { text: "Title above both columns", x: 180, y: 740 },
+    { text: "Right column", x: 360, y: 700 },
+    { text: "Left column", x: 50, y: 700 },
+    { text: "Page number", x: 30, y: 600, angle: 90 },
+  ]);
+  const [book] = (await readIsolatedPdfLayoutPages(bytes, 10_000)).unwrap();
+  const [reading] = await readPdfGlyphPages(bytes, new Set([1]));
+  expect(reading?.text).toBe(book?.text);
+  for (const phrase of [
+    "Title above both columns",
+    "Left column",
+    "Right column",
+    "Page number",
+  ]) {
+    expect(reading?.text.replaceAll(/\s+/gu, " ")).toContain(phrase);
+  }
 });
 
 test("verification pages keep the viewer's UTF-16 text and one box per line", async () => {

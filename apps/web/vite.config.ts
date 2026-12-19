@@ -765,7 +765,6 @@ export default defineConfig(({ mode, command }) => {
         "@base-ui/react/preview-card",
         "@base-ui/react/tabs",
         "@hocuspocus/provider",
-        "@libpdf/core",
         "@stll/anonymize-data",
         "@stll/folio-agents",
         "@stll/folio-core",

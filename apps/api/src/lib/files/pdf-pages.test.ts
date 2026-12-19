@@ -1,4 +1,3 @@
-import { PDF } from "@libpdf/core";
 import { describe, expect, test } from "bun:test";
 
 import { readPdfPages } from "./pdf-pages";
@@ -48,8 +47,7 @@ const pdfWith = (
   );
 };
 
-const readPage = async (file: Uint8Array) =>
-  readPdfPages(await PDF.load(file)).at(0);
+const readPage = async (file: Uint8Array) => (await readPdfPages(file)).at(0);
 
 describe("readPdfPages", () => {
   test("reads a form value the file draws", async () => {
@@ -61,6 +59,59 @@ describe("readPdfPages", () => {
       imagePixels: 0,
       lacksFilledInText: false,
     });
+  });
+
+  test("checks inherited values against the widget and keeps the original bytes intact", async () => {
+    const file = pdfWith(
+      `/Subtype /Widget /Parent 7 0 R ${RECT} /AP << /N 8 0 R >>`,
+      {
+        form: "/Fields [7 0 R]",
+        more: [
+          "<< /FT /Tx /T (debtor) /V (Printed) /Kids [6 0 R] >>",
+          drawing("Printed"),
+        ],
+      },
+    );
+    const original = file.slice();
+    expect(await readPage(file)).toEqual({
+      lines: [LABEL, "Printed"],
+      imagePixels: 0,
+      lacksFilledInText: false,
+    });
+    expect(file).toEqual(original);
+  });
+
+  test.each([2, 32])(
+    "excludes hidden appearances with flags %i",
+    async (flags) => {
+      const file = pdfWith(
+        `${TEXT_FIELD} /V (Hidden) /F ${String(flags)} /AP << /N 7 0 R >>`,
+        {
+          more: [drawing("Hidden")],
+        },
+      );
+      expect(await readPage(file)).toEqual({
+        lines: [LABEL],
+        imagePixels: 0,
+        lacksFilledInText: false,
+      });
+    },
+  );
+
+  test("counts an image inside a printed field appearance", async () => {
+    const file = pdfWith(`${TEXT_FIELD} /AP << /N 7 0 R >>`, {
+      more: [
+        stream(
+          "/Type /XObject /Subtype /Form /BBox [0 0 250 24] /Resources << /XObject << /Scan 8 0 R >> >>",
+          "q 250 0 0 24 0 0 cm /Scan Do Q",
+        ),
+        stream(
+          "/Type /XObject /Subtype /Image /ColorSpace /DeviceGray /Width 3 /Height 2 /BitsPerComponent 8",
+          "000000",
+        ),
+      ],
+    });
+    expect((await readPage(file))?.imagePixels).toBe(6);
   });
 
   test("reads a list's choice by the text it shows", async () => {
