@@ -466,12 +466,12 @@ export const copyKeyboardExtension = ({
   const files: unknown = JSON.parse(
     gunzipSync(readFileSync(archive)).toString("utf-8"),
   );
-  if (!files || typeof files !== "object") {
-    return panic("Invalid keyboard emoji archive");
+  if (files === null || typeof files !== "object") {
+    panic("Invalid keyboard emoji archive");
   }
   for (const [code, keywords] of Object.entries(files)) {
     if (!/^(?:[a-z]{2}|LICENSE)$/u.test(code) || typeof keywords !== "string") {
-      return panic("Invalid keyboard emoji locale");
+      panic("Invalid keyboard emoji locale");
     }
     writeFileSync(path.join(bundle, `${code}.txt`), keywords);
   }

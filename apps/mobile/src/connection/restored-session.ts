@@ -41,11 +41,12 @@ export const createDeviceSessionEnd = (): SessionEndBoundary => {
   boundary.register(forgetRecentSearches(deviceAccountStore));
   boundary.register(forgetDictationPreferences(deviceAccountStore));
   boundary.register(clearQuickDictation);
-  boundary.register(async () => {
+  boundary.register(() => {
     const pending = takeKeyboardTimer();
     if (pending !== null) {
       finishKeyboardTimer(pending, false);
     }
+    return Promise.resolve();
   });
   boundary.register(forgetKeptDictations);
   boundary.register(forgetLearnedFixes(deviceAccountStore));
