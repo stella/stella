@@ -67,7 +67,10 @@ import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { isPgStatementTimeout, pgErrorFields } from "@/api/lib/pg-error";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 
-import { extendPublisherRefusalHold } from "./publisher-refusal-hold";
+import {
+  extendPublisherRefusalHold,
+  settlePublisherRefusalHold,
+} from "./publisher-refusal-hold";
 import {
   createSourceStoredTotalAdmission,
   SOURCE_STORED_TOTAL_OPERATION_BUDGET_MS,
@@ -351,7 +354,7 @@ export const setSourceReportedTotal = async (
     });
   }
 
-  return await scopedDb(async (tx) => {
+  const updatedSource = await scopedDb(async (tx) => {
     const updated = await writeSourceTotals({
       tx,
       // A figure recorded by hand is an explicit override: it always stands
@@ -374,8 +377,18 @@ export const setSourceReportedTotal = async (
       where: eq(caseLawSources.adapterKey, adapterKey),
     });
 
-    return updated.length > 0;
+    return updated.at(0);
   });
+  if (
+    updatedSource !== undefined &&
+    options.origin !== SOURCE_TOTAL_ORIGIN.OPERATOR
+  ) {
+    await settlePublisherRefusalHold({
+      source: { id: updatedSource.id, adapterKey },
+      scopedDb,
+    });
+  }
+  return updatedSource !== undefined;
 };
 
 /**

@@ -429,7 +429,9 @@ const servedPdfBytes = async (response: Response): Promise<PdfFetchResult> => {
     headers: response.headers,
   });
   if (admitted.isErr()) {
-    await response.body?.cancel();
+    await Result.tryPromise(async () => {
+      await response.body?.cancel();
+    });
     return { type: "refused", refusal: admitted.error };
   }
   const body = await Result.tryPromise({

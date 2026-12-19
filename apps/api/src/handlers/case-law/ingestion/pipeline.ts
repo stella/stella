@@ -771,7 +771,12 @@ const runScopedIngestionPipeline = async ({
         ),
       } as const;
     }
-    await publisherServed();
+    if (
+      observedPageResult.value.page.publisherRequest ===
+      PUBLISHER_REQUEST.ANSWERED
+    ) {
+      await publisherServed();
+    }
     return observedPageResult.value;
   };
 

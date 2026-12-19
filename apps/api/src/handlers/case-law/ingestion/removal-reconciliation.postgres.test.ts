@@ -1237,9 +1237,6 @@ if (!databaseUrl || !runPostgresTests) {
     test("a source its publisher refused is not probed until the stored hold ends", async () => {
       const id = createSafeId<"caseLawDecision">();
       const heldSourceId = createSafeId<"caseLawSource">();
-      const resumeAt = new Date(
-        (await readDatabaseNowMs({ db, sourceId })) + 3_600_000,
-      );
       const removalCheckpoint = {
         status: "running",
         cursor: null,
@@ -1250,13 +1247,22 @@ if (!databaseUrl || !runPostgresTests) {
           id: heldSourceId,
           adapterKey: `removal-held-${heldSourceId}`,
           name: "Held removal source",
+          config: enabledRemovalConfig,
+          removalCheckpoint,
+        }),
+      );
+      const resumeAt = new Date(
+        (await readDatabaseNowMs({ db, sourceId: heldSourceId })) + 3_600_000,
+      );
+      await db
+        .update(caseLawSources)
+        .set({
           config: {
             ...enabledRemovalConfig,
             [PUBLISHER_REFUSAL_UNTIL]: resumeAt.getTime(),
           },
-          removalCheckpoint,
-        }),
-      );
+        })
+        .where(eq(caseLawSources.id, heldSourceId));
       await db.insert(caseLawDecisions).values({
         id,
         sourceId: heldSourceId,

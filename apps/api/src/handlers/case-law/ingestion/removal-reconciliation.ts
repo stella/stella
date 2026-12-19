@@ -28,7 +28,10 @@ import { setSharedTransactionTimeouts } from "@/api/db/shared-pool-timeouts";
 import { probeCzIsirRemoval } from "@/api/handlers/case-law/ingestion/adapters/cz-isir-removal";
 import { probeUkFclRemoval } from "@/api/handlers/case-law/ingestion/adapters/uk-fcl-removal";
 import { removeHeldAttachmentAtPublisher } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
-import { extendPublisherRefusalHold } from "@/api/handlers/case-law/ingestion/publisher-refusal-hold";
+import {
+  extendPublisherRefusalHold,
+  settlePublisherRefusalHold,
+} from "@/api/handlers/case-law/ingestion/publisher-refusal-hold";
 import { removalReconciliationStatus } from "@/api/handlers/case-law/ingestion/source-controls";
 import { removePublisherDecision } from "@/api/handlers/case-law/publisher-removal";
 import { captureError } from "@/api/lib/analytics/capture";
@@ -286,6 +289,8 @@ type PauseRefusedSourceOptions = Omit<CommitRemovalProgressOptions, "next"> & {
   error: unknown;
   /** The walk to resume once the publisher may be asked again. */
   resume: RemovalCheckpoint | null;
+  /** A prior probe in this turn received a served answer from the publisher. */
+  served?: boolean;
 };
 /**
  * Start the source's publisher hold, which every loop of the source reads,
@@ -296,9 +301,17 @@ type PauseRefusedSourceOptions = Omit<CommitRemovalProgressOptions, "next"> & {
 const pauseRefusedSource = async ({
   error,
   resume,
+  served = false,
   source,
   ...progress
 }: PauseRefusedSourceOptions): Promise<Date | undefined> => {
+  if (served) {
+    await settlePublisherRefusalHold({
+      source: { id: progress.sourceId, adapterKey: source.adapterKey },
+      config: source.config,
+      scopedDb: progress.scopedDb,
+    });
+  }
   const held = await extendPublisherRefusalHold({
     error,
     source: { id: progress.sourceId, adapterKey: source.adapterKey },
@@ -631,9 +644,41 @@ const processRemovalDecision = async ({
       };
 };
 
+const decisionOutcomeServed = (outcome: RemovalStepOutcome): boolean =>
+  outcome.type === "settled" || outcome.type === "superseded";
+
+const createRemovalServedTracker = (
+  scopedDb: ScopedDb,
+  sourceId: SafeId<"caseLawSource">,
+) => {
+  let servedSource: RemovalSource | undefined;
+  return {
+    record: (served: boolean, source: RemovalSource) => {
+      if (served) {
+        servedSource ??= source;
+      }
+    },
+    take: (): boolean => {
+      const had = servedSource !== undefined;
+      servedSource = undefined;
+      return had;
+    },
+    settle: async () => {
+      if (servedSource === undefined) {
+        return;
+      }
+      await settlePublisherRefusalHold({
+        source: { id: sourceId, adapterKey: servedSource.adapterKey },
+        config: servedSource.config,
+        scopedDb,
+      });
+    },
+  };
+};
+
 type HeldAttachmentProbeStep =
   | { type: "done" }
-  | { type: "probed"; sourceDocumentId: string }
+  | { type: "probed"; sourceDocumentId: string; served: boolean }
   | (SourceRefusedOutcome & { sourceDocumentId: string });
 
 /**
@@ -696,10 +741,14 @@ const probeHeldAttachment = async ({
         sourceDocumentId,
       }),
     );
-    return { type: "probed", sourceDocumentId };
+    return { type: "probed", sourceDocumentId, served: false };
   }
   if (observed.value.type !== "absent") {
-    return { type: "probed", sourceDocumentId };
+    return {
+      type: "probed",
+      sourceDocumentId,
+      served: observed.value.type === "present",
+    };
   }
   const removed = await removeAttachment({
     scopedDb,
@@ -716,8 +765,41 @@ const probeHeldAttachment = async ({
         ]),
     );
   }
-  return { type: "probed", sourceDocumentId };
+  return { type: "probed", sourceDocumentId, served: true };
 };
+
+const selectNextRemovalDecision = async ({
+  scopedDb,
+  sourceId,
+  ceiling,
+  cursor,
+}: {
+  scopedDb: ScopedDb;
+  sourceId: SafeId<"caseLawSource">;
+  ceiling: string;
+  cursor: string | null;
+}) =>
+  await scopedDb(async (tx) =>
+    (
+      await tx
+        .select({ id: caseLawDecisions.id })
+        .from(caseLawDecisions)
+        .where(
+          and(
+            eq(caseLawDecisions.sourceId, sourceId),
+            lte(caseLawDecisions.id, brandPersistedCaseLawDecisionId(ceiling)),
+            cursor === null
+              ? undefined
+              : gt(
+                  caseLawDecisions.id,
+                  brandPersistedCaseLawDecisionId(cursor),
+                ),
+          ),
+        )
+        .orderBy(caseLawDecisions.id)
+        .limit(1)
+    ).at(0),
+  );
 
 type DiscoveryOptions = Required<
   Pick<
@@ -743,196 +825,187 @@ const discoverPublisherRemovals = async ({
   clock,
 }: DiscoveryOptions): Promise<DiscoveryOutcome> => {
   let checked = 0;
-  while (checked < REMOVAL_SWEEP_REQUEST_BUDGET && clock() < deadline) {
-    signal.throwIfAborted();
-    // db-await-in-loop: source control and CAS state are read before each bounded discovery step.
-    const source = await readSource(scopedDb, sourceId);
-    if (source === undefined) {
-      return { type: "disabled", checked };
-    }
-    const reader = readerForSource(source, probe);
-    if (reader === undefined) {
-      return { type: "disabled", checked };
-    }
-    const heldUntil = publisherHoldEnd(source);
-    if (heldUntil !== null) {
-      return { type: "paused", checked, resumeAt: heldUntil };
-    }
-    const parsed = v.safeParse(
-      v.nullable(removalCheckpointSchema),
-      source.removalCheckpoint,
-    );
-    if (!parsed.success) {
-      return panic("Invalid publisher removal checkpoint");
-    }
-    const state = parsed.output;
-    const commit = async (
-      next: RemovalCheckpoint | null,
-      items: CommitRemovalProgressOptions["items"] = [],
-    ) =>
-      await commitRemovalProgress({
-        scopedDb,
-        sourceId,
-        source,
-        next,
-        items,
-        now: now(),
-      });
-    if (state?.status === "paused") {
-      // db-await-in-loop: resume the exact saved discovery state after the durable publisher hold.
-      if (!(await commit(state.resume))) {
-        return { type: "contended", checked };
+  const served = createRemovalServedTracker(scopedDb, sourceId);
+  try {
+    while (checked < REMOVAL_SWEEP_REQUEST_BUDGET && clock() < deadline) {
+      signal.throwIfAborted();
+      // db-await-in-loop: source control and CAS state are read before each bounded discovery step.
+      const source = await readSource(scopedDb, sourceId);
+      if (source === undefined) {
+        return { type: "disabled", checked };
       }
-      continue;
-    }
-    if (state === null) {
-      // db-await-in-loop: initialization pins a finite source range before enumeration.
-      const next = await initialRemovalCheckpoint({ scopedDb, sourceId });
-      // db-await-in-loop: initialize the cycle under the same source CAS.
-      if (!(await commit(next))) {
-        return { type: "contended", checked };
+      const reader = readerForSource(source, probe);
+      if (reader === undefined) {
+        return { type: "disabled", checked };
       }
-      if (next.status === "waiting") {
-        return { type: "complete", checked };
+      const heldUntil = publisherHoldEnd(source);
+      if (heldUntil !== null) {
+        return { type: "paused", checked, resumeAt: heldUntil };
       }
-      continue;
-    }
-    if (state.status === "waiting") {
-      if (
-        Temporal.Instant.from(state.nextCycleAt).epochMilliseconds >
-        now().getTime()
-      ) {
-        return { type: "not-due", checked };
+      const parsed = v.safeParse(
+        v.nullable(removalCheckpointSchema),
+        source.removalCheckpoint,
+      );
+      if (!parsed.success) {
+        return panic("Invalid publisher removal checkpoint");
       }
-      // db-await-in-loop: reset only an elapsed discovery cycle, preserving its retry lane.
-      if (!(await commit(null))) {
-        return { type: "contended", checked };
-      }
-      continue;
-    }
-    if (state.status === "running-attachments") {
-      // db-await-in-loop: one attachment is probed per discovery step.
-      const step = await probeHeldAttachment({
-        scopedDb,
-        sourceId,
-        after: state.after,
-        reader,
-        removeAttachment,
-        signal,
-      });
-      if (step.type === "done") {
-        const committed = await commit({
-          status: "waiting",
-          nextCycleAt: new Date(
-            now().getTime() + REMOVAL_SWEEP_INTERVAL_MS,
-          ).toISOString(),
+      const state = parsed.output;
+      const commit = async (
+        next: RemovalCheckpoint | null,
+        items: CommitRemovalProgressOptions["items"] = [],
+      ) =>
+        await commitRemovalProgress({
+          scopedDb,
+          sourceId,
+          source,
+          next,
+          items,
+          now: now(),
         });
-        return { type: committed ? "complete" : "contended", checked };
+      if (state?.status === "paused") {
+        // db-await-in-loop: resume the exact saved discovery state after the durable publisher hold.
+        if (!(await commit(state.resume))) {
+          return { type: "contended", checked };
+        }
+        continue;
       }
+      if (state === null) {
+        // db-await-in-loop: initialization pins a finite source range before enumeration.
+        const next = await initialRemovalCheckpoint({ scopedDb, sourceId });
+        // db-await-in-loop: initialize the cycle under the same source CAS.
+        if (!(await commit(next))) {
+          return { type: "contended", checked };
+        }
+        if (next.status === "waiting") {
+          return { type: "complete", checked };
+        }
+        continue;
+      }
+      if (state.status === "waiting") {
+        if (
+          Temporal.Instant.from(state.nextCycleAt).epochMilliseconds >
+          now().getTime()
+        ) {
+          return { type: "not-due", checked };
+        }
+        // db-await-in-loop: reset only an elapsed discovery cycle, preserving its retry lane.
+        if (!(await commit(null))) {
+          return { type: "contended", checked };
+        }
+        continue;
+      }
+      if (state.status === "running-attachments") {
+        // db-await-in-loop: one attachment is probed per discovery step.
+        const step = await probeHeldAttachment({
+          scopedDb,
+          sourceId,
+          after: state.after,
+          reader,
+          removeAttachment,
+          signal,
+        });
+        if (step.type === "done") {
+          const committed = await commit({
+            status: "waiting",
+            nextCycleAt: new Date(
+              now().getTime() + REMOVAL_SWEEP_INTERVAL_MS,
+            ).toISOString(),
+          });
+          return { type: committed ? "complete" : "contended", checked };
+        }
+        const next = {
+          status: "running-attachments",
+          after: step.sourceDocumentId,
+        } as const;
+        if (step.type === "source-refused") {
+          const resumeAt = await pauseRefusedSource({
+            scopedDb,
+            sourceId,
+            source,
+            error: step.error,
+            resume: next,
+            served: served.take(),
+            items: [],
+            now: now(),
+          });
+          return resumeAt === undefined
+            ? { type: "contended", checked }
+            : { type: "paused", checked: checked + 1, resumeAt };
+        }
+        // db-await-in-loop: the attachment cursor advances under the source CAS.
+        if (!(await commit(next))) {
+          return { type: "contended", checked };
+        }
+        served.record(step.served, source);
+        checked++;
+        continue;
+      }
+      // db-await-in-loop: one indexed identity is selected per discovery step.
+      const decision = await selectNextRemovalDecision({
+        scopedDb,
+        sourceId,
+        ceiling: state.ceiling,
+        cursor: state.cursor,
+      });
+      if (decision === undefined) {
+        // db-await-in-loop: the source's own decisions are done; its records
+        // held by other sources' decisions follow in the same cycle.
+        if (!(await commit({ status: "running-attachments", after: null }))) {
+          return { type: "contended", checked };
+        }
+        continue;
+      }
+      // db-await-in-loop: every classified outcome flows through the single advancing commit below.
+      const outcome = await processRemovalDecision({
+        scopedDb,
+        sourceId,
+        decisionId: decision.id,
+        reader,
+        remove,
+        signal,
+        mode: { type: "discovery" },
+        now,
+      });
       const next = {
-        status: "running-attachments",
-        after: step.sourceDocumentId,
+        status: "running",
+        cursor: decision.id,
+        ceiling: state.ceiling,
       } as const;
-      if (step.type === "source-refused") {
+      if (outcome.type === "source-refused") {
         const resumeAt = await pauseRefusedSource({
           scopedDb,
           sourceId,
           source,
-          error: step.error,
+          error: outcome.error,
           resume: next,
-          items: [],
+          served: served.take(),
+          items: [
+            {
+              decisionId: decision.id,
+              outcome: REFUSED_PROBE,
+              origin: { type: "discovery" },
+            },
+          ],
           now: now(),
         });
         return resumeAt === undefined
           ? { type: "contended", checked }
           : { type: "paused", checked: checked + 1, resumeAt };
       }
-      // db-await-in-loop: the attachment cursor advances under the source CAS.
-      if (!(await commit(next))) {
+      // db-await-in-loop: ordered per-item CAS records the disposition and advances atomically.
+      const committed = await commit(next, [
+        { decisionId: decision.id, outcome, origin: { type: "discovery" } },
+      ]);
+      if (!committed) {
         return { type: "contended", checked };
       }
+      served.record(decisionOutcomeServed(outcome), source);
       checked++;
-      continue;
     }
-    // db-await-in-loop: one indexed identity is selected per discovery step.
-    const decision = await scopedDb(async (tx) =>
-      (
-        await tx
-          .select({ id: caseLawDecisions.id })
-          .from(caseLawDecisions)
-          .where(
-            and(
-              eq(caseLawDecisions.sourceId, sourceId),
-              lte(
-                caseLawDecisions.id,
-                brandPersistedCaseLawDecisionId(state.ceiling),
-              ),
-              state.cursor === null
-                ? undefined
-                : gt(
-                    caseLawDecisions.id,
-                    brandPersistedCaseLawDecisionId(state.cursor),
-                  ),
-            ),
-          )
-          .orderBy(caseLawDecisions.id)
-          .limit(1)
-      ).at(0),
-    );
-    if (decision === undefined) {
-      // db-await-in-loop: the source's own decisions are done; its records
-      // held by other sources' decisions follow in the same cycle.
-      if (!(await commit({ status: "running-attachments", after: null }))) {
-        return { type: "contended", checked };
-      }
-      continue;
-    }
-    // db-await-in-loop: every classified outcome flows through the single advancing commit below.
-    const outcome = await processRemovalDecision({
-      scopedDb,
-      sourceId,
-      decisionId: decision.id,
-      reader,
-      remove,
-      signal,
-      mode: { type: "discovery" },
-      now,
-    });
-    const next = {
-      status: "running",
-      cursor: decision.id,
-      ceiling: state.ceiling,
-    } as const;
-    if (outcome.type === "source-refused") {
-      const resumeAt = await pauseRefusedSource({
-        scopedDb,
-        sourceId,
-        source,
-        error: outcome.error,
-        resume: next,
-        items: [
-          {
-            decisionId: decision.id,
-            outcome: REFUSED_PROBE,
-            origin: { type: "discovery" },
-          },
-        ],
-        now: now(),
-      });
-      return resumeAt === undefined
-        ? { type: "contended", checked }
-        : { type: "paused", checked: checked + 1, resumeAt };
-    }
-    // db-await-in-loop: ordered per-item CAS records the disposition and advances atomically.
-    const committed = await commit(next, [
-      { decisionId: decision.id, outcome, origin: { type: "discovery" } },
-    ]);
-    if (!committed) {
-      return { type: "contended", checked };
-    }
-    checked++;
+    return { type: "budget", checked };
+  } finally {
+    await served.settle();
   }
-  return { type: "budget", checked };
 };
 
 type RetryOptions = DiscoveryOptions;
@@ -970,90 +1043,97 @@ const retryPublisherRemovals = async ({
       .map(({ decisionId }) => decisionId),
   });
   let retried = 0;
-  for (const item of items) {
-    if (clock() >= deadline) {
-      break;
-    }
-    signal.throwIfAborted();
-    // db-await-in-loop: honor the current kill switch and source CAS before every retry.
-    const source = await readSource(scopedDb, sourceId);
-    if (source === undefined) {
-      break;
-    }
-    const reader =
-      mode === "claimed-erasures" ||
-      source.removalCheckpoint?.status === "paused" ||
-      publisherHoldEnd(source) !== null
-        ? undefined
-        : readerForSource(source, probe);
-    const isErasure =
-      item.payload.type === "pending" && item.payload.operation === "erase";
-    if (reader === undefined) {
-      if (!isErasure) {
-        continue;
+  const served = createRemovalServedTracker(scopedDb, sourceId);
+  try {
+    for (const item of items) {
+      if (clock() >= deadline) {
+        break;
       }
-      // A publisher pause cannot prevent accepted cleanup, or authorize a new erasure.
-      if (
-        redactions.get(item.decisionId) === null &&
-        !isClaimedErasureRetry(item.payload)
-      ) {
-        continue;
+      signal.throwIfAborted();
+      // db-await-in-loop: honor the current kill switch and source CAS before every retry.
+      const source = await readSource(scopedDb, sourceId);
+      if (source === undefined) {
+        break;
       }
-    }
-    // db-await-in-loop: each due item has one attempt, bounded by the lane's per-kind budget.
-    const outcome = await processRemovalDecision({
-      scopedDb,
-      sourceId,
-      decisionId: item.decisionId,
-      reader,
-      remove,
-      signal,
-      mode: { type: "retry", item },
-      now,
-    });
-    if (outcome.type === "source-refused") {
-      // db-await-in-loop: a refusal ends the lane after this write.
-      const pauseUntil = await pauseRefusedSource({
+      const reader =
+        mode === "claimed-erasures" ||
+        source.removalCheckpoint?.status === "paused" ||
+        publisherHoldEnd(source) !== null
+          ? undefined
+          : readerForSource(source, probe);
+      const isErasure =
+        item.payload.type === "pending" && item.payload.operation === "erase";
+      if (reader === undefined) {
+        if (!isErasure) {
+          continue;
+        }
+        // A publisher pause cannot prevent accepted cleanup, or authorize a new erasure.
+        if (
+          redactions.get(item.decisionId) === null &&
+          !isClaimedErasureRetry(item.payload)
+        ) {
+          continue;
+        }
+      }
+      // db-await-in-loop: each due item has one attempt, bounded by the lane's per-kind budget.
+      const outcome = await processRemovalDecision({
+        scopedDb,
+        sourceId,
+        decisionId: item.decisionId,
+        reader,
+        remove,
+        signal,
+        mode: { type: "retry", item },
+        now,
+      });
+      if (outcome.type === "source-refused") {
+        // db-await-in-loop: a refusal ends the lane after this write.
+        const pauseUntil = await pauseRefusedSource({
+          scopedDb,
+          sourceId,
+          source,
+          error: outcome.error,
+          resume: source.removalCheckpoint,
+          served: served.take(),
+          items: [
+            {
+              decisionId: item.decisionId,
+              outcome: REFUSED_PROBE,
+              origin: { type: "retry", item },
+            },
+          ],
+          now: now(),
+        });
+        if (pauseUntil === undefined) {
+          break;
+        }
+        return { retried: retried + 1, pauseUntil };
+      }
+      // db-await-in-loop: ordered per-item CAS settles retries without rewinding discovery.
+      const committed = await commitRemovalProgress({
         scopedDb,
         sourceId,
         source,
-        error: outcome.error,
-        resume: source.removalCheckpoint,
+        next: source.removalCheckpoint,
         items: [
           {
             decisionId: item.decisionId,
-            outcome: REFUSED_PROBE,
+            outcome,
             origin: { type: "retry", item },
           },
         ],
         now: now(),
       });
-      if (pauseUntil === undefined) {
+      if (!committed) {
         break;
       }
-      return { retried: retried + 1, pauseUntil };
+      served.record(decisionOutcomeServed(outcome), source);
+      retried++;
     }
-    // db-await-in-loop: ordered per-item CAS settles retries without rewinding discovery.
-    const committed = await commitRemovalProgress({
-      scopedDb,
-      sourceId,
-      source,
-      next: source.removalCheckpoint,
-      items: [
-        {
-          decisionId: item.decisionId,
-          outcome,
-          origin: { type: "retry", item },
-        },
-      ],
-      now: now(),
-    });
-    if (!committed) {
-      break;
-    }
-    retried++;
+    return { retried, pauseUntil: null };
+  } finally {
+    await served.settle();
   }
-  return { retried, pauseUntil: null };
 };
 
 /** An elapsed source hold resumes before the priority completion phase. */

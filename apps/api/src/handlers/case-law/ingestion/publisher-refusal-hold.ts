@@ -290,21 +290,35 @@ export const extendPublisherRefusalHold = async ({
   return { untilMs: next.untilMs, config };
 };
 
+type PublisherHoldSettleOptions = PublisherHoldTarget & {
+  scopedDb: ScopedDb;
+  /** Known config snapshot for an unleased source; skips locking when unheld. */
+  config?: CaseLawSourceIngestionLease["source"]["config"];
+};
+
 /**
  * Close the hold of a publisher that served an answer again, so its next
- * refusal starts from the shortest hold. Costs nothing for a source that the
- * lease read without a hold.
+ * refusal starts from the shortest hold. Costs nothing for a source whose
+ * known config carries no hold.
  */
-const settlePublisherRefusalHold = async ({
-  lease,
+export const settlePublisherRefusalHold = async ({
+  config,
   scopedDb,
-}: PublisherHoldWriteOptions): Promise<void> => {
-  if (storedPublisherRefusalDeadline(lease.source.config) === undefined) {
+  ...target
+}: PublisherHoldSettleOptions): Promise<void> => {
+  const source =
+    target.lease === undefined ? target.source : target.lease.source;
+  const knownConfig =
+    target.lease === undefined ? config : target.lease.source.config;
+  if (
+    (target.lease !== undefined || config !== undefined) &&
+    storedPublisherRefusalDeadline(knownConfig) === undefined
+  ) {
     return;
   }
-  await lease.beforeDatabaseMark();
+  await target.lease?.beforeDatabaseMark();
   const ended = await scopedDb(async (tx) => {
-    const row = await lockLeasedConfig(tx, lease);
+    const row = await lockTargetConfig(tx, target);
     const stored =
       row === undefined
         ? undefined
@@ -318,7 +332,7 @@ const settlePublisherRefusalHold = async ({
     const updated = await tx
       .update(caseLawSources)
       .set(write.set)
-      .where(and(leasedSource(lease), write.setWhere))
+      .where(and(targetRow(target), write.setWhere))
       .returning({ id: caseLawSources.id });
     await recordSystemAudit(tx, "system:case-law-publisher-refusal", {
       subject: createSafeId<"systemScriptRun">(),
@@ -327,7 +341,7 @@ const settlePublisherRefusalHold = async ({
     return stored;
   });
   if (ended !== undefined) {
-    logHoldEnded(lease.source, ended, "served");
+    logHoldEnded(source, ended, "served");
   }
 };
 

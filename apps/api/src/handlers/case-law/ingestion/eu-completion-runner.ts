@@ -39,7 +39,10 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
-import { extendPublisherRefusalHold } from "@/api/handlers/case-law/ingestion/publisher-refusal-hold";
+import {
+  extendPublisherRefusalHold,
+  settlePublisherRefusalHold,
+} from "@/api/handlers/case-law/ingestion/publisher-refusal-hold";
 import { printedDecisionJudgesForStorage } from "@/api/handlers/case-law/judges/decision-judges";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
 import {
@@ -1591,6 +1594,20 @@ export const createEuCompletionRunner = (options: CompletionRunnerOptions) => {
         async () => await runControlledCompletionRow(context),
       );
       const { refusal } = state;
+      if (refusal === null && state.publisherSuccess) {
+        yield* Result.await(
+          legacyOperation(
+            async () =>
+              await settlePublisherRefusalHold({
+                source: {
+                  id: receipt.sourceId,
+                  adapterKey: ADAPTER_KEYS.EU_ECJ,
+                },
+                scopedDb: options.ingestionDb,
+              }),
+          ),
+        );
+      }
       if (refusal !== null) {
         yield* Result.await(
           legacyOperation(

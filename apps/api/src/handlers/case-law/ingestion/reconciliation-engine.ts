@@ -4664,6 +4664,40 @@ const leasedWalkDiscardReason = ({
   return undefined;
 };
 
+/** Wrap listing and document reads so the first served answer clears an ended hold. */
+const withPublisherServedReconciliation = (
+  reconciliation: SourceReconciliation,
+  publisherServed: () => Promise<void>,
+): SourceReconciliation => {
+  const wrapBuildDecision =
+    (
+      build: SourceReconciliation["buildDecision"],
+    ): SourceReconciliation["buildDecision"] =>
+    async (payload, itemSignal) => {
+      const built = await build(payload, itemSignal);
+      if (built.type === "built") {
+        await publisherServed();
+      }
+      return built;
+    };
+  const { createSliceBuildDecision } = reconciliation;
+  return {
+    ...reconciliation,
+    listSlicePage: async (page) => {
+      const listed = await reconciliation.listSlicePage(page);
+      await publisherServed();
+      return listed;
+    },
+    buildDecision: wrapBuildDecision(reconciliation.buildDecision),
+    ...(createSliceBuildDecision === undefined
+      ? {}
+      : {
+          createSliceBuildDecision: () =>
+            wrapBuildDecision(createSliceBuildDecision()),
+        }),
+  };
+};
+
 const executeLeasedReconciliationUnit = async ({
   options,
   unit,
@@ -4774,15 +4808,10 @@ const executeLeasedReconciliationUnit = async ({
     lease,
     scopedDb: lease.fencedDb,
   });
-  // The source's walk, closing an ended hold once a listing is served.
-  const servedReconciliation = {
-    ...reconciliation,
-    listSlicePage: async (page) => {
-      const listed = await reconciliation.listSlicePage(page);
-      await publisherServed();
-      return listed;
-    },
-  } satisfies SourceReconciliation;
+  const servedReconciliation = withPublisherServedReconciliation(
+    reconciliation,
+    publisherServed,
+  );
   if (options.candidate !== undefined) {
     // Units of one source never overlap under its lease, so the start of an
     // attempt orders candidates exactly as its end would, and it also counts

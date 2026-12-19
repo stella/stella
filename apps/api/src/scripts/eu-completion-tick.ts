@@ -316,6 +316,13 @@ const createCompletionFence = async ({
           reason: "held",
         });
       }
+      if (held.lease.publisherHeldUntilMs !== undefined) {
+        await held.release();
+        throw new EuCompletionStop({
+          message: "Completion is held by the source's publisher refusal",
+          reason: "held",
+        });
+      }
       lease = held.lease;
       finishLease = () => {
         leaseRun = held.release();

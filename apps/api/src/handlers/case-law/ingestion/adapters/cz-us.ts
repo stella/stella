@@ -75,6 +75,7 @@ import type {
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { readPublisherTextPage } from "@stll/case-law-ingestion-core/publisher-page";
 import { parseUsDecisionHtml } from "@stll/case-law-parsers/cz-us";
 // parser-output-unchanged: publisher cells read through the shared break-keeping owner, which yields the text the hand-written copy did.
 import { publisherCellText } from "@stll/case-law-parsers/publisher-cell-text";
@@ -3267,6 +3268,16 @@ export const czUsAdapter = defineSourceAdapter({
         .getSetCookie()
         .map((cookie) => cookie.split(";")[0])
         .join("; ");
+      const checkTotalChallenge = (response: Response, body: string) =>
+        readPublisherTextPage<never>({
+          adapterKey: ADAPTER_KEYS.CZ_US,
+          cursor: null,
+          body,
+          headers: response.headers,
+          refusalScope: "source",
+          inspect: () => Result.err({ type: "expected-content-missing" }),
+          isEmpty: () => false,
+        });
       const html = await readNalusResponseText(
         first,
         "source total search form",
@@ -3281,9 +3292,10 @@ export const czUsAdapter = defineSourceAdapter({
       const generator = hidden("__VIEWSTATEGENERATOR");
       const validation = hidden("__EVENTVALIDATION");
       if (viewState === null || validation === null) {
+        const checked = checkTotalChallenge(first, html);
         return sourceTotalProbeFailed(
           SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
-          null,
+          checked.isErr() ? checked.error : null,
         );
       }
       const form = new URLSearchParams({
@@ -3313,6 +3325,22 @@ export const czUsAdapter = defineSourceAdapter({
           null,
         );
       }
+      if (submit.status !== 302) {
+        const submitHtml = await readNalusResponseText(
+          submit,
+          "source total submit",
+        );
+        const submitChecked = checkTotalChallenge(submit, submitHtml);
+        if (
+          submitChecked.isErr() &&
+          sourceTotalRefusalOf(submitChecked.error) !== undefined
+        ) {
+          return sourceTotalProbeFailed(
+            SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+            submitChecked.error,
+          );
+        }
+      }
       const results = await nalusResponse(RESULTS_URL, {
         fetchStage: "listing",
         signal,
@@ -3324,15 +3352,19 @@ export const czUsAdapter = defineSourceAdapter({
           null,
         );
       }
-      const total = /z celkem (?<n>\d+)/u.exec(
-        await readNalusResponseText(results, "source total results"),
-      )?.groups?.["n"];
-      return total === undefined
-        ? sourceTotalProbeFailed(
-            SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
-            null,
-          )
-        : sourceTotalRead(Number.parseInt(total, 10));
+      const resultsHtml = await readNalusResponseText(
+        results,
+        "source total results",
+      );
+      const total = /z celkem (?<n>\d+)/u.exec(resultsHtml)?.groups?.["n"];
+      if (total === undefined) {
+        const checked = checkTotalChallenge(results, resultsHtml);
+        return sourceTotalProbeFailed(
+          SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+          checked.isErr() ? checked.error : null,
+        );
+      }
+      return sourceTotalRead(Number.parseInt(total, 10));
     } catch (error) {
       return {
         type: "probe-failed",

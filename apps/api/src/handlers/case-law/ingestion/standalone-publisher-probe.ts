@@ -30,7 +30,7 @@ export const runStandalonePublisherProbe = async <T>({
   const [
     { caseLawSources },
     { withCaseLawSourceIngestionLease },
-    { extendPublisherRefusalHold },
+    { extendPublisherRefusalHold, settlePublisherRefusalHold },
   ] = await Promise.all([
     import("@/api/db/schema"),
     import("@/api/lib/legal-search/case-law-source-ingestion-lease"),
@@ -107,6 +107,9 @@ export const runStandalonePublisherProbe = async <T>({
       }
       // Only a completed remote effect renews the lease on return.
       if (answer.isOk()) {
+        if (!(answer.value instanceof Err)) {
+          await settlePublisherRefusalHold({ lease, scopedDb: db });
+        }
         await lease.beforeDatabaseMark();
       }
       return answer;
