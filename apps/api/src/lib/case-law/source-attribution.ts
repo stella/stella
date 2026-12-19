@@ -12,9 +12,18 @@ import {
   type AdapterKey,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
 
-import { captureError } from "@/api/lib/analytics/capture";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
-import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
+
+const UNKNOWN_ATTRIBUTION_SOURCE = failureSink({
+  event: "case_law.attribution_source_unregistered",
+  expected: [],
+});
+const INVALID_STORED_CREDIT = failureSink({
+  event: "case_law.attribution_invalid",
+  expected: [],
+});
 
 type DecisionSourceAttributionInput = {
   /** The `case_law_sources.adapter_key` the decision was ingested under. */
@@ -68,14 +77,14 @@ export const decisionSourceAttributionUrl = ({
   if (isAdapterKey(adapterKey)) {
     return ADAPTER_MANIFESTS[adapterKey].publicHomeUrl;
   }
-  captureError(
+  observeFailure(
     new DatabaseError({
       message: "Case-law source names an unregistered adapter key",
     }),
-    handlerErrorContext("caselaw.decisionSourceAttributionUrl", {
-      source: "case-law-source-attribution",
-      adapterKey,
-    }),
+    {
+      sink: UNKNOWN_ATTRIBUTION_SOURCE,
+      ctx: { source: "case-law-source-attribution", adapterKey },
+    },
   );
   return null;
 };
@@ -119,12 +128,12 @@ export const decisionSourceAttribution = ({
   if (parsed.success) {
     return { type: "structured", credit: parsed.output };
   }
-  captureError(
+  observeFailure(
     new DatabaseError({ message: "Invalid stored decision attribution" }),
-    handlerErrorContext("caselaw.decisionSourceAttribution", {
-      source: "case-law-source-attribution",
-      adapterKey,
-    }),
+    {
+      sink: INVALID_STORED_CREDIT,
+      ctx: { source: "case-law-source-attribution", adapterKey },
+    },
   );
   return { type: "invalid" };
 };
