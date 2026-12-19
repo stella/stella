@@ -29,9 +29,13 @@ import {
   prepareBookPage,
   type PreparedBookPage,
 } from "./pdf-page-layout";
-import { recoverPdfPages } from "./pdf-recovery";
+import {
+  type BookOcrReader,
+  recognizeBookScans,
+  recoverPdfPages,
+} from "./pdf-recovery";
 
-export const LIBRARY_PDF_PROCESSOR_VERSION = 5;
+export const LIBRARY_PDF_PROCESSOR_VERSION = 6;
 
 export class IngestPdfError extends TaggedError("IngestPdfError")<{
   message: string;
@@ -309,8 +313,7 @@ export const ingestPdfPages = (
   if (allItems.length === 0) {
     return Result.err(
       new IngestPdfError({
-        message:
-          "No extractable text was found in this PDF. Image-only scanned PDFs require OCR before uploading to the library.",
+        message: "No readable text was found in this PDF.",
       }),
     );
   }
@@ -387,13 +390,29 @@ export const ingestPdfPages = (
   });
 };
 
+const SCAN_WARNINGS = {
+  complete: null,
+  disabled:
+    "No extractable text was found. Automatic OCR is disabled for this organization.",
+  unavailable: "Local OCR is unavailable for pages without a text layer.",
+  failed: "Local OCR could not read pages without a text layer.",
+  limit:
+    "The PDF exceeds the local OCR limit. Split it into smaller files or add a searchable text layer before uploading.",
+} as const satisfies Record<
+  Awaited<ReturnType<typeof recognizeBookScans>>["status"],
+  string | null
+>;
+
 /**
  * Book sections reference page numbers. Keep blank pages in the sequence
  * so each section still points to the right page in the source file.
  */
 export const ingestPdfBook = async (
   file: ScannedFile,
-  options: IngestPdfOptions = {},
+  {
+    readOcr,
+    ...options
+  }: IngestPdfOptions & { readOcr?: BookOcrReader | undefined } = {},
 ): Promise<Result<IngestedLibraryBook, IngestPdfError>> => {
   const loaded = await readIsolatedPdfLayoutPages(
     new Uint8Array(file.bytes),
@@ -413,10 +432,24 @@ export const ingestPdfBook = async (
       pageNumber: index + 1,
       ...page,
     })),
+    { readOcr },
   );
-  const book = ingestPdfPages(recovery.pages, options);
+  const scans = await recognizeBookScans(file, recovery.pages, readOcr);
+  const book = ingestPdfPages(scans.pages, options);
+  const warning = SCAN_WARNINGS[scans.status];
+  if (book.isErr() && warning) {
+    return Result.err(new IngestPdfError({ message: warning }));
+  }
   if (book.isOk()) {
     const { warnings } = book.value.completenessManifest;
+    if (warning && scans.status !== "disabled") {
+      warnings.push(warning);
+    }
+    if (scans.recognized.length) {
+      warnings.push(
+        `Local OCR supplied text for ${scans.recognized.length} PDF page(s). Check the original before quoting (pages ${scans.recognized.slice(0, WARNING_PAGE_LIMIT).join(", ")}${scans.recognized.length > WARNING_PAGE_LIMIT ? ", …" : ""}).`,
+      );
+    }
     if (recovery.recoveredPages.length > 0) {
       warnings.push(
         `Recovered unreadable characters on ${recovery.recoveredPages.length} PDF page(s), including ${recovery.ocrPages.length} with local OCR. Check the original before quoting.`,

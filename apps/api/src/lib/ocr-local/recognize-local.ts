@@ -8,63 +8,27 @@
 import { Result } from "better-result";
 
 import { envDocumentProcessingWorker } from "@/api/env-document-processing-worker";
-import type { DocumentOcrPage } from "@/api/lib/document-processing-contract";
 import {
   assembleDocumentOcrResult,
   DocumentOcrError,
   type DocumentOcrResult,
-  OCR_TIMEOUT_MS,
-  parseOcrPage,
   validateOcrResult,
 } from "@/api/lib/document-processing-ocr-result";
 import { withRunSource } from "@/api/lib/document-understanding/run-source";
 import type { FileKey } from "@/api/lib/file-key";
-import { hasNativePdfWorker } from "@/api/lib/files/darkline";
 import { LIMITS } from "@/api/lib/limits";
-import { recognizeNativePages } from "@/api/lib/ocr-local/native-pages";
-import {
-  resolveRuntimeWorkerPath,
-  RUNTIME_WORKER_FILES,
-} from "@/api/lib/runtime-worker-path";
 import type { S3SigningScope } from "@/api/lib/s3-presign";
 import {
   readTenantS3ArrayBuffer,
   S3ObjectTooLargeError,
 } from "@/api/lib/s3-presign";
-import { spawnWorker } from "@/api/lib/subprocess";
-import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
+import type { spawnWorker } from "@/api/lib/subprocess";
 
-const WORKER_PATH = resolveRuntimeWorkerPath({
-  outputFile: RUNTIME_WORKER_FILES.ocrLocal,
-  sourceDir: import.meta.dir,
-  sourceFile: "ocr-local-worker.ts",
-});
-
-const parseWorkerOutput = (raw: string): DocumentOcrPage[] => {
-  const invalid = () =>
-    new DocumentOcrError({
-      code: "invalid_response",
-      message: "OCR worker returned an invalid result",
-    });
-  const parsed = Result.try((): unknown => JSON.parse(raw));
-  const value = parsed.isOk() ? parsed.value : null;
-  if (!isRecord(value) || !isUnknownArray(value["pages"])) {
-    throw invalid();
-  }
-  const pages: DocumentOcrPage[] = [];
-  for (const pageValue of value["pages"]) {
-    const page = parseOcrPage(pageValue);
-    if (page === null) {
-      throw invalid();
-    }
-    pages.push(page);
-  }
-  return pages;
-};
+import { recognizeIndexedLocalPages } from "./local-pages";
 
 export const recognizePdfTextLocally = async ({
   resolveModelDir = () => envDocumentProcessingWorker.DOCUMENT_OCR_MODEL_DIR,
-  runWorker = spawnWorker,
+  runWorker,
   scope,
   signal,
   sourceKey,
@@ -98,35 +62,17 @@ export const recognizePdfTextLocally = async ({
           }),
       );
       signal.throwIfAborted();
-      if (hasNativePdfWorker()) {
-        const pages = await recognizeNativePages({
-          source: new Blob([source]),
-          signal,
-          modelDir,
-        });
-        if (pages.isErr()) {
-          throw pages.error;
-        }
-        return validateOcrResult(assembleDocumentOcrResult(pages.value));
-      }
-      const output = await runWorker({
-        workerPath: WORKER_PATH,
-        args: [modelDir],
-        stdin: new Blob([source]),
-        timeoutMs: OCR_TIMEOUT_MS,
+      const pages = await recognizeIndexedLocalPages({
+        source: new Blob([source]),
         signal,
+        modelDir,
+        runWorker,
       });
-      if (Result.isError(output)) {
-        throw new DocumentOcrError({
-          code: "request_failed",
-          message: "OCR worker failed",
-          cause: output.error,
-        });
+      if (pages.isErr()) {
+        throw pages.error;
       }
-      signal.throwIfAborted();
-
       return validateOcrResult(
-        assembleDocumentOcrResult(parseWorkerOutput(output.value)),
+        assembleDocumentOcrResult(pages.value.map((page) => page.content)),
       );
     },
     catch: (cause) => {

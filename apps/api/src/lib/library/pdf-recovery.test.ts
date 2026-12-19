@@ -4,11 +4,14 @@ import { expect, test } from "bun:test";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
-import type { DocumentOcrPage } from "@/api/lib/document-processing-contract";
+import {
+  type DocumentOcrPage,
+  OCR_MAX_PAGES,
+} from "@/api/lib/document-processing-contract";
 import { PDF_GLYPH_PAGE_LIMIT } from "@/api/lib/files/pdf-worker-protocol";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 
-import { recoverPdfPages } from "./pdf-recovery";
+import { recognizeBookScans, recoverPdfPages } from "./pdf-recovery";
 
 const printed = "The parties must give written notice.";
 const damaged = printed.replace("written", "wr\uFFFDtten");
@@ -234,4 +237,80 @@ test("confirms all glyphs before applying periods across reordered columns", asy
     text,
     text,
   ]);
+});
+
+test("scan recognition preserves the source page sequence and converts the line boxes", async () => {
+  const pages = [
+    sample(1, printed),
+    sample(2, " "),
+    sample(3, ""),
+    sample(4, printed),
+  ] as const;
+  const result = await recognizeBookScans(
+    emptyFile,
+    pages,
+    async (_, numbers) => {
+      expect(numbers).toEqual([2, 3]);
+      return Result.ok([
+        { pageNumber: 2, content: ocrPage("Text from the scan", 0.9) },
+        { pageNumber: 3, content: { width: 600, height: 800, lines: [] } },
+      ]);
+    },
+  );
+  expect(result.recognized).toEqual([2]);
+  expect(result.pages).toEqual([
+    pages[0],
+    {
+      pageNumber: 2,
+      text: "Text from the scan",
+      pointHeight: 800,
+      lineBoxes: [{ x: 50, y: 88, width: 255, height: 12 }],
+    },
+    pages[2],
+    pages[3],
+  ]);
+  expect(result.pages[0]).toBe(pages[0]);
+});
+
+test("OCR selection is bounded by missing pages and rejects mismatched responses atomically", async () => {
+  const pages = Array.from({ length: OCR_MAX_PAGES + 1 }, (_, i) =>
+    sample(i + 1, ""),
+  );
+  const neverRead = async () => expect.unreachable("No OCR call expected");
+  expect((await recognizeBookScans(emptyFile, pages, neverRead)).status).toBe(
+    "limit",
+  );
+  expect(
+    (await recognizeBookScans(emptyFile, [sample(1, printed)], neverRead))
+      .status,
+  ).toBe("complete");
+  pages[0] = sample(1, printed);
+  const mismatch = await recognizeBookScans(
+    emptyFile,
+    pages,
+    async (_, numbers) => {
+      expect(numbers.length).toBe(OCR_MAX_PAGES);
+      return Result.ok(
+        numbers.toReversed().map((pageNumber) => ({
+          pageNumber,
+          content: ocrPage("Reordered", 1),
+        })),
+      );
+    },
+  );
+  expect(mismatch.status).toBe("failed");
+  expect(mismatch.pages).toBe(pages);
+  expect((await recognizeBookScans(emptyFile, pages, undefined)).status).toBe(
+    "disabled",
+  );
+  expect(
+    (await recognizeBookScans(emptyFile, pages, async () => null)).status,
+  ).toBe("unavailable");
+  expect(
+    (
+      await recognizeBookScans(emptyFile, pages, async () =>
+        Result.err("timeout"),
+      )
+    ).status,
+  ).toBe("failed");
 });
