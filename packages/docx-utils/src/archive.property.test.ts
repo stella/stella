@@ -384,7 +384,9 @@ test("on-read validation keeps archive limits and isolates entry checksums", asy
   expect(
     await rejectionOf(archive.readEntryString("second.txt")),
   ).toMatchObject({ _tag: "DocxArchiveError" });
-  expect(await archive.readEntryString("first.txt")).toBe("first payload");
+  expect(
+    await rejectionOf(archive.readEntryString("second.txt")),
+  ).toMatchObject({ reason: "total-too-large" });
   expect(await archive.readEntryString("first.txt")).toBe("first payload");
   expect(await rejectionOf(archive.readEntryString("first.txt"))).toMatchObject(
     { reason: "total-too-large" },

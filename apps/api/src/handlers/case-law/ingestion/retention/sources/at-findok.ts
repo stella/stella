@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { parseXmlFragment } from "slimdom";
 
 import {
+  FINDOK_MEMBER_FAILURE_PART,
   FINDOK_SEGMENT_TEXT,
   groupFindokOccurrences,
   readFindokOccurrences,
@@ -45,7 +46,7 @@ const embeddedBodies = (xml: string) => {
   if (parsed.value.childElementCount !== 1 || !root) {
     return { type: "invalid" } as const;
   }
-  const entry = groupFindokOccurrences(readFindokOccurrences(root));
+  const entry = groupFindokOccurrences(readFindokOccurrences(root).occurrences);
   const bodies = entry.segmentFields
     .filter((field) => field.localName === FINDOK_SEGMENT_TEXT.text)
     .flatMap((element) => {
@@ -63,6 +64,12 @@ const projectFindokDecision = (sourceRaw: string): RetentionProjection => {
     return {
       type: "unreadable",
       reason: RETENTION_PROJECTION_FAILURE.UNREADABLE_ENVELOPE,
+    };
+  }
+  if (parts[FINDOK_MEMBER_FAILURE_PART.decision] !== undefined) {
+    return {
+      type: "unreadable",
+      reason: RETENTION_PROJECTION_FAILURE.UNREADABLE_DOCUMENT,
     };
   }
   const xml = parts[DOCUMENT_XML_PART];

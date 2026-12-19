@@ -224,15 +224,14 @@ export const loadDocxArchive = async (
         }),
       );
     }
-    // Reserve before yielding so concurrent reads share one cumulative budget.
-    const reservedBytes = entry.size;
-    totalRead += reservedBytes;
+    // A failed checksum can consume the whole inflation budget. Charge every
+    // attempt before yielding, including concurrent and unsuccessful reads.
+    totalRead += entry.size;
     const bytes = await Result.tryPromise({
       try: async () => await entry.bytes(),
       catch: toArchiveError,
     });
     if (Result.isError(bytes)) {
-      totalRead -= reservedBytes;
       return await Promise.reject(bytes.error);
     }
     return bytes.value;

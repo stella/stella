@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 import fc from "fast-check";
 
 import {
+  FINDOK_MEMBER_FAILURE_PART,
   type FindokOccurrence,
   findokOccurrencePath,
 } from "@stll/api-contract/case-law-findok-fields";
@@ -535,12 +536,32 @@ describe("Austrian Findok adapter", () => {
   it.each(["decision", "headnote"] as const)(
     "isolates an unreadable %s ZIP member",
     async (unreadable) => {
+      const xml =
+        "<Segmente><Segk><txt>&lt;p&gt;Decision paragraph.&lt;/p&gt;</txt></Segk></Segmente>";
+      const headnote =
+        "<Segmente><Segk><txtascii>Sentence</txtascii></Segk></Segmente>";
       const { decision, adapter } = await fetchArchive({
-        xml: "<Segmente><Segk><txt>&lt;p&gt;Decision paragraph.&lt;/p&gt;</txt></Segk></Segmente>",
-        headnote:
-          "<Segmente><Segk><txtascii>Sentence</txtascii></Segk></Segmente>",
+        xml,
+        headnote,
         unreadable,
       });
+      const absent = await fetchArchive({
+        xml: unreadable === "decision" ? undefined : xml,
+        headnote: unreadable === "headnote" ? undefined : headnote,
+      });
+      const parts =
+        decodeSourceRawEnvelope(decision.sourceRaw ?? "") ??
+        panic("Missing fiscal raw");
+      const failure =
+        parts[FINDOK_MEMBER_FAILURE_PART[unreadable]] ??
+        panic("Missing read outcome");
+      expect(JSON.parse(failure)).toMatchObject({
+        type: "invalid",
+        reason: "archive-read-failed",
+        archiveHash: expect.stringMatching(/^[a-f0-9]{64}$/u),
+      });
+      expect(decision.sourceRaw).not.toBe(absent.decision.sourceRaw);
+      expect(decision.rawHash).not.toBe(absent.decision.rawHash);
       expect(decision.metadata).toMatchObject({
         fiscalFields: {
           [unreadable]: { type: "invalid", reason: "archive-read-failed" },

@@ -529,7 +529,11 @@ it("projects complete subtree text only through official unqualified paths", () 
   }
   expect(inventory.names).toContain("Grundk/vgesamt_erf");
   expect(
-    inventory.occurrences.filter((field) => field.namespaceURI === "urn:other"),
+    inventory.occurrences.filter(
+      (field) =>
+        field.namespaceIndex !== null &&
+        inventory.namespaces[field.namespaceIndex] === "urn:other",
+    ),
   ).toHaveLength(2);
 });
 
@@ -544,4 +548,56 @@ it("stores the fiscal inventory in linear space at depth 50", () => {
     return JSON.stringify(inventory.occurrences).length;
   };
   expect(size(50)).toBeLessThan(2.1 * size(25));
+});
+
+test(
+  "Findok namespace storage grows with declarations and nodes independently",
+  () => {
+    assertProperty(
+      "Findok namespace storage grows with declarations and nodes independently",
+      fc.property(
+        fc.integer({ min: 64, max: 4096 }),
+        fc.integer({ min: 2, max: 128 }),
+        (length, count) => {
+          const uri = `urn:${"n".repeat(length)}`;
+          const xml = `<Segmente><extension xmlns="${uri}">${"<child/>".repeat(count)}</extension></Segmente>`;
+          const inventory = listFindokDocumentFields(xml);
+          if (inventory.type !== "present") {
+            return panic("Missing namespace inventory");
+          }
+          expect(inventory.namespaces).toEqual([uri]);
+          expect(
+            inventory.occurrences
+              .slice(1)
+              .every((field) => field.namespaceIndex === 0),
+          ).toBe(true);
+          // The URI occurs once in the declaration and once in the table.
+          expect(JSON.stringify(inventory).split(uri)).toHaveLength(3);
+          expect(JSON.stringify(inventory).length).toBeLessThan(
+            2 * uri.length + 256 * (count + 3),
+          );
+        },
+      ),
+    );
+  },
+  propertyTestTimeout(15_000),
+);
+
+it("reads deeply nested fiscal XML and embedded XHTML inside Result", () => {
+  const depth = 4096;
+  const xhtml = `${"<div>".repeat(depth)}<p>First</p>${"</div>".repeat(depth)}<p>Last</p>`;
+  const xml = `<Segmente><Segk>${"<txt_sub>".repeat(depth)}<txt><![CDATA[${xhtml}]]></txt>${"</txt_sub>".repeat(depth)}</Segk></Segmente>`;
+  const read = Result.try(() =>
+    parseFindokDecisionXml({
+      caseNumber: "RV/1/2026",
+      court: "BFG",
+      decisionDate: "2026-07-14",
+      decisionType: "erkenntnis",
+      sourceDocumentId: "test",
+      sourceUrl: "https://findok.bmf.gv.at/",
+      xml,
+    }),
+  );
+  expect(read.isOk()).toBe(true);
+  expect(read.unwrap().unwrap().fulltext).toBe("First\n\nLast");
 });

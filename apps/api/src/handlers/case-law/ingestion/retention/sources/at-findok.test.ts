@@ -308,3 +308,37 @@ test("Findok preserves text beside extension subtrees and empty wrappers", async
     source: { paragraphs: ["Decision paragraph."] },
   });
 });
+
+test("Findok retention distinguishes an unreadable decision from a missing one", async () => {
+  const payload = {
+    collection: "bfg",
+    item: listedItem(MANIFEST_ITEM),
+  } as const;
+  const failure = {
+    type: "invalid",
+    reason: "archive-read-failed",
+    archiveHash: "a".repeat(64),
+  } as const;
+  const unreadable = assembleAtFindokDecision(payload, {
+    documentXml: failure,
+    headnoteXml: "<root/>",
+  });
+  expect(await project(unreadable.sourceRaw ?? "")).toEqual({
+    type: "unreadable",
+    reason: "unreadable-document",
+  });
+  const absent = assembleAtFindokDecision(payload, { headnoteXml: "<root/>" });
+  expect(await project(absent.sourceRaw ?? "")).toEqual({
+    type: "no-text",
+    reason: "not-published",
+  });
+  const readable = assembleAtFindokDecision(payload, {
+    documentXml:
+      "<Segmente><Segk><txt>&lt;p&gt;Text&lt;/p&gt;</txt></Segk></Segmente>",
+    headnoteXml: failure,
+  });
+  expect(await project(readable.sourceRaw ?? "")).toMatchObject({
+    type: "source",
+    source: { paragraphs: ["Text"] },
+  });
+});

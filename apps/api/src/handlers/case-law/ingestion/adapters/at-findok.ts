@@ -17,7 +17,10 @@
 // parser-output-unchanged: imports ingestion bindings directly from their existing owner.
 import { panic, Result, TaggedError } from "better-result";
 
-import { FINDOK_SEGMENT_TEXT } from "@stll/api-contract/case-law-findok-fields";
+import {
+  FINDOK_MEMBER_FAILURE_PART,
+  FINDOK_SEGMENT_TEXT,
+} from "@stll/api-contract/case-law-findok-fields";
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
 import {
   checkPublisherPageRefusalHeader,
@@ -775,9 +778,25 @@ const MEMBER_FAILURE = {
   type: "invalid",
   reason: "archive-read-failed",
 } as const;
-type FiscalMember = string | typeof MEMBER_FAILURE | undefined;
+type FiscalMember =
+  string | (typeof MEMBER_FAILURE & { archiveHash: string }) | undefined;
 type FindokStoredParts = AtFindokDecisionPayloads & {
   item: FindokManifestItem;
+};
+
+const storedMember = (
+  role: keyof typeof FINDOK_MEMBER_FAILURE_PART,
+  member: FiscalMember,
+) => {
+  if (member === undefined) {
+    return {};
+  }
+  if (typeof member === "string") {
+    const key =
+      role === "decision" ? FINDOK_PART.DOCUMENT_XML : FINDOK_PART.HEADNOTE_XML;
+    return { [key]: member };
+  }
+  return { [FINDOK_MEMBER_FAILURE_PART[role]]: JSON.stringify(member) };
 };
 
 const storedRaw = ({
@@ -792,12 +811,8 @@ const storedRaw = ({
     // The manifest row verbatim, not the adapter's own wrapper around it: a
     // reader of a stored row can then tell which response it is holding.
     [FINDOK_PART.LISTING]: JSON.stringify(item.raw ?? null),
-    ...(typeof documentXml !== "string"
-      ? {}
-      : { [FINDOK_PART.DOCUMENT_XML]: documentXml }),
-    ...(typeof headnoteXml !== "string"
-      ? {}
-      : { [FINDOK_PART.HEADNOTE_XML]: headnoteXml }),
+    ...storedMember("decision", documentXml),
+    ...storedMember("headnote", headnoteXml),
   }),
   sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
 });
@@ -999,7 +1014,9 @@ const readFiscalArchive = async (compressed: Uint8Array, stammNr: number) =>
         const result = await Result.tryPromise(() =>
           archive.readEntryString(path),
         );
-        return result.isErr() ? MEMBER_FAILURE : (result.value ?? undefined);
+        return result.isErr()
+          ? { ...MEMBER_FAILURE, archiveHash: hashContent(compressed) }
+          : (result.value ?? undefined);
       };
       return {
         documentXml: await member(`Gesamt/${stammNr}.Entscheidungstext.xml`),
