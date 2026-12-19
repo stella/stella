@@ -1,9 +1,17 @@
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 
+import {
+  FINDOK_ENVELOPE_FIELDS,
+  FINDOK_FISCAL_FIELDS,
+  FINDOK_SEGMENT_FIELDS,
+} from "@stll/api-contract/case-law-findok-fields";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { encodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
+import { listFindokDocumentFields } from "@stll/case-law-parsers/at-findok";
 import { validateAst } from "@stll/case-law-parsers/validate-ast";
 import { hasUsableAst } from "@stll/legal-ast/document-ast";
+import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
 import {
   assembleAtFindokDecision,
@@ -218,5 +226,96 @@ describe("Findok retention projection", () => {
         }),
       ),
     ).toEqual({ type: "unreadable", reason: "missing-text-part" });
+  });
+});
+
+const headerNames = [
+  ...Object.values(FINDOK_ENVELOPE_FIELDS),
+  ...Object.values(FINDOK_FISCAL_FIELDS),
+];
+const segmentNames = Object.values(FINDOK_SEGMENT_FIELDS);
+
+const wrappedField = (name: string, depth: number) => {
+  const value =
+    name === "txt"
+      ? "&lt;body&gt;&lt;p&gt;Decision paragraph.&lt;/p&gt;&lt;/body&gt;"
+      : name;
+  const open = `<${name}_sub>`.repeat(depth);
+  const close = `</${name}_sub>`.repeat(depth);
+  return `${open}<${name}>${value}</${name}>${close}`;
+};
+
+test(
+  "Findok preserves every field through nested repetition wrappers",
+  async () => {
+    const payload = {
+      collection: "bfg",
+      item: listedItem(MANIFEST_ITEM),
+    } as const;
+    const xmlAt = (depth: number) =>
+      `<Segmente><Segment><Grundk>${headerNames.map((name) => wrappedField(name, depth)).join("")}</Grundk><Segk>${segmentNames.map((name) => wrappedField(name, depth)).join("")}</Segk></Segment></Segmente>`;
+    const baseline = assembleAtFindokDecision(payload, {
+      documentXml: xmlAt(0),
+      headnoteXml: xmlAt(0),
+    });
+    const names = [
+      ...headerNames.map((name) => `Grundk/${name}`),
+      ...segmentNames.map((name) => `Segk/${name}`),
+    ];
+    expect(baseline.metadata).toMatchObject({
+      keywords: ["matbez_erf", "fachaus_erf"],
+      references: ["vgesamt_erf"],
+      statutes: ["ngesamt_erf", "ngesamt"],
+    });
+    await assertProperty(
+      "Findok preserves every field through nested repetition wrappers",
+      fc.asyncProperty(fc.integer({ min: 0, max: 4 }), async (depth) => {
+        const xml = xmlAt(depth);
+        expect(listFindokDocumentFields(xml)).toEqual({
+          type: "present",
+          names,
+        });
+        const decision = assembleAtFindokDecision(payload, {
+          documentXml: xml,
+          headnoteXml: xml,
+        });
+        expect(decision.metadata).toEqual(baseline.metadata);
+        expect(decision.textFields).toEqual(baseline.textFields);
+        expect(decision.fulltext).toBe("Decision paragraph.");
+        expect(await project(decision.sourceRaw ?? "")).toMatchObject({
+          type: "source",
+          source: { paragraphs: ["Decision paragraph."] },
+        });
+      }),
+    );
+  },
+  propertyTestTimeout(30_000),
+);
+
+test.each([
+  "<unknown><txt>A</txt></unknown>",
+  "<txt_sub/>",
+  "<txt_sub>unexpected<txt>A</txt></txt_sub>",
+  "<txt_sub><txt><txt>A</txt></txt></txt_sub>",
+  "<unknown/>",
+])("Findok rejects unsupported segment shape %s", async (field) => {
+  const xml = `<Segmente><Segk>${field}</Segk></Segmente>`;
+  expect(listFindokDocumentFields(xml)).toEqual({
+    type: "invalid",
+    reason: "invalid-shape",
+  });
+  const decision = assembleAtFindokDecision(
+    { collection: "bfg", item: listedItem(MANIFEST_ITEM) },
+    { documentXml: xml, headnoteXml: xml },
+  );
+  expect(decision.metadata).toMatchObject({
+    fiscalFields: {
+      decision: { type: "invalid", reason: "invalid-shape" },
+      headnote: { type: "invalid", reason: "invalid-shape" },
+    },
+  });
+  expect(await project(decision.sourceRaw ?? "")).toMatchObject({
+    type: "unreadable",
+    reason: "unreadable-envelope",
   });
 });

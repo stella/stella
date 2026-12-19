@@ -1,10 +1,17 @@
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 import { panic, Result } from "better-result";
-import { type Element as XmlElement, parseXmlDocument } from "slimdom";
+import { parseXmlDocument } from "slimdom";
 
 // parser-output-unchanged: uses parseIntegerToken/parseDecimalToken from @stll/agent-input/numeric-token; parsed values unchanged.
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import {
+  FINDOK_ENVELOPE_FIELDS as ENVELOPE_FIELDS,
+  FINDOK_FISCAL_FIELDS as FISCAL_FIELDS,
+  FINDOK_SEGMENT_FIELDS as SEGMENT_FIELDS,
+  type FindokXmlField as XmlElement,
+  readFindokGroups,
+} from "@stll/api-contract/case-law-findok-fields";
 import type { DecisionTextFidelity } from "@stll/api-contract/case-law-text-field";
 import { PROVISION_LINK_CAPABILITIES } from "@stll/api-contract/provision-link-capability";
 import {
@@ -113,59 +120,6 @@ const distinctTexts = (fields: XmlElement[], ...names: string[]) => [
   ...new Set(nonblankTexts(fields, ...names)),
 ];
 
-export const FINDOK_SEGMENT_TEXT = {
-  text: "txt",
-  sentence: "txtascii",
-} as const;
-
-const SEGMENT_FIELDS = {
-  dok_fassungsnr: "dok_fassungsnr",
-  dokformat: "dokformat",
-  fsgnr: "fsgnr",
-  gid: "gid",
-  id_multifassung: "id_multifassung",
-  inkraftbis: "inkraftbis",
-  inkraftvon: "inkraftvon",
-  keinrs: "keinrs",
-  korrdat: "korrdat",
-  lastchangedat: "lastchangedat",
-  neuzdat: "neuzdat",
-  rsnr: "rsnr",
-  ...FINDOK_SEGMENT_TEXT,
-  segbez: "segbez",
-  segnr2: "segnr2",
-  stammnr: "stammnr",
-  uebersex_net: "uebersex_net",
-  ngesamt: "ngesamt",
-} as const;
-
-const ENVELOPE_FIELDS = {
-  appdat: "appdat",
-  appdatbis: "appdatbis",
-  av_veroeffentlicht: "av_veroeffentlicht",
-  behoerde: "behoerde",
-  betreff: "betreff",
-  doktyptxt: "doktyptxt",
-  ecli: "ecli",
-  erstfass: "erstfass",
-  fsgnr: "fsgnr",
-  gid: "gid",
-  gz: "gz",
-  lastchangedat: "lastchangedat",
-  stammnr: "stammnr",
-  vadat: "vadat",
-} as const;
-
-const FISCAL_FIELDS = {
-  subjects: "matbez_erf",
-  terms: "fachaus_erf",
-  subjectCodes: "matnr_erf",
-  references: "vgesamt_erf",
-  referenceSources: "vquelle_erf",
-  statutes: "ngesamt_erf",
-  headings: "uebersex_net",
-} as const;
-
 const unresolvedReference = (text: string) =>
   ({
     text,
@@ -230,15 +184,7 @@ const entryEnvelope = (xml: string) => {
     return { type: "invalid", reason: ENTRY_FAILURE.SYNTAX } as const;
   }
   const root = parsed.value.documentElement;
-  // The XML selectors below match unqualified names. Reject prefixed
-  // descendants too, including a prefixed child in an otherwise valid group.
-  if (
-    !root ||
-    root.prefix !== null ||
-    Array.from(root.getElementsByTagNameNS("*", "*")).some(
-      (node) => node.prefix !== null || node.namespaceURI !== root.namespaceURI,
-    )
-  ) {
+  if (!root || root.prefix !== null) {
     return { type: "invalid", reason: ENTRY_FAILURE.SHAPE } as const;
   }
   if (root.childElementCount === 0 && !root.textContent?.trim()) {
@@ -246,19 +192,7 @@ const entryEnvelope = (xml: string) => {
       ? ({ type: "empty" } as const)
       : ({ type: "invalid", reason: ENTRY_FAILURE.SHAPE } as const);
   }
-  if (root.localName !== "Segmente") {
-    return { type: "invalid", reason: ENTRY_FAILURE.SHAPE } as const;
-  }
-  const groups = root
-    .getElementsByTagNameNS(root.namespaceURI, "Grundk")
-    .map(groupFields);
-  const segments = root
-    .getElementsByTagNameNS(root.namespaceURI, "Segk")
-    .map(groupFields);
-  if (groups.length === 0 && segments.length === 0) {
-    return { type: "invalid", reason: ENTRY_FAILURE.SHAPE } as const;
-  }
-  return { type: "present", groups, segments } as const;
+  return readFindokGroups(root);
 };
 
 type FiscalEntry = Extract<
@@ -266,12 +200,6 @@ type FiscalEntry = Extract<
   { type: "present" }
 >;
 
-// Only publisher field elements and the children of repetition wrappers
-// participate. Comments and processing instructions never become fields.
-const groupFields = (group: XmlElement) =>
-  group.children.flatMap((element) =>
-    element.localName.endsWith("_sub") ? element.children : [element],
-  );
 const named = (fields: XmlElement[], name: string) =>
   fields.filter((element) => element.localName === name);
 
