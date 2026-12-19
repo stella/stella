@@ -47,6 +47,15 @@ const prepare = async (client: SQL) => {
   await client`DELETE FROM public.corpus_index_projection_revisions WHERE transaction_id > 2`;
 };
 
+const indexSizes = async (client: SQL) =>
+  await client<{ oid: number; bytes: number; valid: boolean }[]>`
+    SELECT i.indexrelid::bigint::float8 AS oid,
+           pg_relation_size(i.indexrelid)::float8 AS bytes,
+           i.indisvalid AND i.indisready AND i.indisunique AND i.indislive AS valid
+    FROM pg_index AS i JOIN pg_class AS c ON c.oid = i.indexrelid
+    WHERE i.indrelid = 'public.corpus_index_projection_revisions'::regclass ORDER BY c.relname
+  `;
+
 const sizes = async (client: SQL) => {
   const heap =
     (
@@ -54,15 +63,7 @@ const sizes = async (client: SQL) => {
     SELECT pg_relation_size('public.corpus_index_projection_revisions')::float8 AS bytes
   `
     ).at(0)?.bytes ?? panic("Missing heap size");
-  const indexes = await client<
-    { oid: number; bytes: number; valid: boolean }[]
-  >`
-    SELECT i.indexrelid::bigint::float8 AS oid,
-           pg_relation_size(i.indexrelid)::float8 AS bytes,
-           i.indisvalid AND i.indisready AND i.indisunique AND i.indislive AS valid
-    FROM pg_index AS i JOIN pg_class AS c ON c.oid = i.indexrelid
-    WHERE i.indrelid = 'public.corpus_index_projection_revisions'::regclass ORDER BY c.relname
-  `;
+  const indexes = await indexSizes(client);
   const rows =
     await client`SELECT revision, transaction_id FROM public.corpus_index_projection_revisions ORDER BY revision`;
   return { heap, indexes, rows };
@@ -495,27 +496,50 @@ describe.skipIf(!runPostgresMaintenanceTests)(
 
     test("a retry refreshes the catalog receipt after legitimate index growth", async () => {
       await withFixture(async ({ owner, run }) => {
-        const before = await sizes(owner);
+        const firstIndexBytes = async () =>
+          (await indexSizes(owner)).at(0)?.bytes ??
+          panic("Missing primary index");
+        const readReceipt = async () => {
+          const rows = await owner<
+            { bytes: number; completed: boolean }[]
+          >`SELECT
+            (cursor::jsonb -> 'attemptIndexes' -> 0 ->> 'bytes')::float8 AS bytes,
+            (cursor::jsonb ->> 'completed')::boolean AS completed
+            FROM public.database_backfill_states WHERE name = ${UNIT}`;
+          expect(rows).toHaveLength(1);
+          return rows.at(0);
+        };
+        const before = await firstIndexBytes();
         expect(await run(undefined, { freeBytes: 0 })).toMatchObject({
           type: "deferred-busy",
           reason: "insufficient-storage",
         });
         await owner`INSERT INTO public.corpus_index_projection_revisions (family, generation, transaction_id)
           SELECT 'case_law', ${GENERATION}, seq FROM generate_series(70000, 120000) AS seq`;
-        const grown = await sizes(owner);
-        expect(grown.indexes.at(0)?.bytes).toBeGreaterThan(
-          before.indexes.at(0)?.bytes ?? Infinity,
-        );
-        const rows = await owner<
-          { receipt_cursor: string }[]
-        >`SELECT cursor AS receipt_cursor
-          FROM public.database_backfill_states WHERE name = ${UNIT}`;
-        expect(rows).toHaveLength(1);
-        expect(await run()).toMatchObject({ type: "done" });
-        const completed = await owner<{ bytes: number }[]>`SELECT
-          (cursor::jsonb -> 'attemptIndexes' -> 0 ->> 'bytes')::float8 AS bytes
-          FROM public.database_backfill_states WHERE name = ${UNIT}`;
-        expect(completed.at(0)?.bytes).toEqual(grown.indexes.at(0)?.bytes);
+        const grown = await firstIndexBytes();
+        expect(grown).toBeGreaterThan(before);
+        expect(await readReceipt()).toEqual({
+          bytes: before,
+          completed: false,
+        });
+        const outcome = await run();
+        if (outcome.type === "deferred-busy") {
+          // The watchdog can expire after COMMIT. Prove this attempt already
+          // refreshed the receipt before resuming on a fresh connection.
+          expect(outcome).toMatchObject({
+            step: "baseline",
+            reason: "writer-window-expired",
+            completed: ["baseline"],
+          });
+          expect(await readReceipt()).toEqual({
+            bytes: grown,
+            completed: false,
+          });
+          expect(await run()).toMatchObject({ type: "done" });
+        } else {
+          expect(outcome).toMatchObject({ type: "done" });
+        }
+        expect(await readReceipt()).toEqual({ bytes: grown, completed: true });
       });
     });
 
