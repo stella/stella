@@ -621,7 +621,11 @@ export const projectDecisionReader = (
       text.sourceAttributionUrl,
     ),
     documentUrl: nullableText(decision.documentUrl, text.documentUrl),
-    ...projectMetadata({ metadata, id: decision.id, country: decision.country }),
+    ...projectMetadata({
+      metadata,
+      id: decision.id,
+      country: decision.country,
+    }),
     ...(boeRelationships === undefined ? {} : { boeRelationships }),
     ...(decision.provisionQuotations === undefined
       ? {}
