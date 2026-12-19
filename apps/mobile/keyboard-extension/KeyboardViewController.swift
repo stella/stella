@@ -25,6 +25,8 @@ final class KeyboardViewController: UIInputViewController {
     case silent
     case failed
     case openApp
+    case timerStarted
+    case timerFailed
   }
 
   private enum ActionKind: Equatable {
@@ -46,6 +48,7 @@ final class KeyboardViewController: UIInputViewController {
   private var cancelledAt: [String: Int64] = [:]
   private var insertionTarget: (jobId: String, document: UUID)?
   private var sessionId: UUID?
+  private var pendingTimer: KeyboardTimerRequest?
   private var pendingJob: String?
   private var pendingSince: Int64 = 0
   private var lastUndo: KeyboardDictationUndo?
@@ -154,6 +157,19 @@ final class KeyboardViewController: UIInputViewController {
       apply(offered: false, audioLevel: nil)
       return
     }
+    if let request = pendingTimer {
+      if let result = store.read(KeyboardTimerResult.self, KeyboardDictationBridge.timerResultKey),
+        result.id == request.id
+      {
+        pendingTimer = nil
+        showNotice(result.started ? .timerStarted : .timerFailed)
+      } else if now - request.sentAt > 35_000 {
+        pendingTimer = nil
+        showNotice(.timerFailed)
+      }
+    }
+    timerButton.isEnabled = pendingTimer == nil
+    timerButton.configuration?.showsActivityIndicator = pendingTimer != nil
     let snapshot = store.snapshot
     sessionId = snapshot?.sessionId
     // A previous snapshot can outlive several successive cancellations.
@@ -326,13 +342,33 @@ final class KeyboardViewController: UIInputViewController {
     case .silent: return strings.silent
     case .failed: return strings.failed
     case .openApp: return strings.openFailed
+    case .timerStarted: return strings.timerStarted
+    case .timerFailed: return strings.timerFailed
     case nil: return nil
     }
   }
 
   @objc private func timerTapped() {
     haptics.keyTap()
-    open(route: \.timerRoute, query: [])
+    guard let store, pendingTimer == nil else { return }
+    let request = KeyboardTimerRequest(id: UUID(), sentAt: KeyboardDictationBridge.now())
+    guard store.submit(request, for: .timer) else {
+      showNotice(.timerFailed)
+      render()
+      return
+    }
+    pendingTimer = request
+    render()
+    KeyboardDictationBridge.post(KeyboardDictationBridge.commandNotification(group: store.group))
+    // A suspended app cannot answer Darwin notifications. Only foreground
+    // it if it has not already claimed this particular request.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+      guard let self, self.viewIfLoaded?.window != nil,
+        self.pendingTimer?.id == request.id,
+        store.pending(KeyboardTimerRequest.self, for: .timer)?.id == request.id
+      else { return }
+      self.open(route: \.timerRoute, query: [])
+    }
   }
 
   @objc private func micDown() {
@@ -415,9 +451,12 @@ final class KeyboardViewController: UIInputViewController {
   private func startThroughApp() {
     let jobId = UUID().uuidString.lowercased()
     let now = KeyboardDictationBridge.now()
-    store?.write(
-      KeyboardHandoff(jobId: jobId, language: language, modelId: selectedModelId, sentAt: now),
-      KeyboardDictationBridge.handoffKey)
+    let handoff = KeyboardHandoff(jobId: jobId, language: language, modelId: selectedModelId, sentAt: now)
+    guard store?.submit(handoff, for: .microphone) == true else {
+      showNotice(.openApp)
+      render()
+      return
+    }
     insertionTarget = (jobId, textDocumentProxy.documentIdentifier)
     pendingJob = jobId
     pendingSince = now
@@ -506,9 +545,21 @@ final class KeyboardViewController: UIInputViewController {
   private func open(route: KeyPath<Configuration, String>, query: [URLQueryItem]) {
     let job = pendingJob
     let failed = { [weak self] in
-      guard let self, self.pendingJob == job else { return }
-      if let job, self.store?.read(KeyboardHandoff.self, KeyboardDictationBridge.handoffKey)?.jobId == job {
-        self.store?.remove(KeyboardDictationBridge.handoffKey)
+      guard let self else { return }
+      if route == \.timerRoute {
+        if let request = self.pendingTimer,
+          self.store?.pending(KeyboardTimerRequest.self, for: .timer)?.id == request.id
+        {
+          self.store?.consume(.timer)
+          self.pendingTimer = nil
+          self.showNotice(.openApp)
+          self.render()
+        }
+        return
+      }
+      guard self.pendingJob == job else { return }
+      if let job, self.store?.pending(KeyboardHandoff.self, for: .microphone)?.jobId == job {
+        self.store?.consume(.microphone)
       }
       self.pendingJob = nil
       self.showNotice(.openApp)
@@ -651,7 +702,7 @@ final class KeyboardViewController: UIInputViewController {
     view.addSubview(accessoryRow)
 
     timerButton.configuration = Self.iconCapsuleConfig(symbol: "timer")
-    timerButton.accessibilityLabel = strings.newTimer
+    timerButton.accessibilityLabel = strings.startTimer
     timerButton.addTarget(self, action: #selector(timerTapped), for: .touchUpInside)
 
     cancelButton.translatesAutoresizingMaskIntoConstraints = false
@@ -701,6 +752,17 @@ final class KeyboardViewController: UIInputViewController {
     keys.haptics = haptics
     keys.nextKeyboardButton.addTarget(
       self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
+    keys.presentEmoji = { [weak self] panel in
+      guard let self else { return }
+      panel.translatesAutoresizingMaskIntoConstraints = false
+      self.view.addSubview(panel)
+      NSLayoutConstraint.activate([
+        panel.leadingAnchor.constraint(equalTo: self.keys.leadingAnchor),
+        panel.trailingAnchor.constraint(equalTo: self.keys.trailingAnchor),
+        panel.topAnchor.constraint(equalTo: self.view.topAnchor),
+        panel.bottomAnchor.constraint(equalTo: self.keys.bottomAnchor),
+      ])
+    }
     keys.insert = { [weak self] text in
       self?.lastUndo = nil
       self?.textDocumentProxy.insertText(text)

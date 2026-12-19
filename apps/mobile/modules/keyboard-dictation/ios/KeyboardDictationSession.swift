@@ -62,6 +62,7 @@ final class KeyboardDictationSession {
   var onCapture: (() -> Void)?
   /// The session's state changed.
   var onStatus: (() -> Void)?
+  var onTimer: (() -> Void)?
 
   /// A session started for one dictation stays this long before it starts.
   private static let oneShotGraceMs: Int64 = 30_000
@@ -109,6 +110,7 @@ final class KeyboardDictationSession {
     queue.sync {
       if store?.group != group {
         store = KeyboardDictationStore(group: group)
+        if store != nil { observeCommands(group: group) }
       }
       return store != nil
     }
@@ -198,7 +200,7 @@ final class KeyboardDictationSession {
 
   func start(warmSeconds: Int, handoffJobId: String?, rules: KeyboardChunkRules) -> KeyboardSessionStart {
     queue.sync {
-      guard let store else {
+      guard store != nil else {
         return .failed
       }
       if let handoffJobId, claimedHandoff?.jobId != handoffJobId {
@@ -219,7 +221,6 @@ final class KeyboardDictationSession {
         active = true
         sessionId = UUID()
         handledCommands.removeAll()
-        observeCommands(group: store.group)
         startTimer()
       }
       let now = KeyboardDictationBridge.now()
@@ -256,12 +257,12 @@ final class KeyboardDictationSession {
   func claimHandoff(jobId: String, language: String) -> Bool {
     queue.sync {
       guard let store,
-        let handoff = store.read(KeyboardHandoff.self, KeyboardDictationBridge.handoffKey),
+        let handoff = store.pending(KeyboardHandoff.self, for: .microphone),
         handoff.jobId == jobId, handoff.language == language
       else {
         return false
       }
-      store.remove(KeyboardDictationBridge.handoffKey)
+      guard store.consume(.microphone) else { return false }
       let age = KeyboardDictationBridge.now() - handoff.sentAt
       guard age >= 0 && age <= KeyboardDictationBridge.handoffWindowMs else { return false }
       claimedHandoff = handoff
@@ -276,8 +277,9 @@ final class KeyboardDictationSession {
       guard let claimedHandoff, claimedHandoff.jobId == jobId,
         claimedHandoff.language == language, claimedHandoff.modelId == modelId
       else { return false }
+      guard beginCapture(jobId: jobId, language: language, modelId: modelId) else { return false }
       self.claimedHandoff = nil
-      return beginCapture(jobId: jobId, language: language, modelId: modelId)
+      return true
     }
   }
 
@@ -311,6 +313,25 @@ final class KeyboardDictationSession {
       }
       publish(notify: true)
       return true
+    }
+  }
+
+  func takeTimer() -> String? {
+    queue.sync {
+      guard let store, let request = store.pending(KeyboardTimerRequest.self, for: .timer),
+        store.consume(.timer)
+      else { return nil }
+      let age = KeyboardDictationBridge.now() - request.sentAt
+      guard age >= 0, age <= KeyboardDictationBridge.handoffWindowMs else { return nil }
+      return request.id.uuidString
+    }
+  }
+
+  func finishTimer(id: String, started: Bool) {
+    queue.sync {
+      guard let store, let uuid = UUID(uuidString: id) else { return }
+      store.write(KeyboardTimerResult(id: uuid, started: started), KeyboardDictationBridge.timerResultKey)
+      KeyboardDictationBridge.post(KeyboardDictationBridge.snapshotNotification(group: store.group))
     }
   }
 
@@ -463,7 +484,6 @@ final class KeyboardDictationSession {
     active = false
     timer?.cancel()
     timer = nil
-    stopObservingCommands()
     if let jobId = capture?.jobId {
       _ = dropCapture(jobId: jobId)
     }
@@ -741,7 +761,12 @@ final class KeyboardDictationSession {
           return
         }
         let session = Unmanaged<KeyboardDictationSession>.fromOpaque(observer).takeUnretainedValue()
-        session.queue.async { session.handleCommands() }
+        session.queue.async {
+          session.handleCommands()
+          if session.store?.pending(KeyboardTimerRequest.self, for: .timer) != nil {
+            session.onTimer?()
+          }
+        }
       },
       KeyboardDictationBridge.commandNotification(group: group) as CFString,
       nil, .deliverImmediately)

@@ -1,13 +1,16 @@
 import UIKit
 
 extension KeyboardLayoutChoice {
-  var spacebarLabel: String {
-    let code: String
+  var languageCode: String {
     switch self {
-    case .qwertz: code = "cs"
-    case .qwerty: code = "en"
-    default: code = rawValue
+    case .qwertz: return "cs"
+    case .qwerty: return "en"
+    default: return rawValue
     }
+  }
+
+  var spacebarLabel: String {
+    let code = languageCode
     let locale = Locale(identifier: code)
     return locale.localizedString(forLanguageCode: code)?.capitalized(with: locale) ?? code
   }
@@ -335,6 +338,8 @@ final class KeyboardKeys: UIView {
   private var callout: AccentCallout?
   private var calloutTouchId: ObjectIdentifier?
   private var keyPopup: KeyPreviewPopup?
+  var presentEmoji: ((KeyboardEmojiPanel) -> Void)?
+  var returnToEmoji: (() -> Void)?
   private weak var emojiPanel: KeyboardEmojiPanel?
   private var recentEmoji: [String] = []
 
@@ -812,9 +817,12 @@ final class KeyboardKeys: UIView {
       haptics?.keyTap()
       pendingDeadKey = nil
       stop()
-      let panel = KeyboardEmojiPanel(recent: recentEmoji)
-      panel.frame = bounds
-      panel.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      if let returnToEmoji {
+        returnToEmoji()
+        return
+      }
+      let panel = KeyboardEmojiPanel(recent: recentEmoji, layout: layout, labels: labels)
+      panel.haptics = haptics
       panel.pick = { [weak self] emoji in
         guard let self else { return }
         self.haptics?.keyTap()
@@ -832,7 +840,7 @@ final class KeyboardKeys: UIView {
       }
       nextKeyboardButton.isHidden = true
       emojiPanel = panel
-      addSubview(panel)
+      presentEmoji?(panel)
     case .delete:
       haptics?.keyTap()
       beginDelete(state: state)
