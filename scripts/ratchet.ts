@@ -42,7 +42,6 @@ import {
 import { GRADED_HANDLER_CODE_REASON } from "../apps/api/src/lib/errors/graded-handler-codes";
 import * as mimeTypeOwner from "../packages/api-contract/src/mime-types";
 import {
-  gitIn,
   listCommitBlobs,
   readBlobs,
 } from "../packages/scripts/src/git-objects";
@@ -4862,8 +4861,7 @@ const HIDDEN_PATH = /(?:^|\/)\./u;
 export const measureResultBoundaryDebt = (
   base: string,
 ): ReadonlySet<string> => {
-  const runGit = gitIn(REPO_ROOT);
-  const listing = listCommitBlobs(base, runGit);
+  const listing = listCommitBlobs({ repository: REPO_ROOT, revision: base });
   if (listing.type === "failed") {
     return panic(`Cannot list the files of ${base}: ${listing.detail}`);
   }
@@ -4885,7 +4883,7 @@ export const measureResultBoundaryDebt = (
   const wanted = new Map(
     selections.flatMap(({ blobs }) => blobs.map((blob) => [blob.file, blob])),
   );
-  const read = readBlobs([...wanted.values()], runGit);
+  const read = readBlobs([...wanted.values()], REPO_ROOT);
   if (read.type === "failed") {
     return panic(`Cannot read the files of ${base}: ${read.detail}`);
   }

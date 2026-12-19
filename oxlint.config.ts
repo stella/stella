@@ -36,6 +36,7 @@ import {
   THIRD_PARTY_ARTWORK_FILES,
 } from "./scripts/design-lint-policy.ts";
 import { OWNERSHIP, STATUS_TRANSITION_OWNERSHIP } from "./scripts/ownership.ts";
+import gitObjectOwnership from "./scripts/ownership/git-objects.ts";
 import gitPathOwnership from "./scripts/ownership/git-tracked-paths.ts";
 import { withCanonicalDisableRuleIds } from "./scripts/oxlint-disable-rule-ids.ts";
 import { OXLINT_IGNORE_PATTERNS } from "./scripts/oxlint-ignore-patterns.ts";
@@ -7988,7 +7989,7 @@ const config = defineConfig({
     },
     {
       // Every workspace file, tests included: a later ownership scope
-      // replaces this one only with entries that still hold the path list.
+      // replaces this one only with entries that still hold both Git owners.
       files: [
         "apps/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
         "packages/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
@@ -7997,7 +7998,7 @@ const config = defineConfig({
       rules: {
         "confine-owner/confine-owner": [
           "error",
-          { entries: [gitPathOwnership] },
+          { entries: [gitPathOwnership, gitObjectOwnership] },
         ],
       },
     },
