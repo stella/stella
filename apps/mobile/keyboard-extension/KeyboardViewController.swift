@@ -43,7 +43,8 @@ final class KeyboardViewController: UIInputViewController {
   private var store: KeyboardDictationStore?
   private var language = KeyboardDictationBridge.languages[0]
   private var selectedModelId: String?
-  private var cancelledJob: String?
+  private var cancelledAt: [String: Int64] = [:]
+  private var insertionTarget: (jobId: String, document: UUID)?
   private var pendingJob: String?
   private var pendingSince: Int64 = 0
   private var lastUndo: KeyboardDictationUndo?
@@ -152,15 +153,26 @@ final class KeyboardViewController: UIInputViewController {
       return
     }
     let snapshot = store.snapshot
-    // The app can start recording after the extension has already reappeared.
+    // A previous snapshot can outlive several successive cancellations.
+    cancelledAt = cancelledAt.filter { now - $0.value < KeyboardDictationBridge.stalledAfterMs }
+    // A reappearing keyboard can control the recording. Only the initiating
+    // document can receive automatic insertion. Other fields offer Paste.
     if pendingJob == nil, let snapshot, snapshot.phase == .recording,
-      snapshot.jobId != cancelledJob, snapshot.isLive(at: now)
+      let jobId = snapshot.jobId, cancelledAt[jobId] == nil, snapshot.isLive(at: now)
     {
-      pendingJob = snapshot.jobId
+      pendingJob = jobId
       pendingSince = now
     }
     if let jobId = pendingJob, let result = store.results.first(where: { $0.jobId == jobId }) {
-      take(result, store: store)
+      if insertionTarget?.jobId == jobId,
+        insertionTarget?.document == textDocumentProxy.documentIdentifier,
+        !store.inserted.contains(jobId)
+      {
+        take(result, store: store)
+      } else {
+        pendingJob = nil
+      }
+      insertionTarget = nil
     }
     if let jobId = pendingJob {
       if let snapshot, snapshot.jobId == jobId, snapshot.isLive(at: now) {
@@ -404,6 +416,7 @@ final class KeyboardViewController: UIInputViewController {
 
   private func startInBackground() {
     let jobId = UUID().uuidString.lowercased()
+    insertionTarget = (jobId, textDocumentProxy.documentIdentifier)
     pendingJob = jobId
     pendingSince = KeyboardDictationBridge.now()
     send(.start, jobId: jobId)
@@ -416,6 +429,7 @@ final class KeyboardViewController: UIInputViewController {
     store?.write(
       KeyboardHandoff(jobId: jobId, language: language, modelId: selectedModelId, sentAt: now),
       KeyboardDictationBridge.handoffKey)
+    insertionTarget = (jobId, textDocumentProxy.documentIdentifier)
     pendingJob = jobId
     pendingSince = now
     var query = [
@@ -433,7 +447,8 @@ final class KeyboardViewController: UIInputViewController {
   @objc private func cancelTapped() {
     haptics.keyTap()
     if let jobId = pendingJob {
-      cancelledJob = jobId
+      cancelledAt[jobId] = KeyboardDictationBridge.now()
+      insertionTarget = nil
       send(.cancel, jobId: jobId)
       pendingJob = nil
     }

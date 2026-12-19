@@ -85,6 +85,7 @@ final class KeyboardDictationSession {
   private var warmMs: Int64 = 0
   private var warmUntil: Int64 = 0
   private var rules: KeyboardChunkRules?
+  private var claimedHandoff: KeyboardHandoff?
   private var capture: (jobId: String, startedAt: Int64)?
   private var transcribing: [String] = []
   private var cancelled: Set<String> = []
@@ -230,6 +231,7 @@ final class KeyboardDictationSession {
   /// refused when it delivers, and pieces not yet taken are deleted unread.
   func end() {
     queue.sync {
+      claimedHandoff = nil
       endSession()
       for jobId in transcribing {
         cancelled.insert(jobId)
@@ -257,12 +259,22 @@ final class KeyboardDictationSession {
       }
       store.remove(KeyboardDictationBridge.handoffKey)
       let age = KeyboardDictationBridge.now() - handoff.sentAt
-      return age >= 0 && age <= KeyboardDictationBridge.handoffWindowMs
+      guard age >= 0 && age <= KeyboardDictationBridge.handoffWindowMs else { return false }
+      claimedHandoff = handoff
+      return true
     }
   }
 
   func startCapture(jobId: String, language: String, modelId: String? = nil) -> Bool {
-    queue.sync { beginCapture(jobId: jobId, language: language, modelId: modelId) }
+    queue.sync {
+      // Permission prompts can complete out of order. Only the latest claim
+      // can start, and the model must match the keyboard's original selection.
+      guard let claimedHandoff, claimedHandoff.jobId == jobId,
+        claimedHandoff.language == language, claimedHandoff.modelId == modelId
+      else { return false }
+      self.claimedHandoff = nil
+      return beginCapture(jobId: jobId, language: language, modelId: modelId)
+    }
   }
 
   func stopCapture(jobId: String) -> Bool {
@@ -466,15 +478,10 @@ final class KeyboardDictationSession {
     guard active else {
       return
     }
-    let now = KeyboardDictationBridge.now()
     // A Darwin notification can arrive before App Group defaults propagate.
     // Reconcile on the heartbeat too. Command IDs prevent duplicate captures.
     handleCommands()
-    if phase == .ready, now >= warmUntil {
-      endSession()
-      return
-    }
-    publish(notify: false)
+    if active { publish(notify: false) }
   }
 
   private func handleCommands() {
@@ -482,6 +489,10 @@ final class KeyboardDictationSession {
       return
     }
     let now = KeyboardDictationBridge.now()
+    if phase == .ready, now >= warmUntil {
+      endSession()
+      return
+    }
     let commands = store.commands.sorted { $0.sentAt < $1.sentAt }
     for command in commands where !handledCommands.contains(command.id) {
       handledCommands.insert(command.id)

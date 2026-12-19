@@ -40,6 +40,7 @@ describe("decisionPage", () => {
       labels: LABELS,
     });
     expect(page).toEqual({
+      caseNumber: "I. ÚS 1/20",
       court: "Ústavní soud",
       details: ["Nález", "4 May 2020"],
       ecli: "ECLI:CZ:US:2020:1.US.1.20.1",

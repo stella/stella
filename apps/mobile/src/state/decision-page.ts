@@ -13,6 +13,7 @@ import { isWebUrl } from "@/state/links";
  * catalogue of its own.
  */
 export type DecisionPage = {
+  readonly caseNumber: string;
   readonly court: string;
   /** Kind and date, in that order, those the decision has. */
   readonly details: readonly string[];
@@ -59,6 +60,7 @@ export const decisionPage = ({
       ? labels.textUnavailable
       : (labels[UNAVAILABLE_LABEL[reason]] ?? labels.textUnavailable);
   const legacy: DecisionPage = {
+    caseNumber: decision.caseNumber,
     court: decision.court,
     details: [decision.decisionType, decided].filter(
       (detail): detail is string => detail !== null && detail !== "",

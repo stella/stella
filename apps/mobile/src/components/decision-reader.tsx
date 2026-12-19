@@ -61,10 +61,29 @@ export const DecisionReader = ({
     );
   }
   const decision = result.value;
+  const page = decisionPage({
+    decision,
+    decided:
+      decision.decisionDate === null
+        ? null
+        : format.dateTime(new Date(decision.decisionDate), {
+            dateStyle: "long",
+            timeZone: "UTC",
+          }),
+    labels: {
+      headnote: t("headnote"),
+      openSource: t("openSource"),
+      textUnavailable: t("textUnavailable"),
+      textPending: t("textPending"),
+      textReadFailed: t("textReadFailed"),
+      textWithheld: t("textWithheld"),
+      textLeftCorpus: t("textLeftCorpus"),
+    },
+  });
 
   return (
     <>
-      <Stack.Screen options={{ title: decision.caseNumber }} />
+      <Stack.Screen options={{ title: page.caseNumber }} />
       <ShareButton url={`${webOrigin}${decision.webPath}`} />
       <DecisionText
         appearance={scheme === "dark" ? "dark" : "light"}
@@ -81,25 +100,7 @@ export const DecisionReader = ({
             })();
           }
         }}
-        page={decisionPage({
-          decision,
-          decided:
-            decision.decisionDate === null
-              ? null
-              : format.dateTime(new Date(decision.decisionDate), {
-                  dateStyle: "long",
-                  timeZone: "UTC",
-                }),
-          labels: {
-            headnote: t("headnote"),
-            openSource: t("openSource"),
-            textUnavailable: t("textUnavailable"),
-            textPending: t("textPending"),
-            textReadFailed: t("textReadFailed"),
-            textWithheld: t("textWithheld"),
-            textLeftCorpus: t("textLeftCorpus"),
-          },
-        })}
+        page={page}
         textScale={fontScale}
       />
     </>

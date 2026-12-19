@@ -380,6 +380,8 @@ final class KeyboardKeys: UIView {
 
   func stop() {
     emojiPanel?.removeFromSuperview()
+    emojiPanel = nil
+    nextKeyboardButton.isHidden = !showGlobeKey
     stopDeleting()
     for state in activeTouches.values {
       state.accentTimer?.invalidate()
@@ -527,10 +529,9 @@ final class KeyboardKeys: UIView {
       }
     }
 
-    nextKeyboardButton.isHidden = !showGlobeKey
+    nextKeyboardButton.isHidden = !showGlobeKey || emojiPanel != nil
     if showGlobeKey {
       nextKeyboardButton.frame = nextGlobeFrame
-      bringSubviewToFront(nextKeyboardButton)
     }
   }
 
@@ -829,6 +830,7 @@ final class KeyboardKeys: UIView {
         self?.rebuild()
         self?.followCursor()
       }
+      nextKeyboardButton.isHidden = true
       emojiPanel = panel
       addSubview(panel)
     case .delete:
