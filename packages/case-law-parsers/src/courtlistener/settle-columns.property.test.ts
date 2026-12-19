@@ -2,18 +2,26 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
-import { allDocumentBlocks } from "@stll/legal-ast/document-ast";
+import type { OpinionType } from "@stll/case-law-parsers/courtlistener/vocabulary";
+import { allDocumentBlocks, type Block } from "@stll/legal-ast/document-ast";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
 import { composeCourtListenerText } from "./compose";
 import type { CourtListenerFrontMatter } from "./front-matter";
 import type { OpinionRow } from "./opinion-row";
-import { COURTLISTENER_TEXT_FORMATS } from "./select";
-import { comparableText, missingFrom } from "./text-coverage";
+import {
+  COURTLISTENER_TEXT_LIMITS,
+  createTextBudget,
+  type TextBudget,
+} from "./outcome";
+import {
+  COURTLISTENER_TEXT_FORMATS,
+  type CourtListenerTextFormat,
+  selectOpinionText,
+} from "./select";
+import { OTHER_COLUMN_STATUS, settleColumns } from "./settle-columns";
 
-type Columns = Partial<
-  Record<(typeof COURTLISTENER_TEXT_FORMATS)[number], string>
->;
+type Columns = Partial<Record<CourtListenerTextFormat, string>>;
 
 const opinionRow = (columns: Columns, id = "1"): OpinionRow => ({
   id,
@@ -41,22 +49,38 @@ const opinionRow = (columns: Columns, id = "1"): OpinionRow => ({
   ...columns,
 });
 
-const compose = (columns: Columns, front: CourtListenerFrontMatter = {}) => {
+type Opinion = { readonly columns: Columns; readonly type: OpinionType };
+
+const composeAll = (
+  opinions: readonly Opinion[],
+  front: CourtListenerFrontMatter = {},
+) => {
   const composed = composeCourtListenerText(
-    [{ row: opinionRow(columns), type: "020lead" }],
+    opinions.map(({ columns, type }, index) => ({
+      row: { ...opinionRow(columns, String(index + 1)), type },
+      type,
+    })),
     front,
   );
-  if (composed.status !== "parsed") {
-    return panic(`The opinion is ${composed.status}`);
-  }
-  const [opinion] = composed.opinions;
+  return composed.status === "parsed"
+    ? { blocks: allDocumentBlocks(composed), opinions: composed.opinions }
+    : panic(`The decision is ${composed.status}`);
+};
+
+const textOf = (blocks: readonly Block[]): string =>
+  blocks.map(({ plainText }) => plainText).join("\n\n");
+
+const compose = (columns: Columns, front: CourtListenerFrontMatter = {}) => {
+  const { blocks, opinions } = composeAll(
+    [{ columns, type: "020lead" }],
+    front,
+  );
+  const [opinion] = opinions;
   if (opinion === undefined) {
     return panic("The opinion has no report");
   }
   return {
-    text: allDocumentBlocks(composed)
-      .map(({ plainText }) => plainText)
-      .join("\n\n"),
+    text: textOf(blocks),
     format: opinion.format,
     otherColumns: opinion.otherColumns,
   };
@@ -78,6 +102,9 @@ const NOTE =
   "The bill was amended twice before trial; neither amendment touches the count.";
 const CAPTION =
   "Harbor Timber Company, Appellant, against Northern Wharf Lines, Appellee.";
+
+const letterCount = (text: string): number =>
+  text.replaceAll(/[^\p{L}\p{N}]/gu, "").length;
 
 /** The shapes in which the columns of one opinion differ, on invented text. */
 describe("columns of one opinion", () => {
@@ -115,7 +142,6 @@ describe("columns of one opinion", () => {
       html(FACTS, REASONS, ORDER, `Attachment. ${NOTE}`),
       `Attachment. ${NOTE}`,
     ],
-    // Shares no letter with the text at either of its ends, so its size is exact.
     [
       "a paragraph inside the opinion",
       html(FACTS, CAPTION, REASONS, ORDER),
@@ -130,7 +156,7 @@ describe("columns of one opinion", () => {
         xml_harvard: xml(FACTS, REASONS, ORDER),
         html: fuller,
       });
-      const size = comparableText(missing).length;
+      const size = letterCount(missing);
       expect(read.format).toBe("xml_harvard");
       expect(read.otherColumns).toEqual([
         {
@@ -171,6 +197,25 @@ describe("columns of one opinion", () => {
     ]);
   });
 
+  test.each([
+    ["a table", `<table><tr><td>${ORDER}</td></tr></table>`],
+    ["a heading", `<h2>${ORDER}</h2>`],
+    ["a quotation", `<blockquote>${ORDER}</blockquote>`],
+    ["a publisher link", `<p><a href="/opinion/1/">${ORDER}</a></p>`],
+  ])(
+    "a fuller column that flattens %s does not replace the first",
+    (_, order) => {
+      const read = compose({
+        html_with_citations: `<div><p>${FACTS}</p>${order}</div>`,
+        html: html(FACTS, REASONS, ORDER),
+      });
+      expect(read.format).toBe("html_with_citations");
+      expect(read.otherColumns).toMatchObject([
+        { format: "html", status: "differs", missing: { kind: "words" } },
+      ]);
+    },
+  );
+
   test("a longer column that lacks a word of the first does not replace it", () => {
     const read = compose({
       html_with_citations: html(FACTS, ORDER),
@@ -182,6 +227,23 @@ describe("columns of one opinion", () => {
       { format: "html", status: "differs", missing: { kind: "words" } },
     ]);
   });
+
+  test.each([
+    ["a digit", "The fine is $1000.", "The fine is $100."],
+    ["a thousands group", "The fine is $1,000.", "The fine is $100."],
+    ["a decimal point", "The fine is $10.50.", "The fine is $1050."],
+    ["a doubled word", "It is not not so.", "It is not so."],
+  ])(
+    "a fuller column that drops %s does not replace the first",
+    (_, kept, dropped) => {
+      const read = compose({
+        html_with_citations: html(FACTS, kept),
+        html: html(FACTS, dropped, REASONS),
+      });
+      expect(read.format).toBe("html_with_citations");
+      expect(read.text).toContain(kept);
+    },
+  );
 
   test("two versions of the order are both accounted for", () => {
     const read = compose({
@@ -204,17 +266,39 @@ describe("columns of one opinion", () => {
     ]);
   });
 
-  test("numbers alone are reported as numbers", () => {
+  test.each([
+    ["xml_harvard", { xml_harvard: xml(FACTS, REASONS) }],
+    ["html_with_citations", { html_with_citations: html(FACTS, REASONS) }],
+  ] as const)(
+    "numbers alone are reported and never replace %s",
+    (format, first) => {
+      const read = compose({
+        ...first,
+        html: html(`[1] ${FACTS}`, `[2] ${REASONS}`),
+      });
+      expect(read.format).toBe(format);
+      expect(read.otherColumns).toEqual([
+        {
+          format: "html",
+          status: "differs",
+          missing: { kind: "numbers", characters: 2, longestRun: 1 },
+        },
+      ]);
+    },
+  );
+
+  test("a column too different to align is named and not shown", () => {
+    const unrelated = (word: string) =>
+      Array.from({ length: 900 }, (_, at) => word + "o".repeat(at % 5)).join(
+        " ",
+      );
     const read = compose({
-      xml_harvard: xml(FACTS, REASONS),
-      html: html(`[1] ${FACTS}`, `[2] ${REASONS}`),
+      html_with_citations: html(unrelated("timber")),
+      html: html(unrelated("wharf")),
     });
+    expect(read.format).toBe("html_with_citations");
     expect(read.otherColumns).toEqual([
-      {
-        format: "html",
-        status: "differs",
-        missing: { kind: "numbers", characters: 2, longestRun: 1 },
-      },
+      { format: "html", status: "unaligned" },
     ]);
   });
 
@@ -229,111 +313,227 @@ describe("columns of one opinion", () => {
   });
 });
 
-/** Distinct paragraphs, so each one's presence is known by its own words. */
-const PARAGRAPHS = [FACTS, REASONS, ORDER, AMENDED_ORDER, NOTE, CAPTION];
-const held = fc.uniqueArray(fc.constantFrom(...PARAGRAPHS), {
-  minLength: 1,
+describe("a fuller column is shown only within the cluster's limits", () => {
+  const settled = (budget: TextBudget) => {
+    const opinion = {
+      row: opinionRow({
+        html_with_citations: html(FACTS, ORDER),
+        html: html(FACTS, REASONS, ORDER),
+      }),
+      type: "020lead",
+    } as const;
+    const spent = createTextBudget();
+    const selection = selectOpinionText({ ...opinion, budget: spent });
+    if (selection.status !== "parsed") {
+      return panic(`The opinion is ${selection.status}`);
+    }
+    return settleColumns({
+      budget,
+      frontMatter: "",
+      selected: [{ opinion, selection, spent }],
+    }).map(({ otherColumns, selection: { format } }) => ({
+      format,
+      statuses: otherColumns.map(({ status }) => status),
+    }));
+  };
+
+  test("with room for it", () => {
+    expect(settled(createTextBudget())).toEqual([
+      { format: "html", statuses: [OTHER_COLUMN_STATUS.REPLACED] },
+    ]);
+  });
+
+  test.each([
+    ["blocks", { blocks: COURTLISTENER_TEXT_LIMITS.BLOCKS, domNodes: 0 }],
+    ["DOM nodes", { blocks: 0, domNodes: COURTLISTENER_TEXT_LIMITS.DOM_NODES }],
+  ])("not where the cluster has no %s left", (_, budget) => {
+    expect(settled(budget)).toEqual([
+      {
+        format: "html_with_citations",
+        statuses: [OTHER_COLUMN_STATUS.DIFFERS],
+      },
+    ]);
+  });
 });
 
+/** Long and short paragraphs, some a digit or a word apart. */
+const PARAGRAPHS = [
+  FACTS,
+  REASONS,
+  ORDER,
+  AMENDED_ORDER,
+  NOTE,
+  CAPTION,
+  "Affirmed.",
+  "It is not so.",
+  "It is not not so.",
+  "The fine is $100.",
+  "The fine is $1000.",
+  "The fine is $1,000.",
+  "The fine is $10.50.",
+  "The fine is $1050.",
+];
+const STRUCTURED_ELEMENTS = ["blockquote", "h2", "td"] as const;
+
+type Paragraph = {
+  readonly text: string;
+  readonly element: "p" | (typeof STRUCTURED_ELEMENTS)[number];
+};
+
+/** Repeats come from drawing the same paragraph again. */
+const paragraphs = fc.array(
+  fc.record({
+    text: fc.constantFrom(...PARAGRAPHS),
+    element: fc.constantFrom("p", "p", "p", "p", ...STRUCTURED_ELEMENTS),
+  }),
+  { minLength: 1, maxLength: 7 },
+);
+
+const printed = (
+  format: CourtListenerTextFormat,
+  held: readonly Paragraph[],
+): string => {
+  const texts = held.map(({ text }) => text);
+  if (format === "xml_harvard") {
+    return xml(...texts);
+  }
+  if (format === "plain_text") {
+    return texts.join("\n\n");
+  }
+  const body = held
+    .map(({ element, text }) =>
+      element === "td"
+        ? `<table><tr><td>${text}</td></tr></table>`
+        : `<${element}>${text}</${element}>`,
+    )
+    .join("");
+  return `<div>${body}</div>`;
+};
+
+/** Up to four columns of one opinion, in precedence. */
+const heldColumns = fc
+  .uniqueArray(
+    fc.record({
+      format: fc.constantFrom(...COURTLISTENER_TEXT_FORMATS),
+      held: paragraphs,
+    }),
+    { minLength: 1, maxLength: 4, selector: ({ format }) => format },
+  )
+  .map((columns) =>
+    columns.toSorted(
+      (left, right) =>
+        COURTLISTENER_TEXT_FORMATS.indexOf(left.format) -
+        COURTLISTENER_TEXT_FORMATS.indexOf(right.format),
+    ),
+  );
+
+const WORD_OR_NUMBER = /[a-z]+|\d[\d.,]*\d|\d/gu;
+
+/** How often each word and number stands in `text`. */
+const tally = (text: string): Map<string, number> => {
+  const counts = new Map<string, number>();
+  for (const [word] of text.toLowerCase().matchAll(WORD_OR_NUMBER)) {
+    counts.set(word, (counts.get(word) ?? 0) + 1);
+  }
+  return counts;
+};
+
+const holdsEveryWord = (holder: string, text: string): boolean => {
+  const held = tally(holder);
+  return Array.from(tally(text)).every(
+    ([word, count]) => (held.get(word) ?? 0) >= count,
+  );
+};
+
+const joined = (held: readonly Paragraph[]): string =>
+  held.map(({ text }) => text).join("\n\n");
+
+type HeldColumn = {
+  readonly format: CourtListenerTextFormat;
+  readonly held: readonly Paragraph[];
+};
+
+/** The XML and plain columns are printed as paragraphs alone. */
+const elementCount = (
+  { format, held }: HeldColumn,
+  element: Paragraph["element"],
+): number =>
+  format === "xml_harvard" || format === "plain_text"
+    ? 0
+    : held.filter((paragraph) => paragraph.element === element).length;
+
+const OPINION_TYPES = ["020lead", "030concurrence", "040dissent"] as const;
+
 test(
-  "a paragraph of any column is shown, or its column is reported",
+  "no word of any column is dropped unseen",
   () => {
+    let replaced = 0;
     assertProperty(
-      "a paragraph of any column is shown, or its column is reported",
+      "no word of any column is dropped unseen",
       fc.property(
-        fc.record(
-          {
-            xml_harvard: held,
-            html_with_citations: held,
-            html_lawbox: held,
-            html: held,
-            plain_text: held,
-          },
-          { requiredKeys: [] },
-        ),
-        fc.option(fc.constantFrom(...PARAGRAPHS), { nil: undefined }),
-        (columns, caption) => {
-          const formats = COURTLISTENER_TEXT_FORMATS.flatMap((format) => {
-            const paragraphs =
-              format === "html_columbia" || format === "html_anon_2020"
-                ? undefined
-                : columns[format];
-            return paragraphs === undefined ? [] : [{ format, paragraphs }];
-          });
-          const [first] = formats;
-          fc.pre(first !== undefined);
-          const read = compose(
-            Object.fromEntries(
-              formats.map(({ format, paragraphs }) => {
-                if (format === "xml_harvard") {
-                  return [format, xml(...paragraphs)];
-                }
-                return [
+        fc.array(heldColumns, { minLength: 1, maxLength: 3 }),
+        fc.option(fc.constant(CAPTION), { nil: undefined }),
+        (rows, caption) => {
+          const read = composeAll(
+            rows.map((columns, index) => ({
+              columns: Object.fromEntries(
+                columns.map(({ format, held }) => [
                   format,
-                  format === "plain_text"
-                    ? paragraphs.join("\n\n")
-                    : html(...paragraphs),
-                ];
-              }),
-            ),
+                  printed(format, held),
+                ]),
+              ),
+              type: OPINION_TYPES[index] ?? panic("More rows than types"),
+            })),
             caption === undefined
               ? {}
               : { headmatter: `<parties>${caption}</parties>` },
           );
-          const decision = comparableText(read.text);
-          const holds = (paragraph: string) =>
-            decision.includes(comparableText(paragraph));
-          // Precedence's column never loses a word to another.
-          expect(first.paragraphs.every(holds)).toBe(true);
-          for (const { format, paragraphs } of formats) {
-            const reported = read.otherColumns.some(
-              (column) =>
-                column.format === format && column.status === "differs",
+          // A caption the front matter prints is left out of the opinion.
+          const captions = read.opinions.flatMap(
+            ({ duplicateCaptionParagraphs }) =>
+              Array.from({ length: duplicateCaptionParagraphs }, () => CAPTION),
+          );
+          const decision = [textOf(read.blocks), ...captions].join("\n\n");
+          for (const [index, columns] of rows.entries()) {
+            const report =
+              read.opinions.find(
+                ({ opinionId }) => opinionId === String(index + 1),
+              ) ?? panic("The opinion has no report");
+            const first = columns[0] ?? panic("The opinion has no column");
+            const shown =
+              columns.find(({ format }) => format === report.format) ??
+              panic("The shown column is none of the row's");
+            expect(holdsEveryWord(joined(shown.held), joined(first.held))).toBe(
+              true,
             );
-            expect(reported).toBe(!paragraphs.every(holds));
+            if (shown !== first) {
+              replaced += 1;
+              for (const element of STRUCTURED_ELEMENTS) {
+                expect(elementCount(shown, element)).toBeGreaterThanOrEqual(
+                  elementCount(first, element),
+                );
+              }
+            }
+            for (const { format, held } of columns) {
+              const reported = report.otherColumns.some(
+                (column) =>
+                  column.format === format &&
+                  (column.status === OTHER_COLUMN_STATUS.DIFFERS ||
+                    column.status === OTHER_COLUMN_STATUS.UNALIGNED),
+              );
+              if (!holdsEveryWord(decision, joined(held))) {
+                expect(reported).toBe(true);
+              }
+              if (joined(held) === joined(shown.held)) {
+                expect(reported).toBe(false);
+              }
+            }
           }
         },
       ),
+      { numRuns: 300 },
     );
+    expect(replaced).toBeGreaterThan(0);
   },
-  propertyTestTimeout(20_000),
+  propertyTestTimeout(60_000),
 );
-
-const letters = fc.string({
-  unit: fc.constantFrom("a", "b", "c", "d", "1"),
-  maxLength: 60,
-});
-
-test("a text is missing from nothing that contains it whole", () => {
-  assertProperty(
-    "a text is missing from nothing that contains it whole",
-    fc.property(letters, letters, letters, (before, text, after) => {
-      expect(missingFrom(`${before}${text}${after}`, text)).toBeNull();
-    }),
-  );
-});
-
-test("text added to a copy is found, and never more than was added", () => {
-  assertProperty(
-    "text added to a copy is found, and never more than was added",
-    fc.property(
-      letters,
-      fc.string({
-        unit: fc.constantFrom("x", "y", "z"),
-        minLength: 1,
-        maxLength: 40,
-      }),
-      letters,
-      (before, added, after) => {
-        const missing = missingFrom(
-          `${before}${after}`,
-          `${before}${added}${after}`,
-        );
-        expect(missing?.kind).toBe("words");
-        expect(missing?.longestRun).toBeGreaterThanOrEqual(added.length);
-        // Neighbours shorter than one window cannot be told apart from it.
-        expect(missing?.characters).toBeLessThanOrEqual(added.length + 22);
-      },
-    ),
-  );
-});

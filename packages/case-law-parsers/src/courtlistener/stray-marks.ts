@@ -10,10 +10,19 @@
 const OPENING = /<(?=[A-Za-z])/gu;
 const TAG_NAME = /[A-Za-z][A-Za-z0-9:_-]*(?=[\s/>])/uy;
 const CLOSING_TAG = /<\/([A-Za-z][A-Za-z0-9:_-]*)/gu;
-/** What ends a tag, what cannot stand in one, and a quoted attribute value. */
-const TAG_STOP = /[<>]|=\s*(["'])/gu;
-const FIRST_ATTRIBUTE_VALUE = /[\s/]*[^\s"'<>/=]+\s*=/uy;
-const NO_ATTRIBUTE = /[\s/]*>/uy;
+
+const BEFORE_VALUE = /[^<>=]*/uy;
+/**
+ * An attribute's value, up to where an HTML reader ends it. A quoted one that
+ * runs over an end tag has lost its closing quote.
+ */
+const VALUE =
+  /[=]\s*(?:"(?:[^"<]|<(?!\/[A-Za-z]))*"|'(?:[^'<]|<(?!\/[A-Za-z]))*'|(?![\s"'])[^\s<>]*)/uy;
+
+const NAMED_VALUE =
+  /\s[A-Za-z_:][\w:.-]*\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+)/gu;
+/** Nothing, or one bare word: several are a sentence, not attributes. */
+const AT_MOST_ONE_FLAG = /^(?:\s+[A-Za-z_:][\w:.-]*)?\s*\/?$/u;
 
 /** HTML elements whose end tag is absent or may be left out. */
 const OPEN_ENDED_ELEMENTS = new Set([
@@ -47,36 +56,34 @@ const OPEN_ENDED_ELEMENTS = new Set([
   "wbr",
 ]);
 
-const matchesAt = (pattern: RegExp, text: string, at: number) => {
+const matchAt = (pattern: RegExp, text: string, at: number): string | null => {
   pattern.lastIndex = at;
-  return pattern.exec(text);
+  return pattern.exec(text)?.[0] ?? null;
 };
 
-/** Whether a `>` closes the tag read from `at` before another `<` opens. */
-const isClosed = (text: string, at: number): boolean => {
-  TAG_STOP.lastIndex = at;
-  for (
-    let stop = TAG_STOP.exec(text);
-    stop !== null;
-    stop = TAG_STOP.exec(text)
-  ) {
-    const [mark, quote] = stop;
-    if (quote === undefined) {
-      return mark === ">";
+/** The attributes of the tag whose name ends at `from`, or null where none ends. */
+const attributesFrom = (text: string, from: number): string | null => {
+  let at = from;
+  while (at < text.length) {
+    at += matchAt(BEFORE_VALUE, text, at)?.length ?? 0;
+    if (text[at] === ">") {
+      return text.slice(from, at);
     }
-    const end = text.indexOf(quote, TAG_STOP.lastIndex);
-    if (end !== -1) {
-      TAG_STOP.lastIndex = end + 1;
+    const value = matchAt(VALUE, text, at);
+    if (value === null) {
+      return null;
     }
+    at += value.length;
   }
-  return false;
+  return null;
 };
 
 /**
  * `markup` with every `<` that opens no tag escaped. A `<` before a letter
- * opens one when a tag name follows it, a `>` closes it before the next `<`,
- * and, for a name that is neither closed anywhere in the text nor one HTML
- * leaves open, the name stands alone or an attribute with a value follows.
+ * opens one when a tag name follows it and a `>` outside its attribute values
+ * closes it before the next `<`. A name that is neither closed anywhere in
+ * the text nor one HTML leaves open also needs well-formed attributes: named
+ * values, and one bare word at most.
  */
 export const escapeStrayMarks = (markup: string): string => {
   let closedNames: Set<string> | undefined;
@@ -89,18 +96,19 @@ export const escapeStrayMarks = (markup: string): string => {
     return closedNames.has(name);
   };
   return markup.replace(OPENING, (mark, at: number) => {
-    const name = matchesAt(TAG_NAME, markup, at + 1)?.[0];
-    if (name === undefined) {
+    const name = matchAt(TAG_NAME, markup, at + 1);
+    if (name === null) {
       return "&lt;";
     }
-    const end = at + 1 + name.length;
+    const attributes = attributesFrom(markup, at + 1 + name.length);
+    if (attributes === null) {
+      return "&lt;";
+    }
     const element = name.toLowerCase();
     const opens =
-      isClosed(markup, end) &&
-      (OPEN_ENDED_ELEMENTS.has(element) ||
-        isClosedName(element) ||
-        matchesAt(NO_ATTRIBUTE, markup, end) !== null ||
-        matchesAt(FIRST_ATTRIBUTE_VALUE, markup, end) !== null);
+      OPEN_ENDED_ELEMENTS.has(element) ||
+      isClosedName(element) ||
+      AT_MOST_ONE_FLAG.test(attributes.replace(NAMED_VALUE, ""));
     return opens ? mark : "&lt;";
   });
 };

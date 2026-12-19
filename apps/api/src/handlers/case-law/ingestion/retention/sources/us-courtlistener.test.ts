@@ -1,15 +1,19 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 
 import { IMPORT_SOURCE_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
-import { encodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
+import {
+  decodeSourceRawEnvelope,
+  encodeSourceRawEnvelope,
+} from "@stll/case-law-ingestion-core/source-raw-envelope";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { validateAst } from "@stll/case-law-parsers/validate-ast";
 import {
-  allDocumentBlocks,
   type Block,
+  documentParts,
   hasUsableAst,
 } from "@stll/legal-ast/document-ast";
 
@@ -30,33 +34,83 @@ import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 
 const mapCourtListenerRecord = guardParser(uncheckedMapCourtListenerRecord);
 
-const project = async (sourceRaw: string) => {
+const project = async (
+  sourceRaw: string,
+  furtherEditionRowIds: ReadonlySet<string> = new Set(),
+) => {
   if (usCourtlistenerRetention.type !== "checked") {
-    throw new Error("CourtListener decisions are checked");
+    return panic("CourtListener decisions are checked");
   }
   return await usCourtlistenerRetention.project(sourceRaw, {
     sourceRawObjects: {},
+    furtherEditionRowIds,
   });
 };
 
-const retention = async (decision: IngestionResult, blocks?: Block[]) => {
+type RetentionOptions = {
+  /** The primary edition's blocks, where not the decision's own. */
+  readonly blocks?: Block[];
+  readonly sourceRaw?: string;
+};
+
+/** The check of the primary edition and of every further one, each on its own. */
+const retention = async (
+  decision: IngestionResult,
+  { blocks, sourceRaw = decision.sourceRaw ?? "" }: RetentionOptions = {},
+) => {
   const ast = decision.documentAst;
   if (!hasUsableAst(ast)) {
-    throw new Error("the decision holds no document");
+    return panic("The decision holds no document");
   }
-  const projection = await project(decision.sourceRaw ?? "");
+  const { editions, primary } = documentParts(ast);
+  const projection = await project(
+    sourceRaw,
+    new Set(editions.map(({ sourceRowId }) => sourceRowId)),
+  );
   if (projection.type !== "source") {
-    throw new Error(
-      `no publisher text projected: ${JSON.stringify(projection)}`,
-    );
+    return panic(`No publisher text projected: ${projection.type}`);
   }
   // The registry attaches the policy the oracle reads this source with.
   const { sourcePolicy } = sourceRetentionForAdapter(
     IMPORT_SOURCE_KEYS.COURTLISTENER,
   );
-  return validateAst(projection.source, blocks ?? allDocumentBlocks(ast), {
+  const options = {
     ...projection.options,
     ...(sourcePolicy === undefined ? {} : { sourcePolicy }),
+  };
+  const checks = [
+    validateAst(projection.source, blocks ?? primary, options),
+    ...(projection.furtherEditions ?? []).map(({ source, sourceRowId }) =>
+      validateAst(
+        source,
+        editions.find((each) => each.sourceRowId === sourceRowId)?.blocks ?? [],
+        options,
+      ),
+    ),
+  ];
+  return {
+    ok: checks.every(({ ok }) => ok),
+    missingWords: checks.flatMap(({ stats }) => stats.missingWords),
+  };
+};
+
+/** The stored raw with these columns of its opinions blank. */
+const withoutColumns = (
+  { sourceRaw = "" }: IngestionResult,
+  columns: readonly string[],
+): string => {
+  const parts =
+    decodeSourceRawEnvelope(sourceRaw) ??
+    panic("The decision keeps no raw record");
+  const opinions: unknown = JSON.parse(parts["cl-opinions"] ?? "[]");
+  const blank = Object.fromEntries(columns.map((column) => [column, ""]));
+  return encodeSourceRawEnvelope({
+    ...parts,
+    "cl-opinions": JSON.stringify(
+      rowsOf(opinions).map((row) =>
+        isRecord(row) ? { ...row, ...blank } : row,
+      ),
+    ),
   });
 };
 
@@ -64,7 +118,7 @@ const retention = async (decision: IngestionResult, blocks?: Block[]) => {
 const columnsNotShown = ({ metadata }: IngestionResult): string[] => {
   const opinions = metadata["textSelection"];
   if (!isUnknownArray(opinions)) {
-    throw new Error("the decision records no text selection");
+    return panic("The decision records no text selection");
   }
   return opinions
     .flatMap((opinion) => {
@@ -84,19 +138,25 @@ const columnsNotShown = ({ metadata }: IngestionResult): string[] => {
 
 const expectRetained = async (decision: IngestionResult) => {
   const result = await retention(decision);
-  expect(
-    result.ok,
-    `retained ${result.stats.retainedPct.toFixed(1)}%, missing ${result.stats.missingWords.join(", ")}`,
-  ).toBe(true);
+  expect(result.ok, `missing ${result.missingWords.join(", ")}`).toBe(true);
 };
 
 /**
  * For a record whose columns differ in words: the check, which shares no code
- * with the parser, reports the text not shown, and the decision records it.
+ * with the parser, reports the text not shown; the decision names exactly
+ * those columns; and without them nothing is missing, so no text of the shown
+ * column is lost with theirs.
  */
-const expectLossRecorded = async (decision: IngestionResult) => {
+const expectOnlyColumnsNotShown = async (
+  decision: IngestionResult,
+  columns: readonly string[],
+) => {
   expect((await retention(decision)).ok).toBe(false);
-  expect(columnsNotShown(decision)).not.toEqual([]);
+  expect(columnsNotShown(decision)).toEqual([...columns]);
+  const rest = await retention(decision, {
+    sourceRaw: withoutColumns(decision, columns),
+  });
+  expect(rest).toEqual({ ok: true, missingWords: [] });
 };
 
 const mapped = (record: unknown): IngestionResult =>
@@ -153,10 +213,19 @@ const recordedOpinionRecords = () =>
     });
 
 describe("CourtListener retention projection", () => {
-  // Its columns hold a text of their own each, and one of them is shown.
+  // Each column of its two rows holds a text of its own, and one is shown.
   test("the conformance record states the columns it does not show", async () => {
-    await expectLossRecorded(
+    const notShown = [
+      "html_with_citations",
+      "html_lawbox",
+      "html_columbia",
+      "html_anon_2020",
+      "html",
+      "plain_text",
+    ];
+    await expectOnlyColumnsNotShown(
       await courtListenerConformanceFixture().buildDecision(),
+      [...notShown, ...notShown],
     );
   });
 
@@ -179,7 +248,7 @@ describe("CourtListener retention projection", () => {
     const record = recordedClusters().find(
       ({ cluster }) => cluster.id === HEADING_IN_ANOTHER_COLUMN,
     );
-    await expectLossRecorded(mapped(record));
+    await expectOnlyColumnsNotShown(mapped(record), ["html"]);
   });
 
   test.each(
@@ -197,17 +266,17 @@ describe("CourtListener retention projection", () => {
   test("reports a document that lost its longest paragraph", async () => {
     const record = recordedClusters().at(1);
     if (record === undefined) {
-      throw new Error("the recorded clusters fixture is empty");
+      return panic("The recorded clusters fixture is empty");
     }
     const decision = mapped(record);
     const longest = decision.documentAst.blocks
       .toSorted((left, right) => right.plainText.length - left.plainText.length)
       .at(0);
-    const result = await retention(
-      decision,
-      decision.documentAst.blocks.filter((block) => block !== longest),
-    );
+    const result = await retention(decision, {
+      blocks: decision.documentAst.blocks.filter((block) => block !== longest),
+    });
     expect(result.ok).toBe(false);
+    return undefined;
   });
 
   test("leaves inline pagination out without splitting the word it broke", async () => {
@@ -260,12 +329,11 @@ describe("CourtListener retention projection", () => {
         ],
       }),
     );
-    const result = await retention(
-      decision,
-      decision.documentAst.blocks.filter(
+    const result = await retention(decision, {
+      blocks: decision.documentAst.blocks.filter(
         ({ plainText }) => !plainText.includes(LATER),
       ),
-    );
+    });
     expect(result.ok).toBe(false);
   });
 
@@ -302,9 +370,33 @@ describe("CourtListener retention projection", () => {
       }),
     );
     if (projection.type !== "source" || typeof projection.source !== "string") {
-      throw new Error(`no markup projected: ${JSON.stringify(projection)}`);
+      return panic(`No markup projected: ${projection.type}`);
     }
     expect(projection.source.match(/<p>/gu)).toHaveLength(1);
+    return undefined;
+  });
+
+  test("a row the document keeps as a further edition is projected apart", async () => {
+    const raw = encodeSourceRawEnvelope({
+      "cl-cluster": JSON.stringify(clusterRow()),
+      "cl-opinions": JSON.stringify([
+        opinionRow({
+          id: "1",
+          xml_harvard: `<opinion type="majority"><p>${FIRST}</p></opinion>`,
+        }),
+        opinionRow({
+          id: "2",
+          xml_harvard: `<opinion type="majority"><p>${LATER}</p></opinion>`,
+        }),
+      ]),
+    });
+    expect(await project(raw, new Set(["2"]))).toEqual({
+      type: "source",
+      source: `<body><p>${FIRST}</p></body>`,
+      furtherEditions: [
+        { sourceRowId: "2", source: `<body><p>${LATER}</p></body>` },
+      ],
+    });
   });
 
   test("words after a < that opens no tag are the publisher's text", async () => {
@@ -394,15 +486,19 @@ describe("CourtListener retention projection", () => {
       ],
     });
     const decision = mapped(record);
-    const result = await retention(decision, [
-      {
-        id: "p1",
-        anchorId: "p1",
-        type: "paragraph",
-        plainText: "Unable to extract document content",
-        inlines: [{ type: "text", text: "Unable to extract document content" }],
-      },
-    ]);
+    const result = await retention(decision, {
+      blocks: [
+        {
+          id: "p1",
+          anchorId: "p1",
+          type: "paragraph",
+          plainText: "Unable to extract document content",
+          inlines: [
+            { type: "text", text: "Unable to extract document content" },
+          ],
+        },
+      ],
+    });
     expect(result.ok).toBe(false);
   });
 

@@ -83,9 +83,12 @@ const decision = (sourceRaw: string | undefined): IngestionResult =>
     ...(sourceRaw === undefined ? {} : { sourceRaw }),
   });
 
-const checked = (
-  project: (sourceRaw: string) => Promise<RetentionProjection>,
-): RetentionPolicy => ({ type: "checked", project });
+type CheckedPolicy = Extract<RetentionPolicy, { type: "checked" }>;
+
+const checked = (project: CheckedPolicy["project"]): RetentionPolicy => ({
+  type: "checked",
+  project,
+});
 
 /** Every record the logger emitted while `run` ran. */
 const logged = async (run: () => Promise<void>): Promise<LogRecord[]> => {
@@ -134,8 +137,45 @@ describe("checkDecisionRetention", () => {
     expect(records.map(({ message }) => message)).toContain(AST_CONTENT_LOST);
   });
 
-  test("text the document keeps as a further edition is not lost", async () => {
+  const withFurtherEdition = () => {
     const edition = { ...paragraph(LOST_PARAGRAPH), id: "p2", anchorId: "p2" };
+    return {
+      ...decision("<p>stored</p>"),
+      documentAst: {
+        ...documentAst([paragraph(TEXT)]),
+        furtherEditions: [{ sourceRowId: "2", blocks: [edition] }],
+      },
+    };
+  };
+
+  test("a further edition is compared with its own row's text", async () => {
+    let rowIds: readonly string[] = [];
+    const records = await logged(async () =>
+      checkDecisionRetention({
+        adapterKey: "cz-regional",
+        policy: checked(async (_, { furtherEditionRowIds = new Set() }) => {
+          rowIds = [...furtherEditionRowIds];
+          return {
+            type: "source",
+            source: buildValidationHtml([TEXT]),
+            furtherEditions: [
+              {
+                sourceRowId: "2",
+                source: buildValidationHtml([LOST_PARAGRAPH]),
+              },
+            ],
+          };
+        }),
+        result: withFurtherEdition(),
+      }),
+    );
+    expect(rowIds).toEqual(["2"]);
+    expect(records.map(({ message }) => message)).not.toContain(
+      AST_CONTENT_LOST,
+    );
+  });
+
+  test("primary text only a further edition holds is lost", async () => {
     const records = await logged(async () =>
       checkDecisionRetention({
         adapterKey: "cz-regional",
@@ -143,18 +183,30 @@ describe("checkDecisionRetention", () => {
           type: "source",
           source: buildValidationHtml([TEXT, LOST_PARAGRAPH]),
         })),
-        result: {
-          ...decision("<p>stored</p>"),
-          documentAst: {
-            ...documentAst([paragraph(TEXT)]),
-            furtherEditions: [{ sourceRowId: "2", blocks: [edition] }],
-          },
-        },
+        result: withFurtherEdition(),
       }),
     );
-    expect(records.map(({ message }) => message)).not.toContain(
-      AST_CONTENT_LOST,
+    expect(records.map(({ message }) => message)).toContain(AST_CONTENT_LOST);
+  });
+
+  test("text a further edition lost is reported", async () => {
+    const records = await logged(async () =>
+      checkDecisionRetention({
+        adapterKey: "cz-regional",
+        policy: checked(async () => ({
+          type: "source",
+          source: buildValidationHtml([TEXT]),
+          furtherEditions: [
+            {
+              sourceRowId: "2",
+              source: buildValidationHtml([TEXT, LOST_PARAGRAPH]),
+            },
+          ],
+        })),
+        result: withFurtherEdition(),
+      }),
     );
+    expect(records.map(({ message }) => message)).toContain(AST_CONTENT_LOST);
   });
 
   test("text kept in a separate document is logged once, at info", async () => {

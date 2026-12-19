@@ -23,6 +23,8 @@ import type {
 
 export type RetentionProjectionContext = {
   readonly sourceRawObjects: NonNullable<IngestionResult["sourceRawObjects"]>;
+  /** The source rows the document stores as further editions, if any. */
+  readonly furtherEditionRowIds?: ReadonlySet<string> | undefined;
 };
 
 /**
@@ -88,7 +90,19 @@ type RetentionProjectionFailure =
 export type RetentionProjection =
   | {
       readonly type: "source";
+      /** The text of the document's primary edition. */
       readonly source: ValidationSource;
+      /**
+       * The text of each row the document stores as a further edition. It is
+       * compared with that edition alone, so text missing from the primary
+       * one is a loss wherever else the document holds it.
+       */
+      readonly furtherEditions?:
+        | readonly {
+            readonly sourceRowId: string;
+            readonly source: ValidationSource;
+          }[]
+        | undefined;
       readonly options?: RetentionCheckOptions | undefined;
     }
   | { readonly type: "no-text"; readonly reason: RetentionTextAbsence }

@@ -7,8 +7,9 @@ import {
   type ValidationSubject,
 } from "@stll/case-law-parsers/validate-ast";
 import {
-  allDocumentBlocks,
   type Block,
+  type DocumentAst,
+  documentParts,
   hasUsableAst,
 } from "@stll/legal-ast/document-ast";
 
@@ -101,10 +102,12 @@ const reportTextAbsence = (
   }
 };
 
+type CheckedDocument = Pick<DocumentAst, "blocks" | "furtherEditions">;
+
 const reportProjection = (
   subject: ValidationSubject,
   projection: RetentionProjection,
-  blocks: Block[],
+  { blocks, furtherEditions = [] }: CheckedDocument,
   sourcePolicy: ValidationSourcePolicy | undefined,
 ): void => {
   switch (projection.type) {
@@ -118,12 +121,27 @@ const reportProjection = (
     case "no-text":
       reportTextAbsence(subject, projection.reason);
       return;
-    case "source":
-      validateAndLog(subject, projection.source, blocks, {
+    case "source": {
+      const options = {
         ...projection.options,
         ...(sourcePolicy === undefined ? {} : { sourcePolicy }),
-      });
+      };
+      validateAndLog(subject, projection.source, blocks, options);
+      if (projection.furtherEditions === undefined) {
+        return;
+      }
+      for (const { source, sourceRowId } of projection.furtherEditions) {
+        validateAndLog(
+          subject,
+          source,
+          furtherEditions
+            .filter((edition) => edition.sourceRowId === sourceRowId)
+            .flatMap((edition) => edition.blocks),
+          options,
+        );
+      }
       return;
+    }
     default:
       projection satisfies never;
       return panic(
@@ -193,7 +211,7 @@ export const checkProjectedRetention = async ({
 }: CheckProjectedRetentionOptions): Promise<void> => {
   const named: ValidationSubject = { parser: adapterKey, ...subject };
   await settleCheck(named, async () => {
-    reportProjection(named, await project(), blocks, sourcePolicy);
+    reportProjection(named, await project(), { blocks }, sourcePolicy);
   });
 };
 
@@ -249,9 +267,11 @@ const runDecisionRetention = async ({
     named,
     await policy.project(sourceRaw, {
       sourceRawObjects: result.sourceRawObjects ?? {},
+      furtherEditionRowIds: new Set(
+        documentParts(ast).editions.map(({ sourceRowId }) => sourceRowId),
+      ),
     }),
-    // A row kept as a further edition is publisher text the document holds.
-    allDocumentBlocks(ast),
+    ast,
     sourcePolicy,
   );
 };
