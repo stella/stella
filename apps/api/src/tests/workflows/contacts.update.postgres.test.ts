@@ -1,15 +1,19 @@
 import { expect } from "bun:test";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { member, organization, user } from "@/api/db/auth-schema";
-import { contacts } from "@/api/db/schema";
+import { auditLogs, contacts } from "@/api/db/schema";
 import { createSafeDb, markRlsDatabase } from "@/api/db/scoped";
 import updateContact from "@/api/handlers/contacts/update";
+import {
+  AUDIT_ACTION,
+  AUDIT_RESOURCE_TYPE,
+  createAuditRecorder,
+} from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
-import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
@@ -70,7 +74,15 @@ testPostgresWriteWorkflow(
           createTestHandlerContext<Parameters<typeof updateContact.handler>[0]>(
             {
               scopedDb: NO_DB,
-              audit: auditRecorderDouble(),
+              audit: createAuditRecorder({
+                organizationId,
+                workspaceId: null,
+                userId,
+                request: new Request("https://example.test/contact", {
+                  method: "PATCH",
+                }),
+                server: null,
+              }),
               memberRole: sessionMemberRole("owner"),
               session: { activeOrganizationId: organizationId },
               user: { id: userId },
@@ -135,7 +147,27 @@ testPostgresWriteWorkflow(
             .where(eq(contacts.id, contactId));
         });
         await verify({
-          read,
+          read: async () => ({
+            contact: await read(),
+            events: await db.transaction(async (tx) => {
+              await tx.execute(
+                sql`SELECT set_config('app.organization_id', ${organizationId}, true)`,
+              );
+              return await tx
+                .select({
+                  actor: auditLogs.userId,
+                  action: auditLogs.action,
+                  target: auditLogs.resourceId,
+                })
+                .from(auditLogs)
+                .where(
+                  and(
+                    eq(auditLogs.organizationId, organizationId),
+                    eq(auditLogs.resourceType, AUDIT_RESOURCE_TYPE.CONTACT),
+                  ),
+                );
+            }),
+          }),
           refused: input("KWD"),
           refusal: {
             code: 400,
@@ -146,7 +178,15 @@ testPostgresWriteWorkflow(
           },
           retry: input("USD"),
           success: { id: contactId },
-          after: { currency: "USD", rate: cents(900_719_925_474_100) },
+          after: {
+            contact: { currency: "USD", rate: cents(900_719_925_474_100) },
+            // Three setup mutations and the successful retry each record one update.
+            events: Array.from({ length: 4 }, () => ({
+              actor: userId,
+              action: AUDIT_ACTION.UPDATE,
+              target: contactId,
+            })),
+          },
         });
       } finally {
         if (organizationInserted) {
