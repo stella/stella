@@ -165,9 +165,7 @@ export const useEditSession = ({
         await finishDetachedSession({ sessionId, sessionToken });
       }
     };
-    sessionRef.current = { fileName, sessionId, sessionToken };
     if (!isMounted()) {
-      sessionRef.current = null;
       await releaseEmptySession();
       return false;
     }
@@ -182,7 +180,6 @@ export const useEditSession = ({
       return null;
     });
     if (!fileResponse?.ok) {
-      sessionRef.current = null;
       await releaseEmptySession();
       if (!isMounted()) {
         return false;
@@ -196,18 +193,19 @@ export const useEditSession = ({
     }
 
     if (!isMounted()) {
-      sessionRef.current = null;
       await releaseEmptySession();
       return false;
     }
 
     const downloadedBuffer = await fileResponse.arrayBuffer();
     if (!isMounted()) {
-      sessionRef.current = null;
       await releaseEmptySession();
       return false;
     }
 
+    // Checkpoint and pagehide both consume this ref. Neither may act on
+    // preview bytes while the authoritative draft is still downloading.
+    sessionRef.current = { fileName, sessionId, sessionToken };
     latestDraft.current = resumedFromCheckpoint ? downloadedBuffer : null;
     setIsDirty(false);
     setState({

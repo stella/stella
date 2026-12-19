@@ -93,6 +93,43 @@ test("continuous typing checkpoints before the user pauses", async () => {
   expect(save).toHaveBeenCalledTimes(1);
 });
 
+test("moving to full view while opening cannot checkpoint the preview over a resumed draft", async () => {
+  const preview = new ArrayBuffer(4);
+  const draft = new ArrayBuffer(8);
+  const save = mock(async () => preview);
+  const saveCheckpoint = mock(async (): Promise<CheckpointOutcome> => ({
+    type: "saved",
+  }));
+  const setAutosaveStatus = mock(() => {});
+  const { result, rerender } = renderHook(
+    (editing: boolean) =>
+      useDocxCheckpointAutosave({
+        editorRef: { current: { save } },
+        hasSessionChangesRef: { current: false },
+        isCollaborativeEditing: false,
+        isUnlocked: editing,
+        sessionId: editing ? "session-1" : null,
+        markDirty: () => {},
+        saveCheckpoint,
+        setAutosaveStatus,
+        timingSurface: "inspector",
+      }),
+    { initialProps: false },
+  );
+
+  await act(async () => await result.current.flushPendingChanges());
+  expect(save).not.toHaveBeenCalled();
+  expect(saveCheckpoint).not.toHaveBeenCalled();
+  expect(setAutosaveStatus).not.toHaveBeenCalled();
+
+  save.mockImplementation(async () => draft);
+  rerender(true);
+  await act(async () => await result.current.flushPendingChanges());
+  expect(saveCheckpoint).toHaveBeenCalledTimes(1);
+  expect(saveCheckpoint).toHaveBeenCalledWith(draft);
+  expect(setAutosaveStatus).toHaveBeenLastCalledWith("synced");
+});
+
 const offline = () =>
   ({
     type: "unreachable",

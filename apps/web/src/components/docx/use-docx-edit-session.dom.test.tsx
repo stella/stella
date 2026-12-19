@@ -1,6 +1,7 @@
 import { type Ref, useImperativeHandle } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
 
 import {
@@ -96,7 +97,11 @@ type FinalizeAnswer =
  * A synced document whose editor may write its SharePoint file; `finalized`
  * is how the API answers the save.
  */
-const mount = (finalized: FinalizeAnswer = FINALIZED) => {
+const mount = (
+  finalized: FinalizeAnswer = FINALIZED,
+  resume?: () => Promise<Response>,
+) => {
+  const checkpoints: Request[] = [];
   const releases: string[] = [];
   const finalizedRequests: {
     request: Request;
@@ -110,6 +115,9 @@ const mount = (finalized: FinalizeAnswer = FINALIZED) => {
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
       if (request.url === DOWNLOAD_URL) {
+        if (resume) {
+          return await resume();
+        }
         return new Response(new Uint8Array([80, 75, 3, 4]));
       }
       const { pathname } = new URL(request.url);
@@ -117,12 +125,13 @@ const mount = (finalized: FinalizeAnswer = FINALIZED) => {
         return Response.json({
           sessionId: "019a0000-0000-7000-8000-000000000008",
           sessionToken: "session-token",
-          resumedFromCheckpoint: false,
+          resumedFromCheckpoint: resume !== undefined,
           downloadUrl: DOWNLOAD_URL,
           fileName: "Engagement letter.docx",
         });
       }
       if (pathname.endsWith("/checkpoint")) {
+        checkpoints.push(request);
         if (finalized.outcome === "takenOver") {
           return Response.json(
             {
@@ -257,6 +266,8 @@ const mount = (finalized: FinalizeAnswer = FINALIZED) => {
     };
   };
   return {
+    sessionRef,
+    checkpoints,
     finalizedRequests,
     releases,
     pushes,
@@ -316,6 +327,34 @@ test("a save with no changes writes nothing to SharePoint", async () => {
 
   expect(server.onClose).toHaveBeenCalledTimes(1);
   expect(server.pushes).toEqual([]);
+});
+
+test("credentials cannot write or seal a resumed draft before its bytes arrive", async () => {
+  const downloading = Promise.withResolvers<undefined>();
+  const draft = Promise.withResolvers<Response>();
+  const server = mount(FINALIZED, async () => {
+    downloading.resolve(undefined);
+    return await draft.promise;
+  });
+  const session =
+    server.sessionRef.current ?? panic("The editor did not render");
+  await act(async () => {
+    const opening = session.open();
+    await downloading.promise;
+    const early = await session.saveCheckpoint(new ArrayBuffer(17));
+    window.dispatchEvent(new Event("pagehide"));
+    draft.resolve(new Response(new Uint8Array([80, 75, 3, 4])));
+    expect(await opening).toBe(true);
+    expect(early).toEqual({ type: "noSession" });
+  });
+  expect(server.checkpoints).toHaveLength(0);
+  expect(server.finalizedRequests).toHaveLength(0);
+  await act(async () => {
+    expect(
+      await server.sessionRef.current?.saveCheckpoint(new ArrayBuffer(8)),
+    ).toEqual({ type: "saved" });
+  });
+  expect(server.checkpoints).toHaveLength(1);
 });
 
 test("unmount leaves a persisted browser draft available for recovery", async () => {

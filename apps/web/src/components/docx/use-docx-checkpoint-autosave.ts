@@ -97,11 +97,12 @@ const useCheckpointWriter = ({
   // ref.save() counts the same as one during the upload.
   const beginCheckpoint = (mode: "autosave" | "final"): WriteSnapshot => {
     const owner = connection.current;
-    const generation = owner?.generation ?? 0;
-    const revision = changeRevision.current;
-    if (owner) {
-      owner.retryAfter = null;
+    if (!owner) {
+      return async () => null;
     }
+    const generation = owner.generation;
+    const revision = changeRevision.current;
+    owner.retryAfter = null;
     return async (buffer) => {
       if (owner !== connection.current) {
         return null;
@@ -118,7 +119,7 @@ const useCheckpointWriter = ({
         markDirty();
         return null;
       }
-      if (owner && outcome.type === "unreachable") {
+      if (outcome.type === "unreachable") {
         owner.retryAfter = generation;
       }
       return outcome;
@@ -127,9 +128,9 @@ const useCheckpointWriter = ({
 
   const runCheckpointSave = useLatestCallback(async () => {
     const owner = connection.current;
-    if (isCollaborativeEditing) {
-      // The Hocuspocus provider streams Yjs updates; materializing DOCX in the
-      // browser is no longer part of the collaboration persistence path.
+    // Moving to full view can flush while the session already has credentials
+    // but the editor still displays the preview, before a resumed draft loads.
+    if (!owner) {
       return;
     }
 
@@ -137,7 +138,7 @@ const useCheckpointWriter = ({
     if (!ref) {
       // Keep the retry armed for a future event, without spinning while the
       // editor is unavailable.
-      if (owner && owner.retryAfter !== null) {
+      if (owner.retryAfter !== null) {
         owner.retryAfter = owner.generation;
       }
       return;
