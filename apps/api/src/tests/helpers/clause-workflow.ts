@@ -216,6 +216,8 @@ const seedClauseLibrary = async ({
   deepStrictEqual(await read(), before);
   return {
     context,
+    db,
+    organizationId,
     actorUserId,
     read,
     before,

@@ -7330,6 +7330,21 @@ export const lockCaseLawProjectionRepairIdentifiers = async (
     .for("share", { of: identifiers });
 };
 
+// A deletion must check the complete set of layouts, even when a matter
+// exceeds the current view creation limit.
+export const lockWorkspaceViewsForRemoval = async (
+  tx: Transaction,
+  workspaceId: SafeId<"workspace">,
+) =>
+  await tx
+    .select({
+      id: workspaceViews.id,
+      layoutType: workspaceViews.layout,
+    })
+    .from(workspaceViews)
+    .where(eq(workspaceViews.workspaceId, workspaceId))
+    .for("update");
+
 /** Locks one workspace view row for single-view update or layout conversion. */
 export const lockWorkspaceView = async (
   tx: Transaction,

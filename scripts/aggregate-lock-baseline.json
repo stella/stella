@@ -1320,12 +1320,6 @@
     "reason": "builder-for in apps/api/src/handlers/views/create.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
-    "file": "apps/api/src/handlers/views/delete.ts",
-    "fingerprint": "d751eec79335db467b51d0cda24f5938e66e4fa6965852e0811d691f4f88d09a",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/views/delete.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
     "file": "apps/api/src/handlers/work-obligations/update.ts",
     "fingerprint": "8cb37bd4204d381df342a95228ed6cbab3a032a07f6c905e66652caea369aab5",
     "count": 1,
