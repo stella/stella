@@ -104,6 +104,46 @@ const runCheck = async (packageDir: string) => {
   return { exitCode, output: stdout + stderr };
 };
 
+test.each([
+  ["@stll/registry-fixture", 0],
+  ["@stll/ui", 1],
+] as const)(
+  "checks grouped export ownership for %s",
+  async (name, expected) => {
+    const directory = await mkdtemp(path.join(tmpdir(), "grouped-exports-"));
+    try {
+      await Bun.write(
+        path.join(directory, "package.json"),
+        JSON.stringify({
+          name,
+          version: "1.0.0",
+          type: "module",
+          files: ["dist"],
+          exports: {
+            ".": "./src/index.ts",
+            "./registry/name": "./src/registry/name.ts",
+          },
+          scripts: { build: "bun build-fixture.ts" },
+        }),
+      );
+      await Bun.write(
+        path.join(directory, "build-fixture.ts"),
+        `for (const file of ["index","registry/name"]) {
+      await Bun.write("dist/"+file+".js", "export const valid = true;");
+      await Bun.write("dist/"+file+".d.ts", "export declare const valid: true;");
+    }`,
+      );
+      const { exitCode, output } = await runCheck(directory);
+      expect(exitCode, output).toBe(expected);
+      if (expected !== 0) {
+        expect(output).toContain('no flat subpath "./name" to alias');
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  },
+);
+
 const writeAssetPatternFixture = async (
   packageDir: string,
   assets: readonly string[],

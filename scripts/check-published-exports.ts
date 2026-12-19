@@ -366,11 +366,10 @@ try {
     }),
   );
 
-  // A grouped subpath is a deprecated alias of the flat one, so the two have
-  // to land on the same module. Nothing else keeps them from drifting into two
-  // components with one name once the flat map is the one people edit.
+  // UI groups are deprecated aliases of flat component names. Other packages
+  // can own different modules with the same leaf name in different groups.
   for (const [subpath, entry] of Object.entries(published.exports)) {
-    if (isShippedAssetPatternEntry(entry)) {
+    if (published.name !== "@stll/ui" || isShippedAssetPatternEntry(entry)) {
       continue;
     }
     const segments = subpath.split("/");
