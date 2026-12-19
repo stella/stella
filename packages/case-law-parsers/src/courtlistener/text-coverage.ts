@@ -317,10 +317,14 @@ export const surplusText = ({
  */
 export const compareColumnText = ({
   elsewhere,
+  frontWords = 0,
   holder,
   text,
   work,
-}: CompareColumnTextOptions): TextComparison => {
+}: CompareColumnTextOptions & {
+  /** Words `holder` prints before those `text` most likely repeats. */
+  readonly frontWords?: number | undefined;
+}): TextComparison => {
   if (!spendWork(work, holder.tokens.length + text.tokens.length)) {
     return UNALIGNED;
   }
@@ -328,6 +332,7 @@ export const compareColumnText = ({
     return { status: TEXT_COMPARISON.HELD };
   }
   const partings = partingsOf({
+    frontWords,
     holder: holder.tokens,
     text: text.tokens,
     work,

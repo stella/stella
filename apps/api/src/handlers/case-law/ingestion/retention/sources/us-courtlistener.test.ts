@@ -461,6 +461,33 @@ describe("CourtListener retention projection", () => {
     });
   });
 
+  test("a column of marks past settling is counted, and never read as empty", async () => {
+    const unsettled = `${"<abc".repeat(50)} Disposition affirmed.`;
+    const read = async (html: string) =>
+      await project(
+        encodeSourceRawEnvelope({
+          "cl-cluster": JSON.stringify(clusterRow()),
+          "cl-opinions": JSON.stringify([
+            opinionRow({
+              xml_harvard: "",
+              html_with_citations: unsettled,
+              html,
+              plain_text: "",
+            }),
+          ]),
+        }),
+      );
+    expect(await read("<p>Disposition affirmed.</p>")).toEqual({
+      type: "source",
+      source: "<body><p>Disposition affirmed.</p></body>",
+      suspects: [{ suspect: "unsettled-markup", count: 1 }],
+    });
+    expect(await read("")).toEqual({
+      type: "unreadable",
+      reason: "unsettled-markup",
+    });
+  });
+
   test("passes over a blank column and adds other words of a later one", async () => {
     const projection = await project(
       encodeSourceRawEnvelope({

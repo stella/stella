@@ -77,6 +77,8 @@ export const RETENTION_PROJECTION_FAILURE = {
    * not open as that format, so no text can be read from it.
    */
   UNREADABLE_DOCUMENT: "unreadable-document",
+  /** No text is read, and some markup could not be told from printed signs. */
+  UNSETTLED_MARKUP: "unsettled-markup",
 } as const;
 
 type RetentionProjectionFailure =
@@ -89,6 +91,11 @@ export const RETENTION_SUSPECT = {
    * the words up to the next quote, for the parser and the projection alike.
    */
   OVERLONG_TAG: "overlong-tag",
+  /**
+   * A text printing too many signs that look like tags to tell which are. The
+   * parser and the projection both pass over it.
+   */
+  UNSETTLED_MARKUP: "unsettled-markup",
 } as const;
 
 /** One kind of suspect, and how many of it a stored raw holds. */

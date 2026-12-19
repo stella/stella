@@ -16,7 +16,7 @@
  * left out: it marks where a printed page broke, and the document keeps it as
  * an anchor rather than as words.
  */
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 
 import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
 // Type-only: the column precedence is checked against the parser's list.
@@ -124,7 +124,11 @@ const HARVARD_ROOT = /^<opinion[\s>/]/u;
 const BLANK_LINE = /\n[ \t\f]*\n/u;
 
 /** What the columns read so far hold, counted over the whole record. */
-type ReadCounts = { overlongTags: number };
+type ReadCounts = {
+  overlongTags: number;
+  /** Columns whose markup is `unsettled`, so nothing was read of them. */
+  unsettledColumns: number;
+};
 
 const classesOf = (element: Element): readonly string[] =>
   (element.attribs["class"] ?? "").split(/\s+/u);
@@ -262,11 +266,25 @@ const xmlParagraphs = (markup: string): string[] =>
   );
 
 const htmlParagraphs = (
-  { markup, overlongTags }: EscapedMarkup,
+  escaped: EscapedMarkup,
   counts: ReadCounts,
 ): string[] => {
-  counts.overlongTags += overlongTags;
-  return treeParagraphs(load(markup)("body").first().contents().toArray());
+  switch (escaped.status) {
+    case "settled": {
+      counts.overlongTags += escaped.overlongTags;
+      return treeParagraphs(
+        load(escaped.markup)("body").first().contents().toArray(),
+      );
+    }
+    case "unsettled": {
+      counts.unsettledColumns += 1;
+      return [];
+    }
+    default: {
+      escaped satisfies never;
+      return panic("Escaped markup has an unknown status");
+    }
+  }
 };
 
 /** Whether a `plain_text` column holds an HTML document after all. */
@@ -476,9 +494,11 @@ const frontMatterParagraphs = (
     }
     const escaped = escapeMarks(text);
     // The snapshot mixes plain and HTML apparatus within each column.
-    return column === "headmatter" || escaped.hasTag
-      ? htmlParagraphs(escaped, counts)
-      : plainParagraphs(text);
+    const isPlain =
+      column !== "headmatter" &&
+      escaped.status === "settled" &&
+      !escaped.hasTag;
+    return isPlain ? plainParagraphs(text) : htmlParagraphs(escaped, counts);
   });
 
 /** A part's JSON, or `undefined` for a part that is absent or malformed. */
@@ -518,7 +538,7 @@ const projectCourtListenerCluster = (
       reason: RETENTION_PROJECTION_FAILURE.MISSING_TEXT_PART,
     };
   }
-  const counts: ReadCounts = { overlongTags: 0 };
+  const counts: ReadCounts = { overlongTags: 0, unsettledColumns: 0 };
   const front = frontMatterParagraphs(cluster, counts);
   const rows = opinions.filter(isRecord);
   const isFurtherEdition = (row: Record<string, unknown>): boolean =>
@@ -543,22 +563,25 @@ const projectCourtListenerCluster = (
         ];
   });
   if (paragraphs.length === 0 && furtherEditions.length === 0) {
-    return { type: "no-text", reason: RETENTION_TEXT_ABSENCE.NOT_PUBLISHED };
+    return counts.unsettledColumns === 0
+      ? { type: "no-text", reason: RETENTION_TEXT_ABSENCE.NOT_PUBLISHED }
+      : {
+          type: "unreadable",
+          reason: RETENTION_PROJECTION_FAILURE.UNSETTLED_MARKUP,
+        };
   }
+  const suspects = [
+    { suspect: RETENTION_SUSPECT.OVERLONG_TAG, count: counts.overlongTags },
+    {
+      suspect: RETENTION_SUSPECT.UNSETTLED_MARKUP,
+      count: counts.unsettledColumns,
+    },
+  ].filter(({ count }) => count > 0);
   return {
     type: "source",
     source: paragraphSource(paragraphs),
     ...(furtherEditions.length === 0 ? {} : { furtherEditions }),
-    ...(counts.overlongTags === 0
-      ? {}
-      : {
-          suspects: [
-            {
-              suspect: RETENTION_SUSPECT.OVERLONG_TAG,
-              count: counts.overlongTags,
-            },
-          ],
-        }),
+    ...(suspects.length === 0 ? {} : { suspects }),
   };
 };
 

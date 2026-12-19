@@ -299,8 +299,10 @@ const readOtherColumn = ({
   if (isSameText(text, words)) {
     return null;
   }
+  const frontWords = holder.tokens.length - words.tokens.length;
   const comparison = compareColumnText({
     elsewhere: siblings,
+    frontWords,
     holder,
     text,
     work,
@@ -321,7 +323,7 @@ const readOtherColumn = ({
         shown,
         units: parsed.text.units,
         partings: comparison.partings,
-        frontWords: holder.tokens.length - words.tokens.length,
+        frontWords,
         work,
       });
       return structure === null
