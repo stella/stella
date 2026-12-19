@@ -15,6 +15,7 @@ import {
 } from "@/api/lib/auth/feature-access/view-eligibility";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { lockWorkspaceViewsForRemoval } from "@/api/lib/db/aggregate-lock";
+import { singleDeletedRow } from "@/api/lib/db/single-deletion";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { broadcastWorkspaceResourceDeleted } from "@/api/lib/resource-realtime";
 import { isRequiredViewLayout } from "@/api/lib/views";
@@ -100,15 +101,18 @@ const deleteView = createSafeHandler(
           }
         }
 
-        const [deleted] = await tx
-          .delete(workspaceViews)
-          .where(
-            and(
-              eq(workspaceViews.id, target.id),
-              eq(workspaceViews.workspaceId, workspaceId),
-            ),
-          )
-          .returning({ id: workspaceViews.id, name: workspaceViews.name });
+        const deleted = singleDeletedRow(
+          await tx
+            .delete(workspaceViews)
+            .where(
+              and(
+                eq(workspaceViews.id, target.id),
+                eq(workspaceViews.workspaceId, workspaceId),
+              ),
+            )
+            .returning({ id: workspaceViews.id, name: workspaceViews.name }),
+          target.id,
+        );
         if (!deleted) {
           return panic("Locked workspace view disappeared during removal");
         }

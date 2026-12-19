@@ -10,6 +10,7 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { singleDeletedRow } from "@/api/lib/db/single-deletion";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const deleteTemplateParamsSchema = v.object({
@@ -53,19 +54,22 @@ export const deleteTemplateHandler = async function* ({
         return { status: "not-found" as const };
       }
 
-      const [deleted] = await tx
-        .delete(templates)
-        .where(
-          and(
-            eq(templates.id, templateId),
-            eq(templates.organizationId, organizationId),
-          ),
-        )
-        .returning({
-          id: templates.id,
-          name: templates.name,
-          s3Key: templates.s3Key,
-        });
+      const deleted = singleDeletedRow(
+        await tx
+          .delete(templates)
+          .where(
+            and(
+              eq(templates.id, templateId),
+              eq(templates.organizationId, organizationId),
+            ),
+          )
+          .returning({
+            id: templates.id,
+            name: templates.name,
+            s3Key: templates.s3Key,
+          }),
+        existing.id,
+      );
       if (!deleted) {
         return { status: "not-found" as const };
       }
