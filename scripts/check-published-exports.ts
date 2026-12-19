@@ -366,6 +366,62 @@ try {
     }),
   );
 
+  // Static imports exercise the consumer's compiler. An ordinary JS fallback
+  // can load successfully while hiding a missing or misordered AOT condition.
+  const probes = Object.entries(published.exports).flatMap(
+    ([subpath, entry], index) => {
+      if (!isDistModuleEntry(entry) || entry.aot === undefined) {
+        return [];
+      }
+      const specifier = published.name + subpath.slice(1);
+      const quoted = JSON.stringify(specifier);
+      return [
+        {
+          specifier,
+          expected: pathToFileURL(path.join(pkgDir, entry.aot)).href,
+          source: `import * as module${index} from ${quoted};
+          console.log("entry-${index}", import.meta.resolve(${quoted}), Object.keys(module${index}).length > 0);`,
+          marker: `entry-${index}`,
+        },
+      ];
+    },
+  );
+  if (probes.length > 0 && failures.length === 0) {
+    await Bun.write(
+      path.join(consumerDir, "consumer.ts"),
+      probes.map(({ source }) => source).join("\n"),
+    );
+    await Bun.write(
+      path.join(consumerDir, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: {
+          strict: true,
+          noEmit: true,
+          module: "Preserve",
+          moduleResolution: "Bundler",
+          target: "ESNext",
+          skipLibCheck: true,
+        },
+      }),
+    );
+    await run(
+      [process.execPath, "check", "--aot", "--all", "./consumer.ts"],
+      consumerDir,
+    );
+    const output = await run(
+      [process.execPath, "run", "--aot", "./consumer.ts"],
+      consumerDir,
+    );
+    const lines = new Set(output.split(/\r?\n/u));
+    for (const { marker, expected, specifier } of probes) {
+      if (!lines.has(`${marker} ${expected} true`)) {
+        failures.push(
+          `${specifier}: expected a nonempty AOT module at ${expected}`,
+        );
+      }
+    }
+  }
+
   // UI groups are deprecated aliases of flat component names. Other packages
   // can own different modules with the same leaf name in different groups.
   for (const [subpath, entry] of Object.entries(published.exports)) {

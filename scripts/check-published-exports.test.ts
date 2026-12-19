@@ -104,6 +104,44 @@ const runCheck = async (packageDir: string) => {
   return { exitCode, output: stdout + stderr };
 };
 
+test.each(["valid", "empty"])(
+  "AOT consumers load each typed entry independently of its JS counterpart (%s)",
+  async (variant) => {
+    const directory = await mkdtemp(path.join(tmpdir(), "published-aot-"));
+    const manifestPath = path.join(directory, "package.json");
+    const manifest = JSON.stringify({
+      name: "@stll/published-aot-fixture",
+      version: "1.0.0",
+      type: "module",
+      compilerOptions: { strict: true, lib: ["esnext"] },
+      exports: { ".": "./src/index.ts", "./extra": "./src/extra.ts" },
+      files: ["dist"],
+      scripts: { build: "bun build-fixture.ts" },
+    });
+    try {
+      await Bun.write(manifestPath, manifest);
+      await Bun.write(
+        path.join(directory, "build-fixture.ts"),
+        `for (const name of ["index", "extra"]) {
+        await Bun.write("dist/" + name + ".js", "export const value = 1;");
+        await Bun.write("dist/" + name + ".d.ts", "export declare const value: number;");
+        await Bun.write("dist/" + name + ".aot.ts", name === "extra" && ${variant === "empty"} ? "export {};" : "export const value: number = 1;");
+      }`,
+      );
+      const { exitCode, output } = await runCheck(directory);
+      expect(exitCode, output).toBe(variant === "valid" ? 0 : 1);
+      if (variant === "empty") {
+        expect(output).toContain(
+          "@stll/published-aot-fixture/extra: expected a nonempty AOT module",
+        );
+      }
+      expect(await Bun.file(manifestPath).text()).toBe(manifest);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  },
+);
+
 test.each([
   ["@stll/registry-fixture", 0],
   ["@stll/ui", 1],
