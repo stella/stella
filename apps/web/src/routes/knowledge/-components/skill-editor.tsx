@@ -612,81 +612,78 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
     mutationFn: async (request: MetadataWrite) =>
       write(async (expectedUpdatedAt) => {
         const previous = detail.data;
-        const sent = await Result.tryPromise(async () =>
-          unwrapApiResponse(
+        try {
+          return unwrapApiResponse(
             await api
               .skills({ skillId: safeSkillId })
               .patch({ ...metadataPatch(request), expectedUpdatedAt }),
-          ),
-        );
-        if (sent.isOk()) {
-          return sent.value;
-        }
-        const error = sent.error.cause;
-        if (!("field" in request)) {
-          throw error;
-        }
-        const refused =
-          APIError.is(error) &&
-          error.transportKind === undefined &&
-          error.status >= 400 &&
-          error.status < 500 &&
-          error.status !== 408;
-        if (isCommandConflict(request, error) && isCurrentCommand(request)) {
-          setCommandError(t("knowledge.skills.commandConflict"));
-        }
-        setTextWrites((current) =>
-          settleSkillTextWrite(current, request, {
-            type: "failed",
-            outcome: refused ? "refused" : "uncertain",
-          }),
-        );
-
-        // Hold the write queue until a read started after this failure.
-        // Cache updates and reads already in flight cannot settle the draft.
-        if (!queryClient.getQueryState(detailOptions.queryKey)) {
-          throw error;
-        }
-        await queryClient.cancelQueries({
-          queryKey: detailOptions.queryKey,
-          exact: true,
-        });
-        const read = await Result.tryPromise(async () =>
-          queryClient.query({
-            ...detailOptions,
-            staleTime: 0,
-            retry: false,
-            networkMode: "always",
-          }),
-        );
-        if (read.isOk() && read.value.id === skillId) {
-          const fresh = read.value;
-          // Only adopt the exact submitted change to the original base.
-          // A matching field alone could hide another author's new body.
-          if (
-            !refused &&
-            previous?.updatedAt === expectedUpdatedAt &&
-            Temporal.Instant.compare(fresh.updatedAt, expectedUpdatedAt) > 0
-          ) {
-            const projected = {
-              ...previous,
-              ...metadataPatch(request),
-              updatedAt: fresh.updatedAt,
-              contentHash: fresh.contentHash,
-              slug: request.field === "name" ? fresh.slug : previous.slug,
-            };
-            if (replaceEqualDeep(fresh, projected) === fresh) {
-              return { id: fresh.id, updatedAt: fresh.updatedAt };
-            }
+          );
+        } catch (error) {
+          if (!("field" in request)) {
+            throw error;
+          }
+          const refused =
+            APIError.is(error) &&
+            error.transportKind === undefined &&
+            error.status >= 400 &&
+            error.status < 500 &&
+            error.status !== 408;
+          if (isCommandConflict(request, error) && isCurrentCommand(request)) {
+            setCommandError(t("knowledge.skills.commandConflict"));
           }
           setTextWrites((current) =>
             settleSkillTextWrite(current, request, {
-              type: "reconciled",
-              updatedAt: fresh.updatedAt,
+              type: "failed",
+              outcome: refused ? "refused" : "uncertain",
             }),
           );
+
+          // Hold the write queue until a read started after this failure.
+          // Cache updates and reads already in flight cannot settle the draft.
+          if (!queryClient.getQueryState(detailOptions.queryKey)) {
+            throw error;
+          }
+          await queryClient.cancelQueries({
+            queryKey: detailOptions.queryKey,
+            exact: true,
+          });
+          const read = await Result.tryPromise(async () =>
+            queryClient.query({
+              ...detailOptions,
+              staleTime: 0,
+              retry: false,
+              networkMode: "always",
+            }),
+          );
+          if (read.isOk() && read.value.id === skillId) {
+            const fresh = read.value;
+            // Only adopt the exact submitted change to the original base.
+            // A matching field alone could hide another author's new body.
+            if (
+              !refused &&
+              previous?.updatedAt === expectedUpdatedAt &&
+              Temporal.Instant.compare(fresh.updatedAt, expectedUpdatedAt) > 0
+            ) {
+              const projected = {
+                ...previous,
+                ...metadataPatch(request),
+                updatedAt: fresh.updatedAt,
+                contentHash: fresh.contentHash,
+                slug: request.field === "name" ? fresh.slug : previous.slug,
+              };
+              if (replaceEqualDeep(fresh, projected) === fresh) {
+                return { id: fresh.id, updatedAt: fresh.updatedAt };
+              }
+            }
+            setTextWrites((current) =>
+              settleSkillTextWrite(current, request, {
+                type: "reconciled",
+                updatedAt: fresh.updatedAt,
+              }),
+            );
+          }
+          throw error;
         }
-        throw error;
       }),
     onSuccess: (saved, request) => {
       if ("field" in request) {
