@@ -88,7 +88,10 @@ type ReadableHeadnotes = ReturnType<typeof fiscalProjection<"headnote">> & {
 export type ParseFindokHeadnotesOutput =
   | ReadableHeadnotes
   | {
-      fiscalFields: { type: "empty" } | { type: "invalid" };
+      fiscalFields: Exclude<
+        ReturnType<typeof entryEnvelope>,
+        { type: "present" }
+      >;
       legalSentence?: never;
       headnoteNumbers?: never;
       keywords?: never;
@@ -179,13 +182,27 @@ const unresolvedReference = (text: string) =>
     },
   }) as const;
 
+const MIN_XML_BYTES = 3;
+const ENTRY_FAILURE = {
+  TOO_SMALL: "too-small",
+  SYNTAX: "invalid-syntax",
+  SHAPE: "invalid-shape",
+} as const;
+
 const entryEnvelope = (xml: string) => {
+  if (
+    xml.trim() === "" ||
+    (xml.length < MIN_XML_BYTES &&
+      new TextEncoder().encode(xml).byteLength < MIN_XML_BYTES)
+  ) {
+    return { type: "invalid", reason: ENTRY_FAILURE.TOO_SMALL } as const;
+  }
   if (/<!DOCTYPE\b/iu.test(xml)) {
-    return { type: "invalid" } as const;
+    return { type: "invalid", reason: ENTRY_FAILURE.SHAPE } as const;
   }
   const parsed = Result.try(() => parseXmlDocument(xml));
   if (parsed.isErr()) {
-    return { type: "invalid" } as const;
+    return { type: "invalid", reason: ENTRY_FAILURE.SYNTAX } as const;
   }
   const root = parsed.value.documentElement;
   // The XML selectors below match unqualified names. Reject prefixed
@@ -197,21 +214,21 @@ const entryEnvelope = (xml: string) => {
       (node) => node.prefix !== null || node.namespaceURI !== root.namespaceURI,
     )
   ) {
-    return { type: "invalid" } as const;
+    return { type: "invalid", reason: ENTRY_FAILURE.SHAPE } as const;
   }
   if (root.childElementCount === 0 && !root.textContent?.trim()) {
     return root.localName === "root" || root.localName === "Segmente"
       ? ({ type: "empty" } as const)
-      : ({ type: "invalid" } as const);
+      : ({ type: "invalid", reason: ENTRY_FAILURE.SHAPE } as const);
   }
   if (root.localName !== "Segmente") {
-    return { type: "invalid" } as const;
+    return { type: "invalid", reason: ENTRY_FAILURE.SHAPE } as const;
   }
   if (
     root.getElementsByTagNameNS(root.namespaceURI, "Grundk").length === 0 &&
     root.getElementsByTagNameNS(root.namespaceURI, "Segk").length === 0
   ) {
-    return { type: "invalid" } as const;
+    return { type: "invalid", reason: ENTRY_FAILURE.SHAPE } as const;
   }
   return { type: "present" } as const;
 };
@@ -373,8 +390,14 @@ export const parseFindokFiscalEntry = (
 ) => {
   const entry = entryEnvelope(xml);
   return entry.type === "present"
-    ? fiscalProjection(load(xml, { xml: true }), origin).fiscalFields
-    : entry;
+    ? fiscalProjection(load(xml, { xml: true }), origin)
+    : {
+        fiscalFields: entry,
+        keywords: undefined,
+        references: undefined,
+        subjectCodes: undefined,
+        statutes: undefined,
+      };
 };
 
 const headingLevel = (element: Element): 1 | 2 | 3 => {

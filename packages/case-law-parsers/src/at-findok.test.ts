@@ -136,7 +136,7 @@ describe("Austrian Findok XML parser", () => {
     </Segk></Segment><Segment><Grundk><vquelle_erf_sub><vquelle_erf>Δ</vquelle_erf></vquelle_erf_sub></Grundk>
     <Segk><korrdat>01.01.2012</korrdat></Segk></Segment></Segmente>`;
     for (const origin of ["decision", "headnote"] as const) {
-      const fields = parseFindokFiscalEntry(xml, origin);
+      const fields = parseFindokFiscalEntry(xml, origin).fiscalFields;
       if (fields.type !== "present") {
         return panic("Expected both fiscal groups");
       }
@@ -197,7 +197,7 @@ describe("Austrian Findok XML parser", () => {
         const fields = parseFindokFiscalEntry(
           `<Segmente>${groups.join("")}</Segmente>`,
           origin,
-        );
+        ).fiscalFields;
         const absent = { type: "missing" };
         expect(fields).toMatchObject({
           type: "present",
@@ -234,7 +234,7 @@ describe("Austrian Findok XML parser", () => {
         const fields = parseFindokFiscalEntry(
           `<Segmente>${segments}</Segmente>`,
           origin,
-        );
+        ).fiscalFields;
         expect(fields).toMatchObject({
           type: "present",
           groups: absent,
@@ -250,7 +250,7 @@ describe("Austrian Findok XML parser", () => {
         parseFindokFiscalEntry(
           "<Segmente><Grundk><gid/></Grundk></Segmente>",
           origin,
-        ),
+        ).fiscalFields,
       ).toMatchObject({
         type: "present",
         segments: absent,
@@ -296,7 +296,9 @@ describe("Austrian Findok XML parser", () => {
   ] as const)(
     "classifies the XML envelope before reading its fields: %s",
     (xml, expected) => {
-      expect(parseFindokFiscalEntry(xml, "decision").type).toBe(expected);
+      expect(parseFindokFiscalEntry(xml, "decision").fiscalFields.type).toBe(
+        expected,
+      );
       expect(parseFindokHeadnoteXml(xml).fiscalFields.type).toBe(expected);
     },
   );

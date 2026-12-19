@@ -416,6 +416,34 @@ describe("Austrian Findok adapter", () => {
     "<Segmente><Segment><Grundk><fachaus_erf>Ω</fachaus_erf></Grundk><Segk><txtascii>Γ</txtascii></Segk></Segment></Segmente>";
   it.each([
     {
+      xml: "<S",
+      headnote: sentenceXml,
+      decisionState: "invalid",
+      headnoteState: "present",
+      failure: "too-small",
+    },
+    {
+      xml: "<Segmente><Grundk>",
+      headnote: sentenceXml,
+      decisionState: "invalid",
+      headnoteState: "present",
+      failure: "invalid-syntax",
+    },
+    {
+      xml: "<other><Grundk/></other>",
+      headnote: sentenceXml,
+      decisionState: "invalid",
+      headnoteState: "present",
+      failure: "invalid-shape",
+    },
+    {
+      xml: "<Segmente></Grundk>",
+      headnote: sentenceXml,
+      decisionState: "invalid",
+      headnoteState: "present",
+      failure: "invalid-syntax",
+    },
+    {
       xml: "<root/>",
       headnote: sentenceXml,
       decisionState: "empty",
@@ -440,8 +468,9 @@ describe("Austrian Findok adapter", () => {
       headnoteState: "invalid",
     },
   ])(
-    "keeps partial archive through fetch and reconciliation ($decisionState, $headnoteState)",
-    async ({ xml, headnote, decisionState, headnoteState }) => {
+    "keeps partial archive through fetch and reconciliation %# ($decisionState, $headnoteState)",
+    async (fixture) => {
+      const { xml, headnote, decisionState, headnoteState } = fixture;
       const zip = new ZipArchive();
       if (xml !== undefined) {
         zip.set("Gesamt/152257.Entscheidungstext.xml", xml);
@@ -473,8 +502,17 @@ describe("Austrian Findok adapter", () => {
           },
         },
       });
+      if ("failure" in fixture) {
+        expect(decision.metadata).toMatchObject({
+          fiscalFields: {
+            decision: { type: "invalid", reason: fixture.failure },
+          },
+        });
+      }
       if (xml === metadataXml) {
         expect(decision.metadata).toMatchObject({
+          keywords: ["Ω"],
+          references: ["R"],
           fiscalFields: {
             decision: {
               groups: {
