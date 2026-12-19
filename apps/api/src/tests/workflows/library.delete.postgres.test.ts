@@ -24,11 +24,11 @@ import {
   createAuditRecorder,
 } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
+import { createLibrarySourceKey } from "@/api/lib/file-key";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
-import { testFileKey } from "@/api/tests/helpers/file-key";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
@@ -66,24 +66,36 @@ testPostgresWriteWorkflow(
           id: createSafeId<"libraryWork">(),
           title: "Reference",
         };
-        const privateKey = `${organizationId}/library/first.docx`;
-        const sharedKey = `${organizationId}/library/shared.docx`;
+        const edition = (work: typeof target) => {
+          const id = createSafeId<"libraryEdition">();
+          const sourceObjectKey = createLibrarySourceKey({
+            organizationId,
+            editionId: id,
+            sanitizedFileName: "edition.docx",
+          });
+          return { id, workId: work.id, sourceObjectKey };
+        };
+        const primary = edition(target);
+        const retained = edition(sibling);
+        const privateKey = primary.sourceObjectKey;
+        const sharedKey = retained.sourceObjectKey;
         const bucket = envBase.S3_BUCKET;
         for (const key of [privateKey, sharedKey]) {
           store.put(bucket, key, "edition");
         }
-        const edition = (work: typeof target, key: string) => ({
-          id: createSafeId<"libraryEdition">(),
-          workId: work.id,
-          sourceObjectKey: key,
-        });
-        const retained = edition(sibling, sharedKey);
-        const primary = edition(target, privateKey);
         const source = {
           id: createSafeId<"librarySourceFile">(),
-          objectKey: testFileKey(privateKey),
+          objectKey: privateKey,
         };
-        const editions = [primary, edition(target, sharedKey), retained];
+        const editions = [
+          primary,
+          {
+            id: createSafeId<"libraryEdition">(),
+            workId: target.id,
+            sourceObjectKey: sharedKey,
+          },
+          retained,
+        ];
         const scope = createScopedDb(
           markRlsDatabase(db),
           [],
