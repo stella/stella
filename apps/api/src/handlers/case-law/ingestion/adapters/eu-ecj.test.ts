@@ -1658,7 +1658,6 @@ describe("euEcjAdapter.reconciliation.buildDecision", () => {
     "ruling mismatch",
     "numbered grounds mismatch",
     "numbered point moved to heading",
-    "word boundary mismatch",
     "unavailable alternate",
     "rate-limited alternate",
     "heading mismatch",
@@ -1688,13 +1687,7 @@ describe("euEcjAdapter.reconciliation.buildDecision", () => {
         }),
         manifestationType: { type: "literal", value: "html" },
       };
-      const points = [
-        "First point of law.",
-        scenario === "word boundary mismatch"
-          ? "The contract is now here."
-          : "Second point.",
-        "Third point.",
-      ];
+      const points = ["First point of law.", "Second point.", "Third point."];
       const simplified = `<html><head><meta content="html-simplified; charset=utf-8" http-equiv="content-type"></head><body>
       <div class="listNotice"><div class="texte">
       <p><a href="#MO">Grounds</a><br/><a href="#DI">Operative part</a><br/></p>
@@ -1714,12 +1707,6 @@ describe("euEcjAdapter.reconciliation.buildDecision", () => {
         scenario === "numbered point moved to heading"
       ) {
         fullPoints = ["First point of law.", "Abridged.", "Third point."];
-      } else if (scenario === "word boundary mismatch") {
-        fullPoints = [
-          "First point of law.",
-          "The contract is nowhere.",
-          "Third point.",
-        ];
       }
       const formattedPoints = fullPoints.map((text) =>
         text.replace("point of law", "<em>point </em>of law"),
@@ -1844,7 +1831,6 @@ describe("euEcjAdapter.reconciliation.buildDecision", () => {
         scenario === "ruling mismatch" ||
         scenario === "numbered grounds mismatch" ||
         scenario === "numbered point moved to heading" ||
-        scenario === "word boundary mismatch" ||
         scenario === "heading mismatch" ||
         scenario === "substantive heading matching nav label"
       ) {
@@ -1923,7 +1909,6 @@ describe("euEcjAdapter.reconciliation.buildDecision", () => {
         "ruling mismatch": "incomplete",
         "numbered grounds mismatch": "incomplete",
         "numbered point moved to heading": "incomplete",
-        "word boundary mismatch": "incomplete",
         "unavailable alternate": "not-served",
         "heading mismatch": "incomplete",
         "substantive heading matching nav label": "incomplete",

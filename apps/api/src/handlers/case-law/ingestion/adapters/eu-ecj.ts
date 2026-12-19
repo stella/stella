@@ -3655,15 +3655,12 @@ const completeCourtManifestation = async ({
       });
 };
 
-// The two layouts can space punctuation and inline emphasis differently.
-// Collapse whitespace runs without merging words, and normalize spaces
-// adjacent to punctuation so word boundaries stay distinct.
+// The two layouts can space punctuation, inline emphasis, and even split
+// words differently (e.g. `dön téshozatalra` vs `döntéshozatalra` in
+// 62004CJ0144.hu). Require the complete document to cover each published
+// paragraph in order, even where it marks a flat paragraph as a heading.
 const comparableManifestationText = (text: string): string =>
-  text
-    .trim()
-    .replaceAll(/\s+/gu, " ")
-    .replaceAll(/ ([.,;:!?)\]}»”’])/gu, "$1")
-    .replaceAll(/([([{«“‘]) /gu, "$1");
+  text.replaceAll(/\s+/gu, "");
 
 /**
  * The oldest layout's section codes (`I1` the parties, `MO` the grounds, `CO`
