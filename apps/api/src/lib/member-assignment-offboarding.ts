@@ -1818,6 +1818,40 @@ const validateOrganizationReassignment = async ({
   }
 };
 
+export const clearPersonalDesktopData = async (
+  tx: Transaction,
+  userId: SafeId<"user">,
+  scope: Exclude<AssignmentScope, { type: "workspace" }>,
+) => {
+  // Clear both private desktop datasets in one round trip. PostgreSQL runs
+  // a data-modifying CTE even when its output is not read.
+  // audit: skip - the enclosing member removal or account deletion records the erasure in this transaction.
+  const clearedPins = tx.$with("cleared_member_pins").as(
+    tx
+      .delete(clipboardPinEnvelopes)
+      .where(
+        and(
+          scope.type === "organization"
+            ? eq(clipboardPinEnvelopes.organizationId, scope.organizationId)
+            : undefined,
+          eq(clipboardPinEnvelopes.userId, userId),
+        ),
+      )
+      .returning({ userId: clipboardPinEnvelopes.userId }),
+  );
+  await tx
+    .with(clearedPins)
+    .delete(dictationLearnedFixes)
+    .where(
+      and(
+        scope.type === "organization"
+          ? eq(dictationLearnedFixes.organizationId, scope.organizationId)
+          : undefined,
+        eq(dictationLearnedFixes.userId, userId),
+      ),
+    );
+};
+
 /**
  * Better Auth's permission/owner checks precede this transactional operation.
  * The membership row, its credentials and every assignment leave in the
@@ -1929,28 +1963,10 @@ export const removeOrganizationMemberInTransaction = async (
         eq(searchHistoryEntries.userId, userId),
       ),
     );
-  // Clear both private desktop datasets in one round trip. PostgreSQL runs
-  // a data-modifying CTE even when its output is not read.
-  const clearedPins = tx.$with("cleared_member_pins").as(
-    tx
-      .delete(clipboardPinEnvelopes)
-      .where(
-        and(
-          eq(clipboardPinEnvelopes.organizationId, organizationId),
-          eq(clipboardPinEnvelopes.userId, userId),
-        ),
-      )
-      .returning({ userId: clipboardPinEnvelopes.userId }),
-  );
-  await tx
-    .with(clearedPins)
-    .delete(dictationLearnedFixes)
-    .where(
-      and(
-        eq(dictationLearnedFixes.organizationId, organizationId),
-        eq(dictationLearnedFixes.userId, userId),
-      ),
-    );
+  await clearPersonalDesktopData(tx, userId, {
+    type: "organization",
+    organizationId,
+  });
   await clearMemberConnectorAuthorization({
     tx,
     organizationId,

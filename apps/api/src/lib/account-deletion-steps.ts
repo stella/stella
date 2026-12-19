@@ -156,6 +156,7 @@ import { FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE } from "@/api/lib/folio-collab-mime";
 import { LIMITS } from "@/api/lib/limits";
 import {
   clearMemberAssignments,
+  clearPersonalDesktopData,
   tryLockAccountMemberCleanup,
 } from "@/api/lib/member-assignment-offboarding";
 import { pendingUploadS3KeysForDeletion } from "@/api/lib/pending-upload-keys";
@@ -1856,14 +1857,7 @@ export const deletePersonalRecords = async (
   await tx
     .delete(userProfessionalUseAcceptances)
     .where(eq(userProfessionalUseAcceptances.userId, currentUserId));
-  // audit: skip - the account deletion request records this erasure
-  await tx
-    .delete(clipboardPinEnvelopes)
-    .where(eq(clipboardPinEnvelopes.userId, currentUserId));
-  // audit: skip - the account deletion request records this erasure
-  await tx
-    .delete(dictationLearnedFixes)
-    .where(eq(dictationLearnedFixes.userId, currentUserId));
+  await clearPersonalDesktopData(tx, currentUserId, { type: "account" });
   // audit: skip - the account deletion request records this erasure
   await tx
     .delete(chatBrowserSiteNotes)
