@@ -248,7 +248,8 @@ alone cannot establish persistence. Run `bun scripts/workflow-inventory.ts
 --report --details` to locate existing journeys and gaps. Name the independent
 readback, refusal and recovery, and the broken behavior that made the test
 fail. Distinguish an observed pass from a registered test or a smoke check.
-New public write capabilities require an executable workflow registration.
+New public writes, newly destructive writes and edits to destructive handlers
+require executable workflow coverage. Preserve enrolled Postgres scenarios.
 [check: bun scripts/workflow-evidence.ts]
 
 Every new guard or lint ships with an autofix or codemod registered in the PR

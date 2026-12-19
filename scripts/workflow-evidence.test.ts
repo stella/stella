@@ -4,6 +4,7 @@ import {
   missingBrowserOutcomes,
   missingEvidence,
   registeredWorkflow,
+  workflowScope,
   workflowTest,
   writeCapabilities,
 } from "./workflow-evidence";
@@ -29,6 +30,28 @@ test("the public catalog distinguishes reads, writes and destructive writes", ()
     "Unknown capability access",
   );
   expect(() => writeCapabilities("empty")).toThrow("No write");
+});
+
+test("destructive edits and promotions must close legacy gaps", () => {
+  const ordinary = "| `matters.archive` | write |";
+  const destructive = ordinary.replace("write", "write, destructive");
+  const check = (base: string, paths: string[]) =>
+    missingEvidence({
+      ...workflowScope(base, destructive, paths),
+      previousFiles: new Set<string>(),
+      enforce: () => false,
+      source: () => undefined,
+    });
+  expect(
+    check(destructive, [
+      "apps/api/src/handlers/workspaces/archive.test.ts",
+      "apps/api/src/handlers/contacts/archive.ts",
+    ]),
+  ).toEqual([]);
+  expect(
+    check(destructive, ["apps/api/src/handlers/workspaces/archive.ts"]),
+  ).toHaveLength(1);
+  expect(check(ordinary, [])).toHaveLength(1);
 });
 
 test("registration binds an unconditional executable call to the actual subject", () => {
@@ -92,6 +115,7 @@ test("Postgres registrations must be discoverable by the gated runner", () => {
 
 test("new gaps, deleted tests and weakened registrations fail while legacy gaps may shrink", () => {
   const current = {
+    required: new Set<string>(),
     previous: new Set([id]),
     previousFiles: new Set([file]),
     writes: [id],
@@ -126,6 +150,33 @@ test("new gaps, deleted tests and weakened registrations fail while legacy gaps 
       source: (path) => source(path)?.replace("archive,", "fake,"),
     }),
   ).toHaveLength(1);
+});
+
+test("an ordinary registration cannot replace enrolled Postgres coverage", () => {
+  const postgres = workflowTest(id, true);
+  const regular = {
+    required: new Set<string>(),
+    previous: new Set([id]),
+    writes: [id],
+    enforce: () => true,
+  };
+  const gated = valid
+    .replaceAll("testWriteWorkflow", "testPostgresWriteWorkflow")
+    .replace("});", '}, "STELLA_RUN_POSTGRES_TESTS");');
+  const source = (path: string) => (path === file ? valid : undefined);
+  const enrolled = { ...regular, previousFiles: new Set([postgres]), source };
+  expect(missingEvidence(enrolled)).toEqual([
+    `${id}: preserve Postgres readback in ${postgres}`,
+  ]);
+  const both = (path: string) => (path === postgres ? gated : source(path));
+  expect(missingEvidence({ ...enrolled, source: both })).toEqual([]);
+  expect(
+    missingEvidence({
+      ...regular,
+      previousFiles: new Set([file]),
+      source: (path) => (path === postgres ? gated : undefined),
+    }),
+  ).toEqual([]);
 });
 
 test("removing an outcome together with its evidence cannot lower the browser floor", () => {

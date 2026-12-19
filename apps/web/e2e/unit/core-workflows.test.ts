@@ -282,6 +282,39 @@ test("a replayed send or another thread cannot complete a stopped conversation",
   expect(failures()).toEqual([]);
 });
 
+test("checkpoint and finish evidence must belong to one editing session", async () => {
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [CORE_WORKFLOW.checkpoints], annotations }) ??
+    panic("Missing observer");
+  const post = (path: string) =>
+    workflow.response({
+      ok: () => true,
+      request: () => ({
+        method: () => "POST",
+        url: () => `http://localhost/v1/desktop-edit-sessions/${path}`,
+      }),
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+  try {
+    post("original/checkpoint");
+    post("other/checkpoint");
+    post("other/finalize");
+    expect(annotations.map(({ description }) => description)).toEqual([
+      "checkpoint",
+    ]);
+    post("original/checkpoint");
+    post("original/finalize");
+  } finally {
+    await workflow.stop();
+  }
+  expect(annotations.map(({ description }) => description)).toEqual([
+    "checkpoint",
+    "checkpoint",
+    "finalize",
+  ]);
+});
+
 test("only real post-write reads and completed downloads count", async () => {
   const annotations: TestInfo["annotations"] = [];
   const workflow =
@@ -376,6 +409,76 @@ test("only real post-write reads and completed downloads count", async () => {
   await read("GET", { url, ok });
   expect(annotations).toHaveLength(count);
 });
+
+test.each([
+  CORE_WORKFLOW.overviewTask,
+  CORE_WORKFLOW.searchTask,
+  CORE_WORKFLOW.listItem,
+])(
+  "task collection evidence must cover the submitted target for %s",
+  async (tag) => {
+    const annotations: TestInfo["annotations"] = [];
+    const workflow =
+      startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
+    const ok = () => true;
+    const write = (method: string, path: string, body: unknown) =>
+      workflow.response({
+        ok,
+        request: () => ({
+          method: () => method,
+          url: () => `http://localhost/v1${path}`,
+          postDataJSON: () => body,
+        }),
+        serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+      });
+    const read = async (path: string) =>
+      await observeRead("GET", async () => ({
+        response: { ok, url: () => `http://localhost/v1${path}` },
+        value: undefined,
+      }));
+    const failures = () =>
+      workflowFailures(
+        passing.map((run) =>
+          run.tags.includes(tag)
+            ? { ...run, results: [{ status: "passed", annotations }] }
+            : run,
+        ),
+      );
+    try {
+      const list = tag === CORE_WORKFLOW.listItem;
+      if (list) {
+        write("PUT", "/lists/m", { name: "Checklist" });
+      }
+      write("PUT", "/tasks/m", list ? { listId: "a" } : { name: "" });
+      if (tag === CORE_WORKFLOW.searchTask) {
+        write("PATCH", "/tasks/m", { taskId: "one" });
+        await read("/tasks/m/one");
+      }
+      workflow.navigation({ ok, url: () => "http://localhost/workspaces/m" });
+      if (list) {
+        await read("/lists/m");
+        await read("/lists/m/b/items");
+        expect(failures()).toHaveLength(1);
+        await read("/lists/m/a/items");
+      } else {
+        for (const query of [
+          "matterId=other&assignee=any&openOnly=false",
+          "matterId=m&matterId=other&assignee=any&openOnly=false",
+          "assignee=any&openOnly=false",
+          "matterId=m",
+          "matterId=m&assignee=any&openOnly=false&cursor=next",
+        ]) {
+          await read(`/tasks?${query}`);
+          expect(failures()).toHaveLength(1);
+        }
+        await read("/tasks?assignee=any&openOnly=false&matterId=m");
+      }
+    } finally {
+      await workflow.stop();
+    }
+    expect(failures()).toEqual([]);
+  },
+);
 
 test("a successful PATCH without its target ID cannot prove a task rename", async () => {
   const annotations: TestInfo["annotations"] = [];

@@ -69,10 +69,13 @@ the surface, owning operation, independent outcome, refusal and recovery,
 and the exact negative control and runner result in the change description.
 Report unrun checks and simulated boundaries explicitly. [review]
 
-For every new write in the generated capability catalog, add
+For every new write in the generated capability catalog, a promotion to
+destructive access, or a change to an existing destructive handler, add or keep
 `apps/api/src/tests/workflows/<public-id>.test.ts` or the gated
 `<public-id>.postgres.test.ts`. Import the handler directly as the default
-from `@/api/handlers/…`. Register one unconditional top-level
+from `@/api/handlers/…`. Keep Postgres coverage once enrolled. For destructive
+writes verify that an adjacent record survives and check the audit effect
+where applicable. Register one unconditional top-level
 `testWriteWorkflow(handler, title, async verify => { … })` from
 `@/api/tests/helpers/write-workflow`. For Postgres use
 `testPostgresWriteWorkflow(handler, title, async (verify, databaseUrl) => { … },

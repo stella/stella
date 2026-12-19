@@ -22,8 +22,14 @@ const writes = [
     "resolve-proposal",
     /^PATCH \/v1\/docx-suggestions\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/suggestion\/[^/]+\/resolve$/u,
   ],
-  ["checkpoint", /^POST \/v1\/desktop-edit-sessions\/[^/]+\/checkpoint$/u],
-  ["finalize", /^POST \/v1\/desktop-edit-sessions\/[^/]+\/finalize$/u],
+  [
+    "checkpoint",
+    /^POST \/v1\/desktop-edit-sessions\/(?<sessionId>[^/]+)\/checkpoint$/u,
+  ],
+  [
+    "finalize",
+    /^POST \/v1\/desktop-edit-sessions\/(?<sessionId>[^/]+)\/finalize$/u,
+  ],
   ["send", /^POST \/v1\/chat$/u],
   ["rename-chat", /^PATCH \/v1\/chat\/threads\/(?<threadId>[^/]+)\/title$/u],
   ["upload", /^POST \/v1\/uploads\/(?<workspaceId>[^/]+)\/[^/]+\/finalize$/u],
@@ -43,7 +49,10 @@ const writes = [
 const reads = [
   ["tasks", /^GET \/v1\/tasks$/u],
   ["lists", /^GET \/v1\/lists\/(?<workspaceId>[^/]+)$/u],
-  ["list-items", /^GET \/v1\/lists\/(?<workspaceId>[^/]+)\/[^/]+\/items$/u],
+  [
+    "list-items",
+    /^GET \/v1\/lists\/(?<workspaceId>[^/]+)\/(?<listId>[^/]+)\/items$/u,
+  ],
   ["template", /^GET \/v1\/templates\/(?<templateId>[^/]+)$/u],
   [
     "versions",
@@ -172,6 +181,20 @@ const classifyRead = (
   for (const [kind, pattern] of reads) {
     const match = pattern.exec(`${method} ${path}`);
     if (match && matchesTarget(owner, match.groups)) {
+      if (kind === "tasks") {
+        // A filtered agenda can hide a duplicate task. Require the whole
+        // matter, including completed tasks and other assignees.
+        const query = url.searchParams;
+        return query.size === 3 &&
+          query.get("matterId") === owner.targets.get("workspaceId") &&
+          query.get("assignee") === "any" &&
+          query.get("openOnly") === "false"
+          ? kind
+          : undefined;
+      }
+      if (kind === "list-items" && !owner.targets.has("listId")) {
+        return undefined;
+      }
       if (kind === "messages") {
         const id = match.at(1);
         if (!id || !owner.chatTurns.has(id)) {
@@ -234,9 +257,12 @@ export const observeFulfillment = (request: RequestIdentity | undefined) => {
   current.annotations.push({ type: MOCK_ANNOTATION });
 };
 
-// These PATCH routes name only the matter in the URL. Project just the
-// identifier, so no task text or filenames are retained by the observer.
-const patchTargets = {
+// These routes name only the matter in the URL. Project just identifiers,
+// so no task text or filenames are retained by the observer.
+const bodyTargets = {
+  "create-task": v.object({
+    listId: v.optional(v.pipe(v.string(), v.nonEmpty())),
+  }),
   "update-task": v.object({ taskId: v.pipe(v.string(), v.nonEmpty()) }),
   "rename-file": v.object({ entityId: v.pipe(v.string(), v.nonEmpty()) }),
 } as const;
@@ -284,15 +310,28 @@ const writeTarget = (
   request: BrowserWrite,
   match: RegExpExecArray,
 ) => {
-  if (kind !== "update-task" && kind !== "rename-file") {
+  if (
+    kind !== "create-task" &&
+    kind !== "update-task" &&
+    kind !== "rename-file"
+  ) {
     return { ...match.groups };
   }
   const parsed = Result.try((): unknown => request.postDataJSON?.());
   if (Result.isError(parsed)) {
     return undefined;
   }
-  const target = v.safeParse(patchTargets[kind], parsed.value);
-  return target.success ? { ...match.groups, ...target.output } : undefined;
+  const target = v.safeParse(bodyTargets[kind], parsed.value);
+  if (!target.success) {
+    return undefined;
+  }
+  const fields = { ...match.groups };
+  for (const [name, id] of Object.entries(target.output)) {
+    if (id !== undefined) {
+      fields[name] = id;
+    }
+  }
+  return fields;
 };
 
 const observeBrowserResponse = (response: {

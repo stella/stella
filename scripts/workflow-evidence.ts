@@ -8,6 +8,7 @@ import {
 } from "../apps/api/scripts/lib/capability-catalog";
 import { CORE_WORKFLOW } from "../apps/web/e2e/core/workflows";
 import {
+  gitIn,
   listCommitBlobs,
   readRevisionFiles,
 } from "../packages/scripts/src/git-objects";
@@ -29,9 +30,9 @@ export const workflowTest = (id: string, postgres = false) =>
 
 // The checked-in projection is generated and independently checked against
 // the mounted handlers. Reject format drift instead of silently losing rows.
-export const writeCapabilities = (markdown: string) => {
+const catalogWrites = (markdown: string) => {
   const ids = new Set<string>();
-  const writes: string[] = [];
+  const writes = new Map<string, "write" | "write, destructive">();
   for (const row of markdown.split("\n")) {
     if (row === "## Waived internal handlers") {
       break;
@@ -56,16 +57,53 @@ export const writeCapabilities = (markdown: string) => {
         break;
       case "write":
       case "write, destructive":
-        writes.push(id);
+        writes.set(id, access);
         break;
       default:
         panic(`Unknown capability access: ${access}`);
     }
   }
-  if (!writes.length) {
+  if (!writes.size) {
     panic("No write capabilities found");
   }
   return writes;
+};
+
+export const writeCapabilities = (markdown: string) => [
+  ...catalogWrites(markdown).keys(),
+];
+
+// Unchanged legacy operations can migrate incrementally. A change to a
+// destructive handler, or a promotion to destructive, needs evidence now.
+export const workflowScope = (
+  base: string,
+  head: string,
+  paths: readonly string[],
+) => {
+  const prior = catalogWrites(base);
+  const current = catalogWrites(head);
+  const touched = new Set(
+    paths
+      .filter(
+        (file) =>
+          file.startsWith("apps/api/src/handlers/") && file.endsWith(".ts"),
+      )
+      .map((file) => deriveCapabilityId({ file, exportName: undefined })),
+  );
+  const required = new Set<string>();
+  for (const [id, access] of current) {
+    if (
+      access === "write, destructive" &&
+      (touched.has(id) || prior.get(id) !== access)
+    ) {
+      required.add(id);
+    }
+  }
+  return {
+    previous: new Set(prior.keys()),
+    writes: [...current.keys()],
+    required,
+  };
 };
 
 const awaitsVerification = (setup: ArrowFunctionExpression) => {
@@ -182,6 +220,7 @@ export const registeredWorkflow = (
 
 type Inventory = {
   previous: ReadonlySet<string>;
+  required: ReadonlySet<string>;
   previousFiles: ReadonlySet<string>;
   writes: readonly string[];
   source: (file: string) => string | undefined;
@@ -190,6 +229,7 @@ type Inventory = {
 
 export const missingEvidence = ({
   previous,
+  required,
   previousFiles,
   writes,
   source,
@@ -203,7 +243,7 @@ export const missingEvidence = ({
     const present = files.filter((file) => source(file) !== undefined);
     // Existing gaps may only shrink. Removing a test while retaining the
     // capability must fail even when there are no added lines in the diff.
-    if (!enrolled && previous.has(id) && !present.length) {
+    if (!enrolled && previous.has(id) && !required.has(id) && !present.length) {
       continue;
     }
     if (present.length === 0) {
@@ -211,9 +251,17 @@ export const missingEvidence = ({
         `${id}: add ${workflowTest(id)} or ${workflowTest(id, true)}`,
       );
     }
+    const postgres = workflowTest(id, true);
+    if (
+      enrolled &&
+      previousFiles.has(postgres) &&
+      !present.includes(postgres)
+    ) {
+      failures.push(`${id}: preserve Postgres readback in ${postgres}`);
+    }
     for (const file of present) {
       if (
-        (!enrolled || enforce(file)) &&
+        (!enrolled || required.has(id) || enforce(file)) &&
         !registeredWorkflow(id, file, source(file) ?? "")
       ) {
         failures.push(
@@ -284,10 +332,25 @@ if (import.meta.main) {
     new TextDecoder().decode(
       prior.contents.get(file) ?? panic(`Missing ${file} on the base revision`),
     );
+  const diff = gitIn(repository)([
+    "diff",
+    "--no-renames",
+    "--name-only",
+    "-z",
+    base,
+    "--",
+    "apps/api/src/handlers",
+  ]);
+  if (diff.type === "failed") {
+    panic(diff.detail);
+  }
   const failures = missingEvidence({
-    previous: new Set(writeCapabilities(readBase(catalog))),
+    ...workflowScope(
+      readBase(catalog),
+      readFileSync(catalog, "utf-8"),
+      new TextDecoder().decode(diff.output).split("\0"),
+    ),
     previousFiles: new Set(registrations.blobs.map(({ file }) => file)),
-    writes: writeCapabilities(readFileSync(catalog, "utf-8")),
     source: (file) =>
       existsSync(file) ? readFileSync(file, "utf-8") : undefined,
     enforce: (file) => guardEnforcesFile({ guard: "workflow-evidence", file }),
