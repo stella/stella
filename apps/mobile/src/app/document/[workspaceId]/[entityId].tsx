@@ -386,8 +386,8 @@ const OpenedDocument = ({
               editing.requestEdit();
             }
           }}
-          onEditSaved={async (size: number | null, final: boolean) =>
-            mounted.current ? await editing.editSaved(size, final) : false
+          onEditSaved={async (receipt, final) =>
+            mounted.current ? await editing.editSaved(receipt, final) : false
           }
           onReady={() => {
             if (mounted.current) {

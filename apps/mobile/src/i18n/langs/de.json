@@ -556,8 +556,9 @@
     },
     "details": "Details",
     "edit": {
+      "closeUnconfirmed": "Es gibt keine Änderungen zu speichern. Das Ende der Bearbeitung konnte nicht bestätigt werden.",
       "done": "Fertig",
-      "finishFailed": "Ihre Änderungen sind gespeichert, wurden aber noch nicht zu einer neuen Version. Tippen Sie erneut auf Fertig oder verlassen Sie das Dokument: Die nächste Bearbeitung setzt dort an.",
+      "finishFailed": "Ihre Änderungen sind gespeichert. Ob eine neue Version erstellt wurde, ließ sich nicht bestätigen. Tippen Sie für einen weiteren Versuch auf „Fertig“ oder öffnen Sie das Dokument erneut, um nachzusehen.",
       "leave": "Verlassen",
       "newerVersion": "Inzwischen wurde eine neuere Version dieses Dokuments gespeichert; die Bearbeitung wird mit ihr fortgesetzt. Was Sie gerade getippt haben, wurde nicht übernommen.",
       "notSaved": "Noch nicht gespeichert",
@@ -567,7 +568,7 @@
       "saved": "Gespeichert",
       "saving": "Wird gespeichert…",
       "stay": "Bleiben",
-      "takenOver": "Jemand anderes bearbeitet dieses Dokument jetzt. Ihre Änderungen seit dem letzten Speichern wurden nicht übernommen."
+      "takenOver": "Jemand anderes bearbeitet dieses Dokument jetzt. Wenn Sie das Dokument verlassen, gehen Ihre ungespeicherten Änderungen verloren."
     },
     "failedTitle": "Dieses Dokument konnte nicht geöffnet werden",
     "failure": {

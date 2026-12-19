@@ -556,8 +556,9 @@
     },
     "details": "Üksikasjad",
     "edit": {
+      "closeUnconfirmed": "Salvestatavaid muudatusi pole. Redigeerimisseansi lõppu ei õnnestunud kinnitada.",
       "done": "Valmis",
-      "finishFailed": "Teie muudatused on salvestatud, kuid neist ei saanud veel uut versiooni. Puudutage uuesti Valmis või lahkuge: järgmine muutmine jätkab neist.",
+      "finishFailed": "Teie muudatused on salvestatud. Uue versiooni loomist ei õnnestunud kinnitada. Uuesti proovimiseks puudutage nuppu „Valmis“ või avage dokument uuesti, et tulemust kontrollida.",
       "leave": "Lahku",
       "newerVersion": "Vahepeal salvestati selle dokumendi uuem versioon, nii et muutmine jätkub sellest. Äsja kirjutatut ei säilitatud.",
       "notSaved": "Veel salvestamata",
@@ -567,7 +568,7 @@
       "saved": "Salvestatud",
       "saving": "Salvestamine…",
       "stay": "Jää",
-      "takenOver": "Seda dokumenti muudab nüüd keegi teine. Teie muudatusi pärast viimast salvestamist ei säilitatud."
+      "takenOver": "Seda dokumenti muudab nüüd keegi teine. Kui lahkute, lähevad salvestamata muudatused kaotsi."
     },
     "failedTitle": "Dokumenti ei õnnestunud avada",
     "failure": {

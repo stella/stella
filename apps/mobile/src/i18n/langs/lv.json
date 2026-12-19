@@ -556,8 +556,9 @@
     },
     "details": "Detalizēta informācija",
     "edit": {
+      "closeUnconfirmed": "Nav izmaiņu, ko saglabāt. Neizdevās apstiprināt, ka rediģēšanas sesija ir beigusies.",
       "done": "Gatavs",
-      "finishFailed": "Jūsu izmaiņas ir saglabātas, bet no tām vēl nav izveidota jauna versija. Vēlreiz pieskarieties Gatavs vai izejiet: nākamā rediģēšana turpināsies no tām.",
+      "finishFailed": "Jūsu izmaiņas ir saglabātas. Neizdevās apstiprināt, vai ir izveidota jauna versija. Pieskarieties pogai “Gatavs”, lai mēģinātu vēlreiz, vai atveriet dokumentu no jauna, lai to pārbaudītu.",
       "leave": "Iziet",
       "newerVersion": "Pa to laiku tika saglabāta jaunāka šī dokumenta versija, tāpēc labošana turpinās no tās. Tikko ierakstītais netika saglabāts.",
       "notSaved": "Vēl nav saglabāts",
@@ -567,7 +568,7 @@
       "saved": "Saglabāts",
       "saving": "Saglabā…",
       "stay": "Palikt",
-      "takenOver": "Šo dokumentu tagad rediģē kāds cits. Jūsu izmaiņas kopš pēdējās saglabāšanas netika saglabātas."
+      "takenOver": "Šo dokumentu tagad rediģē kāds cits. Ja aiziesiet, nesaglabātās izmaiņas tiks zaudētas."
     },
     "failedTitle": "Šo dokumentu neizdevās atvērt",
     "failure": {
