@@ -817,7 +817,14 @@ describe("Austrian Findok adapter", () => {
         "Findok occurrence inventory round-trips mixed publisher trees across both reads",
         fc.asyncProperty(
           fc.array(layer, { maxLength: 5 }),
-          fc.array(attribute, { minLength: 6, maxLength: 6 }),
+          fc.tuple(
+            attribute,
+            attribute,
+            attribute,
+            attribute,
+            attribute,
+            attribute,
+          ),
           text,
           async (layers, attrs, value) => {
             let nested = `<code${attrs[0]}>${value}</code>`;
@@ -827,7 +834,7 @@ describe("Austrian Findok adapter", () => {
             const xml = `<Segmente${attrs[1]}><Grundk></Grundk><Grundk${attrs[2]}><extra xmlns="urn:one" xmlns:q="urn:two"><q:code>Ω</q:code>${nested}<q:code xmlns:q="urn:three">three</q:code><q:code>two</q:code></extra><matbez_erf_sub></matbez_erf_sub><vgesamt_erf_sub${attrs[3]}><vgesamt_erf${attrs[4]}>R</vgesamt_erf></vgesamt_erf_sub></Grundk><Segk><txt${attrs[5]}>&lt;p&gt;Decision paragraph.&lt;/p&gt;</txt><txtascii>Sentence</txtascii></Segk></Segmente>`;
             const inventory = listFindokDocumentFields(xml);
             if (inventory.type !== "present") {
-              return panic("Missing occurrence inventory");
+              panic("Missing occurrence inventory");
             }
             expect(
               serializeOccurrences(inventory.occurrences, inventory.namespaces),

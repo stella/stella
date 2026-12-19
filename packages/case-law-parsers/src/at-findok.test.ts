@@ -129,7 +129,7 @@ describe("Austrian Findok XML parser", () => {
       <txtascii>Γ</txtascii></Segk></Segment></Segmente>`);
     expect(decision.keywords).toEqual(["α"]);
     if (headnote.fiscalFields.type !== "present") {
-      return panic("Expected a readable fiscal envelope");
+      panic("Expected a readable fiscal envelope");
     }
     expect(headnote.keywords).toEqual(["β"]);
     expect(decision.references).toEqual(["A 1"]);
@@ -142,7 +142,7 @@ describe("Austrian Findok XML parser", () => {
       decisionGroups.type !== "present" ||
       headnoteGroups.type !== "present"
     ) {
-      return panic("Expected both envelope groups");
+      panic("Expected both envelope groups");
     }
     const primary =
       decisionGroups.values.at(0) ?? panic("Missing decision group");
@@ -205,7 +205,7 @@ describe("Austrian Findok XML parser", () => {
     for (const origin of ["decision", "headnote"] as const) {
       const fields = parseFindokFiscalEntry(xml, origin).fiscalFields;
       if (fields.type !== "present") {
-        return panic("Expected both fiscal groups");
+        panic("Expected both fiscal groups");
       }
       expect(fields.groups).toMatchObject({
         type: "present",
@@ -531,7 +531,7 @@ it("projects complete subtree text only through official unqualified paths", () 
   expect(parseFindokHeadnoteXml(xml).legalSentence).toBe("ABC");
   const inventory = listFindokDocumentFields(xml);
   if (inventory.type !== "present") {
-    return panic("Missing nested inventory");
+    panic("Missing nested inventory");
   }
   expect(inventory.names).toContain("Grundk/vgesamt_erf");
   expect(
@@ -569,7 +569,7 @@ test(
           const xml = `<Segmente><extension xmlns="${uri}">${"<child/>".repeat(count)}</extension></Segmente>`;
           const inventory = listFindokDocumentFields(xml);
           if (inventory.type !== "present") {
-            return panic("Missing namespace inventory");
+            panic("Missing namespace inventory");
           }
           expect(inventory.namespaces).toEqual([uri]);
           expect(
@@ -667,7 +667,7 @@ it("interns long field prefixes once for attribute inventory", () => {
     `<Segmente><Grundk><${name}${attributes}/></Grundk></Segmente>`,
   );
   if (inventory.type !== "present") {
-    return panic("Missing long field inventory");
+    panic("Missing long field inventory");
   }
   expect(inventory.prefixes).toEqual([`Grundk/${name}`]);
   const stable = `#${sha256Hex(`Grundk/${name}`)}/@a255`;
@@ -677,7 +677,7 @@ it("interns long field prefixes once for attribute inventory", () => {
     `<Segmente><Grundk><${other} a255="x"/><${name} a255="y"/></Grundk></Segmente>`,
   );
   if (reordered.type !== "present") {
-    return panic("Missing reordered inventory");
+    panic("Missing reordered inventory");
   }
   expect(reordered.names).toContain(stable);
   expect(reordered.names).toContain(`#${sha256Hex(`Grundk/${other}`)}/@a255`);

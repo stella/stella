@@ -223,7 +223,7 @@ const validateMemberRatio = async (archive: ZipArchive, path: string) => {
     },
   });
   if (checked.isErr()) {
-    return await Promise.reject(checked.error);
+    await Promise.reject(checked.error);
   }
 };
 

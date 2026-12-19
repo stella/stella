@@ -941,7 +941,7 @@ const buildListingOnly = (
     });
   }
   const textFailure =
-    entries !== undefined && entries.documentXml !== undefined
+    entries?.documentXml !== undefined
       ? TEXT_ABSENCE_REASON.PARSE_FAILED
       : TEXT_ABSENCE_REASON.NOT_PUBLISHED;
   const partial = reason === DETAIL_STATUS.PARTIAL;
@@ -1028,8 +1028,8 @@ const readFiscalArchive = async (compressed: Uint8Array, stammNr: number) =>
         maxTotalBytes: FISCAL_ARCHIVE_WORK_BYTES,
       });
       const member = async (path: string): Promise<FiscalMember> => {
-        const result = await Result.tryPromise(() =>
-          archive.readEntryUint8(path),
+        const result = await Result.tryPromise(
+          async () => await archive.readEntryUint8(path),
         );
         if (result.isErr()) {
           return { ...MEMBER_FAILURE, archiveHash: hashContent(compressed) };
