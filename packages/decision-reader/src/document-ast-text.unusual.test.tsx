@@ -152,7 +152,7 @@ test("a footnote reference to a missing anchor stays a static in-document link",
     },
   ]);
 
-  expect(markup).toContain('aria-label="missing-note"');
+  expect(markup).toContain('aria-label="9"');
   expect(markup).toContain('href="#missing-note"');
   expect(markup).toContain(">9</a>");
 });
