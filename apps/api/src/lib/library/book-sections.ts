@@ -21,7 +21,7 @@ type ChapterOptions<Item> = {
   headingOf: (item: Item, index: number) => BookHeading | undefined;
   provenance?: (
     items: readonly Item[],
-  ) => IngestedLibrarySection["pageProvenance"];
+  ) => NonNullable<IngestedLibrarySection["pageProvenance"]>;
 };
 
 // A publisher's outline can start on a paragraph, and a visible heading
@@ -74,8 +74,13 @@ export const createBookSections = (
         parentSectionIndex: null,
         blocks,
         notes: [],
-        pageProvenance:
-          provenance?.(items.slice(start, start + blocks.length)) ?? [],
+        ...(provenance
+          ? {
+              pageProvenance: provenance(
+                items.slice(start, start + blocks.length),
+              ),
+            }
+          : {}),
         plainText: blocks.map((block) => block.plainText).join("\n\n"),
       });
       start += blocks.length;
