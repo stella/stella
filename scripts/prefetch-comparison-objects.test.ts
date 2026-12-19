@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 
 import { treeBaseRevision } from "@stll/scripts/src/tree-base-revision";
 
+import { childExitStatus } from "../packages/scripts/src/child-exit-status";
+
 const script = fileURLToPath(
   new URL("prefetch-comparison-objects.sh", import.meta.url),
 );
@@ -46,7 +48,7 @@ const spawn = (
     stderr: "pipe",
   });
   return {
-    exitCode: result.exitCode,
+    exitCode: childExitStatus(result),
     stdout: result.stdout.toString(),
     stderr: result.stderr.toString(),
   };

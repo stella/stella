@@ -13,7 +13,7 @@ const copyResponse = (
   const wrapped = new Response(body, {
     status: response.status,
     statusText: response.statusText,
-    headers: response.headers,
+    headers: [...response.headers],
   });
   Object.defineProperties(wrapped, {
     redirected: { value: response.redirected },

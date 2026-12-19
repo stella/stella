@@ -8,6 +8,7 @@ import {
 import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 
+import { childExitStatus } from "../packages/scripts/src/child-exit-status";
 import {
   GIT_LIST_FILES,
   untrackedPaths,
@@ -338,12 +339,14 @@ const spawn = (
   args: readonly string[],
   env: NodeJS.ProcessEnv = process.env,
 ): number =>
-  Bun.spawnSync([...args], {
-    cwd: repo,
-    env,
-    stdout: "inherit",
-    stderr: "inherit",
-  }).exitCode;
+  childExitStatus(
+    Bun.spawnSync([...args], {
+      cwd: repo,
+      env,
+      stdout: "inherit",
+      stderr: "inherit",
+    }),
+  );
 const git = (args: readonly string[]): string => {
   const result = Bun.spawnSync(["git", ...args], {
     cwd: repo,
@@ -630,17 +633,19 @@ const localChecks = async (
       stderr: "inherit",
     });
     if (tree.exitCode !== 0) {
-      return tree.exitCode;
+      return childExitStatus(tree);
     }
     initialTree = tree.stdout.toString().trim();
   }
   const run: VerifyStepRunner = (step) =>
-    Bun.spawnSync(["bash", "-euo", "pipefail", "-c", step.run], {
-      cwd: path.resolve(repo, step.cwd),
-      env: { ...env, ...step.env },
-      stdout: "inherit",
-      stderr: "inherit",
-    }).exitCode;
+    childExitStatus(
+      Bun.spawnSync(["bash", "-euo", "pipefail", "-c", step.run], {
+        cwd: path.resolve(repo, step.cwd),
+        env: { ...env, ...step.env },
+        stdout: "inherit",
+        stderr: "inherit",
+      }),
+    );
   const runCheck = createAsyncStepRunner(env, run);
   const runAsync: AsyncVerifyStepRunner = async (step, stepOptions) =>
     step.phase === "regenerate"
@@ -704,7 +709,7 @@ const localChecks = async (
           { cwd: repo, stdout: "inherit", stderr: "inherit" },
         );
         if (selected.exitCode !== 0) {
-          return selected.exitCode;
+          return childExitStatus(selected);
         }
         // CI checks the lockfile tooling out at the workflow's own revision.
         // The local run already executes this checkout's scripts, so the
@@ -730,7 +735,7 @@ const localChecks = async (
           },
         );
         if (plan.exitCode !== 0) {
-          return plan.exitCode;
+          return childExitStatus(plan);
         }
         const ids = /^ids=(.*)$/mu.exec(plan.stdout.toString())?.at(1);
         env.GENERATOR_IDS = ids ?? "";
@@ -837,27 +842,30 @@ const remoteChecks = ({
   );
   const { log, patch } = splitRemoteFixOutput(result.stdout.toString());
   process.stdout.write(log);
-  if (result.exitCode === BOTH_GATES_REFUSED) {
-    return result.exitCode;
+  const status = childExitStatus(result);
+  if (status === BOTH_GATES_REFUSED || result.exitCode === null) {
+    return status;
   }
   if (patch === undefined) {
-    if (result.exitCode !== 0) {
-      return result.exitCode;
+    if (status !== 0) {
+      return status;
     }
     console.error("verify: remote fix produced no change receipt");
     return 2;
   }
   if (patch.length > 0) {
     const apply = (check: boolean) =>
-      Bun.spawnSync(
-        ["git", "apply", ...(check ? ["--check"] : []), "--binary", "-"],
-        {
-          cwd: repo,
-          stdin: patch,
-          stdout: "inherit",
-          stderr: "inherit",
-        },
-      ).exitCode;
+      childExitStatus(
+        Bun.spawnSync(
+          ["git", "apply", ...(check ? ["--check"] : []), "--binary", "-"],
+          {
+            cwd: repo,
+            stdin: patch,
+            stdout: "inherit",
+            stderr: "inherit",
+          },
+        ),
+      );
     if (apply(true) !== 0 || apply(false) !== 0) {
       console.error(
         "verify: remote fixes conflict with the local tree; changes were not applied",
@@ -865,7 +873,7 @@ const remoteChecks = ({
       return 2;
     }
   }
-  return result.exitCode;
+  return status;
 };
 
 if (import.meta.main) {

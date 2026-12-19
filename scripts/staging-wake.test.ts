@@ -4,6 +4,8 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { childExitStatus } from "../packages/scripts/src/child-exit-status";
+
 // Runs scripts/staging-wake.sh against a fake gh-retry.sh that answers from a
 // fixture map and logs every request, and a fake curl for /ready.
 
@@ -242,7 +244,7 @@ const wake = async ({
     .filter((line) => line !== "")
     .map(parseLogEntry);
   return {
-    exitCode: result.exitCode,
+    exitCode: childExitStatus(result),
     stdout: result.stdout.toString() + result.stderr.toString(),
     output: await readOptional(path.join(root, "output")),
     summary: await readOptional(path.join(root, "summary")),
@@ -489,7 +491,7 @@ describe("the wake in deploy-staging.yml", () => {
       });
       const log = await readOptional(path.join(root, "log"));
       return {
-        exitCode: result.exitCode,
+        exitCode: childExitStatus(result),
         keys: log
           .split("\n")
           .filter((line) => line !== "")

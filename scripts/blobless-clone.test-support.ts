@@ -4,6 +4,8 @@ import { panic } from "better-result";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { childExitStatus } from "../packages/scripts/src/child-exit-status";
+
 /** Fetches from this remote fail at once, as an outage would. */
 const UNREACHABLE_REMOTE = "https://127.0.0.1:9/unreachable.git";
 
@@ -37,7 +39,7 @@ export const runIn = (
     stderr: "pipe",
   });
   return {
-    exitCode: result.exitCode,
+    exitCode: childExitStatus(result),
     stdout: result.stdout.toString(),
     stderr: result.stderr.toString(),
   };

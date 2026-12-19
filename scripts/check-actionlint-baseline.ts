@@ -72,7 +72,7 @@ const run = (): void => {
     // Exit 1 reports diagnostics; all other nonzero statuses are tool failures.
     if (result.exitCode !== 0 && result.exitCode !== 1) {
       throw new ActionlintBaselineError({
-        message: `actionlint exited with status ${result.exitCode}: ${result.stderr.toString().trim()}`,
+        message: `actionlint exited with status ${result.exitCode ?? result.signalCode ?? "unknown"}: ${result.stderr.toString().trim()}`,
       });
     }
     const reported: unknown = JSON.parse(result.stdout.toString());

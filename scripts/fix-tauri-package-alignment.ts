@@ -271,7 +271,9 @@ const run = (args: [string, ...string[]]) => {
     stderr: "inherit",
   });
   if (result.exitCode !== 0) {
-    throw new TauriAutofixError(`${args[0]} failed (exit ${result.exitCode})`);
+    throw new TauriAutofixError(
+      `${args[0]} failed (exit ${result.exitCode ?? result.signalCode ?? "unknown"})`,
+    );
   }
 };
 
