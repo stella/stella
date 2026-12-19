@@ -6,6 +6,7 @@ import type {
   DecisionBodyUnavailableReason,
   ReadDecisionTextFields,
 } from "@stll/api-contract/case-law-text-field";
+import type { SourceAttribution } from "@stll/api-contract/source-attribution";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
 import type { HeadingLevel } from "@stll/legal-ast/document-ast";
 
@@ -37,7 +38,7 @@ export type ReaderDecision = {
   language: string;
   source?: { adapterKey: string };
   sourceAttributionUrl: string | null;
-  metadata?: Readonly<Record<string, unknown>>;
+  sourceAttribution?: SourceAttribution | null | undefined;
   /** Older API tasks and cached host responses omit provenance during rollout. */
   bodySource?: DecisionBodySource;
   textFields: ReadDecisionTextFields;

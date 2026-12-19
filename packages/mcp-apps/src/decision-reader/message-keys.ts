@@ -12,6 +12,7 @@ export const READER_MESSAGE_KEYS = {
   "legalReader.annotations.highlight": "legalReader.annotations.highlight",
   "caseLaw.reader.headMatter": "caseLaw.reader.headMatter",
   "caseLaw.reader.otherEdition": "caseLaw.reader.otherEdition",
+  "caseLaw.reader.searchAdaptation": "caseLaw.reader.searchAdaptation",
   "caseLaw.notesFilter.ai": "caseLaw.notesFilter.ai",
   "common.court": "common.court",
   "statutes.wordingVersionUnknown": "statutes.wordingVersionUnknown",
