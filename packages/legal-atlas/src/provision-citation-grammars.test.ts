@@ -42,6 +42,7 @@ const FIXTURES = {
   },
   GBR: null,
   HUN: null,
+  ITA: null,
   POL: null,
   SVK: {
     anchors: [

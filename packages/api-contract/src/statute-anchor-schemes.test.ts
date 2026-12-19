@@ -72,6 +72,7 @@ describe("statute anchor schemes", () => {
       EU: { type: "nested", separator: "-" },
       GBR: { type: "flat" },
       HUN: { type: "nested", separator: "-" },
+      ITA: { type: "flat" },
       POL: { type: "flat" },
       SVK: { type: "nested", separator: "." },
       USA: { type: "nested", separator: "/" },

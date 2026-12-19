@@ -281,6 +281,7 @@ const CAPTION_FORMS_BY_JURISDICTION = {
   EU: null,
   GBR: null,
   HUN: null,
+  ITA: null,
   POL: null,
   SVK: SK_CAPTION_FORMS,
   USA: null,

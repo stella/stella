@@ -998,7 +998,9 @@ describe("route readiness proof", () => {
         });
       });
     }
-    for (const { indexId } of verdict.routes) {
+    // Binding an optional group adds its routes to the generation.
+    const enrolled = notReadyVerdict(await readVerdict());
+    for (const { indexId } of enrolled.routes) {
       incarnations.set(indexId, `${indexId}:01JFIRST`);
       // db-await-in-loop: one short pass per declared route
       await advanceUntilProven({ ...ROUTE, indexId });
@@ -1014,7 +1016,7 @@ describe("route readiness proof", () => {
     );
     const ready = allCurrentVerdict(await readVerdict());
     expect(ready.routes.map(({ indexId }) => indexId)).toEqual(
-      verdict.routes.map(({ indexId }) => indexId),
+      enrolled.routes.map(({ indexId }) => indexId),
     );
     expect(ready.undeclared).toEqual(["case_law_v10_xyz"]);
     const check = async () =>

@@ -879,8 +879,10 @@ test("the reader derives overlapping quotations before the document and metadata
   const prefix = "😀".repeat(SERVER_RENDER_DOCUMENT_WINDOW.headBytes);
   const passage = "Art. 1 e art. 2 della Reg. auton. Sardegna";
   const fulltext = prefix + passage;
+  const note = "😀 art. 7";
   const metadata = await withProvisionQuotations({
     metadata: {
+      italianArchive: { massimaCitationCount: 1 },
       noisy: Array.from({ length: 50 }, (_, index) => index),
       archive: {
         decision: {
@@ -899,6 +901,16 @@ test("the reader derives overlapping quotations before the document and metadata
         },
       },
     },
+    readMassime: async () =>
+      await Promise.resolve([
+        {
+          massimaId: "m1",
+          testo: { text: note },
+          provisionCitations: [
+            { type: "unverified", leadStart: 3, clauseEnd: note.length },
+          ],
+        },
+      ]),
     readFulltext: async () =>
       await Promise.resolve({ type: "text", text: fulltext } as const),
   });
@@ -913,6 +925,7 @@ test("the reader derives overlapping quotations before the document and metadata
       items: [
         { quotation: passage },
         { quotation: "art. 2 della Reg. auton. Sardegna" },
+        { target: { massimaNumber: "m1" }, quotation: "art. 7" },
       ],
       omitted: 0,
       unavailable: 0,
@@ -981,20 +994,20 @@ test("independent act mentions and unrelated metadata survive citation projectio
   const projected = await withProvisionQuotations({
     metadata: {
       ...stored,
-      archive: { ...stored, decision: stored },
+      archive: { ...stored, decision: stored, massime: [stored] },
     },
     readFulltext: async () => panic("Act mentions need no citation lookup"),
   });
   expect(projected).toEqual({
     metadata: {
       ...fields,
-      archive: { ...fields, decision: fields },
+      archive: { ...fields, decision: fields, massime: [fields] },
     },
   });
 });
 
-test("archive projection preserves non-citation fields with or without optional fields", async () => {
-  for (const children of [{}, { summary: null }, { summary: [] }]) {
+test("archive projection preserves non-citation fields without requiring massime", async () => {
+  for (const children of [{}, { massime: null }, { massime: [] }]) {
     const archive = { title: "T", ...children, year: 2026 };
     const readFulltext = async () => panic("Parsed records need no text");
     expect(
@@ -1050,7 +1063,7 @@ test("case-law-provision-quotation-byte-budget", async () => {
         );
         const metadata = await withProvisionQuotations({
           metadata: {
-            archive: {
+            italianArchive: {
               decision: {
                 provisionCitations: [
                   oversized,
@@ -1065,7 +1078,7 @@ test("case-law-provision-quotation-byte-budget", async () => {
             await Promise.resolve({ type: "text", text } as const),
         });
         expect(metadata).toEqual({
-          metadata: { archive: { decision: {} } },
+          metadata: { italianArchive: { decision: {} } },
           provisionQuotations: {
             items: [
               { target: "decision", quotation: fits },
@@ -1080,6 +1093,70 @@ test("case-law-provision-quotation-byte-budget", async () => {
     ),
     { numRuns: 40 },
   );
+});
+
+test("invalid text affects only unverified citations and child titles never consume quotation bytes", async () => {
+  const span = { type: "unverified", leadStart: 0, clauseEnd: 2 };
+  const title = "é".repeat(DECISION_READER_PROSE_BYTES);
+  const metadata = await withProvisionQuotations({
+    metadata: {
+      italianArchive: { massimaCitationCount: 6 },
+      archive: {
+        year: 2026,
+        title,
+        decision: { year: 2025, provisionCitations: [span] },
+      },
+    },
+    readMassime: async () =>
+      await Promise.resolve([
+        { massimaId: "0", testo: { text: "uncited sibling" }, title },
+        {
+          massimaId: "1",
+          testo: { text: 42 },
+          provisionCitations: [
+            span,
+            { type: "parsed", text: "GH" },
+            span,
+            span,
+          ],
+        },
+        {
+          massimaId: "2",
+          title,
+          testo: { text: "AB" },
+          provisionCitations: [span],
+        },
+        {
+          massimaId: "3",
+          title: "É",
+          testo: { text: "CD" },
+          provisionCitations: [span],
+        },
+      ]),
+    readFulltext: async () =>
+      await Promise.resolve({ type: "text", text: "EF" } as const),
+  });
+  expect(metadata).toEqual({
+    metadata: {
+      italianArchive: { massimaCitationCount: 6 },
+      archive: {
+        year: 2026,
+        decision: { year: 2025 },
+        title,
+      },
+    },
+    provisionQuotations: {
+      items: [
+        { target: "decision", quotation: "EF" },
+        { target: { massimaNumber: "1" }, quotation: "GH" },
+        { target: { massimaNumber: "2" }, quotation: "AB" },
+        { target: { massimaNumber: "3" }, quotation: "CD" },
+      ],
+      quoted: 4,
+      unavailable: 3,
+      omitted: 0,
+    },
+  });
 });
 
 test("case-law-provision-byte-offsets", () => {
@@ -1214,6 +1291,43 @@ const expectQuotationReads = (
   });
 };
 
+test("a corrupt linked count cannot inflate decision citation counts", async () => {
+  const projected = await withProvisionQuotations({
+    metadata: {
+      italianArchive: { massimaCitationCount: Number.MAX_SAFE_INTEGER },
+      provisionCitations: [null],
+    },
+    readMassime: async () => panic("Invalid counts cannot request linked rows"),
+    readFulltext: async () => panic("Invalid citation cannot request text"),
+  });
+  expectQuotationReads(projected, {
+    items: [],
+    quoted: 0,
+    omitted: 0,
+    unavailable: 1,
+    reason: "corrupt",
+  });
+});
+
+test("repeated unidentified children leave only the stored shortfall", async () => {
+  const child = {
+    massimaId: 7,
+    provisionCitations: [{ type: "parsed", text: "Art. 7" }],
+  };
+  const projected = await withProvisionQuotations({
+    metadata: { italianArchive: { massimaCitationCount: 1 } },
+    readMassime: async () => await Promise.resolve([child, child]),
+    readFulltext: async () => panic("No decision citation"),
+  });
+  expectQuotationReads(projected, {
+    items: [],
+    quoted: 0,
+    omitted: 0,
+    unavailable: 1,
+    reason: "corrupt",
+  });
+});
+
 test("malformed parsed text is unavailable even after four complete quotations", async () => {
   const valid = { type: "parsed", text: "Art. 1" };
   const projected = await withProvisionQuotations({
@@ -1239,4 +1353,53 @@ test("malformed parsed text is unavailable even after four complete quotations",
     unavailable: 2,
   };
   expectQuotationReads(projected, expected);
+});
+
+test("one of two expected linked citations can be returned independently", async () => {
+  const result = await withProvisionQuotations({
+    metadata: {
+      italianArchive: { massimaCitationCount: 2 },
+      provisionCitations: [{ type: "parsed", text: "Art. 1" }],
+    },
+    readMassime: async () =>
+      await Promise.resolve([
+        {
+          massimaId: "3",
+          provisionCitations: [{ type: "parsed", text: "Art. 3" }],
+        },
+      ]),
+    readFulltext: async () => panic("Parsed text needs no lookup"),
+  });
+  expect(result.provisionQuotations).toEqual({
+    items: [
+      { target: "decision", quotation: "Art. 1" },
+      { target: { massimaNumber: "3" }, quotation: "Art. 3" },
+    ],
+    quoted: 2,
+    omitted: 0,
+    unavailable: 1,
+  });
+});
+
+test("a repeated linked row cannot replace missing citations or erase repeated leads", async () => {
+  const span = { type: "unverified", leadStart: 0, clauseEnd: 1 };
+  const parsed = { type: "parsed", text: "Art. 4" };
+  const child = {
+    massimaId: "4",
+    testo: { text: "a\ud800b" },
+    provisionCitations: [parsed, parsed, span, { ...span, clauseEnd: 3 }],
+  };
+  const result = await withProvisionQuotations({
+    metadata: { italianArchive: { massimaCitationCount: 5 } },
+    readMassime: async () => await Promise.resolve([child, child]),
+    readFulltext: async () => panic("No decision citation"),
+  });
+  const item = { target: { massimaNumber: "4" }, quotation: parsed.text };
+  expect(result.provisionQuotations).toEqual({
+    items: [item, item],
+    quoted: 2,
+    omitted: 0,
+    unavailable: 3,
+    reason: "corrupt",
+  });
 });

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { publisherCredit } from "@stll/case-law-adapters/publisher-credits";
 import {
   ADAPTER_MANIFESTS,
   APP_READER_TEXT,
@@ -126,6 +127,25 @@ describe("decisionSourceAttributionUrl", () => {
 });
 
 describe("decision source credits", () => {
+  test("Italian archive credits retain the publisher, share-alike licence and adaptation status", () => {
+    const adapterKey = ADAPTER_KEYS.IT_CONSTITUTIONAL;
+    const stored = publisherCredit(adapterKey, { type: "adapted" });
+    const read = decisionSourceAttribution({
+      adapterKey,
+      stored,
+      listingOnly: false,
+    });
+    expect(read).toEqual({
+      type: "structured",
+      credit: {
+        publisher: "Corte costituzionale",
+        licence: "CC-BY-SA-3.0",
+        adaptation: { type: "adapted" },
+      },
+    });
+    expect(analytics.exceptions()).toEqual([]);
+  });
+
   test.each([true, false])(
     "reads only the historical shapes for listingOnly=%s",
     (listingOnly) => {

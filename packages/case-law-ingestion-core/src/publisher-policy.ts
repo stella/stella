@@ -1,4 +1,5 @@
 // parser-output-unchanged: Only the constitutional supplement uses the BOE gate.
+// parser-output-unchanged: Italian archive registration leaves existing sources and their publisher policies unchanged.
 // parser-output-unchanged: Run controls receive the typed refusal in place of its deadline; accepted payloads are unchanged.
 // parser-output-unchanged: Publisher reservations honor the stored cooldown without changing accepted payloads.
 // parser-output-unchanged: The HUDOC adapter alone uses the new publisher gate.
@@ -86,6 +87,7 @@ export const ADAPTER_PUBLISHER_GATES = {
   [ADAPTER_KEYS.PL_SN]: "sn-pl",
   [ADAPTER_KEYS.PL_KIO]: "uzp-pl",
   [ADAPTER_KEYS.ES_TC_BOE]: "boe-es",
+  [ADAPTER_KEYS.IT_CONSTITUTIONAL]: "corte-costituzionale-it",
   [ADAPTER_KEYS.PL_TK]: "trybunal-pl",
   [ADAPTER_KEYS.PL_NSA]: "huggingface-datasets",
   [ADAPTER_KEYS.PL_NCOURT]: "ms-gov-pl",

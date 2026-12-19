@@ -656,6 +656,7 @@
             "EU",
             "GBR",
             "HUN",
+            "ITA",
             "POL",
             "SVK",
             "USA"
@@ -1113,7 +1114,7 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "case_law_coverage",
-    "description": "Check held case-law years, sync, pending text, courts and reconciled knownGaps before reporting a gap. publisherCensus: unknown/none-recorded/known; publisher/stored/text counts (slices may overlap). Unmeasured cannot prove completeness. Unadmitted countries return unavailable.",
+    "description": "Check case-law years, sync, pending text, courts and reconciled knownGaps before reporting gaps. publisherCensus: unknown/none-recorded/known; publisher/stored/text counts (slices may overlap). Unmeasured cannot prove completeness. Unadmitted countries return unavailable.",
     "inputSchema": {
       "type": "object",
       "required": [],
@@ -1137,6 +1138,7 @@
                 "EU",
                 "GBR",
                 "HUN",
+                "ITA",
                 "POL",
                 "SVK",
                 "USA"
@@ -1173,6 +1175,7 @@
             "EU",
             "GBR",
             "HUN",
+            "ITA",
             "POL",
             "SVK",
             "USA"
@@ -3341,6 +3344,7 @@
             "EU",
             "GBR",
             "HUN",
+            "ITA",
             "POL",
             "SVK",
             "USA"

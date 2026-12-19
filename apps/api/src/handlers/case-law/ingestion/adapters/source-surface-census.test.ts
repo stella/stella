@@ -72,6 +72,7 @@ import {
   esTcBoeFixture,
   euEcjFixture,
   huBhgyFixture,
+  italianConstitutionalFixture,
   plCourtsFixture,
   plCourtsSearchFixture,
   plKioFixture,
@@ -172,6 +173,9 @@ const SURFACE_EVIDENCE = {
   [ADAPTER_KEYS.AT_COURTS]: [
     ...atRisEvidence(ADAPTER_KEYS.AT_COURTS),
     { kind: "page-recording", file: "at-courts-page.json.gz" },
+  ],
+  [ADAPTER_KEYS.IT_CONSTITUTIONAL]: [
+    { kind: "built", fixture: italianConstitutionalFixture },
   ],
   [ADAPTER_KEYS.AT_VFGH]: atRisEvidence(ADAPTER_KEYS.AT_VFGH),
   [ADAPTER_KEYS.AT_VWGH]: atRisEvidence(ADAPTER_KEYS.AT_VWGH),

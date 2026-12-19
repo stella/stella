@@ -1927,6 +1927,7 @@ export const COURT_CITATION_GRAMMARS = {
     ecliFamilyPrefixes: [],
     courts: HUN_COURTS,
   }),
+  ITA: { kind: "no-identity-surface" },
   POL: grammarOf("POL", {
     ecliJurisdiction: "PL",
     ecliFamilyPrefixes: ["WSA", "SA", "SO", "SR"],

@@ -65,7 +65,7 @@
   {
     "access": "read",
     "command": ["case-law", "coverage"],
-    "description": "Check held case-law years, sync, pending text, courts and reconciled knownGaps before reporting a gap. publisherCensus: unknown/none-recorded/known; publisher/stored/text counts (slices may overlap). Unmeasured cannot prove completeness. Unadmitted countries return unavailable.",
+    "description": "Check case-law years, sync, pending text, courts and reconciled knownGaps before reporting gaps. publisherCensus: unknown/none-recorded/known; publisher/stored/text counts (slices may overlap). Unmeasured cannot prove completeness. Unadmitted countries return unavailable.",
     "name": "case_law_coverage",
     "title": "Read case-law coverage"
   },
@@ -975,7 +975,7 @@
   {
     "access": "destructive",
     "command": ["capability", "contacts", "bulk-delete"],
-    "description": "Permanently delete up to 500 contacts from the organization address book in one transaction. Contacts that are clients of matters or invoices are skipped.",
+    "description": "Permanently delete up to 500 contacts from the organization address book in one transaction. Contacts used as matter clients are skipped.",
     "name": "capability:contacts.bulk.delete",
     "title": "contacts.bulk.delete"
   },

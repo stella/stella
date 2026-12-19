@@ -1,3 +1,4 @@
+// parser-output-unchanged: The new ITA entry leaves existing jurisdictions and their outputs unchanged.
 // parser-output-unchanged: the cz-ns-sbirka adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 // parser-output-unchanged: the TST adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 import { panic, Result } from "better-result";
@@ -4021,6 +4022,89 @@ const hudocFixture = (
 export const coeEchrFixture = () => hudocFixture("docx");
 export const coeEchrPlaceholderFixture = () => hudocFixture("placeholder");
 
+const italianArchivePayload = () =>
+  ({
+    asOf: "2026-12-19",
+    period: "1956_1980",
+    decisionXml: readFileSync(
+      new URL(
+        "../../handlers/case-law/ingestion/adapters/__fixtures__/it-constitutional.xml",
+        import.meta.url,
+      ),
+      "utf-8",
+    ),
+    massimeXml: `<corte_costituzionale_archiviomassime><pronuncia><pronuncia_testata>
+  <anno_pronuncia>1956</anno_pronuncia><numero_pronuncia>1</numero_pronuncia><tipologia_pronuncia>S</tipologia_pronuncia>
+  <data_decisione>05/06/1956</data_decisione><data_deposito>14/06/1956</data_deposito><tipologia_giudizio>Incidentale</tipologia_giudizio>
+  </pronuncia_testata><massime><massima><numero>1</numero><titolo>Giudizio incidentale</titolo>
+  <testo>La libertà di manifestazione del pensiero è tutelata dalla Costituzione.</testo>
+  <parametri><parametro><codice>1</codice><descrizione>Costituzione</descrizione><articolo>21</articolo></parametro></parametri>
+  <norme><norma><descrizione>Legge</descrizione><numero>87</numero><data>11/03/1953</data><articolo>23</articolo><comma>1</comma></norma></norme>
+  </massima></massime></pronuncia></corte_costituzionale_archiviomassime>`,
+  }) as const;
+
+export const italianConstitutionalFixture = (): EnrolledAdapterFixture => {
+  const rawFieldValues = italianArchivePayload();
+  return {
+    rawFieldValues,
+    buildDecision: async () => {
+      const { buildItalianDecision } =
+        await import("@/api/handlers/case-law/ingestion/adapters/it-constitutional");
+      return guardParser(buildItalianDecision)(rawFieldValues).unwrap(
+        "The Italian conformance fixture parses",
+      );
+    },
+  };
+};
+
+export const italianPeriodZip = async (
+  collection: "Pronunce" | "Massime",
+  xml: string,
+) => {
+  const period = new ZipArchive();
+  for (let year = 1956; year <= 1980; year++) {
+    const name = `Cc_Opendata_${collection}_${year}`;
+    const annual = new ZipArchive();
+    annual.set(
+      `${name}.xml`,
+      xml.replaceAll("1956", () => String(year)),
+    );
+    period.set(`${name}.zip`, await annual.generate({ compression: "store" }));
+  }
+  return period.generate({ compression: "store" });
+};
+
+export const italianCrawlFixture = (): EnrolledAdapterFixture => ({
+  buildDecision: async () => {
+    const { itConstitutionalAdapter } =
+      await import("@/api/handlers/case-law/ingestion/adapters/it-constitutional");
+    const { decisionXml, massimeXml } = italianArchivePayload();
+    const page = await withTestFetch(
+      asFetchMock(async (input: string | URL | Request) => {
+        const { pathname } = new URL(
+          input instanceof Request ? input.url : String(input),
+        );
+        if (pathname.endsWith("/CC_OpenPronunce_1956_1980.zip")) {
+          return new Response(await italianPeriodZip("Pronunce", decisionXml), {
+            headers: { "Content-Type": "application/zip" },
+          });
+        }
+        if (pathname.endsWith("/CC_OpenMassime_1956_1980.zip")) {
+          return new Response(await italianPeriodZip("Massime", massimeXml), {
+            headers: { "Content-Type": "application/zip" },
+          });
+        }
+        return panic(`Unexpected Italian archive ${pathname}`);
+      }),
+      async () => await itConstitutionalAdapter.fetchPage(null, {}),
+    );
+    if (page.isErr()) {
+      return panic("Italian archive fixture read failed", page.error);
+    }
+    return page.value.decisions.at(0) ?? panic("No annual decision");
+  },
+});
+
 /** Total fixture coverage shared by field inventory and publication invariants. */
 export const CASE_LAW_CONFORMANCE_FIXTURES = {
   [COURTLISTENER_IMPORT_KEY]: courtListenerConformanceFixture,
@@ -4037,6 +4121,7 @@ export const CASE_LAW_CONFORMANCE_FIXTURES = {
   [ADAPTER_KEYS.PL_COURTS]: plCourtsFixture,
   [ADAPTER_KEYS.PL_SN]: plSnFixture,
   [ADAPTER_KEYS.PL_KIO]: plKioFixture,
+  [ADAPTER_KEYS.IT_CONSTITUTIONAL]: italianConstitutionalFixture,
   [ADAPTER_KEYS.PL_TK]: plTkFixture,
   [ADAPTER_KEYS.ES_TC_BOE]: esTcBoeFixture,
   [ADAPTER_KEYS.PL_NSA]: plNsaFixture,

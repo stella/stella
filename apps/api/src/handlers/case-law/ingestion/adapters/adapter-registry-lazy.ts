@@ -1,3 +1,4 @@
+// parser-output-unchanged: The new ITA entry leaves existing jurisdictions and their outputs unchanged.
 // parser-output-unchanged: the cz-ns-sbirka adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 // parser-output-unchanged: the br-tjdft adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 import "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
@@ -52,6 +53,8 @@ export const ADAPTER_MODULES = {
     (await import("@stll/case-law-adapters/pl-ncourt")).plNcourtAdapter,
   [ADAPTER_KEYS.AT_COURTS]: async () =>
     (await import("@stll/case-law-adapters/at-courts")).atCourtsAdapter,
+  [ADAPTER_KEYS.IT_CONSTITUTIONAL]: async () =>
+    (await import("./it-constitutional")).itConstitutionalAdapter,
   [ADAPTER_KEYS.AT_VFGH]: async () =>
     (await import("@stll/case-law-adapters/at-vfgh")).atVfghAdapter,
   [ADAPTER_KEYS.AT_VWGH]: async () =>

@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/handlers/case-law/ingestion/pipeline/decision-massime.ts",
+  "delta": 1,
+  "reason": "Each upsert batches up to 1000 headnotes to stay below the PostgreSQL bind limit. Sequential batches share the decision transaction and bound memory to one batch of parameters."
+}
