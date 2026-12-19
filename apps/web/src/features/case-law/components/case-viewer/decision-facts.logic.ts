@@ -44,6 +44,7 @@ export type DecisionFacts = {
   judges: readonly DecisionJudge[];
   keywords: string[];
   legalAreas: string[];
+  precedentialStatus: string | null;
   source: (DecisionFactsSource & { url: string }) | null;
   subject: string | null;
 };
@@ -51,9 +52,9 @@ export type DecisionFacts = {
 /**
  * The publisher-supplied facts worth a line above the text. Adapters store
  * them under a handful of keys (`legalArea` for one area, `legalAreas` for
- * several, `subjectOfProceeding`, `keywords`); anything else in `metadata`
- * stays out of the reader. The bench is its own field of the read rather
- * than publisher metadata.
+ * several, `precedentialStatus`, `subjectOfProceeding`, `keywords`); anything
+ * else in `metadata` stays out of the reader. The bench is its own field of
+ * the read rather than publisher metadata.
  */
 export const buildDecisionFacts = ({
   decisionType,
@@ -75,6 +76,7 @@ export const buildDecisionFacts = ({
       DECISION_FACT_KEYWORD_LIMIT,
     ),
     legalAreas,
+    precedentialStatus: readString(metadata, "precedentialStatus"),
     source:
       safeSourceUrl === undefined
         ? null
@@ -91,6 +93,7 @@ export const buildDecisionFacts = ({
  */
 const FACT_IS_PRESENT = {
   decisionType: (facts) => facts.decisionType !== null,
+  precedentialStatus: (facts) => facts.precedentialStatus !== null,
   legalAreas: (facts) => facts.legalAreas.length > 0,
   subject: (facts) => facts.subject !== null,
   keywords: (facts) => facts.keywords.length > 0,

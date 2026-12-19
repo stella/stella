@@ -1481,6 +1481,7 @@
   "caseLaw.viewer.paragraphReference": "Paragraph {number}",
   "caseLaw.viewer.popularName": "Popular name",
   "caseLaw.viewer.portraitCredit": "Portrait source: {source}",
+  "caseLaw.viewer.precedentialStatus": "Precedential status",
   "caseLaw.viewer.provisionMentions": "{count, number}×",
   "caseLaw.viewer.provisionMentionsLabel": "{count, plural, one {# mention} other {# mentions}}",
   "caseLaw.viewer.provisionsCited": "Provisions cited",

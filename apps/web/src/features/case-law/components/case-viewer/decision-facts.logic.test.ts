@@ -35,6 +35,7 @@ describe("decision facts", () => {
         legalArea: "Stavební zákon",
         legalAreas: ["Baurecht", 7, ""],
         keywords: ["a", "b"],
+        precedentialStatus: "Unpublished",
         subjectOfProceeding: "Územní řízení",
       },
       source: { name: "Czech Supreme Administrative Court" },
@@ -46,6 +47,7 @@ describe("decision facts", () => {
       judges: [],
       keywords: ["a", "b"],
       legalAreas: ["Stavební zákon", "Baurecht"],
+      precedentialStatus: "Unpublished",
       source: {
         name: "Czech Supreme Administrative Court",
         url: "https://vyhledavac.nssoud.cz/DokumentDetail/Index/769038",
