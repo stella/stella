@@ -3,6 +3,6 @@
   "compilerOptions": {
     "types": ["bun-types"]
   },
-  "include": ["src", "dev.ts"],
+  "include": ["src", "build.ts", "dev.ts"],
   "exclude": ["dist", "node_modules"]
 }

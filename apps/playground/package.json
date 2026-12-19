@@ -9,7 +9,7 @@
     "css:watch": "bun run css --watch=always",
     "serve": "bun dev.ts",
     "dev": "bun run css && bun run --parallel css:watch serve",
-    "build": "bun run css --minify && rm -rf dist && bun build ./index.html --production --outdir dist --external './fonts/*' && cp -R ../../node_modules/@stll/folio-fonts/fonts dist/",
+    "build": "bun run css --minify && bun build.ts",
     "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts apps/playground",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix apps/playground"
