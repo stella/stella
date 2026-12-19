@@ -1657,25 +1657,29 @@ const clearMemberScopedData = async (options: ClearMemberScopedDataOptions) => {
     userId,
     workspaceScope: { type: WORKSPACE_ACCESS_MODE.explicit, workspaceIds: [] },
     fn: async (scopedTx) => {
-      await scopedTx
-        .delete(desktopPresence)
-        .where(
-          and(
-            eq(desktopPresence.organizationId, organizationId),
-            eq(desktopPresence.userId, userId),
+      const clearedSettings = [];
+      for (const table of [
+        desktopPresence,
+        billingDraftUserSettings,
+      ] as const) {
+        clearedSettings.push(
+          scopedTx.$with(`cleared_setting_${clearedSettings.length}`).as(
+            scopedTx
+              .delete(table)
+              .where(
+                and(
+                  eq(table.organizationId, organizationId),
+                  eq(table.userId, userId),
+                ),
+              )
+              .returning({ userId: table.userId }),
           ),
         );
-      await scopedTx
-        .delete(billingDraftUserSettings)
-        .where(
-          and(
-            eq(billingDraftUserSettings.organizationId, organizationId),
-            eq(billingDraftUserSettings.userId, userId),
-          ),
-        );
+      }
       // The member's phones in this organization, with the keys their Lock
       // Screen buttons act with.
       await scopedTx
+        .with(...clearedSettings)
         .delete(timerActivityDevices)
         .where(
           and(
@@ -1683,22 +1687,24 @@ const clearMemberScopedData = async (options: ClearMemberScopedDataOptions) => {
             eq(timerActivityDevices.userId, userId),
           ),
         );
-      await recordAuditEvent(scopedTx, {
-        action: AUDIT_ACTION.UPDATE,
-        resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
-        resourceId: organizationId,
-        metadata: {
-          change: "member-billing-draft-settings-cleared",
-          memberId,
-          userId,
+      await recordAuditEvent(scopedTx, [
+        {
+          action: AUDIT_ACTION.UPDATE,
+          resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+          resourceId: organizationId,
+          metadata: {
+            change: "member-billing-draft-settings-cleared",
+            memberId,
+            userId,
+          },
         },
-      });
-      await recordAuditEvent(scopedTx, {
-        action: AUDIT_ACTION.UPDATE,
-        resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
-        resourceId: organizationId,
-        metadata: { change: "member-presence-cleared", memberId, userId },
-      });
+        {
+          action: AUDIT_ACTION.UPDATE,
+          resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+          resourceId: organizationId,
+          metadata: { change: "member-presence-cleared", memberId, userId },
+        },
+      ]);
     },
   });
 };
@@ -1804,20 +1810,39 @@ const clearMemberConnectorAuthorization = async ({
   // another member's thread that names them, so rejoining the organization
   // restores none of it, with their own read markers and pins of such
   // threads; shares they made of their own threads stay with those threads.
+  // These deletes are independent. PostgreSQL runs each modifying CTE
+  // once even when the final delete matches no rows.
+  const clearedSettings = [];
   for (const table of [
     chatToolGrants,
     chatLimitReminders,
-    chatBrowserSiteGrants,
     chatBrowserSiteNotes,
     chatThreadShares,
     chatThreadReaderStates,
   ] as const) {
-    await tx
-      .delete(table)
-      .where(
-        and(eq(table.organizationId, organizationId), eq(table.userId, userId)),
-      );
+    clearedSettings.push(
+      tx.$with(`cleared_setting_${clearedSettings.length}`).as(
+        tx
+          .delete(table)
+          .where(
+            and(
+              eq(table.organizationId, organizationId),
+              eq(table.userId, userId),
+            ),
+          )
+          .returning({ userId: table.userId }),
+      ),
+    );
   }
+  await tx
+    .with(...clearedSettings)
+    .delete(chatBrowserSiteGrants)
+    .where(
+      and(
+        eq(chatBrowserSiteGrants.organizationId, organizationId),
+        eq(chatBrowserSiteGrants.userId, userId),
+      ),
+    );
   await recordAuditEvent(tx, {
     action: AUDIT_ACTION.UPDATE,
     resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,

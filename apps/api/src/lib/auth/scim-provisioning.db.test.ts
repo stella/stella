@@ -25,11 +25,17 @@ import {
 } from "@/api/db/auth-schema";
 import {
   auditLogs,
+  billingDraftUserSettings,
+  chatBrowserSiteGrants,
+  chatThreadReaderStates,
   chatThreads,
   clipboardPinEnvelopes,
   desktopEditSessions,
+  desktopPresence,
   entities,
   entityVersions,
+  flowRuns,
+  flowRunSteps,
   mcpConnectors,
   mcpOAuthState,
   mcpUserConnections,
@@ -182,54 +188,54 @@ const streamEnded = async (reader: {
   return done || (await streamEnded(reader));
 };
 
-/** The member's connector authorizations in one organization, per table. */
+const memberTables = {
+  billingDraftUserSettings,
+  desktopPresence,
+  siteGrants: chatBrowserSiteGrants,
+  readerStates: chatThreadReaderStates,
+  mcpUserConnections,
+  mcpOAuthState,
+  sharepointConnections,
+  sharepointOAuthState,
+};
+const expectedMemberCounts = (count: 0 | 1) =>
+  Object.fromEntries(Object.keys(memberTables).map((name) => [name, count]));
+
 const memberStateOf = async (
   organizationId: SafeId<"organization">,
   userId: SafeId<"user">,
-) => ({
-  sessions: await db.$count(
-    session,
-    and(
-      eq(session.userId, userId),
-      eq(session.activeOrganizationId, organizationId),
+) => {
+  const counts = await Promise.all(
+    Object.entries(memberTables).map(
+      async ([name, table]) =>
+        [
+          name,
+          await db.$count(
+            table,
+            and(
+              eq(table.organizationId, organizationId),
+              eq(table.userId, userId),
+            ),
+          ),
+        ] as const,
     ),
-  ),
-  mcpUserConnections: await db.$count(
-    mcpUserConnections,
-    and(
-      eq(mcpUserConnections.organizationId, organizationId),
-      eq(mcpUserConnections.userId, userId),
+  );
+  return {
+    counts: Object.fromEntries(counts),
+    sessions: await db.$count(
+      session,
+      and(
+        eq(session.userId, userId),
+        eq(session.activeOrganizationId, organizationId),
+      ),
     ),
-  ),
-  mcpOAuthState: await db.$count(
-    mcpOAuthState,
-    and(
-      eq(mcpOAuthState.organizationId, organizationId),
-      eq(mcpOAuthState.userId, userId),
-    ),
-  ),
-  sharepointConnections: await db.$count(
-    sharepointConnections,
-    and(
-      eq(sharepointConnections.organizationId, organizationId),
-      eq(sharepointConnections.userId, userId),
-    ),
-  ),
-  sharepointOAuthState: await db.$count(
-    sharepointOAuthState,
-    and(
-      eq(sharepointOAuthState.organizationId, organizationId),
-      eq(sharepointOAuthState.userId, userId),
-    ),
-  ),
-});
+  };
+};
 
 const retainedState = {
   sessions: 1,
-  mcpUserConnections: 1,
-  mcpOAuthState: 1,
-  sharepointConnections: 1,
-  sharepointOAuthState: 1,
+  counts: expectedMemberCounts(1),
+  runs: [{ run: "pending" as const, step: "pending" as const }],
   keys: [{ enabled: true }],
   actions: [{ status: "pending" as const }],
 };
@@ -361,6 +367,26 @@ const seedMemberState = async (
     userId,
     title: "Prepared message",
   });
+  await db.insert(billingDraftUserSettings).values({ organizationId, userId });
+  await db.insert(desktopPresence).values({
+    organizationId,
+    userId,
+    desktopId: Bun.randomUUIDv7(),
+    protocol: 1,
+    version: "1.0.0",
+  });
+  await db.insert(chatBrowserSiteGrants).values({
+    id: createSafeId<"chatBrowserSiteGrant">(),
+    organizationId,
+    userId,
+    origin: "https://example.test",
+  });
+  await db.insert(chatThreadReaderStates).values({
+    threadId: chatThreadId,
+    organizationId,
+    userId,
+    pinnedAt: new Date(clock.now()),
+  });
   await db.insert(outboundActions).values({
     id: actionId,
     organizationId,
@@ -373,7 +399,33 @@ const seedMemberState = async (
     previewHash: "a".repeat(64),
     expiresAt: new Date(clock.now() + HOUR_MS),
   });
+  const runId = createSafeId<"flowRun">();
+  const review = {
+    kind: "review-gate",
+    name: "Review",
+    instructions: "Review the draft",
+  } as const;
+  await db.insert(flowRuns).values({
+    id: runId,
+    workspaceId,
+    status: "pending",
+    definitionSnapshot: { name: "Draft review", steps: [review] },
+    triggerSource: { type: "manual", userId },
+  });
+  await db.insert(flowRunSteps).values({
+    id: createSafeId<"flowRunStep">(),
+    workspaceId,
+    runId,
+    index: 0,
+    kind: review.kind,
+    status: "pending",
+  });
   const readState = async () => ({
+    runs: await db
+      .select({ run: flowRuns.status, step: flowRunSteps.status })
+      .from(flowRuns)
+      .innerJoin(flowRunSteps, eq(flowRunSteps.runId, flowRuns.id))
+      .where(eq(flowRuns.id, runId)),
     ...(await memberStateOf(organizationId, userId)),
     keys: await db
       .select({ enabled: apikey.enabled })
@@ -415,6 +467,7 @@ const removalAuditRows = async (organizationId: SafeId<"organization">) =>
   await db
     .select({
       resourceType: auditLogs.resourceType,
+      metadata: auditLogs.metadata,
       userId: auditLogs.userId,
       performerType: auditLogs.performerType,
       performerId: auditLogs.performerId,
@@ -476,13 +529,21 @@ const expectOffboarded = async (
   }
   expect(await seeded.readState()).toEqual({
     sessions: 0,
-    mcpUserConnections: 0,
-    mcpOAuthState: 0,
-    sharepointConnections: 0,
-    sharepointOAuthState: 0,
+    counts: expectedMemberCounts(0),
+    runs: [{ run: "cancelled", step: "skipped" }],
     keys: [{ enabled: false }],
     actions: [],
   });
+  const audit = await removalAuditRows(organizationId);
+  expect(audit.map(({ metadata }) => metadata)).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        change: "member-billing-draft-settings-cleared",
+        userId,
+      }),
+      expect.objectContaining({ change: "member-presence-cleared", userId }),
+    ]),
+  );
   // Events queued before the stream closed are read first.
   expect(await streamEnded(seeded.stream)).toBe(true);
 };
@@ -746,6 +807,7 @@ describe("SCIM deprovisioning", () => {
     expect(rows.map(({ resourceType }) => resourceType)).toEqual(
       expect.arrayContaining([
         AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION,
+        AUDIT_RESOURCE_TYPE.FLOW_RUN,
         AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
       ]),
     );
@@ -914,6 +976,7 @@ describe("SCIM through the API routes", () => {
     expect(rows.map(({ resourceType }) => resourceType)).toEqual(
       expect.arrayContaining([
         AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION,
+        AUDIT_RESOURCE_TYPE.FLOW_RUN,
         AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
       ]),
     );
