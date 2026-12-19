@@ -533,7 +533,7 @@ export const withSseHeartbeat = (
   const body =
     response.body ?? panic("Event-stream response was built without a body");
   return new Response(withHeartbeatFrames(body, binding, grant), {
-    headers: response.headers,
+    headers: [...response.headers],
     status: response.status,
     statusText: response.statusText,
   });
