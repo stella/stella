@@ -2,7 +2,6 @@ import { panic } from "better-result";
 import { expect } from "bun:test";
 import { and, eq, isNotNull } from "drizzle-orm";
 
-import { member } from "@/api/db/auth-schema";
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import { agentSkillComments, agentSkills, auditLogs } from "@/api/db/schema";
 import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
@@ -16,7 +15,6 @@ import {
 } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import {
   type GatedTestClientScope,
   withGatedTestClients,
@@ -33,7 +31,8 @@ const seedComments = async ({ openClient }: GatedTestClientScope) => {
   const {
     organizationId,
     actorUserId: ownerId,
-    targetMemberId,
+    targetUserId: memberId,
+    members,
     cleanup,
   } = await seedMemberBillingScaling(db, 3);
   const database = markRlsDatabase(db);
@@ -41,18 +40,11 @@ const seedComments = async ({ openClient }: GatedTestClientScope) => {
   const skillId = createSafeId<"agentSkill">();
   const commentId = createSafeId<"agentSkillComment">();
   const peerId = createSafeId<"agentSkillComment">();
-  const { memberId, authorId } = await scope(async (tx) => {
-    const members = await tx
-      .select({ id: member.id, userId: member.userId })
-      .from(member)
-      .where(eq(member.organizationId, organizationId));
-    const row = members.find((person) => person.id === targetMemberId);
-    const author = members.find(
-      (person) => person.id !== targetMemberId && person.userId !== ownerId,
-    );
-    if (!row || !author) {
-      return panic("Missing skill reviewer");
-    }
+  const authorId =
+    members.find(
+      (person) => person.userId !== memberId && person.userId !== ownerId,
+    )?.userId ?? panic("Missing skill reviewer");
+  await scope(async (tx) => {
     await tx.insert(agentSkills).values({
       id: skillId,
       organizationId,
@@ -72,7 +64,7 @@ const seedComments = async ({ openClient }: GatedTestClientScope) => {
       organizationId,
     });
     if (!revision) {
-      return panic("Expected an initial skill revision");
+      panic("Expected an initial skill revision");
     }
     const anchor = {
       organizationId,
@@ -83,13 +75,9 @@ const seedComments = async ({ openClient }: GatedTestClientScope) => {
       anchorText: "Team",
     };
     await tx.insert(agentSkillComments).values([
-      { ...anchor, id: commentId, authorId: author.userId, body: "First" },
-      { ...anchor, id: peerId, authorId: row.userId, body: "Second" },
+      { ...anchor, id: commentId, authorId, body: "First" },
+      { ...anchor, id: peerId, authorId: memberId, body: "Second" },
     ]);
-    return {
-      memberId: brandPersistedUserId(row.userId),
-      authorId: brandPersistedUserId(author.userId),
-    };
   });
   const context = (userId: typeof memberId, id = commentId) => ({
     safeDb: createSafeDb(database, [], organizationId, userId),
@@ -202,6 +190,13 @@ const seedComments = async ({ openClient }: GatedTestClientScope) => {
   return {
     cleanup,
     read,
+    before: {
+      comments: {
+        [commentId]: { author: authorId, resolved: false, resolvedBy: null },
+        [peerId]: { author: memberId, resolved: false, resolvedBy: null },
+      },
+      events: [],
+    },
     commentId,
     peerId,
     memberId,

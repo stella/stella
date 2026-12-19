@@ -13,6 +13,7 @@ testPostgresWriteWorkflow(
       databaseUrl,
       async ({
         read,
+        before,
         context,
         commentId,
         memberId,
@@ -26,6 +27,7 @@ testPostgresWriteWorkflow(
           >({ ...input, body: { resolved: true } });
         await verify({
           read,
+          before,
           refused: resolve(
             context(memberId, createSafeId<"agentSkillComment">()),
           ),

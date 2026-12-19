@@ -12,6 +12,7 @@ testPostgresWriteWorkflow(
       databaseUrl,
       async ({
         read,
+        before,
         context,
         commentId,
         memberId,
@@ -25,6 +26,7 @@ testPostgresWriteWorkflow(
           >(input);
         await verify({
           read,
+          before,
           refused: remove(context(memberId)),
           refusal: { code: 403, response: { message: "Forbidden" } },
           retry: remove(context(ownerId)),
