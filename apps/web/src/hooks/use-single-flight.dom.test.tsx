@@ -106,7 +106,7 @@ test("late settlement cannot release a newer visit's submit guard", async () => 
   const previous = result.current;
   let oldRun: Promise<string | undefined> | undefined;
   act(() => {
-    oldRun = previous.run(() => first.promise);
+    oldRun = previous.run(async () => await first.promise);
   });
   rerender("b");
   rerender("a");
@@ -115,7 +115,7 @@ test("late settlement cannot release a newer visit's submit guard", async () => 
   expect(await previous.run(async () => "stale")).toBeUndefined();
   let newRun: Promise<string | undefined> | undefined;
   act(() => {
-    newRun = result.current.run(() => second.promise);
+    newRun = result.current.run(async () => await second.promise);
   });
   await act(async () => {
     first.resolve("old");

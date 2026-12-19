@@ -124,29 +124,34 @@ test("returning to an organization starts a fresh transfer even while its previo
     propertyId: "property-1",
     workspaceId: "source",
   });
+  const click = async (label: HTMLElement) => {
+    await act(async () => {
+      fireEvent.click(label);
+    });
+  };
   const view = render(surface("first"));
-  fireEvent.click(screen.getByText(messages.common.next));
+  await click(screen.getByText(messages.common.next));
   const copy = () => screen.getByText(messages.inspector.groups.copyIntoMatter);
   const blocked = (label: HTMLElement) =>
     label.closest("button")?.matches(':disabled, [aria-disabled="true"]');
-  fireEvent.click(copy());
+  await click(copy());
   await waitFor(() => expect(transfers).toHaveLength(1));
   expect(blocked(copy())).toBeTrue();
   view.rerender(surface("other"));
   const retained =
     screen.queryByText(messages.inspector.groups.copyIntoMatter) !== null;
   view.rerender(surface("first"));
-  fireEvent.click(screen.getByText(messages.common.next));
+  await click(screen.getByText(messages.common.next));
   expect(blocked(copy())).toBeFalse();
   const cancel = screen.getByText(messages.common.cancel);
   expect(blocked(cancel)).toBeFalse();
-  fireEvent.click(cancel);
+  await click(cancel);
   await waitFor(() =>
     expect(
       screen.queryByText(messages.inspector.groups.copyIntoMatter) === null,
     ).toBeTrue(),
   );
-  fireEvent.click(screen.getByText(messages.common.next));
+  await click(screen.getByText(messages.common.next));
   await act(async () => {
     copying.resolve(
       Response.json({ entityId: "copy-id", field: { fieldId: "copy-field" } }),
@@ -157,7 +162,7 @@ test("returning to an organization starts a fresh transfer even while its previo
   expect({ retained, reads }).toEqual({ retained: false, reads: [] });
   expect(transfers).toHaveLength(1);
 
-  fireEvent.click(copy());
+  await click(copy());
   await waitFor(() =>
     expect(useInspectorTabsStore.getState().activeId).toBe("fresh-field"),
   );
