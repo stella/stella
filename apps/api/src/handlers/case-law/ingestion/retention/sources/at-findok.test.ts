@@ -80,7 +80,7 @@ describe("Findok retention projection", () => {
       encodeSourceRawEnvelope({
         listing: "{}",
         "document-xml":
-          "<Segmente><Segment><Segk><?meta > </Segk> ?><txt><![CDATA[<body><p>First paragraph.</p></body>]]></txt><txt_sub><txt><![CDATA[<body><p>Second paragraph.</p></body>]]></txt></txt_sub></Segk></Segment></Segmente>",
+          "<Segmente><Segment><Segk><extra>X</extra><?meta > </Segk> ?><txt id='42'><![CDATA[<body><p>First paragraph.</p></body>]]></txt><txt_sub><txt><![CDATA[<body><p>Second paragraph.</p></body>]]></txt></txt_sub></Segk></Segment></Segmente>",
       }),
     );
     expect(projection).toMatchObject({
@@ -297,7 +297,6 @@ test.each([
   "<txt_sub/>",
   "<txt_sub>unexpected<txt>A</txt></txt_sub>",
   "<txt_sub><txt><txt>A</txt></txt></txt_sub>",
-  "<unknown/>",
 ])("Findok rejects unsupported segment shape %s", async (field) => {
   const xml = `<Segmente><Segk>${field}</Segk></Segmente>`;
   expect(listFindokDocumentFields(xml)).toEqual({

@@ -459,6 +459,107 @@ describe("Austrian Findok adapter", () => {
     }
   });
 
+  const fetchArchive = async ({
+    xml,
+    headnote,
+  }: {
+    xml: string | undefined;
+    headnote: string | undefined;
+  }) => {
+    const zip = new ZipArchive();
+    if (xml !== undefined) {
+      zip.set("Gesamt/152257.Entscheidungstext.xml", xml);
+    }
+    if (headnote !== undefined) {
+      zip.set("Gesamt/152257.Rechtssaetze.xml", headnote);
+    }
+    const bytes = await zip.generate({ compression: "store" });
+    let requests = 0;
+    const adapter = createAtFindokAdapter({
+      now: () => new Date("2026-08-12T00:00:00Z"),
+      request: async () =>
+        readOfResponse(
+          ++requests === 1 ? manifestResponse() : new Response(bytes),
+        ),
+      sleep: async () => {},
+    });
+    const page = (await adapter.fetchPage(null, {})).unwrap();
+    const decision = page.decisions.at(0) ?? panic("Missing fiscal decision");
+    return { decision, adapter };
+  };
+
+  it("preserves publisher extensions and attributes through fetch and reconciliation", async () => {
+    const member = (body: string) =>
+      `<Segmente><Grundk><extra>X</extra><vgesamt_erf_sub><vgesamt_erf id="42">R</vgesamt_erf><vgesamt_erf id="43">S</vgesamt_erf></vgesamt_erf_sub><extra/></Grundk><Segk><newField>Y</newField>${body}</Segk></Segmente>`;
+    const { decision, adapter } = await fetchArchive({
+      xml: member(
+        '<txt lang="de">&lt;body&gt;&lt;p&gt;Decision paragraph.&lt;/p&gt;&lt;/body&gt;</txt>',
+      ),
+      headnote: member('<txtascii lang="de">Sentence</txtascii>'),
+    });
+    const fiscal = (field: string) => ({
+      type: "present",
+      groups: {
+        values: [
+          {
+            extensions: {
+              type: "present",
+              values: [
+                { type: "present", name: "extra", position: 0, value: "X" },
+                { type: "blank", name: "extra", position: 3, value: "" },
+              ],
+            },
+            attributes: {
+              type: "present",
+              values: [
+                { field: "vgesamt_erf", position: 1, name: "id", value: "42" },
+                { field: "vgesamt_erf", position: 2, name: "id", value: "43" },
+              ],
+            },
+          },
+        ],
+      },
+      segments: {
+        values: [
+          {
+            extensions: {
+              values: [
+                { type: "present", name: "newField", position: 0, value: "Y" },
+              ],
+            },
+            attributes: {
+              values: [{ field, position: 1, name: "lang", value: "de" }],
+            },
+          },
+        ],
+      },
+    });
+    expect(decision).toMatchObject({
+      fulltext: "Decision paragraph.",
+      textFields: { legalSentence: { type: "present", text: "Sentence" } },
+      metadata: {
+        references: ["R", "S"],
+        fiscalFields: { decision: fiscal("txt"), headnote: fiscal("txtascii") },
+      },
+    });
+    const parts =
+      decodeSourceRawEnvelope(decision.sourceRaw ?? "") ??
+      panic("Missing fiscal envelope");
+    const names = await adapter.sourceFields.listSourceFields(parts);
+    for (const prefix of ["", "headnote/"]) {
+      expect(names).toContain(`${prefix}Grundk/extra`);
+      expect(names).toContain(`${prefix}Grundk/vgesamt_erf/@id`);
+      expect(names).toContain(`${prefix}Segk/newField`);
+    }
+    expect(names).toContain("Segk/txt/@lang");
+    expect(names).toContain("headnote/Segk/txtascii/@lang");
+    const rebuilt = await reconciliationOf(adapter).buildDecision({
+      collection: "bfg",
+      item: MANIFEST_ITEM,
+    });
+    expect(rebuilt).toEqual({ type: "built", decision });
+  });
+
   const metadataXml =
     "<Segmente><Segment><Grundk><betreff>Fiscal subject</betreff><ecli>ECLI:AT:BFG:2026:TEST.1</ecli><gid>V42</gid><appdatbis>31.12.2026</appdatbis><fachaus_erf>Ω</fachaus_erf><vgesamt_erf>R</vgesamt_erf></Grundk></Segment></Segmente>";
   const sentenceXml =
@@ -520,26 +621,7 @@ describe("Austrian Findok adapter", () => {
     "keeps partial archive through fetch and reconciliation %# ($decisionState, $headnoteState)",
     async (fixture) => {
       const { xml, headnote, decisionState, headnoteState } = fixture;
-      const zip = new ZipArchive();
-      if (xml !== undefined) {
-        zip.set("Gesamt/152257.Entscheidungstext.xml", xml);
-      }
-      if (headnote !== undefined) {
-        zip.set("Gesamt/152257.Rechtssaetze.xml", headnote);
-      }
-      const bytes = await zip.generate({ compression: "store" });
-      let requests = 0;
-      const adapter = createAtFindokAdapter({
-        now: () => new Date("2026-08-12T00:00:00Z"),
-        request: async () =>
-          readOfResponse(
-            ++requests === 1 ? manifestResponse() : new Response(bytes),
-          ),
-        sleep: async () => {},
-      });
-      const page = (await adapter.fetchPage(null, {})).unwrap();
-      const decision =
-        page.decisions.at(0) ?? panic("Missing partial decision");
+      const { decision, adapter } = await fetchArchive({ xml, headnote });
       expect(decision).toMatchObject({
         isListingOnly: true,
         metadata: {
