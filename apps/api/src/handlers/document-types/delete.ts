@@ -6,6 +6,7 @@ import {
   PLAYBOOK_DOCUMENT_TYPE_CONSTRAINT,
   playbookDefinitions,
 } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { documentTypeParamsSchema } from "@/api/handlers/document-types/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -61,50 +62,54 @@ const deleteDocumentType = createSafeRootHandler(
   async function* ({ safeDb, session, params, recordAuditEvent }) {
     const organizationId = session.activeOrganizationId;
 
-    const deleted = await safeDb(async (tx) => {
-      const existing = await tx.query.documentTypes.findFirst({
-        where: {
-          id: { eq: params.documentTypeId },
-          organizationId: { eq: organizationId },
-        },
-        columns: { id: true, key: true, label: true },
-      });
-      if (!existing) {
-        return { notFound: true } as const;
-      }
-
-      const referencing = await readBounded(
+    const target = and(
+      eq(documentTypes.id, params.documentTypeId),
+      eq(documentTypes.organizationId, organizationId),
+    );
+    const readReferences = async (tx: Transaction) =>
+      await readBounded(
         tx
           .select({ name: playbookDefinitions.name })
           .from(playbookDefinitions)
-          .where(
+          .innerJoin(
+            documentTypes,
             and(
-              eq(playbookDefinitions.organizationId, organizationId),
-              eq(playbookDefinitions.documentTypeKey, existing.key),
+              eq(
+                documentTypes.organizationId,
+                playbookDefinitions.organizationId,
+              ),
+              eq(documentTypes.key, playbookDefinitions.documentTypeKey),
             ),
-          ),
+          )
+          .where(target),
         IN_USE_NAMED_PLAYBOOKS,
       );
+
+    const deleted = await safeDb(async (tx) => {
+      const referencing = await readReferences(tx);
       if (referencing.type === "overflow" || referencing.rows.length > 0) {
         return { inUse: referencing } as const;
       }
 
-      await tx
-        .delete(documentTypes)
-        .where(
-          and(
-            eq(documentTypes.id, params.documentTypeId),
-            eq(documentTypes.organizationId, organizationId),
-          ),
-        );
+      // Another writer may rename or delete the type after the reference
+      // check. Only the row actually removed can authorize an audit entry.
+      const rows = await tx.delete(documentTypes).where(target).returning({
+        id: documentTypes.id,
+        key: documentTypes.key,
+        label: documentTypes.label,
+      });
+      const removed = rows.at(0);
+      if (!removed) {
+        return { notFound: true } as const;
+      }
 
       await recordAuditEvent(tx, {
         action: AUDIT_ACTION.DELETE,
         resourceType: AUDIT_RESOURCE_TYPE.DOCUMENT_TYPE,
-        resourceId: existing.id,
+        resourceId: removed.id,
         changes: {
           deleted: {
-            old: { key: existing.key, label: existing.label },
+            old: { key: removed.key, label: removed.label },
             new: null,
           },
         },
@@ -125,33 +130,7 @@ const deleteDocumentType = createSafeRootHandler(
       }
       // The failed transaction rolled back; read the committed references to
       // preserve the same named refusal as the pre-check.
-      const referencing = yield* Result.await(
-        safeDb(
-          async (tx) =>
-            await readBounded(
-              tx
-                .select({ name: playbookDefinitions.name })
-                .from(playbookDefinitions)
-                .innerJoin(
-                  documentTypes,
-                  and(
-                    eq(
-                      documentTypes.organizationId,
-                      playbookDefinitions.organizationId,
-                    ),
-                    eq(documentTypes.key, playbookDefinitions.documentTypeKey),
-                  ),
-                )
-                .where(
-                  and(
-                    eq(documentTypes.id, params.documentTypeId),
-                    eq(documentTypes.organizationId, organizationId),
-                  ),
-                ),
-              IN_USE_NAMED_PLAYBOOKS,
-            ),
-        ),
-      );
+      const referencing = yield* Result.await(safeDb(readReferences));
       return Result.err(documentTypeInUseError(referencing));
     }
     const outcome = deleted.value;
