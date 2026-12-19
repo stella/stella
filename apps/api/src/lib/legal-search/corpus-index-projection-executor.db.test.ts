@@ -940,7 +940,7 @@ test("a cycle reports the acts it wrote in several documents", async () => {
     ingest: async () => await Promise.resolve(Result.ok(undefined)),
   });
   expect(result.accepted).toBe(1);
-  expect(result.legislationCuts).toEqual({ text: 1, stems: 0 });
+  expect(result.legislationCuts).toEqual({ text: 1 });
 });
 
 /** Every applied column of the entities' states, none of which a test may see set. */

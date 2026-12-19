@@ -190,12 +190,13 @@ export const CORPUS_FINAL_INDEX_INDEXING_V8 = {
 } as const satisfies CorpusIndexIndexingSettings;
 
 /**
- * Settings legislation_v4 is created with, for an index that holds whole
- * statutes and takes a few changes a day. A split stops growing at a count a
- * statute index reaches, so a delete rewrites a bounded part of it. Three
- * small splits merge, not ten, because a daily commit never stages ten within
- * the maturation period; and a split is merged twice at most, so its maturity
- * is restarted twice at most and a delete reaches it within a bounded time.
+ * Settings legislation_v4 is created with, for an index that holds statute
+ * versions as passages and takes a few changes a day. A split stops growing
+ * at a count a statute index reaches, so a delete rewrites a bounded part of
+ * it. Three small splits merge, not ten, because a daily commit never stages
+ * ten within the maturation period; and a split is merged twice at most, so
+ * its maturity is restarted twice at most and a delete reaches it within a
+ * bounded time.
  * Neither the target nor the policy is part of the generation's digest.
  */
 export const CORPUS_FINAL_INDEX_INDEXING_LEGISLATION_V4 = {
@@ -611,6 +612,27 @@ export const WINDOW_ERA_FIELD = "window_era";
 export const WINDOW_ERAS = { past: "past", recent: "recent" } as const;
 
 export type WindowEra = (typeof WINDOW_ERAS)[keyof typeof WINDOW_ERAS];
+
+/**
+ * The partition key of a statute generation written as passages: the kind and
+ * the era together, so opening documents and body passages never share a
+ * split (an opening scan opens no body split), and a change to a recent text
+ * rewrites no split of texts that ended long ago. Two values each, four
+ * partitions.
+ */
+export const LEGISLATION_PASSAGE_PARTITION_KEY = `${PASSAGE_KIND_FIELD},${WINDOW_ERA_FIELD}`;
+
+/**
+ * A statute version's title on each of its body passages, a default search
+ * field, so a strict query that names the act and asks about its text (the
+ * title's words and a provision's words) matches within one passage. Apart
+ * from `title`, which only the opening carries, so the title is counted once
+ * per version in the title's statistics. Not stored: the opening's title is
+ * what is shown. The title's stems ride the passage's `text_stem`, which has
+ * no positions, so an inflected name of the act reaches the passage without
+ * a stem field of its own spending the query's leaves twice.
+ */
+export const PASSAGE_TITLE_FIELD = "passage_title";
 
 /**
  * The index field carrying a decision's classification: the subject-index

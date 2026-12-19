@@ -23,7 +23,7 @@ import { corpusIndexDecisionTerms } from "@/api/lib/legal-search/corpus-index-ma
 import {
   buildCorpusProjection,
   type LegislationCut,
-  legislationCutOf,
+  legislationNeedsStoredAst,
 } from "@/api/lib/legal-search/corpus-index-projection-builder";
 import {
   type CorpusProjectionCanonicalInvalid,
@@ -928,13 +928,13 @@ export const loadCorpusProjectionPayload = async (
     }
     const text = await textPromise;
     if (
-      legislationCutOf({
+      !legislationNeedsStoredAst({
         manifest: material.manifest,
         input: material.input,
         projectionEpoch: material.projectionEpoch,
         text,
         revision: material.lease.intentId,
-      }) === null
+      })
     ) {
       return Result.ok({ text, ...NO_STORED_AST });
     }
@@ -1061,15 +1061,11 @@ export type CorpusProjectionRevisionBlock = {
   usProvisionKeys: UsProvisionKeys | null;
 };
 
-/**
- * Statute versions written in several documents, by what put them over the
- * cap on one. `stems` are those whose text alone would have fitted.
- */
+/** Statute versions over the cap on one document, by what put them there. */
 export type LegislationCutCounts = Record<LegislationCut, number>;
 
 export const emptyLegislationCutCounts = (): LegislationCutCounts => ({
   text: 0,
-  stems: 0,
 });
 
 /** Count a built revision's cut and name the version, once per build. */
@@ -1094,22 +1090,6 @@ export const countLegislationCut = (
     cut,
   });
 };
-
-/** A version in one document was not cut, so only the rest are judged again. */
-const legislationCutWritten = (
-  material: CorpusProjectionMaterial,
-  text: string,
-  documentCount: number,
-): LegislationCut | null =>
-  material.family === "legislation" && documentCount > 1
-    ? legislationCutOf({
-        manifest: material.manifest,
-        input: material.input,
-        projectionEpoch: material.projectionEpoch,
-        text,
-        revision: material.lease.intentId,
-      })
-    : null;
 
 type CorpusProjectionDecisionTermsWritten = "not_mapped" | "whole" | "prefix";
 
@@ -1216,11 +1196,7 @@ const buildCorpusProjectionRevisionBlock = (
     parts: [first, ...rest],
     decisionTerms: decisionTermsWritten(material, entry.documents),
     storedAst: payload.storedAst,
-    legislationCut: legislationCutWritten(
-      material,
-      payload.text,
-      entry.documents.length,
-    ),
+    legislationCut: built.value.legislationCut,
     usProvisionKeys: built.value.usProvisionKeys,
   });
 };

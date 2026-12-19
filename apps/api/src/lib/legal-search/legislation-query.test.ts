@@ -494,7 +494,8 @@ test("every field of legislation v4 is one a read uses", () => {
     ...fieldsNamed(
       corpusIndexReadContract("legislation", generation).openingPassageQuery,
     ),
-    mapping.partition_key ?? "",
+    // A split prunes by each field of its partition key.
+    ...(mapping.partition_key ?? "").split(","),
     // What a hit says about the copy it comes from.
     projection.documentIdField,
     projection.projectionRevisionField,

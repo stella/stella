@@ -8,7 +8,11 @@ import { Temporal } from "@stll/time";
 
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { getCorpusIndexClient } from "@/api/lib/legal-search/corpus-index-client";
-import type { CorpusIndexConfig } from "@/api/lib/legal-search/corpus-index-config";
+import {
+  type CorpusIndexConfig,
+  PASSAGE_KIND_FIELD,
+  PASSAGE_KINDS,
+} from "@/api/lib/legal-search/corpus-index-config";
 import { acceptedCorpusCopy } from "@/api/lib/legal-search/corpus-index-copy-order";
 import {
   CORPUS_INDEX_MANIFESTS,
@@ -191,7 +195,12 @@ const nameOf = new Map<unknown, string>(
   Object.entries(VERSIONS).map(([name, { documentId }]) => [documentId, name]),
 );
 
-/** What one search finds, by name, and the splits it was sent to. */
+/**
+ * What one search finds, by version name: the versions whose opening it hit
+ * (a bare term reaches an opening through its title) apart from those whose
+ * body passages it hit (through their text and its stem), and the splits it
+ * was sent to.
+ */
 const searched = async (indexId: string, query: string) => {
   const { value, requests, splits } = await meterCorpusEngineSearches(
     async () =>
@@ -203,13 +212,17 @@ const searched = async (indexId: string, query: string) => {
       }),
   );
   expect(requests).toBe(1);
-  return {
-    splits,
-    found: value
-      .unwrap()
-      .hits.map((hit) => nameOf.get(hit["document_id"]) ?? "unnamed")
-      .toSorted(),
-  };
+  const hits = value.unwrap().hits;
+  const namesOf = (kind: string) =>
+    hits
+      .filter((hit) => hit[PASSAGE_KIND_FIELD] === kind)
+      .map((hit) => nameOf.get(hit["document_id"]) ?? "unnamed")
+      .toSorted();
+  const openings = namesOf(PASSAGE_KINDS.opening);
+  const passages = namesOf(PASSAGE_KINDS.body);
+  // Every hit is one of the two kinds.
+  expect(openings.length + passages.length).toBe(hits.length);
+  return { splits, openings, passages };
 };
 
 const COPY = v.object({
@@ -242,16 +255,28 @@ describe.skipIf(!runEngineTests)("the legislation index", () => {
         documentsOf(version),
       );
     }
-    const first = await client.search({
-      observer: "unobserved",
-      indexId: ALL_INDEXES,
-      query: "*",
-      maxHits: 0,
-    });
-    expect(first.unwrap().numHits).toBe(Object.keys(VERSIONS).length);
+    // Each version is one opening and a passage per chunk of its text; every
+    // text here is one chunk.
+    const counted = async (query: string) =>
+      (
+        await client.search({
+          observer: "unobserved",
+          indexId: ALL_INDEXES,
+          query,
+          maxHits: 0,
+        })
+      ).unwrap().numHits;
+    const versions = Object.keys(VERSIONS).length;
+    expect(
+      await counted(`${PASSAGE_KIND_FIELD}:${PASSAGE_KINDS.opening}`),
+    ).toBe(versions);
+    expect(await counted(`${PASSAGE_KIND_FIELD}:${PASSAGE_KINDS.body}`)).toBe(
+      versions,
+    );
+    expect(await counted("*")).toBe(2 * versions);
   }, ENGINE_TIMEOUT_MS);
 
-  test("a split names one country and one era", async () => {
+  test("a split names one country, one kind and one era", async () => {
     const splits = await publishedEngineSplits(indexOf("CZE"));
     const described = splits
       // The engine also marks each tag field as present: `field!`.
@@ -261,14 +286,19 @@ describe.skipIf(!runEngineTests)("the legislation index", () => {
         ),
       )
       .toSorted();
-    expect(described).toEqual([
-      "1 jurisdiction:CZE window_era:past",
-      "1 jurisdiction:CZE window_era:past",
-      "1 jurisdiction:CZE window_era:past",
-      "1 jurisdiction:CZE window_era:past",
-      "1 jurisdiction:CZE window_era:recent",
-      "1 jurisdiction:CZE window_era:recent",
-    ]);
+    // Each commit of a version writes its opening and its passage to splits
+    // of their own kind.
+    expect(described).toEqual(
+      [
+        ...Array.from({ length: 4 }, () => "window_era:past"),
+        ...Array.from({ length: 2 }, () => "window_era:recent"),
+      ]
+        .flatMap((era) => [
+          `1 jurisdiction:CZE passage_kind:body ${era}`,
+          `1 jurisdiction:CZE passage_kind:opening ${era}`,
+        ])
+        .toSorted(),
+    );
   });
 
   test("a date finds the texts valid on it and opens no split of texts that ended before it", async () => {
@@ -276,6 +306,10 @@ describe.skipIf(!runEngineTests)("the legislation index", () => {
       query: "občanský zákoník",
       jurisdiction: "CZE",
     } satisfies Request;
+    // The title's words reach a version's opening and, through the title each
+    // passage carries, its passage. The query names no kind, so a version's
+    // opening split and its passage split, alike in era and dates, are opened
+    // or skipped together: two splits a version.
     const expected: [Partial<Request>, VersionName[], number][] = [
       // Every wording, in force or not; nothing can be skipped.
       [
@@ -288,57 +322,57 @@ describe.skipIf(!runEngineTests)("the legislation index", () => {
           "neverInForce",
           "second",
         ],
-        6,
+        12,
       ],
-      [{ asOf: TODAY }, ["inForce"], 2],
-      [{ status: "current" }, ["inForce"], 2],
+      [{ asOf: TODAY }, ["inForce"], 4],
+      [{ status: "current" }, ["inForce"], 4],
       // The last day of a window and the first of the next.
-      [{ asOf: "2026-06-30" }, ["endedThisYear"], 3],
-      [{ asOf: "2026-07-01" }, ["inForce"], 2],
-      [{ asOf: "2013-12-31" }, ["second"], 4],
-      [{ asOf: "1995-05-05" }, ["first"], 5],
-      [{ asOf: "1950-01-01" }, [], 5],
-      [{ asOf: "2030-01-01" }, ["announced", "inForce"], 2],
+      [{ asOf: "2026-06-30" }, ["endedThisYear"], 6],
+      [{ asOf: "2026-07-01" }, ["inForce"], 4],
+      [{ asOf: "2013-12-31" }, ["second"], 8],
+      [{ asOf: "1995-05-05" }, ["first"], 10],
+      [{ asOf: "1950-01-01" }, [], 10],
+      [{ asOf: "2030-01-01" }, ["announced", "inForce"], 4],
     ];
     for (const [dated, found, splits] of expected) {
       expect([
         dated,
         await searched(indexOf("CZE"), queryOf({ ...request, ...dated })),
-      ]).toEqual([dated, { found, splits }]);
+      ]).toEqual([dated, { openings: found, passages: found, splits }]);
     }
   });
 
   test("a search of every country opens no split of one it does not cover", async () => {
-    // Both public countries' undated words, and none of the third's splits.
+    // Every split of both public countries (the Slovak version's opening and
+    // passage), and none of the third's.
     const published = await publishedEngineSplits(indexOf("CZE"));
     expect(
       await searched(ALL_INDEXES, queryOf({ query: "povinen OR liable" })),
     ).toMatchObject({
-      splits: published.length + 1,
+      splits: published.length + 2,
     });
   });
 
   test("a range of dates wider than the engine can hold finds every text dated within it", async () => {
     const indexId = indexOf("CZE");
     const request = { query: "občanský zákoník", jurisdiction: "CZE" };
-    const { found: undated } = await searched(indexId, queryOf(request));
+    const { openings: undated } = await searched(indexId, queryOf(request));
+    expect(undated).toHaveLength(6);
     for (const range of [
       { dateFrom: "0500-01-01", dateTo: "9999-12-31" },
       { dateFrom: "0500-01-01" },
       { dateTo: "9999-12-31" },
     ]) {
       expect(
-        (await searched(indexId, queryOf({ ...request, ...range }))).found,
-      ).toEqual(undated);
+        await searched(indexId, queryOf({ ...request, ...range })),
+      ).toMatchObject({ openings: undated, passages: undated });
     }
     expect(
-      (
-        await searched(
-          indexId,
-          queryOf({ ...request, dateFrom: "0500-01-01", dateTo: "1999-12-31" }),
-        )
-      ).found,
-    ).toEqual(["first"]);
+      await searched(
+        indexId,
+        queryOf({ ...request, dateFrom: "0500-01-01", dateTo: "1999-12-31" }),
+      ),
+    ).toMatchObject({ openings: ["first"], passages: ["first"] });
   });
 
   test("a section of unknown standing is found by that standing", async () => {
@@ -351,44 +385,53 @@ describe.skipIf(!runEngineTests)("the legislation index", () => {
     expect(unknown).toBe(
       '(("civil" OR text_stem:"civil")) AND status:"unknown"',
     );
-    expect((await searched(indexOf("USA"), unknown)).found).toEqual([
-      "omitted",
-    ]);
-    expect((await searched(indexOf("USA"), '("civil")')).found).toEqual([
-      "omitted",
-      "section",
-    ]);
+    // The word is in one section's title, so in its opening and its passage,
+    // and in the other's text.
+    expect(await searched(indexOf("USA"), unknown)).toMatchObject({
+      openings: [],
+      passages: ["omitted"],
+    });
+    expect(await searched(indexOf("USA"), '("civil")')).toMatchObject({
+      openings: ["section"],
+      passages: ["omitted", "section"],
+    });
   });
 
   test("a word finds its other forms in the language of the country searched", async () => {
-    // No text holds the form asked for.
+    // No text holds the form asked for. Stems are a passage's, so only
+    // passages answer.
     for (const [jurisdiction, query] of [
       ["CZE", "škodami"],
       ["SVK", "škodami"],
     ] as const) {
-      const { found } = await searched(
-        indexOf(jurisdiction),
-        queryOf({ query, jurisdiction }),
-      );
-      expect(found).toEqual(
-        Object.entries(VERSIONS)
+      expect(
+        await searched(indexOf(jurisdiction), queryOf({ query, jurisdiction })),
+      ).toMatchObject({
+        openings: [],
+        passages: Object.entries(VERSIONS)
           .filter(([, { country }]) => country === jurisdiction)
           .map(([name]) => name)
           .toSorted(),
-      );
+      });
     }
-    // No country is named, and only the Slovak stemmer takes "zdravia" to the
-    // stem of the text's "zdraví".
+    // No country is named, and only the Slovak stemmer takes "povinná" to the
+    // stem of the Slovak text's "povinný"; the Czech text's "povinen" keeps
+    // its own.
     expect(
-      (await searched(ALL_INDEXES, queryOf({ query: "zdravia zákonníka" })))
-        .found,
-    ).toEqual(["slovak"]);
+      await searched(ALL_INDEXES, queryOf({ query: "zdravia povinná" })),
+    ).toMatchObject({ openings: [], passages: ["slovak"] });
+    // A word of the act's name and a word of its text, each inflected: the
+    // passage holds both, through the stems of the title it carries.
+    expect(
+      await searched(ALL_INDEXES, queryOf({ query: "zdravia zákonníka" })),
+    ).toMatchObject({ openings: [], passages: ["slovak"] });
     const [english] = queryOf({ query: "injuring", language: "en" }).split(
       " AND ",
     );
-    expect((await searched(indexOf("USA"), english ?? "")).found).toEqual([
-      "section",
-    ]);
+    expect(await searched(indexOf("USA"), english ?? "")).toMatchObject({
+      openings: [],
+      passages: ["section"],
+    });
   });
 
   // timeout: creates an index and commits on a real engine.
@@ -416,21 +459,48 @@ describe.skipIf(!runEngineTests)("the legislation index", () => {
         query: "občanský zákoník",
         jurisdiction: "CZE",
       } satisfies Request;
-      const hits = (
-        await client.search({
-          observer: "unobserved",
-          indexId,
-          query: queryOf(request),
-          maxHits: MAX_HITS,
-        })
-      ).unwrap().hits;
-      expect(hits).toHaveLength(2);
+      const hitsOf = async (query: string) =>
+        (
+          await client.search({
+            observer: "unobserved",
+            indexId,
+            query,
+            maxHits: MAX_HITS,
+          })
+        ).unwrap().hits;
+      // The title's words reach each copy's opening and, through the title it
+      // carries, its passage: every document of both copies.
+      const documents = await hitsOf(queryOf(request));
+      expect(
+        documents
+          .map(
+            (hit) =>
+              `${String(hit["projection_revision"])} ${String(hit[PASSAGE_KIND_FIELD])}`,
+          )
+          .toSorted(),
+      ).toEqual(
+        [open.revision, ended.revision]
+          .flatMap((revision) => [
+            `${revision} ${PASSAGE_KINDS.body}`,
+            `${revision} ${PASSAGE_KINDS.opening}`,
+          ])
+          .toSorted(),
+      );
+      // A copy is whole with its opening and its passage; each copy is.
       expect(
         acceptedCorpusCopy({
-          passages: hits.map((hit) => v.parse(COPY, hit)),
+          passages: documents.map((hit) => v.parse(COPY, hit)),
           erasedAtEpoch: null,
         }),
       ).toBe(ended.revision);
+      expect(
+        acceptedCorpusCopy({
+          passages: documents
+            .filter((hit) => hit[PASSAGE_KIND_FIELD] === PASSAGE_KINDS.opening)
+            .map((hit) => v.parse(COPY, hit)),
+          erasedAtEpoch: null,
+        }),
+      ).toBeNull();
 
       const pageOf = async (asOf: string | undefined) =>
         await readCorpusIndexSearchPage({
@@ -501,9 +571,14 @@ describe.skipIf(!runEngineTests)("the legislation index", () => {
         description: `three commits of ${config.index_id} to merge`,
         intervalMs: POLL_MS,
         timeoutMs: MERGE_TIMEOUT_MS,
+        // A commit writes an opening split and a passage split, and a merge
+        // keeps to one partition: one split of each kind holds all three.
         read: async () => {
           const splits = await publishedEngineSplits(config.index_id);
-          return splits.length === 1 && splits.at(0)?.num_docs === 3;
+          return (
+            splits.length === 2 &&
+            splits.every(({ num_docs }) => num_docs === 3)
+          );
         },
       });
     },

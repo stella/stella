@@ -82,9 +82,11 @@ import {
   DECISION_TERMS_PARTIAL_FIELD,
   DECISION_TIMESTAMP_FIELD,
   FOLDED_TOKENIZER,
+  LEGISLATION_PASSAGE_PARTITION_KEY,
   PASSAGE_COUNT_FIELD,
   PASSAGE_KIND_FIELD,
   PASSAGE_KINDS,
+  PASSAGE_TITLE_FIELD,
   PROJECTION_GENERATION_FIELD,
   PUBLISHER_KEYWORDS_FIELD,
   PUBLISHER_SUMMARY_FIELD,
@@ -501,20 +503,26 @@ type RecordedLegislationRoute = {
 };
 
 /**
- * One document per stored version of a statute or a section, for the
- * countries its route records. Beyond v3 each document stores its copy's identity and epoch, so a
- * hit proves which copy it comes from; states its validity window on the
- * engine's timestamp field, so a read for a date skips the splits of texts
- * that ended before it; and holds its stems in its own language.
+ * Two kinds of document per stored version of a statute or a section, for the
+ * countries its route records, as case_law_v13 writes a decision: one opening
+ * document with the title and the identifiers, and body passages of the
+ * case-law chunker with the stored text and the version's title.
+ *
+ * Each document stores its copy's identity and epoch, so a hit proves which
+ * copy it comes from; states its validity window on the engine's timestamp
+ * field, so a read for a date skips the splits of texts that ended before it;
+ * and holds its stems in its own language.
  */
 type LegislationV4Manifest = CorpusIndexManifestBase & {
   family: "legislation";
   generation: "legislation_v4";
-  projection: CorpusIndexProjectionContract & {
-    layout: "document";
-    builderVersion: "legislation-document-v2";
+  // The passage kind tells an opening apart, so no opening flag is mapped.
+  projection: Omit<CorpusIndexProjectionContract, "openingField"> & {
+    layout: "passage";
+    builderVersion: "legislation-passages-v1";
     textStemField: (typeof STEM_FIELD_OF)["text"];
     copyEpochField: typeof COPY_EPOCH_FIELD;
+    passageKind: CaseLawPassageKindContract;
     window: LegislationIndexWindowContract;
   };
   route: RecordedLegislationRoute;
@@ -695,7 +703,7 @@ type IndexConfigOptions = {
   partitionKey?:
     | typeof CASE_LAW_OPENING_PARTITION_KEY
     | typeof PASSAGE_KIND_FIELD
-    | typeof WINDOW_ERA_FIELD;
+    | typeof LEGISLATION_PASSAGE_PARTITION_KEY;
 };
 
 /**
@@ -1222,6 +1230,8 @@ const LEGISLATION_V4_FIELD_MAPPINGS = {
     rawField(name, { stored: true, fast: false }),
   [COPY_EPOCH_FIELD]: () => copyEpochField(),
   [PASSAGE_COUNT_FIELD]: (name) => storedOnlyField(name, "u64"),
+  [PASSAGE_KIND_FIELD]: (name) =>
+    rawField(name, { stored: false, fast: false }),
   jurisdiction: (name) => rawField(name, { stored: false, fast: false }),
   document_type: (name) => rawField(name, { stored: false, fast: false }),
   source: (name) => rawField(name, { stored: false, fast: false }),
@@ -1233,7 +1243,7 @@ const LEGISLATION_V4_FIELD_MAPPINGS = {
     ...stemCompanionField(fullTextField("text", { stored: true }), name),
     record: "freq",
   }),
-  is_opening: openingField,
+  [PASSAGE_TITLE_FIELD]: (name) => fullTextField(name, { stored: false }),
   effective_date: dateField,
   [VALID_FROM_FIELD]: dateField,
   [VALID_UNTIL_FIELD]: dateField,
@@ -1249,16 +1259,22 @@ const LEGISLATION_V4_INDEX_CONFIG = deepFreeze(
         ([name, mapping]) => mapping(name),
       ),
       // The country, so an unscoped search skips the splits of a country it
-      // does not cover. A type, status, source or language is on every split
-      // of its country and would skip none.
-      tagFields: ["jurisdiction", WINDOW_ERA_FIELD],
+      // does not cover; the kind, so an opening scan skips every body split.
+      // A type, status, source or language is on every split of its country
+      // and would skip none.
+      tagFields: ["jurisdiction", PASSAGE_KIND_FIELD, WINDOW_ERA_FIELD],
       timestampField: VALID_UNTIL_FIELD,
       docstore: CORPUS_FINAL_INDEX_DOCSTORE_V7,
       indexing: CORPUS_FINAL_INDEX_INDEXING_LEGISLATION_V4,
-      defaultSearchFields: ["title", "text"],
-      // Texts that ended long ago hardly change, so a change rewrites splits
-      // of the other era only, and a read for a later day opens none of theirs.
-      partitionKey: WINDOW_ERA_FIELD,
+      // A bare term reaches the opening's title, and a body passage's text
+      // and its version's title, so a query naming the act and asking about
+      // its text matches within one passage.
+      defaultSearchFields: ["title", "text", PASSAGE_TITLE_FIELD],
+      // Openings apart from body passages, so the ranking scan opens no body
+      // split; texts that ended long ago apart from the rest, so a change
+      // rewrites splits of the other era only, and a read for a later day
+      // opens none of theirs.
+      partitionKey: LEGISLATION_PASSAGE_PARTITION_KEY,
     }),
   ),
 );
@@ -1579,13 +1595,13 @@ export const CORPUS_INDEX_MANIFESTS = deepFreeze({
       indexConfig: LEGISLATION_V4_INDEX_CONFIG,
     },
     projection: {
-      layout: "document",
-      builderVersion: "legislation-document-v2",
+      layout: "passage",
+      builderVersion: "legislation-passages-v1",
       documentIdField: "document_id",
       projectionRevisionField: "projection_revision",
-      openingField: "is_opening",
       textStemField: STEM_FIELD_OF.text,
       copyEpochField: COPY_EPOCH_FIELD,
+      passageKind: { field: PASSAGE_KIND_FIELD, values: PASSAGE_KINDS },
       window: LEGISLATION_V4_WINDOW,
     },
     route: LEGISLATION_INDEXES_CREATED_WITH_V4,
@@ -1901,11 +1917,41 @@ export const corpusIndexPassageKind = (
     case "case_law_v12":
       return null;
     case "case_law_v13":
+    case "legislation_v4":
       return manifest.projection.passageKind;
     case "legislation_v2":
     case "legislation_v3":
-    case "legislation_v4":
       return null;
+    default:
+      manifest satisfies never;
+      return panic(`Unhandled manifest: ${String(manifest)}`);
+  }
+};
+
+/**
+ * The clause that matches exactly a generation's opening documents: its
+ * passage kind where it maps one, its opening flag otherwise.
+ */
+export const corpusIndexOpeningQuery = (
+  manifest: CorpusIndexManifest,
+): string => {
+  switch (manifest.generation) {
+    case "case_law_v5":
+    case "case_law_v6":
+    case "case_law_v7":
+    case "case_law_v8":
+    case "case_law_v9":
+    case "case_law_v10":
+    case "case_law_v11":
+    case "case_law_v12":
+    case "legislation_v2":
+    case "legislation_v3":
+      return `${manifest.projection.openingField}:true`;
+    case "case_law_v13":
+    case "legislation_v4": {
+      const { field, values } = manifest.projection.passageKind;
+      return `${field}:${values.opening}`;
+    }
     default:
       manifest satisfies never;
       return panic(`Unhandled manifest: ${String(manifest)}`);
