@@ -113,8 +113,8 @@ const insertDecisions = async (
 
 const alias = async (transaction: TestDatabaseTransaction, retired: string) => {
   await transaction.execute(
-    sql`INSERT INTO case_law_decision_aliases (retired_decision_id, canonical_decision_id, created_at)
-        VALUES (${retired}, ${CANONICAL}, ${REGISTERED_AT}::timestamptz)`,
+    sql`INSERT INTO case_law_decision_aliases (retired_decision_id, canonical_decision_id, created_at, pair_kind)
+        VALUES (${retired}, ${CANONICAL}, ${REGISTERED_AT}::timestamptz, 'republished')`,
   );
 };
 

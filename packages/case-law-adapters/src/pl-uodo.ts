@@ -1,3 +1,4 @@
+// parser-output-unchanged: [pl-uodo] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
 // parser-output-unchanged: [pl-uodo] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -2448,13 +2449,20 @@ const countPlUodoRecords = async (
   });
   if (Result.isError(listed)) {
     return listed.error.httpStatus === undefined
-      ? sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD)
-      : sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS);
+      ? sourceTotalProbeFailed(
+          SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+          listed.error,
+        )
+      : sourceTotalProbeFailed(
+          SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS,
+          listed.error,
+        );
   }
   const { rows, served } = listed.value;
   if (served >= TOTAL_PROBE_COUNT) {
     return sourceTotalProbeFailed(
       SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+      null,
     );
   }
   const ingested = rows

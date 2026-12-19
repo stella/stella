@@ -120,14 +120,17 @@ test(
         page.getByRole("heading", { name: "Template saved", exact: true }),
       ).toBeVisible(ready);
 
-      const saved = await apiGet<ApiOk<"v1/templates/:templateId", "get">>(
-        request,
-        `/templates/${template.id}`,
-      );
-      expect(saved.id).toBe(template.id);
-      const download = await request.get(saved.download.downloadUrl, ready);
-      expect(download.ok()).toBe(true);
-      const xml = await readDocumentXml(await readDownload(download));
+      const bytes = await readDownload(async () => {
+        const saved = await apiGet<ApiOk<"v1/templates/:templateId", "get">>(
+          request,
+          `/templates/${template.id}`,
+        );
+        expect(saved.id).toBe(template.id);
+        const download = await request.get(saved.download.downloadUrl, ready);
+        expect(download.ok()).toBe(true);
+        return download;
+      });
+      const xml = await readDocumentXml(bytes);
       expect(plainDocumentText(xml)).toBe(
         original.replace(source, () => replacement),
       );

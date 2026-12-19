@@ -217,6 +217,12 @@ export const CORPUS_ENGINE_TEST_SUITES = [
     kind: TEST_BATCH_KIND.heavyDb,
     metastore: CORPUS_ENGINE_METASTORE.file,
   },
+  {
+    file: "src/handlers/case-law/decisions/search-provision-key.contract.test.ts",
+    seconds: 12,
+    kind: TEST_BATCH_KIND.heavyDb,
+    metastore: CORPUS_ENGINE_METASTORE.file,
+  },
 ] as const satisfies readonly CorpusEngineTestSuite[];
 
 export const CORPUS_ENGINE_TEST_FILES = CORPUS_ENGINE_TEST_SUITES.map(

@@ -216,3 +216,27 @@ describe("establishJourneyPrerequisites", () => {
     expect(String(thrown)).toContain("answered an unexpected shape");
   });
 });
+
+test("returns the typed EU failure after polling and rejects unrelated reports", async () => {
+  const report = {
+    state: "eu-fetch-failed",
+    jobId: JOB_ID,
+    startedAt: DUE_AT,
+    verifiedAt: "2026-11-05T00:00:00.000Z",
+  } as const;
+  const { options } = deployment([
+    pending("running"),
+    { prerequisites: [report] },
+  ]);
+  expect(await establishJourneyPrerequisites(options)).toEqual(report);
+  const mismatch = deployment([
+    { prerequisites: [{ state: "ready", jobId: "other" }] },
+  ]);
+  let thrown: unknown;
+  try {
+    await establishJourneyPrerequisites(mismatch.options);
+  } catch (error: unknown) {
+    thrown = error;
+  }
+  expect(String(thrown)).toContain("requested jobs");
+});

@@ -33,6 +33,7 @@ import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
   caseLawIndexJobs,
+  caseLawSources,
   databaseBackfillStates,
   EU_COMPLETION_PAYLOAD_MAX_BYTES,
   EU_COMPLETION_REQUESTS_PER_HOUR,
@@ -60,6 +61,7 @@ import {
   transitionLifecycle,
   transitionLifecycleBatch,
 } from "@/api/lib/db/transitions";
+import { openPublisherHoldUntilMs } from "@/api/lib/legal-search/publisher-refusal-hold-read";
 import { reconciliationOwnsPart } from "@/api/lib/legal-search/reconciliation-store";
 import type { SystemAuditCounts } from "@/api/lib/system-audit/actors";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
@@ -1796,6 +1798,21 @@ const createGateOperations = ({ transaction, cleanup }: StoreContext) => {
         ? decodeCheckpoint({ cursor: row.cursor, batch: row.batch }).batch
         : initialBatchState();
     });
+  /** The hold that a loop of the source stored after a refusal. */
+  const loadPublisherHold = async (
+    sourceId: EuCompletionReceipt["sourceId"],
+  ): Promise<number | undefined> => {
+    const source = await transaction(async (tx) =>
+      (
+        await tx
+          .select({ untilMs: openPublisherHoldUntilMs })
+          .from(caseLawSources)
+          .where(eq(caseLawSources.id, sourceId))
+          .limit(1)
+      ).at(0),
+    );
+    return source?.untilMs ?? undefined;
+  };
   const savePreflightGateState = async (batch: BatchState) =>
     await cleanup(async (tx) => {
       const write = replayWrite(euCompletionControls, { batch });
@@ -1894,6 +1911,7 @@ const createGateOperations = ({ transaction, cleanup }: StoreContext) => {
   return {
     loadPreflightGateState,
     loadSourceGateState,
+    loadPublisherHold,
     savePreflightGateState,
     recordTick,
     readSweepCursor,

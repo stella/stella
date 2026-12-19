@@ -41,14 +41,6 @@ export const KEYBOARD_HAPTICS = ["off", "light", "medium", "strong"] as const;
 
 export type KeyboardHaptics = (typeof KEYBOARD_HAPTICS)[number];
 
-/**
- * Full typing keyboard or compact dictation bar. Pinned to `KeyboardModeChoice`
- * in the bridge.
- */
-export const KEYBOARD_MODES = ["full", "dictation-bar"] as const;
-
-export type KeyboardMode = (typeof KEYBOARD_MODES)[number];
-
 /** One cloud dictation model synced to the keyboard extension. */
 export type KeyboardCloudModel = {
   readonly id: string;
@@ -165,7 +157,6 @@ const statusSchema = v.object({
   keyboardSeenAt: v.optional(v.number()),
   layout: v.optional(v.picklist(KEYBOARD_LAYOUTS)),
   haptics: v.optional(v.picklist(KEYBOARD_HAPTICS)),
-  mode: v.optional(v.picklist(KEYBOARD_MODES)),
   selectedModelId: v.optional(v.string()),
 });
 
@@ -189,8 +180,6 @@ export type KeyboardStatus = {
   readonly layout: KeyboardLayout | null;
   /** Key and dictation haptic strength; `off` disables all haptics. */
   readonly haptics: KeyboardHaptics;
-  /** Full typing keyboard or compact dictation bar. */
-  readonly mode: KeyboardMode;
   /** Cloud dictation model selected on the keyboard; null for default. */
   readonly selectedModelId: string | null;
 };
@@ -204,7 +193,6 @@ export const parseKeyboardStatus = (raw: unknown): KeyboardStatus => {
     keepWarmSeconds,
     keyboardSeenAt,
     layout,
-    mode,
     phase,
     selectedModelId,
     warmUntil,
@@ -217,7 +205,6 @@ export const parseKeyboardStatus = (raw: unknown): KeyboardStatus => {
     keyboardSeenAt: keyboardSeenAt ?? null,
     layout: layout ?? null,
     haptics: haptics ?? "off",
-    mode: mode ?? "full",
     selectedModelId:
       selectedModelId !== undefined && selectedModelId !== ""
         ? selectedModelId

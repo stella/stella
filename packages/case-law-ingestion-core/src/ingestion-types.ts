@@ -43,8 +43,12 @@ import type {
   DocumentStage,
   DocumentStageObserver,
 } from "@stll/legal-atlas/document-fetch-diagnostics";
-import type { IngestionStopKind } from "@stll/legal-atlas/ingestion-cycle";
+import {
+  INGESTION_STOP_KIND,
+  type IngestionStopKind,
+} from "@stll/legal-atlas/ingestion-cycle";
 // parser-output-unchanged: held checkpoint bookkeeping does not change parsed decisions.
+// parser-output-unchanged: a failed source total carries its refusal and the refusal hold is documented; parsed decisions are unchanged.
 // parser-output-unchanged: adds a stored-document constructor; standing crawl and stored replay outputs are unchanged.
 // parser-output-unchanged: a decision type spelled as an address is refused at this boundary; every registered adapter emits printed labels, so their output is unchanged.
 // parser-output-unchanged: Removes migration-only field exclusions after all producers migrate.
@@ -66,7 +70,7 @@ import type { IngestionStopKind } from "@stll/legal-atlas/ingestion-cycle";
 // parser-output-unchanged: adapter definitions keep their declared reconciliation types; parsed output is unchanged.
 import { sha256Hex } from "@stll/sha256/bun";
 
-import { AdapterFetchError } from "./adapter-fetch-error";
+import { AdapterFetchError, ingestionStopKindOf } from "./adapter-fetch-error";
 import { ADAPTER_MANIFESTS } from "./adapter-manifest";
 import type { DecisionSupplementKind } from "./decision-supplement-kind";
 import {
@@ -1744,7 +1748,11 @@ export type ReconciliationRevisionCompatibility = {
 export type SourceReconciliation = SourceSliceWalk & {
   /** Present where rows stored without a listing can be upgraded from it. */
   recapture?: SourceRecapture | undefined;
-  /** Minimum source-wide pause after a publisher refusal, shared with the crawl. */
+  /**
+   * A fixed minimum for this source's pause after a publisher refusal, shared
+   * with the crawl. Without it the pause doubles from 15 minutes to 6 hours.
+   * Declaring one also routes standalone probes through the stored hold.
+   */
   publisherRefusalHoldMs?: number | undefined;
   /**
    * Per-record content/identity signal, excluding listing coordinates and corpus-wide revisions.
@@ -1862,7 +1870,12 @@ export type SourceTotalBasis =
 export type SourceTotalCount =
   | { type: "count"; total: number; basis: SourceTotalBasis }
   | { type: "no-count-endpoint" }
-  | { type: "probe-failed"; errorTag: string };
+  | {
+      type: "probe-failed";
+      errorTag: string;
+      /** The refusal that failed the probe, for the poll to hold the source. */
+      refusal: Error | undefined;
+    };
 
 /**
  * Tags for the count probe failures an adapter detects without a throw.
@@ -1878,10 +1891,26 @@ export const SOURCE_TOTAL_PROBE_FAILURE = {
 export type SourceTotalProbeFailure =
   (typeof SOURCE_TOTAL_PROBE_FAILURE)[keyof typeof SOURCE_TOTAL_PROBE_FAILURE];
 
-/** A failure the adapter detected without a throw. */
+/** The publisher refusal behind a failed count read, for the poll to hold. */
+export const sourceTotalRefusalOf = (error: unknown): Error | undefined =>
+  error instanceof Error &&
+  ingestionStopKindOf(error, "adapter") ===
+    INGESTION_STOP_KIND.PUBLISHER_REFUSAL
+    ? error
+    : undefined;
+
+/**
+ * A count that could not be read. `error` is what the read returned or threw,
+ * null when the publisher answered without a usable count.
+ */
 export const sourceTotalProbeFailed = (
-  failure: SourceTotalProbeFailure,
-): SourceTotalCount => ({ type: "probe-failed", errorTag: failure });
+  failure: string,
+  error: unknown,
+): Extract<SourceTotalCount, { type: "probe-failed" }> => ({
+  type: "probe-failed",
+  errorTag: failure,
+  refusal: sourceTotalRefusalOf(error),
+});
 
 /**
  * The count answer for a number an adapter read out of a publisher's payload.
@@ -1908,7 +1937,10 @@ const sourceTotalOf = (
 ): SourceTotalCount =>
   Number.isSafeInteger(value) && value > 0
     ? { type: "count", total: value, basis }
-    : sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD);
+    : sourceTotalProbeFailed(
+        SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+        null,
+      );
 
 /**
  * Where a field the publisher states ends up once the decision is stored.

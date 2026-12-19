@@ -121,7 +121,6 @@ describe("the session's answers", () => {
         keyboardSeenAt: NOW - 5,
         layout: "qwerty",
         haptics: "medium",
-        mode: "dictation-bar",
         selectedModelId: "openai/gpt-4o-transcribe",
       }),
     ).toEqual({
@@ -130,7 +129,6 @@ describe("the session's answers", () => {
       keyboardSeenAt: NOW - 5,
       layout: "qwerty",
       haptics: "medium",
-      mode: "dictation-bar",
       selectedModelId: "openai/gpt-4o-transcribe",
     });
     expect(
@@ -145,7 +143,6 @@ describe("the session's answers", () => {
       keyboardSeenAt: null,
       layout: null,
       haptics: "off",
-      mode: "full",
       selectedModelId: null,
     });
   });

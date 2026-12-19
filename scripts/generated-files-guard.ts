@@ -1,10 +1,13 @@
 import { panic, Result } from "better-result";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
-import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
+import {
+  trackedPaths,
+  untrackedPaths,
+} from "../packages/scripts/src/git-tracked-paths.ts";
 import { buildImportGraph } from "./api-test-impact";
 import {
   effectiveGeneratorInputs,
@@ -527,15 +530,45 @@ const comparisonBase = (): string | undefined => {
   return result.exitCode === 0 ? decode(result.stdout).trim() : undefined;
 };
 
-export const changedSince = (base: string, root = fileURLToPath(ROOT)) => {
-  const result = Bun.spawnSync(
-    ["git", "diff", "--no-renames", "--name-only", "-z", `${base}...HEAD`],
-    { cwd: root, stdout: "pipe", stderr: "pipe" },
-  );
-  if (result.exitCode !== 0) {
-    panic(`git diff failed: ${decode(result.stderr)}`);
+type ChangedSinceOptions = {
+  base: string;
+  /** Also count edits and new files that are not committed, as a local run does. */
+  workingTree: boolean;
+  root?: string;
+};
+
+/** The paths that differ from where the branch left `base`. */
+export const changedSince = ({
+  base,
+  workingTree,
+  root = fileURLToPath(ROOT),
+}: ChangedSinceOptions) => {
+  const list = (args: string[]) => {
+    const result = Bun.spawnSync(["git", ...args], {
+      cwd: root,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    if (result.exitCode !== 0) {
+      panic(`git ${args.at(0) ?? ""} failed: ${decode(result.stderr)}`);
+    }
+    return splitPaths(result.stdout);
+  };
+  const diff = ["diff", "--no-renames", "--name-only", "-z"];
+  if (!workingTree) {
+    return list([...diff, `${base}...HEAD`]);
   }
-  return splitPaths(result.stdout);
+  // `git diff --merge-base` refuses a history with several merge bases.
+  const mergeBase = Bun.spawnSync(["git", "merge-base", base, "HEAD"], {
+    cwd: root,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  if (mergeBase.exitCode !== 0) {
+    panic(`No merge base with ${base}: ${decode(mergeBase.stderr)}`);
+  }
+  const start = decode(mergeBase.stdout).trim();
+  return [...new Set([...list([...diff, start]), ...untrackedPaths(root)])];
 };
 
 export const undeclaredInputFailure = (
@@ -559,71 +592,70 @@ export const undeclaredInputFailure = (
 const worktreeChanges = () =>
   new Set(splitPaths(git(["diff", "--name-only", "-z", "HEAD"])));
 
-// These commands only compare committed outputs or write private temporary
-// directories. Changed/new commands, compiler/AST guards and WASM builds stay
-// exclusive until audited. A check whose peak RSS (its largest process, as the
-// kernel reports for the child and each descendant it waited for) exceeds its
-// reservation fails under its own name, so the reservations stay true; leave
-// runner memory outside this 2 GiB budget for the parent and the OS.
-const LIGHT_CHECK_COMMANDS = [
-  ["bun", "scripts/generate-cloud-setup.ts"],
-  ["bun", "scripts/generate-bun-toolchain.ts"],
-  ["bun", "apps/api/scripts/generate-transition-triggers.ts"],
-  ["bun", "--cwd=packages/scan-engine", "run", "check:fixtures"],
-  ["bun", "--filter", "@stll/ai-catalog", "gen:rates", "--check"],
-  [
-    "bun",
-    "packages/scripts/src/i18n-typegen.ts",
-    "apps/web/src/i18n/langs",
-    "--check",
-  ],
-  [
-    "bun",
-    "packages/scripts/src/i18n-typegen.ts",
-    "apps/landing/src/i18n/messages",
-    "--check",
-  ],
-  [
-    "bun",
-    "packages/scripts/src/i18n-typegen.ts",
-    "packages/transactional/i18n/langs",
-    "--check",
-  ],
-  [
-    "bun",
-    "packages/scripts/src/glossary-gen.ts",
-    "apps/web/src/i18n",
-    "--check",
-  ],
-  ["bun", "run", "selfhost:check"],
-  [
-    "bun",
-    "--cwd=packages/catalogue",
-    "scripts/generate-manifest.ts",
-    "--check",
-  ],
-  ["bun", "--cwd=packages/skills", "scripts/generate-manifests.ts", "--check"],
-  ["bun", "scripts/generate-us-courts.ts", "--check"],
-  ["bun", "scripts/generate-holidays.ts", "--check"],
-  ["bun", "scripts/db-registry-entries.ts", "--check"],
-  ["bun", "scripts/generate-parser-registry.ts", "--check"],
-  ["bun", "scripts/generate-main-heavy-infrastructure-steps.ts", "--check"],
-  ["bun", "scripts/check-migration-locks.ts"],
-  ["bun", "scripts/docker-source-closure.ts", "--check-install-tooling"],
-  ["bun", "scripts/generate-case-law-publication-migration.ts", "--check"],
-  ["bun", "scripts/generate-online-migration-entries.ts", "--check"],
-  ["bun", "packages/cli/scripts/generate-tool-reference.ts", "--check"],
-  ["bun", "scripts/check-mcp-generated-tracking.ts"],
-  ["bun", "scripts/sync-merge-group-parser.mjs", "--check"],
-  ["bun", "apps/web/scripts/sync-withdrawn-decision-labels.ts", "--check"],
-  ["bun", "--filter", "@stll/catalogue", "check-pinned"],
-  ["bun", "--filter", "@stll/template-packs", "generate:check"],
-  ["bun", "scripts/generate-playwright-devices.ts", "--check"],
-  ["bash", ".ai/shared/scripts/sync-ai-skills.sh", "--check", "."],
-] as const;
-const lightCommands = new Set(
-  LIGHT_CHECK_COMMANDS.map((command) => JSON.stringify(command)),
-);
+/**
+ * The affected families some check covers, whether the guard runs it or a CI
+ * step does. `null` means every family.
+ */
+export const affectedCheckedGenerators = (
+  changedFiles: readonly string[] | null,
+): readonly Generator[] => {
+  const affected = affectedGeneratorIds(
+    GENERATORS,
+    changedFiles,
+    guardSelectionSources(),
+  );
+  return GENERATORS.filter(
+    (generator: Generator) =>
+      affected.has(generator.id) &&
+      (generator.check !== null || generator.checkedBy !== undefined),
+  );
+};
+
+/** The paths `.gitmodules` declares. */
+const submodulePaths = (root: string): readonly string[] => {
+  const config = path.join(root, ".gitmodules");
+  if (!existsSync(config)) {
+    return [];
+  }
+  const paths: string[] = [];
+  for (const rawLine of readFileSync(config, "utf-8").split("\n")) {
+    const line = rawLine.trim();
+    if (!line.startsWith("path")) {
+      continue;
+    }
+    const rest = line.slice("path".length).trimStart();
+    if (!rest.startsWith("=")) {
+      continue;
+    }
+    const value = rest.slice(1).trim();
+    if (value !== "") {
+      paths.push(value);
+    }
+  }
+  return paths;
+};
+
+/** What to do when a check runs a file of a submodule that is not there. */
+export const missingSubmodule = (
+  { check }: Generator,
+  root = fileURLToPath(ROOT),
+): string | undefined => {
+  const submodule = submodulePaths(root).find((directory) =>
+    check?.some(
+      (argument) =>
+        argument.startsWith(`${directory}/`) &&
+        !existsSync(path.join(root, argument)),
+    ),
+  );
+  return submodule === undefined
+    ? undefined
+    : `needs the ${submodule} submodule; run: git submodule update --init ${submodule}`;
+};
+
+// A check whose peak RSS (its largest process, as the kernel reports for the
+// child and each descendant it waited for) exceeds its reservation fails under
+// its own name, so the reservations stay true; leave runner memory outside
+// this 2 GiB budget for the parent and the OS.
 const GENERATOR_MEMORY_BUDGET_MIB = 2048;
 const LIGHT_CHECK_MEMORY_MIB = 1024;
 const MAX_GENERATOR_PROCESSES = 2;
@@ -706,9 +738,10 @@ export const runGeneratorChecks = async (
         completed.add(id);
         continue;
       }
-      const memory = lightCommands.has(JSON.stringify(generator.check))
-        ? LIGHT_CHECK_MEMORY_MIB
-        : GENERATOR_MEMORY_BUDGET_MIB;
+      const memory =
+        generator.checkMemory === "light"
+          ? LIGHT_CHECK_MEMORY_MIB
+          : GENERATOR_MEMORY_BUDGET_MIB;
       if (
         active.size >= MAX_GENERATOR_PROCESSES ||
         reservedMemory + memory > GENERATOR_MEMORY_BUDGET_MIB
@@ -787,7 +820,9 @@ const guardB = async () => {
   const delegated = delegatedGeneratorIds(process.env[DELEGATED_CHECKS_ENV]);
   const unchanged = unchangedGeneratorIds(process.env[UNCHANGED_CHECKS_ENV]);
   const base = comparisonBase();
-  const changed = base === undefined ? null : changedSince(base);
+  const workingTree = process.env["STELLA_VERIFY_LOCAL"] === "true";
+  const changed =
+    base === undefined ? null : changedSince({ base, workingTree });
   const affected = affectedGeneratorIds(
     GENERATORS,
     changed,
@@ -801,10 +836,13 @@ const guardB = async () => {
             ["git", "rev-parse", "--verify", "HEAD~1"],
             { cwd: fileURLToPath(ROOT), stdout: "ignore", stderr: "ignore" },
           );
-          return exists.exitCode === 0 ? changedSince("HEAD~1") : [];
+          return exists.exitCode === 0
+            ? changedSince({ base: "HEAD~1", workingTree })
+            : [];
         })()
       : [];
   const undeclaredFailures: string[] = [];
+  const unavailable: { id: string; failure: string }[] = [];
   for (const generator of orderGenerators(GENERATORS)) {
     console.log(
       affected.has(generator.id)
@@ -828,6 +866,11 @@ const guardB = async () => {
       );
       return { exit: 0, peakMiB: 0 };
     }
+    const missing = missingSubmodule(generator);
+    if (missing !== undefined) {
+      unavailable.push({ id: generator.id, failure: missing });
+      return { exit: 0, peakMiB: 0 };
+    }
     const before = worktreeChanges();
     const result = await checkGenerator(generator);
     if (base === undefined) {
@@ -845,6 +888,7 @@ const guardB = async () => {
     }
     return result;
   });
+  failures.push(...unavailable);
   if (failures.length > 0) {
     panic(
       `Generator checks failed:\n${failures.map(({ id, failure }) => `${id}: ${failure}`).join("\n")}`,
@@ -871,9 +915,42 @@ if (import.meta.main) {
       await guardA();
       await guardB();
       break;
+    case "--owned-by": {
+      const stepName = process.argv.at(3) ?? "";
+      const baseArg = process.argv.at(4) ?? "";
+      const base = baseArg === "" ? null : baseArg;
+      const owned = affectedCheckedGenerators(
+        base === null ? null : changedSince({ base, workingTree: true }),
+      ).filter(
+        ({ check, checkedBy }) => check === null && checkedBy === stepName,
+      );
+      process.stdout.write(
+        `${JSON.stringify(owned.map(({ write }) => write))}\n`,
+      );
+      break;
+    }
+    case "--affected": {
+      const parsed: unknown = JSON.parse(readFileSync(0, "utf-8"));
+      if (
+        !Array.isArray(parsed) ||
+        !parsed.every((item): item is string => typeof item === "string")
+      ) {
+        panic("--affected expects a JSON string array on stdin");
+      }
+      const affected = affectedCheckedGenerators(parsed).map(
+        ({ id, check, checkedWith, write }) => ({
+          id,
+          check,
+          ...(checkedWith === undefined ? {} : { checkedWith }),
+          write,
+        }),
+      );
+      process.stdout.write(`${JSON.stringify(affected)}\n`);
+      break;
+    }
     default:
       panic(
-        "Usage: bun scripts/generated-files-guard.ts --guard-a|--guard-b|--check",
+        "Usage: bun scripts/generated-files-guard.ts --guard-a|--guard-b|--check|--owned-by <step> [base]|--affected",
       );
   }
 }

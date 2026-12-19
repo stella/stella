@@ -1,3 +1,4 @@
+// parser-output-unchanged: Run controls receive the typed refusal in place of its deadline; accepted payloads are unchanged.
 // parser-output-unchanged: Publisher reservations honor the stored cooldown without changing accepted payloads.
 // parser-output-unchanged: The HUDOC adapter alone uses the new publisher gate.
 // parser-output-unchanged: Gate error classification moves to the ingestion core without changing response bytes.
@@ -38,6 +39,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { DocumentFetchStage } from "@stll/legal-atlas/document-fetch-diagnostics";
 import { DAY_IN_MS } from "@stll/time";
 
+import type { AdapterFetchError } from "./adapter-fetch-error";
 import { ADAPTER_KEYS, type AdapterKey } from "./ingestion-constants";
 import {
   PUBLISHER_GATES,
@@ -212,7 +214,8 @@ type PublisherRunControls = {
   /** The job boundary adapts typed failures to the adapter's Promise rejection contract. */
   raiseFailure: (error: unknown) => never;
   retry: "durable";
-  onRefusal?: (cooldownUntilEpochMs: number) => void;
+  /** The refusal as its reader sees it, with Retry-After and the deadline. */
+  onRefusal?: (refusal: AdapterFetchError) => void;
   observeResponse?: (response: {
     status: number;
     retryAfter: string | null;

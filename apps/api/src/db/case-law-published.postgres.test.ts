@@ -94,8 +94,8 @@ const apply = async (
       return;
     case "retire":
       await tx.execute(sql`INSERT INTO case_law_decision_aliases
-          (retired_decision_id, canonical_decision_id)
-        VALUES (${id}, ${canonical}) ON CONFLICT DO NOTHING`);
+          (retired_decision_id, canonical_decision_id, pair_kind)
+        VALUES (${id}, ${canonical}, 'republished') ON CONFLICT DO NOTHING`);
       return;
     case "restore":
       await tx.execute(

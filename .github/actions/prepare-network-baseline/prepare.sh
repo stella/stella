@@ -11,7 +11,10 @@ retry_script="${NETWORK_RETRY_SCRIPT:-$script_dir/../../../scripts/retry.sh}"
 purpose=${NETWORK_BASELINE_PURPOSE:-comparison}
 case "$purpose" in comparison|recording) ;; *) exit 1 ;; esac
 [[ "$BASE_SHA" =~ ^[a-f0-9]{40}$ ]]
+export RETRY_ATTEMPT_TIMEOUT_SECONDS=60
 "$BASH" "$retry_script" git fetch --no-tags origin "$BASE_SHA"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+"$BASH" "$retry_script" "$BASH" "$here/../../../scripts/prefetch-comparison-objects.sh" "$BASE_SHA"
 # Default to the common ancestor for head checkouts and merge queues.
 base=$(git merge-base HEAD "$BASE_SHA")
 # GitHub's PR merge ref includes newer main commits than the event's recorded

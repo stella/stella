@@ -17,6 +17,7 @@ import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-cont
 import { PROVISION_KEYS_FIELD } from "@/api/lib/legal-search/corpus-index-config";
 import {
   caseLawManifestGroups,
+  type CorpusIndexGroupContract,
   corpusIndexGroupContractForJurisdiction,
   resolveCorpusIndexGroupContract,
 } from "@/api/lib/legal-search/corpus-index-group-contract";
@@ -159,6 +160,16 @@ export type CaseLawIndexGroupReadContract = {
 };
 
 /**
+ * The field an index maps its decisions' provision keys under, read off the
+ * contract of the one group a read targets; null where that contract maps
+ * none and for a read that spans groups (a null contract).
+ */
+export const corpusIndexProvisionKeysField = (
+  contract: CorpusIndexGroupContract | null,
+): string | null =>
+  contract?.type === "provision_keys_v1" ? PROVISION_KEYS_FIELD : null;
+
+/**
  * The read contract of one index group of a case-law generation. A group the
  * generation does not hold maps nothing in it.
  */
@@ -176,10 +187,7 @@ export const caseLawIndexGroupReadContract = (
   const contract = held
     ? resolveCorpusIndexGroupContract({ manifest, indexGroup })
     : null;
-  return {
-    provisionKeysField:
-      contract?.type === "provision_keys_v1" ? PROVISION_KEYS_FIELD : null,
-  };
+  return { provisionKeysField: corpusIndexProvisionKeysField(contract) };
 };
 
 /**
@@ -206,10 +214,7 @@ export const caseLawJurisdictionReadContract = (
     manifest,
     jurisdiction,
   );
-  return {
-    provisionKeysField:
-      contract.type === "provision_keys_v1" ? PROVISION_KEYS_FIELD : null,
-  };
+  return { provisionKeysField: corpusIndexProvisionKeysField(contract) };
 };
 
 export type LegislationIndexReadContract = {

@@ -2184,6 +2184,24 @@ export const caseLawDecisionFallbackIdentities = p.pgTable(
   ],
 );
 
+/**
+ * Which kind of pair an alias joins: the same ruling from two publishers, or
+ * a collection's post folded into the decision that holds it as a part. Each
+ * kind is applied and reversed only as itself.
+ */
+export const CASE_LAW_DECISION_ALIAS_PAIR_KIND = {
+  republished: "republished",
+  collectionPart: "collection-part",
+} as const;
+
+export const CASE_LAW_DECISION_ALIAS_PAIR_KINDS = [
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND.collectionPart,
+] as const satisfies readonly (typeof CASE_LAW_DECISION_ALIAS_PAIR_KIND)[keyof typeof CASE_LAW_DECISION_ALIAS_PAIR_KIND][];
+
+export type CaseLawDecisionAliasPairKind =
+  (typeof CASE_LAW_DECISION_ALIAS_PAIR_KINDS)[number];
+
 /** Retired UUIDs outlive their rows; targets remain live and chains are flattened. */
 export const caseLawDecisionAliases = p.pgTable(
   "case_law_decision_aliases",
@@ -2194,9 +2212,20 @@ export const caseLawDecisionAliases = p.pgTable(
     canonicalDecisionId: safeUuid<"caseLawDecision">(
       "canonical_decision_id",
     ).notNull(),
+    pairKind: p
+      .text("pair_kind", { enum: CASE_LAW_DECISION_ALIAS_PAIR_KINDS })
+      .notNull(),
     createdAt: timestamptz("created_at").defaultNow().notNull(),
   },
   (t) => [
+    p.check(
+      "case_law_decision_aliases_pair_kind_check",
+      sql`${t.pairKind} IN (${sql.raw(
+        CASE_LAW_DECISION_ALIAS_PAIR_KINDS.map((kind) => `'${kind}'`).join(
+          ", ",
+        ),
+      )})`,
+    ),
     p
       .index("case_law_decision_aliases_canonical_idx")
       .on(t.canonicalDecisionId),

@@ -1,0 +1,4 @@
+{
+  "add-column": "Adding pair_kind with a constant default 'collection-part' is a metadata-only catalog operation in PostgreSQL 11+ (no table rewrite), and the CHECK constraint is validated inline under 1s lock_timeout and 5s statement_timeout on the small case_law_decision_aliases table.",
+  "alter-column": "Dropping the column default is a catalog-only metadata change with no table rewrite, bounded by 1s lock_timeout and 5s statement_timeout."
+}

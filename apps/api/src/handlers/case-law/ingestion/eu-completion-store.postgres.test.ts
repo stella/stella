@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
+import { PUBLISHER_REFUSAL_UNTIL } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
 import { initialBatchState } from "@stll/db-load-gate/health";
 import { createSha256 } from "@stll/sha256/node";
 import { DAY_IN_MS } from "@stll/time";
@@ -28,6 +29,10 @@ import {
   disableSortedPlansOtherThanIndexes,
   expectSourceLedCanaryPlan,
 } from "@/api/tests/helpers/document-canary-plan";
+import {
+  elapsePublisherHold,
+  readDatabaseNowMs,
+} from "@/api/tests/helpers/publisher-hold";
 
 import {
   buildEuCompletionPageQuery,
@@ -637,6 +642,18 @@ if (!databaseUrl || !enabled) {
       expect(
         (await state.store.loadSourceGateState(state.sourceId)).holdUntil,
       ).toBe(holdUntil);
+    });
+    test("the source's stored publisher hold is read until its deadline passes", async () => {
+      const { store, sourceId } = await fixture();
+      expect(await store.loadPublisherHold(sourceId)).toBeUndefined();
+      const untilMs = (await readDatabaseNowMs({ db, sourceId })) + 60_000;
+      await db
+        .update(caseLawSources)
+        .set({ config: { [PUBLISHER_REFUSAL_UNTIL]: untilMs } })
+        .where(eq(caseLawSources.id, sourceId));
+      expect(await store.loadPublisherHold(sourceId)).toBe(untilMs);
+      await elapsePublisherHold({ db, sourceId });
+      expect(await store.loadPublisherHold(sourceId)).toBeUndefined();
     });
     test("receipt backoff grows without exhausting systemic attempts", async () => {
       const state = await fixture();

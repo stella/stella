@@ -1,3 +1,4 @@
+// parser-output-unchanged: [pl-ncourt] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
 // parser-output-unchanged: [pl-ncourt] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -2710,16 +2711,17 @@ const plNcourtTotalCount = async (
   const listed = await Result.tryPromise({
     try: async () =>
       await readTotal({ cursor: "total", params: { limit: "0" }, signal }),
-    catch: errorTag,
+    catch: (error: unknown) => error,
   });
   if (Result.isError(listed)) {
-    return { type: "probe-failed", errorTag: listed.error };
+    return sourceTotalProbeFailed(errorTag(listed.error), listed.error);
   }
   return Result.isError(listed.value)
     ? sourceTotalProbeFailed(
         listed.value.error.httpStatus === 200
           ? SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD
           : SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS,
+        listed.value.error,
       )
     : sourceTotalRead(listed.value.value.total);
 };

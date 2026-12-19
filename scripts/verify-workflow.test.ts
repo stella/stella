@@ -6,6 +6,7 @@ import {
   parseHarnessRunnerTempEntries,
   parseVerifyWorkflow,
   readVerifyWorkflow,
+  UNMARKED_VERIFY_STEPS,
 } from "./verify-workflow";
 import { flattenWorkflowSteps } from "./workflow-steps";
 
@@ -33,9 +34,11 @@ for (const { mode, file, marker } of [
   { mode: "autofix", file: "autofix.yml", marker: "STELLA_LOCAL_AUTOFIX" },
 ] as const) {
   test(`${file} selects every marked step and no unmarked step`, () => {
-    const parsed: unknown = Bun.YAML.parse(
-      readFileSync(path.join(root, ".github/workflows", file), "utf-8"),
+    const source = readFileSync(
+      path.join(root, ".github/workflows", file),
+      "utf-8",
     );
+    const parsed: unknown = Bun.YAML.parse(source);
     const expected: { job: string; name: unknown; run: unknown }[] = [];
     for (const [job, value] of Object.entries(
       asRecord(asRecord(parsed)["jobs"]),
@@ -54,7 +57,7 @@ for (const { mode, file, marker } of [
       }
     }
     expect(expected.length).toBeGreaterThan(0);
-    const selected = readVerifyWorkflow({ root, mode });
+    const selected = parseVerifyWorkflow(source, mode);
     const identity = ({
       job,
       name,
@@ -75,6 +78,105 @@ for (const { mode, file, marker } of [
     }
   });
 }
+
+describe("CI steps a local run takes without a marker", () => {
+  const source = readFileSync(
+    path.join(root, ".github/workflows/ci.yml"),
+    "utf-8",
+  );
+  const ciJobs = asRecord(asRecord(Bun.YAML.parse(source))["jobs"]);
+
+  for (const { job, name, phase, ciOnly, before } of UNMARKED_VERIFY_STEPS) {
+    test(`${job} / ${name} runs CI's own commands`, () => {
+      const steps = flattenWorkflowSteps(asRecord(ciJobs[job])["steps"]);
+      const owners = steps.filter((step) => step["name"] === name);
+      expect(owners).toHaveLength(1);
+      const selected = readVerifyWorkflow({ root, mode: "verify" }).filter(
+        (step) => step.job === job && step.name === name,
+      );
+      expect(selected).toHaveLength(1);
+      expect(selected[0]?.phase).toBe(phase);
+      // Nothing but the declared lines separates the two scripts.
+      const local = selected[0]?.run.split("\n") ?? [];
+      const ci = String(owners[0]?.["run"]).split("\n");
+      expect(before === undefined ? local : local.slice(1)).toEqual(
+        ci.filter((line) => ciOnly?.includes(line) !== true),
+      );
+      expect(before).toBe(before === undefined ? undefined : local[0]);
+    });
+  }
+
+  test("the local web build is the one CI makes before its browser API check", () => {
+    const steps = flattenWorkflowSteps(asRecord(ciJobs["web-build"])["steps"]);
+    const build = steps.findIndex(
+      (step) => step["uses"] === "./.github/actions/build-e2e-web",
+    );
+    const check = steps.findIndex(
+      (step) => step["name"] === "Supported browser API check",
+    );
+    expect(build).toBeGreaterThanOrEqual(0);
+    expect(check).toBeGreaterThan(build);
+    const action = asRecord(
+      Bun.YAML.parse(
+        readFileSync(
+          path.join(root, ".github/actions/build-e2e-web/action.yml"),
+          "utf-8",
+        ),
+      ),
+    );
+    expect(
+      flattenWorkflowSteps(asRecord(action["runs"])["steps"]).map(
+        (step) => step["run"],
+      ),
+    ).toEqual(['bash "$GITHUB_ACTION_PATH/build.sh"']);
+  });
+
+  const entry = { job: "first", name: "Owner", phase: "check" } as const;
+  const owner = { name: "Owner", run: "enter\nbun scripts/check.ts" };
+  const select = (
+    step: Record<string, unknown>,
+    unmarked: Parameters<typeof parseVerifyWorkflow>[2],
+  ) => parseVerifyWorkflow(fixture(step), "verify", unmarked);
+
+  test("the script is CI's, without its setup and with the local one", () => {
+    expect(
+      select(owner, [{ ...entry, ciOnly: ["enter"], before: "build" }]),
+    ).toEqual([
+      {
+        job: "first",
+        name: "Owner",
+        run: "build\nbun scripts/check.ts",
+        cwd: ".",
+        env: {},
+        phase: "check",
+      },
+    ]);
+  });
+
+  test("an entry that no longer fits its CI step is an error", () => {
+    expect(() => select({ ...owner, name: "Renamed" }, [entry])).toThrow(
+      "The workflow has no step first / Owner",
+    );
+    expect(() => select(owner, [{ ...entry, ciOnly: ["cd ci"] }])).toThrow(
+      "first / Owner no longer runs: cd ci",
+    );
+    expect(() =>
+      select({ ...owner, env: { STELLA_VERIFY: "check" } }, [entry]),
+    ).toThrow("first / Owner is selected more than once");
+  });
+
+  test("its RUNNER_TEMP entries are harness obligations", () => {
+    const steps = [
+      { name: "Produce", run: 'echo x > "$RUNNER_TEMP/input"' },
+      { name: "Owner", run: 'cat "$RUNNER_TEMP/input"' },
+    ];
+    const jobs = Bun.YAML.stringify({ jobs: { first: { steps } } });
+    expect(parseHarnessRunnerTempEntries(jobs, "verify")).toEqual([]);
+    expect(parseHarnessRunnerTempEntries(jobs, "verify", [entry])).toEqual([
+      "input",
+    ]);
+  });
+});
 
 describe("harness RUNNER_TEMP entries", () => {
   const workflow = (steps: Record<string, unknown>[]) =>

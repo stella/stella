@@ -23,7 +23,7 @@
   {
     "access": "read",
     "command": ["matter", "lookup-court-proceeding"],
-    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases. Use cz-isir for an insolvency case: status, filings with links and incidental disputes. For published decision texts use search_case_law. To screen a person or company use check_counterparty.",
+    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases. Use cz-isir for insolvency: status, trustee, claims deadline, filings, disputes and, by document_url, filing text. For published decisions use search_case_law. To screen a party use check_counterparty.",
     "name": "lookup_court_proceeding",
     "title": "Look up a Czech court proceeding"
   },

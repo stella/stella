@@ -369,6 +369,7 @@ export const ENUM_COLUMNS = {
   case_law_completeness_census: ["outcome", "scope_status"],
   case_law_corpus_pack_refs: ["kind"],
   case_law_corpus_tombstones: ["reason"],
+  case_law_decision_aliases: ["pair_kind"],
   case_law_decision_citation_stats: ["direction", "polarity"],
   case_law_decision_judges: ["role"],
   case_law_decision_reviews: ["evidence_classification", "outcome", "source"],

@@ -1,3 +1,4 @@
+// parser-output-unchanged: a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: Checked RIS listing envelopes use the same record parser and preserve the original document inputs.
 // parser-output-unchanged: [at-courts] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -1698,9 +1699,10 @@ const createAdapter = <const TKey extends AtRisAdapterKey>(
           ? sourceTotalRead(all.total - excluded.total)
           : sourceTotalProbeFailed(
               SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+              null,
             );
       } catch (error) {
-        return { type: "probe-failed", errorTag: errorTag(error) };
+        return sourceTotalProbeFailed(errorTag(error), error);
       }
     },
 

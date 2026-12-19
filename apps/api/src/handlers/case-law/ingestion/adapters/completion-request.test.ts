@@ -1,5 +1,5 @@
 import "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 
 import { withPublisherRequestRateLimit } from "@stll/case-law-adapters/publisher-policy";
@@ -8,7 +8,9 @@ import {
   fetchWithRetry,
   PublisherRateLimitRefusalError,
 } from "@stll/case-law-adapters/retry";
+import type { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { cooldownOf } from "@stll/case-law-ingestion-core/ordered-document-hold";
 
 import { publisherGateRedisFixture } from "@/api/tests/helpers/publisher-gate-redis-fixture";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
@@ -60,8 +62,10 @@ const fixture = (failCooldown = false) => {
       charges++;
       return Result.ok();
     },
-    onRefusal: (deadline: number) => {
-      refused = deadline;
+    onRefusal: (refusal: AdapterFetchError) => {
+      refused = new Date(
+        cooldownOf(refusal) ?? panic("A refusal states its deadline"),
+      ).getTime();
     },
   };
   return {

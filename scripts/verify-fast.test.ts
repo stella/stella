@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { GENERATORS } from "./generated-files";
 import {
   collectFastPreflightDiff,
   type FastPreflightRunner,
@@ -10,6 +11,7 @@ import {
   parseNameStatusZ,
   planFastPreflightSteps,
   runFastPreflightSteps,
+  uncheckedFamilies,
 } from "./verify-fast";
 
 const ids = (steps: ReturnType<typeof planFastPreflightSteps>): string[] =>
@@ -17,7 +19,7 @@ const ids = (steps: ReturnType<typeof planFastPreflightSteps>): string[] =>
 
 test("planFastPreflightSteps returns empty plan for empty diff", () => {
   expect(planFastPreflightSteps([], "origin/main")).toEqual([]);
-  expect(formatFastPreflightPlan([])).toEqual([
+  expect(formatFastPreflightPlan([], [])).toEqual([
     "verify --fast: no checks needed for current diff",
   ]);
 });
@@ -279,18 +281,24 @@ test("runFastPreflightSteps runs with bounded concurrency and reports failures c
   const errors: string[] = [];
   const stdout: string[] = [];
   const stderr: string[] = [];
-  const status = await runFastPreflightSteps(steps, runner, 2, {
-    log: (line) => {
-      logs.push(line);
-    },
-    error: (line) => {
-      errors.push(line);
-    },
-    writeStdout: (chunk) => {
-      stdout.push(chunk);
-    },
-    writeStderr: (chunk) => {
-      stderr.push(chunk);
+  const status = await runFastPreflightSteps({
+    steps,
+    unchecked: [],
+    run: runner,
+    concurrency: 2,
+    io: {
+      log: (line) => {
+        logs.push(line);
+      },
+      error: (line) => {
+        errors.push(line);
+      },
+      writeStdout: (chunk) => {
+        stdout.push(chunk);
+      },
+      writeStderr: (chunk) => {
+        stderr.push(chunk);
+      },
     },
   });
 
@@ -301,6 +309,61 @@ test("runFastPreflightSteps runs with bounded concurrency and reports failures c
   expect(errors.some((line) => line.includes("bun run lint:ws"))).toBe(true);
   expect(stdout).toEqual(["workspace mismatch\n"]);
   expect(stderr).toEqual([]);
+});
+
+test("a family counts as checked only when a planned step runs its check", () => {
+  const families = GENERATORS.filter(({ id }) =>
+    ["module-ownership", "online-migration-entries"].includes(id),
+  );
+  expect(
+    uncheckedFamilies(
+      families,
+      planFastPreflightSteps(["scripts/ownership/modules.ts"], "origin/main"),
+    ),
+  ).toEqual(["online-migration-entries"]);
+  expect(
+    uncheckedFamilies(
+      families,
+      planFastPreflightSteps(["apps/web/src/example.ts"], "origin/main"),
+    ).toSorted(),
+  ).toEqual(["module-ownership", "online-migration-entries"]);
+});
+
+test("the last line names the affected generated families a fast run did not check", async () => {
+  const unchecked = ["cli-registry", "online-migration-entries"];
+  const notice =
+    "verify --fast: not checked here: cli-registry, online-migration-entries: run bun run verify";
+  const planned = planFastPreflightSteps(["bun.lock"], "origin/main");
+  for (const steps of [[], planned]) {
+    for (const exitCode of steps.length === 0 ? [0] : [0, 1]) {
+      const lines: string[] = [];
+      const record = (line: string) => {
+        lines.push(line);
+      };
+      const status = await runFastPreflightSteps({
+        steps,
+        unchecked,
+        run: async (step) => ({
+          step,
+          exitCode,
+          elapsedMs: 1,
+          stdout: "",
+          stderr: "",
+        }),
+        concurrency: 1,
+        io: {
+          log: record,
+          error: record,
+          writeStdout: record,
+          writeStderr: record,
+        },
+      });
+      expect(status).toBe(exitCode);
+      expect(lines.at(-1)).toBe(notice);
+      expect(lines.join("\n")).not.toContain("no checks needed");
+    }
+    expect(formatFastPreflightPlan(steps, unchecked).at(-1)).toBe(notice);
+  }
 });
 
 test("collectFastPreflightDiff and --fast --list reflect git diff + untracked files", () => {
@@ -351,7 +414,7 @@ test("collectFastPreflightDiff and --fast --list reflect git diff + untracked fi
       "dedupe-check",
       "lint-ws",
     ]);
-    expect(formatFastPreflightPlan(steps)).toEqual([
+    expect(formatFastPreflightPlan(steps, [])).toEqual([
       "fast: oxlint --type-aware --type-check (1 file) — bun scripts/lint.ts --files --no-error-on-unmatched-pattern new-file.ts",
       "fast: bun dedupe --check — bun --no-env-file dedupe --check",
       "fast: bun run lint:ws — bun run lint:ws",

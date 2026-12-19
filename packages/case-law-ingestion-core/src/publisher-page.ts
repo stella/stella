@@ -1,3 +1,4 @@
+// parser-output-unchanged: A run control receives the same refusal the reader throws; accepted pages are unchanged.
 // parser-output-unchanged: Keep transport facts on classified page failures without changing page validation or accepted records.
 // parser-output-unchanged: A refusal hold's minimum length changes when the next request goes out, not what any read returns.
 // parser-output-unchanged: The checked reader classifies missing data and returns valid payload values unchanged.
@@ -430,22 +431,24 @@ export const parkPublisherReadRefusal = async (
   });
   signal?.throwIfAborted();
   const deadline = deferred.unwrapOr(null) ?? now + delay;
-  publisherRunControls(gateId)?.onRefusal?.(deadline);
-  return refusal instanceof PublisherPageError
-    ? publisherSessionCooldownError({
-        ...context,
-        expiry: new Date(deadline),
-        failure: refusal,
-        persistenceFailed: deferred.isErr(),
-        refusalScope: refusal.refusalScope,
-      })
-    : publisherRateLimitRefusal({
-        ...context,
-        publisherKey: gateId,
-        status: refusal.status,
-        retryAfter,
-        cooldownUntilEpochMs: deadline,
-      });
+  const held =
+    refusal instanceof PublisherPageError
+      ? publisherSessionCooldownError({
+          ...context,
+          expiry: new Date(deadline),
+          failure: refusal,
+          persistenceFailed: deferred.isErr(),
+          refusalScope: refusal.refusalScope,
+        })
+      : publisherRateLimitRefusal({
+          ...context,
+          publisherKey: gateId,
+          status: refusal.status,
+          retryAfter,
+          cooldownUntilEpochMs: deadline,
+        });
+  publisherRunControls(gateId)?.onRefusal?.(held);
+  return held;
 };
 
 export const settleCheckedPublisherPage = async <TValue>(

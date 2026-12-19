@@ -23,12 +23,11 @@ const { loadLocaleMessages } = await import("@/i18n/i18n-store");
 const englishMessages = await loadLocaleMessages("en");
 
 type FolioOutlineRailProps = ComponentProps<
-  NonNullable<typeof folioUIComponents.OutlineRail>
+  typeof folioUIComponents.OutlineRail
 >;
 type FolioOutlineItem = FolioOutlineRailProps["items"][number];
 
-const FolioOutlineRail =
-  folioUIComponents.OutlineRail ?? panic("The app binds no outline rail");
+const FolioOutlineRail = folioUIComponents.OutlineRail;
 
 // The design-system rail's row; every outline entry renders one.
 const OUTLINE_ROW = "OutlineRowView";

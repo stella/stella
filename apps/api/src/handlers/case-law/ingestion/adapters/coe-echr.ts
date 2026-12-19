@@ -1,3 +1,4 @@
+// parser-output-unchanged: [coe-echr] a failed source total keeps the refusal behind it; no decision it builds changes.
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
@@ -411,6 +412,7 @@ export const coeEchrAdapter = defineSourceAdapter({
     }
     return sourceTotalProbeFailed(
       SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+      counted.error,
     );
   },
   reconciliation: {

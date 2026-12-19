@@ -69,7 +69,7 @@ const LOCATED: readonly (readonly [CaseLawJurisdiction, string])[] = [
   ["USA", "15 U.S.C. § 78j(b)"],
   ["USA", "29 U.S.C. § 1132(a)(1)(B)"],
   ["USA", "12 C.F.R. § 1026.18(c)(1)(i)"],
-  ["USA", "Treas. Reg. § 1.401(k)-1(a)(4)"],
+  ["USA", "Treas. Reg. § 1.61-2(a)(4)"],
 ];
 
 /** A printed reference and its work, minted through the minting boundary. */

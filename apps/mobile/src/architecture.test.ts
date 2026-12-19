@@ -46,7 +46,6 @@ import {
   KEYBOARD_HAPTICS,
   KEYBOARD_LANGUAGES,
   KEYBOARD_LAYOUTS,
-  KEYBOARD_MODES,
 } from "./state/keyboard-dictation";
 
 const RUNTIME_VERSION = "2965817a6ba1e5b803427be6ba77a293ad958df4";
@@ -416,12 +415,6 @@ describe("the app's builds", () => {
     expect(
       [...(haptics ?? "").matchAll(/case (\w+)/gu)].map((match) => match[1]),
     ).toEqual([...KEYBOARD_HAPTICS]);
-    const modes = /enum KeyboardModeChoice[^{]*\{([^}]*)\}/u.exec(bridge)?.[1];
-    expect(
-      [...(modes ?? "").matchAll(/case \w+(?: = "([^"]+)")?/gu)].map(
-        (match) => match[1] ?? match[0].replace(/^case /u, ""),
-      ),
-    ).toEqual([...KEYBOARD_MODES]);
   });
 
   test("the keyboard types every Czech and Slovak letter, from either layout", () => {

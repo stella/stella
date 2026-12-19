@@ -118,8 +118,9 @@ import {
   publicationFloorConfig,
 } from "@/api/handlers/case-law/ingestion/publication-reconciliation";
 import {
+  createPublisherServedReporter,
   extendPublisherRefusalHold,
-  isPublisherRefusalHeld,
+  isRepeatedItemRefusal,
 } from "@/api/handlers/case-law/ingestion/publisher-refusal-hold";
 import {
   readReconciliationAttempts,
@@ -1880,10 +1881,22 @@ const resolutionOf = ({
   identityKey: item.identityKey,
 });
 
-/** A refusal from a source declaring a hold stops the unit, not the item. */
-const holdsOnRefusal = (reconciliation: SourceReconciliation, error: unknown) =>
-  reconciliation.publisherRefusalHoldMs !== undefined &&
-  ingestionStopKindOf(error) === INGESTION_STOP_KIND.PUBLISHER_REFUSAL;
+/**
+ * A refusal stops the unit and holds the source, not the item. An item refused
+ * twice in a row fails on its own instead, unless the source declares a fixed
+ * hold: those wait for the publisher however often it refuses.
+ */
+const holdsOnRefusal = (
+  {
+    item,
+    lease,
+    reconciliation,
+  }: Pick<IngestItemOptions, "item" | "lease" | "reconciliation">,
+  error: unknown,
+) =>
+  ingestionStopKindOf(error) === INGESTION_STOP_KIND.PUBLISHER_REFUSAL &&
+  (reconciliation.publisherRefusalHoldMs !== undefined ||
+    !isRepeatedItemRefusal(lease, item.identityKey));
 
 const reconciliationObservationOrder =
   ({
@@ -2034,16 +2047,9 @@ const planPendingPart = async (
 };
 
 const failListedItem = async (options: IngestItemOptions, error: unknown) => {
-  const {
-    signal,
-    reconciliation,
-    summary,
-    adapterKey,
-    slice,
-    item,
-    failureDisposition,
-  } = options;
-  if (signal.aborted || holdsOnRefusal(reconciliation, error)) {
+  const { signal, summary, adapterKey, slice, item, failureDisposition } =
+    options;
+  if (signal.aborted || holdsOnRefusal(options, error)) {
     throw error;
   }
   summary.failed += 1;
@@ -2457,7 +2463,7 @@ type IngestListedWithinRequestDayOptions = Omit<
   IngestItemOptions,
   "failureDisposition" | "now"
 > & {
-  holdOnRefusal: HoldOnRefusal | undefined;
+  holdOnRefusal: HoldOnRefusal;
   now: () => Date;
   wholeSource: WholeSourceSlice | undefined;
 };
@@ -2495,10 +2501,10 @@ const ingestListedWithinRequestDay = async ({
       await ingestListedItem({ ...listed, now: now() });
     },
   });
-  if (holdOnRefusal === undefined) {
-    return await ingestion;
-  }
-  const result = await ingestion.catch(holdOnRefusal);
+  const result = await ingestion.catch(
+    async (error: unknown) =>
+      await holdOnRefusal(error, listed.item.identityKey),
+  );
   if (result === true) {
     // The hold already stops every request for the publisher's full time.
     // Parking keeps the identity owed on the retry schedule, so a document
@@ -2512,7 +2518,7 @@ type WalkSliceOptions = {
   publisherScope: ReturnType<typeof censusScope>;
   adapterKey: string;
   fetchDelayMs: number;
-  holdOnRefusal: HoldOnRefusal | undefined;
+  holdOnRefusal: HoldOnRefusal;
   lease: ReconciliationLease;
   now: () => Date;
   reason: SliceWalkReason;
@@ -3451,7 +3457,7 @@ type RecheckTextlessHeldOptions = Pick<
 > & {
   adapterKey: string;
   fetchDelayMs: number;
-  holdOnRefusal: HoldOnRefusal | undefined;
+  holdOnRefusal: HoldOnRefusal;
   lease: ReconciliationLease;
   now: () => Date;
   readStoredRaw: StoredRawResultReader | undefined;
@@ -3644,9 +3650,10 @@ const recheckTextlessHeldRows = async ({
       failureDisposition: "hold",
       signal,
     });
-    if (holdOnRefusal === undefined) {
-      await ingestion;
-    } else if (await ingestion.catch(holdOnRefusal)) {
+    const held = await ingestion.catch(
+      async (error: unknown) => await holdOnRefusal(error, identityKey),
+    );
+    if (held === true) {
       // The claim above already moved this row to its next recheck, so a
       // refused row is parked on that schedule like any listed item.
       summary.deferred += rows.length - index;
@@ -3673,7 +3680,7 @@ type RetryParkedOptions = Pick<
 > & {
   adapterKey: string;
   fetchDelayMs: number;
-  holdOnRefusal: HoldOnRefusal | undefined;
+  holdOnRefusal: HoldOnRefusal;
   lease: ReconciliationLease;
   now: () => Date;
   reconciliation: SourceReconciliation;
@@ -3791,10 +3798,7 @@ const verifyParkedSlice = async ({
     slice,
     retryAt,
   });
-  if (
-    holdOnRefusal !== undefined &&
-    ingestionStopKindOf(error) === INGESTION_STOP_KIND.PUBLISHER_REFUSAL
-  ) {
+  if (ingestionStopKindOf(error) === INGESTION_STOP_KIND.PUBLISHER_REFUSAL) {
     return await holdOnRefusal(error);
   }
   throw error;
@@ -4285,7 +4289,8 @@ const retryParkedItems = async (
   return retried;
 };
 
-type HoldOnRefusal = (error: unknown) => Promise<true>;
+/** `item` names the listed item whose request was refused. */
+type HoldOnRefusal = (error: unknown, item?: string) => Promise<true>;
 
 /**
  * Whether every owed slice of the turn has its ledger row. Until then nothing
@@ -4471,7 +4476,6 @@ const executeSliceUnit = async (
     try {
       // A refusal also holds the source before the slice is recorded.
       if (
-        holdOnRefusal !== undefined &&
         ingestionStopKindOf(error) === INGESTION_STOP_KIND.PUBLISHER_REFUSAL
       ) {
         await holdOnRefusal(error);
@@ -4660,6 +4664,40 @@ const leasedWalkDiscardReason = ({
   return undefined;
 };
 
+/** Wrap listing and document reads so the first served answer clears an ended hold. */
+const withPublisherServedReconciliation = (
+  reconciliation: SourceReconciliation,
+  publisherServed: () => Promise<void>,
+): SourceReconciliation => {
+  const wrapBuildDecision =
+    (
+      build: SourceReconciliation["buildDecision"],
+    ): SourceReconciliation["buildDecision"] =>
+    async (payload, itemSignal) => {
+      const built = await build(payload, itemSignal);
+      if (built.type === "built") {
+        await publisherServed();
+      }
+      return built;
+    };
+  const { createSliceBuildDecision } = reconciliation;
+  return {
+    ...reconciliation,
+    listSlicePage: async (page) => {
+      const listed = await reconciliation.listSlicePage(page);
+      await publisherServed();
+      return listed;
+    },
+    buildDecision: wrapBuildDecision(reconciliation.buildDecision),
+    ...(createSliceBuildDecision === undefined
+      ? {}
+      : {
+          createSliceBuildDecision: () =>
+            wrapBuildDecision(createSliceBuildDecision()),
+        }),
+  };
+};
+
 const executeLeasedReconciliationUnit = async ({
   options,
   unit,
@@ -4687,13 +4725,7 @@ const executeLeasedReconciliationUnit = async ({
     publicationTurnStartedAt,
   } = options;
   turn.enter("applying", applyProgressWindowMs(options.fetchDelayMs));
-  if (
-    isPublisherRefusalHeld(
-      lease.source.config,
-      now().getTime(),
-      reconciliation.publisherRefusalHoldMs,
-    )
-  ) {
+  if (lease.publisherHeldUntilMs !== undefined) {
     return Result.ok({ type: "idle" });
   }
   const staged = await readReconciliationWalk(lease.fencedDb, sourceId);
@@ -4750,30 +4782,36 @@ const executeLeasedReconciliationUnit = async ({
   ) {
     return Result.ok({ type: "idle" });
   }
-  const minimumHoldMs = reconciliation.publisherRefusalHoldMs;
-  const holdOnRefusal: HoldOnRefusal | undefined =
-    minimumHoldMs === undefined
-      ? undefined
-      : async (error) => {
-          if (
-            signal.aborted ||
-            ingestionStopKindOf(error) !== INGESTION_STOP_KIND.PUBLISHER_REFUSAL
-          ) {
-            throw error;
-          }
-          await extendPublisherRefusalHold({
-            error,
-            lease,
-            minimumHoldMs,
-            nowMs: now().getTime(),
-            scopedDb: lease.fencedDb,
-          });
-          observeFailure(error, {
-            sink: PUBLISHER_REFUSAL_SINK,
-            ctx: { adapterKey },
-          });
-          return true;
-        };
+  // Hold the source after a refusal and report the unit as held. Any other
+  // failure, or one after cancellation, propagates.
+  const holdOnRefusal: HoldOnRefusal = async (error, item) => {
+    if (
+      signal.aborted ||
+      ingestionStopKindOf(error) !== INGESTION_STOP_KIND.PUBLISHER_REFUSAL
+    ) {
+      throw error;
+    }
+    await extendPublisherRefusalHold({
+      error,
+      item,
+      lease,
+      minimumHoldMs: reconciliation.publisherRefusalHoldMs,
+      scopedDb: lease.fencedDb,
+    });
+    observeFailure(error, {
+      sink: PUBLISHER_REFUSAL_SINK,
+      ctx: { adapterKey },
+    });
+    return true;
+  };
+  const publisherServed = createPublisherServedReporter({
+    lease,
+    scopedDb: lease.fencedDb,
+  });
+  const servedReconciliation = withPublisherServedReconciliation(
+    reconciliation,
+    publisherServed,
+  );
   if (options.candidate !== undefined) {
     // Units of one source never overlap under its lease, so the start of an
     // attempt orders candidates exactly as its end would, and it also counts
@@ -4811,6 +4849,7 @@ const executeLeasedReconciliationUnit = async ({
   }
   const work = {
     ...options,
+    reconciliation: servedReconciliation,
     lease,
     signal,
     holdOnRefusal,

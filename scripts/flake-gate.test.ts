@@ -44,6 +44,7 @@ import {
   encodePlanFileList,
   encodePostgresTestSelection,
 } from "./plan-output-codec";
+import { SCRIPT_TEST_TIMEOUT_MS } from "./script-test-timeout";
 
 // Markdown reads consume temporary CLI output only.
 export const CI_MARKDOWN_READER_INPUTS = [] as const;
@@ -1084,6 +1085,27 @@ test("requires preparation", () => { expect(prepared).toBe(3); });
     ).toMatchObject({ type: "executed", passed: false });
   });
 }, 30_000);
+
+test("a repository script test repeats under the script runner's time limit", async () => {
+  await withFixture((root) => {
+    write(root, "scripts/slow.test.ts", "export {};\n");
+    const target = selectTargets({
+      root,
+      changed: ["scripts/slow.test.ts"],
+      hasDb: false,
+    }).targets.at(0);
+    if (!target || target.runner !== "bun") {
+      throw new TypeError("Expected Bun-only target");
+    }
+    expect(target.command).toEqual([
+      process.execPath,
+      "test",
+      "--timeout",
+      String(SCRIPT_TEST_TIMEOUT_MS),
+      "./scripts/slow.test.ts",
+    ]);
+  });
+});
 
 test("the order-dependence self-test keeps fixture failures out of parent output", async () => {
   const child = Bun.spawn(

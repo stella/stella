@@ -1,3 +1,4 @@
+// parser-output-unchanged: [cz-ns-sbirka] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: Sitemap and archive checks preserve the existing XML and HTML field projections.
 // parser-output-unchanged: [cz-ns-sbirka] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -1268,13 +1269,16 @@ const totalCount = async (signal: AbortSignal): Promise<SourceTotalCount> => {
     catch: (error) => error,
   });
   if (Result.isError(counted)) {
-    return { type: "probe-failed", errorTag: errorTag(counted.error) };
+    return sourceTotalProbeFailed(errorTag(counted.error), counted.error);
   }
   if (Result.isError(counted.value)) {
-    return { type: "probe-failed", errorTag: errorTag(counted.value.error) };
+    return sourceTotalProbeFailed(
+      errorTag(counted.value.error),
+      counted.value.error,
+    );
   }
   return counted.value.value === null
-    ? sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS)
+    ? sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS, null)
     : sourceTotalListed(counted.value.value);
 };
 

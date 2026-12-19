@@ -21,6 +21,7 @@ import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS,
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawBulkLoadExceptions,
   caseLawBulkLoadShards,
   caseLawCitations,
@@ -632,6 +633,7 @@ test("a held decision stays as it is, named by what holds it", async () => {
   await db.insert(caseLawDecisionAliases).values({
     retiredDecisionId: (await rowOf(3)).id,
     canonicalDecisionId: (await rowOf(7)).id,
+    pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
   });
   await hold(4, { parserVersion: 9999 });
   await hold(5, {
