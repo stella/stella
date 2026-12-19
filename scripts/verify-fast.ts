@@ -2,7 +2,6 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 
 import { untrackedPaths } from "../packages/scripts/src/git-tracked-paths";
-import ratchetDefinitionPaths from "./ratchet-definition-paths.json" with { type: "json" };
 import { VerifyError } from "./verify-error";
 
 export type FastPreflightStep = {
@@ -45,11 +44,6 @@ const CASE_LAW_PACKAGE_RE = /^packages\/case-law-[^/]+\//u;
 const PACKAGE_MANIFEST_RE = /^packages\/[^/]+\/package\.json$/u;
 const OXLINT_FIXTURES_DIR = ".oxlint-plugins/__fixtures__/";
 const TOP_LEVEL_API_LIB_RE = /^apps\/api\/src\/lib\/[^/]+$/u;
-
-// The ratchet measures with these modules, so a change to one can move a metric.
-const RATCHET_DEFINITION_GLOBS = ratchetDefinitionPaths.map(
-  (pattern) => new Bun.Glob(pattern),
-);
 
 const normalizePath = (filePath: string): string =>
   filePath.replaceAll("\\", "/").replace(/^\.\//u, "");
@@ -233,8 +227,9 @@ export const planFastPreflightSteps = (
   const hasRatchetChange = normalized.some(
     (file) =>
       PACKAGE_MANIFEST_RE.test(file) ||
+      file === "packages/scripts/src/git-objects.ts" ||
+      file === "packages/scripts/src/tree-base-revision.ts" ||
       file.startsWith("scripts/ratchet") ||
-      RATCHET_DEFINITION_GLOBS.some((glob) => glob.match(file)) ||
       TOP_LEVEL_API_LIB_RE.test(file),
   );
   if (hasRatchetChange) {
