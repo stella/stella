@@ -139,8 +139,8 @@ export const finishMatterDeletions: SchedulerTask = async ({
   let failed = 0;
   for (const matter of matters) {
     signal.throwIfAborted();
-    // One matter per transaction, so a failing one undoes only its own work.
     const outcome = await Result.tryPromise(
+      // db-await-in-loop: one transaction per matter of a bounded batch, so a failing one undoes only its own work
       async () => await finishOneMatter(db, matter),
     );
     if (Result.isOk(outcome)) {
@@ -154,6 +154,7 @@ export const finishMatterDeletions: SchedulerTask = async ({
       observeFailure(outcome.error, { sink: matterDeletionFinishFailed, ctx });
     }
     const marked = await Result.tryPromise(
+      // db-await-in-loop: only for a matter that failed, after its own transaction rolled back
       async () => await markChecked(db, matter),
     );
     if (Result.isError(marked)) {
