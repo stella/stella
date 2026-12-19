@@ -2369,6 +2369,8 @@
         "function:public.stella_authorized_workspace_ids(p_organization_id text, p_user_id text):EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
         "function:public.stella_chat_run_text_boundaries():EXECUTE:EFFECTIVE",
         "function:public.stella_chat_run_text_boundaries():EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
+        "function:public.stella_client_contacts(contact_ids uuid[]):EXECUTE:EFFECTIVE",
+        "function:public.stella_client_contacts(contact_ids uuid[]):EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
         "function:public.stella_conflict_contact_links(org_id text, party_role text, contact_ids uuid[]):EXECUTE:EFFECTIVE",
         "function:public.stella_conflict_contact_links(org_id text, party_role text, contact_ids uuid[]):EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
         "function:public.stella_conflict_matter_contacts(org_id text, workspace_ids uuid[]):EXECUTE:EFFECTIVE",
