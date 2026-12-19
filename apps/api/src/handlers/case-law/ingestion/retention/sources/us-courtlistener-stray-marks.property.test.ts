@@ -34,7 +34,16 @@ const strayMark = fc.constantFrom(
   "<l at law, the rule> ",
   "<http://example.org/a/b> ",
   '<foo bar="',
+  "<foo wide/open ",
 );
+
+/** A start tag that lost a closing quote: it runs on to the next one. */
+const unclosedQuote = fc
+  .tuple(fc.constantFrom("p", "span", "foo"), words, words, words)
+  .map(([name, lost, inner, after]): Printed => ({
+    markup: ` <${name} title="${lost}<p>${inner} "${after} > `,
+    text: `<${name} title="${lost}${inner} "${after} >`,
+  }));
 
 /** Tags around words; what their attributes hold is no text. */
 const tag = fc.constantFrom(
@@ -45,6 +54,10 @@ const tag = fc.constantFrom(
   ["<a name=x>", "</a>"],
   ["<custom-mark wide>", ""],
   ['<custom-mark kind="x" wide>', ""],
+  ['<custom-mark kind="x"wide>', ""],
+  ["<custom-mark wide/ >", ""],
+  ["<custom-mark / wide / >", ""],
+  ["<custom-mark /wide>", ""],
   ["<br clear=all>", ""],
 );
 
@@ -58,6 +71,7 @@ const run = fc.oneof(
     markup: ` ${mark}${text} `,
     text: `${mark}${text}`,
   })),
+  unclosedQuote,
 );
 const paragraphs = fc.array(fc.array(run, { minLength: 1, maxLength: 5 }), {
   minLength: 1,

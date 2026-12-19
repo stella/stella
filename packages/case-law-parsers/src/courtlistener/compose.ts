@@ -41,6 +41,7 @@ import { stripDangerousChars } from "@stll/legal-ast/text-sanitize";
 import { normalizeWordHyphens } from "@stll/legal-ast/word-hyphens";
 import { normalizeUnicode } from "@stll/text-normalize";
 
+import { createColumnWork } from "./column-work";
 import {
   type CourtListenerFrontMatter,
   placeFrontMatter,
@@ -51,6 +52,7 @@ import {
   unitClass,
   unrecognizedOpinionType,
 } from "./opinion-class";
+import { otherColumnsOf, type OtherTextColumn } from "./other-columns";
 import {
   COURTLISTENER_TEXT_LIMITS,
   createTextBudget,
@@ -64,11 +66,6 @@ import {
   type OpinionTextSelection,
   selectOpinionText,
 } from "./select";
-import {
-  type OtherTextColumn,
-  type SelectedOpinion,
-  settleColumns,
-} from "./settle-columns";
 import type { PublishedTextDefect } from "./source-defects";
 
 export type { CourtListenerTextOpinion } from "./select";
@@ -388,6 +385,12 @@ const displayBudget = (rows: readonly { spent: TextBudget }[]) => {
 
 type ParsedSelection = Extract<OpinionTextSelection, { status: "parsed" }>;
 
+type SelectedOpinion<Selection = OpinionTextSelection> = {
+  readonly opinion: CourtListenerTextOpinion;
+  readonly selection: Selection;
+  readonly spent: TextBudget;
+};
+
 /** Every opinion's selection, where each one is parsed. */
 const parsedOpinions = (
   selected: readonly SelectedOpinion[],
@@ -436,8 +439,8 @@ export const composeCourtListenerText = (
   if (held !== null) {
     return hold(held);
   }
-  const preferred = parsedOpinions(chosen);
-  const budget = displayBudget(preferred);
+  const selected = parsedOpinions(chosen);
+  const budget = displayBudget(selected);
   if (
     budget.blocks > COURTLISTENER_TEXT_LIMITS.BLOCKS ||
     budget.domNodes > COURTLISTENER_TEXT_LIMITS.DOM_NODES
@@ -448,15 +451,12 @@ export const composeCourtListenerText = (
   if (read.status === "held") {
     return hold(read.reason);
   }
-  const selected = settleColumns({
-    // Reading the front matter has charged it to the same budget.
-    budget,
+  const otherColumns = otherColumnsOf({
     frontMatter: read.fields.map(({ visible }) => visible).join("\n\n"),
-    selected: preferred,
+    selected,
+    work: createColumnWork(),
   });
-  // Which row of one writing is shown follows precedence's columns: a fuller
-  // column of the same row does not change which row it is.
-  const choices = choicesFor(preferred);
+  const choices = choicesFor(selected);
   const rendering = (id: string) =>
     choices.get(id) ?? panic("Missing source outcome");
   const shown = selected.filter(
@@ -476,11 +476,7 @@ export const composeCourtListenerText = (
   const principal: TextUnit[] = [];
   const furtherEditions: NonNullable<DocumentAst["furtherEditions"]> = [];
   const reports = new Map<string, OpinionTextReport>();
-  const append = ({
-    opinion,
-    otherColumns,
-    selection,
-  }: (typeof selected)[number]) => {
+  const append = ({ opinion, selection }: (typeof selected)[number]) => {
     const choice = rendering(opinion.row.id);
     // Only headmatter equality removes a paragraph; repeated body language is
     // never deduplicated. Scope construction follows removal, so no stale IDs remain.
@@ -491,19 +487,24 @@ export const composeCourtListenerText = (
     );
     let duplicateCaptionParagraphs = 0;
     const units = selection.text.units.flatMap((unit) => {
-      const kept = unit.blocks.filter((block) => {
-        if (
+      const kept = unit.blocks.filter(
+        (block) =>
           choice.outcome === "other-edition" ||
           block.type !== "paragraph" ||
           block.note !== undefined ||
-          !captionText.has(block.plainText)
-        ) {
-          return true;
-        }
-        duplicateCaptionParagraphs += 1;
-        return false;
-      });
-      return kept.length === 0 ? [] : [{ ...unit, blocks: kept }];
+          !captionText.has(block.plainText),
+      );
+      const [first] = kept;
+      if (
+        first === undefined &&
+        unit.kind === "opinion" &&
+        unit.blocks.length > 0
+      ) {
+        // Without a block the opinion and its boundary would be gone.
+        return [unit];
+      }
+      duplicateCaptionParagraphs += unit.blocks.length - kept.length;
+      return first === undefined ? [] : [{ ...unit, blocks: kept }];
     });
     const scoped = scopeRow(opinion, units);
     // A damaged note span leaves principal-body membership as unproven too.
@@ -531,7 +532,9 @@ export const composeCourtListenerText = (
     }
     return report(opinion, selection, scoped, {
       duplicateCaptionParagraphs,
-      otherColumns,
+      otherColumns:
+        otherColumns.get(opinion.row.id) ??
+        panic("An opinion's other columns were not read"),
       rendering: choice,
     });
   };

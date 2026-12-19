@@ -263,27 +263,26 @@ const readColumn = ({
   }
 };
 
-/**
- * The columns after `selected` in precedence, each read on a budget of its
- * own: they are compared with the selected text, so one that costs too much
- * says nothing against the opinion. Blank columns are left out.
- */
-export const readLowerColumns = ({
-  row,
-  selected,
-  type,
-}: CourtListenerTextOpinion & { readonly selected: CourtListenerTextFormat }) =>
+/** The columns of `row` after `selected` in precedence that hold anything. */
+export const lowerColumnFormats = (
+  row: OpinionRow,
+  selected: CourtListenerTextFormat,
+): CourtListenerTextFormat[] =>
   COURTLISTENER_TEXT_FORMATS.slice(
     COURTLISTENER_TEXT_FORMATS.indexOf(selected) + 1,
-  ).flatMap((format) => {
-    if (row[format].trim() === "") {
-      return [];
-    }
-    const budget = createTextBudget();
-    return [
-      { format, budget, reading: readColumn({ budget, format, row, type }) },
-    ];
-  });
+  ).filter((format) => row[format].trim() !== "");
+
+/**
+ * One lower column, read on a budget of its own: it is compared with the
+ * selected text, so one that costs too much says nothing against the opinion.
+ */
+export const readLowerColumn = (
+  opinion: CourtListenerTextOpinion,
+  format: CourtListenerTextFormat,
+) => {
+  const budget = createTextBudget();
+  return { budget, reading: readColumn({ ...opinion, budget, format }) };
+};
 
 /**
  * The first usable column of `row`, or why there is none. Scan-layout XML

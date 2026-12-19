@@ -26,14 +26,17 @@ describe("a < that opens no tag stays text", () => {
     ["<p>Where a <b the claim fails", "Where a <b the claim fails"],
     ['<p>See <foo bar="baz</p><p>Held "a > b".</p>', '<foo bar="bazHeld "a'],
     ['<p>See <p title="baz</p><p>Held.</p>', '<p title="bazHeld.'],
+    ['<p title="lost<p>Held "yes > end', 'Held "yes > end'],
+    ['<p title="a > b <c>">Text.</p>', 'title="a > b'],
   ])("%s", (markup, kept) => {
     expect(visible(markup)).toContain(kept);
   });
 
   test.each([
     '<p class=plain id=\\"b1-2\\">Text.</p>',
-    '<p title="a > b <c>">Text.</p>',
+    '<p title="a > b">Text.</p>',
     '<p title="a < b">Text.</p>',
+    "<custom-mark wide/ >Text.",
     '<a href="x"class="y">Text.</a>',
     "<center>Text.<br clear=all><hr noshade></center>",
     "<table><tr><td nowrap>Text.</table>",

@@ -132,7 +132,7 @@ const UNCLOSED_ELEMENTS = new Set(
 const ELEMENT_NAME = /^[a-z][\w:-]*$/iu;
 const ATTRIBUTE_NAME = /^[a-z_:][\w:.-]*$/iu;
 const BARE_VALUE = /^[^"'=`]+$/u;
-const END_TAG = /<\/[a-z]/iu;
+const ANY_TAG = /<\/?[a-z]/iu;
 const END_TAG_NAME = /<\/([a-z][\w:-]*)/giu;
 const SPACE = /\s/u;
 
@@ -181,7 +181,8 @@ const readTag = (markup: string, from: number): ReadTag | null => {
       if (quote === '"' || quote === "'") {
         at += 1;
         value = take((character) => character === quote);
-        if (at === markup.length || END_TAG.test(value)) {
+        // A value that runs over a tag has lost its closing quote.
+        if (at === markup.length || ANY_TAG.test(value)) {
           return null;
         }
         at += 1;
@@ -195,11 +196,11 @@ const readTag = (markup: string, from: number): ReadTag | null => {
       continue;
     }
     at = beforeValue;
-    const ends = markup.charAt(at) === ">" || SPACE.test(markup.charAt(at));
-    const word = ends ? attribute.replace(/\/$/u, "") : attribute;
-    if (word !== "") {
-      bareWords += 1;
-      wellFormed &&= spaced && ATTRIBUTE_NAME.test(word);
+    for (const word of attribute.split("/")) {
+      if (word !== "") {
+        bareWords += 1;
+        wellFormed &&= ATTRIBUTE_NAME.test(word);
+      }
     }
     if (markup.charAt(at) === ">") {
       return {

@@ -4,18 +4,31 @@ import fc from "fast-check";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
 import {
+  COLUMN_WORK_LIMIT,
+  type ColumnWork,
+  createColumnWork,
+} from "./column-work";
+import {
   comparableText,
   compareColumnText,
   MISSING_TEXT_KIND,
   TEXT_COMPARISON,
 } from "./text-coverage";
 
+const compareWithin = (
+  work: ColumnWork,
+  holder: string,
+  text: string,
+  ...elsewhere: string[]
+) =>
+  compareColumnText({
+    holder: comparableText(holder),
+    text: comparableText(text),
+    elsewhere: elsewhere.map(comparableText),
+    work,
+  });
 const compare = (holder: string, text: string, ...elsewhere: string[]) =>
-  compareColumnText(
-    comparableText(holder),
-    comparableText(text),
-    elsewhere.map(comparableText),
-  );
+  compareWithin(createColumnWork(), holder, text, ...elsewhere);
 
 const NOTICE =
   "The carrier gave notice of the shortage to the consignee on the third day after landing.";
@@ -77,11 +90,22 @@ describe("what one text holds that another lacks", () => {
       "Smith v. Jones, 12 F.3d 345",
       "SMITH v Jones 12 F. 3d 345",
     ],
-    ["spaces in a word", "the plain tiff appeals", "the plaintiff appeals"],
     ["a dash", "Nos. 96\u20135612", "Nos. 96-5612"],
   ])("%s is typography", (_, left, right) => {
     expect(compare(left, right).status).toBe(TEXT_COMPARISON.HELD);
     expect(compare(right, left).status).toBe(TEXT_COMPARISON.HELD);
+  });
+
+  test("a space inside a word makes other words", () => {
+    for (const [left, right] of [
+      ["the order is now here", "the order is nowhere"],
+      ["the order is nowhere", "the order is now here"],
+    ] as const) {
+      expect(compare(left, right)).toMatchObject({
+        status: TEXT_COMPARISON.DIFFERS,
+        missing: { kind: MISSING_TEXT_KIND.WORDS, characters: 7 },
+      });
+    }
   });
 
   test("a passage printed elsewhere is held once for each time it is printed", () => {
@@ -112,6 +136,44 @@ describe("what one text holds that another lacks", () => {
     expect(compare(unrelated("left"), unrelated("right"))).toEqual({
       status: TEXT_COMPARISON.UNALIGNED,
     });
+  });
+
+  test("a long passage only one text prints does not hide the words beside it", () => {
+    const headnote = Array.from(
+      { length: 3000 },
+      (_, at) => `note${"x".repeat(at % 9)}`,
+    ).join(" ");
+    expect(
+      compare(`${headnote} it did find fraud`, "it did not find fraud"),
+    ).toEqual({
+      status: TEXT_COMPARISON.DIFFERS,
+      missing: {
+        kind: MISSING_TEXT_KIND.WORDS,
+        characters: 3,
+        longestRun: 3,
+      },
+    });
+  });
+
+  test("work already spent leaves a comparison unaligned", () => {
+    expect(
+      compareWithin({ spent: COLUMN_WORK_LIMIT }, NOTICE, COUNT).status,
+    ).toBe(TEXT_COMPARISON.UNALIGNED);
+  });
+
+  test("one word repeated through three texts stays within the limit", () => {
+    const work = createColumnWork();
+    const repeated = (count: number) =>
+      Array.from({ length: count }, () => "notice").join(" ");
+    const comparison = compareWithin(
+      work,
+      COUNT,
+      `${COUNT} ${repeated(20_000)}`,
+      repeated(20_000),
+    );
+    expect(comparison.status).toBe(TEXT_COMPARISON.UNALIGNED);
+    // The last passage compared may run past the limit, never further.
+    expect(work.spent).toBeLessThan(COLUMN_WORK_LIMIT + 50_000);
   });
 });
 
