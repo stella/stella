@@ -181,6 +181,16 @@ const stretchesOf = (partings: readonly Parting[]): Stretch[] => {
   return stretches;
 };
 
+const placesOf = (stretches: readonly Stretch[]): Set<number> => {
+  const places = new Set<number>();
+  for (const { textAt, textEnd } of stretches) {
+    for (let place = textAt; place < textEnd; place += 1) {
+      places.add(place);
+    }
+  }
+  return places;
+};
+
 /** In code points: a letter outside the basic plane is one letter. */
 export const sizeOf = (run: Tokens): number =>
   Array.from(run.join("").replaceAll(NUMBER_MARKS, "")).length;
@@ -343,18 +353,23 @@ export const compareColumnText = ({
   if (partings.every((parting) => parting.text.length === 0)) {
     return { status: TEXT_COMPARISON.HELD };
   }
-  const answers = answersOf({ elsewhere, holder, partings, text, work });
-  if (
-    answers === null ||
-    !spendWork(work, text.tokens.length + 2 * partings.length)
-  ) {
+  if (!spendWork(work, text.tokens.length + 2 * partings.length)) {
     return UNALIGNED;
   }
-  const runs = missingRunsOf({
-    tokens: text.tokens,
-    stretches: stretchesOf(partings),
-    answers,
+  const stretches = stretchesOf(partings);
+  const unlike = placesOf(stretches);
+  const answers = answersOf({
+    elsewhere,
+    holder,
+    partings,
+    text,
+    unlike,
+    work,
   });
+  if (answers === null || !spendWork(work, text.tokens.length)) {
+    return UNALIGNED;
+  }
+  const runs = missingRunsOf({ tokens: text.tokens, stretches, answers });
   return runs.length === 0
     ? { status: TEXT_COMPARISON.HELD }
     : {
