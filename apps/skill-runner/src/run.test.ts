@@ -8,20 +8,15 @@ import * as v from "valibot";
 
 import type { SkillRunnerInput } from "@stll/api-contract/skill-runner";
 import { ZipArchive } from "@stll/docx-core/zip";
-import { sha256Hex } from "@stll/sha256/node";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import { runCommand } from "./command";
 import { type ArchiveTransport, runSkillCommand } from "./run";
 
 const BUN = process.execPath;
 
-const zipOf = async (files: Record<string, string>) => {
-  const archive = new ZipArchive();
-  for (const [name, content] of Object.entries(files)) {
-    archive.set(name, content);
-  }
-  return await archive.generate();
-};
+const zipOf = (files: Record<string, string>) =>
+  new Bun.Archive(files, { format: "zip" }).bytes();
 
 const filesOf = async (bytes: Uint8Array) => {
   const archive = await ZipArchive.read(bytes);
