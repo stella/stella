@@ -57,7 +57,8 @@ export type SkillTextWrite = { raw: string } & (
 type TextField = SkillTextWrite["field"];
 type TextWriteStatus =
   | { type: "pending" }
-  | { type: "failed"; readAt: number; outcome: "refused" | "uncertain" }
+  | { type: "failed"; outcome: "refused" | "uncertain" }
+  | { type: "reconciled"; updatedAt: string }
   | { type: "saved"; updatedAt: string };
 
 export type SkillTextWrites = Partial<
@@ -88,13 +89,15 @@ const observed = (status: TextWriteStatus, snapshot: SkillMetadataSnapshot) =>
 export const outstandingSkillTextWrites = (
   writes: SkillTextWrites,
   snapshot: SkillMetadataSnapshot,
-  readAt: number,
 ): SkillTextWrites => {
   const entries = Object.entries(writes);
   const outstanding = entries.filter(
     ([, { status }]) =>
       !observed(status, snapshot) &&
-      !(status.type === "failed" && readAt > status.readAt),
+      !(
+        status.type === "reconciled" &&
+        Temporal.Instant.compare(snapshot.updatedAt, status.updatedAt) >= 0
+      ),
   );
   return outstanding.length === entries.length
     ? writes

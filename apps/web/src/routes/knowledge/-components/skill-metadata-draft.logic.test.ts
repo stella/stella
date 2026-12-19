@@ -105,8 +105,8 @@ describe("rebasing the skill editor draft onto a new snapshot", () => {
           rebaseSkillMetadataDraft({ draft, next, previous, writes }),
         ).toEqual(expected);
       }
-      expect(outstandingSkillTextWrites(saved, previous, 1)).toBe(saved);
-      expect(outstandingSkillTextWrites(saved, next, 2)).toEqual({});
+      expect(outstandingSkillTextWrites(saved, previous)).toBe(saved);
+      expect(outstandingSkillTextWrites(saved, next)).toEqual({});
       expect(
         rebaseSkillMetadataDraft({
           draft,
@@ -135,18 +135,14 @@ describe("rebasing the skill editor draft onto a new snapshot", () => {
       "2026-01-01T01:00:01+01:00",
     ]) {
       expect(
-        outstandingSkillTextWrites(saved, { ...previous, updatedAt }, 1),
+        outstandingSkillTextWrites(saved, { ...previous, updatedAt }),
       ).toBe(saved);
     }
     expect(
-      outstandingSkillTextWrites(
-        saved,
-        {
-          ...next,
-          updatedAt: "2025-12-31T23:00:01.500-01:00",
-        },
-        2,
-      ),
+      outstandingSkillTextWrites(saved, {
+        ...next,
+        updatedAt: "2025-12-31T23:00:01.500-01:00",
+      }),
     ).toEqual({});
   });
 
@@ -162,10 +158,20 @@ describe("rebasing the skill editor draft onto a new snapshot", () => {
     const failed = settleSkillTextWrite(pending, write, {
       type: "failed",
       outcome: "uncertain",
-      readAt: 1,
     });
-    expect(outstandingSkillTextWrites(failed, previous, 1)).toBe(failed);
-    expect(outstandingSkillTextWrites(failed, next, 2)).toEqual({});
+    expect(outstandingSkillTextWrites(failed, previous)).toBe(failed);
+    expect(outstandingSkillTextWrites(failed, next)).toBe(failed);
+    const reconciled = settleSkillTextWrite(failed, write, {
+      type: "reconciled",
+      updatedAt: next.updatedAt,
+    });
+    expect(outstandingSkillTextWrites(reconciled, previous)).toBe(reconciled);
+    expect(outstandingSkillTextWrites(reconciled, next)).toEqual({});
+    const unchanged = settleSkillTextWrite(failed, write, {
+      type: "reconciled",
+      updatedAt: previous.updatedAt,
+    });
+    expect(outstandingSkillTextWrites(unchanged, previous)).toEqual({});
     expect(
       settleSkillTextWrite(
         failed,

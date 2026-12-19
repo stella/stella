@@ -1281,11 +1281,23 @@ test("a read before a lost response cannot release a revert while another field 
     client.setQueryData(key, (current) => current);
     write.resolve(undefined);
     await waitFor(() => {
-      expect(client.isMutating()).toBe(0);
       expect(client.isFetching({ queryKey: key })).toBe(1);
+      expect(client.isMutating()).toBe(2);
+      expect(patches).toHaveLength(1);
+    });
+    // A cache-only update must not release the pending revert.
+    client.setQueryData(
+      key,
+      (current) => current && { ...current, enabled: false },
+    );
+    await screen.findByRole("button", {
+      name: messages.knowledge.agentSkills.enableSkill,
     });
     fireEvent.change(input, { target: { value: original } });
-    editRemotely({ enabled: false });
+    editRemotely({
+      body: "Another author's instructions",
+      updatedAt: "2026-01-01T00:00:02.000Z",
+    });
   } finally {
     write.resolve(undefined);
     read.resolve(undefined);
@@ -1294,8 +1306,10 @@ test("a read before a lost response cannot release a revert while another field 
     expect(client.getQueryData(key)?.description).toBe("Committed remotely");
     expect(client.isFetching()).toBe(0);
   });
-  await screen.findByRole("button", {
-    name: messages.knowledge.agentSkills.enableSkill,
+  await waitFor(() => expect(patches).toHaveLength(2));
+  expect(patches.at(1)?.body).toEqual({
+    name: "New title",
+    expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
   });
   expect(screen.getByDisplayValue(original)).toBe(input);
 });
@@ -1327,6 +1341,15 @@ test("a lost response rereads the applied edit without replacing a newer revert"
     expect(client.getQueryData(key)?.description).toBe("Committed remotely"),
   );
   expect(screen.getByDisplayValue(original)).toBe(input);
+  fireEvent.blur(input);
+  await waitFor(() => expect(patches).toHaveLength(2));
+  expect(patches.at(1)?.body).toEqual({
+    description: original,
+    expectedUpdatedAt: "2026-01-01T00:00:01.000Z",
+  });
+  await waitFor(() =>
+    expect(client.getQueryData(key)?.description).toBe(original),
+  );
 });
 
 test.each([true, false])(
