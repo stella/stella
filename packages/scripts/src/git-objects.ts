@@ -184,8 +184,8 @@ type ReadBlobsResult =
   | { type: "ok"; contents: Map<string, Uint8Array> }
   | { type: "failed"; detail: string };
 
-/** Every blob's bytes by file, in one batch; a blob Git cannot supply fails. */
-export const readBlobs = (
+/** Reads the batch as `runGit` runs it: whether Git may fetch is the caller's. */
+const readBlobBatch = (
   blobs: readonly Pick<CommitBlob, "file" | "object">[],
   runGit: RunGit,
 ): ReadBlobsResult => {
@@ -193,12 +193,10 @@ export const readBlobs = (
   if (blobs.length === 0) {
     return { type: "ok", contents };
   }
-  const wanted = blobs.map(({ object }) => object);
-  const fetched = fetchMissingObjects(wanted, runGit);
-  if (fetched.type === "failed") {
-    return fetched;
-  }
-  const objects = runGit(["cat-file", "--batch"], `${wanted.join("\n")}\n`);
+  const objects = runGit(
+    ["cat-file", "--batch"],
+    `${blobs.map(({ object }) => object).join("\n")}\n`,
+  );
   if (objects.type === "failed") {
     return objects;
   }
@@ -232,6 +230,26 @@ export const readBlobs = (
   return { type: "ok", contents };
 };
 
+/** Every blob's bytes by file, in one batch; a blob Git cannot supply fails. */
+export const readBlobs = (
+  blobs: readonly Pick<CommitBlob, "file" | "object">[],
+  runGit: RunGit,
+): ReadBlobsResult => {
+  if (blobs.length === 0) {
+    return { type: "ok", contents: new Map() };
+  }
+  const fetched = fetchMissingObjects(
+    blobs.map(({ object }) => object),
+    runGit,
+  );
+  return fetched.type === "failed" ? fetched : readBlobBatch(blobs, runGit);
+};
+
+const withoutLazyFetch =
+  (runGit: RunGit): RunGit =>
+  (args, input) =>
+    runGit(["--no-lazy-fetch", ...args], input);
+
 type ReadRevisionFilesOptions = {
   revision: string;
   /** Paths from the repository root. */
@@ -264,15 +282,8 @@ export const readRevisionFiles = ({
   runGit,
   missingObjects,
 }: ReadRevisionFilesOptions): ReadRevisionFilesResult => {
-  const listing = runGit([
-    ...(missingObjects === "fail" ? ["--no-lazy-fetch"] : []),
-    "ls-tree",
-    "-r",
-    "-t",
-    "-z",
-    "--full-tree",
-    revision,
-  ]);
+  const git = missingObjects === "fail" ? withoutLazyFetch(runGit) : runGit;
+  const listing = git(["ls-tree", "-r", "-t", "-z", "--full-tree", revision]);
   if (listing.type === "failed") {
     return listing;
   }
@@ -308,11 +319,14 @@ export const readRevisionFiles = ({
     if (check.missing.length > 0) {
       return {
         type: "failed",
-        detail: `This clone lacks the content of ${String(check.missing.length)} files at ${revision}, and this read does not fetch; fetch them first`,
+        detail: `This clone lacks the content of ${String(check.missing.length)} files at ${revision}, and this read does not fetch. Run \`bash scripts/prefetch-comparison-objects.sh ${revision}\`, then try again.`,
       };
     }
   }
-  const read = readBlobs(blobs, runGit);
+  const read =
+    missingObjects === "fail"
+      ? readBlobBatch(blobs, git)
+      : readBlobs(blobs, git);
   return read.type === "failed"
     ? read
     : { type: "ok", contents: read.contents, absent };

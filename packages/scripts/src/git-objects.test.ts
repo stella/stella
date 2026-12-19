@@ -153,6 +153,23 @@ test("a path that is not a file and a revision that does not resolve fail", () =
   );
 });
 
+test("a read that may not fetch starts no Git command that could", () => {
+  const commands: string[][] = [];
+  const recording: typeof runGit = (args, input) => {
+    commands.push(args);
+    return runGit(args, input);
+  };
+  expect(readFiles(["a.txt", "absent.txt"], { runGit: recording }).type).toBe(
+    "ok",
+  );
+  // One listing, one check for missing objects, one read.
+  expect(commands.map((args) => args.slice(0, 2))).toEqual([
+    ["--no-lazy-fetch", "ls-tree"],
+    ["--no-lazy-fetch", "cat-file"],
+    ["--no-lazy-fetch", "cat-file"],
+  ]);
+});
+
 test("a blobless clone fails without fetching, or fetches, but never reports absent", () => {
   const clone = path.join(root, "blobless-clone");
   git("config", "uploadpack.allowFilter", "true");
@@ -170,7 +187,7 @@ test("a blobless clone fails without fetching, or fetches, but never reports abs
   const offline = {
     type: "failed" as const,
     detail:
-      "This clone lacks the content of 2 files at HEAD, and this read does not fetch; fetch them first",
+      "This clone lacks the content of 2 files at HEAD, and this read does not fetch. Run `bash scripts/prefetch-comparison-objects.sh HEAD`, then try again.",
   };
   expect(readFiles(files, { runGit: cloneGit })).toEqual(offline);
   // The refused read left the clone as it was.
