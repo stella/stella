@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 /**
  * How a document's bytes cross between the app and the viewer's web view,
  * both ways: in slices of base64, each one bridge message. A slice is a multiple of three
@@ -42,4 +44,26 @@ export const encodeChunk = (bytes: Uint8Array): string => {
     binary += String.fromCodePoint(...bytes.subarray(offset, offset + step));
   }
   return btoa(binary);
+};
+
+export type ReadAsset = (
+  offset: number,
+  length: number,
+) => Promise<{ size: number; base64: string }>;
+
+/** The native file supplies the size with its first slice. Reject a short
+ * read or a file replaced during transfer before handing bytes to WebKit. */
+export const readBundledAsset = async (read: ReadAsset) => {
+  const first = await read(0, CHUNK_BYTES);
+  const bytes = new Uint8Array(first.size);
+  for (const [offset, length] of chunksOf(bytes.length)) {
+    const chunk = offset === 0 ? first : await read(offset, length);
+    if (
+      chunk.size !== bytes.length ||
+      decodeChunkInto(chunk.base64, bytes, offset) !== length
+    ) {
+      panic("Incomplete viewer asset");
+    }
+  }
+  return bytes;
 };

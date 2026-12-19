@@ -556,19 +556,24 @@
     },
     "details": "Szczegóły",
     "edit": {
+      "cancel": "Zachowaj bieżący tryb",
       "closeUnconfirmed": "Nie ma zmian do zapisania. Nie udało się potwierdzić zakończenia sesji edycji.",
       "done": "Gotowe",
       "finishFailed": "Zmiany są zapisane. Nie udało się potwierdzić, czy powstała nowa wersja. Stuknij Gotowe, aby spróbować ponownie, lub otwórz dokument jeszcze raz, aby to sprawdzić.",
       "leave": "Wyjdź",
+      "mode": "Tryb edycji",
       "newerVersion": "W międzyczasie zapisano nowszą wersję tego dokumentu, więc edycja jest kontynuowana od niej. To, co przed chwilą wpisano, nie zostało zachowane.",
       "notSaved": "Jeszcze nie zapisano",
       "notStored": "Nie udało się zapisać ostatnich zmian. Zostań, aby spróbować ponownie, albo wyjdź bez nich.",
       "openFailed": "Tego dokumentu nie można teraz edytować",
+      "read": "Tylko do odczytu",
       "resumed": "Masz niedokończoną edycję tego dokumentu, więc jest ona kontynuowana. To, co przed chwilą wpisano, nie zostało zachowane.",
       "saved": "Zapisano",
       "saving": "Zapisywanie…",
+      "start": "Edytuj bezpośrednio",
       "stay": "Zostań",
-      "takenOver": "Ktoś inny edytuje teraz ten dokument. Jeśli wyjdziesz, utracisz niezapisane zmiany."
+      "takenOver": "Ktoś inny edytuje teraz ten dokument. Jeśli wyjdziesz, utracisz niezapisane zmiany.",
+      "track": "Śledź zmiany"
     },
     "failedTitle": "Nie udało się otworzyć tego dokumentu",
     "failure": {
@@ -578,6 +583,14 @@
       "noFile": "Ten dokument nie ma jeszcze pliku.",
       "offline": "Jesteś offline. Połącz się z internetem i spróbuj ponownie.",
       "unsupported": "Zaktualizuj aplikację, aby otwierać dokumenty."
+    },
+    "find": {
+      "close": "Zamknij wyszukiwanie",
+      "failed": "Wyszukiwanie nie powiodło się",
+      "next": "Następne wystąpienie",
+      "noMatches": "Brak wyników",
+      "previous": "Poprzednie wystąpienie",
+      "title": "Znajdź w dokumencie"
     },
     "fit": "Szerokość",
     "openOriginal": "Otwórz oryginał",

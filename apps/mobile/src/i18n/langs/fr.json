@@ -556,19 +556,24 @@
     },
     "details": "Détails",
     "edit": {
+      "cancel": "Conserver le mode actuel",
       "closeUnconfirmed": "Aucune modification à enregistrer. La fin de la session de modification n’a pas pu être confirmée.",
       "done": "Terminé",
       "finishFailed": "Vos modifications sont enregistrées. Impossible de confirmer si une nouvelle version a été créée. Touchez « Terminé » pour réessayer ou rouvrez le document pour vérifier.",
       "leave": "Quitter",
+      "mode": "Mode de modification",
       "newerVersion": "Une version plus récente de ce document a été enregistrée entre-temps : la modification reprend à partir d’elle. Ce que vous venez de saisir n’a pas été conservé.",
       "notSaved": "Pas encore enregistré",
       "notStored": "Vos dernières modifications n’ont pas pu être enregistrées. Restez pour réessayer, ou quittez sans elles.",
       "openFailed": "Ce document ne peut pas être modifié pour le moment",
+      "read": "Lecture seule",
       "resumed": "Vous avez une modification inachevée de ce document : elle reprend là où vous l’aviez laissée. Ce que vous venez de saisir n’a pas été conservé.",
       "saved": "Enregistré",
       "saving": "Enregistrement…",
+      "start": "Modifier directement",
       "stay": "Rester",
-      "takenOver": "Quelqu’un d’autre modifie maintenant ce document. Si vous quittez le document, vous perdrez vos modifications non enregistrées."
+      "takenOver": "Quelqu’un d’autre modifie maintenant ce document. Si vous quittez le document, vous perdrez vos modifications non enregistrées.",
+      "track": "Suivre les modifications"
     },
     "failedTitle": "Ce document n’a pas pu être ouvert",
     "failure": {
@@ -578,6 +583,14 @@
       "noFile": "Ce document n’a pas encore de fichier.",
       "offline": "Vous êtes hors ligne. Connectez-vous à Internet et réessayez.",
       "unsupported": "Mettez à jour l’app pour ouvrir les documents."
+    },
+    "find": {
+      "close": "Fermer la recherche",
+      "failed": "Échec de la recherche",
+      "next": "Occurrence suivante",
+      "noMatches": "Aucun résultat",
+      "previous": "Occurrence précédente",
+      "title": "Rechercher dans le document"
     },
     "fit": "Largeur",
     "openOriginal": "Ouvrir l’original",

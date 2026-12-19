@@ -556,19 +556,24 @@
     },
     "details": "Details",
     "edit": {
+      "cancel": "Keep current mode",
       "closeUnconfirmed": "There were no changes to save. We couldn’t confirm that the editing session ended.",
       "done": "Done",
       "finishFailed": "Your changes are saved. We couldn’t confirm whether a new version was created. Tap Done to retry, or reopen the document to check.",
       "leave": "Leave",
+      "mode": "Editing mode",
       "newerVersion": "A newer version of this document was saved meanwhile, so the edit continues from it. What you typed just now was not kept.",
       "notSaved": "Not saved yet",
       "notStored": "Your latest changes could not be saved. Stay to try again, or leave without them.",
       "openFailed": "This document cannot be edited right now",
+      "read": "Read only",
       "resumed": "You have an unfinished edit of this document, so it continues from there. What you typed just now was not kept.",
       "saved": "Saved",
       "saving": "Saving…",
+      "start": "Edit directly",
       "stay": "Stay",
-      "takenOver": "Someone else is now editing this document. If you leave, you’ll lose your unsaved changes."
+      "takenOver": "Someone else is now editing this document. If you leave, you’ll lose your unsaved changes.",
+      "track": "Track changes"
     },
     "failedTitle": "This document could not be opened",
     "failure": {
@@ -578,6 +583,14 @@
       "noFile": "This document has no file yet.",
       "offline": "You are offline. Connect to the internet and try again.",
       "unsupported": "Update the app to open documents."
+    },
+    "find": {
+      "close": "Close search",
+      "failed": "Search failed",
+      "next": "Next match",
+      "noMatches": "No matches",
+      "previous": "Previous match",
+      "title": "Find in document"
     },
     "fit": "Fit",
     "openOriginal": "Open original",

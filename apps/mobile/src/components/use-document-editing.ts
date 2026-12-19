@@ -304,11 +304,8 @@ type DocumentEditingOptions = {
 };
 
 /**
- * Editing a Word document on the phone, as the web edits one: there is no
- * edit button. The document is editable from the start, so the first tap
- * into the text places the caret and brings up the keyboard, and the same
- * tap opens the document for editing in the background, taking its edit
- * lock. Saves wait until it is open. When an earlier unfinished edit is
+ * Selecting an edit mode acquires the lock before the viewer takes input.
+ * When an earlier unfinished edit is
  * open, or a newer version was saved since the one on screen, its working
  * copy replaces the version on screen and the edit continues from it. When
  * the document cannot be opened for editing, the
@@ -348,8 +345,7 @@ export const useDocumentEditing = ({
   // What to do once finishing has settled, such as leaving the screen.
   const afterFinish = useRef<(() => void) | null>(null);
 
-  // Reloads the viewer read-only, dropping what was typed into it; a tap
-  // into the text asks to edit again.
+  // Drop unsaved edits when the working copy is no longer ours.
   const reloadReadOnly = () => {
     setRefused(true);
     setRevision((count) => count + 1);
@@ -539,7 +535,7 @@ export const useDocumentEditing = ({
     saveState,
     saveRequest,
     /** Whether the viewer takes edits: a Word document not refused. */
-    canEdit: target !== null && !refused && phase.status !== "finishing",
+    canEdit: target !== null && !refused && phase.status === "editing",
     /** Part of the viewer's key: a change reloads it. */
     revision,
     requestEdit: () => {
