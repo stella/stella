@@ -22,6 +22,7 @@ import {
   shutdownApiServices,
 } from "@/api/server-shutdown";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
+import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
 const testState = createTestState({ file: import.meta.path, config: env });
 
@@ -45,13 +46,10 @@ const structuredOptions = {
 
 describe("managed request catalog checks", () => {
   test("disabled checks make no catalog requests", async () => {
-    const fetchSpy = Object.assign(
-      mock(globalThis.fetch).mockRejectedValue(
-        new TypeError("Unexpected catalog request"),
-      ),
-      { preconnect: globalThis.fetch.preconnect },
+    const fetchSpy = mock(() =>
+      Promise.reject(new TypeError("Unexpected catalog request")),
     );
-    testFetchState.set(fetchSpy);
+    testFetchState.set(asFetchMock(fetchSpy));
     try {
       testState.setConfig("FEATURE_MANAGED_PROVIDER_CHECKS", false);
       const close = await startManagedProviderChecks();
@@ -61,7 +59,6 @@ describe("managed request catalog checks", () => {
       }
       await close();
     } finally {
-      testFetchState.restore();
       testFetchState.restore();
     }
   });
