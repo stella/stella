@@ -763,11 +763,25 @@
     },
     "ChatContentVideoInput": {
       "properties": {
+        "end_offset": {
+          "pattern": "^\\d+(\\.\\d{1,9})?s$",
+          "type": "string"
+        },
+        "fps": {
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "maximum": 24,
+          "type": "number"
+        },
         "processing": {
           "enum": [
             "agentic",
             "static"
           ],
+          "type": "string"
+        },
+        "start_offset": {
+          "pattern": "^\\d+(\\.\\d{1,9})?s$",
           "type": "string"
         },
         "url": {
@@ -1687,7 +1701,19 @@
         "engine": {
           "$ref": "#/$defs/WebSearchEngineEnum"
         },
+        "exclude_domains": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "excluded_domains": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "include_domains": {
           "items": {
             "type": "string"
           },
@@ -2457,11 +2483,25 @@
     },
     "Legacy_ChatContentVideoInput": {
       "properties": {
+        "end_offset": {
+          "pattern": "^\\d+(\\.\\d{1,9})?s$",
+          "type": "string"
+        },
+        "fps": {
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "maximum": 24,
+          "type": "number"
+        },
         "processing": {
           "enum": [
             "agentic",
             "static"
           ],
+          "type": "string"
+        },
+        "start_offset": {
+          "pattern": "^\\d+(\\.\\d{1,9})?s$",
           "type": "string"
         },
         "url": {
@@ -2771,7 +2811,7 @@
         "Amazon Bedrock",
         "Amazon Nova",
         "Anthropic",
-        "AnyScale",
+        "Anyscale",
         "Arcee AI",
         "AssemblyAI",
         "AtlasCloud",
@@ -2821,6 +2861,7 @@
         "Io Net",
         "Inferact vLLM",
         "Inflection",
+        "Inworld",
         "Juice",
         "KT",
         "LangChain",
@@ -2847,6 +2888,7 @@
         "Ollama",
         "OpenAI",
         "OpenInference",
+        "Ornn",
         "Parallel",
         "Parasail",
         "ParetoAlpha",
@@ -2877,10 +2919,12 @@
         "StepFun",
         "Stealth",
         "StreamLake",
+        "Subquadratic",
         "Switchpoint",
         "Tencent",
         "Tenstorrent",
         "Thinking Machines",
+        "Tinfoil",
         "Together",
         "Unbiased",
         "Upstage",
@@ -3183,6 +3227,10 @@
           "additionalProperties": {},
           "type": "object"
         },
+        "inworld": {
+          "additionalProperties": {},
+          "type": "object"
+        },
         "io-net": {
           "additionalProperties": {},
           "type": "object"
@@ -3328,6 +3376,10 @@
           "type": "object"
         },
         "openai": {
+          "additionalProperties": {},
+          "type": "object"
+        },
+        "ornn": {
           "additionalProperties": {},
           "type": "object"
         },
@@ -3479,6 +3531,10 @@
           "additionalProperties": {},
           "type": "object"
         },
+        "subquadratic": {
+          "additionalProperties": {},
+          "type": "object"
+        },
         "switchpoint": {
           "additionalProperties": {},
           "type": "object"
@@ -3496,6 +3552,10 @@
           "type": "object"
         },
         "thinkingmachines": {
+          "additionalProperties": {},
+          "type": "object"
+        },
+        "tinfoil": {
           "additionalProperties": {},
           "type": "object"
         },
@@ -4355,7 +4415,19 @@
         "engine": {
           "$ref": "#/$defs/WebSearchEngineEnum"
         },
+        "exclude_domains": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "excluded_domains": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "include_domains": {
           "items": {
             "type": "string"
           },

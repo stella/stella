@@ -7,8 +7,8 @@
     "path": "/responses"
   },
   "source": {
-    "retrievedAt": "2026-12-12",
-    "sha256": "dacddbe2b884a9b54a149e933849f72a664eddf2c207e4f7055cb6bab563bc55",
+    "retrievedAt": "2026-12-19",
+    "sha256": "c6ebaa227c2ab82d1eaf23e98791acac7078ad033914fbab9b88af4ad69f7728",
     "url": "https://raw.githubusercontent.com/openai/openai-openapi/main/openapi.yaml"
   }
 }
