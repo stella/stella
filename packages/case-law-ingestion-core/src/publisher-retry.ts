@@ -1,3 +1,4 @@
+// parser-output-unchanged: Per-hop publisher redirect target validation in the no-controls transport branch leaves accepted response bodies unchanged.
 // parser-output-unchanged: Run controls receive the typed refusal in place of its deadline; accepted response bodies are untouched.
 // parser-output-unchanged: The dispatch fence and failure relay affect when a request can run and leave accepted response bodies untouched.
 // parser-output-unchanged: Sealed transport failures and publisher holds leave successful response bytes unchanged.
