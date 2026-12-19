@@ -485,75 +485,62 @@ const fetchPublisherWithoutControls = async ({
   reserve,
   request,
   redirects,
-}: FetchWithoutControlsOptions): Promise<Result<Response, unknown>> =>
-  await Result.gen(async function* () {
-    const target =
-      redirects === 0
-        ? requestedTarget
-        : yield* publisherTarget(adapterKey, requestedTarget);
-    yield* Result.await(reserve());
-    const wireRedirect = requestInit.redirect === "error" ? "error" : "manual";
-    const response = yield* Result.await(
-      Result.tryPromise({
-        try: async () =>
-          await request(target, { ...requestInit, redirect: wireRedirect }),
-        catch: (error) => error,
-      }),
-    );
-    if (
-      requestInit.redirect === "manual" ||
-      requestInit.redirect === "error" ||
-      ![301, 302, 303, 307, 308].includes(response.status)
-    ) {
-      return Result.ok(response);
+}: FetchWithoutControlsOptions): Promise<Response> => {
+  let target = requestedTarget;
+  if (redirects > 0) {
+    const validated = publisherTarget(adapterKey, requestedTarget);
+    if (validated.isErr()) {
+      throw validated.error;
     }
-    const location = response.headers.get("location");
-    yield* Result.await(
-      Result.tryPromise({
-        try: async () => await response.body?.cancel(),
-        catch: (error) => error,
-      }),
-    );
-    if (location === null || redirects === 5) {
-      return Result.err(
-        new AdapterFetchError({
-          message:
-            "Publisher redirect cannot be followed within the request budget",
-          adapterKey,
-          cursor: null,
-        }),
-      );
-    }
-    if (
-      requestInit.method !== undefined &&
-      requestInit.method !== "GET" &&
-      requestInit.method !== "HEAD"
-    ) {
-      return Result.err(
-        new AdapterFetchError({
-          message: "Publisher redirected a non-GET publisher request",
-          adapterKey,
-          cursor: null,
-        }),
-      );
-    }
-    const redirected = yield* Result.try({
-      try: () => resolvePublisherRedirect(adapterKey, target, location),
-      catch: (error) => error,
-    });
-    return Result.ok(
-      yield* Result.await(
-        fetchPublisherWithoutControls({
-          adapterKey,
-          requestedTarget: redirected,
-          requestInit,
-          reserve,
-          request,
-          redirects: redirects + 1,
-        }),
-      ),
-    );
+    target = validated.value;
+  }
+  const reservation = await reserve();
+  if (reservation.isErr()) {
+    throw reservation.error;
+  }
+  const wireRedirect = requestInit.redirect === "error" ? "error" : "manual";
+  const response = await request(target, {
+    ...requestInit,
+    redirect: wireRedirect,
   });
+  if (
+    requestInit.redirect === "manual" ||
+    requestInit.redirect === "error" ||
+    ![301, 302, 303, 307, 308].includes(response.status)
+  ) {
+    return response;
+  }
+  const location = response.headers.get("location");
+  await response.body?.cancel();
+  if (location === null || redirects === 5) {
+    throw new AdapterFetchError({
+      message:
+        "Publisher redirect cannot be followed within the request budget",
+      adapterKey,
+      cursor: null,
+    });
+  }
+  if (
+    requestInit.method !== undefined &&
+    requestInit.method !== "GET" &&
+    requestInit.method !== "HEAD"
+  ) {
+    throw new AdapterFetchError({
+      message: "Publisher redirected a non-GET publisher request",
+      adapterKey,
+      cursor: null,
+    });
+  }
+  const redirected = resolvePublisherRedirect(adapterKey, target, location);
+  return await fetchPublisherWithoutControls({
+    adapterKey,
+    requestedTarget: redirected,
+    requestInit,
+    reserve,
+    request,
+    redirects: redirects + 1,
+  });
+};
 
 const fetchPublisherRequest = async (
   url: string | URL,
@@ -588,7 +575,7 @@ const fetchPublisherRequest = async (
     attempt,
   });
   if (controls === undefined) {
-    const result = await fetchPublisherWithoutControls({
+    return await fetchPublisherWithoutControls({
       adapterKey,
       requestedTarget: String(url),
       requestInit,
@@ -596,10 +583,6 @@ const fetchPublisherRequest = async (
       request,
       redirects: 0,
     });
-    if (result.isErr()) {
-      throw result.error;
-    }
-    return result.value;
   }
   const fetchTarget = async (
     requestedTarget: string,

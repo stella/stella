@@ -546,7 +546,7 @@ test("cross-origin redirects are rejected with and without run controls", async 
   testFetchState.set(
     asFetchMock(
       mock(async (input: string | URL | Request) => {
-        const url = String(input);
+        const url = input instanceof Request ? input.url : String(input);
         seenUrls.push(url);
         return new Response(null, {
           status: 302,

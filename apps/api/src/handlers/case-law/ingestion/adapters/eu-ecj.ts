@@ -3674,11 +3674,11 @@ const SECTION_LINK = /^#(?<code>I\d+|MO|CO|VS|DI)$/u;
 
 const HEADING_LEVEL_BY_TAG = new Map<string, number>([
   ["h1", 1],
-  ["h2", 2],
-  ["h3", 3],
-  ["h4", 4],
-  ["h5", 5],
-  ["h6", 6],
+  ["h2", 1],
+  ["h3", 2],
+  ["h4", 3],
+  ["h5", 3],
+  ["h6", 3],
 ]);
 
 type NavigationHeading = {
