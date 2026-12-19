@@ -1,15 +1,20 @@
 /**
- * Which `<` of a printed text open a start tag, as the tokenizer that parses
- * the markup reads them.
+ * Which `<` of a printed text open a start tag.
  *
- * Scanned text prints signs such as `<S=95 (2)` or `<fcc.`. An HTML reader
- * takes any `<` before a letter as a tag and drops every word up to the next
- * `>`. A mark that opens no tag is escaped, and what follows it is read again
- * as text.
+ * Scanned text prints signs such as `<S=95 (2)` or `<fcc.`. HTML takes any
+ * `<` before a letter as a tag, so a reader drops every word up to the next
+ * `>`. A mark that opens no element is escaped, so its words stay text.
  *
- * Markup without a parse error keeps every tag whose element the caller
- * knows: what a quoted attribute value holds is never looked at.
+ * Only the tokens of the tokenizer that parses the markup are judged: a start
+ * tag token is a tag where HTML defines an element of its name, or a later end
+ * tag token prints that name. Every other mark is stray, and so is one whose
+ * tag never ends. What a tag prints after its name is never judged.
+ *
+ * So an element that lost a closing quote runs on to the next one, and the
+ * words it takes are lost, as in any HTML reader. Such a tag is long, and
+ * `overlongTags` counts the tags that are.
  */
+import { panic } from "better-result";
 import {
   ErrorCodes,
   type ParserError,
@@ -18,36 +23,40 @@ import {
   TokenizerMode,
 } from "parse5";
 
-export type StartTag = {
-  /** Lower-cased, as the tokenizer names it. */
-  readonly name: string;
-  readonly attributes: readonly {
-    readonly name: string;
-    /** Printed without a value. */
-    readonly isBare: boolean;
-  }[];
-  /** An end tag of this name stands in the text. */
-  readonly isClosed: boolean;
-  /** Each attribute is printed once, and its name and value are well formed. */
-  readonly hasRegularAttributes: boolean;
-};
+/** Longer, in characters, than a start tag of a court opinion should be. */
+export const OVERLONG_TAG_LENGTH = 1000;
 
 export type EscapedMarkup = {
   readonly markup: string;
   /** Whether any start tag is left. */
   readonly hasTag: boolean;
+  /**
+   * Start tags left that print more than `OVERLONG_TAG_LENGTH` characters,
+   * embedded data left out.
+   */
+  readonly overlongTags: number;
 };
 
-/** Attributes an HTML reader repairs, so their words may be a sentence. */
-const IRREGULAR_ATTRIBUTE: ReadonlySet<ErrorCodes> = new Set([
-  ErrorCodes.duplicateAttribute,
-  ErrorCodes.missingAttributeValue,
-  ErrorCodes.unexpectedCharacterInAttributeName,
-  ErrorCodes.unexpectedCharacterInUnquotedAttributeValue,
-  ErrorCodes.unexpectedEqualsSignBeforeAttributeName,
-]);
+/** Every element the HTML standard names, the obsolete ones included. */
+const HTML_ELEMENTS: ReadonlySet<string> = new Set(
+  `a abbr acronym address applet area article aside audio b base basefont bdi
+  bdo bgsound big blink blockquote body br button canvas caption center cite
+  code col colgroup data datalist dd del details dfn dialog dir div dl dt em
+  embed fieldset figcaption figure font footer form frame frameset h1 h2 h3 h4
+  h5 h6 head header hgroup hr html i iframe img input ins isindex kbd keygen
+  label legend li link listing main map mark marquee math menu menuitem meta
+  meter multicol nav nextid nobr noembed noframes noscript object ol optgroup
+  option output p param picture plaintext pre progress q rb rp rt rtc ruby s
+  samp script search section select slot small source spacer span strike strong
+  style sub summary sup svg table tbody td template textarea tfoot th thead
+  time title tr track tt u ul var video wbr xmp`.split(/\s+/u),
+);
 
-/** How the content of an element that holds no markup is read. */
+/**
+ * How the content of an element that holds no markup is read. Opened by a
+ * stray mark, such an element would take all text after it, so one the
+ * tokenizer reads to no end tag is stray.
+ */
 const CONTENT_MODES: ReadonlyMap<string, Tokenizer["state"]> = new Map([
   ["title", TokenizerMode.RCDATA],
   ["textarea", TokenizerMode.RCDATA],
@@ -69,175 +78,285 @@ const CONTENT_MODES: ReadonlyMap<string, Tokenizer["state"]> = new Map([
 const REREAD_LIMIT = 16;
 
 class TagTokenizer extends Tokenizer {
-  /** Where the start tag being read begins, or null outside one. */
-  get openTagStart(): number | null {
-    return this.currentToken?.type === Token.TokenType.START_TAG
-      ? (this.currentToken.location?.startOffset ?? null)
+  /** The tag being read, or null outside one. */
+  get openTag(): Token.TagToken | null {
+    const token = this.currentToken;
+    return token?.type === Token.TokenType.START_TAG ||
+      token?.type === Token.TokenType.END_TAG
+      ? token
       : null;
   }
 }
 
-/** Whether the quoted value that ends before `end` holds a `<`. */
-const quotedValueHoldsMark = (text: string, end: number): boolean => {
-  const quote = text.charAt(end - 1);
-  return text.lastIndexOf("<", end - 2) > text.lastIndexOf(quote, end - 2);
+/** What the tokenizer reads from a `<`, by its place in the text. */
+type MarkupToken = { readonly start: number; readonly end: number } & (
+  | {
+      readonly type: "start-tag";
+      readonly name: string;
+      /** The characters the tag prints, less the data it embeds. */
+      readonly length: number;
+    }
+  | { readonly type: "end-tag"; readonly name: string }
+  /** A start tag that never ends, or whose content never does. */
+  | { readonly type: "unfinished" }
+  /** A comment, a doctype or an end tag that never ends. */
+  | { readonly type: "other" }
+  /** A mark found to open no tag. */
+  | { readonly type: "stray" }
+);
+
+/** A data URL, as an image embeds. It holds no space and no markup. */
+const EMBEDDED_DATA = /^data:[^\s<]*$/u;
+
+const printedLength = ({ attrs }: Token.TagToken, length: number): number => {
+  let printed = length;
+  for (const { value } of attrs) {
+    if (EMBEDDED_DATA.test(value)) {
+      printed -= value.length;
+    }
+  }
+  return printed;
 };
 
-type TagReading = {
-  /** The first `<` that opens no tag, and how far it was read, if any. */
-  readonly stray: { readonly at: number; readonly readTo: number } | null;
-  readonly hasTag: boolean;
+type ReadTokensOptions = {
+  readonly markup: string;
+  /** Where the reading starts, outside any tag. */
+  readonly from: number;
+  /**
+   * By content element, a place after which no end tag closes it. Once one is
+   * read to the end in vain, the later ones of its name are known to be stray.
+   */
+  readonly unclosed: Map<string, number>;
+  /** Told each token in order. The reading stops where it returns false. */
+  readonly onToken: (token: MarkupToken) => boolean;
+  /** Whether the token at `start` is known, so the reading can stop there. */
+  readonly isKnown: (start: number) => boolean;
 };
 
-type ReadTagsOptions = {
-  readonly text: string;
-  readonly isTag: (tag: Omit<StartTag, "isClosed">) => boolean;
-  readonly onEndTag: (name: string) => void;
-};
-
-/** Reads `text` up to its first stray mark. */
-const readTags = ({ isTag, onEndTag, text }: ReadTagsOptions): TagReading => {
-  let stray: TagReading["stray"] = null;
-  let hasTag = false;
-  let hasRegularAttributes = true;
-  const ignore = () => undefined;
-  const stopAt = (at: number, readTo: number) => {
-    stray ??= { at, readTo };
+/** Reads the tokens of `markup`, and returns how far it read. */
+const readTokens = ({
+  from,
+  isKnown,
+  markup,
+  onToken,
+  unclosed,
+}: ReadTokensOptions): number => {
+  const reading: {
+    stoppedAt: number | null;
+    /** The element whose content is being read in a mode of its own. */
+    content: Extract<MarkupToken, { type: "start-tag" }> | null;
+  } = { stoppedAt: null, content: null };
+  const stop = (at: number) => {
+    reading.stoppedAt = at;
     tokenizer.pause();
   };
-  const onParseError = ({ code, startOffset }: ParserError) => {
-    const at = tokenizer.openTagStart;
-    if (at === null) {
-      return;
-    }
-    if (IRREGULAR_ATTRIBUTE.has(code)) {
-      hasRegularAttributes = false;
-    }
-    const isStray =
-      code === ErrorCodes.eofInTag ||
-      // A `<` outside every quoted value.
-      ((code === ErrorCodes.unexpectedCharacterInAttributeName ||
-        code === ErrorCodes.unexpectedCharacterInUnquotedAttributeValue) &&
-        text.charAt(startOffset) === "<") ||
-      // A value that runs over a tag to a quote within a sentence: the value
-      // lost its own closing quote.
-      (code === ErrorCodes.missingWhitespaceBetweenAttributes &&
-        quotedValueHoldsMark(text, startOffset));
-    if (isStray) {
-      stopAt(at, startOffset);
+  const report = (token: MarkupToken) => {
+    if (reading.stoppedAt === null && !onToken(token)) {
+      stop(token.end);
     }
   };
+  const placeOf = ({ location }: Pick<Token.TagToken, "location">) =>
+    location === null || reading.stoppedAt !== null
+      ? null
+      : { start: from + location.startOffset, end: from + location.endOffset };
+  const onOther = (token: Pick<Token.TagToken, "location">) => {
+    const place = placeOf(token);
+    if (place !== null) {
+      report({ type: "other", ...place });
+    }
+  };
+  const ignore = () => undefined;
   const tokenizer = new TagTokenizer(
     { sourceCodeLocationInfo: true },
     {
       onCharacter: ignore,
-      onComment: ignore,
-      onDoctype: ignore,
+      onComment: onOther,
+      onDoctype: onOther,
       onEof: ignore,
       onNullCharacter: ignore,
       onWhitespaceCharacter: ignore,
-      onParseError,
-      onEndTag: ({ tagName }) => {
-        hasRegularAttributes = true;
-        if (stray === null) {
-          onEndTag(tagName);
+      onParseError: ({ code }: ParserError) => {
+        const { openTag } = tokenizer;
+        if (
+          code !== ErrorCodes.eofInTag ||
+          openTag === null ||
+          reading.content !== null
+        ) {
+          return;
+        }
+        const place = placeOf(openTag);
+        if (place !== null) {
+          report({
+            type:
+              openTag.type === Token.TokenType.START_TAG
+                ? "unfinished"
+                : "other",
+            start: place.start,
+            end: markup.length,
+          });
         }
       },
-      onStartTag: ({ attrs, location, tagName: name }) => {
-        const isRegular = hasRegularAttributes;
-        hasRegularAttributes = true;
-        if (location === null || stray !== null) {
+      onEndTag: (token) => {
+        const place = placeOf(token);
+        if (place === null) {
           return;
         }
-        const attributes = attrs.map((attribute) => {
-          const printed = location.attrs?.[attribute.name];
-          return {
-            name: attribute.name,
-            isBare:
-              printed !== undefined &&
-              printed.endOffset - printed.startOffset === attribute.name.length,
-          };
-        });
-        if (
-          name.includes("<") ||
-          !isTag({ name, attributes, hasRegularAttributes: isRegular })
-        ) {
-          stopAt(location.startOffset, location.endOffset);
+        // Within such content the tokenizer reads no end tag but its own.
+        if (reading.content !== null) {
+          report({ ...reading.content, end: place.start });
+          reading.content = null;
+        }
+        report({ type: "end-tag", name: token.tagName, ...place });
+      },
+      onStartTag: (token) => {
+        const place = placeOf(token);
+        if (place === null) {
           return;
         }
-        hasTag = true;
+        const { end, start } = place;
+        if (isKnown(start)) {
+          stop(end);
+          return;
+        }
+        const name = token.tagName;
+        const tag = {
+          type: "start-tag",
+          name,
+          start,
+          end,
+          length: printedLength(token, end - start),
+        } as const;
         const mode = CONTENT_MODES.get(name);
-        if (mode !== undefined) {
+        if (mode === undefined) {
+          report(tag);
+        } else if (start >= (unclosed.get(name) ?? Infinity)) {
+          report({ type: "unfinished", start, end });
+        } else {
           tokenizer.state = mode;
+          reading.content = tag;
         }
       },
     },
   );
-  tokenizer.write(text, true);
-  return { stray, hasTag };
-};
-
-type MarksOptions = {
-  readonly markup: string;
-  readonly isTag: (tag: StartTag) => boolean;
-  readonly closedNames: ReadonlySet<string>;
-};
-
-/** Every stray mark of `markup`, and the names its end tags print. */
-const readMarks = ({ closedNames, isTag, markup }: MarksOptions) => {
-  const strayMarks: number[] = [];
-  const endTags = new Set<string>();
-  const refused = new Set<string>();
-  let hasTag = false;
-  let reread = 0;
-  let from = 0;
-  while (reread <= markup.length * REREAD_LIMIT) {
-    const reading = readTags({
-      text: markup.slice(from),
-      isTag: (tag) => {
-        const accepted = isTag({ ...tag, isClosed: closedNames.has(tag.name) });
-        if (!accepted) {
-          refused.add(tag.name);
-        }
-        return accepted;
-      },
-      onEndTag: (name) => {
-        endTags.add(name);
-      },
-    });
-    hasTag ||= reading.hasTag;
-    if (reading.stray === null) {
-      break;
-    }
-    const { at, readTo } = reading.stray;
-    strayMarks.push(from + at);
-    reread += readTo - at;
-    from += at + 1;
+  tokenizer.write(markup.slice(from), true);
+  const { content, stoppedAt } = reading;
+  if (stoppedAt !== null) {
+    return stoppedAt;
   }
-  return { strayMarks, hasTag, endTags, refused };
+  if (content !== null) {
+    unclosed.set(content.name, content.start);
+    report({
+      type: "unfinished",
+      start: content.start,
+      end: markup.length,
+    });
+  }
+  return markup.length;
 };
 
 /**
- * `markup` with each `<` that opens no tag escaped. One opens a tag where the
- * tokenizer reads a whole start tag from it, without another `<` outside its
- * quoted values, and `isTag` knows its element.
+ * The tokens of `markup`, rightmost first, its stray marks told apart.
+ *
+ * Whether a tag is closed rests on the tokens after it alone, so they are
+ * settled from the end of the text. A stray mark may have taken real tags with
+ * it: the tokenizer then goes on at the next character, up to a token that is
+ * already settled.
  */
-export const escapeMarks = (
-  markup: string,
-  isTag: (tag: StartTag) => boolean,
-): EscapedMarkup => {
-  // End tags are known only once the text is read. The first reading takes
-  // none as known, so it sees every end tag, and is the answer unless one of
-  // them closes a mark it refused.
-  const first = readMarks({ markup, isTag, closedNames: new Set() });
-  const { hasTag, strayMarks } = first.refused.isDisjointFrom(first.endTags)
-    ? first
-    : readMarks({ markup, isTag, closedNames: first.endTags });
+const settleTokens = (markup: string): readonly MarkupToken[] => {
+  /** Read and not yet settled, leftmost first. All stand before `settled`. */
+  const pending: MarkupToken[] = [];
+  const settled: MarkupToken[] = [];
+  /** How many settled end tags print each name. */
+  const closers = new Map<string, number>();
+  const unclosed = new Map<string, number>();
+
+  const countCloser = (token: MarkupToken, change: 1 | -1) => {
+    if (token.type === "end-tag") {
+      closers.set(token.name, (closers.get(token.name) ?? 0) + change);
+    }
+  };
+  /** Takes back what is settled before `place`: a new token holds it. */
+  const unsettleBefore = (place: number) => {
+    for (
+      let next = settled.at(-1);
+      next !== undefined && next.start < place;
+      next = settled.at(-1)
+    ) {
+      settled.pop();
+      countCloser(next, -1);
+    }
+  };
+  const isKnown = (start: number): boolean => {
+    unsettleBefore(start);
+    return settled.at(-1)?.start === start;
+  };
+  const onToken = (token: MarkupToken): boolean => {
+    if (isKnown(token.start)) {
+      return false;
+    }
+    // An unfinished tag is stray, so it holds nothing.
+    if (token.type !== "unfinished") {
+      unsettleBefore(token.end);
+    }
+    pending.push(token);
+    return true;
+  };
+  const readFrom = (from: number): number =>
+    readTokens({ markup, from, unclosed, onToken, isKnown }) - from;
+  const opensNoTag = (token: MarkupToken): boolean => {
+    switch (token.type) {
+      case "start-tag": {
+        return (
+          !HTML_ELEMENTS.has(token.name) && (closers.get(token.name) ?? 0) === 0
+        );
+      }
+      case "unfinished": {
+        return true;
+      }
+      case "end-tag":
+      case "other":
+      case "stray": {
+        return false;
+      }
+      default: {
+        token satisfies never;
+        return panic("A markup token has an unknown type");
+      }
+    }
+  };
+
+  let reread = 0;
+  readFrom(0);
+  for (let token = pending.pop(); token !== undefined; token = pending.pop()) {
+    if (opensNoTag(token) && reread <= markup.length * REREAD_LIMIT) {
+      const { start } = token;
+      // Below the tokens read after it, so it is settled once they are.
+      pending.push({ type: "stray", start, end: start + 1 });
+      reread += readFrom(start + 1);
+    } else {
+      settled.push(token);
+      countCloser(token, 1);
+    }
+  }
+  return settled;
+};
+
+/** `markup` with each `<` that opens no tag escaped. */
+export const escapeMarks = (markup: string): EscapedMarkup => {
   let escaped = "";
   let from = 0;
-  for (const at of strayMarks) {
-    escaped += `${markup.slice(from, at)}&lt;`;
-    from = at + 1;
+  let hasTag = false;
+  let overlongTags = 0;
+  for (const token of settleTokens(markup).toReversed()) {
+    if (token.type === "stray") {
+      escaped += `${markup.slice(from, token.start)}&lt;`;
+      from = token.start + 1;
+    } else if (token.type === "start-tag") {
+      hasTag = true;
+      if (token.length > OVERLONG_TAG_LENGTH) {
+        overlongTags += 1;
+      }
+    }
   }
-  return { markup: escaped + markup.slice(from), hasTag };
+  return { markup: escaped + markup.slice(from), hasTag, overlongTags };
 };

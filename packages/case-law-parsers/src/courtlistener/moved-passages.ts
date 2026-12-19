@@ -44,7 +44,7 @@ export const textOfTokens = (tokens: Tokens): ComparableText => {
     tokens,
     passages: (work) => {
       if (positions === undefined) {
-        if (!spendWork(work, tokens.length * PASSAGE_TOKENS)) {
+        if (!spendWork(work, 1 + tokens.length * PASSAGE_TOKENS)) {
           return null;
         }
         positions = passagePositions(tokens);
@@ -59,8 +59,11 @@ type Source = {
   readonly text: ComparableText;
   readonly used: Set<number>;
   /** By place: the token of the column that is matched to it in order. */
-  readonly matches: Map<number, number>;
+  readonly matches: ReadonlyMap<number, number>;
 };
+
+/** Only the holder is aligned. */
+const NO_MATCHES: ReadonlyMap<number, number> = new Map();
 
 type Move = {
   readonly source: Source;
@@ -98,7 +101,7 @@ const matchesOf = ({
 type AnswersOptions = {
   readonly text: ComparableText;
   readonly holder: ComparableText;
-  readonly elsewhere: readonly ComparableText[];
+  readonly elsewhere: Iterable<ComparableText>;
   /** Where an alignment of `holder` and `text` parts them. */
   readonly partings: readonly Parting[];
   readonly work: ColumnWork;
@@ -125,19 +128,18 @@ export const answersOf = ({
     return null;
   }
   const matches = matchesOf({ length: tokens.length, partings });
-  const own: Source = {
-    text: holder,
-    used: new Set(),
-    matches: new Map([...matches].map(([at, match]) => [match, at])),
-  };
-  const sources = [
-    own,
-    ...elsewhere.map((each): Source => ({
-      text: each,
-      used: new Set(),
-      matches: new Map(),
-    })),
-  ];
+  const ownMatches = new Map<number, number>();
+  for (const [at, match] of matches) {
+    ownMatches.set(match, at);
+  }
+  const own: Source = { text: holder, used: new Set(), matches: ownMatches };
+  const sources = [own];
+  for (const sibling of elsewhere) {
+    if (!spendWork(work, 1)) {
+      return null;
+    }
+    sources.push({ text: sibling, used: new Set(), matches: NO_MATCHES });
+  }
   const moved = new Set<number>();
   const isUnmatched = (place: number): boolean =>
     place >= 0 &&
@@ -149,7 +151,7 @@ export const answersOf = ({
     const match = matches.get(place);
     if (match !== undefined) {
       matches.delete(place);
-      own.matches.delete(match);
+      ownMatches.delete(match);
     }
   };
 
@@ -167,15 +169,15 @@ export const answersOf = ({
       let at = place, match = beside + step;
       isUnmatched(at) &&
       !own.used.has(match) &&
-      !own.matches.has(match) &&
+      !ownMatches.has(match) &&
       tokens[at] === holder.tokens[match];
       at += step, match += step
     ) {
-      if (!spendWork(work, 1)) {
+      if (!spendWork(work, 2)) {
         return false;
       }
       matches.set(at, match);
-      own.matches.set(match, at);
+      ownMatches.set(match, at);
     }
     return true;
   };
@@ -292,7 +294,7 @@ export const answersOf = ({
         at += 1;
         continue;
       }
-      if (!spendWork(work, best.length) || !apply(best, at)) {
+      if (!spendWork(work, 2 * best.length) || !apply(best, at)) {
         return null;
       }
       at += best.length;
@@ -301,6 +303,9 @@ export const answersOf = ({
     // A passage that moved may leave words unmatched before it.
   } while (hasMoved);
 
+  if (!spendWork(work, tokens.length)) {
+    return null;
+  }
   const unmatched = new Set<number>();
   for (let place = 0; place < tokens.length; place += 1) {
     if (isUnmatched(place)) {

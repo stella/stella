@@ -416,6 +416,51 @@ describe("CourtListener retention projection", () => {
     });
   });
 
+  test.each(["span", "div"])(
+    "a column of 20,000 nested %s elements is read to its words",
+    async (name) => {
+      const depth = 20_000;
+      const projection = await project(
+        encodeSourceRawEnvelope({
+          "cl-cluster": JSON.stringify(clusterRow()),
+          "cl-opinions": JSON.stringify([
+            opinionRow({
+              xml_harvard: "",
+              html_with_citations: "<div><p>Affirmed in full.</p></div>",
+              html: `${`<${name}>`.repeat(depth)}The judgment below is reversed.${`</${name}>`.repeat(depth)}`,
+            }),
+          ]),
+        }),
+      );
+      expect(projection).toEqual({
+        type: "source",
+        source:
+          "<body><p>Affirmed in full.</p><p>The judgment below is reversed.</p></body>",
+      });
+    },
+  );
+
+  test("a tag that lost a closing quote is counted where it took many words", async () => {
+    const lostQuote = (words: number) =>
+      `<p title="note>${"Notice held good. ".repeat(words)}</p><p class="x">Affirmed.</p>`;
+    const read = async (words: number) =>
+      await project(
+        encodeSourceRawEnvelope({
+          "cl-cluster": JSON.stringify(
+            clusterRow({ headnotes: lostQuote(words) }),
+          ),
+          "cl-opinions": JSON.stringify([
+            opinionRow({ xml_harvard: `<opinion><p>${FIRST}</p></opinion>` }),
+          ]),
+        }),
+      );
+    expect(await read(1)).not.toHaveProperty("suspects");
+    expect(await read(100)).toMatchObject({
+      type: "source",
+      suspects: [{ suspect: "overlong-tag", count: 1 }],
+    });
+  });
+
   test("passes over a blank column and adds other words of a later one", async () => {
     const projection = await project(
       encodeSourceRawEnvelope({

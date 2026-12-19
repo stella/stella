@@ -35,26 +35,32 @@ const strayMark = fc.constantFrom(
   "<http://example.org/a/b> ",
   '<foo bar="',
   "<foo wide/open ",
+  '<foo bar="x" wide>',
+  "<title to the land>",
+  "<script of the play ",
 );
 
-/** A start tag that lost a closing quote: it runs on to the next one. */
+/**
+ * A start tag that lost a closing quote: it runs on to the next one. Where its
+ * name is an element's, every reader of HTML loses the words it holds.
+ */
 const unclosedQuote = fc
   .tuple(fc.constantFrom("p", "span", "foo"), words, words, words)
   .map(([name, lost, inner, after]): Printed => ({
     markup: ` <${name} title="${lost}<p>${inner} "${after} > `,
-    text: `<${name} title="${lost}${inner} "${after} >`,
+    text: name === "foo" ? `<foo title="${lost}${inner} "${after} >` : "",
   }));
 
 /** Tags around words; what their attributes hold is no text. */
 const tag = fc.constantFrom(
   ["<em>", "</em>"],
   ["<a name=x>", "</a>"],
-  ["<custom-mark wide>", ""],
-  ['<custom-mark kind="x" wide>', ""],
-  ['<custom-mark kind="x"wide>', ""],
-  ["<custom-mark wide/ >", ""],
-  ["<custom-mark / wide / >", ""],
-  ["<custom-mark /wide>", ""],
+  ["<custom-mark wide>", "</custom-mark>"],
+  ['<custom-mark kind="x" wide>', "</custom-mark>"],
+  ['<custom-mark kind="x"wide>', "</custom-mark>"],
+  ["<custom-mark wide/ >", "</custom-mark>"],
+  ["<custom-mark / wide / >", "</custom-mark>"],
+  ["<custom-mark /wide>", "</custom-mark>"],
   ["<br clear=all>", ""],
 );
 
@@ -98,12 +104,6 @@ const paragraphs = fc.array(fc.array(run, { minLength: 1, maxLength: 5 }), {
   maxLength: 4,
 });
 
-/**
- * A stray mark whose lost quote is closed by a later one, with nothing glued
- * to it: byte for byte a start tag, so its words cannot be told from a value.
- */
-const READS_AS_VALID_TAG = /<foo bar="[^"]*"[\s/>]/u;
-
 const compact = (text: string): string => text.replaceAll(/\s+/gu, "");
 
 const projected = async (column: string, value: string): Promise<string> => {
@@ -142,6 +142,8 @@ test(
               .map(({ text }) => text)
               .join(" "),
           );
+          // A tag that lost its quote may hold every word of the field.
+          fc.pre(expected !== "");
           const read = composeFrontMatter({
             budget: createTextBudget(),
             existing: [],
@@ -153,9 +155,7 @@ test(
           const shown = compact(
             read.blocks.map(({ plainText }) => plainText).join(" "),
           );
-          if (!READS_AS_VALID_TAG.test(source)) {
-            expect(shown).toBe(expected);
-          }
+          expect(shown).toBe(expected);
           expect(compact(await projected(field, source))).toBe(shown);
         },
       ),

@@ -28,8 +28,13 @@ describe("a < that opens no tag stays text", () => {
     ["<p>Where a <b the claim fails", "Where a <b the claim fails"],
     ['<p>See <foo bar="baz</p><p>Held "a > b".</p>', '<foo bar="bazHeld "a'],
     ['<p>See <p title="baz</p><p>Held.</p>', '<p title="bazHeld.'],
-    ['<p title="lost<p>Held "yes > end', 'Held "yes > end'],
     ["<p>Posted at <http://example.org> today.</p>", "<http://example.org>"],
+    ["<p>Posted at <http://example.org/> today.</p>", "<http://example.org/>"],
+    ["<p>Notice <gss> held sufficient.</p>", "Notice <gss> held"],
+    ["<p>Notice <grr> held sufficient.</p>", "Notice <grr> held"],
+    ["<p>Notice <gcz> held sufficient.</p>", "Notice <gcz> held"],
+    ["See <lin Smith v. Jones, 1 U.S. 1", "See <lin Smith v. Jones, 1 U.S. 1"],
+    ["<p>Suit <custom-mark wide>over land.</p>", "Suit <custom-mark wide>over"],
   ])("%s", (markup, kept) => {
     expect(visible(markup)).toContain(kept);
   });
@@ -41,15 +46,14 @@ describe("a < that opens no tag stays text", () => {
     '<p title="a<b">Order affirmed.</p>',
     '<p title="a > b <c>">Text.</p>',
     '<custom-mark title="<p>x</p>" wide tall>Text.</custom-mark>',
-    "<custom-mark wide/ >Text.",
+    "<custom-mark wide/ >Text.</custom-mark>",
+    '<div hidden inert title="<!--">A</div><p>Order affirmed.</p>',
     '<a href="x"class="y">Text.</a>',
     "<center>Text.<br clear=all><hr noshade></center>",
     "<table><tr><td nowrap>Text.</table>",
     '<page-number label="3">*3</page-number>Text.',
-    '<custom-mark kind="x">Text.',
-    "<custom-mark kind=x wide>Text.",
-    "<custom-mark wide>Text.",
-    "<custom-mark>Text.",
+    "<custom-mark kind=x wide>Text.</custom-mark>",
+    '<p title="lost<p>Held "yes > end',
     "<p>Text.<p>More.<br/><img src='a.png'>",
   ])("a tag is left as it is: %s", (markup) => {
     expect(escapeStrayMarks(markup)).toBe(markup);

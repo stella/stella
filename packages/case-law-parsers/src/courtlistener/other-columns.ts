@@ -124,11 +124,36 @@ const pastTheWork = (
 const blocksOf = (units: readonly TextUnit[]): readonly Block[] =>
   units.flatMap(({ blocks }) => blocks);
 
+/** `units` read as one text, or null if the work ends first. */
 const wordsOf = (
-  blocks: readonly Block[],
+  units: readonly Pick<TextUnit, "blocks">[],
   work: ColumnWork,
-): ComparableText | null =>
-  comparableText(blocks.map(({ plainText }) => plainText).join("\n\n"), work);
+): ComparableText | null => {
+  const printed: string[] = [];
+  for (const { blocks } of units) {
+    if (!spendWork(work, 1 + blocks.length)) {
+      return null;
+    }
+    for (const { plainText } of blocks) {
+      printed.push(plainText);
+    }
+  }
+  return comparableText(printed.join("\n\n"), work);
+};
+
+/** The texts beside the one at `index`, read in place: none is copied. */
+const siblingsOf = (
+  texts: readonly ComparableText[],
+  index: number,
+): Iterable<ComparableText> => ({
+  *[Symbol.iterator]() {
+    for (const [at, text] of texts.entries()) {
+      if (at !== index) {
+        yield text;
+      }
+    }
+  },
+});
 
 type CompareStructureOptions = {
   readonly shown: ComposedOpinion;
@@ -159,6 +184,12 @@ const compareStructure = ({
   );
   if (lacksShownWord) {
     return OTHER_COLUMN_STRUCTURE.OTHER;
+  }
+  // The blocks are copied and held three times over.
+  for (const { blocks } of units) {
+    if (!spendWork(work, 3 * (1 + blocks.length))) {
+      return null;
+    }
   }
   const composed = new Set(
     blocksOf(withoutCaptions(units, shown.captions).units),
@@ -211,7 +242,7 @@ type ComparedTexts = {
   /** The front matter and the opinion, as the decision prints them. */
   readonly holder: ComparableText;
   /** The words of the decision's other opinions. */
-  readonly siblings: readonly ComparableText[];
+  readonly siblings: Iterable<ComparableText>;
 };
 
 type ReadOtherColumnOptions = {
@@ -261,7 +292,7 @@ const readOtherColumn = ({
       parsed satisfies never;
       return panic("Unhandled column outcome");
   }
-  const text = wordsOf(blocksOf(parsed.text.units), work);
+  const text = wordsOf(parsed.text.units, work);
   if (text === null || !spendWork(work, text.tokens.length)) {
     return unaligned;
   }
@@ -321,20 +352,31 @@ const readOtherColumn = ({
   }
 };
 
-/** Each of `blocks` read as one text, or null if the work ends first. */
-const readTexts = (
-  texts: readonly (readonly Block[])[],
-  work: ColumnWork,
-): ComparableText[] | null => {
-  const read: ComparableText[] = [];
-  for (const blocks of texts) {
-    const words = wordsOf(blocks, work);
+type DecisionTexts = {
+  readonly front: ComparableText;
+  /** By opinion, in the decision's order. */
+  readonly texts: readonly ComparableText[];
+};
+
+/** The decision's own texts, or null if the work ends first. */
+const readDecision = ({
+  frontMatter,
+  opinions,
+  work,
+}: OtherColumnsOptions): DecisionTexts | null => {
+  const front = wordsOf([{ blocks: frontMatter }], work);
+  if (front === null) {
+    return null;
+  }
+  const texts: ComparableText[] = [];
+  for (const { units } of opinions) {
+    const words = wordsOf(units, work);
     if (words === null) {
       return null;
     }
-    read.push(words);
+    texts.push(words);
   }
-  return read;
+  return { front, texts };
 };
 
 type OtherColumnsOptions = {
@@ -346,30 +388,26 @@ type OtherColumnsOptions = {
 };
 
 /** What the later columns of every opinion hold, by opinion row. */
-export const otherColumnsOf = ({
-  frontMatter,
-  opinions,
-  work,
-}: OtherColumnsOptions): ReadonlyMap<string, readonly OtherTextColumn[]> => {
+export const otherColumnsOf = (
+  decision: OtherColumnsOptions,
+): ReadonlyMap<string, readonly OtherTextColumn[]> => {
+  const { opinions, work } = decision;
   const rows = opinions.map((shown) => ({
     shown,
     formats: lowerColumnFormats(shown.opinion.row, shown.format),
   }));
-  const [front, ...texts] = rows.some(({ formats }) => formats.length > 0)
-    ? (readTexts(
-        [frontMatter, ...opinions.map(({ units }) => blocksOf(units))],
-        work,
-      ) ?? [])
-    : [];
+  const read = rows.some(({ formats }) => formats.length > 0)
+    ? readDecision(decision)
+    : null;
   const comparedTexts = (index: number): ComparedTexts | null => {
-    const words = texts[index];
-    if (front === undefined || words === undefined) {
+    const words = read?.texts[index];
+    if (read === null || words === undefined) {
       return null;
     }
-    const holder = joinTexts({ first: front, second: words, work });
+    const holder = joinTexts({ first: read.front, second: words, work });
     return holder === null
       ? null
-      : { words, holder, siblings: texts.toSpliced(index, 1) };
+      : { words, holder, siblings: siblingsOf(read.texts, index) };
   };
   return new Map(
     rows.map(({ formats, shown }, index) => {

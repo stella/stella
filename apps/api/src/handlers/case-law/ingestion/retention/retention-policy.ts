@@ -82,6 +82,21 @@ export const RETENTION_PROJECTION_FAILURE = {
 type RetentionProjectionFailure =
   (typeof RETENTION_PROJECTION_FAILURE)[keyof typeof RETENTION_PROJECTION_FAILURE];
 
+/** What in a stored raw may have hidden words from both readings of it. */
+export const RETENTION_SUSPECT = {
+  /**
+   * A start tag far longer than tags are. One that lost a closing quote holds
+   * the words up to the next quote, for the parser and the projection alike.
+   */
+  OVERLONG_TAG: "overlong-tag",
+} as const;
+
+/** One kind of suspect, and how many of it a stored raw holds. */
+export type RetentionSuspect = {
+  readonly suspect: (typeof RETENTION_SUSPECT)[keyof typeof RETENTION_SUSPECT];
+  readonly count: number;
+};
+
 /**
  * What a projection read from one stored raw. An unreadable raw is an
  * outcome rather than an error: the check is telemetry, and the decision is
@@ -104,6 +119,8 @@ export type RetentionProjection =
           }[]
         | undefined;
       readonly options?: RetentionCheckOptions | undefined;
+      /** Kinds the raw holds at least one of. */
+      readonly suspects?: readonly RetentionSuspect[] | undefined;
     }
   | { readonly type: "no-text"; readonly reason: RetentionTextAbsence }
   | {

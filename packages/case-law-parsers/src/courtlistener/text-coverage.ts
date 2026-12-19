@@ -258,9 +258,10 @@ type CompareColumnTextOptions = {
   readonly text: ComparableText;
   /**
    * Answers for whole passages only: a word it shares with `text` says
-   * nothing about the word missing here.
+   * nothing about the word missing here. Each text is charged as it is read,
+   * so however many there are, no more are read than the work allows.
    */
-  readonly elsewhere: readonly ComparableText[];
+  readonly elsewhere: Iterable<ComparableText>;
   readonly work: ColumnWork;
 };
 
@@ -276,12 +277,21 @@ export const surplusText = ({
   work,
 }: CompareColumnTextOptions): SurplusText | null => {
   const left = new Map<string, number>();
-  for (const { tokens } of [holder, ...elsewhere]) {
-    if (!spendWork(work, tokens.length)) {
-      return null;
+  const count = ({ tokens }: ComparableText): boolean => {
+    if (!spendWork(work, 1 + tokens.length)) {
+      return false;
     }
     for (const token of tokens) {
       left.set(token, (left.get(token) ?? 0) + 1);
+    }
+    return true;
+  };
+  if (!count(holder)) {
+    return null;
+  }
+  for (const sibling of elsewhere) {
+    if (!count(sibling)) {
+      return null;
     }
   }
   if (!spendWork(work, text.tokens.length)) {

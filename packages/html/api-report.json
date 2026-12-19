@@ -160,9 +160,9 @@
           "space": "type"
         },
         {
-          "name": "StartTag",
-          "kind": "type",
-          "space": "type"
+          "name": "OVERLONG_TAG_LENGTH",
+          "kind": "variable",
+          "space": "value"
         },
         {
           "name": "escapeMarks",
@@ -178,6 +178,6 @@
     "./src/load.d.ts": "import type { CheerioAPI, CheerioOptions } from \"./selection\";\nexport type { Cheerio, CheerioAPI, CheerioOptions } from \"./selection\";\nexport declare const htmlTreeAdapter: import(\"parse5\").TreeAdapter<import(\"parse5-htmlparser2-tree-adapter\").Htmlparser2TreeAdapterMap>;\nexport declare const load: (content: string, options?: CheerioOptions | null, document?: boolean) => CheerioAPI;\n",
     "./src/nodes.d.ts": "import { cloneNode as domCloneNode, Element as DomElement, hasChildren as domHasChildren, isCDATA as domIsCDATA, isComment as domIsComment, isTag as domIsTag, isText as domIsText, Text as DomText } from \"domhandler\";\nexport type { AnyNode, Element, ParentNode, Text } from \"domhandler\";\nexport declare const createElement: (...args: ConstructorParameters<typeof DomElement>) => DomElement;\nexport declare const createText: (data: string) => DomText;\nexport declare const cloneNode: typeof domCloneNode;\nexport declare const hasChildren: typeof domHasChildren;\nexport declare const isCDATA: typeof domIsCDATA;\nexport declare const isComment: typeof domIsComment;\nexport declare const isTag: typeof domIsTag;\nexport declare const isText: typeof domIsText;\n",
     "./src/selection.d.ts": "import type { CheerioOptions as Options } from \"cheerio/slim\";\nexport type { Cheerio, CheerioAPI } from \"cheerio/slim\";\nexport type CheerioOptions = Omit<Options, \"xmlMode\"> & {\n    xmlMode?: boolean;\n};\n",
-    "./src/stray-marks.d.ts": "export type StartTag = {\n    readonly attributes: readonly {\n        readonly isBare: boolean;\n        readonly name: string;\n    }[];\n    readonly hasRegularAttributes: boolean;\n    readonly isClosed: boolean;\n    readonly name: string;\n};\nexport type EscapedMarkup = {\n    readonly hasTag: boolean;\n    readonly markup: string;\n};\nexport declare const escapeMarks: (markup: string, isTag: (tag: StartTag) => boolean) => EscapedMarkup;\n"
+    "./src/stray-marks.d.ts": "export declare const OVERLONG_TAG_LENGTH = 1000;\nexport type EscapedMarkup = {\n    readonly hasTag: boolean;\n    readonly markup: string;\n    readonly overlongTags: number;\n};\nexport declare const escapeMarks: (markup: string) => EscapedMarkup;\n"
   }
 }
