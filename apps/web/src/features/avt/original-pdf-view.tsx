@@ -27,7 +27,6 @@ import type { OriginalClaimMark } from "@/features/avt/original-claims";
 import { PDF_CLAIM_BOX_ATTRIBUTE } from "@/features/avt/original-pdf-claim-box";
 import {
   claimPageNumbers,
-  claimPdfVersion,
   resolvePdfClaimLocations,
   selectionVisitKey,
   visitSelection,
@@ -103,7 +102,6 @@ export const OriginalPdfView = ({
       workspaceId,
       file: fileQuery.data,
       pageNumbers: claimPageNumbers(run.claims),
-      pdfOffsetVersion: claimPdfVersion(run.claims),
     }),
   );
 

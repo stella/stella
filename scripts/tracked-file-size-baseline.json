@@ -36,8 +36,8 @@
   },
   {
     "path": "packages/pdf-engine/generated/darkline_bg.wasm",
-    "maxBytes": 7570000,
-    "reason": "Pinned Darkline reader with offline fonts and CMaps shared by web, mobile and Bun. The upstream attachment inspector adds 83,366 bytes and lets viewer and search reuse the open PDF without a second parser."
+    "maxBytes": 7582000,
+    "reason": "Pinned Darkline reader with offline fonts and CMaps shared by web, mobile and Bun. The attachment inspector lets viewer and search reuse the open PDF. Styled glyphs and attachment detection for court decisions add 11,787 bytes."
   },
   {
     "path": "packages/recording-wasm/generated/recording_bg.wasm",

@@ -1,12 +1,3 @@
-/**
- * A PDF's text page by page, as LibPDF extracts it in reading order
- * (`readPdfPageLines`): each page's `text`, its lines joined by "\n".
- * Legacy verification claims and document marks are UTF-16
- * offsets into exactly this string, and the web viewer reads the same bytes
- * with the same extractor (`extractPDFPageSearchTexts`), so an offset stored
- * here indexes the same unit there.
- */
-
 import type { PDF, PdfRef } from "@libpdf/core";
 
 import { unpackPageGlyphs } from "@stll/api-contract/pdf-mark-placement";
@@ -16,7 +7,10 @@ import {
 } from "@stll/api-contract/pdf-page-lines";
 import { sha256Hex } from "@stll/sha256/bun";
 
-import { readWorkerMarkPages } from "@/api/lib/files/pdf-text-lines";
+import {
+  readVerificationPages,
+  readWorkerMarkPages,
+} from "@/api/lib/files/pdf-text-lines";
 import { LIMITS } from "@/api/lib/limits";
 
 /** Only requested pages, with one rectangle per UTF-16 unit. */
@@ -83,27 +77,28 @@ export const verificationPage = (
   return { text, lineBoxes };
 };
 
-type ReadPdfPageTextsOptions = {
-  bytes: Uint8Array;
-  /** The 1-based pages to read; every page when absent. A number past the
-   *  last page is skipped. */
-  pageNumbers?: ReadonlySet<number>;
-};
-
 export const readPdfPageTexts = async ({
   bytes,
-  pageNumbers,
-}: ReadPdfPageTextsOptions): Promise<PdfPageText[]> => {
-  const { PDF } = await import("@libpdf/core");
-  const pdf = await PDF.load(bytes);
-  return readPages(pdf, pageNumbers);
-};
+}: {
+  bytes: Uint8Array;
+}): Promise<PdfPageText[]> =>
+  (await readVerificationPages(bytes, LIMITS.extractionTimeoutMs))
+    .unwrap("The PDF worker could not read page text.")
+    .map(({ text, lineBoxes }, index) => ({
+      pageNumber: index + 1,
+      text,
+      lineBoxes,
+    }));
 
-const readPages = (pdf: PDF, pageNumbers?: ReadonlySet<number>) => {
+/** Independent line order for the library worker’s font-recovery check. */
+export const readPdfRecoveryPages = (
+  pdf: PDF,
+  pageNumbers: ReadonlySet<number>,
+) => {
   const pages: PdfPageText[] = [];
   for (const [pageIndex, page] of pdf.getPages().entries()) {
     const pageNumber = pageIndex + 1;
-    if (pageNumbers !== undefined && !pageNumbers.has(pageNumber)) {
+    if (!pageNumbers.has(pageNumber)) {
       continue;
     }
     const { lines } = readPdfPageLines(page.extractText());
@@ -126,7 +121,7 @@ export const readPdfGlyphPages = (
   pdf: PDF,
   pageNumbers: ReadonlySet<number>,
 ) => {
-  const original = readPages(pdf, pageNumbers);
+  const original = readPdfRecoveryPages(pdf, pageNumbers);
   const damaged = new Set(
     original
       .filter((page) => page.text.includes("\uFFFD"))
@@ -154,7 +149,7 @@ export const readPdfGlyphPages = (
   }
   const alternate = new Map(
     damaged.size
-      ? readPages(pdf, damaged).map(
+      ? readPdfRecoveryPages(pdf, damaged).map(
           (page) => [page.pageNumber, page.text] as const,
         )
       : [],

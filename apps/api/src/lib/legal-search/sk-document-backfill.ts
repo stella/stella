@@ -1780,7 +1780,7 @@ export const requeueParkedDocuments = async ({
  * too, for the caller to hold the source on. What still throws is what may
  * affect every document at once: the database, a publisher that is
  * unreachable or failing, a body that is not a PDF, and a parse failure
- * libpdf does not attribute to the bytes.
+ * Darkline does not attribute to the bytes.
  */
 export type DecisionDocumentOutcome =
   | { status: "filled"; document: BackfilledDocument }
@@ -1892,7 +1892,7 @@ const parseReadableDocument = async (
   });
   if (Result.isError(parsed)) {
     if (isUnreadablePdfError(parsed.error)) {
-      return { type: "unreadable", error: parsed.error };
+      return { type: "unreadable", error: parsed.error.cause };
     }
     throw parsed.error;
   }
@@ -1902,7 +1902,7 @@ const parseReadableDocument = async (
 };
 
 /**
- * Parse a download, parking the decision when libpdf reports that these
+ * Parse a download, parking the decision when Darkline reports that these
  * bytes are a PDF it cannot read: the one parse failure known to belong to
  * the document. Anything else the parse throws (the parser, the sanitizer,
  * segmentation) would fail the same way for every document, so it

@@ -45,8 +45,11 @@ import {
   normalizeSpanText,
   readPdfTextPages,
   readStandalonePdfTextPages,
-} from "@stll/case-law-parsers/libpdf-utils";
-import type { PdfSpan, PdfTextPage } from "@stll/case-law-parsers/libpdf-utils";
+} from "@stll/case-law-parsers/court-pdf-text";
+import type {
+  PdfSpan,
+  PdfTextPage,
+} from "@stll/case-law-parsers/court-pdf-text";
 import type { Inline } from "@stll/legal-ast/document-ast";
 import {
   continuesSentence,

@@ -6,7 +6,7 @@ import {
 import { panic } from "better-result";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
-import type { PdfOffsetVersion } from "@stll/api-contract/pdf-page-lines";
+import { DARKLINE_OFFSET_VERSION } from "@stll/api-contract/pdf-page-lines";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
 import type {
@@ -88,14 +88,13 @@ export const avtKeys = {
     workspaceId: string,
     fileId: string | null,
     pageNumbers: readonly number[],
-    pdfOffsetVersion: PdfOffsetVersion,
   ) =>
     [
       ...avtKeys.all(workspaceId),
       "original-pdf-pages",
+      DARKLINE_OFFSET_VERSION,
       fileId,
       pageNumbers,
-      pdfOffsetVersion,
     ] as const,
 };
 
@@ -104,7 +103,6 @@ type OriginalPdfPagesArgs = {
   /** The downloaded PDF, once it is; a new upload is a new file id. */
   file: { fileId: string; buffer: ArrayBuffer } | undefined;
   pageNumbers: readonly number[];
-  pdfOffsetVersion: PdfOffsetVersion;
 };
 
 /**
@@ -116,14 +114,12 @@ export const originalPdfPagesOptions = ({
   workspaceId,
   file,
   pageNumbers,
-  pdfOffsetVersion,
 }: OriginalPdfPagesArgs) =>
   queryOptions({
     queryKey: avtKeys.originalPdfPages(
       workspaceId,
       file?.fileId ?? null,
       pageNumbers,
-      pdfOffsetVersion,
     ),
     queryFn:
       file === undefined || pageNumbers.length === 0
@@ -137,7 +133,6 @@ export const originalPdfPagesOptions = ({
               // own.
               bytes: file.buffer.slice(0),
               pageNumbers,
-              pdfOffsetVersion,
               signal,
             });
             return new Map(pages.map((page) => [page.pageNumber, page]));

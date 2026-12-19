@@ -38,8 +38,16 @@ portfolios. Keep document name-tree order,
 ignore annotation-only files and open each child without the outer password.
 New document marks use `darkline-utf16-v2` in the viewer, API validation and
 marked downloads. The browser and the isolated PDF worker both use searchPage
-on the pinned Wasm reader. Deploy API support before the web client. Older
-clients still submit LibPDF offsets and verification ranges retain that format.
+on the pinned Wasm reader. Deploy API support before the web client. Historical
+marks use the stored offsets only when the page digest and quote match.
+On the original file a unique quote can move with the text. Ambiguous
+references remain unplaced. Verification ranges use the stored page text
+for the same check.
+
+Court readers use Darkline's styled page API. Each Unicode scalar has six
+numbers giving font, size and PDF box (x, y, width,
+height). The attachment check for court documents covers every file type
+and page count. It does not extract the attachment contents.
 
 Metadata scrubbing rewrites reachable objects after replacing Info and
 removing catalog XMP. Invoice exports use the same editor to embed the
@@ -67,17 +75,13 @@ graphics operator allowlist conservative. Verify rotated pages, mixed
 content refusals and exported pixels in the anonymized export browser tests.
 Dynamic XFA layouts cannot be rendered by this viewer.
 
-## Removing the remaining dependencies
+## Remaining LibPDF uses
 
-- **Saved text ranges.** A UTF-16 position is meaningful only in the page
-  string used when it was saved. Keep the unversioned placement rules and the
-  LibPDF v1 reader until old ranges can be resolved against their original
-  page text. Do not infer the version from the digest. Repeated words may
-  match in both versions at different physical positions.
-- **Structured records.** Printed forms need field values, annotations and
-  image-resource counts. Court parsers use font, span and footnote geometry.
-  Compare parsed records and paragraph boundaries before changing these
-  extractors. Plain text does not carry this information.
+- **Printed insolvency forms.** The registry reader checks filled fields,
+  flattened annotations and nested image resources before claiming a page
+  was read completely. Court decisions use Darkline's positioned glyphs.
+- **Damaged fonts.** The library worker checks suspect glyphs against an
+  independent decoder and the font's original encoding.
 - **Signatures.** Keep the signature policy at every write boundary. A
   replacement needs to preserve existing signed revisions and support the
   timestamp and archival validation workflows.

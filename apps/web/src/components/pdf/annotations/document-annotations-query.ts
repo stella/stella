@@ -2,7 +2,6 @@ import { queryOptions, skipToken } from "@tanstack/react-query";
 
 import type { MarkPageText } from "@stll/api-contract/pdf-mark-placement";
 import { DARKLINE_OFFSET_VERSION } from "@stll/api-contract/pdf-page-lines";
-import type { PdfOffsetVersion } from "@stll/api-contract/pdf-page-lines";
 import { sha256Hex } from "@stll/sha256/browser";
 
 import { collectAnnotationPages } from "@/components/legal-reader/annotations/reader-annotations-query";
@@ -27,7 +26,7 @@ export const documentAnnotationKeys = {
   markPages: (
     fileId: string | null,
     pageNumbers: readonly number[],
-    version: PdfOffsetVersion,
+    version: typeof DARKLINE_OFFSET_VERSION,
   ) =>
     [
       "documents",
@@ -95,7 +94,7 @@ type MarkedFile = { buffer: ArrayBuffer; fileId: string };
 type DocumentMarkPagesArgs = {
   /** The displayed PDF; undefined while it loads. */
   file: MarkedFile | undefined;
-  pdfOffsetVersion: PdfOffsetVersion;
+  pdfOffsetVersion: typeof DARKLINE_OFFSET_VERSION;
   pageNumbers: readonly number[];
 };
 
@@ -111,7 +110,7 @@ const readMarkPages = async ({
   signal,
 }: {
   bytes: ArrayBuffer;
-  pdfOffsetVersion: PdfOffsetVersion;
+  pdfOffsetVersion: typeof DARKLINE_OFFSET_VERSION;
   pageNumbers: readonly number[];
   signal: AbortSignal;
 }): Promise<ReadonlyMap<number, DocumentMarkPage>> => {
@@ -119,7 +118,6 @@ const readMarkPages = async ({
     await import("@/lib/pdf/pdf-page-text-worker-client");
   const pages = await extractPDFPageSearchTextsInWorker({
     bytes,
-    pdfOffsetVersion,
     pageNumbers,
     signal,
   });

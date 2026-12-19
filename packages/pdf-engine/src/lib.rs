@@ -112,6 +112,68 @@ impl PdfDocument {
     }
 }
 
+/// Court readers use printed font changes and raised type to locate footnotes.
+/// Use positioned glyphs before the viewer joins words and raised indices.
+#[wasm_bindgen(getter_with_clone)]
+pub struct StyledPage {
+    pub text: String,
+    pub fonts: Vec<String>,
+    pub glyphs: Vec<f32>,
+}
+
+#[wasm_bindgen]
+impl PdfDocument {
+    #[wasm_bindgen(js_name = styledPage)]
+    pub fn styled_page(&self, page: usize) -> Result<StyledPage, JsValue> {
+        let (tp, content) = self.0.styled_page(page).map_err(failure)?;
+        let mut styles = std::collections::BTreeMap::new();
+        let fonts = content
+            .fonts
+            .into_iter()
+            .enumerate()
+            .map(|(i, f)| {
+                styles.insert(f.key, i);
+                f.name
+            })
+            .collect();
+        let mut text = String::new();
+        let mut glyphs = Vec::with_capacity(content.glyphs.len() * 6);
+        for g in content.glyphs {
+            if g.covered || g.text.is_empty() {
+                continue;
+            }
+            let b = g.quad.bbox();
+            let style = styles.get(&g.font).map_or(-1., |i| *i as f32);
+            let width = b.width() / g.text.chars().count() as f32;
+            for (i, c) in g.text.chars().enumerate() {
+                text.push(c);
+                glyphs.extend([
+                    style,
+                    g.size,
+                    b.x0 + i as f32 * width,
+                    tp.size.h - b.y1,
+                    width,
+                    b.height(),
+                ]);
+            }
+        }
+        Ok(StyledPage {
+            text,
+            fonts,
+            glyphs,
+        })
+    }
+
+    #[wasm_bindgen(getter, js_name = hasEmbeddedFiles)]
+    pub fn has_embedded_files(&self) -> Result<bool, JsValue> {
+        let file = self.0.engine_pdf().ok_or("missing_engine")?;
+        Ok(reader_ops::inspect::Inspector::from_engine(file)
+            .attachments()
+            .iter()
+            .any(|item| item.page.is_none()))
+    }
+}
+
 /// Live search uses PDF user space and one rectangle per UTF-16 unit.
 /// Keep the text and rectangles together so joining lines cannot shift matches.
 #[wasm_bindgen(getter_with_clone)]

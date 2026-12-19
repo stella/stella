@@ -39,7 +39,6 @@ import type { MarkedPdfExportMode } from "@stll/api-contract/marked-pdf-export";
 import {
   PDF_COMMENT_MARK,
   placeMark,
-  readPdfPageAnchorText,
   unpackPageGlyphs,
 } from "@stll/api-contract/pdf-mark-placement";
 import type {
@@ -292,40 +291,12 @@ type WriteMarksOptions = {
   viewedFieldId: string;
 };
 
-/** The page texts the marks need, read once per page. */
-const readLegacyMarkPages = (
-  pdf: PDF,
-  pageNumbers: ReadonlySet<number>,
-): Map<number, MarkPageText> => {
-  const pages = pdf.getPages();
-  const read = new Map<number, MarkPageText>();
-  for (const pageNumber of pageNumbers) {
-    const page = pages.at(pageNumber - 1);
-    if (pageNumber < 1 || page === undefined) {
-      continue;
-    }
-    const { lineOrder, ...glyphText } = readPdfPageAnchorText(
-      page.extractText(),
-    );
-    read.set(pageNumber, {
-      ...glyphText,
-      sha256: pdfPageTextSha256(glyphText.text),
-      lineOrder:
-        lineOrder === null
-          ? null
-          : { ...lineOrder, sha256: pdfPageTextSha256(lineOrder.text) },
-    });
-  }
-  return read;
-};
-
 const readExportPages = async (
   source: Uint8Array,
   current: ReadonlySet<number>,
-  legacy: ReadonlySet<number>,
   signed: boolean,
 ) => {
-  const pdf = signed || legacy.size > 0 ? await PDF.load(source) : null;
+  const pdf = signed ? await PDF.load(source) : null;
   if (pdf && (pdf.isEncrypted || pdf.canSaveIncrementally() !== null)) {
     return Result.err(MARKED_PDF_UNCHANGED.cannotAppend);
   }
@@ -333,9 +304,7 @@ const readExportPages = async (
     return Result.err(MARKED_PDF_UNCHANGED.certified);
   }
 
-  const legacyPages =
-    pdf && legacy.size > 0 ? readLegacyMarkPages(pdf, legacy) : undefined;
-  const signedPages = signed ? pdf?.getPages() : undefined;
+  const signedPages = pdf?.getPages();
   const currentPages = new Map<number, MarkPageText>();
   if (current.size > 0) {
     const extracted = await readIsolatedMarkPages(source, current);
@@ -351,7 +320,7 @@ const readExportPages = async (
       });
     }
   }
-  return Result.ok({ pdf, legacyPages, currentPages, signedPages });
+  return Result.ok({ pdf, currentPages, signedPages });
 };
 
 /**
@@ -377,13 +346,7 @@ export const writeMarksIntoPdf = async ({
           reason: MARKED_PDF_UNCHANGED.noMarks,
         });
       }
-      const current = new Set<number>();
-      const legacy = new Set<number>();
-      for (const { mark } of written) {
-        const numbers =
-          mark.pdfOffsetVersion === DARKLINE_OFFSET_VERSION ? current : legacy;
-        numbers.add(mark.pageNumber);
-      }
+      const current = new Set(written.map(({ mark }) => mark.pageNumber));
       // Keep signed revisions on the same incremental path as signing.
       const writable = await openPdfEditor(source);
       if (writable.isErr() && writable.error !== "signed") {
@@ -394,24 +357,15 @@ export const writeMarksIntoPdf = async ({
       }
       using editor = writable.isOk() ? writable.value : null;
       // Darkline checks encryption and signatures when opening the editor.
-      // Only older offsets or a signed revision need a second parser.
-      const pages = await readExportPages(
-        source,
-        current,
-        legacy,
-        editor === null,
-      );
+      // Only a signed revision needs a second parser.
+      const pages = await readExportPages(source, current, editor === null);
       if (pages.isErr()) {
         return Result.ok({ status: "unchanged", reason: pages.error });
       }
-      const { pdf, legacyPages, currentPages, signedPages } = pages.value;
+      const { pdf, currentPages, signedPages } = pages.value;
       let annotationCount = 0;
       for (const { mark, annotation } of written) {
-        const read = (
-          mark.pdfOffsetVersion === DARKLINE_OFFSET_VERSION
-            ? currentPages
-            : legacyPages
-        )?.get(mark.pageNumber);
+        const read = currentPages.get(mark.pageNumber);
         const placement = placeMark({
           anchor: mark,
           page: read,

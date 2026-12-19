@@ -140,11 +140,11 @@ test("opens only the portfolio PDF in the viewer worker", async ({ page }) => {
   );
 });
 
-test("both mark readers resolve the second occurrence on the same page", async ({
+test("the Darkline mark reader resolves the second occurrence on the same page", async ({
   page,
 }) => {
   await page.goto("/", { waitUntil: "domcontentloaded" });
-  expect(
-    await page.evaluate(async () => await window.readMarkVersions()),
-  ).toEqual([115, 115]);
+  expect(await page.evaluate(async () => await window.readRepeatedMark())).toBe(
+    115,
+  );
 });

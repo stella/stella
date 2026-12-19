@@ -171,7 +171,6 @@ const createDocumentAnnotation = createSafeHandler(
         field,
         organizationId,
         spans: body.spans,
-        pdfOffsetVersion,
         workspaceId,
       }),
     );

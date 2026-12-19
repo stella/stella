@@ -369,10 +369,12 @@ const squeeze = (text: string) => {
  * characters wherever it is.
  */
 export const findWordsOnPage = ({
+  unique = false,
   near,
   pageText,
   words,
 }: {
+  unique?: boolean;
   near: number;
   pageText: string;
   words: string;
@@ -395,6 +397,9 @@ export const findWordsOnPage = ({
     const whole =
       (found === 0 || page.starts.at(found - 1) !== start) &&
       page.starts.at(last + 1) !== page.starts.at(last);
+    if (unique && (best !== null || !whole)) {
+      return null;
+    }
     if (
       best === null ||
       (whole && !best.whole) ||
@@ -510,10 +515,11 @@ export const placeMark = ({
         }
       : { type: "reading" };
   }
-  // Only legacy rows may address baseline order. Never guess positions
-  // from a newer extractor, even if a repeated quote happens to match.
   const pageVersion = page.pdfOffsetVersion ?? PDF_OFFSET_VERSION;
-  if ((version ?? PDF_OFFSET_VERSION) !== pageVersion) {
+  const migrating =
+    pageVersion === DARKLINE_OFFSET_VERSION &&
+    version !== DARKLINE_OFFSET_VERSION;
+  if (!migrating && (version ?? PDF_OFFSET_VERSION) !== pageVersion) {
     return { type: "detached", reason: DETACHED_REASON.textChanged };
   }
   const orders = placingTexts(
@@ -541,6 +547,8 @@ export const placeMark = ({
   let nearest: { order: PlacingText; range: TextRange } | null = null;
   for (const order of orders) {
     const range = findWordsOnPage({
+      // Across extractors a changed digest invalidates proximity.
+      unique: migrating,
       near: anchor.startOffset,
       pageText: order.glyphs.text,
       words: anchor.quote,

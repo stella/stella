@@ -13,7 +13,6 @@
 import { panic, Result } from "better-result";
 import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
 
-import { PDF_OFFSET_VERSION } from "@stll/api-contract/pdf-page-lines";
 import { Temporal } from "@stll/time";
 
 import type { legalListClaims } from "@/api/db/schema";
@@ -637,10 +636,6 @@ const readRunPassages = async ({
   >
 > => {
   const document = await readDocument({
-    // Queued ranges already name offsets. Older ranges used LibPDF.
-    ...(scope.kind === "paragraphs" && {
-      pdfOffsetVersion: scope.pdfOffsetVersion ?? PDF_OFFSET_VERSION,
-    }),
     organizationId: actor.organizationId,
     workspaceId: actor.workspaceId,
     file,

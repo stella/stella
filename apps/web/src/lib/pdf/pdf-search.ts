@@ -1,17 +1,12 @@
 import {
   mergePdfTextBoxes,
-  readPdfPageAnchorText,
   unpackPageGlyphs,
 } from "@stll/api-contract/pdf-mark-placement";
 import type {
   PdfPageAnchorText,
   PdfPageGlyphText,
 } from "@stll/api-contract/pdf-mark-placement";
-import { DARKLINE_OFFSET_VERSION } from "@stll/api-contract/pdf-page-lines";
-import type {
-  PdfOffsetVersion,
-  PdfTextBox,
-} from "@stll/api-contract/pdf-page-lines";
+import type { PdfTextBox } from "@stll/api-contract/pdf-page-lines";
 import { locateDocumentPassage } from "@stll/legal-ast/passage-locate";
 import type { PdfDocument } from "@stll/pdf-engine";
 import { findSearchMatchRanges } from "@stll/text-normalize";
@@ -363,51 +358,33 @@ export const toPDFSearchViewportBox = (
 export type NumberedPageSearchText = PdfPageAnchorText & { pageNumber: number };
 
 type ExtractPDFPageSearchTextsOptions = {
-  pdfOffsetVersion: PdfOffsetVersion;
   bytes: Uint8Array;
   /** 1-based; a number past the last page is skipped. */
   pageNumbers: readonly number[];
   signal: AbortSignal;
 };
 
-/** Legacy marks and verification ranges keep their original reading order. */
+/** Current glyphs for both current and historical references. */
 export const extractPDFPageSearchTexts = async ({
   bytes,
   pageNumbers,
-  pdfOffsetVersion,
   signal,
 }: ExtractPDFPageSearchTextsOptions): Promise<NumberedPageSearchText[]> => {
   signal.throwIfAborted();
-  if (pdfOffsetVersion === DARKLINE_OFFSET_VERSION) {
-    const { PdfDocument } = await import("@stll/pdf-engine");
-    signal.throwIfAborted();
-    using doc = new PdfDocument(bytes);
-    const selected: NumberedPageSearchText[] = [];
-    for (const pageNumber of new Set(pageNumbers)) {
-      signal.throwIfAborted();
-      if (pageNumber >= 1 && pageNumber <= doc.pageCount) {
-        using page = doc.searchPage(pageNumber - 1);
-        selected.push({
-          pageNumber,
-          ...unpackPageGlyphs(page),
-          lineOrder: null,
-        });
-      }
-    }
-    return selected;
-  }
-  const { PDF } = await import("@libpdf/core");
-  const pdf = await PDF.load(bytes);
+  const { PdfDocument } = await import("@stll/pdf-engine");
   signal.throwIfAborted();
-  const pages = pdf.getPages();
-  const texts: NumberedPageSearchText[] = [];
+  using doc = new PdfDocument(bytes);
+  const selected: NumberedPageSearchText[] = [];
   for (const pageNumber of new Set(pageNumbers)) {
     signal.throwIfAborted();
-    const page = pages.at(pageNumber - 1);
-    if (pageNumber < 1 || page === undefined) {
-      continue;
+    if (pageNumber >= 1 && pageNumber <= doc.pageCount) {
+      using page = doc.searchPage(pageNumber - 1);
+      selected.push({
+        pageNumber,
+        ...unpackPageGlyphs(page),
+        lineOrder: null,
+      });
     }
-    texts.push({ pageNumber, ...readPdfPageAnchorText(page.extractText()) });
   }
-  return texts;
+  return selected;
 };

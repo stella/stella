@@ -179,9 +179,9 @@
       "types": "./src/inline-style.ts",
       "import": "./src/inline-style.ts"
     },
-    "./libpdf-utils": {
-      "types": "./src/libpdf-utils.ts",
-      "import": "./src/libpdf-utils.ts"
+    "./court-pdf-text": {
+      "types": "./src/court-pdf-text.ts",
+      "import": "./src/court-pdf-text.ts"
     },
     "./marker-injection.test-helper": {
       "types": "./src/marker-injection.test-helper.ts",
@@ -353,7 +353,6 @@
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/case-law-parsers"
   },
   "dependencies": {
-    "@libpdf/core": "catalog:",
     "@stll/agent-input": "workspace:*",
     "@stll/api-contract": "workspace:*",
     "@stll/docx-core": "catalog:",
@@ -361,6 +360,7 @@
     "@stll/html": "workspace:*",
     "@stll/legal-ast": "workspace:*",
     "@stll/mojibake": "workspace:*",
+    "@stll/pdf-engine": "workspace:*",
     "@stll/sha256": "workspace:*",
     "@stll/text-normalize": "workspace:*",
     "@stll/time": "0.5.2",
@@ -370,6 +370,7 @@
     "valibot": "catalog:"
   },
   "devDependencies": {
+    "@libpdf/core": "catalog:",
     "@stll/folio-core": "catalog:",
     "@stll/property-testing": "workspace:*",
     "@stll/typescript-config": "workspace:*",

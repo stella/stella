@@ -581,6 +581,29 @@ export const scopePassages = (
   if (scope.kind === "whole") {
     return wholeDocumentPassages(blocks);
   }
+  // Re-resolve a queued range against the new reader from its paragraph
+  // numbers. Never apply old offsets or silently widen the selected range.
+  let range = scope;
+  const source = blocks[0]?.source;
+  if (
+    source?.type === "pdf-page" &&
+    source.pdfOffsetVersion &&
+    source.pdfOffsetVersion !== scope.pdfOffsetVersion
+  ) {
+    const resolved = resolveParagraphScope(blocks, {
+      from: scope.from,
+      to: scope.to,
+    });
+    if (
+      resolved.type !== "resolved" ||
+      resolved.scope.numbering !== scope.numbering ||
+      resolved.scope.start.blockId !== scope.start.blockId ||
+      resolved.scope.end.blockId !== scope.end.blockId
+    ) {
+      return null;
+    }
+    range = resolved.scope;
+  }
   const pointOf = (edge: VerificationScopeEdge): TextPoint | null => {
     const blockIndex = blocks.findIndex((block) => block.id === edge.blockId);
     const block = blocks[blockIndex];
@@ -591,8 +614,8 @@ export const scopePassages = (
       ? null
       : { blockIndex, offset: edge.offset };
   };
-  const start = pointOf(scope.start);
-  const end = pointOf(scope.end);
+  const start = pointOf(range.start);
+  const end = pointOf(range.end);
   if (start === null || end === null || !comesBefore(start, end)) {
     return null;
   }

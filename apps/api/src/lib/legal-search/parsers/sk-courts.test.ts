@@ -44,13 +44,14 @@ const parseFailure = async (pdfBytes: Uint8Array): Promise<unknown> =>
   );
 
 describe("unreadable PDF failures", () => {
-  test("libpdf's verdict on bytes it cannot recover is recognised", async () => {
+  test("Darkline's verdict on bytes it cannot recover is recognised", async () => {
     // Read from the real library rather than constructed here, so a
     // renamed error upstream fails this test instead of silently
     // sending every corrupt download down the backoff path.
     for (const bytes of [
       encode("%PDF-1.7 not a pdf"),
       encode("%PDF-1.4\n"),
+      encode("%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"),
       new Uint8Array(0),
     ]) {
       const failure = await parseFailure(bytes);
@@ -60,17 +61,9 @@ describe("unreadable PDF failures", () => {
     }
   });
 
-  test("a failure libpdf does not attribute to the bytes is not recognised", async () => {
-    // A PDF whose catalog points at a missing page tree: libpdf throws a
-    // plain Error, which says nothing about whether the next document
-    // would fail the same way.
-    const unattributed = await parseFailure(
-      encode("%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"),
-    );
-    expect(unattributed).toBeInstanceOf(Error);
-
+  test("unattributed failures remain retryable", () => {
     for (const failure of [
-      unattributed,
+      new Error("invalid_pdf"),
       new TypeError("Cannot read properties of undefined"),
       new RangeError("Maximum call stack size exceeded"),
       new AdapterFetchError({
@@ -687,7 +680,7 @@ describe("paragraphs across the PDF's line wraps", () => {
   const bold = (text: string): Line => ({ text, bold: true });
 
   /**
-   * A general-court resolution as libpdf reads it: one line per printed
+   * A general-court resolution as the reader extracts it: one line per printed
    * line, justified near column 80. Written for this test in the court's
    * register; not a real decision.
    */

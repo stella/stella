@@ -16,6 +16,7 @@ export default {
     "apps/web/src/workers/pdf-search-worker.ts",
     "apps/web/src/workers/pdf-viewer-worker.ts",
     "apps/web/src/workers/raster-pdf-worker.ts",
+    "packages/case-law-parsers/src/court-pdf-text.ts",
   ],
   summary:
     "The workers and mobile viewer initialize the engine once per runtime and release each document when its consumer finishes.",

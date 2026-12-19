@@ -354,7 +354,7 @@ describe("a mark whose page now reads differently, on words the page repeats", (
   });
 });
 
-test("a repeated quote and matching digest cannot cross offset versions", () => {
+test("historical ranges match by digest or unique words, never by proximity", () => {
   const anchor = {
     fieldId: "f",
     pageNumber: 1,
@@ -387,14 +387,31 @@ test("a repeated quote and matching digest cannot cross offset versions", () => 
       anchor: { ...anchor, pdfOffsetVersion: current },
     }).type,
   ).toBe("detached");
-  expect(placeMark({ ...options, page: darkline, anchor }).type).toBe(
-    "detached",
-  );
-  expect(
-    placeMark({
-      ...options,
-      page: darkline,
-      anchor: { ...anchor, pdfOffsetVersion: "libpdf-reading-utf16-v1" },
-    }).type,
-  ).toBe("detached");
+  for (const old of [
+    anchor,
+    { ...anchor, pdfOffsetVersion: "libpdf-reading-utf16-v1" },
+  ]) {
+    expect(
+      placeMark({ ...options, page: darkline, anchor: old }),
+    ).toMatchObject({ type: "placed", boxes: [{ ...box, x: 90 }] });
+    const changed = { ...old, pageTextSha256: "different" };
+    expect(
+      placeMark({ ...options, page: darkline, anchor: changed }).type,
+    ).toBe("detached");
+    expect(
+      placeMark({
+        ...options,
+        page: { ...darkline, text: "x y" },
+        anchor: changed,
+      }),
+    ).toMatchObject({ type: "placed", boxes: [box] });
+    expect(
+      placeMark({
+        ...options,
+        viewedFieldId: "other",
+        page: { ...darkline, text: "x y" },
+        anchor: changed,
+      }).type,
+    ).toBe("detached");
+  }
 });

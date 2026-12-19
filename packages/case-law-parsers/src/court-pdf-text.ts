@@ -1,28 +1,33 @@
-// parser-output-unchanged: the text-layer read moved here unchanged from the pl-sn and sk-courts readers: the same load, the same pages, the same extraction.
-/**
- * Shared utilities for parsers using libpdf/core.
- *
- * libpdf/core extracts PDF text with per-span font info
- * (bold, size, position). This module is the one place a
- * court parser reads a PDF's text layer
- * (`scripts/ownership/court-pdf-text-layer.ts`); its helpers
- * handle common quirks: non-breaking spaces, word-splitting
- * across spans, and bold range mapping.
- */
+/** Shared court text layer. Preserve the font, position and baseline of
+ * each printed character for the paragraph and footnote readers. */
+import { panic, Result, TaggedError } from "better-result";
 
-import { PDF } from "@libpdf/core";
-
-// parser-output-unchanged: imports the document AST from its package owner
 import type { Inline } from "@stll/legal-ast/document-ast";
+import { initSync, PdfDocument } from "@stll/pdf-engine";
+import enginePath from "@stll/pdf-engine/darkline.wasm" with { type: "file" };
 
-/** One page's text layer: its lines with spans, fonts and positions. */
-export type PdfTextPage = ReturnType<
-  ReturnType<PDF["getPages"]>[number]["extractText"]
->;
-
-export type PdfTextLine = PdfTextPage["lines"][number];
-type PdfTextSpan = PdfTextLine["spans"][number];
-type PdfTextChar = PdfTextSpan["chars"][number];
+type Box = { x: number; y: number; width: number; height: number };
+type PdfTextChar = {
+  char: string;
+  bbox: Box;
+  fontSize: number;
+  fontName: string;
+  baseline: number;
+  sequenceIndex?: number;
+};
+type PdfTextSpan = PdfSpan & { bbox: Box; chars: PdfTextChar[] };
+export type PdfTextLine = {
+  text: string;
+  bbox: Box;
+  baseline: number;
+  spans: PdfTextSpan[];
+};
+export type PdfTextPage = {
+  width: number;
+  height: number;
+  text: string;
+  lines: PdfTextLine[];
+};
 
 /**
  * Letters set this far apart, as a share of the font size, are letter-spaced
@@ -50,7 +55,7 @@ const gapBetween = (left: PdfTextChar, right: PdfTextChar) =>
  * (`Odů  vodně  ní`). A blank between two letters is therefore read from the
  * page: when the ink gap it sits in is no wider than the tracking of the
  * letters on both sides of it, it separates no words, and it takes the
- * separator those letters have (none, or the one space libpdf gives a wide
+ * separator those letters have (none, or the one space inserted for a wide
  * tracking). A real word gap is a space wider than the tracking, so words
  * stay apart.
  */
@@ -85,7 +90,7 @@ const untrackedBlanks = (chars: readonly PdfTextChar[]) => {
     const blanksBefore = blanksAfter(at - 1).length;
     const blanksBeyond = blanksAfter(at + 1).length;
     // Letter-spaced type tracks every letter alike: the letters on both sides
-    // are tracked the same, with the same separator (none, or libpdf's one
+    // are tracked the same, with the same separator (none, or a single
     // space), and the gap in question is no wider than that tracking.
     const tracked =
       em > 0 &&
@@ -153,26 +158,146 @@ export const readTrackedLine = (line: PdfTextLine): PdfTextLine => {
   return { ...line, spans, text: spans.map((span) => span.text).join("") };
 };
 
-const textPagesOf = (pdf: PDF): PdfTextPage[] =>
-  pdf.getPages().map((page) => {
-    const text = page.extractText();
-    const lines = text.lines.map(readTrackedLine);
-    return lines.every((line, index) => line === text.lines[index])
-      ? text
-      : { ...text, lines, text: lines.map((line) => line.text).join("\n") };
-  });
+const extend = (target: Box, box: Box) => {
+  const right = Math.max(target.x + target.width, box.x + box.width);
+  const top = Math.max(target.y + target.height, box.y + box.height);
+  target.x = Math.min(target.x, box.x);
+  target.y = Math.min(target.y, box.y);
+  target.width = right - target.x;
+  target.height = top - target.y;
+};
 
-/**
- * Every page's text layer, in page order, with letter-spaced runs read by
- * their glyph positions (see {@link untrackedBlanks}).
- */
-export const readPdfTextPages = async (pdfBytes: Uint8Array) =>
-  textPagesOf(await PDF.load(pdfBytes));
+const printedLine = (row: PdfTextChar[]): PdfTextLine => {
+  // Overprinted runs can share a baseline and even a start point. Order
+  // whole runs so their letters never interleave.
+  row.sort((a, b) => (a.sequenceIndex ?? 0) - (b.sequenceIndex ?? 0));
+  const runs: PdfTextChar[][] = [];
+  for (const glyph of row) {
+    const run = runs.at(-1);
+    const previous = run?.at(-1);
+    if (run && previous && glyph.bbox.x >= previous.bbox.x) {
+      run.push(glyph);
+    } else {
+      runs.push([glyph]);
+    }
+  }
+  const ordered = runs
+    .toSorted((a, b) => (a[0]?.bbox.x ?? 0) - (b[0]?.bbox.x ?? 0))
+    .flat();
+  const first = ordered[0] ?? panic("A printed row has at least one glyph");
+  const line: PdfTextLine = {
+    text: "",
+    baseline: first.baseline,
+    bbox: { ...first.bbox },
+    spans: [],
+  };
+  for (const glyph of ordered) {
+    const { bbox, fontName, fontSize } = glyph;
+    let span = line.spans.at(-1);
+    const previous = span?.chars.at(-1);
+    if (span && previous && !isBlank(previous) && !isBlank(glyph)) {
+      const gap = gapBetween(previous, glyph);
+      if (gap > 0.3 * previous.fontSize) {
+        const { x, width } = previous.bbox;
+        span.chars.push({
+          char: " ",
+          fontName: previous.fontName,
+          fontSize: previous.fontSize,
+          baseline: previous.baseline,
+          bbox: { ...previous.bbox, x: x + width, width: gap },
+        });
+        span.text += " ";
+        line.text += " ";
+      }
+    }
+    if (!span || span.fontName !== fontName || span.fontSize !== fontSize) {
+      span = { text: "", bbox: { ...bbox }, fontName, fontSize, chars: [] };
+      line.spans.push(span);
+    }
+    span.chars.push(glyph);
+    span.text += glyph.char;
+    line.text += glyph.char;
+    extend(span.bbox, bbox);
+    extend(line.bbox, bbox);
+  }
+  return readTrackedLine(line);
+};
 
-// parser-output-unchanged: All readers keep the same glyph and line extraction. Only ISIR reuses the loaded file after checking attachments.
+const readPage = (pdf: PdfDocument, index: number): PdfTextPage => {
+  using page = pdf.styledPage(index);
+  const { fonts, glyphs } = page;
+  const chars: PdfTextChar[] = [];
+  let at = 0;
+  for (const char of page.text) {
+    const [style = -1, fontSize = 0, x = 0, y = 0, width = 0, height = 0] =
+      glyphs.subarray(at, at + 6);
+    // Darkline's horizontal quad runs from -220 to 880 font units.
+    const baseline = y + height / 5;
+    chars.push({
+      char,
+      bbox: { x, y, width, height },
+      baseline,
+      fontName: fonts[style] ?? "",
+      fontSize,
+      sequenceIndex: chars.length,
+    });
+    at += 6;
+  }
+  // The footnote reader treats a baseline raised by more than two points
+  // as its own line. Keep label/value pairs on the same baseline together.
+  chars.sort((a, b) => b.baseline - a.baseline);
+  const rows: PdfTextChar[][] = [];
+  for (const glyph of chars) {
+    const row = rows.at(-1);
+    const first = row?.[0];
+    if (row && first && first.baseline - glyph.baseline <= 2) {
+      row.push(glyph);
+    } else {
+      rows.push([glyph]);
+    }
+  }
+  const lines = rows.map(printedLine);
+  return {
+    width: pdf.width(index),
+    height: pdf.height(index),
+    lines,
+    text: lines.map((line) => line.text).join("\n"),
+  };
+};
+
+export class UnreadableCourtPdfError extends TaggedError(
+  "UnreadableCourtPdfError",
+)<{ message: string; cause: unknown }> {}
+
+let initialized = false;
+const openCourtPdf = async (pdfBytes: Uint8Array) => {
+  if (!initialized) {
+    initSync({ module: await Bun.file(enginePath).arrayBuffer() });
+    initialized = true;
+  }
+  return Result.try({
+    try: () => new PdfDocument(pdfBytes),
+    catch: (cause) =>
+      cause === "invalid_pdf" || cause === "truncated" || cause === "encrypted"
+        ? new UnreadableCourtPdfError({
+            message: "Cannot open court PDF",
+            cause,
+          })
+        : cause,
+  }).unwrap("The court PDF could not be opened.");
+};
+
+const textPagesOf = (pdf: PdfDocument) =>
+  Array.from({ length: pdf.pageCount }, (_, index) => readPage(pdf, index));
+
+export const readPdfTextPages = async (pdfBytes: Uint8Array) => {
+  using pdf = await openCourtPdf(pdfBytes);
+  return textPagesOf(pdf);
+};
+
 export const readStandalonePdfTextPages = async (pdfBytes: Uint8Array) => {
-  const pdf = await PDF.load(pdfBytes);
-  return pdf.getAttachments().size > 0 ? null : textPagesOf(pdf);
+  using pdf = await openCourtPdf(pdfBytes);
+  return pdf.hasEmbeddedFiles ? null : textPagesOf(pdf);
 };
 
 // ── Types ────────────────────────────────────────────────
@@ -211,10 +336,10 @@ const PUA_BULLET_MAP: Record<string, string> = {
 const PUA_BULLET_RE = /[\uF02D\uF076\uF0A7\uF0A8\uF0B7\uF0FC]/gu;
 
 /**
- * Normalize text from libpdf/core spans.
+ * Normalize text from PDF spans.
  *
  * - Replace \u00A0 (non-breaking space) with regular space.
- *   libpdf uses &nbsp; within lines, which prevents the
+ *   Some PDFs use &nbsp; within lines, which prevents the
  *   browser from wrapping at natural word boundaries.
  * - Map Symbol/Wingdings Private-Use Area bullet codepoints to standard Unicode.
  * - Collapse multiple spaces to single.
@@ -235,7 +360,7 @@ export const isBoldFont = (fontName: string): boolean =>
 /**
  * Map font emphasis from individual spans onto a line's text.
  *
- * libpdf/core assembles `line.text` from spans with proper
+ * The reader assembles `line.text` from spans with proper
  * word joining. We walk spans in order and track character
  * offsets by finding each span's text within the remaining
  * line text. This avoids reconstructing text from spans

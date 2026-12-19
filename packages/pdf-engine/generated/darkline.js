@@ -43,7 +43,7 @@ export class PageLine {
       return getStringFromWasm0(r0, r1);
     } finally {
       wasm.__wbindgen_add_to_stack_pointer(16);
-      wasm.__wbindgen_export(deferred1_0, deferred1_1, 1);
+      wasm.__wbindgen_export3(deferred1_0, deferred1_1, 1);
     }
   }
   /**
@@ -79,8 +79,8 @@ export class PageLine {
   set text(arg0) {
     const ptr0 = passStringToWasm0(
       arg0,
+      wasm.__wbindgen_export,
       wasm.__wbindgen_export2,
-      wasm.__wbindgen_export3,
     );
     const len0 = WASM_VECTOR_LEN;
     wasm.__wbg_set_pageline_text(this.__wbg_ptr, ptr0, len0);
@@ -168,6 +168,24 @@ export class PdfDocument {
   /**
    * @returns {boolean}
    */
+  get hasEmbeddedFiles() {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.pdfdocument_hasEmbeddedFiles(retptr, this.__wbg_ptr);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+      if (r2) {
+        throw takeObject(r1);
+      }
+      return r0 !== 0;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+  /**
+   * @returns {boolean}
+   */
   get hasXfa() {
     try {
       const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
@@ -218,7 +236,7 @@ export class PdfDocument {
         throw takeObject(r2);
       }
       var v1 = getArrayJsValueFromWasm0(r0, r1).slice();
-      wasm.__wbindgen_export(r0, r1 * 4, 4);
+      wasm.__wbindgen_export3(r0, r1 * 4, 4);
       return v1;
     } finally {
       wasm.__wbindgen_add_to_stack_pointer(16);
@@ -231,14 +249,14 @@ export class PdfDocument {
   constructor(bytes, password) {
     try {
       const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-      const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_export2);
+      const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_export);
       const len0 = WASM_VECTOR_LEN;
       var ptr1 = isLikeNone(password)
         ? 0
         : passStringToWasm0(
             password,
+            wasm.__wbindgen_export,
             wasm.__wbindgen_export2,
-            wasm.__wbindgen_export3,
           );
       var len1 = WASM_VECTOR_LEN;
       wasm.pdfdocument_new(retptr, ptr0, len0, ptr1, len1);
@@ -281,7 +299,7 @@ export class PdfDocument {
         throw takeObject(r2);
       }
       var v1 = getArrayU8FromWasm0(r0, r1).slice();
-      wasm.__wbindgen_export(r0, r1 * 1, 1);
+      wasm.__wbindgen_export3(r0, r1 * 1, 1);
       return v1;
     } finally {
       wasm.__wbindgen_add_to_stack_pointer(16);
@@ -302,7 +320,7 @@ export class PdfDocument {
         throw takeObject(r2);
       }
       var v1 = getArrayJsValueFromWasm0(r0, r1).slice();
-      wasm.__wbindgen_export(r0, r1 * 4, 4);
+      wasm.__wbindgen_export3(r0, r1 * 4, 4);
       return v1;
     } finally {
       wasm.__wbindgen_add_to_stack_pointer(16);
@@ -326,7 +344,7 @@ export class PdfDocument {
         throw takeObject(r2);
       }
       var v1 = getArrayU8FromWasm0(r0, r1).slice();
-      wasm.__wbindgen_export(r0, r1 * 1, 1);
+      wasm.__wbindgen_export3(r0, r1 * 1, 1);
       return v1;
     } finally {
       wasm.__wbindgen_add_to_stack_pointer(16);
@@ -347,6 +365,25 @@ export class PdfDocument {
         throw takeObject(r1);
       }
       return SearchPage.__wrap(r0);
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+  /**
+   * @param {number} page
+   * @returns {StyledPage}
+   */
+  styledPage(page) {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.pdfdocument_styledPage(retptr, this.__wbg_ptr, page);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+      if (r2) {
+        throw takeObject(r1);
+      }
+      return StyledPage.__wrap(r0);
     } finally {
       wasm.__wbindgen_add_to_stack_pointer(16);
     }
@@ -377,7 +414,7 @@ export class PdfDocument {
       return getStringFromWasm0(ptr1, len1);
     } finally {
       wasm.__wbindgen_add_to_stack_pointer(16);
-      wasm.__wbindgen_export(deferred2_0, deferred2_1, 1);
+      wasm.__wbindgen_export3(deferred2_0, deferred2_1, 1);
     }
   }
   /**
@@ -396,7 +433,7 @@ export class PdfDocument {
         throw takeObject(r2);
       }
       var v1 = getArrayF64FromWasm0(r0, r1).slice();
-      wasm.__wbindgen_export(r0, r1 * 8, 8);
+      wasm.__wbindgen_export3(r0, r1 * 8, 8);
       return v1;
     } finally {
       wasm.__wbindgen_add_to_stack_pointer(16);
@@ -418,7 +455,7 @@ export class PdfDocument {
         throw takeObject(r2);
       }
       var v1 = getArrayJsValueFromWasm0(r0, r1).slice();
-      wasm.__wbindgen_export(r0, r1 * 4, 4);
+      wasm.__wbindgen_export3(r0, r1 * 4, 4);
       return v1;
     } finally {
       wasm.__wbindgen_add_to_stack_pointer(16);
@@ -474,7 +511,7 @@ export class PortfolioFile {
       var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
       var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
       var v1 = getArrayU8FromWasm0(r0, r1).slice();
-      wasm.__wbindgen_export(r0, r1 * 1, 1);
+      wasm.__wbindgen_export3(r0, r1 * 1, 1);
       return v1;
     } finally {
       wasm.__wbindgen_add_to_stack_pointer(16);
@@ -496,14 +533,14 @@ export class PortfolioFile {
       return getStringFromWasm0(r0, r1);
     } finally {
       wasm.__wbindgen_add_to_stack_pointer(16);
-      wasm.__wbindgen_export(deferred1_0, deferred1_1, 1);
+      wasm.__wbindgen_export3(deferred1_0, deferred1_1, 1);
     }
   }
   /**
    * @param {Uint8Array} arg0
    */
   set content(arg0) {
-    const ptr0 = passArray8ToWasm0(arg0, wasm.__wbindgen_export2);
+    const ptr0 = passArray8ToWasm0(arg0, wasm.__wbindgen_export);
     const len0 = WASM_VECTOR_LEN;
     wasm.__wbg_set_portfoliofile_content(this.__wbg_ptr, ptr0, len0);
   }
@@ -513,8 +550,8 @@ export class PortfolioFile {
   set filename(arg0) {
     const ptr0 = passStringToWasm0(
       arg0,
+      wasm.__wbindgen_export,
       wasm.__wbindgen_export2,
-      wasm.__wbindgen_export3,
     );
     const len0 = WASM_VECTOR_LEN;
     wasm.__wbg_set_portfoliofile_filename(this.__wbg_ptr, ptr0, len0);
@@ -554,7 +591,7 @@ export class SearchPage {
       var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
       var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
       var v1 = getArrayF32FromWasm0(r0, r1).slice();
-      wasm.__wbindgen_export(r0, r1 * 4, 4);
+      wasm.__wbindgen_export3(r0, r1 * 4, 4);
       return v1;
     } finally {
       wasm.__wbindgen_add_to_stack_pointer(16);
@@ -576,14 +613,14 @@ export class SearchPage {
       return getStringFromWasm0(r0, r1);
     } finally {
       wasm.__wbindgen_add_to_stack_pointer(16);
-      wasm.__wbindgen_export(deferred1_0, deferred1_1, 1);
+      wasm.__wbindgen_export3(deferred1_0, deferred1_1, 1);
     }
   }
   /**
    * @param {Float32Array} arg0
    */
   set boxes(arg0) {
-    const ptr0 = passArrayF32ToWasm0(arg0, wasm.__wbindgen_export2);
+    const ptr0 = passArrayF32ToWasm0(arg0, wasm.__wbindgen_export);
     const len0 = WASM_VECTOR_LEN;
     wasm.__wbg_set_searchpage_boxes(this.__wbg_ptr, ptr0, len0);
   }
@@ -593,8 +630,8 @@ export class SearchPage {
   set text(arg0) {
     const ptr0 = passStringToWasm0(
       arg0,
+      wasm.__wbindgen_export,
       wasm.__wbindgen_export2,
-      wasm.__wbindgen_export3,
     );
     const len0 = WASM_VECTOR_LEN;
     wasm.__wbg_set_searchpage_text(this.__wbg_ptr, ptr0, len0);
@@ -602,6 +639,110 @@ export class SearchPage {
 }
 if (Symbol.dispose)
   SearchPage.prototype[Symbol.dispose] = SearchPage.prototype.free;
+
+/**
+ * Court readers use printed font changes and raised type to locate footnotes.
+ * Use positioned glyphs before the viewer joins words and raised indices.
+ */
+export class StyledPage {
+  static __wrap(ptr) {
+    const obj = Object.create(StyledPage.prototype);
+    obj.__wbg_ptr = ptr;
+    StyledPageFinalization.register(obj, obj.__wbg_ptr, obj);
+    return obj;
+  }
+  __destroy_into_raw() {
+    const ptr = this.__wbg_ptr;
+    this.__wbg_ptr = 0;
+    StyledPageFinalization.unregister(this);
+    return ptr;
+  }
+  free() {
+    const ptr = this.__destroy_into_raw();
+    wasm.__wbg_styledpage_free(ptr, 0);
+  }
+  /**
+   * @returns {string[]}
+   */
+  get fonts() {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.__wbg_get_styledpage_fonts(retptr, this.__wbg_ptr);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      var v1 = getArrayJsValueFromWasm0(r0, r1).slice();
+      wasm.__wbindgen_export3(r0, r1 * 4, 4);
+      return v1;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+  /**
+   * @returns {Float32Array}
+   */
+  get glyphs() {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.__wbg_get_styledpage_glyphs(retptr, this.__wbg_ptr);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      var v1 = getArrayF32FromWasm0(r0, r1).slice();
+      wasm.__wbindgen_export3(r0, r1 * 4, 4);
+      return v1;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+  /**
+   * @returns {string}
+   */
+  get text() {
+    let deferred1_0;
+    let deferred1_1;
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.__wbg_get_styledpage_text(retptr, this.__wbg_ptr);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      deferred1_0 = r0;
+      deferred1_1 = r1;
+      return getStringFromWasm0(r0, r1);
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+      wasm.__wbindgen_export3(deferred1_0, deferred1_1, 1);
+    }
+  }
+  /**
+   * @param {string[]} arg0
+   */
+  set fonts(arg0) {
+    const ptr0 = passArrayJsValueToWasm0(arg0, wasm.__wbindgen_export);
+    const len0 = WASM_VECTOR_LEN;
+    wasm.__wbg_set_styledpage_fonts(this.__wbg_ptr, ptr0, len0);
+  }
+  /**
+   * @param {Float32Array} arg0
+   */
+  set glyphs(arg0) {
+    const ptr0 = passArrayF32ToWasm0(arg0, wasm.__wbindgen_export);
+    const len0 = WASM_VECTOR_LEN;
+    wasm.__wbg_set_styledpage_glyphs(this.__wbg_ptr, ptr0, len0);
+  }
+  /**
+   * @param {string} arg0
+   */
+  set text(arg0) {
+    const ptr0 = passStringToWasm0(
+      arg0,
+      wasm.__wbindgen_export,
+      wasm.__wbindgen_export2,
+    );
+    const len0 = WASM_VECTOR_LEN;
+    wasm.__wbg_set_styledpage_text(this.__wbg_ptr, ptr0, len0);
+  }
+}
+if (Symbol.dispose)
+  StyledPage.prototype[Symbol.dispose] = StyledPage.prototype.free;
 
 export class ViewLine {
   static __wrap(ptr) {
@@ -650,7 +791,7 @@ export class ViewLine {
       return getStringFromWasm0(r0, r1);
     } finally {
       wasm.__wbindgen_add_to_stack_pointer(16);
-      wasm.__wbindgen_export(deferred1_0, deferred1_1, 1);
+      wasm.__wbindgen_export3(deferred1_0, deferred1_1, 1);
     }
   }
   /**
@@ -692,8 +833,8 @@ export class ViewLine {
   set text(arg0) {
     const ptr0 = passStringToWasm0(
       arg0,
+      wasm.__wbindgen_export,
       wasm.__wbindgen_export2,
-      wasm.__wbindgen_export3,
     );
     const len0 = WASM_VECTOR_LEN;
     wasm.__wbg_set_viewline_text(this.__wbg_ptr, ptr0, len0);
@@ -728,6 +869,20 @@ function __wbg_get_imports() {
     __proto__: null,
     __wbg___wbindgen_rethrow_4915403b40f010b4: function (arg0) {
       throw takeObject(arg0);
+    },
+    __wbg___wbindgen_string_get_b0ca35b86a603356: function (arg0, arg1) {
+      const obj = getObject(arg1);
+      const ret = typeof obj === "string" ? obj : undefined;
+      var ptr1 = isLikeNone(ret)
+        ? 0
+        : passStringToWasm0(
+            ret,
+            wasm.__wbindgen_export,
+            wasm.__wbindgen_export2,
+          );
+      var len1 = WASM_VECTOR_LEN;
+      getDataViewMemory0().setInt32(arg0 + 4 * 1, len1, true);
+      getDataViewMemory0().setInt32(arg0 + 4 * 0, ptr1, true);
     },
     __wbg___wbindgen_throw_344f42d3211c4765: function (arg0, arg1) {
       throw new Error(getStringFromWasm0(arg0, arg1));
@@ -775,6 +930,10 @@ const SearchPageFinalization =
   typeof FinalizationRegistry === "undefined"
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry((ptr) => wasm.__wbg_searchpage_free(ptr, 1));
+const StyledPageFinalization =
+  typeof FinalizationRegistry === "undefined"
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry((ptr) => wasm.__wbg_styledpage_free(ptr, 1));
 const ViewLineFinalization =
   typeof FinalizationRegistry === "undefined"
     ? { register: () => {}, unregister: () => {} }
@@ -894,6 +1053,16 @@ function passArrayF32ToWasm0(arg, malloc) {
   const ptr = malloc(arg.length * 4, 4) >>> 0;
   getFloat32ArrayMemory0().set(arg, ptr / 4);
   WASM_VECTOR_LEN = arg.length;
+  return ptr;
+}
+
+function passArrayJsValueToWasm0(array, malloc) {
+  const ptr = malloc(array.length * 4, 4) >>> 0;
+  const mem = getDataViewMemory0();
+  for (let i = 0; i < array.length; i++) {
+    mem.setUint32(ptr + 4 * i, addHeapObject(array[i]), true);
+  }
+  WASM_VECTOR_LEN = array.length;
   return ptr;
 }
 

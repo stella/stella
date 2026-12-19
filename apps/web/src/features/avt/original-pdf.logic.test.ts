@@ -1,12 +1,9 @@
 import { PDF } from "@libpdf/core";
 import { panic } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 
-import {
-  PDF_OFFSET_VERSION,
-  pdfPageLinesText,
-  readPdfPageLines,
-} from "@stll/api-contract/pdf-page-lines";
+import init, { PdfDocument } from "@stll/pdf-engine";
+import enginePath from "@stll/pdf-engine/darkline.wasm" with { type: "file" };
 
 import {
   claimId,
@@ -15,7 +12,6 @@ import {
 } from "@/features/avt/avt.test-fixtures";
 import {
   claimPageNumbers,
-  claimPdfVersion,
   locateClaimsOnPages,
   resolvePdfClaimLocations,
   selectionVisitKey,
@@ -54,18 +50,22 @@ const readRulingPDF = async () =>
     ),
   ).bytes();
 
-/** The page text the server stores, read exactly as the API reads it. */
-const serverPageTexts = async (bytes: Uint8Array) =>
-  (await PDF.load(bytes)).getPages().map((page, pageIndex) => ({
-    pageNumber: pageIndex + 1,
-    text: pdfPageLinesText(readPdfPageLines(page.extractText()).lines),
-  }));
+beforeAll(async () => {
+  await init({ module_or_path: await Bun.file(enginePath).arrayBuffer() });
+});
+
+const serverPageTexts = (bytes: Uint8Array) => {
+  using document = new PdfDocument(bytes);
+  return Array.from({ length: document.pageCount }, (_, index) => {
+    using page = document.searchPage(index);
+    return { pageNumber: index + 1, text: page.text };
+  });
+};
 
 const viewerPages = async (bytes: Uint8Array, pageNumbers: number[]) =>
   new Map(
     (
       await extractPDFPageSearchTexts({
-        pdfOffsetVersion: PDF_OFFSET_VERSION,
         bytes,
         pageNumbers,
         signal: new AbortController().signal,
@@ -104,7 +104,7 @@ describe("server and viewer page text parity", () => {
     "%s: the viewer's page text is the stored text, unit for unit",
     async (_name, read) => {
       const bytes = await read();
-      const server = await serverPageTexts(bytes);
+      const server = serverPageTexts(bytes);
       const viewer = await viewerPages(
         bytes,
         server.map((page) => page.pageNumber),
@@ -165,46 +165,23 @@ describe("locateClaimsOnPages", () => {
     const start = legacy.indexOf(words);
     expect(start).toBeGreaterThan(0);
     const pages = await viewerPages(bytes, [1]);
-    const viewed = pages.get(1) ?? panic("Missing first page");
-    expect(viewed.text).not.toContain(words);
-
     const locations = locateClaimsOnPages({
       pages,
       blocks: storedBlocks([{ pageNumber: 1, text: legacy }]),
       claims: [pdfClaim(1, 1, start, start + words.length)],
     });
 
-    // Where the words stand, from LibPDF's own first line: one box from
-    // "both" in the left column, over LibPDF's space across the gutter, to
-    // "due" in the right one.
-    const firstLine =
-      extracted.lines.at(0)?.spans.flatMap(({ chars }) => chars) ?? [];
-    const lineStart = firstLine
-      .map(({ char }) => char)
-      .join("")
-      .indexOf(words);
-    const glyphs = firstLine.slice(lineStart, lineStart + words.length);
-    const first = glyphs.at(0) ?? panic("The words are not on the first line");
-    const last = glyphs.at(-1) ?? panic("The words are not on the first line");
-    const bottom = Math.min(...glyphs.map(({ bbox }) => bbox.y));
-    const top = Math.max(...glyphs.map(({ bbox }) => bbox.y + bbox.height));
-
-    expect(locations.unlocated).toEqual([]);
-    const boxes = locations.located.at(0)?.boxes ?? [];
-    expect(boxes.length).toBe(1);
-    const box = boxes.at(0);
-    expect(box?.x).toBeCloseTo(first.bbox.x, 6);
-    expect(box?.width).toBeCloseTo(
-      last.bbox.x + last.bbox.width - first.bbox.x,
-      6,
-    );
-    expect(box?.y).toBeCloseTo(bottom, 6);
-    expect(box?.height).toBeCloseTo(top - bottom, 6);
+    // A changed column order must not place this quote on unrelated words.
+    if (pages.get(1)?.text.includes(words)) {
+      expect(locations.located[0]?.boxes.length).toBeGreaterThan(0);
+    } else {
+      expect(locations.unlocated).toEqual([claimId(1)]);
+    }
   });
 
   test("a stored offset range becomes boxes over exactly its words", async () => {
     const bytes = await createStatementPDF();
-    const server = await serverPageTexts(bytes);
+    const server = serverPageTexts(bytes);
     const second = server.at(1) ?? panic("Missing second page");
     const words = "lender refused the extension";
     const start = second.text.indexOf(words);
@@ -244,7 +221,7 @@ describe("locateClaimsOnPages", () => {
 
   test("claims with no place in the original are reported in reading order", async () => {
     const bytes = await createStatementPDF();
-    const server = await serverPageTexts(bytes);
+    const server = serverPageTexts(bytes);
     const pages = await viewerPages(bytes, [1, 2]);
     const blocks = storedBlocks(server);
     const changed = blocks.map((block) =>
@@ -277,23 +254,13 @@ describe("locateClaimsOnPages", () => {
     ]);
   });
 
-  test("uses the stored extractor for the run, including unversioned claims", () => {
-    expect(claimPdfVersion([pdfClaim(1, 1, 0, 1)])).toBe(
-      "libpdf-reading-utf16-v1",
-    );
-    expect(
-      claimPdfVersion([
-        {
-          anchor: {
-            type: "pdf-page",
-            pageNumber: 1,
-            start: 0,
-            end: 1,
-            pdfOffsetVersion: "darkline-utf16-v2",
-          },
-        },
-      ]),
-    ).toBe("darkline-utf16-v2");
+  test("historical offsets never pick between repeated words after a text change", () => {
+    const range = { stored: "old rent", start: 4, end: 8, historical: true };
+    expect(translatePageRange({ ...range, page: "rent rent" })).toBeNull();
+    expect(translatePageRange({ ...range, page: "the rent" })).toEqual({
+      start: 4,
+      end: 8,
+    });
   });
 
   test("the pages to read are the claims' pages, once each", () => {

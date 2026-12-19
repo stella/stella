@@ -7,7 +7,7 @@ import { assertProperty } from "@stll/property-testing";
 
 import {
   readIsolatedMarkPages,
-  readPdfPageTexts,
+  readPdfRecoveryPages,
 } from "@/api/lib/files/pdf-page-text";
 import type { PdfLineBox } from "@/api/lib/files/pdf-page-text";
 import { readVerificationPages } from "@/api/lib/files/pdf-text-lines";
@@ -105,12 +105,11 @@ const pdfOf = async (draws: readonly Draw[]) => {
   return await pdf.save();
 };
 
-const pageOne = async (bytes: Uint8Array) => {
-  const [page] = await readPdfPageTexts({ bytes });
-  return page ?? panic("the fixture has no first page");
-};
+const pageOne = async (bytes: Uint8Array) =>
+  readPdfRecoveryPages(await PDF.load(bytes), new Set([1]))[0] ??
+  panic("the fixture has no first page");
 
-describe("a PDF page's text as the server reads it", () => {
+describe("the library recovery reader's page coordinates", () => {
   test("columns read in order whatever order the PDF draws its text in", async () => {
     await assertProperty(
       "columns read in order whatever order the PDF draws its text in",

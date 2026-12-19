@@ -3,7 +3,6 @@ import { Result } from "better-result";
 import { beforeAll, describe, expect, test } from "bun:test";
 
 import { mergePdfTextBoxes } from "@stll/api-contract/pdf-mark-placement";
-import { DARKLINE_OFFSET_VERSION } from "@stll/api-contract/pdf-page-lines";
 import init from "@stll/pdf-engine";
 import enginePath from "@stll/pdf-engine/darkline.wasm" with { type: "file" };
 
@@ -426,7 +425,6 @@ test("Darkline mark offsets use the untrimmed text and glyphs on the selected pa
     bytes: await pdf.save(),
     pageNumbers: [2, 99, 2],
     signal: new AbortController().signal,
-    pdfOffsetVersion: DARKLINE_OFFSET_VERSION,
   });
   expect(pages).toHaveLength(1);
   const result = pages[0];
