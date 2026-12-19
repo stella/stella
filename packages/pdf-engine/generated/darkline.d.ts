@@ -23,6 +23,7 @@ export class PdfDocument {
   lines(page: number): PageLine[];
   constructor(bytes: Uint8Array, password?: string | null);
   paint(page: number, w: number, h: number, annotations: boolean): Uint8Array;
+  portfolioFiles(): PortfolioFile[];
   render(page: number, w: number, h: number): Uint8Array;
   searchPage(page: number): SearchPage;
   text(page: number): string;
@@ -30,9 +31,16 @@ export class PdfDocument {
   viewLines(page: number): ViewLine[];
   width(page: number): number;
   readonly encrypted: boolean;
-  readonly hasEmbeddedFiles: boolean;
   readonly hasXfa: boolean;
   readonly pageCount: number;
+}
+
+export class PortfolioFile {
+  private constructor();
+  free(): void;
+  [Symbol.dispose](): void;
+  content: Uint8Array;
+  filename: string;
 }
 
 /**
@@ -71,16 +79,23 @@ export interface InitOutput {
   readonly __wbg_get_pageline_width: (a: number) => number;
   readonly __wbg_get_pageline_x: (a: number) => number;
   readonly __wbg_get_pageline_y: (a: number) => number;
+  readonly __wbg_get_portfoliofile_content: (a: number, b: number) => void;
   readonly __wbg_get_searchpage_boxes: (a: number, b: number) => void;
   readonly __wbg_get_viewline_angle: (a: number) => number;
   readonly __wbg_pageline_free: (a: number, b: number) => void;
   readonly __wbg_pdfdocument_free: (a: number, b: number) => void;
+  readonly __wbg_portfoliofile_free: (a: number, b: number) => void;
   readonly __wbg_searchpage_free: (a: number, b: number) => void;
   readonly __wbg_set_pageline_height: (a: number, b: number) => void;
   readonly __wbg_set_pageline_text: (a: number, b: number, c: number) => void;
   readonly __wbg_set_pageline_width: (a: number, b: number) => void;
   readonly __wbg_set_pageline_x: (a: number, b: number) => void;
   readonly __wbg_set_pageline_y: (a: number, b: number) => void;
+  readonly __wbg_set_portfoliofile_content: (
+    a: number,
+    b: number,
+    c: number,
+  ) => void;
   readonly __wbg_set_searchpage_boxes: (
     a: number,
     b: number,
@@ -98,7 +113,6 @@ export interface InitOutput {
     e: number,
   ) => void;
   readonly pdfdocument_encrypted: (a: number) => number;
-  readonly pdfdocument_hasEmbeddedFiles: (a: number, b: number) => void;
   readonly pdfdocument_hasXfa: (a: number, b: number) => void;
   readonly pdfdocument_height: (a: number, b: number, c: number) => void;
   readonly pdfdocument_lines: (a: number, b: number, c: number) => void;
@@ -118,6 +132,7 @@ export interface InitOutput {
     e: number,
     f: number,
   ) => void;
+  readonly pdfdocument_portfolioFiles: (a: number, b: number) => void;
   readonly pdfdocument_render: (
     a: number,
     b: number,
@@ -134,12 +149,18 @@ export interface InitOutput {
   readonly __wbg_set_viewline_width: (a: number, b: number) => void;
   readonly __wbg_set_viewline_x: (a: number, b: number) => void;
   readonly __wbg_set_viewline_y: (a: number, b: number) => void;
+  readonly __wbg_set_portfoliofile_filename: (
+    a: number,
+    b: number,
+    c: number,
+  ) => void;
   readonly __wbg_set_searchpage_text: (a: number, b: number, c: number) => void;
   readonly __wbg_set_viewline_text: (a: number, b: number, c: number) => void;
   readonly __wbg_get_viewline_height: (a: number) => number;
   readonly __wbg_get_viewline_width: (a: number) => number;
   readonly __wbg_get_viewline_x: (a: number) => number;
   readonly __wbg_get_viewline_y: (a: number) => number;
+  readonly __wbg_get_portfoliofile_filename: (a: number, b: number) => void;
   readonly __wbg_get_searchpage_text: (a: number, b: number) => void;
   readonly __wbg_get_viewline_text: (a: number, b: number) => void;
   readonly __wbindgen_add_to_stack_pointer: (a: number) => number;

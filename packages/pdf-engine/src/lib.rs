@@ -122,17 +122,38 @@ pub struct SearchPage {
 
 #[wasm_bindgen]
 impl PdfDocument {
-    #[wasm_bindgen(getter, js_name = hasEmbeddedFiles)]
-    pub fn has_embedded_files(&self) -> Result<bool, JsValue> {
+    #[wasm_bindgen(js_name = portfolioFiles)]
+    pub fn portfolio_files(&self) -> Result<Vec<PortfolioFile>, JsValue> {
         use hayro_syntax::object::Dict;
+        if self.0.page_count() > 1 {
+            return Ok(Vec::new());
+        }
         let file = self.0.engine_pdf().ok_or("missing_engine")?;
         let xref = file.xref();
         let root = xref
             .get::<Dict<'_>>(xref.root_id())
             .ok_or("missing_catalog")?;
-        Ok(root
+        if !root
             .get::<Dict<'_>>(b"Names")
-            .is_some_and(|names| names.contains_key(b"EmbeddedFiles")))
+            .is_some_and(|names| names.contains_key(b"EmbeddedFiles"))
+        {
+            return Ok(Vec::new());
+        }
+        // Page annotations are separate from the portfolio name tree.
+        let inspector = reader_ops::inspect::Inspector::from_engine(file);
+        inspector
+            .attachments()
+            .into_iter()
+            .filter(|item| {
+                item.page.is_none() && item.filename.trim().to_ascii_lowercase().ends_with(".pdf")
+            })
+            .map(|item| {
+                Ok(PortfolioFile {
+                    filename: item.filename.trim().to_owned(),
+                    content: inspector.attachment_bytes(item.index).map_err(failure)?,
+                })
+            })
+            .collect()
     }
 
     #[wasm_bindgen(js_name = searchPage)]
@@ -350,4 +371,10 @@ fn text_only(
         }
     }
     false
+}
+
+#[wasm_bindgen(getter_with_clone)]
+pub struct PortfolioFile {
+    pub filename: String,
+    pub content: Vec<u8>,
 }

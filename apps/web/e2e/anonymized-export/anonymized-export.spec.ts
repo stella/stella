@@ -132,3 +132,10 @@ for (const rotation of [0, 90, 180, 270] as const) {
       .toBe("Delivery");
   });
 }
+
+test("opens only the portfolio PDF in the viewer worker", async ({ page }) => {
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  expect(await page.evaluate(async () => await window.openPortfolio())).toEqual(
+    ["child.PDF", "Inside portfolio"],
+  );
+});

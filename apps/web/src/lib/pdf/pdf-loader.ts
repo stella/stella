@@ -4,7 +4,6 @@ import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { withTimeout } from "@stll/concurrency/with-timeout";
 
 import { DEFAULT_PDF_WIDTH } from "@/lib/pdf/consts";
-import { parseAttachments } from "@/lib/pdf/parse-attachments";
 import type { PDFAttachment } from "@/lib/pdf/parse-attachments";
 import { destroyPDFDocument } from "@/lib/pdf/pdf-cleanup";
 import type { PageInfo } from "@/lib/pdf/pdf-context";
@@ -155,9 +154,8 @@ export const loadPDF = async ({
 
   return Result.tryPromise({
     try: async () => {
-      const attachments: unknown =
-        pageSource === "portfolio" ? await document.getAttachments() : null;
-      const pdfAttachments = parseAttachments(attachments);
+      const pdfAttachments =
+        pageSource === "portfolio" ? await document.getAttachments() : [];
 
       const resolvedPageSource = resolvePDFPageSource({
         pageSource,

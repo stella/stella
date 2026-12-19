@@ -2440,6 +2440,7 @@ const GENERATOR_DECLARATIONS = [
       "packages/pdf-engine/build.rs",
       "packages/pdf-engine/build.sh",
       "packages/pdf-engine/standard-font.patch",
+      "packages/pdf-engine/editor/pages.patch",
       "apps/api/src/lib/files/pdf-signing/fonts/DejaVuSans.ttf",
       "packages/pdf-engine/src/lib.rs",
     ],

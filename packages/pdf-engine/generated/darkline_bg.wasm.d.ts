@@ -5,16 +5,23 @@ export const __wbg_get_pageline_text: (a: number, b: number) => void;
 export const __wbg_get_pageline_width: (a: number) => number;
 export const __wbg_get_pageline_x: (a: number) => number;
 export const __wbg_get_pageline_y: (a: number) => number;
+export const __wbg_get_portfoliofile_content: (a: number, b: number) => void;
 export const __wbg_get_searchpage_boxes: (a: number, b: number) => void;
 export const __wbg_get_viewline_angle: (a: number) => number;
 export const __wbg_pageline_free: (a: number, b: number) => void;
 export const __wbg_pdfdocument_free: (a: number, b: number) => void;
+export const __wbg_portfoliofile_free: (a: number, b: number) => void;
 export const __wbg_searchpage_free: (a: number, b: number) => void;
 export const __wbg_set_pageline_height: (a: number, b: number) => void;
 export const __wbg_set_pageline_text: (a: number, b: number, c: number) => void;
 export const __wbg_set_pageline_width: (a: number, b: number) => void;
 export const __wbg_set_pageline_x: (a: number, b: number) => void;
 export const __wbg_set_pageline_y: (a: number, b: number) => void;
+export const __wbg_set_portfoliofile_content: (
+  a: number,
+  b: number,
+  c: number,
+) => void;
 export const __wbg_set_searchpage_boxes: (
   a: number,
   b: number,
@@ -32,7 +39,6 @@ export const pdfdocument_caret: (
   e: number,
 ) => void;
 export const pdfdocument_encrypted: (a: number) => number;
-export const pdfdocument_hasEmbeddedFiles: (a: number, b: number) => void;
 export const pdfdocument_hasXfa: (a: number, b: number) => void;
 export const pdfdocument_height: (a: number, b: number, c: number) => void;
 export const pdfdocument_lines: (a: number, b: number, c: number) => void;
@@ -52,6 +58,7 @@ export const pdfdocument_paint: (
   e: number,
   f: number,
 ) => void;
+export const pdfdocument_portfolioFiles: (a: number, b: number) => void;
 export const pdfdocument_render: (
   a: number,
   b: number,
@@ -68,6 +75,11 @@ export const __wbg_set_viewline_height: (a: number, b: number) => void;
 export const __wbg_set_viewline_width: (a: number, b: number) => void;
 export const __wbg_set_viewline_x: (a: number, b: number) => void;
 export const __wbg_set_viewline_y: (a: number, b: number) => void;
+export const __wbg_set_portfoliofile_filename: (
+  a: number,
+  b: number,
+  c: number,
+) => void;
 export const __wbg_set_searchpage_text: (
   a: number,
   b: number,
@@ -78,6 +90,7 @@ export const __wbg_get_viewline_height: (a: number) => number;
 export const __wbg_get_viewline_width: (a: number) => number;
 export const __wbg_get_viewline_x: (a: number) => number;
 export const __wbg_get_viewline_y: (a: number) => number;
+export const __wbg_get_portfoliofile_filename: (a: number, b: number) => void;
 export const __wbg_get_searchpage_text: (a: number, b: number) => void;
 export const __wbg_get_viewline_text: (a: number, b: number) => void;
 export const __wbindgen_add_to_stack_pointer: (a: number) => number;

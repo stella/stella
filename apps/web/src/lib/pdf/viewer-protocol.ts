@@ -1,3 +1,5 @@
+import type { PDFAttachment } from "./parse-attachments";
+
 export type PageGeometry = {
   width: number;
   height: number;
@@ -12,8 +14,9 @@ export type ViewerLine = {
   angle: number;
 };
 export type ViewerRequest =
+  | { op: "attachments" }
   | { op: "open"; bytes: Uint8Array; password?: string }
-  | { op: "geometry" | "check" | "lines"; page: number }
+  | { op: "geometry" | "check" | "lines" | "glyphs"; page: number }
   | { op: "caret"; page: number; x: number; y: number }
   | {
       op: "paint";
@@ -23,7 +26,9 @@ export type ViewerRequest =
       annotations: boolean;
     };
 export type ViewerReply =
-  | { op: "open"; count: number; xfa: boolean; embedded: boolean }
+  | { op: "glyphs"; text: string; boxes: Float32Array }
+  | { op: "attachments"; files: PDFAttachment[] }
+  | { op: "open"; count: number; xfa: boolean }
   | { op: "geometry"; geometry: PageGeometry }
   | { op: "paint"; pixels: Uint8Array }
   | { op: "lines"; lines: ViewerLine[] }

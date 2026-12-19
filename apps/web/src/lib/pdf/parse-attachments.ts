@@ -1,43 +1,18 @@
-import * as v from "valibot";
+import type { PdfDocument } from "@stll/pdf-engine";
 
 export type PDFAttachment = {
   content: Uint8Array;
   filename: string;
 };
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-const pdfAttachmentSchema = v.strictObject({
-  content: v.instance(Uint8Array),
-  filename: v.pipe(
-    v.string(),
-    v.trim(),
-    v.check((s) => s.toLowerCase().endsWith(".pdf")),
-  ),
-});
-const parsePdfAttachment = v.safeParser(pdfAttachmentSchema);
-
-const attachmentEntries = (attachments: unknown): unknown[] => {
-  if (attachments instanceof Map) {
-    return [...attachments.values()];
+/** Copy out of Wasm before releasing the file handles, including on failure. */
+export const portfolioFiles = (document: PdfDocument): PDFAttachment[] => {
+  const files = document.portfolioFiles();
+  try {
+    return files.map(({ filename, content }) => ({ filename, content }));
+  } finally {
+    for (const file of files) {
+      file.free();
+    }
   }
-
-  if (isRecord(attachments)) {
-    return Object.values(attachments);
-  }
-
-  return [];
-};
-
-export const parseAttachments = (attachments?: unknown): PDFAttachment[] => {
-  // oxlint-disable-next-line no-eq-null, eqeqeq -- getAttachments() returns null (v5.5) or undefined (older)
-  if (attachments == null) {
-    return [];
-  }
-
-  return attachmentEntries(attachments).flatMap((entry) => {
-    const result = parsePdfAttachment(entry);
-    return result.success ? [result.output] : [];
-  });
 };

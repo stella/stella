@@ -11,6 +11,7 @@ import { locateDocumentPassage } from "@stll/legal-ast/passage-locate";
 import type { PdfDocument } from "@stll/pdf-engine";
 import { findSearchMatchRanges } from "@stll/text-normalize";
 
+import { portfolioFiles } from "@/lib/pdf/parse-attachments";
 import { resolvePDFPageSource } from "@/lib/pdf/pdf-page-source";
 import type { PDFPageSource } from "@/lib/pdf/pdf-page-source";
 import type { PDFSearchQuery } from "@/lib/pdf/pdf-search-query";
@@ -147,7 +148,16 @@ const readSearchPage = ({
   index,
 }: ViewerSearchPage): PageSearchText => {
   using page = document.searchPage(index);
-  const { text, boxes } = page;
+  return unpackPageGlyphs(page);
+};
+
+export const unpackPageGlyphs = ({
+  text,
+  boxes,
+}: {
+  text: string;
+  boxes: Float32Array;
+}): PageSearchText => {
   const boxesByOffset: PageSearchText["boxesByOffset"] = [];
   for (let i = 0; i < boxes.length; i += 4) {
     const x = boxes[i];
@@ -166,32 +176,6 @@ const readSearchPage = ({
     );
   }
   return { text, boxesByOffset };
-};
-
-// The viewer opens attached PDFs in name-tree order. Only a portfolio
-// needs the attachment reader. Search each attachment without the outer password.
-const portfolioFiles = async ({
-  bytes,
-  password,
-  signal,
-}: FindPDFSearchResultsOptions) => {
-  const { PDF } = await import("@libpdf/core");
-  signal.throwIfAborted();
-  const pdf = await PDF.load(
-    bytes,
-    password ? { credentials: password } : undefined,
-  );
-  const files: Uint8Array[] = [];
-  for (const [name, attachment] of pdf.getAttachments()) {
-    signal.throwIfAborted();
-    if (attachment.filename.trim().toLowerCase().endsWith(".pdf")) {
-      const content = pdf.getAttachment(name);
-      if (content) {
-        files.push(content);
-      }
-    }
-  }
-  return files;
 };
 
 type FindPassageMatchOptions = {
@@ -239,10 +223,7 @@ export const findPDFSearchResults = async (
   const { PdfDocument } = await import("@stll/pdf-engine");
   signal.throwIfAborted();
   using root = new PdfDocument(bytes, password);
-  const files =
-    pageSource === "portfolio" && root.pageCount <= 1 && root.hasEmbeddedFiles
-      ? await portfolioFiles(options)
-      : [];
+  const files = pageSource === "portfolio" ? portfolioFiles(root) : [];
   signal.throwIfAborted();
   const attachments: PdfDocument[] = [];
   try {
@@ -255,7 +236,7 @@ export const findPDFSearchResults = async (
     ) {
       for (const file of files) {
         signal.throwIfAborted();
-        attachments.push(new PdfDocument(file));
+        attachments.push(new PdfDocument(file.content));
       }
     }
     const pages: ViewerSearchPage[] = [];

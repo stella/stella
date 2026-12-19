@@ -36,8 +36,8 @@
   },
   {
     "path": "packages/pdf-engine/generated/darkline_bg.wasm",
-    "maxBytes": 7549747,
-    "reason": "Darkline renderer with standard fonts and CMaps for offline mobile viewing and Bun workers. The pinned Rust build is shared by both runtimes."
+    "maxBytes": 7570000,
+    "reason": "Pinned Darkline reader with offline fonts and CMaps shared by web, mobile and Bun. The upstream attachment inspector adds 83,366 bytes and lets viewer and search reuse the open PDF without a second parser."
   },
   {
     "path": "packages/recording-wasm/generated/recording_bg.wasm",

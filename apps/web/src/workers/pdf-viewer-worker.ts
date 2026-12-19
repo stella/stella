@@ -4,6 +4,7 @@ import { panic } from "better-result";
 import init, { PdfDocument } from "@stll/pdf-engine";
 import engineUrl from "@stll/pdf-engine/darkline.wasm?url";
 
+import { portfolioFiles } from "@/lib/pdf/parse-attachments";
 import type {
   ViewerMessage,
   ViewerReply,
@@ -26,12 +27,18 @@ const handle = (
       op: r.op,
       count: document.pageCount,
       xfa: document.hasXfa,
-      embedded: document.hasEmbeddedFiles,
     };
   }
   const doc = documents.get(file) ?? panic("PDF was closed");
+  if (r.op === "attachments") {
+    return { op: r.op, files: portfolioFiles(doc) };
+  }
   const p = r.page;
   switch (r.op) {
+    case "glyphs": {
+      using page = doc.searchPage(p);
+      return { op: r.op, text: page.text, boxes: page.boxes };
+    }
     case "geometry":
       return {
         op: r.op,
@@ -62,25 +69,51 @@ const handle = (
           }
         }),
       };
+    default:
+      r satisfies never;
+      return panic("Unknown PDF viewer request");
+  }
+};
+const transfers = (reply: ViewerReply) => {
+  switch (reply.op) {
+    case "glyphs":
+      return [reply.boxes.buffer];
+    case "paint":
+      return [reply.pixels.buffer];
+    case "attachments":
+      return reply.files.map((file) => file.content.buffer);
+    case "open":
+    case "geometry":
+    case "lines":
+    case "caret":
+    case "check":
+    case "error":
+      return [];
+    default:
+      reply satisfies never;
+      return panic("Unknown PDF viewer reply");
   }
 };
 const send = globalThis.postMessage.bind(globalThis);
+const dispatch = async (data: ViewerMessage) => {
+  session ??= openSession();
+  const reply = handle(await session, data);
+  send({ id: data.id, reply } satisfies ViewerResult, transfers(reply));
+};
 globalThis.addEventListener(
   "message",
-  async ({ data }: MessageEvent<ViewerMessage>) => {
-    let reply: ViewerReply;
-    try {
-      session ??= openSession();
-      reply = handle(await session, data);
-    } catch (error) {
-      reply = {
-        op: "error",
-        message: error instanceof Error ? error.message : String(error),
-      };
-    }
-    send(
-      { id: data.id, reply } satisfies ViewerResult,
-      reply.op === "paint" ? [reply.pixels.buffer] : [],
-    );
+  ({ data }: MessageEvent<ViewerMessage>) => {
+    dispatch(data).catch((error: unknown) => {
+      send(
+        {
+          id: data.id,
+          reply: {
+            op: "error",
+            message: error instanceof Error ? error.message : String(error),
+          },
+        } satisfies ViewerResult,
+        [],
+      );
+    });
   },
 );

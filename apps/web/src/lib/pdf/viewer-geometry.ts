@@ -61,6 +61,8 @@ export const viewportFor = (
         case 270:
           [u, v] = [w - v, u];
           break;
+        default:
+          break;
       }
       u -= e;
       v -= f;

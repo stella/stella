@@ -31,12 +31,8 @@ export const downloadAnonymizedFile = async ({
 }: DownloadAnonymizedFileOptions) =>
   await Result.tryPromise({
     try: async () => {
-      const [buffer, { PDF }] = await Promise.all([
-        fetchPrintPdf({ workspaceId, fieldId }),
-        import("@libpdf/core"),
-      ]);
-      const source = await PDF.load(new Uint8Array(buffer));
-      const extraction = extractPdfAnonymizationText(source.getPages());
+      const buffer = await fetchPrintPdf({ workspaceId, fieldId });
+      const extraction = await extractPdfAnonymizationText(buffer);
       if (!extraction.text.trim()) {
         return Result.err(
           new AnonymizedExportNoTextError({

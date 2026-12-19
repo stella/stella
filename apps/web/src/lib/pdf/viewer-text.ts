@@ -70,7 +70,7 @@ export const mountText = ({
     nodes.push(node);
     span.append(node);
     span.dir = "auto";
-    const length = measure?.measureText(text).width || width;
+    const length = measure?.measureText(text).width ?? width;
     Object.assign(span.style, {
       position: "absolute",
       whiteSpace: "pre",
@@ -81,7 +81,7 @@ export const mountText = ({
       top: `${y * scale}px`,
       transformOrigin: "0 0",
       transform: `rotate(${angle}rad) scale(${
-        length ? (width * scale) / length : 1
+        length > 0 ? (width * scale) / length : 1
       },${(height * scale) / 16}) translate(-50%,-50%)`,
     });
     layer.append(span, layer.ownerDocument.createElement("br"));
@@ -155,7 +155,11 @@ export const mountText = ({
     const refineWhileOpen = async () => {
       const result = await Result.tryPromise(refine);
       if (result.isErr() && !page.destroyed) {
-        return await Promise.reject(result.error.cause);
+        await Promise.reject(
+          result.error.cause instanceof Error
+            ? result.error.cause
+            : result.error,
+        );
       }
     };
     detached(refineWhileOpen(), "pdf-viewer.caret");

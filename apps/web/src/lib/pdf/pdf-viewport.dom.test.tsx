@@ -77,13 +77,12 @@ const fakeDocument = (numPages: number, options: FakeOptions = {}) => {
       isXfa: options.xfa ?? false,
       getPage,
       fingerprints: [FILE_ID],
+      getGlyphs: async () => ({ text: "", boxes: new Float32Array() }),
       getAttachments: async () =>
-        new Map(
-          options.attachments?.map((filename) => [
-            filename,
-            { filename, content: new Uint8Array(8) },
-          ]),
-        ),
+        (options.attachments ?? []).map((filename) => ({
+          filename,
+          content: new Uint8Array(8),
+        })),
     }),
     getPage,
     getViewport,

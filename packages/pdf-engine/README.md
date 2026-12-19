@@ -29,9 +29,14 @@ The model input writer uses the upstream resource and content helpers to
 put labels on all four displayed corners.
 
 Live search returns Darkline text with a PDF user-space rectangle for each
-UTF-16 code unit. Matches follow Darkline extraction order. Only portfolio
-enumeration and saved anchor resolution still use LibPDF in this worker's
-shared search module.
+UTF-16 code unit. Detection, overlays and export masks read the same glyph
+coordinates. A page with a mismatched text and rectangle count stops the
+export before subsequent offsets can shift.
+
+The viewer and search share Darkline's attachment inspector for single-page
+portfolios. Keep document name-tree order,
+ignore annotation-only files and open each child without the outer password.
+Saved anchor resolution still uses LibPDF.
 
 Metadata scrubbing rewrites reachable objects after replacing Info and
 removing catalog XMP. Invoice exports use the same editor to embed the

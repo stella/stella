@@ -8,6 +8,7 @@ export default {
     "apps/api/src/lib/files/darkline-page-editor.ts",
     "apps/mobile/src/components/document-viewer/pdf-pages.tsx",
     "apps/web/src/lib/pdf/page-editor/page-editor-transform.ts",
+    "apps/web/src/lib/pdf/parse-attachments.ts",
     "apps/web/src/lib/pdf/pdf-search.ts",
     "apps/web/src/workers/pdf-page-editor-worker.ts",
     "apps/web/src/workers/pdf-preview-worker.ts",
@@ -20,6 +21,12 @@ export default {
   enforcement: {
     kind: "import",
     specifiers: ["@stll/pdf-engine"],
-    allowed: [],
+    allowed: [
+      {
+        path: "apps/web/src/lib/anonymize/pdf-anonymization.fixture.ts",
+        reason:
+          "Bun geometry tests open the real reader directly to supply the same glyph buffers as the browser worker.",
+      },
+    ],
   },
 } as const satisfies OwnershipEntry;

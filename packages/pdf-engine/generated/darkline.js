@@ -168,24 +168,6 @@ export class PdfDocument {
   /**
    * @returns {boolean}
    */
-  get hasEmbeddedFiles() {
-    try {
-      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-      wasm.pdfdocument_hasEmbeddedFiles(retptr, this.__wbg_ptr);
-      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-      var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-      if (r2) {
-        throw takeObject(r1);
-      }
-      return r0 !== 0;
-    } finally {
-      wasm.__wbindgen_add_to_stack_pointer(16);
-    }
-  }
-  /**
-   * @returns {boolean}
-   */
   get hasXfa() {
     try {
       const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
@@ -300,6 +282,27 @@ export class PdfDocument {
       }
       var v1 = getArrayU8FromWasm0(r0, r1).slice();
       wasm.__wbindgen_export(r0, r1 * 1, 1);
+      return v1;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+  /**
+   * @returns {PortfolioFile[]}
+   */
+  portfolioFiles() {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.pdfdocument_portfolioFiles(retptr, this.__wbg_ptr);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+      var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+      if (r3) {
+        throw takeObject(r2);
+      }
+      var v1 = getArrayJsValueFromWasm0(r0, r1).slice();
+      wasm.__wbindgen_export(r0, r1 * 4, 4);
       return v1;
     } finally {
       wasm.__wbindgen_add_to_stack_pointer(16);
@@ -443,6 +446,82 @@ export class PdfDocument {
 }
 if (Symbol.dispose)
   PdfDocument.prototype[Symbol.dispose] = PdfDocument.prototype.free;
+
+export class PortfolioFile {
+  static __wrap(ptr) {
+    const obj = Object.create(PortfolioFile.prototype);
+    obj.__wbg_ptr = ptr;
+    PortfolioFileFinalization.register(obj, obj.__wbg_ptr, obj);
+    return obj;
+  }
+  __destroy_into_raw() {
+    const ptr = this.__wbg_ptr;
+    this.__wbg_ptr = 0;
+    PortfolioFileFinalization.unregister(this);
+    return ptr;
+  }
+  free() {
+    const ptr = this.__destroy_into_raw();
+    wasm.__wbg_portfoliofile_free(ptr, 0);
+  }
+  /**
+   * @returns {Uint8Array}
+   */
+  get content() {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.__wbg_get_portfoliofile_content(retptr, this.__wbg_ptr);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      var v1 = getArrayU8FromWasm0(r0, r1).slice();
+      wasm.__wbindgen_export(r0, r1 * 1, 1);
+      return v1;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+  /**
+   * @returns {string}
+   */
+  get filename() {
+    let deferred1_0;
+    let deferred1_1;
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.__wbg_get_portfoliofile_filename(retptr, this.__wbg_ptr);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+      deferred1_0 = r0;
+      deferred1_1 = r1;
+      return getStringFromWasm0(r0, r1);
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+      wasm.__wbindgen_export(deferred1_0, deferred1_1, 1);
+    }
+  }
+  /**
+   * @param {Uint8Array} arg0
+   */
+  set content(arg0) {
+    const ptr0 = passArray8ToWasm0(arg0, wasm.__wbindgen_export2);
+    const len0 = WASM_VECTOR_LEN;
+    wasm.__wbg_set_portfoliofile_content(this.__wbg_ptr, ptr0, len0);
+  }
+  /**
+   * @param {string} arg0
+   */
+  set filename(arg0) {
+    const ptr0 = passStringToWasm0(
+      arg0,
+      wasm.__wbindgen_export2,
+      wasm.__wbindgen_export3,
+    );
+    const len0 = WASM_VECTOR_LEN;
+    wasm.__wbg_set_portfoliofile_filename(this.__wbg_ptr, ptr0, len0);
+  }
+}
+if (Symbol.dispose)
+  PortfolioFile.prototype[Symbol.dispose] = PortfolioFile.prototype.free;
 
 /**
  * Live search uses PDF user space and one rectangle per UTF-16 unit.
@@ -657,6 +736,10 @@ function __wbg_get_imports() {
       const ret = PageLine.__wrap(arg0);
       return addHeapObject(ret);
     },
+    __wbg_portfoliofile_new: function (arg0) {
+      const ret = PortfolioFile.__wrap(arg0);
+      return addHeapObject(ret);
+    },
     __wbg_viewline_new: function (arg0) {
       const ret = ViewLine.__wrap(arg0);
       return addHeapObject(ret);
@@ -665,6 +748,9 @@ function __wbg_get_imports() {
       // Cast intrinsic for `Ref(String) -> Externref`.
       const ret = getStringFromWasm0(arg0, arg1);
       return addHeapObject(ret);
+    },
+    __wbindgen_object_drop_ref: function (arg0) {
+      takeObject(arg0);
     },
   };
   return {
@@ -681,6 +767,10 @@ const PdfDocumentFinalization =
   typeof FinalizationRegistry === "undefined"
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry((ptr) => wasm.__wbg_pdfdocument_free(ptr, 1));
+const PortfolioFileFinalization =
+  typeof FinalizationRegistry === "undefined"
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry((ptr) => wasm.__wbg_portfoliofile_free(ptr, 1));
 const SearchPageFinalization =
   typeof FinalizationRegistry === "undefined"
     ? { register: () => {}, unregister: () => {} }

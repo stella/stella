@@ -66,7 +66,7 @@ const createPage = (
         });
         controller.signal.throwIfAborted();
         if (reply.op !== "paint") {
-          return panic("Missing PDF pixels");
+          panic("Missing PDF pixels");
         }
         const pixels = new ImageData(
           new Uint8ClampedArray(reply.pixels),
@@ -138,7 +138,11 @@ export const createReader = () => {
       task?.resolve(data.reply);
     }
   });
-  const destroy = async () => close(aborted());
+  const destroy = async () => {
+    close(aborted());
+    // Let pending task rejections run before the caller resumes.
+    await Promise.resolve();
+  };
   return ({ data, password }: OpenOptions) => {
     const file = nextFile++;
     const ask: Request = async (request) => {
@@ -164,29 +168,17 @@ export const createReader = () => {
         numPages: info.count,
         isXfa: info.xfa,
         fingerprints: [hash],
+        getGlyphs: async (page: number) => {
+          const reply = await ask({ op: "glyphs", page });
+          return reply.op === "glyphs"
+            ? { text: reply.text, boxes: reply.boxes }
+            : panic("Missing PDF glyphs");
+        },
         getAttachments: async () => {
-          if (!info.embedded || info.count > 1) {
-            return null;
-          }
-          const { PDF } = await import("@libpdf/core");
-          const source = await PDF.load(
-            bytes,
-            password ? { credentials: password } : undefined,
-          );
-          const entries = new Map<
-            string,
-            { filename: string; content: Uint8Array }
-          >();
-          for (const [key, { filename }] of source.getAttachments()) {
-            if (!filename.trim().toLowerCase().endsWith(".pdf")) {
-              continue;
-            }
-            const content = source.getAttachment(key);
-            if (content) {
-              entries.set(key, { filename, content });
-            }
-          }
-          return entries;
+          const reply = await ask({ op: "attachments" });
+          return reply.op === "attachments"
+            ? reply.files
+            : panic("Missing PDF attachments");
         },
         getPage: async (number: number) => {
           const index = number - 1;
@@ -202,7 +194,11 @@ export const createReader = () => {
       const result = await Result.tryPromise(open);
       if (result.isErr()) {
         close(aborted());
-        return await Promise.reject(result.error.cause);
+        return await Promise.reject(
+          result.error.cause instanceof Error
+            ? result.error.cause
+            : result.error,
+        );
       }
       return result.value;
     };

@@ -82,6 +82,7 @@ type ManualRedactionExportCheck = {
 declare global {
   // oxlint-disable-next-line typescript/consistent-type-definitions -- global Window augmentation requires interface declaration merging
   interface Window {
+    openPortfolio: () => Promise<string[]>;
     showViewerText: (rotation: 0 | 90 | 180 | 270) => Promise<ScreenRect>;
     runAnonymizedExportCheck: () => Promise<AnonymizedExportCheck>;
     runUnsupportedExportCheck: () => Promise<boolean[]>;
@@ -154,7 +155,7 @@ window.runAnonymizedExportCheck = async () => {
 
   const input = await source.save();
   const parsedSource = await PDF.load(input);
-  const extraction = extractPdfAnonymizationText(parsedSource.getPages());
+  const extraction = await extractPdfAnonymizationText(input);
   const masks = buildAnonymizedExportMasks({
     extraction,
     terms: PRIVATE_TERMS,
@@ -418,7 +419,7 @@ window.showManualRedactionPages = async () => {
   manualRedactionSource = input;
   drawnAreas.length = 0;
   const secretBoxes = buildAnonymizedExportMasks({
-    extraction: extractPdfAnonymizationText((await PDF.load(input)).getPages()),
+    extraction: await extractPdfAnonymizationText(input),
     terms: [UNDETECTED_SECRET],
   }).unwrap();
   const viewer = await requireViewer();
@@ -529,7 +530,7 @@ window.runManualRedactionExportCheck = async () => {
   const output = await PDF.load(outputBytes);
   const source = await PDF.load(input);
   const secretBoxes = buildAnonymizedExportMasks({
-    extraction: extractPdfAnonymizationText(source.getPages()),
+    extraction: await extractPdfAnonymizationText(input),
     terms: [UNDETECTED_SECRET],
   }).unwrap();
 
@@ -641,4 +642,28 @@ window.showViewerText = async (rotation) => {
   }
   const { left, top, right, bottom } = span.getBoundingClientRect();
   return { left, top, right, bottom };
+};
+
+window.openPortfolio = async () => {
+  const parent = PDF.create();
+  parent.addPage();
+  const child = PDF.create();
+  child.addPage().drawText("Inside portfolio", { x: 25, y: 120, size: 12 });
+  parent.addAttachment("child.PDF", await child.save());
+  parent.addAttachment("notes.txt", new TextEncoder().encode("notes"));
+  const viewer = await requireViewer();
+  const open = viewer.createReader();
+  const task = open({ data: await parent.save() });
+  try {
+    const files = await (await task.promise).getAttachments();
+    const results: string[] = [];
+    for (const { filename, content } of files) {
+      const doc = await open({ data: content }).promise;
+      const lines = await (await doc.getPage(1)).lines();
+      results.push(filename, ...lines.map((line) => line.text));
+    }
+    return results;
+  } finally {
+    await task.destroy();
+  }
 };
