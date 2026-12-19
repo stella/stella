@@ -128,6 +128,41 @@ export const useDocxEditSession = ({
     },
   });
 
+// Folio can deliver the last change notification after the locked snapshot
+// was taken. Re-read once under the same lock only after a successful upload.
+// A second invalidation leaves the editor open with its dirty guard intact.
+const FINAL_SNAPSHOT_LIMIT = 2;
+
+const checkpointBeforeLeave = async (
+  prepare: Parameters<FinishAfterDrain>[0],
+  editorRef: UseDocxSessionFinishOptions["editorRef"],
+) => {
+  for (let attempt = 0; attempt < FINAL_SNAPSHOT_LIMIT; attempt++) {
+    const write = prepare();
+    if (!write) {
+      return null;
+    }
+    const editor = editorRef.current;
+    if (!editor) {
+      notifySaveUnavailable("editorUnmounted");
+      return null;
+    }
+    const buffer = await editor.save({ selective: true });
+    if (!buffer) {
+      notifySaveUnavailable("serializeFailed");
+      return null;
+    }
+    const checkpoint = await write(buffer);
+    if (!checkpoint) {
+      return null;
+    }
+    if (checkpoint.type !== "superseded") {
+      return { buffer, checkpoint };
+    }
+  }
+  return null;
+};
+
 export type UseDocxSessionFinishOptions = {
   finishAfterCheckpoints: (finish: FinishAfterDrain) => Promise<boolean>;
   collaboration: Pick<
@@ -196,7 +231,7 @@ export const useDocxSessionFinish = ({
     return result.value;
   };
 
-  const finalize: FinishAfterDrain = async (write) => {
+  const finalize: FinishAfterDrain = async (prepare) => {
     // Soft, non-blocking reminder: if AI suggestions are still pending
     // for this entity, note it once before finalizing. Purely
     // informational — finalize proceeds either way (the suggestions
@@ -237,22 +272,11 @@ export const useDocxSessionFinish = ({
     ) {
       return await commit();
     }
-    // Changes were made, but the editor holding them is gone.
-    if (!ref) {
-      notifySaveUnavailable("editorUnmounted");
+    const snapshot = await checkpointBeforeLeave(prepare, editorRef);
+    if (!snapshot) {
       return false;
     }
-
-    const buffer = await ref.save({ selective: true });
-    if (!buffer) {
-      notifySaveUnavailable("serializeFailed");
-      return false;
-    }
-
-    const checkpoint = await write(buffer);
-    if (checkpoint === null) {
-      return false;
-    }
+    const { checkpoint, buffer } = snapshot;
     const leave = checkpointLeaveAction(checkpoint, {
       userEdited: hasSessionChangesRef.current,
     });

@@ -29,8 +29,12 @@ const CHANGE_CHECKPOINT_DELAY = 2000;
 const MAX_CHECKPOINT_WAIT_MS = 10_000;
 
 // A superseded snapshot may neither acknowledge newer edits nor finalize.
-type WriteSnapshot = (buffer: ArrayBuffer) => Promise<CheckpointOutcome | null>;
-export type FinishAfterDrain = (write: WriteSnapshot) => Promise<boolean>;
+type WriteSnapshot = (
+  buffer: ArrayBuffer,
+) => Promise<CheckpointOutcome | { type: "superseded" } | null>;
+export type FinishAfterDrain = (
+  prepare: () => WriteSnapshot | null,
+) => Promise<boolean>;
 
 type UseDocxCheckpointAutosaveOptions = {
   editorRef: RefObject<Pick<DocxEditorRef, "save"> | null>;
@@ -64,6 +68,20 @@ const useCheckpointConnection = (
       connectionRef.current = null;
     };
   }, [connectionRef, sessionId]);
+  const needsRetry = useLatestCallback(
+    () =>
+      connectionRef.current !== null &&
+      connectionRef.current.retryAfter !== null,
+  );
+  const onReconnect = useLatestCallback(() => {
+    const owner = connectionRef.current;
+    if (!owner) {
+      return false;
+    }
+    owner.generation += 1;
+    return owner.retryAfter !== null;
+  });
+  return { onReconnect, needsRetry };
 };
 
 const useCheckpointWriter = ({
@@ -88,18 +106,17 @@ const useCheckpointWriter = ({
   // during the in-flight save (latest wins).
   const changeRevision = useRef(0);
   const connection = useRef<CheckpointConnection | null>(null);
-  useCheckpointConnection(
+  const { onReconnect, needsRetry } = useCheckpointConnection(
     connection,
     isUnlocked && !isCollaborativeEditing ? sessionId : null,
   );
 
   // Capture before serialization so a reconnect or session change during
   // ref.save() counts the same as one during the upload.
-  const beginCheckpoint = (mode: "autosave" | "final"): WriteSnapshot => {
-    const owner = connection.current;
-    if (!owner) {
-      return async () => await Promise.resolve(null);
-    }
+  const beginCheckpoint = (
+    owner: CheckpointConnection,
+    mode: "autosave" | "final",
+  ): WriteSnapshot => {
     const generation = owner.generation;
     const revision = changeRevision.current;
     owner.retryAfter = null;
@@ -117,7 +134,9 @@ const useCheckpointWriter = ({
       if (revision !== changeRevision.current) {
         // Acknowledging an older snapshot must not clear the unload guard.
         markDirty();
-        return null;
+        return mode === "final" && outcome.type === "saved"
+          ? { type: "superseded" }
+          : null;
       }
       if (outcome.type === "unreachable") {
         owner.retryAfter = generation;
@@ -143,7 +162,7 @@ const useCheckpointWriter = ({
       }
       return;
     }
-    const write = beginCheckpoint("autosave");
+    const write = beginCheckpoint(owner, "autosave");
     const revision = changeRevision.current;
     setAutosaveStatus("syncing");
     const timer = startKeyActionTimer(getAnalytics(), {
@@ -248,7 +267,11 @@ const useCheckpointWriter = ({
           return false;
         }
         flushSync(() => setIsClosing(true));
-        const finished = await finish(beginCheckpoint("final"));
+        const finished = await finish(() =>
+          owner && owner === connection.current
+            ? beginCheckpoint(owner, "final")
+            : null,
+        );
         if (finished) {
           clearQueuedChangeCheckpoint();
         }
@@ -282,17 +305,6 @@ const useCheckpointWriter = ({
   const markChanged = () => {
     changeRevision.current += 1;
   };
-  const needsRetry = useLatestCallback(
-    () => connection.current !== null && connection.current.retryAfter !== null,
-  );
-  const onReconnect = useLatestCallback(() => {
-    const owner = connection.current;
-    if (!owner) {
-      return false;
-    }
-    owner.generation += 1;
-    return owner.retryAfter !== null;
-  });
   return {
     markChanged,
     needsRetry,

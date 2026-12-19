@@ -271,9 +271,11 @@ test("a final snapshot serialized for a replaced session is never uploaded", asy
   const serialized = Promise.withResolvers<ArrayBuffer>();
   // Settle even an erroneous upload so the assertion detects it directly.
   response.resolve({ type: "saved" });
-  const leaving = result.current.finishAfterCheckpoints(async (write) => {
+  const leaving = result.current.finishAfterCheckpoints(async (prepare) => {
+    const write = prepare();
+    expect(write).not.toBeNull();
     started.resolve(undefined);
-    const outcome = await write(await serialized.promise);
+    const outcome = await write?.(await serialized.promise);
     return outcome?.type === "saved";
   });
   await started.promise;
