@@ -1,5 +1,27 @@
 # @stll/ui
 
+## 0.124.0
+
+### Minor Changes
+
+- [#11641](https://github.com/stella/stella/pull/11641) [`52f2ea8`](https://github.com/stella/stella/commit/52f2ea8d2efd5209055d3e49955dac263f42713d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Expose DialogPopupSurface for dialogs that already supply a portal and backdrop.
+
+- [#11656](https://github.com/stella/stella/pull/11656) [`c0a6c8f`](https://github.com/stella/stella/commit/c0a6c8fdb9e0c79c9e611c5ae083920ae4b6f186) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `useKeyedState` setters stay stable for one continuous visit to a key. Changing the key creates a new setter and retires earlier setters, even when returning to the same key. Include the setter in subscription dependencies so listeners follow key changes. Pass `[key, stableRef]` to reset when either the record or its resource reference changes.
+
+## 0.123.0
+
+### Minor Changes
+
+- [`0f4b9ab`](https://github.com/stella/stella/commit/0f4b9ab16bc7e2e439f369d1fa8b129280f2aa8b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Replace the `input-otp` dependency in `@stll/ui/input-otp` with an internal accessible implementation, and remove the unused `@dnd-kit`-based sortable kanban helpers (`KanbanSortableBoard`, `useKanbanSortable`, `useKanbanSortableSensors`, `useKanbanDropTarget`, `getKanbanHorizontalEdge`, and the `sortable` prop on `KanbanVirtualCell`) in favor of the Pragmatic Drag and Drop helpers (`registerKanbanCardDrag`, `registerKanbanBoardAutoScroll`).
+
+## 0.122.0
+
+### Minor Changes
+
+- [#11599](https://github.com/stella/stella/pull/11599) [`d8a0864`](https://github.com/stella/stella/commit/d8a0864df63f12f1a86cae01eb4e73408519b372) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add an optional `submitting` prop to `DialogFormState` to keep guarded dialogs open until their form submission settles.
+
+- [#11596](https://github.com/stella/stella/pull/11596) [`fa7eb50`](https://github.com/stella/stella/commit/fa7eb5011643dd0117d4362038a11367e7264d1d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Inline class joining (`cx`/`cn`) and variant composition (`cva`/`VariantProps`), dropping `clsx` and `class-variance-authority`, and export `useDebouncedCallback` and `useDebouncedValue` from `@stll/ui/effects`.
+
 ## 0.121.0
 
 ### Minor Changes
