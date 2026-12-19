@@ -2,7 +2,10 @@ import { panic } from "better-result";
 import { describe, expect, it } from "bun:test";
 import fc from "fast-check";
 
-import type { FindokOccurrence } from "@stll/api-contract/case-law-findok-fields";
+import {
+  type FindokOccurrence,
+  findokOccurrencePath,
+} from "@stll/api-contract/case-law-findok-fields";
 import { PublisherPageError } from "@stll/case-law-adapters/publisher-page";
 import { readPublisherCooldown } from "@stll/case-law-adapters/publisher-policy";
 import {
@@ -489,9 +492,11 @@ describe("Austrian Findok adapter", () => {
   const fetchArchive = async ({
     xml,
     headnote,
+    unreadable,
   }: {
     xml: string | undefined;
     headnote: string | undefined;
+    unreadable?: "decision" | "headnote";
   }) => {
     const zip = new ZipArchive();
     if (xml !== undefined) {
@@ -501,6 +506,18 @@ describe("Austrian Findok adapter", () => {
       zip.set("Gesamt/152257.Rechtssaetze.xml", headnote);
     }
     const bytes = await zip.generate({ compression: "store" });
+    if (unreadable) {
+      // Stored members are uncompressed. Alter one payload byte, keeping
+      // the directory and the other member's checksum intact.
+      const content = unreadable === "decision" ? xml : headnote;
+      const offset = Buffer.from(bytes).indexOf(
+        content ?? panic("Missing member"),
+      );
+      if (offset === -1) {
+        return panic("Missing stored payload");
+      }
+      bytes[offset] = 0;
+    }
     let requests = 0;
     const adapter = createAtFindokAdapter({
       now: () => new Date("2026-08-12T00:00:00Z"),
@@ -515,6 +532,41 @@ describe("Austrian Findok adapter", () => {
     return { decision, adapter };
   };
 
+  it.each(["decision", "headnote"] as const)(
+    "isolates an unreadable %s ZIP member",
+    async (unreadable) => {
+      const { decision, adapter } = await fetchArchive({
+        xml: "<Segmente><Segk><txt>&lt;p&gt;Decision paragraph.&lt;/p&gt;</txt></Segk></Segmente>",
+        headnote:
+          "<Segmente><Segk><txtascii>Sentence</txtascii></Segk></Segmente>",
+        unreadable,
+      });
+      expect(decision.metadata).toMatchObject({
+        fiscalFields: {
+          [unreadable]: { type: "invalid", reason: "archive-read-failed" },
+        },
+      });
+      if (unreadable === "headnote") {
+        expect(decision.fulltext).toBe("Decision paragraph.");
+        expect(decision.textFields.legalSentence).toMatchObject({
+          type: "absent",
+          reason: "parse_failed",
+        });
+      } else {
+        expect(decision.textFields.legalSentence).toMatchObject({
+          type: "present",
+          text: "Sentence",
+        });
+        expect(decision.isListingOnly).toBe(true);
+      }
+      const rebuilt = await reconciliationOf(adapter).buildDecision({
+        collection: "bfg",
+        item: MANIFEST_ITEM,
+      });
+      expect(rebuilt).toEqual({ type: "built", decision });
+    },
+  );
+
   it("preserves publisher extensions and attributes through fetch and reconciliation", async () => {
     const member = (body: string) =>
       `<Segmente><Grundk><extra>X</extra><vgesamt_erf_sub><vgesamt_erf id="42">R</vgesamt_erf><vgesamt_erf id="43">S</vgesamt_erf></vgesamt_erf_sub><extra/></Grundk><Segk><newField>Y</newField>${body}</Segk></Segmente>`;
@@ -527,28 +579,26 @@ describe("Austrian Findok adapter", () => {
     const fiscal = (field: string) => ({
       type: "present",
       occurrences: [
-        { path: "Segmente" },
-        { path: "Segmente/Grundk[1]" },
+        { name: "Segmente", parent: null },
+        { name: "Grundk", parent: 0 },
         {
-          path: "Segmente/Grundk[1]/extra[1]",
+          name: "extra",
+          ordinal: 1,
+          parent: 1,
           text: { type: "present", runs: [{ value: "X" }] },
         },
-        { path: "Segmente/Grundk[1]/vgesamt_erf_sub[1]" },
+        { name: "vgesamt_erf_sub", parent: 1 },
         ...["42", "43"].map((value, index) => ({
-          path: `Segmente/Grundk[1]/vgesamt_erf_sub[1]/vgesamt_erf[${index + 1}]`,
+          name: "vgesamt_erf",
+          ordinal: index + 1,
+          parent: 3,
           attributes: [{ name: "id", value }],
           text: { runs: [{ value: index === 0 ? "R" : "S" }] },
         })),
-        { path: "Segmente/Grundk[1]/extra[2]", text: { type: "blank" } },
-        { path: "Segmente/Segk[1]" },
-        {
-          path: "Segmente/Segk[1]/newField[1]",
-          text: { runs: [{ value: "Y" }] },
-        },
-        {
-          path: `Segmente/Segk[1]/${field}[1]`,
-          attributes: [{ name: "lang", value: "de" }],
-        },
+        { name: "extra", ordinal: 2, parent: 1, text: { type: "blank" } },
+        { name: "Segk", parent: 0 },
+        { name: "newField", parent: 7, text: { runs: [{ value: "Y" }] } },
+        { name: field, parent: 7, attributes: [{ name: "lang", value: "de" }] },
       ],
     });
     expect(decision).toMatchObject({
@@ -618,9 +668,11 @@ describe("Austrian Findok adapter", () => {
               return panic("Missing occurrence inventory");
             }
             expect(serializeOccurrences(inventory.occurrences)).toBe(xml);
-            expect(inventory.occurrences.map((node) => node.path)).toContain(
-              "Segmente/Grundk[2]/vgesamt_erf_sub[1]/vgesamt_erf[1]",
-            );
+            expect(
+              inventory.occurrences.map((_, index) =>
+                findokOccurrencePath(inventory.occurrences, index),
+              ),
+            ).toContain("Segmente/Grundk[2]/vgesamt_erf_sub[1]/vgesamt_erf[1]");
             const { decision, adapter } = await fetchArchive({
               xml,
               headnote: xml,

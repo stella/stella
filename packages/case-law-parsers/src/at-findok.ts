@@ -9,8 +9,7 @@ import {
   FINDOK_ENVELOPE_FIELDS as ENVELOPE_FIELDS,
   FINDOK_FISCAL_FIELDS as FISCAL_FIELDS,
   FINDOK_SEGMENT_FIELDS as SEGMENT_FIELDS,
-  findokFieldText as fieldText,
-  type FindokOccurrence as XmlElement,
+  type FindokField as XmlElement,
   groupFindokOccurrences,
   readFindokOccurrences,
 } from "@stll/api-contract/case-law-findok-fields";
@@ -113,7 +112,7 @@ const normalizedText = (text: string): string =>
 const nonblankTexts = (fields: XmlElement[], ...names: string[]) =>
   fields
     .filter((field) => names.includes(field.localName))
-    .map((field) => normalizedText(fieldText(field)))
+    .map((field) => normalizedText(field.value))
     .filter((text) => text !== "");
 const firstNonblankText = (fields: XmlElement[], name: string) =>
   nonblankTexts(fields, name).at(0);
@@ -225,7 +224,7 @@ const fiscalProjection = <Origin extends "decision" | "headnote">(
     project: (text: string) => Value,
   ) =>
     elements.map((element) => {
-      const text = fieldText(element);
+      const text = element.value;
       return normalizedText(text) === ""
         ? ({ type: "blank" } as const)
         : ({ type: "present", ...project(text) } as const);
@@ -459,7 +458,7 @@ const readDecision = (
     );
   }
   const xhtmlSegments = named(entry.segmentFields, SEGMENT_FIELDS.text)
-    .map(fieldText)
+    .map((field) => field.value)
     .filter((xhtml) => normalizedText(xhtml) !== "");
   if (xhtmlSegments.length === 0) {
     return Result.err(

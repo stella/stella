@@ -298,7 +298,7 @@ test(
 
 test("Findok preserves text beside extension subtrees and empty wrappers", async () => {
   const xml =
-    "<Segmente><Segk><extra><code>X</code></extra><txt_sub/><txt>&lt;p&gt;Decision paragraph.&lt;/p&gt;</txt></Segk></Segmente>";
+    "<Segmente><Segk><extra><txt>Other</txt></extra><txt_sub/><txt>&lt;p&gt;Decision <b>paragraph</b>.&lt;/p&gt;</txt></Segk></Segmente>";
   expect(
     await project(
       encodeSourceRawEnvelope({ listing: "{}", "document-xml": xml }),

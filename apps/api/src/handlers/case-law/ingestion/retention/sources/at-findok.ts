@@ -3,7 +3,6 @@ import { parseXmlFragment } from "slimdom";
 
 import {
   FINDOK_SEGMENT_TEXT,
-  findokFieldText,
   groupFindokOccurrences,
   readFindokOccurrences,
 } from "@stll/api-contract/case-law-findok-fields";
@@ -50,7 +49,7 @@ const embeddedBodies = (xml: string) => {
   const bodies = entry.segmentFields
     .filter((field) => field.localName === FINDOK_SEGMENT_TEXT.text)
     .flatMap((element) => {
-      const xhtml = load(findokFieldText(element));
+      const xhtml = load(element.value);
       const body = xhtml("body").first();
       const markup = body.html() ?? "";
       return body.text().trim() === "" ? [] : [markup];
