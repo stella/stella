@@ -20,6 +20,7 @@ import {
   dictationDocument,
   QUICK_DICTATION_KEEP_MS,
   quickDictationConfiguration,
+  quickDictationOpener,
   transcribeQuickDictation,
 } from "./quick-dictation";
 
@@ -122,6 +123,76 @@ const text = (value: string) =>
     modelId: "model",
     vocabulary: "not-supported",
   });
+
+describe("opening a finished recording", () => {
+  const observations = () => {
+    const reads: PromiseWithResolvers<boolean>[] = [];
+    const actions: string[] = [];
+    let eligible = true;
+    const opener = quickDictationOpener({
+      canOpen: () => eligible,
+      finished: async () => {
+        const request = Promise.withResolvers<boolean>();
+        reads.push(request);
+        return await request.promise;
+      },
+      open: () => {
+        actions.push("open");
+      },
+      failed: () => {
+        actions.push("failed");
+      },
+    });
+    return {
+      actions,
+      reads,
+      opener,
+      leave: () => {
+        eligible = false;
+      },
+    };
+  };
+
+  test("foreground and completion racing each other open the editor once", async () => {
+    for (const order of [
+      [0, 1],
+      [1, 0],
+    ]) {
+      const { actions, reads, opener } = observations();
+      const checks = [opener.check(), opener.check()];
+      for (const index of order) {
+        reads[index]?.resolve(true);
+        await checks[index];
+      }
+      expect(actions).toEqual(["open"]);
+    }
+  });
+
+  test("a phase read cannot navigate after leaving or cancelling", async () => {
+    for (const change of ["leave", "cancel"]) {
+      const { actions, reads, opener, leave } = observations();
+      const check = opener.check();
+      if (change === "leave") {
+        leave();
+      } else {
+        opener.invalidate();
+      }
+      reads.at(0)?.resolve(true);
+      await check;
+      expect(actions).toEqual([]);
+    }
+  });
+
+  test("only a current read failure reaches the person", async () => {
+    const { actions, reads, opener } = observations();
+    const first = opener.check();
+    const second = opener.check();
+    reads.at(1)?.reject(new TypeError("Unreadable phase"));
+    reads.at(0)?.reject(new TypeError("Earlier read"));
+    await Promise.all([first, second]);
+    expect(actions).toEqual(["failed"]);
+  });
+});
 
 describe("a dictation started outside the app", () => {
   test("joins its pieces' texts in spoken order, however the answers arrive", async () => {
