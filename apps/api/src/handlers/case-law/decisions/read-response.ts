@@ -14,6 +14,7 @@ import {
   TEXT_ABSENCE_REASONS,
   TEXT_FIELD_TYPE,
 } from "@stll/api-contract/case-law-text-field";
+import { sourceAttributionSchema } from "@stll/api-contract/source-attribution";
 import {
   DECISION_IDENTIFIER_MAX_LENGTH,
   DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
@@ -36,6 +37,7 @@ import {
 
 import type { readDecisionHandler } from "@/api/handlers/case-law/decisions/get";
 import { safePublicHandlerResponseSchemasWithStatusText } from "@/api/lib/api-handlers";
+import { provisionQuotationsSchema } from "@/api/lib/case-law/provision-quotations";
 import {
   DECISION_READER_PROSE_BYTES,
   projectReaderTextField,
@@ -272,11 +274,13 @@ const readableDecisionResponseSchema = v.object({
     ),
   ),
   sourceUrl: nullableBoundedString(DECISION_READER_TEXT_BYTES.sourceUrl),
+  sourceAttribution: v.exactOptional(sourceAttributionSchema),
   sourceAttributionUrl: nullableBoundedString(
     DECISION_READER_TEXT_BYTES.sourceAttributionUrl,
   ),
   documentUrl: nullableBoundedString(DECISION_READER_TEXT_BYTES.documentUrl),
   metadata: metadataSchema,
+  provisionQuotations: v.exactOptional(provisionQuotationsSchema),
   publisherMetadataConflicts: v.exactOptional(
     publisherMetadataConflictsWireSchema,
   ),
@@ -582,12 +586,18 @@ export const projectDecisionReader = (
         blockIndices: section.blockIndices,
       })) ?? null,
     sourceUrl: nullableText(decision.sourceUrl, text.sourceUrl),
+    ...(decision.sourceAttribution === undefined
+      ? {}
+      : { sourceAttribution: decision.sourceAttribution }),
     sourceAttributionUrl: nullableText(
       decision.sourceAttributionUrl,
       text.sourceAttributionUrl,
     ),
     documentUrl: nullableText(decision.documentUrl, text.documentUrl),
     ...projectMetadata(decision),
+    ...(decision.provisionQuotations === undefined
+      ? {}
+      : { provisionQuotations: decision.provisionQuotations }),
     sourceLanguages:
       decision.sourceLanguages
         ?.slice(0, SOURCE_LANGUAGES_MAX)

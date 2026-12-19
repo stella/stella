@@ -39,6 +39,7 @@ const SAMPLE_LANGUAGE = {
   EU: "en",
   GBR: "en",
   HUN: "hu",
+  ITA: "it",
   POL: "pl",
   SVK: "sk",
   USA: "en",
@@ -210,32 +211,32 @@ const frozenContractOf = (manifest: CorpusIndexManifest) => {
  */
 const FROZEN_CONTRACTS = {
   case_law_v5: {
-    groups: "f40048869f7a6221b99b42072af7ad789607ce3e554a01e524e86ac4d46dfb79",
+    groups: "c36529b77e653a6051d57fa1085e6f134e5de62bae0e287c9495778d1e2932b0",
     fingerprints:
-      "62d81cbca4c6280d3af7eedce93f0d8d91d1cf82471177732400d68952d3bec2",
+      "ccbcf42e7c698f57be5f4f13e5d07c1482db3f3218584cf387aa145946916d38",
     documents:
-      "13bf354fca35025df1229349e074a61931310813e2f8cc21b125ce5f6c0277f3",
+      "fc9ddcd3aabb39c2cc53fab0ec82f1857f65a1e77fe79a8408f054d356d5c3ee",
   },
   case_law_v6: {
-    groups: "4bf9a0966715614c6d43976180192e3470acf0dc246fd3c42a97e69caacf2104",
+    groups: "f8df7c8680bd2dca589d6f5be5a755373311404c5c179ee507c74352923a2531",
     fingerprints:
-      "d11ee12fd96323cb6aef47d0e898c00935df72cea78028d6f10816af4705fe7d",
+      "3adafa84266ddb9d908f8b6b7de9d4ab22d1c84c65131bdfa47ab929c4d5243e",
     documents:
-      "a37e646575b800f42c5b6517ac755b9b0e4c6b1c823813a073f6eaeffacf1201",
+      "8a7fc96884da5340e56e95c105b3e7006e25b23866a278d53129d9af3808d20e",
   },
   case_law_v7: {
-    groups: "711aa4c55da86592e1a678208e48827e52d43fb4d3a89297928e06b85e844d95",
+    groups: "3235e8c546f18adb7348022f19367c3209fe02bb8f99bdd133bd26007b83e58d",
     fingerprints:
-      "54b64715900ab83489ccbc1e796b584db4d8556c0150778e1ca161e90194c534",
+      "36d57dcddc073a5bed5fe12000449f2a2abf0fd3bd5e77bce9204ac2866dbc7e",
     documents:
-      "8f9837ec3598f3aadccfea58ac120103e9ee195318e44fd3716977369179ff6f",
+      "9cf6258a41ad5c5f8bdba7e70942e3fc49c60b537685d6d09c6b6a65bab7b4dd",
   },
   case_law_v8: {
-    groups: "a2018c75ffdfa7ddb7b04ed84ae4158b56e1b552bfaadd6c717d96995729098c",
+    groups: "2330be8fd394bc7c52e5820d08164e7ad0a76c20e7f417eabaa9d010df619dce",
     fingerprints:
-      "8598d8d213527ae4dd7c56c6482df4cd3daea17166ced62a9b14fdf4dac37082",
+      "d10cb72a92ed201261d51c27350d9c785ca2bde332627c7c56c7e56c398247ec",
     documents:
-      "14b5a85c467849cd7bcc8df2488492dbe8d9e81fbf26b3ad2b9b2f73daaf29e2",
+      "d4353de9fbf4cfa1ec6032680fb0eb3598c7fe8f1f66bb990e4a5858aadc2e4a",
   },
   case_law_v9: {
     groups: "5ee5e92746b27ebc75f0b6033dad4c8b9de12cf2bb06922bbab53dbfd5afe459",
@@ -245,18 +246,18 @@ const FROZEN_CONTRACTS = {
       "283533037e10749f56c2de294e52a5da1a0a6d7f3eef94e787c21cc0c5e57325",
   },
   case_law_v10: {
-    groups: "95327242ad1caa3b79038c657974dc42f55ab67ae57a08b220e022661e747fd2",
+    groups: "18ec6e3bc474401c9250339dcc1311195404cb970438f868dbcd082bdc65ac4c",
     fingerprints:
-      "f2f49044605e1faf6334546fa7335510568b65168d5c925fa4b5d508a8464f92",
+      "8af737752b652deef9bce195f74c266917a88c59e30cd593f6cb9bff146691d0",
     documents:
-      "f97c1780bb1137c362f45e764d821e27efe380acb154d3a12bc91f59998f34a9",
+      "98c06dbe3a2ada4a16fe3aecdaf82f0c26e376869d85e762cc28c91bb268315c",
   },
   case_law_v11: {
-    groups: "87ef747a004d9311e0a9997fd56b3307d2ecce9d5bf2db0774cd7c9c6649cf44",
+    groups: "b0775a007599603f86c6c739c8340b4c0b6994cb19c0a1ba84ec9010b32cde54",
     fingerprints:
-      "e4e1a01c4985544ec4f0666ba986fa81110346775590c3ae5792df1782278698",
+      "ea57ab8457af34bb56a7feef0e9de806f24c056d5dec3697cb2803cec330cd81",
     documents:
-      "72e578bf83f883db28afa7d172918a0fe9d550f08683409da000ef0d6d1042c5",
+      "fb68542b316e77f9d6b9e26e908f47a605fb669e64965d5feba2c18d54b65ae8",
   },
   case_law_v12: {
     groups: "02aad6904415f83ad2a765313fca878ab51476bb696c9122a8679b76a7b1a32c",

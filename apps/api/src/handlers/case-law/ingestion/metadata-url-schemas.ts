@@ -1,3 +1,4 @@
+// parser-output-unchanged: The new ITA entry leaves existing jurisdictions and their outputs unchanged.
 // parser-output-unchanged: the cz-ns-sbirka adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 // parser-output-unchanged: the br-tjdft adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 // parser-output-unchanged: the TST adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
@@ -44,6 +45,11 @@ export const METADATA_URL_SCHEMAS = {
   [ADAPTER_KEYS.PL_NSA]: PL_NSA_METADATA_URL_SCHEMA,
   [ADAPTER_KEYS.PL_NCOURT]: DOCUMENT_SUPPLEMENTS_METADATA_URL_SCHEMA,
   [ADAPTER_KEYS.AT_COURTS]: AT_RIS_HEADNOTE_METADATA_URL_SCHEMA,
+  [ADAPTER_KEYS.IT_CONSTITUTIONAL]: {
+    italianArchive: {
+      source: { sourceUri: "url", licenceUrl: "url", publisherUrl: "url" },
+    },
+  },
   [ADAPTER_KEYS.AT_VFGH]: AT_RIS_HEADNOTE_METADATA_URL_SCHEMA,
   [ADAPTER_KEYS.AT_VWGH]: AT_RIS_HEADNOTE_METADATA_URL_SCHEMA,
   [ADAPTER_KEYS.AT_BVWG]: AT_RIS_HEADNOTE_METADATA_URL_SCHEMA,

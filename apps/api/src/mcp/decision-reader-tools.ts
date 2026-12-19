@@ -213,7 +213,11 @@ const openTool: TypedMcpToolHandler<
   }
   const source = read.value;
   const { paragraphs } = parsed.output;
-  const metadata = metadataWithFragment(metadataOf(source), paragraphs);
+  const { sourceAttribution } = source.decision;
+  const metadata = {
+    ...metadataWithFragment(metadataOf(source), paragraphs),
+    ...(sourceAttribution === undefined ? {} : { sourceAttribution }),
+  };
   // The model audience read enforces text access; every outcome retains the target range.
   if (source.textAccess === "withheld") {
     return toolDataResult({ status: "withheld", metadata, withheldReason });

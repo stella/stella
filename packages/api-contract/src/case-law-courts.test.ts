@@ -11,6 +11,7 @@ import { SK_COURT_TIERS } from "./sk-court-tiers";
 const COUNTRY_BY_ECLI_JURISDICTION = new Map([
   ["CE", "COE"],
   ["CZ", "CZE"],
+  ["IT", "ITA"],
   ["SK", "SVK"],
   ["EU", "EU"],
 ]);

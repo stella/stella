@@ -1961,6 +1961,26 @@
   },
   {
     "schema": "public",
+    "table": "case_law_decision_massime",
+    "policy": "case_law_ingestion_access",
+    "command": "ALL",
+    "roles": ["stella_ingestion"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": "true"
+  },
+  {
+    "schema": "public",
+    "table": "case_law_decision_massime",
+    "policy": "public_law_reader_access",
+    "command": "SELECT",
+    "roles": ["stella_public_law_reader"],
+    "permissive": "PERMISSIVE",
+    "using": "(EXISTS ( SELECT 1\n   FROM (case_law_published_decisions d\n     JOIN case_law_sources s ON ((s.id = d.source_id)))\n  WHERE ((d.id = case_law_decision_massime.decision_id) AND (d.text_withdrawn_at IS NULL) AND s.enabled AND ((s.descriptor IS NULL) OR ((s.descriptor ->> 'allowsRedistribution'::text) = 'true'::text)))))",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
     "table": "case_law_decision_reviews",
     "policy": "case_law_global_access",
     "command": "SELECT",

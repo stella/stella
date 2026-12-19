@@ -103,6 +103,7 @@ test("every group declared before a group contract keeps its manifest's exact co
     "eu",
     "gbr",
     "hun",
+    "ita",
     "pol",
   ]);
   for (const manifest of CASE_LAW_MANIFESTS) {
@@ -392,6 +393,7 @@ test("a global read names created groups exactly and bridges a later group until
       `${id("pol")}2`,
       id("usa"),
       id("coe"),
+      id("ita"),
       `${id("usa")}_shadow`,
     ]) {
       expect([stray, matchesIndexTarget(bridged.route.indexId, stray)]).toEqual(
@@ -416,16 +418,28 @@ test("a global read names created groups exactly and bridges a later group until
 
     // Attested: HUN by its exact id, and USA once it is attested too.
     const attested = globalTarget(manifest, {
-      attested: ["bra", "coe", "gbr", "hun", "usa"],
-      enrolled: ["bra", "coe", "gbr", "hun", "usa"],
+      attested: ["bra", "coe", "gbr", "hun", "ita", "usa"],
+      enrolled: ["bra", "coe", "gbr", "hun", "ita", "usa"],
     });
     expect(attested.route.indexId.split(",")).toEqual(
-      ["aut", "bra", "coe", "cs_sk", "eu", "gbr", "hun", "pol", "usa"].map(id),
+      [
+        "aut",
+        "bra",
+        "coe",
+        "cs_sk",
+        "eu",
+        "gbr",
+        "hun",
+        "ita",
+        "pol",
+        "usa",
+      ].map(id),
     );
     for (const stray of [
       `${id("hun")}_shadow`,
       `${id("usa")}_shadow`,
       `${id("coe")}_shadow`,
+      `${id("ita")}_shadow`,
     ]) {
       expect(matchesIndexTarget(attested.route.indexId, stray)).toBe(false);
     }
@@ -515,6 +529,7 @@ test("v8 vouches for the groups it was created with, Hungary among them", () => 
     ["bra", "base"],
     ["coe", "base"],
     ["gbr", "base"],
+    ["ita", "base"],
     ["usa", "court_partition_v1"],
   ]);
   const bridged = globalTarget(manifest, { attested: [], enrolled: [] });
@@ -540,6 +555,7 @@ test("the registry records exactly the groups a manifest cannot vouch for", () =
       ["coe", "base"],
       ["gbr", "base"],
       ["hun", "base"],
+      ["ita", "base"],
       ["usa", "court_partition_v1"],
     ]);
   }
@@ -592,6 +608,7 @@ test("the group map is per generation: Czech keeps cs_sk until v9 and every othe
       "eu",
       "gbr",
       "hun",
+      "ita",
       "pol",
       "usa",
     ]);
@@ -607,6 +624,7 @@ test("the group map is per generation: Czech keeps cs_sk until v9 and every othe
     "eu",
     "gbr",
     "hun",
+    "ita",
     "pol",
     "cs_sk",
     "usa",
@@ -618,6 +636,7 @@ test("the group map is per generation: Czech keeps cs_sk until v9 and every othe
     "EU",
     "GBR",
     "HUN",
+    "ITA",
     "POL",
     "SVK",
     "USA",
@@ -643,6 +662,7 @@ test("the group map is per generation: Czech keeps cs_sk until v9 and every othe
     eu: "base",
     gbr: "base",
     hun: "base",
+    ita: "base",
     pol: "base",
     usa: "court_partition_v1",
   });

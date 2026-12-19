@@ -12,6 +12,7 @@ import {
   caseLawDecisionCitationStatsState,
   caseLawDecisionIdentifiers,
   caseLawDecisionJudges,
+  caseLawDecisionMassime,
   caseLawDecisionReviews,
   caseLawProvisionCitations,
   caseLawStatuteCitationMemberships,
@@ -68,6 +69,14 @@ export const CASE_LAW_REMOVAL_STORES = {
       await tx
         .delete(caseLawDecisionJudges)
         .where(eq(caseLawDecisionJudges.decisionId, id)),
+  },
+  case_law_decision_massime: {
+    type: "remove",
+    erase: async (tx: Transaction, id: SafeId<"caseLawDecision">) =>
+      // audit: skip — derived rows belong to the canonical redaction audit.
+      await tx
+        .delete(caseLawDecisionMassime)
+        .where(eq(caseLawDecisionMassime.decisionId, id)),
   },
   citation_authority: {
     type: "remove",

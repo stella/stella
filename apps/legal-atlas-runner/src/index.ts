@@ -76,7 +76,8 @@ const runImplementedRunner = async ({
   }
 
   if (runnerName === "case-law-ingest") {
-    const { runCaseLawIngest } = await import("./runners/case-law-ingest.js");
+    const { runCaseLawIngest } =
+      await import("./runners/case-law-runner-sources.js");
     return await runCaseLawIngest(argv);
   }
 

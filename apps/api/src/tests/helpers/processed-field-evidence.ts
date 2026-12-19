@@ -51,10 +51,12 @@ import {
 import { buildBrTstDecision } from "@/api/handlers/case-law/ingestion/adapters/br-tst";
 import { buildCzNsSbirkaDecision } from "@/api/handlers/case-law/ingestion/adapters/cz-ns-sbirka";
 import { parseCzUohsDocument as uncheckedParseCzUohsDocumentPdf } from "@/api/handlers/case-law/ingestion/adapters/cz-uohs";
+import { buildItalianDecision as uncheckedBuildItalianDecision } from "@/api/handlers/case-law/ingestion/adapters/it-constitutional";
 import { loadDocxArchive } from "@/api/lib/docx-archive";
 import type { ProcessedFieldSourceKey } from "@/api/lib/legal-search/processed-field-inventory";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 
+const buildItalianDecision = guardParser(uncheckedBuildItalianDecision);
 const parseCzUohsDocument = guardParser(uncheckedParseCzUohsDocumentPdf);
 const parseEcjDecisionHtml = guardParser(uncheckedParseEcjDecisionHtml);
 const parseFindokDecisionXml = guardParser(uncheckedParseFindokDecisionXml);
@@ -521,6 +523,17 @@ export const PROCESSED_FIELD_EVIDENCE_READERS = {
   "pl-nsa": readPlNsa,
   "pl-ncourt": null,
   "at-courts": null,
+  "it-constitutional": async (fixture) => {
+    const decision = buildItalianDecision({
+      period: "1956_1980",
+      asOf: "2026-12-19",
+      decisionXml: await textOf(fixture),
+      massimeXml: "",
+    }).unwrap();
+    return isDocumentAst(decision.documentAst)
+      ? [{ id: fixture, ast: decision.documentAst }]
+      : panic("Italian XML produced no decision document");
+  },
   "at-vfgh": null,
   "at-vwgh": null,
   "at-bvwg": null,

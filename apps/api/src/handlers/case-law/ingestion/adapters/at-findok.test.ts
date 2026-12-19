@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, it } from "bun:test";
 
 import { PublisherPageError } from "@stll/case-law-adapters/publisher-page";
@@ -20,6 +21,15 @@ import { toPlainText } from "@/api/lib/case-law/plain-text";
 import { loadDocxArchive } from "@/api/lib/docx-archive";
 import { readOfResponse } from "@/api/tests/helpers/publisher-read";
 
+const LISTING_CREDIT = {
+  publisher: "Bundesministerium für Finanzen, Findok",
+  licence: "CC-BY-4.0",
+  adaptation: { type: "unmodified" },
+} as const;
+const DECISION_CREDIT = {
+  ...LISTING_CREDIT,
+  adaptation: { type: "adapted" },
+} as const;
 const DOCUMENT_ID = "b68202a0-55e4-4dea-9e93-971f0b71ae32";
 const MANIFEST_ITEM = {
   stammNr: 152_257,
@@ -115,7 +125,7 @@ describe("Austrian Findok adapter", () => {
     );
     const item = manifest.items.at(0);
     if (item === undefined) {
-      throw new TypeError("The manifest fixture must contain a row");
+      panic("The manifest fixture must contain a row");
     }
     const documentXml = await xmlFixture();
     const decision = assembleAtFindokDecision(
@@ -124,6 +134,9 @@ describe("Austrian Findok adapter", () => {
     );
     expect(decision.plainTextOutcome.type).toBe("item_build_failed");
     expect(decision.isListingOnly).toBe(true);
+    expect(
+      Bun.deepEquals(decision.metadata["sourceAttribution"], LISTING_CREDIT),
+    ).toBe(true);
     expect(decision.sourceDocumentId).toBe(DOCUMENT_ID);
     expect(
       decodeSourceRawEnvelope(decision.sourceRaw ?? "")?.["document-xml"],
@@ -268,7 +281,11 @@ describe("Austrian Findok adapter", () => {
       expect(typeof page.nextCursor).toBe("string");
       expect(page.unreadItemsHoldCursor).toEqual(page.nextCursor ?? undefined);
       expect(page.orderedDocumentHold).toMatchObject({
-        listing: { sourceDocumentId: DOCUMENT_ID, isListingOnly: true },
+        listing: {
+          sourceDocumentId: DOCUMENT_ID,
+          isListingOnly: true,
+          metadata: { sourceAttribution: LISTING_CREDIT },
+        },
         state: { documentId: DOCUMENT_ID },
       });
     });
@@ -497,6 +514,14 @@ describe("Austrian Findok adapter", () => {
         type: "item_build_failed",
         count: 1,
       });
+      for (const decision of page.decisions) {
+        expect(
+          Bun.deepEquals(
+            decision.metadata["sourceAttribution"],
+            decision.isListingOnly ? LISTING_CREDIT : DECISION_CREDIT,
+          ),
+        ).toBe(true);
+      }
       const quarantined = page.decisions.find(
         ({ isListingOnly }) => isListingOnly,
       );
@@ -682,6 +707,9 @@ describe("Austrian Findok adapter", () => {
     );
     expect(decision.metadata["headnoteStatutes"]).not.toEqual([]);
     expect(decision.metadata["subjectCodes"]).not.toEqual([]);
+    expect(
+      Bun.deepEquals(decision.metadata["sourceAttribution"], DECISION_CREDIT),
+    ).toBe(true);
     expect(decision.metadata["findokGid"]).toContain("_");
   });
 });

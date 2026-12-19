@@ -1,19 +1,3 @@
-// parser-output-unchanged: a failed source total keeps the refusal behind it; no decision it builds changes.
-// parser-output-unchanged: Checked RIS listing envelopes use the same record parser and preserve the original document inputs.
-// parser-output-unchanged: [at-courts] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
-// parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
-// parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
-// parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
-// parser-output-unchanged: jurisdiction parser imports moved to @stll/case-law-parsers.
-// parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
-// parser-output-unchanged: sections-from-ast moved verbatim to @stll/legal-ast without behavior changes.
-// parser-output-unchanged: RIS publisher reads use typed ReadOutcome wrappers; served responses produce identical parsed decisions and metadata.
-// parser-output-unchanged: Map and own-property refactor preserves identical runtime output
-// parser-output-unchanged: a page states whether the publisher was asked; parsed decision output is unchanged.
-// parser-output-unchanged: Reconciliation exposes the existing listing total for unfiltered source scopes; decision parsing and listed identities are unchanged.
-// parser-output-unchanged: fetch-stage telemetry and document-stage metadata only; parser decision fields are unchanged.
-// parser-output-unchanged: Reconciliation revision projections classify listing inputs without changing parsed decision output.
-// parser-output-unchanged: imports ingestion bindings directly from their existing owner.
 import { panic, Result } from "better-result";
 
 import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
@@ -89,6 +73,23 @@ import {
   isAdapterRecord as isRecord,
 } from "./internal-helpers";
 import { buildPlainTextItem } from "./item-build";
+// parser-output-unchanged: a failed source total keeps the refusal behind it; no decision it builds changes.
+// parser-output-unchanged: Checked RIS listing envelopes use the same record parser and preserve the original document inputs.
+// parser-output-unchanged: [at-courts] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
+// parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
+// parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
+// parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
+// parser-output-unchanged: jurisdiction parser imports moved to @stll/case-law-parsers.
+// parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
+// parser-output-unchanged: sections-from-ast moved verbatim to @stll/legal-ast without behavior changes.
+// parser-output-unchanged: RIS publisher reads use typed ReadOutcome wrappers; served responses produce identical parsed decisions and metadata.
+// parser-output-unchanged: Map and own-property refactor preserves identical runtime output
+// parser-output-unchanged: a page states whether the publisher was asked; parsed decision output is unchanged.
+// parser-output-unchanged: Reconciliation exposes the existing listing total for unfiltered source scopes; decision parsing and listed identities are unchanged.
+// parser-output-unchanged: fetch-stage telemetry and document-stage metadata only; parser decision fields are unchanged.
+// parser-output-unchanged: Reconciliation revision projections classify listing inputs without changing parsed decision output.
+// parser-output-unchanged: imports ingestion bindings directly from their existing owner.
+import { publisherCredit } from "./publisher-credits";
 import {
   inspectPublisherJson,
   PublisherPageError,
@@ -804,7 +805,6 @@ const decisionMetadata = (
     branch: data.sourceMetadata,
     sections,
   }).metadataValues,
-  sourceAttribution: "RIS, Austrian Federal Chancellery, CC BY 4.0",
 });
 
 /**
@@ -1108,6 +1108,7 @@ const buildListingOnly = ({
       metadata: checkedDecisionMetadata(
         {
           ...decisionMetadata(source, data, NO_SECTIONS),
+          sourceAttribution: publisherCredit("ris", { type: "unmodified" }),
           court,
           detailStatus: reason,
           ...(readOutcome === undefined
@@ -1412,6 +1413,7 @@ export const assembleAtRisDecision = (
       metadata: checkedDecisionMetadata(
         {
           ...decisionMetadata(source, data, parsed.sections),
+          sourceAttribution: publisherCredit("ris", { type: "adapted" }),
           headnotes: headnotesOf(source, headnoteListing, sourceDocumentId),
           ...(headnotesReadOutcome === undefined
             ? {}

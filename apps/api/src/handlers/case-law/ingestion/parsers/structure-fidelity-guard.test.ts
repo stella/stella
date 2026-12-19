@@ -43,6 +43,7 @@ const FIXTURE_COVERAGE: Readonly<
   "at-umse": RECORDED,
   "at-uvs": RECORDED,
   "at-verg": RECORDED,
+  "it-constitutional": RECORDED,
   "at-vfgh": RECORDED,
   "at-vwgh": RECORDED,
   "br-tjdft": RECORDED,

@@ -1,0 +1,1207 @@
+import { panic } from "better-result";
+import { expect, test } from "bun:test";
+import fc from "fast-check";
+import * as v from "valibot";
+
+import {
+  PROVISION_CITATION_TYPE,
+  provisionCitationSchema,
+  provisionCitationText,
+} from "@stll/api-contract/provision-citation";
+import { PUBLIC_COUNTRY_CAPABILITIES } from "@stll/api-contract/public-country-capability";
+import {
+  ADAPTER_MANIFESTS,
+  ADAPTER_SCHEDULE,
+  isAdapterActive,
+  readAdapterActivation,
+} from "@stll/case-law-ingestion-core/adapter-manifest";
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
+import {
+  type IngestionResult,
+  PUBLISHER_REQUEST,
+} from "@stll/case-law-ingestion-core/ingestion-types";
+import { toPlainText } from "@stll/case-law-ingestion-core/plain-text";
+import {
+  italianProvisionCitations,
+  parseItalianDecisions,
+  parseItalianMassime,
+} from "@stll/case-law-parsers/it-constitutional";
+import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
+import { ZipArchive } from "@stll/docx-core/zip";
+import { assertProperty } from "@stll/property-testing";
+import { sha256Hex } from "@stll/sha256/bun";
+
+import { withProvisionQuotations } from "@/api/handlers/case-law/decisions/provision-quotations";
+import { italianPeriodZip } from "@/api/tests/helpers/case-law-enrolled-fixtures";
+import { withTestFetch } from "@/api/tests/helpers/test-fetch";
+import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
+
+import { itConstitutionalRetention } from "../retention/sources/it-constitutional";
+import { loadAdapterByKey } from "./adapter-registry-lazy";
+import {
+  buildItalianDecision as uncheckedBuildItalianDecision,
+  italianDecisionCensus,
+  itConstitutionalAdapter,
+  openItalianArchive,
+} from "./it-constitutional";
+
+const buildItalianDecision = guardParser(uncheckedBuildItalianDecision);
+
+// Condensed CC BY-SA 3.0 fixtures, Corte costituzionale, CC_OpenPronunce and
+// CC_OpenMassime, https://dati.cortecostituzionale.it/Scarica_i_dati/Scarica_i_dati.
+// The 2001 order has a 2000 decision date. Names removed and prose abbreviated.
+const head = `<pronuncia_testata><anno_pronuncia>2001</anno_pronuncia><numero_pronuncia>1</numero_pronuncia><ecli>ECLI:IT:COST:2001:1</ecli><tipologia_pronuncia>O</tipologia_pronuncia><presidente>[omesso]</presidente><relatore_pronuncia>[omesso]</relatore_pronuncia><redattore_pronuncia/><data_decisione>15/12/2000</data_decisione><data_deposito/></pronuncia_testata>`;
+const entry = (body: string) =>
+  `<pronuncia>${head}<pronuncia_testo><collegio><titolo>LA CORTE COSTITUZIONALE</titolo></collegio><epigrafe><titolo>ORDINANZA</titolo></epigrafe>${body}<dispositivo>PER QUESTI MOTIVI</dispositivo></pronuncia_testo></pronuncia>`;
+const wrap = (xml: string) => `<elenco_pronunce>${xml}</elenco_pronunce>`;
+const note = `<massima><numero>1</numero><titolo><![CDATA[GIUDIZIO DI LEGITTIMITÀ COSTITUZIONALE]]></titolo><testo><![CDATA[Intervento & natura]]></testo><parametri><parametro><codice>1</codice><descrizione>Costituzione</descrizione><articolo>21</articolo></parametro></parametri><norme><norma><descrizione>legge n. 12/1999</descrizione><comma>2</comma></norma></norme></massima>`;
+const massime = `<corte_costituzionale_archiviomassime><pronuncia><pronuncia_testata><anno_pronuncia>2001</anno_pronuncia><numero_pronuncia>1</numero_pronuncia><tipologia_pronuncia>O</tipologia_pronuncia><data_decisione>15/12/2000</data_decisione><data_deposito/><tipologia_giudizio/></pronuncia_testata><massime>${note}</massime></pronuncia></corte_costituzionale_archiviomassime>`;
+
+const archive = async (collection: string, xml: string, through = 2001) => {
+  const outer = new ZipArchive();
+  for (let year = 2001; year <= through; year++) {
+    const name = `Cc_Opendata_${collection}_${year}`;
+    const annual = new ZipArchive();
+    annual.set(
+      `${name}.xml`,
+      xml.replaceAll("2001", () => String(year)),
+    );
+    outer.set(`${name}.zip`, await annual.generate());
+  }
+  return outer.generate();
+};
+
+test("live Italian archives reject a shared missing tail and accept new years beyond the census", async () => {
+  let documents = await archive("Pronunce", wrap(entry("<testo/>")), 2025);
+  let notes = await archive("Massime", massime, 2025);
+  await withTestFetch(
+    asFetchMock(async (input: string | URL | Request) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      return await Promise.resolve(
+        new Response(url.pathname.includes("Pronunce") ? documents : notes, {
+          headers: { "Content-Type": "application/zip" },
+        }),
+      );
+    }),
+    async () => {
+      const truncated = await itConstitutionalAdapter.fetchPage("2025:0", {});
+      expect(truncated).toMatchObject({
+        status: "error",
+        error: {
+          cause: { _tag: "ItalianArchiveTruncation", missingYear: 2026 },
+        },
+      });
+      documents = await archive("Pronunce", wrap(entry("<testo/>")), 2027);
+      notes = await archive("Massime", massime, 2027);
+      const historic = (
+        await itConstitutionalAdapter.fetchPage("2001:0", {})
+      ).unwrap();
+      expect(historic.decisions.at(0)?.sourceDocumentId).toBe("2001:1:O");
+      const prior = (
+        await itConstitutionalAdapter.fetchPage("2026:0", {})
+      ).unwrap();
+      expect(prior.nextCursor).toBe("2027:0");
+      const newest = (
+        await itConstitutionalAdapter.fetchPage(prior.nextCursor, {})
+      ).unwrap();
+      expect(newest.nextCursor).toBeNull();
+      expect(newest.decisions.at(0)).toMatchObject({
+        sourceDocumentId: "2027:1:O",
+        metadata: {
+          italianArchive: {
+            source: {
+              censusAsOf: "2026-12-19",
+              pronunceCensusMatch: "changed",
+            },
+          },
+        },
+      });
+      expect(
+        (await itConstitutionalAdapter.fetchPage("2028:0", {})).isErr(),
+      ).toBe(true);
+    },
+  );
+});
+
+test("annual nested ZIPs replay distinct records with provenance and a dated decision-only total", async () => {
+  const input = {
+    period: "2001_oggi",
+    asOf: "2001-12-31",
+    pronunce: await archive("Pronunce", wrap(entry("<testo/>"))),
+    massime: await archive("Massime", massime),
+  } as const;
+  const opened = openItalianArchive(input).unwrap();
+  const result = (await opened.read(2001)).unwrap();
+  expect((await opened.read(2001)).unwrap()).toEqual(result);
+  expect(result.publisherCount).toBe(1);
+  expect(italianDecisionCensus(result, { status: "unknown" })).toEqual({
+    status: "unknown",
+    year: 2001,
+    asOf: input.asOf,
+    publisherCount: 1,
+  });
+  expect(
+    italianDecisionCensus(result, {
+      status: "read",
+      decisionIds: ["2001:1:S", "2001:1:S"],
+    }),
+  ).toMatchObject({
+    storedCount: 1,
+    duplicateRows: 1,
+    missing: ["2001:1:O"],
+    unexpected: ["2001:1:S"],
+  });
+  expect(result.decisions[0]).toMatchObject({
+    decisionId: "2001:1:O",
+    ecli: { status: "verified", value: "ECLI:IT:COST:2001:1" },
+    redattore_pronuncia: { status: "empty" },
+    data_decisione: { text: "15/12/2000" },
+    source: {
+      country: "ITA",
+      attribution: "Corte costituzionale",
+      licence: "CC BY-SA 3.0",
+      sourceUri:
+        "https://dati.cortecostituzionale.it/opendata/distribuzione/CC_OpenPronunce_2001_oggi.zip",
+    },
+    fullText: "LA CORTE COSTITUZIONALE\nORDINANZA\n\nPER QUESTI MOTIVI",
+  });
+  expect(result.massime[0]).toMatchObject({
+    link: "verified",
+    massimaId: "1",
+    testo: { text: "Intervento & natura" },
+    parametri: {
+      entries: [
+        {
+          status: "gap:unverified",
+          articolo: { text: "21" },
+          codice: { text: "1" },
+        },
+      ],
+    },
+    norme: {
+      entries: [
+        { descrizione: { text: "legge n. 12/1999" }, comma: { text: "2" } },
+      ],
+    },
+  });
+  expect(
+    openItalianArchive({
+      ...input,
+      massime: await archive("Massime", massime, 2002),
+    }).isErr(),
+  ).toBe(true);
+  expect(
+    openItalianArchive({ ...input, pronunce: new Uint8Array() }).isErr(),
+  ).toBe(true);
+  expect((await opened.read(2002)).isErr()).toBe(true);
+});
+
+test("mixed direct text, inline elements, CDATA and final opinions retain every character in order", () => {
+  const segment = fc
+    .array(fc.constantFrom("è", "a", " ", "\n", "&", "<", "§", "名"), {
+      maxLength: 30,
+    })
+    .map((chars) => chars.join(""));
+  assertProperty(
+    "ita-constitutional-mixed-text",
+    fc.property(fc.array(segment, { minLength: 1, maxLength: 12 }), (parts) => {
+      const xml = parts
+        .map((part, index) => {
+          const data = `<![CDATA[${part}]]>`;
+          if (index % 3 === 0) {
+            return data;
+          }
+          return index % 3 === 1
+            ? `<em>${data}</em>`
+            : `<strong>${data}</strong>`;
+        })
+        .join("");
+      const parsed = parseItalianDecisions(
+        wrap(entry(`<testo>Inizio${xml}\nOpinione</testo>`)),
+      ).unwrap();
+      expect(parsed[0]?.fullText).toBe(
+        `LA CORTE COSTITUZIONALE\nORDINANZA\nInizio${parts.join("")}\nOpinione\nPER QUESTI MOTIVI`,
+      );
+    }),
+    { numRuns: 100 },
+  );
+});
+
+const storedInput = (row: IngestionResult) => ({
+  raw: new TextEncoder().encode(row.sourceRaw),
+  contentType: row.sourceRawContentType ?? null,
+  sourceDocumentId: row.sourceDocumentId ?? null,
+  caseNumber: row.caseNumber,
+  language: row.language,
+  court: row.court,
+  ecli: row.ecli ?? null,
+  decisionDate: row.decisionDate ?? null,
+  decisionType: row.decisionType ?? null,
+  sourceUrl: row.sourceUrl ?? null,
+  documentUrl: row.documentUrl ?? null,
+  metadata: row.metadata,
+});
+
+test("Italian mixed XML preserves paragraph boundaries, inline text and trailing opinions through replay", async () => {
+  const reparse =
+    itConstitutionalAdapter.reparseStoredRaw ?? panic("Missing Italian replay");
+  const part = fc
+    .array(fc.constantFrom("è", " & ", "<", "😀", "名", "testo", " "), {
+      maxLength: 10,
+    })
+    .map((chars) => chars.join(""));
+  await assertProperty(
+    "ita-constitutional-ast-replay",
+    fc.asyncProperty(
+      fc.array(part, { minLength: 2, maxLength: 8 }),
+      part,
+      async (parts, tail) => {
+        const paragraphs = parts
+          .map((value) => `<p>Prima <em><![CDATA[${value}]]></em> dopo</p>`)
+          .join("");
+        const body = `Premessa<![CDATA[ diretta]]><testo>${paragraphs}</testo><dispositivo>Fine</dispositivo>Dissenso <![CDATA[${tail}]]>`;
+        const decisionXml = wrap(
+          `<pronuncia>${head}<pronuncia_testo>${body}</pronuncia_testo></pronuncia>`,
+        );
+        const expected = [
+          "Premessa diretta",
+          ...parts.map((value) => `Prima ${value} dopo`),
+          "Fine",
+          `Dissenso ${tail}`,
+        ];
+        const row = buildItalianDecision({
+          period: "2001_oggi",
+          asOf: "2026-12-19",
+          decisionXml,
+          massimeXml: "",
+        }).unwrap();
+        expect(row.fulltext).toBe(expected.join("\n"));
+        if (!("blocks" in row.documentAst)) {
+          panic("Missing Italian text blocks");
+        }
+        expect(row.documentAst.blocks.map((block) => block.plainText)).toEqual(
+          expected,
+        );
+        if (itConstitutionalRetention.type !== "checked") {
+          panic("Missing independent Italian retention check");
+        }
+        expect(
+          await itConstitutionalRetention.project(
+            row.sourceRaw ?? panic("Missing raw decision"),
+            {
+              sourceRawObjects: {},
+            },
+          ),
+        ).toEqual({
+          type: "source",
+          source: { type: "paragraphs", paragraphs: expected },
+        });
+        const replay = await reparse(storedInput(row));
+        expect(replay).toMatchObject({
+          type: "parsed",
+          result: { fulltext: row.fulltext, documentAst: row.documentAst },
+        });
+      },
+    ),
+    { numRuns: 60 },
+  );
+});
+
+test("Italian ECLI cannot identify two decision types in an annual archive", () => {
+  const row = entry("<testo/>");
+  const other = row.replace(">O<", ">S<");
+  for (const pair of [row + other, other + row]) {
+    expect(parseItalianDecisions(wrap(pair)).isErr()).toBe(true);
+  }
+});
+
+test.each(["", "\n  "])(
+  "Italian structural tags separate paragraphs independently of indentation %j",
+  async (separator) => {
+    const sections = [
+      "<fatto>A</fatto>",
+      "<diritto>B</diritto>",
+      "<diritto>C<em>D</em></diritto>",
+    ].join(separator);
+    const decisionXml = wrap(entry(`<testo>${sections}</testo>`));
+    const row = buildItalianDecision({
+      period: "2001_oggi",
+      asOf: "2026-12-19",
+      decisionXml,
+      massimeXml: "",
+    }).unwrap();
+    const expected = [
+      "LA CORTE COSTITUZIONALE",
+      "ORDINANZA",
+      "A",
+      "B",
+      "CD",
+      "PER QUESTI MOTIVI",
+    ];
+    expect(row.fulltext).toBe(expected.join("\n"));
+    expect(row.documentAst.blocks.map((block) => block.plainText)).toEqual(
+      expected,
+    );
+    if (itConstitutionalRetention.type !== "checked") {
+      panic("Missing independent Italian retention check");
+    }
+    expect(
+      await itConstitutionalRetention.project(
+        row.sourceRaw ?? panic("Missing raw decision"),
+        { sourceRawObjects: {} },
+      ),
+    ).toEqual({
+      type: "source",
+      source: { type: "paragraphs", paragraphs: expected },
+    });
+  },
+);
+
+const readQuotation = (
+  citation: v.InferOutput<typeof provisionCitationSchema>,
+  text: string,
+) => {
+  const result = provisionCitationText(citation, text);
+  return result.status === "quoted"
+    ? result.quotation
+    : panic("Expected an available quotation");
+};
+
+const spanSchema = v.pipe(
+  provisionCitationSchema,
+  v.check((citation) => citation.type === PROVISION_CITATION_TYPE.UNVERIFIED),
+);
+const citationFields = {
+  provisionCitationStatus: v.literal("gap:unverified"),
+  provisionCitations: v.array(spanSchema),
+};
+const archiveWithChildren = (result: IngestionResult) => ({
+  ...v.parse(v.looseObject({}), result.metadata["italianArchive"]),
+  massime: result.linkedMassime,
+});
+const projectedCitationSchema = v.object({
+  decision: v.object(citationFields),
+  massime: v.array(
+    v.object({
+      testo: v.object({ text: v.string() }),
+      originalTextBase64: v.string(),
+      ...citationFields,
+    }),
+  ),
+});
+
+test.each([";", ";;", "\n\n", "\r\n \r\n"])(
+  "Italian offsets only stop at a clause boundary %j",
+  (boundary) => {
+    const first = "art. 2, lett. a), e ss. del d.lgs. n. 12/1999";
+    const second = "art. 3, primo comma, secondo periodo";
+    const third = "art. 4 Cost.";
+    const fourth = "art. 5, co. 2, lett. b)";
+    const source = `😀 ${first}. Altra frase! ${second}${boundary} ${third} invece ${fourth}? Fine.`;
+    const { provisionCitations } = italianProvisionCitations(source);
+    expect(
+      provisionCitations.map(({ leadStart, clauseEnd }) =>
+        source.slice(leadStart, clauseEnd),
+      ),
+    ).toEqual([
+      `${first}. Altra frase! ${second}`,
+      second,
+      `${third} invece ${fourth}? Fine.`,
+      `${fourth}? Fine.`,
+    ]);
+  },
+);
+
+test.each([
+  "artt. 2 e 3 del cod. pen.",
+  "art. 3 della legge prov. n. 12 del 1999",
+  "art. 3 della legge prov. Trento n. 12/1999",
+  "art. 3 della legge della Reg. auton. Sardegna n. 12/1999",
+  "art. 2 all’art. 5 della Costituzione",
+  "artt. 2 e 3 e dell’art. 5 della Costituzione",
+  "art. 2 e art. 3 della Costituzione",
+  "art. 2,art. 3 nonché art. 4 della Costituzione",
+  "artt. 2, primo comma, e 3 della Costituzione",
+  "artt. 2, comma 1, e 3, comma 2, della legge n. 12/1999",
+  "artt. 2 e 3, commi 1 e 2, della legge n. 12/1999",
+  "artt. da 2 a 5 e da 7 a 9 Cost.",
+  "artt. 2-bis e 3-quinquies Cost.",
+  "artt. da 2 a 5 Cost.",
+  "artt. 2, 3, e 4 Cost.",
+  "artt. 2-4 della legge n. 12/1999",
+  "artt. 2–4 della legge n. 12/1999",
+])("Italian provision span keeps %s together", (original) => {
+  const prefix = "😀 ";
+  const source = `${prefix}${original}; fine.`;
+  const span =
+    italianProvisionCitations(source).provisionCitations.at(0) ??
+    panic("Missing Italian citation");
+  expect(source.slice(span.leadStart, span.clauseEnd)).toBe(original);
+});
+
+test("Italian provision lists preserve the complete printed span through the shared instrument", async () => {
+  const number = fc.integer({ min: 1, max: 999 }).map(String);
+  const suffix = fc.constantFrom(
+    "bis",
+    "ter",
+    "quater",
+    "quinquies",
+    "sexies",
+    "septies",
+    "octies",
+    "novies",
+    "decies",
+    "undecies",
+    "duodecies",
+    "quaterdecies",
+    "vicies",
+  );
+  const article = fc.oneof(
+    number,
+    fc
+      .tuple(number, fc.constantFrom("-", " ", "", "‑"), suffix)
+      .map((parts) => parts.join("")),
+  );
+  const item = fc.oneof(
+    article,
+    fc.tuple(article, article).map(([first, last]) => `da ${first} a ${last}`),
+    fc
+      .tuple(article, fc.constantFrom("-", "–", " \u2014 "), article)
+      .map((parts) => parts.join("")),
+  );
+  const clause = fc.oneof(
+    fc.constantFrom(
+      ", primo comma",
+      ", terzo comma",
+      ", ultimo comma",
+      ", penultimo comma",
+      ", lett. a)",
+      ", secondo periodo",
+      ", comm. 2-bis",
+      ", e ss.",
+      ", punto 1.2",
+      ", parte non codificata",
+    ),
+    article.map((value) => `, comma ${value}`),
+    fc.tuple(item, item).map(([first, last]) => `, commi ${first} e ${last}`),
+  );
+  const qualified = fc
+    .tuple(item, fc.array(clause, { minLength: 0, maxLength: 2 }))
+    .map(([value, clauses]) => value + clauses.join(""));
+  const coordinator = fc.constantFrom(
+    ", ",
+    " e ",
+    ", e ",
+    " ed ",
+    " o ",
+    " nonché ",
+  );
+  const continuation = fc.tuple(
+    coordinator,
+    fc.constantFrom("", "art. ", "articolo "),
+    qualified,
+  );
+  const contraction = fc.constantFrom(
+    "dall'",
+    "all'",
+    "dell'",
+    "dall’",
+    "all’",
+    "dell’",
+  );
+  const repeated = fc.tuple(
+    fc.constantFrom(" ", " e ", ", "),
+    contraction,
+    fc.constantFrom("art.", "artt.", "articolo", "articoli"),
+    qualified,
+  );
+  const abbreviation = fc.stringMatching(/^z[a-z]{2,8}$/u);
+  const reparse =
+    itConstitutionalAdapter.reparseStoredRaw ?? panic("Missing Italian replay");
+  await assertProperty(
+    "ita-constitutional-provision-lists",
+    fc.asyncProperty(
+      fc.record({
+        lead: fc.constantFrom("artt.", "articoli", "Artt."),
+        first: qualified,
+        rest: fc.array(continuation, { minLength: 0, maxLength: 5 }),
+        repeated,
+        boundary: fc.constantFrom(";", ";;", ".", "!", "?", "\n\n", "\r\n\r\n"),
+        long: fc.stringMatching(/^[a-z]{5,15}$/u),
+        prefix: contraction,
+        short: fc.constantFrom("cod.", "PROV.", "prov.", "Cost.", "c.", "e."),
+        qualifier: fc.constantFrom("Trento", "Bolzano", "Costituzione", "È"),
+        initials: fc.constantFrom("c. e.", "C. e.", "c. E.", "C. E."),
+        abbreviation,
+        punctuation: fc.constantFrom("", ","),
+        instrument: fc.constantFrom(
+          "Cost.",
+          "della Costituzione",
+          "della legge n. 12/1999",
+          "della legge 11 marzo 1953, n. 87",
+          "del d.lgs. n. 12/1999",
+        ),
+      }),
+      async ({
+        lead,
+        first,
+        rest,
+        repeated: [join, contracted, nextLead, last],
+        boundary,
+        long,
+        prefix,
+        short,
+        qualifier,
+        initials,
+        abbreviation: unlisted,
+        punctuation,
+        instrument,
+      }) => {
+        let citation = `${lead} ${first}`;
+        const offsets = [0];
+        for (const [separator, label, value] of rest) {
+          citation += separator;
+          if (label) {
+            offsets.push(citation.length);
+          }
+          citation += label + value;
+        }
+        citation += join + contracted;
+        offsets.push(citation.length);
+        citation += `${nextLead} ${last}, ${unlisted}. comma ${unlisted}. 2, ${initials} ${short} ${qualifier} ${long}. Sardegna${punctuation} ${instrument}`;
+        const source = `Testo precedente${boundary} È richiamato ${prefix}${citation}`;
+        const trailing = " come modificati";
+        const xml = wrap(
+          entry(`<testo>😀 ${source}${trailing}; fine.</testo>`),
+        );
+        const row = buildItalianDecision({
+          period: "2001_oggi",
+          asOf: "2026-12-19",
+          decisionXml: xml,
+          massimeXml: massime.replace("Intervento & natura", () => source),
+        }).unwrap();
+        const replay = await reparse(storedInput(row));
+        if (replay.type !== "parsed") {
+          panic("Missing replay of qualified Italian provisions");
+        }
+        for (const result of [row, replay.result]) {
+          const projected = v.parse(
+            projectedCitationSchema,
+            archiveWithChildren(result),
+          );
+          const linked =
+            projected.massime.at(0) ?? panic("Missing linked massima");
+          for (const [text, spans, tail] of [
+            [
+              result.fulltext ?? panic("Missing decision text"),
+              projected.decision.provisionCitations,
+              trailing,
+            ],
+            [linked.testo.text, linked.provisionCitations, ""],
+          ] as const) {
+            expect(
+              spans.map((mention) => readQuotation(mention, text)),
+            ).toEqual(offsets.map((offset) => citation.slice(offset) + tail));
+            const start = text.indexOf(citation);
+            expect(spans).toEqual(
+              offsets.map((offset) =>
+                v.parse(spanSchema, {
+                  type: PROVISION_CITATION_TYPE.UNVERIFIED,
+                  leadStart: start + offset,
+                  clauseEnd: start + citation.length + tail.length,
+                }),
+              ),
+            );
+          }
+        }
+      },
+    ),
+    { numRuns: 150 },
+  );
+});
+
+test("overlapping Italian leads use linear metadata through assembly and replay", async () => {
+  const reparse =
+    itConstitutionalAdapter.reparseStoredRaw ?? panic("Missing Italian replay");
+  const checkSize = async (count: number) => {
+    const lead = "art. 1, ";
+    const source = `${lead.repeat(count)}della Reg. auton. Sardegna n. 12/1999`;
+    const row = buildItalianDecision({
+      period: "2001_oggi",
+      asOf: "2026-12-19",
+      decisionXml: wrap(entry(`<testo>${source};</testo>`)),
+      massimeXml: massime.replace("Intervento & natura", () => source),
+    }).unwrap();
+    const replay = await reparse(storedInput(row));
+    if (replay.type !== "parsed") {
+      panic("Missing replay of repeated Italian leads");
+    }
+    for (const result of [row, replay.result]) {
+      // Fixed provenance and XML fields, two offset pairs per lead, and
+      // the headnote in plain and reversible form.
+      const bytes = Buffer.byteLength(
+        JSON.stringify(archiveWithChildren(result)),
+      );
+      expect(bytes).toBeLessThan(8192 + 2 * 64 * count + 3 * source.length);
+      const projected = v.parse(
+        projectedCitationSchema,
+        archiveWithChildren(result),
+      );
+      const linked = projected.massime.at(0) ?? panic("Missing linked massima");
+      for (const [text, spans] of [
+        [
+          result.fulltext ?? panic("Missing decision text"),
+          projected.decision.provisionCitations,
+        ],
+        [linked.testo.text, linked.provisionCitations],
+      ] as const) {
+        expect(spans).toHaveLength(count);
+        const first = text.indexOf(source);
+        expect(first).toBeGreaterThanOrEqual(0);
+        expect(
+          spans.every(
+            (citation, index) =>
+              citation.type === PROVISION_CITATION_TYPE.UNVERIFIED &&
+              citation.leadStart === first + index * lead.length &&
+              citation.clauseEnd === first + source.length,
+          ),
+        ).toBe(true);
+        // Read a single quotation without materializing every suffix.
+        const last = spans.at(-1) ?? panic("Missing final Italian lead");
+        expect(readQuotation(last, text)).toBe(
+          source.slice((count - 1) * lead.length),
+        );
+      }
+    }
+  };
+  await checkSize(10_000);
+  await assertProperty(
+    "ita-constitutional-linear-citation-metadata",
+    fc.asyncProperty(fc.integer({ min: 1, max: 512 }), checkSize),
+    { numRuns: 25 },
+  );
+});
+
+test("Italian citations slice the exposed decision and massima after assembly and replay", async () => {
+  const reparse =
+    itConstitutionalAdapter.reparseStoredRaw ?? panic("Missing Italian replay");
+  const space = fc.constantFrom(
+    " ",
+    "  ",
+    "\u00a0",
+    " \u00a0  ",
+    "\t",
+    " \n  ",
+  );
+  const whitespace = fc.record({
+    leading: space,
+    inside: space,
+    beforeLaw: space,
+    between: space,
+    comma: fc.constantFrom("", ","),
+  });
+  await assertProperty(
+    "ita-constitutional-exposed-citation-spans",
+    fc.asyncProperty(
+      whitespace,
+      async ({ leading, inside, beforeLaw, between, comma }) => {
+        const citation = `artt.${inside}2 e 3, commi 1 e 2${comma}${beforeLaw}della legge n. 12/1999`;
+        const second = `art.${inside}3 Cost.`;
+        const source = `${leading}${citation}; 😀${between}${second};${leading}`;
+        const row = buildItalianDecision({
+          period: "2001_oggi",
+          asOf: "2026-12-19",
+          decisionXml: wrap(entry(`<testo><![CDATA[${source}]]></testo>`)),
+          massimeXml: massime.replace("Intervento & natura", () => source),
+        }).unwrap();
+        const replay = await reparse(storedInput(row));
+        if (replay.type !== "parsed") {
+          panic("Missing replay of Italian citation spans");
+        }
+        for (const result of [row, replay.result]) {
+          const fulltext = result.fulltext ?? panic("Missing decision text");
+          const projected = v.parse(
+            projectedCitationSchema,
+            archiveWithChildren(result),
+          );
+          const linked =
+            projected.massime.at(0) ?? panic("Missing linked massima");
+          expect(fulltext).toContain(source);
+          expect(
+            Buffer.from(linked.originalTextBase64, "base64").toString("utf-8"),
+          ).toBe(source);
+          expect(linked.testo.text).toBe(toPlainText(source).unwrap());
+          for (const [text, spans, expected] of [
+            [
+              fulltext,
+              projected.decision.provisionCitations,
+              [citation, second],
+            ],
+            [
+              linked.testo.text,
+              linked.provisionCitations,
+              [toPlainText(citation).unwrap(), toPlainText(second).unwrap()],
+            ],
+          ] as const) {
+            expect(
+              spans.map((mention) => readQuotation(mention, text)),
+            ).toEqual([...expected]);
+          }
+        }
+      },
+    ),
+    { numRuns: 100 },
+  );
+});
+
+test("Italian references retain individual list and range spans and reversible XML", () => {
+  const citations = [
+    "artt. 2, 3 e 21 della Costituzione",
+    "articoli 24–26 Cost.",
+    "legge n. 12/1999",
+  ];
+  const xml = wrap(entry(`<testo>😀 ${citations.join("; ")};</testo>`));
+  const text =
+    parseItalianDecisions(xml).unwrap()[0]?.fullText ?? panic("Missing text");
+  const row = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-19",
+    decisionXml: xml,
+    massimeXml: massime,
+  }).unwrap();
+  const originalXml =
+    "<parametro><codice>1</codice><descrizione>Costituzione</descrizione><articolo>21</articolo></parametro>";
+  expect({ italianArchive: archiveWithChildren(row) }).toMatchObject({
+    italianArchive: {
+      decision: {
+        provisionCitationStatus: "gap:unverified",
+        provisionCitations: citations.map((original) => ({
+          type: PROVISION_CITATION_TYPE.UNVERIFIED,
+          leadStart: text.indexOf(original),
+          clauseEnd: text.indexOf(original) + original.length,
+        })),
+      },
+      massime: [
+        {
+          parametri: {
+            entries: [
+              {
+                status: "gap:unverified",
+                originalXmlBase64: Buffer.from(originalXml).toBase64(),
+              },
+            ],
+          },
+        },
+      ],
+    },
+  });
+});
+
+test("identity uses all three printed components and refuses repeated keys", () => {
+  assertProperty(
+    "ita-constitutional-key",
+    fc.property(
+      fc.integer({ min: 1, max: 9999 }),
+      fc.integer({ min: 1956, max: 2026 }),
+      (number, year) => {
+        const row = entry("<testo/>")
+          .replace(">2001<", () => `>${year}<`)
+          .replace(">1<", () => `>${number}<`);
+        const changed = row
+          .replace(">O<", ">S<")
+          .replace(/<ecli>.*?<\/ecli>/u, "");
+        const result = parseItalianDecisions(wrap(row + changed)).unwrap();
+        expect(result.map((item) => item.decisionId)).toEqual([
+          `${year}:${number}:O`,
+          `${year}:${number}:S`,
+        ]);
+        expect(parseItalianDecisions(wrap(row + row)).isErr()).toBe(true);
+      },
+    ),
+    { numRuns: 60 },
+  );
+});
+
+test("conflicting identifiers stay unjoined and malformed archives fail closed", () => {
+  const row = entry("<testo/>").replace("COST:2001", "COST:2000");
+  expect(parseItalianDecisions(wrap(row)).unwrap()[0]?.ecli).toEqual({
+    status: "conflict",
+    text: "ECLI:IT:COST:2000:1",
+  });
+  expect(
+    parseItalianDecisions(
+      wrap(row.replace(/<ecli>.*?<\/ecli>/u, "")),
+    ).unwrap()[0]?.ecli.status,
+  ).toBe("absent");
+  for (const xml of [
+    "<",
+    wrap(""),
+    `<!DOCTYPE elenco_pronunce>${wrap(row)}`,
+    wrap(row.replace(">1<", "><")),
+  ]) {
+    expect(parseItalianDecisions(xml).isErr()).toBe(true);
+  }
+  expect(
+    parseItalianMassime(massime.replace(note, () => note + note)).isErr(),
+  ).toBe(true);
+});
+
+test("the pending Italian source builds and replays one persistable decision without downloading an archive", async () => {
+  const key = ADAPTER_KEYS.IT_CONSTITUTIONAL;
+  expect(isAdapterActive(key, readAdapterActivation({}))).toBe(false);
+  expect(ADAPTER_MANIFESTS[key].schedule).toBe(ADAPTER_SCHEDULE.ON_REQUEST);
+  expect(PUBLIC_COUNTRY_CAPABILITIES.ITA.caseLaw).toBe("pending_public");
+  const adapter = await loadAdapterByKey(key);
+  if (!adapter?.reparseStoredRaw) {
+    panic("Missing Italian adapter or replay");
+  }
+  expect(await adapter.getTotalCount(AbortSignal.timeout(1000))).toMatchObject({
+    type: "count",
+    total: 22_458,
+  });
+  const built = await adapter.reconciliation.buildDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-19",
+    decisionXml: wrap(entry("<testo>Testo della decisione.</testo>")),
+    massimeXml: massime,
+  });
+  if (built.type !== "built") {
+    panic("Missing annual decision");
+  }
+  const row = built.decision;
+  expect(row).toMatchObject({
+    country: "ITA",
+    sourceDocumentId: "2001:1:O",
+    linkedMassime: [{ massimaId: "1" }],
+    decisionType: "Ordinanza",
+    decisionDate: "2000-12-15",
+    metadata: {
+      sourceAttribution: {
+        publisher: "Corte costituzionale",
+        licence: "CC-BY-SA-3.0",
+        adaptation: { type: "adapted" },
+      },
+      italianArchive: {
+        source: { licence: "CC BY-SA 3.0" },
+      },
+    },
+  });
+  expect(row.fulltext).toContain("Testo della decisione.");
+  expect(row.fulltext).not.toContain("Intervento");
+  const replay = await adapter.reparseStoredRaw(storedInput(row));
+  expect(replay).toMatchObject({
+    type: "parsed",
+    result: {
+      rawHash: row.rawHash,
+      sourceDocumentId: row.sourceDocumentId,
+      fulltext: row.fulltext,
+    },
+  });
+});
+
+test("Italian retrieval evidence verifies the census digest without changing document identity", () => {
+  const payload = {
+    period: "1956_1980",
+    asOf: "2026-12-19",
+    decisionXml: wrap(entry("<testo/>")).replaceAll("2001", "1956"),
+    massimeXml: "",
+    retrieval: {
+      retrievedAt: "2026-12-20T00:00:00Z",
+      pronunceSha256:
+        "d9a40f7d2935e33306700ca7003c1633171e2e1a2e10ef1673c21cca8c9726cc",
+      massimeSha256: "0".repeat(64),
+    },
+  } as const;
+  const later = {
+    ...payload,
+    retrieval: { ...payload.retrieval, retrievedAt: "2026-12-21T00:00:00Z" },
+  };
+  const first = buildItalianDecision(payload).unwrap();
+  expect(first.metadata).toMatchObject({
+    italianArchive: {
+      source: {
+        censusAsOf: payload.asOf,
+        pronunceCensusMatch: "matched",
+        retrieval: payload.retrieval,
+      },
+    },
+  });
+  expect(buildItalianDecision(later).unwrap().rawHash).toBe(first.rawHash);
+  const { revisionOf } = itConstitutionalAdapter.reconciliation;
+  expect(revisionOf(payload)).toEqual(revisionOf(later));
+});
+
+test("the archive cursor resumes the same publication year then advances without another download", async () => {
+  const rows = Array.from({ length: 21 }, (_, index) =>
+    entry("<testo/>")
+      .replace(">1<", () => `>${index + 1}<`)
+      .replace("COST:2001:1", () => `COST:2001:${index + 1}`),
+  ).join("");
+  const documents = await italianPeriodZip(
+    "Pronunce",
+    wrap(rows).replaceAll("2001", "1956"),
+  );
+  const notes = await italianPeriodZip(
+    "Massime",
+    massime.replaceAll("2001", "1956"),
+  );
+  let requests = 0;
+  await withTestFetch(
+    asFetchMock(async (input: string | URL | Request) => {
+      requests++;
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      return await Promise.resolve(
+        new Response(url.pathname.includes("Pronunce") ? documents : notes, {
+          headers: { "Content-Type": "application/zip" },
+        }),
+      );
+    }),
+    async () => {
+      const first = (
+        await itConstitutionalAdapter.fetchPage(null, {})
+      ).unwrap();
+      expect(first.publisherRequest).toBe(PUBLISHER_REQUEST.ANSWERED);
+      expect(first.decisions.length).toBe(20);
+      const downloaded =
+        first.decisions.at(0) ?? panic("Missing archive decision");
+      expect(downloaded.metadata).toMatchObject({
+        italianArchive: {
+          source: {
+            censusAsOf: "2026-12-19",
+            pronunceCensusMatch: "changed",
+            retrieval: {
+              retrievedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T.*Z$/u),
+              pronunceSha256: sha256Hex(documents),
+              massimeSha256: sha256Hex(notes),
+            },
+          },
+        },
+      });
+      const replay =
+        itConstitutionalAdapter.reparseStoredRaw ??
+        panic("Missing Italian replay");
+      expect(await replay(storedInput(downloaded))).toMatchObject({
+        type: "parsed",
+        result: { metadata: downloaded.metadata, rawHash: downloaded.rawHash },
+      });
+      const tail = (
+        await itConstitutionalAdapter.fetchPage(first.nextCursor, {})
+      ).unwrap();
+      expect(tail.decisions.map((row) => row.sourceDocumentId)).toEqual([
+        "1956:21:O",
+      ]);
+      expect(tail.publisherRequest).toBe(PUBLISHER_REQUEST.NONE);
+      expect(tail.nextCursor).toBe("1957:0");
+      const wrongRevision = `1956:1:${"0".repeat(64)}`;
+      expect(
+        (await itConstitutionalAdapter.fetchPage(wrongRevision, {})).isErr(),
+      ).toBe(true);
+      const next = (
+        await itConstitutionalAdapter.fetchPage(tail.nextCursor, {})
+      ).unwrap();
+      expect(next.decisions.at(0)?.sourceDocumentId).toBe("1957:1:O");
+      expect(requests).toBe(2);
+    },
+  );
+});
+
+test("Italian line breaks and dal ranges reach the reader through replay", async () => {
+  const reparse =
+    itConstitutionalAdapter.reparseStoredRaw ?? panic("Missing Italian replay");
+  const markup = "art. 3<br/>della Costituzione; articoli dal 3 al 5 Cost.";
+  const row = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-19",
+    decisionXml: wrap(entry(`<testo>${markup};</testo>`)),
+    massimeXml: massime.replace(
+      "<![CDATA[Intervento & natura]]>",
+      () => markup,
+    ),
+  }).unwrap();
+  const replay = await reparse(storedInput(row));
+  if (replay.type !== "parsed") {
+    panic("Missing Italian break replay");
+  }
+  for (const result of [row, replay.result]) {
+    const preview = await withProvisionQuotations({
+      metadata: result.metadata,
+      readMassime: () =>
+        Promise.resolve(result.linkedMassime ?? panic("Missing children")),
+      readFulltext: () =>
+        Promise.resolve({
+          type: "text",
+          text: result.fulltext ?? panic("Missing fulltext"),
+        } as const),
+    });
+    const items = [
+      "art. 3\ndella Costituzione",
+      "articoli dal 3 al 5 Cost.",
+    ].map((quotation) => ({
+      target: "decision" as const,
+      quotation,
+    }));
+    expect(preview.provisionQuotations).toEqual({
+      items: [
+        ...items,
+        ...items.map(({ quotation }) => ({
+          quotation,
+          target: { massimaId: "1" },
+        })),
+      ],
+      quoted: 4,
+      omitted: 0,
+      unavailable: 0,
+    });
+  }
+});
+
+test("Italian archive storage grows by the header once and by each linked massima", async () => {
+  const reparse =
+    itConstitutionalAdapter.reparseStoredRaw ?? panic("Missing Italian replay");
+  const marker = "H".repeat(40 * 1024);
+  const evidence = { period: "2001_oggi", asOf: "2001-12-31" } as const;
+  const checkSize = async (count: number) => {
+    const number = String(Math.min(count, 9999));
+    const withNumber = (xml: string) =>
+      xml.replace("<numero_pronuncia>1<", () => `<numero_pronuncia>${number}<`);
+    const decisionXml = withNumber(wrap(entry("<testo>Testo</testo>")));
+    const pronunce = await archive("Pronunce", decisionXml);
+    const children = Array.from(
+      { length: count },
+      (_, i) =>
+        `<massima><numero>${i + 1}</numero><testo>Nota</testo></massima>`,
+    ).join("");
+    const xml = withNumber(massime)
+      .replace(
+        "<tipologia_giudizio/>",
+        () => `<tipologia_giudizio>${marker}</tipologia_giudizio>`,
+      )
+      .replace(note, () => children);
+    const opened = openItalianArchive({
+      ...evidence,
+      pronunce,
+      massime: await archive("Massime", xml),
+    }).unwrap();
+    const snapshot = (await opened.read(2001)).unwrap();
+    const massimeXml =
+      snapshot.decisions.at(0)?.massimeXml ?? panic("Missing grouped massime");
+    const payload = { ...evidence, decisionXml, massimeXml };
+    const row = buildItalianDecision(payload).unwrap();
+    const replay = await reparse(storedInput(row));
+    if (replay.type !== "parsed") {
+      panic("Missing Italian group replay");
+    }
+    expect(replay.result.rawHash).toBe(row.rawHash);
+    for (const value of [
+      massimeXml,
+      JSON.stringify(
+        itConstitutionalAdapter.reconciliation.revisionOf(payload),
+      ),
+      row.sourceRaw ?? panic("Missing XML envelope"),
+      JSON.stringify(archiveWithChildren(row)),
+      JSON.stringify(archiveWithChildren(replay.result)),
+    ]) {
+      expect(value.split(marker).length).toBe(2);
+      expect(Buffer.byteLength(value)).toBeLessThan(
+        8192 + marker.length + count * 768,
+      );
+    }
+    const projected = v.parse(
+      v.object({
+        massimaHeaders: v.array(
+          v.object({ tipologia_giudizio: v.object({ text: v.string() }) }),
+        ),
+        massime: v.array(v.looseObject({ headerIndex: v.number() })),
+      }),
+      archiveWithChildren(replay.result),
+    );
+    expect(
+      projected.massimaHeaders.map((header) => header.tipologia_giudizio.text),
+    ).toEqual([marker]);
+    expect(projected.massime).toHaveLength(count);
+    expect(JSON.stringify(row.metadata)).not.toContain("Nota");
+    expect(
+      projected.massime.every(
+        (item) =>
+          item.headerIndex === 0 &&
+          !Object.hasOwn(item, "decisionId") &&
+          !Object.hasOwn(item, "tipologia_giudizio") &&
+          /^\d{1,5}$/u.test(String(item["massimaId"])),
+      ),
+    ).toBe(true);
+  };
+  await checkSize(10_000);
+  await assertProperty(
+    "ita-constitutional-linear-massima-headers",
+    fc.asyncProperty(fc.integer({ min: 1, max: 128 }), checkSize),
+    { numRuns: 10 },
+  );
+});
+
+test("Italian identity validation rejects oversized and unknown components before child expansion", () => {
+  assertProperty(
+    "ita-constitutional-identity-bounds",
+    fc.property(
+      fc.integer({ min: 5, max: 40_960 }),
+      fc.constantFrom("1", "9"),
+      (length, digit) => {
+        for (const [field, value] of [
+          ["anno_pronuncia", digit.repeat(length)],
+          ["numero_pronuncia", digit.repeat(length)],
+          ["tipologia_pronuncia", "X".repeat(length)],
+          ["tipologia_pronuncia", "Z"],
+        ] as const) {
+          const change = (xml: string) =>
+            xml.replace(
+              new RegExp(`<${field}>[^<]+<`, "u"),
+              () => `<${field}>${value}<`,
+            );
+          for (const result of [
+            parseItalianDecisions(change(wrap(entry("<testo/>")))),
+            parseItalianMassime(change(massime)),
+          ]) {
+            expect(result.isErr() && result.error._tag).toBe(
+              "InvalidItalianIdentity",
+            );
+          }
+        }
+      },
+    ),
+    { numRuns: 12 },
+  );
+});
+
+test("massima paragraphs delimit clauses while inline breaks keep the instrument through replay", async () => {
+  const reparse =
+    itConstitutionalAdapter.reparseStoredRaw ?? panic("Missing replay");
+  const row = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-19",
+    decisionXml: wrap(entry("<testo>Testo</testo>")),
+    massimeXml: massime.replace(
+      "<![CDATA[Intervento & natura]]>",
+      "<p>Premessa</p><p>art. 3<br/>della Costituzione</p><p>articoli dal 3 al 5 Cost.</p>",
+    ),
+  }).unwrap();
+  const replay = await reparse(storedInput(row));
+  if (replay.type !== "parsed") {
+    panic("Missing structured massima replay");
+  }
+  for (const result of [row, replay.result]) {
+    const expected =
+      "Premessa\n\nart. 3\ndella Costituzione\n\narticoli dal 3 al 5 Cost.";
+    const projection = v.parse(
+      projectedCitationSchema,
+      archiveWithChildren(result),
+    );
+    const child = projection.massime.at(0) ?? panic("Missing massima");
+    expect(child.testo.text).toBe(expected);
+    expect(
+      Buffer.from(child.originalTextBase64, "base64").toString("utf-8"),
+    ).toBe(expected);
+    expect(
+      child.provisionCitations.map((c) => readQuotation(c, child.testo.text)),
+    ).toEqual(["art. 3\ndella Costituzione", "articoli dal 3 al 5 Cost."]);
+    expect(JSON.stringify(result.metadata)).not.toContain("Premessa");
+  }
+});

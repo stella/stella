@@ -852,6 +852,7 @@ export const LAW_RESOLVERS = {
   EU: unavailableLawResolver,
   GBR: unavailableLawResolver,
   HUN: resolveHungarianLaw,
+  ITA: unavailableLawResolver,
   POL: unavailableLawResolver,
   SVK: resolveSlovakLaw,
   USA: unavailableLawResolver,

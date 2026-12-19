@@ -7,12 +7,13 @@
  */
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 import * as v from "valibot";
 
 import { directoryCourtIdentities } from "@stll/api-contract/court-identity";
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
@@ -21,6 +22,7 @@ import {
   SHARED_TEXT_RULE_CURRENT_EPOCH,
   SHARED_TEXT_RULE_CURRENT_VERSIONS,
 } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
+import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
 import { assertProperty } from "@stll/property-testing";
@@ -33,6 +35,7 @@ import {
   CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawDecisionAliases,
   caseLawDecisionAliasMovedIdentities,
+  caseLawDecisionMassime,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
   caseLawHeldDecisionAttachments,
@@ -42,6 +45,7 @@ import {
   relations,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { buildItalianDecision as uncheckedBuildItalianDecision } from "@/api/handlers/case-law/ingestion/adapters/it-constitutional";
 import {
   processDecision,
   processRecoveredDecision,
@@ -53,6 +57,7 @@ import {
   observeDecision,
   resolveDecisionIdentityTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
+import { writeDecisionMassime } from "@/api/handlers/case-law/ingestion/pipeline/decision-massime";
 import { planDecisionWrite } from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
 import { writeDecisionRowWithSlug } from "@/api/handlers/case-law/ingestion/pipeline/decision-row";
 import type { DecisionRowWrite } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
@@ -90,6 +95,7 @@ import { INGESTION_PARK_KIND } from "@/api/lib/case-law/ingestion-failure-identi
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
 import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
+import { italianConstitutionalFixture } from "@/api/tests/helpers/case-law-enrolled-fixtures";
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -112,6 +118,8 @@ beforeAll(
 afterAll(async () => {
   await client.close();
 });
+
+const buildItalianDecision = guardParser(uncheckedBuildItalianDecision);
 
 const corpus = {
   mode: "off",
@@ -2013,4 +2021,92 @@ test("a stored input whose row is gone reserves no identity for it", async () =>
     existing: undefined,
   });
   expect(await identityOwner(sourceId, sourceDocumentId)).toEqual([]);
+});
+
+test("the owning Italian decision replaces only its linked massime under the observation fence", async () => {
+  const [source] = await db
+    .insert(caseLawSources)
+    .values({
+      adapterKey: ADAPTER_KEYS.IT_CONSTITUTIONAL,
+      name: "Italian archive",
+      enabled: false,
+    })
+    .returning({ id: caseLawSources.id });
+  const sourceId = source?.id ?? panic("Expected the archive source");
+  const fixture = italianConstitutionalFixture();
+  const decisionXml = fixture.rawFieldValues?.["decisionXml"];
+  if (typeof decisionXml !== "string") {
+    panic("Expected the recorded decision XML");
+  }
+  const first = await fixture.buildDecision();
+  const cleared = buildItalianDecision({
+    decisionXml,
+    massimeXml: "",
+    period: "1956_1980",
+    asOf: "2026-12-19",
+  }).unwrap();
+  // This suite exercises the row transaction without an object store.
+  const apply = async (
+    {
+      sourceRaw: _raw,
+      sourceRawContentType: _contentType,
+      ...input
+    }: IngestionResult,
+    order: number,
+  ) =>
+    (
+      await processDecision({
+        input,
+        sourceId,
+        scopedDb,
+        corpus,
+        refresh: DECISION_REFRESH.ALWAYS,
+        observedAt: new Date(Date.UTC(2026, 11, 19, 9, 0, order)),
+        observationOrder: BigInt(order),
+      })
+    ).unwrap();
+
+  await apply(first, 1);
+  const host = await onlyRow(sourceId);
+  const rows = async () =>
+    await db
+      .select()
+      .from(caseLawDecisionMassime)
+      .where(eq(caseLawDecisionMassime.decisionId, host.id));
+  const stored = await rows();
+  expect(host.metadata).not.toHaveProperty("italianArchive.massime");
+  expect(stored).toMatchObject([
+    {
+      decisionId: host.id,
+      massimaId: "1",
+      payload: {
+        headerIndex: 0,
+        testo: { status: "present" },
+      },
+    },
+  ]);
+  expect(host.fulltext).toBe(
+    first.fulltext ?? panic("Missing recorded Italian decision text"),
+  );
+  await apply(first, 2);
+  expect(await rows()).toEqual(stored);
+  const children = Array.from({ length: 21_847 }, (_, position) => ({
+    headerIndex: 0,
+    massimaId: String(position + 1),
+    position,
+  }));
+  await scopedDb(
+    async (tx) => await writeDecisionMassime(tx, children, host.id),
+  );
+  expect(
+    await db
+      .select({ total: count() })
+      .from(caseLawDecisionMassime)
+      .where(eq(caseLawDecisionMassime.decisionId, host.id)),
+  ).toEqual([{ total: children.length }]);
+  await apply(cleared, 4);
+  expect(await rows()).toEqual([]);
+  await apply(first, 3);
+  expect(await rows()).toEqual([]);
+  expect((await onlyRow(sourceId)).fulltext).toBe(host.fulltext);
 });

@@ -94,6 +94,7 @@ type CourtWeightSeedDisposition =
  */
 const COURT_WEIGHT_SEED_BY_JURISDICTION = {
   COE: { type: "ranked-by-name", rows: [] },
+  ITA: { type: "ranked-by-name", rows: [] },
   CZE: {
     type: "ranked-by-name",
     rows: [

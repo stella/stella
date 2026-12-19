@@ -6486,3 +6486,39 @@ export const caseLawIsirAttachmentRawScans = p.pgTable(
   },
   () => caseLawIngestionOnlyPolicies(),
 );
+
+/** Publisher headnotes linked by the court to a judgment, never part of its text. */
+export const caseLawDecisionMassime = p.pgTable(
+  "case_law_decision_massime",
+  {
+    decisionId: safeUuid<"caseLawDecision">("decision_id").notNull(),
+    /** The publisher's massima number within the parent decision. */
+    massimaId: p.text("massima_id").notNull(),
+    /** Complete structured massima, including field presence and citations. */
+    payload: jsonb().$type<Record<string, unknown>>().notNull(),
+  },
+  (t) => [
+    p.primaryKey({
+      columns: [t.decisionId, t.massimaId],
+      name: "case_law_decision_massime_pk",
+    }),
+    p
+      .foreignKey({
+        name: "case_law_decision_massime_decision_fk",
+        columns: [t.decisionId],
+        foreignColumns: [caseLawDecisions.id],
+      })
+      .onDelete("cascade"),
+    p.pgPolicy("public_law_reader_access", {
+      for: "select",
+      to: stellaPublicLawReader,
+      using: sql`EXISTS (
+        SELECT 1 FROM ${publishedCaseLawDecisions} AS d
+        JOIN ${caseLawSources} AS s ON s.id=d.source_id
+        WHERE d.id=${t.decisionId} AND d.text_withdrawn_at IS NULL
+          AND s.enabled AND ${redistributableCaseLawSourceFor(sql`s.descriptor`)}
+      )`,
+    }),
+    ...caseLawIngestionOnlyPolicies(),
+  ],
+);

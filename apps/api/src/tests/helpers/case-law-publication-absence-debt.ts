@@ -45,6 +45,7 @@ export const TYPED_ABSENCE_DEBT = {
   "pl-nsa": unclassified,
   "pl-ncourt": unclassified,
   "at-courts": unclassified,
+  "it-constitutional": [],
   "at-vfgh": unclassified,
   "at-vwgh": unclassified,
   "at-bvwg": unclassified,

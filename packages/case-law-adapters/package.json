@@ -191,6 +191,10 @@
       "types": "./src/pl-uokik.metadata-urls.ts",
       "import": "./src/pl-uokik.metadata-urls.ts"
     },
+    "./publisher-credits": {
+      "types": "./src/publisher-credits.ts",
+      "import": "./src/publisher-credits.ts"
+    },
     "./publisher-gate-fixture-state": {
       "types": "./src/publisher-gate-fixture-state.ts",
       "import": "./src/publisher-gate-fixture-state.ts"

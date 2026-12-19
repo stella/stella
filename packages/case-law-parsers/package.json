@@ -179,6 +179,10 @@
       "types": "./src/inline-style.ts",
       "import": "./src/inline-style.ts"
     },
+    "./it-constitutional": {
+      "types": "./src/it-constitutional.ts",
+      "import": "./src/it-constitutional.ts"
+    },
     "./libpdf-utils": {
       "types": "./src/libpdf-utils.ts",
       "import": "./src/libpdf-utils.ts"

@@ -449,6 +449,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                 "EU",
                 "GBR",
                 "HUN",
+                "ITA",
                 "POL",
                 "SVK",
                 "USA"
@@ -9150,6 +9151,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                 "EU",
                 "GBR",
                 "HUN",
+                "ITA",
                 "POL",
                 "SVK",
                 "USA"
@@ -18831,6 +18833,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
                 "EU",
                 "GBR",
                 "HUN",
+                "ITA",
                 "POL",
                 "SVK",
                 "USA"
@@ -21455,6 +21458,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
                 "EU",
                 "GBR",
                 "HUN",
+                "ITA",
                 "POL",
                 "SVK",
                 "USA"

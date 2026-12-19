@@ -1,3 +1,4 @@
+// parser-output-unchanged: The new ITA entry leaves existing jurisdictions and their outputs unchanged.
 // parser-output-unchanged: the cz-ns-sbirka adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 // parser-output-unchanged: the br-tjdft adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 import "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
@@ -48,6 +49,7 @@ import { czUohsAdapter } from "@/api/handlers/case-law/ingestion/adapters/cz-uoh
 import { czUsAdapter } from "@/api/handlers/case-law/ingestion/adapters/cz-us";
 import { euEcjAdapter } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { huBhgyAdapter } from "@/api/handlers/case-law/ingestion/adapters/hu-bhgy";
+import { itConstitutionalAdapter } from "@/api/handlers/case-law/ingestion/adapters/it-constitutional";
 import { plKioAdapter } from "@/api/handlers/case-law/ingestion/adapters/pl-kio";
 import { skCourtsAdapter } from "@/api/handlers/case-law/ingestion/adapters/sk-courts";
 import { skUsAdapter } from "@/api/handlers/case-law/ingestion/adapters/sk-us";
@@ -88,6 +90,7 @@ const ADAPTER_REGISTRY = {
   [ADAPTER_KEYS.PL_NSA]: plNsaAdapter,
   [ADAPTER_KEYS.PL_NCOURT]: plNcourtAdapter,
   [ADAPTER_KEYS.AT_COURTS]: atCourtsAdapter,
+  [ADAPTER_KEYS.IT_CONSTITUTIONAL]: itConstitutionalAdapter,
   [ADAPTER_KEYS.AT_VFGH]: atVfghAdapter,
   [ADAPTER_KEYS.AT_VWGH]: atVwghAdapter,
   [ADAPTER_KEYS.AT_BVWG]: atBvwgAdapter,

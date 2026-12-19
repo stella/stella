@@ -37,6 +37,7 @@ export const STATUTE_WORK_IDENTIFIERS = {
   EU: UNDECLARED,
   GBR: UNDECLARED,
   HUN: { type: "magyar_kozlony", prefix: MAGYAR_KOZLONY_WORK_URN_PREFIX },
+  ITA: UNDECLARED,
   POL: UNDECLARED,
   SVK: { type: "eli", jurisdiction: "sk", origin: "https://www.slov-lex.sk" },
   USA: UNDECLARED,
