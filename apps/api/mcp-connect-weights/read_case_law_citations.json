@@ -1,0 +1,9 @@
+{
+  "name": "read_case_law_citations",
+  "nameChars": 23,
+  "descriptionChars": 723,
+  "inputSchemaChars": 1462,
+  "totalChars": 2208,
+  "estimatedTokens": 858,
+  "modelVisibleTokens": 858
+}

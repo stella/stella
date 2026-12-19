@@ -12,6 +12,7 @@ import { assertProperty } from "@stll/property-testing";
 import { treeBaseRevision } from "@stll/scripts/src/tree-base-revision";
 
 import { testProcessBudgets } from "../apps/api/scripts/test-process-supervisor";
+import { MCP_CONNECT_WEIGHT_DIRECTORY } from "../packages/scripts/src/generated-files";
 import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { CANCEL_JOBS, CANONICAL_CANCEL_STEP } from "./ci-cancellation-contract";
 import {
@@ -28,7 +29,7 @@ import { CI_GATES, CONTINUE_ON_ERROR } from "./ci-gate-classes";
 import { rootCheckGate } from "./ci-root-check-gate";
 import { STATIC_RECEIPT_STEP_NAMES } from "./ci-static-checks";
 import { withoutStaticReuseCondition } from "./ci-static-checks.test-support";
-import { CI_GENERATED_OUTPUTS, GENERATORS } from "./generated-files";
+import { GENERATORS } from "./generated-files";
 import {
   DELEGATED_CHECKS_ENV,
   UNCHANGED_CHECKS_ENV,
@@ -1457,15 +1458,33 @@ const currentBaselineStep = (step: ReturnType<typeof legSteps>[number]) => {
       Object.assign(step, { run });
     }
     const anchor = `  packages/cli/src/generated/registry-snapshot.json${continuation}`;
-    const additions = CI_GENERATED_OUTPUTS.cliRegistry
-      .filter((output) => !run.includes(`  ${output}${continuation}`))
-      .map((output) => `  ${output}${continuation}`)
-      .join("\n");
-    if (additions.length > 0) {
-      expect(run).toContain(anchor);
-      return Object.assign(step, {
-        run: run.replace(anchor, () => `${anchor}\n${additions}`),
-      });
+    const weights = `  ${MCP_CONNECT_WEIGHT_DIRECTORY}${continuation}`;
+    let migrated = run;
+    if (!run.includes(weights)) {
+      expect(migrated).toContain(anchor);
+      migrated = migrated.replace(anchor, () => `${anchor}\n${weights}`);
+    }
+    // The connect weight directory is also checked for untracked files, which
+    // git diff does not see.
+    const runtimeCheck = "bun scripts/check-cli-runtime-generation.ts\n";
+    const untracked = [
+      "# A new tool's weight file is untracked, which git diff does not see.",
+      `weights="$(git status --porcelain --untracked-files=all -- ${MCP_CONNECT_WEIGHT_DIRECTORY})"`,
+      'if [ -n "$weights" ]; then',
+      `  printf 'Connect weight files differ from the commit; run bun run codegen in packages/cli and commit them:\\n%s\\n' "$weights" >&2`,
+      "  exit 1",
+      "fi",
+      "",
+    ].join("\n");
+    if (!migrated.includes(untracked)) {
+      expect(migrated).toContain(runtimeCheck);
+      migrated = migrated.replace(
+        runtimeCheck,
+        () => `${untracked}${runtimeCheck}`,
+      );
+    }
+    if (migrated !== run) {
+      return Object.assign(step, { run: migrated });
     }
   }
   // These structural guards no longer own expiry, so their failures block

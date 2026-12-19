@@ -1,0 +1,9 @@
+{
+  "name": "write_capability",
+  "nameChars": 16,
+  "descriptionChars": 444,
+  "inputSchemaChars": 1075,
+  "totalChars": 1535,
+  "estimatedTokens": 602,
+  "modelVisibleTokens": null
+}

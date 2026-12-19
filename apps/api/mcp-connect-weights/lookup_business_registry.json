@@ -1,0 +1,9 @@
+{
+  "name": "lookup_business_registry",
+  "nameChars": 24,
+  "descriptionChars": 117,
+  "inputSchemaChars": 2504,
+  "totalChars": 2645,
+  "estimatedTokens": 1091,
+  "modelVisibleTokens": 1091
+}

@@ -1,0 +1,9 @@
+{
+  "name": "read_contact",
+  "nameChars": 12,
+  "descriptionChars": 130,
+  "inputSchemaChars": 161,
+  "totalChars": 303,
+  "estimatedTokens": 115,
+  "modelVisibleTokens": 115
+}

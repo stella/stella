@@ -1,0 +1,9 @@
+{
+  "name": "reformat_into_template",
+  "nameChars": 22,
+  "descriptionChars": 733,
+  "inputSchemaChars": 1857,
+  "totalChars": 2612,
+  "estimatedTokens": 1026,
+  "modelVisibleTokens": 1060
+}

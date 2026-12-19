@@ -1,0 +1,9 @@
+{
+  "name": "search_case_law",
+  "nameChars": 15,
+  "descriptionChars": 585,
+  "inputSchemaChars": 6104,
+  "totalChars": 6704,
+  "estimatedTokens": 2744,
+  "modelVisibleTokens": 2784
+}

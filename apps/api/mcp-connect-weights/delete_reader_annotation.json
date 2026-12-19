@@ -1,0 +1,9 @@
+{
+  "name": "delete_reader_annotation",
+  "nameChars": 24,
+  "descriptionChars": 169,
+  "inputSchemaChars": 437,
+  "totalChars": 630,
+  "estimatedTokens": 247,
+  "modelVisibleTokens": 247
+}

@@ -24,6 +24,13 @@ export const MCP_APP_DIRECTORY_OUTPUTS = [
   "app.css.txt",
 ] as const;
 
+/**
+ * One committed connect-time weight file per default MCP tool, written by the
+ * registry export. No file holds a total: the ratchet sums them in the base
+ * and head trees, so changes to two different tools never share a line.
+ */
+export const MCP_CONNECT_WEIGHT_DIRECTORY = "apps/api/mcp-connect-weights";
+
 export const CI_GENERATED_OUTPUTS = {
   // The input hash the shard export stamps; registry codegen checks it.
   capabilityCatalog: ["packages/cli/.cache/capability-catalog-input-hash"],
@@ -32,7 +39,6 @@ export const CI_GENERATED_OUTPUTS = {
     "apps/api/src/mcp/generated/capability-catalog.ts",
     "apps/api/src/mcp/generated/capability-feature-bindings.ts",
   ],
-  cliRegistry: ["apps/api/mcp-connect-tool-weights.json"],
   cliRuntime: [
     "packages/cli/src/generated/route-map.ts",
     "packages/cli/src/generated/tool-annotations.ts",

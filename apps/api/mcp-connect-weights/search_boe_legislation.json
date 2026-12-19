@@ -1,0 +1,9 @@
+{
+  "name": "search_boe_legislation",
+  "nameChars": 22,
+  "descriptionChars": 547,
+  "inputSchemaChars": 1539,
+  "totalChars": 2108,
+  "estimatedTokens": 831,
+  "modelVisibleTokens": 831
+}
