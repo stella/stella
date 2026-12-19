@@ -962,7 +962,7 @@ const UNCHECKED_PUBLISHER_PAGES = [
         "cz-us",
         "czUsAdapter/getTotalCount",
         "readNalusResponseText",
-        2,
+        3,
       ),
       apiReader("cz-us", "readNalusResponseText", "readCappedBytes"),
     ],
@@ -980,6 +980,9 @@ const UNCHECKED_PUBLISHER_PAGES = [
 const CHECKED_SCOPES_IN_ALLOWANCE_MODULES: Readonly<
   Record<string, readonly string[]>
 > = {
+  [`${ADAPTER_SOURCE_ROOT}cz-us.ts`]: [
+    "czUsAdapter/getTotalCount/checkTotalChallenge",
+  ],
   [`${ADAPTER_SOURCE_ROOT}eu-ecj.ts`]: [
     "euEcjAdapter/getTotalCount/total",
     "fetchFormex/checked",
