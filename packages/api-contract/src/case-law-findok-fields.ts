@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 
 export const FINDOK_MEMBER_FAILURE_PART = {
   decision: "document-xml-read-failure",
@@ -277,7 +277,9 @@ const walkMember = (root: XmlElement, budget: Budget) => {
     const runs: TextRun[] = [];
     for (const child of childNodes) {
       if (child.nodeType === ELEMENT) {
-        const element = elements[children.length];
+        const element =
+          elements.at(children.length) ??
+          panic("Findok DOM element missing from its parent's children");
         const name = element.tagName;
         const childOrdinal = (ordinals.get(name) ?? 0) + 1;
         ordinals.set(name, childOrdinal);
@@ -361,7 +363,9 @@ const subtreeText = (
     if (!budget.charge(3)) {
       return undefined;
     }
-    const field = entries[index];
+    const field =
+      entries.at(index) ??
+      panic("Missing occurrence in the dense Findok inventory");
     if (index !== start && (field.parent === null || field.parent < start)) {
       break;
     }
@@ -410,10 +414,9 @@ type Context =
 
 const projectField = (
   entries: FindokOccurrence[],
-  index: number,
+  { index, name }: { index: number; name: string },
   budget: Budget,
 ) => {
-  const name = entries[index].name;
   const reference =
     name === FINDOK_FISCAL_FIELDS.references ||
     name === FINDOK_FISCAL_FIELDS.statutes ||
@@ -540,7 +543,7 @@ const groupFindokOccurrences = (
             context = { type: "group", group, repeated: base };
           }
         } else if (repeated === null || repeated === name) {
-          const field = projectField(occurrences, index, budget);
+          const field = projectField(occurrences, { index, name }, budget);
           if (!field) {
             return OVER_BUDGET;
           }
