@@ -43,7 +43,7 @@ const assertLightweightPush = (config: unknown) => {
       "job-classification": {
         files: pushFiles,
         glob: `{${CLASSIFICATION_INPUT_GLOBS.join(",")}}`,
-        run: "bun scripts/check-ci-job-classification.ts --pre-push",
+        run: "bash scripts/pre-push-job-classification.sh",
       },
     },
   });

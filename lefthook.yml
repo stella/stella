@@ -111,8 +111,9 @@ pre-push:
       run: bun run check:standalone-lockfiles
     # Runs only when the pushed commits touch a job classification input
     # (pinned to CLASSIFICATION_INPUT_GLOBS in scripts/pre-push-policy.test.ts).
-    # Removes stale decisions and fails on privileged jobs needing review.
+    # Removes stale decisions and fails on privileged jobs needing review. The
+    # check never fetches; the script first fetches what a partial clone lacks.
     job-classification:
       files: git diff --name-only origin/main...HEAD
       glob: "{.github/workflows/**,.github/actions/**,.github/ci-job-classification-decisions/**,.github/ci-job-classification-sources.json,.github/global-rule-inputs.json,scripts/check-ci-job-classification.ts,scripts/ci-job-classification/**,packages/collation/src/collation.ts,packages/scripts/src/git-objects.ts,packages/sha256/src/node.ts}"
-      run: bun scripts/check-ci-job-classification.ts --pre-push
+      run: bash scripts/pre-push-job-classification.sh
