@@ -73,7 +73,7 @@ type PageBlock = {
 
 const splitPageIntoBlocks = (
   page: PdfPageText,
-  nextBlockNumber: () => number,
+  nextBlockId: () => string,
   {
     seenHeaders,
     label,
@@ -129,7 +129,7 @@ const splitPageIntoBlocks = (
         .replaceAll("\n", " "),
     );
     paragraph = [];
-    const id = `b-${nextBlockNumber()}`;
+    const id = nextBlockId();
     const block: InlineBlock =
       headingLevel !== null
         ? {
@@ -311,21 +311,18 @@ export const ingestPdfPages = (
   pages: readonly BookPage[],
   options: IngestPdfOptions = {},
 ): Result<IngestedLibraryBook, IngestPdfError> => {
-  const { sections, appendChapter } = createBookSections("section", options);
+  const { sections, appendChapter, nextBlockId } = createBookSections(
+    "section",
+    options,
+  );
   const fallbackTitle = options.fallbackTitle ?? "Document";
-
-  let blockCounter = 0;
-  const nextBlockNumber = () => {
-    blockCounter += 1;
-    return blockCounter;
-  };
 
   const allItems: PageBlock[] = [];
   const seenHeaders = new Set<string>();
   const labels = printedPageLabels(pages);
   let nonEmptyPageCount = 0;
   for (const page of pages) {
-    const pageBlocks = splitPageIntoBlocks(page, nextBlockNumber, {
+    const pageBlocks = splitPageIntoBlocks(page, nextBlockId, {
       seenHeaders,
       label: labels.get(page.pageNumber),
     });

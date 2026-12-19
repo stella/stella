@@ -105,7 +105,7 @@ export type EpubChapterInput = {
 
 const extractBlocksFromChapterHtml = (
   html: string,
-  nextBlockNumber: () => number,
+  nextBlockId: () => string,
   targets: ReadonlyMap<string, BookHeading> | undefined,
 ) => {
   const loaded = loadEpubHtml(html);
@@ -162,7 +162,7 @@ const extractBlocksFromChapterHtml = (
       }
     });
     if (rows.length) {
-      const id = `b-${nextBlockNumber()}`;
+      const id = nextBlockId();
       const plainText = rows
         .map((row) => row.map((cell) => cell.plainText).join("\t"))
         .join("\n");
@@ -189,7 +189,7 @@ const extractBlocksFromChapterHtml = (
       if (!line.plainText) {
         return;
       }
-      const id = `b-${nextBlockNumber()}`;
+      const id = nextBlockId();
       blocks.push(
         level === null
           ? { id, anchorId: id, type: "paragraph", ...line }
@@ -243,13 +243,10 @@ export const ingestEpubChapters = (
   options: ShardOptions = {},
   navigation?: EpubNavigation,
 ): Result<IngestedLibraryBook, IngestEpubError> => {
-  const { sections, appendChapter } = createBookSections("chapter", options);
-
-  let blockCounter = 0;
-  const nextBlockNumber = () => {
-    blockCounter += 1;
-    return blockCounter;
-  };
+  const { sections, appendChapter, nextBlockId } = createBookSections(
+    "chapter",
+    options,
+  );
 
   let totalBlocks = 0;
   let extractedChapters = 0;
@@ -259,7 +256,7 @@ export const ingestEpubChapters = (
   for (const [chapterIndex, chapter] of chapters.entries()) {
     const extracted = extractBlocksFromChapterHtml(
       chapter.html,
-      nextBlockNumber,
+      nextBlockId,
       navigation?.get(chapter.path),
     );
     if (extracted.isErr()) {

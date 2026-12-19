@@ -35,6 +35,11 @@ export const createBookSections = (
   }: ShardOptions,
 ) => {
   const sections: IngestedLibrarySection[] = [];
+  let blockCount = 0;
+  const nextBlockId = () => {
+    blockCount += 1;
+    return `b-${String(blockCount)}`;
+  };
   const nextSuffix = new Map<string, number>();
   const appendChapter = <Item>({
     items,
@@ -98,5 +103,5 @@ export const createBookSections = (
     }
     flush();
   };
-  return { sections, appendChapter };
+  return { sections, appendChapter, nextBlockId };
 };
