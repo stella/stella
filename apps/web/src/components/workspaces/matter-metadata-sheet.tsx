@@ -115,11 +115,15 @@ const MatterMetadataForm = ({
   // An edit holds only what was typed; `null` shows the saved value, so a
   // refetch comes through while the field is untouched.
   const [nameDraft, setNameDraft] = useState<string | null>(null);
+  const [failedName, setFailedName] = useState<string | null>(null);
+  const nameFailed = failedName !== null && nameDraft?.trim() === failedName;
   const nameValue = nameDraft ?? workspace.name;
   const escapedNameRef = useRef(false);
   const [referenceDraft, setReferenceDraft] = useState<string | null>(null);
   const referenceValue = referenceDraft ?? workspace.reference;
-  const [referenceError, setReferenceError] = useState("");
+  const [referenceError, setReferenceError] = useState<{
+    conflict: string | null;
+  } | null>(null);
   const [referenceConfirmation, setReferenceConfirmation] =
     useState<ReferenceConfirmation>({ status: "closed" });
 
@@ -131,6 +135,7 @@ const MatterMetadataForm = ({
   const referenceConflictMessage = useReferenceConflictMessage();
 
   const handleSaveName = () => {
+    setFailedName(null);
     if (escapedNameRef.current) {
       escapedNameRef.current = false;
       setNameDraft(null);
@@ -152,16 +157,13 @@ const MatterMetadataForm = ({
         onSuccess: () => {
           setNameDraft(null);
         },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
-          setNameDraft(null);
-        },
+        onError: () => setFailedName(trimmed),
       },
     );
   };
 
   const saveReference = (reference: string) => {
-    setReferenceError("");
+    setReferenceError(null);
 
     updateWorkspace.mutate(
       {
@@ -179,13 +181,9 @@ const MatterMetadataForm = ({
           );
         },
         onError: (error) => {
-          const conflict = referenceConflictMessage(error, reference);
-          if (conflict !== null) {
-            setReferenceError(conflict);
-            return;
-          }
-          notifyUserError(error, t("errors.actionFailed"));
-          setReferenceDraft(null);
+          setReferenceError({
+            conflict: referenceConflictMessage(error, reference),
+          });
         },
       },
     );
@@ -193,7 +191,7 @@ const MatterMetadataForm = ({
 
   const revertReference = () => {
     setReferenceDraft(null);
-    setReferenceError("");
+    setReferenceError(null);
   };
 
   const handleSaveReference = () => {
@@ -208,7 +206,7 @@ const MatterMetadataForm = ({
         revertReference();
         return;
       case "confirm":
-        setReferenceError("");
+        setReferenceError(null);
         setReferenceConfirmation({
           status: "confirming",
           newReference: edit.reference,
@@ -344,6 +342,7 @@ const MatterMetadataForm = ({
           <Input
             className="rounded-md shadow-none"
             disabled={updateWorkspace.isPending}
+            aria-invalid={nameFailed}
             onBlur={handleSaveName}
             maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
             onChange={(e) => {
@@ -379,10 +378,11 @@ const MatterMetadataForm = ({
               // `workspace.reference` is still the pre-save value and re-open
               // the confirmation for an edit already on its way.
               disabled={updateWorkspace.isPending}
+              aria-invalid={referenceError !== null}
               onBlur={handleSaveReference}
               onChange={(e) => {
                 setReferenceDraft(e.target.value);
-                setReferenceError("");
+                setReferenceError(null);
               }}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
@@ -396,7 +396,7 @@ const MatterMetadataForm = ({
           </div>
           <MatterNumberHint
             className="col-start-2 mt-0 min-w-0"
-            error={referenceError}
+            error={referenceError?.conflict ?? ""}
             value={referenceValue}
             variant="inline"
           />
