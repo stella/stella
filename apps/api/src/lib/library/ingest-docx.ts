@@ -43,6 +43,9 @@ export const DEFAULT_MAX_BLOCKS_PER_SHARD = 1000;
 export const DEFAULT_MAX_BYTES_PER_SHARD = 1024 * 1024;
 export const LIBRARY_DOCX_PROCESSOR_VERSION = 2;
 
+// A whole volume can concentrate most of its markup in document.xml.
+// Keep the package, byte, attribute and depth budgets at Folio defaults.
+const BOOK_XML_ELEMENTS_PER_PART = 2_000_000;
 const CAPTION_MAX_LENGTH = 256;
 const OPENING_TITLE_MAX_LENGTH = 140;
 
@@ -671,7 +674,13 @@ export const ingestDocxBook = async (
   },
 ): Promise<Result<IngestedLibraryBook, IngestDocxError>> => {
   const parsed = await Result.tryPromise({
-    try: async () => await parseScannedDocx(file),
+    try: async () =>
+      await parseScannedDocx(file, {
+        preloadFonts: false,
+        parseHeadersFooters: false,
+        detectVariables: false,
+        unzipLimits: { maxXmlElementsPerPart: BOOK_XML_ELEMENTS_PER_PART },
+      }),
     catch: (cause) =>
       new IngestDocxError({
         message: "Failed to parse DOCX library source.",
