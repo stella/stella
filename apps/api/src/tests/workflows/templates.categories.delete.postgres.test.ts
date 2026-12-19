@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { auditLogs, templateCategories, templates } from "@/api/db/schema";
@@ -84,7 +84,10 @@ testPostgresWriteWorkflow(
                   action: auditLogs.action,
                   resourceId: auditLogs.resourceId,
                   userId: auditLogs.userId,
-                  metadata: auditLogs.metadata,
+                  kind: sql<string | null>`${auditLogs.metadata} ->> 'kind'`,
+                  reparentedTo: sql<
+                    string | null
+                  >`${auditLogs.metadata} ->> 'reparentedTo'`,
                 })
                 .from(auditLogs)
                 .where(
@@ -114,10 +117,8 @@ testPostgresWriteWorkflow(
                 action: AUDIT_ACTION.DELETE,
                 resourceId: target.id,
                 userId: actorUserId,
-                metadata: {
-                  kind: "template-category",
-                  reparentedTo: parent.id,
-                },
+                kind: "template-category",
+                reparentedTo: parent.id,
               },
             ],
           },
