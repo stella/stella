@@ -35,7 +35,10 @@ import {
   isDeferredDocumentFetchable,
   requestDeferredDocument,
 } from "@/api/handlers/case-law/decisions/document-demand";
-import { readDecisionHandler } from "@/api/handlers/case-law/decisions/get";
+import {
+  type ProvisionDemand,
+  readDecisionHandler,
+} from "@/api/handlers/case-law/decisions/get";
 import {
   checkDecisionTextCompletion,
   decisionTextCompletionReasons,
@@ -146,6 +149,7 @@ const DECISION_READ_FIELD_KINDS = {
   fulltext: DECISION_READ_FIELD_KIND.TEXT,
   bodySource: DECISION_READ_FIELD_KIND.TEXT,
   metadata: DECISION_READ_FIELD_KIND.TEXT,
+  provisionQuotations: DECISION_READ_FIELD_KIND.TEXT,
   publisherMetadataConflicts: DECISION_READ_FIELD_KIND.TEXT,
   headnote: DECISION_READ_FIELD_KIND.TEXT,
   textFields: DECISION_READ_FIELD_KIND.TEXT,
@@ -345,6 +349,7 @@ const withheldDecisionRead = ({
 };
 
 type PrepareDecisionDocumentReadOptions = {
+  provisionDemand?: ProvisionDemand | undefined;
   subject: RedistributableDecisionSubject;
   citationsCursor?: string | null | undefined;
   caseFileCursor?: string | null | undefined;
@@ -354,11 +359,13 @@ const PREPARED_DOCUMENT: unique symbol = Symbol("preparedDecisionDocument");
 
 /** Bind the text-return proof to the same snapshot that produced the initial read. */
 export const prepareDecisionDocumentRead = async ({
+  provisionDemand,
   subject,
   citationsCursor,
   caseFileCursor,
 }: PrepareDecisionDocumentReadOptions) => {
   const read = await readDecisionHandler({
+    provisionDemand,
     subject,
     citationsCursor,
     caseFileCursor,
@@ -458,6 +465,7 @@ export const completeDecisionDocumentRead = async ({
 };
 
 export type ReadGatedDecisionOptions = {
+  provisionDemand?: ProvisionDemand | undefined;
   caseLawDb: CaseLawPublicReadDb;
   locator: DecisionSubjectLocator;
   caller: DecisionReadCaller;
@@ -640,6 +648,7 @@ export const decisionTextRead = (
  * source may not be redistributed.
  */
 export const readGatedDecisionWithDocument = async ({
+  provisionDemand,
   caseLawDb,
   locator,
   caller,
@@ -651,7 +660,11 @@ export const readGatedDecisionWithDocument = async ({
     surface,
     locator,
     async (subject) =>
-      await prepareDecisionDocumentRead({ citationsCursor, subject }),
+      await prepareDecisionDocumentRead({
+        citationsCursor,
+        subject,
+        provisionDemand,
+      }),
   );
 
   return prepared === null

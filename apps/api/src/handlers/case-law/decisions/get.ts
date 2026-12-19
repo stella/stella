@@ -54,6 +54,10 @@ import {
   listIncomingDecisionCitations,
   listOutgoingDecisionCitations,
 } from "@/api/handlers/case-law/decisions/citations";
+import {
+  type SelectedBodyText,
+  withProvisionQuotations,
+} from "@/api/handlers/case-law/decisions/provision-quotations";
 import { DECISION_NOT_FOUND } from "@/api/handlers/case-law/decisions/public-subject";
 import { readServedDecisionAst } from "@/api/handlers/case-law/decisions/served-ast";
 import { readServedDecisionText } from "@/api/handlers/case-law/decisions/served-text";
@@ -177,7 +181,9 @@ export const readDecisionQuerySchema = v.object({
   ),
 });
 
+export type ProvisionDemand = "reader" | "mcp-metadata";
 type ReadDecisionOptions = {
+  provisionDemand?: ProvisionDemand | undefined;
   astProjection?: "wire" | "internal";
   caseFileCursor?: string | null | undefined;
   citationsCursor?: string | null | undefined;
@@ -624,6 +630,7 @@ const readHostDecisionBody = async ({
     hostSectionsPresent = (hostSections.payload?.length ?? 0) > 0;
   }
   return {
+    hostTextAttempted: !hostAstIsUsable,
     documentAst: storedAst,
     sections,
     fulltext,
@@ -772,6 +779,7 @@ const resolveDecisionBodyBaseline = async ({
     textFields,
   });
   return {
+    hostTextAttempted: host.hostTextAttempted,
     supplement: { collectionSelection, collectionAttempted, selectedFromHost },
     bodyPayload,
     documentAst:
@@ -856,23 +864,25 @@ const supplementCollectionBody = async (
 };
 
 const supplementEmptyDecisionBody = async (
-  baseline: Omit<BaselineDecisionBody, "supplement">,
+  selected: Omit<BaselineDecisionBody, "supplement">,
   options: ResolveDecisionBodyOptions,
   supplement: BaselineDecisionBody["supplement"],
 ) => {
   const { decision, decisionId, tx, readTombstones } = options;
+  const hostTextRead = await resolveFulltext({
+    availability: decision,
+    generation: decision.versionTimestamp,
+    textS3Key: decision.textS3Key,
+    contentHash: decision.contentHash,
+    decisionId,
+    tx,
+    readTombstones,
+    timeoutMs: requestBoundedTimeoutMs(2000),
+  });
+  const baseline = { ...selected, hostTextAttempted: true };
   const bodyPayload = withDecisionBodyFulltext(
     baseline.bodyPayload,
-    await resolveFulltext({
-      availability: decision,
-      generation: decision.versionTimestamp,
-      textS3Key: decision.textS3Key,
-      contentHash: decision.contentHash,
-      decisionId,
-      tx,
-      readTombstones,
-      timeoutMs: requestBoundedTimeoutMs(2000),
-    }),
+    hostTextRead,
   );
   // Withheld additions retain every baseline field, including availability.
   if (bodyPayload.projection.supplementDiagnostic !== null) {
@@ -941,6 +951,7 @@ const resolveDecisionBody = async (
   );
   return {
     ...baseline,
+    hostTextAttempted: true,
     bodyPayload: { ...baseline.bodyPayload, unavailable: true },
   };
 };
@@ -1049,10 +1060,89 @@ const readPublisherFields = (
   };
 };
 
+const selectedBodyText = ({
+  body,
+  decision,
+}: ReaderDocumentStateOptions): SelectedBodyText => {
+  if (!decisionTextShown(decision)) {
+    return { type: "unavailable", reason: "withheld" };
+  }
+  // A failed AST does not invalidate the plaintext selected in its place.
+  if (body.fulltext !== null) {
+    return { type: "text", text: body.fulltext };
+  }
+  if (body.hasReadableDocument && body.documentAst && !body.hostTextAttempted) {
+    return { type: "unavailable", reason: "ast-only" };
+  }
+  return { type: "unavailable", reason: "absent" };
+};
+
+// A usable AST normally suppresses fulltext I/O, but its blocks are not
+// the coordinate space for publisher offsets. Resolve before either the
+// reader or MCP paginates this result, under the same gated transaction.
+const readProvisionMetadata = async ({
+  tx,
+  decision,
+  decisionId,
+  body,
+  selectedText,
+  metadata,
+  provisionDemand,
+}: ReaderDocumentStateOptions & {
+  selectedText: SelectedBodyText;
+  metadata: Record<string, unknown>;
+  provisionDemand: ProvisionDemand | undefined;
+}) => {
+  if (
+    !provisionDemand ||
+    (provisionDemand === "mcp-metadata" &&
+      (!decision.source || !allowsDerivedAi(decision.source.descriptor)))
+  ) {
+    return { metadata };
+  }
+  return await withProvisionQuotations({
+    metadata,
+    readFulltext: async (): Promise<SelectedBodyText> => {
+      if (body.bodySource.textSource !== "host") {
+        return { type: "unavailable", reason: "other-body" };
+      }
+      if (selectedText.type === "text" || selectedText.reason !== "ast-only") {
+        return selectedText;
+      }
+      const attempt = await withExecutorSavepoint(tx, async () => ({
+        type: "commit",
+        value: await resolveFulltext({
+          availability: decision,
+          generation: decision.versionTimestamp,
+          textS3Key: decision.textS3Key,
+          contentHash: decision.contentHash,
+          decisionId,
+          tx,
+          readTombstones: corpusTombstoneReaderForTx(tx),
+          timeoutMs: requestBoundedTimeoutMs(2000),
+        }),
+      }));
+      if (attempt.isErr()) {
+        reportDecisionPayloadReadFailure(
+          attempt.error,
+          decisionId,
+          "supplement",
+        );
+        return { type: "unavailable", reason: "read-failed" };
+      }
+      const { payload } = attempt.value;
+      return payload === null
+        ? { type: "unavailable", reason: "absent" }
+        : { type: "text", text: payload };
+    },
+  });
+};
+
 export const readDecisionHandler = definePublicLawSharedQuery(
   PUBLIC_LAW_SHARED_QUERY.caseLawDecisionRead,
   async ({
     astProjection = "wire",
+    provisionDemand,
     citationsCursor,
     caseFileCursor,
     readCourtWeights,
@@ -1078,7 +1168,7 @@ export const readDecisionHandler = definePublicLawSharedQuery(
     const source =
       decision.source ?? panic("Case-law decision has no source relation");
     const shownMetadata = shownDecisionMetadata(decision);
-    const publisherFields = readPublisherFields(
+    const { metadata, ...publisherFields } = readPublisherFields(
       shownMetadata,
       source.adapterKey,
     );
@@ -1154,22 +1244,16 @@ export const readDecisionHandler = definePublicLawSharedQuery(
     const {
       documentAst,
       sections,
-      bodySource,
-      fulltext,
       bodyPayload,
       hasLegacyReadableDocument,
       projectionDigest,
       documentAstSource,
     } = resolvedBody;
 
-    const { documentState, normalizesEmptyAst } = await deriveBodyDocumentState(
-      {
-        tx,
-        decision,
-        decisionId,
-        body: resolvedBody,
-      },
-    );
+    const readBody = { tx, decision, decisionId, body: resolvedBody };
+    const selectedText = selectedBodyText(readBody);
+    const { documentState, normalizesEmptyAst } =
+      await deriveBodyDocumentState(readBody);
 
     const presentation = courtPresentation(courtWeights, {
       country: decision.country,
@@ -1216,7 +1300,7 @@ export const readDecisionHandler = definePublicLawSharedQuery(
         appealReviews: reviews,
         // EmptyAst is an accepted storage placeholder, not a document envelope.
         documentAst: normalizesEmptyAst ? null : documentAst,
-        bodySource,
+        bodySource: resolvedBody.bodySource,
         extractionWarnings: decision.extractionWarnings,
         sections,
         projectionDigest: decisionTextShown(decision) ? projectionDigest : null,
@@ -1233,6 +1317,12 @@ export const readDecisionHandler = definePublicLawSharedQuery(
         }),
         documentUrl: decision.documentUrl,
         ...publisherFields,
+        ...(await readProvisionMetadata({
+          ...readBody,
+          selectedText,
+          metadata,
+          provisionDemand,
+        })),
         // The publisher's list of the work's languages, served as its own field:
         // the metadata projection is node-budgeted, and a multilingual record's
         // manifest is exactly what that budget would cut.
@@ -1265,7 +1355,7 @@ export const readDecisionHandler = definePublicLawSharedQuery(
         citationsNextCursor,
         languageAlternates,
         caseFile,
-        fulltext,
+        fulltext: selectedText.type === "text" ? selectedText.text : null,
       },
       bodyPayload,
     );
