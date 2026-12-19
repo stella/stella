@@ -206,6 +206,7 @@ test("workflow evidence compares product and test changes with the selected base
     "apps/api/src/handlers/tasks/create.ts",
     "docs/capability-coverage.md",
     "apps/api/src/tests/workflows/tasks.create.test.ts",
+    "apps/web/e2e/core/workflows.ts",
     "scripts/workflow-evidence.ts",
     "scripts/guard-rollouts/workflow-evidence.json",
   ]) {

@@ -2,11 +2,13 @@ import { panic } from "better-result";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 
+import apiPackage from "../apps/api/package.json" with { type: "json" };
 import {
   deriveCapabilityId,
   isWellFormedCapabilityId,
 } from "../apps/api/scripts/lib/capability-catalog";
-import { parseSource } from "../packages/scripts/src/syntax-tree";
+import { CORE_WORKFLOW } from "../apps/web/e2e/core/workflows";
+import { parseSource, walk } from "../packages/scripts/src/syntax-tree";
 import { treeBaseRevision } from "../packages/scripts/src/tree-base-revision";
 import { guardEnforcesFile } from "./guard-rollouts";
 
@@ -122,10 +124,14 @@ export const registeredWorkflow = (
     return false;
   }
   const [subject, title, setup, gate] = call.arguments;
-  // The Postgres runner discovers files by their explicit gate token.
+  // Gated discovery scans raw file text. An escaped literal can have the
+  // right runtime value while never being selected by the runner.
+  const postgresGate = apiPackage.ciGateTestRunners["test:postgres"].gate;
   if (
     register === "testPostgresWriteWorkflow" &&
-    (gate?.type !== "Literal" || gate.value !== "STELLA_RUN_POSTGRES_TESTS")
+    (gate?.type !== "Literal" ||
+      gate.value !== postgresGate ||
+      !source.includes(postgresGate))
   ) {
     return false;
   }
@@ -185,6 +191,36 @@ export const missingEvidence = ({
   return failures;
 };
 
+// Compare with the previous contract even when a change removes both
+// a scenario and its required evidence. Renaming a title keeps the stable tag.
+export const missingBrowserOutcomes = (
+  baseSource: string,
+  current: readonly string[],
+) => {
+  const prior = new Set<string>();
+  walk(parseSource("workflows.ts", baseSource).program, (node, ancestors) => {
+    if (
+      node.type !== "Literal" ||
+      typeof node.value !== "string" ||
+      !ancestors.some(
+        (parent) =>
+          parent.type === "VariableDeclarator" &&
+          parent.id.type === "Identifier" &&
+          parent.id.name === "CORE_WORKFLOW",
+      )
+    ) {
+      return;
+    }
+    prior.add(node.value);
+  });
+  if (!prior.size) {
+    panic("No core browser outcomes in the base revision");
+  }
+  return [...prior]
+    .filter((tag) => !current.includes(tag))
+    .map((tag) => `Restore browser outcome ${tag}`);
+};
+
 if (import.meta.main) {
   const index = Bun.argv.indexOf("--base");
   const baseRef =
@@ -203,6 +239,12 @@ if (import.meta.main) {
       existsSync(file) ? readFileSync(file, "utf-8") : undefined,
     enforce: (file) => guardEnforcesFile({ guard: "workflow-evidence", file }),
   });
+  failures.push(
+    ...missingBrowserOutcomes(
+      git("show", `${base}:apps/web/e2e/core/workflows.ts`),
+      Object.values(CORE_WORKFLOW),
+    ),
+  );
   if (failures.length) {
     panic(`${failures.join("\n")}\nSee conventions-testing, Core workflows.`);
   }

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
 import {
+  missingBrowserOutcomes,
   missingEvidence,
   registeredWorkflow,
   workflowTest,
@@ -55,13 +56,11 @@ test("Postgres registrations must be discoverable by the gated runner", () => {
   );
   const path = workflowTest(id, true);
   expect(registeredWorkflow(id, path, gated)).toBe(false);
+  const runnable = gated.replace("});", '}, "STELLA_RUN_POSTGRES_TESTS");');
+  expect(registeredWorkflow(id, path, runnable)).toBe(true);
   expect(
-    registeredWorkflow(
-      id,
-      path,
-      gated.replace("});", '}, "STELLA_RUN_POSTGRES_TESTS");'),
-    ),
-  ).toBe(true);
+    registeredWorkflow(id, path, runnable.replace("TESTS", "\\u0054ESTS")),
+  ).toBe(false);
   expect(registeredWorkflow(id, path, valid)).toBe(false);
 });
 
@@ -87,4 +86,16 @@ test("new gaps, deleted tests and weakened registrations fail while legacy gaps 
       source: (path) => source(path)?.replace("archive,", "fake,"),
     }),
   ).toHaveLength(1);
+});
+
+test("removing an outcome together with its evidence cannot lower the browser floor", () => {
+  const base =
+    '/* @core-comment */ const CORE_WORKFLOW = { edit: "@core-edit", close: "@core-close" }';
+  expect(missingBrowserOutcomes(base, ["@core-edit", "@core-new"])).toEqual([
+    "Restore browser outcome @core-close",
+  ]);
+  expect(
+    missingBrowserOutcomes(base, ["@core-close", "@core-edit", "@core-new"]),
+  ).toEqual([]);
+  expect(() => missingBrowserOutcomes("", [])).toThrow("No core");
 });

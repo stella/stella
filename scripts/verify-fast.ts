@@ -228,6 +228,7 @@ export const planFastPreflightSteps = (
     normalized.some(
       (file) =>
         file === "docs/capability-coverage.md" ||
+        file === "apps/web/e2e/core/workflows.ts" ||
         file.startsWith("apps/api/src/handlers/") ||
         file.startsWith("apps/api/src/tests/workflows/") ||
         file === "apps/api/src/tests/helpers/write-workflow.ts" ||
