@@ -810,7 +810,7 @@ test("phrasings of one call admitting lazily through one call scope answer as ea
           const callScope = createCaseLawSearchCallScope();
           const base = callScope.servableCopies;
           const failedKeys = new Set<string>();
-          const injection = { failed: false };
+          let failingRead: Parameters<typeof base>[0]["read"] | undefined;
           callScope.servableCopies = async (request) =>
             await base({
               ...request,
@@ -818,8 +818,12 @@ test("phrasings of one call admitting lazily through one call scope answer as ea
                 if (keys.some((key) => failedKeys.has(key))) {
                   rereadAfterFailure += 1;
                 }
-                if (failFirstRead && !injection.failed) {
-                  injection.failed = true;
+                // A persistent failure of one participant also affects
+                // its separate retry after a combined probe fails.
+                if (failFirstRead) {
+                  failingRead ??= request.read;
+                }
+                if (request.read === failingRead) {
                   for (const key of keys) {
                     failedKeys.add(key);
                   }
@@ -864,7 +868,7 @@ test("phrasings of one call admitting lazily through one call scope answer as ea
               settled.status !== "fulfilled" ||
               !Bun.deepEquals(settled.value, alone[index]?.result),
           );
-          expect(differing.length).toBe(injection.failed ? 1 : 0);
+          expect(differing.length).toBe(failingRead === undefined ? 0 : 1);
           for (const settled of differing) {
             const failure =
               settled.status === "rejected"

@@ -1,13 +1,19 @@
-import { Result } from "better-result";
+import { Result, UnhandledException } from "better-result";
 
-import { createTurnBatchedRead } from "@stll/concurrency/turn-batched-read";
+import {
+  createTurnBatchedRead,
+  type TurnBatchedRead,
+} from "@stll/concurrency/turn-batched-read";
 
 import type { CourtWeightMap } from "@/api/lib/case-law/court-weights";
 import {
   callScopedCaseLawFilterScopeReader,
   type readCaseLawFilterScope,
 } from "@/api/lib/case-law/filter-country-scope";
-import type { readCaseLawSourceRegistry } from "@/api/lib/case-law/non-redistributable-sources";
+import {
+  type readCaseLawSourceRegistry,
+  sourceRegistryError,
+} from "@/api/lib/case-law/non-redistributable-sources";
 import type { ServableCaseLawCopy } from "@/api/lib/legal-search/case-law-indexed-candidates";
 import type {
   ServingCorpusIndexTarget,
@@ -32,9 +38,7 @@ import {
 export type CaseLawSearchCallScope = {
   /** Page reads join only in the same turn, so later pages recheck publication. */
   rows: CaseLawDecisionReads;
-  sourceRegistry: ReadOncePerCall<
-    Awaited<ReturnType<typeof readCaseLawSourceRegistry>>
-  >;
+  sourceRegistry: ReadOncePerCall<SourceRegistryResult>;
   /** The filters' country scope, read once for the call. */
   readFilterScope: typeof readCaseLawFilterScope;
   /**
@@ -56,74 +60,95 @@ export type CaseLawSearchCallScope = {
   courtWeights: ReadOncePerCall<CourtWeightMap>;
 };
 
-/**
- * A read made once per key for the call: the first phrasing to ask reads,
- * and every later one is answered by that read, success or failure.
- */
 type ReadOncePerCall<Value> = (
   key: string,
   read: () => Promise<Value>,
 ) => Promise<Value>;
 
-const readOncePerCall = <Value>(): ReadOncePerCall<Value> => {
-  // oxlint-disable-next-line no-retained-promise/no-retained-promise -- created per search call: its phrasings share reads under its deadline
-  const reads = new Map<string, Promise<Value>>();
+/** A registry failure belongs to the consumer whose own read failed. Other
+ * call facts, including the serving target, stay pinned even on failure. */
+const readOncePerCall = <Value>(
+  failed?: (value: Value) => boolean,
+): ReadOncePerCall<Value> => {
+  type Entry = {
+    // oxlint-disable-next-line no-retained-promise/no-retained-promise -- created per search call: its phrasings share reads under its deadline
+    pending: Promise<Value>;
+    consumers: number;
+  };
+  const reads = new Map<string, Entry>();
   return async (key, read) => {
-    const pending = reads.get(key) ?? read();
-    reads.set(key, pending);
-    return await pending;
+    const entry = reads.get(key) ?? { pending: read(), consumers: 0 };
+    entry.consumers += 1;
+    reads.set(key, entry);
+    const result = await entry.pending;
+    if (!failed?.(result)) {
+      return result;
+    }
+    if (reads.get(key) === entry) {
+      reads.delete(key);
+    }
+    return entry.consumers > 1 ? await read() : result;
   };
 };
 
-/**
- * The keyed reader remembers a copy for the call. Batch only the keys it
- * still needs, including disjoint sets proposed by simultaneous scans.
- */
+type SourceRegistryResult = Awaited<
+  ReturnType<typeof readCaseLawSourceRegistry>
+>;
+
+const createSourceRegistryRead = (): ReadOncePerCall<SourceRegistryResult> => {
+  const shared = readOncePerCall<SourceRegistryResult>(Result.isError);
+  return async (key, read) =>
+    await shared(key, async () => {
+      const outcome = await Result.tryPromise({
+        try: read,
+        catch: sourceRegistryError,
+      });
+      return Result.isOk(outcome) ? outcome.value : Result.err(outcome.error);
+    });
+};
+
+/** Keep typed database failures intact for the request's timeout and
+ * admission classifiers. A non-error rejection still carries its cause. */
+const createDecisionRead = <Item, Answer>(): TurnBatchedRead<Item, Answer> => {
+  const together = createTurnBatchedRead<Item, Answer>("retry-separately");
+  return async (request) => {
+    const outcome = await Result.tryPromise({
+      try: async () => await together(request),
+      catch: (cause) =>
+        cause instanceof Error ? cause : new UnhandledException({ cause }),
+    });
+    return Result.isOk(outcome) ? outcome.value : Promise.reject(outcome.error);
+  };
+};
+
+/** Remember copies across turns and batch only the keys still missing. */
 const createServableCopyReads =
   (): CaseLawSearchCallScope["servableCopies"] => {
     type Copy = ServableCaseLawCopy | null;
     const shared = createSharedKeyedReads<Copy>();
-    const together = createTurnBatchedRead<string, ReadonlyMap<string, Copy>>();
+    const together = createDecisionRead<string, ReadonlyMap<string, Copy>>();
     return async ({ scope, keys, read }) =>
       await shared({
         scope,
         keys,
-        read: async (missing) => {
-          let owner = false;
-          const batch = await Result.tryPromise({
-            try: async () =>
-              await together({
-                scope,
-                items: new Map(missing.map((id) => [id, id])),
-                read: async (items) => {
-                  owner = true;
-                  return await read([...items.keys()]);
-                },
-              }),
-            catch: (cause: unknown) => cause,
-          });
-          if (Result.isOk(batch)) {
-            return batch.value;
-          }
-          // As for overlapping keys, a sibling's failure cannot decide this
-          // phrasing's answer. Only the owner propagates its own failure.
-          if (owner) {
-            throw batch.error;
-          }
-          return await read(missing);
-        },
+        read: async (missing) =>
+          await together({
+            scope,
+            items: new Map(missing.map((id) => [id, id])),
+            read: async (items) => await read([...items.keys()]),
+          }),
       });
   };
 
 export const createCaseLawSearchCallScope = (): CaseLawSearchCallScope => ({
   readFilterScope: callScopedCaseLawFilterScopeReader(),
   servableCopies: createServableCopyReads(),
-  sourceRegistry: readOncePerCall(),
+  sourceRegistry: createSourceRegistryRead(),
   rows: {
-    identityHits: createTurnBatchedRead(),
-    candidateRows: createTurnBatchedRead(),
-    pageRows: createTurnBatchedRead(),
-    alternates: createTurnBatchedRead(),
+    identityHits: createDecisionRead(),
+    candidateRows: createDecisionRead(),
+    pageRows: createDecisionRead(),
+    alternates: createDecisionRead(),
   },
   termDecisionCounts: createSharedKeyedReads(),
   servingTarget: readOncePerCall(),
