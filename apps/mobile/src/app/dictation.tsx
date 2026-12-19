@@ -255,6 +255,31 @@ const keptMessage = ({
   return refused ? "dictationKeptRefused" : "dictationKept";
 };
 
+type DictationFileOptions = {
+  extension: DictationFormat;
+  contents: string | Uint8Array;
+  consume: (file: File) => Promise<"retain" | "discard">;
+};
+
+/** Only the matter picker needs the file to outlive the export action. */
+const withDictationFile = async ({
+  extension,
+  contents,
+  consume,
+}: DictationFileOptions) => {
+  const file = new File(Paths.cache, `dictation-${randomUUID()}.${extension}`);
+  file.create();
+  let lifetime: "retain" | "discard" = "discard";
+  try {
+    await file.write(contents);
+    lifetime = await consume(file);
+  } finally {
+    if (lifetime === "discard" && file.exists) {
+      file.delete();
+    }
+  }
+};
+
 /** The text to read over, and where it can go. */
 const VERSIONS = ["raw", "polished"] as const;
 type Version = (typeof VERSIONS)[number];
@@ -369,55 +394,50 @@ const DictationText = ({
           return;
         }
         const document = built.value;
-        const file = new File(
-          Paths.cache,
-          `dictation-${randomUUID()}.${extension}`,
-        );
-        file.create();
-        try {
-          await file.write(document.contents);
-          if (!navigation.isFocused()) {
-            return;
-          }
-          if (destination !== "matter") {
-            await Share.share({ url: file.uri });
-            return;
-          }
-          const facts = await readLocalFile(fetch, file.uri);
-          if (facts.isErr()) {
-            setFailed(true);
-            return;
-          }
-          if (!navigation.isFocused()) {
-            return;
-          }
-          const title = t("documentName", {
-            when: format.dateTime(spokenAt, {
-              dateStyle: "medium",
-              timeStyle: "short",
-            }),
-          });
-          router.push({
-            pathname: "/scan/save",
-            params: {
-              mimeType: document.mimeType,
-              name: `${title}.${extension}`,
-              origin: UPLOAD_ORIGIN.dictation,
-              sha256Hex: facts.value.sha256Hex,
-              size: String(facts.value.size),
-              uri: file.uri,
-            },
-          });
-          const previous = prepared.current;
-          prepared.current = file;
-          if (previous?.exists === true) {
-            previous.delete();
-          }
-        } finally {
-          if (prepared.current !== file && file.exists) {
-            file.delete();
-          }
-        }
+        await withDictationFile({
+          extension,
+          contents: document.contents,
+          consume: async (file) => {
+            if (!navigation.isFocused()) {
+              return "discard";
+            }
+            if (destination !== "matter") {
+              await Share.share({ url: file.uri });
+              return "discard";
+            }
+            const facts = await readLocalFile(fetch, file.uri);
+            if (facts.isErr()) {
+              setFailed(true);
+              return "discard";
+            }
+            if (!navigation.isFocused()) {
+              return "discard";
+            }
+            const title = t("documentName", {
+              when: format.dateTime(spokenAt, {
+                dateStyle: "medium",
+                timeStyle: "short",
+              }),
+            });
+            router.push({
+              pathname: "/scan/save",
+              params: {
+                mimeType: document.mimeType,
+                name: `${title}.${extension}`,
+                origin: UPLOAD_ORIGIN.dictation,
+                sha256Hex: facts.value.sha256Hex,
+                size: String(facts.value.size),
+                uri: file.uri,
+              },
+            });
+            const previous = prepared.current;
+            if (previous?.exists === true) {
+              previous.delete();
+            }
+            prepared.current = file;
+            return "retain";
+          },
+        });
       });
       if (outcome.isErr()) {
         setFailed(true);
