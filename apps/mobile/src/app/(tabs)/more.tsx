@@ -17,9 +17,10 @@ import { AppUpdateBanner } from "@/components/app-update-banner";
 import { screenStyles } from "@/components/empty-state-screen";
 import { LucideGlyphs } from "@/components/ui/lucide-glyphs";
 import { useScan } from "@/components/use-scan";
-import { ChevronRightIcon, KeyboardIcon } from "@/icons.gen";
+import { ChevronRightIcon, DictateIcon, KeyboardIcon } from "@/icons.gen";
 import { canScan } from "@/native/document-scanner";
 import { keyboardDictationAvailable } from "@/native/keyboard-dictation";
+import { QUICK_DICTATION_AVAILABLE } from "@/native/quick-dictation";
 import { useAppColors, useUiColors } from "@/theme";
 
 type Glyph = Parameters<typeof LucideGlyphs.getImageSource>[0];
@@ -70,6 +71,16 @@ const MoreScreen = () => {
               href: scan,
               label: t("scan.title"),
               tile: "Teal",
+            } as const,
+          ]
+        : []),
+      ...(QUICK_DICTATION_AVAILABLE
+        ? [
+            {
+              Icon: DictateIcon,
+              href: "/dictation",
+              label: t("settings.dictationTitle"),
+              tile: "Blue",
             } as const,
           ]
         : []),

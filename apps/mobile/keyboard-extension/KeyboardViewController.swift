@@ -109,6 +109,7 @@ final class KeyboardViewController: UIInputViewController {
     noticeTimer?.invalidate()
     noticeTimer = nil
     keys.stop()
+    waveform.update(level: nil)
     holdTimer?.invalidate()
     holdTimer = nil
     if holding, let jobId = pendingJob {
@@ -236,13 +237,8 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   private func apply(offered: Bool, audioLevel: Float?) {
-    // Update live waveform without rebuilding button configurations.
     if mode == .recording {
-      waveform.isHidden = false
       waveform.update(level: audioLevel)
-    } else if !waveform.isHidden {
-      waveform.isHidden = true
-      waveform.update(level: 0)
     }
 
     let nextAction: ActionKind
@@ -275,32 +271,26 @@ final class KeyboardViewController: UIInputViewController {
     let recording = mode == .recording
     let activeSession = recording || busy || mode == .stalled
 
-    // Trailing mic / stop capsule (fixed 48x34pt position across all states).
-    var mic = UIButton.Configuration.filled()
-    mic.cornerStyle = .capsule
-    mic.contentInsets = .zero
-    mic.image = UIImage(
-      systemName: recording ? "stop.fill" : "mic.fill",
-      withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .medium))
-    mic.baseBackgroundColor = recording ? .systemRed : KeyboardPalette.accessoryCapsule
-    mic.baseForegroundColor = recording ? .white : .label
-    micButton.configuration = mic
-    micButton.accessibilityLabel = recording ? strings.stop : strings.dictate
-    micButton.accessibilityHint = mode == .cold ? strings.openToDictate : nil
+    waveform.isHidden = !recording && !busy
+    if !recording { waveform.update(level: nil) }
+    cancelButton.isHidden = !activeSession
 
+    // Keep the same touch target under the finger through start and release.
+    var mic = Self.iconCapsuleConfig(symbol: recording ? "checkmark" : "mic.fill")
+    if recording {
+      mic.baseBackgroundColor = KeyboardPalette.activeKeyBackground
+      mic.baseForegroundColor = KeyboardPalette.activeKeyForeground
+    }
     if busy {
+      mic.image = nil
       spinner.startAnimating()
+      micButton.accessibilityLabel = mode == .starting ? strings.starting : strings.transcribing
     } else {
       spinner.stopAnimating()
+      micButton.accessibilityLabel = recording ? strings.stop : strings.dictate
     }
-
-    // Cancel capsule (only while recording / transcribing / stalled).
-    cancelButton.isHidden = !activeSession
-    if activeSession {
-      var cancelConfig = Self.capsuleConfig(title: strings.cancel)
-      cancelConfig.baseForegroundColor = .secondaryLabel
-      cancelButton.configuration = cancelConfig
-    }
+    micButton.configuration = mic
+    micButton.accessibilityHint = mode == .cold ? strings.openToDictate : nil
 
     // Inline notice (only for actionable errors or missing Full Access).
     let noticeText = activeNoticeText()
@@ -641,22 +631,6 @@ final class KeyboardViewController: UIInputViewController {
       group: group, scheme: scheme, dictateRoute: dictateRoute, setupRoute: setupRoute, timerRoute: timerRoute)
   }
 
-  private static func capsuleConfig(title: String) -> UIButton.Configuration {
-    var config = UIButton.Configuration.filled()
-    config.cornerStyle = .capsule
-    config.baseBackgroundColor = KeyboardPalette.accessoryCapsule
-    config.baseForegroundColor = .label
-    config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 11, bottom: 0, trailing: 11)
-    config.titleLineBreakMode = .byTruncatingTail
-    config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-      var out = incoming
-      out.font = .systemFont(ofSize: 13, weight: .medium)
-      return out
-    }
-    config.title = title
-    return config
-  }
-
   private static func iconCapsuleConfig(symbol: String) -> UIButton.Configuration {
     var config = UIButton.Configuration.filled()
     config.cornerStyle = .capsule
@@ -680,11 +654,12 @@ final class KeyboardViewController: UIInputViewController {
     timerButton.accessibilityLabel = strings.newTimer
     timerButton.addTarget(self, action: #selector(timerTapped), for: .touchUpInside)
 
-    cancelButton.titleLabel?.numberOfLines = 1
+    cancelButton.translatesAutoresizingMaskIntoConstraints = false
+    cancelButton.configuration = Self.iconCapsuleConfig(symbol: "xmark")
+    cancelButton.accessibilityLabel = strings.cancel
     cancelButton.addTarget(self, action: #selector(cancelTapped), for: .touchUpInside)
-    cancelButton.setContentHuggingPriority(.required, for: .horizontal)
-    cancelButton.setContentCompressionResistancePriority(.required, for: .horizontal)
     cancelButton.isHidden = true
+    accessoryRow.addSubview(cancelButton)
 
     noticeLabel.font = .systemFont(ofSize: 12, weight: .medium)
     noticeLabel.textColor = .secondaryLabel
@@ -697,7 +672,6 @@ final class KeyboardViewController: UIInputViewController {
     leftControls.spacing = 6
     leftControls.translatesAutoresizingMaskIntoConstraints = false
     leftControls.addArrangedSubview(timerButton)
-    leftControls.addArrangedSubview(cancelButton)
     leftControls.addArrangedSubview(noticeLabel)
     accessoryRow.addSubview(leftControls)
 
@@ -707,7 +681,7 @@ final class KeyboardViewController: UIInputViewController {
 
     spinner.translatesAutoresizingMaskIntoConstraints = false
     spinner.hidesWhenStopped = true
-    accessoryRow.addSubview(spinner)
+    spinner.isUserInteractionEnabled = false
 
     secondaryActionButton.translatesAutoresizingMaskIntoConstraints = false
     secondaryActionButton.addTarget(
@@ -720,6 +694,7 @@ final class KeyboardViewController: UIInputViewController {
     micButton.addTarget(self, action: #selector(micUpInside), for: .touchUpInside)
     micButton.addTarget(self, action: #selector(micCancel), for: [.touchUpOutside, .touchCancel])
     accessoryRow.addSubview(micButton)
+    accessoryRow.addSubview(spinner)
 
     // Key plane.
     keys.translatesAutoresizingMaskIntoConstraints = false
@@ -769,7 +744,7 @@ final class KeyboardViewController: UIInputViewController {
       secondaryActionButton.trailingAnchor.constraint(
         equalTo: micButton.leadingAnchor, constant: -6),
       secondaryActionButton.centerYAnchor.constraint(equalTo: accessoryRow.centerYAnchor),
-      secondaryActionButton.widthAnchor.constraint(equalToConstant: 34),
+      secondaryActionButton.widthAnchor.constraint(equalToConstant: 44),
       secondaryActionButton.heightAnchor.constraint(equalToConstant: 34),
 
       leftControls.leadingAnchor.constraint(equalTo: accessoryRow.leadingAnchor),
@@ -779,11 +754,16 @@ final class KeyboardViewController: UIInputViewController {
 
       timerButton.heightAnchor.constraint(equalToConstant: 34),
       timerButton.widthAnchor.constraint(equalToConstant: 44),
+      cancelButton.trailingAnchor.constraint(equalTo: micButton.leadingAnchor, constant: -6),
+      cancelButton.centerYAnchor.constraint(equalTo: accessoryRow.centerYAnchor),
+      cancelButton.widthAnchor.constraint(equalToConstant: 44),
       cancelButton.heightAnchor.constraint(equalToConstant: 34),
 
-      waveform.centerXAnchor.constraint(equalTo: accessoryRow.centerXAnchor),
+      waveform.leadingAnchor.constraint(equalTo: accessoryRow.leadingAnchor),
+      waveform.trailingAnchor.constraint(equalTo: cancelButton.leadingAnchor, constant: -6),
+      waveform.heightAnchor.constraint(equalToConstant: 34),
       waveform.centerYAnchor.constraint(equalTo: accessoryRow.centerYAnchor),
-      spinner.centerXAnchor.constraint(equalTo: accessoryRow.centerXAnchor),
+      spinner.centerXAnchor.constraint(equalTo: micButton.centerXAnchor),
       spinner.centerYAnchor.constraint(equalTo: accessoryRow.centerYAnchor),
 
       keys.leadingAnchor.constraint(equalTo: view.leadingAnchor),

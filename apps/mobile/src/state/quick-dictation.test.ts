@@ -139,6 +139,7 @@ describe("a dictation started outside the app", () => {
     });
     expect(result).toEqual({
       type: "text",
+      raw: "Prosím o návrh smlouvy.",
       text: "Prosím o návrh smlouvy.",
     });
   });
@@ -211,7 +212,7 @@ describe("a dictation started outside the app", () => {
       },
       source: sourceFor(fetch),
     });
-    expect(result).toEqual({ type: "text", text: "Prosím" });
+    expect(result).toEqual({ type: "text", raw: "Prosím", text: "Prosím" });
     expect(
       sent
         .filter(({ path }) => path === "/v1/dictation/transcribe")
@@ -287,6 +288,7 @@ describe("a dictation started outside the app", () => {
     });
     expect(result).toEqual({
       type: "text",
+      raw: "prosím o návrh smlouvy tečka",
       text: "Prosím o návrh smlouvy.",
     });
   });
@@ -343,16 +345,17 @@ describe("a dictation started outside the app", () => {
     });
   });
 
-  test("saved to a matter, the text is a plain text document ending in a new line", () => {
-    expect(
-      dictationDocument({
-        text: "Prosím o návrh.",
-        title: "Diktát 21. 11. 2026 15:04",
-      }),
-    ).toEqual({
-      name: "Diktát 21. 11. 2026 15:04.txt",
-      mimeType: "text/plain",
-      contents: "Prosím o návrh.\n",
-    });
+  test("exports the edited draft as a Word package or text", async () => {
+    const draft = "Prosím o návrh.";
+    const word = (await dictationDocument(draft, "docx")).unwrap();
+    expect(word.mimeType).toContain("wordprocessingml");
+    expect(word.contents.slice(0, 4)).toEqual(new Uint8Array([80, 75, 3, 4]));
+    for (const format of ["txt", "md"] as const) {
+      const file = (await dictationDocument(draft, format)).unwrap();
+      expect(file.contents).toBe(`${draft}\n`);
+      expect((await dictationDocument(`${draft}\n`, format)).unwrap()).toEqual(
+        file,
+      );
+    }
   });
 });
