@@ -75,6 +75,7 @@ import {
   installPgliteChatTurnRunIdLookup,
   installPgliteCitationDoctrineRls,
   installPgliteCitationIdentifierMatchKey,
+  installPgliteClientContactsRead,
   installPgliteConflictCheckRoutines,
   installPgliteCorpusChangeLog,
   installPgliteCorpusIndexGenerationRetire,
@@ -1188,6 +1189,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   });
   await installPgliteLegalHoldDeleteBackstop(db);
   await installPgliteLegalHoldReads(db);
+  await installPgliteClientContactsRead(db);
   // On by default: every suite that commits a canonical row is checked.
   await installCorpusProjectionSeedingGuard(client);
 
