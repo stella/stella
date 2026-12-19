@@ -164,6 +164,7 @@ export const stagingProofVerdict = (
   if (
     [
       "WEB_SMOKE",
+      "RESPONSE_POLICY",
       "API_SMOKE",
       "DEPLOYED_JOURNEYS",
       "MOCK_JOURNEYS",
