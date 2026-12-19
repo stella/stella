@@ -643,6 +643,24 @@ export const installPgliteAgentSkillRevisionTrigger = async (
     db,
     migrationPath: SKILL_WRITE_TIMESTAMPS_MIGRATION_PATH,
   });
+  const grants = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261217215456_agent_skill_grants",
+      "migration.sql",
+    ),
+  ).filter((statement) => {
+    const source = executableSql(statement);
+    return (
+      source.startsWith("GRANT EXECUTE ON FUNCTION") ||
+      AGENT_SKILL_REVISION_TRIGGER_STATEMENT_PREFIXES.some((prefix) =>
+        source.startsWith(prefix),
+      )
+    );
+  });
+  for (const statement of grants) {
+    await db.execute(sql.raw(statement));
+  }
   // The anchor lock migration holds only its function and grants.
   await installPgliteMigration({
     db,

@@ -125,6 +125,7 @@ const TABLE_CLASSIFICATIONS = {
   agentSkillProposals: FORMAT_SCOPE_EXCLUSION,
   agentSkillResources: FORMAT_SCOPE_EXCLUSION,
   agentSkillRevisions: FORMAT_SCOPE_EXCLUSION,
+  agentSkillGrants: FORMAT_SCOPE_EXCLUSION,
   agentSkills: FORMAT_SCOPE_EXCLUSION,
   aiMemories: FORMAT_SCOPE_EXCLUSION,
   anonymizationAllowlistEntries: FORMAT_SCOPE_EXCLUSION,

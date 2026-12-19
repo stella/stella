@@ -63,6 +63,7 @@ const POST_BOOTSTRAP_SELECT_ONLY_TABLES = new Set([
   "chat_local_run_step_contents",
   // History written only by the record_agent_skill_revision trigger.
   "agent_skill_revisions",
+  "agent_skill_grants",
   // A collaboration room's record log: the collaboration service appends
   // through the owner transaction; a scoped request reads a visible room's log.
   "folio_collab_room_records",

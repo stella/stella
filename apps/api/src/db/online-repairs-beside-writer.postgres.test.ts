@@ -1113,6 +1113,14 @@ const proposalSeed = (constraint: string) =>
       },
     },
   );
+const seedTeamSkill = async (client: SQL) => {
+  await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER, FIXTURE_MEMBER]);
+  await withFixtureAuthor(client, async (scoped) => {
+    await scoped.unsafe(`INSERT INTO agent_skills (id, organization_id, user_id, scope, origin, slug, name, description, content_hash, body)
+      VALUES ('${ID}', 'org', 'user', 'team', 'authored', 'fixture', 'Fixture', 'Fixture', repeat('a',64), 'Fixture')`);
+  });
+};
+
 const SEEDS = {
   agent_skill_proposals_status_check: proposalSeed(
     "agent_skill_proposals_status_check",
@@ -1129,6 +1137,33 @@ const SEEDS = {
 
   signals_kind_check: signalSeed("signals_kind_check"),
   signals_kind_origin_check: signalSeed("signals_kind_origin_check"),
+  "agent-skill-default-grants": {
+    kind: "row-work",
+    ...repairedWhen(
+      "agent-skill-default-grants",
+      "SELECT EXISTS(SELECT 1 FROM agent_skill_grants WHERE skill_id = $1::uuid AND grantee_type = 'organization' AND tier = 'view') AS repaired",
+    ),
+    seed: async (client) => {
+      await seedTeamSkill(client);
+      await client.unsafe(
+        `DELETE FROM agent_skill_grants WHERE skill_id = '${ID}'`,
+      );
+    },
+    writerLock: { id: ID, table: "agent_skills" },
+  },
+  agent_skill_grants_skill_fk: {
+    kind: "no-row-work",
+    tables: ["agent_skill_grants"],
+    snapshot: async (client) =>
+      await snapshotRows(client, ["agent_skill_grants"]),
+    seed: async (client) => {
+      await seedTeamSkill(client);
+      await exec(client, [
+        "ALTER TABLE agent_skill_grants DROP CONSTRAINT agent_skill_grants_skill_fk",
+        "ALTER TABLE agent_skill_grants ADD CONSTRAINT agent_skill_grants_skill_id_fk FOREIGN KEY (skill_id) REFERENCES agent_skills(id) ON DELETE CASCADE",
+      ]);
+    },
+  },
   ...LIBRARY_LAST_EDITOR_SEEDS,
   ...FILING_YEAR_REINDEX_SEEDS,
   ...EARLIER_NOT_VALID_SEEDS,
