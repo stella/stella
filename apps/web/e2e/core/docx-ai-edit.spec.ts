@@ -11,6 +11,7 @@ import { apiDownloadFileField, apiGet, apiUploadDocx } from "../helpers/api";
 import {
   findFileFieldForProperty,
   plainDocumentText,
+  readDocumentHistory,
   readDocumentVersionIds,
   readDocumentXml,
   readEntity,
@@ -393,7 +394,11 @@ for (const { status, tag, button } of [
             appliedMode: status === "accepted" ? "direct" : null,
           }),
         ]);
-        expect(await history()).toEqual(published);
+        const reopened = await readDocumentHistory(
+          request,
+          `/entities/${workspace.id}/entity/${entityId}`,
+        );
+        expect(reopened.versions.map(({ id }) => id)).toEqual(published);
         const current = await currentField();
         const saved = await apiDownloadFileField(
           request,
@@ -402,7 +407,13 @@ for (const { status, tag, button } of [
         );
         if (status === "accepted") {
           expect(current.id).not.toBe(original.id);
-          expect(plainDocumentText(await readDocumentXml(saved))).toBe(
+          const latest =
+            reopened.versions.at(0) ?? panic("Missing accepted version");
+          expect(reopened.currentVersionId).toBe(latest.id);
+          expect(latest.file?.fieldId).toBe(current.id);
+          const xml = await readDocumentXml(saved);
+          expect(xml).not.toMatch(/<w:(?:ins|del)\b/u);
+          expect(plainDocumentText(xml)).toBe(
             originalText.replace("test document", "revised agreement"),
           );
         } else {
