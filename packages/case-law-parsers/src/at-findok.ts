@@ -10,6 +10,7 @@ import {
   FINDOK_FISCAL_FIELDS as FISCAL_FIELDS,
   FINDOK_SEGMENT_FIELDS as SEGMENT_FIELDS,
   type FindokField as XmlElement,
+  type FindokOccurrence,
   readFindokOccurrences,
 } from "@stll/api-contract/case-law-findok-fields";
 import type { DecisionTextFidelity } from "@stll/api-contract/case-law-text-field";
@@ -34,6 +35,7 @@ import type * as cheerio from "@stll/html";
 import { type AnyNode, type Element, isTag, isText } from "@stll/html/nodes";
 // parser-output-unchanged: imports the document AST from its package owner
 import type { Block, DocumentAst, Inline } from "@stll/legal-ast/document-ast";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import { compareTextFidelity, normalizeInlineLayout } from "./at-ris-markup";
 
@@ -185,7 +187,7 @@ const entryEnvelope = (xml: string) => {
   if (!root) {
     return { type: "invalid", reason: ENTRY_FAILURE.SYNTAX } as const;
   }
-  const { entry } = readFindokOccurrences(root, xml);
+  const { entry, usage } = readFindokOccurrences(root, xml, sha256Hex);
   if (entry.type === "invalid") {
     return entry;
   }
@@ -195,9 +197,12 @@ const entryEnvelope = (xml: string) => {
     occurrences[0].attributes.length === 0 &&
     occurrences[0].text.type === "blank"
   ) {
-    return { type: "empty", occurrences, namespaces } as const;
+    return {
+      type: "empty",
+      ...storedInventory(occurrences, namespaces),
+    } as const;
   }
-  return entry;
+  return { ...entry, usage };
 };
 
 type FiscalEntry = Extract<
@@ -213,6 +218,30 @@ const missing = { type: "missing" } as const;
 
 const collected = <Value>(values: Value[]) =>
   values.length === 0 ? missing : ({ type: "present", values } as const);
+
+// The plain-text metadata boundary trims whitespace and strips embedded
+// markup. Encode only the lossless inventory, keeping searchable fields plain.
+const storedInventory = (
+  occurrences: FindokOccurrence[],
+  namespaces: string[],
+) => ({
+  encoding: "percent" as const,
+  namespaces: namespaces.map((uri) => encodeURIComponent(uri)),
+  occurrences: occurrences.map((field) => ({
+    ...field,
+    attributes: field.attributes.map(({ name, value }) => ({
+      name,
+      value: encodeURIComponent(value),
+    })),
+    text: {
+      type: field.text.type,
+      runs: field.text.runs.map(({ beforeChild, value }) => ({
+        beforeChild,
+        value: encodeURIComponent(value),
+      })),
+    },
+  })),
+});
 
 const fiscalProjection = <Origin extends "decision" | "headnote">(
   entry: FiscalEntry,
@@ -340,26 +369,53 @@ const fiscalProjection = <Origin extends "decision" | "headnote">(
     fiscalFields: {
       type: "present" as const,
       origin,
-      occurrences: entry.occurrences,
-      namespaces: entry.namespaces,
+      ...storedInventory(entry.occurrences, entry.namespaces),
       groups: collected(groups),
       segments: collected(segments),
     },
   };
 };
 
-// A fiscal envelope can still be readable when there is no decision XHTML.
+const projectMember = <Origin extends "headnote" | "decision">(
+  xml: string,
+  origin: Origin,
+) => {
+  const entry = entryEnvelope(xml);
+  if (entry.type !== "present") {
+    return entry;
+  }
+  const projection = fiscalProjection(entry, origin);
+  const fields = entry.segmentFields;
+  const sentences = nonblankTexts(fields, SEGMENT_FIELDS.sentence);
+  const headnote = {
+    headnoteNumbers: distinctTexts(fields, SEGMENT_FIELDS.rsnr),
+    legalSentence: sentences.length === 0 ? undefined : sentences.join("\n\n"),
+  };
+  // Replace the provisional occurrence charge with the entire serialized
+  // projection, including the final stored occurrence representation, once.
+  const metadata =
+    origin === "decision" ? projection : { ...projection, ...headnote };
+  const bytes = new TextEncoder().encode(JSON.stringify(metadata)).byteLength;
+  const { spent, occurrenceBytes, limit } = entry.usage;
+  if (spent - occurrenceBytes + bytes > limit) {
+    return { type: "invalid", reason: "over-budget" } as const;
+  }
+  return {
+    type: "present",
+    projection,
+    headnote,
+    segmentFields: fields,
+  } as const;
+};
+
 export const parseFindokFiscalEntry = (
   xml: string,
   origin: "headnote" | "decision",
-) => projectEntry(entryEnvelope(xml), origin);
+) => projectEntry(projectMember(xml, origin));
 
-const projectEntry = (
-  entry: ReturnType<typeof entryEnvelope>,
-  origin: "headnote" | "decision",
-) =>
+const projectEntry = (entry: ReturnType<typeof projectMember>) =>
   entry.type === "present"
-    ? fiscalProjection(entry, origin)
+    ? entry.projection
     : {
         fiscalFields: entry,
         envelope: undefined,
@@ -418,30 +474,23 @@ const envelopeFields = (fields: XmlElement[]): FindokEnvelopeFields => ({
 export const parseFindokHeadnoteXml = (
   xml: string,
 ): ParseFindokHeadnotesOutput => {
-  const entry = entryEnvelope(xml);
-  if (entry.type !== "present") {
-    return { fiscalFields: entry };
-  }
-  const fields = entry.segmentFields;
-  const sentences = nonblankTexts(fields, SEGMENT_FIELDS.sentence);
-  return {
-    headnoteNumbers: distinctTexts(fields, SEGMENT_FIELDS.rsnr),
-    legalSentence: sentences.length === 0 ? undefined : sentences.join("\n\n"),
-    ...fiscalProjection(entry, "headnote"),
-  };
+  const entry = projectMember(xml, "headnote");
+  return entry.type === "present"
+    ? { ...entry.headnote, ...entry.projection }
+    : { fiscalFields: entry };
 };
 
 export const parseFindokDecisionXml = (
   input: ParseFindokDecisionInput,
 ): Result<ParseFindokDecisionOutput, ParseXmlError> =>
-  readDecision(input, entryEnvelope(input.xml));
+  readDecision(input, projectMember(input.xml, "decision"));
 
 export const readFindokDecisionEntry = (input: ParseFindokDecisionInput) => {
-  const entry = entryEnvelope(input.xml);
+  const entry = projectMember(input.xml, "decision");
   const result = readDecision(input, entry);
   return result.isOk()
     ? ({ type: "full", value: result.value } as const)
-    : ({ type: "partial", value: projectEntry(entry, "decision") } as const);
+    : ({ type: "partial", value: projectEntry(entry) } as const);
 };
 
 const isParagraph = (node: Element) =>
@@ -474,7 +523,7 @@ const blockAncestors = (roots: AnyNode[]) => {
 
 const readDecision = (
   input: ParseFindokDecisionInput,
-  entry: ReturnType<typeof entryEnvelope>,
+  entry: ReturnType<typeof projectMember<"decision">>,
 ): Result<ParseFindokDecisionOutput, ParseXmlError> => {
   if (entry.type !== "present") {
     return Result.err(
@@ -635,7 +684,7 @@ const readDecision = (
     printed,
     blocks.map((block) => block.plainText).join(""),
   );
-  const fiscal = fiscalProjection(entry, "decision");
+  const fiscal = entry.projection;
   return Result.ok({
     ...fiscal,
     documentAst: {
