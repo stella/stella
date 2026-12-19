@@ -28,7 +28,7 @@ const INFO_SOUD_LOOKUP_DESCRIPTION =
 
 export const COURT_PROCEEDING_DESCRIPTION =
   `${INFO_SOUD_LOOKUP_DESCRIPTION} ` +
-  "Use cz-isir for an insolvency case: status, trustee, claims deadline, filings, incidental disputes and, by document_url, a filing's text. " +
+  "Use cz-isir for insolvency: status, trustee, claims deadline, filings, disputes and, by document_url, filing text. " +
   "For published decisions use search_case_law. To screen a party use check_counterparty.";
 
 export const CASE_LAW_COURT_PROCEEDING_DESCRIPTION = `${INFO_SOUD_LOOKUP_DESCRIPTION} For published decision texts use search_case_law.`;
@@ -53,9 +53,7 @@ export const courtProceedingInput = v.strictObject({
           v.pipe(
             v.string(),
             v.maxLength(COURT_INPUT_MAX_CHARS),
-            v.description(
-              "Court code (KSPH) or name, unless file_number starts with it.",
-            ),
+            v.description("Court code (KSPH) or name, if not in file_number."),
           ),
         ),
         file_number: v.pipe(
@@ -122,19 +120,19 @@ const refusedSource = (
     issues: [{ path: `source.${field}`, message, reason }],
   } as const);
 
-/** The source field an insolvency lookup's refusal names: its file number
- *  or its filings cursor; it reads no other input. */
+/** The source field an insolvency lookup's refusal names. */
 const ISIR_SOURCE_FIELDS = {
   fileNumber: "file_number",
   courtCode: "court",
   cursor: "cursor",
+  document_url: "document_url",
   value: null,
   firstName: null,
   lastName: null,
   birthDate: null,
   asOf: null,
 } as const satisfies Record<
-  EntityCheckInput | "cursor",
+  EntityCheckInput | "cursor" | "document_url",
   RefusedSourceField | null
 >;
 

@@ -216,7 +216,10 @@ export const createIsirReader = <TRequest extends IsirReadRequest, TRead>(
     string,
     { read: TRead; expiresAtMs: number }
   >(keptEntries);
-  const inFlight = new Map<string, Promise<Result<TRead, IsirReadError>>>();
+  const inFlight = new Map<
+    string,
+    Set<(result: Result<TRead, IsirReadError>) => void>
+  >();
 
   const unread = new Map<string, { bytes: Uint8Array; expiresAtMs: number }>();
 
@@ -353,7 +356,31 @@ export const createIsirReader = <TRequest extends IsirReadRequest, TRead>(
     ]);
     const joined = inFlight.get(url);
     if (joined !== undefined) {
-      return await untilAborted(joined, wait);
+      if (wait.aborted) {
+        return refusedRead(
+          ISIR_READ_FAILURES.UNAVAILABLE,
+          "The register's answer is still being read",
+        );
+      }
+      const { promise, resolve } =
+        Promise.withResolvers<Result<TRead, IsirReadError>>();
+      const stop = () => {
+        joined.delete(resolve);
+        resolve(
+          refusedRead(
+            ISIR_READ_FAILURES.UNAVAILABLE,
+            "The register's answer is still being read",
+          ),
+        );
+      };
+      joined.add(resolve);
+      wait.addEventListener("abort", stop, { once: true });
+      try {
+        return await promise;
+      } finally {
+        joined.delete(resolve);
+        wait.removeEventListener("abort", stop);
+      }
     }
     if (wait.aborted || inFlight.size >= ISIR_READS_AT_ONCE) {
       return refusedRead(
@@ -361,10 +388,15 @@ export const createIsirReader = <TRequest extends IsirReadRequest, TRead>(
         "The register was not asked",
       );
     }
-    const loading = load(url, request).finally(() => {
+    const waiters = new Set<(result: Result<TRead, IsirReadError>) => void>();
+    inFlight.set(url, waiters);
+    const loading = load(url, request).then((result) => {
       inFlight.delete(url);
+      for (const wake of waiters) {
+        wake(result);
+      }
+      return result;
     });
-    inFlight.set(url, loading);
     return await untilAborted(loading, wait);
   };
 

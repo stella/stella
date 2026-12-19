@@ -210,12 +210,31 @@ const readPdf: ReadPdf = async (bytes) =>
 
 /** Runs what it is given one after another: the server has one such slot. */
 const createTurns = () => {
-  let last: Promise<unknown> = Promise.resolve();
+  let active = false;
+  const waiting: (() => void)[] = [];
+  const release = () => {
+    const wake = waiting.shift();
+    if (wake !== undefined) {
+      wake();
+    } else {
+      active = false;
+    }
+  };
   return async <T>(work: () => Promise<T>): Promise<T> => {
-    const turn = last.then(work);
-    // Neither the answer nor the failure of one turn is the next one's.
-    last = Promise.allSettled([turn]).then(() => undefined);
-    return await turn;
+    if (active) {
+      const { promise, resolve } = Promise.withResolvers<undefined>();
+      waiting.push(() => {
+        resolve(undefined);
+      });
+      await promise;
+    } else {
+      active = true;
+    }
+    try {
+      return await work();
+    } finally {
+      release();
+    }
   };
 };
 
