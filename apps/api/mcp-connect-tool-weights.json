@@ -296,10 +296,10 @@
     {
       "name": "lookup_court_proceeding",
       "nameChars": 23,
-      "descriptionChars": 342,
-      "inputSchemaChars": 1318,
-      "totalChars": 1683,
-      "estimatedTokens": 671
+      "descriptionChars": 375,
+      "inputSchemaChars": 1298,
+      "totalChars": 1696,
+      "estimatedTokens": 674
     },
     {
       "name": "mint_web_handoff",
@@ -719,7 +719,7 @@
     }
   ],
   "totals": {
-    "characters": 156451,
-    "estimatedTokens": 62298
+    "characters": 156464,
+    "estimatedTokens": 62301
   }
 }
