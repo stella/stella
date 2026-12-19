@@ -60,7 +60,7 @@ import {
 } from "@/api/lib/uploads/near-duplicates/minhash";
 
 /** Bumped whenever a verdict can change; an audit binds to one version. */
-export const TWIN_DETECTOR_VERSION = 11;
+export const TWIN_DETECTOR_VERSION = 12;
 
 /** Public data: the key only fixes the permutations, it hides nothing. */
 const SEEDS = minHashSeeds("case-law-courtlistener-twins-v1");
@@ -1303,35 +1303,61 @@ const DOCKET_SEPARATOR_RE =
   /[;&]|(?<!\p{N}),|,(?!\p{N})|\band\b|(?<=\p{N})\.\s+(?=(?:\p{L}+\.?\s+){1,2}nos?\b)/u;
 
 /**
- * Parentheses after the number: a judge's initials ("99-2496 (GK)"), which
- * publishers print or leave out, or the number's series ("96-123 (CR)").
+ * Parentheses beside the number: a judge's initials ("99-2496 (GK)") or the
+ * case's part in a consolidation ("07-2430-cv(L)"), which publishers print or
+ * leave out, or words that tell dockets apart: a series ("96-123 (CR)"), a
+ * port, a calendar.
  */
 const DOCKET_SUFFIX_RE = /\([^)]*\)/gu;
 
-/** The series courts print in parentheses; anything else there is no part of the number. */
+/** "C.R." and "G.K.": letters that are one word without their dots. */
+const DOTTED_LETTERS_RE = /(?<!\p{L})(?:\p{L}\.){2,}/gu;
+
+/** Initials as printed: "GK", "RMU/GK", and "AJWx" with a magistrate's mark. */
+const DOCKET_INITIALS_RE = /^\s*\p{Lu}{2,4}x?(?:[\s/-]+\p{Lu}{2,4}x?)*\s*$/u;
+
+/** A case's part in a consolidation: lead, consolidated or cross-appeal. */
+const DOCKET_ROLE_WORDS = new Set(["con", "consolidated", "l", "lead", "xap"]);
+
+/** Series whose letters would otherwise read as initials. */
 const DOCKET_SUFFIX_SERIES = new Set([
+  "adm",
+  "adv",
+  "ap",
   "bk",
   "ca",
-  "chancery",
   "civ",
-  "civil",
   "cr",
   "crim",
-  "criminal",
   "cv",
-  "equity",
+  "eq",
+  "hc",
+  "juv",
   "law",
   "mc",
+  "mdl",
   "misc",
   "orig",
-  "original",
+  "prob",
 ]);
 
-/** "(C.R.)" reads as "CR" printed without parentheses. */
-const docketSuffixWord = (suffix: string): string => {
-  const word = suffix.replaceAll(/[^\p{L}\p{N}]/gu, "");
-  return DOCKET_SUFFIX_SERIES.has(word) ? ` ${word} ` : " ";
+/**
+ * The words a suffix adds to the number. Only initials and a part in a
+ * consolidation add none: any other word may be a series, known or not.
+ */
+const docketSuffixWords = (suffix: string): string[] => {
+  const printed = suffix
+    .slice(1, -1)
+    .replaceAll(DOTTED_LETTERS_RE, (letters) => letters.replaceAll(".", ""));
+  const words = foldSearchMatchText(printed).match(/[\p{L}\p{N}]+/gu) ?? [];
+  return DOCKET_INITIALS_RE.test(printed)
+    ? words.filter((word) => DOCKET_SUFFIX_SERIES.has(word))
+    : words.filter((word) => !DOCKET_ROLE_WORDS.has(word));
 };
+
+/** Digits on both sides of a suffix: "96 (Civ.) 123" prints it inside the number. */
+const DOCKET_DIGIT_BEFORE_RE = /\p{N}[\s-]*$/u;
+const DOCKET_DIGIT_AFTER_RE = /^[\s-]*\p{N}/u;
 
 /** Leading zeros of a digit run: "96-cv-01234" is "96-cv-1234". */
 const DOCKET_LEADING_ZEROS_RE = /(?<!\p{N})0+(?=\p{N})/gu;
@@ -1410,8 +1436,9 @@ const DOCKET_PRINTED_RE = /[\p{L}\p{N},]+/gu;
  * The docket numbers a docket string holds. Each entry of a consolidated
  * caption is one number: its tokens with the labels ("No.", "Docket"),
  * initials in parentheses and the leading zeros of each digit run dropped,
- * and the remaining tokens joined by "-". A series in parentheses ("(CR)")
- * is a token like any other. A trailing "_1" stays part of the
+ * and the remaining tokens joined by "-". Other words in parentheses
+ * ("(CR)", "(Civ. A.)") are a series mark, as if printed after a comma,
+ * unless they stand inside the number. A trailing "_1" stays part of the
  * number: across a whole edition's dockets, dropping it joins more distinct
  * dockets of one court than it joins copies.
  * So "Docket No. 96-05612", "96–5612" and "96 5612" are one number, while
@@ -1440,7 +1467,8 @@ const DOCKET_PRINTED_RE = /[\p{L}\p{N},]+/gu;
  * dockets apart, and it keeps them from being called different, but it
  * never proves them one.
  * A term alone ("Jan. T., 1921", "A.D. 1997", "October Term, 1997-98") is no
- * number. Null when the string holds no number at all.
+ * number, while "January Term, 1997-123" is number 123 of 1997 and keeps its
+ * term as a mark. Null when the string holds no number at all.
  */
 type DocketNumbers = {
   readonly certain: ReadonlySet<string>;
@@ -1655,13 +1683,44 @@ const DOCKET_ENTRY_ROLE = {
 type DocketEntryRole =
   (typeof DOCKET_ENTRY_ROLE)[keyof typeof DOCKET_ENTRY_ROLE];
 
+/**
+ * What two runs after a term are: its two years ("1997-98"), a year and a
+ * number of that year ("1997-123", "1997-45"), or either ("1997-99"). `last`
+ * has no leading zeros: "1999-00" ends in "0".
+ */
+const termRunsRole = (first: string, last: string): DocketEntryRole => {
+  const year = Number(first);
+  const digits = last.length === 4 ? 10_000 : 100;
+  if (last.length === 3 || last.length > 4) {
+    return DOCKET_ENTRY_ROLE.NUMBER;
+  }
+  if (Number(last) === (year + 1) % digits) {
+    return DOCKET_ENTRY_ROLE.YEAR;
+  }
+  return Number(last) > year % digits
+    ? DOCKET_ENTRY_ROLE.EITHER
+    : DOCKET_ENTRY_ROLE.NUMBER;
+};
+
 const docketNumbersOf = (docket: string | null): DocketNumbers | null => {
   if (docket === null) {
     return null;
   }
-  const written = foldSearchMatchText(docket.replaceAll(DASH_RE, "-"))
-    .replaceAll(DOCKET_SUFFIX_RE, docketSuffixWord)
-    .split(DOCKET_SEPARATOR_RE);
+  const suffixMarks: string[] = [];
+  const bare = docket
+    .replaceAll(DASH_RE, "-")
+    .replaceAll(DOCKET_SUFFIX_RE, (suffix, at: number, whole: string) => {
+      const words = docketSuffixWords(suffix);
+      if (
+        DOCKET_DIGIT_BEFORE_RE.test(whole.slice(0, at)) &&
+        DOCKET_DIGIT_AFTER_RE.test(whole.slice(at + suffix.length))
+      ) {
+        return ` ${words.join(" ")} `;
+      }
+      suffixMarks.push(...words);
+      return " ";
+    });
+  const written = foldSearchMatchText(bare).split(DOCKET_SEPARATOR_RE);
   const entries = written.map((entry) =>
     sittingTokens(
       entry.replaceAll(DOCKET_LEADING_ZEROS_RE, "").match(/[\p{L}\p{N}]+/gu) ??
@@ -1676,11 +1735,12 @@ const docketNumbersOf = (docket: string | null): DocketNumbers | null => {
     const runs = runsOf(tokens);
     const lastBefore = entries[at - 1]?.at(-1) ?? "";
     const isLabelled = tokens.some((token) => DOCKET_LABELS.has(token));
-    // "October Term, 1997-98": the term's two years, and no other word.
+    const [first = "", last = ""] = runs;
+    // A term and two runs, and no other word.
     if (
       !isLabelled &&
       runs.length === 2 &&
-      FOUR_DIGITS_RE.test(runs[0] ?? "") &&
+      FOUR_DIGITS_RE.test(first) &&
       tokens.every(
         (token) =>
           runs.includes(token) ||
@@ -1689,13 +1749,9 @@ const docketNumbersOf = (docket: string | null): DocketNumbers | null => {
       ) &&
       [lastBefore, ...tokens].some((token) => DOCKET_SITTING_WORDS.has(token))
     ) {
-      return DOCKET_ENTRY_ROLE.YEAR;
+      return termRunsRole(first, last);
     }
-    if (
-      runs.length !== 1 ||
-      !FOUR_DIGITS_RE.test(runs[0] ?? "") ||
-      isLabelled
-    ) {
+    if (runs.length !== 1 || !FOUR_DIGITS_RE.test(first) || isLabelled) {
       return DOCKET_ENTRY_ROLE.NUMBER;
     }
     const earlier = entries.slice(0, at);
@@ -1723,27 +1779,31 @@ const docketNumbersOf = (docket: string | null): DocketNumbers | null => {
       ? DOCKET_ENTRY_ROLE.NUMBER
       : DOCKET_ENTRY_ROLE.EITHER;
   };
-  const marks = entries.flatMap((tokens, at) => {
+  const entryMarks = entries.flatMap((tokens, at) => {
     if (runsOf(tokens).length > 0) {
       return [];
     }
     const next = entries[at + 1];
-    // The year may also open the next entry: "41, September Term, 1988. No. 95".
+    // The year may also open the next entry, before another labelled number:
+    // "41, September Term, 1988. No. 95". In "January Term, 1997-123" it is
+    // the number's own.
     const datesNext =
       next !== undefined &&
       (roleOf(next, at + 1) === DOCKET_ENTRY_ROLE.YEAR ||
         (DOCKET_SITTING_WORDS.has(tokens.at(-1) ?? "") &&
-          DOCKET_YEAR_RUN_RE.test(next.at(0) ?? "")));
+          DOCKET_YEAR_RUN_RE.test(next.at(0) ?? "") &&
+          DOCKET_LABELS.has(next.at(1) ?? "")));
     return tokens.filter(
       (word) =>
-        !DOCKET_LABELS.has(word) &&
-        !DOCKET_LIST_WORDS.has(word) &&
         !(
           datesNext &&
           (DOCKET_SITTING_WORDS.has(word) || DOCKET_MONTH_WORDS.has(word))
         ),
     );
   });
+  const marks = [...new Set([...entryMarks, ...suffixMarks])].filter(
+    (word) => !DOCKET_LABELS.has(word) && !DOCKET_LIST_WORDS.has(word),
+  );
   const labelled = entries.filter((tokens) => tokens.includes("docket"));
   const certain = new Set<string>();
   const possible = new Set<string>();

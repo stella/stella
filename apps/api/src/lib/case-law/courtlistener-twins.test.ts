@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
@@ -1177,6 +1178,52 @@ describe("compareTwinCandidates", () => {
       ["No. 96-123 (CR)", "No. 96-123", "no-party-no-docket"],
       ["No. 96-123 (GK)", "No. 96-123 (JMF)", "twin"],
       ["No. 96-123 (GK)", "No. 96-123", "twin"],
+      ["No. 96-123 (G.K.)", "No. 96-123 (RMU/GK)", "twin"],
+      ["07-2430-cv(L), 07-2548-cv(XAP)", "07-2430-cv", "twin"],
+      ["96 (Civ.) 123", "96 Civ. 123", "twin"],
+    ]);
+  });
+
+  test("words in parentheses that are no known series still tell dockets apart", () => {
+    expectOutcomes([
+      ["No. 96-123 (Civ. A.)", "No. 96-123 (Crim. A.)", "docket-differs"],
+      ["No. 96-123 (Civil Action)", "No. 96-123", "no-party-no-docket"],
+      ["No. 96-123 (Prob.)", "No. 96-123", "no-party-no-docket"],
+      ["No. 96-123 (MDL)", "No. 96-123", "no-party-no-docket"],
+      ["No. 12 (Boston)", "No. 12 (Chicago)", "docket-differs"],
+      ["No. 96-123 (Civ. A.)", "No. 96-123, Civ. A.", "twin"],
+    ]);
+  });
+
+  test("a series in parentheses beside a list belongs to every number of it", () => {
+    expectOutcomes([
+      [
+        "Case Nos. (Criminal) 86-264, 86-265",
+        "No. 86-265",
+        "no-party-no-docket",
+      ],
+      ["Case No. (Law) 5604", "Case No. (Chancery) 5604", "docket-differs"],
+      ["Nos. 12, 13 (Civil)", "No. 12", "no-party-no-docket"],
+      ["Nos. 12, 13 (Civil)", "No. 13", "no-party-no-docket"],
+      ["Nos. 12, 13 (Civil)", "No. 12 (Criminal)", "docket-differs"],
+      ["Nos. 12, 13 (Civil)", "No. 12 (Civil)", "twin"],
+      ["Nos. 12, 13 (Civil)", "Nos. 12, 13, Civil", "twin"],
+    ]);
+  });
+
+  test("a term before a number of its year stays a mark", () => {
+    expectOutcomes([
+      ["January Term, 1997-123", "July Term, 1997-123", "docket-differs"],
+      ["January Term, 1997-123", "January Term, 1997-124", "docket-differs"],
+      ["January Term, 1997-123", "January Term, 1997-123", "twin"],
+      ["January Term, 1997-45", "July Term, 1997-45", "docket-differs"],
+      ["January Term, 1997 CV 123", "July Term, 1997 CV 123", "docket-differs"],
+      // A term's two years prove nothing; two runs that may be such years
+      // only tell dockets apart.
+      ["October Term, 1997-98", "October Term, 1997-98", "no-party-no-docket"],
+      ["October Term, 1997-99", "October Term, 1997-99", "no-party-no-docket"],
+      ["No. 5, October Term, 1999-00", "No. 5", "twin"],
+      ["41, September Term, 1988. No. 95", "No. 41", "twin"],
     ]);
   });
 
@@ -1261,6 +1308,87 @@ describe("compareTwinCandidates", () => {
         },
       ),
       { numRuns: 100 },
+    );
+  });
+
+  test("a mark belongs to every number of a docket, in parentheses or not", () => {
+    // Two or four digits after a year may be the term's second year.
+    const yearPrefixed = fc
+      .tuple(
+        fc.integer({ min: 1900, max: 2099 }),
+        fc.oneof(
+          fc.integer({ min: 100, max: 999 }),
+          fc.integer({ min: 10_000, max: 99_999 }),
+        ),
+      )
+      .map(([year, number]) => `${year}-${number}`);
+    const plain = fc.integer({ min: 1, max: 999 }).map(String);
+    const numbers = fc.oneof(
+      fc.array(plain, { minLength: 1, maxLength: 3 }),
+      fc.array(yearPrefixed, { minLength: 1, maxLength: 3 }),
+    );
+    const mark = fc.constantFrom(
+      "CR",
+      "CA",
+      "Civil",
+      "Criminal",
+      "Civ. A.",
+      "Crim. A.",
+      "Prob.",
+      "Civil Action",
+      "Boston",
+      "New York",
+      "January Term",
+      "July Term",
+    );
+    const placed = fc.constantFrom(
+      "comma",
+      "parentheses",
+      "lead",
+      "lead-parentheses",
+    );
+    assertProperty(
+      "a mark belongs to every number of a docket, in parentheses or not",
+      fc.property(
+        numbers,
+        mark,
+        mark,
+        placed,
+        placed,
+        fc.constantFrom("", "Nos. "),
+        (list, one, other, onePlace, otherPlace, label) => {
+          const marked = (word: string, place: typeof onePlace) => {
+            const printed = `${label}${list.join(", ")}`;
+            switch (place) {
+              case "comma":
+                return `${printed}, ${word}`;
+              case "parentheses":
+                return `${printed} (${word})`;
+              case "lead":
+                return `${word}, ${printed}`;
+              case "lead-parentheses":
+                return `(${word}) ${printed}`;
+              default:
+                place satisfies never;
+                return panic("Unknown place of a mark");
+            }
+          };
+          expect(
+            byDocketAlone(marked(one, onePlace), marked(one, otherPlace)),
+          ).toBe("twin");
+          if (one !== other) {
+            expect(
+              byDocketAlone(marked(one, onePlace), marked(other, otherPlace)),
+            ).not.toBe("twin");
+          }
+          for (const number of list) {
+            expect(
+              byDocketAlone(marked(one, onePlace), `No. ${number}`),
+            ).not.toBe("twin");
+          }
+        },
+      ),
+      { numRuns: 200 },
     );
   });
 
