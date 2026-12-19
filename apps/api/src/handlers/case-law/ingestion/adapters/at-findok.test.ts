@@ -650,6 +650,12 @@ describe("Austrian Findok adapter", () => {
     "<Segmente><Segment><Grundk><fachaus_erf>Ω</fachaus_erf></Grundk><Segk><txtascii>Γ</txtascii></Segk></Segment></Segmente>";
   it.each([
     {
+      xml: undefined,
+      headnote: "<root/>",
+      decisionState: "missing",
+      headnoteState: "empty",
+    },
+    {
       xml: "<S",
       headnote: sentenceXml,
       decisionState: "invalid",
@@ -868,31 +874,6 @@ describe("Austrian Findok adapter", () => {
     expect(page.orderedDocumentHold).toMatchObject({
       listing: { sourceDocumentId: DOCUMENT_ID, isListingOnly: true },
       state: { documentId: DOCUMENT_ID, marker: { status: 503 } },
-    });
-  });
-
-  it("holds an entry when a complete archive has no decision XML", async () => {
-    const zip = new ZipArchive();
-    zip.set("Gesamt/152257.Rechtssaetze.xml", "<root/>");
-    const responses = [
-      manifestResponse(),
-      new Response(await zip.generate({ compression: "store" })),
-    ];
-    const adapter = createAtFindokAdapter({
-      now: () => new Date("2026-08-12T00:00:00Z"),
-      request: async () =>
-        readOfResponse(
-          responses.shift() ?? new Response(null, { status: 500 }),
-        ),
-      sleep: async () => {},
-    });
-    const page = (await adapter.fetchPage(null, {})).unwrap();
-    expect(page.decisions).toEqual([]);
-    expect(typeof page.nextCursor).toBe("string");
-    expect(page.unreadItemsHoldCursor).toEqual(page.nextCursor ?? undefined);
-    expect(page.orderedDocumentHold).toMatchObject({
-      listing: { sourceDocumentId: DOCUMENT_ID, isListingOnly: true },
-      state: { documentId: DOCUMENT_ID },
     });
   });
 
