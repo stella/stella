@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, not, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { PgTable, PgUpdateSetSource } from "drizzle-orm/pg-core";
 
@@ -44,6 +44,7 @@ import {
   isSyntheticPrincipal,
   SYNTHETIC_SESSION_PREFIX,
 } from "@/api/lib/synthetic-principal/constants";
+import { pdfSigningSessionHeld } from "@/api/lib/workspaces/legal-holds/holds";
 
 /** A statement that is awaited for its effect; no caller here reads the rows. */
 type ExecutableWhereStep = {
@@ -104,6 +105,41 @@ const API_KEY_ORGANIZATION_SCOPE = {
   ApiKeyConfigId,
   (organizationId: SafeId<"organization">) => SQL | undefined
 >;
+
+type PdfSigningSessionsOfUser = {
+  userId: SafeId<"user">;
+  scope:
+    | { type: "account" }
+    | { type: "organization"; organizationId: SafeId<"organization"> };
+};
+
+/**
+ * Deletes a user's PDF signing sessions, with the certificates and signatures
+ * in them, except those an active legal hold retains as a record of the
+ * signing. `clearMemberAssignments` cancels the open ones and expires their
+ * tokens in the same transaction, so a session that stays signs nothing. The
+ * caller holds the legal hold fence of every organization in scope.
+ */
+export const deletePdfSigningSessionsOfUser = async (
+  tx: AuthArtifactTransaction,
+  { userId, scope }: PdfSigningSessionsOfUser,
+): Promise<void> => {
+  // audit: skip - removeOrganizationMemberInTransaction records the membership event and delete-account the deletion request, each in this transaction.
+  await tx
+    .delete(pdfSigningSessions)
+    .where(
+      and(
+        eq(pdfSigningSessions.createdBy, userId),
+        scope.type === "organization"
+          ? inArray(
+              pdfSigningSessions.workspaceId,
+              workspaceIdsForOrganization(scope.organizationId),
+            )
+          : undefined,
+        not(pdfSigningSessionHeld),
+      ),
+    );
+};
 
 /**
  * Every kind of credential a member can hold in an organization, and how
@@ -301,17 +337,10 @@ const MEMBER_CREDENTIAL_REVOCATION = {
     tx,
     { organizationId, userId }: MemberCredentialScope,
   ) => {
-    await tx
-      .delete(pdfSigningSessions)
-      .where(
-        and(
-          eq(pdfSigningSessions.createdBy, userId),
-          inArray(
-            pdfSigningSessions.workspaceId,
-            workspaceIdsForOrganization(organizationId),
-          ),
-        ),
-      );
+    await deletePdfSigningSessionsOfUser(tx, {
+      userId,
+      scope: { type: "organization", organizationId },
+    });
   },
   folioCollabRoomToken: async (
     tx,

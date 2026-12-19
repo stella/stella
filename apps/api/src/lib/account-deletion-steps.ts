@@ -123,6 +123,7 @@ import {
 } from "@/api/lib/audit-log";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import {
+  deletePdfSigningSessionsOfUser,
   revokeAllUserOAuthTokens,
   revokeAllUserSessions,
 } from "@/api/lib/auth-artifacts";
@@ -1217,24 +1218,20 @@ const DELETE_PDF_SIGNING_SESSIONS_TABLES = [
  *
  * These rows hold the signer's certificate, so they are personal data rather
  * than a workflow trace: they are deleted outright instead of anonymized.
- * Nothing of theirs lives in object storage.
+ * Nothing of theirs lives in object storage. A session a legal hold retains
+ * stays with its tokens expired, as it does when a member leaves.
  */
 export const deletePdfSigningSessions = async ({
   tx,
   currentUserId,
-  retainedWorkspaceIds,
-}: RetainedMatterContentOptions): Promise<void> => {
-  await tx
-    .delete(pdfSigningSessions)
-    .where(
-      and(
-        eq(pdfSigningSessions.createdBy, currentUserId),
-        outsideRetainedMatters(
-          pdfSigningSessions.workspaceId,
-          retainedWorkspaceIds,
-        ),
-      ),
-    );
+}: Omit<
+  RetainedMatterContentOptions,
+  "retainedWorkspaceIds"
+>): Promise<void> => {
+  await deletePdfSigningSessionsOfUser(tx, {
+    userId: brandPersistedUserId(currentUserId),
+    scope: { type: "account" },
+  });
 };
 
 export type DeletePendingUploadsParams = {

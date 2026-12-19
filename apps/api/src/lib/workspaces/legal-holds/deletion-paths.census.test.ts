@@ -363,10 +363,6 @@ const EXCEPTIONS = new Map([
     "Comparison staging object cleanup delegates to the guarded organization-file deletion owner.",
   ],
   [
-    "lib/auth-artifacts.ts",
-    "Ends a former member's signing sessions with their other credentials; a finished signing stays in the signed document version.",
-  ],
-  [
     "handlers/reports/report-export-queue.ts",
     "Deletes a generated report export its writer left unpublished (exports/ keys), not the retained matter sources it was generated from; the key has no organization prefix, so no hold applies.",
   ],
@@ -399,6 +395,10 @@ const CALLER_FENCED = new Map([
   [
     "lib/account-deletion-steps.ts",
     "The account deletion takes every fence of the member's organizations in heldMatterIdsForAccount before its first step.",
+  ],
+  [
+    "lib/auth-artifacts.ts",
+    "The member removal shares its organization's fence as its first statement; the account deletion takes every fence in heldMatterIdsForAccount.",
   ],
   [
     "lib/workspaces/legal-holds/matter-derived-records.ts",
@@ -1076,6 +1076,7 @@ describe("legal hold deletion path census", () => {
       aiMemoryHeld: "aiMemories",
       chatSubagentRunHeld: "chatSubagentRuns",
       chatThreadHeld: "chatThreads",
+      pdfSigningSessionHeld: "pdfSigningSessions",
     });
   });
 

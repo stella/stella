@@ -351,11 +351,7 @@ export const verifyAndDeleteUser = async (
             s3KeysToDelete,
             retainedWorkspaceIds,
           });
-          await deletePdfSigningSessions({
-            tx,
-            currentUserId,
-            retainedWorkspaceIds,
-          });
+          await deletePdfSigningSessions({ tx, currentUserId });
           await deletePendingUploads({
             tx,
             currentUserId,

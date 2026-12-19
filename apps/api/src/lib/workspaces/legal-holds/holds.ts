@@ -325,6 +325,13 @@ const aiMemoryRetained = sql`${legalHolds.organizationId} = ${aiMemories.organiz
  */
 const docxSuggestionRetained = sql`${legalHolds.organizationId} = (SELECT w.organization_id FROM ${workspaces} w WHERE w.id = ${docxSuggestions.workspaceId}) AND ${holdIsOnRecordMatter({ workspaceId: docxSuggestions.workspaceId, sources: docxSuggestions.sourceDataWorkspaceIds })}`;
 
+/**
+ * Whether the hold row in scope retains the `pdf_signing_sessions` row in
+ * scope: its document is in the held matter. The row says who was asked to
+ * sign which version, when, and with which certificate.
+ */
+const pdfSigningSessionRetained = sql`${legalHolds.organizationId} = (SELECT w.organization_id FROM ${workspaces} w WHERE w.id = ${pdfSigningSessions.workspaceId}) AND ${holdIsOnMatter(sql`ARRAY[${pdfSigningSessions.workspaceId}]::uuid[]`)}`;
+
 /** An active hold retains the row in scope, by the given `...Retained` rule. */
 const retainedByActiveHold = (retained: SQL): SQL<boolean> =>
   sql<boolean>`EXISTS (SELECT 1 FROM ${legalHolds} WHERE ${legalHolds.releasedAt} IS NULL AND ${retained})`;
@@ -348,6 +355,16 @@ export const chatThreadHeld = retainedByActiveHold(chatThreadRetained);
  * column of a statement over that table.
  */
 export const aiMemoryHeld = retainedByActiveHold(aiMemoryRetained);
+
+/**
+ * Whether an active legal hold retains the `pdf_signing_sessions` row in
+ * scope, as a column of a statement over that table. A member's departure and
+ * an account deletion both cancel the open sessions and expire their tokens,
+ * then delete every session but these.
+ */
+export const pdfSigningSessionHeld = retainedByActiveHold(
+  pdfSigningSessionRetained,
+);
 
 /**
  * One kind of record that names every matter its content draws on, so it can
@@ -479,7 +496,7 @@ const accountMatterPredicate = (userId: SafeId<"user">) => sql`EXISTS (
   UNION ALL SELECT 1 FROM ${chatSubagentRuns} WHERE ${chatSubagentRuns.userId} = ${userId} AND (${subagentRunMatterPredicate})
   UNION ALL SELECT 1 FROM ${folioCollabRooms} r WHERE r.seed_claimed_by = ${userId} AND ${holdIsOnMatter(sql`ARRAY[r.workspace_id]`)}
   UNION ALL SELECT 1 FROM ${desktopEditSessions} d WHERE d.created_by = ${userId} AND ${holdIsOnMatter(sql`ARRAY[d.workspace_id]`)}
-  UNION ALL SELECT 1 FROM ${pdfSigningSessions} p WHERE p.created_by = ${userId} AND ${holdIsOnMatter(sql`ARRAY[p.workspace_id]`)}
+  UNION ALL SELECT 1 FROM ${pdfSigningSessions} WHERE ${pdfSigningSessions.createdBy} = ${userId} AND ${pdfSigningSessionRetained}
   UNION ALL SELECT 1 FROM ${pendingUploads} p WHERE p.user_id = ${userId} AND ${holdIsOnMatter(sql`ARRAY[p.workspace_id]`)}
   UNION ALL SELECT 1 FROM ${aiMemories} WHERE (${aiMemories.userId} = ${userId} OR ${aiMemories.createdBy} = ${userId}) AND ${aiMemoryRetained}
 )`;
