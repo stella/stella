@@ -44,13 +44,15 @@ const KeyboardDictateScreen = () => {
       contentInsetAdjustmentBehavior="automatic"
     >
       <Stack.Screen options={{ title: t("title") }} />
-      {state.status === "signed-in" ? <Handoff params={params} /> : null}
+      {state.status === "signed-in" ? (
+        <Handoff key={String(params["job"])} params={params} />
+      ) : null}
     </ScrollView>
   );
 };
 
 type HandoffStart =
-  | { readonly type: "started"; readonly jobId: string | undefined }
+  | { readonly type: "started" }
   | { readonly type: "denied" }
   | { readonly type: "failed" };
 
@@ -80,22 +82,27 @@ const Handoff = ({
  * already) leaves the session to say what it is doing.
  */
 const begin = async (handoff: KeyboardHandoff): Promise<HandoffStart> => {
+  if (handoff.type === "ignored") {
+    return { type: "failed" };
+  }
   const permission = await requestRecordingPermissionsAsync();
   if (!permission.granted) {
     return { type: "denied" };
   }
-  const session = startKeyboardSession(readKeyboardStatus()?.keepWarm ?? 0);
+  const session = startKeyboardSession(
+    readKeyboardStatus()?.keepWarm ?? 0,
+    handoff.jobId,
+  );
   if (session !== "started") {
     return { type: session };
   }
-  return {
-    type: "started",
-    jobId:
-      handoff.type === "record" &&
-      startKeyboardCapture(handoff.jobId, handoff.language, handoff.modelId)
-        ? handoff.jobId
-        : undefined,
-  };
+  if (!startKeyboardCapture(handoff.jobId, handoff.language, handoff.modelId)) {
+    const current = readKeyboardStatus()?.session;
+    if (current?.type !== "warm" || current.phase === "ready") {
+      return { type: "failed" };
+    }
+  }
+  return { type: "started" };
 };
 
 const HandoffStatus = ({ started }: { started: Promise<HandoffStart> }) => {

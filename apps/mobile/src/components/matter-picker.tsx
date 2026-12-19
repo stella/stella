@@ -2,13 +2,13 @@ import { use, useState } from "react";
 
 import { Result } from "better-result";
 import { View } from "react-native";
-import { useLocale, useTranslations } from "use-intl";
+import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { Input } from "@stll/ui/input";
-import { MatterIcon } from "@stll/ui/matter-icon";
 import { Text } from "@stll/ui/text";
 
+import { MatterRowLabel } from "@/components/matter-row-label";
 import { CheckIcon } from "@/icons.gen";
 import type { MatterSummary } from "@/state/matters";
 import { useUiColors } from "@/theme";
@@ -31,7 +31,6 @@ export const MatterPicker = ({
   onSelect: (matterId: string | null) => void;
   selected: string | null;
 }) => {
-  const locale = useLocale();
   const t = useTranslations("tasks");
   const ui = useUiColors();
   const [search, setSearch] = useState("");
@@ -105,25 +104,7 @@ export const MatterPicker = ({
                 index === shown.length - 1 ? "" : "border-border border-b"
               }`}
             >
-              <MatterIcon
-                locale={locale}
-                matter={{
-                  id: matter.id,
-                  color: matter.color ?? null,
-                  name: matter.name,
-                }}
-                size={18}
-              />
-              <View className="flex-1 gap-0.5">
-                <Text numberOfLines={1} variant="rowTitle">
-                  {matter.name}
-                </Text>
-                {matter.client?.displayName !== undefined ? (
-                  <Text numberOfLines={1} variant="caption">
-                    {matter.client.displayName}
-                  </Text>
-                ) : null}
-              </View>
+              <MatterRowLabel matter={matter} />
               {matter.id === selected ? (
                 <CheckIcon color={ui.foreground} size={18} />
               ) : null}

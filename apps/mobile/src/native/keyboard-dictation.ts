@@ -40,6 +40,7 @@ type KeyboardDictationModule = {
   ) => { remove: () => void };
   configure: (group: string) => boolean;
   setKeepWarm: (seconds: number) => boolean;
+  setLanguage?: (language: KeyboardLanguage) => boolean;
   setLayout: (layout: string) => boolean;
   setHaptics?: (haptics: string) => boolean;
   setCloudModels?: (
@@ -56,6 +57,7 @@ type KeyboardDictationModule = {
       pauseMs: number;
       totalMaxMs: number;
     },
+    handoffJobId?: string | null,
   ) => string;
   end: () => void;
   claimHandoff: (jobId: string, language: string) => boolean;
@@ -113,11 +115,16 @@ export type KeyboardSessionStart = "started" | "denied" | "failed";
  */
 export const startKeyboardSession = (
   keepWarm: KeepWarm,
+  handoffJobId?: string,
 ): KeyboardSessionStart => {
-  const started = keyboardDictation()?.start(keepWarm, {
+  const rules = {
     ...DICTATION_CHUNK_RULES,
     totalMaxMs: DICTATION_TOTAL_MAX_MS,
-  });
+  };
+  const started =
+    Platform.OS === "ios"
+      ? keyboardDictation()?.start(keepWarm, rules, handoffJobId ?? null)
+      : keyboardDictation()?.start(keepWarm, rules);
   return started === "started" || started === "denied" ? started : "failed";
 };
 
@@ -174,6 +181,9 @@ export const readKeyboardStatus = (): KeyboardStatus | null => {
 /** Keeps the choice in the App Group; a session under way takes it at once. */
 export const setKeepWarm = (seconds: KeepWarm): boolean =>
   keyboardDictation()?.setKeepWarm(seconds) ?? false;
+
+export const setKeyboardLanguage = (language: KeyboardLanguage): boolean =>
+  keyboardDictation()?.setLanguage?.(language) ?? false;
 
 /** Keeps the keyboard's letter layout, for it to read as it next appears. */
 export const setKeyboardLayout = (layout: KeyboardLayout): boolean =>

@@ -3,10 +3,10 @@ import Foundation
 // What the stella keyboard and the app say to each other. A keyboard may not
 // record, so the app records and transcribes; the two share the App Group's
 // defaults and wake each other with Darwin notifications, which carry no
-// data. Every key has one writer: the keyboard writes commands, the language
-// it dictates in, the results it inserted, when it last ran and the handoff
+// data. Every key has one writer: the keyboard writes commands,
+// the results it inserted, when it last ran and the handoff
 // it opens the app with (which the app removes once it takes it); the app
-// writes its state, with a heartbeat, and the results. The prebuild copies
+// writes the dictation language, its state, with a heartbeat, and the results. The prebuild copies
 // this file into the keyboard's target, so both sides compile the same one.
 //
 // Times are milliseconds since 1970: both processes read the same clock.
@@ -79,6 +79,35 @@ enum KeyboardDictationBridge {
 enum KeyboardLayoutChoice: String, Codable, CaseIterable {
   case qwertz
   case qwerty
+  case sk
+  case de
+  case fr
+  case es
+  case it
+  case pt
+  case pl
+  case tr
+  case sv
+  case da
+  case no
+  case fi
+  case nl
+  case ro
+  case hu
+  case el
+  case ru
+  case uk
+  case ar
+  case he
+
+  static var fallback: KeyboardLayoutChoice {
+    let code = Locale.preferredLanguages.first?.prefix { $0 != "-" } ?? ""
+    switch code {
+    case "cs": return .qwertz
+    case "nb", "nn": return .no
+    default: return KeyboardLayoutChoice(rawValue: String(code)) ?? .qwerty
+    }
+  }
 }
 
 /// Key and dictation haptic feedback strength; `off` disables every haptic
@@ -112,6 +141,7 @@ struct KeyboardHandoff: Codable, Equatable {
 
 struct KeyboardCommand: Codable, Equatable {
   let id: String
+  let sessionId: UUID?
   let kind: KeyboardCommandKind
   let jobId: String
   let language: String
@@ -129,6 +159,7 @@ enum KeyboardPhase: String, Codable {
 /// the app rewrites it every second (and at ~12 Hz while recording with live
 /// audio level for the waveform).
 struct KeyboardSnapshot: Codable {
+  let sessionId: UUID
   let phase: KeyboardPhase
   let heartbeatAt: Int64
   /// When a session with nothing under way closes.

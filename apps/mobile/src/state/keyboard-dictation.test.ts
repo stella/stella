@@ -9,6 +9,7 @@ import {
   KEEP_WARM_CHOICES,
   keepWarmOf,
   KEYBOARD_HANDOFF_WINDOW_MS,
+  KEYBOARD_LAYOUTS,
   keyboardJobs,
   parseKeyboardPieces,
   parseKeyboardStatus,
@@ -44,7 +45,7 @@ describe("the keyboard's link", () => {
     ).toBe("record");
   });
 
-  test("a stale or future link only warms the microphone", () => {
+  test("a stale or future link is ignored", () => {
     expect(
       readKeyboardHandoff(
         link(NOW - KEYBOARD_HANDOFF_WINDOW_MS - 1),
@@ -52,21 +53,21 @@ describe("the keyboard's link", () => {
         claimed,
       ),
     ).toEqual({
-      type: "warm",
+      type: "ignored",
     });
     expect(readKeyboardHandoff(link(NOW + 1), NOW, claimed)).toEqual({
-      type: "warm",
+      type: "ignored",
     });
   });
 
-  test("a fresh link the keyboard did not leave in the App Group only warms the microphone", () => {
+  test("a fresh link the keyboard did not leave in the App Group is ignored", () => {
     const asked: [string, string][] = [];
     expect(
       readKeyboardHandoff(link(NOW - 2000), NOW, (jobId, language) => {
         asked.push([jobId, language]);
         return false;
       }),
-    ).toEqual({ type: "warm" });
+    ).toEqual({ type: "ignored" });
     expect(asked).toEqual([[JOB, "cs"]]);
   });
 
@@ -87,14 +88,11 @@ describe("the keyboard's link", () => {
     { job: JOB, language: "cs", at: "-5" },
     { job: [JOB, OTHER_JOB], language: "cs", at: String(NOW) },
   ];
-  test.each(partial)(
-    "a partial or foreign link only warms the microphone: %o",
-    (params) => {
-      expect(readKeyboardHandoff(params, NOW, () => true)).toEqual({
-        type: "warm",
-      });
-    },
-  );
+  test.each(partial)("a partial or foreign link is ignored: %o", (params) => {
+    expect(readKeyboardHandoff(params, NOW, () => true)).toEqual({
+      type: "ignored",
+    });
+  });
 
   test("automatic tells the transcription no language", () => {
     expect(transcriptionLanguage("auto")).toBeUndefined();
@@ -120,6 +118,7 @@ describe("the session's answers", () => {
         jobId: JOB,
         keyboardSeenAt: NOW - 5,
         layout: "qwerty",
+        language: "cs",
         haptics: "medium",
         selectedModelId: "openai/gpt-4o-transcribe",
       }),
@@ -128,6 +127,7 @@ describe("the session's answers", () => {
       keepWarm: 900,
       keyboardSeenAt: NOW - 5,
       layout: "qwerty",
+      language: "cs",
       haptics: "medium",
       selectedModelId: "openai/gpt-4o-transcribe",
     });
@@ -142,12 +142,26 @@ describe("the session's answers", () => {
       keepWarm: 0,
       keyboardSeenAt: null,
       layout: null,
+      language: "auto",
       haptics: "off",
       selectedModelId: null,
     });
   });
 
-  test("before a pick, Czech and Slovak speakers type on QWERTZ, everyone else on QWERTY", () => {
+  test("the active layout survives every native status read", () => {
+    for (const layout of KEYBOARD_LAYOUTS) {
+      expect(
+        parseKeyboardStatus({
+          active: false,
+          phase: "ready",
+          keepWarmSeconds: 0,
+          layout,
+        }).layout,
+      ).toBe(layout);
+    }
+  });
+
+  test("before a pick, Android defaults to QWERTZ for Czech and Slovak", () => {
     expect(defaultKeyboardLayout("cs")).toBe("qwertz");
     expect(defaultKeyboardLayout("sk")).toBe("qwertz");
     expect(defaultKeyboardLayout("en")).toBe("qwerty");

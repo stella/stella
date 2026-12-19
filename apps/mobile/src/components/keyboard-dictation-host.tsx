@@ -2,7 +2,6 @@ import { Result } from "better-result";
 import { File } from "expo-file-system";
 import { useLocale } from "use-intl";
 
-import { applyLearnedFixes } from "@stll/transcript/corrections";
 import type { LearnedFix } from "@stll/transcript/corrections";
 import { useExternalSyncEffect, useLatest } from "@stll/ui/effects";
 
@@ -20,7 +19,7 @@ import {
   takeKeyboardPieces,
 } from "@/native/keyboard-dictation";
 import {
-  finalText,
+  finishDictation,
   readDictationModels,
   transcribeWithinClass,
 } from "@/state/dictation";
@@ -239,19 +238,15 @@ const keyboardText = async ({
     const tag = transcriptionLanguage(language);
     return tag === undefined ? [] : [tag];
   });
-  const text = await finalText({
+  const { text } = await finishDictation({
     fetch,
     source,
-    cleanup: preferences.cleanup,
-    style: preferences.style,
-    translateTo: preferences.translateTo,
-    citations: preferences.citations,
-    spoken: picked.length > 0 ? picked : [locale],
+    preferences,
+    learned,
     joined,
     locale,
+    spoken: picked.length > 0 ? picked : [locale],
     appKind: "other",
-    customInstructions: preferences.cleanupInstructions,
-    cleanupModel: preferences.cleanupModel,
   });
-  return applyLearnedFixes(text, learned);
+  return text;
 };

@@ -81,10 +81,12 @@ final class KeyboardDictationSession {
   private var observedGroup: String?
 
   private var active = false
+  private var sessionId = UUID()
   private var preferredMicrophone = "built-in"
   private var warmMs: Int64 = 0
   private var warmUntil: Int64 = 0
   private var rules: KeyboardChunkRules?
+  private var claimedHandoff: KeyboardHandoff?
   private var capture: (jobId: String, startedAt: Int64)?
   private var transcribing: [String] = []
   private var cancelled: Set<String> = []
@@ -124,6 +126,14 @@ final class KeyboardDictationSession {
         warmUntil = now + warmMs
         publish(notify: true)
       }
+      return true
+    }
+  }
+
+  func setLanguage(_ language: String) -> Bool {
+    queue.sync {
+      guard let store, KeyboardDictationBridge.languages.contains(language) else { return false }
+      store.write(language, KeyboardDictationBridge.languageKey)
       return true
     }
   }
@@ -186,9 +196,12 @@ final class KeyboardDictationSession {
     return true
   }
 
-  func start(warmSeconds: Int, rules: KeyboardChunkRules) -> KeyboardSessionStart {
+  func start(warmSeconds: Int, handoffJobId: String?, rules: KeyboardChunkRules) -> KeyboardSessionStart {
     queue.sync {
       guard let store else {
+        return .failed
+      }
+      if let handoffJobId, claimedHandoff?.jobId != handoffJobId {
         return .failed
       }
       guard Self.recordingAllowed() else {
@@ -204,8 +217,8 @@ final class KeyboardDictationSession {
           return .failed
         }
         active = true
-        // Commands sent before this session are not for it.
-        handledCommands = Set(store.commands.map(\.id))
+        sessionId = UUID()
+        handledCommands.removeAll()
         observeCommands(group: store.group)
         startTimer()
       }
@@ -222,6 +235,7 @@ final class KeyboardDictationSession {
   /// refused when it delivers, and pieces not yet taken are deleted unread.
   func end() {
     queue.sync {
+      claimedHandoff = nil
       endSession()
       for jobId in transcribing {
         cancelled.insert(jobId)
@@ -249,12 +263,22 @@ final class KeyboardDictationSession {
       }
       store.remove(KeyboardDictationBridge.handoffKey)
       let age = KeyboardDictationBridge.now() - handoff.sentAt
-      return age >= 0 && age <= KeyboardDictationBridge.handoffWindowMs
+      guard age >= 0 && age <= KeyboardDictationBridge.handoffWindowMs else { return false }
+      claimedHandoff = handoff
+      return true
     }
   }
 
   func startCapture(jobId: String, language: String, modelId: String? = nil) -> Bool {
-    queue.sync { beginCapture(jobId: jobId, language: language, modelId: modelId) }
+    queue.sync {
+      // Permission prompts can complete out of order. Only the latest claim
+      // can start, and the model must match the keyboard's original selection.
+      guard let claimedHandoff, claimedHandoff.jobId == jobId,
+        claimedHandoff.language == language, claimedHandoff.modelId == modelId
+      else { return false }
+      self.claimedHandoff = nil
+      return beginCapture(jobId: jobId, language: language, modelId: modelId)
+    }
   }
 
   func stopCapture(jobId: String) -> Bool {
@@ -306,9 +330,9 @@ final class KeyboardDictationSession {
         "keepWarmSeconds": store?.read(Int.self, KeyboardDictationBridge.keepWarmKey) ?? 0,
         "haptics": store?.haptics.rawValue ?? KeyboardHapticsChoice.off.rawValue,
       ]
-      if let layout = store?.read(String.self, KeyboardDictationBridge.layoutKey) {
-        value["layout"] = layout
-      }
+      value["language"] = store?.read(String.self, KeyboardDictationBridge.languageKey)
+      value["layout"] = store?.read(String.self, KeyboardDictationBridge.layoutKey)
+        ?? KeyboardLayoutChoice.fallback.rawValue
       if let selectedModelId = store?.selectedCloudModelId {
         value["selectedModelId"] = selectedModelId
       }
@@ -458,12 +482,10 @@ final class KeyboardDictationSession {
     guard active else {
       return
     }
-    let now = KeyboardDictationBridge.now()
-    if phase == .ready, now >= warmUntil {
-      endSession()
-      return
-    }
-    publish(notify: false)
+    // A Darwin notification can arrive before App Group defaults propagate.
+    // Reconcile on the heartbeat too. Command IDs prevent duplicate captures.
+    handleCommands()
+    if active { publish(notify: false) }
   }
 
   private func handleCommands() {
@@ -471,6 +493,10 @@ final class KeyboardDictationSession {
       return
     }
     let now = KeyboardDictationBridge.now()
+    if phase == .ready, now >= warmUntil {
+      endSession()
+      return
+    }
     let commands = store.commands.sorted { $0.sentAt < $1.sentAt }
     for command in commands where !handledCommands.contains(command.id) {
       handledCommands.insert(command.id)
@@ -479,6 +505,8 @@ final class KeyboardDictationSession {
       }
       switch command.kind {
       case .start:
+        // A delayed App Group write can surface after a new session starts.
+        guard command.sessionId == sessionId else { continue }
         _ = beginCapture(
           jobId: command.jobId, language: command.language, modelId: command.modelId)
       case .stop:
@@ -499,7 +527,7 @@ final class KeyboardDictationSession {
     let level: Float? = phase == .recording ? writerLock.withLock { latestAudioLevel } : nil
     store.write(
       KeyboardSnapshot(
-        phase: phase,
+        sessionId: sessionId, phase: phase,
         heartbeatAt: active ? now : 0,
         warmUntil: active ? warmUntil : 0,
         jobId: currentJob,
