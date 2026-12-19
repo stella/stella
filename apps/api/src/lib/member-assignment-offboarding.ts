@@ -1929,16 +1929,21 @@ export const removeOrganizationMemberInTransaction = async (
         eq(searchHistoryEntries.userId, userId),
       ),
     );
+  // Clear both private desktop datasets in one round trip. PostgreSQL runs
+  // a data-modifying CTE even when its output is not read.
+  const clearedPins = tx.$with("cleared_member_pins").as(
+    tx
+      .delete(clipboardPinEnvelopes)
+      .where(
+        and(
+          eq(clipboardPinEnvelopes.organizationId, organizationId),
+          eq(clipboardPinEnvelopes.userId, userId),
+        ),
+      )
+      .returning({ userId: clipboardPinEnvelopes.userId }),
+  );
   await tx
-    .delete(clipboardPinEnvelopes)
-    .where(
-      and(
-        eq(clipboardPinEnvelopes.organizationId, organizationId),
-        eq(clipboardPinEnvelopes.userId, userId),
-      ),
-    );
-  // The spellings dictation learned from the member; they can name clients.
-  await tx
+    .with(clearedPins)
     .delete(dictationLearnedFixes)
     .where(
       and(

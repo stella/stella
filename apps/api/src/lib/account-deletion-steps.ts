@@ -1856,10 +1856,14 @@ export const deletePersonalRecords = async (
   await tx
     .delete(userProfessionalUseAcceptances)
     .where(eq(userProfessionalUseAcceptances.userId, currentUserId));
-  for (const table of [clipboardPinEnvelopes, dictationLearnedFixes]) {
-    // audit: skip - the account deletion request records this erasure
-    await tx.delete(table).where(eq(table.userId, currentUserId));
-  }
+  // audit: skip - the account deletion request records this erasure
+  await tx
+    .delete(clipboardPinEnvelopes)
+    .where(eq(clipboardPinEnvelopes.userId, currentUserId));
+  // audit: skip - the account deletion request records this erasure
+  await tx
+    .delete(dictationLearnedFixes)
+    .where(eq(dictationLearnedFixes.userId, currentUserId));
   // audit: skip - the account deletion request records this erasure
   await tx
     .delete(chatBrowserSiteNotes)

@@ -178,7 +178,6 @@ export const REVIEW_RESET_CLEARED_TABLES = [
   "clause_variants",
   "clause_versions",
   "clauses",
-  "clipboard_pin_envelopes",
   "contact_extraction_uploads",
   "contact_import_requests",
   "contact_relationships",
@@ -195,6 +194,7 @@ export const REVIEW_RESET_CLEARED_TABLES = [
   "desktop_runner_runs",
   "desktop_runners",
   "desktop_time_entry_batches",
+  "clipboard_pin_envelopes",
   "dictation_learned_fixes",
   "dictation_vocabulary_terms",
   "document_processing_runs",
@@ -291,6 +291,7 @@ export const REVIEW_RESET_SHARED_STATEMENTS: readonly (readonly (typeof REVIEW_R
   [
     // Clear both independent anonymization lists in one owner statement.
     ["anonymization_allowlist_entries", "anonymization_blacklist_entries"],
+    ["clipboard_pin_envelopes", "dictation_learned_fixes"],
     // A desktop's presence and its runner rows: device bookkeeping the owner
     // removes directly, with the runs' commands and events by cascade.
     [
