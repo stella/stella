@@ -5690,8 +5690,9 @@ export const lockOrganizationObjectIntentFence = async (
   }
 };
 
-// Follow the FK chain in order. Each locked parent prevents a new child
-// from being committed between discovery and the cascading delete.
+// Publication updates the revision before its edition. Match that order.
+// Imports insert a revision and all its parts together. After the edition
+// lock, a fresh parts query also sees imports that committed while we waited.
 export const lockLibraryWorkForRemoval = async (
   tx: Transaction,
   {
@@ -5720,11 +5721,6 @@ export const lockLibraryWorkForRemoval = async (
     eq(libraryEditions.workId, workId),
     eq(libraryEditions.organizationId, organizationId),
   );
-  const editions = await tx
-    .select({ sourceObjectKey: libraryEditions.sourceObjectKey })
-    .from(libraryEditions)
-    .where(inWork)
-    .for("update");
   await tx
     .select({ id: libraryRevisions.id })
     .from(libraryRevisions)
@@ -5734,7 +5730,11 @@ export const lockLibraryWorkForRemoval = async (
     )
     .where(inWork)
     .for("update", { of: libraryRevisions });
-  return editions;
+  return await tx
+    .select({ sourceObjectKey: libraryEditions.sourceObjectKey })
+    .from(libraryEditions)
+    .where(inWork)
+    .for("update");
 };
 
 type LockCaseLawSourceIngestionLeaseOptions = {

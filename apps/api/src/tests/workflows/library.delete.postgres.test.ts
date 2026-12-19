@@ -24,6 +24,7 @@ import {
   createAuditRecorder,
 } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
+import { lockLibraryWorkForRemoval } from "@/api/lib/db/aggregate-lock";
 import { createLibrarySourceKey } from "@/api/lib/file-key";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
@@ -96,6 +97,7 @@ testPostgresWriteWorkflow(
           },
           retained,
         ];
+        const revisionId = createSafeId<"libraryRevision">();
         const scope = createScopedDb(
           markRlsDatabase(db),
           [],
@@ -123,7 +125,6 @@ testPostgresWriteWorkflow(
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             })),
           );
-          const revisionId = createSafeId<"libraryRevision">();
           await tx.insert(libraryRevisions).values({
             id: revisionId,
             organizationId,
@@ -158,6 +159,47 @@ testPostgresWriteWorkflow(
           ).at(0)?.pid ?? panic("Missing writer backend");
         const holdingPid = await pid(winner);
         const waitingPid = await pid(competitor);
+        // A publisher holding a revision must still be able to activate it
+        // while a removal waits. NOWAIT detects an inverted lock immediately.
+        const publisher = createScopedDb(
+          markRlsDatabase(winner.db),
+          [],
+          organizationId,
+          actorUserId,
+        );
+        const remover = createScopedDb(
+          markRlsDatabase(competitor.db),
+          [],
+          organizationId,
+          actorUserId,
+        );
+        const pendingLocks: Promise<unknown>[] = [];
+        try {
+          await publisher(async (tx) => {
+            await tx
+              .select({ id: libraryRevisions.id })
+              .from(libraryRevisions)
+              .where(eq(libraryRevisions.id, revisionId))
+              .for("update");
+            pendingLocks.push(
+              remover(
+                async (other) =>
+                  await lockLibraryWorkForRemoval(other, {
+                    organizationId,
+                    workId: target.id,
+                  }),
+              ),
+            );
+            await waitForBlockedPid(observer.sql, { holdingPid, waitingPid });
+            await tx
+              .select({ id: libraryEditions.id })
+              .from(libraryEditions)
+              .where(eq(libraryEditions.id, primary.id))
+              .for("no key update", { noWait: true });
+          });
+        } finally {
+          await Promise.all(pendingLocks);
+        }
         const input = (
           role: "owner" | "intern",
           compete?: () => Promise<unknown>,
