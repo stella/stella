@@ -1,5 +1,13 @@
 # @stll/ui
 
+## 0.124.0
+
+### Minor Changes
+
+- [#11641](https://github.com/stella/stella/pull/11641) [`52f2ea8`](https://github.com/stella/stella/commit/52f2ea8d2efd5209055d3e49955dac263f42713d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Expose DialogPopupSurface for dialogs that already supply a portal and backdrop.
+
+- [#11656](https://github.com/stella/stella/pull/11656) [`c0a6c8f`](https://github.com/stella/stella/commit/c0a6c8fdb9e0c79c9e611c5ae083920ae4b6f186) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `useKeyedState` setters stay stable for one continuous visit to a key. Changing the key creates a new setter and retires earlier setters, even when returning to the same key. Include the setter in subscription dependencies so listeners follow key changes. Pass `[key, stableRef]` to reset when either the record or its resource reference changes.
+
 ## 0.123.0
 
 ### Minor Changes

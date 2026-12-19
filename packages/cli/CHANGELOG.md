@@ -1,5 +1,11 @@
 # @stll/cli
 
+## 9.10.0
+
+### Minor Changes
+
+- [#11540](https://github.com/stella/stella/pull/11540) [`c1bf21c`](https://github.com/stella/stella/commit/c1bf21c15f20479d63c33e086141f255a53261e8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella matter lookup-court-proceeding` with a `cz-isir` source also states the proceeding's trustees, its deadline for claims and the day it ended. Pass `document_url` in the source to read the text of one filed document, page by page; the answer names the pages it could not read in full.
+
 ## 9.9.1
 
 ### Patch Changes
