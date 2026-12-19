@@ -77,6 +77,7 @@ export const TAGGED_FAILURE_REASON = {
   CaseLawBatchApplyError: "tagged_failure",
   CaseLawBatchBoundsError: "tagged_failure",
   CaseLawPayloadDeniedError: "tagged_failure",
+  CaseLawRouteChangedError: "conflict",
   CaseLawServingFlipClusterMismatchError: "tagged_failure",
   CaseLawServingFlipIncompleteError: "tagged_failure",
   CaseLawServingFlipNoServingGenerationError: "tagged_failure",

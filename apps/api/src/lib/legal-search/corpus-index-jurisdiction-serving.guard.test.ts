@@ -146,6 +146,9 @@ test("the SQL acceptance of an indexed hit resolves its generation through the p
   // And the callers hand it the serving generation, never a route of their own.
   expect(modulesMatching(/\bservedCaseLawCorpusProjection\(/u)).toEqual([
     "handlers/case-law/decisions/search.ts",
+    // The copies of decisions an index is asked about by name, which refuses
+    // when the generation handed to it no longer serves them.
+    "lib/legal-search/case-law-corpus-projection.ts",
     "lib/legal-search/corpus-index-provider.ts",
   ]);
   expect(modulesMatching(/\bcurrentCaseLawCorpusProjection\(/u)).toEqual([
