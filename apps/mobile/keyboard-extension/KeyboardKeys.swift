@@ -169,8 +169,10 @@ enum KeyboardCharacters {
       return (letter + suffix).precomposedStringWithCanonicalMapping
     }
 
-    func suffix(after typed: String, beforeCursor: String, hasSelection: Bool) -> String? {
+    func suffix(after typed: String, beforeCursor: String, hasSelection: Bool, slovak: Bool) -> String? {
       guard !hasSelection, beforeCursor.last == typed.first else { return nil }
+      // In Czech, r + acute begins the next vowel in words such as práce.
+      if !slovak && self == .acute && ["l", "r"].contains(typed.lowercased()) { return nil }
       return mark(for: typed)
     }
   }
@@ -256,6 +258,7 @@ final class KeyboardKeys: UIView {
   }
 
   private final class TouchState {
+    let startedAt = CACurrentMediaTime()
     var key: KeyCapView
     var startPoint: CGPoint
     var lastPoint: CGPoint
@@ -275,6 +278,7 @@ final class KeyboardKeys: UIView {
     }
   }
 
+  private static let accentWindow: TimeInterval = 2
   private static let holdDelay: TimeInterval = 0.35
   private static let doubleTapWindow: TimeInterval = 0.32
   private static let trackpadStepPt: CGFloat = 10
@@ -359,6 +363,10 @@ final class KeyboardKeys: UIView {
     lastTypedLetter = nil
     pendingDeadKey = nil
     rebuild()
+  }
+
+  func invalidateAccentTarget() {
+    lastTypedLetter = nil
   }
 
   func followCursor() {
@@ -902,9 +910,11 @@ final class KeyboardKeys: UIView {
         pendingDeadKey = nil
         insert(dead.rawValue)
       } else if pendingDeadKey == nil, let candidate,
-        CACurrentMediaTime() - candidate.time < 2,
+        CACurrentMediaTime() - state.startedAt < Self.holdDelay,
+        CACurrentMediaTime() - candidate.time < Self.accentWindow,
         let mark = dead.suffix(
-          after: candidate.text, beforeCursor: textBeforeCursor(), hasSelection: hasSelection())
+          after: candidate.text, beforeCursor: textBeforeCursor(), hasSelection: hasSelection(),
+          slovak: layout == .sk)
       {
         insert(mark)
       } else {

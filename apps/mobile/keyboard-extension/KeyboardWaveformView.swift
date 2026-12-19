@@ -101,7 +101,7 @@ final class KeyboardWaveformView: UIView {
     let wasSilent = wave.energy == 0
     wave.receive(level, elapsed: elapsed)
     let reduced = UIAccessibility.isReduceMotionEnabled
-    if wasSilent && wave.energy == 0 && level != nil && !reduced { return }
+    if wasSilent && wave.energy == 0 && level != nil && !reduced && trace.opacity == 1 { return }
     drawTrace(animated: level != nil && !reduced)
   }
 
