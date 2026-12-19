@@ -597,25 +597,43 @@ const censusSource = (
     const value = quasi.quasis[index]?.value;
     return value?.cooked ?? value?.raw ?? "";
   };
+  /** `text` up to the parenthesis that closes the statement it begins in. */
+  const ownStatement = (text: string): string => {
+    let depth = 0;
+    for (const { 0: parenthesis, index } of text.matchAll(/[()]/gu)) {
+      depth += parenthesis === "(" ? 1 : -1;
+      if (depth < 0) {
+        return text.slice(0, index);
+      }
+    }
+    return text;
+  };
   /**
    * Whether the raw delete of the table interpolated at `index` is narrowed
    * by `NOT ${...Held}`: a term of a flat `WHERE ... AND ...`. Parentheses
-   * and `OR` around it are more than the census reads, so they do not count.
+   * around it and an `OR` anywhere in the statement are more than the census
+   * reads, so they do not count.
    */
   const statementExcludesHeldRows = (
     quasi: TemplateLiteral,
     index: number,
   ): boolean => {
     const table = quasi.expressions[index];
+    const rest = quasi.quasis
+      .keys()
+      .drop(index + 1)
+      .map((part) => sqlText(quasi, part))
+      .toArray();
+    if (/\bOR\b/iu.test(ownStatement(rest.join("\0")))) {
+      return false;
+    }
     let before = sqlText(quasi, index + 1);
     for (const [offset, expression] of quasi.expressions
       .slice(index + 1)
       .entries()) {
-      const [after = ""] = sqlText(quasi, index + 2 + offset).split(")");
       if (
         table !== undefined &&
         /^\s*WHERE\s(?:[^()]*\sAND\s+|\s*)NOT\s+$/iu.test(before) &&
-        !/\bOR\b/iu.test(`${before} ${after}`) &&
         saysHeld(expression, table)
       ) {
         return true;
@@ -1125,6 +1143,20 @@ describe("legal hold deletion path census", () => {
       [
         `tx.execute(sql\`DELETE FROM \${aiMemories} WHERE NOT \${held} OR \${drawsOn}\`)`,
         [`${teardown}:2:aiMemories`],
+      ],
+      // Every later part of the statement counts, not only the next one.
+      [
+        `tx.execute(sql\`DELETE FROM \${aiMemories} WHERE NOT \${held} AND \${drawsOn} OR \${recent}\`)`,
+        [`${teardown}:2:aiMemories`],
+      ],
+      [
+        `tx.execute(sql\`DELETE FROM \${aiMemories} WHERE NOT \${held} AND \${drawsOn} AND lower(\${kind}) = 'note' OR \${recent}\`)`,
+        [`${teardown}:2:aiMemories`],
+      ],
+      // What encloses the statement is not part of it.
+      [
+        `tx.execute(sql\`WITH gone AS (DELETE FROM \${aiMemories} WHERE NOT \${held} AND \${drawsOn}) SELECT \${recent} OR \${other}\`)`,
+        [],
       ],
       [
         `tx.execute(sql\`DELETE FROM \${aiMemories} WHERE (\${drawsOn} AND NOT \${held})\`)`,
