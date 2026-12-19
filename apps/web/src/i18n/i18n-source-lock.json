@@ -7677,7 +7677,7 @@
   "workspaces.deleteFromMatter": "Delete from matter…",
   "workspaces.deleteItem": "Delete item",
   "workspaces.deleteItems": "Delete {count, plural, one {# item} other {# items}}",
-  "workspaces.deleteItemsDescription": "Are you sure you want to delete {count, plural, one {# item} other {# items}}? This action cannot be undone.",
+  "workspaces.deleteUndoHint": "You can undo this while the notification is visible. Once it closes, deletion is permanent.",
   "workspaces.deleteWorkspace": "Delete matter",
   "workspaces.deleteWorkspaceConfirmDescription": "Are you sure you want to delete this matter? This action cannot be undone.",
   "workspaces.deletedItem": "Deleted: {name}",
