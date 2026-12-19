@@ -832,7 +832,6 @@ const appConfigBase = ({
   updates: updatesFor(variant, signingCertificatePresent),
   plugins: [
     "expo-router",
-    "expo-quick-actions",
     // DM Sans, the web's typeface, embedded in the build.
     [
       "expo-font",
