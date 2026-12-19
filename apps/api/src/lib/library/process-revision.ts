@@ -36,6 +36,7 @@ import {
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
+import { bindBookSections } from "./bind-book-sections";
 import {
   extractLibraryRevisionCitations,
   LIBRARY_CITATION_EXTRACTOR_VERSION,
@@ -106,16 +107,6 @@ export const ingestLibrarySourceFile = async (
     errorCode: "docx_parse_failed",
   };
 };
-
-const bindTocSectionIds = (
-  nodes: readonly LibraryTocNode[],
-  idBySlug: ReadonlyMap<string, SafeId<"librarySection">>,
-): LibraryTocNode[] =>
-  nodes.map((node) => ({
-    ...node,
-    sectionId: idBySlug.get(node.slug) ?? node.sectionId,
-    children: bindTocSectionIds(node.children, idBySlug),
-  }));
 
 export const extractAndPersistCitations = async ({
   safeDb,
@@ -508,22 +499,15 @@ export const processLibraryParseRevision = async ({
     return ingested;
   }
 
-  const { sections, toc, completenessManifest } = ingested.value;
+  const { completenessManifest } = ingested.value;
   const parseStatus = completenessManifest.truncated ? "incomplete" : "ready";
 
-  const idBySlug = new Map<string, SafeId<"librarySection">>();
-  const sectionRows = sections.map((section) => {
-    const id = createSafeId<"librarySection">();
-    idBySlug.set(section.slug, id);
-    return { id, section };
-  });
-
-  const boundToc = bindTocSectionIds(toc, idBySlug);
+  const { rows: sectionRows, toc: boundToc } = bindBookSections(ingested.value);
 
   const committed = await safeDb(async (tx) => {
     if (sectionRows.length > 0) {
       await tx.insert(librarySections).values(
-        sectionRows.map(({ id, section }) => ({
+        sectionRows.map(({ id, section, parentSectionId }) => ({
           id,
           organizationId,
           editionId,
@@ -532,7 +516,7 @@ export const processLibraryParseRevision = async ({
           slug: section.slug,
           title: section.title,
           headingLevel: section.headingLevel,
-          parentSectionId: null,
+          parentSectionId,
           blocks: section.blocks,
           notes: section.notes,
           pageProvenance: arrayOrEmpty(section.pageProvenance),

@@ -13,7 +13,7 @@ import {
   AUDIT_RESOURCE_TYPE,
   type AuditRecorder,
 } from "@/api/lib/audit-log";
-import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import type { LibraryCaseLawCitationExtractor } from "@/api/lib/library/extract-citations";
 import type {
@@ -28,6 +28,8 @@ import {
   type ProcessedLibraryRevision,
   publishParsedLibraryRevision,
 } from "@/api/lib/library/process-revision";
+
+import { bindBookSections } from "./bind-book-sections";
 
 export type MultiPartRevisionInput = {
   sourceFileId: SafeId<"librarySourceFile">;
@@ -45,36 +47,9 @@ type AssembledSection = {
   logicalPartId: string;
   sectionIndex: number;
   slug: string;
+  parentSectionId: SafeId<"librarySection"> | null;
   shard: IngestedLibrarySection;
 };
-
-const rebindPartToc = ({
-  nodes,
-  slugPrefix,
-  idBySlug,
-  sectionIndexOffset,
-}: {
-  nodes: readonly LibraryTocNode[];
-  slugPrefix: string;
-  idBySlug: ReadonlyMap<string, SafeId<"librarySection">>;
-  sectionIndexOffset: number;
-}): LibraryTocNode[] =>
-  nodes.map((node) => {
-    const slug =
-      slugPrefix.length > 0 ? `${slugPrefix}--${node.slug}` : node.slug;
-    return {
-      ...node,
-      slug,
-      sectionIndex: node.sectionIndex + sectionIndexOffset,
-      sectionId: idBySlug.get(slug) ?? node.sectionId,
-      children: rebindPartToc({
-        nodes: node.children,
-        slugPrefix,
-        idBySlug,
-        sectionIndexOffset,
-      }),
-    };
-  });
 
 const commitAssembledRevision = async ({
   safeDb,
@@ -113,7 +88,7 @@ const commitAssembledRevision = async ({
           slug: item.slug,
           title: item.shard.title,
           headingLevel: item.shard.headingLevel,
-          parentSectionId: null,
+          parentSectionId: item.parentSectionId,
           blocks: item.shard.blocks,
           notes: item.shard.notes,
           pageProvenance: arrayOrEmpty(item.shard.pageProvenance),
@@ -181,7 +156,6 @@ export const assembleMultiPartLibraryRevision = async ({
   >();
 
   const assembledSections: AssembledSection[] = [];
-  const idBySlug = new Map<string, SafeId<"librarySection">>();
   const combinedToc: LibraryTocNode[] = [];
   const combinedWarnings: string[] = [];
 
@@ -226,28 +200,18 @@ export const assembleMultiPartLibraryRevision = async ({
     const slugPrefix = isMultiPart ? part.logicalPartId : "";
     const sectionIndexOffset = assembledSections.length;
 
-    for (const shard of ingested.sections) {
-      const id = createSafeId<"librarySection">();
-      const slug =
-        slugPrefix.length > 0 ? `${slugPrefix}--${shard.slug}` : shard.slug;
-      const globalIndex = assembledSections.length;
-      idBySlug.set(slug, id);
+    const { rows, toc: partTocNodes } = bindBookSections(ingested, {
+      slugPrefix,
+      sectionIndexOffset,
+    });
+    for (const { section: shard, ...identity } of rows) {
       assembledSections.push({
-        id,
+        ...identity,
         sourceFileId: part.sourceFileId,
         logicalPartId: part.logicalPartId,
-        sectionIndex: globalIndex,
-        slug,
         shard,
       });
     }
-
-    const partTocNodes = rebindPartToc({
-      nodes: ingested.toc,
-      slugPrefix,
-      idBySlug,
-      sectionIndexOffset,
-    });
 
     if (isMultiPart) {
       const firstPartSection = assembledSections.at(sectionIndexOffset);
