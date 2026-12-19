@@ -954,14 +954,14 @@ describe("compareTwinCandidates", () => {
       fc.integer({ min: 1600, max: 2099 }),
     ),
   );
-  // The year a term or calendar prints before the number, after it, or on
-  // both sides ("1997, No. 45, Oct. 1997").
+  // The one term of a docket, printed before the number, after it, on both
+  // sides ("1997, No. 45, Oct. 1997") or not at all.
   const YEAR = 1997;
   const printing = fc.record({
     lead: fc.constantFrom(
       "",
       `${YEAR}, `,
-      `Jan. T., ${YEAR}, `,
+      `Oct. T., ${YEAR}, `,
       `A.D. ${YEAR}, `,
       `O.T. ${YEAR}, `,
       `October Term, ${YEAR}, `,
@@ -973,9 +973,9 @@ describe("compareTwinCandidates", () => {
     initials: fc.constantFrom("", " (GK)", " (JMF)"),
     date: fc.constantFrom(
       "",
-      `, September Term, ${YEAR}`,
+      `, October Term, ${YEAR}`,
       `, Oct. ${YEAR}`,
-      ", Jan. Session 1839",
+      `, Oct. Session ${YEAR}`,
       `, ${YEAR}`,
       `, October Term, ${YEAR}-98`,
     ),
@@ -1474,6 +1474,413 @@ describe("compareTwinCandidates", () => {
     );
   });
 
+  test("a mark in parentheses stays with its own number, in any order", () => {
+    expectOutcomes([
+      [
+        "No. 12 (CR), No. 13 (CA)",
+        "No. 13 (CR), No. 12 (CA)",
+        "docket-differs",
+      ],
+      ["No. 12 (CR), No. 13 (CA)", "No. 13 (CA), No. 12 (CR)", "twin"],
+      ["Nos. 12 (CR), 13 (CA)", "No. 13 (CA), No. 12 (CR)", "twin"],
+      ["No. 12 (CR), No. 13 (CA)", "No. 13 (CA)", "twin"],
+      ["No. 12 (CR), No. 13 (CA)", "No. 13 (CR)", "docket-differs"],
+      // A bare number beside a marked one may share the mark or not.
+      ["Nos. 12 (CR), 13", "No. 13", "no-party-no-docket"],
+      ["Nos. 12 (CR), 13", "No. 13 (CR)", "no-party-no-docket"],
+      ["No. 12, No. 13 (CR)", "No. 12", "no-party-no-docket"],
+      ["No. 12, No. 13 (CR)", "No. 12 (CR)", "no-party-no-docket"],
+      // As printed, the same docket twice is one docket all the same.
+      ["No. 12, No. 13 (CR)", "No. 12, No. 13 (CR)", "twin"],
+    ]);
+  });
+
+  test("a mark between numbers belongs to neither for certain", () => {
+    expectOutcomes([
+      ["12, Civil, 13", "13, Civil", "no-party-no-docket"],
+      ["12, Civil, 13", "12, Civil", "no-party-no-docket"],
+      ["12, Civil, 13", "No. 13", "no-party-no-docket"],
+      [
+        "Civil, No. 12, Criminal, No. 13",
+        "No. 12, Civil, No. 13, Criminal",
+        "no-party-no-docket",
+      ],
+      ["No. 12, No. 13, Civil", "No. 12", "no-party-no-docket"],
+      ["No. 12, No. 13, Civil", "No. 13, Civil", "twin"],
+      ["No. 45, Boston 1997", "No. 45, Chicago 1997", "docket-differs"],
+    ]);
+  });
+
+  test("a number after the docket list tells two dockets apart", () => {
+    expectOutcomes([
+      [
+        "Dockets 23707, No. 23708",
+        "Dockets 23707, No. 23709",
+        "docket-differs",
+      ],
+      ["Docket 23707, No. 23708", "Docket 23707, No. 23709", "docket-differs"],
+      ["Docket 23707, 23708", "Docket 23707, 23709", "docket-differs"],
+      ["Dockets 23707, No. 23708", "No. 23708", "no-party-no-docket"],
+      ["Dockets 23707, No. 23708", "Docket 23707", "twin"],
+    ]);
+  });
+
+  test("a lead or a trailing series reaches bare numbers only", () => {
+    expectOutcomes([
+      ["CR 12, 13-CA", "CR 13-CA", "no-party-no-docket"],
+      ["CR 12, 13-CA", "13-CA", "no-party-no-docket"],
+      ["CR 12-CA, 13", "CR 13", "no-party-no-docket"],
+      ["12-CA, 13", "No. 13", "no-party-no-docket"],
+      ["12, 13-CA", "No. 12", "no-party-no-docket"],
+      ["12-CA, 13-CR", "13-CR", "twin"],
+      ["CR 12, 13-CA", "CR 12, 13-CA", "twin"],
+      ["Nos. 5, 12 to 15", "No. 5", "twin"],
+    ]);
+  });
+
+  test("a term reads the same with and without its comma", () => {
+    expectOutcomes([
+      ["January Term 1997-123", "January Term, 1997-123", "twin"],
+      ["January Term 1997-123", "July Term, 1997-123", "docket-differs"],
+      ["January Term No. 12", "No. 12, January Term", "twin"],
+    ]);
+  });
+
+  test("two digits after a term's year may be its last year", () => {
+    expectOutcomes([
+      ["January Term, 1999-01", "January Term, 1999-01", "no-party-no-docket"],
+      ["January Term 1999-01", "January Term 1999-01", "no-party-no-docket"],
+      ["January Term, 1997-45", "January Term, 1997-45", "no-party-no-docket"],
+      ["January Term, 1999-01", "January Term, 1999-02", "docket-differs"],
+      ["January Term, 1999-001", "January Term, 1999-001", "twin"],
+    ]);
+  });
+
+  test("one number in two terms is two dockets: Maryland numbers its cases anew every term", () => {
+    const pairs = [
+      ["No. 45, September Term, 1997", "No. 45, September Term, 1998"],
+      ["No. 45 September Term, 1997", "No. 45 September Term, 1998"],
+      ["No. 45, Sept. Term 1997", "No. 45, September Term, 1998"],
+      ["September Term, 1997, No. 45", "No. 45, September Term, 1998"],
+      [
+        "Misc. Docket AG, No. 85, September Term, 2006",
+        "Misc. Docket AG, No. 85, September Term, 2007",
+      ],
+      // The month alone, and a date that names no term.
+      ["No. 45, January Term, 1997", "No. 45, July Term, 1997"],
+      ["No. 5, Oct. 1997", "No. 5, Nov. 1997"],
+      ["No. 45, 1997", "No. 45, 1998"],
+      ["No. 45, October Term, 1997-98", "No. 45, October Term, 1998-99"],
+      // Each number keeps its own term.
+      [
+        "No. 1, September Term, 1997, No. 2, September Term, 1998",
+        "No. 1, September Term, 1998, No. 2, September Term, 1997",
+      ],
+      [
+        "September Term, 1997, No. 1, September Term, 1998, No. 2",
+        "September Term, 1998, No. 1, September Term, 1997, No. 2",
+      ],
+      ["41, September Term, 1988. No. 95", "No. 41, September Term, 1989"],
+      // A term beside no number.
+      ["October Term, 1997", "October Term, 1998"],
+      ["October Term, 1997", "No. 45, October Term, 1998"],
+    ] as const;
+    expectOutcomes(
+      pairs.map(([left, right]) => [left, right, "docket-differs"]),
+    );
+    // A party named in both texts does not outweigh it.
+    for (const [left, right] of pairs) {
+      expect([left, right, dockets(left, right)]).toMatchObject([
+        left,
+        right,
+        { reason: "docket-differs" },
+      ]);
+    }
+  });
+
+  test("a term printed in other words, or by one copy only, tells nothing apart", () => {
+    expectOutcomes([
+      ["No. 45, Sept. Term, 1997", "No. 45, September Term 1997", "twin"],
+      ["No. 45, September Term, 1997", "No. 45, 1997", "twin"],
+      ["No. 45, October Term, 1997-98", "No. 45, October Term, 1997", "twin"],
+      ["No. 45, September Term, 1997", "No. 45", "twin"],
+      ["October Term, 1997", "No. 45", "no-party-no-docket"],
+      [
+        "No. 1, September Term, 1997, No. 2, September Term, 1998",
+        "No. 2, September Term, 1998",
+        "twin",
+      ],
+    ]);
+  });
+
+  test("dockets whose terms disagree are never one", () => {
+    const MONTHS = [
+      ["January", "Jan."],
+      ["March", "Mar."],
+      ["September", "Sept."],
+      ["October", "Oct."],
+    ] as const;
+    const term = fc.record({
+      month: fc.nat({ max: MONTHS.length - 1 }),
+      year: fc.integer({ min: 1800, max: 2099 }),
+    });
+    const style = fc.record({
+      isLeading: fc.boolean(),
+      isShort: fc.boolean(),
+      sitting: fc.constantFrom(" Term, ", " Term ", " Session, "),
+    });
+    type Term = typeof term extends fc.Arbitrary<infer T> ? T : never;
+    type Style = typeof style extends fc.Arbitrary<infer T> ? T : never;
+    type Numbered = { readonly number: number; readonly term: Term };
+    const printNumbered = (
+      numbers: readonly Numbered[],
+      { isLeading, isShort, sitting }: Style,
+    ) =>
+      numbers
+        .map(({ number, term: { month, year } }) => {
+          const name = MONTHS[month]?.[isShort ? 1 : 0] ?? "";
+          const dated = `${name}${sitting}${year}`;
+          return isLeading
+            ? `${dated}, No. ${number}`
+            : `No. ${number}, ${dated}`;
+        })
+        .join(", ");
+    assertProperty(
+      "dockets whose terms disagree are never one",
+      fc.property(
+        fc.uniqueArray(
+          fc.record({ number: fc.integer({ min: 1, max: 999 }), term }),
+          { minLength: 1, maxLength: 3, selector: ({ number }) => number },
+        ),
+        fc.nat(),
+        term,
+        style,
+        style,
+        (numbers, draw, other, one, two) => {
+          const docket = printNumbered(numbers, one);
+          const sameDocket = printNumbered(numbers, two);
+          expect([
+            docket,
+            sameDocket,
+            byDocketAlone(docket, sameDocket),
+          ]).toEqual([docket, sameDocket, "twin"]);
+          const at = draw % numbers.length;
+          const { month, year } = numbers[at]?.term ?? other;
+          fc.pre(month !== other.month || year !== other.year);
+          const changed = numbers.map((each, nth) =>
+            nth === at ? { ...each, term: other } : each,
+          );
+          const otherDocket = printNumbered(changed, two);
+          expect([
+            docket,
+            otherDocket,
+            byDocketAlone(docket, otherDocket),
+          ]).toEqual([docket, otherDocket, "docket-differs"]);
+        },
+      ),
+      { numRuns: 300 },
+    );
+  });
+
+  test("a label word in parentheses is a mark", () => {
+    expectOutcomes([
+      ["No. 12 (Appeal)", "No. 12 (Case)", "docket-differs"],
+      ["No. 12 (Appeal)", "No. 12", "no-party-no-docket"],
+      ["No. 12 (Appeal)", "No. 12 (Appeal)", "twin"],
+      // A word printed twice beside its one number says nothing more.
+      ["No. 12 (Misc), Misc", "No. 12, Misc", "twin"],
+      // One more word on one copy is no contradiction, and no proof either.
+      ["No. 12 (Misc), Civil", "No. 12, Civil", "no-party-no-docket"],
+      ["96 (Appeal) 123", "96-123", "no-party-no-docket"],
+    ]);
+  });
+
+  test("a docket with one fact changed is never proven the same docket", () => {
+    // A docket as lists of numbers: what each list and number prints.
+    // "Appeal" is a label where it stands alone and a mark in parentheses.
+    const LABEL = "Appeal";
+    const series = fc.constantFrom("CR", "CA", "Misc", "Civil");
+    const maybeSeries = fc.option(series, { nil: null });
+    const maybeEnclosed = fc.option(fc.oneof(series, fc.constant(LABEL)), {
+      nil: null,
+    });
+    const number = fc.integer({ min: 1, max: 999 }).map(String);
+    const entry = fc.record({
+      inParentheses: maybeEnclosed,
+      number,
+      trailing: maybeSeries,
+    });
+    const list = fc.record({
+      entries: fc.array(entry, { minLength: 1, maxLength: 3 }),
+      label: fc.constantFrom("No. ", "Nos. ", "Docket ", "Dockets "),
+      lead: maybeSeries,
+      leadAfterLabel: fc.boolean(),
+      mark: maybeSeries,
+    });
+    const docket = fc.record({
+      isLabelled: fc.boolean(),
+      lists: fc.array(list, { minLength: 1, maxLength: 3 }),
+    });
+    type Docket = typeof docket extends fc.Arbitrary<infer T> ? T : never;
+    const printed = ({ isLabelled, lists }: Docket) =>
+      lists
+        .flatMap(({ entries, label, lead, leadAfterLabel, mark }, at) => {
+          const word = lead === null ? "" : `${lead} `;
+          const shownLabel = isLabelled || at > 0 ? label : "";
+          const opening = leadAfterLabel
+            ? `${shownLabel}${word}`
+            : `${word}${shownLabel}`;
+          return [
+            ...entries.map(
+              ({ inParentheses, number: digits, trailing }, nth) =>
+                (nth === 0 ? opening : "") +
+                digits +
+                (trailing === null ? "" : `-${trailing}`) +
+                (inParentheses === null ? "" : ` (${inParentheses})`),
+            ),
+            ...(mark === null ? [] : [mark]),
+          ];
+        })
+        .join(", ");
+    /** What a list of one number says, however often it prints a word. */
+    const factsOf = ({ entries, lead, mark }: Docket["lists"][number]) =>
+      [
+        ...new Set([
+          lead,
+          mark,
+          ...entries.flatMap(({ inParentheses, number: digits, trailing }) => [
+            inParentheses,
+            digits,
+            trailing,
+          ]),
+        ]),
+      ]
+        .filter((each) => each !== null)
+        .toSorted()
+        .join(" ");
+    /** Calendar numbers before the first docket label are no evidence. */
+    const isCalendar = ({ isLabelled, lists }: Docket, at: number) => {
+      const isDocket = ({ label }: Docket["lists"][number], nth: number) =>
+        label.startsWith("Docket") && (isLabelled || nth > 0);
+      const first = lists.findIndex(isDocket);
+      return first !== -1 && at < first;
+    };
+    assertProperty(
+      "a docket with one fact changed is never proven the same docket",
+      fc.property(
+        docket,
+        fc.nat(),
+        fc.nat(),
+        fc.constantFrom("number", "trailing", "parentheses", "lead", "mark"),
+        fc.record({ beside: maybeSeries, enclosed: maybeEnclosed }),
+        (original, listDraw, entryDraw, fact, { beside, enclosed }) => {
+          const at = listDraw % original.lists.length;
+          const changed = structuredClone(original);
+          const before = original.lists[at];
+          const target = changed.lists[at];
+          if (before === undefined || target === undefined) {
+            return panic("The drawn list is missing");
+          }
+          const chosen = target.entries[entryDraw % target.entries.length];
+          if (chosen === undefined) {
+            return panic("The drawn entry is missing");
+          }
+          switch (fact) {
+            case "number":
+              // No drawn number has five digits.
+              chosen.number = `98${chosen.number.padStart(3, "0")}`;
+              break;
+            case "trailing":
+              chosen.trailing = beside;
+              break;
+            case "parentheses":
+              chosen.inParentheses = enclosed;
+              break;
+            case "lead":
+              target.lead = beside;
+              break;
+            case "mark":
+              target.mark = beside;
+              break;
+            default:
+              fact satisfies never;
+              return panic("Unknown fact of a docket");
+          }
+          const [left, right] = [printed(original), printed(changed)];
+          fc.pre(left !== right && !isCalendar(original, at));
+          // A word printed twice beside its one number is no changed fact.
+          fc.pre(
+            target.entries.length > 1 || factsOf(before) !== factsOf(target),
+          );
+          // One number printed twice may keep its other printing.
+          const digits = original.lists.flatMap(({ entries }) =>
+            entries.map((each) => each.number),
+          );
+          fc.pre(new Set(digits).size === digits.length);
+          expect([left, right, byDocketAlone(left, right)]).not.toEqual([
+            left,
+            right,
+            "twin",
+          ]);
+          return undefined;
+        },
+      ),
+      { numRuns: 500 },
+    );
+  });
+
+  test("numbers labelled one by one prove the same docket in any order", () => {
+    const series = fc.constantFrom("CR", "CA", "Misc", "Civil", "Appeal");
+    const entries = fc.uniqueArray(
+      fc.tuple(fc.integer({ min: 1, max: 999 }), series),
+      { minLength: 2, maxLength: 4, selector: ([number]) => number },
+    );
+    const printLabelled = (
+      numbers: readonly (readonly [number, string])[],
+      place: "lead" | "parentheses",
+    ) =>
+      numbers
+        .map(([number, word]) =>
+          place === "lead"
+            ? `${word} No. ${number}`
+            : `No. ${number} (${word})`,
+        )
+        .join(", ");
+    assertProperty(
+      "numbers labelled one by one prove the same docket in any order",
+      fc.property(
+        entries.chain((numbers) =>
+          fc.tuple(
+            fc.constant(numbers),
+            fc.shuffledSubarray(numbers, { minLength: numbers.length }),
+          ),
+        ),
+        fc.constantFrom("lead", "parentheses"),
+        ([numbers, shuffled], place) => {
+          // "Appeal No. 12" is a label, "(Appeal)" a mark.
+          fc.pre(
+            place === "parentheses" ||
+              numbers.every(([, word]) => word !== "Appeal"),
+          );
+          const docket = printLabelled(numbers, place);
+          expect(byDocketAlone(docket, printLabelled(shuffled, place))).toBe(
+            "twin",
+          );
+          // The same numbers and series, paired another way.
+          const paired = numbers.map(
+            ([number], at) => [number, numbers.at(at - 1)?.[1] ?? ""] as const,
+          );
+          if (paired.some(([, word], at) => word !== numbers[at]?.[1])) {
+            expect(
+              byDocketAlone(docket, printLabelled(paired, place)),
+            ).not.toBe("twin");
+          }
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+
   test("a term without a number is no docket", () => {
     const unnamed = opinion(5, 900).replace("metropolitan ", "");
     for (const term of [
@@ -1609,14 +2016,12 @@ describe("compareTwinCandidates", () => {
       ["No. 1839", "1839"],
       ["Nos. 1839, 1840", "No. 1840"],
       ["Misc. No. 1997", "Misc. No. 01997"],
-      // The term's year is shared by the court's whole term: the number decides.
-      ["No. 45, September Term, 1997", "No. 45, September Term, 1998"],
       ["No. 45, Jan. Session 1839", "No. 45"],
     ] as const) {
       expect(dockets(left, right).kind).toBe("twin");
     }
     // A term alone is no number on either side.
-    expect(dockets("October Term, 1997", "October Term, 1998").kind).toBe(
+    expect(dockets("October Term, 1997", "October Term, 1997").kind).toBe(
       "twin",
     );
     // The second docket of a term is still a number.
