@@ -14,9 +14,32 @@ export const PublisherCredit = ({
   const messages = useReaderMessages();
   const licence =
     credit.licence === null ? null : SOURCE_LICENCES[credit.licence];
+  const notice = licence && "credit" in licence ? licence.credit : null;
+  const publisher = <BidiText>{credit.publisher}</BidiText>;
   return (
     <div className="wrap-anywhere" data-reader-chrome="">
-      <BidiText>{credit.publisher}</BidiText>
+      {notice ? (
+        <span lang={notice.language}>
+          {notice[credit.adaptation.type]}{" "}
+          <a
+            href={notice.url}
+            className="hover:text-foreground underline underline-offset-2"
+            onClick={
+              onOpenLicence &&
+              ((event) => {
+                event.preventDefault();
+                onOpenLicence(notice.url);
+              })
+            }
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            {publisher}
+          </a>
+        </span>
+      ) : (
+        publisher
+      )}
       {licence && (
         <>
           {" "}

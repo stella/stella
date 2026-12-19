@@ -37,6 +37,7 @@ const EXPECTED_JURISDICTION_QUOTATIONS = {
   ...EXPECTED_QUOTATIONS,
   AUT: "„text“",
   BRA: "“text”",
+  ESP: "«text»",
   COE: "“text”",
   GBR: "“text”",
   USA: "“text”",

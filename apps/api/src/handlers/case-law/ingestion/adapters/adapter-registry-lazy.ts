@@ -42,6 +42,8 @@ export const ADAPTER_MODULES = {
   [ADAPTER_KEYS.PL_SN]: async () =>
     (await import("@stll/case-law-adapters/pl-sn")).plSnAdapter,
   [ADAPTER_KEYS.PL_KIO]: async () => (await import("./pl-kio")).plKioAdapter,
+  [ADAPTER_KEYS.ES_TC_BOE]: async () =>
+    (await import("@stll/case-law-adapters/es-tc-boe")).esTcBoeAdapter,
   [ADAPTER_KEYS.PL_TK]: async () =>
     (await import("@stll/case-law-adapters/pl-tk")).plTkAdapter,
   [ADAPTER_KEYS.PL_NSA]: async () =>

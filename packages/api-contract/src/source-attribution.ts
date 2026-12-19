@@ -3,6 +3,17 @@ import * as v from "valibot";
 import { isOwnKey } from "./own-key";
 
 export const SOURCE_LICENCES = {
+  "AEBOE-IV.2": {
+    label: "AEBOE IV.2",
+    url: "https://www.boe.es/informacion/aviso_legal/index.php?lang=es",
+    // The licence prescribes these Spanish phrases even in translated readers.
+    credit: {
+      language: "es",
+      url: "https://www.boe.es",
+      unmodified: "Fuente de los datos:",
+      adapted: "Basado en datos de la",
+    },
+  },
   "CC0-1.0": {
     label: "CC0 1.0",
     url: "https://creativecommons.org/publicdomain/zero/1.0/",

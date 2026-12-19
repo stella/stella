@@ -45,6 +45,7 @@ export const isCaseLawJurisdiction = (
 export const CASE_LAW_REGION_BY_JURISDICTION = {
   AUT: "AT",
   BRA: "BR",
+  ESP: "ES",
   COE: null,
   CZE: "CZ",
   EU: "EU",

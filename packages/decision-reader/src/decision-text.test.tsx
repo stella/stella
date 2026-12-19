@@ -1790,6 +1790,12 @@ test("the footer links every registered licence and localizes the adaptation not
       expect(footer).toContain("Archiv");
       expect(footer).toContain(`href="${url}"`);
       expect(footer).toContain(label);
+      if (licence === "AEBOE-IV.2") {
+        expect(footer).toContain('href="https://www.boe.es"');
+        expect(footer).toContain(
+          type === "adapted" ? "Basado en datos de la" : "Fuente de los datos:",
+        );
+      }
       expect(
         footer.includes(
           fakeReaderAdapters.messages["caseLaw.reader.searchAdaptation"],

@@ -34,6 +34,7 @@ const REVISION = toSafeId<"corpusIndexProjectionIntent">(
 const SAMPLE_LANGUAGE = {
   AUT: "de",
   BRA: "pt",
+  ESP: "es",
   COE: "fr",
   CZE: "cs",
   EU: "en",

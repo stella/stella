@@ -193,27 +193,41 @@ export const STATED_DECISION_TYPE_KINDS = {
   unknown: DECISION_TYPE_KIND_OTHER,
 } as const;
 
-export const HUDOC_DECISION_TYPE_JURISDICTION =
-  ADAPTER_MANIFESTS[ADAPTER_KEYS.COE_ECHR].country;
-
-// These spellings classify stored HUDOC rows. Requests for them stay literal.
-export const HUDOC_STATED_DECISION_TYPE_KINDS = {
-  arrêt: "judgment",
-  décision: "decision",
-} as const;
+// These spellings classify stored rows only within their jurisdiction.
+// A request using the publisher's word remains a literal filter.
+export const JURISDICTION_DECISION_TYPE_KINDS = {
+  [ADAPTER_MANIFESTS[ADAPTER_KEYS.COE_ECHR].country]: {
+    arrêt: "judgment",
+    décision: "decision",
+  },
+  [ADAPTER_MANIFESTS[ADAPTER_KEYS.ES_TC_BOE].country]: {
+    auto: "order",
+    "corrección de errores": DECISION_TYPE_KIND_OTHER,
+    declaración: "decision",
+    otro: DECISION_TYPE_KIND_OTHER,
+    sentencia: "judgment",
+  },
+} as const satisfies Record<string, Record<string, DecisionTypeKind>>;
 
 const KIND_BY_KEY: ReadonlyMap<string, DecisionTypeKind> = new Map(
   Object.entries(STATED_DECISION_TYPE_KINDS),
 );
-const HUDOC_KIND_BY_KEY: ReadonlyMap<string, DecisionTypeKind> = new Map([
-  ...KIND_BY_KEY,
-  ...Object.entries(HUDOC_STATED_DECISION_TYPE_KINDS),
-]);
 
-const kindByKeyFor = (country: string | undefined) =>
-  country === HUDOC_DECISION_TYPE_JURISDICTION
-    ? HUDOC_KIND_BY_KEY
-    : KIND_BY_KEY;
+function scopedKinds(base: ReadonlyMap<string, DecisionTypeKind>) {
+  const scoped: ReadonlyMap<
+    string,
+    ReadonlyMap<string, DecisionTypeKind>
+  > = new Map(
+    Object.entries(JURISDICTION_DECISION_TYPE_KINDS).map(([country, kinds]) => [
+      country,
+      new Map([...base, ...Object.entries(kinds)]),
+    ]),
+  );
+  return (country?: string) =>
+    country === undefined ? base : (scoped.get(country) ?? base);
+}
+
+const kindByKeyFor = scopedKinds(KIND_BY_KEY);
 
 /** The separator a publisher joins several forms of one decision with. */
 const JOINED_TYPES_SEPARATOR = ",";
@@ -332,8 +346,8 @@ export const classifiedDecisionTypeKind = (
 
 /**
  * The shared spellings and exact inventory values (`Uznesenie` beside
- * `uznesenie`, joined lists). Corpus filters add HUDOC's French spellings
- * under its jurisdiction scope.
+ * `uznesenie`, joined lists). Corpus filters add jurisdiction-specific
+ * spellings only within that scope.
  */
 const KNOWN_SPELLINGS: readonly string[] = [
   ...new Set([
@@ -341,7 +355,9 @@ const KNOWN_SPELLINGS: readonly string[] = [
     ...[inventory.jurisdictions, inventory.adapterVocabulary].flatMap(
       (values) =>
         Object.entries(values).flatMap(([country, spellings]) =>
-          country === HUDOC_DECISION_TYPE_JURISDICTION ? [] : spellings,
+          Object.hasOwn(JURISDICTION_DECISION_TYPE_KINDS, country)
+            ? []
+            : spellings,
         ),
     ),
   ]),
@@ -379,16 +395,7 @@ const DECISION_TYPE_KIND_BY_KEY: ReadonlyMap<string, DecisionTypeKind> =
  */
 export const DECISION_TYPE_KIND_KEY_BUDGET = 24;
 
-const HUDOC_DECISION_TYPE_KIND_BY_KEY: ReadonlyMap<string, DecisionTypeKind> =
-  new Map([
-    ...DECISION_TYPE_KIND_BY_KEY,
-    ...Object.entries(HUDOC_STATED_DECISION_TYPE_KINDS),
-  ]);
-
-export const decisionTypeKindsByKey = (country?: string) =>
-  country === HUDOC_DECISION_TYPE_JURISDICTION
-    ? HUDOC_DECISION_TYPE_KIND_BY_KEY
-    : DECISION_TYPE_KIND_BY_KEY;
+export const decisionTypeKindsByKey = scopedKinds(DECISION_TYPE_KIND_BY_KEY);
 
 /**
  * The keys a kind's rows store under `lower()`, the rows its SQL filter admits.

@@ -98,7 +98,7 @@ export type ProvisionCitationAdmission = {
   /** The ISO day this jurisdiction's state was decided and written here. */
   statedOn: string;
 } & (
-  | { state: "no-profile"; reason: string }
+  | { state: "no-profile"; reason: string; gap?: "gap:unverified" }
   | { state: "parses"; reason: string }
   | { state: "admitted" }
 );
@@ -121,6 +121,12 @@ export const PROVISION_CITATION_ADMISSION = {
     state: "no-profile",
     reason: "BRA: no provision citation profile has been written.",
     statedOn: "2026-12-01",
+  },
+  ESP: {
+    state: "no-profile",
+    gap: "gap:unverified",
+    reason: "Spanish article and work identities await verification.",
+    statedOn: "2026-12-19",
   },
   COE: {
     state: "no-profile",

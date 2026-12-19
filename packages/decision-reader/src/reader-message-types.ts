@@ -12,6 +12,7 @@ export type ReaderMessageKey =
   | "folio.comment"
   | "legalReader.annotations.highlight"
   | "caseLaw.reader.headMatter"
+  | "caseLaw.reader.imagePlaceholder"
   | "caseLaw.reader.otherEdition"
   | "caseLaw.reader.searchAdaptation"
   | "caseLaw.notesFilter.ai"

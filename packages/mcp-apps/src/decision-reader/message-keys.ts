@@ -11,6 +11,7 @@ export const READER_MESSAGE_KEYS = {
   "folio.comment": "folio.comment",
   "legalReader.annotations.highlight": "legalReader.annotations.highlight",
   "caseLaw.reader.headMatter": "caseLaw.reader.headMatter",
+  "caseLaw.reader.imagePlaceholder": "caseLaw.reader.imagePlaceholder",
   "caseLaw.reader.otherEdition": "caseLaw.reader.otherEdition",
   "caseLaw.reader.searchAdaptation": "caseLaw.reader.searchAdaptation",
   "caseLaw.notesFilter.ai": "caseLaw.notesFilter.ai",

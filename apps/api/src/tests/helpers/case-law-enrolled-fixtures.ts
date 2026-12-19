@@ -48,6 +48,8 @@ import { AT_UVS_SOURCE } from "@stll/case-law-adapters/at-uvs";
 import { AT_VERG_SOURCE } from "@stll/case-law-adapters/at-verg";
 import { AT_VFGH_SOURCE } from "@stll/case-law-adapters/at-vfgh";
 import { AT_VWGH_SOURCE } from "@stll/case-law-adapters/at-vwgh";
+import { esTcBoeAdapter } from "@stll/case-law-adapters/es-tc-boe";
+import { parseBoeSummary } from "@stll/case-law-adapters/es-tc-boe-summary";
 import {
   buildPlDecision,
   normalizeSaosDumpItem,
@@ -2734,6 +2736,91 @@ export const brTjdftFixture = (): EnrolledAdapterFixture => {
   };
 };
 
+const ES_TC_BOE_PDF = "https://www.boe.es/boe/dias/2025/07/14/pdfs/";
+const ES_TC_BOE_ITEM = {
+  identificador: "BOE-A-2025-301",
+  titulo: "Pleno. Sentencia 77/2025, de 9 de junio de 2025.",
+  control: "2025/10001",
+  url_pdf: {
+    texto: `${ES_TC_BOE_PDF}BOE-A-2025-301.pdf`,
+    szBytes: "229376",
+    szKBytes: "224",
+    pagina_inicial: "301",
+    pagina_final: "304",
+  },
+  url_html: "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-301",
+  url_xml: "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-301",
+};
+export const ES_TC_BOE_SUMMARY = {
+  status: { code: "200", text: "ok" },
+  data: {
+    sumario: {
+      metadatos: { publicacion: "BOE", fecha_publicacion: "20250714" },
+      diario: [
+        {
+          numero: "168",
+          sumario_diario: {
+            identificador: "BOE-S-2025-168",
+            url_pdf: {
+              texto: `${ES_TC_BOE_PDF}BOE-S-2025-168.pdf`,
+              szBytes: "348160",
+              szKBytes: "340",
+            },
+          },
+          seccion: [
+            {
+              codigo: "T",
+              nombre: "T.C. Sección del Tribunal Constitucional",
+              departamento: {
+                codigo: "1410",
+                nombre: "TRIBUNAL CONSTITUCIONAL",
+                texto: {
+                  epigrafe: [{ nombre: "Sentencias", item: [ES_TC_BOE_ITEM] }],
+                },
+              },
+            },
+          ],
+        },
+      ],
+    },
+  },
+};
+export const ES_TC_BOE_LISTING =
+  parseBoeSummary(ES_TC_BOE_SUMMARY, "20250714")?.at(0) ??
+  panic("Expected the BOE supplement listing");
+export const ES_TC_BOE_HTML = `
+ <h3 class="documento-tit">${ES_TC_BOE_ITEM.titulo}</h3>
+ <div class="metadatos"><dl><dt>Referencia:</dt><dd>${ES_TC_BOE_ITEM.identificador}</dd></dl></div>
+ <div id="textoxslt"><p>ECLI:ES:TC:2025:77</p>
+ <p>Art. 14 CE y Ley Orgánica 2/1979</p><p>FALLO</p><p>Otorgar el amparo.</p>
+ <p class="centro_cursiva">Voto particular</p><p>Discrepo de la fundamentación.</p></div>
+ <div id="analisis"><ul><li>Fecha de publicación: 14/07/2025</li></ul></div>`;
+
+export const esTcBoeFixture = (): EnrolledAdapterFixture => ({
+  rawFieldValues: {
+    analisis: ES_TC_BOE_HTML,
+    context: ES_TC_BOE_LISTING.context,
+    url_pdf: ES_TC_BOE_ITEM.url_pdf,
+  },
+  buildDecision: async () => {
+    const built = await withTestFetch(
+      asFetchMock(
+        async () =>
+          await Promise.resolve(
+            new Response(ES_TC_BOE_HTML, {
+              headers: { "Content-Type": "text/html; charset=utf-8" },
+            }),
+          ),
+      ),
+      async () =>
+        await esTcBoeAdapter.reconciliation.buildDecision(ES_TC_BOE_LISTING),
+    );
+    return built.type === "built"
+      ? built.decision
+      : panic(`the es-tc-boe fixture built ${built.type}`);
+  },
+});
+
 // ── PL TK fixture ────────────────────────────────────────
 
 /** One labelled row of a record, in the portal's own markup. */
@@ -3924,6 +4011,7 @@ export const CASE_LAW_CONFORMANCE_FIXTURES = {
   [ADAPTER_KEYS.PL_SN]: plSnFixture,
   [ADAPTER_KEYS.PL_KIO]: plKioFixture,
   [ADAPTER_KEYS.PL_TK]: plTkFixture,
+  [ADAPTER_KEYS.ES_TC_BOE]: esTcBoeFixture,
   [ADAPTER_KEYS.PL_NSA]: plNsaFixture,
   [ADAPTER_KEYS.PL_NCOURT]: plNcourtFixture,
   [ADAPTER_KEYS.AT_COURTS]: () => atRisFixture(ADAPTER_KEYS.AT_COURTS),

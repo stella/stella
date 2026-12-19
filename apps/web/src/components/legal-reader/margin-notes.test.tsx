@@ -174,6 +174,7 @@ const readerAdapters = {
     "folio.comment": "Comment",
     "legalReader.annotations.highlight": "Highlight",
     "caseLaw.reader.headMatter": "Head matter",
+    "caseLaw.reader.imagePlaceholder": "[Image]",
     "caseLaw.reader.otherEdition": "Other edition",
     "caseLaw.reader.searchAdaptation": "The text was adapted for search.",
     "caseLaw.notesFilter.ai": "AI",

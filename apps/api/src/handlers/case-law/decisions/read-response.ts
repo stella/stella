@@ -57,6 +57,11 @@ import {
 } from "@/api/lib/search/response-text-bounds";
 import { isRecord } from "@/api/lib/type-guards";
 
+import {
+  boeRelationshipsSchema,
+  projectBoeRelationships,
+} from "./boe-relationships";
+
 type ReadableDecision = Extract<
   Awaited<ReturnType<typeof readDecisionHandler>>,
   { documentPending: boolean }
@@ -367,6 +372,7 @@ export const readDecisionSuccessResponseSchema = v.object({
   metadataOmitted: v.exactOptional(
     v.pipe(v.number(), v.integer(), v.minValue(1)),
   ),
+  boeRelationships: v.exactOptional(boeRelationshipsSchema),
   // A whole read returns the complete official document; a `head` read
   // returns its opening within a fixed budget, then the headings after it.
   documentWindow: documentWindowSchema,
@@ -534,6 +540,10 @@ export const projectDecisionReader = (
     value: truncateTextBytes(value.value, DECISION_IDENTIFIER_MAX_LENGTH * 4),
   });
   const document = decisionDocument(decision, window);
+  const { metadata, boeRelationships } = projectBoeRelationships(
+    decision.source.adapterKey,
+    decision.metadata,
+  );
   // The wire carries the AST opaque, as the schema declares: clients rebuild
   // the derivable block text with `parseDocumentAst` on arrival.
   const documentAst: unknown = document.documentAst;
@@ -594,7 +604,8 @@ export const projectDecisionReader = (
       text.sourceAttributionUrl,
     ),
     documentUrl: nullableText(decision.documentUrl, text.documentUrl),
-    ...projectMetadata(decision),
+    ...projectMetadata({ metadata, id: decision.id, country: decision.country }),
+    ...(boeRelationships === undefined ? {} : { boeRelationships }),
     ...(decision.provisionQuotations === undefined
       ? {}
       : { provisionQuotations: decision.provisionQuotations }),

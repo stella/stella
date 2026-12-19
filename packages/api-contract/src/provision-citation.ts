@@ -2,7 +2,7 @@ import { panic } from "better-result";
 import * as v from "valibot";
 
 // A distinct lead consumes at least one byte in the annual XML member.
-export const MASSIMA_XML_BYTE_LIMIT = 32 * 1024 * 1024;
+const MASSIMA_XML_BYTE_LIMIT = 32 * 1024 * 1024;
 export const MAX_MASSIMA_CITATIONS = MASSIMA_XML_BYTE_LIMIT;
 
 export const PROVISION_CITATION_TYPE = {
