@@ -21,7 +21,6 @@ import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
 import {
   checkPublisherPageRefusalHeader,
   readPublisherBytesPage,
-  readPublisherTextPage,
   settleCheckedPublisherPage,
   validatePublisherPage,
 } from "@stll/case-law-adapters/publisher-page";
@@ -822,11 +821,15 @@ const DETAIL_STATUS = {
 } as const;
 
 const fiscalMetadata = (
-  decision: ReturnType<typeof parseFindokFiscalEntry> | { type: "missing" },
+  decision: ReturnType<typeof parseFindokFiscalEntry> | undefined,
   headnotes: ReturnType<typeof parseFindokHeadnoteXml> | undefined,
 ) => ({
+  keywords: decision?.keywords,
+  references: decision?.references,
+  subjectCodes: decision?.subjectCodes,
+  statutes: decision?.statutes,
   fiscalFields: {
-    decision,
+    decision: decision?.fiscalFields ?? { type: "missing" },
     headnote: headnotes?.fiscalFields ?? { type: "missing" },
   },
   headnoteKeywords: headnotes?.keywords,
@@ -848,7 +851,7 @@ const buildListingOnly = (
       : parseFindokHeadnoteXml(entries.headnoteXml);
   const fiscal = fiscalMetadata(
     entries === undefined || entries.documentXml === undefined
-      ? { type: "missing" }
+      ? undefined
       : parseFindokFiscalEntry(entries.documentXml, "decision"),
     headnotes,
   );
@@ -966,8 +969,8 @@ type BuildDecisionOptions = {
   signal?: AbortSignal | undefined;
 };
 
-const readFiscalArchive = async (compressed: Uint8Array, stammNr: number) => {
-  const artifact = await Result.tryPromise({
+const readFiscalArchive = async (compressed: Uint8Array, stammNr: number) =>
+  await Result.tryPromise({
     try: async () => {
       const archive = await loadDocxArchive(compressed, {
         maxEntries: 20,
@@ -983,19 +986,15 @@ const readFiscalArchive = async (compressed: Uint8Array, stammNr: number) => {
         ),
       };
     },
-    catch: (cause) => cause,
-  });
-  if (artifact.isErr() && !(artifact.error instanceof DocxArchiveError)) {
-    return await Promise.reject(
-      artifact.error instanceof Error
-        ? artifact.error
-        : new Error("Findok archive could not be opened", {
-            cause: artifact.error,
+    catch: (cause) =>
+      cause instanceof DocxArchiveError
+        ? cause
+        : new DocxArchiveError({
+            message: "Findok archive could not be opened",
+            reason: "load-failed",
+            cause,
           }),
-    );
-  }
-  return artifact;
-};
+  });
 
 type FindokBuild =
   | { type: "full"; decision: IngestionResult }
@@ -1113,83 +1112,34 @@ const buildDecision = async ({
   }
   const artifact = await readFiscalArchive(compressed, item.stammNr);
   signal?.throwIfAborted();
-  if (
-    artifact.isErr() ||
-    (artifact.value.xml === null && artifact.value.headnoteXml === null)
-  ) {
-    return requireCheckedPublisherPage(
-      await settleCheckedPublisherPage(
-        readPublisherBytesPage<never>({
-          body: compressed,
-          ...pageEvidence,
-          isEmpty: () => false,
-          inspect: () =>
-            Result.err({
-              type: "expected-content-invalid",
-              cause:
-                artifact.isErr() && artifact.error instanceof Error
-                  ? artifact.error
-                  : undefined,
-            }),
-        }),
-        context,
-        signal,
-      ),
-    );
-  }
-  const { xml, headnoteXml } = artifact.value;
-  const body =
-    xml ?? headnoteXml ?? panic("Checked fiscal archive has no XML entry");
-  const validatedXml = validatePublisherPage({
-    body,
-    ...pageEvidence,
-    isEmpty: () => false,
-    expectation: {
-      kind: "xml",
-      minBytes: 3,
-      shape: (value) =>
-        typeof value === "string" && /<Segmente(?:\s|>)/u.test(value),
-    },
-  });
-  const decision = assembleAtFindokDecision(payload, {
-    documentXml: xml ?? undefined,
-    headnoteXml: headnoteXml ?? undefined,
-  });
-  // A checked ZIP can contain a readable headnote beside a broken decision.
-  // Only a shape or syntax failure can be recovered from its sibling.
-  const partial = decision.metadata["detailStatus"] === DETAIL_STATUS.PARTIAL;
-  if (
-    validatedXml.isErr() &&
-    !(
-      partial &&
-      (validatedXml.error.reason === "invalid-shape" ||
-        validatedXml.error.reason === "invalid-syntax")
-    )
-  ) {
-    return requireCheckedPublisherPage(
-      await settleCheckedPublisherPage(
-        Result.err(validatedXml.error),
-        context,
-        signal,
-      ),
-    );
-  }
+  // The HTTP headers and refusal checks belong to the ZIP. Each member
+  // has its own XML parser outcome, independent of the sibling's bytes.
+  const decision = artifact.isErr()
+    ? undefined
+    : assembleAtFindokDecision(payload, {
+        documentXml: artifact.value.xml ?? undefined,
+        headnoteXml: artifact.value.headnoteXml ?? undefined,
+      });
   const checked = requireCheckedPublisherPage(
     await settleCheckedPublisherPage(
-      readPublisherTextPage({
-        body: validatedXml.isErr() && headnoteXml !== null ? headnoteXml : body,
+      readPublisherBytesPage({
+        body: compressed,
         ...pageEvidence,
         isEmpty: () => false,
         inspect: () =>
+          decision === undefined ||
           decision.metadata["detailStatus"] === DETAIL_STATUS.INVALID_XML
-            ? Result.err({ type: "expected-content-invalid" })
+            ? Result.err({
+                type: "expected-content-invalid",
+                cause: artifact.isErr() ? artifact.error : undefined,
+              })
             : Result.ok(decision),
       }),
       context,
       signal,
     ),
   );
-  if (partial) {
+  if (checked.metadata["detailStatus"] === DETAIL_STATUS.PARTIAL) {
     return { type: "partial", decision: checked };
   }
   return checked.isListingOnly === true
@@ -1305,11 +1255,7 @@ export const assembleAtFindokDecision = (
       modified: parsed.envelope.lastChangedAt,
       published: parsed.envelope.publishedAt,
       inFindokSince: item.inFindokSeitDate,
-      statutes: parsed.statutes,
-      keywords: parsed.keywords,
-      references: parsed.references,
-      ...fiscalMetadata(parsed.fiscalFields, headnotes),
-      subjectCodes: parsed.subjectCodes,
+      ...fiscalMetadata(parsed, headnotes),
       textFidelity: parsed.textFidelity,
     }),
     rawHash: hashContent(raw.sourceRaw),
