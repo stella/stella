@@ -119,7 +119,7 @@ test("generation restores exact outputs and invalidates on source changes", asyn
 test("capability caches ignore only test modules under source roots", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "capability-cache-"));
   let runs = 0;
-  const run = () =>
+  const run = async () =>
     withGeneratedOutputCache({
       root,
       name: "capability-runtime",
