@@ -1,5 +1,4 @@
 import { panic } from "better-result";
-import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 
 import apiPackage from "../apps/api/package.json" with { type: "json" };
@@ -8,6 +7,10 @@ import {
   isWellFormedCapabilityId,
 } from "../apps/api/scripts/lib/capability-catalog";
 import { CORE_WORKFLOW } from "../apps/web/e2e/core/workflows";
+import {
+  listCommitBlobs,
+  readRevisionFiles,
+} from "../packages/scripts/src/git-objects";
 import {
   type ArrowFunctionExpression,
   parseSource,
@@ -258,23 +261,39 @@ if (import.meta.main) {
     (index === -1 ? undefined : Bun.argv.at(index + 1)) ||
     process.env["RATCHET_BASE_REF"];
   const base = treeBaseRevision({ repoRoot: process.cwd(), baseRef });
-  const git = (...args: string[]) =>
-    execFileSync("git", args, { encoding: "utf-8" });
+  const browser = "apps/web/e2e/core/workflows.ts";
+  const repository = process.cwd();
+  const prior = readRevisionFiles({
+    repository,
+    revision: base,
+    files: [catalog, browser],
+    missingObjects: "fetch",
+  });
+  const registrations = listCommitBlobs({
+    repository,
+    revision: base,
+    paths: [folder],
+  });
+  if (prior.type === "failed") {
+    panic(prior.detail);
+  }
+  if (registrations.type === "failed") {
+    panic(registrations.detail);
+  }
+  const readBase = (file: string) =>
+    new TextDecoder().decode(
+      prior.contents.get(file) ?? panic(`Missing ${file} on the base revision`),
+    );
   const failures = missingEvidence({
-    previous: new Set(writeCapabilities(git("show", `${base}:${catalog}`))),
-    previousFiles: new Set(
-      git("ls-tree", "-r", "--name-only", base, "--", folder).split("\n"),
-    ),
+    previous: new Set(writeCapabilities(readBase(catalog))),
+    previousFiles: new Set(registrations.blobs.map(({ file }) => file)),
     writes: writeCapabilities(readFileSync(catalog, "utf-8")),
     source: (file) =>
       existsSync(file) ? readFileSync(file, "utf-8") : undefined,
     enforce: (file) => guardEnforcesFile({ guard: "workflow-evidence", file }),
   });
   failures.push(
-    ...missingBrowserOutcomes(
-      git("show", `${base}:apps/web/e2e/core/workflows.ts`),
-      Object.values(CORE_WORKFLOW),
-    ),
+    ...missingBrowserOutcomes(readBase(browser), Object.values(CORE_WORKFLOW)),
   );
   if (failures.length) {
     panic(`${failures.join("\n")}\nSee conventions-testing, Core workflows.`);
