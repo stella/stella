@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { headingOutlineLevel, type Paragraph } from "@stll/docx-core/model";
@@ -736,7 +737,8 @@ test("binds section parents and outline ids within each occurrence of a book par
   }
   expect(second.rows.at(0)?.id).not.toBe(first.rows.at(0)?.id);
   expect(second.rows.at(1)?.sectionIndex).toBe(first.rows.length + 1);
-  expect(second.rows.at(1)?.slug).toBe(`volume2--${first.rows.at(1)?.slug}`);
+  const child = first.rows.at(1) ?? panic("Expected a child section");
+  expect(second.rows.at(1)?.slug).toBe(`volume2--${child.slug}`);
 });
 
 test("centered provision labels can carry linked references without absorbing cross-references", () => {

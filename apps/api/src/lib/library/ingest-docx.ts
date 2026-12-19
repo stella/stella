@@ -409,7 +409,7 @@ const resolveBookHeading = ({
     isAllBoldInlines(inlines);
   const isCaption = outline.captions.has(index) || boldCaption;
   let headingLevel: HeadingLevel | null = null;
-  if (boldCaption && previous) {
+  if (boldCaption) {
     previous.baseTitle += ` ${text}`;
     headingLevel = previous.headingLevel;
   } else if (headingResolution.kind === "heading") {

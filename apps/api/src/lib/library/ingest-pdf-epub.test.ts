@@ -1,5 +1,5 @@
 import { PDF } from "@libpdf/core";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { readPdfPageTexts } from "@/api/lib/files/pdf-page-text";
@@ -71,11 +71,13 @@ describe("ingestPdfPages", () => {
     expect(book.toc.at(0)?.children.at(0)?.title).toBe("Section 2 Duration");
     expect(book.sections.at(1)?.parentSectionIndex).toBe(0);
     for (const section of book.sections) {
+      const first = section.blocks.at(0) ?? panic("Expected a section start");
+      const last = section.blocks.at(-1) ?? panic("Expected a section end");
       expect(section.pageProvenance).toEqual([
         {
           pdfPageIndex: 1,
-          startBlockAnchorId: section.blocks.at(0)?.anchorId,
-          endBlockAnchorId: section.blocks.at(-1)?.anchorId,
+          startBlockAnchorId: first.anchorId,
+          endBlockAnchorId: last.anchorId,
         },
       ]);
     }
