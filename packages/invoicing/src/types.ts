@@ -61,6 +61,13 @@ export type VatBreakdownLine = {
  */
 export type AdvanceDeductionAmounts = VatBreakdownLine;
 
+/** A paid advance reference shared by its deducted VAT buckets. */
+export type InvoiceAdvanceDeduction = AdvanceDeductionAmounts & {
+  advanceNumber: string;
+  /** `YYYY-MM-DD` the advance was issued. */
+  advanceIssueDate: string;
+};
+
 /** Totals after any advance deductions: what the document taxes and asks for now. */
 export type InvoiceTotals = {
   netAmountMinor: CentsAmount;
@@ -79,6 +86,8 @@ export type InvoiceDocumentInput = {
   seller: InvoiceParty;
   buyer: InvoiceParty;
   lines: InvoiceLineInput[];
+  /** One row per VAT bucket of each paid advance on a final invoice. */
+  advanceDeductions?: readonly InvoiceAdvanceDeduction[];
   payment?: BankPaymentDetails;
   notes?: string;
 };

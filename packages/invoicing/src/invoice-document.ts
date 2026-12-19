@@ -164,12 +164,18 @@ export const createInvoiceDocument = (
   const calculated = calculateDocumentTotals({
     documentType: input.documentType,
     lines: input.lines,
-    advanceDeductions: [],
+    advanceDeductions: input.advanceDeductions ?? [],
   });
   if (calculated.isErr()) {
     return Result.err(calculated.error);
   }
-  return Result.ok({ ...input, ...calculated.value });
+  return Result.ok({
+    ...input,
+    ...calculated.value,
+    ...(input.advanceDeductions && {
+      advanceDeductions: input.advanceDeductions.map((row) => ({ ...row })),
+    }),
+  });
 };
 
 export type CreateSingleLineDocumentInput = Omit<
