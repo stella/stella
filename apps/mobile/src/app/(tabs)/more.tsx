@@ -84,6 +84,12 @@ const MoreScreen = () => {
             } as const,
           ]
         : []),
+      {
+        glyph: "pin",
+        href: "/pins",
+        label: t("keyboard.pins"),
+        tile: "Teal",
+      },
       ...(keyboardDictationAvailable()
         ? [
             {

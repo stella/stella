@@ -316,6 +316,19 @@ final class KeyboardDictationSession {
     }
   }
 
+  func setPins(_ json: String?) -> Bool {
+    queue.sync {
+      guard let store else { return false }
+      let updated = store.offerPins(json)
+      KeyboardDictationBridge.post(KeyboardDictationBridge.snapshotNotification(group: store.group))
+      return updated
+    }
+  }
+
+  func pinsActive() -> Bool {
+    queue.sync { store?.pins() != nil }
+  }
+
   func takeTimer() -> String? {
     queue.sync {
       guard let store, let request = store.pending(KeyboardTimerRequest.self, for: .timer),

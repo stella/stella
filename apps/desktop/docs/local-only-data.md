@@ -15,6 +15,16 @@ and how long it stays is listed in the
 `src-tauri/src/activity_data_map.rs`. Its test fails when a stored field has
 no row there.
 
+## Selected pins
+
+Clips can publish a snapshot of plain text from explicitly selected groups.
+The native confirmation identifies the account, server and groups. Changing
+the selection data invalidates confirmation. Only an encrypted snapshot goes
+to stella. Each replacement uses a new code shown in a native dialog. History,
+source apps, rich content and subsequent changes stay local. Removing a
+snapshot prevents further downloads. It cannot retract text already unlocked
+on a device.
+
 ## Checklist
 
 - **Own encryption key.** Each store has its own keychain account

@@ -3286,6 +3286,13 @@
       }
     },
     {
+      "id": "POST /v1/desktop/pin-sync",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "The desktop replaces or removes one bounded envelope per member. The write harness needs a desktop account fixture for both operations."
+      }
+    },
+    {
       "id": "POST /v1/desktop/presence",
       "reason": {
         "type": "awaits-write-harness"

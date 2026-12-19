@@ -55,6 +55,12 @@ import { McpAuthenticationError } from "@/api/mcp/errors";
 export type ApiTokenClient = "mobile";
 
 export const API_OAUTH_ROUTES = {
+  "GET /v1/desktop/pin-sync": {
+    scope: "stella:read",
+    handler: "apps/api/src/handlers/pin-sync/read.ts",
+    uncataloged: "native_tool_ui",
+    client: "mobile",
+  },
   "POST /v1/dictation/transcribe": {
     scope: "stella:chat",
     handler: "apps/api/src/handlers/dictation/transcribe.ts",

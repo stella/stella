@@ -54,6 +54,7 @@ import {
   chatMessages,
   chatSubagentRuns,
   chatThreads,
+  clipboardPinEnvelopes,
   contacts,
   correspondence,
   correspondenceAllowedSenders,
@@ -1803,12 +1804,13 @@ const DELETE_PERSONAL_RECORDS_TABLES = [
   templateLookupFormatUserDefaults,
   userProfessionalUseAcceptances,
   feedbackReports,
+  clipboardPinEnvelopes,
   dictationLearnedFixes,
   chatBrowserSiteNotes,
 ] as const satisfies readonly PgTable[];
 
 /**
- * 17. Personal records the account export returns: private reader notes,
+ * 17. Personal records including encrypted clipboard pins, private reader notes,
  * saved narratives and searches, billing-draft and template preferences, the
  * dictation fixes learned from the member's corrections, the research notes
  * the agent kept about websites, and the professional-use acceptance. Shared reader notes stay with the
@@ -1854,6 +1856,10 @@ export const deletePersonalRecords = async (
   await tx
     .delete(userProfessionalUseAcceptances)
     .where(eq(userProfessionalUseAcceptances.userId, currentUserId));
+  // audit: skip - the account deletion request records this erasure
+  await tx
+    .delete(clipboardPinEnvelopes)
+    .where(eq(clipboardPinEnvelopes.userId, currentUserId));
   // audit: skip - the account deletion request records this erasure
   await tx
     .delete(dictationLearnedFixes)

@@ -1666,6 +1666,73 @@ impl ClipboardManager {
     }
   }
 
+  pub(crate) fn pin_group_names(
+    &self,
+    _caller: &ClipboardCaller,
+    ids: &[String],
+    revision: u32,
+  ) -> Option<Vec<String>> {
+    if revision != self.revision
+      || ids.is_empty()
+      || ids.len() > MAX_GROUPS
+      || ids.iter().collect::<HashSet<_>>().len() != ids.len()
+    {
+      return None;
+    }
+    ids
+      .iter()
+      .map(|id| {
+        let group = self.groups.iter().find(|group| &group.id == id)?;
+        Some(group.name.clone())
+      })
+      .collect()
+  }
+
+  /// Build a separate wire type. The history snapshot contains unrelated
+  /// matches, source metadata, images and previews which never belong here.
+  pub(crate) fn pin_bytes(
+    &self,
+    caller: &ClipboardCaller,
+    ids: &[String],
+    revision: u32,
+  ) -> Option<zeroize::Zeroizing<Vec<u8>>> {
+    #[derive(Serialize)]
+    struct Group<'a> {
+      name: String,
+      pins: Vec<&'a str>,
+    }
+    let names = self.pin_group_names(caller, ids, revision)?;
+    let mut groups = Vec::new();
+    let mut remaining = MAX_ITEM_TEXT_BYTES;
+    for (id, name) in ids.iter().zip(names) {
+      let mut pins = Vec::new();
+      for item in &self.items {
+        if let ClipboardItem::Text {
+          group_id: Some(group),
+          plain_text,
+          full_byte_size: None,
+          origin: ClipboardItemOrigin::Copied,
+          ..
+        } = item
+          && group == id
+          && !plain_text.trim().is_empty()
+        {
+          remaining = remaining.checked_sub(plain_text.len())?;
+          pins.push(plain_text.as_str());
+        }
+      }
+      if !pins.is_empty() {
+        groups.push(Group { name, pins });
+      }
+    }
+    if groups.is_empty() {
+      return None;
+    }
+    serde_json::to_vec(&groups)
+      .ok()
+      .map(zeroize::Zeroizing::new)
+  }
+
   pub fn settings_snapshot(
     &self,
     _caller: &ClipboardSettingsCaller,
@@ -4915,6 +4982,55 @@ mod tests {
     cache.retain(&HashSet::new());
     assert_eq!(cache.bytes, 0);
     assert!(cache.values.is_empty());
+  }
+
+  #[test]
+  fn pin_selection_is_bound_to_the_exact_groups_and_revision() {
+    let caller = ClipboardCaller::for_test();
+    let mut manager = ready_manager();
+    let now = Utc::now();
+    for id in ["first", "second", "third"] {
+      manager.groups.push(ClipboardGroup {
+        id: id.into(),
+        name: id.into(),
+        color: ClipboardGroupColor::default(),
+      });
+      let mut item = text_item(now, id);
+      item.set_group_id(Some(id.into()), now);
+      manager.items.push(item);
+      let mut picture = image_item(id, "blob", "checksum", 4);
+      picture.set_group_id(Some(id.into()), now);
+      manager.items.push(picture);
+    }
+    manager.items.push(text_item(now, "ungrouped"));
+    for mask in 1..8 {
+      let ids: Vec<_> = manager
+        .groups
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| mask & (1 << index) != 0)
+        .map(|(_, group)| group.id.clone())
+        .collect();
+      let bytes = manager.pin_bytes(&caller, &ids, manager.revision).unwrap();
+      let projected: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+      let expected: Vec<_> = ids
+        .iter()
+        .map(|id| serde_json::json!({"name":id, "pins":[id]}))
+        .collect();
+      assert_eq!(projected, serde_json::Value::Array(expected));
+      assert!(
+        manager
+          .pin_bytes(&caller, &ids, manager.revision + 1)
+          .is_none()
+      );
+    }
+    for ids in [
+      vec![],
+      vec!["first".into(), "first".into()],
+      vec!["unknown".into()],
+    ] {
+      assert!(manager.pin_bytes(&caller, &ids, manager.revision).is_none());
+    }
   }
 
   /// A manager past initialization; a fresh `new()` rejects mutations.

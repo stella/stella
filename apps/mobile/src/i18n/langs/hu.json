@@ -714,6 +714,8 @@
     "noEmoji": "Nincs megfelelő emoji",
     "openToDictate": "Koppintson a diktáláshoz. Megnyílik a stella, és bekapcsolja a mikrofont.",
     "paste": "Diktálás beillesztése",
+    "pins": "Szinkronizált kitűzések",
+    "pinsExpired": "Oldd fel a kitűzött elemeket a stella alkalmazásban.",
     "ready": "Koppintson a diktáláshoz, vagy tartsa lenyomva, és beszéljen",
     "recording": "Figyelek… koppintson a leállításhoz",
     "searchEmoji": "Emojik keresése",
@@ -958,6 +960,18 @@
   "pane": {
     "hideList": "Lista elrejtése",
     "showList": "Lista megjelenítése"
+  },
+  "pinSync": {
+    "code": "32 karakteres kód",
+    "disable": "Eltávolítás a billentyűzetről",
+    "enable": "Használat a billentyűzeten 5 percig",
+    "enabled": "Ezek a kitűzött elemek legfeljebb 5 percig érhetők el a stella billentyűzetén.",
+    "failed": "Nem sikerült feloldani a kitűzött elemeket. Ellenőrizd a kódot és a fiókodat.",
+    "hint": "A számítógépeden a Vágólapelemek között válaszd ki a szinkronizálandó csoportokat. Add meg az ott látható kódot a legutóbb kitűzött szövegek feloldásához.",
+    "keyboardFailed": "Nem sikerült módosítani a billentyűzet hozzáférését.",
+    "lock": "Kitűzött elemek zárolása",
+    "unavailable": "Még nincs szinkronizált csoport.",
+    "unlock": "Kitűzött elemek feloldása"
   },
   "quickDictation": {
     "activityReady": "A diktálás kész",

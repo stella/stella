@@ -714,6 +714,8 @@
     "noEmoji": "Žádné odpovídající emoji",
     "openToDictate": "Klepnutím začnete diktovat. Otevře se aplikace stella a zapne mikrofon.",
     "paste": "Vložit diktát",
+    "pins": "Synchronizované připnuté položky",
+    "pinsExpired": "Odemkněte připnuté položky v aplikaci stella.",
     "ready": "Klepněte a diktujte, nebo podržte a mluvte",
     "recording": "Poslouchám… klepnutím zastavíte",
     "searchEmoji": "Hledat emoji",
@@ -958,6 +960,18 @@
   "pane": {
     "hideList": "Skrýt seznam",
     "showList": "Zobrazit seznam"
+  },
+  "pinSync": {
+    "code": "Kód o 32 znacích",
+    "disable": "Odebrat z klávesnice",
+    "enable": "Zpřístupnit na klávesnici na 5 minut",
+    "enabled": "Tyto připnuté položky jsou na klávesnici stella dostupné až 5 minut.",
+    "failed": "Připnuté položky se nepodařilo odemknout. Zkontrolujte kód a svůj účet.",
+    "hint": "Na počítači v části Klipy vyberte skupiny k synchronizaci. Zadejte kód, který se tam zobrazí, a odemkněte nejnovější připnuté texty.",
+    "keyboardFailed": "Přístup klávesnice se nepodařilo změnit.",
+    "lock": "Zamknout připnuté položky",
+    "unavailable": "Zatím se nesynchronizovaly žádné skupiny.",
+    "unlock": "Odemknout připnuté položky"
   },
   "quickDictation": {
     "activityReady": "Diktát je připraven",

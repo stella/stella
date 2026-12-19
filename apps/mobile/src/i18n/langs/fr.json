@@ -714,6 +714,8 @@
     "noEmoji": "Aucun émoji correspondant",
     "openToDictate": "Touchez pour dicter. stella s’ouvre pour activer le micro.",
     "paste": "Coller la dictée",
+    "pins": "Épingles synchronisées",
+    "pinsExpired": "Déverrouillez les épingles dans stella.",
     "ready": "Touchez pour dicter, ou maintenez pour parler",
     "recording": "Écoute… touchez pour arrêter",
     "searchEmoji": "Rechercher des émojis",
@@ -958,6 +960,18 @@
   "pane": {
     "hideList": "Masquer la liste",
     "showList": "Afficher la liste"
+  },
+  "pinSync": {
+    "code": "Code à 32 caractères",
+    "disable": "Retirer du clavier",
+    "enable": "Utiliser dans le clavier pendant 5 minutes",
+    "enabled": "Ces épingles sont disponibles dans le clavier stella pendant 5 minutes au maximum.",
+    "failed": "Impossible de déverrouiller les épingles. Vérifiez le code et votre compte.",
+    "hint": "Sur votre ordinateur, sélectionnez les groupes à synchroniser dans « Extraits ». Saisissez le code qui s’y affiche pour déverrouiller les derniers textes épinglés.",
+    "keyboardFailed": "Impossible de modifier l’accès du clavier.",
+    "lock": "Verrouiller les épingles",
+    "unavailable": "Aucun groupe n’a été synchronisé.",
+    "unlock": "Déverrouiller les épingles"
   },
   "quickDictation": {
     "activityReady": "Dictée prête",

@@ -714,6 +714,8 @@
     "noEmoji": "Atitinkančių jaustukų nėra",
     "openToDictate": "Bakstelėkite, kad diktuotumėte. Atsivers programa stella ir įjungs mikrofoną.",
     "paste": "Įklijuoti diktavimą",
+    "pins": "Sinchronizuoti prisegti elementai",
+    "pinsExpired": "Atrakinkite prisegtus elementus programėlėje stella.",
     "ready": "Bakstelėkite ir diktuokite arba palaikykite ir kalbėkite",
     "recording": "Klausausi… bakstelėkite, kad sustabdytumėte",
     "searchEmoji": "Ieškoti jaustukų",
@@ -958,6 +960,18 @@
   "pane": {
     "hideList": "Slėpti sąrašą",
     "showList": "Rodyti sąrašą"
+  },
+  "pinSync": {
+    "code": "32 simbolių kodas",
+    "disable": "Pašalinti iš klaviatūros",
+    "enable": "Naudoti klaviatūroje 5 minutes",
+    "enabled": "Šie prisegti elementai pasiekiami stella klaviatūroje iki 5 minučių.",
+    "failed": "Nepavyko atrakinti prisegtų elementų. Patikrinkite kodą ir savo paskyrą.",
+    "hint": "Kompiuterio skiltyje „Iškarpos“ pasirinkite grupes, kurias norite sinchronizuoti. Įveskite ten rodomą kodą, kad atrakintumėte naujausius prisegtus tekstus.",
+    "keyboardFailed": "Nepavyko pakeisti klaviatūros prieigos.",
+    "lock": "Užrakinti prisegtus elementus",
+    "unavailable": "Nesinchronizuota nė viena grupė.",
+    "unlock": "Atrakinti prisegtus elementus"
   },
   "quickDictation": {
     "activityReady": "Diktavimas paruoštas",

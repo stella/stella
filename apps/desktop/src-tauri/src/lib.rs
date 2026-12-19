@@ -40,6 +40,8 @@ mod claude_code_auth;
 mod claude_code_auth_commands;
 mod clipboard;
 mod clipboard_commands;
+mod clipboard_pin_commands;
+mod pin_transport;
 #[cfg(target_os = "macos")]
 mod clipboard_image_export;
 mod clipboard_screen_capture;

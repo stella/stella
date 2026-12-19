@@ -178,6 +178,7 @@ export const REVIEW_RESET_CLEARED_TABLES = [
   "clause_variants",
   "clause_versions",
   "clauses",
+  "clipboard_pin_envelopes",
   "contact_extraction_uploads",
   "contact_import_requests",
   "contact_relationships",

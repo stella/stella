@@ -72,6 +72,14 @@ public class KeyboardDictationModule: Module {
       KeyboardDictationSession.shared.end()
     }
 
+    Function("setPins") { (json: String?) -> Bool in
+      KeyboardDictationSession.shared.setPins(json)
+    }
+
+    Function("pinsActive") { () -> Bool in
+      KeyboardDictationSession.shared.pinsActive()
+    }
+
     Function("takeTimer") { () -> String? in
       KeyboardDictationSession.shared.takeTimer()
     }

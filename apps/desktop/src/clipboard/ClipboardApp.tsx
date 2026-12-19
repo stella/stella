@@ -77,6 +77,7 @@ import {
   RotateCcwIcon,
   SearchIcon,
   ShieldAlertIcon,
+  SmartphoneIcon,
   TagsIcon,
   Trash2Icon,
   VideoIcon,
@@ -238,6 +239,7 @@ import {
 } from "./ClipboardGroupDialog";
 import { nextClipboardGroupColor } from "./ClipboardGroupFields";
 import type { ClipboardImagePreviewStatus } from "./ClipboardImagePreview";
+import { ClipboardPinDialog, type PinAction } from "./ClipboardPinDialog";
 import {
   ClipboardRailDivider,
   clipboardRailDivider,
@@ -1024,7 +1026,10 @@ const ClipboardCard = ({
 };
 
 type ClipboardDialogState =
-  { type: "closed" } | { type: "clearHistory" } | ClipboardGroupDialogState;
+  | { type: "closed" }
+  | { type: "clearHistory" }
+  | PinAction
+  | ClipboardGroupDialogState;
 
 type DialogShellProps = {
   children: ReactNode;
@@ -1155,6 +1160,9 @@ const ClipboardDialog = ({
   switch (dialog.type) {
     case "closed":
       return null;
+    case "publishPins":
+    case "removePins":
+      return <ClipboardPinDialog action={dialog} onClose={close} />;
     case "clearHistory":
       return (
         <DialogShell
@@ -3736,6 +3744,17 @@ const ClipboardApp = () => {
                                 }),
                             },
                             {
+                              icon: <SmartphoneIcon aria-hidden="true" />,
+                              label: t("pinSync.publish"),
+                              onClick: () =>
+                                setDialog({
+                                  type: "publishPins",
+                                  groupId: group.id,
+                                  groups: snapshot.groups,
+                                  revision: snapshot.revision,
+                                }),
+                            },
+                            {
                               disabled: groupIndex === 0,
                               icon: (
                                 <ArrowLeftIcon
@@ -3919,6 +3938,13 @@ const ClipboardApp = () => {
                         {t("showInRecordings")}
                       </span>
                     </MenuCheckboxItem>
+                    <MenuItem
+                      className="min-h-11 rounded-xl"
+                      onClick={() => setDialog({ type: "removePins" })}
+                    >
+                      <SmartphoneIcon />
+                      {t("pinSync.remove")}
+                    </MenuItem>
                     <MenuItem
                       className="min-h-11 rounded-xl"
                       disabled={

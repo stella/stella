@@ -30,6 +30,7 @@ import {
   chatThreadShares,
   chatToolGrants,
   chatTurns,
+  clipboardPinEnvelopes,
   contacts,
   correspondence,
   desktopEditHandoffs,
@@ -1928,6 +1929,14 @@ export const removeOrganizationMemberInTransaction = async (
         eq(searchHistoryEntries.userId, userId),
       ),
     );
+  await tx
+    .delete(clipboardPinEnvelopes)
+    .where(
+      and(
+        eq(clipboardPinEnvelopes.organizationId, organizationId),
+        eq(clipboardPinEnvelopes.userId, userId),
+      ),
+    );
   // The spellings dictation learned from the member; they can name clients.
   await tx
     .delete(dictationLearnedFixes)
@@ -2021,6 +2030,7 @@ export const ORGANIZATION_MEMBER_CLEANUP_COLUMNS: readonly (readonly [
   [searchHistoryEntries.userId, "cleared"],
   [searchHistoryCountryClears.userId, "cleared"],
   [searchHistoryOwners.userId, "cleared"],
+  [clipboardPinEnvelopes.userId, "cleared"],
   [dictationLearnedFixes.userId, "cleared"],
   [searchHistoryTombstones.userId, "cleared"],
   [workspaceMembers.userId, "cleared"],

@@ -714,6 +714,8 @@
     "noEmoji": "Brak pasujących emoji",
     "openToDictate": "Stuknij, aby dyktować. Otworzy się aplikacja stella i włączy mikrofon.",
     "paste": "Wklej dyktowanie",
+    "pins": "Zsynchronizowane przypięte elementy",
+    "pinsExpired": "Odblokuj przypięte elementy w aplikacji stella.",
     "ready": "Stuknij, aby dyktować, lub przytrzymaj, aby mówić",
     "recording": "Słucham… stuknij, aby zatrzymać",
     "searchEmoji": "Szukaj emoji",
@@ -958,6 +960,18 @@
   "pane": {
     "hideList": "Ukryj listę",
     "showList": "Pokaż listę"
+  },
+  "pinSync": {
+    "code": "Kod złożony z 32 znaków",
+    "disable": "Usuń z klawiatury",
+    "enable": "Używaj na klawiaturze przez 5 minut",
+    "enabled": "Te przypięte elementy są dostępne na klawiaturze stella przez maksymalnie 5 minut.",
+    "failed": "Nie udało się odblokować przypiętych elementów. Sprawdź kod i swoje konto.",
+    "hint": "Na komputerze w sekcji Wycinki wybierz grupy do synchronizacji. Wpisz widoczny tam kod, aby odblokować ostatnio przypięte teksty.",
+    "keyboardFailed": "Nie udało się zmienić dostępu klawiatury.",
+    "lock": "Zablokuj przypięte elementy",
+    "unavailable": "Nie zsynchronizowano żadnych grup.",
+    "unlock": "Odblokuj przypięte elementy"
   },
   "quickDictation": {
     "activityReady": "Dyktowanie gotowe",

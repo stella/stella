@@ -714,6 +714,8 @@
     "noEmoji": "Nenhum emoji encontrado",
     "openToDictate": "Toque para ditar. O stella abre para ligar o microfone.",
     "paste": "Colar ditado",
+    "pins": "Itens fixados sincronizados",
+    "pinsExpired": "Desbloqueie os itens fixados no stella.",
     "ready": "Toque para ditar ou mantenha pressionado para falar",
     "recording": "Ouvindo… toque para parar",
     "searchEmoji": "Buscar emojis",
@@ -958,6 +960,18 @@
   "pane": {
     "hideList": "Ocultar a lista",
     "showList": "Mostrar a lista"
+  },
+  "pinSync": {
+    "code": "Código de 32 caracteres",
+    "disable": "Remover do teclado",
+    "enable": "Usar no teclado por 5 minutos",
+    "enabled": "Estes itens fixados ficam disponíveis no teclado do stella por até 5 minutos.",
+    "failed": "Não foi possível desbloquear os itens fixados. Confira o código e a sua conta.",
+    "hint": "No computador, abra Recortes e selecione os grupos que deseja sincronizar. Digite o código exibido lá para desbloquear os textos fixados mais recentes.",
+    "keyboardFailed": "Não foi possível alterar o acesso do teclado.",
+    "lock": "Bloquear itens fixados",
+    "unavailable": "Nenhum grupo foi sincronizado.",
+    "unlock": "Desbloquear itens fixados"
   },
   "quickDictation": {
     "activityReady": "Ditado pronto",
