@@ -154,41 +154,24 @@ enum KeyboardCharacters {
     case acute = "´"
     case caron = "ˇ"
 
-    /// Composes this dead key with `letter` (preserving case), or nil if unsupported.
-    func compose(with letter: String) -> String? {
-      let lower = letter.lowercased()
-      let composedLower: String?
+    // Use the same supported letters in either order. Appending a combining
+    // scalar avoids a destructive delete/insert pair in the host app.
+    func mark(for letter: String) -> String? {
+      guard letter.utf8.count == 1 else { return nil }
       switch self {
-      case .acute:
-        switch lower {
-        case "a": composedLower = "á"
-        case "e": composedLower = "é"
-        case "i": composedLower = "í"
-        case "l": composedLower = "ĺ"
-        case "o": composedLower = "ó"
-        case "r": composedLower = "ŕ"
-        case "u": composedLower = "ú"
-        case "y": composedLower = "ý"
-        default: composedLower = nil
-        }
-      case .caron:
-        switch lower {
-        case "c": composedLower = "č"
-        case "d": composedLower = "ď"
-        case "e": composedLower = "ě"
-        case "l": composedLower = "ľ"
-        case "n": composedLower = "ň"
-        case "r": composedLower = "ř"
-        case "s": composedLower = "š"
-        case "t": composedLower = "ť"
-        case "z": composedLower = "ž"
-        default: composedLower = nil
-        }
+      case .acute: return "aeiloruy".contains(letter.lowercased()) ? "\u{301}" : nil
+      case .caron: return "cdelnrstz".contains(letter.lowercased()) ? "\u{30C}" : nil
       }
-      guard let result = composedLower else {
-        return nil
-      }
-      return letter == lower ? result : result.uppercased()
+    }
+
+    func compose(with letter: String) -> String? {
+      guard let suffix = mark(for: letter) else { return nil }
+      return (letter + suffix).precomposedStringWithCanonicalMapping
+    }
+
+    func suffix(after typed: String, beforeCursor: String, hasSelection: Bool) -> String? {
+      guard !hasSelection, beforeCursor.last == typed.first else { return nil }
+      return mark(for: typed)
     }
   }
 }
@@ -302,6 +285,7 @@ final class KeyboardKeys: UIView {
   var insert: (String) -> Void = { _ in }
   var deleteBackward: () -> Void = {}
   var adjustCursor: (Int) -> Void = { _ in }
+  var hasSelection: () -> Bool = { false }
   var textBeforeCursor: () -> String = { "" }
   var wantsCapital: () -> Bool = { false }
   var returnKeyType: UIReturnKeyType = .default {
@@ -327,6 +311,7 @@ final class KeyboardKeys: UIView {
   private var layout: KeyboardLayoutChoice
   private var plane = Plane.letters
   private var shift = Shift.off
+  private var lastTypedLetter: (text: String, time: TimeInterval)?
   private var pendingDeadKey: KeyboardCharacters.DeadKey?
   private var lastShiftTap: Date?
   private var lastSpaceTap: Date?
@@ -371,6 +356,7 @@ final class KeyboardKeys: UIView {
       return
     }
     layout = next
+    lastTypedLetter = nil
     pendingDeadKey = nil
     rebuild()
   }
@@ -384,6 +370,7 @@ final class KeyboardKeys: UIView {
   }
 
   func stop() {
+    lastTypedLetter = nil
     emojiPanel?.removeFromSuperview()
     emojiPanel = nil
     nextKeyboardButton.isHidden = !showGlobeKey
@@ -811,6 +798,7 @@ final class KeyboardKeys: UIView {
     case .planeSwitch(let target, _):
       haptics?.keyTap()
       pendingDeadKey = nil
+      lastTypedLetter = nil
       plane = target
       rebuild()
     case .emojiSwitch:
@@ -842,6 +830,7 @@ final class KeyboardKeys: UIView {
       emojiPanel = panel
       presentEmoji?(panel)
     case .delete:
+      lastTypedLetter = nil
       haptics?.keyTap()
       beginDelete(state: state)
     case .space:
@@ -849,6 +838,7 @@ final class KeyboardKeys: UIView {
       state.spaceHoldTimer = Timer.scheduledTimer(withTimeInterval: Self.holdDelay, repeats: false) {
         [weak self, weak state] _ in
         guard let self, let state else { return }
+        self.lastTypedLetter = nil
         state.trackpadActive = true
         state.trackpadAnchorX = state.lastPoint.x
         self.haptics?.selectionTick()
@@ -872,6 +862,7 @@ final class KeyboardKeys: UIView {
       callout = nil
       calloutTouchId = nil
       if !cancelled, let chosen {
+        lastTypedLetter = nil
         commitCharacter(chosen)
       }
       return
@@ -894,6 +885,8 @@ final class KeyboardKeys: UIView {
 
     guard !cancelled else { return }
 
+    let candidate = lastTypedLetter
+    lastTypedLetter = nil
     switch state.key.kind {
     case .letter(let base):
       let text = shift == .off ? base : layout.uppercase(base)
@@ -908,6 +901,12 @@ final class KeyboardKeys: UIView {
         // Double-tap dead key inserts the standalone mark.
         pendingDeadKey = nil
         insert(dead.rawValue)
+      } else if pendingDeadKey == nil, let candidate,
+        CACurrentMediaTime() - candidate.time < 2,
+        let mark = dead.suffix(
+          after: candidate.text, beforeCursor: textBeforeCursor(), hasSelection: hasSelection())
+      {
+        insert(mark)
       } else {
         flushPendingDeadKey()
         pendingDeadKey = dead
@@ -937,6 +936,9 @@ final class KeyboardKeys: UIView {
       return
     }
     commitCharacter(text)
+    if layout == .qwertz || layout == .sk {
+      lastTypedLetter = (text, CACurrentMediaTime())
+    }
   }
 
   private func commitCharacter(_ text: String) {

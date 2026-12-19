@@ -774,6 +774,9 @@ final class KeyboardViewController: UIInputViewController {
     keys.adjustCursor = { [weak self] offset in
       self?.textDocumentProxy.adjustTextPosition(byCharacterOffset: offset)
     }
+    keys.hasSelection = { [weak self] in
+      !(self?.textDocumentProxy.selectedText ?? "").isEmpty
+    }
     keys.textBeforeCursor = { [weak self] in
       self?.textDocumentProxy.documentContextBeforeInput ?? ""
     }
