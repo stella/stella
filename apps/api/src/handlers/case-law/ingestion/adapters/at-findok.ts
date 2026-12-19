@@ -851,7 +851,6 @@ const findokTitleField = (raw: string | undefined) => {
 const DETAIL_STATUS = {
   ITEM_BUILD_FAILED: "item_build_failed",
   PARTIAL: "detail-partial",
-  INVALID_XML: "detail-xml-unparseable",
   NOT_FETCHED: "detail-not-fetched",
   NOT_FOUND: "detail-http-404",
   GONE: "detail-http-410",
@@ -945,16 +944,7 @@ const buildListingOnly = (
     entries !== undefined && entries.documentXml !== undefined
       ? TEXT_ABSENCE_REASON.PARSE_FAILED
       : TEXT_ABSENCE_REASON.NOT_PUBLISHED;
-  // A member whose bytes could not be decoded is still recoverable raw,
-  // even when there is no second member to project.
-  const partial =
-    reason === DETAIL_STATUS.INVALID_XML &&
-    (typeof entries?.documentXml === "object" ||
-      typeof entries?.headnoteXml === "object" ||
-      fiscal.fiscalFields.decision.type === "present" ||
-      fiscal.fiscalFields.headnote.type === "present" ||
-      fiscal.fiscalFields.decision.type === "empty" ||
-      fiscal.fiscalFields.headnote.type === "empty");
+  const partial = reason === DETAIL_STATUS.PARTIAL;
   const decisionDate = parseDate(item.appdat);
   const raw = storedRaw({ item, ...entries });
   return attributedDecision({
@@ -982,7 +972,7 @@ const buildListingOnly = (
       archivePath: item.pathZip,
       validFrom: item.gueltigAb,
       inFindokSince: item.inFindokSeitDate,
-      detailStatus: partial ? DETAIL_STATUS.PARTIAL : reason,
+      detailStatus: reason,
       ...fiscal,
       fiscalFields: {
         ...fiscal.fiscalFields,
@@ -1188,28 +1178,27 @@ const buildDecision = async ({
   signal?.throwIfAborted();
   // The HTTP headers and refusal checks belong to the ZIP. Each member
   // has its own XML parser outcome, independent of the sibling's bytes.
-  const decision = artifact.isErr()
-    ? undefined
-    : assembleAtFindokDecision(payload, artifact.value);
-  const checked = requireCheckedPublisherPage(
+  const members = requireCheckedPublisherPage(
     await settleCheckedPublisherPage(
       readPublisherBytesPage({
         body: compressed,
         ...pageEvidence,
         isEmpty: () => false,
         inspect: () =>
-          decision === undefined ||
-          decision.metadata["detailStatus"] === DETAIL_STATUS.INVALID_XML
+          artifact.isErr() ||
+          (artifact.value.documentXml === undefined &&
+            artifact.value.headnoteXml === undefined)
             ? Result.err({
                 type: "expected-content-invalid",
                 cause: artifact.isErr() ? artifact.error : undefined,
               })
-            : Result.ok(decision),
+            : Result.ok(artifact.value),
       }),
       context,
       signal,
     ),
   );
+  const checked = assembleAtFindokDecision(payload, members);
   if (checked.metadata["detailStatus"] === DETAIL_STATUS.PARTIAL) {
     return { type: "partial", decision: checked };
   }
@@ -1254,8 +1243,11 @@ export const assembleAtFindokDecision = (
   if (decisionDate === undefined) {
     panic("validated Findok manifest date became invalid");
   }
+  if (documentXml === undefined && headnoteXml === undefined) {
+    return listing;
+  }
   if (typeof documentXml !== "string") {
-    return buildListingOnly(payload, DETAIL_STATUS.INVALID_XML, {
+    return buildListingOnly(payload, DETAIL_STATUS.PARTIAL, {
       documentXml,
       headnoteXml,
     });
@@ -1271,7 +1263,7 @@ export const assembleAtFindokDecision = (
     xml: documentXml,
   });
   if (parseResult.type === "partial") {
-    return buildListingOnly(payload, DETAIL_STATUS.INVALID_XML, {
+    return buildListingOnly(payload, DETAIL_STATUS.PARTIAL, {
       projection: parseResult.value,
       documentXml,
       headnoteXml,
