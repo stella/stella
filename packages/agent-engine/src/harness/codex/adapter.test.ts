@@ -2704,6 +2704,12 @@ describe("Codex background terminals after a turn", () => {
     expect(terminal(collected.events)).toMatchObject({
       type: "turn.completed",
     });
+    // The event stream ends before the terminal inventory settles. Keep the
+    // fake server's log directory alive until the continued turn shuts down.
+    expect(await next.value.release()).toBeNull();
+    expect(received().map(({ method }) => method)).toContain(
+      "thread/backgroundTerminals/clean",
+    );
     const startups = readFileSync(logPath, "utf-8")
       .split("\n")
       .filter((line) => line.includes('"startup"'));
