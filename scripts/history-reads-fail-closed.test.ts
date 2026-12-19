@@ -454,6 +454,23 @@ describe("a listing that fails stops the step that reads it", () => {
     writeFileSync(file, text);
     return file;
   };
+  /** A repository whose `bun` only prints the commands it is given. */
+  const forkCheckout = (
+    root: string,
+    origin: string,
+    files: Readonly<Record<string, string>>,
+  ) => {
+    copySources(origin, [
+      "scripts/fork-contributor-commands.sh",
+      "scripts/retry.sh",
+    ]);
+    commitFiles(origin, files);
+    return {
+      command: ["bash", "scripts/fork-contributor-commands.sh"],
+      env: { RUNNER_TEMP: root },
+      bun: 'echo "$*"',
+    };
+  };
   const pruneStep = (workflow: string) =>
     String(
       workflowJobSteps(
@@ -619,6 +636,15 @@ esac
       reports: "VERSION unchanged (1.2.3-rc.1)",
     },
     {
+      name: "the submodule list of a fork checkout",
+      failing: ["config --file"],
+      reader: (root, origin) =>
+        forkCheckout(root, origin, {
+          ".gitmodules": '[submodule "shared"]\n\tpath = shared\n',
+        }),
+      reports: "verify --list --base HEAD",
+    },
+    {
       name: "the partial clone setting",
       failing: ["config --type=bool"],
       reader: (_root, origin) => {
@@ -691,6 +717,23 @@ esac
       reports: "No inert ratchet allowances on main.",
     },
   ];
+
+  test("a checkout without submodules runs the fork commands", () => {
+    for (const files of [
+      { "file.txt": "kept\n" },
+      { ".gitmodules": "# none\n" },
+    ]) {
+      const root = temporaryRoot();
+      const origin = createOrigin(root);
+      const { command, env, bun } = forkCheckout(root, origin, files);
+      const result = runIn(origin, command, {
+        ...env,
+        PATH: commands(root, bun),
+      });
+      expect(result.exitCode, result.stderr).toBe(0);
+      expect(result.stdout).toContain("verify --list --base HEAD");
+    }
+  });
 
   test("a base without a VERSION file counts as a changed version", () => {
     const origin = createOrigin(temporaryRoot());

@@ -23,11 +23,23 @@ const WORKFLOW_FILE =
   /^\.github\/(?:workflows\/[^/]+\.ya?ml|actions\/.+\/action\.ya?ml)$/u;
 const BASH_SHEBANG = /^#![^\n]*\b(?:\/|\s)bash(?:\s|$)/u;
 
-export type ShellStatusFinding = {
+type StatementFinding = {
+  readonly kind: "statement";
   readonly file: string;
   readonly line: number;
   readonly source: string;
 };
+
+/** A workflow whose run steps cannot be read, so it concerns no one line. */
+type UnreadableFinding = {
+  readonly kind: "unreadable-workflow";
+  readonly file: string;
+};
+
+export type ShellStatusFinding = StatementFinding | UnreadableFinding;
+
+export const UNREADABLE_WORKFLOW_MESSAGE =
+  "run values do not map one-to-one onto `run:` key lines; write each step with its own `run:` key";
 
 type ShellSource = {
   readonly file: string;
@@ -703,7 +715,7 @@ const startsTimedPipeline = (
   reserved && (token.value === "time" || (timePrefix && token.value === "-p"));
 
 const shellFindings = ({ file, lineOffset, source }: ShellSource) => {
-  const findings: ShellStatusFinding[] = [];
+  const findings: StatementFinding[] = [];
   const lines = source.split("\n");
   const { tokens } = lexShell(source);
   const conditions: ConditionState[] = [];
@@ -749,6 +761,7 @@ const shellFindings = ({ file, lineOffset, source }: ShellSource) => {
       })
     ) {
       findings.push({
+        kind: "statement",
         file,
         line: lineOffset + token.line,
         source: (lines[token.line - 1] ?? "").trim(),
@@ -920,9 +933,9 @@ const earlyExitPipeFindings = ({
   lineOffset,
   source,
   display,
-}: DisplayedSource): ShellStatusFinding[] => {
+}: DisplayedSource): StatementFinding[] => {
   const { tokens, substitutions } = lexShell(source);
-  const findings: ShellStatusFinding[] = [];
+  const findings: StatementFinding[] = [];
   for (const [index, token] of tokens.entries()) {
     if (!isOperator(token, PIPES)) {
       continue;
@@ -942,7 +955,12 @@ const earlyExitPipeFindings = ({
       continue;
     }
     const line = lineOffset + reader.line;
-    findings.push({ file, line, source: display(line).trim() });
+    findings.push({
+      kind: "statement",
+      file,
+      line,
+      source: display(line).trim(),
+    });
   }
   for (const substitution of substitutions) {
     findings.push(
@@ -957,13 +975,99 @@ const earlyExitPipeFindings = ({
   return findings;
 };
 
-const isGitWord = (token: Token) =>
-  token.type === "word" && !token.quoted && token.value === "git";
+const REDIRECTION_WORD = /^\d*[<>]/u;
+const BARE_REDIRECTION = /^\d*[<>]+&?$/u;
+const SHELL_COMMAND = /^(?:bash|sh|\$\{?BASH\}?)$/u;
+const RETRY_SCRIPT = /(?:^|\/)retry\.sh$/u;
+const ENV_VALUE_OPTIONS = new Set([
+  "-u",
+  "--unset",
+  "-C",
+  "--chdir",
+  "-S",
+  "--split-string",
+]);
+// `command -v git` looks a command up instead of running it.
+const COMMAND_LOOKUP = /^-[A-Za-z]*[vV]/u;
+
+// Whether a simple command, given its words, runs Git: directly, or through a
+// wrapper that runs the rest of its words and returns that status.
+const simpleCommandRunsGit = (words: readonly string[]): boolean => {
+  const [word, ...rest] = words;
+  if (word === undefined) {
+    return false;
+  }
+  if (ASSIGNMENT_WORD.test(word)) {
+    return simpleCommandRunsGit(rest);
+  }
+  if (REDIRECTION_WORD.test(word)) {
+    return simpleCommandRunsGit(
+      BARE_REDIRECTION.test(word) ? rest.slice(1) : rest,
+    );
+  }
+  if (word === "env") {
+    let next = 0;
+    while (rest[next]?.startsWith("-") === true) {
+      next += ENV_VALUE_OPTIONS.has(rest[next] ?? "") ? 2 : 1;
+    }
+    return simpleCommandRunsGit(rest.slice(next));
+  }
+  if (word === "command") {
+    const first = rest.findIndex((option) => !option.startsWith("-"));
+    return (
+      first !== -1 &&
+      !rest.slice(0, first).some((option) => COMMAND_LOOKUP.test(option)) &&
+      simpleCommandRunsGit(rest.slice(first))
+    );
+  }
+  if (RETRY_SCRIPT.test(word)) {
+    return simpleCommandRunsGit(rest);
+  }
+  if (SHELL_COMMAND.test(word) && RETRY_SCRIPT.test(rest[0] ?? "")) {
+    return simpleCommandRunsGit(rest.slice(1));
+  }
+  return word === "git";
+};
+
+const simpleCommandWords = (tokens: readonly Token[], start: number) => {
+  const end = tokens.findIndex(
+    ({ type }, index) => index > start && type === "operator",
+  );
+  return tokens
+    .slice(start, end === -1 ? undefined : end)
+    .map(({ value }) => value);
+};
+
+const anyCommandRunsGit = (tokens: readonly Token[]): boolean => {
+  const cases: CasePhase[] = [];
+  let commandPosition = true;
+  let timePrefix = false;
+  for (const [index, token] of tokens.entries()) {
+    const reserved: boolean =
+      token.type === "word" && !token.quoted && commandPosition;
+    trackCase({ cases, token, next: tokens[index + 1], reserved });
+    if (
+      token.type === "word" &&
+      commandPosition &&
+      cases.at(-1) !== "pattern" &&
+      simpleCommandRunsGit(simpleCommandWords(tokens, index))
+    ) {
+      return true;
+    }
+    const timed = startsTimedPipeline(token, reserved, timePrefix);
+    commandPosition =
+      timed ||
+      startsCommand(token, reserved) ||
+      (reserved && token.value === "!");
+    timePrefix = timed;
+  }
+  return false;
+};
 
 const runsGit = (source: string): boolean => {
   const { tokens, substitutions } = lexShell(source);
   return (
-    tokens.some(isGitWord) ||
+    anyCommandRunsGit(tokens) ||
     substitutions.some((substitution) => runsGit(substitution.source))
   );
 };
@@ -1027,7 +1131,7 @@ const discardedGitFindings = ({
   lineOffset,
   source,
   display,
-}: DisplayedSource): ShellStatusFinding[] => {
+}: DisplayedSource): StatementFinding[] => {
   const { tokens, substitutions, conditionals } = lexShell(source);
   const lines: number[] = [];
   for (const [index, token] of tokens.entries()) {
@@ -1037,12 +1141,12 @@ const discardedGitFindings = ({
       isOperator(token, OPEN_PAREN) &&
       previous?.type === "word" &&
       !previous.quoted &&
-      previous.value.endsWith("<") &&
-      tokens
-        .slice(index, closingParen(tokens, index))
-        .some((inner) => isGitWord(inner) || expandsGit(inner))
+      previous.value.endsWith("<")
     ) {
-      lines.push(token.line);
+      const inner = tokens.slice(index, closingParen(tokens, index));
+      if (anyCommandRunsGit(inner) || inner.some(expandsGit)) {
+        lines.push(token.line);
+      }
     }
     if (isOperator(previous, HERE_STRING) && expandsGit(token)) {
       lines.push(token.line);
@@ -1074,7 +1178,12 @@ const discardedGitFindings = ({
   return [
     ...lines.map((position) => {
       const line = lineOffset + position;
-      return { file, line, source: display(line).trim() };
+      return {
+        kind: "statement" as const,
+        file,
+        line,
+        source: display(line).trim(),
+      };
     }),
     ...substitutions.flatMap((substitution) =>
       discardedGitFindings({
@@ -1087,12 +1196,12 @@ const discardedGitFindings = ({
   ];
 };
 
-type ShellRule = (block: ShellSource) => ShellStatusFinding[];
+type ShellRule = (block: ShellSource) => StatementFinding[];
 
 // A substitution nested in a quoted substitution is lexed at both levels, so
 // each line is reported once.
 const perLine =
-  (rule: (source: DisplayedSource) => ShellStatusFinding[]): ShellRule =>
+  (rule: (source: DisplayedSource) => StatementFinding[]): ShellRule =>
   (block) => {
     const lines = block.source.split("\n");
     const findings = rule({
@@ -1114,11 +1223,7 @@ const findShellRuleViolations = (
       const blocks = workflowShellSources(file, source);
       if (blocks === undefined) {
         // Fails closed: an unmapped run value would otherwise go unchecked.
-        findings.push({
-          file,
-          line: 1,
-          source: "run values do not map one-to-one onto `run:` key lines",
-        });
+        findings.push({ kind: "unreadable-workflow", file });
         continue;
       }
       for (const block of blocks) {
@@ -1210,6 +1315,7 @@ if (import.meta.main) {
     })),
     ...earlyExitPipes.staleExemptions.map((file) => ({
       finding: {
+        kind: "statement" as const,
         file,
         line: 1,
         source: "remove its EARLY_EXIT_PIPE_EXEMPTIONS entry",
@@ -1222,7 +1328,9 @@ if (import.meta.main) {
   } else {
     for (const { finding, message } of findings) {
       process.stderr.write(
-        `${finding.file}:${finding.line}: ${message}: ${finding.source}\n`,
+        finding.kind === "unreadable-workflow"
+          ? `${finding.file}: ${UNREADABLE_WORKFLOW_MESSAGE}\n`
+          : `${finding.file}:${finding.line}: ${message}: ${finding.source}\n`,
       );
     }
     process.exitCode = 1;

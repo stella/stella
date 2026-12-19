@@ -4,10 +4,19 @@ import {
   findDiscardedGitStatuses,
   findEarlyExitPipelines,
   findStandaloneNegatedShellStatements,
+  type ShellStatusFinding,
 } from "./check-standalone-negated-shell";
 
+// A statement is compared by its position, any other finding as it is.
+const reported = (findings: readonly ShellStatusFinding[]) =>
+  findings.map((finding) =>
+    finding.kind === "statement"
+      ? { file: finding.file, line: finding.line, source: finding.source }
+      : finding,
+  );
+
 const check = (file: string, source: string) =>
-  findStandaloneNegatedShellStatements(new Map([[file, source]]));
+  reported(findStandaloneNegatedShellStatements(new Map([[file, source]])));
 
 test("rejects planted standalone negations in shell and workflow run blocks", () => {
   expect(
@@ -429,11 +438,7 @@ test("a merge key copy of a run step fails closed", () => {
       "jobs:\n  a:\n    steps:\n      - &fetch\n        run: echo fetch\n      - <<: *fetch\n        name: Again",
     ),
   ).toEqual([
-    {
-      file: ".github/workflows/merge-key.yml",
-      line: 1,
-      source: "run values do not map one-to-one onto `run:` key lines",
-    },
+    { kind: "unreadable-workflow", file: ".github/workflows/merge-key.yml" },
   ]);
 });
 
@@ -561,8 +566,12 @@ test("escaped newlines in quotes and substitutions advance the line count", () =
   ).toEqual([{ file: "scripts/continued.sh", line: 7, source: "! true" }]);
 });
 
-const earlyExit = (file: string, source: string) =>
-  findEarlyExitPipelines(new Map([[file, source]]));
+const earlyExit = (file: string, source: string) => {
+  const { violations, staleExemptions } = findEarlyExitPipelines(
+    new Map([[file, source]]),
+  );
+  return { violations: reported(violations), staleExemptions };
+};
 
 test("pipefail fails a pipeline whose reader exits before its writer", () => {
   const run = (script: string) =>
@@ -734,7 +743,9 @@ test("reports an exemption whose file no longer needs it", () => {
 });
 
 const discardedLines = (file: string, source: string) =>
-  findDiscardedGitStatuses(new Map([[file, source]])).map(({ line }) => line);
+  findDiscardedGitStatuses(new Map([[file, source]])).map((finding) =>
+    finding.kind === "statement" ? finding.line : finding.kind,
+  );
 
 test("rejects Git reads whose failure the shell discards", () => {
   for (const source of [
@@ -752,8 +763,49 @@ test("rejects Git reads whose failure the shell discards", () => {
     '[[ -n "$(echo "$(git tag)")" ]]',
     'value="$(while read -r a; do :; done < <(git tag))"',
     "while read -r a; do :; done < <(git tag || true)",
+    // Git behind a prefix or a wrapper that returns its status.
+    '[[ -n "$(LC_ALL=C git tag)" ]]',
+    '[[ -n "$(env git tag)" ]]',
+    '[[ -n "$(env -u GIT_DIR LC_ALL=C git tag)" ]]',
+    '[[ -n "$(command git tag)" ]]',
+    '[[ -n "$(command -p git tag)" ]]',
+    '[[ -n "$(2>/dev/null git tag)" ]]',
+    '[[ -n "$(bash scripts/retry.sh git ls-remote origin)" ]]',
+    '[[ -n "$(bash "$GITHUB_WORKSPACE/scripts/retry.sh" git ls-remote)" ]]',
+    '[[ -n "$("$RUNNER_TEMP/retry.sh" git ls-remote)" ]]',
+    // Git anywhere a command starts.
+    '[[ -n "$(cd repo && git tag)" ]]',
+    '[[ -n "$(cat list; git tag)" ]]',
+    '[[ -n "$(printf x | git hash-object --stdin)" ]]',
+    '[[ -n "$(if true; then git tag; fi)" ]]',
+    '[[ -n "$(! git tag)" ]]',
+    '[[ -n "$(time git tag)" ]]',
+    '[[ -n "$({ git tag; })" ]]',
+    '[[ -n "$(case a in (git) git tag ;; esac)" ]]',
+    "while read -r a; do :; done < <(cd repo && git tag)",
+    'while read -r a; do :; done < <(grep x "$(git rev-parse --git-dir)/x")',
   ]) {
     expect(discardedLines("scripts/planted.sh", source), source).toEqual([1]);
+  }
+});
+
+test("accepts commands that only name Git", () => {
+  for (const source of [
+    '[[ -n "$(command -v git)" ]]',
+    '[[ -z "$(command -V git)" ]]',
+    '[[ -n "$(which git)" ]]',
+    '[[ -n "$(LC_ALL=C grep git file)" ]]',
+    '[[ -n "$(env grep git file)" ]]',
+    '[[ -n "$(env -u git printenv)" ]]',
+    '[[ -n "$(echo git)" ]]',
+    '[[ -n "$(for git in a b; do echo "$git"; done)" ]]',
+    '[[ -n "$(case "$a" in (x) echo x ;; (git) echo y ;; esac)" ]]',
+    '[[ -n "$(bash scripts/retry.sh bun git)" ]]',
+    "while read -r a; do :; done < <(grep git file)",
+    "while read -r a; do :; done < <(sort file | grep -v git)",
+    'read -r a <<< "$(printf git)"',
+  ]) {
+    expect(discardedLines("scripts/passing.sh", source), source).toEqual([]);
   }
 });
 

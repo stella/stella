@@ -17,16 +17,22 @@ is_canonical_url() {
 }
 
 canonical_base_ref() {
-  local origin_url remote remotes
-  origin_url="$(git remote get-url origin 2>/dev/null || true)"
+  local origin_status=0 origin_url remote remotes url
+  remotes="$(git remote)" || return 1
+  # Exit 2 means that no remote is named origin, which is a valid clone.
+  origin_url="$(git remote get-url origin 2>/dev/null)" || origin_status=$?
+  if ((origin_status != 0 && origin_status != 2)); then
+    echo "Cannot read the URL of the remote origin (git exit $origin_status)." >&2
+    return 1
+  fi
   if is_canonical_url "$origin_url"; then
     echo "origin/main"
     return 0
   fi
-  remotes="$(git remote)" || return 1
   while read -r remote; do
     [[ -n "$remote" ]] || continue
-    if is_canonical_url "$(git remote get-url "$remote")"; then
+    url="$(git remote get-url "$remote")" || return 1
+    if is_canonical_url "$url"; then
       echo "$remote/main"
       return 0
     fi
