@@ -16,11 +16,13 @@ import {
   flattenDocxBlockContent,
   inferImplicitLegalHeadingLevel,
   isAllBoldInlines,
+  isDocxHeadingLabel,
   isLegalProvisionHeadingText,
 } from "@stll/docx-legal-ast";
 import {
   type Block,
   type HeadingLevel,
+  type Inline,
   plainTextOf,
 } from "@stll/legal-ast/document-ast";
 
@@ -37,8 +39,9 @@ import { claimSectionSlug } from "./section-slug";
 
 export const DEFAULT_MAX_BLOCKS_PER_SHARD = 1000;
 export const DEFAULT_MAX_BYTES_PER_SHARD = 1024 * 1024;
-export const LIBRARY_DOCX_PROCESSOR_VERSION = 1;
+export const LIBRARY_DOCX_PROCESSOR_VERSION = 2;
 
+const CAPTION_MAX_LENGTH = 256;
 const OPENING_TITLE_MAX_LENGTH = 140;
 
 export class IngestDocxError extends TaggedError("IngestDocxError")<{
@@ -124,7 +127,9 @@ const collectPlainText = (
   return parts.join("\n\n");
 };
 
-const buildTocTree = (sections: IngestedLibrarySection[]): LibraryTocNode[] => {
+export const buildTocTree = (
+  sections: IngestedLibrarySection[],
+): LibraryTocNode[] => {
   const roots: LibraryTocNode[] = [];
   const stack: {
     level: HeadingLevel;
@@ -263,39 +268,140 @@ const clampHeadingLevel = (raw: number): HeadingLevel => {
   return 6;
 };
 
-const resolveSectionSplitLevel = (
-  topLevelItems: readonly ReturnType<typeof flattenDocxBlockContent>[number][],
+type PendingLabel = {
+  level: HeadingLevel;
+  index: number;
+  provision: boolean;
+};
+
+// Heading depth alone cannot distinguish a chapter from a subheading inside
+// commentary. Number/title pairs provide structural evidence even below H2.
+const planBookOutline = (
+  items: ReturnType<typeof flattenDocxBlockContent>,
   resolveHeading: ReturnType<typeof createDocxHeadingResolver>,
-): HeadingLevel => {
-  let hasLevel2Heading = false;
-  let hasProvisionHeading = false;
-  let level3HeadingCount = 0;
-  for (const item of topLevelItems) {
+  labels: ReadonlyMap<string, string>,
+) => {
+  const titles = new Map<number, string>();
+  const captions = new Set<number>();
+  let pending: PendingLabel | undefined;
+  let hasLevel2 = false;
+  let hasProvision = false;
+  let level3Count = 0;
+  let deepestDivision = 2;
+
+  for (const [index, item] of items.entries()) {
     if (item.type !== "paragraph") {
+      pending = undefined;
       continue;
     }
     const resolved = resolveHeading(item);
+    if (!pending && resolved.kind !== "heading") {
+      continue;
+    }
+    const inlines = extractDocxParagraphInlines(item, [], labels);
+    const text = plainTextOf(inlines).trim();
+    if (!text) {
+      continue;
+    }
+    const label = isDocxHeadingLabel(text);
+    const provision = isLegalProvisionHeadingText(text);
+    if (
+      pending &&
+      resolved.kind === "heading" &&
+      pending.level === resolved.level &&
+      !label &&
+      !provision &&
+      text.length <= CAPTION_MAX_LENGTH
+    ) {
+      titles.set(pending.index, text);
+      if (!pending.provision) {
+        deepestDivision = Math.max(deepestDivision, pending.level);
+      }
+      captions.add(index);
+      pending = undefined;
+      continue;
+    }
+    pending = undefined;
     if (resolved.kind !== "heading") {
       continue;
     }
-    if (resolved.level === 2) {
-      hasLevel2Heading = true;
-      break;
+    const { level } = resolved;
+    if (label) {
+      pending = { level, index, provision };
     }
-    const text = plainTextOf(
-      extractDocxParagraphInlines(item, [], new Map()),
-    ).trim();
-    if (isLegalProvisionHeadingText(text)) {
-      hasProvisionHeading = true;
-      break;
+    if (level === 2) {
+      hasLevel2 = true;
     }
-    if (resolved.level === 3) {
-      level3HeadingCount += 1;
+    if (provision) {
+      hasProvision = true;
+    }
+    if (level === 3) {
+      level3Count++;
     }
   }
-  return !hasLevel2Heading && !hasProvisionHeading && level3HeadingCount >= 2
-    ? 3
-    : 2;
+  return {
+    titles,
+    captions,
+    splitLevel: !hasLevel2 && !hasProvision && level3Count >= 2 ? 3 : 2,
+    provisionLevel: clampHeadingLevel(deepestDivision + 1),
+  };
+};
+
+type ResolveBookHeadingOptions = {
+  headingResolution: ReturnType<ReturnType<typeof createDocxHeadingResolver>>;
+  outline: ReturnType<typeof planBookOutline>;
+  index: number;
+  previous: RawSectionBuilder | undefined;
+  text: string;
+  inlines: readonly Inline[];
+};
+
+const resolveBookHeading = ({
+  headingResolution,
+  outline,
+  index,
+  previous,
+  text,
+  inlines,
+}: ResolveBookHeadingOptions) => {
+  const caption = outline.titles.get(index);
+
+  const boldCaption =
+    headingResolution.kind === "none" &&
+    previous?.blocks.length === 1 &&
+    isLegalProvisionHeadingText(previous.baseTitle) &&
+    isDocxHeadingLabel(previous.baseTitle) &&
+    /^(?:\[.+\]|\(.+\))$/u.test(text) &&
+    text.length <= CAPTION_MAX_LENGTH &&
+    isAllBoldInlines(inlines);
+  const isCaption = outline.captions.has(index) || boldCaption;
+  let headingLevel: HeadingLevel | null = null;
+  if (boldCaption && previous) {
+    previous.baseTitle += ` ${text}`;
+    headingLevel = previous.headingLevel;
+  } else if (headingResolution.kind === "heading") {
+    headingLevel = headingResolution.level;
+  } else if (headingResolution.kind === "none") {
+    headingLevel = inferImplicitLegalHeadingLevel(inlines, text);
+  }
+
+  if (headingLevel === null) {
+    return null;
+  }
+  const provision = !isCaption && isLegalProvisionHeadingText(text);
+  const sectionLevel =
+    provision && headingLevel > outline.provisionLevel
+      ? outline.provisionLevel
+      : headingLevel;
+  return {
+    sectionLevel,
+    startsSection:
+      !isCaption &&
+      (sectionLevel <= outline.splitLevel ||
+        provision ||
+        caption !== undefined),
+    title: caption ? `${text} ${caption}` : text,
+  };
 };
 
 export const ingestDocxDocument = (
@@ -330,10 +436,7 @@ export const ingestDocxDocument = (
   const topLevelItems = flattenDocxBlockContent(
     document.package.document.content,
   );
-  const sectionSplitLevel = resolveSectionSplitLevel(
-    topLevelItems,
-    resolveHeading,
-  );
+  const outline = planBookOutline(topLevelItems, resolveHeading, noteLabels);
 
   const warnings: string[] = [];
   const rawSections: RawSectionBuilder[] = [];
@@ -395,28 +498,27 @@ export const ingestDocxDocument = (
   };
 
   let extractedUnits = 0;
-  for (const item of topLevelItems) {
+  for (const [index, item] of topLevelItems.entries()) {
     const noteRefs: DocxNoteReference[] = [];
     if (item.type === "paragraph") {
       const headingResolution = resolveHeading(item);
       const inlines = extractDocxParagraphInlines(item, noteRefs, noteLabels);
       const text = plainTextOf(inlines).trim();
-      let headingLevel: HeadingLevel | null = null;
-      if (headingResolution.kind === "heading") {
-        headingLevel = headingResolution.level;
-      } else if (headingResolution.kind === "none") {
-        headingLevel = inferImplicitLegalHeadingLevel(inlines, text);
-      }
-
+      const heading = resolveBookHeading({
+        headingResolution,
+        outline,
+        index,
+        previous: rawSections.at(-1),
+        text,
+        inlines,
+      });
       if (text.length > 0) {
         const anchorId = `b-${String(globalBlockIndex)}`;
         globalBlockIndex += 1;
 
-        if (headingLevel !== null) {
+        if (heading !== null) {
           sawExplicitOrImplicitHeading = true;
-          const isProvisionHeading = isLegalProvisionHeadingText(text);
-          const sectionLevel: HeadingLevel =
-            isProvisionHeading && headingLevel > 3 ? 3 : headingLevel;
+          const { sectionLevel } = heading;
           const existing = rawSections.at(-1);
           const provisionalBlock: Block = {
             id: anchorId,
@@ -435,8 +537,7 @@ export const ingestDocxDocument = (
             continue;
           }
           const startsNewSection =
-            sectionLevel <= sectionSplitLevel ||
-            isProvisionHeading ||
+            heading.startsSection ||
             existing === undefined ||
             existing.blocks.length >= maxBlocksPerShard ||
             existing.byteSize + headingBytes > maxBytesPerShard;
@@ -449,7 +550,7 @@ export const ingestDocxDocument = (
               ? provisionalBlock
               : { ...provisionalBlock, level: renderedLevel };
           const target = startsNewSection
-            ? startNewSection(text, sectionLevel)
+            ? startNewSection(heading.title, sectionLevel)
             : existing;
           target.blocks.push(headingBlock);
           target.byteSize += headingBytes;
@@ -527,7 +628,7 @@ export const ingestDocxBook = async (
     return parsed;
   }
 
-  return Result.try({
+  const converted = Result.try({
     try: () => ingestDocxDocument(parsed.value, options),
     catch: (cause) =>
       new IngestDocxError({
@@ -535,4 +636,10 @@ export const ingestDocxBook = async (
         cause,
       }),
   });
+  if (Result.isOk(converted) && converted.value.sections.length === 0) {
+    return Result.err(
+      new IngestDocxError({ message: "DOCX has no readable sections." }),
+    );
+  }
+  return converted;
 };
