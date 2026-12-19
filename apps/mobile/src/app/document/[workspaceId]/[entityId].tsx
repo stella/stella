@@ -198,6 +198,30 @@ const DocumentScreen = () => {
   );
 };
 
+const DocumentPreviewFallback = ({
+  fileName,
+  unrendered,
+  onPreview,
+}: {
+  fileName: string;
+  unrendered: boolean;
+  onPreview: () => void;
+}) => {
+  const t = useTranslations("document");
+  return (
+    <View style={screenStyles.content}>
+      <EmptyCard
+        description={unrendered ? t("unrendered") : t("previewDescription")}
+        title={fileName}
+      >
+        <Button className="mt-4" onPress={onPreview} variant="outline">
+          {t("preview")}
+        </Button>
+      </EmptyCard>
+    </View>
+  );
+};
+
 const OpenedDocument = ({
   workspaceId,
   entityId,
@@ -374,24 +398,13 @@ const OpenedDocument = ({
     const opened = editingFile ?? phase.opened;
     if (file.viewer === "quick-look" || phase.unrendered) {
       return (
-        <View style={screenStyles.content}>
-          <EmptyCard
-            description={
-              phase.unrendered ? t("unrendered") : t("previewDescription")
-            }
-            title={file.fileName}
-          >
-            <Button
-              className="mt-4"
-              onPress={() => {
-                void showPreview(opened);
-              }}
-              variant="outline"
-            >
-              {t("preview")}
-            </Button>
-          </EmptyCard>
-        </View>
+        <DocumentPreviewFallback
+          fileName={file.fileName}
+          unrendered={phase.unrendered}
+          onPreview={() => {
+            void showPreview(opened);
+          }}
+        />
       );
     }
     return (
@@ -413,6 +426,9 @@ const OpenedDocument = ({
           locale={locale}
           onFailed={() => {
             if (mounted.current) {
+              if (file.viewer === "docx") {
+                editing.viewerFailed();
+              }
               setPhase({ ...phase, unrendered: true });
             }
           }}

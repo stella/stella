@@ -48,6 +48,48 @@ export const transferDocumentEdit = async (
     : { type: "snapshot", size: transfer.value };
 };
 
+// A failed reply does not mean the native side missed the snapshot. Report
+// the failure without replaying the upload or publishing it a second time.
+export const deliverViewerEdit = async (
+  edit: EditSource,
+  write: WriteEdit,
+  send: (receipt: EditReceipt) => Promise<boolean>,
+) => {
+  const receipt = await transferDocumentEdit(edit, write);
+  const delivered = await Result.tryPromise(async () => await send(receipt));
+  if (delivered.isOk()) {
+    return delivered.value;
+  }
+  await send({ type: "failed" });
+  return false;
+};
+
+// Only the viewer can answer Done until the native side takes over. A fatal
+// viewer failure must unblock that wait, including one queued behind autosave.
+export const createViewerHandoff = () => {
+  let state: "ready" | "waiting" | "unavailable" = "ready";
+  return {
+    unavailable: () => state === "unavailable",
+    request: () => {
+      if (state !== "ready") {
+        return false;
+      }
+      state = "waiting";
+      return true;
+    },
+    received: () => {
+      if (state === "waiting") {
+        state = "ready";
+      }
+    },
+    disconnect: () => {
+      const waiting = state === "waiting";
+      state = "unavailable";
+      return waiting;
+    },
+  };
+};
+
 type Stored = "stored" | "takenOver" | "failed";
 
 export const storeDocumentEdit = async (

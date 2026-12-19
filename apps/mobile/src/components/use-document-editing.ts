@@ -10,7 +10,10 @@ import { useTranslations } from "use-intl";
 
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
-import { acknowledgeViewerEdit } from "@/components/document-viewer/edit-transfer";
+import {
+  acknowledgeViewerEdit,
+  createViewerHandoff,
+} from "@/components/document-viewer/edit-transfer";
 import type { EditReceipt } from "@/components/document-viewer/edit-transfer";
 import type { AccessTokenSource } from "@/connection/session";
 import { discardOpenedFile, downloadDocument } from "@/native/document-files";
@@ -581,6 +584,7 @@ export const useDocumentEditing = ({
 }: DocumentEditingOptions) => {
   const t = useTranslations("document.edit");
   const [saveRequest, setSaveRequest] = useState(0);
+  const [handoff] = useState(createViewerHandoff);
   const afterFinish = useRef<(() => void) | null>(null);
   const editor = useDocumentSession({
     source,
@@ -663,7 +667,7 @@ export const useDocumentEditing = ({
   ): Promise<boolean> => {
     const owner = editor.opening.current;
     await owner;
-    if (!owner || !editor.owns(owner)) {
+    if (!owner || !editor.owns(owner) || handoff.unavailable()) {
       return false;
     }
     const loss = editor.loss();
@@ -676,18 +680,22 @@ export const useDocumentEditing = ({
       dirty: editor.dirty,
       saved: editor.saved,
       checkpoint: editor.checkpoint,
-      owns: () => editor.owns(owner),
+      owns: () => editor.owns(owner) && !handoff.unavailable(),
       fail: (reason) => {
         if (receipt.type !== "unchanged" || reason === "notStored") {
           editor.failed();
         }
         if (final) {
+          handoff.received();
           stayOrLeave(t(reason));
         } else if (reason === "takenOver" && loss === null) {
           Alert.alert(t("takenOver"));
         }
       },
-      finish,
+      finish: async () => {
+        handoff.received();
+        await finish();
+      },
     });
   };
 
@@ -701,6 +709,10 @@ export const useDocumentEditing = ({
       stayOrLeave(t(loss));
       return;
     }
+    if (handoff.unavailable()) {
+      stayOrLeave(t("notStored"));
+      return;
+    }
     if (!editor.beginFinish()) {
       return;
     }
@@ -710,7 +722,9 @@ export const useDocumentEditing = ({
       void finish();
       return;
     }
-    setSaveRequest((count) => count + 1);
+    if (handoff.request()) {
+      setSaveRequest((count) => count + 1);
+    }
   };
 
   const finishRequested = useLatestCallback(requestFinish);
@@ -738,5 +752,11 @@ export const useDocumentEditing = ({
     editSaved,
     /** The viewer's first page is on screen. */
     viewerReady: saves.ready,
+    viewerFailed: () => {
+      editor.failed();
+      if (handoff.disconnect()) {
+        stayOrLeave(t("notStored"));
+      }
+    },
   };
 };

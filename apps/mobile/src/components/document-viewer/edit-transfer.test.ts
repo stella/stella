@@ -3,10 +3,12 @@ import { expect, test } from "bun:test";
 import { chunksOf } from "./chunks";
 import {
   acknowledgeViewerEdit,
+  createViewerHandoff,
+  deliverViewerEdit,
   storeDocumentEdit,
   transferDocumentEdit,
 } from "./edit-transfer";
-import type { EditSource } from "./edit-transfer";
+import type { EditReceipt, EditSource } from "./edit-transfer";
 
 const roundTrip = async (edit: EditSource) => {
   const slices: [number, string][] = [];
@@ -83,6 +85,57 @@ test.each([false, true])(
     ]);
   },
 );
+
+test("a rejected snapshot reply reports failure and preserves the edit for retry", async () => {
+  const edit = {
+    type: "changed",
+    serialize: async () => Uint8Array.of(80, 75, 4).buffer,
+  } as const;
+  const receipts: string[] = [];
+  const slices: [number, string][] = [];
+  const write = (offset: number, encoded: string) => {
+    slices.push([offset, encoded]);
+  };
+  const uploads: Uint8Array[] = [];
+  const send = async (receipt: EditReceipt) => {
+    receipts.push(receipt.type);
+    if (receipts.length === 1) {
+      return await Promise.reject(new TypeError("receipt interrupted"));
+    }
+    const outcome = await storeDocumentEdit(
+      receipt,
+      slices.splice(0),
+      async (bytes) => {
+        uploads.push(bytes);
+        return "stored";
+      },
+    );
+    return outcome === "stored";
+  };
+  expect(await deliverViewerEdit(edit, write, send)).toBe(false);
+  expect(receipts).toEqual(["snapshot", "failed"]);
+  expect(uploads).toEqual([]);
+  expect(await deliverViewerEdit(edit, write, send)).toBe(true);
+  expect(uploads).toEqual([Uint8Array.of(80, 75, 4)]);
+});
+
+test("viewer loss interrupts only a pending Done and prevents dispatch to a missing viewer", () => {
+  const before = createViewerHandoff();
+  expect(before.disconnect()).toBe(false);
+  expect(before.request()).toBe(false);
+
+  const during = createViewerHandoff();
+  expect(during.request()).toBe(true);
+  expect(during.disconnect()).toBe(true);
+  during.received();
+  expect(during.unavailable()).toBe(true);
+  expect(during.request()).toBe(false);
+
+  const after = createViewerHandoff();
+  expect(after.request()).toBe(true);
+  after.received();
+  expect(after.disconnect()).toBe(false);
+});
 
 test("only an unchanged viewer can finish without producing a checkpoint", async () => {
   expect(await roundTrip({ type: "unchanged" })).toEqual({

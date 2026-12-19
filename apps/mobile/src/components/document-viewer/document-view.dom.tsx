@@ -13,7 +13,7 @@ import type { DomAppearance } from "@/components/dom-theme";
 import type { ReadAsset } from "./chunks";
 import { chunksOf, decodeChunkInto } from "./chunks";
 import { DocxPages } from "./docx-pages";
-import { transferDocumentEdit } from "./edit-transfer";
+import { deliverViewerEdit } from "./edit-transfer";
 import type {
   DocumentMode,
   EditReceipt,
@@ -221,10 +221,10 @@ const DocumentView = ({
   };
   // A save goes back to the app as the file came: in slices, then its end.
   const saved = async (edit: EditSource, final: boolean, generation: number) =>
-    await onEditSaved(
-      await transferDocumentEdit(edit, writeEdit),
-      final,
-      generation,
+    await deliverViewerEdit(
+      edit,
+      writeEdit,
+      async (receipt) => await onEditSaved(receipt, final, generation),
     );
 
   let pages = null;
