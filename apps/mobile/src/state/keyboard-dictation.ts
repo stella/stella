@@ -96,8 +96,7 @@ export const keepWarmOf = (seconds: number): KeepWarm =>
   KEEP_WARM_CHOICES.find((choice) => choice === seconds) ?? 0;
 
 /**
- * A link from the keyboard older than this only warms the microphone: it
- * never starts a recording the person no longer expects
+ * The app ignores older links before requesting microphone access
  * (`handoffWindowMs` in the bridge).
  */
 export const KEYBOARD_HANDOFF_WINDOW_MS = 10_000;
@@ -110,7 +109,7 @@ export type KeyboardHandoff =
       readonly language: KeyboardLanguage;
       readonly modelId?: string | undefined;
     }
-  | { readonly type: "warm" };
+  | { readonly type: "ignored" };
 
 const handoffSchema = v.object({
   job: v.pipe(v.string(), v.uuid()),
@@ -124,7 +123,7 @@ const handoffSchema = v.object({
  * the dictation it names, once `claim` confirms the keyboard itself left
  * that dictation in the App Group (any app can open the link, only the
  * keyboard can write there); a stale, partial, foreign or unclaimed one
- * only opens the app with the microphone warm.
+ * leaves the microphone untouched.
  */
 export const readKeyboardHandoff = (
   params: Readonly<Record<string, string | string[] | undefined>>,
@@ -133,7 +132,7 @@ export const readKeyboardHandoff = (
 ): KeyboardHandoff => {
   const parsed = v.safeParse(handoffSchema, params);
   if (!parsed.success) {
-    return { type: "warm" };
+    return { type: "ignored" };
   }
   const { at, job, language, model } = parsed.output;
   const age = now - at;
@@ -144,7 +143,7 @@ export const readKeyboardHandoff = (
         language,
         ...(model === undefined ? {} : { modelId: model }),
       }
-    : { type: "warm" };
+    : { type: "ignored" };
 };
 
 const pieceSchema = v.object({

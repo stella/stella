@@ -81,6 +81,7 @@ final class KeyboardDictationSession {
   private var observedGroup: String?
 
   private var active = false
+  private var sessionId = UUID()
   private var preferredMicrophone = "built-in"
   private var warmMs: Int64 = 0
   private var warmUntil: Int64 = 0
@@ -195,9 +196,12 @@ final class KeyboardDictationSession {
     return true
   }
 
-  func start(warmSeconds: Int, rules: KeyboardChunkRules) -> KeyboardSessionStart {
+  func start(warmSeconds: Int, handoffJobId: String?, rules: KeyboardChunkRules) -> KeyboardSessionStart {
     queue.sync {
       guard let store else {
+        return .failed
+      }
+      if let handoffJobId, claimedHandoff?.jobId != handoffJobId {
         return .failed
       }
       guard Self.recordingAllowed() else {
@@ -213,8 +217,8 @@ final class KeyboardDictationSession {
           return .failed
         }
         active = true
-        // Commands sent before this session are not for it.
-        handledCommands = Set(store.commands.map(\.id))
+        sessionId = UUID()
+        handledCommands.removeAll()
         observeCommands(group: store.group)
         startTimer()
       }
@@ -501,6 +505,8 @@ final class KeyboardDictationSession {
       }
       switch command.kind {
       case .start:
+        // A delayed App Group write can surface after a new session starts.
+        guard command.sessionId == sessionId else { continue }
         _ = beginCapture(
           jobId: command.jobId, language: command.language, modelId: command.modelId)
       case .stop:
@@ -521,7 +527,7 @@ final class KeyboardDictationSession {
     let level: Float? = phase == .recording ? writerLock.withLock { latestAudioLevel } : nil
     store.write(
       KeyboardSnapshot(
-        phase: phase,
+        sessionId: sessionId, phase: phase,
         heartbeatAt: active ? now : 0,
         warmUntil: active ? warmUntil : 0,
         jobId: currentJob,

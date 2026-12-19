@@ -141,6 +141,7 @@ struct KeyboardHandoff: Codable, Equatable {
 
 struct KeyboardCommand: Codable, Equatable {
   let id: String
+  let sessionId: UUID?
   let kind: KeyboardCommandKind
   let jobId: String
   let language: String
@@ -158,6 +159,7 @@ enum KeyboardPhase: String, Codable {
 /// the app rewrites it every second (and at ~12 Hz while recording with live
 /// audio level for the waveform).
 struct KeyboardSnapshot: Codable {
+  let sessionId: UUID
   let phase: KeyboardPhase
   let heartbeatAt: Int64
   /// When a session with nothing under way closes.

@@ -82,18 +82,21 @@ const Handoff = ({
  * already) leaves the session to say what it is doing.
  */
 const begin = async (handoff: KeyboardHandoff): Promise<HandoffStart> => {
+  if (handoff.type === "ignored") {
+    return { type: "failed" };
+  }
   const permission = await requestRecordingPermissionsAsync();
   if (!permission.granted) {
     return { type: "denied" };
   }
-  const session = startKeyboardSession(readKeyboardStatus()?.keepWarm ?? 0);
+  const session = startKeyboardSession(
+    readKeyboardStatus()?.keepWarm ?? 0,
+    handoff.jobId,
+  );
   if (session !== "started") {
     return { type: session };
   }
-  if (
-    handoff.type === "record" &&
-    !startKeyboardCapture(handoff.jobId, handoff.language, handoff.modelId)
-  ) {
+  if (!startKeyboardCapture(handoff.jobId, handoff.language, handoff.modelId)) {
     const current = readKeyboardStatus()?.session;
     if (current?.type !== "warm" || current.phase === "ready") {
       return { type: "failed" };

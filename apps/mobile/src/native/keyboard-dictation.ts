@@ -57,6 +57,7 @@ type KeyboardDictationModule = {
       pauseMs: number;
       totalMaxMs: number;
     },
+    handoffJobId?: string | null,
   ) => string;
   end: () => void;
   claimHandoff: (jobId: string, language: string) => boolean;
@@ -114,11 +115,16 @@ export type KeyboardSessionStart = "started" | "denied" | "failed";
  */
 export const startKeyboardSession = (
   keepWarm: KeepWarm,
+  handoffJobId?: string,
 ): KeyboardSessionStart => {
-  const started = keyboardDictation()?.start(keepWarm, {
+  const rules = {
     ...DICTATION_CHUNK_RULES,
     totalMaxMs: DICTATION_TOTAL_MAX_MS,
-  });
+  };
+  const started =
+    Platform.OS === "ios"
+      ? keyboardDictation()?.start(keepWarm, rules, handoffJobId ?? null)
+      : keyboardDictation()?.start(keepWarm, rules);
   return started === "started" || started === "denied" ? started : "failed";
 };
 

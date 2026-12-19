@@ -45,6 +45,7 @@ final class KeyboardViewController: UIInputViewController {
   private var selectedModelId: String?
   private var cancelledAt: [String: Int64] = [:]
   private var insertionTarget: (jobId: String, document: UUID)?
+  private var sessionId: UUID?
   private var pendingJob: String?
   private var pendingSince: Int64 = 0
   private var lastUndo: KeyboardDictationUndo?
@@ -153,6 +154,7 @@ final class KeyboardViewController: UIInputViewController {
       return
     }
     let snapshot = store.snapshot
+    sessionId = snapshot?.sessionId
     // A previous snapshot can outlive several successive cancellations.
     cancelledAt = cancelledAt.filter { now - $0.value < KeyboardDictationBridge.stalledAfterMs }
     // A reappearing keyboard can control the recording. Only the initiating
@@ -164,14 +166,10 @@ final class KeyboardViewController: UIInputViewController {
       pendingSince = now
     }
     if let jobId = pendingJob, let result = store.results.first(where: { $0.jobId == jobId }) {
-      if insertionTarget?.jobId == jobId,
-        insertionTarget?.document == textDocumentProxy.documentIdentifier,
-        !store.inserted.contains(jobId)
-      {
+      if !store.inserted.contains(jobId) {
         take(result, store: store)
-      } else {
-        pendingJob = nil
       }
+      pendingJob = nil
       insertionTarget = nil
     }
     if let jobId = pendingJob {
@@ -207,16 +205,17 @@ final class KeyboardViewController: UIInputViewController {
   private func take(_ result: KeyboardResult, store: KeyboardDictationStore) {
     switch result.outcome {
     case .text:
-      if let text = result.text, !text.isEmpty {
-        insert(text)
-      }
+      guard insertionTarget?.jobId == result.jobId,
+        insertionTarget?.document == textDocumentProxy.documentIdentifier,
+        let text = result.text, !text.isEmpty
+      else { return }
+      insert(text)
     case .silent:
       showNotice(.silent)
     case .failed:
       showNotice(.failed)
     }
     markTaken(result.jobId, store: store)
-    pendingJob = nil
   }
 
   private func markTaken(_ jobId: String, store: KeyboardDictationStore) {
@@ -506,7 +505,7 @@ final class KeyboardViewController: UIInputViewController {
       return
     }
     let command = KeyboardCommand(
-      id: UUID().uuidString.lowercased(), kind: kind, jobId: jobId, language: language,
+      id: UUID().uuidString.lowercased(), sessionId: sessionId, kind: kind, jobId: jobId, language: language,
       modelId: selectedModelId, sentAt: KeyboardDictationBridge.now())
     store.write(
       Array((store.commands + [command]).suffix(KeyboardDictationBridge.keptCommands)),
