@@ -184,7 +184,7 @@ describe("reading the pixels of an 8-bit PNG", () => {
     "preserves transparency for PNG type $type",
     ({ type, samples, transparency, expected }) => {
       const pixels = readPngPixels(onePixel(type, samples, transparency));
-      expect(Array.from(pixels?.rgba ?? [])).toEqual(expected);
+      expect(Array.from(pixels?.rgba ?? [])).toEqual([...expected]);
     },
   );
 
