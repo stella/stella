@@ -1,3 +1,8 @@
+export const FINDOK_MEMBER_FAILURE_PART = {
+  decision: "document-xml-read-failure",
+  headnote: "headnote-xml-read-failure",
+} as const;
+
 export const FINDOK_SEGMENT_TEXT = {
   text: "txt",
   sentence: "txtascii",
@@ -79,7 +84,7 @@ export type FindokOccurrence = {
   parent: number | null;
   name: string;
   localName: string;
-  namespaceURI: string | null;
+  namespaceIndex: number | null;
   attributes: { name: string; value: string }[];
   text: { type: "blank" | "present"; runs: TextRun[] };
 };
@@ -94,6 +99,19 @@ type PendingElement = {
 // contribute characters nor split a run. Keep whitespace even on blank nodes.
 export const readFindokOccurrences = (root: XmlElement) => {
   const occurrences: FindokOccurrence[] = [];
+  const namespaces = new Map<string, number>();
+  const intern = (uri: string | null) => {
+    if (uri === null) {
+      return null;
+    }
+    const index = namespaces.get(uri);
+    if (index !== undefined) {
+      return index;
+    }
+    const next = namespaces.size;
+    namespaces.set(uri, next);
+    return next;
+  };
   const pending: PendingElement[] = [{ node: root, ordinal: 1, parent: null }];
   for (let item = pending.pop(); item; item = pending.pop()) {
     const { node, ordinal, parent } = item;
@@ -125,7 +143,7 @@ export const readFindokOccurrences = (root: XmlElement) => {
     }
     occurrences.push({
       ordinal,
-      namespaceURI: node.namespaceURI,
+      namespaceIndex: intern(node.namespaceURI),
       parent,
       name: node.tagName,
       localName: node.localName,
@@ -139,7 +157,7 @@ export const readFindokOccurrences = (root: XmlElement) => {
       pending.push(child);
     }
   }
-  return occurrences;
+  return { occurrences, namespaces: [...namespaces.keys()] };
 };
 
 export const findokOccurrencePath = (
@@ -223,11 +241,11 @@ export const groupFindokOccurrences = (occurrences: FindokOccurrence[]) => {
   const names = new Set<string>();
   const parents = new Set(occurrences.map((field) => field.parent));
   for (const [index, occurrence] of occurrences.entries()) {
-    const { parent, name, namespaceURI } = occurrence;
+    const { parent, name, namespaceIndex } = occurrence;
     const owner = parent === null ? undefined : contexts[parent];
     let context: Context | undefined;
     let key = name;
-    if (namespaceURI === null) {
+    if (namespaceIndex === null) {
       if (parent === null && name === ROOT) {
         context = { type: "root" };
       } else if (owner?.type === "root" && name === SEGMENT) {

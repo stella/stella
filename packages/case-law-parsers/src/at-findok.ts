@@ -186,17 +186,18 @@ const entryEnvelope = (xml: string) => {
   if (!root) {
     return { type: "invalid", reason: ENTRY_FAILURE.SYNTAX } as const;
   }
-  const occurrences = readFindokOccurrences(root);
+  const { occurrences, namespaces } = readFindokOccurrences(root);
   if (
     occurrences.length === 1 &&
     occurrences[0].attributes.length === 0 &&
     occurrences[0].text.type === "blank"
   ) {
-    return { type: "empty", occurrences } as const;
+    return { type: "empty", occurrences, namespaces } as const;
   }
   return {
     type: "present",
     occurrences,
+    namespaces,
     ...groupFindokOccurrences(occurrences),
   } as const;
 };
@@ -342,6 +343,7 @@ const fiscalProjection = <Origin extends "decision" | "headnote">(
       type: "present" as const,
       origin,
       occurrences: entry.occurrences,
+      namespaces: entry.namespaces,
       groups: collected(groups),
       segments: collected(segments),
     },
@@ -387,6 +389,7 @@ export const listFindokDocumentFields = (xml: string) => {
   return {
     type: entry.type,
     occurrences: entry.occurrences,
+    namespaces: entry.namespaces,
     names: entry.names,
   } as const;
 };
@@ -442,6 +445,34 @@ export const readFindokDecisionEntry = (input: ParseFindokDecisionInput) => {
     : ({ type: "partial", value: projectEntry(entry, "decision") } as const);
 };
 
+const isParagraph = (node: Element) =>
+  node.tagName === "p" || node.tagName === "li";
+const isHeading = (node: Element) => /^h[1-6]$/u.test(node.tagName);
+
+const blockAncestors = (roots: AnyNode[]) => {
+  // Mark block ancestors once instead of searching each subtree again.
+  const hasBlock = new Set<AnyNode>();
+  const scan = roots.slice();
+  for (let node = scan.pop(); node; node = scan.pop()) {
+    if (!isTag(node)) {
+      continue;
+    }
+    if (isParagraph(node) || isHeading(node)) {
+      for (
+        let parent = node.parent;
+        parent && !hasBlock.has(parent);
+        parent = parent.parent
+      ) {
+        hasBlock.add(parent);
+      }
+    }
+    for (const child of node.children) {
+      scan.push(child);
+    }
+  }
+  return hasBlock;
+};
+
 const readDecision = (
   input: ParseFindokDecisionInput,
   entry: ReturnType<typeof entryEnvelope>,
@@ -495,62 +526,70 @@ const readDecision = (
     });
   };
 
-  const appendNode = (node: AnyNode, document: cheerio.CheerioAPI): void => {
-    if (!isTag(node)) {
-      if (isText(node)) {
-        appendParagraph(
-          normalizeInlineLayout([{ type: "text", text: node.data }]),
-        );
+  const appendBody = (document: cheerio.CheerioAPI, roots: AnyNode[]) => {
+    const hasBlock = blockAncestors(roots);
+    const pending = roots.toReversed();
+    for (let node = pending.pop(); node; node = pending.pop()) {
+      if (!isTag(node)) {
+        if (isText(node)) {
+          appendParagraph(
+            normalizeInlineLayout([{ type: "text", text: node.data }]),
+          );
+        }
+        continue;
       }
-      return;
-    }
-    // A script or style prints nothing; the inline walk only skips nested ones.
-    if (isExcludedHtmlTag(node.tagName.toLowerCase())) {
-      return;
-    }
-    if (/^h[1-6]$/u.test(node.tagName)) {
-      const inlines = inlinesOf(document, node);
-      if (inlines.length === 0) {
-        return;
+      // A script or style prints nothing; the inline walk only skips nested ones.
+      if (isExcludedHtmlTag(node.tagName.toLowerCase())) {
+        continue;
       }
-      blockIndex += 1;
-      blocks.push({
-        id: `b${blockIndex}`,
-        anchorId: `h-${blockIndex}`,
-        type: "heading",
-        level: headingLevel(node),
-        role: blockIndex === 1 ? "decision-title" : "section-heading",
-        inlines,
-        plainText: inlinesToPlainText(inlines),
-      });
-      return;
+      if (isHeading(node)) {
+        const inlines = inlinesOf(document, node);
+        if (inlines.length === 0) {
+          continue;
+        }
+        blockIndex += 1;
+        blocks.push({
+          id: `b${blockIndex}`,
+          anchorId: `h-${blockIndex}`,
+          type: "heading",
+          level: headingLevel(node),
+          role: blockIndex === 1 ? "decision-title" : "section-heading",
+          inlines,
+          plainText: inlinesToPlainText(inlines),
+        });
+        continue;
+      }
+      if (isParagraph(node) || !hasBlock.has(node)) {
+        appendParagraph(inlinesOf(document, node));
+        continue;
+      }
+      for (const child of node.children.toReversed()) {
+        pending.push(child);
+      }
     }
-    if (
-      node.tagName === "p" ||
-      node.tagName === "li" ||
-      document(node).find("h1, h2, h3, h4, h5, h6, p, li").length === 0
-    ) {
-      appendParagraph(inlinesOf(document, node));
-      return;
-    }
-    document(node)
-      .contents()
-      .each((_, child) => {
-        appendNode(child, document);
-      });
   };
 
-  for (const xhtml of xhtmlSegments) {
-    const document = load(xhtml);
-    const body = document("body").first();
-    if (body.length === 0 || normalizedText(visibleHtmlText(body)) === "") {
-      continue;
-    }
-
-    printed += visibleHtmlText(body);
-    body.contents().each((_, node) => {
-      appendNode(node, document);
-    });
+  const rendered = Result.try({
+    try: () => {
+      for (const xhtml of xhtmlSegments) {
+        const document = load(xhtml);
+        const body = document("body").first();
+        const text = visibleHtmlText(body);
+        if (normalizedText(text) === "") {
+          continue;
+        }
+        printed += text;
+        appendBody(document, body.contents().toArray());
+      }
+    },
+    catch: (cause) =>
+      new ParseXmlError({
+        message: "Findok embedded XHTML could not be read",
+        cause,
+      }),
+  });
+  if (rendered.isErr()) {
+    return Result.err(rendered.error);
   }
 
   if (blocks.length === 0) {
