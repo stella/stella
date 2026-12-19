@@ -4,6 +4,8 @@ import { member, organization, user } from "@/api/db/auth-schema";
 import {
   auditLogs,
   contacts,
+  ORGANIZATION_ACCESS_STATE,
+  organizationAccessStates,
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
@@ -67,6 +69,12 @@ testPostgresWriteWorkflow(
             slug: id,
             name: "Address book",
             createdAt,
+          })),
+        );
+        await db.insert(organizationAccessStates).values(
+          organizations.map((id) => ({
+            organizationId: id,
+            state: ORGANIZATION_ACCESS_STATE.selfManagedKeys,
           })),
         );
         await db.insert(member).values([

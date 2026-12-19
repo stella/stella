@@ -40,11 +40,18 @@ const seedTimers = async ({
     lastResumedAt: new Date("2026-01-02T09:10:00Z"),
     legacyTimeEntryId: null,
   } as const;
-  await db.insert(timeTimers).values([
-    { organizationId, id: timerId, ...paused },
-    { organizationId, id: neighborId, ...paused },
-    { organizationId, id: peerId, ...running },
-  ]);
+  // Timer writes are restricted to the current timekeeper, even during setup.
+  await scopedRead(async (tx) => {
+    await tx.insert(timeTimers).values([
+      { organizationId, id: timerId, ...paused },
+      { organizationId, id: neighborId, ...paused },
+    ]);
+  });
+  await peer.scopedDb(async (tx) => {
+    await tx
+      .insert(timeTimers)
+      .values({ organizationId, id: peerId, ...running });
+  });
   const entry = {
     id: createSafeId<"timeEntry">(),
     workspaceId,

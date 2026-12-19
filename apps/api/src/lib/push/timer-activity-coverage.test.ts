@@ -34,6 +34,10 @@ const TIMER_WRITERS: Record<string, typeof SCHEDULES | { reason: string }> = {
     reason:
       "Runs inside confirm and admin stop, which schedule once their transaction commits.",
   },
+  "tests/helpers/timer-workflow.ts": {
+    reason:
+      "Seeds the PostgreSQL workflow before the handler runs. No device is registered.",
+  },
   "lib/time-entry-offboarding.ts": {
     reason:
       "Pauses a removed member's timers inside the removal; the member's app is signed out of the organization, which ends its activity.",
