@@ -193,6 +193,7 @@ describe("feature access grant refresh", () => {
     const lateReadSettled = Promise.withResolvers<undefined>();
     let requestSignal: AbortSignal | undefined;
     const errors = spyOn(logger, "error").mockImplementation(() => {});
+    const warnings = spyOn(logger, "warn").mockImplementation(() => {});
     let stop: (() => Promise<void>) | null | undefined;
     const pending = startFeatureAccessGrantsRefresh({
       parameterName: "test-grants",
@@ -230,12 +231,15 @@ describe("feature access grant refresh", () => {
         grants: updatedGrants,
         version: null,
       });
-      expect(errors.mock.calls).toEqual([
+      expect(errors.mock.calls).toEqual([]);
+      expect(warnings.mock.calls).toEqual([
         [
           "feature_access.refresh_failed",
           expect.objectContaining({
             "error.type": "TimeoutError",
+            "failure.grade": "transient",
             "failure.policy": "grade",
+            "failure.reason": "upstream_unavailable",
           }),
         ],
       ]);
@@ -249,7 +253,48 @@ describe("feature access grant refresh", () => {
     } finally {
       await stop?.();
       errors.mockRestore();
+      warnings.mockRestore();
       envFeatureAccess.API_FEATURE_ACCESS_GRANTS = previous.grants;
+    }
+  });
+
+  test("an unreachable parameter store grades as a transient upstream failure", async () => {
+    const previous = readFeatureAccessGrants();
+    const timeout = new ParameterStoreError({
+      message: "Parameter store read timed out",
+      reason: "timeout",
+    });
+    const errors = spyOn(logger, "error").mockImplementation(() => {});
+    const warnings = spyOn(logger, "warn").mockImplementation(() => {});
+    const stop = await startFeatureAccessGrantsRefresh({
+      parameterName: "test-grants",
+      source: {
+        readVersion: async () => {
+          throw timeout;
+        },
+        readValue: async () => {
+          throw new Error("unexpected value read");
+        },
+      },
+    });
+    try {
+      expect(readFeatureAccessGrants()).toEqual(previous);
+      expect(errors.mock.calls).toEqual([]);
+      expect(warnings.mock.calls).toEqual([
+        [
+          "feature_access.refresh_failed",
+          expect.objectContaining({
+            "error.type": "ParameterStoreError",
+            "failure.grade": "transient",
+            "failure.reason": "upstream_unavailable",
+            parameterStoreReason: "timeout",
+          }),
+        ],
+      ]);
+    } finally {
+      await stop?.();
+      errors.mockRestore();
+      warnings.mockRestore();
     }
   });
 

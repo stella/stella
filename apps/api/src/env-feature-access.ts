@@ -1,7 +1,11 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
-import type { WithTimeoutScheduler } from "@stll/concurrency/with-timeout";
+import {
+  TimeoutError,
+  type WithTimeoutScheduler,
+} from "@stll/concurrency/with-timeout";
+import { classifyFailure } from "@stll/errors";
 import { ParameterStoreError, readParameter } from "@stll/parameter-store";
 
 import { envBase } from "@/api/env-base";
@@ -38,6 +42,22 @@ type CreateFeatureAccessGrantsOwnerOptions = {
   onRefreshFailure: (error: unknown) => void;
   source: FeatureAccessGrantSource;
   scheduleTimeout?: WithTimeoutScheduler | undefined;
+};
+
+/**
+ * A refresh that ran out of its own deadline, or found the parameter store
+ * unreachable, keeps the last committed grants and is retried on the next
+ * tick. A refusal or a missing parameter keeps its default grade.
+ */
+const classifyRefreshFailure = (error: unknown): unknown => {
+  if (
+    TimeoutError.is(error) ||
+    (ParameterStoreError.is(error) &&
+      (error.reason === "timeout" || error.reason === "unavailable"))
+  ) {
+    return classifyFailure(error, "upstream_unavailable");
+  }
+  return error;
 };
 
 const isNewerParameterVersion = (
@@ -197,7 +217,7 @@ export const startFeatureAccessGrantsRefresh = async ({
   const owner = createFeatureAccessGrantsOwner({
     initial: featureAccessGrantsState,
     onRefreshFailure: (error) => {
-      observeFailure(error, {
+      observeFailure(classifyRefreshFailure(error), {
         sink: FEATURE_ACCESS_REFRESH_FAILED_SINK,
         ctx: ParameterStoreError.is(error)
           ? { parameterStoreReason: error.reason }
