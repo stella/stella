@@ -74,8 +74,9 @@ describe("Austrian Findok XML parser", () => {
       values: [{ type: "blank" }],
     });
     expect(headnote.fiscalFields.subjectCodes).toEqual({ type: "missing" });
-    expect(headnote.fiscalFields.references.at(0)?.source).toEqual({
-      type: "blank",
+    expect(headnote.fiscalFields.references).toMatchObject({
+      type: "present",
+      values: [{ source: { type: "blank" } }],
     });
     const resolution = {
       type: "unresolved",
@@ -86,16 +87,29 @@ describe("Austrian Findok XML parser", () => {
       reference: { type: "present", text: " A  1 ", resolution },
       source: { type: "missing" },
     } as const;
-    expect(decision.fiscalFields.references).toEqual([occurrence, occurrence]);
+    expect(decision.fiscalFields.references).toEqual({
+      type: "present",
+      values: [occurrence, occurrence],
+    });
     expect(decision.fiscalFields.statutes).toEqual({
       type: "present",
       values: [{ type: "present", text: "§ 12", resolution }],
     });
-    expect(decision.fiscalFields.segmentStatutes).toEqual({ type: "missing" });
-    expect(headnote.fiscalFields.statutes).toEqual({ type: "missing" });
-    expect(headnote.fiscalFields.segmentStatutes).toEqual({
+    expect(decision.fiscalFields.segments).toMatchObject({
       type: "present",
-      values: [{ type: "present", text: "§ 13", resolution }],
+      values: [{ statutes: { type: "missing" } }],
+    });
+    expect(headnote.fiscalFields.statutes).toEqual({ type: "missing" });
+    expect(headnote.fiscalFields.segments).toMatchObject({
+      type: "present",
+      values: [
+        {
+          statutes: {
+            type: "present",
+            values: [{ type: "present", text: "§ 13", resolution }],
+          },
+        },
+      ],
     });
     expect(decision.statutes).toEqual(["§ 12"]);
     expect(headnote.statutes).toEqual(["§ 13"]);
@@ -114,31 +128,93 @@ describe("Austrian Findok XML parser", () => {
       if (fields.type !== "present") {
         return panic("Expected both fiscal groups");
       }
-      expect(fields.references).toMatchObject([
-        { reference: { text: "A" }, source: { type: "blank" } },
-        { reference: { text: "B" }, source: { type: "present", text: "Σ" } },
-        { reference: { type: "blank" }, source: { type: "missing" } },
-        {
-          reference: { type: "missing" },
-          source: { type: "present", text: "Δ" },
+      expect(fields.references).toMatchObject({
+        type: "present",
+        values: [
+          { reference: { text: "A" }, source: { type: "blank" } },
+          { reference: { text: "B" }, source: { type: "present", text: "Σ" } },
+          { reference: { type: "blank" }, source: { type: "missing" } },
+          {
+            reference: { type: "missing" },
+            source: { type: "present", text: "Δ" },
+          },
+        ],
+      });
+      expect(fields.segments).toMatchObject({
+        type: "present",
+        values: [
+          {
+            inkraftbis: { type: "present", values: [{ text: "31.12.7999" }] },
+            keinrs: { type: "blank" },
+            korrdat: { type: "missing" },
+            uebersex_net: { type: "present", values: [{ text: "Γ" }] },
+          },
+          {
+            korrdat: { type: "present", values: [{ text: "01.01.2012" }] },
+            uebersex_net: { type: "missing" },
+          },
+        ],
+      });
+    }
+  });
+
+  it("binds each statute to its segment and distinguishes absent groups", () => {
+    for (const origin of ["decision", "headnote"] as const) {
+      const stated = { type: "present", values: [{ text: "§ 2" }] };
+      const absent = { type: "missing" };
+      for (const index of [0, 1]) {
+        const segments = [0, 1]
+          .map(
+            (slot) =>
+              `<Segk>${slot === index ? "<ngesamt>§ 2</ngesamt>" : ""}</Segk>`,
+          )
+          .join("");
+        const fields = parseFindokFiscalEntry(
+          `<Segmente>${segments}</Segmente>`,
+          origin,
+        );
+        expect(fields).toMatchObject({
+          type: "present",
+          references: absent,
+          segments: {
+            type: "present",
+            values: [0, 1].map((slot) => ({
+              statutes: slot === index ? stated : absent,
+            })),
+          },
+        });
+      }
+      expect(
+        parseFindokFiscalEntry(
+          "<Segmente><Grundk><gid/></Grundk></Segmente>",
+          origin,
+        ),
+      ).toMatchObject({
+        type: "present",
+        segments: absent,
+        envelope: {
+          gid: { type: "blank" },
+          gz: absent,
+          behoerde: absent,
+          stammnr: absent,
+          doktyptxt: absent,
+          appdat: absent,
+          appdatbis: absent,
         },
-      ]);
-      expect(fields.segments).toMatchObject([
-        {
-          inkraftbis: { type: "present", values: [{ text: "31.12.7999" }] },
-          keinrs: { type: "blank" },
-          korrdat: { type: "missing" },
-          uebersex_net: { type: "present", values: [{ text: "Γ" }] },
-        },
-        {
-          korrdat: { type: "present", values: [{ text: "01.01.2012" }] },
-          uebersex_net: { type: "missing" },
-        },
-      ]);
+      });
     }
   });
 
   it.each([
+    ["<wrong/>", "invalid"],
+    [
+      '<x:Segmente xmlns:x="urn:x"><x:Grundk><x:gz>A</x:gz></x:Grundk></x:Segmente>',
+      "invalid",
+    ],
+    [
+      '<Segmente xmlns:x="urn:x"><Grundk><x:vgesamt_erf>A</x:vgesamt_erf></Grundk></Segmente>',
+      "invalid",
+    ],
     ["<root/>", "empty"],
     ["<Segmente/>", "empty"],
     ["<Segmente><Segment></Segmente>", "invalid"],
