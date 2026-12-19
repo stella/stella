@@ -81,5 +81,5 @@ export const drawStampRows = ({
   for (const font of prepared.fonts) {
     fonts.set(font.resource, embedFace(pdf, font));
   }
-  return { fonts, operators: prepared.operators[0] ?? [] };
+  return { fonts, operators: prepared.operators.flat() };
 };
