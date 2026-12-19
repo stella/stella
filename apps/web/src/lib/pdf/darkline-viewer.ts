@@ -13,9 +13,8 @@ import type {
   ViewerResult,
 } from "./viewer-protocol";
 
-type Request = (
-  request: ViewerRequest,
-) => Promise<Exclude<ViewerReply, { op: "error" }>>;
+type Success = Exclude<ViewerReply, { op: "error" }>;
+type Request = (request: ViewerRequest) => Promise<Success>;
 type Paint = {
   canvas: HTMLCanvasElement;
   viewport: PageViewport;
@@ -98,7 +97,7 @@ const createPage = (
 export type PDFPageProxy = ReturnType<typeof createPage>;
 type OpenOptions = { data: ArrayBuffer | Uint8Array; password?: string };
 type Pending = {
-  resolve: (value: ViewerReply) => void;
+  resolve: (value: Success) => void;
   reject: (reason: Error) => void;
 };
 
@@ -133,24 +132,24 @@ export const createReader = () => {
   worker.addEventListener("message", ({ data }: MessageEvent<ViewerResult>) => {
     const task = pending.get(data.id);
     pending.delete(data.id);
-    task?.resolve(data.reply);
+    if (data.reply.op === "error") {
+      task?.reject(new ViewerWorkerError({ message: data.reply.message }));
+    } else {
+      task?.resolve(data.reply);
+    }
   });
   const destroy = async () => close(aborted());
   return ({ data, password }: OpenOptions) => {
     const file = nextFile++;
     const ask: Request = async (request) => {
       if (closed) {
-        throw aborted();
+        return await Promise.reject(aborted());
       }
       const id = nextId++;
-      const reply = await new Promise<ViewerReply>((resolve, reject) => {
+      return await new Promise<Success>((resolve, reject) => {
         pending.set(id, { resolve, reject });
         worker.postMessage({ id, request, file } satisfies ViewerMessage, []);
       });
-      if (reply.op === "error") {
-        throw new ViewerWorkerError({ message: reply.message });
-      }
-      return reply;
     };
     const open = async () => {
       const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);

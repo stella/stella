@@ -10,9 +10,15 @@ import type {
   ViewerResult,
 } from "@/lib/pdf/viewer-protocol";
 
-const documents = new Map<number, PdfDocument>();
-let ready: ReturnType<typeof init> | undefined;
-const handle = ({ file, request: r }: ViewerMessage): ViewerReply => {
+const openSession = async () => {
+  await init({ module_or_path: engineUrl });
+  return new Map<number, PdfDocument>();
+};
+let session: ReturnType<typeof openSession> | undefined;
+const handle = (
+  documents: Map<number, PdfDocument>,
+  { file, request: r }: ViewerMessage,
+): ViewerReply => {
   if (r.op === "open") {
     const document = new PdfDocument(r.bytes, r.password);
     documents.set(file, document);
@@ -64,9 +70,8 @@ globalThis.addEventListener(
   async ({ data }: MessageEvent<ViewerMessage>) => {
     let reply: ViewerReply;
     try {
-      ready ??= init({ module_or_path: engineUrl });
-      await ready;
-      reply = handle(data);
+      session ??= openSession();
+      reply = handle(await session, data);
     } catch (error) {
       reply = {
         op: "error",
