@@ -60,6 +60,18 @@ const SHAPES = {
     wordsTo(size)
       .map((word) => `No. 12-${word}`)
       .join(", "),
+  "many lists before a long closing word": (size) =>
+    `Nos. ${wordsTo(size)
+      .map((word) => `${word} 12`)
+      .join(", ")} (${"Z".repeat(size)})`,
+  "many slashes after a long number": (size) =>
+    `Nos. ${numbersTo(size).join("-")}${numbersTo(size)
+      .map((number) => `/${number}`)
+      .join("")}`,
+  "many wide ranges": (size) =>
+    `Nos. ${numbersTo(size)
+      .map((number) => `${100_000 + number}-${200_000 + number}`)
+      .join(", ")}`,
   "open parentheses": (size) => `No. 12 ${"(".repeat(size)}`,
   "spaces and dashes": (size) =>
     `No. 12${" ".repeat(size)}${"-".repeat(size)}${" ".repeat(size)}13`,
@@ -76,7 +88,251 @@ function wordsTo(size: number): string[] {
   );
 }
 
+/** A docket composed of `parts`, and another docket it is compared with. */
+type Composed = {
+  readonly whole: string;
+  readonly parts: readonly string[];
+  readonly other: string;
+  /** Whether the whole also keeps all that a part says. */
+  readonly keeps: "all" | "doubts";
+};
+
+const number = fc.integer({ min: 11, max: 14 });
+const year = fc.integer({ min: 1997, max: 1998 });
+const heading = fc.constantFrom("", "", "Civil ", "Misc. ");
+const lead = fc.constantFrom("", "", "A-", "CR ");
+
+/** One docket under its own label: "Civil No. A-13, 1997". */
+const single = fc
+  .tuple(heading, lead, number, fc.option(year, { nil: null }))
+  .map(
+    ([head, own, digits, dated]) =>
+      `${head}No. ${own}${digits}${dated === null ? "" : `, ${dated}`}`,
+  );
+
+/** A list of one label, with its mark, its term and where the term stands. */
+const labelled = fc
+  .record({
+    dated: fc.option(year, { nil: null }),
+    head: heading,
+    mark: fc.constantFrom("", "", "", ", Civil", ", CR"),
+    items: fc.array(
+      fc
+        .tuple(lead, number, fc.constantFrom("", "", "", "-15", " (CR)"))
+        .map((printed) => printed.join("")),
+      { maxLength: 3, minLength: 1 },
+    ),
+    place: fc.constantFrom("leading", "trailing"),
+  })
+  .map(({ dated, head, items, mark, place }) => {
+    const list = `${head}${items.length > 1 ? "Nos." : "No."} ${items.join(", ")}${mark}`;
+    if (dated === null) {
+      return list;
+    }
+    const term = `September Term ${dated}`;
+    return place === "leading" ? `${term}, ${list}` : `${list}, ${term}`;
+  });
+
+/**
+ * Dockets in one string. After a comma, what stands between two labels may be
+ * either's, so the whole may say less than a part; it never says more.
+ */
+const joinedScopes = fc
+  .tuple(
+    labelled,
+    fc.array(fc.tuple(fc.constantFrom("; ", ", "), labelled), {
+      maxLength: 2,
+      minLength: 1,
+    }),
+    single,
+  )
+  .map(([first, rest, other]): Composed => ({
+    keeps: rest.every(([separator]) => separator === "; ") ? "all" : "doubts",
+    other,
+    parts: [first, ...rest.map(([, text]) => text)],
+    whole: first + rest.map((each) => each.join("")).join(""),
+  }));
+
+/** A number with a lead under a heading: it reads the same at either end. */
+const headedList = fc
+  .tuple(
+    fc.constantFrom("Civil ", "Misc. ", "(Civil) ", "Civil, "),
+    fc.constantFrom("A-", "CR "),
+    fc.array(number, { maxLength: 2, minLength: 1 }),
+    number,
+    heading,
+  )
+  .map(([head, own, others, digits, otherHead]): Composed => {
+    const item = `${own}${digits}`;
+    return {
+      keeps: "doubts",
+      other: `${otherHead}No. ${item}`,
+      parts: [`${head}Nos. ${[...others, item].join(", ")}`],
+      whole: `${head}Nos. ${[item, ...others].join(", ")}`,
+    };
+  });
+
+/** A range as two of its dockets, whichever they are and however wide it is. */
+const anyRange = fc
+  .record({
+    at: fc.nat(),
+    from: fc.integer({ min: 2100, max: 99_999 }),
+    isWhole: fc.boolean(),
+    width: fc.oneof(
+      fc.integer({ min: 1, max: 100 }),
+      fc.integer({ min: 1, max: 7000 }),
+    ),
+  })
+  .map(({ at, from, isWhole, width }): Composed => {
+    const inner = from + (at % width);
+    return {
+      keeps: "doubts",
+      other: isWhole ? `No. ${from}-${from + width}` : `No. ${inner}`,
+      parts: isWhole ? [] : [`Nos. ${inner}-${inner + 1}`],
+      whole: `Nos. ${from}-${from + width}`,
+    };
+  });
+
+const relationOf = (left: string, right: string) => {
+  const [one, other] = [docketNumbersOf(left), docketNumbersOf(right)];
+  if (numbersDiffer(one, other)) {
+    return "differ";
+  }
+  return docketsProveOne(one, other) ? "proof" : "open";
+};
+
 describe("docketNumbersOf", () => {
+  test("a docket string says of another what its parts alone say, and no more", () => {
+    assertProperty(
+      "a docket string says of another what its parts alone say, and no more",
+      fc.property(
+        fc.oneof(joinedScopes, headedList, anyRange),
+        ({ keeps, other, parts, whole }) => {
+          const said = relationOf(whole, other);
+          const ofParts = parts.map((part) => relationOf(part, other));
+          const printed = { ofParts, other, parts, whole };
+          if (said === "proof") {
+            expect({ ...printed, ofParts: new Set(ofParts) }).toMatchObject({
+              ofParts: new Set(ofParts).add("proof"),
+            });
+          }
+          // A range is compared with no part where `other` is the range itself.
+          if (said === "differ") {
+            expect({ ...printed, differing: ofParts.length }).toEqual({
+              ...printed,
+              differing: ofParts.filter((each) => each === "differ").length,
+            });
+            expect([whole, other, parts.length]).not.toEqual([whole, other, 0]);
+          }
+          if (keeps === "all" && ofParts.includes("proof")) {
+            expect({ ...printed, said }).toEqual({ ...printed, said: "proof" });
+          }
+          if (keeps === "all" && ofParts.every((each) => each === "differ")) {
+            expect({ ...printed, said }).toEqual({
+              ...printed,
+              said: "differ",
+            });
+          }
+        },
+      ),
+      { numRuns: 1000 },
+    );
+  });
+
+  test("a term, a heading and an open reading stay under their own label", () => {
+    for (const [left, right, relation] of [
+      ["No. 12, 1997; September Term 1998, No. 13", "No. 13, 1997", "differ"],
+      ["No. 12, 1997; September Term 1998, No. 13", "No. 13, 1998", "proof"],
+      ["No. 12; No. 13, 1997", "No. 12, 1998; No. 13, 1997", "proof"],
+      ["No. 12, 1997; No. 13", "No. 13, 1998", "proof"],
+      ["No. 12; Nos. 45, 1997", "No. 12", "proof"],
+      ["No. 12; Nos. 45, 1997", "No. 45", "open"],
+      ["Civil Nos. A-13, 14", "Civil No. A-13", "open"],
+      ["Civil Nos. A-13, 14", "No. A-13", "open"],
+      ["Civil, Nos. A-13, 14", "No. A-13", "open"],
+      ["Civil No. A-13", "Civil No. A-13", "proof"],
+      ["Nos. 12345-12400", "No. 12345-12400", "open"],
+      ["Nos. 12345-12400", "No. 12365", "open"],
+      ["Nos. 12345-12400", "No. 12401", "differ"],
+      ["Nos. 12345-12400", "Nos. 12350-12500", "differ"],
+      ["Nos. 12345-12400", "Nos. 12300-12500", "open"],
+      ["Nos. 75-12345 to 75-12400", "No. 75-12365", "open"],
+      ["Nos. 75-12345 to 75-12400", "No. 76-12365", "differ"],
+      // A longer run after a year or a series is its number, not a range.
+      ["Nos. 96-1234, 96-1235", "No. 96-1235", "proof"],
+      ["Nos. 1997-12345, 1997-12346", "No. 1997-12345", "proof"],
+      // A mark between two labels may be either's; a semicolon says whose.
+      ["No. 12, Civil, No. 13", "No. 13", "open"],
+      ["No. 12, Civil; No. 13", "No. 13", "proof"],
+      // A number that may carry it does not differ from one that does.
+      ["No. 13 (CR), Civil, No. 11", "Civil No. 13", "open"],
+      ["No. 13 (CR), Civil, No. 11", "Misc. No. 13", "differ"],
+      // So may a term, unless each label has one on the same side.
+      ["No. 12, September Term 1997, No. 13", "No. 12, 1998", "open"],
+      ["No. 12, September Term 1997, No. 13", "No. 13, 1998", "open"],
+      ["No. 12, 1997, No. 13, 1998", "No. 12, 1997", "proof"],
+      ["No. 12, 1997, No. 13, 1998", "No. 13, 1997", "differ"],
+      [
+        "September Term 1997, No. 12, September Term 1998, No. 13",
+        "No. 12, 1997",
+        "proof",
+      ],
+      [
+        "September Term 1997, No. 12, September Term 1998, No. 13",
+        "No. 13, 1997",
+        "differ",
+      ],
+      ["1, No. 2, Civil, No. 3", "1, No. 2, CR, No. 3", "open"],
+      ["1, No. 2, Civil, No. 3", "1, No. 2, Civil, No. 3", "proof"],
+      // A run before a semicolon may be the year of what follows, or a docket.
+      ["1997; No. 45", "No. 45", "open"],
+    ] as const) {
+      expect([left, right, relationOf(left, right)]).toEqual([
+        left,
+        right,
+        relation,
+      ]);
+      expect(relationOf(right, left)).toBe(relation);
+    }
+  });
+
+  test("a fraction or a raised digit is never part of the number before it", () => {
+    assertProperty(
+      "a fraction or a raised digit is never part of the number before it",
+      fc.property(
+        fc.integer({ min: 1, max: 999 }),
+        fc.integer({ min: 0, max: 999 }),
+        fc.constantFrom("½", "¼", "¾", "⅓", "¹", "²", "³", "⁴", "₂", "①"),
+        (high, low, sign) => {
+          const grouped = `${high},${String(low).padStart(3, "0")}`;
+          const printed = `No. ${grouped}${sign}`;
+          expect([printed, relationOf(printed, printed)]).toEqual([
+            printed,
+            "proof",
+          ]);
+          expect([
+            printed,
+            relationOf(printed, `No. ${grouped} ${sign}`),
+          ]).toEqual([printed, "proof"]);
+          // Read as one run, "45,580¹" would be a list of 45 and 5801.
+          for (const part of [`${high}`, `${low}`, grouped]) {
+            expect([
+              printed,
+              part,
+              relationOf(printed, `No. ${part}`),
+            ]).not.toEqual([printed, part, "proof"]);
+          }
+          fc.pre(high !== low);
+          expect([printed, relationOf(printed, `No. ${high}`)]).toEqual([
+            printed,
+            "differ",
+          ]);
+        },
+      ),
+      { numRuns: 300 },
+    );
+  });
+
   test("what a docket reads as grows with its length, whatever it shares", () => {
     assertProperty(
       "what a docket reads as grows with its length, whatever it shares",

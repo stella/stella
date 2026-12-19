@@ -55,9 +55,11 @@ import { Temporal } from "@stll/time";
 
 import { COMMON_CAPTION_WORDS_TEXT } from "@/api/lib/case-law/courtlistener-caption-words";
 import {
+  blockCoresOf,
   type DocketNumbers,
   docketNumbersOf,
   docketsProveOne,
+  mayHoldAnyNumber,
   numbersDiffer,
 } from "@/api/lib/case-law/courtlistener-twin-dockets";
 import {
@@ -1699,11 +1701,29 @@ type DocketClass = {
   readonly numbers: DocketNumbers | null;
 };
 
-/** A class that prints a number. */
-type NumberedClass = DocketClass & { readonly numbers: DocketNumbers };
+/** A class that prints a number, and all numbers of the block it may read. */
+type NumberedClass = DocketClass & {
+  readonly numbers: DocketNumbers;
+  readonly cores: ReadonlySet<string>;
+};
 
-const isNumbered = (one: DocketClass): one is NumberedClass =>
-  one.numbers !== null && one.numbers.printed.length > 0;
+const isNumbered = ({ numbers }: DocketClass): boolean =>
+  numbers !== null && !mayHoldAnyNumber(numbers);
+
+const numberedClassesOf = (
+  classes: readonly DocketClass[],
+): NumberedClass[] => {
+  const numbered = classes.flatMap(({ at, clusterIds, numbers }) =>
+    numbers === null || mayHoldAnyNumber(numbers)
+      ? []
+      : [{ at, clusterIds, numbers }],
+  );
+  const cores = blockCoresOf(numbered.map(({ numbers }) => numbers));
+  return numbered.map((one, nth) => ({
+    ...one,
+    cores: cores.at(nth) ?? panic("A docket of the block has no cores"),
+  }));
+};
 
 const docketClassesOf = (members: readonly BlockMember[]): DocketClass[] => {
   const classes = new Map<
@@ -1788,7 +1808,7 @@ type CoreReaders = ReadonlyMap<
 const coreReadersOf = (numbered: readonly NumberedClass[]): CoreReaders => {
   const readers = new Map<string, NumberedClass[]>();
   for (const one of numbered) {
-    for (const core of one.numbers.readings.keys()) {
+    for (const core of one.cores) {
       const sameCore = readers.get(core) ?? [];
       sameCore.push(one);
       readers.set(core, sameCore);
@@ -1809,7 +1829,7 @@ const readersOfCore = (readers: CoreReaders, core: string) =>
  * For each class, the cores that all its partners read one of: those of the
  * number it prints that the fewest clusters may stand for. A number is read
  * in one of its alternatives, and an alternative only whole, so one core of
- * each is enough.
+ * each is enough. A wide range is read by both its ends.
  */
 const lookupCoresOf = (
   numbered: readonly NumberedClass[],
@@ -1820,9 +1840,10 @@ const lookupCoresOf = (
   const lookups = new Map<number, ReadonlySet<string>>();
   for (const { at, numbers } of numbered) {
     let fewest = Number.POSITIVE_INFINITY;
-    for (const { alternatives } of numbers.printed) {
+    for (const { alternatives, range } of numbers.printed) {
+      const ends = range === null ? [] : [[range.first, range.last]];
       const cores = new Set(
-        alternatives.map((forms) => {
+        [...alternatives, ...ends].map((forms) => {
           const [first = panic("A reading without a docket"), ...others] =
             forms.map(({ core }) => core);
           let rarest = first;
@@ -1961,7 +1982,7 @@ const splitBlock = (
   checkpoint: () => void,
 ): BlockSplit => {
   const classes = docketClassesOf(members);
-  const numbered = classes.filter(isNumbered);
+  const numbered = numberedClassesOf(classes);
   const numberless = classes.filter((one) => !isNumbered(one));
   const readers = coreReadersOf(numbered);
   const { components, cores: oversizedCores } = oversizedComponentsOf(
@@ -2022,7 +2043,7 @@ const splitBlock = (
       // The other class may find this one among the readers of its own number.
       const isFoundByBoth = joinableCoresOf(other)
         .values()
-        .some((core) => one.numbers.readings.has(core));
+        .some((core) => one.cores.has(core));
       if (
         one.at === other.at ||
         (isFoundByBoth && other.at < one.at) ||
@@ -2030,8 +2051,8 @@ const splitBlock = (
       ) {
         continue;
       }
-      for (const core of one.numbers.readings.keys()) {
-        if (other.numbers.readings.has(core) && !oversizedCores.has(core)) {
+      for (const core of one.cores) {
+        if (other.cores.has(core) && !oversizedCores.has(core)) {
           const group = groups.get(core) ?? classGroups();
           group.join(one.at, other.at);
           groups.set(core, group);

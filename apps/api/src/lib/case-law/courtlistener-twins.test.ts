@@ -1499,7 +1499,6 @@ describe("compareTwinCandidates", () => {
       ["October Term, 1997-98", "October Term, 1997-98", "no-party-no-docket"],
       ["October Term, 1997-99", "October Term, 1997-99", "no-party-no-docket"],
       ["No. 5, October Term, 1999-00", "No. 5", "twin"],
-      ["41, September Term, 1988. No. 95", "No. 41", "twin"],
     ]);
   });
 
@@ -1597,11 +1596,8 @@ describe("compareTwinCandidates", () => {
           fc.integer({ min: 10_000, max: 99_999 }),
         ),
       )
-      // "Nos. 1900-901" may be the two dockets 1900 and 1901.
-      .filter(([year, number]) => {
-        const span = number - (year % 1000);
-        return number >= 10_000 || span <= 0 || span > 50;
-      })
+      // "Nos. 1900-901" may be the dockets from 1900 to 1901.
+      .filter(([year, number]) => number >= 10_000 || number <= year % 1000)
       .map(([year, number]) => `${year}-${number}`);
     const plain = fc.integer({ min: 1, max: 999 }).map(String);
     const numbers = fc.oneof(
@@ -1761,9 +1757,9 @@ describe("compareTwinCandidates", () => {
       // A bare number beside a marked one may share the mark or not.
       ["Nos. 12 (CR), 13", "No. 13", "no-party-no-docket"],
       ["Nos. 12 (CR), 13", "No. 13 (CR)", "no-party-no-docket"],
-      ["No. 12, No. 13 (CR)", "No. 12", "no-party-no-docket"],
+      // Under a label of its own the mark is that number's alone.
+      ["No. 12, No. 13 (CR)", "No. 12", "twin"],
       ["No. 12, No. 13 (CR)", "No. 12 (CR)", "no-party-no-docket"],
-      // 13 (CR) is labelled and marked on its own, so it is the evidence.
       ["No. 12, No. 13 (CR)", "No. 12, No. 13 (CR)", "twin"],
       ["No. 12, No. 13 (CR)", "No. 13 (CR)", "twin"],
       ["Nos. 12 (CR), 13", "Nos. 12 (CR), 13", "twin"],
@@ -1780,7 +1776,7 @@ describe("compareTwinCandidates", () => {
         "No. 12, Civil, No. 13, Criminal",
         "no-party-no-docket",
       ],
-      ["No. 12, No. 13, Civil", "No. 12", "no-party-no-docket"],
+      ["No. 12, No. 13, Civil", "No. 12", "twin"],
       ["No. 12, No. 13, Civil", "No. 13, Civil", "twin"],
       ["No. 45, Boston 1997", "No. 45, Chicago 1997", "docket-differs"],
     ]);
@@ -1890,7 +1886,6 @@ describe("compareTwinCandidates", () => {
         "September Term, 1997, No. 1, September Term, 1998, No. 2",
         "September Term, 1998, No. 1, September Term, 1997, No. 2",
       ],
-      ["41, September Term, 1988. No. 95", "No. 41, September Term, 1989"],
       // A term beside no number.
       ["October Term, 1997", "October Term, 1998"],
       ["October Term, 1997", "No. 45, October Term, 1998"],
@@ -1927,6 +1922,13 @@ describe("compareTwinCandidates", () => {
       ["No. 45 (2016)", "No. 45", "twin"],
       ["1997 No. 45", "No. 45", "twin"],
       ["No. 45 Oct. 1997, No. 46 Oct. 1997", "No. 46, Oct. 1997", "twin"],
+      // One term between two labels may be either's.
+      ["41, September Term, 1988. No. 95", "No. 41", "no-party-no-docket"],
+      [
+        "41, September Term, 1988. No. 95",
+        "No. 41, September Term, 1989",
+        "no-party-no-docket",
+      ],
       // Two terms for one number: which one dates it is not said.
       ["1997, No. 45, 1998", "No. 45, 1998", "no-party-no-docket"],
       ["1997, No. 45, 1998", "1997, No. 45, 1998", "no-party-no-docket"],
@@ -2455,6 +2457,54 @@ describe("compareTwinCandidates", () => {
     );
   });
 
+  test("a wide range shares a candidate set with every docket it may hold", () => {
+    const docket = fc
+      .record({
+        from: fc.integer({ min: 10_000, max: 10_200 }),
+        ranges: fc.constantFrom(1, 1, 2, 25),
+        shape: fc.constantFrom("number", "range", "range-in-words", "list"),
+        width: fc.integer({ min: 1, max: 400 }),
+      })
+      .map(({ from, ranges, shape, width }) => {
+        const to = from + width;
+        switch (shape) {
+          case "number":
+            return `No. ${from}`;
+          case "range":
+            return `Nos. ${Array.from({ length: ranges }, (_, at) => `${from + 1000 * at}-${to + 1000 * at}`).join(", ")}`;
+          case "range-in-words":
+            return `Nos. ${from} to ${to}`;
+          case "list":
+            return `Nos. ${from}, ${to}`;
+          default:
+            shape satisfies never;
+            return panic("Unknown shape of a docket");
+        }
+      });
+    assertProperty(
+      "a wide range shares a candidate set with every docket it may hold",
+      fc.property(docket, docket, (left, right) => {
+        const pair = [
+          cluster("1", { docketNumber: left, text: LONG }),
+          cluster("2", {
+            docketNumber: right,
+            publisherSource: "U",
+            text: republished(LONG),
+          }),
+        ] as const;
+        const verdict = compareTwinCandidates(...pair);
+        const isDiffering =
+          verdict.kind === "refused" && verdict.reason === "docket-differs";
+        expect([left, right, candidateSetsOf(pair).length > 0]).toEqual([
+          left,
+          right,
+          !isDiffering,
+        ]);
+      }),
+      { numRuns: 300 },
+    );
+  });
+
   test("a four-digit docket number is a number, and a year only beside a term", () => {
     for (const [left, right] of [
       ["No. 1839", "No. 1840"],
@@ -2528,7 +2578,7 @@ describe("compareTwinCandidates", () => {
     expect(sameDay("No. 1839", "No. 1839").kind).toBe("twin");
   });
 
-  test("a docket with two readings proves nothing, and differs only where every reading does", () => {
+  test("a label with two readings proves nothing, and a docket differs only where every reading does", () => {
     /** One way to read a docket: its numbers, each with its year, and its years. */
     type Reading = {
       readonly numbers: readonly {
@@ -2540,6 +2590,8 @@ describe("compareTwinCandidates", () => {
     type Docket = {
       readonly text: string;
       readonly readings: readonly Reading[];
+      /** What its labels with one reading say; null where each has several. */
+      readonly sure: Reading | null;
     };
     const readingOf = (
       names: readonly (number | string)[],
@@ -2575,27 +2627,33 @@ describe("compareTwinCandidates", () => {
       })
       .map(({ first, otherTerm, second, shape, term }): Docket => {
         const last = first + second;
+        const sureDocket = (sure: Reading, text: string): Docket => ({
+          readings: [sure],
+          sure,
+          text,
+        });
         switch (shape) {
           case "one":
-            return { readings: [readingOf([first])], text: `No. ${first}` };
+            return sureDocket(readingOf([first]), `No. ${first}`);
           case "dated":
-            return {
-              readings: [readingOf([first], term)],
-              text: `No. ${first}, ${term}`,
-            };
+            return sureDocket(
+              readingOf([first], term),
+              `No. ${first}, ${term}`,
+            );
           case "compound":
-            return {
-              readings: [readingOf([`${first}-${last}`])],
-              text: `No. ${first}-${last}`,
-            };
+            return sureDocket(
+              readingOf([`${first}-${last}`]),
+              `No. ${first}-${last}`,
+            );
           case "list":
-            return {
-              readings: [readingOf([first, last])],
-              text: `Nos. ${first}, ${last}`,
-            };
+            return sureDocket(
+              readingOf([first, last]),
+              `Nos. ${first}, ${last}`,
+            );
           case "list-year":
             return {
               readings: [readingOf([first], term), readingOf([first, term])],
+              sure: null,
               text: `Nos. ${first}, ${term}`,
             };
           case "long-list-year":
@@ -2605,6 +2663,7 @@ describe("compareTwinCandidates", () => {
                 joined(readingOf([first]), readingOf([last], term)),
                 readingOf([first, last, term]),
               ],
+              sure: null,
               text: `Nos. ${first}, ${last}, ${term}`,
             };
           case "range":
@@ -2615,16 +2674,19 @@ describe("compareTwinCandidates", () => {
                   Array.from({ length: second + 1 }, (_, at) => first + at),
                 ),
               ],
+              sure: null,
               text: `Nos. ${first}-${last}`,
             };
           case "lone-year":
             return {
               readings: [readingOf([term]), { numbers: [], years: [term] }],
+              sure: null,
               text: String(term),
             };
           case "year-before-docket":
             return {
               readings: [readingOf([first], term), readingOf([first])],
+              sure: null,
               text: `${term}, Docket No. ${first}`,
             };
           case "two-labels": {
@@ -2634,6 +2696,7 @@ describe("compareTwinCandidates", () => {
                 joined(own, readingOf([first], term)),
                 joined(own, readingOf([first, term])),
               ],
+              sure: own,
               text: `No. ${last} September Term ${otherTerm}; Nos. ${first}, ${term}`,
             };
           }
@@ -2658,7 +2721,7 @@ describe("compareTwinCandidates", () => {
         one.years.some((each) => other.years.includes(each))) &&
       (isWithin(one, other) || isWithin(other, one));
     assertProperty(
-      "a docket with two readings proves nothing, and differs only where every reading does",
+      "a label with two readings proves nothing, and a docket differs only where every reading does",
       fc.property(docket, docket, (left, right) => {
         const outcome = byDocketAlone(left.text, right.text);
         const mayAgree = left.readings.some((one) =>
@@ -2671,7 +2734,12 @@ describe("compareTwinCandidates", () => {
             "docket-differs",
           ]);
         }
-        if (left.readings.length > 1 || right.readings.length > 1) {
+        const isProvable =
+          mayAgree &&
+          left.sure !== null &&
+          right.sure !== null &&
+          mayBeOne(left.sure, right.sure);
+        if (!isProvable) {
           expect([...printed, outcome]).not.toEqual([...printed, "twin"]);
         }
       }),
