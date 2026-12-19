@@ -7,6 +7,7 @@ import type { ResourceRef } from "@stll/api-contract";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { entityLinks } from "@/api/db/schema";
 import { taskRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
+import { taskLinkAccess } from "@/api/handlers/tasks/entity-links/access";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -62,28 +63,13 @@ export const createEntityLinkHandler = async function* ({
 
   const outcome = yield* Result.await(
     safeDb(async (tx) => {
-      const foundEntities = await tx.query.entities.findMany({
-        where: {
-          id: { in: [sourceEntityId, targetEntityId] },
-          workspaceId: { eq: workspaceId },
-        },
-        columns: { id: true, kind: true, readOnly: true },
-        limit: 2,
+      const access = await taskLinkAccess(tx, {
+        workspaceId,
+        sourceEntityId,
+        targetEntityId,
       });
-      const sourceEntity = foundEntities.find((e) => e.id === sourceEntityId);
-      const targetEntity = foundEntities.find((e) => e.id === targetEntityId);
-
-      if (!sourceEntity || !targetEntity) {
-        return { status: "not-found" as const };
-      }
-      if (sourceEntity.kind !== "task" && targetEntity.kind !== "task") {
-        return { status: "no-task" as const };
-      }
-      if (
-        (sourceEntity.kind === "task" && sourceEntity.readOnly) ||
-        (targetEntity.kind === "task" && targetEntity.readOnly)
-      ) {
-        return { status: "read-only" as const };
+      if (access.status !== "writable") {
+        return access;
       }
 
       // `entity_links_pair_uidx` enforces uniqueness over unordered
@@ -104,12 +90,10 @@ export const createEntityLinkHandler = async function* ({
         return { status: "duplicate" as const };
       }
 
-      const taskEntityId =
-        sourceEntity.kind === "task" ? sourceEntityId : targetEntityId;
       await recordAuditEvent(tx, {
         action: AUDIT_ACTION.UPDATE,
         resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
-        resourceId: taskEntityId,
+        resourceId: access.taskEntityId,
         metadata: {
           kind: "task",
           change: TASK_LINK_AUDIT_CHANGE.ADDED,
