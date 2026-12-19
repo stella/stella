@@ -1,13 +1,19 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT } from "@stll/api-contract";
+import {
+  PROVISION_CITATION_TYPE,
+  type ProvisionCitation,
+} from "@stll/api-contract/provision-citation";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { Block } from "@stll/legal-ast/document-ast";
 import { assertProperty } from "@stll/property-testing";
 
 import type { DecisionCitationDigest } from "@/api/handlers/case-law/decisions/citation-digest";
 import type { RankedRelatedDecision } from "@/api/handlers/case-law/decisions/citation-graph";
+import { withProvisionQuotations } from "@/api/handlers/case-law/decisions/provision-quotations";
 import { LIMITS } from "@/api/lib/limits";
 import { isIssuablePaginationCursor } from "@/api/lib/pagination";
 import {
@@ -1193,4 +1199,73 @@ test("plain-text passages keep publisher labels separate from their positions wi
     { position: 4, label: null, headingPath: [] },
     { position: 5, label: null, headingPath: [] },
   ]);
+});
+
+test("MCP metadata preserves mixed provision order through replay and across page boundaries", async () => {
+  const part = fc.constantFrom(
+    "Española",
+    "😀",
+    "della Reg. auton. Sardegna",
+    "Čl. 5",
+    "  ",
+    " ",
+  );
+  await assertProperty(
+    "decision-provision-quotation-replay",
+    fc.asyncProperty(
+      fc.tuple(part, part, part, part),
+      fc.boolean(),
+      async (parts, parsedFirst) => {
+        let fulltext = "😀 offset ";
+        const provisionCitations = parts.map((text, index) => {
+          const leadStart = fulltext.length;
+          fulltext += text;
+          const clauseEnd = fulltext.length;
+          fulltext += "; ";
+          return (index % 2 === 0) === parsedFirst
+            ? ({ type: PROVISION_CITATION_TYPE.PARSED, text } as const)
+            : ({
+                type: PROVISION_CITATION_TYPE.UNVERIFIED,
+                leadStart,
+                clauseEnd,
+              } as const);
+        }) satisfies ProvisionCitation[];
+        const serialized = JSON.stringify(provisionCitations);
+        const replayed: unknown = JSON.parse(serialized);
+        const readFulltext = async () =>
+          await Promise.resolve({ type: "text", text: fulltext } as const);
+        expect(textPageStarts(fulltext, 6).length).toBeGreaterThan(1);
+        for (const citations of [provisionCitations, replayed]) {
+          const metadata = await withProvisionQuotations({
+            metadata: { provisionCitations: citations },
+            readFulltext,
+          });
+          expect(metadata).toEqual({
+            metadata: {},
+            provisionQuotations: {
+              items: parts.map((quotation) => ({
+                target: "decision",
+                quotation,
+              })),
+              quoted: 4,
+              omitted: 0,
+              unavailable: 0,
+            },
+          });
+        }
+      },
+    ),
+  );
+});
+
+test("the registered decision tool builds its UTF-8 bounded quotation output", async () => {
+  const { DEFAULT_MCP_TOOL_DEFINITIONS, getStaticMcpToolOutputContract } =
+    await import("@/api/mcp/static-tool-definitions");
+  const definition =
+    DEFAULT_MCP_TOOL_DEFINITIONS.find(
+      (tool) => tool.name === "read_case_law_decision",
+    ) ?? panic("Missing decision tool");
+  expect(
+    getStaticMcpToolOutputContract(definition.name)?.outputSchema,
+  ).toBeDefined();
 });

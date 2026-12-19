@@ -37,6 +37,7 @@ import {
 
 import type { readDecisionHandler } from "@/api/handlers/case-law/decisions/get";
 import { safePublicHandlerResponseSchemasWithStatusText } from "@/api/lib/api-handlers";
+import { provisionQuotationsSchema } from "@/api/lib/case-law/provision-quotations";
 import {
   DECISION_READER_PROSE_BYTES,
   projectReaderTextField,
@@ -279,6 +280,7 @@ const readableDecisionResponseSchema = v.object({
   ),
   documentUrl: nullableBoundedString(DECISION_READER_TEXT_BYTES.documentUrl),
   metadata: metadataSchema,
+  provisionQuotations: v.exactOptional(provisionQuotationsSchema),
   publisherMetadataConflicts: v.exactOptional(
     publisherMetadataConflictsWireSchema,
   ),
@@ -593,6 +595,9 @@ export const projectDecisionReader = (
     ),
     documentUrl: nullableText(decision.documentUrl, text.documentUrl),
     ...projectMetadata(decision),
+    ...(decision.provisionQuotations === undefined
+      ? {}
+      : { provisionQuotations: decision.provisionQuotations }),
     sourceLanguages:
       decision.sourceLanguages
         ?.slice(0, SOURCE_LANGUAGES_MAX)
