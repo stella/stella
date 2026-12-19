@@ -6,22 +6,18 @@ import { AppState } from "react-native";
 
 import { USER_EVENT_READ, USER_EVENT_READS } from "@stll/api-contract";
 import type { UserEventRead, UserRealtimeEvent } from "@stll/api-contract";
-import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import { sleep } from "@stll/concurrency/sleep";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
 import { useChanged } from "@/components/changes";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
-import type { ApiError } from "@/state/api-request";
+import { reconnectDelay, refusesForGood } from "@/state/chat-recovery";
 import { listActiveChatRuns } from "@/state/chat-runs";
 import type { ActiveChatRun, ActiveRunsState } from "@/state/chat-runs";
 import { queueRunBanners } from "@/state/run-banners";
 import type { RunBanner } from "@/state/run-banners";
 import { readUserEvents, WAKE_CONNECT_TIMEOUT_MS } from "@/state/user-events";
-
-const RECONNECT_BASE_MS = 1000;
-const RECONNECT_MAX_MS = 30_000;
 
 type ActiveChatRuns = {
   readonly runs: ActiveRunsState;
@@ -147,6 +143,7 @@ const useRunsStream = (
     );
   };
   const forgetBaseline = useLatestCallback(() => {
+    reads.current += 1;
     update(({ runs }) => ({
       banners: NO_BANNERS,
       baseline: undefined,
@@ -224,6 +221,9 @@ const useRunsStream = (
       let waking = wakingFirst;
       while (!signal.aborted) {
         const { ended, heard } = await attempt(signal, waking);
+        if (signal.aborted) {
+          return;
+        }
         waking = false;
         // A stream that never opens still owes the sign-in one read.
         if (!asked.runs) {
@@ -240,10 +240,7 @@ const useRunsStream = (
           }
           failures += 1;
         }
-        const delay = backoffDelay(Math.max(0, failures - 1), {
-          baseMs: RECONNECT_BASE_MS,
-          maxMs: RECONNECT_MAX_MS,
-        });
+        const delay = reconnectDelay(failures);
         const waited = await Result.tryPromise(
           async () => await sleep(delay, { signal }),
         );
@@ -258,7 +255,9 @@ const useRunsStream = (
       void follow(controller.signal, waking);
     };
 
-    connect(false);
+    if (AppState.currentState !== "background") {
+      connect(false);
+    }
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active" && connection === null) {
         connect(true);
@@ -269,6 +268,7 @@ const useRunsStream = (
       }
     });
     return () => {
+      reads.current += 1;
       subscription.remove();
       connection?.abort();
     };
@@ -281,16 +281,3 @@ const useRunsStream = (
     runs: reading.runs,
   };
 };
-
-/**
- * A refusal a retry would only repeat: the server does not offer this
- * stream to the app, or not to this sign-in. The runs then stay as last
- * read until the list is refreshed.
- */
-const refusesForGood = (error: ApiError): boolean =>
-  error._tag === "ApiRequestError" &&
-  error.status !== undefined &&
-  error.status >= 400 &&
-  error.status < 500 &&
-  error.status !== 408 &&
-  error.status !== 429;
