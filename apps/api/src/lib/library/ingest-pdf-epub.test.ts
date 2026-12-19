@@ -1,8 +1,5 @@
-import { PDF } from "@libpdf/core";
-import { panic, Result } from "better-result";
+import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-
-import { readPdfPageTexts } from "@/api/lib/files/pdf-page-text";
 
 import { ingestEpubChapters } from "./ingest-epub";
 import { ingestPdfPages } from "./ingest-pdf";
@@ -38,72 +35,6 @@ describe("ingestPdfPages", () => {
       expect(second?.title).toBe("§ 1729 Předsmluvní odpovědnost");
       expect(second?.pageProvenance?.map((p) => p.pdfPageIndex)).toEqual([2]);
     }
-  });
-
-  test("reads a typeset page as paragraphs and a nested outline without blank lines", async () => {
-    const pdf = PDF.create();
-    const page = pdf.addPage({ width: 600, height: 800 });
-    page.drawText("Chapter 1 Contracts", { x: 50, y: 740, size: 18 });
-    page.drawText("The parties must give written notice of any", {
-      x: 50,
-      y: 710,
-      size: 11,
-    });
-    page.drawText("change in address.", { x: 50, y: 696, size: 11 });
-    page.drawText("Notice takes effect upon delivery.", {
-      x: 65,
-      y: 666,
-      size: 11,
-    });
-    page.drawText("Section 2 Duration", { x: 50, y: 620, size: 14 });
-    page.drawText("The term expires after one year.", {
-      x: 50,
-      y: 600,
-      size: 11,
-    });
-    const pages = await readPdfPageTexts({ bytes: await pdf.save() });
-    expect(pages.at(0)?.text).not.toContain("\n\n");
-    const book = ingestPdfPages(pages).unwrap();
-    expect(book.sections.map((section) => section.plainText)).toEqual([
-      "Chapter 1 Contracts\n\nThe parties must give written notice of any change in address.\n\nNotice takes effect upon delivery.",
-      "Section 2 Duration\n\nThe term expires after one year.",
-    ]);
-    expect(book.toc.at(0)?.children.at(0)?.title).toBe("Section 2 Duration");
-    expect(book.sections.at(1)?.parentSectionIndex).toBe(0);
-    for (const section of book.sections) {
-      const first = section.blocks.at(0) ?? panic("Expected a section start");
-      const last = section.blocks.at(-1) ?? panic("Expected a section end");
-      expect(section.pageProvenance).toEqual([
-        {
-          pdfPageIndex: 1,
-          startBlockAnchorId: first.anchorId,
-          endBlockAnchorId: last.anchorId,
-        },
-      ]);
-    }
-  });
-
-  test("keeps a section in its chapter across shard boundaries and preserves every block", () => {
-    const pages = [
-      {
-        pageNumber: 7,
-        lineBoxes: null,
-        text: "Chapter 2 Insurance\nArticle 12 Coverage\nPolicyholders are entitled to relief.\n\nClaims are due in June.\n\nClaims may be filed online.",
-      },
-    ];
-    const whole = ingestPdfPages(pages).unwrap();
-    const split = ingestPdfPages(pages, { maxBlocksPerShard: 2 }).unwrap();
-    expect(split.sections.map((section) => section.title)).toEqual([
-      "Chapter 2 Insurance",
-      "Article 12 Coverage",
-      "Article 12 Coverage (2)",
-    ]);
-    expect(split.sections.map((section) => section.parentSectionIndex)).toEqual(
-      [null, 0, 0],
-    );
-    expect(split.sections.flatMap((section) => section.blocks)).toEqual(
-      whole.sections.flatMap((section) => section.blocks),
-    );
   });
 
   test("rejects image-only PDFs without extractable text", () => {

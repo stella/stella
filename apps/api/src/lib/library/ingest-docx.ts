@@ -128,9 +128,7 @@ const collectPlainText = (
   return parts.join("\n\n");
 };
 
-export const buildTocTree = (
-  sections: IngestedLibrarySection[],
-): LibraryTocNode[] => {
+const buildTocTree = (sections: IngestedLibrarySection[]): LibraryTocNode[] => {
   const roots: LibraryTocNode[] = [];
   const stack: {
     level: HeadingLevel;
