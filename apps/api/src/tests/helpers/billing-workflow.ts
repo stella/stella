@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import {
@@ -33,6 +33,12 @@ import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-en
 
 const resources = {
   "billing-codes": [AUDIT_RESOURCE_TYPE.BILLING_CODE],
+  "firm-billing-codes": [AUDIT_RESOURCE_TYPE.BILLING_CODE],
+  rates: [AUDIT_RESOURCE_TYPE.RATE_TABLE, AUDIT_RESOURCE_TYPE.RATE_ENTRY],
+  "rate-cards": [
+    AUDIT_RESOURCE_TYPE.RATE_TABLE,
+    AUDIT_RESOURCE_TYPE.RATE_ENTRY,
+  ],
   expenses: [AUDIT_RESOURCE_TYPE.EXPENSE],
   invoices: [
     AUDIT_RESOURCE_TYPE.INVOICE,
@@ -117,13 +123,15 @@ const workflow = (
   resource: keyof typeof resources,
 ) => {
   const database = markRlsDatabase(db);
-  const scope = [workspaceId];
+  const firm = resource === "rate-cards" || resource === "firm-billing-codes";
+  const scope = firm ? [] : [workspaceId];
   const context = (
     method: "PATCH" | "DELETE" | "POST",
     role: keyof typeof actors,
     suffix:
       | ""
       | "/batch"
+      | { rateTableId: SafeId<"rateTable"> }
       | { timerId: SafeId<"timeTimer"> }
       | {
           invoiceId: SafeId<"invoice">;
@@ -132,22 +140,30 @@ const workflow = (
   ) => {
     const userId = actors[role];
     const target = () => {
+      const prefix = firm ? "" : `/${workspaceId}`;
+      const pattern = firm ? "" : "/:workspaceId";
       if (typeof suffix === "string") {
         return {
-          path: `${workspaceId}${suffix}`,
-          route: `:workspaceId${suffix}`,
+          path: `${prefix}${suffix}`,
+          route: `${pattern}${suffix}`,
+        };
+      }
+      if ("rateTableId" in suffix) {
+        return {
+          path: `${prefix}/${suffix.rateTableId}/entries`,
+          route: `${pattern}/:rateTableId/entries`,
         };
       }
       if ("timerId" in suffix) {
-        return { path: suffix.timerId, route: ":id" };
+        return { path: `/${suffix.timerId}`, route: "/:id" };
       }
       return {
-        path: `${workspaceId}/${suffix.invoiceId}${suffix.child?.path ?? ""}`,
-        route: `:workspaceId/:invoiceId${suffix.child?.route ?? ""}`,
+        path: `/${workspaceId}/${suffix.invoiceId}${suffix.child?.path ?? ""}`,
+        route: `/:workspaceId/:invoiceId${suffix.child?.route ?? ""}`,
       };
     };
     const { path, route } = target();
-    const request = new Request(`https://example.test/v1/${resource}/${path}`, {
+    const request = new Request(`https://example.test/v1/${resource}${path}`, {
       method,
     });
     return {
@@ -160,12 +176,12 @@ const workflow = (
         userId,
       }),
       request,
-      route: `/v1/${resource}/${route}`,
+      route: `/v1/${resource}${route}`,
       safeDb: createSafeDb(database, scope, organizationId, userId),
       scopedDb: createScopedDb(database, scope, organizationId, userId),
       audit: createAuditRecorder({
         organizationId,
-        workspaceId,
+        workspaceId: firm ? null : workspaceId,
         userId,
         request,
         server: null,
@@ -177,7 +193,7 @@ const workflow = (
   // policy isolates organizations, so also restrict these events to this matter.
   const scopedRead = createScopedDb(
     database,
-    scope,
+    [workspaceId],
     organizationId,
     actors.owner,
   );
@@ -192,7 +208,9 @@ const workflow = (
       .where(
         and(
           eq(auditLogs.organizationId, organizationId),
-          eq(auditLogs.workspaceId, workspaceId),
+          firm
+            ? isNull(auditLogs.workspaceId)
+            : eq(auditLogs.workspaceId, workspaceId),
           inArray(auditLogs.resourceType, resources[resource]),
         ),
       );
