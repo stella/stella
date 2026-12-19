@@ -6,6 +6,11 @@ import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { toSafeId } from "@stll/api-contract/safe-id";
 
 import { apiDownloadFileField, apiStatus, apiUploadDocx } from "../helpers/api";
+import {
+  findFileFieldForProperty,
+  readDocumentHistory,
+  readEntity,
+} from "../helpers/docx";
 import { apiJson, respond } from "../helpers/route-mock";
 import {
   isNon2xxStatus,
@@ -166,11 +171,12 @@ test.describe("PDF save and sign on the document route", () => {
     if (testWorkspace === null) {
       panic("Test workspace was not created");
     }
+    const original = buildMultiPagePdf();
     const uploaded = await apiUploadDocx(
       request,
       testWorkspace.id,
       testWorkspace.filePropertyId,
-      { name: FILE_NAME, mimeType: PDF_MIME_TYPE, buffer: buildMultiPagePdf() },
+      { name: FILE_NAME, mimeType: PDF_MIME_TYPE, buffer: original },
     );
     const { cookies } = await request.storageState();
     await page.context().addCookies(cookies);
@@ -198,17 +204,41 @@ test.describe("PDF save and sign on the document route", () => {
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,
     });
     const expectSavedRotation = async () => {
-      const fieldId =
-        new URL(page.url()).searchParams.get("field") ??
-        panic("Missing saved PDF field");
+      // A valid rotated file at the receipt URL can still belong to a copy.
+      // Resolve the current version from the document we originally uploaded.
+      const { entityId } = uploaded;
+      const propertyId = testWorkspace.filePropertyId;
+      const entity = await readEntity(request, testWorkspace.id, entityId);
+      const current =
+        findFileFieldForProperty(entity, propertyId) ??
+        panic("Missing current PDF field");
+      const fieldId = current.id;
       expect(fieldId).not.toBe(uploaded.fieldId);
+      const search = new URL(page.url()).searchParams;
+      expect(search.get("entity")).toBe(entityId);
+      expect(search.get("field")).toBe(fieldId);
+
+      const history = await readDocumentHistory(
+        request,
+        `/entities/${testWorkspace.id}/entity/${entityId}`,
+      );
+      expect(history.versions).toMatchObject([
+        { id: history.currentVersionId, versionNumber: 2, file: { fieldId } },
+        { versionNumber: 1, file: { fieldId: uploaded.fieldId } },
+      ]);
+      const archived = await apiDownloadFileField(
+        request,
+        testWorkspace.id,
+        uploaded.fieldId,
+      );
+      expect(archived.equals(original)).toBe(true);
       const pdf = await PDF.load(
         await apiDownloadFileField(request, testWorkspace.id, fieldId),
       );
       expect(pdf.getPageCount()).toBe(2);
       expect(pdf.getPage(0)?.rotation).toBe(90);
       expect(pdf.getPage(1)?.rotation).toBe(0);
-      return fieldId;
+      return { entityId, fieldId, propertyId };
     };
     return { originalFieldId: uploaded.fieldId, expectSavedRotation };
   };
@@ -267,9 +297,9 @@ test.describe("PDF save and sign on the document route", () => {
     );
     await placeAndConfirm(page);
     await expect.poll(() => handoffs.requests.length).toBe(1);
-    const savedFieldId = await expectSavedRotation();
-    expect(revealedFields).toEqual(new Set([savedFieldId]));
-    expect(handoffs.requests.at(0)?.fieldId).toBe(savedFieldId);
+    const saved = await expectSavedRotation();
+    expect(revealedFields).toEqual(new Set([saved.fieldId]));
+    expect(handoffs.requests.at(0)).toMatchObject(saved);
   });
 
   test("saving page edits creates and opens a new current version", async ({
@@ -292,6 +322,10 @@ test.describe("PDF save and sign on the document route", () => {
     await expect(page).not.toHaveURL(
       new RegExp(`field=${originalFieldId}(?:&|$)`, "u"),
     );
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(page.locator("[data-text-layer]").first()).toBeVisible({
+      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,
+    });
     await expectSavedRotation();
     await page.getByRole("tab", { name: "Version history" }).click();
     await expect(
