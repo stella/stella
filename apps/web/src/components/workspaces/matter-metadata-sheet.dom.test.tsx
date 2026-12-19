@@ -202,6 +202,14 @@ test("matter edits survive refused writes and failed reads until the user switch
   await waitFor(() =>
     expect(nameInput().getAttribute("aria-invalid")).toBe("true"),
   );
+  const nameErrorId = nameInput().getAttribute("aria-describedby");
+  expect(nameErrorId).toBeTruthy();
+  expect(
+    nameErrorId !== null
+      ? view.container.querySelector(`[id="${nameErrorId}"]`)?.textContent
+      : null,
+  ).toBe("Unavailable");
+
   const reference = view.getByPlaceholderText(
     messages.workspaces.referencePlaceholder,
   );
@@ -214,8 +222,23 @@ test("matter edits survive refused writes and failed reads until the user switch
   await waitFor(() =>
     expect(reference.getAttribute("aria-invalid")).toBe("true"),
   );
+  const referenceErrorId = reference.getAttribute("aria-describedby");
+  expect(referenceErrorId).toBeTruthy();
+  expect(
+    referenceErrorId !== null
+      ? view.container.querySelector(`[id="${referenceErrorId}"]`)?.textContent
+      : null,
+  ).toBe("Unavailable");
   expect(view.getByDisplayValue("L-2")).toBe(reference);
   expect(nameValue()).toBe("Draft name");
+
+  // Editing a failed field clears its local error state and message.
+  fireEvent.change(nameInput(), { target: { value: "Draft name 2" } });
+  expect(nameInput().getAttribute("aria-invalid")).toBe("false");
+  expect(nameInput().getAttribute("aria-describedby")).toBeNull();
+  fireEvent.change(reference, { target: { value: "L-3" } });
+  expect(reference.getAttribute("aria-invalid")).toBe("false");
+  expect(reference.getAttribute("aria-describedby")).toBeNull();
 
   // Another matter starts from its own saved name.
   fireEvent.click(view.getByTestId("show-matter-two"));
