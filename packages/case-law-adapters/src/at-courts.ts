@@ -501,11 +501,10 @@ const listingQuery = (
     params.set("EntscheidungsdatumVon", range.from);
     // Only include the tail when the publisher's open-ended query has been
     // checked for this archive. Every other month stays bounded.
-    if (
-      source.archive === undefined ||
-      source.archive.census === undefined ||
-      source.archive.lastSlice !== slice
-    ) {
+    const includeTail =
+      source.archive?.census !== undefined &&
+      source.archive.lastSlice === slice;
+    if (!includeTail) {
       params.set("EntscheidungsdatumBis", range.to);
     }
   }

@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] RIS archive dates and census checks affect listing traversal only. Citation extraction uses the same decision text and identifiers.
 // parser-output-unchanged: archive bounds and census exceptions determine which rows are listed, not how their contents are read.
 // parser-output-unchanged: Each source declares its language identity; parsed output is unchanged.
 // parser-output-unchanged: Source row controls gate when a cycle may run; parsed output is unchanged.
