@@ -11,7 +11,7 @@ crate-type = ["cdylib", "rlib"]
 hayro-syntax = { path = "upstream/vendor/hayro-syntax", default-features = false }
 kurbo = "0.13"
 reader-core = {path="upstream/crates/core", default-features=false}
-wasm-bindgen = "=0.2.126"
+wasm-bindgen = "=0.2.130"
 [profile.release]
 panic = "abort"
 strip = true

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run with Rust 1.100.1, wasm32-unknown-unknown and wasm-bindgen-cli 0.2.126.
+# Run with Rust 1.100.1, wasm32-unknown-unknown and wasm-bindgen-cli 0.2.130.
 set -euo pipefail
 cd "$(dirname "$0")"
 checksums() {
