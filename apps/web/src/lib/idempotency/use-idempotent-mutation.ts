@@ -28,23 +28,18 @@ type IdempotentMutationOptions<TData, TError, TVariables, TContext> = Omit<
 };
 
 const callbacksForSubmission = <TData, TError, TVariables, TContext>(
-  select: (
-    submission: MutationSubmission<TVariables, TData, TError, TContext>,
-  ) =>
-    | MutateOptions<TData, TError, TVariables, TContext>
-    | MutationSubmission<TVariables, TData, TError, TContext>["lifecycle"]
-    | undefined,
+  callbacks: MutateOptions<TData, TError, TVariables, TContext> | undefined,
 ) =>
   ({
     onSuccess: (data, submission, result, context) =>
-      select(submission)?.onSuccess?.(
+      callbacks?.onSuccess?.(
         data,
         submission[IDEMPOTENT_SUBMISSION],
         result,
         context,
       ),
     onError: (error, submission, result, context) =>
-      select(submission)?.onError?.(
+      callbacks?.onError?.(
         error,
         submission[IDEMPOTENT_SUBMISSION],
         result,
@@ -52,7 +47,7 @@ const callbacksForSubmission = <TData, TError, TVariables, TContext>(
       ),
     onSettled: (...args) => {
       const [data, error, submission, result, context] = args;
-      return select(submission)?.onSettled?.(
+      return callbacks?.onSettled?.(
         data,
         error,
         submission[IDEMPOTENT_SUBMISSION],
@@ -64,7 +59,40 @@ const callbacksForSubmission = <TData, TError, TVariables, TContext>(
     TData,
     TError,
     MutationSubmission<TVariables, TData, TError, TContext>,
-    TContext
+    TContext | undefined
+  >;
+
+const completionCallbacks = <TData, TError, TVariables, TContext>() =>
+  ({
+    onSuccess: (data, submission, result, context) =>
+      submission.lifecycle.onSuccess?.(
+        data,
+        submission[IDEMPOTENT_SUBMISSION],
+        result,
+        context,
+      ),
+    onError: (error, submission, result, context) =>
+      submission.lifecycle.onError?.(
+        error,
+        submission[IDEMPOTENT_SUBMISSION],
+        result,
+        context,
+      ),
+    onSettled: (...args) => {
+      const [data, error, submission, result, context] = args;
+      return submission.lifecycle.onSettled?.(
+        data,
+        error,
+        submission[IDEMPOTENT_SUBMISSION],
+        result,
+        context,
+      );
+    },
+  }) satisfies UseMutationOptions<
+    TData,
+    TError,
+    MutationSubmission<TVariables, TData, TError, TContext>,
+    TContext | undefined
   >;
 
 /** Capture the intent before TanStack starts a mutation, so every automatic retry keeps its key. */
@@ -93,10 +121,7 @@ export const useIdempotentMutation = <
         submission[IDEMPOTENT_SUBMISSION],
         context,
       ),
-    ...callbacksForSubmission(
-      (submission: MutationSubmission<TVariables, TData, TError, TContext>) =>
-        submission.lifecycle,
-    ),
+    ...completionCallbacks<TData, TError, TVariables, TContext>(),
   });
   const captureSubmission = (variables: TVariables) => {
     const operation = idempotencyScope;
@@ -118,7 +143,7 @@ export const useIdempotentMutation = <
     ) => {
       mutation.mutate(
         captureSubmission(variables),
-        callbacksForSubmission(() => callbacks),
+        callbacksForSubmission(callbacks),
       );
     },
     mutateAsync: async (
@@ -127,7 +152,7 @@ export const useIdempotentMutation = <
     ) =>
       await mutation.mutateAsync(
         captureSubmission(variables),
-        callbacksForSubmission(() => callbacks),
+        callbacksForSubmission(callbacks),
       ),
     reset: () => {
       submit.reset();
