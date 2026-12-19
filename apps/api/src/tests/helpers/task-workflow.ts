@@ -29,6 +29,7 @@ const seedTask = async (
     id: createSafeId<"entityLink">(),
     sourceEntityId: task.id,
     targetEntityId: target.id,
+    linkType: "related",
   };
   const assignee = {
     id: createSafeId<"taskAssignee">(),
@@ -68,6 +69,7 @@ const taskWorkflow = async (documents: EntityWorkflow) => {
             id: entityLinks.id,
             sourceEntityId: entityLinks.sourceEntityId,
             targetEntityId: entityLinks.targetEntityId,
+            linkType: entityLinks.linkType,
           })
           .from(entityLinks)
           .where(eq(entityLinks.workspaceId, workspaceId)),
@@ -103,6 +105,7 @@ const taskWorkflow = async (documents: EntityWorkflow) => {
     workspaceId,
     userId,
     context,
+    scopedDb,
     documentId: target.id,
     writable,
     locked,
