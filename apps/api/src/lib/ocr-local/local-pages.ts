@@ -28,7 +28,7 @@ const WORKER_PATH = resolveRuntimeWorkerPath({
 const parseWorkerOutput = (
   raw: string,
   pageNumbers?: readonly number[],
-): IndexedOcrPage[] => {
+): Result<IndexedOcrPage[], DocumentOcrError> => {
   const invalid = () =>
     new DocumentOcrError({
       code: "invalid_response",
@@ -37,16 +37,16 @@ const parseWorkerOutput = (
   const parsed = Result.try((): unknown => JSON.parse(raw));
   const value = parsed.isOk() ? parsed.value : null;
   if (!isRecord(value) || !isUnknownArray(value["pages"])) {
-    throw invalid();
+    return Result.err(invalid());
   }
   if (pageNumbers && value["pages"].length !== pageNumbers.length) {
-    throw invalid();
+    return Result.err(invalid());
   }
   const pages: IndexedOcrPage[] = [];
   for (const pageValue of value["pages"]) {
     const page = parseOcrPage(pageValue);
     if (page === null) {
-      throw invalid();
+      return Result.err(invalid());
     }
     const pageNumber = pageNumbers
       ? pageNumbers[pages.length]
@@ -56,56 +56,60 @@ const parseWorkerOutput = (
       (pageNumbers &&
         (!isRecord(pageValue) || pageValue["pageNumber"] !== pageNumber))
     ) {
-      throw invalid();
+      return Result.err(invalid());
     }
     pages.push({ pageNumber, content: page });
   }
-  return pages;
+  return Result.ok(pages);
 };
 
 type LocalOptions = Parameters<typeof recognizeIndexedNativePages>[0] & {
   runWorker?: typeof spawnWorker | undefined;
 };
 
+const workerFailure = (cause: unknown) =>
+  new DocumentOcrError({
+    code: "request_failed",
+    message: "Local OCR worker failed",
+    cause,
+  });
+
 export const recognizeIndexedLocalPages = async ({
   runWorker = spawnWorker,
   ...input
 }: LocalOptions) =>
-  Result.tryPromise({
-    try: async () => {
-      if (hasNativePdfWorker()) {
-        const result = await recognizeIndexedNativePages(input);
-        if (result.isErr()) {
-          throw result.error;
+  Result.flatten(
+    await Result.tryPromise({
+      try: async () => {
+        if (hasNativePdfWorker()) {
+          return recognizeIndexedNativePages(input);
         }
-        return result.value;
-      }
-      const { source, signal, modelDir, pageNumbers } = input;
-      const output = await runWorker({
-        workerPath: WORKER_PATH,
-        args: [modelDir, ...(pageNumbers?.map(String) ?? [])],
-        stdin: source,
-        timeoutMs: OCR_TIMEOUT_MS,
-        signal,
-      });
-      if (output.isErr()) {
-        throw output.error;
-      }
-      signal.throwIfAborted();
-      if (Buffer.byteLength(output.value) > LIMITS.documentOcrPayloadMaxBytes) {
-        throw new DocumentOcrError({
-          code: "response_too_large",
-          message: "OCR result exceeds the page geometry budget",
+        const { source, signal, modelDir, pageNumbers } = input;
+        const output = await runWorker({
+          workerPath: WORKER_PATH,
+          args: pageNumbers
+            ? [modelDir, ...pageNumbers.map(String)]
+            : [modelDir],
+          stdin: source,
+          timeoutMs: OCR_TIMEOUT_MS,
+          signal,
         });
-      }
-      return parseWorkerOutput(output.value, pageNumbers);
-    },
-    catch: (cause) =>
-      cause instanceof DocumentOcrError
-        ? cause
-        : new DocumentOcrError({
-            code: "request_failed",
-            message: "Local OCR worker failed",
-            cause,
-          }),
-  });
+        if (output.isErr()) {
+          return Result.err(workerFailure(output.error));
+        }
+        signal.throwIfAborted();
+        if (
+          Buffer.byteLength(output.value) > LIMITS.documentOcrPayloadMaxBytes
+        ) {
+          return Result.err(
+            new DocumentOcrError({
+              code: "response_too_large",
+              message: "OCR result exceeds the page geometry budget",
+            }),
+          );
+        }
+        return parseWorkerOutput(output.value, pageNumbers);
+      },
+      catch: workerFailure,
+    }),
+  );
