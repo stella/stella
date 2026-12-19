@@ -1,6 +1,7 @@
 import { type RefObject, useMemo, useRef, useState } from "react";
 
 import { panic, Result } from "better-result";
+import { randomUUID } from "expo-crypto";
 import { File, Paths } from "expo-file-system";
 import { usePreventRemove } from "expo-router/react-navigation";
 import { fetch as streamingFetch } from "expo/fetch";
@@ -9,12 +10,12 @@ import { useTranslations } from "use-intl";
 
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
-import { storeDocumentEdit } from "@/components/document-viewer/edit-transfer";
+import { acknowledgeViewerEdit } from "@/components/document-viewer/edit-transfer";
 import type { EditReceipt } from "@/components/document-viewer/edit-transfer";
 import type { AccessTokenSource } from "@/connection/session";
 import { discardOpenedFile, downloadDocument } from "@/native/document-files";
 import type { OpenedFile } from "@/native/document-files";
-import { watchEditLease } from "@/state/edit-lease";
+import { type EditLeaseLoss, foregroundEditLease } from "@/state/edit-lease";
 import {
   beginEditCheckpoint,
   checkpointEditSession,
@@ -66,11 +67,9 @@ const storeCheckpoint = async ({
   readonly session: ReturnType<typeof beginEditCheckpoint>;
   readonly bytes: Uint8Array;
 }): Promise<Stored> => {
-  const file = new File(Paths.cache, `edit-${session.sessionId}.docx`);
+  // A resumed session can overlap the previous upload’s cleanup.
+  const file = new File(Paths.cache, `edit-${randomUUID()}.docx`);
   const stored = await Result.tryPromise(async () => {
-    if (file.exists) {
-      file.delete();
-    }
     await file.write(bytes);
   }).then(
     async (written) =>
@@ -84,7 +83,6 @@ const storeCheckpoint = async ({
           }),
       ),
   );
-  // A copy left behind is overwritten by this session's next save.
   removeUpload(file);
   if (stored.isOk()) {
     return { outcome: "stored", session: stored.value };
@@ -300,7 +298,6 @@ const useInterruptedEditCleanup = ({
 };
 
 type Lease = { session: EditSession; source: AccessTokenSource };
-type Lost = "takenOver" | "leaseLost";
 
 const useForegroundLease = ({
   lease,
@@ -311,72 +308,28 @@ const useForegroundLease = ({
   lease: Lease | null;
   session: RefObject<EditSession | null>;
   onRequest: (owner: EditSession, at: string) => void;
-  onLost: (reason: Lost) => void;
+  onLost: (reason: EditLeaseLoss) => void;
 }) => {
   const [paused, setPaused] = useState(false);
   useExternalSyncEffect(() => {
     if (!lease || session.current !== lease.session) {
       return undefined;
     }
-    let connection: AbortController | null = null;
-    const connect = () => {
-      if (connection || session.current !== lease.session) {
-        return;
-      }
-      const controller = new AbortController();
-      connection = controller;
-      // A checkpoint can rotate the token before the old stream sees its
-      // refusal. Only the exact session that subscribed owns that response.
-      const current = () =>
-        !controller.signal.aborted && session.current === lease.session;
-      const follow = async () => {
-        const result = await watchEditLease({
-          fetch: streamingFetch,
-          source: lease.source,
-          session: lease.session,
-          signal: controller.signal,
-          onOpen: () => {
-            if (current()) {
-              setPaused(false);
-            }
-          },
-          onInterrupted: () => {
-            if (current()) {
-              setPaused(true);
-            }
-          },
-          onRequest: (at) => {
-            if (current()) {
-              onRequest(lease.session, at);
-            }
-          },
-        });
-        if (result !== "stopped" && current()) {
-          onLost(result);
-        }
-      };
-      follow().catch(() => {
-        if (current()) {
-          onLost("leaseLost");
-        }
-      });
-    };
-    const sync = (state: string) => {
-      if (state === "background") {
-        connection?.abort();
-        connection = null;
-        setPaused(true);
-      } else if (state === "active") {
-        connect();
-      }
-    };
-    const subscription = AppState.addEventListener("change", sync);
-    if (AppState.currentState !== "background") {
-      connect();
-    }
+    const foreground = foregroundEditLease({
+      ...lease,
+      fetch: streamingFetch,
+      ownsSession: () => session.current === lease.session,
+      onPaused: setPaused,
+      onRequest,
+      onLost,
+    });
+    const subscription = AppState.addEventListener("change", foreground.sync);
+    foreground.sync(
+      AppState.currentState === "active" ? "active" : "background",
+    );
     return () => {
       subscription.remove();
-      connection?.abort();
+      foreground.close();
     };
   }, [lease, session, onRequest, onLost]);
   return paused;
@@ -409,7 +362,7 @@ const useDocumentSession = ({
   );
   const session = useRef<EditSession | null>(null);
   const [lease, setLease] = useState<Lease | null>(null);
-  const lost = useRef<Lost | null>(null);
+  const lost = useRef<EditLeaseLoss | null>(null);
   const lastRequest = useRef<string | null>(null);
   const workingCopy = useRef<OpenedFile | null>(null);
   // A late open must leave any resumed checkpoint intact.
@@ -507,7 +460,7 @@ const useDocumentSession = ({
     return stored.outcome;
   };
 
-  const onLost = useLatestCallback((reason: Lost) => {
+  const onLost = useLatestCallback((reason: EditLeaseLoss) => {
     if (phase.status === "editing") {
       lost.current = reason;
       setLease(null);
@@ -692,40 +645,25 @@ export const useDocumentEditing = ({
       return false;
     }
     const loss = editor.loss();
-    if (loss !== null) {
-      saves.clear();
-      if (receipt.type !== "unchanged") {
-        editor.failed();
-      }
-      if (final) {
-        stayOrLeave(t(loss));
-      }
-      return false;
-    }
-    // None from a viewer a working copy replaced, also by the open this save
-    // waited for: its edits go with it.
-    const slices = saves.take();
-    if (slices === null) {
-      return true;
-    }
-    const outcome = await storeDocumentEdit(receipt, slices, editor.checkpoint);
-    if (!editor.owns(owner)) {
-      return false;
-    }
-    if (outcome !== "stored") {
-      editor.failed();
-      // The viewer still owns the unsent bytes, even after losing its token.
-      if (final) {
-        stayOrLeave(outcome === "takenOver" ? t("takenOver") : t("notStored"));
-      } else if (outcome === "takenOver") {
-        Alert.alert(t("takenOver"));
-      }
-      return false;
-    }
-    if (final && editor.current() !== null) {
-      await finish();
-    }
-    return true;
+    return await acknowledgeViewerEdit({
+      receipt,
+      slices: saves.take(),
+      final,
+      loss,
+      checkpoint: editor.checkpoint,
+      owns: () => editor.owns(owner),
+      fail: (reason) => {
+        if (receipt.type !== "unchanged" || reason === "notStored") {
+          editor.failed();
+        }
+        if (final) {
+          stayOrLeave(t(reason));
+        } else if (reason === "takenOver" && loss === null) {
+          Alert.alert(t("takenOver"));
+        }
+      },
+      finish,
+    });
   };
 
   /** Done: the viewer saves what it has, and the editing finishes. */

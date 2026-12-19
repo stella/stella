@@ -140,3 +140,87 @@ export const watchEditLease = async ({
   }
   return "stopped";
 };
+
+export type EditLeaseLoss = Exclude<
+  Awaited<ReturnType<typeof watchEditLease>>,
+  "stopped"
+>;
+
+// AppState can already be in the background when a slow open finishes.
+// Treat its first state like any later transition, before allowing a resume.
+export const foregroundEditLease = ({
+  fetch,
+  source,
+  session,
+  ownsSession,
+  onPaused,
+  onRequest,
+  onLost,
+}: Pick<WatchOptions, "fetch" | "source" | "session"> & {
+  ownsSession: () => boolean;
+  onPaused: (paused: boolean) => void;
+  onRequest: (owner: EditSession, at: string) => void;
+  onLost: (reason: EditLeaseLoss) => void;
+}) => {
+  let connection: AbortController | null = null;
+  const connect = () => {
+    if (connection || !ownsSession()) {
+      return;
+    }
+    const controller = new AbortController();
+    connection = controller;
+    // A checkpoint can rotate the token before the old stream sees its
+    // refusal. Only the exact session that subscribed owns that response.
+    const current = () => !controller.signal.aborted && ownsSession();
+    const follow = async () => {
+      const result = await watchEditLease({
+        fetch,
+        source,
+        session,
+        signal: controller.signal,
+        onOpen: () => {
+          if (current()) {
+            onPaused(false);
+          }
+        },
+        onInterrupted: () => {
+          if (current()) {
+            onPaused(true);
+          }
+        },
+        onRequest: (at) => {
+          if (current()) {
+            onRequest(session, at);
+          }
+        },
+      });
+      if (result !== "stopped" && current()) {
+        onLost(result);
+      }
+    };
+    follow().catch(() => {
+      if (current()) {
+        onLost("leaseLost");
+      }
+    });
+  };
+  const sync = (state: string) => {
+    if (!ownsSession()) {
+      return;
+    }
+    if (state === "background") {
+      connection?.abort();
+      connection = null;
+      onPaused(true);
+    } else if (state === "active") {
+      connect();
+    }
+  };
+
+  return {
+    sync,
+    close: () => {
+      connection?.abort();
+    },
+  };
+};

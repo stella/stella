@@ -2,6 +2,10 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
+import {
+  acknowledgeViewerEdit,
+  transferDocumentEdit,
+} from "@/components/document-viewer/edit-transfer";
 import type { Fetch } from "@/connection/http";
 import {
   createAccessTokenSource,
@@ -11,7 +15,11 @@ import {
 import { ExpoFormData } from "@/connection/test-support/expo-form-data";
 
 import type { StreamFetch } from "./chat-stream";
-import { watchEditLease } from "./edit-lease";
+import {
+  type EditLeaseLoss,
+  foregroundEditLease,
+  watchEditLease,
+} from "./edit-lease";
 import {
   beginEditCheckpoint,
   checkpointEditSession,
@@ -493,4 +501,109 @@ describe("foreground document lease", () => {
     expect(result).toBe("leaseLost");
     expect(delays).toEqual([1000, 2000, 4000, 8000]);
   });
+});
+
+test("an edit opened in the background stays paused until renewed, then expiry preserves a newer unsent save", async () => {
+  const { fetch, sent } = server(() =>
+    Response.json({ rotatedSessionToken: "a".repeat(64) }),
+  );
+  const source = sourceFor(fetch);
+  const resumed = (
+    await checkpointEditSession({
+      fetch,
+      source,
+      session: beginEditCheckpoint(EDITING),
+      file: EDITED,
+    })
+  ).unwrap();
+  const states: boolean[] = [];
+  const tokens: (string | null)[] = [];
+  const awake = Promise.withResolvers<undefined>();
+  const denied = Promise.withResolvers<EditLeaseLoss>();
+  const refusal = Promise.withResolvers<Response>();
+  const connections: AbortSignal[] = [];
+  const foreground = foregroundEditLease({
+    source,
+    session: resumed,
+    fetch: async (_url, init) => {
+      tokens.push(new Headers(init.headers).get("Authorization"));
+      connections.push(init.signal);
+      if (connections.length > 1) {
+        return await refusal.promise;
+      }
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(stream) {
+            init.signal.addEventListener("abort", () => {
+              stream.close();
+            });
+          },
+        }),
+      );
+    },
+    ownsSession: () => true,
+    onPaused: (paused) => {
+      states.push(paused);
+      if (!paused) {
+        awake.resolve(undefined);
+      }
+    },
+    onLost: denied.resolve,
+    onRequest: () => {},
+  });
+  try {
+    foreground.sync("background");
+    expect(states).toEqual([true]);
+    expect(tokens).toEqual([]);
+    foreground.sync("active");
+    await awake.promise;
+    expect(states).toEqual([true, false]);
+
+    const slices: [number, string][] = [];
+    const receipt = await transferDocumentEdit(
+      {
+        type: "changed",
+        serialize: async () => new Uint8Array([80, 75, 3, 4, 42]).buffer,
+      },
+      (offset, encoded) => {
+        slices.push([offset, encoded]);
+      },
+    );
+    expect(receipt).toEqual({ type: "snapshot", size: 5 });
+    foreground.sync("background");
+    expect(connections.at(0)?.aborted).toBe(true);
+    foreground.sync("active");
+    foreground.sync("active");
+    expect(states).toEqual([true, false, true]);
+    const bearer = `Bearer ${resumed.sessionToken}`;
+    expect(tokens).toEqual([bearer, bearer]);
+    refusal.resolve(new Response(null, { status: 401 }));
+    const loss = await denied.promise;
+    expect(loss).toBe("leaseLost");
+    expect(states).toEqual([true, false, true]);
+
+    const actions: string[] = [];
+    const acknowledged = await acknowledgeViewerEdit({
+      receipt,
+      slices,
+      loss,
+      final: true,
+      owns: () => true,
+      checkpoint: async () => {
+        actions.push("upload");
+        return "stored";
+      },
+      finish: async () => {
+        actions.push("publish");
+      },
+      fail: (reason) => {
+        actions.push(reason);
+      },
+    });
+    expect(acknowledged).toBe(false);
+    expect(actions).toEqual(["leaseLost"]);
+    expect(sent).toHaveLength(1);
+  } finally {
+    foreground.close();
+  }
 });

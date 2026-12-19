@@ -1,5 +1,7 @@
 import { panic, Result } from "better-result";
 
+import type { EditLeaseLoss } from "@/state/edit-lease";
+
 import { chunksOf, decodeChunkInto, encodeChunk } from "./chunks";
 
 export type DocumentMode = "viewing" | "editing" | "suggesting";
@@ -82,4 +84,46 @@ export const storeDocumentEdit = async (
       receipt satisfies never;
       return panic("Unknown document transfer receipt");
   }
+};
+
+// A positive acknowledgement clears the viewer's dirty flag. A refused
+// lease must preserve those bytes even if an older upload succeeded.
+export const acknowledgeViewerEdit = async ({
+  receipt,
+  slices,
+  final,
+  loss,
+  checkpoint,
+  owns,
+  fail,
+  finish,
+}: {
+  receipt: EditReceipt;
+  slices: Parameters<typeof storeDocumentEdit>[1] | null;
+  final: boolean;
+  loss: EditLeaseLoss | null;
+  checkpoint: Parameters<typeof storeDocumentEdit>[2];
+  owns: () => boolean;
+  fail: (reason: EditLeaseLoss | "notStored") => void;
+  finish: () => Promise<void>;
+}) => {
+  if (loss !== null) {
+    fail(loss);
+    return false;
+  }
+  if (slices === null) {
+    return true;
+  }
+  const outcome = await storeDocumentEdit(receipt, slices, checkpoint);
+  if (!owns()) {
+    return false;
+  }
+  if (outcome !== "stored") {
+    fail(outcome === "takenOver" ? "takenOver" : "notStored");
+    return false;
+  }
+  if (final) {
+    await finish();
+  }
+  return true;
 };
