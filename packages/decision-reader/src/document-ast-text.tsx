@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { createContext, Fragment, useContext, useState } from "react";
 import type { ReactNode } from "react";
 
 import { panic } from "better-result";
@@ -38,6 +38,7 @@ import { cn } from "@stll/ui/utils";
 import { useDisplayElisionPolicy } from "./display-elision-policy";
 import { useReaderMessages, useReaderPresentation } from "./reader-adapters";
 import type { ReaderMessageKey } from "./reader-adapters";
+import { flashReaderBlock } from "./reader-landing";
 import type { ReaderMark, ReaderMarkRange } from "./reader-search";
 import { readerHref, useSourceLinkPolicy } from "./source-link-policy";
 import type { SourceLinkPolicy } from "./source-link-policy";
@@ -106,7 +107,12 @@ const ANCHOR_ATTRIBUTES = {
   { dataAnchor: boolean; domId: boolean }
 >;
 
+/** Superscript text whose corresponding note is unambiguous in this document. */
+type NoteTargets = ReadonlyMap<string, string | null> | null;
+export const ReaderNoteTargets = createContext<NoteTargets>(null);
+
 type HighlightContext = {
+  noteTargets: NoteTargets;
   activeMatchIndex: number;
   anchorPresentation: AnchorPresentation;
   anchors: TextAnchor[];
@@ -483,6 +489,19 @@ const renderInline = ({
   }
 
   if (node.type === "superscript") {
+    const mark = node.children.at(0);
+    const target =
+      mark?.type === "text" && node.children.length === 1
+        ? context.noteTargets?.get(mark.text)
+        : null;
+    if (target) {
+      return renderInline({
+        context,
+        key,
+        node: { type: "link", href: `#${target}`, children: node.children },
+        offset,
+      });
+    }
     return (
       <sup key={key}>
         {renderInlineChildren({ children: node.children, context, offset })}
@@ -527,7 +546,7 @@ const renderInline = ({
           children: node.children,
           // A link inside a link sends the click to whichever the browser
           // picks; the source's own link wins.
-          context: { ...context, anchors: [] },
+          context: { ...context, anchors: [], noteTargets: null },
           offset,
         })}
       </a>
@@ -574,7 +593,7 @@ const renderInline = ({
   // invalid HTML and sends the click to whichever element the browser picks.
   const children = renderInlineChildren({
     children: node.children,
-    context: { ...context, anchors: [] },
+    context: { ...context, anchors: [], noteTargets: null },
     offset,
   });
 
@@ -594,7 +613,11 @@ const renderInline = ({
       );
     }
     return (
-      <NoteRefLink key={key} targetId={safeHref.slice(1)}>
+      <NoteRefLink
+        key={key}
+        targetId={safeHref.slice(1)}
+        label={plainTextOf(node.children)}
+      >
         {children}
       </NoteRefLink>
     );
@@ -615,21 +638,43 @@ const renderInline = ({
 
 const NOTE_PREVIEW_MAX_CHARS = 600;
 
+const noteRoot = (origin: HTMLElement) =>
+  origin.closest("article") ?? origin.ownerDocument;
+
+const noteTarget = (origin: HTMLElement, targetId: string) =>
+  noteRoot(origin).querySelector<HTMLElement>(`[id="${CSS.escape(targetId)}"]`);
+
+const noteReference = (origin: HTMLElement, targetId: string) => {
+  const root = noteRoot(origin);
+  const selector = `a.reader-note-ref[href="#${CSS.escape(targetId)}"]`;
+  return (
+    root.querySelector<HTMLElement>(`${selector}[data-reader-note-origin]`) ??
+    root.querySelector<HTMLElement>(selector)
+  );
+};
+
 /** The note's own words, read from its rendered block: chrome stripped,
  * whitespace collapsed, capped for the popup. */
-const notePreviewOf = (targetId: string): string | null => {
-  const el = document.querySelector(`#${targetId}`);
+const notePreviewOf = (
+  origin: HTMLElement,
+  targetId: string,
+): string | null => {
+  const el = noteTarget(origin, targetId);
   if (!el) {
     return null;
   }
-  const clone = el.cloneNode(true);
+  const group = el.closest("[data-reader-note]");
+  const clone = (group ?? el).cloneNode(true);
   if (!(clone instanceof Element)) {
     return null;
   }
   for (const chrome of clone.querySelectorAll("[data-reader-chrome]")) {
     chrome.remove();
   }
-  const text = clone.textContent.replaceAll(/\s+/gu, " ").trim();
+  const body = group
+    ? Array.from(clone.children, (part) => part.textContent).join(" ")
+    : clone.textContent;
+  const text = body.replaceAll(/\s+/gu, " ").trim();
   if (text === "") {
     return null;
   }
@@ -645,9 +690,11 @@ const notePreviewOf = (targetId: string): string | null => {
  */
 const NoteRefLink = ({
   children,
+  label,
   targetId,
 }: {
   children: ReactNode;
+  label: string;
   /** The block this reference jumps to, without the `#`. */
   targetId: string;
 }) => {
@@ -655,16 +702,18 @@ const NoteRefLink = ({
   return (
     <ReaderTooltip
       content={
-        <span className="block max-w-xs text-start leading-snug">
-          {preview}
-        </span>
+        preview && (
+          <span className="block max-w-xs text-start leading-snug text-wrap wrap-anywhere">
+            {preview}
+          </span>
+        )
       }
       render={
         // The visible text is injected as the Tooltip trigger's children by
         // the composition below; the aria-label satisfies the accessible
         // name statically.
         <a
-          aria-label={targetId}
+          aria-label={label}
           className="reader-note-ref"
           href={`#${targetId}`}
           onClick={(event) => {
@@ -672,18 +721,29 @@ const NoteRefLink = ({
             // note, and the flash re-fires on every click — `:target` only
             // animates when the hash actually changes.
             event.preventDefault();
-            const el = document.querySelector<HTMLElement>(
-              `#${CSS.escape(targetId)}`,
-            );
+            const origin = event.currentTarget;
+            const el = noteTarget(origin, targetId);
             if (!el) {
               return;
             }
+            const prior = noteReference(origin, targetId);
+            if (prior) {
+              delete prior.dataset["readerNoteOrigin"];
+            }
+            origin.dataset["readerNoteOrigin"] = "";
             el.scrollIntoView({ behavior: "instant", block: "center" });
-            delete el.dataset["highlight"];
-            el.getBoundingClientRect();
-            el.dataset["highlight"] = "";
+            if (el.dataset["anchor"] === targetId) {
+              el.tabIndex = -1;
+              el.focus({ preventScroll: true });
+            }
+            flashReaderBlock(el);
           }}
-          onMouseEnter={() => setPreview(notePreviewOf(targetId))}
+          onFocus={(event) =>
+            setPreview(notePreviewOf(event.currentTarget, targetId))
+          }
+          onMouseEnter={(event) =>
+            setPreview(notePreviewOf(event.currentTarget, targetId))
+          }
         />
       }
     >
@@ -811,6 +871,7 @@ export const InlineContent = ({
     sourceLinks,
   );
   const context: HighlightContext = {
+    noteTargets: useContext(ReaderNoteTargets),
     anchorPresentation,
     anchors: [...anchors, ...automaticLinks].toSorted(
       (left, right) => left.start - right.start,
@@ -1059,32 +1120,21 @@ const ParagraphNumberCopy = ({
 const REGEXP_SPECIALS_RE = /[.*+?^${}()|[\]\\]/gu;
 
 /**
- * Whether a footnote's text already opens with its own label ("[3] …",
- * "3) …"). Sources differ: Word-derived corpora keep the mark inside the
- * footnote body, structured corpora strip it — the reader shows its own
- * label only when the text does not.
+ * Return to the reference the reader followed, or the first if the reader
+ * arrived at the note from elsewhere.
  */
-/**
- * From a footnote back to the sentence that cites it: scroll the first
- * in-text reference into view and flash its paragraph.
- */
-const jumpToNoteReference = (anchorId: string) => {
-  // :not([data-reader-chrome]) keeps the block's own permalink — which
-  // shares the href — from matching instead of the in-text reference.
-  const ref = document.querySelector<HTMLElement>(
-    `a[href="#${CSS.escape(anchorId)}"]:not([data-reader-chrome])`,
-  );
+const jumpToNoteReference = (origin: HTMLElement, anchorId: string) => {
+  const ref = noteReference(origin, anchorId);
   if (!ref) {
     return;
   }
   ref.scrollIntoView({ behavior: "instant", block: "center" });
+  ref.focus({ preventScroll: true });
   const blockEl = ref.closest<HTMLElement>("[data-anchor]");
   if (!blockEl) {
     return;
   }
-  delete blockEl.dataset["highlight"];
-  blockEl.getBoundingClientRect();
-  blockEl.dataset["highlight"] = "";
+  flashReaderBlock(blockEl);
 };
 
 /**
@@ -1101,7 +1151,9 @@ const NoteBackJump = ({ headAnchorId }: { headAnchorId: string }) => {
     <span className="reader-note-back" data-reader-chrome="">
       <Button
         aria-label={messages["common.back"]}
-        onClick={() => jumpToNoteReference(headAnchorId)}
+        onClick={(event) =>
+          jumpToNoteReference(event.currentTarget, headAnchorId)
+        }
         tooltip={messages["common.back"]}
         variant="plain"
       >
@@ -1111,6 +1163,7 @@ const NoteBackJump = ({ headAnchorId }: { headAnchorId: string }) => {
   );
 };
 
+/** Only supply a label if the source did not print it in the body. */
 const footnoteTextCarriesLabel = (
   label: string,
   plainText: string,
@@ -1597,7 +1650,9 @@ const renderParagraphBlock = ({
       {showNoteLabel && isAddressable && (
         <span className="reader-note-label" data-reader-chrome="">
           <Button
-            onClick={() => jumpToNoteReference(block.anchorId)}
+            onClick={(event) =>
+              jumpToNoteReference(event.currentTarget, block.anchorId)
+            }
             variant="plain"
           >
             {noteLabel}
@@ -1836,7 +1891,9 @@ const renderTableBlock = ({
       {showTableNoteLabel && isAddressable && (
         <span className="reader-note-label" data-reader-chrome="">
           <Button
-            onClick={() => jumpToNoteReference(block.anchorId)}
+            onClick={(event) =>
+              jumpToNoteReference(event.currentTarget, block.anchorId)
+            }
             variant="plain"
           >
             {tableNoteLabel}

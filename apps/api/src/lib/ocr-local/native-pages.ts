@@ -19,17 +19,25 @@ import {
 } from "@/api/lib/runtime-worker-path";
 import { spawnBinaryWorker } from "@/api/lib/subprocess";
 
-// The renderer and recognizer run sequentially under the same deadline.
-// Each has its own supervised PID; no renderer outlives a cancelled job.
-export const recognizeNativePages = async ({
-  source,
-  signal,
-  modelDir,
-}: {
+type NativeInput = {
   source: Blob;
   signal: AbortSignal;
   modelDir: string;
-}) => {
+};
+
+export type IndexedOcrPage = { pageNumber: number; content: DocumentOcrPage };
+
+// The renderer and recognizer run sequentially under the same deadline.
+// Each has its own supervised PID; no renderer outlives a cancelled job.
+export const recognizeIndexedNativePages = async ({
+  source,
+  signal,
+  modelDir,
+  pageNumbers,
+}: NativeInput & {
+  /** One-based page numbers in source order; omit to read the whole document. */
+  pageNumbers?: readonly number[];
+}): Promise<Result<IndexedOcrPage[], DocumentOcrError>> => {
   const deadline = AbortSignal.any([
     signal,
     AbortSignal.timeout(OCR_TIMEOUT_MS),
@@ -50,7 +58,23 @@ export const recognizeNativePages = async ({
       }),
     );
   }
-  if (info.value.pages.length > OCR_MAX_PAGES) {
+  const selected = pageNumbers ? new Set(pageNumbers) : null;
+  const targets = selected
+    ? info.value.pages.filter(({ page }) => selected.has(page))
+    : info.value.pages;
+  if (
+    pageNumbers &&
+    (targets.length !== pageNumbers.length ||
+      targets.some(({ page }, index) => page !== pageNumbers[index]))
+  ) {
+    return Result.err(
+      new DocumentOcrError({
+        code: "invalid_response",
+        message: "Selected pages did not match the PDF",
+      }),
+    );
+  }
+  if (targets.length > OCR_MAX_PAGES) {
     return Result.err(
       new DocumentOcrError({
         code: "page_limit_exceeded",
@@ -58,12 +82,12 @@ export const recognizeNativePages = async ({
       }),
     );
   }
-  const pages: DocumentOcrPage[] = [];
+  const pages: IndexedOcrPage[] = [];
   let total = 0;
   const readNext = async (): Promise<
-    Result<DocumentOcrPage[], DocumentOcrError>
+    Result<IndexedOcrPage[], DocumentOcrError>
   > => {
-    const page = info.value.pages.at(pages.length);
+    const page = targets.at(pages.length);
     if (!page) {
       return Result.ok(pages);
     }
@@ -128,8 +152,13 @@ export const recognizeNativePages = async ({
         }),
       );
     }
-    pages.push(parsed);
+    pages.push({ pageNumber: page.page, content: parsed });
     return readNext();
   };
   return await readNext();
 };
+
+export const recognizeNativePages = async (input: NativeInput) =>
+  (await recognizeIndexedNativePages(input)).map((pages) =>
+    pages.map(({ content }) => content),
+  );

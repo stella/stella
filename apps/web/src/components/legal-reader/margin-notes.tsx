@@ -13,7 +13,10 @@ import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { ReaderAnnotationTargetType } from "@stll/api-contract/legal-reader-annotations";
-import { scrollReaderToBlock } from "@stll/decision-reader/reader-landing";
+import {
+  flashReaderBlock,
+  scrollReaderToBlock,
+} from "@stll/decision-reader/reader-landing";
 import type { CitedProvisionTarget } from "@stll/decision-reader/reader-types";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
@@ -43,7 +46,6 @@ import {
 import { ReaderAnswerCard } from "@/features/case-law/components/case-viewer/reader-answer-card";
 import type { ReaderAnswerCardProps } from "@/features/case-law/components/case-viewer/reader-answer-card";
 import { useRelativeTime } from "@/i18n/formatting-context";
-import { forceReflow } from "@/lib/utils";
 
 import type { NotePlacement } from "./margin-notes.logic";
 import {
@@ -396,9 +398,7 @@ const GutterNotes = ({
       return;
     }
     scrollReaderToBlock(el, sc);
-    delete el.dataset["highlight"];
-    forceReflow(el);
-    el.dataset["highlight"] = "";
+    flashReaderBlock(el);
   };
 
   // Hovering (or focusing) a note tints the paragraph it belongs to and

@@ -38,7 +38,7 @@ import { todayFor } from "@stll/time";
 import type { LibraryShardNote } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 
-export const LIBRARY_CITATION_EXTRACTOR_VERSION = 2;
+export const LIBRARY_CITATION_EXTRACTOR_VERSION = 3;
 
 export type LibraryCitationSectionInput = {
   id: SafeId<"librarySection">;
@@ -202,41 +202,38 @@ const collectSectionPieces = (
       editionPrimaryActEli,
     );
 
-    for (const block of section.blocks) {
-      const evidence: LibraryCitationEvidence =
-        block.type === "heading" ? "heading" : "prose";
+    const collect = (block: Block, noteId: string | null) => {
       for (const piece of readerAnchorPiecesOf(block)) {
         if (piece.text.trim().length === 0) {
           continue;
         }
+        let evidence: LibraryCitationEvidence = "prose";
+        if (noteId !== null) {
+          evidence = "footnote";
+        } else if (block.type === "heading") {
+          evidence = "heading";
+        }
         pieces.push({
           sectionId: section.id,
           blockAnchorId: piece.anchorId,
-          noteId: null,
+          noteId,
           evidence,
           text: piece.text,
           scopeActEli,
           actContextBasis,
         });
       }
+    };
+    for (const block of section.blocks) {
+      const note =
+        block.type === "paragraph" || block.type === "table"
+          ? block.note
+          : undefined;
+      collect(block, note?.noteId ?? null);
     }
-
     for (const note of section.notes) {
       for (const block of note.blocks) {
-        for (const piece of readerAnchorPiecesOf(block)) {
-          if (piece.text.trim().length === 0) {
-            continue;
-          }
-          pieces.push({
-            sectionId: section.id,
-            blockAnchorId: piece.anchorId,
-            noteId: note.noteId,
-            evidence: "footnote",
-            text: piece.text,
-            scopeActEli,
-            actContextBasis,
-          });
-        }
+        collect(block, note.noteId);
       }
     }
   }
@@ -320,21 +317,32 @@ const extractStatuteOccurrencesFromPiece = ({
   };
 
   const euReferences = locateEuProvisionCitations(piece.text, { citedOn });
+  // A caption belongs in the outline, but only the provision label is a
+  // citation. Require a delimiter so ordinary prose cannot supply the scope.
+  const headingLabel =
+    piece.evidence === "heading"
+      ? piece.text
+          .trim()
+          .split(/(?<=[\p{Nd})])[.:]\s+|(?<=\s)[-–\u2014](?=\s)/u, 1)
+          .at(0)
+          ?.trimEnd()
+      : undefined;
+  const headingStart = headingLabel ? piece.text.indexOf(headingLabel) : 0;
   const scopedHeading =
-    piece.evidence === "heading" &&
+    headingLabel &&
     workKind === "commentary" &&
     piece.scopeActEli !== null &&
     euReferences.length === 0
-      ? parseEuProvisionReference(piece.text)
+      ? parseEuProvisionReference(headingLabel)
       : null;
   const scopedAct =
     scopedHeading && piece.scopeActEli ? scopedEuWork(piece.scopeActEli) : null;
   const euMatches =
-    scopedHeading && scopedAct
+    scopedHeading && scopedAct && headingLabel
       ? [
           {
-            start: piece.text.indexOf(piece.text.trim()),
-            end: piece.text.trimEnd().length,
+            start: headingStart,
+            end: headingStart + headingLabel.length,
             act: scopedAct,
             reference: scopedHeading,
           },

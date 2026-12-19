@@ -264,7 +264,8 @@ const isRunningHeader = (
  * about 6% down and starts the body near 12%; a tenth keeps the two apart.
  */
 const RUNNING_HEADER_ZONE_RATIO = 0.1;
-const SMALL_TYPE_RATIO = 0.86;
+// parser-output-unchanged: book pages reuse the same small-type threshold, mode calculation and plain superscript test.
+export const SMALL_TYPE_RATIO = 0.86;
 
 const bodyFontSizeOf = (
   lines: readonly {
@@ -754,7 +755,7 @@ const TYPOGRAPHIC_SPACE_EM = 0.25;
 const SPACE_GLYPH = " ";
 
 /** The most common value, or `undefined` for none. */
-const modeOf = (values: readonly number[]): number | undefined => {
+export const pdfTypeMode = (values: readonly number[]): number | undefined => {
   const counts = new Map<number, number>();
   for (const value of values) {
     counts.set(value, (counts.get(value) ?? 0) + 1);
@@ -814,10 +815,11 @@ const spaceWidthsOf = (lines: readonly PdfTextLine[]): SpaceWidths => {
       }
     }
   }
-  const fallback = modeOf([...widths.values()].flat()) ?? TYPOGRAPHIC_SPACE_EM;
+  const fallback =
+    pdfTypeMode([...widths.values()].flat()) ?? TYPOGRAPHIC_SPACE_EM;
   const byFont = new Map<string, number>();
   for (const [fontName, ems] of widths) {
-    byFont.set(fontName, modeOf(ems) ?? fallback);
+    byFont.set(fontName, pdfTypeMode(ems) ?? fallback);
   }
   return { byFont, fallback };
 };
@@ -1818,6 +1820,9 @@ const medianNotePitch = (pitches: readonly number[]): number | undefined => {
  */
 const EXPONENT_UNIT = /(?:^|[^\p{L}])(?:mm|cm|dm|m|km|ha)$/u;
 
+export const isPlainPdfNoteReference = (before: string) =>
+  !/\d$/u.test(before) && !EXPONENT_UNIT.test(before);
+
 /**
  * The superscripts of a line, each with whether it reads as a footnote's
  * reference on its own. One after a word or a mark does; one after a unit
@@ -1853,9 +1858,7 @@ const noteReferencesOf = (
             text,
             mark,
             plain:
-              mark.type === "superscript" &&
-              !/\d$/u.test(before) &&
-              !EXPONENT_UNIT.test(before),
+              mark.type === "superscript" && isPlainPdfNoteReference(before),
           },
         ];
       });
