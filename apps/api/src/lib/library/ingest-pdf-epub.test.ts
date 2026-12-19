@@ -286,3 +286,57 @@ test("reports undecodable text without discarding readable passages or inferring
     pages.map((page) => page.text).join("\n\n"),
   );
 });
+
+test("recognizes mirrored running heads and leaves consecutive chapter headings alone", () => {
+  const headers = [
+    "Chapter 1 101",
+    "102 Chapter 1",
+    "Chapter 1 103",
+    "104 Chapter 1",
+    "Chapter 5",
+    "Chapter 6",
+    "Chapter 7",
+  ];
+  const book = ingestPdfPages(
+    headers.map((header, index) => ({
+      pageNumber: index + 1,
+      pointHeight: 800,
+      text: `${header}\nBody.`,
+      lineBoxes: [
+        { x: 30, y: 754, width: 510, height: 12 },
+        { x: 30, y: 620, width: 50, height: 12 },
+      ],
+    })),
+  ).unwrap();
+  expect(
+    book.sections.flatMap(
+      (section) =>
+        section.pageProvenance?.map((page) => page.printedPage) ?? [],
+    ),
+  ).toEqual(["101", "102", "103", "104", undefined, undefined, undefined]);
+  expect(book.sections.map((section) => section.title)).toEqual([
+    "Document",
+    ...headers.slice(4),
+  ]);
+  expect(book.sections.at(0)?.plainText).toContain("Chapter 1 101");
+});
+
+test("uses geometry for page numbers extracted separately from a running head", () => {
+  const book = ingestPdfPages(
+    [1, 2, 3].map((pageNumber) => ({
+      pageNumber,
+      pointHeight: 800,
+      text: `Title\nAuthor\n${pageNumber + 60}\nArticle 8 \uFFFD \uFFFD \uFFFD 23`,
+      lineBoxes: [740, 740, 740, 660].map((y, index) => ({
+        x: 40 + index * 100,
+        y,
+        width: 70,
+        height: 12,
+      })),
+    })),
+  ).unwrap();
+  expect(book.sections).toHaveLength(1);
+  expect(
+    book.sections.at(0)?.pageProvenance?.map((page) => page.printedPage),
+  ).toEqual(["61", "62", "63"]);
+});

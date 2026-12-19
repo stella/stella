@@ -39,7 +39,7 @@ const RUNNING_HEADER_PROSE_PATTERN =
   /^(?:[Aa]rticle|[Ss]ection|[Čč]l\.|§)\s*\d+[a-z]?\s+\d+\s+\p{Ll}/u;
 
 // Index leaders and unfinished words belong to the page text, not the outline.
-const CONTINUED_OR_INDEX_LINE = /(?:[-\u00ad]$|(?:[.·…]\s*){3})/u;
+const CONTINUED_OR_INDEX_LINE = /(?:[-\u00ad]$|(?:[.·…\uFFFD]\s*){3})/u;
 
 const detectHeadingLevel = (line: string): HeadingLevel | null => {
   const trimmed = line.trim();
@@ -74,7 +74,10 @@ type PageBlock = {
 const splitPageIntoBlocks = (
   page: PdfPageText,
   nextBlockNumber: () => number,
-  seenHeaders: Set<string>,
+  {
+    seenHeaders,
+    label,
+  }: { seenHeaders: Set<string>; label: PrintedLabel | null | undefined },
 ): PageBlock[] => {
   // Each newline separates printed lines. Keep each page independent
   // so every reconstructed block still has one unambiguous source page.
@@ -83,7 +86,8 @@ const splitPageIntoBlocks = (
     page.lineBoxes?.length === rawLines.length ? page.lineBoxes : null;
   const lines = rawLines.map((raw, index) => {
     const text = raw.trim();
-    const headingLevel = detectHeadingLevel(text);
+    const headingLevel =
+      index === label?.lineIndex ? null : detectHeadingLevel(text);
     const box = boxes?.[index];
     // Facing pages can mirror the same running head horizontally. Keep
     // the first occurrence and retain subsequent copies as ordinary text.
@@ -170,83 +174,113 @@ const splitPageIntoBlocks = (
 type BookPage = PdfPageText & { pointHeight?: number };
 
 const MARGIN_FRACTION = 0.1;
-const MIN_PRINTED_RUN = 3;
+// A single printed header can arrive as separate title, author and numeral runs.
+const MARGIN_LINE_LIMIT = 4;
 const WARNING_PAGE_LIMIT = 5;
 
-const printedCandidate = ({ text, lineBoxes, pointHeight }: BookPage) => {
+type PrintedLabel = {
+  page: number;
+  number: number;
+  center: number;
+  edge: "start" | "end" | "alone";
+  lineIndex: number;
+};
+
+const printedCandidates = ({
+  pageNumber,
+  text,
+  lineBoxes,
+  pointHeight,
+}: BookPage) => {
+  const candidates: PrintedLabel[] = [];
   if (!lineBoxes || pointHeight === undefined || pointHeight <= 0) {
-    return null;
+    return candidates;
   }
   const lines = text.split(/\r?\n/u);
   if (lines.length !== lineBoxes.length || lines.length < 2) {
-    return null;
+    return candidates;
   }
-  let candidate = null;
-  for (const index of [0, lines.length - 1]) {
-    const box = lineBoxes.at(index);
-    const line = lines.at(index);
-    if (!box || !line || box.height <= 0) {
+  for (const [lineIndex, box] of lineBoxes.entries()) {
+    if (
+      lineIndex >= MARGIN_LINE_LIMIT &&
+      lineIndex < lines.length - MARGIN_LINE_LIMIT
+    ) {
+      continue;
+    }
+    const line = lines.at(lineIndex)?.trim();
+    if (!line || box.height <= 0) {
       continue;
     }
     const center = (box.y + box.height / 2) / pointHeight;
     if (
       center < 0 ||
       center > 1 ||
-      (index === 0 ? center < 1 - MARGIN_FRACTION : center > MARGIN_FRACTION)
+      (center < 1 - MARGIN_FRACTION && center > MARGIN_FRACTION)
     ) {
       continue;
     }
-    const token = bookPageNumberToken(line);
-    if (!token) {
-      continue;
-    }
-    if (candidate) {
-      return null;
-    }
-    const number = parseIntegerToken(token, { sign: "unsigned" }).unwrapOr(
-      null,
-    );
-    if (number !== null) {
-      candidate = { number, center };
+    const add = (edge: PrintedLabel["edge"], token: string | undefined) => {
+      if (!token) {
+        return;
+      }
+      const number = parseIntegerToken(token, { sign: "unsigned" }).unwrapOr(
+        null,
+      );
+      if (number !== null) {
+        candidates.push({ page: pageNumber, number, center, edge, lineIndex });
+      }
+    };
+    const standalone = bookPageNumberToken(line);
+    if (standalone) {
+      add("alone", standalone);
+    } else if (line.length <= 140 && /\p{L}/u.test(line)) {
+      const words = line.split(/\s+/u);
+      add("start", bookPageNumberToken(words.at(0) ?? ""));
+      add("end", bookPageNumberToken(words.at(-1) ?? ""));
     }
   }
-  return candidate;
+  return candidates;
 };
 
-// Require printed evidence on every page. Never extrapolate into plates,
-// unnumbered pages or a new volume that restarts its numbering.
+// A number beside a running head must switch sides on facing pages.
+// Otherwise consecutive chapter or provision headings look like pagination.
+const follows = (first: PrintedLabel, next: PrintedLabel) =>
+  first.page + 1 === next.page &&
+  first.number + 1 === next.number &&
+  Math.abs(first.center - next.center) <= 0.01 &&
+  (first.edge === "alone"
+    ? next.edge === "alone"
+    : next.edge !== "alone" && first.edge !== next.edge);
+
+// Every printed label needs a run of three, with no interpolation over gaps.
 const printedPageLabels = (pages: readonly BookPage[]) => {
-  const labels = new Map<number, string>();
-  let run: { page: number; number: number; center: number }[] = [];
+  const labels = new Map<number, PrintedLabel | null>();
+  let before: PrintedLabel[] = [];
+  let previous: PrintedLabel[] = [];
   for (const page of pages) {
-    const candidate = printedCandidate(page);
-    const previous = run.at(-1);
-    if (
-      !candidate ||
-      !previous ||
-      previous.page + 1 !== page.pageNumber ||
-      previous.number + 1 !== candidate.number ||
-      Math.abs(previous.center - candidate.center) > 0.01
-    ) {
-      run = [];
-    }
-    if (!candidate) {
-      continue;
-    }
-    run.push({ page: page.pageNumber, ...candidate });
-    if (run.length === MIN_PRINTED_RUN) {
-      for (const entry of run) {
-        labels.set(entry.page, String(entry.number));
+    const current = printedCandidates(page);
+    for (const middle of previous) {
+      const first = before.find((entry) => follows(entry, middle));
+      const last = current.find((entry) => follows(middle, entry));
+      if (first && last) {
+        for (const entry of [first, middle, last]) {
+          const prior = labels.get(entry.page);
+          labels.set(
+            entry.page,
+            prior === undefined || prior === entry ? entry : null,
+          );
+        }
       }
-      run.shift();
     }
+    before = previous;
+    previous = current;
   }
   return labels;
 };
 
 const buildPageProvenance = (
   items: readonly PageBlock[],
-  labels: ReadonlyMap<number, string>,
+  labels: ReadonlyMap<number, PrintedLabel | null>,
 ): LibraryPageProvenanceEntry[] => {
   const entries: LibraryPageProvenanceEntry[] = [];
   for (const item of items) {
@@ -258,7 +292,7 @@ const buildPageProvenance = (
         startBlockAnchorId: item.block.anchorId,
         endBlockAnchorId: item.block.anchorId,
         pdfPageIndex: item.pageNumber,
-        printedPage: labels.get(item.pageNumber),
+        printedPage: labels.get(item.pageNumber)?.number.toString(),
       });
     }
   }
@@ -291,7 +325,10 @@ export const ingestPdfPages = (
   const labels = printedPageLabels(pages);
   let nonEmptyPageCount = 0;
   for (const page of pages) {
-    const pageBlocks = splitPageIntoBlocks(page, nextBlockNumber, seenHeaders);
+    const pageBlocks = splitPageIntoBlocks(page, nextBlockNumber, {
+      seenHeaders,
+      label: labels.get(page.pageNumber),
+    });
     if (pageBlocks.length > 0) {
       nonEmptyPageCount += 1;
       allItems.push(...pageBlocks);
