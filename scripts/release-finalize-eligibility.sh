@@ -66,8 +66,8 @@ fi
 rc=""
 # Lists every candidate tag and compares here, so a commit this checkout lacks
 # is untagged while a failed listing fails the run.
-tags=$(git for-each-ref --sort=-v:refname \
-  --format='%(refname:strip=2) %(objectname) %(*objectname)' 'refs/tags/v*-rc.*')
+tag_fields='%(refname:strip=2) %(objectname) %(*objectname)'
+tags=$(git for-each-ref --sort=-v:refname --format="$tag_fields" 'refs/tags/v*-rc.*')
 while read -r tag object commit; do
   if [[ "${commit:-$object}" == "$sha" && "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*$ ]]; then
     rc="$tag"
