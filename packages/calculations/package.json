@@ -34,7 +34,7 @@
   },
   "scripts": {
     "clean": "git clean -xdf dist .cache .turbo node_modules",
-    "build": "bun --bun tsdown",
+    "build": "rm -rf dist && bun build src/index.ts --outdir=dist --target=node --packages=external --dts",
     "pack:dry-run": "bun pm pack --dry-run",
     "test": "bun test src",
     "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src)",
@@ -51,8 +51,6 @@
     "@stll/property-testing": "workspace:*",
     "@stll/typescript-config": "workspace:*",
     "bun-types": "catalog:",
-    "fast-check": "catalog:",
-    "tsdown": "catalog:",
-    "tsrs": "catalog:"
+    "fast-check": "catalog:"
   }
 }

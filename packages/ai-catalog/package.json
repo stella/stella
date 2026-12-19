@@ -38,7 +38,7 @@
   },
   "scripts": {
     "clean": "git clean -xdf dist .cache .turbo node_modules",
-    "build": "bun --bun tsdown",
+    "build": "rm -rf dist && bun build src/index.ts src/benchmark-frontier.ts src/benchmarks.ts src/deployment-capabilities.ts src/model-defaults-ledger.ts src/transcription.ts --outdir=dist --target=node --packages=external --dts --splitting",
     "gen:benchmarks": "bun ../scripts/src/model-catalog-benchmarks-gen.ts",
     "gen:capabilities": "bun --preload ../../scripts/offline-network-preload.ts ../scripts/src/model-catalog-capabilities-gen.ts",
     "check:generations": "bun --preload ../../scripts/offline-network-preload.ts ../scripts/src/model-catalog-generation-check.ts",
@@ -65,8 +65,6 @@
     "@tanstack/ai-mistral": "catalog:",
     "@tanstack/ai-openrouter": "catalog:",
     "bun-types": "catalog:",
-    "fast-check": "catalog:",
-    "tsdown": "catalog:",
-    "tsrs": "catalog:"
+    "fast-check": "catalog:"
   }
 }

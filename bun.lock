@@ -817,8 +817,6 @@
         "@stll/typescript-config": "workspace:*",
         "bun-types": "catalog:",
         "fast-check": "catalog:",
-        "tsdown": "catalog:",
-        "tsrs": "catalog:",
       },
     },
     "packages/ai-catalog": {
@@ -837,8 +835,6 @@
         "@tanstack/ai-openrouter": "catalog:",
         "bun-types": "catalog:",
         "fast-check": "catalog:",
-        "tsdown": "catalog:",
-        "tsrs": "catalog:",
       },
     },
     "packages/analytics-config": {
@@ -863,8 +859,6 @@
         "@stll/typescript-config": "workspace:*",
         "bun-types": "catalog:",
         "fast-check": "catalog:",
-        "tsdown": "catalog:",
-        "tsrs": "catalog:",
       },
     },
     "packages/api-client": {
@@ -917,8 +911,6 @@
         "@stll/typescript-config": "workspace:*",
         "better-auth": "catalog:",
         "bun-types": "catalog:",
-        "tsdown": "catalog:",
-        "tsrs": "catalog:",
       },
     },
     "packages/boe": {
@@ -989,8 +981,6 @@
         "@stll/typescript-config": "workspace:*",
         "bun-types": "catalog:",
         "fast-check": "catalog:",
-        "tsdown": "catalog:",
-        "tsrs": "catalog:",
       },
     },
     "packages/case-law-adapters": {
@@ -1213,8 +1203,6 @@
         "@stll/typescript-config": "workspace:*",
         "bun-types": "catalog:",
         "fast-check": "catalog:",
-        "tsdown": "catalog:",
-        "tsrs": "catalog:",
       },
     },
     "packages/country-codes": {
@@ -1357,8 +1345,6 @@
         "@stll/typescript-config": "workspace:*",
         "bun-types": "catalog:",
         "fast-check": "catalog:",
-        "tsdown": "catalog:",
-        "tsrs": "catalog:",
       },
     },
     "packages/env": {
@@ -1930,8 +1916,6 @@
       "devDependencies": {
         "@stll/typescript-config": "workspace:*",
         "bun-types": "catalog:",
-        "tsdown": "catalog:",
-        "tsrs": "catalog:",
       },
     },
     "packages/stable-stringify": {
@@ -1971,8 +1955,6 @@
         "@stll/typescript-config": "workspace:*",
         "bun-types": "catalog:",
         "fast-check": "catalog:",
-        "tsdown": "catalog:",
-        "tsrs": "catalog:",
       },
     },
     "packages/template-packs": {

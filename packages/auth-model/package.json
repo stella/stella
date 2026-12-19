@@ -35,7 +35,7 @@
   },
   "scripts": {
     "clean": "git clean -xdf dist .cache .turbo node_modules",
-    "build": "bun --bun tsdown",
+    "build": "rm -rf dist && bun build src/contract.ts src/invitation-sections.ts --outdir=dist --target=node --packages=external --dts --splitting",
     "pack:dry-run": "bun pm pack --dry-run",
     "test": "bun test src",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
@@ -46,8 +46,6 @@
   "devDependencies": {
     "@stll/typescript-config": "workspace:*",
     "better-auth": "catalog:",
-    "bun-types": "catalog:",
-    "tsdown": "catalog:",
-    "tsrs": "catalog:"
+    "bun-types": "catalog:"
   }
 }
