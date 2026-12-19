@@ -1,5 +1,62 @@
 import UIKit
 
+/// The app bundles Unicode CLDR data (scripts/keyboard-emoji.py) so queries
+/// stay inside the extension. Joined sequences inherit their component names.
+private struct EmojiIndex {
+  private let entries: [(emoji: String, keywords: String)]
+
+  init(groups: [[String]], language: String) {
+    var terms: [String: String] = [:]
+    let preferred = Locale.preferredLanguages.first?.prefix { $0 != "-" }
+    var codes: Set<String> = [language, "en"]
+    if let preferred { codes.insert(String(preferred)) }
+    let locales = codes.map { Locale(identifier: $0) }
+    for code in codes {
+      guard let url = Bundle.main.url(
+        forResource: code, withExtension: "txt", subdirectory: "KeyboardEmoji.bundle"
+      ) else {
+        precondition(code != language && code != "en", "Missing emoji search resource for " + code)
+        continue
+      }
+      do {
+        let data = try String(contentsOf: url, encoding: .utf8)
+        for line in data.split(separator: "\n") {
+          let pair = line.split(separator: "\t", maxSplits: 1)
+          precondition(pair.count == 2, "Invalid emoji search resource")
+          terms[String(pair[0]), default: ""] += " " + pair[1]
+        }
+      } catch {
+        preconditionFailure("Unreadable emoji search resource: " + error.localizedDescription)
+      }
+    }
+    entries = groups.dropFirst().joined().map { emoji in
+      let base = emoji.replacingOccurrences(of: "\u{FE0F}", with: "")
+      var words = terms[base] ?? base.components(separatedBy: "\u{200D}")
+        .compactMap { terms[$0] }.joined(separator: " ")
+      let scalars = base.unicodeScalars
+      if scalars.count == 2, scalars.allSatisfy({ (0x1F1E6...0x1F1FF).contains($0.value) }) {
+        let region = scalars.compactMap { Unicode.Scalar($0.value - 0x1F1E6 + 65) }
+          .map(String.init).joined()
+        words += " " + region + " " + locales.compactMap {
+          $0.localizedString(forRegionCode: region)
+        }.joined(separator: " ")
+      }
+      return (emoji, Self.normalize(words))
+    }
+  }
+
+  private static func normalize(_ value: String) -> String {
+    value.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+  }
+
+  func matches(_ query: String) -> [String] {
+    let words = Self.normalize(query).split(whereSeparator: \.isWhitespace).map(String.init)
+    return entries.compactMap { entry in
+      words.allSatisfy { entry.keywords.contains($0) } ? entry.emoji : nil
+    }
+  }
+}
+
 /// A horizontally scrolling grid. Recent picks live only in the keyboard instance.
 final class KeyboardEmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDelegate {
   var pick: ((String) -> Void)?
@@ -23,7 +80,21 @@ final class KeyboardEmojiPanel: UIView, UICollectionViewDataSource, UICollection
     smile.fill()
   }.withRenderingMode(.alwaysTemplate)
 
+  weak var haptics: KeyboardHaptics?
+  private let layout: KeyboardLayoutChoice
+  private let labels: KeyboardKeys.Labels
   private let groups: [[String]]
+  private lazy var index = EmojiIndex(groups: groups, language: layout.languageCode)
+  private var query = ""
+  private var results: [String]?
+  private var searchKeys: KeyboardKeys?
+  private let search = UIButton(type: .system)
+  private let cancel = UIButton(type: .system)
+  private let empty = UILabel()
+
+  private func items(in section: Int) -> [String] {
+    results ?? groups[section]
+  }
   private let flow = UICollectionViewFlowLayout()
   private lazy var grid = UICollectionView(frame: .zero, collectionViewLayout: flow)
   private let bar = UIStackView()
@@ -41,7 +112,9 @@ final class KeyboardEmojiPanel: UIView, UICollectionViewDataSource, UICollection
     cell.isAccessibilityElement = true
   }
 
-  init(recent: [String]) {
+  init(recent: [String], layout: KeyboardLayoutChoice, labels: KeyboardKeys.Labels) {
+    self.layout = layout
+    self.labels = labels
     var frequent = recent
     for emoji in "😂❤️👍😭🙏😘🥰😍😊🎉😁💕🤔🔥👏🙌😅🤣🤗😎💯✅✨👀".map(String.init)
       where !frequent.contains(emoji) {
@@ -62,6 +135,27 @@ final class KeyboardEmojiPanel: UIView, UICollectionViewDataSource, UICollection
     bar.tintColor = .label
     addSubview(bar)
     let strings = KeyboardStrings.current
+    search.tintColor = .secondaryLabel
+    search.backgroundColor = KeyboardPalette.accessoryCapsule
+    search.layer.cornerRadius = 17
+    search.setImage(UIImage(systemName: "magnifyingglass"), for: .normal)
+    search.setTitle(" " + strings.searchEmoji, for: .normal)
+    search.titleLabel?.lineBreakMode = .byTruncatingHead
+    search.titleLabel?.font = .systemFont(ofSize: 16)
+    search.addAction(UIAction { [weak self] _ in self?.beginSearch() }, for: .touchUpInside)
+    addSubview(search)
+    cancel.setImage(UIImage(systemName: "xmark.circle.fill"), for: .normal)
+    cancel.tintColor = .secondaryLabel
+    cancel.accessibilityLabel = strings.cancel
+    cancel.isHidden = true
+    cancel.addAction(UIAction { [weak self] _ in self?.endSearch() }, for: .touchUpInside)
+    addSubview(cancel)
+    empty.text = strings.noEmoji
+    empty.textAlignment = .center
+    empty.textColor = .secondaryLabel
+    empty.font = .systemFont(ofSize: 15)
+    empty.isHidden = true
+    grid.backgroundView = empty
     let abc = UIButton(type: .system, primaryAction: UIAction(title: "ABC") { [weak self] _ in
       self?.close?()
     })
@@ -88,29 +182,95 @@ final class KeyboardEmojiPanel: UIView, UICollectionViewDataSource, UICollection
   @available(*, unavailable)
   required init?(coder: NSCoder) { nil }
 
+  // These keys have no textDocumentProxy callbacks. Only a pick can reach
+  // the host, including during repeat delete, an accent hold or a plane change.
+  private func beginSearch() {
+    guard searchKeys == nil else { return }
+    let keys = KeyboardKeys(layout: layout, labels: labels)
+    keys.haptics = haptics
+    keys.returnToEmoji = { [weak self] in self?.endSearch() }
+    keys.textBeforeCursor = { [weak self] in self?.query ?? "" }
+    keys.deleteBackward = { [weak self] in
+      guard let self, !self.query.isEmpty else { return }
+      self.query.removeLast()
+      self.filter()
+    }
+    keys.insert = { [weak self] text in
+      guard let self else { return }
+      if text == "\n" {
+        if let first = self.results?.first { self.pick?(first) }
+        self.endSearch()
+        return
+      }
+      guard self.query.count < 64 else { return }
+      self.query.append(text)
+      self.filter()
+    }
+    keys.returnKeyType = .done
+    searchKeys = keys
+    addSubview(keys)
+    bar.isHidden = true
+    cancel.isHidden = false
+    filter()
+    setNeedsLayout()
+  }
+
+  private func endSearch() {
+    searchKeys?.stop()
+    searchKeys?.removeFromSuperview()
+    searchKeys = nil
+    bar.isHidden = false
+    cancel.isHidden = true
+    query = ""
+    filter()
+    setNeedsLayout()
+  }
+
+  private func filter() {
+    let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    results = trimmed.isEmpty ? nil : index.matches(trimmed)
+    search.setTitle(" " + (query.isEmpty ? KeyboardStrings.current.searchEmoji : query), for: .normal)
+    search.tintColor = query.isEmpty ? .secondaryLabel : .label
+    search.setTitleColor(search.tintColor, for: .normal)
+    empty.isHidden = results?.isEmpty != true
+    grid.reloadData()
+    grid.setContentOffset(.zero, animated: false)
+  }
+
   override func layoutSubviews() {
     super.layoutSubviews()
-    let height = max(0, bounds.height - 44)
-    grid.frame = CGRect(x: 0, y: 0, width: bounds.width, height: height)
-    bar.frame = CGRect(x: 0, y: height, width: bounds.width, height: 44)
+    let inset = KeyboardMetrics.horizontalInset
+    let searching = searchKeys != nil
+    let actionWidth: CGFloat = searching ? 44 : 0
+    let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
+    search.frame = CGRect(x: inset + (rtl ? actionWidth : 0), y: 5,
+      width: max(0, bounds.width - 2 * inset - actionWidth), height: 34)
+    cancel.frame = CGRect(x: rtl ? inset : search.frame.maxX, y: 0, width: 44, height: 44)
+    let height = searching ? 42 : max(0, bounds.height - 88)
+    grid.frame = CGRect(x: 0, y: 44, width: bounds.width, height: height)
+    bar.frame = CGRect(x: 0, y: grid.frame.maxY, width: bounds.width, height: 44)
+    searchKeys?.frame = CGRect(x: 0, y: grid.frame.maxY, width: bounds.width,
+      height: max(0, bounds.height - grid.frame.maxY))
     guard height > 0 else { return }
     let size = CGSize(width: 46, height: floor(height / max(1, floor(height / 42))))
     if flow.itemSize != size { flow.itemSize = size }
     scrollViewDidScroll(grid)
   }
 
-  func numberOfSections(in collectionView: UICollectionView) -> Int { groups.count }
+  func numberOfSections(in collectionView: UICollectionView) -> Int {
+    results == nil ? groups.count : 1
+  }
 
   func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
-    groups[section].count
+    items(in: section).count
   }
 
   func collectionView(_ collectionView: UICollectionView, cellForItemAt path: IndexPath) -> UICollectionViewCell {
-    collectionView.dequeueConfiguredReusableCell(using: registration, for: path, item: groups[path.section][path.item])
+    collectionView.dequeueConfiguredReusableCell(using: registration, for: path, item: items(in: path.section)[path.item])
   }
 
   func collectionView(_ collectionView: UICollectionView, didSelectItemAt path: IndexPath) {
-    pick?(groups[path.section][path.item])
+    pick?(items(in: path.section)[path.item])
   }
 
   // Single-person modifier bases from the same Unicode version as the grid.
@@ -120,7 +280,7 @@ final class KeyboardEmojiPanel: UIView, UICollectionViewDataSource, UICollection
     _ collectionView: UICollectionView, contextMenuConfigurationForItemAt path: IndexPath,
     point: CGPoint
   ) -> UIContextMenuConfiguration? {
-    let emoji = groups[path.section][path.item]
+    let emoji = items(in: path.section)[path.item]
     guard let base = emoji.unicodeScalars.first, Self.toneBases.contains(base),
       emoji.unicodeScalars.dropFirst().allSatisfy({ $0.value == 0xFE0F || $0.properties.isEmojiModifier })
     else { return nil }

@@ -21,6 +21,10 @@ import {
 import { revokeRefreshToken } from "@/connection/tokens";
 import { deviceAccountStore } from "@/native/account-store";
 import { forgetKeptDictations } from "@/native/kept-dictation-files";
+import {
+  finishKeyboardTimer,
+  takeKeyboardTimer,
+} from "@/native/keyboard-dictation";
 import { clearQuickDictation } from "@/native/quick-dictation";
 import { clearTimerActions } from "@/native/timer-actions";
 import { forgetTimerActivityDevice } from "@/native/timer-activity-device";
@@ -37,6 +41,12 @@ export const createDeviceSessionEnd = (): SessionEndBoundary => {
   boundary.register(forgetRecentSearches(deviceAccountStore));
   boundary.register(forgetDictationPreferences(deviceAccountStore));
   boundary.register(clearQuickDictation);
+  boundary.register(() => {
+    const pending = takeKeyboardTimer();
+    if (pending !== null) {
+      finishKeyboardTimer(pending, false);
+    }
+  });
   boundary.register(forgetKeptDictations);
   boundary.register(forgetLearnedFixes(deviceAccountStore));
   boundary.register(forgetTimerActivityDevice);

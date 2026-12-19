@@ -146,6 +146,72 @@ export const readKeyboardHandoff = (
     : { type: "ignored" };
 };
 
+export type RecordingRequest = Extract<KeyboardHandoff, { type: "record" }>;
+
+export type HandoffStart =
+  | { readonly type: "started" }
+  | { readonly type: "denied" }
+  | { readonly type: "ignored" }
+  | { readonly type: "failed"; readonly request: RecordingRequest };
+
+type HandoffOptions = {
+  current: () => boolean;
+  active: () => boolean;
+  wait: (ms: number) => Promise<void>;
+  claim: () => KeyboardHandoff;
+  permission: () => Promise<{ granted: boolean }>;
+  open: (request: RecordingRequest) => "started" | "denied" | "failed";
+};
+
+// Opening the host and dismissing a permission prompt can both leave the
+// audio session inactive for a moment. Never start after leaving the screen.
+export const startKeyboardHandoff = async ({
+  current,
+  active,
+  wait,
+  claim,
+  permission,
+  open,
+}: HandoffOptions): Promise<HandoffStart> => {
+  const foreground = async () => {
+    for (
+      let attempt = 0;
+      attempt < 30 && current() && !active();
+      attempt += 1
+    ) {
+      await wait(100);
+    }
+    return current() && active();
+  };
+  if (!(await foreground()) || !current()) {
+    return { type: "ignored" };
+  }
+  const request = claim();
+  if (request.type === "ignored") {
+    return request;
+  }
+  const access = await Result.tryPromise(permission);
+  if (access.isErr()) {
+    return { type: "failed", request };
+  }
+  if (!access.value.granted) {
+    return { type: "denied" };
+  }
+  for (const delay of [0, 250, 500]) {
+    if (delay > 0) {
+      await wait(delay);
+    }
+    if (!(await foreground()) || !current()) {
+      return { type: "ignored" };
+    }
+    const result = open(request);
+    if (result !== "failed") {
+      return { type: result };
+    }
+  }
+  return { type: "failed", request };
+};
+
 const pieceSchema = v.object({
   jobId: v.pipe(v.string(), v.uuid()),
   index: v.pipe(v.number(), v.integer(), v.minValue(0)),

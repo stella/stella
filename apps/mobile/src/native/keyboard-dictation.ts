@@ -27,6 +27,7 @@ type KeyboardDictationEvents = {
   onCapture: () => void;
   /** The session's state changed. */
   onStatus: () => void;
+  onTimer: () => void;
 };
 
 /**
@@ -60,6 +61,8 @@ type KeyboardDictationModule = {
     handoffJobId?: string | null,
   ) => string;
   end: () => void;
+  takeTimer?: () => string | null;
+  finishTimer?: (id: string, started: boolean) => void;
   claimHandoff: (jobId: string, language: string) => boolean;
   startCapture: (
     jobId: string,
@@ -178,6 +181,14 @@ export const readKeyboardStatus = (): KeyboardStatus | null => {
   return native === null ? null : parseKeyboardStatus(native.status());
 };
 
+/** The keyboard never receives the account token or details of the timer. */
+export const takeKeyboardTimer = () =>
+  keyboardDictation()?.takeTimer?.() ?? null;
+
+export const finishKeyboardTimer = (id: string, started: boolean) => {
+  keyboardDictation()?.finishTimer?.(id, started);
+};
+
 /** Keeps the choice in the App Group; a session under way takes it at once. */
 export const setKeepWarm = (seconds: KeepWarm): boolean =>
   keyboardDictation()?.setKeepWarm(seconds) ?? false;
@@ -218,8 +229,15 @@ export const onKeyboardDictation = (
   event: keyof KeyboardDictationEvents,
   listener: () => void,
 ): (() => void) => {
-  const subscription = keyboardDictation()?.addListener(event, listener);
+  const native = keyboardDictation();
+  if (
+    native === null ||
+    (event === "onTimer" && native.takeTimer === undefined)
+  ) {
+    return () => undefined;
+  }
+  const subscription = native.addListener(event, listener);
   return () => {
-    subscription?.remove();
+    subscription.remove();
   };
 };
