@@ -1645,6 +1645,8 @@
       "offerStart": "Upraviť",
       "offerTitle": "Upraviť prepis pomocou AI",
       "partFailed": "Túto časť sa nepodarilo upraviť, preto je zobrazená tak, ako bola prepísaná.",
+      "rememberFailed": "Opravu sa nepodarilo uložiť.",
+      "rememberFix": "Zapamätať si „{from}“ → „{to}“ pre budúce diktovania?",
       "running": "Upravujem…",
       "saveMarkdown": "Formátovaný text (.md)",
       "saveText": "Obyčajný text (.txt)",

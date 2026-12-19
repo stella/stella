@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import type { Transaction } from "@/api/db/root";
-import { abortableTx } from "@/api/db/safe-db";
+import { resultTx } from "@/api/db/safe-db";
 import {
   agentSkillComments,
   agentSkillProposals,
@@ -81,7 +81,7 @@ type LoadCommentTargetOptions = {
 const loadCommentTarget = async (
   tx: Transaction,
   { anchor, skillId, organizationId }: LoadCommentTargetOptions,
-): Promise<CommentTarget> => {
+): Promise<Result<CommentTarget, HandlerError>> => {
   switch (anchor.type) {
     case "proposal": {
       const rows = await tx
@@ -101,13 +101,18 @@ const loadCommentTarget = async (
 
       const proposal = rows.at(0);
       if (!proposal) {
-        throw new HandlerError({
-          status: 404,
-          message: "Proposal not found",
-        });
+        return Result.err(
+          new HandlerError({
+            status: 404,
+            message: "Proposal not found",
+          }),
+        );
       }
 
-      return { revisionId: proposal.baseRevisionId, text: proposal.body };
+      return Result.ok({
+        revisionId: proposal.baseRevisionId,
+        text: proposal.body,
+      });
     }
     case "revision": {
       const rows = await tx
@@ -127,13 +132,15 @@ const loadCommentTarget = async (
 
       const revision = rows.at(0);
       if (!revision) {
-        throw new HandlerError({
-          status: 404,
-          message: "Revision not found",
-        });
+        return Result.err(
+          new HandlerError({
+            status: 404,
+            message: "Revision not found",
+          }),
+        );
       }
 
-      return { revisionId: revision.id, text: revision.body };
+      return Result.ok({ revisionId: revision.id, text: revision.body });
     }
     default: {
       anchor satisfies never;
@@ -176,18 +183,25 @@ const createSkillComment = createSafeRootHandler(
     }
 
     const created = yield* Result.await(
-      abortableTx(safeDb, async (tx) => {
-        await loadVisibleSkill(tx, {
+      resultTx(safeDb, async (tx) => {
+        const skill = await loadVisibleSkill(tx, {
           skillId: params.skillId,
           organizationId: session.activeOrganizationId,
         });
+        if (skill.isErr()) {
+          return Result.err(skill.error);
+        }
         await lockSkillForAnchor(tx, params.skillId);
 
-        const target = await loadCommentTarget(tx, {
+        const loaded = await loadCommentTarget(tx, {
           anchor,
           skillId: params.skillId,
           organizationId: session.activeOrganizationId,
         });
+        if (loaded.isErr()) {
+          return Result.err(loaded.error);
+        }
+        const target = loaded.value;
 
         const range = validateCommentRange({
           rangeStart: body.rangeStart,
@@ -195,7 +209,7 @@ const createSkillComment = createSafeRootHandler(
           textLength: target.text.length,
         });
         if (Result.isError(range)) {
-          throw range.error;
+          return Result.err(range.error);
         }
 
         const proposalId =
@@ -222,10 +236,12 @@ const createSkillComment = createSafeRootHandler(
 
         const row = rows.at(0);
         if (!row) {
-          throw new HandlerError({
-            status: 500,
-            message: "Could not create comment",
-          });
+          return Result.err(
+            new HandlerError({
+              status: 500,
+              message: "Could not create comment",
+            }),
+          );
         }
 
         await recordAuditEvent(tx, {
@@ -239,7 +255,7 @@ const createSkillComment = createSafeRootHandler(
           },
         });
 
-        return row;
+        return Result.ok(row);
       }),
     );
 

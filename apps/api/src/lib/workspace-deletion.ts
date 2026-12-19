@@ -20,6 +20,7 @@ import {
   lockWorkspaceLifecycle,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
+import { transactionResult } from "@/api/lib/db/transaction-abort";
 import { handoffCommittedEntityDeletionCleanupBatch } from "@/api/lib/entity-deletion-cleanup-handoff";
 import { enqueueEntityDeletionCleanup } from "@/api/lib/entity-deletion-cleanup-queue";
 import { isMemberRole } from "@/api/lib/member-roles";
@@ -172,134 +173,147 @@ export const executeAuthorizedWorkspaceDeletion = async (
   const { database } = dependencies;
   const runTransaction = async (
     attempt = 0,
-  ): Promise<TransactionWorkspaceDeletionOutcome> => {
+  ): Promise<
+    Result<TransactionWorkspaceDeletionOutcome, WorkspaceBillingHistoryError>
+  > => {
     try {
-      return await withAggregateTransaction(database, async (tx) => {
-        await lockOrganizationObjectIntentsForLifecycle(tx, organizationId);
-        await lockLegalHoldOrganization({ tx, organizationId });
-        const actorRole = await lockAuthorizedActorRole({
-          actorUserId,
-          organizationId,
-          tx,
-        });
-        if (actorRole === null) {
-          return { status: "not-authorized" } as const;
-        }
+      return await transactionResult(
+        async (body) => await withAggregateTransaction(database, body),
+        // The runner is a lambda, so the transaction type cannot flow from it.
+        async (tx: Transaction) => {
+          await lockOrganizationObjectIntentsForLifecycle(tx, organizationId);
+          await lockLegalHoldOrganization({ tx, organizationId });
+          const actorRole = await lockAuthorizedActorRole({
+            actorUserId,
+            organizationId,
+            tx,
+          });
+          if (actorRole === null) {
+            return Result.ok({ status: "not-authorized" } as const);
+          }
 
-        await lockWorkspaceLifecycle(tx, workspaceId);
-        const closing = await lockMattersForSealing({
-          tx,
-          organizationId,
-          workspaceIds: [workspaceId],
-        });
+          await lockWorkspaceLifecycle(tx, workspaceId);
+          const closing = await lockMattersForSealing({
+            tx,
+            organizationId,
+            workspaceIds: [workspaceId],
+          });
 
-        const workspaceRows = await tx
-          .select({
-            billingReference: workspaces.billingReference,
-            clientId: workspaces.clientId,
-            color: workspaces.color,
-            id: workspaces.id,
-            name: workspaces.name,
-            reference: workspaces.reference,
-            status: workspaces.status,
-            reachesByRole: roleReachesMatterSql(actorRole),
-          })
-          .from(workspaces)
-          .where(
-            and(
-              eq(workspaces.id, workspaceId),
-              eq(workspaces.organizationId, organizationId),
-            ),
-          )
-          .limit(1);
-        const workspace = workspaceRows.at(0);
-        if (!workspace) {
-          return { status: "not-found" } as const;
-        }
-
-        const authorized = await actorCanAccessWorkspace({
-          actorUserId,
-          organizationId,
-          tx,
-          workspace,
-        });
-        if (!authorized) {
-          return { status: "not-authorized" } as const;
-        }
-        const hold = await requireNoHold({
-          tx,
-          organizationId,
-          target: { type: "matter", workspaceId },
-        });
-        if (hold.isErr()) {
-          // Refused before any write: the locks taken so far end with the
-          // transaction.
-          return { error: hold.error, status: "legal-hold" } as const;
-        }
-        if (!workspaceAcceptsWrites(workspace.status)) {
-          return { status: "workspace-unavailable" } as const;
-        }
-
-        // A running OCR run or AI flow may still write into the matter; one
-        // statement finds either.
-        const runningWork = await tx
-          .select({ running: sql<number>`1`.as("running") })
-          .from(documentProcessingRuns)
-          .where(
-            and(
-              eq(documentProcessingRuns.workspaceId, workspaceId),
-              eq(documentProcessingRuns.status, "running"),
-            ),
-          )
-          .unionAll(
-            tx
-              .select({ running: sql<number>`1`.as("running") })
-              .from(flowRuns)
-              .where(
-                and(
-                  eq(flowRuns.workspaceId, workspaceId),
-                  eq(flowRuns.status, "running"),
-                ),
+          const workspaceRows = await tx
+            .select({
+              billingReference: workspaces.billingReference,
+              clientId: workspaces.clientId,
+              color: workspaces.color,
+              id: workspaces.id,
+              name: workspaces.name,
+              reference: workspaces.reference,
+              status: workspaces.status,
+              reachesByRole: roleReachesMatterSql(actorRole),
+            })
+            .from(workspaces)
+            .where(
+              and(
+                eq(workspaces.id, workspaceId),
+                eq(workspaces.organizationId, organizationId),
               ),
-          )
-          .limit(1);
-        if (runningWork.length > 0) {
-          return { status: "document-processing-running" } as const;
-        }
+            )
+            .limit(1);
+          const workspace = workspaceRows.at(0);
+          if (!workspace) {
+            return Result.ok({ status: "not-found" } as const);
+          }
 
-        // audit: skip; internal write fence for the DELETE event below.
-        const fenced = await sealMattersForDeletion({
-          lock: closing,
-          from: [WORKSPACE_STATUS.active],
-          guard: not(
-            workspaceRetainsBillingHistory({ organizationId, workspaceId }),
-          ),
-        });
-        if (fenced.length === 0) {
-          throw new WorkspaceBillingHistoryError({
-            message:
-              "This matter has time, expenses or invoices and cannot be deleted. Archive it to keep its billing records intact.",
+          const authorized = await actorCanAccessWorkspace({
+            actorUserId,
+            organizationId,
+            tx,
+            workspace,
+          });
+          if (!authorized) {
+            return Result.ok({ status: "not-authorized" } as const);
+          }
+          const hold = await requireNoHold({
+            tx,
+            organizationId,
+            target: { type: "matter", workspaceId },
+          });
+          if (hold.isErr()) {
+            // Refused before any write: the locks taken so far end with the
+            // transaction.
+            return Result.ok({
+              error: hold.error,
+              status: "legal-hold",
+            } as const);
+          }
+          if (!workspaceAcceptsWrites(workspace.status)) {
+            return Result.ok({ status: "workspace-unavailable" } as const);
+          }
+
+          // A running OCR run or AI flow may still write into the matter; one
+          // statement finds either.
+          const runningWork = await tx
+            .select({ running: sql<number>`1`.as("running") })
+            .from(documentProcessingRuns)
+            .where(
+              and(
+                eq(documentProcessingRuns.workspaceId, workspaceId),
+                eq(documentProcessingRuns.status, "running"),
+              ),
+            )
+            .unionAll(
+              tx
+                .select({ running: sql<number>`1`.as("running") })
+                .from(flowRuns)
+                .where(
+                  and(
+                    eq(flowRuns.workspaceId, workspaceId),
+                    eq(flowRuns.status, "running"),
+                  ),
+                ),
+            )
+            .limit(1);
+          if (runningWork.length > 0) {
+            return Result.ok({
+              status: "document-processing-running",
+            } as const);
+          }
+
+          // audit: skip; internal write fence for the DELETE event below.
+          const fenced = await sealMattersForDeletion({
+            lock: closing,
+            from: [WORKSPACE_STATUS.active],
+            guard: not(
+              workspaceRetainsBillingHistory({ organizationId, workspaceId }),
+            ),
+          });
+          if (fenced.length === 0) {
+            return Result.err(
+              new WorkspaceBillingHistoryError({
+                message:
+                  "This matter has time, expenses or invoices and cannot be deleted. Archive it to keep its billing records intact.",
+                workspaceId,
+              }),
+            );
+          }
+
+          const teardown = await completeWorkspaceDeletion({
+            organizationId,
+            tx,
             workspaceId,
           });
-        }
+          await recordAuditEvent(tx, {
+            action: AUDIT_ACTION.DELETE,
+            resourceType: AUDIT_RESOURCE_TYPE.WORKSPACE,
+            resourceId: workspaceId,
+            changes: { deleted: { old: workspace, new: null } },
+          });
 
-        const teardown = await completeWorkspaceDeletion({
-          organizationId,
-          tx,
-          workspaceId,
-        });
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.DELETE,
-          resourceType: AUDIT_RESOURCE_TYPE.WORKSPACE,
-          resourceId: workspaceId,
-          changes: { deleted: { old: workspace, new: null } },
-        });
-
-        return {
-          cleanupRequestIds: teardown.requestIds,
-          status: "deleted",
-        } as const;
-      });
+          return Result.ok({
+            cleanupRequestIds: teardown.requestIds,
+            status: "deleted",
+          } as const);
+        },
+      );
     } catch (error) {
       if (
         getPgErrorCode(error) === PG_ERROR.DEADLOCK_DETECTED &&
@@ -310,24 +324,28 @@ export const executeAuthorizedWorkspaceDeletion = async (
       throw error;
     }
   };
-  const transactionResult = await Result.tryPromise({
+  const attempted = await Result.tryPromise({
     try: async () => await runTransaction(),
     catch: (cause: unknown): unknown => cause,
   });
-  if (Result.isError(transactionResult)) {
-    return Result.err(transactionResult.error);
+  if (Result.isError(attempted)) {
+    return Result.err(attempted.error);
+  }
+  const deletion = attempted.value;
+  if (Result.isError(deletion)) {
+    return Result.err(deletion.error);
   }
 
-  if (transactionResult.value.status === "legal-hold") {
-    return Result.err(transactionResult.value.error);
+  if (deletion.value.status === "legal-hold") {
+    return Result.err(deletion.value.error);
   }
-  if (transactionResult.value.status !== "deleted") {
-    return Result.ok(transactionResult.value);
+  if (deletion.value.status !== "deleted") {
+    return Result.ok(deletion.value);
   }
   await handoffCommittedEntityDeletionCleanupBatch({
     captureDeliveryError: dependencies.captureDeliveryError ?? captureError,
     enqueueCleanup: dependencies.enqueueCleanup ?? enqueueEntityDeletionCleanup,
-    requestIds: transactionResult.value.cleanupRequestIds,
+    requestIds: deletion.value.cleanupRequestIds,
   });
   // The delete has committed; a failed flush leaves its repair marks queued
   // for the scheduled drain and must not turn the outcome into a failure.

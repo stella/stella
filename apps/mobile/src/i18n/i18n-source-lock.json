@@ -834,6 +834,7 @@
   "matters.teamHint": "Who else works on the matter. You are always on it.",
   "matters.you": "You",
   "more.timers": "Timers",
+  "network.offline": "Offline · changes will sync when back online",
   "palette.noResults": "Nothing matches “{query}”",
   "palette.placeholder": "Search matters and chats, or run a command",
   "pane.hideList": "Hide the list",
@@ -1039,6 +1040,7 @@
   "tasks.loadMoreFailed": "More tasks could not be loaded.",
   "tasks.loadOneFailed": "This task could not be loaded.",
   "tasks.markDone": "Mark as done",
+  "tasks.markedDone": "Task completed",
   "tasks.matterTitle": "Matter",
   "tasks.mattersFailed": "Your matters could not be loaded.",
   "tasks.membersFailed": "The matter's members could not be loaded.",
@@ -1056,6 +1058,7 @@
   "tasks.priorityTitle": "Priority",
   "tasks.readOnly": "This task comes from a connected calendar and cannot be changed here.",
   "tasks.reopen": "Reopen",
+  "tasks.reopened": "Task reopened",
   "tasks.retry": "Try again",
   "tasks.saveFailed": "The change could not be saved. Try again.",
   "tasks.show.all": "All, done included",
@@ -1086,6 +1089,8 @@
   "timers.startTimer": "Start a timer",
   "timers.title": "Timers",
   "timers.unavailable": "Time tracking is not turned on for your organization.",
+  "updates.ready": "An update is ready",
+  "updates.restart": "Restart",
   "writes.consentNeeded": "To make changes from the app, stella needs your permission. Sign in again to give it.",
   "writes.signInAgain": "Sign in again"
 }

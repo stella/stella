@@ -1,6 +1,9 @@
 import { Result } from "better-result";
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
+import type { AgentInputRefusalReason } from "@stll/agent-input";
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import { normalizeUnicode } from "@stll/text-normalize";
 
 import { getAresCourtName } from "../ares/court-names.js";
 import { EntityCheckInputError } from "./result.js";
@@ -45,6 +48,30 @@ const canonicalCourtCode = (code: string) => {
   return upper === "KSLU" ? "KSUL" : upper;
 };
 
+/** A court's name with case, dash style and spacing read away. */
+export const normalizeIsirCourtName = (name: string | null): string | null =>
+  name === null
+    ? null
+    : normalizeUnicode(name, "NFC")
+        .toLowerCase()
+        .replaceAll(/[-–—]/gu, " – ")
+        .replaceAll(/\s+/gu, " ")
+        .trim();
+
+/**
+ * The insolvency court a court input names: its code, or its name as the
+ * register prints it (the court a counterparty check reports).
+ */
+const readCourtCode = (court: string): string | undefined => {
+  const code = canonicalCourtCode(court);
+  const name = normalizeIsirCourtName(court);
+  return COURT_CODES.find(
+    (candidate) =>
+      candidate === code ||
+      normalizeIsirCourtName(getAresCourtName(candidate)) === name,
+  );
+};
+
 export type CzInsolvencyFileNumber = {
   type: "file-number";
   courtCode: string;
@@ -55,8 +82,11 @@ export type CzInsolvencyFileNumber = {
 
 type FileNumberInput = { fileNumber: string; courtCode?: string | undefined };
 
-const invalidFileNumber = (message: string) =>
-  Result.err(new EntityCheckInputError({ message }));
+const invalidFileNumber = (
+  message: string,
+  input: "fileNumber" | "courtCode",
+  reason: AgentInputRefusalReason,
+) => Result.err(new EntityCheckInputError({ message, input, reason }));
 
 export const parseCzInsolvencyFileNumber = ({
   fileNumber,
@@ -69,13 +99,29 @@ export const parseCzInsolvencyFileNumber = ({
   if (parts === null) {
     return invalidFileNumber(
       "The file number must contain the senate, INS, number and four-digit year",
+      "fileNumber",
+      AGENT_INPUT_REFUSAL_REASON.unrecognized,
     );
   }
 
   const prefix =
     parts[1] === undefined ? undefined : canonicalCourtCode(parts[1]);
+  if (prefix !== undefined && !COURT_CODES.some((code) => prefix === code)) {
+    return invalidFileNumber(
+      "The court code must identify a Czech insolvency court",
+      "fileNumber",
+      AGENT_INPUT_REFUSAL_REASON.unrecognized,
+    );
+  }
   const suppliedCourt =
-    courtCode === undefined ? undefined : canonicalCourtCode(courtCode);
+    courtCode === undefined ? undefined : readCourtCode(courtCode);
+  if (courtCode !== undefined && suppliedCourt === undefined) {
+    return invalidFileNumber(
+      "The court must be a Czech insolvency court's code or name",
+      "courtCode",
+      AGENT_INPUT_REFUSAL_REASON.unrecognized,
+    );
+  }
   if (
     prefix !== undefined &&
     suppliedCourt !== undefined &&
@@ -83,15 +129,16 @@ export const parseCzInsolvencyFileNumber = ({
   ) {
     return invalidFileNumber(
       "The court code and the prefix of the file number name different courts",
+      "courtCode",
+      AGENT_INPUT_REFUSAL_REASON.conflict,
     );
   }
   const court = prefix ?? suppliedCourt;
   if (court === undefined) {
-    return invalidFileNumber("The insolvency file number needs a court code");
-  }
-  if (!COURT_CODES.some((code) => court === code)) {
     return invalidFileNumber(
-      "The court code must identify a Czech insolvency court",
+      "The insolvency file number needs a court code",
+      "courtCode",
+      AGENT_INPUT_REFUSAL_REASON.missing,
     );
   }
   const senate = parseIntegerToken(parts[2], FILE_NUMBER_PART_RANGE);
@@ -99,6 +146,8 @@ export const parseCzInsolvencyFileNumber = ({
   if (senate.isErr() || serial.isErr()) {
     return invalidFileNumber(
       "The senate and case number must be positive 32-bit integers",
+      "fileNumber",
+      AGENT_INPUT_REFUSAL_REASON.outOfRange,
     );
   }
   const year = parseIntegerToken(parts[4], {
@@ -108,6 +157,8 @@ export const parseCzInsolvencyFileNumber = ({
   if (year.isErr()) {
     return invalidFileNumber(
       "Use a four-digit insolvency year of 2008 or later",
+      "fileNumber",
+      AGENT_INPUT_REFUSAL_REASON.outOfRange,
     );
   }
   return Result.ok({

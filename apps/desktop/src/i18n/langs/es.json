@@ -1645,6 +1645,8 @@
       "offerStart": "Depurar",
       "offerTitle": "Depurar la transcripción con IA",
       "partFailed": "Esta parte no se pudo depurar, así que se muestra tal como se transcribió.",
+      "rememberFailed": "No se pudo guardar la corrección.",
+      "rememberFix": "¿Recordar «{from}» → «{to}» para futuros dictados?",
       "running": "Depurando…",
       "saveMarkdown": "Texto con formato (.md)",
       "saveText": "Texto sin formato (.txt)",

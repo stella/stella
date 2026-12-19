@@ -110,6 +110,7 @@ export const ChatThreadView = ({
   fresh,
   matterId,
   shareId,
+  shareInHeader = false,
   source,
   threadId,
 }: {
@@ -120,6 +121,8 @@ export const ChatThreadView = ({
   matterId: string | undefined;
   /** A share from another app a new conversation starts with. */
   shareId: string | undefined;
+  /** Place the owner's Share button in the navigation bar instead of above the messages. */
+  shareInHeader?: boolean | undefined;
   source: AccessTokenSource;
   threadId: string;
 }) => {
@@ -157,6 +160,7 @@ export const ChatThreadView = ({
             onReload={reload}
             refreshing={refreshing}
             shareId={shareId}
+            shareInHeader={shareInHeader}
             source={source}
             threadId={threadId}
           />
@@ -173,6 +177,7 @@ const LoadedThread = ({
   onReload,
   refreshing,
   shareId,
+  shareInHeader,
   source,
   threadId,
 }: {
@@ -182,6 +187,7 @@ const LoadedThread = ({
   onReload: () => void;
   refreshing: boolean;
   shareId: string | undefined;
+  shareInHeader: boolean;
   source: AccessTokenSource;
   threadId: string;
 }) => {
@@ -209,6 +215,7 @@ const LoadedThread = ({
       onReload={onReload}
       refreshing={refreshing}
       shareId={shareId}
+      shareInHeader={shareInHeader}
       source={source}
       threadId={threadId}
     />
@@ -313,6 +320,7 @@ const ThreadMessages = ({
   onReload,
   refreshing,
   shareId,
+  shareInHeader,
   source,
   threadId,
 }: {
@@ -322,6 +330,7 @@ const ThreadMessages = ({
   onReload: () => void;
   refreshing: boolean;
   shareId: string | undefined;
+  shareInHeader: boolean;
   source: AccessTokenSource;
   threadId: string;
 }) => {
@@ -536,16 +545,15 @@ const ThreadMessages = ({
 
   return (
     <View style={styles.fill}>
-      <View style={screenStyles.readable}>
-        <ChatThreadShareBar
-          access={access}
-          stored={entries.length > 0}
-          matterId={matterId}
-          seat={seat}
-          source={source}
-          threadId={threadId}
-        />
-      </View>
+      <ChatThreadShareBar
+        access={access}
+        inHeader={shareInHeader}
+        matterId={matterId}
+        seat={seat}
+        source={source}
+        stored={entries.length > 0}
+        threadId={threadId}
+      />
       <View style={styles.listFrame}>
         <ReadingAnchoredList
           contentContainerStyle={styles.content}

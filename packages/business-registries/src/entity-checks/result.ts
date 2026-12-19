@@ -2,6 +2,8 @@ import { Result, TaggedError } from "better-result";
 import type { Err, TaggedErrorClass } from "better-result";
 import { Temporal } from "temporal-polyfill/full";
 
+import type { AgentInputRefusalReason } from "@stll/agent-input";
+
 import type { PlVatStatusRecord } from "./pl-vat-status.js";
 
 // Entity checks are yes/no screening questions put to an official source
@@ -167,7 +169,20 @@ const EntityCheckInputErrorBase: TaggedErrorClass<"EntityCheckInputError"> =
 
 export class EntityCheckInputError extends EntityCheckInputErrorBase<{
   message: string;
+  /** The subject field or check option refused, so a caller can point at it. */
+  input: EntityCheckInput;
+  reason: AgentInputRefusalReason;
 }> {}
+
+/** An input a check reads: a subject field, the as-of date, or a docket part. */
+export type EntityCheckInput =
+  | "value"
+  | "firstName"
+  | "lastName"
+  | "birthDate"
+  | "asOf"
+  | "fileNumber"
+  | "courtCode";
 
 /**
  * A failure that makes the source's answer unusable. Source clients return it

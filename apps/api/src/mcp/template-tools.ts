@@ -150,7 +150,7 @@ import { withTimeout } from "@/api/lib/with-timeout";
 import { withEarlierInputNames } from "@/api/mcp/deprecated-aliases";
 import { OPENAI_FILE_REFERENCE_SCHEMA } from "@/api/mcp/document-file-upload";
 import { hasEffectiveAuthority } from "@/api/mcp/effective-authority";
-import { projectMcpRefusal } from "@/api/mcp/error-codes";
+import { projectMcpRefusal, refusalIssues } from "@/api/mcp/error-codes";
 import {
   cursorInput,
   nullAsAbsent,
@@ -857,11 +857,13 @@ const requiredFieldsRejectionResult = (
     message: `Missing required template values: ${preview
       .map((field) => field.label ?? field.path)
       .join(", ")}${suffix}`,
-    issues: missingFields.map((field) => ({
-      path: `values.${field.path}`,
-      message: describeMissingRequiredField(field),
-      reason: AGENT_INPUT_REFUSAL_REASON.missing,
-    })),
+    issues: refusalIssues(
+      missingFields.map((field) => ({
+        path: `values.${field.path}`,
+        message: describeMissingRequiredField(field),
+        reason: AGENT_INPUT_REFUSAL_REASON.missing,
+      })),
+    ),
     hint: "Ask the user for these values (they are required and not AI-fillable), then retry with them added to 'values'.",
   });
 };
@@ -1023,12 +1025,12 @@ const gateTemplateFillCompletion = ({
     result: structuredErrorResult({
       code: "validation_error",
       message: `Template fill incomplete; ${describeFillShortfall(completion.blocking)}`,
-      issues: fillShortfallIssues(completion.blocking).map(
-        ({ path, message }) => ({
+      issues: refusalIssues(
+        fillShortfallIssues(completion.blocking).map(({ path, message }) => ({
           path,
           message,
           reason: AGENT_INPUT_REFUSAL_REASON.missing,
-        }),
+        })),
       ),
       hint: "Call list_templates with ids and detail 'full' (CLI: template list --ids ID --detail full) and provide the missing values yourself (an undecided AI condition takes true or false under its path), or set completion_mode to allow_partial when an incomplete document is intentional.",
     }),
@@ -1379,11 +1381,13 @@ const handleFillTemplateTool: McpToolHandler<
     return structuredErrorResult({
       code: "validation_error",
       message: `Unused template value keys: ${preview.join(", ")}${suffix}`,
-      issues: filled.inputRejection.keys.map((key) => ({
-        path: `values.${key}`,
-        message: "Value key does not match a template field",
-        reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
-      })),
+      issues: refusalIssues(
+        filled.inputRejection.keys.map((key) => ({
+          path: `values.${key}`,
+          message: "Value key does not match a template field",
+          reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
+        })),
+      ),
       hint: "Call list_templates with ids and detail 'full' (CLI: template list --ids ID --detail full) and correct the value keys, or set allow_unused_values to true when the extra keys are intentional.",
     });
   }
@@ -2329,11 +2333,13 @@ const readCreateTemplateDocx = async ({
         code: "validation_error",
         message: rejection.message,
         hint: rejection.hint,
-        issues: rejection.issues.map(({ code, message }) => ({
-          path: issuePath,
-          message: `${code}: ${message}`,
-          reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
-        })),
+        issues: refusalIssues(
+          rejection.issues.map(({ code, message }) => ({
+            path: issuePath,
+            message: `${code}: ${message}`,
+            reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+          })),
+        ),
       }),
     };
   }
@@ -3052,18 +3058,15 @@ const templateFailureResult = (
         "Call list_templates to find a template id in this organization.",
       );
     case 422:
-      return structuredErrorResult({
-        code: "validation_error",
-        message: error.message,
-        hint: error.hint,
-        issues: error.issues?.map(({ code, path, message }) => ({
-          path,
-          message,
-          reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
-          ...(code === undefined ? {} : { code }),
-        })),
-        retryable: error.retryable,
-      });
+      return structuredErrorResult(
+        projectMcpRefusal({
+          status: error.status,
+          message: error.message,
+          hint: error.hint,
+          issues: error.issues,
+          retryable: error.retryable,
+        }),
+      );
     case 503:
       return structuredErrorResult({
         code: "internal_error",

@@ -268,7 +268,21 @@ describe("listIsirDocket", () => {
       error: {
         code: "validation_error",
         hint: "Repeat the lookup without a cursor.",
+        input: "cursor",
+        reason: "foreign_cursor",
       },
+    });
+  });
+
+  test("a cursor that does not decode is refused as malformed", async () => {
+    const { readDocket } = register(THREE_FILINGS);
+    const refused = await listIsirDocket(
+      { ...REQUEST, cursor: "not-a-cursor" },
+      readDocket,
+    );
+    expect(refused).toMatchObject({
+      status: "error",
+      error: { input: "cursor", reason: "malformed_cursor" },
     });
   });
 });
@@ -348,19 +362,24 @@ describe("createIsirLookup", () => {
       name: "a file number without a court",
       fileNumber: "38 INS 1234/2024",
       cursor: undefined,
+      input: "courtCode",
     },
     {
       name: "a cursor of another tool",
       fileNumber: "KSPH 38 INS 1234/2024",
       cursor: encodePaginationCursor(["a", "b"]),
+      input: "cursor",
     },
-  ])("$name is refused before any request", async ({ fileNumber, cursor }) => {
-    const { requests, readDocket } = register(THREE_FILINGS);
-    const { asked, run } = lookupOver(readDocket);
-    expect(await run(fileNumber, cursor)).toMatchObject({
-      status: "error",
-      error: { code: "validation_error" },
-    });
-    expect([asked, requests]).toEqual([[], []]);
-  });
+  ])(
+    "$name is refused before any request",
+    async ({ fileNumber, cursor, input }) => {
+      const { requests, readDocket } = register(THREE_FILINGS);
+      const { asked, run } = lookupOver(readDocket);
+      expect(await run(fileNumber, cursor)).toMatchObject({
+        status: "error",
+        error: { code: "validation_error", input },
+      });
+      expect([asked, requests]).toEqual([[], []]);
+    },
+  );
 });

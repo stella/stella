@@ -1,6 +1,4 @@
-import { enableMapSet } from "immer";
 import { create } from "zustand";
-import { immer } from "zustand/middleware/immer";
 
 import {
   getInspectorTabsBroadcastChannelName,
@@ -17,8 +15,6 @@ import {
 } from "@/components/inspector/inspector-tabs-slice";
 import { resolvedRouteIdsStore } from "@/components/inspector/resolved-route-ids";
 
-enableMapSet();
-
 export type {
   ChatTab,
   FileTab,
@@ -34,8 +30,8 @@ export {
   isGenericInspectorTab,
 };
 
-export const useInspectorTabsStore = create<InspectorTabsStore>()(
-  immer((set, get) => createInspectorTabsSlice(set, get)),
+export const useInspectorTabsStore = create<InspectorTabsStore>()((set, get) =>
+  createInspectorTabsSlice(set, get),
 );
 
 // A route-owned inspector tab describes its page; once the page is no

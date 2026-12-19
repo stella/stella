@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
 import { BoundedLruCache } from "@stll/collation";
 import { Temporal } from "@stll/time";
@@ -82,7 +83,7 @@ export const createIsirLookup = ({
       return Result.err(parsed.error);
     }
     if (cursor !== undefined && readFilingsCursor(cursor) === null) {
-      return invalidFilingsCursor();
+      return invalidFilingsCursor(AGENT_INPUT_REFUSAL_REASON.malformedCursor);
     }
     const fileNumber = parsed.value;
     const key = `${fileNumber.courtCode} ${fileNumber.senate} INS ${fileNumber.serial}/${fileNumber.year}`;

@@ -1,5 +1,6 @@
 import type { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { StableExceptionKey } from "@/api/lib/observability/exception-fingerprint";
+import { projectMcpRefusal } from "@/api/mcp/error-codes";
 import {
   internalFailureResult,
   notFoundResult,
@@ -24,11 +25,14 @@ export const legalFileReadError = (
     });
   }
   if (error.status === 422) {
-    return structuredErrorResult({
-      code: "validation_error",
-      message: error.message,
-      hint: "Check the original file or choose a different document.",
-    });
+    return structuredErrorResult(
+      projectMcpRefusal({
+        status: error.status,
+        message: error.message,
+        issues: error.issues,
+        hint: "Check the original file or choose a different document.",
+      }),
+    );
   }
   return internalFailureResult(error, operation);
 };

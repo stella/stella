@@ -1,7 +1,7 @@
 import { Result } from "better-result";
 import { eq } from "drizzle-orm";
 
-import { abortableTx } from "@/api/db/safe-db";
+import { resultTx } from "@/api/db/safe-db";
 import { properties, propertyDependencies } from "@/api/db/schema";
 import { propertyRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
@@ -58,7 +58,7 @@ const createProperty = createSafeHandler(
     const { content, tool, dependencies: requestedDependencies, role } = built;
 
     const txResult = yield* Result.await(
-      abortableTx(safeDb, async (tx) => {
+      resultTx(safeDb, async (tx) => {
         await lockWorkspaceLifecycle(tx, workspaceId);
         const existingRows = await tx
           .select({
@@ -72,10 +72,12 @@ const createProperty = createSafeHandler(
           .where(eq(properties.workspaceId, workspaceId));
 
         if (existingRows.length >= LIMITS.propertiesCount) {
-          throw new HandlerError({
-            status: 400,
-            message: "Properties limit reached",
-          });
+          return Result.err(
+            new HandlerError({
+              status: 400,
+              message: "Properties limit reached",
+            }),
+          );
         }
 
         if (
@@ -89,10 +91,12 @@ const createProperty = createSafeHandler(
             }),
           )
         ) {
-          throw new HandlerError({
-            status: 422,
-            message: "Document type classifier already exists",
-          });
+          return Result.err(
+            new HandlerError({
+              status: 422,
+              message: "Document type classifier already exists",
+            }),
+          );
         }
 
         let dependencies = requestedDependencies;
@@ -125,10 +129,12 @@ const createProperty = createSafeHandler(
           });
 
           if (dependencyRows.length !== dependencyIds.length) {
-            throw new HandlerError({
-              status: 422,
-              message: "Dependency property not found",
-            });
+            return Result.err(
+              new HandlerError({
+                status: 422,
+                message: "Dependency property not found",
+              }),
+            );
           }
         }
 
@@ -148,10 +154,12 @@ const createProperty = createSafeHandler(
           .returning({ id: properties.id });
 
         if (!inserted) {
-          throw new HandlerError({
-            status: 500,
-            message: "Failed to create property",
-          });
+          return Result.err(
+            new HandlerError({
+              status: 500,
+              message: "Failed to create property",
+            }),
+          );
         }
 
         if (dependencies.length > 0) {
@@ -181,13 +189,10 @@ const createProperty = createSafeHandler(
           },
         });
 
-        return { id: inserted.id };
+        return Result.ok({ id: inserted.id });
       }),
     );
 
-    if ("status" in txResult) {
-      return txResult;
-    }
     return Result.ok({ id: txResult.id });
   },
 );

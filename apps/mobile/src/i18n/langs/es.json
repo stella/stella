@@ -946,6 +946,9 @@
   "more": {
     "timers": "Temporizadores"
   },
+  "network": {
+    "offline": "Sin conexión · los cambios se sincronizarán al reconectar"
+  },
   "palette": {
     "noResults": "Nada coincide con «{query}»",
     "placeholder": "Busca asuntos y conversaciones, o ejecuta un comando"
@@ -1186,6 +1189,7 @@
     "loadMoreFailed": "No se pudieron cargar más tareas.",
     "loadOneFailed": "No se pudo cargar esta tarea.",
     "markDone": "Marcar como hecha",
+    "markedDone": "Tarea completada",
     "matterTitle": "Asunto",
     "mattersFailed": "No se pudieron cargar sus asuntos.",
     "membersFailed": "No se pudieron cargar los miembros del asunto.",
@@ -1205,6 +1209,7 @@
     "priorityTitle": "Prioridad",
     "readOnly": "Esta tarea procede de un calendario conectado y no se puede cambiar aquí.",
     "reopen": "Reabrir",
+    "reopened": "Tarea reabierta",
     "retry": "Reintentar",
     "saveFailed": "No se pudo guardar el cambio. Inténtelo de nuevo.",
     "show": {
@@ -1241,6 +1246,10 @@
     "startTimer": "Iniciar un temporizador",
     "title": "Temporizadores",
     "unavailable": "El registro de tiempo no está activado en su organización."
+  },
+  "updates": {
+    "ready": "Hay una actualización lista",
+    "restart": "Reiniciar"
   },
   "writes": {
     "consentNeeded": "Para hacer cambios desde la app, stella necesita su permiso. Vuelva a iniciar sesión para concederlo.",

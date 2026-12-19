@@ -8,6 +8,7 @@ import {
 export const CORE_WORKFLOW = {
   close: "@core-docx-close",
   aiEdit: "@core-docx-ai-edit",
+  aiReview: "@core-docx-ai-review",
   allMarkup: "@core-docx-all-markup",
   simpleMarkup: "@core-docx-simple-markup",
   noMarkup: "@core-docx-no-markup",
@@ -24,12 +25,16 @@ export const CORE_WORKFLOW = {
   rename: "@core-file-rename",
   visibility: "@core-matter-visibility",
   template: "@core-template-authoring",
+  templateAiEdit: "@core-template-ai-edit",
   chat: "@core-chat-rename",
   newThread: "@core-chat-new-thread",
   taskName: "@core-task-name-on-close",
   organizationLogin: "@core-organization-login",
   professionalUse: "@core-professional-use",
+  overviewTask: "@core-overview-create",
+  listItem: "@core-list-item",
   searchTask: "@core-search-task",
+  sendAfterStop: "@core-chat-send-after-stop",
 } as const;
 
 type WorkflowTag = (typeof CORE_WORKFLOW)[keyof typeof CORE_WORKFLOW];
@@ -72,6 +77,17 @@ export const REQUIRED_EVIDENCE = {
     "versions",
   ],
   [CORE_WORKFLOW.unchanged]: ["finalize", "versions", "entity"],
+  [CORE_WORKFLOW.aiReview]: [
+    "send",
+    "propose",
+    "pending-suggestions",
+    "resolve-proposal",
+    "navigation",
+    "pending-suggestions",
+    "rejected-suggestions",
+    "versions",
+    "download",
+  ],
   [CORE_WORKFLOW.aiEdit]: [
     ...approved,
     ...approved,
@@ -102,6 +118,13 @@ export const REQUIRED_EVIDENCE = {
     "navigation",
   ],
   [CORE_WORKFLOW.template]: ["save-template", "template", "navigation"],
+  [CORE_WORKFLOW.templateAiEdit]: [
+    "send",
+    "save-template",
+    "template",
+    "download",
+    "navigation",
+  ],
   [CORE_WORKFLOW.chat]: ["rename-chat", "title"],
   [CORE_WORKFLOW.newThread]: [
     "send",
@@ -110,8 +133,24 @@ export const REQUIRED_EVIDENCE = {
     "messages",
     "navigation",
   ],
+  [CORE_WORKFLOW.sendAfterStop]: [
+    "send",
+    "send",
+    "send",
+    "messages",
+    "navigation",
+    "messages",
+  ],
   [CORE_WORKFLOW.taskName]: task,
-  [CORE_WORKFLOW.searchTask]: ["create-task", ...task],
+  [CORE_WORKFLOW.searchTask]: ["create-task", ...task, "tasks"],
+  [CORE_WORKFLOW.overviewTask]: ["create-task", "navigation", "tasks"],
+  [CORE_WORKFLOW.listItem]: [
+    "create-list",
+    "create-task",
+    "navigation",
+    "lists",
+    "list-items",
+  ],
   [CORE_WORKFLOW.organizationLogin]: ["activate", "navigation", "session"],
   [CORE_WORKFLOW.professionalUse]: ["accept", "acceptance", "matter-list"],
 } as const satisfies Record<

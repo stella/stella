@@ -666,6 +666,7 @@
       "skillFromChatLocalRunThread": "Šī saruna darbojas jūsu datorā, tāpēc no tās mākonī netiek veidota prasme.",
       "skillFromChatThreadNotFound": "Šo sarunu neizdevās atrast.",
       "skillFromChatWithdrawn": "Šīs sarunas saturs ir atsaukts, tāpēc no tās nevar izveidot prasmi.",
+      "skillProposalNotFound": "Šis izmaiņu priekšlikums ir izdzēsts, vai arī jums vairs nav piekļuves tā prasmei.",
       "skillSourceUnreachable": "Prasmes avotu neizdevās ielādēt. Pārbaudiet, vai saite ved uz publisku GitHub repozitoriju, vai mēģiniet vēlreiz vēlāk.",
       "ssoAlreadyReviewed": "Šis pieprasījums jau ir apstiprināts vai noraidīts.",
       "ssoDomainAlreadyExists": "Šis domēns jau ir pievienots.",

@@ -666,6 +666,7 @@
       "skillFromChatLocalRunThread": "Cette conversation s'exécute sur votre ordinateur : aucune compétence n'en est créée dans le cloud.",
       "skillFromChatThreadNotFound": "Cette conversation est introuvable.",
       "skillFromChatWithdrawn": "Le contenu de cette conversation a été retiré : impossible d'en créer une compétence.",
+      "skillProposalNotFound": "Cette proposition a été supprimée, ou vous n’avez plus accès à sa compétence.",
       "skillSourceUnreachable": "La source de la compétence n’a pas pu être chargée. Vérifiez que le lien mène à un dépôt GitHub public, ou réessayez plus tard.",
       "ssoAlreadyReviewed": "Cette demande a déjà été approuvée ou refusée.",
       "ssoDomainAlreadyExists": "Ce domaine est déjà ajouté.",

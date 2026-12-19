@@ -514,6 +514,8 @@ export const TAGGED_FAILURE_REASON = {
   ReaderAnswerCorpusError: "tagged_failure",
   ReaderProvisionSpanMismatchError: "tagged_failure",
   ReconciliationPayloadSerializationError: "tagged_failure",
+  // Always unwrapped by the transaction that threw it; one seen is a defect.
+  RefusalBox: "tagged_failure",
   ReconciliationRepeatedInternalFailure: "tagged_failure",
   RecordingReaderWorkerError: "tagged_failure",
   RecordingRefusedError: "request_invalid",

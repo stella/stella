@@ -9,6 +9,7 @@ import {
 } from "@stll/api-contract/action-admission";
 import {
   SKILL_FROM_CHAT_REFUSAL_CODE,
+  SKILL_PROPOSAL_NOT_FOUND_CODE,
   SKILL_SOURCE_UNREACHABLE_CODE,
 } from "@stll/api-contract/agent-skills";
 import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
@@ -627,6 +628,7 @@ const CODE_ERROR_KEYS = {
     "errors.apiCodes.skillFromChatThreadNotFound",
   [SKILL_FROM_CHAT_REFUSAL_CODE.withdrawn]:
     "errors.apiCodes.skillFromChatWithdrawn",
+  [SKILL_PROPOSAL_NOT_FOUND_CODE]: "errors.apiCodes.skillProposalNotFound",
   [SKILL_SOURCE_UNREACHABLE_CODE]: "errors.apiCodes.skillSourceUnreachable",
   [SSO_SIGN_IN_REQUIRED_CODE]: "session.sso.signInRequiredDescription",
   usage_limit_exceeded: "errors.apiCodes.usageLimitExceeded",

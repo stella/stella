@@ -41,6 +41,7 @@ import {
 } from "@/api/mcp/context";
 import { withDeprecatedOutputAliases } from "@/api/mcp/deprecated-aliases";
 import { finalizeToolEgress } from "@/api/mcp/egress";
+import { refusalIssues } from "@/api/mcp/error-codes";
 import type { ExactMcpToolArgs } from "@/api/mcp/exact-tool-args";
 import {
   isMcpDescriptorFeatureEnabled,
@@ -544,11 +545,13 @@ const undeclaredToolArgumentsResult = ({
   return structuredErrorResult({
     code: "validation_error",
     message: `Unknown parameter${keys.length === 1 ? "" : "s"}: ${keys.join(", ")}`,
-    issues: unknownArgs.undeclared.map((entry) => ({
-      path: entry.key,
-      message: undeclaredArgumentMessage(entry),
-      reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
-    })),
+    issues: refusalIssues(
+      unknownArgs.undeclared.map((entry) => ({
+        path: entry.key,
+        message: undeclaredArgumentMessage(entry),
+        reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
+      })),
+    ),
     hint: `Remove ${keys.map((key) => `'${key}'`).join(", ")}. ${toolName} accepts only: ${unknownArgs.declared.join(", ")}.`,
   });
 };
@@ -646,11 +649,13 @@ const dispatchMcpToolCall = async (
         argumentRefusal: structuredErrorResult({
           code: "validation_error",
           message: `${call.toolName} received an input under both its current and its deprecated name`,
-          issues: aliased.issues.map(({ path, message }) => ({
-            path,
-            message,
-            reason: AGENT_INPUT_REFUSAL_REASON.conflict,
-          })),
+          issues: refusalIssues(
+            aliased.issues.map(({ path, message }) => ({
+              path,
+              message,
+              reason: AGENT_INPUT_REFUSAL_REASON.conflict,
+            })),
+          ),
           hint: "Send each input once, under its current name.",
         }),
       });

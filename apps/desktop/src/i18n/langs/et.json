@@ -1645,6 +1645,8 @@
       "offerStart": "Puhasta",
       "offerTitle": "Puhasta transkriptsioon tehisintellektiga",
       "partFailed": "Seda osa ei õnnestunud puhastada, seega kuvatakse see transkribeeritud kujul.",
+      "rememberFailed": "Parandust ei õnnestunud salvestada.",
+      "rememberFix": "Kas jätta „{from}“ → „{to}“ tulevasteks dikteerimisteks meelde?",
       "running": "Puhastan…",
       "saveMarkdown": "Vormindatud tekst (.md)",
       "saveText": "Lihttekst (.txt)",

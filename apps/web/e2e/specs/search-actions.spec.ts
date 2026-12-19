@@ -1,13 +1,11 @@
 import type { Page } from "@playwright/test";
-import * as v from "valibot";
-
-import { safeIdSchema } from "@stll/api-contract/safe-id";
 
 import { CORE_WORKFLOW } from "../core/workflows";
 import { apiGet, apiStatus } from "../helpers/api";
 import { createProfileTestSession } from "../helpers/profile-session";
 import type { ApiOk } from "../helpers/route-mock";
 import { apiJson, respond } from "../helpers/route-mock";
+import { createdTaskId, expectOnlyTask } from "../helpers/task-creation";
 import { expect, test } from "../helpers/test";
 import {
   PLAYWRIGHT_EXPECT_TIMEOUT_10_SECONDS_MS,
@@ -271,20 +269,10 @@ test.describe("global create actions", () => {
       await expect(taskAction).toBeVisible();
       await expect(input).toHaveValue("");
       const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
-      const [created] = await Promise.all([
-        page.waitForResponse(
-          (response) =>
-            response.request().method() === "PUT" &&
-            new URL(response.url()).pathname.replace(/\/$/u, "") ===
-              `/v1/tasks/${testWorkspace.id}`,
-          ready,
-        ),
-        taskAction.click(),
-      ]);
-      expect(created.ok()).toBe(true);
-      const { entityId } = v.parse(
-        v.object({ entityId: safeIdSchema }),
-        await created.json(),
+      const entityId = await createdTaskId(
+        page,
+        testWorkspace.id,
+        async () => await taskAction.click(),
       );
       const name = `Review ${testWorkspace.name}`;
       const pane = page.locator('[data-slot="inspector-dock-pane"]');
@@ -330,6 +318,11 @@ test.describe("global create actions", () => {
       await close.click();
       await expect(title).toBeHidden(ready);
 
+      await expectOnlyTask(request, {
+        workspaceId: testWorkspace.id,
+        entityId,
+        name,
+      });
       const uploadInput = await openSearch(
         page,
         `/workspaces/${testWorkspace.id}`,

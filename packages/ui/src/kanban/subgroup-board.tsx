@@ -189,7 +189,7 @@ export type KanbanSubgroupBoardProps<TRow> = {
    * Omit (`undefined`) when the host does not drive drags itself — the
    * board's native `dragover`/`dragenter`/`dragleave` listeners already feed
    * the peek controller in that case. A host drives its own drag when it
-   * builds the drop targets itself (for example a `KanbanSortableBoard`,
+   * builds the drop targets itself (for example with Pragmatic Drag and Drop,
    * whose `onDragOver` reports the active `over` droppable); it maps that
    * droppable back to a band id — a folded cell's context and an open
    * cell's context (see `KanbanSubgroupCellContext.band`) both carry the

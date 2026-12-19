@@ -69,6 +69,7 @@ import {
   fileComparisonObjectKey,
 } from "@/api/lib/uploads/file-comparison/uploads";
 import { withTimeout } from "@/api/lib/with-timeout";
+import { refusalIssues } from "@/api/mcp/error-codes";
 import type { InternalToolErrorResult } from "@/api/mcp/tool-types";
 import { notFoundResult, structuredErrorResult } from "@/api/mcp/tool-utils";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
@@ -461,11 +462,13 @@ const loadInput = async ({
         code: "validation_error",
         message: rejection.message,
         hint: rejection.hint,
-        issues: rejection.issues.map(({ code, message }) => ({
-          path,
-          message: `${code}: ${message}`,
-          reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
-        })),
+        issues: refusalIssues(
+          rejection.issues.map(({ code, message }) => ({
+            path,
+            message: `${code}: ${message}`,
+            reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+          })),
+        ),
       }),
     };
   }
@@ -881,6 +884,13 @@ export const runFileComparison = async (
         code: "validation_error",
         message: "Add a profile name before creating a document comparison",
         hint: "Set your display name in stella, then retry the comparison.",
+        issues: [
+          {
+            path: "",
+            message: "Add a profile name before creating a document comparison",
+            reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+          },
+        ],
       }),
     };
   }

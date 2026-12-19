@@ -72,12 +72,16 @@ export const HeaderSearchProvider = ({
   }, [search.tab]);
   const setQuery = (next: string) => {
     const { tab } = search;
-    setSearch((current) => ({ ...current, query: next }));
+    setSearch((current) => ({
+      ...current,
+      query: next,
+      searching: current.searching || next !== "",
+    }));
     clearTimeout(pause.current);
     // A pause that ends after the tab changed settles nothing on the new one.
     pause.current = setTimeout(() => {
       setSearch((current) =>
-        current.tab === tab && current.searching
+        current.tab === tab && (current.searching || next === "")
           ? { ...current, settledQuery: next }
           : current,
       );

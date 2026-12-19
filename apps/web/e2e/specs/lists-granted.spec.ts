@@ -1,121 +1,145 @@
 import { request as playwrightRequest } from "@playwright/test";
+import { panic } from "better-result";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import * as v from "valibot";
 
+import { CORE_WORKFLOW } from "../core/workflows";
 import { apiGet, E2E_API_ORIGIN } from "../helpers/api";
+import type { ApiOk } from "../helpers/route-mock";
 import { signInWithEmailOtp } from "../helpers/sign-in";
+import { createdTaskId } from "../helpers/task-creation";
 import { expect, test } from "../helpers/test";
 import { createTestWorkspace, deleteTestWorkspace } from "../helpers/workspace";
 
-test("Lists renders and saves an item for a granted caller", async ({
-  page,
-  request,
-}) => {
-  const fixture = v.parse(
-    v.object({ organizationId: v.string(), email: v.string() }),
-    JSON.parse(
-      await readFile(
-        path.resolve(
-          import.meta.dirname,
-          "../../../../.playwright/feature-access.json",
+test(
+  "Lists renders and saves an item for a granted caller",
+  { tag: CORE_WORKFLOW.listItem },
+  async ({ page, request }) => {
+    const fixture = v.parse(
+      v.object({ organizationId: v.string(), email: v.string() }),
+      JSON.parse(
+        await readFile(
+          path.resolve(
+            import.meta.dirname,
+            "../../../../.playwright/feature-access.json",
+          ),
+          "utf-8",
         ),
-        "utf-8",
       ),
-    ),
-  );
-  const sharedOrganizations = await request.get(
-    `${E2E_API_ORIGIN}/api/auth/organization/list`,
-  );
-  expect(sharedOrganizations.ok(), await sharedOrganizations.text()).toBe(true);
-  const organizationListSchema = v.array(v.object({ id: v.string() }));
-  expect(
-    v.parse(organizationListSchema, await sharedOrganizations.json()),
-  ).not.toContainEqual({ id: fixture.organizationId });
-  const api = await playwrightRequest.newContext({
-    extraHTTPHeaders: {
-      origin: new URL(
-        test.info().project.use.baseURL ?? "http://localhost:3000",
-      ).origin,
-    },
-  });
-  try {
-    await signInWithEmailOtp(api, fixture.email);
-    const organizations = await api.get(
+    );
+    const sharedOrganizations = await request.get(
       `${E2E_API_ORIGIN}/api/auth/organization/list`,
     );
-    expect(organizations.ok(), await organizations.text()).toBe(true);
-    expect(v.parse(organizationListSchema, await organizations.json())).toEqual(
-      [{ id: fixture.organizationId }],
+    expect(sharedOrganizations.ok(), await sharedOrganizations.text()).toBe(
+      true,
     );
-    const active = await api.post(
-      `${E2E_API_ORIGIN}/api/auth/organization/set-active`,
-      {
-        data: { organizationId: fixture.organizationId },
-      },
-    );
-    expect(active.ok(), await active.text()).toBe(true);
-    const members = await api.get(
-      `${E2E_API_ORIGIN}/api/auth/organization/list-members`,
-      { params: { organizationId: fixture.organizationId } },
-    );
-    expect(members.ok(), await members.text()).toBe(true);
+    const organizationListSchema = v.array(v.object({ id: v.string() }));
     expect(
-      v.parse(
-        v.object({
-          total: v.number(),
-          members: v.array(v.object({ user: v.object({ email: v.string() }) })),
-        }),
-        await members.json(),
-      ),
-    ).toEqual({ total: 1, members: [{ user: { email: fixture.email } }] });
-    const workspace = await createTestWorkspace(api, "lists-journey");
+      v.parse(organizationListSchema, await sharedOrganizations.json()),
+    ).not.toContainEqual({ id: fixture.organizationId });
+    const api = await playwrightRequest.newContext({
+      extraHTTPHeaders: {
+        origin: new URL(
+          test.info().project.use.baseURL ?? "http://localhost:3000",
+        ).origin,
+      },
+    });
     try {
-      const state = await api.storageState();
-      await page.context().clearCookies();
-      await page.context().addCookies(state.cookies);
-      const route = `/workspaces/${workspace.id}/lists`;
-      await page.goto(route, { waitUntil: "commit" });
-      const listsPage = page.getByRole("main");
-      await expect(
-        listsPage.getByRole("heading", { name: "Lists", exact: true }),
-      ).toBeVisible();
-      await expect(page).toHaveURL(new RegExp(`${route}$`, "u"));
-      const listName = listsPage
-        .getByRole("complementary")
-        .getByRole("textbox", { name: "Name", exact: true });
-      await listName.fill("Review checklist");
-      await listName.press("Enter");
-      await expect(
-        listsPage.getByRole("heading", {
-          name: "Review checklist",
+      await signInWithEmailOtp(api, fixture.email);
+      const organizations = await api.get(
+        `${E2E_API_ORIGIN}/api/auth/organization/list`,
+      );
+      expect(organizations.ok(), await organizations.text()).toBe(true);
+      expect(
+        v.parse(organizationListSchema, await organizations.json()),
+      ).toEqual([{ id: fixture.organizationId }]);
+      const active = await api.post(
+        `${E2E_API_ORIGIN}/api/auth/organization/set-active`,
+        {
+          data: { organizationId: fixture.organizationId },
+        },
+      );
+      expect(active.ok(), await active.text()).toBe(true);
+      const members = await api.get(
+        `${E2E_API_ORIGIN}/api/auth/organization/list-members`,
+        { params: { organizationId: fixture.organizationId } },
+      );
+      expect(members.ok(), await members.text()).toBe(true);
+      expect(
+        v.parse(
+          v.object({
+            total: v.number(),
+            members: v.array(
+              v.object({ user: v.object({ email: v.string() }) }),
+            ),
+          }),
+          await members.json(),
+        ),
+      ).toEqual({ total: 1, members: [{ user: { email: fixture.email } }] });
+      const workspace = await createTestWorkspace(api, "lists-journey");
+      try {
+        const state = await api.storageState();
+        await page.context().clearCookies();
+        await page.context().addCookies(state.cookies);
+        const route = `/workspaces/${workspace.id}/lists`;
+        await page.goto(route, { waitUntil: "commit" });
+        const listsPage = page.getByRole("main");
+        await expect(
+          listsPage.getByRole("heading", { name: "Lists", exact: true }),
+        ).toBeVisible();
+        await expect(page).toHaveURL(new RegExp(`${route}$`, "u"));
+        const listName = listsPage
+          .getByRole("complementary")
+          .getByRole("textbox", { name: "Name", exact: true });
+        await listName.fill("Review checklist");
+        await listName.press("Enter");
+        await expect(
+          listsPage.getByRole("heading", {
+            name: "Review checklist",
+            exact: true,
+          }),
+        ).toBeVisible();
+        const newItem = listsPage.getByRole("textbox", {
+          name: "Add item",
           exact: true,
-        }),
-      ).toBeVisible();
-      const newItem = listsPage.getByRole("textbox", {
-        name: "Add item",
-        exact: true,
-      });
-      await newItem.fill("Confirm signing date");
-      await newItem.press("Enter");
-      const savedItem = listsPage
-        .getByRole("table")
-        .getByRole("button", { name: "Confirm signing date", exact: true });
-      await expect(savedItem).toBeVisible();
-      await page.reload({ waitUntil: "commit" });
-      await expect(savedItem).toBeVisible();
-      await expect(page).toHaveURL(new RegExp(`${route}\\?list=`, "u"));
-      const lists = await apiGet<{ items: { id: string; name: string }[] }>(
-        api,
-        `/lists/${workspace.id}`,
-      );
-      expect(lists.items).toContainEqual(
-        expect.objectContaining({ name: "Review checklist" }),
-      );
+        });
+        await newItem.fill("Confirm signing date");
+        const entityId = await createdTaskId(
+          page,
+          workspace.id,
+          async () => await newItem.press("Enter"),
+        );
+        const savedItem = listsPage
+          .getByRole("table")
+          .getByRole("button", { name: "Confirm signing date", exact: true });
+        await expect(savedItem).toBeVisible();
+        await page.reload({ waitUntil: "commit" });
+        await expect(savedItem).toBeVisible();
+        await expect(page).toHaveURL(new RegExp(`${route}\\?list=`, "u"));
+        const listId =
+          new URL(page.url()).searchParams.get("list") ??
+          panic("Reload did not restore the selected list");
+        const lists = await apiGet<ApiOk<"v1/lists/:workspaceId", "get">>(
+          api,
+          `/lists/${workspace.id}`,
+        );
+        expect(lists.nextCursor).toBeNull();
+        expect(lists.items.map(({ id, name }) => ({ id, name }))).toEqual([
+          { id: listId, name: "Review checklist" },
+        ]);
+        const stored = await apiGet<
+          ApiOk<"v1/lists/:workspaceId/:listId/items", "get">
+        >(api, `/lists/${workspace.id}/${listId}/items`);
+        expect(stored.nextCursor).toBeNull();
+        expect(stored.items.map(({ id, name }) => ({ id, name }))).toEqual([
+          { id: entityId, name: "Confirm signing date" },
+        ]);
+      } finally {
+        await deleteTestWorkspace(api, workspace.id);
+      }
     } finally {
-      await deleteTestWorkspace(api, workspace.id);
+      await api.dispose();
     }
-  } finally {
-    await api.dispose();
-  }
-});
+  },
+);

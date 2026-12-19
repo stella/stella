@@ -90,6 +90,8 @@ describe("counterparty_check chat tool", () => {
       Result.err(
         new EntityCheckInputError({
           message: "Company ID must be a valid Czech IČO (8 digits)",
+          input: "value",
+          reason: "unrecognized",
         }),
       ),
     );

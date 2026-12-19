@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { Result } from "better-result";
-import { useRouter, useSegments } from "expo-router";
+import { Stack, useRouter, useSegments } from "expo-router";
 import { Alert, View } from "react-native";
 import { useTranslations } from "use-intl";
 
@@ -20,6 +20,7 @@ import { Text } from "@stll/ui/text";
 
 import { useChanged } from "@/components/changes";
 import { ChatThreadSharedBy } from "@/components/chat-thread-person";
+import { screenStyles } from "@/components/empty-state-screen";
 import { useSelection } from "@/components/selection";
 import { useSharedChatRefusalText } from "@/components/shared-chat-refusal";
 import type { AccessTokenSource } from "@/connection/session";
@@ -44,11 +45,14 @@ type ThreadScope = {
  */
 export const ChatThreadShareBar = ({
   access,
+  inHeader = false,
   seat,
   stored,
   ...scope
 }: ThreadScope & {
   access: ChatThreadAccess;
+  /** Place the owner's Share control in the navigation header instead of an extra row. */
+  inHeader?: boolean | undefined;
   seat: ChatThreadSeat;
   /** Whether the server holds the chat yet; an unsent one has nothing to share. */
   stored: boolean;
@@ -57,35 +61,58 @@ export const ChatThreadShareBar = ({
   const tLink = useTranslations("link");
   const router = useRouter();
   if (seat.type === "owner") {
+    const shared =
+      access.type === "owner" && access.sharing === CHAT_THREAD_SHARING.shared;
+    const label = shared ? t("shared") : tLink("share");
+    const openShare = () => {
+      router.push({
+        pathname: "/chat-share/[threadId]",
+        params: {
+          threadId: scope.threadId,
+          ...(scope.matterId === undefined ? {} : { matterId: scope.matterId }),
+        },
+      });
+    };
+    if (inHeader) {
+      return (
+        <Stack.Screen
+          options={{
+            headerRight: stored
+              ? () => (
+                  <Button
+                    hitSlop={8}
+                    onPress={openShare}
+                    size="sm"
+                    variant="ghost"
+                  >
+                    {label}
+                  </Button>
+                )
+              : () => null,
+          }}
+        />
+      );
+    }
     if (!stored) {
       return null;
     }
-    const shared =
-      access.type === "owner" && access.sharing === CHAT_THREAD_SHARING.shared;
     return (
-      <View className="flex-row justify-end px-3 pt-2">
-        <Button
-          onPress={() => {
-            router.push({
-              pathname: "/chat-share/[threadId]",
-              params: {
-                threadId: scope.threadId,
-                ...(scope.matterId === undefined
-                  ? {}
-                  : { matterId: scope.matterId }),
-              },
-            });
-          }}
-          size="sm"
-          variant="outline"
-        >
-          {shared ? t("shared") : tLink("share")}
+      <View
+        className="flex-row justify-end px-3 pt-2"
+        style={screenStyles.readable}
+      >
+        <Button onPress={openShare} size="sm" variant="outline">
+          {label}
         </Button>
       </View>
     );
   }
   return (
-    <View className="flex-row items-center gap-3 px-3 pt-2">
+    <View
+      className="flex-row items-center gap-3 px-3 pt-2"
+      style={screenStyles.readable}
+    >
+      {inHeader ? <Stack.Screen options={{ headerRight: () => null }} /> : null}
       <View className="flex-1">
         <ChatThreadSharedBy owner={seat.access.owner} />
       </View>

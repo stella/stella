@@ -2,6 +2,7 @@ import { toolDefinition } from "@tanstack/ai";
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import {
   BUSINESS_REGISTRY_LOOKUP_DETAILS,
   type BusinessRegistrySlug,
@@ -293,6 +294,13 @@ export const createBusinessRegistryTools = ({
             code: "validation_error",
             message: invalidSelection.message,
             hint: SLOVAK_REGISTRY_GUIDANCE,
+            issues: [
+              {
+                path: "registry",
+                message: invalidSelection.message,
+                reason: AGENT_INPUT_REFUSAL_REASON.conflict,
+              },
+            ],
           }),
         );
       }

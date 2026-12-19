@@ -95,6 +95,7 @@ import type {
 } from "@/api/lib/workflow/playbook-positions";
 import { PLAYBOOK_RUN_PROJECTION } from "@/api/lib/workflow/playbook-run-projection";
 import { hasEffectiveAuthority } from "@/api/mcp/effective-authority";
+import { refusalIssues } from "@/api/mcp/error-codes";
 import {
   cursorInput,
   nullAsAbsent,
@@ -1339,11 +1340,13 @@ const savePlaybookRefusedResult = (issues: readonly PlaybookMergeIssue[]) =>
   structuredErrorResult({
     code: "validation_error",
     message: "No position in this call could be saved",
-    issues: issues.map(({ path, message }) => ({
-      path,
-      message,
-      reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
-    })),
+    issues: refusalIssues(
+      issues.map(({ path, message }) => ({
+        path,
+        message,
+        reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+      })),
+    ),
     hint: [
       ...new Set(issues.map(({ code }) => PLAYBOOK_MERGE_ISSUE_HINTS[code])),
     ].join(" "),

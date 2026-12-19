@@ -946,6 +946,9 @@
   "more": {
     "timers": "Taimeri"
   },
+  "network": {
+    "offline": "Bezsaistē · izmaiņas sinhronizēsies, kad būs savienojums"
+  },
   "palette": {
     "noResults": "Nekas neatbilst “{query}”",
     "placeholder": "Meklējiet lietas un sarunas vai izpildiet komandu"
@@ -1186,6 +1189,7 @@
     "loadMoreFailed": "Vairāk uzdevumu neizdevās ielādēt.",
     "loadOneFailed": "Šo uzdevumu neizdevās ielādēt.",
     "markDone": "Atzīmēt kā izpildītu",
+    "markedDone": "Uzdevums pabeigts",
     "matterTitle": "Lieta",
     "mattersFailed": "Jūsu lietas neizdevās ielādēt.",
     "membersFailed": "Neizdevās ielādēt lietas dalībniekus.",
@@ -1205,6 +1209,7 @@
     "priorityTitle": "Prioritāte",
     "readOnly": "Šis uzdevums ir no pievienota kalendāra, un to šeit nevar mainīt.",
     "reopen": "Atvērt atkārtoti",
+    "reopened": "Uzdevums atvērts no jauna",
     "retry": "Mēģināt vēlreiz",
     "saveFailed": "Izmaiņas neizdevās saglabāt. Mēģiniet vēlreiz.",
     "show": {
@@ -1241,6 +1246,10 @@
     "startTimer": "Sākt taimeri",
     "title": "Taimeri",
     "unavailable": "Jūsu organizācijā laika uzskaite nav ieslēgta."
+  },
+  "updates": {
+    "ready": "Atjauninājums ir gatavs",
+    "restart": "Restartēt"
   },
   "writes": {
     "consentNeeded": "Lai lietotnē veiktu izmaiņas, stella nepieciešama jūsu atļauja. Piesakieties vēlreiz, lai to piešķirtu.",

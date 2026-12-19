@@ -1538,6 +1538,15 @@ const readDeliveredFile = async ({
               code: "validation_error",
               message: source.error.message,
               hint: "Request a fresh download from the file tool in this organization, then pass its downloadUrl.",
+              issues: [
+                {
+                  path: "download_url",
+                  message: source.error.message,
+                  reason: FileDeliverySourceTooLarge.is(source.error)
+                    ? AGENT_INPUT_REFUSAL_REASON.outOfRange
+                    : AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+                },
+              ],
             })
           : internalFailureResult(
               source.error,
@@ -1608,11 +1617,25 @@ const DELIVERED_VERSION_REFUSALS = {
     code: "validation_error",
     message: "The document holds no file to version.",
     hint: SAVE_AS_NEW_DOCUMENT_HINT,
+    issues: [
+      {
+        path: "document_id",
+        message: "The document holds no file to version.",
+        reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+      },
+    ],
   },
   "current-version-not-found": {
     code: "validation_error",
     message: "The document has no current version to replace.",
     hint: SAVE_AS_NEW_DOCUMENT_HINT,
+    issues: [
+      {
+        path: "document_id",
+        message: "The document has no current version to replace.",
+        reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+      },
+    ],
   },
   "current-version-changed": {
     code: "conflict",
@@ -1635,6 +1658,13 @@ const DELIVERED_VERSION_REFUSALS = {
   "document-too-large": {
     code: "validation_error",
     message: "The file exceeds the document size limit.",
+    issues: [
+      {
+        path: "download_url",
+        message: "The file exceeds the document size limit.",
+        reason: AGENT_INPUT_REFUSAL_REASON.outOfRange,
+      },
+    ],
   },
   "external-link-changed": {
     code: "conflict",
@@ -1651,6 +1681,13 @@ const DELIVERED_VERSION_REFUSALS = {
   "workspace-not-active": {
     code: "validation_error",
     message: "The document's matter is archived or unavailable.",
+    issues: [
+      {
+        path: "document_id",
+        message: "The document's matter is archived or unavailable.",
+        reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+      },
+    ],
   },
 } as const satisfies Record<
   EntityVersionTargetErrorCode,

@@ -7,7 +7,7 @@ import {
 } from "@stll/api-contract/signals";
 import type { SignalKind, SignalSuggestion } from "@stll/api-contract/signals";
 
-import { abortableTx, resultTx } from "@/api/db/safe-db";
+import { resultTx } from "@/api/db/safe-db";
 import type {
   SignalAcceptedResult,
   WorkObligationSource,
@@ -146,10 +146,10 @@ export const createAcceptSignal = (
           };
 
           const created = yield* Result.await(
-            abortableTx(safeDb, async (transaction) => {
+            resultTx(safeDb, async (transaction) => {
               // Task creation reuses this strongest matter fence after the signal.
               await lockWorkspacesForEntityCap(transaction, [workspaceId]);
-              const outcome = await withVisibleSignal(
+              return await withVisibleSignal(
                 {
                   tx: transaction,
                   organizationId,
@@ -235,10 +235,6 @@ export const createAcceptSignal = (
                   return task;
                 },
               );
-              if (outcome.isErr()) {
-                throw outcome.error;
-              }
-              return outcome.value;
             }),
           );
           afterCommit(() => {

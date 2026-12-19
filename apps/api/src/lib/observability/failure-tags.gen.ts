@@ -509,6 +509,7 @@ export const FAILURE_TAGS = [
   "ReferenceRateParseError",
   "ReferenceRatePublisherUnavailable",
   "ReformatRefusedError",
+  "RefusalBox",
   "RepeatedQueryFingerprintError",
   "ReplayArgumentsError",
   "ReplayStageError",
