@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import crypto from "node:crypto";
 
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import { openDarklineDocument } from "@/api/lib/files/darkline-document";
 import { pdfFillColor, pdfStrokeColor } from "@/api/lib/files/pdf-color";
 import {
   applySignature,
@@ -637,13 +638,8 @@ const readStampRows = async (bytes: Uint8Array) => {
 const withoutInvisibles = (text: string) =>
   text.replaceAll(/\p{Default_Ignorable_Code_Point}/gu, "");
 
-/**
- * The words pdf.js extracts from the stamp, drawn onto its page: the text
- * layer a browser viewer builds. pdf.js reads glyphs through ToUnicode only
- * (it ignores /ActualText), in visual order, and reorders right-to-left
- * text itself.
- */
-const pdfJsWords = async (bytes: Uint8Array) => {
+/** Read the visible stamp through a separate PDF engine. */
+const stampWords = async (bytes: Uint8Array) => {
   const { appearance, appearanceRef, page, pdf, widget } =
     await readStamp(bytes);
   if (!page) {
@@ -651,7 +647,7 @@ const pdfJsWords = async (bytes: Uint8Array) => {
   }
   // Draw the appearance where a viewer does, its transformed BBox moved onto
   // the widget Rect (ISO 32000-1, 12.5.5). At the page origin part of it
-  // would sit outside the CropBox, and pdf.js leaves out text off the page.
+  // would sit outside the CropBox, outside the visible area.
   const numbers = (array: PdfArray | undefined) =>
     (array?.toArray() ?? []).map((entry) =>
       entry instanceof PdfNumber ? entry.value : Number.NaN,
@@ -689,19 +685,17 @@ const pdfJsWords = async (bytes: Uint8Array) => {
     ),
   );
   page.dict.delete("Annots");
-  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
-  const loading = pdfjs.getDocument({ data: await pdf.save(), verbosity: 0 });
-  const content = await (
-    await (await loading.promise).getPage(1)
-  ).getTextContent();
-  const text = content.items
-    .map((item) => ("str" in item ? item.str : ""))
-    .join(" ");
-  await loading.destroy();
+  const document = (await openDarklineDocument(await pdf.save())).unwrap();
+  let text: string;
+  try {
+    text = document.text(0).unwrap();
+  } finally {
+    document.close();
+  }
   return new Set(
     withoutInvisibles(text)
       .split(/\s+/u)
-      // pdf.js moves a colon to the other side of a word in a line it reads
+      // A reader may move a colon to the other side of a word in a line it reads
       // as right to left; the word itself is what has to survive.
       .map((word) => word.replaceAll(/\p{P}/gu, ""))
       .filter((word) => word !== ""),
@@ -981,7 +975,7 @@ describe("signing with a visible stamp", () => {
       reason: "דוד כהן 2026",
     });
 
-    const words = await pdfJsWords(applied.bytes);
+    const words = await stampWords(applied.bytes);
     for (const word of [
       "محمد",
       "عبد",

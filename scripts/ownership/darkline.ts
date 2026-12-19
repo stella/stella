@@ -6,9 +6,10 @@ export default {
   owner: [
     "apps/api/src/lib/files/darkline-document.ts",
     "apps/mobile/src/components/document-viewer/pdf-pages.tsx",
+    "apps/web/src/workers/pdf-preview-worker.ts",
   ],
   summary:
-    "The worker and mobile viewer initialize the engine once per runtime and release each document when its consumer finishes.",
+    "The workers and mobile viewer initialize the engine once per runtime and release each document when its consumer finishes.",
   enforcement: {
     kind: "import",
     specifiers: ["@stll/pdf-engine"],

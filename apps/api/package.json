@@ -297,7 +297,6 @@
     "drizzle-kit": "catalog:",
     "fast-check": "catalog:",
     "openai": "7.71.0",
-    "pdfjs-dist": "^6.5.438",
     "tsrs": "catalog:"
   },
   "ciGateTestRunners": {

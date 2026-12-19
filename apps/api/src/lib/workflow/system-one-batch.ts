@@ -15,13 +15,14 @@
  * citation rather than with an invented one.
  */
 
-import { PDF } from "@libpdf/core";
 import { panic, Result } from "better-result";
 
 import { classifyFailure } from "@stll/errors";
 
 import type { SafeId } from "@/api/lib/branded-types";
 import { WorkflowIntegrationError } from "@/api/lib/errors/tagged-errors";
+import { readPdfTextPages } from "@/api/lib/files/pdf-text-lines";
+import { LIMITS } from "@/api/lib/limits";
 import type { WorkflowDataOutput } from "@/api/lib/workflow/ai-generate-batch";
 import type {
   AnswerOutcome,
@@ -75,14 +76,20 @@ type LocatedSource = { source: AnswerSource; locator: SourceLocator };
 const pdfPageSources = async (
   file: PreparedPdfFile,
 ): Promise<LocatedSource[]> => {
-  const pdf = await PDF.load(file.content);
+  const pages = await readPdfTextPages(
+    file.content,
+    LIMITS.extractionTimeoutMs,
+  );
+  if (pages.isErr()) {
+    throw pages.error;
+  }
   const located: LocatedSource[] = [];
-  for (const page of pdf.extractText()) {
-    const stamp = batesStamp(file.simplifiedName, page.pageIndex);
+  for (const [pageIndex, page] of pages.value.entries()) {
+    const stamp = batesStamp(file.simplifiedName, pageIndex);
     // The prepared bytes carry the stamp drawn in all four corners, so it
     // reads back as page text; dropping it keeps it out of the date and
     // number candidates the plan offers.
-    const text = page.text.replaceAll(stamp, " ").trim();
+    const text = page.replaceAll(stamp, " ").trim();
     if (text.length === 0) {
       continue;
     }
@@ -153,8 +160,13 @@ export const sourcesFromPreparedFiles = async (
   files: readonly PreparedInputFile[],
   textInputs: readonly TextInput[],
 ): Promise<BatchSources> => {
-  const perFile = await Promise.all(files.map(fileSources));
-  const located: LocatedSource[] = perFile.flat();
+  // Each PDF starts an isolated parser. Bound the number alive per batch.
+  const located: LocatedSource[] = [];
+  for (const file of files) {
+    for (const source of await fileSources(file)) {
+      located.push(source);
+    }
+  }
   for (const { propertyId, value } of textInputs) {
     const text = value.trim();
     if (text.length === 0) {

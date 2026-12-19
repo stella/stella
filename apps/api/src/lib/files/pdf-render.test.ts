@@ -270,37 +270,38 @@ type TextItem = {
   page: number;
 };
 
-/** The text pdf.js reads from each page, with where each item starts. */
+/** Read the rendered layout independently of the PDF writer. */
 const textItems = async (pdf: Uint8Array) => {
-  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
-  const loading = pdfjs.getDocument({ data: pdf.slice(), verbosity: 0 });
-  const document = await loading.promise;
+  const document = (await openDarklineDocument(pdf)).unwrap();
   const items: TextItem[] = [];
   const pageWidths: number[] = [];
-  for (let index = 1; index <= document.numPages; index += 1) {
-    const page = await document.getPage(index);
-    pageWidths.push(page.view[2] ?? 0);
-    for (const item of (await page.getTextContent()).items) {
-      if ("str" in item && item.str.trim() !== "") {
-        items.push({
-          page: index,
-          text: item.str,
-          width: item.width,
-          x: Number(item.transform[4]),
-          y: Number(item.transform[5]),
-        });
+  try {
+    for (let index = 0; index < document.pageCount; index += 1) {
+      const size = document.pageSize(index).unwrap();
+      pageWidths.push(size.pointWidth);
+      for (const line of document.lines(index).unwrap()) {
+        if (line.text.trim() !== "") {
+          items.push({
+            page: index + 1,
+            text: line.text,
+            width: line.width,
+            x: line.x,
+            y: size.pointHeight - line.y,
+          });
+        }
       }
     }
+    return { items, pageCount: document.pageCount, pageWidths };
+  } finally {
+    document.close();
   }
-  await loading.destroy();
-  return { items, pageCount: document.numPages, pageWidths };
 };
 
 const CZECH = "Příliš žluťoučký kůň úpěl ďábelské ódy.";
 const ARABIC = "هذا نص عربي للتجربة";
 const CHINESE = "这是用于测试的中文文本";
 
-/** Whether `items` read back `expected`, ignoring how pdf.js splits them. */
+/** Whether `items` read back `expected`, ignoring how Darkline splits them. */
 const readsBack = (items: readonly TextItem[], expected: string) =>
   items
     .map(({ text }) => text)
@@ -317,7 +318,7 @@ describe("plain text rendered in-process", () => {
     expect(pageCount).toBe(1);
     expect(readsBack(items, CZECH)).toBe(true);
     expect(readsBack(items, CHINESE)).toBe(true);
-    // Arabic is drawn right to left: whatever order pdf.js reports the
+    // Arabic is drawn right to left: whatever order Darkline reports the
     // words in, every word is there.
     for (const word of ARABIC.split(" ")) {
       expect(items.some(({ text: item }) => item.includes(word))).toBe(true);
