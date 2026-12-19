@@ -61,6 +61,13 @@ type KeyboardDictationModule = {
     handoffJobId?: string | null,
   ) => string;
   end: () => void;
+  openPins?: (
+    code: string,
+    ciphertext: string,
+    context: string,
+  ) => Promise<string | null>;
+  setPins?: (json: string | null) => boolean;
+  pinsActive?: () => boolean;
   takeTimer?: () => string | null;
   finishTimer?: (id: string, started: boolean) => void;
   claimHandoff: (jobId: string, language: string) => boolean;
@@ -180,6 +187,30 @@ export const readKeyboardStatus = (): KeyboardStatus | null => {
   const native = keyboardDictation();
   return native === null ? null : parseKeyboardStatus(native.status());
 };
+
+export const openPins = async ({
+  code,
+  ciphertext,
+  additionalData,
+}: {
+  code: string;
+  ciphertext: string;
+  additionalData: string;
+}) =>
+  (await keyboardDictation()?.openPins?.(code, ciphertext, additionalData)) ??
+  null;
+
+export const keyboardPinsAvailable = () =>
+  keyboardDictation()?.openPins !== undefined &&
+  keyboardDictation()?.setPins !== undefined;
+export const keyboardPinsActive = () =>
+  keyboardDictation()?.pinsActive?.() ?? false;
+export const setKeyboardPins = (
+  groups: readonly { name: string; pins: readonly string[] }[] | null,
+) =>
+  keyboardDictation()?.setPins?.(
+    groups === null ? null : JSON.stringify(groups),
+  ) ?? false;
 
 /** The keyboard never receives the account token or details of the timer. */
 export const takeKeyboardTimer = () =>

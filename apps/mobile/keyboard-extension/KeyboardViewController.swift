@@ -67,6 +67,8 @@ final class KeyboardViewController: UIInputViewController {
 
   private let accessoryRow = UIView()
   private let leftControls = UIStackView()
+  private var pinMenuLease: UUID?
+  private let pinsButton = UIButton(type: .system)
   private let timerButton = UIButton(type: .system)
   private let cancelButton = UIButton(type: .system)
   private let noticeLabel = UILabel()
@@ -100,13 +102,22 @@ final class KeyboardViewController: UIInputViewController {
     keys.returnKeyType = textDocumentProxy.returnKeyType ?? .default
     keys.followCursor()
     refreshTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-      self?.render()
+      guard let self else { return }
+      if let id = self.pinMenuLease {
+        if self.pinsButton.contextMenuInteraction?.menuAppearance == .unknown {
+          self.pinMenuLease = nil
+        } else if !self.hasFullAccess || self.store?.pins()?.id != id {
+          self.dismissPins()
+        }
+      }
+      self.render()
     }
     render()
   }
 
   override func viewWillDisappear(_ animated: Bool) {
     super.viewWillDisappear(animated)
+    dismissPins()
     refreshTimer?.invalidate()
     refreshTimer = nil
     noticeTimer?.invalidate()
@@ -315,6 +326,7 @@ final class KeyboardViewController: UIInputViewController {
     noticeLabel.text = noticeText
 
     timerButton.isHidden = activeSession || showingNotice
+    pinsButton.isHidden = timerButton.isHidden || !hasFullAccess
 
     // Secondary icon-only action (Undo or Paste) next to mic when applicable.
     switch nextAction {
@@ -694,6 +706,11 @@ final class KeyboardViewController: UIInputViewController {
     return config
   }
 
+  private func dismissPins() {
+    pinMenuLease = nil
+    pinsButton.contextMenuInteraction?.dismissMenu()
+  }
+
   private func layout() {
     view.backgroundColor = KeyboardPalette.backing
 
@@ -701,6 +718,30 @@ final class KeyboardViewController: UIInputViewController {
     accessoryRow.translatesAutoresizingMaskIntoConstraints = false
     view.addSubview(accessoryRow)
 
+    pinsButton.configuration = Self.iconCapsuleConfig(symbol: "pin")
+    pinsButton.accessibilityLabel = strings.pins
+    pinsButton.showsMenuAsPrimaryAction = true
+    pinsButton.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] complete in
+      guard let self, self.hasFullAccess, let lease = self.store?.pins() else {
+        complete([UIAction(title: KeyboardStrings.current.pinsExpired, attributes: .disabled) { _ in }])
+        return
+      }
+      let document = self.textDocumentProxy.documentIdentifier
+      let id = lease.id
+      self.pinMenuLease = id
+      complete(lease.groups.enumerated().map { section, group in
+        UIMenu(title: group.name, children: group.pins.enumerated().map { index, text in
+          UIAction(title: String(text.prefix(72))) { [weak self] _ in
+            guard let self, self.hasFullAccess, self.textDocumentProxy.documentIdentifier == document,
+              let current = self.store?.pins(), current.id == id,
+              current.groups.indices.contains(section), current.groups[section].pins.indices.contains(index)
+            else { return }
+            self.textDocumentProxy.insertText(current.groups[section].pins[index])
+            self.keys.followCursor()
+          }
+        })
+      })
+    }])
     timerButton.configuration = Self.iconCapsuleConfig(symbol: "timer")
     timerButton.accessibilityLabel = strings.startTimer
     timerButton.addTarget(self, action: #selector(timerTapped), for: .touchUpInside)
@@ -723,6 +764,7 @@ final class KeyboardViewController: UIInputViewController {
     leftControls.spacing = 6
     leftControls.translatesAutoresizingMaskIntoConstraints = false
     leftControls.addArrangedSubview(timerButton)
+    leftControls.addArrangedSubview(pinsButton)
     leftControls.addArrangedSubview(noticeLabel)
     accessoryRow.addSubview(leftControls)
 
@@ -814,6 +856,8 @@ final class KeyboardViewController: UIInputViewController {
       leftControls.trailingAnchor.constraint(
         lessThanOrEqualTo: secondaryActionButton.leadingAnchor, constant: -8),
 
+      pinsButton.widthAnchor.constraint(equalToConstant: 44),
+      pinsButton.heightAnchor.constraint(equalToConstant: 34),
       timerButton.heightAnchor.constraint(equalToConstant: 34),
       timerButton.widthAnchor.constraint(equalToConstant: 44),
       cancelButton.trailingAnchor.constraint(equalTo: micButton.leadingAnchor, constant: -6),

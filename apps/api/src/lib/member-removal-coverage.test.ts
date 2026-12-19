@@ -759,6 +759,8 @@ const MATTER_REMOVAL_RETAINED_COLUMNS = {
     "Organization-scoped history ordering state outlives a matter removal.",
   "search_history_tombstones.user_id":
     "Organization-scoped deletion identities outlive a matter removal.",
+  "clipboard_pin_envelopes.user_id":
+    "The member’s encrypted clipboard pins belong to their organization membership and outlive removal from one matter.",
   "dictation_learned_fixes.user_id":
     "The person's own organization-scoped dictation spellings; they stay an organization member.",
   "organization_group_members.organization_id":

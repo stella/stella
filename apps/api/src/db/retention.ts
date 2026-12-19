@@ -146,6 +146,10 @@ export const TABLE_RETENTION = {
     ttlColumn: "occurred_at",
     sweeper: "library.recountUsage",
   },
+  clipboard_pin_envelopes: {
+    boundedBy:
+      "One encrypted envelope per organization and user, replaced on explicit sync and deleted on organization offboarding, account deletion or organization deletion.",
+  },
   dictation_learned_fixes: {
     boundedBy:
       "One row of at most 30 fixes per organization and user, deleted on organization offboarding, account deletion or with its organization or user.",

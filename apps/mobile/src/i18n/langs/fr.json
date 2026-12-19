@@ -727,6 +727,8 @@
     "noEmoji": "Aucun émoji correspondant",
     "openToDictate": "Touchez pour dicter. stella s’ouvre pour activer le micro.",
     "paste": "Coller la dictée",
+    "pins": "Épingles synchronisées",
+    "pinsExpired": "Déverrouillez les épingles dans stella. → Utiliser dans le clavier pendant 5 minutes",
     "ready": "Touchez pour dicter, ou maintenez pour parler",
     "recording": "Écoute… touchez pour arrêter",
     "searchEmoji": "Rechercher des émojis",
@@ -971,6 +973,18 @@
   "pane": {
     "hideList": "Masquer la liste",
     "showList": "Afficher la liste"
+  },
+  "pinSync": {
+    "code": "Code à 32 caractères",
+    "disable": "Retirer du clavier",
+    "enable": "Utiliser dans le clavier pendant 5 minutes",
+    "enabled": "Ces épingles sont disponibles dans le clavier stella pendant 5 minutes au maximum.",
+    "failed": "Impossible de déverrouiller les épingles. Vérifiez le code et votre compte.",
+    "hint": "Dans Clips sur ordinateur, ouvrez le menu d’un groupe, choisissez « Envoyer au téléphone », sélectionnez les groupes et confirmez. Saisissez le code affiché.",
+    "keyboardFailed": "Impossible de modifier l’accès du clavier.",
+    "lock": "Verrouiller les épingles",
+    "unavailable": "Aucun groupe n’a été synchronisé.",
+    "unlock": "Déverrouiller les épingles"
   },
   "quickDictation": {
     "activityReady": "Dictée prête",

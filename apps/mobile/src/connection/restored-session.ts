@@ -23,6 +23,7 @@ import { deviceAccountStore } from "@/native/account-store";
 import { forgetKeptDictations } from "@/native/kept-dictation-files";
 import {
   finishKeyboardTimer,
+  setKeyboardPins,
   takeKeyboardTimer,
 } from "@/native/keyboard-dictation";
 import { clearQuickDictation } from "@/native/quick-dictation";
@@ -42,6 +43,7 @@ export const createDeviceSessionEnd = (): SessionEndBoundary => {
   boundary.register(forgetDictationPreferences(deviceAccountStore));
   boundary.register(clearQuickDictation);
   boundary.register(() => {
+    setKeyboardPins(null);
     const pending = takeKeyboardTimer();
     if (pending !== null) {
       finishKeyboardTimer(pending, false);

@@ -23,6 +23,7 @@ import {
   onKeyboardDictation,
   setKeyboardCloudModels,
   setKeyboardMicrophone,
+  setKeyboardPins,
   takeKeyboardPieces,
   takeKeyboardTimer,
 } from "@/native/keyboard-dictation";
@@ -130,6 +131,7 @@ export const KeyboardDictationHost = () => {
       return undefined;
     }
     if (source === null) {
+      setKeyboardPins(null);
       endKeyboardSession();
       // The audio stays on the phone only until it is transcribed.
       for (const { uri } of takeKeyboardPieces()) {

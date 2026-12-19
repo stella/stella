@@ -105,6 +105,7 @@ import { organizationGroupScalingScenarios } from "./organization-groups";
 import { organizationSlugScalingScenario } from "./organization-slug";
 import { outboundActionScalingScenarios } from "./outbound-actions";
 import { outlookClientMetadataScalingScenario } from "./outlook-client-metadata";
+import { pinSyncScalingScenario } from "./pin-sync";
 import { rateCardScalingScenarios } from "./rate-cards";
 import { recordingTranscriptionsScalingScenarios } from "./recording-transcriptions";
 import { savedSearchReadScalingScenario } from "./saved-searches";
@@ -229,6 +230,7 @@ const measuredApiScenarios = [
   myOpenTasksScalingScenario,
   memberCandidatesScalingScenario,
   mobileUpdateScalingScenario,
+  pinSyncScalingScenario,
   ...invoicePaymentScalingScenarios,
   sharepointCapabilitiesScalingScenario,
   ...invoiceSendScalingScenarios,

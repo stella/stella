@@ -916,7 +916,7 @@ mechanics, and similar), not gaps in coverage.
 | account_lifecycle | 7 |
 | agent_autonomy_ceiling | 4 |
 | assistant_chat | 30 |
-| auth_plumbing | 68 |
+| auth_plumbing | 69 |
 | billing_ui | 1 |
 | chat_thread_ui | 43 |
 | compound_consent | 1 |
@@ -927,7 +927,7 @@ mechanics, and similar), not gaps in coverage.
 | human_confirmation | 5 |
 | mcp_transport | 12 |
 | native_device | 5 |
-| native_tool_ui | 20 |
+| native_tool_ui | 21 |
 | organization_export | 2 |
 | provider_secret | 49 |
 | public_indexing | 13 |
