@@ -147,8 +147,8 @@ describe("reading the pixels of an 8-bit PNG", () => {
 
   const onePixel = (
     colorType: number,
-    samples: number[],
-    transparency?: number[],
+    samples: readonly number[],
+    transparency?: readonly number[],
   ) => {
     const ihdr = new Uint8Array(13);
     ihdr.set([1], 3);
