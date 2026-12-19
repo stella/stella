@@ -4,12 +4,13 @@ import {
   type SourceAttribution,
   sourceAttributionSchema,
 } from "@stll/api-contract/source-attribution";
+import { AT_RIS_APPLICATIONS } from "@stll/case-law-adapters/at-ris-fields";
+import { publisherCredit } from "@stll/case-law-adapters/publisher-credits";
 import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import {
   ADAPTER_KEYS,
   type AdapterKey,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
-import { ADAPTER_PUBLISHER_GATES } from "@stll/case-law-ingestion-core/publisher-policy";
 
 import { captureError } from "@/api/lib/analytics/capture";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
@@ -79,41 +80,51 @@ export const decisionSourceAttributionUrl = ({
   return null;
 };
 
-// Existing RIS and Polish fiscal rows predate the structured credit. Their
-// adapter identity determines the licence, never words in a publisher label.
+type CreditRead =
+  | { type: "missing" | "invalid" }
+  | { type: "structured" | "legacy"; credit: SourceAttribution };
+
+type CreditReadOptions = {
+  adapterKey: string;
+  stored: unknown;
+  listingOnly: boolean;
+};
+
 export const decisionSourceAttribution = ({
   adapterKey,
   stored,
   listingOnly,
-}: {
-  adapterKey: string;
-  stored: unknown;
-  listingOnly: boolean;
-}): SourceAttribution | undefined => {
+}: CreditReadOptions): CreditRead => {
   if (stored === undefined || stored === null) {
-    return undefined;
+    return { type: "missing" };
   }
-  if (typeof stored === "string" && isAdapterKey(adapterKey)) {
+  // Remove these exact historical strings after PL_KIS replay to parser 45
+  // and verification that no pre-15 RIS rows remain.
+  if (typeof stored === "string") {
     const adaptation = listingOnly
       ? ({ type: "unmodified" } as const)
       : ({ type: "adapted" } as const);
     if (
-      ADAPTER_PUBLISHER_GATES[adapterKey] ===
-      ADAPTER_PUBLISHER_GATES[ADAPTER_KEYS.AT_COURTS]
+      Object.hasOwn(AT_RIS_APPLICATIONS, adapterKey) &&
+      stored === "RIS, Austrian Federal Chancellery, CC BY 4.0"
     ) {
-      return {
-        publisher: "RIS, Austrian Federal Chancellery",
-        licence: "CC-BY-4.0",
-        adaptation,
-      };
+      return { type: "legacy", credit: publisherCredit("ris", adaptation) };
     }
-    if (adapterKey === ADAPTER_KEYS.PL_KIS) {
-      return v.parse(sourceAttributionSchema, {
-        publisher: stored,
-        licence: null,
-        adaptation,
-      });
+    const kis = publisherCredit("kis", adaptation);
+    if (adapterKey === ADAPTER_KEYS.PL_KIS && stored === kis.publisher) {
+      return { type: "legacy", credit: kis };
     }
   }
-  return v.parse(sourceAttributionSchema, stored);
+  const parsed = v.safeParse(sourceAttributionSchema, stored);
+  if (parsed.success) {
+    return { type: "structured", credit: parsed.output };
+  }
+  captureError(
+    new DatabaseError({ message: "Invalid stored decision attribution" }),
+    handlerErrorContext("caselaw.decisionSourceAttribution", {
+      source: "case-law-source-attribution",
+      adapterKey,
+    }),
+  );
+  return { type: "invalid" };
 };

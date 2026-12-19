@@ -127,34 +127,57 @@ describe("decisionSourceAttributionUrl", () => {
 
 describe("decision source credits", () => {
   test.each([true, false])(
-    "selects an adaptation status for listingOnly=%s without inferring licences from text",
+    "reads only the historical shapes for listingOnly=%s",
     (listingOnly) => {
-      const stored = "Credit mentioning CC BY-SA 3.0";
       const adaptation = { type: listingOnly ? "unmodified" : "adapted" };
+      const publisher =
+        "System Informacji Skarbowej EUREKA, Ministerstwo Finansów";
       expect(
         decisionSourceAttribution({
           adapterKey: ADAPTER_KEYS.AT_UVS,
-          stored,
+          stored: "RIS, Austrian Federal Chancellery, CC BY 4.0",
           listingOnly,
         }),
       ).toEqual({
-        publisher: "RIS, Austrian Federal Chancellery",
-        licence: "CC-BY-4.0",
-        adaptation,
+        type: "legacy",
+        credit: {
+          publisher: "RIS, Austrian Federal Chancellery",
+          licence: "CC-BY-4.0",
+          adaptation,
+        },
       });
       expect(
         decisionSourceAttribution({
           adapterKey: ADAPTER_KEYS.PL_KIS,
-          stored,
+          stored: publisher,
           listingOnly,
         }),
       ).toEqual({
-        publisher: stored,
-        licence: null,
-        adaptation,
+        type: "legacy",
+        credit: { publisher, licence: null, adaptation },
       });
     },
   );
+  test("invalid credits report only the adapter and leave the source link readable", () => {
+    for (const stored of [
+      "Archived credit",
+      { publisher: "Archiv", licence: "invalid" },
+      4,
+    ]) {
+      const adapterKey = ADAPTER_KEYS.AT_FINDOK;
+      expect(
+        decisionSourceAttribution({ adapterKey, stored, listingOnly: false }),
+      ).toEqual({ type: "invalid" });
+      const sourceUrl = "https://findok.bmf.gv.at/";
+      expect(decisionSourceAttributionUrl({ adapterKey, sourceUrl })).toBe(
+        sourceUrl,
+      );
+    }
+    expect(analytics.exceptions()).toHaveLength(3);
+    expect(JSON.stringify(analytics.exceptions())).not.toContain(
+      "Archived credit",
+    );
+  });
   test("retains a stated exception without assigning a default licence", () => {
     const stored = {
       publisher: "Archiv",
@@ -168,6 +191,6 @@ describe("decision source credits", () => {
         stored,
         listingOnly: true,
       }),
-    ).toEqual(stored);
+    ).toEqual({ type: "structured", credit: stored });
   });
 });
