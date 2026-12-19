@@ -24,7 +24,7 @@ type LoadWritableProposalOptions = {
 };
 
 /** The one answer for a proposal, or its skill, the caller cannot reach. */
-const proposalNotFound = () =>
+export const proposalNotFound = () =>
   new HandlerError({
     status: 404,
     code: SKILL_PROPOSAL_NOT_FOUND_CODE,
