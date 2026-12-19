@@ -1,4 +1,8 @@
 ---
+"@stll/business-registries": patch
+"@stll/text-normalize": patch
+"@stll/stable-stringify": patch
+"@stll/country-codes": patch
 "@stll/money": patch
 "@stll/mcp-kit": patch
 "@stll/fetch": patch

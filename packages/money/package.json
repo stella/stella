@@ -26,6 +26,14 @@
   ],
   "type": "module",
   "sideEffects": false,
+  "compilerOptions": {
+    "strict": true,
+    "exactOptionalPropertyTypes": true,
+    "noUncheckedIndexedAccess": true,
+    "lib": [
+      "esnext"
+    ]
+  },
   "exports": {
     ".": "./src/index.ts"
   },

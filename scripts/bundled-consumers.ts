@@ -394,6 +394,75 @@ export const BUNDLED_CONSUMERS = [
     },
   },
   {
+    file: "packages/business-registries/scripts/build.ts",
+    command: "Bun.build(entrypoints: Object.values(publicModules))",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/text-normalize/package.json",
+    command:
+      "bun build src/index.ts src/hungarian-letters.ts src/postgres-search-fold.ts src/search-match-key.ts src/search-query-matcher.ts src/unaccent-rules.ts --root=src --outdir=dist --target=node --packages=external --dts --sourcemap=linked --splitting",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/stable-stringify/package.json",
+    command:
+      "bun build src/index.ts --root=src --outdir=dist --target=node --packages=external --dts --sourcemap=linked",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/country-codes/package.json",
+    command:
+      "bun build src/index.ts --root=src --outdir=dist --target=node --packages=external --dts --sourcemap=linked",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/boe/package.json",
+    command:
+      "bun build src/index.ts --root=src --outdir=dist --target=node --packages=external --dts --sourcemap=linked",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/infosoud/package.json",
+    command:
+      "bun build src/index.ts src/cli.ts --root=src --outdir=dist --target=node --packages=external --dts --sourcemap=linked --splitting",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "packages/locales/package.json",
+    command:
+      "bun build src/index.ts src/languages.ts --root=src --outdir=dist --target=node --packages=external --dts --sourcemap=linked --splitting",
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/ci.yml",
+      jobId: "ci-checks-generated",
+    },
+  },
+  {
     file: "packages/money/package.json",
     command:
       "bun build src/index.ts --outdir=dist --target=node --packages=external --dts",

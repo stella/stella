@@ -26,6 +26,16 @@
   ],
   "type": "module",
   "sideEffects": false,
+  "compilerOptions": {
+    "strict": true,
+    "exactOptionalPropertyTypes": true,
+    "noUncheckedIndexedAccess": true,
+    "lib": [
+      "esnext",
+      "dom",
+      "dom.iterable"
+    ]
+  },
   "exports": {
     ".": "./src/index.ts",
     "./publisher": "./src/publisher.ts",
