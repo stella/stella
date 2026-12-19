@@ -104,6 +104,12 @@ type AnswersOptions = {
   readonly elsewhere: Iterable<ComparableText>;
   /** Where an alignment of `holder` and `text` parts them. */
   readonly partings: readonly Parting[];
+  /**
+   * Places within unlike passages. What is matched there is matched by chance
+   * and measured with them, so it neither keeps a passage where it stands nor
+   * counts as a loss.
+   */
+  readonly unlike: ReadonlySet<number>;
   readonly work: ColumnWork;
 };
 
@@ -121,6 +127,7 @@ export const answersOf = ({
   holder,
   partings,
   text,
+  unlike,
   work,
 }: AnswersOptions): Answers | null => {
   const { tokens } = text;
@@ -232,18 +239,26 @@ export const answersOf = ({
       return null;
     }
     let answered = 0;
+    let astray = 0;
     let taken = 0;
     for (let nth = 0; nth < end; nth += 1) {
       if (isUnmatched(at + nth)) {
         answered += 1;
+        astray += 1;
+      } else if (unlike.has(at + nth)) {
+        astray += 1;
       }
       const loser = source.matches.get(from + nth);
-      if (loser !== undefined && (loser < at || loser >= at + end)) {
+      if (
+        loser !== undefined &&
+        (loser < at || loser >= at + end) &&
+        !unlike.has(loser)
+      ) {
         taken += 1;
       }
     }
     // A passage mostly matched where it stands is there, less a word or two.
-    return answered > taken && 2 * answered > end
+    return answered > taken && 2 * astray > end
       ? { source, from, length: end, gain: answered - taken }
       : null;
   };

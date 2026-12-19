@@ -498,6 +498,18 @@ test(
 );
 
 describe("words matched between unlike passages", () => {
+  test.each([
+    ["in qaaa the qaaa the and qaaa the", "qaab in qaab the qaab the and the"],
+    [
+      "qaaa the the qaaa the the qaaa qaaa",
+      "and qaab the the the the qaab the",
+    ],
+  ])("do not keep a passage from where it moved: %s", (first, second) => {
+    expect(compare(`${first} ${second}`, `${second} ${first}`).status).toBe(
+      TEXT_COMPARISON.HELD,
+    );
+  });
+
   test("a passage moved past a stray match is held whole", () => {
     expect(
       compare(`${NOTICE} Then came the rest. ${COUNT}`, `${COUNT} ${NOTICE}`)
