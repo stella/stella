@@ -771,10 +771,13 @@ const listingDigest = (
 const artifactUrl = (path: string): string => `${IWG_ROOT}/${path}`;
 
 /** Every payload fetched for one decision, under the name its role has. */
-type FindokStoredParts = {
+const MEMBER_FAILURE = {
+  type: "invalid",
+  reason: "archive-read-failed",
+} as const;
+type FiscalMember = string | typeof MEMBER_FAILURE | undefined;
+type FindokStoredParts = AtFindokDecisionPayloads & {
   item: FindokManifestItem;
-  documentXml?: string | undefined;
-  headnoteXml?: string | undefined;
 };
 
 const storedRaw = ({
@@ -789,10 +792,10 @@ const storedRaw = ({
     // The manifest row verbatim, not the adapter's own wrapper around it: a
     // reader of a stored row can then tell which response it is holding.
     [FINDOK_PART.LISTING]: JSON.stringify(item.raw ?? null),
-    ...(documentXml === undefined
+    ...(typeof documentXml !== "string"
       ? {}
       : { [FINDOK_PART.DOCUMENT_XML]: documentXml }),
-    ...(headnoteXml === undefined
+    ...(typeof headnoteXml !== "string"
       ? {}
       : { [FINDOK_PART.HEADNOTE_XML]: headnoteXml }),
   }),
@@ -821,9 +824,13 @@ const DETAIL_STATUS = {
   NO_PUBLISHER_ID: "publisher-id-unavailable",
 } as const;
 
+const memberAbsence = (member: FiscalMember) =>
+  typeof member === "object" ? member : ({ type: "missing" } as const);
+
 const fiscalMetadata = (
   decision: ReturnType<typeof parseFindokFiscalEntry> | undefined,
   headnotes: ReturnType<typeof parseFindokHeadnoteXml> | undefined,
+  entries: AtFindokDecisionPayloads = {},
 ) => ({
   ecli: decision?.ecli,
   validUntil: decision?.envelope?.validUntil,
@@ -838,8 +845,8 @@ const fiscalMetadata = (
   subjectCodes: decision?.subjectCodes,
   statutes: decision?.statutes,
   fiscalFields: {
-    decision: decision?.fiscalFields ?? { type: "missing" },
-    headnote: headnotes?.fiscalFields ?? { type: "missing" },
+    decision: decision?.fiscalFields ?? memberAbsence(entries.documentXml),
+    headnote: headnotes?.fiscalFields ?? memberAbsence(entries.headnoteXml),
   },
   headnoteKeywords: headnotes?.keywords,
   headnoteReferences: headnotes?.references,
@@ -857,15 +864,15 @@ const buildListingOnly = (
 ): IngestionResult => {
   const { item, collection } = payload;
   const headnotes =
-    entries === undefined || entries.headnoteXml === undefined
+    typeof entries?.headnoteXml !== "string"
       ? undefined
       : parseFindokHeadnoteXml(entries.headnoteXml);
   const parsed =
-    entries === undefined || entries.documentXml === undefined
+    typeof entries?.documentXml !== "string"
       ? undefined
       : (entries.projection ??
         parseFindokFiscalEntry(entries.documentXml, "decision"));
-  const fiscal = fiscalMetadata(parsed, headnotes);
+  const fiscal = fiscalMetadata(parsed, headnotes, entries);
   if (item.type === "quarantine") {
     const raw = storedRaw({ item, ...entries });
     const caseNumber = isRecord(item.raw)
@@ -921,7 +928,12 @@ const buildListingOnly = (
     sourceUrl: artifactUrl(item.pathPdf),
     documentUrl: artifactUrl(item.pathPdf),
     // A rejected manifest title must still be validated on replay.
-    ...decisionFields(item, partial ? parsed : undefined, headnotes),
+    ...decisionFields({
+      item,
+      decision: partial ? parsed : undefined,
+      headnotes,
+      member: entries?.headnoteXml,
+    }),
     metadata: checkedDecisionMetadata({
       collection,
       stammNr: item.stammNr,
@@ -942,17 +954,26 @@ const buildListingOnly = (
   });
 };
 
-const decisionFields = (
-  item: FindokDocumentItem,
-  decision: ReturnType<typeof parseFindokFiscalEntry> | undefined,
-  headnotes: ReturnType<typeof parseFindokHeadnoteXml> | undefined,
-) => ({
+type DecisionFieldsOptions = {
+  item: FindokDocumentItem;
+  decision: ReturnType<typeof parseFindokFiscalEntry> | undefined;
+  headnotes: ReturnType<typeof parseFindokHeadnoteXml> | undefined;
+  member: FiscalMember;
+};
+
+const decisionFields = ({
+  item,
+  decision,
+  headnotes,
+  member,
+}: DecisionFieldsOptions) => ({
   ecli: decision?.ecli,
   textFields: {
     ...absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
     summary: findokTitleField(decision?.betreff ?? item.titel),
     legalSentence:
-      headnotes !== undefined && headnotes.legalSentence === undefined
+      (headnotes !== undefined && headnotes.legalSentence === undefined) ||
+      typeof member === "object"
         ? absentTextField(TEXT_ABSENCE_REASON.PARSE_FAILED)
         : sourceTextField(ADAPTER_KEYS.AT_FINDOK, headnotes?.legalSentence),
   } satisfies DecisionTextFields,
@@ -969,17 +990,20 @@ const readFiscalArchive = async (compressed: Uint8Array, stammNr: number) =>
   await Result.tryPromise({
     try: async () => {
       const archive = await loadDocxArchive(compressed, {
+        entryValidation: "on-read",
         maxEntries: 20,
         maxEntryBytes: MAX_XML_BYTES,
         maxTotalBytes: MAX_XML_BYTES,
       });
+      const member = async (path: string): Promise<FiscalMember> => {
+        const result = await Result.tryPromise(() =>
+          archive.readEntryString(path),
+        );
+        return result.isErr() ? MEMBER_FAILURE : (result.value ?? undefined);
+      };
       return {
-        xml: await archive.readEntryString(
-          `Gesamt/${stammNr}.Entscheidungstext.xml`,
-        ),
-        headnoteXml: await archive.readEntryString(
-          `Gesamt/${stammNr}.Rechtssaetze.xml`,
-        ),
+        documentXml: await member(`Gesamt/${stammNr}.Entscheidungstext.xml`),
+        headnoteXml: await member(`Gesamt/${stammNr}.Rechtssaetze.xml`),
       };
     },
     catch: (cause) =>
@@ -1112,10 +1136,7 @@ const buildDecision = async ({
   // has its own XML parser outcome, independent of the sibling's bytes.
   const decision = artifact.isErr()
     ? undefined
-    : assembleAtFindokDecision(payload, {
-        documentXml: artifact.value.xml ?? undefined,
-        headnoteXml: artifact.value.headnoteXml ?? undefined,
-      });
+    : assembleAtFindokDecision(payload, artifact.value);
   const checked = requireCheckedPublisherPage(
     await settleCheckedPublisherPage(
       readPublisherBytesPage({
@@ -1145,9 +1166,9 @@ const buildDecision = async ({
 
 /** The archive entries this service serves for one decision. */
 export type AtFindokDecisionPayloads = {
-  readonly documentXml?: string | undefined;
+  readonly documentXml?: FiscalMember;
   /** The headnote entry, where the archive carried one. */
-  readonly headnoteXml?: string | undefined;
+  readonly headnoteXml?: FiscalMember;
 };
 
 /**
@@ -1179,8 +1200,9 @@ export const assembleAtFindokDecision = (
   if (decisionDate === undefined) {
     panic("validated Findok manifest date became invalid");
   }
-  if (documentXml === undefined) {
+  if (typeof documentXml !== "string") {
     return buildListingOnly(payload, DETAIL_STATUS.INVALID_XML, {
+      documentXml,
       headnoteXml,
     });
   }
@@ -1216,7 +1238,9 @@ export const assembleAtFindokDecision = (
     });
   }
   const headnotes =
-    headnoteXml === undefined ? undefined : parseFindokHeadnoteXml(headnoteXml);
+    typeof headnoteXml === "string"
+      ? parseFindokHeadnoteXml(headnoteXml)
+      : undefined;
   return attributedDecision({
     sourceDocumentId: item.dokumentId,
     sourceDocumentIdRepairAliases: item.sourceDocumentIdRepairAliases,
@@ -1229,7 +1253,12 @@ export const assembleAtFindokDecision = (
     fulltext: parsed.fulltext,
     sourceUrl: artifactUrl(item.pathPdf),
     documentUrl: artifactUrl(item.pathPdf),
-    ...decisionFields(item, parsed, headnotes),
+    ...decisionFields({
+      item,
+      decision: parsed,
+      headnotes,
+      member: headnoteXml,
+    }),
     metadata: checkedDecisionMetadata({
       collection,
       court: item.behoerde,
@@ -1239,7 +1268,7 @@ export const assembleAtFindokDecision = (
       archivePath: item.pathZip,
       validFrom: item.gueltigAb,
       inFindokSince: item.inFindokSeitDate,
-      ...fiscalMetadata(parsed, headnotes),
+      ...fiscalMetadata(parsed, headnotes, { documentXml, headnoteXml }),
       textFidelity: parsed.textFidelity,
     }),
     rawHash: hashContent(raw.sourceRaw),

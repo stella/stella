@@ -111,13 +111,14 @@ export const loadDocx = async (
 };
 
 /**
- * Open an archive within the shared limits and inflate every entry once, so
- * a corrupt or mis-declared entry is refused here rather than at a later
- * read. Rejects with `DocxArchiveError`.
+ * Independent members can defer inflation and checksum validation until read.
+ * Directory, path, size and ratio checks always run when opening the archive.
  */
+type EntryValidation = "on-open" | "on-read";
 const loadDocxResult = async (
   buffer: ArrayBuffer | Uint8Array,
   options: ArchiveOptions = {},
+  entryValidation: EntryValidation = "on-open",
 ): Promise<Result<ZipArchive, DocxArchiveError>> => {
   const maxTotalBytes = options.maxTotalBytes ?? DOCX_MAX_TOTAL_BYTES;
   const maxEntryBytes = options.maxEntryBytes ?? DOCX_MAX_ENTRY_BYTES;
@@ -179,9 +180,11 @@ const loadDocxResult = async (
         },
         isCompressionRatioExempt: (path) => !isMarkup(path),
       });
-      for (const entry of zip.entries()) {
-        // One entry in memory at a time.
-        await entry.bytes();
+      if (entryValidation === "on-open") {
+        for (const entry of zip.entries()) {
+          // One entry in memory at a time.
+          await entry.bytes();
+        }
       }
       return zip;
     },
@@ -191,16 +194,20 @@ const loadDocxResult = async (
 };
 
 /**
- * Open an archive with {@link loadDocx} and read entries through a running
+ * Open a bounded archive and read entries through a running
  * total, so repeated reads stay within `maxTotalBytes` too.
  */
 export const loadDocxArchive = async (
   buffer: ArrayBuffer | Uint8Array,
-  options: ArchiveOptions = {},
+  options: ArchiveOptions & { entryValidation?: EntryValidation } = {},
 ): Promise<DocxArchive> => {
   const maxTotalBytes = options.maxTotalBytes ?? DOCX_MAX_TOTAL_BYTES;
   const maxEntryBytes = options.maxEntryBytes ?? DOCX_MAX_ENTRY_BYTES;
-  const zip = await loadDocx(buffer, options);
+  const result = await loadDocxResult(buffer, options, options.entryValidation);
+  if (result.isErr()) {
+    return await Promise.reject(result.error);
+  }
+  const zip = result.value;
   let totalRead = 0;
 
   const readEntry = async (path: string): Promise<Uint8Array | null> => {

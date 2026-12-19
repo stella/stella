@@ -364,3 +364,29 @@ test(
   },
   propertyTestTimeout(10_000),
 );
+
+test("on-read validation keeps archive limits and isolates entry checksums", async () => {
+  const zip = new ZipArchive();
+  zip.set("first.txt", "first payload");
+  zip.set("second.txt", "second payload");
+  const bytes = await zip.generate({ compression: "store" });
+  const offset = Buffer.from(bytes).indexOf("second payload");
+  expect(offset).toBeGreaterThan(0);
+  bytes[offset] = 0;
+  await expectArchiveError(loadDocxArchive(bytes));
+  await expectArchiveError(
+    loadDocxArchive(bytes, { entryValidation: "on-read", maxEntries: 1 }),
+  );
+  const archive = await loadDocxArchive(bytes, {
+    entryValidation: "on-read",
+    maxTotalBytes: 27,
+  });
+  expect(
+    await rejectionOf(archive.readEntryString("second.txt")),
+  ).toMatchObject({ _tag: "DocxArchiveError" });
+  expect(await archive.readEntryString("first.txt")).toBe("first payload");
+  expect(await archive.readEntryString("first.txt")).toBe("first payload");
+  expect(await rejectionOf(archive.readEntryString("first.txt"))).toMatchObject(
+    { reason: "total-too-large" },
+  );
+});

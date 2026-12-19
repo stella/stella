@@ -492,3 +492,56 @@ test(
   },
   propertyTestTimeout(30_000),
 );
+
+it("projects complete subtree text only through official unqualified paths", () => {
+  const xml = `<Segmente xmlns:ext="urn:other"><Grundk>
+    <extra><ecli>X</ecli><vgesamt_erf>wrong</vgesamt_erf><Grundk><ecli>wrong</ecli></Grundk></extra>
+    <ecli>Y</ecli><ext:vgesamt_erf>other</ext:vgesamt_erf>
+    <vgesamt_erf xmlns="urn:other">other</vgesamt_erf>
+    <gz_sub><vgesamt_erf>other</vgesamt_erf></gz_sub>
+    <vgesamt_erf><code>R</code></vgesamt_erf><vquelle_erf>official</vquelle_erf>
+    <ngesamt_erf>§ <b>12</b></ngesamt_erf>
+    <matbez_erf>A<b>B<i>C</i>D</b>E<c>F</c>G</matbez_erf>
+    </Grundk><Segk><extra><txtascii>other</txtascii></extra><txtascii>A<b>B</b>C</txtascii></Segk></Segmente>`;
+  expect(parseFindokFiscalEntry(xml, "decision")).toMatchObject({
+    ecli: "Y",
+    references: ["R"],
+    statutes: ["§ 12"],
+    keywords: ["ABCDEFG"],
+    fiscalFields: {
+      groups: {
+        values: [
+          {
+            references: {
+              values: [
+                { reference: { text: "R" }, source: { text: "official" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  });
+  expect(parseFindokHeadnoteXml(xml).legalSentence).toBe("ABC");
+  const inventory = listFindokDocumentFields(xml);
+  if (inventory.type !== "present") {
+    return panic("Missing nested inventory");
+  }
+  expect(inventory.names).toContain("Grundk/vgesamt_erf");
+  expect(
+    inventory.occurrences.filter((field) => field.namespaceURI === "urn:other"),
+  ).toHaveLength(2);
+});
+
+it("stores the fiscal inventory in linear space at depth 50", () => {
+  const size = (depth: number) => {
+    const xml = `<Segmente>${"<extension>".repeat(depth)}X${"</extension>".repeat(depth)}</Segmente>`;
+    const inventory = listFindokDocumentFields(xml);
+    if (inventory.type !== "present") {
+      return panic("Missing nested inventory");
+    }
+    expect(inventory.occurrences).toHaveLength(depth + 1);
+    return JSON.stringify(inventory.occurrences).length;
+  };
+  expect(size(50)).toBeLessThan(2.1 * size(25));
+});
