@@ -65,6 +65,7 @@ const renderDesktopSession = (
           isUnlocked: true,
           markDirty: () => {},
           saveCheckpoint: editSession.saveCheckpoint,
+          sessionId: "session-1",
           setAutosaveStatus: () => {},
           timingSurface: "full-view",
         });

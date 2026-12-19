@@ -157,6 +157,9 @@ type DocxBrowserEditorContentProps = DocxBrowserEditorProps & {
   sharepoint: SharepointPublishSync;
 };
 
+const activeEditSessionId = (state: EditSessionState) =>
+  state.status === "editing" ? state.sessionId : null;
+
 export const DocxBrowserEditor = (props: DocxBrowserEditorProps) => {
   const { entityId, errorFallback, fieldId, onError, workspaceId } = props;
   const [evidenceReferencesDialogState, setEvidenceReferencesDialogState] =
@@ -335,6 +338,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     isUnlocked,
     markDirty: editSession.markDirty,
     saveCheckpoint: editSession.saveCheckpoint,
+    sessionId: activeEditSessionId(state),
     setAutosaveStatus,
     timingSurface: DOCX_TIMING_SURFACE[surface],
   });

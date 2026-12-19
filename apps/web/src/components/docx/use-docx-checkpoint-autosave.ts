@@ -7,6 +7,7 @@ import {
   useDebouncedCallback,
   useExternalSyncEffect,
   useLatestCallback,
+  useLayoutSyncEffect,
   useMountEffect,
 } from "@stll/ui/effects";
 
@@ -33,27 +34,21 @@ type UseDocxCheckpointAutosaveOptions = {
   isUnlocked: boolean;
   markDirty: () => void;
   saveCheckpoint: EditSession["saveCheckpoint"];
+  sessionId: string | null;
   setAutosaveStatus: (status: AutosaveStatus) => void;
   timingSurface: DocumentTimingSurface;
 };
 
-/**
- * Checkpoints local edits to the edit session: after typing settles, on
- * Cmd/Ctrl+S, and on demand before a handoff. Collaborative editing persists
- * through the room instead and only tracks the pending status here.
- */
-export const useDocxCheckpointAutosave = ({
+const useCheckpointWriter = ({
   editorRef,
-  hasSessionChangesRef,
   isCollaborativeEditing,
   isUnlocked,
   markDirty,
   saveCheckpoint,
+  sessionId,
   setAutosaveStatus,
   timingSurface,
 }: UseDocxCheckpointAutosaveOptions) => {
-  const cancelChangeCheckpointRef = useRef<(() => void) | null>(null);
-
   // The debounced autosave, the awaitable flush, and the Cmd/Ctrl+S
   // handler all serialize the live editor and persist the buffer.
   // Firing two concurrently raced two `ref.save()` round-trips whose
@@ -65,8 +60,24 @@ export const useDocxCheckpointAutosave = ({
   // document when it runs, so the trailing save captures edits made
   // during the in-flight save (latest wins).
   const changeRevision = useRef(0);
-  const retryWhenOnline = useRef(false);
+  // A late failure from a previous session must not arm a retry on its
+  // replacement, even when both edit the same document.
+  const connection = useRef<{
+    generation: number;
+    retryAfter: number | null;
+  } | null>(null);
+  useLayoutSyncEffect(() => {
+    if (!isUnlocked || isCollaborativeEditing || sessionId === null) {
+      return undefined;
+    }
+    connection.current = { generation: 0, retryAfter: null };
+    return () => {
+      connection.current = null;
+    };
+  }, [isCollaborativeEditing, isUnlocked, sessionId]);
+
   const runCheckpointSave = useLatestCallback(async () => {
+    const owner = connection.current;
     if (isCollaborativeEditing) {
       // The Hocuspocus provider streams Yjs updates; materializing DOCX in the
       // browser is no longer part of the collaboration persistence path.
@@ -75,9 +86,17 @@ export const useDocxCheckpointAutosave = ({
 
     const ref = editorRef.current;
     if (!ref) {
+      // Keep the retry armed for a future event, without spinning while the
+      // editor is unavailable.
+      if (owner && owner.retryAfter !== null) {
+        owner.retryAfter = owner.generation;
+      }
       return;
     }
-    retryWhenOnline.current = false;
+    const generation = owner?.generation ?? 0;
+    if (owner) {
+      owner.retryAfter = null;
+    }
     const revision = changeRevision.current;
     setAutosaveStatus("syncing");
     const timer = startKeyActionTimer(getAnalytics(), {
@@ -85,6 +104,10 @@ export const useDocxCheckpointAutosave = ({
       surface: timingSurface,
     });
     const buffer = await ref.save({ selective: true });
+    if (owner !== connection.current) {
+      timer.cancel();
+      return;
+    }
     const outcome = buffer ? await saveCheckpoint(buffer) : null;
     const saved = outcome?.type === "saved";
     // Only a confirmed checkpoint is a round trip; a failed or released save
@@ -94,12 +117,17 @@ export const useDocxCheckpointAutosave = ({
     } else {
       timer.cancel();
     }
+    if (owner !== connection.current) {
+      return;
+    }
     if (revision !== changeRevision.current) {
       // Acknowledging an older snapshot must not clear the unload guard.
       markDirty();
       return;
     }
-    retryWhenOnline.current = outcome?.type === "unreachable";
+    if (owner && outcome?.type === "unreachable") {
+      owner.retryAfter = generation;
+    }
     setAutosaveStatus(
       resolveCheckpointAutosaveStatus({
         buffer: buffer ?? null,
@@ -127,17 +155,112 @@ export const useDocxCheckpointAutosave = ({
     }),
   );
   const lastCheckpoint = useRef<Promise<void> | null>(null);
-  const [isClosing, setIsClosing] = useState(false);
   const closing = useRef<Promise<boolean> | null>(null);
   const triggerCheckpointSave = useLatestCallback(async () => {
     if (closing.current && (await closing.current)) {
       return;
     }
-    const checkpoint = enqueueCheckpoint();
-    lastCheckpoint.current = checkpoint;
-    await checkpoint;
+    // The browser may have announced recovery before the upload reported
+    // failure. Only the last waiter may retry, once per newer online event.
+    // A trailing checkpoint or the final snapshot already owns newer work.
+    const owner = connection.current;
+    for (;;) {
+      const checkpoint = enqueueCheckpoint();
+      lastCheckpoint.current = checkpoint;
+      await checkpoint;
+      if (
+        !owner ||
+        owner !== connection.current ||
+        owner.retryAfter === null ||
+        owner.retryAfter === owner.generation ||
+        lastCheckpoint.current !== checkpoint ||
+        closing.current
+      ) {
+        return;
+      }
+    }
   });
 
+  const [isClosing, setIsClosing] = useState(false);
+  // The session queue sees a checkpoint only after the editor has serialized
+  // it. Wait for the latest trigger (including a coalesced trailing save)
+  // before taking the final snapshot or releasing the session token.
+  const finishAfterCheckpoints = async (
+    finish: () => Promise<boolean>,
+    clearQueuedChangeCheckpoint: () => void,
+  ) => {
+    if (closing.current) {
+      return await closing.current;
+    }
+    clearQueuedChangeCheckpoint();
+    const pending = lastCheckpoint.current ?? Promise.resolve();
+    const result = pending
+      .then(async () => {
+        // Commit the input lock before the editor snapshots its final bytes.
+        // The session enters its saving state only after that upload finishes.
+        flushSync(() => setIsClosing(true));
+        const finished = await finish();
+        if (finished) {
+          clearQueuedChangeCheckpoint();
+        }
+        return finished;
+      })
+      .finally(() => {
+        closing.current = null;
+        setIsClosing(false);
+      });
+    closing.current = result;
+    return await result;
+  };
+
+  const markChanged = () => {
+    changeRevision.current += 1;
+  };
+  const needsRetry = useLatestCallback(
+    () => connection.current !== null && connection.current.retryAfter !== null,
+  );
+  const onReconnect = useLatestCallback(() => {
+    const owner = connection.current;
+    if (!owner) {
+      return false;
+    }
+    owner.generation += 1;
+    return owner.retryAfter !== null;
+  });
+  return {
+    markChanged,
+    needsRetry,
+    onReconnect,
+    finishAfterCheckpoints,
+    isClosing,
+    triggerCheckpointSave,
+  };
+};
+
+/**
+ * Checkpoints local edits to the edit session: after typing settles, on
+ * Cmd/Ctrl+S, and on demand before a handoff. Collaborative editing persists
+ * through the room instead and only tracks the pending status here.
+ */
+export const useDocxCheckpointAutosave = (
+  options: UseDocxCheckpointAutosaveOptions,
+) => {
+  const {
+    hasSessionChangesRef,
+    isCollaborativeEditing,
+    isUnlocked,
+    markDirty,
+    setAutosaveStatus,
+  } = options;
+  const {
+    markChanged,
+    needsRetry,
+    onReconnect,
+    finishAfterCheckpoints,
+    isClosing,
+    triggerCheckpointSave,
+  } = useCheckpointWriter(options);
+  const cancelChangeCheckpointRef = useRef<(() => void) | null>(null);
   const saveChangeCheckpoint = useLatestCallback(() => {
     detached(
       triggerCheckpointSave(),
@@ -171,34 +294,6 @@ export const useDocxCheckpointAutosave = ({
     cancelChangeCheckpointRef.current = null;
   });
 
-  // The session queue sees a checkpoint only after the editor has serialized
-  // it. Wait for the latest trigger (including a coalesced trailing save)
-  // before taking the final snapshot or releasing the session token.
-  const finishAfterCheckpoints = async (finish: () => Promise<boolean>) => {
-    if (closing.current) {
-      return await closing.current;
-    }
-    clearQueuedChangeCheckpoint();
-    const pending = lastCheckpoint.current ?? Promise.resolve();
-    const result = pending
-      .then(async () => {
-        // Commit the input lock before the editor snapshots its final bytes.
-        // The session enters its saving state only after that upload finishes.
-        flushSync(() => setIsClosing(true));
-        const finished = await finish();
-        if (finished) {
-          clearQueuedChangeCheckpoint();
-        }
-        return finished;
-      })
-      .finally(() => {
-        closing.current = null;
-        setIsClosing(false);
-      });
-    closing.current = result;
-    return await result;
-  };
-
   // Awaitable variant of `saveChangeCheckpoint` for callers that
   // need to wait for the round-trip before navigating (e.g. the
   // sidepeek → full view handoff). Cancels the queued debounced
@@ -228,7 +323,7 @@ export const useDocxCheckpointAutosave = ({
       );
     };
     const retry = () => {
-      if (retryWhenOnline.current) {
+      if (onReconnect()) {
         clearQueuedChangeCheckpoint();
         saveChangeCheckpoint();
       }
@@ -236,7 +331,7 @@ export const useDocxCheckpointAutosave = ({
     const flushOnHide = () => {
       if (
         document.visibilityState === "hidden" &&
-        (retryWhenOnline.current ||
+        (needsRetry() ||
           queueChangeCheckpointSave.isPending() ||
           cancelChangeCheckpointRef.current)
       ) {
@@ -255,6 +350,8 @@ export const useDocxCheckpointAutosave = ({
   }, [
     clearQueuedChangeCheckpoint,
     isUnlocked,
+    needsRetry,
+    onReconnect,
     queueChangeCheckpointSave,
     saveChangeCheckpoint,
     triggerCheckpointSave,
@@ -274,7 +371,7 @@ export const useDocxCheckpointAutosave = ({
     if (isCollaborativeEditing) {
       return;
     }
-    changeRevision.current += 1;
+    markChanged();
     hasSessionChangesRef.current = true;
     markDirty();
     setAutosaveStatus("pending");
@@ -282,7 +379,8 @@ export const useDocxCheckpointAutosave = ({
   };
 
   return {
-    finishAfterCheckpoints,
+    finishAfterCheckpoints: async (finish: () => Promise<boolean>) =>
+      await finishAfterCheckpoints(finish, clearQueuedChangeCheckpoint),
     flushPendingChanges,
     handleChange,
     isClosing,
