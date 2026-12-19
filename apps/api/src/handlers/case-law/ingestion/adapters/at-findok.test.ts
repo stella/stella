@@ -497,6 +497,11 @@ describe("Austrian Findok adapter", () => {
         type: "item_build_failed",
         count: 1,
       });
+      for (const decision of page.decisions) {
+        expect(decision.metadata["sourceAttribution"]).toContain(
+          "Bundesministerium für Finanzen, Findok, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)",
+        );
+      }
       const quarantined = page.decisions.find(
         ({ isListingOnly }) => isListingOnly,
       );

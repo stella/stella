@@ -100,6 +100,8 @@ import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
 import { isRecord } from "@/api/lib/type-guards";
 
+const FINDOK_ATTRIBUTION =
+  "Bundesministerium für Finanzen, Findok, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), adapted for search";
 const FINDOK_ORIGIN = "https://findok.bmf.gv.at";
 const IWG_ROOT = `${FINDOK_ORIGIN}/findok/iwg`;
 const LANGUAGE = "de";
@@ -813,6 +815,7 @@ const buildListingOnly = (
         collection,
         detailStatus: "item_build_failed",
         listingFailure: item.reason,
+        sourceAttribution: FINDOK_ATTRIBUTION,
       },
       rawHash: hashContent(raw.sourceRaw),
       documentAst: EMPTY_AST,
@@ -847,7 +850,7 @@ const buildListingOnly = (
       validFrom: item.gueltigAb,
       inFindokSince: item.inFindokSeitDate,
       detailStatus: reason,
-      sourceAttribution: "Findok, Austrian Federal Ministry of Finance, CC0",
+      sourceAttribution: FINDOK_ATTRIBUTION,
     },
     rawHash: hashContent(raw.sourceRaw),
     documentAst: EMPTY_AST,
@@ -1181,7 +1184,7 @@ export const assembleAtFindokDecision = (
       subjectCodes: parsed.subjectCodes,
       headnoteNumbers: headnotes?.headnoteNumbers,
       headnoteStatutes: headnotes?.statutes,
-      sourceAttribution: "Findok, Austrian Federal Ministry of Finance, CC0",
+      sourceAttribution: FINDOK_ATTRIBUTION,
       textFidelity: parsed.textFidelity,
     },
     rawHash: hashContent(raw.sourceRaw),
