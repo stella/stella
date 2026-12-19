@@ -57,6 +57,7 @@ import { cn } from "@stll/ui/utils";
 
 import { AcceptAllButton } from "@/components/ai-suggestions/accept-all-button";
 import { DOCKED_COMPOSER_WIDTH_CLASS } from "@/components/ai-suggestions/composer-geometry";
+import { reviewSessionKey } from "@/components/ai-suggestions/playbook-review-store";
 import {
   getReviewBarAction,
   getReviewBarFocusTarget,
@@ -97,7 +98,9 @@ const isPending = (change: ReviewChange): boolean =>
 
 type ReviewBarProps = {
   entityId: string;
-  persistence: { type: "local" } | { type: "workspace"; workspaceId: string };
+  persistence:
+    | { type: "local" }
+    | { type: "workspace"; workspaceId: string; fileFieldId: string };
   docxEditorRef: RefObject<DocxEditorRef | null>;
   /** Whether the editor currently accepts edit operations. */
   docxEditable: boolean;
@@ -136,9 +139,13 @@ export const ReviewBar = ({
   // Reading order, not hydration order: the stepper walks the document top to
   // bottom the way the reviewer does. Read once the editor is readable; until
   // then the session is passed through untouched.
+  const sourceKey =
+    persistence.type === "workspace"
+      ? reviewSessionKey(entityId, persistence.fileFieldId)
+      : entityId;
   const documentBlocks = useFolioDocumentBlocks(
     docxEditorRef,
-    storeSuggestions.length > 0,
+    storeSuggestions.length > 0 ? sourceKey : null,
   );
   const changes = groupReviewChanges(
     orderSuggestionsByDocumentPosition(storeSuggestions, documentBlocks),

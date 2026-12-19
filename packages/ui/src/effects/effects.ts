@@ -172,31 +172,54 @@ const isInitializer = <T>(initial: T | (() => T)): initial is () => T =>
  * It replaces an effect that resets state when a prop changes. The reset
  * happens during the render that sees the new key, before anything
  * commits, so no stale value is ever shown and no extra commit happens.
- * The setter has one identity for the component's lifetime and bails out
- * when the value does not change.
+ * For a record backed by a replaceable resource, pass [key, stableRef].
+ * The pair is compared by parts. Never allocate a fresh resource per render.
+ * The setter stays stable until the key changes. A retained setter cannot
+ * write into another visit, even after the original key returns. Include
+ * the setter in dependencies of subscriptions that write to this state.
  */
 export const useKeyedState = <T>(
-  key: StateKey,
+  scope: StateKey | readonly [StateKey, RefObject<unknown>],
   initial: T | (() => T),
 ): readonly [T, Dispatch<SetStateAction<T>>] => {
-  const resolve = (): T => (isInitializer(initial) ? initial() : initial);
-  const [slot, setSlot] = useState(() => ({ key, value: resolve() }));
-  const [setValue] = useState(() => (action: SetStateAction<T>): void => {
-    setSlot((current) => {
-      const value = isUpdater(action) ? action(current.value) : action;
-      return Object.is(value, current.value)
-        ? current
-        : { key: current.key, value };
-    });
-  });
-  if (!Object.is(slot.key, key)) {
-    // React discards this render and renders again with the new slot before
-    // committing; the comparison is by `Object.is`, so it settles at once.
-    const next = { key, value: resolve() };
+  const [key, resource] =
+    typeof scope === "object" && scope !== null
+      ? scope
+      : ([scope, undefined] as const);
+  type Slot = {
+    key: StateKey;
+    resource: RefObject<unknown> | undefined;
+    value: T;
+    setValue: Dispatch<SetStateAction<T>>;
+  };
+  const createSlot = (): Slot => {
+    const setValue = (action: SetStateAction<T>) => {
+      setSlot((current) => {
+        // Compare at update time, before invoking even a functional updater.
+        // Key equality alone would accept work from an earlier A in A → B → A.
+        if (current.setValue !== setValue) {
+          return current;
+        }
+        const value = isUpdater(action) ? action(current.value) : action;
+        return Object.is(value, current.value)
+          ? current
+          : { key, resource, value, setValue };
+      });
+    };
+    return {
+      key,
+      resource,
+      value: isInitializer(initial) ? initial() : initial,
+      setValue,
+    };
+  };
+  const [slot, setSlot] = useState(createSlot);
+  if (!Object.is(slot.key, key) || slot.resource !== resource) {
+    const next = createSlot();
     setSlot(next);
-    return [next.value, setValue];
+    return [next.value, next.setValue];
   }
-  return [slot.value, setValue];
+  return [slot.value, slot.setValue];
 };
 
 // One shared clock per interval: every component reading `useNow(ms)` ticks

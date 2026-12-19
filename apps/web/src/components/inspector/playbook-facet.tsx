@@ -421,7 +421,7 @@ export const PlaybookFacet = ({
   // what one change is.
   const documentBlocks = useFolioDocumentBlocks(
     targetEditorRef,
-    suggestions.length > 0,
+    suggestions.length > 0 ? reviewSessionKey(entityId, fileFieldId) : null,
   );
   const changes = groupReviewChanges(
     orderSuggestionsByDocumentPosition(suggestions, documentBlocks),
@@ -2935,7 +2935,10 @@ const ResultsView = ({
   const marginMode = paneSwap?.pane === DOCUMENT_PANE.margin;
   // The document's own block order, for the clause map and the sidenotes.
   // Nothing to place while the run answered nothing, so nothing is read.
-  const documentBlocks = useFolioDocumentBlocks(editorRef, results.length > 0);
+  const documentBlocks = useFolioDocumentBlocks(
+    editorRef,
+    results.length > 0 ? runId : null,
+  );
   // A sidenote hands its finding back to the list: the note is a pointer, the
   // card is the thing. Local to this view, which survives the pane switch.
   const [focusedFindingId, setFocusedFindingId] = useState<
