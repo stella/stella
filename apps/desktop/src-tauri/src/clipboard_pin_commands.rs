@@ -150,7 +150,9 @@ async fn sync_pins(
       .await
       .map_err(|_error| FAILED);
   };
-  let publication = pin_transport::prepare(&account).await.map_err(|_| FAILED)?;
+  let publication = pin_transport::prepare(&account)
+    .await
+    .map_err(|_error| FAILED)?;
   let bytes = state
     .lock()
     .map_err(|_error| FAILED)?
@@ -161,6 +163,7 @@ async fn sync_pins(
   pin_transport::submit(&account, packet)
     .await
     .map_err(|_error| FAILED)?;
+  drop(account);
   Ok(())
 }
 
@@ -170,7 +173,7 @@ fn seal(
   publication: pin_transport::PublicationKey,
 ) -> Result<Change, &'static str> {
   let encoded = Zeroizing::new(publication.key);
-  let key = Zeroizing::new(hex::decode(encoded.as_bytes()).map_err(|_| FAILED)?);
+  let key = Zeroizing::new(hex::decode(encoded.as_bytes()).map_err(|_error| FAILED)?);
   let cipher = Aes256Gcm::new_from_slice(key.as_ref()).map_err(|_error| FAILED)?;
   let nonce = Nonce::generate();
   let aad =
