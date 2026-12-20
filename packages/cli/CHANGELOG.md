@@ -1,5 +1,11 @@
 # @stll/cli
 
+## 9.11.3
+
+### Patch Changes
+
+- [#11828](https://github.com/stella/stella/pull/11828) [`6d798bf`](https://github.com/stella/stella/commit/6d798bfe172411e9082cd37c9852d3369a214bbc) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reduce standalone CLI download sizes and use ahead-of-time compilation for faster startup on ARM64 macOS and Linux.
+
 ## 9.11.2
 
 ### Patch Changes
