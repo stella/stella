@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { deepStrictEqual } from "node:assert";
 
 import {
@@ -28,13 +28,20 @@ const seedClauseLibrary = async ({
   const categoryId = createSafeId<"clauseCategory">();
   const childId = createSafeId<"clauseCategory">();
   const clauseId = createSafeId<"clause">();
+  const stamps = {
+    currentVersion: 1,
+    updatedAt: new Date("2026-01-02T09:00:00Z"),
+    updatedBy: null,
+  };
   const target = {
+    ...stamps,
     id: clauseId,
     categoryId,
     title: "Term",
     body: [{ text: "One year." }],
   };
   const sibling = {
+    ...stamps,
     id: createSafeId<"clause">(),
     categoryId: childId,
     title: "Notice",
@@ -102,6 +109,9 @@ const seedClauseLibrary = async ({
           id: clauses.id,
           categoryId: clauses.categoryId,
           title: clauses.title,
+          currentVersion: clauses.currentVersion,
+          updatedBy: clauses.updatedBy,
+          updatedAt: clauses.updatedAt,
           body: clauses.body,
         })
         .from(clauses)
@@ -128,7 +138,8 @@ const seedClauseLibrary = async ({
             body: clauseVersions.body,
           })
           .from(clauseVersions)
-          .where(eq(clauseVersions.organizationId, organizationId)),
+          .where(eq(clauseVersions.organizationId, organizationId))
+          .orderBy(asc(clauseVersions.version)),
         links: await tx
           .select({
             id: templateClauses.id,

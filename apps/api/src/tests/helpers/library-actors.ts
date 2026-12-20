@@ -31,11 +31,11 @@ const seedLibraryActors = async ({
   const internId = brandPersistedUserId(intern.userId);
   const database = markRlsDatabase(db);
   const scope = createScopedDb(database, [], organizationId, actorUserId);
-  const context = (role: "intern" | "owner") => {
+  const context = (
+    role: "intern" | "owner",
+    request = new Request("https://example.test/library", { method: "DELETE" }),
+  ) => {
     const userId = role === "owner" ? actorUserId : internId;
-    const request = new Request("https://example.test/library", {
-      method: "DELETE",
-    });
     return {
       memberRole: sessionMemberRole(role),
       session: { activeOrganizationId: organizationId },
