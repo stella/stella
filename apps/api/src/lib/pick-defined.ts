@@ -26,3 +26,19 @@ export const pickDefined = <
   }
   return result;
 };
+
+// Compare the normalized patch before adding bookkeeping fields such as updatedAt.
+export const diffScalarPatch = <
+  T extends Record<string, string | number | boolean | null>,
+>(
+  previous: T,
+  patch: { [K in keyof T]?: T[K] | undefined },
+) => {
+  const changes = new Map<string, { old: unknown; new: unknown }>();
+  for (const [key, next] of Object.entries(patch)) {
+    if (next !== undefined && previous[key] !== next) {
+      changes.set(key, { old: previous[key], new: next });
+    }
+  }
+  return changes.size === 0 ? null : Object.fromEntries(changes);
+};
