@@ -1,4 +1,5 @@
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
+// parser-output-unchanged: inline lists are appended through pushEach instead of spread into push; same inlines, same order.
 // parser-output-unchanged: parser primitives moved to @stll/legal-ast without behavior changes.
 // parser-output-unchanged: replacing static Record lookup tables with Map preserves identical parser output.
 // parser-output-unchanged: The retention check moved to the pipeline; dropping the parser's own validation call leaves its blocks and fulltext unchanged.
@@ -22,6 +23,7 @@
  */
 
 import { courtParagraphNumbers } from "@stll/case-law-parsers/court-paragraph-numbers";
+import { pushEach } from "@stll/case-law-parsers/shared-inlines";
 import { stripHtml } from "@stll/case-law-parsers/strip-html";
 import { opensWithCourtParagraphMarker } from "@stll/legal-ast/court-paragraph-numbers";
 import {
@@ -365,7 +367,8 @@ const withoutPageFurniture = (
       previous !== undefined &&
       continuesAcrossPageBreak(previous.plainText, paragraph.plainText)
     ) {
-      previous.inlines.push({ type: "text", text: " " }, ...paragraph.inlines);
+      previous.inlines.push({ type: "text", text: " " });
+      pushEach(previous.inlines, paragraph.inlines);
       previous.plainText = `${previous.plainText} ${paragraph.plainText}`;
     } else {
       kept.push(paragraph);

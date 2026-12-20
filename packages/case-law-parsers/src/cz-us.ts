@@ -1,5 +1,6 @@
 // parser-output-unchanged: index the same ordered lines without creating iterator pairs.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
+// parser-output-unchanged: inline lists are appended through pushEach instead of spread into push; same inlines, same order.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 // parser-output-unchanged: decision section and metadata types moved to @stll/legal-ast without behavior changes.
 // parser-output-unchanged: parser primitives moved to @stll/legal-ast without behavior changes.
@@ -17,6 +18,7 @@ import { runContentVisibleText } from "@stll/case-law-parsers/run-content-text";
 // parser-output-unchanged: uses literal cz-us key directly to decouple from apps/api.
 import { segmentDecisionBlocks } from "@stll/case-law-parsers/segment-decision";
 import {
+  pushEach,
   stripFurniturePrefix,
   visibleHtmlText,
 } from "@stll/case-law-parsers/shared-inlines";
@@ -493,14 +495,15 @@ const appendPrintedLine = (
 ): void => {
   switch (join) {
     case LINE_JOINS.SPACE:
-      paragraph.push({ type: "text", text: " " }, ...line);
+      paragraph.push({ type: "text", text: " " });
+      pushEach(paragraph, line);
       return;
     case LINE_JOINS.WORD:
       dropLastCharacter(paragraph);
-      paragraph.push(...line);
+      pushEach(paragraph, line);
       return;
     case LINE_JOINS.COMPOUND:
-      paragraph.push(...line);
+      pushEach(paragraph, line);
       return;
     default:
       join satisfies never;
@@ -1242,7 +1245,8 @@ const withWrappedOpinionTitle = ({
     if (plainText === "") {
       const inlines = [...heading.inlines];
       for (const part of continuation) {
-        inlines.push({ type: "text", text: " " }, ...part.value.inlines);
+        inlines.push({ type: "text", text: " " });
+        pushEach(inlines, part.value.inlines);
         state.consumedLines.add(part);
       }
       return { inlines, plainText: plainTextOf(inlines) };
@@ -1285,7 +1289,8 @@ const withAuthorContinuation = ({
     plainText.length + 1 + next.value.plainText.length <=
       DISSENT_TITLE_MAX_CHARS
   ) {
-    inlines.push({ type: "text", text: " " }, ...next.value.inlines);
+    inlines.push({ type: "text", text: " " });
+    pushEach(inlines, next.value.inlines);
     plainText = `${plainText} ${next.value.plainText}`;
     state.consumedLines.add(next);
     next = findNextNonEmpty(lines, lines.indexOf(next) + 1);
