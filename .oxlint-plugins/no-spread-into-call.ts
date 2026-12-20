@@ -15,6 +15,9 @@
 // - a rest parameter never reassigned, or the implicit `arguments`: each
 //   holds what one call passed, and that call's own spread is checked where
 //   it is written.
+// We rely on the readonly tuple contract. Deliberate mutation through
+// Object.assign or another alias is outside this syntactic check.
+// A spread into apply can shift the list slot, so report even a fixed pair.
 // Anything else fails closed: imports, plain arrays, a `const` aliasing
 // another binding, tuples typed without `as const`. The analysis is
 // syntactic, so a list it cannot prove bounded is a hit.
@@ -24,12 +27,14 @@ import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
   type AstNode,
   filenameForContext,
-  getPropertyName,
   isAstNode,
   isIdentifier,
   isIdentifierReference,
   isSingleAssignment,
+  isUnshadowedGlobalIdentifier,
+  memberPropertyName,
   resolveVariable,
+  unwrapExpression,
 } from "./utils.ts";
 
 const GUARD = "no-spread-into-call";
@@ -59,12 +64,61 @@ const constTupleLiteral = (init: unknown): unknown => {
     : undefined;
 };
 
+const mutators = new Set([
+  "push",
+  "pop",
+  "shift",
+  "unshift",
+  "splice",
+  "fill",
+  "sort",
+  "reverse",
+  "copyWithin",
+]);
+
+const writesList = (identifier: unknown): boolean => {
+  if (!isAstNode(identifier)) {
+    return false;
+  }
+  const member = identifier.parent;
+  if (
+    !isAstNode(member) ||
+    member.type !== "MemberExpression" ||
+    member.object !== identifier
+  ) {
+    return false;
+  }
+  const use = member.parent;
+  if (!isAstNode(use)) {
+    return false;
+  }
+  return (
+    (use.type === "AssignmentExpression" && use.left === member) ||
+    use.type === "UpdateExpression" ||
+    (use.type === "UnaryExpression" && use.operator === "delete") ||
+    (use.type === "CallExpression" &&
+      use.callee === member &&
+      mutators.has(memberPropertyName(member) ?? ""))
+  );
+};
+
+const directRest = (rest: AstNode): boolean => {
+  const fn = rest.parent;
+  return (
+    rest.type === "RestElement" &&
+    isAstNode(fn) &&
+    Array.isArray(fn.params) &&
+    fn.params.includes(rest)
+  );
+};
+
 const isBoundedList = (
   context: Context,
-  node: unknown,
+  input: unknown,
   seen: ReadonlySet<unknown> = new Set(),
 ): boolean => {
-  if (!isAstNode(node) || seen.has(node)) {
+  const node = unwrapExpression(input);
+  if (!node || seen.has(node)) {
     return false;
   }
   const visited = new Set(seen).add(node);
@@ -109,33 +163,54 @@ const isBoundedList = (
     definition?.type === "Parameter" &&
     isAstNode(definition.name) &&
     isAstNode(definition.name.parent) &&
-    definition.name.parent.type === "RestElement" &&
+    directRest(definition.name.parent) &&
+    !variable.references.some(({ identifier }) => writesList(identifier)) &&
     isSingleAssignment(variable)
   );
 };
 
-/** The argument a call hands over as its argument list, if it has one. */
-const appliedList = (node: AstNode): unknown => {
-  const { callee } = node;
-  if (!isAstNode(callee) || callee.type !== "MemberExpression") {
-    return undefined;
+const globalReflect = (context: Context, receiver: unknown): boolean => {
+  const object = unwrapExpression(receiver);
+  if (isIdentifier(object, "Reflect")) {
+    return isUnshadowedGlobalIdentifier(context, object);
   }
+  return (
+    object?.type === "MemberExpression" &&
+    memberPropertyName(object) === "Reflect" &&
+    isIdentifier(object.object, "globalThis") &&
+    isUnshadowedGlobalIdentifier(context, object.object)
+  );
+};
+
+const isApply = (callee: unknown) =>
+  isAstNode(callee) &&
+  callee.type === "MemberExpression" &&
+  memberPropertyName(callee) === "apply";
+
+/** The argument a call hands over as its argument list, if it has one. */
+const appliedList = (context: Context, node: AstNode): unknown => {
+  const { callee } = node;
+  const args: unknown = node.arguments;
   if (
-    callee.computed === true ||
-    getPropertyName(callee.property) !== "apply"
+    !isAstNode(callee) ||
+    !isApply(callee) ||
+    !Array.isArray(args) ||
+    args.some((arg) => isAstNode(arg) && arg.type === "SpreadElement")
   ) {
     return undefined;
   }
-  const args: unknown = node.arguments;
-  if (!Array.isArray(args)) {
+  if (globalReflect(context, callee.object)) {
+    return args.at(2);
+  }
+  const list = unwrapExpression(args.at(1));
+  if (
+    (list?.type === "Literal" && list.value === null) ||
+    (isIdentifier(list, "undefined") &&
+      isUnshadowedGlobalIdentifier(context, list))
+  ) {
     return undefined;
   }
-  const isReflect =
-    isAstNode(callee.object) &&
-    callee.object.type === "Identifier" &&
-    callee.object.name === "Reflect";
-  // `fn.apply(thisArg)` passes no list; `Reflect.apply` always takes one.
-  return isReflect ? args.at(2) : args.length >= 2 ? args.at(1) : undefined;
+  return list;
 };
 
 export default {
@@ -169,14 +244,15 @@ export default {
               if (
                 isAstNode(argument) &&
                 argument.type === "SpreadElement" &&
-                !isBoundedList(context, argument.argument) &&
+                (isApply(node.callee) ||
+                  !isBoundedList(context, argument.argument)) &&
                 enforced(argument)
               ) {
                 context.report({ node: argument, messageId: "spread" });
               }
             }
           }
-          const list = appliedList(node);
+          const list = appliedList(context, node);
           if (
             isAstNode(list) &&
             !isBoundedList(context, list) &&

@@ -11,8 +11,7 @@ test("pushEach appends a list longer than a call takes, in order", () => {
   pushEach(target, items);
   expect(target.length).toBe(LONG + 1);
   expect(target.at(0)).toBe(-1);
-  expect(target.at(1)).toBe(0);
-  expect(target.at(-1)).toBe(LONG - 1);
+  expect(items.every((item, index) => target[index + 1] === item)).toBe(true);
 });
 
 test("pushEach appends the original contents once for a shared array", () => {

@@ -107,3 +107,44 @@ test("a reassigned rest parameter or a local list is unbounded", async () => {
     ]),
   ).toEqual([[7], [6]]);
 });
+
+test("only direct, unmodified rest parameters forward a call", async () => {
+  const cases = [
+    "function g([...xs]: number[]) { return f(...xs); }",
+    ...[
+      "xs.length = 99",
+      "xs.push(1)",
+      "xs.splice(0, 0, 1)",
+      "xs[10] = 2",
+      "xs['push'](1)",
+    ].map(
+      (write) => `function g(...xs: number[]) { ${write}; return f(...xs); }`,
+    ),
+  ];
+  expect(await lintAll(cases)).toEqual(cases.map(() => [5]));
+  expect(
+    await lintSingleRule(
+      "no-spread-into-call",
+      "function g(arguments) { return f(...arguments); }",
+      { sourcePath: "script.cjs" },
+    ),
+  ).toEqual([1]);
+});
+
+test("resolves static apply keys and the global Reflect receiver", async () => {
+  expect(
+    await lintAll([
+      'Math.max["apply"](null, values);',
+      "globalThis.Reflect.apply(f, [], values);",
+      "const Reflect = Math.max; Reflect.apply(null, values);",
+      "const globalThis = custom; globalThis.Reflect.apply(null, values);",
+      "Math.max.apply(...[null, values]);",
+      "Math.max.apply(null, null);",
+      "Math.max.apply(null, undefined);",
+      "function g(undefined: number[]) { f.apply(null, undefined); }",
+      "f(...([1, 2] as const));",
+      "f(...([1, 2] satisfies number[]));",
+      "f(...(values as readonly number[]));",
+    ]),
+  ).toEqual([[5], [5], [5], [5], [5], [], [], [5], [], [], [5]]);
+});
