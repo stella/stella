@@ -788,7 +788,7 @@ const defaultTools: readonly McpToolDefinition[] = DEFAULT_MCP_TOOL_DEFINITIONS;
 test("case-law coverage describes the publication year basis and coverage limits", () => {
   const tool = defaultTools.find(({ name }) => name === "case_law_coverage");
   expect(tool?.description).toStartWith(
-    "Check held case-law years, sync, pending text, courts and reconciled knownGaps before claiming missing data.",
+    "Check held case-law years, sync, pending text, courts and reconciled knownGaps before reporting a gap.",
   );
   expect(tool?.description).toContain("Unmeasured cannot prove completeness.");
   expect(tool?.description).toContain(
