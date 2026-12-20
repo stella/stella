@@ -167,10 +167,15 @@ export const restoreGeneratedOutput = async ({
       continue;
     }
     const stamp = localizeStamp(parsed.value.inputs, root);
-    if (
-      stamp !== undefined &&
-      (await isCompilerInputStampCurrent(stamp, context, differences))
-    ) {
+    if (stamp === undefined) {
+      continue;
+    }
+    // A filesystem probe can fail for a path unique to this candidate.
+    const replay = await Result.tryPromise(
+      async () =>
+        await isCompilerInputStampCurrent(stamp, context, differences),
+    );
+    if (replay.isOk() && replay.value) {
       const output = readOptional(path.join(directory, OUTPUT_FILE));
       if (
         output === undefined ||
