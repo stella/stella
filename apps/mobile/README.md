@@ -163,6 +163,10 @@ and result for each path. Use synthetic text and test documents.
   that each tap highlights the key and enters exactly `12`. Repeat along
   both edges with Shift, letters, a slide and a cancelled long press.
   Check that an earlier release never removes a newer key preview.
+- Open emoji on a narrow phone and a wide phone. Check that the first
+  and last columns are complete at rest, including after scrolling.
+  Tap a category, long-press a hand, search and cancel. Check the selected
+  category, the inserted skin tone and that search never types in the host.
 - With stella suspended and warming off, tap the microphone in another app.
   Check the keyboard stays visible. Choose **Dictate in stella** and check
   first permission, the waveform, stop, insertion once in the original

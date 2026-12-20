@@ -72,7 +72,7 @@ enum KeyboardPalette {
   static let backing = UIColor { traits in
     traits.userInterfaceStyle == .dark
       ? UIColor(red: 0x1F / 255, green: 0x1F / 255, blue: 0x1F / 255, alpha: 1)
-      : UIColor(red: 0xD1 / 255, green: 0xD5 / 255, blue: 0xDB / 255, alpha: 1)
+      : UIColor.systemGray5
   }
 
   static let characterKey = UIColor { traits in
@@ -842,7 +842,7 @@ final class KeyboardKeys: UIView {
         self.insert(emoji)
         self.recentEmoji.removeAll { $0 == emoji }
         self.recentEmoji.insert(emoji, at: 0)
-        if self.recentEmoji.count > 24 { self.recentEmoji.removeLast() }
+        if self.recentEmoji.count > KeyboardEmojiPanel.recentLimit { self.recentEmoji.removeLast() }
       }
       panel.erase = deleteBackward
       panel.close = { [weak self] in

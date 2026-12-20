@@ -57,8 +57,35 @@ private struct EmojiIndex {
   }
 }
 
+private final class EmojiCell: UICollectionViewCell {
+  let glyph = UILabel()
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    glyph.textAlignment = .center
+    glyph.font = .systemFont(ofSize: 29)
+    glyph.frame = contentView.bounds
+    glyph.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    contentView.addSubview(glyph)
+    contentView.layer.cornerRadius = 11
+    contentView.layer.cornerCurve = .continuous
+    isAccessibilityElement = true
+    accessibilityTraits = .button
+  }
+
+  override var isHighlighted: Bool {
+    didSet {
+      contentView.backgroundColor = isHighlighted ? KeyboardPalette.pressedKey : .clear
+    }
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { nil }
+}
+
 /// A horizontally scrolling grid. Recent picks live only in the keyboard instance.
 final class KeyboardEmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDelegate {
+  static let recentLimit = 32
   var pick: ((String) -> Void)?
   var erase: (() -> Void)?
   var close: (() -> Void)?
@@ -99,28 +126,22 @@ final class KeyboardEmojiPanel: UIView, UICollectionViewDataSource, UICollection
   private lazy var grid = UICollectionView(frame: .zero, collectionViewLayout: flow)
   private let bar = UIStackView()
   private var categories: [UIButton] = []
-  private let registration = UICollectionView.CellRegistration<UICollectionViewCell, String> {
+  private let selection = UIView()
+  private let registration = UICollectionView.CellRegistration<EmojiCell, String> {
     cell, _, emoji in
-    var content = UIListContentConfiguration.cell()
-    content.text = emoji
-    content.textProperties.font = .systemFont(ofSize: 30)
-    content.textProperties.alignment = .center
-    content.directionalLayoutMargins = .zero
-    cell.contentConfiguration = content
+    cell.glyph.text = emoji
     cell.accessibilityLabel = emoji
-    cell.accessibilityTraits = .button
-    cell.isAccessibilityElement = true
   }
 
   init(recent: [String], layout: KeyboardLayoutChoice, labels: KeyboardKeys.Labels) {
     self.layout = layout
     self.labels = labels
     var frequent = recent
-    for emoji in "😂❤️👍😭🙏😘🥰😍😊🎉😁💕🤔🔥👏🙌😅🤣🤗😎💯✅✨👀".map(String.init)
+    for emoji in "😂❤️👍😭🙏😘🥰😍😊🎉😁💕🤔🔥👏🙌😅🤣🤗😎💯✅✨👀🥹😢🙈💪🤝😬😇🫶".map(String.init)
       where !frequent.contains(emoji) {
       frequent.append(emoji)
     }
-    groups = [Array(frequent.prefix(24))] + Self.catalog.map { $0.characters.map(String.init) }
+    groups = [Array(frequent.prefix(Self.recentLimit))] + Self.catalog.map { $0.characters.map(String.init) }
     super.init(frame: .zero)
     backgroundColor = KeyboardPalette.backing
     flow.scrollDirection = .horizontal
@@ -128,20 +149,44 @@ final class KeyboardEmojiPanel: UIView, UICollectionViewDataSource, UICollection
     flow.minimumInteritemSpacing = 0
     grid.backgroundColor = .clear
     grid.showsHorizontalScrollIndicator = false
+    grid.contentInsetAdjustmentBehavior = .never
+    grid.decelerationRate = .fast
+    grid.delaysContentTouches = false
+    if #available(iOS 26.0, *) {
+      grid.topEdgeEffect.isHidden = true
+      grid.bottomEdgeEffect.isHidden = true
+      grid.leftEdgeEffect.isHidden = true
+      grid.rightEdgeEffect.isHidden = true
+    }
     grid.dataSource = self
     grid.delegate = self
     addSubview(grid)
-    bar.distribution = .fillEqually
+    bar.distribution = .fill
     bar.tintColor = .label
+    selection.backgroundColor = KeyboardPalette.accessoryCapsule
+    selection.isUserInteractionEnabled = false
+    bar.addSubview(selection)
     addSubview(bar)
     let strings = KeyboardStrings.current
+    search.contentHorizontalAlignment = .leading
     search.tintColor = .secondaryLabel
+    search.setTitleColor(.secondaryLabel, for: .normal)
+    search.setPreferredSymbolConfiguration(.init(pointSize: 14, weight: .medium), forImageIn: .normal)
     search.backgroundColor = KeyboardPalette.accessoryCapsule
-    search.layer.cornerRadius = 17
+    search.layer.cornerRadius = 12
+    search.layer.cornerCurve = .continuous
+    var configuration = UIButton.Configuration.plain()
+    configuration.contentInsets = .init(top: 0, leading: 12, bottom: 0, trailing: 12)
+    configuration.imagePadding = 7
+    configuration.titleLineBreakMode = .byTruncatingHead
+    configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+      var attributes = incoming
+      attributes.font = .systemFont(ofSize: 15)
+      return attributes
+    }
+    search.configuration = configuration
     search.setImage(UIImage(systemName: "magnifyingglass"), for: .normal)
-    search.setTitle(" " + strings.searchEmoji, for: .normal)
-    search.titleLabel?.lineBreakMode = .byTruncatingHead
-    search.titleLabel?.font = .systemFont(ofSize: 16)
+    search.setTitle(strings.searchEmoji, for: .normal)
     search.addAction(UIAction { [weak self] _ in self?.beginSearch() }, for: .touchUpInside)
     addSubview(search)
     cancel.setImage(UIImage(systemName: "xmark.circle.fill"), for: .normal)
@@ -159,24 +204,34 @@ final class KeyboardEmojiPanel: UIView, UICollectionViewDataSource, UICollection
     let abc = UIButton(type: .system, primaryAction: UIAction(title: "ABC") { [weak self] _ in
       self?.close?()
     })
+    abc.titleLabel?.font = .systemFont(ofSize: 14, weight: .medium)
     abc.titleLabel?.adjustsFontSizeToFitWidth = true
+    abc.widthAnchor.constraint(equalToConstant: 44).isActive = true
     abc.accessibilityLabel = strings.letters
     bar.addArrangedSubview(abc)
     for (index, symbol) in (["clock"] + Self.catalog.map(\.symbol)).enumerated() {
-      let button = UIButton(type: .system, primaryAction: UIAction(image: UIImage(systemName: symbol)) {
+      let image = symbol == "face.smiling" ? Self.grin : UIImage(systemName: symbol)
+      let button = UIButton(type: .system, primaryAction: UIAction(image: image) {
         [weak self] _ in
+        self?.haptics?.selectionTick()
         self?.grid.scrollToItem(at: IndexPath(item: 0, section: index), at: .left, animated: false)
       })
-      button.setPreferredSymbolConfiguration(.init(pointSize: 16), forImageIn: .normal)
+      button.setPreferredSymbolConfiguration(.init(pointSize: 15, weight: .medium), forImageIn: .normal)
+      bar.addArrangedSubview(button)
+      if let first = categories.first {
+        button.widthAnchor.constraint(equalTo: first.widthAnchor).isActive = true
+      }
+      button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
       button.accessibilityLabel = index == 0 ? nil : groups[index].prefix(3).joined(separator: " ")
       categories.append(button)
-      bar.addArrangedSubview(button)
     }
     let delete = UIButton(type: .system, primaryAction: UIAction(image: UIImage(systemName: "delete.left")) {
       [weak self] _ in self?.erase?()
     })
+    delete.setPreferredSymbolConfiguration(.init(pointSize: 17, weight: .medium), forImageIn: .normal)
     delete.accessibilityLabel = strings.delete
     bar.addArrangedSubview(delete)
+    delete.widthAnchor.constraint(equalTo: abc.widthAnchor).isActive = true
   }
 
   @available(*, unavailable)
@@ -229,7 +284,7 @@ final class KeyboardEmojiPanel: UIView, UICollectionViewDataSource, UICollection
   private func filter() {
     let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
     results = trimmed.isEmpty ? nil : index.matches(trimmed)
-    search.setTitle(" " + (query.isEmpty ? KeyboardStrings.current.searchEmoji : query), for: .normal)
+    search.setTitle(query.isEmpty ? KeyboardStrings.current.searchEmoji : query, for: .normal)
     search.tintColor = query.isEmpty ? .secondaryLabel : .label
     search.setTitleColor(search.tintColor, for: .normal)
     empty.isHidden = results?.isEmpty != true
@@ -239,20 +294,28 @@ final class KeyboardEmojiPanel: UIView, UICollectionViewDataSource, UICollection
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    let inset = KeyboardMetrics.horizontalInset
+    let inset: CGFloat = 10
     let searching = searchKeys != nil
     let actionWidth: CGFloat = searching ? 44 : 0
     let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
-    search.frame = CGRect(x: inset + (rtl ? actionWidth : 0), y: 5,
+    search.frame = CGRect(x: inset + (rtl ? actionWidth : 0), y: 7,
       width: max(0, bounds.width - 2 * inset - actionWidth), height: 34)
     cancel.frame = CGRect(x: rtl ? inset : search.frame.maxX, y: 0, width: 44, height: 44)
-    let height = searching ? 42 : max(0, bounds.height - 88)
-    grid.frame = CGRect(x: 0, y: 44, width: bounds.width, height: height)
-    bar.frame = CGRect(x: 0, y: grid.frame.maxY, width: bounds.width, height: 44)
+    let height = searching ? 42 : max(0, bounds.height - 92)
+    let available = max(0, bounds.width - 2 * KeyboardMetrics.horizontalInset)
+    let columns = max(1, floor(available / 44))
+    let scale = max(1, traitCollection.displayScale)
+    let width = floor(available * scale / columns) / scale
+    let margin = (bounds.width - columns * width) / 2
+    let rows = max(1, floor(height / 42))
+    let gridHeight = floor(height * scale / rows) / scale * rows
+    grid.frame = CGRect(x: margin, y: 46, width: columns * width, height: gridHeight)
+    bar.frame = CGRect(x: inset, y: grid.frame.maxY + 1, width: max(0, bounds.width - 2 * inset), height: 44)
+    bar.layoutIfNeeded()
     searchKeys?.frame = CGRect(x: 0, y: grid.frame.maxY, width: bounds.width,
       height: max(0, bounds.height - grid.frame.maxY))
-    guard height > 0 else { return }
-    let size = CGSize(width: 46, height: floor(height / max(1, floor(height / 42))))
+    guard height > 0, width > 0 else { return }
+    let size = CGSize(width: width, height: gridHeight / rows)
     if flow.itemSize != size { flow.itemSize = size }
     scrollViewDidScroll(grid)
   }
@@ -293,10 +356,28 @@ final class KeyboardEmojiPanel: UIView, UICollectionViewDataSource, UICollection
     }
   }
 
+  func scrollViewWillEndDragging(
+    _ scrollView: UIScrollView, withVelocity velocity: CGPoint,
+    targetContentOffset target: UnsafeMutablePointer<CGPoint>
+  ) {
+    let width = flow.itemSize.width
+    guard width > 0 else { return }
+    let last = max(0, grid.contentSize.width - grid.bounds.width)
+    target.pointee.x = max(0, min(last, (target.pointee.x / width).rounded() * width))
+  }
+
   func scrollViewDidScroll(_ scrollView: UIScrollView) {
-    let section = grid.indexPathsForVisibleItems.map(\.section).min() ?? 0
+    let point = CGPoint(x: grid.bounds.minX + flow.itemSize.width / 2, y: grid.bounds.midY)
+    let section = grid.indexPathForItem(at: point)?.section
+      ?? grid.indexPathsForVisibleItems.map(\.section).min() ?? 0
     for (index, button) in categories.enumerated() {
       button.tintColor = section == index ? .label : .secondaryLabel
+      if section == index {
+        let diameter = max(0, min(32, button.bounds.width - 1))
+        selection.bounds.size = CGSize(width: diameter, height: diameter)
+        selection.layer.cornerRadius = diameter / 2
+        selection.center = button.center
+      }
       button.accessibilityTraits = section == index ? [.selected, .button] : .button
     }
   }
