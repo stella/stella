@@ -985,11 +985,6 @@
     "reason": "Existing POST route awaits ownership declaration at its route definition."
   },
   {
-    "key": "POST /v1/flows",
-    "count": 1,
-    "reason": "Existing POST route awaits ownership declaration at its route definition."
-  },
-  {
     "key": "POST /v1/folio-collab-rooms/authorize",
     "count": 1,
     "reason": "Existing POST route awaits ownership declaration at its route definition."

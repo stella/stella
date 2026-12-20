@@ -15,6 +15,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { syncFlowScheduleTrigger } from "@/api/lib/flows/sync-flow-schedule-trigger";
 import {
@@ -38,6 +39,7 @@ const config = {
   effect: "write",
   idempotency: { type: "replay" },
   contract: "patch",
+  aggregateMutation: { type: "aggregate", aggregates: ["orgFeatureAdmission"] },
   description:
     "Create an automation flow definition in the organization: name, " +
     "description, ordered steps, a trigger, and whether it is enabled. The " +
@@ -63,28 +65,25 @@ const createFlowDefinition = createSafeRootHandler(
       parseAndValidateFlowDefinition({ safeDb, organizationId, body }),
     );
 
-    const existingCount = yield* Result.await(
-      safeDb((tx) =>
-        tx.$count(
-          flowDefinitions,
-          eq(flowDefinitions.organizationId, organizationId),
-        ),
-      ),
-    );
-    if (existingCount >= LIMITS.flowDefinitionsCount) {
-      return Result.err(
-        new HandlerError({ status: 400, message: "Flow limit reached" }),
-      );
-    }
-
-    const flowId = createSafeId<"flowDefinition">();
-
     const inserted = yield* Result.await(
       safeDb(async (tx) => {
+        // Distinct requests compete for the same organization-wide capacity.
+        await withAggregateLock({
+          aggregate: "orgFeatureAdmission",
+          id: { organizationId, featureId: "flows" },
+          tx,
+        });
+        const existingCount = await tx.$count(
+          flowDefinitions,
+          eq(flowDefinitions.organizationId, organizationId),
+        );
+        if (existingCount >= LIMITS.flowDefinitionsCount) {
+          return null;
+        }
         const [row] = await tx
           .insert(flowDefinitions)
           .values({
-            id: flowId,
+            id: createSafeId<"flowDefinition">(),
             organizationId,
             name: input.name,
             description: input.description,
@@ -95,10 +94,13 @@ const createFlowDefinition = createSafeRootHandler(
           })
           .returning({ id: flowDefinitions.id });
 
+        if (!row) {
+          return panic("Failed to create flow definition");
+        }
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.CREATE,
           resourceType: AUDIT_RESOURCE_TYPE.FLOW_DEFINITION,
-          resourceId: flowId,
+          resourceId: row.id,
           changes: {
             created: {
               old: null,
@@ -116,8 +118,10 @@ const createFlowDefinition = createSafeRootHandler(
       }),
     );
 
-    if (!inserted) {
-      panic("Failed to create flow definition");
+    if (inserted === null) {
+      return Result.err(
+        new HandlerError({ status: 400, message: "Flow limit reached" }),
+      );
     }
 
     return Result.ok({ id: inserted.id });
