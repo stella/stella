@@ -899,7 +899,7 @@ export const aggregateLockSites = (
   }
   const { program } = parseSource(file, source);
   const textOf = (node: Node) => source.slice(node.start, node.end);
-  const constants = declaredConstants(program);
+  let constants: BuilderRowLockOptions["constants"] | undefined;
   const addFragmentedSites = (
     node: Node,
     ancestors: readonly Node[],
@@ -958,6 +958,7 @@ export const aggregateLockSites = (
         });
       }
       if (method === "for" && receiver !== "Symbol") {
+        constants ??= declaredConstants(program);
         add({
           primitive: "builder-for",
           text: textOf(node),
