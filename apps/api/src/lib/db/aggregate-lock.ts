@@ -5692,20 +5692,18 @@ export const lockOrganizationObjectIntentFence = async (
   }
 };
 
-// Publication updates the revision before its edition. Match that order.
-export const lockLibraryWorkForRemoval = async (
+/** First advisory key shared with the library tree's parent guard. */
+export const LIBRARY_COLLECTION_TREE_LOCK_NAMESPACE = 0x4c_42_43_4c;
+
+type LibraryWorkLock = {
+  organizationId: SafeId<"organization">;
+  workId: SafeId<"libraryWork">;
+};
+
+const lockLibraryWork = async (
   tx: Transaction,
-  {
-    organizationId,
-    workId,
-  }: {
-    organizationId: SafeId<"organization">;
-    workId: SafeId<"libraryWork">;
-  },
+  { organizationId, workId }: LibraryWorkLock,
 ) => {
-  // Last-reference decisions span works. Also wait for imports to finish
-  // inserting revisions before we discover the rows to lock.
-  await lockOrganizationObjectIntentFence(tx, organizationId, "exclusive");
   const [work] = await tx
     .select({ id: libraryWorks.id })
     .from(libraryWorks)
@@ -5717,6 +5715,30 @@ export const lockLibraryWorkForRemoval = async (
     )
     .limit(1)
     .for("update");
+  return work;
+};
+
+// Keep collection IDs stable against subtree removal while allowing edits
+// to different books. Replacements on the same book serialize on its row.
+export const lockLibraryWorkForCollectionChange = async (
+  tx: Transaction,
+  target: LibraryWorkLock,
+) => {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock_shared(${LIBRARY_COLLECTION_TREE_LOCK_NAMESPACE}, hashtext(${target.organizationId}))`,
+  );
+  return await lockLibraryWork(tx, target);
+};
+
+// Publication updates the revision before its edition. Match that order.
+export const lockLibraryWorkForRemoval = async (
+  tx: Transaction,
+  { organizationId, workId }: LibraryWorkLock,
+) => {
+  // Last-reference decisions span works. Also wait for imports to finish
+  // inserting revisions before we discover the rows to lock.
+  await lockOrganizationObjectIntentFence(tx, organizationId, "exclusive");
+  const work = await lockLibraryWork(tx, { organizationId, workId });
   if (!work) {
     return null;
   }

@@ -71,12 +71,11 @@ const updateLibraryCollection = createSafeRootHandler(
 
     const outcome = yield* Result.await(
       safeDb(async (tx) => {
-        if (body.parentId !== undefined) {
-          await lockTree(tx, {
-            tree: "libraryCollections",
-            scopeId: organizationId,
-          });
-        }
+        // Even a rename needs the current parent for the patch and audit.
+        await lockTree(tx, {
+          tree: "libraryCollections",
+          scopeId: organizationId,
+        });
         const { rows: allCollections } = await readCapped(
           tx
             .select()
