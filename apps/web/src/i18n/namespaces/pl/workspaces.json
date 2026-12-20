@@ -689,7 +689,7 @@
     "deleteFromMatter": "Usuń ze sprawy…",
     "deleteItem": "Usuń element",
     "deleteItems": "Usuń {count, plural, one {# element} few {# elementy} many {# elementów} other {# elementów}}",
-    "deleteItemsDescription": "Czy na pewno chcesz usunąć {count, plural, one {# element} few {# elementy} many {# elementów} other {# elementów}}? Tej operacji nie można cofnąć.",
+    "deleteUndoHint": "Możesz cofnąć usunięcie, dopóki powiadomienie jest widoczne. Po jego zamknięciu usunięcie jest trwałe.",
     "deleteWorkspace": "Usuń sprawę",
     "deleteWorkspaceConfirmDescription": "Czy na pewno chcesz usunąć tę sprawę? Tej operacji nie można cofnąć.",
     "deletedItem": "Usunięto: {name}",

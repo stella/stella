@@ -689,7 +689,7 @@
     "deleteFromMatter": "Eliminar del asunto…",
     "deleteItem": "Eliminar elemento",
     "deleteItems": "Eliminar {count, plural, one {# elemento} other {# elementos} many {# elementos}}",
-    "deleteItemsDescription": "¿Está seguro de que desea eliminar {count, plural, one {# elemento} other {# elementos} many {# elementos}}? Esta acción no se puede deshacer.",
+    "deleteUndoHint": "Puede deshacer la eliminación mientras la notificación esté visible. Al cerrarse, la eliminación será definitiva.",
     "deleteWorkspace": "Eliminar asunto",
     "deleteWorkspaceConfirmDescription": "¿Está seguro de que desea eliminar este asunto? Esta acción no se puede deshacer.",
     "deletedItem": "Eliminado: {name}",

@@ -689,7 +689,7 @@
     "deleteFromMatter": "Excluir do caso…",
     "deleteItem": "Excluir item",
     "deleteItems": "Excluir {count, plural, one {# item} many {# itens} other {# itens}}",
-    "deleteItemsDescription": "Tem certeza de que deseja excluir {count, plural, one {# item} many {# itens} other {# itens}}? Esta ação não pode ser desfeita.",
+    "deleteUndoHint": "Você pode desfazer a exclusão enquanto a notificação estiver visível. Quando ela se fechar, a exclusão será permanente.",
     "deleteWorkspace": "Excluir caso",
     "deleteWorkspaceConfirmDescription": "Tem certeza de que deseja excluir este caso? Esta ação não pode ser desfeita.",
     "deletedItem": "Excluído: {name}",
