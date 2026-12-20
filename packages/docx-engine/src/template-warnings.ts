@@ -15,6 +15,7 @@
  */
 
 import type { BusinessRegistrySlug } from "@stll/api-contract";
+import { pushEach } from "@stll/collections";
 import {
   assertNever,
   classifyMarkerDefect,
@@ -336,7 +337,7 @@ export const fieldOverlayWarnings = async ({
       warnings.push(conditionWarning(field.path));
     }
     if (hasLookup(field)) {
-      warnings.push(...lookupFormatWarnings(field, valueMarkers));
+      pushEach(warnings, lookupFormatWarnings(field, valueMarkers));
     }
   }
 
