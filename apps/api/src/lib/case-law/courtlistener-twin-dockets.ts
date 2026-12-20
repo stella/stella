@@ -8,13 +8,14 @@
  *
  *   singular   := label core [term]  or  term label core
  *   plural     := plural label list
- *   unlabelled := core [term]  or  list
+ *   unlabelled := core [term]  or  core "_1"  or  list
  *   list       := core [, core ...] [and core]
  *
- * with one closing full stop allowed. A core is digits and letters, joined by
- * hyphens; a thousands group counts under "No." alone. The cores of a list stand
- * between ", " or "; ", the last also after "and" or "&". A string with anything
- * else in it is outside the grammar, and neither proves nor tells apart.
+ * with one closing full stop allowed, except after "_1". A core is digits and
+ * letters, joined by hyphens; a thousands group counts under "No." alone. The
+ * cores of a list stand between ", " or "; ", the last also after "and" or "&".
+ * A string with anything else in it is outside the grammar, and neither proves
+ * nor tells apart.
  *
  * One more thing is proof, also outside the grammar: both copies print the same
  * text, which opens with a docket label and holds no date (`sharedTextOf`).
@@ -587,6 +588,14 @@ const listOf = (
 };
 
 /**
+ * "10242_1": one publisher's file name for number 10242, the only form it
+ * prints. Any other count may be of something else, so it leaves the string
+ * unread.
+ */
+const COPY_MARK = "_";
+const COPY_COUNT = "1";
+
+/**
  * The string by the grammar; null where it is not read whole. How it begins
  * chooses its form, and what that form leaves is read in no other.
  */
@@ -613,6 +622,13 @@ const readingOf = (
   const thousands =
     label?.count === "one" && label.isNumbered ? takeThousands(reader) : null;
   const number = thousands ?? reader.takeJoined();
+  if (
+    label === null &&
+    reader.take(COPY_MARK) &&
+    !(reader.take(COPY_COUNT) && reader.isDone())
+  ) {
+    return null;
+  }
   const comma = reader.peek() === "," ? 1 : 0;
   const isTermNext =
     reader.peek(comma) === " " && opensTerm(reader.peek(comma + 1));
