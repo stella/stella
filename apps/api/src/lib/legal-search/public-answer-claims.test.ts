@@ -287,18 +287,6 @@ test("a new claim without a basis is reported", () => {
 /** Counts of citing decisions, which are zero only where those were read. */
 const CITATION_COUNTS = new Set(["citationCount", "citationCaseCount"]);
 
-/** Counts still served as a bare number, each with the fix that removes it. */
-const KNOWN_BARE_COUNTS: Readonly<Record<string, string>> = Object.fromEntries(
-  [
-    "SEARCH_CASE_LAW_PROJECTION.results.citationCount",
-    "decisionSummaryResponseSchema.citationCount",
-    "latestDecisionsResponseSchema.courts.decisions.citationCount",
-    "listDecisionsResponseSchema.items.citationCount",
-    "readDecisionSuccessResponseSchema.citationCount",
-    "searchDecisionsSuccessResponseSchema.hits.citationCount",
-  ].map((path) => [path, "citation count where citing decisions are not read"]),
-);
-
 test("a citation count can always say that it is not known", () => {
   const bare: string[] = [];
   const visit = (schema: unknown, path: string, open: ReadonlySet<unknown>) => {
@@ -331,9 +319,5 @@ test("a citation count can always say that it is not known", () => {
   for (const [name, schema] of Object.entries(legalSchemas())) {
     visit(schema, name, new Set());
   }
-  const counted = [...new Set(bare)].toSorted();
-  expect(counted.filter((path) => !(path in KNOWN_BARE_COUNTS))).toEqual([]);
-  expect(
-    Object.keys(KNOWN_BARE_COUNTS).filter((path) => !counted.includes(path)),
-  ).toEqual([]);
+  expect([...new Set(bare)].toSorted()).toEqual([]);
 });
