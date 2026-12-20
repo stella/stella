@@ -52,6 +52,7 @@ type Scenario<Input> = {
       createdResponse?: {
         idKey: string;
         expected: (id: string) => unknown;
+        timestampFormat?: "date" | "iso";
         readStoredTimestamps?: (
           id: string,
         ) => Promise<{ createdAt: Date; updatedAt?: Date }>;
@@ -178,14 +179,22 @@ export const verifyWrite = async <Input>(
               !("updatedAt" in response),
             "omit database timestamps from the static response",
           );
+          const format = (date: Date) =>
+            createdResponse.timestampFormat === "iso"
+              ? date.toISOString()
+              : date;
           if ("updatedAt" in stored) {
             ok(
               updatedAt instanceof Date && Number.isFinite(updatedAt.getTime()),
               "invalid stored updatedAt",
             );
-            response = { ...response, createdAt, updatedAt };
+            response = {
+              ...response,
+              createdAt: format(createdAt),
+              updatedAt: format(updatedAt),
+            };
           } else {
-            response = { ...response, createdAt };
+            response = { ...response, createdAt: format(createdAt) };
           }
         }
         deepStrictEqual(value, response, "unexpected creation response");

@@ -124,6 +124,7 @@ testWriteWorkflow(
             acceptedResult: null,
             resolvedAt: null,
           }),
+          timestampFormat: "iso",
           readStoredTimestamps: async (id) =>
             await scopedDb(async (tx) => {
               const [row] = await tx
