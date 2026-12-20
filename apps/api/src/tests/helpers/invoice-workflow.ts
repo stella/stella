@@ -28,6 +28,7 @@ const seedDraft = async ({
   scopedRead: asOwner,
 }: BillingWorkflow) => {
   const scope = { organizationId, workspaceId };
+  const seededAt = new Date("2026-01-03T09:00:00Z");
   const invoice = {
     id: createSafeId<"invoice">(),
     status: INVOICE_STATUS.DRAFT,
@@ -39,6 +40,7 @@ const seedDraft = async ({
   await db.insert(invoices).values({
     ...scope,
     ...invoice,
+    updatedAt: seededAt,
     ...ISSUABLE_BUYER_PARTICULARS,
     invoiceDate: "2026-01-03",
   });
@@ -109,6 +111,7 @@ const seedDraft = async ({
         ...line,
         ...ATTACHED_ENTRY_LINE_VAT,
         position,
+        updatedAt: seededAt,
         description: line.timeEntryId ? "Review lease" : "Filing",
         quantity: "1",
         unitPrice: line.grossAmount,
@@ -117,7 +120,7 @@ const seedDraft = async ({
       })),
     );
   });
-  return { invoice, time, expense, lines };
+  return { invoice, time, expense, lines, seededAt };
 };
 
 const readInvoices = async ({
@@ -202,7 +205,7 @@ const readInvoices = async ({
 type Draft = Awaited<ReturnType<typeof seedDraft>>;
 type InvoiceFixture = Pick<
   BillingWorkflow,
-  "workspaceId" | "userId" | "context"
+  "workspaceId" | "userId" | "context" | "scopedRead"
 > & {
   read: () => ReturnType<typeof readInvoices>;
   before: Awaited<ReturnType<typeof readInvoices>>;
@@ -221,6 +224,7 @@ export const withInvoiceWorkflow = async (
       workspaceId: fixture.workspaceId,
       userId: fixture.userId,
       context: fixture.context,
+      scopedRead: fixture.scopedRead,
       read: async () => await readInvoices(fixture),
       before: {
         invoices: new Set([target.invoice, sibling.invoice]),
