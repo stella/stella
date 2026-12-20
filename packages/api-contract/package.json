@@ -26,6 +26,7 @@
     "./chat-turn-replay": "./src/chat-turn-replay.ts",
     "./chat-tool-grant-coverage": "./src/chat-tool-grant-coverage.ts",
     "./read-contact": "./src/read-contact.ts",
+    "./json-value": "./src/json-value.ts",
     "./operations": "./src/operations.ts",
     "./contact-export": "./src/contact-export.ts",
     "./resource-id": "./src/resource-id.ts",
