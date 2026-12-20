@@ -26,11 +26,11 @@ const licenceIds = Object.keys(SOURCE_LICENCES).filter((key) =>
 );
 const publisher = v.pipe(v.string(), v.nonEmpty(), v.maxLength(512));
 const adaptation = v.variant("type", [
-  v.object({ type: v.literal("unmodified") }),
-  v.object({ type: v.literal("adapted") }),
+  v.strictObject({ type: v.literal("unmodified") }),
+  v.strictObject({ type: v.literal("adapted") }),
 ]);
 
-export const sourceAttributionSchema = v.object({
+export const sourceAttributionSchema = v.strictObject({
   publisher,
   licence: v.nullable(v.picklist(licenceIds)),
   adaptation,
