@@ -62,7 +62,9 @@ const decide = ({
     }
     if (laterTags.length > 0) {
       git("commit", "-q", "--allow-empty", "-m", "chore: refresh release");
-      for (const tag of laterTags) git("tag", "-a", tag, "-m", tag, "HEAD");
+      for (const tag of laterTags) {
+        git("tag", "-a", tag, "-m", tag, "HEAD");
+      }
     }
     const event = path.join(root, "event.json");
     const payload =
