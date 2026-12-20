@@ -5055,7 +5055,7 @@
     "description": "Resolve one statute provision from a citation or structured gazette identity and section. Supported countries: CZE, SVK; other countries return country_unavailable. Omit as_of for today. resolved: provision, readerUrl, recorded dates, documentStatus, wordingCheck, versionStatus and blocks; not_found gives reason and basis; incomplete_identifier lists missing parts; ambiguous lists candidates without choosing. Open through readerUrl; supply missing parts and retry. For unknown_document use search_legislation; for section syntax or missing wording check read_statute. Add missing stella:search (search) or stella:read (read) through OAuth consent before recovery calls.",
     "inputSchema": {
       "type": "object",
-      "required": ["country", "source", "section"],
+      "required": ["country", "source"],
       "additionalProperties": false,
       "properties": {
         "country": {
@@ -5127,7 +5127,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "Section or article, e.g. 1729, § 5a or čl. 38."
+          "description": "Section or article, e.g. 1729, § 5a or čl. 38. Omit for a complete US section or CFR appendix citation."
         },
         "as_of": {
           "type": "string",
