@@ -41,9 +41,33 @@ const EMPTY_ANONYMIZATION_SELECTION: InspectorAnonymizationStore["anonymizationS
     seq: 0,
   };
 
+const createSelectionActions = (
+  set: InspectorAnonymizationSet,
+): Pick<
+  InspectorAnonymizationStore,
+  "selectionActions" | "registerSelectionAction"
+> => ({
+  selectionActions: new Map(),
+  registerSelectionAction: (fieldId, action) => {
+    set(({ selectionActions }) => ({
+      selectionActions: new Map(selectionActions).set(fieldId, action),
+    }));
+    return () =>
+      set((state) => {
+        if (state.selectionActions.get(fieldId) !== action) {
+          return state;
+        }
+        const selectionActions = new Map(state.selectionActions);
+        selectionActions.delete(fieldId);
+        return { selectionActions };
+      });
+  },
+});
+
 export const createInspectorAnonymizationSlice = (
   set: InspectorAnonymizationSet,
 ): InspectorAnonymizationStore => ({
+  ...createSelectionActions(set),
   anonymizationActiveMountCount: 0,
   documentTextSelectionByFieldId: {},
   anonymizationMatchesByFieldId: {},

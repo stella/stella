@@ -41,6 +41,7 @@ import { cn } from "@stll/ui/utils";
 import "@stll/folio-react/editor.css";
 
 import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useComposedRefs } from "@stll/ui/effects-refs";
 
 import { useDocxWheelZoom } from "@/components/docx-preview-zoom";
 import { DocxEditor } from "@/components/docx/app-docx-editor";
@@ -52,7 +53,6 @@ import {
   EvidenceReferencesButton,
   EvidenceReferencesDialog,
 } from "@/components/docx/evidence-references";
-import { useDocxBlockScroll } from "@/components/docx/use-docx-block-scroll";
 import { QuerySuspenseBoundary } from "@/components/query-suspense-boundary";
 import { RenderStormRegion } from "@/components/render-storm-canary";
 import { StatusMessage } from "@/components/route-components";
@@ -304,7 +304,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     useDocxEditorMode(isUnlocked, opening.handleLockedEditAttempt);
 
   useDocxWheelZoom(containerRef, editorRef);
-  useDocxBlockScroll({ editorRef, fieldId });
+  const editorHandle = useComposedRefs(attachEditor, view.attachScroll);
 
   const evidence = useEvidenceReferenceInsertion({
     canUnlock,
@@ -478,7 +478,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
       >
         <DocxEditor
           key={`docx-${previewIdentity}-${collaborationSession?.roomId ?? "local"}`}
-          ref={attachEditor}
+          ref={editorHandle}
           accessibleName={previewFile.fileName}
           autoOpenReviewSidebar={false}
           // Docked, the pane has a find bar of its own and no Folio binding

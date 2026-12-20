@@ -176,8 +176,9 @@ test("a narrow real editor starts with a collapsed outline, fits the page, and o
     const editorRef = React.createRef<DocxEditorRef>();
     const document = createEmptyDocument();
     document.package.document.content = ["First section", "Second section"].map(
-      (text) => ({
+      (text, index) => ({
         type: "paragraph",
+        paraId: (index + 1).toString(16).padStart(8, "0"),
         formatting: { styleId: "Heading1" },
         content: [{ type: "run", content: [{ type: "text", text }] }],
       }),
@@ -208,14 +209,17 @@ test("a narrow real editor starts with a collapsed outline, fits the page, and o
       throw new Error("Published editor panel geometry is unavailable");
     }
 
-    // Happy DOM has no layout. Model the flex row and its remaining scroll
-    // viewport from the track width rendered by the actual editor.
+    // The lazy outline reserves its flex track even while its fallback is
+    // mounted. Both surfaces reduce the width available to the viewport.
     let hostWidth = 600;
     const scrollWidth = () => {
-      const outline = row.querySelector<HTMLElement>(
-        ":scope > [data-folio-outline-surface]",
+      const track = scrollRoot.previousElementSibling;
+      return (
+        hostWidth -
+        (track instanceof HTMLElement
+          ? Number.parseFloat(track.style.width)
+          : 0)
       );
-      return hostWidth - Number.parseFloat(outline?.style.width ?? "0");
     };
     Object.defineProperty(row, "clientWidth", {
       configurable: true,

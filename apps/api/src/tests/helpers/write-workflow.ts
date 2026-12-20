@@ -7,6 +7,8 @@ import { isUuid } from "@stll/uuid-codec";
 import { unwrapStatus } from "@/api/http/status";
 import { isRecord } from "@/api/lib/type-guards";
 
+import type { StoredDelivery } from "./verify-stored-delivery";
+
 type Subject<Input> = { handler: (input: Input) => unknown };
 type Refusal = { code: number; response: unknown };
 const expectedRefusal = ({ code, response }: Refusal) => {
@@ -29,12 +31,24 @@ type Scenario<Input> = {
 } & (
   | (Attempt<Input> & {
       success: unknown;
+      delivery?: never;
       after: unknown;
       created?: never;
       createdResponse?: never;
       seededIds?: never;
     })
   | {
+      delivery: StoredDelivery;
+      retry: Input;
+      replay?: never;
+      success?: never;
+      after: unknown;
+      created?: never;
+      createdResponse?: never;
+      seededIds?: never;
+    }
+  | {
+      delivery?: never;
       created: (id: string) => unknown;
       createdResponse?: {
         idKey: string;
@@ -72,6 +86,7 @@ export const verifyWrite = async <Input>(
       retry,
       replay,
       success,
+      delivery,
       after,
       created,
       createdResponse,
@@ -95,6 +110,7 @@ export const verifyWrite = async <Input>(
             ? replay
             : expectedRefusal(replay),
         success: unwrapStatus(success),
+        delivery,
         response: created ? responseFor(probe) : undefined,
         after: created ? created(probe) : after,
       });
@@ -193,6 +209,11 @@ export const verifyWrite = async <Input>(
           "creation must change observable state",
         );
         expected.after = structuredClone(saved);
+      } else if (expected.delivery) {
+        const { verifyStoredDelivery } =
+          await import("./verify-stored-delivery");
+        deepStrictEqual(result.code, undefined);
+        await verifyStoredDelivery(result.value, expected.delivery);
       } else {
         deepStrictEqual(result, expected.success);
       }

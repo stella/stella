@@ -6,6 +6,7 @@ import type { EditorView } from "@tiptap/pm/view";
 import type { FolioAnonymizationTerm } from "@stll/folio-react";
 import { useExternalSyncEffect, useKeyedState } from "@stll/ui/effects";
 
+import { normalizeAnonymizationSelection } from "@/components/inspector/anonymization-selection";
 import {
   useInspectorAnonymizationStore,
   useIsAnonymizationActive,
@@ -243,8 +244,8 @@ export const useDocxAnonymizationSelection = (fieldId: string) => {
     if (selection.from === selection.to) {
       return;
     }
-    const single = selection.text.replace(/\s+/gu, " ").trim();
-    if (single.length < 2 || single.length > 200) {
+    const single = normalizeAnonymizationSelection(selection.text);
+    if (single === null) {
       return;
     }
     useInspectorAnonymizationStore

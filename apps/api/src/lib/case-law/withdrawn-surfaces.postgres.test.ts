@@ -6,6 +6,7 @@ import { eq, inArray, sql } from "drizzle-orm";
 
 import { GLOBAL_SEARCH_CHAT_COVERAGE } from "@stll/api-contract/search";
 import { compareCodeUnit } from "@stll/collation";
+import { documentToDocx } from "@stll/docx-authoring/document";
 import { markdownToStellaDocument } from "@stll/docx-authoring/markdown";
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -41,7 +42,6 @@ import { listMatterLinksHandler } from "@/api/handlers/case-law/matter-links/lis
 import { readResearchAnswers } from "@/api/handlers/case-law/research/answers-lookup";
 import { normalizePersistedChatMessageContent } from "@/api/handlers/chat/chat-message-parts";
 import { readChatRevisionContextChanges } from "@/api/handlers/chat/chat-revision-context";
-import { createChatExportDocx } from "@/api/handlers/chat/export/create-chat-export-docx";
 import { assembleMessageMarkdown } from "@/api/handlers/chat/export/export-shared";
 import { loadWindowedThreadMessages } from "@/api/handlers/chat/history-window";
 import { loadChatMessagePage } from "@/api/handlers/chat/message-page";
@@ -636,7 +636,7 @@ describe.skipIf(!enabled)("withdrawn copy read surfaces (postgres)", () => {
         );
         expect(markdown).toBe(marker);
         const docx = await ZipArchive.read(
-          await createChatExportDocx(markdownToStellaDocument(markdown)),
+          await documentToDocx(markdownToStellaDocument(markdown)),
         );
         const documentXml = await docx.entry("word/document.xml")?.text();
         expect(documentXml).toContain(marker);

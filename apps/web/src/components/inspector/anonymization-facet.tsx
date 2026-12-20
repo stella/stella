@@ -29,6 +29,7 @@ import {
 } from "@stll/ui/combobox";
 import {
   useExternalSyncEffect,
+  useLatestCallback,
   useLayoutSyncEffect,
   useMountEffect,
 } from "@stll/ui/effects";
@@ -51,8 +52,8 @@ import { cn } from "@stll/ui/utils";
 
 import { matchesComboboxItem } from "@/components/combobox-filter.logic";
 import { confirmAnonymizationDetectionCurrent } from "@/components/docx/docx-anonymization-detection";
-import { AnonymizationContextMenu } from "@/components/inspector/anonymization-context-menu";
 import { AnonymizationMatchStatus } from "@/components/inspector/anonymization-match-status";
+import { normalizeAnonymizationSelection } from "@/components/inspector/anonymization-selection";
 import {
   useAnonymizationMatches,
   useAnonymizationPipelineStatus,
@@ -300,7 +301,7 @@ const withDetectedGroupExpanded = (
 /**
  * The term field's draft. Folio selection bridge: picks up PM selections
  * that live in the off-screen hidden PM and aren't visible to
- * `window.getSelection()`. The docx editor wrapper wraps `view.dispatch` and
+ * `window.getSelection()`. Folio’s selection callback
  * publishes the latest selected text on every selection-bearing transaction;
  * each published selection is a new object. The draft takes one in the render
  * that first sees it (on mount, on a field switch, or as it arrives) and keeps
@@ -431,33 +432,8 @@ export const AnonymizationFacet = ({
     return releaseAnonymizationActive;
   }, [isVisible]);
 
-  // Selection bridge — when the user highlights text inside the
-  // file preview while this facet is mounted, prefill the "Add
-  // term" input. Lets the workflow be "select in document → add"
-  // without a floating popover. Works for both PDF text layer
-  // and Folio/DOCX since both produce a standard window
-  // Selection. Folio breaks lines for the paged renderer so
-  // multi-line picks are normal even for short single-name
-  // selections; collapse any whitespace run (incl. newlines)
-  // into a single space rather than dropping the selection.
-  //
-  // Only fire when the selection's BOTH endpoints sit inside the
-  // file preview surface (a `.layout-page` for Folio docs, the
-  // PDF text layer, or the live file viewer). Without that
-  // guard, any selection in the inspector pane (term names,
-  // descriptions, anywhere in the sidebar) leaks into the input.
-  // Skip selections that look
-  // like they live inside an input/textarea so typing into the
-  // term field itself doesn't keep overwriting the value.
+  // Only PDF selections are native. DOCX selections arrive through Folio.
   useMountEffect(() => {
-    // PDF viewer renders a real DOM `.textLayer` whose
-    // selections show up in `window.getSelection()`. The folio
-    // paged editor doesn't — it sets PM selections
-    // programmatically on an off-screen hidden PM and renders
-    // visible selection via a custom overlay. Folio
-    // selections come in via the inspector store
-    // (read by `useTermDraft`); the listener here only
-    // handles the PDF case.
     const PREVIEW_SURFACES = ".textLayer";
     const isInsidePreview = (node: Node | null): boolean => {
       const element =
@@ -475,12 +451,8 @@ export const AnonymizationFacet = ({
       ) {
         return;
       }
-      const raw = selection.toString();
-      if (raw.length === 0) {
-        return;
-      }
-      const single = raw.replace(/\s+/gu, " ").trim();
-      if (single.length < 2 || single.length > 200) {
+      const single = normalizeAnonymizationSelection(selection.toString());
+      if (single === null) {
         return;
       }
       setPendingValue(single);
@@ -518,6 +490,17 @@ export const AnonymizationFacet = ({
       notifyUserError(error, t("errors.actionFailed"));
     }
   };
+  const addSelection = useLatestCallback((selection: string) => {
+    detached(addTerm(selection, pendingLabel), "anonymization-facet.add-term");
+  });
+  useExternalSyncEffect(() => {
+    if (!isVisible || activeFieldId === null) {
+      return undefined;
+    }
+    return useInspectorAnonymizationStore
+      .getState()
+      .registerSelectionAction(activeFieldId, addSelection);
+  }, [activeFieldId, isVisible, addSelection]);
   const submitTerm = async () => {
     await addTerm(pendingValue, pendingLabel);
   };
@@ -1197,14 +1180,6 @@ export const AnonymizationFacet = ({
           })}
         </div>
       )}
-      <AnonymizationContextMenu
-        onAnonymize={(selection) => {
-          detached(
-            addTerm(selection, pendingLabel),
-            "anonymization-facet.add-term",
-          );
-        }}
-      />
     </div>
   );
 };
