@@ -89,6 +89,7 @@
     "canary:mcp": "bun --filter @stll/api canary:mcp",
     "incident:verify": "bun run --cwd=apps/api --silent incident:verify",
     "check:auth-md-spec": "bun packages/scripts/src/auth-md-spec-drift.ts",
+    "check:bun-lint": "bun scripts/check-bun-lint.ts",
     "check:bun-runtime": "bun scripts/check-bun-runtime.ts",
     "check:discarded-git-status": "bun scripts/check-discarded-git-status.ts",
     "check:resolutions": "bun scripts/check-resolution-ranges.ts",

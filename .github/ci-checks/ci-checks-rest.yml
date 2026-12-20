@@ -184,6 +184,14 @@ checks:
       bun test scripts/check-bun-runtime.test.ts
       bun run check:bun-runtime
 
+  - name: Bun native lint
+    env:
+      CI_CHECK_KIND: CONTEXTUAL
+      CI_CHECK_CONTEXT: "Enforces the changed lines of JavaScript and TypeScript sources against the merge base with origin/main."
+    id: bun_native_lint
+    if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') }}
+    run: bun run check:bun-lint
+
   - name: Discarded Git status guard
     env:
       CI_CHECK_KIND: CONTEXTUAL

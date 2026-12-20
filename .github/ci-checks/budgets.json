@@ -337,6 +337,11 @@
       "fullRangeSeconds": 5,
       "peakRssMiB": 116
     },
+    "Bun native lint": {
+      "minutes": 30,
+      "samples": 0,
+      "peakRssMiB": 4096
+    },
     "Discarded Git status guard": {
       "minutes": 30,
       "samples": 0,

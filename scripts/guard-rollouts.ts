@@ -46,10 +46,7 @@ const comparisonBaseRef = (): string => {
     ? canonical.ref
     : panic(`${canonical.detail} (the lint takes RATCHET_BASE_REF first)`);
 };
-const changedLinesFor = (file: string): ChangedLines => {
-  if (lineCache.has(file)) {
-    return lineCache.get(file);
-  }
+const guardMergeBase = () => {
   mergeBase ??= execFileSync(
     "git",
     ["merge-base", comparisonBaseRef(), "HEAD"],
@@ -59,6 +56,13 @@ const changedLinesFor = (file: string): ChangedLines => {
       maxBuffer: 2 ** 30,
     },
   ).trim();
+  return mergeBase;
+};
+
+const changedLinesFor = (file: string): ChangedLines => {
+  if (lineCache.has(file)) {
+    return lineCache.get(file);
+  }
   const tracked = trackedPaths(ROOT, { pathspecs: [file] });
   // Untracked files (including isolated lint fixtures) are entirely new.
   if (tracked.length === 0) {
@@ -66,7 +70,7 @@ const changedLinesFor = (file: string): ChangedLines => {
   }
   const diff = execFileSync(
     "git",
-    ["diff", "--no-ext-diff", "--unified=0", mergeBase, "--", file],
+    ["diff", "--no-ext-diff", "--unified=0", guardMergeBase(), "--", file],
     {
       cwd: ROOT,
       encoding: "utf-8",
@@ -105,6 +109,34 @@ const isFullScope = (
   return scope === ALL_GUARDS || scope === guard;
 };
 
+const checksEveryLine = (guard: string, rollouts: readonly GuardRollout[]) => {
+  const rollout = rollouts.find(({ id }) => id === guard);
+  if (rollout === undefined) {
+    return panic(`Unregistered guard rollout: ${guard}`);
+  }
+  return rollout.type !== "changed-lines" || isFullScope(guard, rollouts);
+};
+
+// Avoid a Git process per source when a guard can batch its inputs.
+export const guardCandidatePaths = (guard: string) =>
+  checksEveryLine(guard, GUARD_ROLLOUTS)
+    ? trackedPaths(ROOT)
+    : execFileSync(
+        "git",
+        [
+          "diff",
+          "--no-ext-diff",
+          "--name-only",
+          "-z",
+          "--diff-filter=ACMRT",
+          guardMergeBase(),
+          "--",
+        ],
+        { cwd: ROOT, encoding: "utf-8", maxBuffer: 2 ** 30 },
+      )
+        .split("\0")
+        .filter(Boolean);
+
 // A passing deadline does not widen the scope: that would fail changes that
 // never touched the guarded line. scripts/dated-waivers.ts owns the deadline,
 // and healing restores `type: "full"` once the full check passes.
@@ -114,11 +146,7 @@ const enforcedLines = ({
   file,
   changedLines,
 }: GuardFileOptions): ChangedLines => {
-  const rollout = rollouts.find(({ id }) => id === guard);
-  if (rollout === undefined) {
-    return panic(`Unregistered guard rollout: ${guard}`);
-  }
-  if (rollout.type !== "changed-lines" || isFullScope(guard, rollouts)) {
+  if (checksEveryLine(guard, rollouts)) {
     return EVERY_LINE;
   }
   // Expected-violation directives must remain used even in unchanged fixtures.

@@ -477,6 +477,7 @@
       "scripts/workflow-steps.ts"
     ],
     "Bun runtime guard": ["**"],
+    "Bun native lint": ["**"],
     "Discarded Git status guard": ["**"],
     "Patched dependencies apply": [
       "package.json",
