@@ -16,10 +16,12 @@ import { sharedDraftText, sharedPickedFiles } from "@/state/shared-items";
  */
 export const useSharedDraft = ({
   addFiles,
+  importFiles,
   onFailed,
   onText,
   shareId,
 }: {
+  importFiles: (pick: () => Promise<void>) => Promise<void>;
   addFiles: (files: readonly PickedFile[]) => Promise<void>;
   onFailed: () => void;
   onText: (text: string) => void;
@@ -32,7 +34,7 @@ export const useSharedDraft = ({
       return;
     }
     taken.current = shareId;
-    void (async () => {
+    void importFiles(async () => {
       const share = await readShare(shareId);
       if (Result.isError(share)) {
         onFailed();
@@ -46,6 +48,6 @@ export const useSharedDraft = ({
       // Best effort: what is left is deleted within the hour by the next
       // share or the next share screen.
       discardShare(shareId).unwrapOr(undefined);
-    })();
-  }, [addFiles, onFailed, onText, shareId]);
+    });
+  }, [addFiles, importFiles, onFailed, onText, shareId]);
 };

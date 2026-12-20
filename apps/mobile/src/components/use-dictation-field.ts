@@ -45,6 +45,12 @@ export const useDictationField = (
   const spans = useRef<DictatedSpan[]>([]);
 
   return {
+    /** Switching drafts must not train corrections across unrelated messages. */
+    reset: () => {
+      spans.current = [];
+      cursor.current = { text: "", selection: undefined };
+      setPlaced(undefined);
+    },
     inputProps: {
       onChangeText: (text: string) => {
         cursor.current = { ...cursor.current, text };
