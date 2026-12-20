@@ -91,9 +91,8 @@ const synchronizeSettledProjection = async (
         .limit(1)
     ).at(0);
     if (
-      current === undefined ||
-      current.redactedAt !== null ||
-      current.corpusMirrorStatus !== CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED
+      current?.corpusMirrorStatus !== CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED ||
+      current.redactedAt !== null
     ) {
       return;
     }

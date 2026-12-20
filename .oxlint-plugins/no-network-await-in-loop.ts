@@ -63,7 +63,7 @@
 // calls. Both are deliberate — the rule proves the shapes it names and
 // leaves whole-program taint analysis to review.
 
-import { eslintCompatPlugin, type ESTree } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 
 import { createNetworkCallDetector } from "./network-call.ts";
 import {
@@ -141,7 +141,7 @@ const getResultAwaitArgument = (node: unknown): unknown => {
     : null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-network-await-in-loop" },
   rules: {
     "no-network-await-in-loop": {
@@ -186,4 +186,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

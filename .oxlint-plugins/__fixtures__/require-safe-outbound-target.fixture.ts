@@ -46,6 +46,7 @@ declare const spreadPolicyOverride: {
 };
 declare const spreadRedirectOverride: { redirect?: RequestRedirect };
 declare const mutateTarget: (target: URL, hostname: string) => void;
+declare const reportRequestError: (error: Error) => void;
 declare const useFreeTier: boolean;
 declare const foreignStore: { presign: (key: string) => string };
 declare const settings: { GOTENBERG_URL: string };
@@ -332,16 +333,16 @@ export const mustFlagDynamicTargets = async (inputUrl: string) => {
   await undiciRequest(inputUrl);
 
   // oxlint-disable-next-line require-safe-outbound-target/require-safe-outbound-target -- fixture: default import of node:https
-  https.request(inputUrl);
+  https.request(inputUrl).on("error", reportRequestError);
 
   // oxlint-disable-next-line require-safe-outbound-target/require-safe-outbound-target -- fixture: aliased named import of node:https
-  nodeRequest({ hostname: inputUrl, path: "/items" });
+  nodeRequest({ hostname: inputUrl, path: "/items" }).on("error", reportRequestError);
 
   // oxlint-disable-next-line require-safe-outbound-target/require-safe-outbound-target -- fixture: namespace import of node:http
-  nodeHttp.get(inputUrl);
+  nodeHttp.get(inputUrl).on("error", reportRequestError);
 
   // oxlint-disable-next-line require-safe-outbound-target/require-safe-outbound-target -- fixture: conditional callee choosing between sinks
-  (inputUrl.startsWith("https:") ? nodeRequest : nodeHttp.request)(inputUrl);
+  (inputUrl.startsWith("https:") ? nodeRequest : nodeHttp.request)(inputUrl).on("error", reportRequestError);
 
   // oxlint-disable-next-line require-safe-outbound-target/require-safe-outbound-target -- fixture: global WebSocket
   void new WebSocket(inputUrl);
@@ -382,7 +383,7 @@ export const mustCheckLocalHelpers = async (inputUrl: string) => {
 
 export const mustAllowFixedOrigins = async (id: string) => {
   // expect-clean: require-safe-outbound-target/require-safe-outbound-target
-  https.request({ hostname: "api.example.com", path: `/items/${id}` });
+  https.request({ hostname: "api.example.com", path: `/items/${id}` }).on("error", reportRequestError);
   // expect-clean: require-safe-outbound-target/require-safe-outbound-target
   void new WebSocket(`wss://api.example.com/items/${id}`);
   // expect-clean: require-safe-outbound-target/require-safe-outbound-target

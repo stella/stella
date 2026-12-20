@@ -14,7 +14,7 @@
 // only as the value of that call's own `workspaceId` property, recognised by
 // import, so any other use of the same id is still reported.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   getPropertyName,
@@ -72,7 +72,7 @@ const OWNERSHIP_FIELDS = new Set(["workspaceId", "organizationId"]);
 
 const SOURCE_OBJECTS = new Set(["body", "query"]);
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-body-ownership-ids" },
   rules: {
     "no-body-ownership-ids": {
@@ -155,4 +155,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

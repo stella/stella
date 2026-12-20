@@ -5,7 +5,7 @@ import {
   containsJsxTag,
   sourceFileIndex,
 } from "@stll/scripts/src/source-file-index";
-import { walk } from "@stll/scripts/src/syntax-tree";
+import { locator, walk } from "@stll/scripts/src/syntax-tree";
 
 import { guardEnforcesLine } from "../../../scripts/guard-rollouts.ts";
 
@@ -134,7 +134,7 @@ test("tests that parse a whole source tree declare the shared scan budget", () =
     const starts = [...TREE_READS, ...AST_PARSES, ...helperImports]
       .map((marker) => sourceText.indexOf(marker))
       .filter((index) => index >= 0);
-    return sourceText.slice(0, Math.min(...starts)).split("\n").length;
+    return locator(sourceText)(Math.min(...starts)).line;
   };
 
   expect(

@@ -21,7 +21,7 @@
 // `lucide-react` itself), so a local
 // component that happens to share a name is out of scope.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   elementName,
@@ -105,7 +105,7 @@ const childElements = (node: unknown): AstNode[] => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-decorated-search-input" },
   rules: {
     "no-decorated-search-input": {
@@ -234,4 +234,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -8,8 +8,7 @@
  * the matcher on every iteration.
  */
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { Scope } from "@oxlint/plugins";
+import type { Plugin, Scope } from "@oxlint/plugins";
 
 import {
   isAstNode,
@@ -175,7 +174,7 @@ const isBunGlobNewExpression = (scope: Scope, node: AstNode): boolean => {
   return isStaticConstPattern(scope, patternArg);
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-repeated-glob-construction" },
   rules: {
     "no-repeated-glob-construction": {
@@ -206,4 +205,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

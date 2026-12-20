@@ -1,7 +1,6 @@
 // Public invoice-link routes must finish through the delivery owner. This is
 // a syntactic bypass guard; it does not prove arbitrary alias/data flow.
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { ESTree } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 
 import { isAstNode, isIdentifier, isStringLiteral } from "./utils.ts";
 import type { AstNode } from "./utils.ts";
@@ -98,7 +97,7 @@ const responseCallbackProperty = (node: unknown) => {
   return undefined;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -185,4 +184,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -41,7 +41,7 @@
 // clause, inner `.catch(...)` callback, or inner `isErr()` branch, so an
 // outer handler is never reported for a toast it does not raise.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import type { AstNode } from "./utils.ts";
 import {
@@ -268,7 +268,7 @@ const collectBoundNames = (pattern: unknown): Set<string> => {
   return names;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-toast-error-capture" },
   rules: {
     "require-toast-error-capture": {
@@ -353,4 +353,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

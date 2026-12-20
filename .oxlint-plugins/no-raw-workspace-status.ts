@@ -17,8 +17,7 @@
 // Syntax only: a status reached through a renamed binding (`const s =
 // workspace.status`) is out of scope; the predicates' type guards cover it.
 
-import type { ESTree } from "@oxlint/plugins";
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 
 const WORKSPACE_STATUS_LITERALS = new Set(["active", "deleting", "archived"]);
 // The holder is a workspace (`workspace`, `targetWorkspace`, `matter`,
@@ -72,7 +71,7 @@ const holdsStatusLiteral = (node: ESTree.Node): boolean =>
       (element) => element !== null && isStatusLiteral(element),
     ));
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-raw-workspace-status" },
   rules: {
     "no-raw-workspace-status": {
@@ -117,4 +116,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

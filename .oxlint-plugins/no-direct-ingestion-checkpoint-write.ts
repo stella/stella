@@ -23,7 +23,7 @@
 //   await tx.update(sources).set({ lastSyncAt: new Date() }).where(...);
 //   await tx.insert(sources).values({ syncCursor: null });
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   getPropertyName,
@@ -131,7 +131,7 @@ const isInsideCheckpointBoundary = (node: unknown): boolean => {
   return false;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-direct-ingestion-checkpoint-write" },
   rules: {
     "no-direct-ingestion-checkpoint-write": {
@@ -173,4 +173,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

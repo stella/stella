@@ -927,6 +927,7 @@ const DESKTOP_RUST_INPUTS = [
   "scripts/env-dependency-readers.ts",
   "scripts/retry.sh",
   "scripts/rust-source-mask.ts",
+  "scripts/source-line-number.ts",
 ];
 
 export const desktopRustRequired = (files: readonly string[]) =>

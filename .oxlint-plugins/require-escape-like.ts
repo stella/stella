@@ -31,7 +31,7 @@
 //   // oxlint-disable-next-line require-escape-like/require-escape-like -- <why>
 //   when the interpolation is provably wildcard-free.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -204,7 +204,7 @@ const quasiText = (quasi: unknown): string => {
     : "";
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-escape-like" },
   rules: {
     "require-escape-like": {
@@ -281,4 +281,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

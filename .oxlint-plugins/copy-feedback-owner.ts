@@ -31,8 +31,7 @@
 //   Accepted: reading a paste (`event.clipboardData`) and other
 //   `execCommand` commands.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { Ranged } from "@oxlint/plugins";
+import type { Plugin, Ranged } from "@oxlint/plugins";
 
 import {
   restrictedImportMeta,
@@ -125,7 +124,7 @@ const isReflectGet = (callee: unknown): boolean =>
   callee.object.name === "Reflect" &&
   memberName(callee) === "get";
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "copy-feedback-owner" },
   rules: {
     "copy-feedback-owner": {
@@ -240,4 +239,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

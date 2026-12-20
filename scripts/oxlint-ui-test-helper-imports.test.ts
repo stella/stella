@@ -45,8 +45,9 @@ const restrictedImportCount = async (
     const process = Bun.spawn(
       [
         "bun",
-        "--bun",
-        "oxlint",
+        "lint",
+        "--no-script",
+        "--flavor=oxlint",
         "-c",
         path.join(directory, "oxlint.config.ts"),
         "--format",

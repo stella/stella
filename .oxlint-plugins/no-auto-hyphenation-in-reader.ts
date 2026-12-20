@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 const SPLIT = /[\s"'`{}()]+/u;
 const AUTO_HYPHENATION = /(?:^|:)hyphens-auto!?$/u;
@@ -13,7 +13,7 @@ const usesAutomaticHyphenation = (value: string): boolean =>
     );
   });
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-auto-hyphenation-in-reader" },
   rules: {
     "no-auto-hyphenation-in-reader": {
@@ -43,4 +43,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -4,7 +4,7 @@
 // That wrapper applies default timeouts and keeps app code away from
 // raw Base UI toast managers.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { getImportedName } from "./utils.ts";
 
@@ -23,7 +23,7 @@ const DISALLOWED_STELLA_IMPORTS = new Set([
   "toastManager",
 ]);
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "stella-toast" },
   rules: {
     "stella-toast": {
@@ -69,4 +69,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

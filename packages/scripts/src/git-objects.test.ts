@@ -2,8 +2,8 @@ import { afterAll, expect, test } from "bun:test";
 import {
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -288,7 +288,7 @@ const bloblessClone = (name: string) => {
   writeFileSync(log, "");
   writeFileSync(
     uploadPack,
-    `#!/bin/sh\necho fetch >> "${log}"\nexec "${GIT}" upload-pack "$@"\n`,
+    `#!/bin/sh\nprintf x >> "${log}"\nexec "${GIT}" upload-pack "$@"\n`,
     { mode: 0o755 },
   );
   const configure = (...setting: string[]) => {
@@ -298,7 +298,7 @@ const bloblessClone = (name: string) => {
   return {
     clone,
     configure,
-    fetches: () => readFileSync(log, "utf-8").split("\n").length - 1,
+    fetches: () => statSync(log).size,
   };
 };
 

@@ -52,7 +52,7 @@
 // Both guards recognize Promise-like method syntax without type information;
 // unrelated APIs named `catch` or `then` need a narrow explained suppression.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import type { AstNode, ScopeContext } from "./utils.ts";
 import {
@@ -350,7 +350,7 @@ const rejectionHandlerArgument = (node: unknown): AstNode | null => {
   return null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-swallowed-rejection" },
   rules: {
     "no-swallowed-rejection": {
@@ -487,4 +487,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

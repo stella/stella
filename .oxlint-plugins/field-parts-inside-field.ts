@@ -30,8 +30,7 @@
 // relative `./field` inside `packages/ui`, so the primitives' own module,
 // which composes Base UI directly, is out of scope.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { ESTree, Variable } from "@oxlint/plugins";
+import type { ESTree, Plugin, Variable } from "@oxlint/plugins";
 
 import type { AstNode, ScopeContext } from "./utils.ts";
 import {
@@ -127,7 +126,7 @@ const elementBinding = (
     : null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "field-parts-inside-field" },
   rules: {
     "field-parts-inside-field": {
@@ -332,4 +331,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

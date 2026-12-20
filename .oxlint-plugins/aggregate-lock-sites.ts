@@ -1,4 +1,5 @@
 import {
+  locator,
   type Node,
   type ParsedSource,
   parseSource,
@@ -871,6 +872,7 @@ export const aggregateLockSites = (
 ): AggregateLockSite[] => {
   const source = typeof input === "string" ? input : input.sourceText;
   const textOf = (node: Node) => source.slice(node.start, node.end);
+  const locate = typeof input === "string" ? locator(source) : input.locate;
   const sites: AggregateLockSite[] = [];
   const add = ({
     primitive,
@@ -883,7 +885,7 @@ export const aggregateLockSites = (
       file,
       primitive,
       fingerprint: fingerprint(primitive, text),
-      line: source.slice(0, offset).split("\n").length,
+      line: locate(offset).line,
       ...(rowLock === undefined ? {} : { rowLock }),
       ...(rowLockOrdering === undefined ? {} : orderFields(rowLockOrdering)),
     });

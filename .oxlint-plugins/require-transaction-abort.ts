@@ -40,7 +40,7 @@
 // The commit-and-report exceptions are named in COMMIT_ON_FAILURE_OWNERS, one
 // entry per file with the reason that file must commit.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   filenameForContext,
@@ -244,7 +244,7 @@ const transactionCallbackRange = (node: unknown): Range | null => {
   return asRange(callback.range);
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-transaction-abort" },
   rules: {
     "require-transaction-abort": {
@@ -353,4 +353,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

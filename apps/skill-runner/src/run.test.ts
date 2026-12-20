@@ -233,25 +233,32 @@ describe("the command process", () => {
     const fifo = path.join(folder, "held");
     expect(Bun.spawnSync(["mkfifo", fifo]).exitCode).toBe(0);
     const reader = createReadStream(fifo);
-    const released = new Promise<void>((resolve) => {
-      reader.on("end", resolve);
+    const released = new Promise<void>((resolve, reject) => {
+      reader.once("end", resolve);
+      reader.once("error", reject);
     });
     reader.resume();
-    const outcome = await runCommand({
-      argv: [
-        BUN,
-        "-e",
-        // Exits only once the descendant holds the FIFO.
-        'const held = Bun.spawn(["sh", "-c", "exec 3>\\"$0\\"; echo held; exec sleep 30", process.argv.at(-1)], { stdin: "ignore", stdout: "pipe", stderr: "ignore" }); await held.stdout.getReader().read(); process.exit(0);',
-        fifo,
-      ],
-      cwd: process.cwd(),
-      env: { PATH: process.env["PATH"] ?? "" },
-      timeoutMs: 20_000,
-    });
-    expect(outcome.outcome).toBe("exited");
-    await released;
-    await rm(folder, { recursive: true, force: true });
+    try {
+      const [outcome] = await Promise.all([
+        runCommand({
+          argv: [
+            BUN,
+            "-e",
+            // Exits only once the descendant holds the FIFO.
+            'const held = Bun.spawn(["sh", "-c", "exec 3>\\"$0\\"; echo held; exec sleep 30", process.argv.at(-1)], { stdin: "ignore", stdout: "pipe", stderr: "ignore" }); await held.stdout.getReader().read(); process.exit(0);',
+            fifo,
+          ],
+          cwd: process.cwd(),
+          env: { PATH: process.env["PATH"] ?? "" },
+          timeoutMs: 20_000,
+        }),
+        released,
+      ]);
+      expect(outcome.outcome).toBe("exited");
+    } finally {
+      reader.destroy();
+      await rm(folder, { recursive: true, force: true });
+    }
   });
 
   // The descendant starts its own session, out of the command's group, and

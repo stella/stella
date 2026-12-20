@@ -1,4 +1,4 @@
-import { eslintCompatPlugin, type ESTree } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 
 import type { AstNode } from "./utils.ts";
 import {
@@ -170,7 +170,7 @@ const isCastHelper = (callee: unknown, file: FileTypes): boolean => {
   return property !== null && CAST_HELPERS.has(property);
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -257,4 +257,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 
+import { loadOnce } from "@stll/concurrency/load-once";
 import {
   DocumentEditor,
   encodedCopy,
@@ -14,14 +15,9 @@ import editorPath from "@stll/pdf-engine/editor.wasm" with { type: "file" };
 
 import { rawBytesCarrySignature } from "@/api/lib/files/pdf-signatures";
 
-let initialized = false;
-
-const initialize = async () => {
-  if (!initialized) {
-    initSync({ module: await Bun.file(editorPath).arrayBuffer() });
-    initialized = true;
-  }
-};
+const initialize = loadOnce(async () => {
+  initSync({ module: await Bun.file(editorPath).arrayBuffer() });
+});
 
 /** Caller owns the source set and releases it after assembly. */
 export const createPdfSources = async () => {

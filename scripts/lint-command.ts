@@ -9,24 +9,10 @@
  * offline checks may import it.
  */
 
-import path from "node:path";
-
-// ---------------------------------------------------------------------------
-// THE LINTER. This block is the single place that chooses which linter runs
-// and how its shared flags are spelled; nothing else in the repository names
-// the binary for a lint run. To move to another linter (for example Bun's
-// built-in `bun lint` once it ships), change `command`, `entry` and the flag
-// spellings here, then check `bun scripts/lint.ts --dry-run <path>`. Package scripts, shell
-// scripts and TypeScript callers all reach the linter through this file.
-// ---------------------------------------------------------------------------
+// Bun's Oxlint config reader keeps the repository's plugin and directive
+// semantics. --no-script prevents recursion into the root lint task.
 const LINTER = {
-  /** How a lint run starts the linter. */
-  command: ["bun", "--bun", "oxlint"],
-  /**
-   * The linter's own entry file, for a caller that must run it in its own
-   * Bun runtime rather than under a wrapper process (see `inProcess`).
-   */
-  entry: "node_modules/oxlint/bin/oxlint",
+  command: ["bun", "lint", "--no-script", "--flavor=oxlint"],
   config: (file: string) => ["-c", file],
   unusedDirectives: "--report-unused-disable-directives-severity=error",
   typeAware: "--type-aware",
@@ -37,9 +23,9 @@ const LINTER = {
 /** The repository's lint configs, by the name callers pass. */
 export const LINT_CONFIGS = {
   main: "oxlint.config.ts",
-  design: "oxlint.design.config.ts",
-  "result-boundary": "oxlint.result-boundary.config.ts",
-  tailwind: "oxlint.tailwind.config.ts",
+  design: "lint/design/oxlint.config.ts",
+  "result-boundary": "lint/result-boundary/oxlint.config.ts",
+  tailwind: "lint/tailwind/oxlint.config.ts",
 } as const;
 export type LintConfig = keyof typeof LINT_CONFIGS;
 
@@ -62,12 +48,6 @@ export type LintOptions = {
   typeAware?: boolean;
   /** `false` keeps the type-aware rules and drops the type check. */
   typeCheck?: boolean;
-  /**
-   * Start the linter's entry file under this Bun process's own runtime,
-   * resolved from `root`, instead of through a wrapper process. A caller that
-   * enforces a timeout needs this so killing the child kills the linter.
-   */
-  inProcess?: { root: string };
 };
 
 /** The linter command for one run: shared flags, then `args` in order. */
@@ -77,15 +57,12 @@ export const lintCommand = (
     mode = config === "main" ? "check" : "config-only",
     typeAware = true,
     typeCheck = true,
-    inProcess,
   }: LintOptions = {},
   args: readonly string[] = [],
 ): string[] => {
   const runsTypeAware = mode !== "config-only" && typeAware;
   return [
-    ...(inProcess === undefined
-      ? LINTER.command
-      : [process.execPath, path.join(inProcess.root, LINTER.entry)]),
+    ...LINTER.command,
     ...LINTER.config(LINT_CONFIGS[config]),
     ...(mode === "check" ? [LINTER.unusedDirectives] : []),
     ...(runsTypeAware ? [LINTER.typeAware] : []),

@@ -39,8 +39,17 @@ describe("the committed shared subject titles", () => {
     const provenance: unknown = JSON.parse(
       await readFile(PROVENANCE_PATH, "utf-8"),
     );
-    const rows = (text: string) =>
-      text.replace(/\n$/u, "").split("\n").length - 1;
+    const rows = (text: string) => {
+      let count = 0;
+      for (
+        let lf = text.indexOf("\n");
+        lf !== -1 && lf < text.length - 1;
+        lf = text.indexOf("\n", lf + 1)
+      ) {
+        count += 1;
+      }
+      return count;
+    };
     expect(provenance).toMatchObject({
       rows: { CZE: rows(files.CZE), SVK: rows(files.SVK) },
     });
@@ -147,7 +156,7 @@ describe("an export's projection", () => {
             "186/2020 Sb., kterým se mění zákon č. 257/2016 Sb.",
           ],
         ],
-      }),
+      }).text,
     ).toBe(
       [
         "work\ttitle",
@@ -165,7 +174,7 @@ describe("an export's projection", () => {
         rows: [
           ["https://www.e-sbirka.cz/eli/cz/sb/1994/266", "Zákon o dráhách"],
         ],
-      }),
+      }).text,
     ).toBe(["work\ttitle", "1994/266\tZákon o dráhách", ""].join("\n"));
   });
 });

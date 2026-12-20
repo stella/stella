@@ -8,9 +8,6 @@ const lint = async (
 ) =>
   await lintSingleRule("no-route-identity-from-path", source, { sourcePath });
 
-const linesOf = (source: string) =>
-  Array.from({ length: source.split("\n").length }, (_, index) => index + 1);
-
 describe("matter page from the URL path", () => {
   test("rejects the removed helpers, as written before their removal", async () => {
     const source = [
@@ -41,8 +38,10 @@ describe("matter page from the URL path", () => {
       "const k = (pathname: string) => pathname.includes('workspaces/');",
       "import { getCurrentWorkspaceViewId } from '@/lib/workspaces/reveal-navigation';",
       "import { isWorkspaceDocumentRoutePath } from '@/components/workspaces/entity-utils';",
-    ].join("\n");
-    expect(await lint(flagged)).toEqual(linesOf(flagged));
+    ];
+    expect(await lint(flagged.join("\n"))).toEqual(
+      flagged.map((_, index) => index + 1),
+    );
   });
 
   test("a route prefix in the module reaches every function under it", async () => {

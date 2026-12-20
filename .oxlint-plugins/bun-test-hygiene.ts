@@ -87,7 +87,7 @@
 //   installation in a test callback and in enclosing `beforeEach` callbacks;
 //   an earlier real-timer restoration in the test makes later waits valid.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 import { panic } from "better-result";
 
 import {
@@ -547,7 +547,7 @@ const hasReasonComment = ({ comments, node, text }: ReasonLookup): boolean => {
     const commentLineStart = lineStartOf(text, comment.range[0]);
     if (
       gap.trim() !== "" ||
-      gap.split("\n").length > 2 ||
+      gap.indexOf("\n") !== gap.lastIndexOf("\n") ||
       text.slice(commentLineStart, comment.range[0]).trim() !== ""
     ) {
       return false;
@@ -1194,7 +1194,7 @@ const timerFrameworkExport = (context: ScopeContext, callee: unknown) => {
     : null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "bun-test-hygiene" },
   rules: {
     "require-fetch-after-all": {
@@ -2061,4 +2061,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

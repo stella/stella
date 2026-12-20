@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 // Disallow ownership-ID parameters typed as bare `string`.
 //
 // Companion to `no-body-ownership-ids`. That rule blocks the
@@ -187,7 +187,7 @@ const checkParam = (context, param, triggerNames) => {
   }
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-unbranded-ownership-id-param" },
   rules: {
     "no-unbranded-ownership-id-param": {
@@ -261,4 +261,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

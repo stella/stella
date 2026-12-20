@@ -18,6 +18,7 @@ import {
   type BindingIdentifier as Identifier,
   type CallExpression,
   type Expression as OxcExpression,
+  locator,
   type MemberExpression,
   type Node,
   type ParsedSource,
@@ -1420,13 +1421,7 @@ const resolvedName = (name: string): string =>
  */
 export const analyzeMigrationSqlPerf = (source: string) => {
   const visible = migrationSqlWithoutLiterals(source);
-  const place = (offset: number): SqlPerfMigrationHit => {
-    const before = source.slice(0, offset);
-    return {
-      line: before.split("\n").length,
-      column: offset - before.lastIndexOf("\n"),
-    };
-  };
+  const place = locator(source);
   const rawHits: SqlPerfMigrationHit[] = [];
   let start = 0;
   for (const statement of visible.split(";")) {

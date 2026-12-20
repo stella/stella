@@ -31,6 +31,7 @@ import { failCheck } from "../packages/scripts/src/check-failure";
 import {
   type CallExpression,
   type ImportDeclaration,
+  locator,
   type Node,
   type ObjectMethodProperty,
   type ObjectProperty,
@@ -1989,6 +1990,7 @@ const testScriptReads = ({
 }): readonly OutsideRead[] => {
   const manifestFile = `${packageDir}/package.json`;
   const manifestSource = readFileSync(path.join(root, manifestFile), "utf-8");
+  const locate = locator(manifestSource);
   const manifest: unknown = JSON.parse(manifestSource);
   const scripts = isRecord(manifest) ? manifest["scripts"] : undefined;
   if (!isRecord(scripts)) {
@@ -2013,9 +2015,7 @@ const testScriptReads = ({
         pending.push(script);
       }
     }
-    const line = manifestSource
-      .slice(0, Math.max(0, manifestSource.indexOf(`"${name}":`)))
-      .split("\n").length;
+    const { line } = locate(manifestSource.indexOf(`"${name}":`));
     for (const token of command.split(COMMAND_TOKEN_SEPARATOR)) {
       const value = token.replaceAll(/["']/gu, "");
       if (!isRelativeSpecifier(value)) {

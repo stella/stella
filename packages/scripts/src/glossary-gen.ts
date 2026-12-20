@@ -348,7 +348,11 @@ export const renderTable = (headers: string[], rows: string[][]): string => {
   );
   const renderRow = (cells: string[]): string =>
     `| ${cells
-      .map((cell, col) => cell + " ".repeat((widths[col] ?? 0) - width(cell)))
+      .map((cell, col) => {
+        const columnWidth = widths[col] ?? panic("Glossary cell has no header");
+        const spaces = columnWidth - width(cell);
+        return cell + " ".repeat(spaces);
+      })
       .join(" | ")} |`;
   const separator = `| ${widths.map((w) => "-".repeat(w)).join(" | ")} |`;
 

@@ -38,7 +38,7 @@
 // and nothing here proves the imported string actually restyles, only that no
 // rule can tell.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import type { AstNode } from "./utils.ts";
 import { isAstNode, isIdentifier, isStringLiteral, jsxName } from "./utils.ts";
@@ -131,7 +131,7 @@ const classNameIdentifiers = (value: unknown): AstNode[] => {
   return [];
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-imported-class-constant" },
   rules: {
     "no-imported-class-constant": {
@@ -200,4 +200,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

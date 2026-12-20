@@ -24,7 +24,7 @@
 // suppression. A dynamic key or a different env object (a worker's own
 // schema) is out of scope; the owner itself reads through a dynamic key.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import type { AstNode } from "./utils.ts";
 import {
@@ -163,7 +163,7 @@ const destructuredFeatureKeys = (
   });
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-raw-deployment-feature-read" },
   rules: {
     "no-raw-deployment-feature-read": {
@@ -240,4 +240,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

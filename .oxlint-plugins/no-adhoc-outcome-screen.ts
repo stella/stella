@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 // One outcome screen: `OutcomeScreen` from `@stll/ui/outcome-screen`. A flow
 // that ends ("ChatGPT is connected", "Signed in", "Invitation declined", "you
 // can close this tab") shows that one design, filled with its own words. The
@@ -312,7 +312,7 @@ const isHeadedStatusRegion = (element: unknown): boolean => {
 const OWNER_HINT =
   "Use `OutcomeScreen` from '@stll/ui/outcome-screen' so every flow that ends shows the one outcome design";
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-adhoc-outcome-screen" },
   rules: {
     "no-adhoc-outcome-screen": {
@@ -379,4 +379,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

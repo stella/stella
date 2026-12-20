@@ -18,7 +18,7 @@
 // - `result-error-returns-empty`: `if (Result.isError(x))` / `x.isErr()`
 //   inside an async function, whose branch returns an empty value.
 //
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
@@ -519,7 +519,7 @@ const findingFor = (node: AstNode): Finding | null => {
   }
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -593,4 +593,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

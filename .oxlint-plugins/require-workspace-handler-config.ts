@@ -1,5 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { ESTree } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 // Require `satisfies WorkspaceHandlerConfig` on a config passed to
 // `createSafeHandler`.
 //
@@ -46,7 +45,7 @@ const wideConfigSatisfies = (node: unknown): AstNode | null => {
   return isIdentifier(annotation.typeName, WIDE_CONFIG_TYPE) ? node : null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-workspace-handler-config" },
   rules: {
     "require-workspace-handler-config": {
@@ -128,4 +127,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

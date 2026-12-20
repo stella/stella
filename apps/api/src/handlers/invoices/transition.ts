@@ -418,7 +418,8 @@ const resolveVatRate = async (
   rateSource: VatRateSource,
 ): Promise<Result<ResolvedVatRate | null, HandlerError>> => {
   // An issued invoice keeps the rate it was first issued with.
-  if (invoice === undefined || invoice.finalizedAt !== null) {
+  const unissued = invoice?.finalizedAt === null;
+  if (!unissued) {
     return Result.ok(null);
   }
   const conversion = vatConversionOf(invoice);

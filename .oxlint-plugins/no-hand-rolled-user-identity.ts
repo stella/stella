@@ -9,7 +9,7 @@
 // controls, transformed short labels, combined metadata, and different nearby
 // text are legitimate variants.
 
-import { eslintCompatPlugin, type Ranged } from "@oxlint/plugins";
+import type { Plugin, Ranged } from "@oxlint/plugins";
 
 import { filenameForContext, isAstNode } from "./utils.ts";
 
@@ -119,7 +119,7 @@ const containsRenderedExpression = (node: unknown, key: string): boolean => {
   return node.children.some((child) => containsRenderedExpression(child, key));
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-hand-rolled-user-identity" },
   rules: {
     "no-hand-rolled-user-identity": {
@@ -171,4 +171,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

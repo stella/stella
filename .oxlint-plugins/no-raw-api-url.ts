@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Context, Plugin } from "@oxlint/plugins";
 // Ban hand-written API URL strings in fetch() / new Request() / new URL(),
 // and confine the two deployment API bases to their owning resolver.
 //
@@ -47,7 +47,6 @@ import { eslintCompatPlugin } from "@oxlint/plugins";
 //     `{ type: "url" }` media source
 //   - an API URL built for a user file rendition or a matter file thumbnail
 //     outside their owner, `lib/files/api-file-source.ts`
-import type { Context } from "@oxlint/plugins";
 import { panic } from "better-result";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
@@ -732,7 +731,7 @@ const isPlainRecord = (context: Context, receiver: unknown): boolean => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-raw-api-url" },
   rules: {
     "no-direct-api-env": {
@@ -938,4 +937,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -19,6 +19,7 @@ import {
   CORPUS_TOMBSTONE_PRIME_MAX_AGE_MS,
   corpusTombstoneReaderForTx,
   prefetchCorpusTombstones,
+  primedCorpusTombstoneReader,
 } from "@/api/lib/legal-search/corpus-tombstones";
 import { isRecord } from "@/api/lib/type-guards";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -174,6 +175,91 @@ test("a primed answer stops being served once it has aged out", async () => {
   // Two queries: the prime, then the re-ask the age forced. The read in
   // between answered from the prime.
   expect(asked).toEqual([[address], [address]]);
+});
+
+test.each(["older", "newer"] as const)(
+  "overlapping refreshes retain the latest member's denial when the %s request finishes first",
+  async (first) => {
+    const live = formatCorpusLocation(surviving);
+    const refused = formatCorpusLocation(erased);
+    const slow = Promise.withResolvers<undefined>();
+    const asked: string[][] = [];
+    const startedAt = new Date("2026-09-19T08:00:00.000Z");
+    setSystemTime(startedAt);
+    const reader = primedCorpusTombstoneReader({
+      locations: [live],
+      denied: new Set(),
+      read: async (locations) => {
+        asked.push([...locations]);
+        const request = locations.includes(live) ? "older" : "newer";
+        if (request !== first) {
+          await slow.promise;
+        }
+        return new Set(locations.filter((address) => address === refused));
+      },
+    });
+    setSystemTime(
+      new Date(startedAt.getTime() + CORPUS_TOMBSTONE_PRIME_MAX_AGE_MS),
+    );
+    const older = reader([live]);
+    const newer = reader([refused]);
+    await (first === "older" ? older : newer);
+    slow.resolve(undefined);
+    expect([...(await older)]).toEqual([]);
+    expect([...(await newer)]).toEqual([refused]);
+    expect([...(await reader([refused]))]).toEqual([refused]);
+    expect(asked).toEqual([[live], [refused]]);
+  },
+);
+
+test("a refresh that outlives the reuse window cannot prime the next read", async () => {
+  const address = formatCorpusLocation(erased);
+  const slow = Promise.withResolvers<ReadonlySet<string>>();
+  const startedAt = new Date("2026-09-19T08:00:00.000Z");
+  setSystemTime(startedAt);
+  let reads = 0;
+  const reader = primedCorpusTombstoneReader({
+    locations: [address],
+    denied: new Set(),
+    read: async () => {
+      reads += 1;
+      return reads === 1 ? await slow.promise : new Set([address]);
+    },
+  });
+  setSystemTime(
+    new Date(startedAt.getTime() + CORPUS_TOMBSTONE_PRIME_MAX_AGE_MS),
+  );
+  const pending = reader([address]);
+  setSystemTime(
+    new Date(startedAt.getTime() + 2 * CORPUS_TOMBSTONE_PRIME_MAX_AGE_MS),
+  );
+  slow.resolve(new Set());
+  expect([...(await pending)]).toEqual([]);
+  expect([...(await reader([address]))]).toEqual([address]);
+});
+
+test("a mixed read retains its primed denials while looking up another member", async () => {
+  const live = formatCorpusLocation(surviving);
+  const refused = formatCorpusLocation(erased);
+  const slow = Promise.withResolvers<ReadonlySet<string>>();
+  const startedAt = new Date("2026-09-19T08:00:00.000Z");
+  setSystemTime(startedAt);
+  let reads = 0;
+  const reader = primedCorpusTombstoneReader({
+    locations: [refused],
+    denied: new Set([refused]),
+    read: async () => {
+      reads += 1;
+      return reads === 1 ? await slow.promise : new Set<string>();
+    },
+  });
+  const pending = reader([refused, live]);
+  setSystemTime(
+    new Date(startedAt.getTime() + CORPUS_TOMBSTONE_PRIME_MAX_AGE_MS),
+  );
+  expect([...(await reader([live]))]).toEqual([]);
+  slow.resolve(new Set());
+  expect([...(await pending)]).toEqual([refused]);
 });
 
 test("an address the hydration never primed is asked about, not assumed", async () => {

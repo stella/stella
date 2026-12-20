@@ -5,7 +5,7 @@
 //
 // Safe: var(--token), transparent, inherit, currentColor, none, unset, initial.
 
-import { eslintCompatPlugin, type ESTree } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 
 import { getPropertyName, isAstNode, unwrapExpression } from "./utils.ts";
 
@@ -113,7 +113,7 @@ function getStaticStyleValue(value: ESTree.Expression): string | undefined {
 const isObjectExpression = (node: unknown): node is ESTree.ObjectExpression =>
   isAstNode(node) && node.type === "ObjectExpression";
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-inline-style-colors" },
   rules: {
     "no-inline-style-colors": {
@@ -173,4 +173,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

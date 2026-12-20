@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 // Whether a keystroke typed a character is decided by `typedCharacter` in
 // `@stll/ui/typed-character`. Code that reasons about Alt/AltGraph itself
 // keeps getting the layouts wrong: macOS layouts type "@", "{" and "|" with
@@ -179,7 +179,7 @@ type Handler = {
   requiresMod: boolean;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-hand-rolled-typed-character" },
   rules: {
     "no-hand-rolled-typed-character": {
@@ -256,4 +256,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

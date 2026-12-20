@@ -1259,14 +1259,17 @@ const RegistryAutofillControl = ({
       response = await api.contacts["business-registries"].get({
         query: { registry, q },
       });
-    } catch (error) {
+    } catch (lookupError) {
       if (seq === lookupSeq.current) {
         setLoading(false);
-        notifyUserError(error, t("templates.registryNotFound"), {
-          description: userErrorFromThrown(error, t("common.unexpectedError")),
+        notifyUserError(lookupError, t("templates.registryNotFound"), {
+          description: userErrorFromThrown(
+            lookupError,
+            t("common.unexpectedError"),
+          ),
         });
       }
-      getAnalytics().captureError(error, {
+      getAnalytics().captureError(lookupError, {
         fingerprintKey: "RegistryAutofillControl.handleLookup:failure",
         scope: {
           type: "handler",

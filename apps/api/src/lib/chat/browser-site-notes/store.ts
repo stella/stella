@@ -13,6 +13,7 @@ import {
   type BrowserSiteNoteRefusalCode,
   type SaveBrowserSiteNotesOutput,
 } from "@stll/api-contract/browser-site-notes";
+import { loadOnce } from "@stll/concurrency/load-once";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { chatBrowserSiteNotes } from "@/api/db/schema";
@@ -505,18 +506,18 @@ export const saveBrowserSiteNotes = async ({
       (await readSiteRows(tx, owner, origin)).map((note) => [note.id, note]),
     );
     // A website with notes is already counted; a first note asks once.
-    let siteHasRoom: boolean | null = notes.size > 0 ? true : null;
+    const alreadyCounted = notes.size > 0;
     const site: SiteWrite = {
       tx,
       owner,
       origin,
       recordAuditEvent,
       notes,
-      siteHasRoom: async () => {
-        siteHasRoom ??=
-          (await countNotedSites(tx, owner)) < BROWSER_SITE_NOTE_SITES_MAX;
-        return siteHasRoom;
-      },
+      siteHasRoom: loadOnce(
+        async () =>
+          alreadyCounted ||
+          (await countNotedSites(tx, owner)) < BROWSER_SITE_NOTE_SITES_MAX,
+      ),
     };
     const issues: SaveBrowserSiteNotesOutput["issues"] = [];
     for (const [index, change] of changes.entries()) {

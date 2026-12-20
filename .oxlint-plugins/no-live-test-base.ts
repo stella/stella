@@ -13,7 +13,7 @@
  * overrides, other interprocedural cwd forwarding and dynamically built argv
  * are outside this syntactic check.
  */
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 import { panic } from "better-result";
 
 import {
@@ -462,7 +462,7 @@ const wrapperCheckout = ({
   return fn === null ? "checkout" : functionCheckout(context, fn);
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-live-test-base" },
   rules: {
     "no-live-test-base": {
@@ -578,4 +578,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -44,9 +44,8 @@ bun scripts/refusal-code-ledger.ts --self-test
 bun scripts/refusal-code-ledger.ts --base "$base_ref"
 
 bash scripts/check-oxlint-node-loader.test.sh
-bash scripts/check-oxlint-node-loader.sh oxlint.design.config.ts
-# Oxlint RuleTester requires Node; Bun does not support its raw AST transfer.
-node scripts/check-oxlint-design-system.ts
+bash scripts/check-oxlint-node-loader.sh lint/design/oxlint.config.ts
+bun scripts/check-oxlint-design-system.ts
 
 # The rule sources sit outside every Turbo workspace, so no workspace `lint`
 # reaches them. The fixtures are excluded: they violate rules on purpose and

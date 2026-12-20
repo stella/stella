@@ -224,12 +224,7 @@ export const DOC_SOURCES = {
     url: "https://zustand.docs.pmnd.rs/llms.txt",
   },
   Oxlint: {
-    dependencies: [
-      "oxlint",
-      "@oxlint/plugins",
-      "oxc-parser",
-      "oxc-transform-react",
-    ],
+    dependencies: ["@oxlint/plugins", "oxc-parser", "oxc-transform-react"],
     markdownPages: {
       pathIncludes: "/docs/",
       rewrite: "replace-html-with-md",

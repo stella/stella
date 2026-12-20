@@ -1,9 +1,9 @@
-import {
-  type Context,
-  eslintCompatPlugin,
-  type ESTree,
-  type Variable,
-  type Visitor,
+import type {
+  Context,
+  ESTree,
+  Plugin,
+  Variable,
+  Visitor,
 } from "@oxlint/plugins";
 import { panic } from "better-result";
 
@@ -976,7 +976,7 @@ const cryptoExportVisitors = (context: Context): Visitor => ({
   },
 });
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-raw-sha256" },
   rules: {
     "no-raw-sha256": {
@@ -1165,4 +1165,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

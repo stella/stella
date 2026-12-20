@@ -670,6 +670,7 @@ const BUN_BUILTIN_SUBCOMMANDS = new Set([
   "info",
   "init",
   "link",
+  "lint",
   "outdated",
   "patch",
   "pm",

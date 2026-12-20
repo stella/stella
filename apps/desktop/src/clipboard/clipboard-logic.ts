@@ -641,12 +641,16 @@ export const clipboardSearchPreviewText = (
   if (matchIndex === -1) {
     return { text: cap(text), truncated: false };
   }
-  const prefixLines = text.slice(0, matchIndex).split("\n").length - 1;
-  if (
-    matchIndex <= SEARCH_PREVIEW_PREFIX_CHARACTERS &&
-    prefixLines < SEARCH_PREVIEW_PREFIX_LINES
-  ) {
-    return { text: cap(text), truncated: false };
+  if (matchIndex <= SEARCH_PREVIEW_PREFIX_CHARACTERS) {
+    let prefixLines = 0;
+    for (let index = 0; index < matchIndex; index += 1) {
+      if (text[index] === "\n") {
+        prefixLines += 1;
+      }
+    }
+    if (prefixLines < SEARCH_PREVIEW_PREFIX_LINES) {
+      return { text: cap(text), truncated: false };
+    }
   }
   // Start at the match's line when it is short enough, otherwise at the first
   // word boundary inside the lead window; without one the fragment of a long

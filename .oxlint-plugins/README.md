@@ -1,9 +1,14 @@
-# Stella oxlint plugins
+# Stella lint plugins
 
 These plugins enforce Stella-specific invariants that TypeScript and general-purpose
 lint rules cannot express. Each rule source documents its detection boundary with
 flagged and accepted examples; each module has a regression fixture in
 [`__fixtures__`](./__fixtures__).
+
+Bun runs the local plugins directly through `createOnce(context)`. Import
+`Plugin` from `@oxlint/plugins` with `import type` and check the exported
+object with `satisfies Plugin`. Keep file-specific initialization in `before()`
+because the visitor is reused across files. Returning `false` skips that file.
 
 The root [`oxlint.config.ts`](../oxlint.config.ts) registers every module and enables
 every exported rule in its intended scope. `bun scripts/check-oxlint-plugin-registry.ts`
@@ -85,6 +90,7 @@ runtime validation, or integration tests.
 - [`no-hand-rolled-user-identity`](./no-hand-rolled-user-identity.ts) (`no-hand-rolled-user-identity`): requires canonical user-display helpers instead of rebuilding names and initials at call sites.
 - [`no-computed-key-record-assignment`](./no-computed-key-record-assignment.ts) (`no-computed-key-record-assignment`): requires own-property builders for dynamic record writes (literal bindings, locally typed parameters, reducer accumulators and nested members), checks dynamic `Object.assign` sources, and requires an own-key check for open module-table lookups with locally typed string keys. Scope and local type syntax distinguish records from arrays, tuples and Maps; this is not a TypeScript checker. Existing sites under the expanded detection carry per-file count ceilings in `scripts/design-lint-baseline.json`; counts can only shrink without an explicit baseline change.
 - [`no-object-shape-mutation`](./no-object-shape-mutation.ts) (`no-object-shape-mutation`): rejects runtime object-shape mutations in `apps/` and `packages/` production code (`Object.assign` on an existing non-host object, `Object.setPrototypeOf`, and static `delete obj.prop`) so AOT and JIT compilers can keep fixed-offset property loads; an object created in the `Object.assign` call itself (an object, arrow function or function literal, or `Object.create()`), tests and host maps (`dataset`, `style`, `process.env`, `import.meta.env`, `globalThis`, `window`, `self`) are exempt.
+- [`no-suspended-shared-write`](./no-suspended-shared-write.ts) (`no-suspended-shared-write`) flags assignments that read an outer binding before an `await` or `yield` in the same expression and overwrite it after resuming.
 - [`no-identity-wrapper`](./no-identity-wrapper.ts) (`no-identity-wrapper`): rejects synchronous single-parameter pass-through identity wrappers (`const defineFoo = (x: T): T => x`) that are called directly in web and API source; identity callbacks passed by reference without direct calls are accepted.
 
 - [`require-readonly-exported-collection`](./require-readonly-exported-collection.ts) (`require-readonly-exported-collection`): requires exported module-level `new Map(...)` and `new Set(...)` singletons in web and API source to be annotated `ReadonlyMap<…>` or `ReadonlySet<…>` so callers cannot mutate shared state.

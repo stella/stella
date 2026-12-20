@@ -41,7 +41,7 @@
 //   await writeS3ObjectWithRetry({ key, data: bytes });
 //   await Bun.write("/tmp/local", bytes);
 
-import { eslintCompatPlugin, type Variable } from "@oxlint/plugins";
+import type { Plugin, Variable } from "@oxlint/plugins";
 
 import type { ImportedFromOptions } from "./utils.ts";
 import {
@@ -403,7 +403,7 @@ const isAbsentValidator = (node: unknown): boolean => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "s3-object-boundary" },
   rules: {
     "no-etag-content-identity": {
@@ -534,4 +534,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

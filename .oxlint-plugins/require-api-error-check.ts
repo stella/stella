@@ -1,8 +1,4 @@
-import {
-  eslintCompatPlugin,
-  type Ranged,
-  type Variable,
-} from "@oxlint/plugins";
+import type { Plugin, Ranged, Variable } from "@oxlint/plugins";
 // Prevents API client responses from being consumed through promise
 // chaining or discarded outright, either of which lets a failed API call
 // masquerade as success.
@@ -156,7 +152,7 @@ const isThenOrCatchCall = (node: unknown): boolean => {
   return method === "then" || method === "catch";
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-api-error-check" },
   rules: {
     "require-api-error-check": {
@@ -1380,4 +1376,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

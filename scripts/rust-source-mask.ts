@@ -5,6 +5,8 @@
  * no packages, so a CI job with only Bun can run it.
  */
 
+import { sourceLineNumber } from "./source-line-number.ts";
+
 export type Span = { start: number; end: number };
 
 const quotedEnd = (source: string, start: number): number => {
@@ -469,7 +471,7 @@ export const testSpans = ({
     const after = attribute.end;
     const unparseable = (): RustTestSpans => ({
       type: "unparseable",
-      line: code.slice(0, match.index).split("\n").length,
+      line: sourceLineNumber(code, match.index),
     });
     const kind = testItemKind(code, after);
     switch (kind) {

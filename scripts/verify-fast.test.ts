@@ -36,7 +36,7 @@ test("planFastPreflightSteps runs type-aware oxlint only on changed .ts/.tsx fil
     "origin/main",
     { missingFiles: new Set(["scripts/gone.ts"]) },
   );
-  expect(ids(steps)).toEqual(["oxlint-type-aware"]);
+  expect(ids(steps)).toEqual(["bun-lint-type-aware"]);
   expect(steps[0]?.command).toEqual([
     "bun",
     "scripts/lint.ts",
@@ -67,7 +67,7 @@ test("planFastPreflightSteps plans api memory batches for api test topology or t
   ).toEqual(["api-memory-batches"]);
   expect(
     ids(planFastPreflightSteps(["apps/api/src/foo.test.ts"], "origin/main")),
-  ).toEqual(["oxlint-type-aware", "property-ids", "api-memory-batches"]);
+  ).toEqual(["bun-lint-type-aware", "property-ids", "api-memory-batches"]);
   // Plain modification (not add/delete/rename) skips memory batches when context is provided.
   expect(
     ids(
@@ -75,14 +75,14 @@ test("planFastPreflightSteps plans api memory batches for api test topology or t
         apiTestTopologyChanged: false,
       }),
     ),
-  ).toEqual(["oxlint-type-aware", "property-ids"]);
+  ).toEqual(["bun-lint-type-aware", "property-ids"]);
   expect(
     ids(
       planFastPreflightSteps(["apps/api/src/foo.test.ts"], "origin/main", {
         apiTestTopologyChanged: true,
       }),
     ),
-  ).toEqual(["oxlint-type-aware", "property-ids", "api-memory-batches"]);
+  ).toEqual(["bun-lint-type-aware", "property-ids", "api-memory-batches"]);
 });
 
 test("planFastPreflightSteps passes every changed, existing test file to the property id check", () => {
@@ -187,7 +187,7 @@ test("planFastPreflightSteps plans instruction-references for agent docs or move
         deletedOrRenamedFiles: new Set(),
       }),
     ),
-  ).toEqual(["oxlint-type-aware"]);
+  ).toEqual(["bun-lint-type-aware"]);
 });
 
 test("planFastPreflightSteps plans module-ownership check", () => {
@@ -465,12 +465,12 @@ test("collectFastPreflightDiff and --fast --list reflect git diff + untracked fi
       dirtyDiff.context,
     );
     expect(ids(steps)).toEqual([
-      "oxlint-type-aware",
+      "bun-lint-type-aware",
       "dedupe-check",
       "lint-ws",
     ]);
     expect(formatFastPreflightPlan(steps, [])).toEqual([
-      "fast: oxlint --type-aware --type-check (1 file) — bun scripts/lint.ts --files --no-error-on-unmatched-pattern new-file.ts",
+      "fast: bun lint --type-aware --type-check (1 file) — bun scripts/lint.ts --files --no-error-on-unmatched-pattern new-file.ts",
       "fast: bun dedupe --check — bun --no-env-file dedupe --check",
       "fast: bun run lint:ws — bun run lint:ws",
     ]);
@@ -514,7 +514,7 @@ test("collectFastPreflightDiff keeps a deleted path recreated on disk in the che
       diff.base,
       diff.context,
     );
-    for (const id of ["oxlint-type-aware", "property-ids"]) {
+    for (const id of ["bun-lint-type-aware", "property-ids"]) {
       const command = steps.find((step) => step.id === id)?.command ?? [];
       expect(command).toContain(recreated);
       expect(command).not.toContain(gone);

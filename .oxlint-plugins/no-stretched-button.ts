@@ -24,7 +24,7 @@
 // The fix adds `self-start` (flex column) or `justify-self-start` (grid) to a
 // plain string `className`, or adds the attribute when the button has none.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import type { AstNode } from "./utils.ts";
 import {
@@ -276,7 +276,7 @@ const spreadCanOverrideClassName = (
     );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-stretched-button" },
   rules: {
     "no-stretched-button": {
@@ -388,4 +388,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

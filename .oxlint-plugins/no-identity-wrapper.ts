@@ -14,8 +14,7 @@
 //   - Functions that transform, validate, or wrap their input.
 //   - Async, generator, multi-parameter, default, rest, or destructured params.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { ESTree } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
@@ -77,7 +76,7 @@ const isDirectCallCallee = (identifier: unknown): boolean => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-identity-wrapper" },
   rules: {
     "no-identity-wrapper": {
@@ -152,4 +151,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

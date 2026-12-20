@@ -103,7 +103,7 @@ export const WORKSPACE_TYPECHECK_CACHE_INPUTS = [
 // and to turbo.json.
 export const OXLINT_CONFIGURATION_CACHE_INPUTS = [
   "$TURBO_ROOT$/oxlint.config.ts",
-  "$TURBO_ROOT$/oxlint.result-boundary.config.ts",
+  "$TURBO_ROOT$/lint/result-boundary/oxlint.config.ts",
   "$TURBO_ROOT$/.oxlint-plugins/**",
   "$TURBO_ROOT$/scripts/oxlint-presets/**",
   "$TURBO_ROOT$/scripts/ownership.ts",
@@ -190,6 +190,7 @@ export const PLUGIN_FIXTURE_INPUTS = [
   "$TURBO_ROOT$/scripts/check-rust-test-determinism.ts",
   "$TURBO_ROOT$/scripts/rust-test-determinism-scan.ts",
   "$TURBO_ROOT$/scripts/rust-source-mask.ts",
+  "$TURBO_ROOT$/scripts/source-line-number.ts",
   "$TURBO_ROOT$/scripts/check-rust-test-determinism.test.ts",
   "$TURBO_ROOT$/scripts/rust-test-determinism-reviewed-boundaries.json",
   ...DEPENDENCY_CACHE_INPUTS,

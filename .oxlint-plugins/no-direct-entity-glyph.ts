@@ -1,14 +1,14 @@
 // Entry point that keeps the `no-direct-entity-glyph/no-direct-entity-glyph` rule id; the table row and
 // the detector live in ./restricted-import.ts.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   restrictedImportMeta,
   restrictedImportVisitors,
 } from "./restricted-import.ts";
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-direct-entity-glyph" },
   rules: {
     "no-direct-entity-glyph": {
@@ -18,4 +18,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

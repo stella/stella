@@ -4,11 +4,7 @@
 // so Tailwind conflicts are resolved consistently.
 // Adapted from https://github.com/typeonce-dev/ai-automation
 
-import {
-  eslintCompatPlugin,
-  type ESTree,
-  type Variable,
-} from "@oxlint/plugins";
+import type { ESTree, Plugin, Variable } from "@oxlint/plugins";
 
 import {
   getImportedName,
@@ -242,7 +238,7 @@ const logicalOutcomes = (
   ];
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-cn-for-classname-composition" },
   rules: {
     "require-cn-for-classname-composition": {
@@ -2940,4 +2936,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

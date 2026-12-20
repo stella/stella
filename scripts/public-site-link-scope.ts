@@ -36,12 +36,17 @@ const isPrivatePackage = (directory: string): boolean => {
 // (`@stll/api-contract/public-site`, a private package): every app but the
 // site itself, and every private package. A published package depends only on
 // published packages, so it cannot import the owner and is out of scope.
-export const PUBLIC_SITE_LINK_FILES = [
-  "apps/*/src/**/*.{ts,tsx}",
-  ...readdirSync(path.join(ROOT, "packages"))
-    .filter(isPrivatePackage)
-    .map((directory) => `packages/${directory}/src/**/*.{ts,tsx}`),
-];
+const publicSiteLinkFiles = () => {
+  const files = ["apps/*/src/**/*.{ts,tsx}"];
+  for (const directory of readdirSync(path.join(ROOT, "packages"))) {
+    if (isPrivatePackage(directory)) {
+      files.push(`packages/${directory}/src/**/*.{ts,tsx}`);
+    }
+  }
+  return files;
+};
+
+export const PUBLIC_SITE_LINK_FILES = publicSiteLinkFiles();
 
 export const PUBLIC_SITE_LINK_EXCLUDES = [
   "apps/landing/**",

@@ -14,7 +14,7 @@ const parseAny = (input: unknown) => ({
 });
 
 const fakeAuth = (refreshed: string | null) => ({
-  forget: mock(() => undefined),
+  forgetIfCurrent: mock((_rejected: string) => undefined),
   getAccessToken: mock(async () => await Promise.resolve("access-1")),
   refreshAfterUnauthorized: mock(
     async (_rejected: string) => await Promise.resolve(refreshed),
@@ -70,7 +70,7 @@ describe("API client", () => {
       "Bearer access-1",
       "Bearer access-2",
     ]);
-    expect(auth.forget).not.toHaveBeenCalled();
+    expect(auth.forgetIfCurrent).not.toHaveBeenCalled();
   });
 
   test("ends the session when the refreshed token is refused too", async () => {
@@ -92,7 +92,7 @@ describe("API client", () => {
     expect(Result.isError(result) && result.error).toBeInstanceOf(
       OutlookAPIError,
     );
-    expect(auth.forget).toHaveBeenCalledTimes(1);
+    expect(auth.forgetIfCurrent).toHaveBeenCalledWith("access-2");
     expect(network.fetch).toHaveBeenCalledTimes(2);
   });
 

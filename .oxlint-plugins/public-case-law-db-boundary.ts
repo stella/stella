@@ -39,8 +39,7 @@
 // CTE set. Lint is the early signal. The enforcement boundary is the reader
 // role itself, whose grants and policies the reader-role suite exercises.
 
-import type { Ranged } from "@oxlint/plugins";
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin, Ranged } from "@oxlint/plugins";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1547,7 +1546,7 @@ const executedString = (node: unknown): AstNode | null => {
     : null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "public-case-law-db-boundary" },
   rules: {
     "public-case-law-db-boundary": {
@@ -1979,4 +1978,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

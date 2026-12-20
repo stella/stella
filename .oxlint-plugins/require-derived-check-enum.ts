@@ -37,7 +37,7 @@
 // subset const derived from the full union; where that does not read cleanly,
 // suppress with `// oxlint-disable-next-line` plus the reason.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 // Postgres treats comments as whitespace, so they are blanked before matching;
 // otherwise a commented-out list would be reported and a comment could split a
@@ -72,7 +72,7 @@ const rawTextOf = (quasi): string => {
   return typeof raw === "string" ? raw : "";
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-derived-check-enum" },
   rules: {
     "require-derived-check-enum": {
@@ -132,4 +132,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

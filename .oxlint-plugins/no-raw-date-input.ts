@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 // Disallow native HTML date inputs in product UI.
 //
@@ -77,7 +77,7 @@ const getBannedKind = (value: unknown): string | undefined => {
   return candidates.find((candidate) => BANNED_TYPES.has(candidate));
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-raw-date-input" },
   rules: {
     "no-raw-date-input": {
@@ -125,4 +125,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

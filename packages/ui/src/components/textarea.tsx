@@ -250,7 +250,16 @@ function textareaRowLimits({
   if (maxRows === undefined) {
     return { className: undefined, style };
   }
-  const placeholderRows = placeholder?.split("\n").length ?? 1;
+  let placeholderRows = 1;
+  if (placeholder !== undefined) {
+    for (
+      let lf = placeholder.indexOf("\n");
+      lf !== -1 && placeholderRows <= maxRows;
+      lf = placeholder.indexOf("\n", lf + 1)
+    ) {
+      placeholderRows += 1;
+    }
+  }
   const floorRows =
     rows === undefined && placeholderRows === 1
       ? undefined

@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { isAstNode, jsxName } from "./utils.ts";
 
@@ -10,7 +10,7 @@ const STRUCTURAL_BOUNDARY_NAMES = new Set(["article", "main", "section"]);
 
 const isComponentName = (name: string): boolean => /^[A-Z]/u.test(name);
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "inspector-header-title" },
   rules: {
     "inspector-header-title": {
@@ -70,4 +70,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

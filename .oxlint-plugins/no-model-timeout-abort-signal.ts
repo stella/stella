@@ -5,7 +5,7 @@
 // timeout nested anywhere beneath their inline abortSignal value, including
 // AbortSignal.any([...]).
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   getPropertyName,
@@ -52,7 +52,7 @@ const containsAbortSignalTimeout = (
   return false;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-model-timeout-abort-signal" },
   rules: {
     "no-model-timeout-abort-signal": {
@@ -99,4 +99,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

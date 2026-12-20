@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   getImportedName,
@@ -135,7 +135,7 @@ const isModuleMockCallee = (
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -208,4 +208,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

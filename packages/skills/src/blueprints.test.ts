@@ -41,7 +41,7 @@ describe("skill blueprints", () => {
         "teaches a nested references tree",
         () => {
           const hasNestedReference = blueprint.resources.some(
-            (resource) => resource.path.split("/").length >= 3,
+            ({ path }) => path.indexOf("/") !== path.lastIndexOf("/"),
           );
           expect(hasNestedReference).toBe(true);
         },

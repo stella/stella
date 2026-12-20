@@ -82,6 +82,7 @@ import {
   checkSourceEnvReaders,
   SOURCE_ENV_READERS,
 } from "./env-source-readers";
+import { sourceLineNumber } from "./source-line-number.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const API_EXAMPLE_PATH = path.join(REPO_ROOT, "apps/api/.env.example");
@@ -841,7 +842,7 @@ export const findEnvUsages = (file: string, text: string): EnvUsage[] => {
       }
       usages.push({
         file,
-        line: text.slice(0, match.index).split("\n").length,
+        line: sourceLineNumber(text, match.index),
         name,
       });
     }
@@ -1225,7 +1226,7 @@ const auditEnvironment = async () => {
           .filter((name) => !isKnownEnvName(name))
           .map((name) => ({
             file,
-            line: text.slice(0, text.indexOf(`"${name}"`)).split("\n").length,
+            line: sourceLineNumber(text, text.indexOf(`"${name}"`)),
             name,
           })),
       );

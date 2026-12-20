@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { filenameForContext } from "./utils.ts";
 
@@ -17,7 +17,7 @@ const PLAN_HELPER_TESTS = [
   "/apps/api/src/tests/query-perf/measurement.test.ts",
 ];
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-plan-scan-node-literals" },
   rules: {
     "no-plan-scan-node-literals": {
@@ -59,4 +59,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

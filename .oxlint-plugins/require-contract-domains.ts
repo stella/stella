@@ -1,4 +1,4 @@
-import { eslintCompatPlugin, type ESTree, type Node } from "@oxlint/plugins";
+import type { ESTree, Node, Plugin } from "@oxlint/plugins";
 import { readFileSync } from "node:fs";
 
 import { parseContractDomainLedger } from "../scripts/contract-domain-ledger.ts";
@@ -160,7 +160,7 @@ const isContractTyped = (
 const numericLiteral = (node: unknown): node is AstNode & { value: number } =>
   isAstNode(node) && node.type === "Literal" && typeof node.value === "number";
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -393,4 +393,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

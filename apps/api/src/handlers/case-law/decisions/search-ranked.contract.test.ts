@@ -438,9 +438,8 @@ describe.skipIf(!runEngineTests)(
         const first = result.hits.at(0);
         expect(first?.decisionId).toBe(FIXTURES.tenOfEleven.id);
         expect(first?.missingTerms).toEqual(["odklonil"]);
-        expect(first?.matchedTerms).toHaveLength(
-          result.queryUsed.split(" ").length - 1,
-        );
+        expect(result.queryUsed).toBe(QUESTION);
+        expect(first?.matchedTerms).toHaveLength(10);
         expect(first?.match).toBe("some_terms");
         // Fewer words, ranked lower; no word, not ranked at all.
         expect(result.hits.map(({ decisionId }) => decisionId)).toEqual([
