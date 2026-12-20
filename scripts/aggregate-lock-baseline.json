@@ -2711,18 +2711,6 @@
     "reason": "builder-for in apps/api/src/lib/skills/install.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
-    "file": "apps/api/src/lib/skills/install.ts",
-    "fingerprint": "8907dc3cefa69056632c67d5ca5215597099b9a612c00ac89aee8d4e34977289",
-    "count": 1,
-    "reason": "pg_advisory_xact_lock( in apps/api/src/lib/skills/install.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/lib/skills/install.ts",
-    "fingerprint": "cd246b637610a8596fe324ced47287dc453055a44b48c9eed85fa4394834b372",
-    "count": 1,
-    "reason": "pg_advisory_xact_lock( in apps/api/src/lib/skills/install.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
     "file": "apps/api/src/lib/smoke-session/store.ts",
     "fingerprint": "326f765f3c03c2e99910a85afe7db4f6513fee49d2b2411ca021958da8964190",
     "count": 1,
