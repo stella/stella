@@ -73,8 +73,7 @@ export const writeCapabilities = (markdown: string) => [
   ...catalogWrites(markdown).keys(),
 ];
 
-// Unchanged legacy operations can migrate incrementally. A change to a
-// destructive handler, or a promotion to destructive, needs evidence now.
+// Enroll legacy writes when their handler or access classification changes.
 export const workflowScope = (
   base: string,
   head: string,
@@ -92,10 +91,7 @@ export const workflowScope = (
   );
   const required = new Set<string>();
   for (const [id, access] of current) {
-    if (
-      access === "write, destructive" &&
-      (touched.has(id) || prior.get(id) !== access)
-    ) {
+    if (touched.has(id) || prior.get(id) !== access) {
       required.add(id);
     }
   }

@@ -32,26 +32,29 @@ test("the public catalog distinguishes reads, writes and destructive writes", ()
   expect(() => writeCapabilities("empty")).toThrow("No write");
 });
 
-test("destructive edits and promotions must close legacy gaps", () => {
+test("editing any write or changing its access must close its legacy gap", () => {
   const ordinary = "| `matters.archive` | write |";
   const destructive = ordinary.replace("write", "write, destructive");
-  const check = (base: string, paths: string[]) =>
+  const check = (base: string, head: string, paths: string[]) =>
     missingEvidence({
-      ...workflowScope(base, destructive, paths),
+      ...workflowScope(base, head, paths),
       previousFiles: new Set<string>(),
       enforce: () => false,
       source: () => undefined,
     });
-  expect(
-    check(destructive, [
-      "apps/api/src/handlers/workspaces/archive.test.ts",
-      "apps/api/src/handlers/contacts/archive.ts",
-    ]),
-  ).toEqual([]);
-  expect(
-    check(destructive, ["apps/api/src/handlers/workspaces/archive.ts"]),
-  ).toHaveLength(1);
-  expect(check(ordinary, [])).toHaveLength(1);
+  for (const access of [ordinary, destructive]) {
+    expect(
+      check(access, access, [
+        "apps/api/src/handlers/workspaces/archive.test.ts",
+        "apps/api/src/handlers/contacts/archive.ts",
+      ]),
+    ).toEqual([]);
+    expect(
+      check(access, access, ["apps/api/src/handlers/workspaces/archive.ts"]),
+    ).toHaveLength(1);
+  }
+  expect(check(ordinary, destructive, [])).toHaveLength(1);
+  expect(check(destructive, ordinary, [])).toHaveLength(1);
 });
 
 test("registration binds an unconditional executable call to the actual subject", () => {
