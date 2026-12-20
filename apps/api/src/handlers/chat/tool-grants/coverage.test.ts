@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 import { expect, test } from "bun:test";
+import { deepStrictEqual } from "node:assert";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
@@ -50,7 +51,7 @@ test("coverage requires a thread and a tool name of 1 to 128 characters", async 
   const { query } = readChatToolGrantCoverage.config;
   for (const toolName of ["a", "a".repeat(128)]) {
     const input = { threadId, toolName };
-    expect(await decodeRequestInput(query, input)).toEqual(input);
+    deepStrictEqual(await decodeRequestInput(query, input), input);
   }
   for (const input of [
     { toolName: "web_search" },

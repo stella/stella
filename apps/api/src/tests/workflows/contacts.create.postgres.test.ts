@@ -3,6 +3,8 @@ import { and, eq } from "drizzle-orm";
 import { deepStrictEqual } from "node:assert";
 import * as v from "valibot";
 
+import { isHttpStatusResponse } from "@stll/http-wire/status";
+
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import { contacts } from "@/api/db/schema";
 import createContact from "@/api/handlers/contacts/create";
@@ -209,6 +211,9 @@ testPostgresWriteWorkflow(
             params: { contactId: row.id },
           }),
         );
+        if (isHttpStatusResponse(detail)) {
+          return panic("Expected the created contact to be readable");
+        }
         deepStrictEqual(detail, {
           ...expectedFields,
           id: row.id,

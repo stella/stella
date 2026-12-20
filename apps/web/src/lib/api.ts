@@ -9,6 +9,7 @@ import { fetchWithTimeout } from "@stll/fetch";
 import { getCoreTranslator } from "@/i18n/translator";
 import { reportUnhandledMeResponse } from "@/lib/account/auth-code-report";
 import { getAnalytics } from "@/lib/analytics/provider";
+import type { WebRoutes } from "@/lib/api-contract";
 import { externalApiOrigin } from "@/lib/api-origins";
 import {
   getApiRequestHeaders,
@@ -23,7 +24,6 @@ import {
   reportUserVisibleError,
 } from "@/lib/errors/user-toast";
 import { REPLAY_CAPABLE_ROUTES } from "@/lib/idempotency/replay-routes.gen";
-import type { WebRoutes } from "@/lib/operation-routes";
 import type { SafeId } from "@/lib/safe-id";
 import { readSignalFor } from "@/ssr-read-lifetime";
 

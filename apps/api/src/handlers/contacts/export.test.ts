@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 import { expect, test } from "bun:test";
+import { deepStrictEqual } from "node:assert";
 import * as v from "valibot";
 
 import {
@@ -31,7 +32,7 @@ test("the directory accepts only its advertised download formats or the default"
   for (const [format, mediaType] of Object.entries(
     CONTACT_EXPORT_MEDIA_TYPES,
   )) {
-    expect(v.parse(query, { format })).toEqual({ format });
+    deepStrictEqual(v.parse(query, { format }), { format });
     expect(transport.response.mediaTypes).toContain(mediaType);
   }
   for (const format of ["", "pdf", "CSV", ["csv", "json"], null]) {

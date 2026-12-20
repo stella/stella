@@ -1,7 +1,7 @@
 import { expectTypeOf } from "bun:test";
 
 import type { WebRoutes as Generated } from "@/generated/api-routes.gen";
-import type { WebRoutes } from "@/lib/operation-routes";
+import type { WebRoutes } from "@/lib/api-contract";
 
 type Contacts = WebRoutes["v1"]["contacts"];
 type PrintedContacts = Generated["v1"]["contacts"];

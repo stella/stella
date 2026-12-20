@@ -222,7 +222,9 @@ type RouteNode<TRoutes> = {
 export type RouteTree<TRoutes> = RouteNode<Relative<TRoutes>>;
 
 type Identical<A, B> =
-  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
+  (<T>(value: T) => T extends A ? 1 : 2) extends <T>(
+    value: T,
+  ) => T extends B ? 1 : 2
     ? true
     : false;
 
