@@ -100,7 +100,7 @@ const readText = (path: string) =>
   existsSync(path) ? readFileSync(path, "utf-8") : null;
 
 const prune = () => {
-  let pruned = 0;
+  const pruned: string[] = [];
   for (const writer of PRUNABLE_BASELINE_WRITERS) {
     const before = new Map<string, string | null>(
       writer.baselines.map(({ path }) => [path, readText(path)]),
@@ -155,12 +155,25 @@ const prune = () => {
         restore(path);
         continue;
       }
-      pruned += 1;
+      pruned.push(path);
       console.log(`Pruned stale entries from ${path}`);
     }
   }
-  if (pruned === 0) {
+  if (pruned.length === 0) {
     console.log("No baseline has stale entries");
+    return;
+  }
+  // Pruning runs after the workflow's last formatting pass. Only format
+  // accepted shrinks, leaving refused and unchanged files byte-identical.
+  const formatted = Bun.spawnSync(
+    [process.execPath, "fmt", "--write", ...pruned],
+    {
+      stdout: "inherit",
+      stderr: "inherit",
+    },
+  );
+  if (formatted.exitCode !== 0) {
+    process.exitCode = 1;
   }
 };
 

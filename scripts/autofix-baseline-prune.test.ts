@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import nodePath from "node:path";
 
 import {
   PRUNABLE_BASELINE_WRITERS,
@@ -180,5 +188,54 @@ test("determinism baselines only permit lower counts and deleted files", () => {
     expect(pruneViolations(path, before, "{}"), path).toEqual([]);
     expect(pruneViolations(path, before, raised), path).not.toEqual([]);
     expect(pruneViolations(path, before, reworded), path).not.toEqual([]);
+  }
+});
+
+test("pruning a stale entry leaves generated metadata formatted and a second run byte stable", () => {
+  const cwd = mkdtempSync(nodePath.join(tmpdir(), "baseline-prune-"));
+  try {
+    const file = BASELINE_PATHS.mutationQueryInvalidation;
+    const target = nodePath.join(cwd, file);
+    mkdirSync(nodePath.dirname(target), { recursive: true });
+    const metadata = { migratedMutationTargets: { save: ["list", "detail"] } };
+    const after = { entries: { kept: "existing" }, ...metadata };
+    writeFileSync(
+      target,
+      JSON.stringify({
+        ...metadata,
+        entries: { ...after.entries, stale: "removed" },
+      }),
+    );
+    const writer = PRUNABLE_BASELINE_WRITERS.find(({ baselines }) =>
+      baselines.some(({ path }) => path === file),
+    );
+    if (!writer) {
+      throw new TypeError("Missing query invalidation writer");
+    }
+    writeFileSync(
+      nodePath.join(cwd, writer.write[1]),
+      `await Bun.write(${JSON.stringify(file)}, ${JSON.stringify(JSON.stringify(after, null, 2))});`,
+    );
+    const prune = () => {
+      const result = Bun.spawnSync(
+        [
+          process.execPath,
+          nodePath.join(import.meta.dir, "autofix-baseline-prune.ts"),
+          "prune",
+        ],
+        { cwd },
+      );
+      expect(result.exitCode, result.stderr.toString()).toBe(0);
+      return readFileSync(target, "utf-8");
+    };
+    const first = prune();
+    expect(JSON.parse(first)).toEqual(after);
+    const check = Bun.spawnSync([process.execPath, "fmt", "--check", file], {
+      cwd,
+    });
+    expect(check.exitCode, check.stderr.toString()).toBe(0);
+    expect(prune()).toBe(first);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
   }
 });
