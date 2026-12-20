@@ -18,7 +18,6 @@ import {
 import {
   Dialog,
   DialogFooter,
-  DialogFormState,
   DialogHeader,
   DialogPanel,
   DialogPopup,
@@ -57,6 +56,10 @@ import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 import { cn } from "@stll/ui/utils";
 
+import {
+  BlockingFields,
+  useBlockingSubmission,
+} from "@/components/blocking-form";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import {
   MatterTargetPicker,
@@ -94,7 +97,6 @@ import {
   groupFieldsByPrefix,
   isFieldVisible,
   readArrayIndices,
-  runLeadingSingleFlight,
   savedFillNotices,
   visibleItemFields,
 } from "@/components/templates/template-form.logic";
@@ -1534,8 +1536,6 @@ export const TemplateForm = ({
   const [clauseOverrides, setClauseOverrides] = useState<
     Record<string, ClauseBody>
   >({});
-  const [loading, setLoading] = useState(false);
-  const fillToMatterFlight = useRef<Promise<void> | null>(null);
   const [touched, setTouched] = useState<TouchedFields>({});
   const [errors, setErrors] = useState<FieldErrors>({});
   // Source snippets for AI-prefilled fields, keyed by field path. Presence
@@ -1901,11 +1901,6 @@ export const TemplateForm = ({
     [fields, conditions],
   );
 
-  const { generationDisabledReason, chooseMatterDisabledReason } =
-    templateDisabledReasons({
-      loading,
-      t,
-    });
   // Only count errors for currently visible fields;
   // hidden fields may retain stale errors in state.
   const hasErrors = Object.entries(errors).some(([path, msg]) => {
@@ -1957,8 +1952,6 @@ export const TemplateForm = ({
         return;
       }
 
-      setLoading(true);
-
       const submitValues = buildSubmitValues({
         values,
         fields,
@@ -1989,7 +1982,6 @@ export const TemplateForm = ({
       const response = await fillResponse();
 
       if (response.error) {
-        setLoading(false);
         const errorKey =
           format === "pdf"
             ? "templates.pdfConversionFailed"
@@ -2010,7 +2002,6 @@ export const TemplateForm = ({
         new Blob([bytes], { type: download.contentType }),
         download.fileName,
       );
-      setLoading(false);
 
       if (diagnostics.aiFieldErrors.length > 0) {
         stellaToast.add({
@@ -2061,14 +2052,12 @@ export const TemplateForm = ({
   // Run a download and surface a thrown fill/convert failure as a toast.
   // handleDownload's own error-toast only covers API client `.error` responses; a
   // timeout, dropped connection, or blob-read failure throws instead, which
-  // would otherwise be swallowed into a silent no-op that also leaves the
-  // button stuck on its "generating" label.
-  const runDownload = (
+  // still needs to reach the user.
+  const runDownload = async (
     format: FillFormat,
     options?: { skipEmptyGate?: boolean },
   ) => {
-    handleDownload(format, options).catch((error: unknown) => {
-      setLoading(false);
+    await handleDownload(format, options).catch((error: unknown) => {
       notifyUserError(
         error,
         t(
@@ -2106,166 +2095,159 @@ export const TemplateForm = ({
       return;
     }
 
-    setLoading(true);
-    try {
-      const submitValues = buildSubmitValues({
-        values,
-        fields,
-        conditionFields: aiConditionFields,
-        conditions,
-      });
-      const response = await idempotentSubmit.run({
-        operation: `templates.${templateId}.fill-to.${workspaceId}`,
-        body: {
-          values: submitValues,
-          clauseOverrides,
-          ...(parentId !== null && { parentId: toSafeId<"entity">(parentId) }),
-        },
-        send: async (body) =>
-          api.templates({ templateId })["fill-to"]({ workspaceId }).post(body),
-      });
+    const submitValues = buildSubmitValues({
+      values,
+      fields,
+      conditionFields: aiConditionFields,
+      conditions,
+    });
+    const response = await idempotentSubmit.run({
+      operation: `templates.${templateId}.fill-to.${workspaceId}`,
+      body: {
+        values: submitValues,
+        clauseOverrides,
+        ...(parentId !== null && { parentId: toSafeId<"entity">(parentId) }),
+      },
+      send: async (body) =>
+        api.templates({ templateId })["fill-to"]({ workspaceId }).post(body),
+    });
 
-      if (response.error) {
-        notifyUserError(toAPIError(response.error), t("templates.fillFailed"));
-        return;
-      }
-
-      const created = response.data;
-      for (const warning of created.clauseWarnings) {
-        stellaToast.add({
-          type: "warning",
-          title:
-            warning.code === "CLAUSE_OVERRIDE_NOT_RENDERED"
-              ? t("clauses.overrideNotRenderedWarning", {
-                  clauseName: warning.clauseName,
-                })
-              : t("clauses.legacyDirectiveWarning", {
-                  clauseName: warning.clauseName,
-                  version:
-                    warning.version === null ? "none" : String(warning.version),
-                }),
-        });
-      }
-      for (const notice of savedFillNotices(created)) {
-        switch (notice.kind) {
-          case "created":
-            stellaToast.add({
-              type: "success",
-              title: t("success.documentCreated"),
-            });
-            break;
-          case "createdIncomplete":
-            stellaToast.add({
-              type: "warning",
-              title: t("templates.documentCreatedIncomplete"),
-            });
-            break;
-          case "unmatchedPlaceholders":
-            stellaToast.add({
-              type: "warning",
-              title: t("templates.unmatchedPlaceholders", {
-                list: notice.list,
-              }),
-            });
-            break;
-          case "aiFieldsNotDrafted":
-            stellaToast.add({
-              type: "warning",
-              title: t("templates.aiFieldsNotDrafted", { list: notice.list }),
-            });
-            break;
-          case "aiConditionsUndecided":
-            stellaToast.add({
-              type: "warning",
-              title: t("templates.aiConditionsUndecided", {
-                list: notice.list,
-              }),
-            });
-            break;
-          case "structureErrors":
-            stellaToast.add({
-              type: "warning",
-              title: t("templates.structureErrorsInDocument", {
-                count: String(notice.count),
-              }),
-            });
-            break;
-          default:
-            notice satisfies never;
-            panic("Unhandled saved-fill notice");
-        }
-      }
-
-      setMatterDialogOpen(false);
-      const destinationResult = await Result.tryPromise(async () =>
-        resolveCanonicalDocumentDestinationQuery({
-          entityId: created.entityId,
-          fieldId: created.fieldId,
-          queryClient,
-          workspaceId,
-        }),
-      );
-      if (Result.isError(destinationResult)) {
-        getAnalytics().captureError(destinationResult.error, {
-          fingerprintKey: "TemplateForm.performFillToMatter:failure",
-          scope: {
-            type: "handler",
-            handlerId: "TemplateForm.performFillToMatter:failure",
-          },
-        });
-      }
-      const destination = Result.isError(destinationResult)
-        ? null
-        : destinationResult.value;
-      if (saveTarget.kind === "matter") {
-        saveTarget.onCreated(
-          destination === null
-            ? { type: "workspace", entityId: created.entityId }
-            : {
-                type: "document",
-                entityId: destination.entityId,
-                fieldId: destination.fieldId,
-              },
-        );
-      } else {
-        saveTarget.onCreated(
-          destination === null
-            ? { type: "workspace", workspaceId, entityId: created.entityId }
-            : {
-                type: "document",
-                workspaceId,
-                entityId: destination.entityId,
-                fieldId: destination.fieldId,
-              },
-        );
-      }
-      onDone(created.fileName);
-    } finally {
-      setLoading(false);
+    if (response.error) {
+      notifyUserError(toAPIError(response.error), t("templates.fillFailed"));
+      return;
     }
+
+    const created = response.data;
+    for (const warning of created.clauseWarnings) {
+      stellaToast.add({
+        type: "warning",
+        title:
+          warning.code === "CLAUSE_OVERRIDE_NOT_RENDERED"
+            ? t("clauses.overrideNotRenderedWarning", {
+                clauseName: warning.clauseName,
+              })
+            : t("clauses.legacyDirectiveWarning", {
+                clauseName: warning.clauseName,
+                version:
+                  warning.version === null ? "none" : String(warning.version),
+              }),
+      });
+    }
+    for (const notice of savedFillNotices(created)) {
+      switch (notice.kind) {
+        case "created":
+          stellaToast.add({
+            type: "success",
+            title: t("success.documentCreated"),
+          });
+          break;
+        case "createdIncomplete":
+          stellaToast.add({
+            type: "warning",
+            title: t("templates.documentCreatedIncomplete"),
+          });
+          break;
+        case "unmatchedPlaceholders":
+          stellaToast.add({
+            type: "warning",
+            title: t("templates.unmatchedPlaceholders", {
+              list: notice.list,
+            }),
+          });
+          break;
+        case "aiFieldsNotDrafted":
+          stellaToast.add({
+            type: "warning",
+            title: t("templates.aiFieldsNotDrafted", { list: notice.list }),
+          });
+          break;
+        case "aiConditionsUndecided":
+          stellaToast.add({
+            type: "warning",
+            title: t("templates.aiConditionsUndecided", {
+              list: notice.list,
+            }),
+          });
+          break;
+        case "structureErrors":
+          stellaToast.add({
+            type: "warning",
+            title: t("templates.structureErrorsInDocument", {
+              count: String(notice.count),
+            }),
+          });
+          break;
+        default:
+          notice satisfies never;
+          panic("Unhandled saved-fill notice");
+      }
+    }
+
+    setMatterDialogOpen(false);
+    const destinationResult = await Result.tryPromise(async () =>
+      resolveCanonicalDocumentDestinationQuery({
+        entityId: created.entityId,
+        fieldId: created.fieldId,
+        queryClient,
+        workspaceId,
+      }),
+    );
+    if (Result.isError(destinationResult)) {
+      getAnalytics().captureError(destinationResult.error, {
+        fingerprintKey: "TemplateForm.performFillToMatter:failure",
+        scope: {
+          type: "handler",
+          handlerId: "TemplateForm.performFillToMatter:failure",
+        },
+      });
+    }
+    const destination = Result.isError(destinationResult)
+      ? null
+      : destinationResult.value;
+    if (saveTarget.kind === "matter") {
+      saveTarget.onCreated(
+        destination === null
+          ? { type: "workspace", entityId: created.entityId }
+          : {
+              type: "document",
+              entityId: destination.entityId,
+              fieldId: destination.fieldId,
+            },
+      );
+    } else {
+      saveTarget.onCreated(
+        destination === null
+          ? { type: "workspace", workspaceId, entityId: created.entityId }
+          : {
+              type: "document",
+              workspaceId,
+              entityId: destination.entityId,
+              fieldId: destination.fieldId,
+            },
+      );
+    }
+    onDone(created.fileName);
   };
 
   const fillToMatter = async (target: MatterTarget) => {
-    await runLeadingSingleFlight(fillToMatterFlight, async () => {
-      const resolved = await resolveTarget(target);
-      if (Result.isError(resolved)) {
-        notifyUserError(resolved.error, t("errors.actionFailed"));
-        return;
-      }
-      if (target.type === "pending") {
-        // A staged folder now exists; keep it so a retry after a failed fill
-        // does not create a second one.
-        setMatterTarget({
-          type: "existing",
-          workspaceId: resolved.value.workspaceId,
-          parentId: resolved.value.parentId,
-        });
-      }
-      await performFillToMatter(
-        resolved.value.workspaceId,
-        resolved.value.parentId,
-      );
-    });
+    const resolved = await resolveTarget(target);
+    if (Result.isError(resolved)) {
+      notifyUserError(resolved.error, t("errors.actionFailed"));
+      return;
+    }
+    if (target.type === "pending") {
+      // A staged folder now exists; keep it so a retry after a failed fill
+      // does not create a second one.
+      setMatterTarget({
+        type: "existing",
+        workspaceId: resolved.value.workspaceId,
+        parentId: resolved.value.parentId,
+      });
+    }
+    await performFillToMatter(
+      resolved.value.workspaceId,
+      resolved.value.parentId,
+    );
   };
 
   /** "Move to matter": validate first so the picker only opens over a
@@ -2282,62 +2264,58 @@ export const TemplateForm = ({
     setMatterDialogOpen(true);
   };
 
-  const handleSubmit = (e: React.SubmitEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (saveTarget?.kind === "matter") {
-      // Validate + gate here so the empty-fields warning can interpose
-      // before fillToMatter fires (it re-validates internally).
-      if (!validateAll(values)) {
-        notifyUserError(e, t("templates.validationErrors"));
-        return;
-      }
-      if (!confirmEmptyFields("createDocument", values)) {
-        return;
-      }
-      detached(
-        fillToMatter({
-          type: "existing",
-          workspaceId: saveTarget.workspaceId,
-          parentId: saveTarget.parentId ?? null,
-        }),
-        "template-form.fill-to-matter",
-      );
+  const createDocument = async (skipEmptyGate = false) => {
+    if (saveTarget?.kind !== "matter") {
+      await runDownload("docx", { skipEmptyGate });
       return;
     }
-    runDownload("docx");
+    if (!validateAll(values)) {
+      notifyUserProblem("expected", t("templates.validationErrors"));
+      return;
+    }
+    if (!skipEmptyGate && !confirmEmptyFields("createDocument", values)) {
+      return;
+    }
+    await fillToMatter({
+      type: "existing",
+      workspaceId: saveTarget.workspaceId,
+      parentId: saveTarget.parentId ?? null,
+    });
   };
 
-  /** The empty-fields warning's explicit confirm: run the armed action while
-   *  bypassing the gate. This is the only way to proceed once the warning is
-   *  shown; the primary action button just re-arms it. */
-  const confirmEmptyWarning = () => {
+  const submission = useBlockingSubmission({
+    onSubmit: async () => await createDocument(),
+  });
+  const loading = submission.pending;
+  const { generationDisabledReason, chooseMatterDisabledReason } =
+    templateDisabledReasons({
+      loading,
+      t,
+    });
+
+  const confirmEmptyWarning = async () => {
     if (emptyWarning === null) {
       return;
     }
     const { action } = emptyWarning;
     setEmptyWarning(null);
-    if (action === "downloadDocx") {
-      runDownload("docx", { skipEmptyGate: true });
-      return;
-    }
-    if (action === "downloadPdf") {
-      runDownload("pdf", { skipEmptyGate: true });
-      return;
-    }
-    if (action === "moveToMatter") {
-      setMatterTarget(null);
-      setMatterDialogOpen(true);
-      return;
-    }
-    if (saveTarget?.kind === "matter") {
-      detached(
-        fillToMatter({
-          type: "existing",
-          workspaceId: saveTarget.workspaceId,
-          parentId: saveTarget.parentId ?? null,
-        }),
-        "template-form.fill-to-matter",
-      );
+    switch (action) {
+      case "downloadDocx":
+        await runDownload("docx", { skipEmptyGate: true });
+        return;
+      case "downloadPdf":
+        await runDownload("pdf", { skipEmptyGate: true });
+        return;
+      case "moveToMatter":
+        setMatterTarget(null);
+        setMatterDialogOpen(true);
+        return;
+      case "createDocument":
+        await createDocument(true);
+        return;
+      default:
+        action satisfies never;
+        panic("Unknown template action");
     }
   };
 
@@ -2403,251 +2381,259 @@ export const TemplateForm = ({
         setTouched({});
         setErrors({});
       }}
-      onSubmit={handleSubmit}
+      aria-busy={loading}
+      onSubmit={submission.submit}
     >
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-2xl p-6">
-          {/* Transient (upload) fill shows the form header + "upload different";
+      <BlockingFields pending={loading}>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto w-full max-w-2xl p-6">
+            {/* Transient (upload) fill shows the form header + "upload different";
             server-side fill is embedded in the Studio's Fill tab, which labels
             itself, so the header would be redundant chrome. */}
-          {file !== undefined && (
-            <div className="mb-6 flex items-center justify-between">
-              <h2 className="text-lg font-semibold">
-                {t("templates.fillForm")}
-              </h2>
-              <Button onClick={onBack} variant="ghost">
-                {t("templates.uploadDifferent")}
+            {file !== undefined && (
+              <div className="mb-6 flex items-center justify-between">
+                <h2 className="text-lg font-semibold">
+                  {t("templates.fillForm")}
+                </h2>
+                <Button onClick={onBack} variant="ghost">
+                  {t("templates.uploadDifferent")}
+                </Button>
+              </div>
+            )}
+
+            <StructureWarnings errors={structureErrors} />
+
+            <div className="flex flex-col gap-5">
+              {prefill !== undefined && templateId !== undefined && (
+                <TemplatePrefillPanel
+                  matterWorkspaceId={prefill.workspaceId}
+                  onApply={applyPrefill}
+                  templateId={templateId}
+                />
+              )}
+
+              {templateId !== undefined && (
+                <FillClausesSection
+                  onChange={setClauseOverrides}
+                  overrides={clauseOverrides}
+                  templateId={templateId}
+                />
+              )}
+
+              {/* Server-side fill only: the decide endpoint reads the stored
+                template, so a transient upload has nothing to ask about. */}
+              {templateId !== undefined && hasAiConditions && (
+                <AiDecidedConditions
+                  fields={aiConditionFields}
+                  onDecided={onDecidedConditionsChange}
+                  onToggle={toggleConditionOverride}
+                  snapshot={decideSnapshot}
+                  templateId={templateId}
+                  values={values}
+                  visibleArrayIndexPaths={visibleArrayIndexPaths}
+                  visibleFields={visibleFields}
+                />
+              )}
+
+              {grouped.map((group) => (
+                <fieldset
+                  className={cn(
+                    "flex flex-col gap-4",
+                    group.kind === "named" && "rounded-lg border p-4",
+                  )}
+                  key={
+                    group.kind === "named"
+                      ? `named:${group.prefix}`
+                      : "ungrouped"
+                  }
+                >
+                  {group.kind === "named" && (
+                    <>
+                      <legend className="text-muted-foreground px-1 text-sm font-medium">
+                        {group.legend}
+                      </legend>
+                      {groupSupportsRegistryAutofill(group.children) && (
+                        <RegistryAutofillControl
+                          groupFields={group.children}
+                          onApply={applyAutofill}
+                        />
+                      )}
+                    </>
+                  )}
+                  {group.fields.map((field) => (
+                    <FieldRenderer
+                      derivedOptions={
+                        dependentOptions(field, fields, values) ?? undefined
+                      }
+                      error={
+                        touched[field.path] ? errors[field.path] : undefined
+                      }
+                      field={field}
+                      key={field.path}
+                      onBlur={handleBlur}
+                      onChange={handleChangeWithValidation}
+                      onEditField={onEditField}
+                      prefillSnippet={prefillSnippets[field.path]}
+                      value={values[field.path]}
+                    />
+                  ))}
+                </fieldset>
+              ))}
+
+              {arrayFields.map((field) => (
+                <ArrayFieldRenderer
+                  conditions={conditions}
+                  errors={errors}
+                  field={field}
+                  key={field.path}
+                  onBlur={handleBlur}
+                  onChange={handleChangeWithValidation}
+                  onClearPaths={handleClearPaths}
+                  onEditField={onEditField}
+                  touched={touched}
+                  values={values}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {emptyWarning !== null && (
+          <div className="border-warning/30 bg-warning/10 dark:bg-warning/10 flex shrink-0 items-start gap-2 border-t px-3 py-2">
+            <AlertTriangleIcon className="text-warning-foreground mt-0.5 size-4 shrink-0" />
+            <span className="text-warning-foreground flex-1 text-sm">
+              {t("templates.emptyFieldsWarning", {
+                count: emptyWarning.count,
+                names: emptyWarning.names,
+              })}
+            </span>
+            <div className="flex shrink-0 items-center gap-2">
+              <Button
+                onClick={() => setEmptyWarning(null)}
+                size="xs"
+                type="button"
+                variant="ghost"
+              >
+                {t("common.goBack")}
+              </Button>
+              <Button
+                disabled={loading}
+                disabledReason={t("templates.generating")}
+                onClick={submission.action(confirmEmptyWarning)}
+                size="xs"
+                type="button"
+              >
+                {emptyWarningConfirmLabel(emptyWarning.action)}
               </Button>
             </div>
-          )}
-
-          <StructureWarnings errors={structureErrors} />
-
-          <div className="flex flex-col gap-5">
-            {prefill !== undefined && templateId !== undefined && (
-              <TemplatePrefillPanel
-                matterWorkspaceId={prefill.workspaceId}
-                onApply={applyPrefill}
-                templateId={templateId}
-              />
-            )}
-
-            {templateId !== undefined && (
-              <FillClausesSection
-                onChange={setClauseOverrides}
-                overrides={clauseOverrides}
-                templateId={templateId}
-              />
-            )}
-
-            {/* Server-side fill only: the decide endpoint reads the stored
-                template, so a transient upload has nothing to ask about. */}
-            {templateId !== undefined && hasAiConditions && (
-              <AiDecidedConditions
-                fields={aiConditionFields}
-                onDecided={onDecidedConditionsChange}
-                onToggle={toggleConditionOverride}
-                snapshot={decideSnapshot}
-                templateId={templateId}
-                values={values}
-                visibleArrayIndexPaths={visibleArrayIndexPaths}
-                visibleFields={visibleFields}
-              />
-            )}
-
-            {grouped.map((group) => (
-              <fieldset
-                className={cn(
-                  "flex flex-col gap-4",
-                  group.kind === "named" && "rounded-lg border p-4",
-                )}
-                key={
-                  group.kind === "named" ? `named:${group.prefix}` : "ungrouped"
-                }
-              >
-                {group.kind === "named" && (
-                  <>
-                    <legend className="text-muted-foreground px-1 text-sm font-medium">
-                      {group.legend}
-                    </legend>
-                    {groupSupportsRegistryAutofill(group.children) && (
-                      <RegistryAutofillControl
-                        groupFields={group.children}
-                        onApply={applyAutofill}
-                      />
-                    )}
-                  </>
-                )}
-                {group.fields.map((field) => (
-                  <FieldRenderer
-                    derivedOptions={
-                      dependentOptions(field, fields, values) ?? undefined
-                    }
-                    error={touched[field.path] ? errors[field.path] : undefined}
-                    field={field}
-                    key={field.path}
-                    onBlur={handleBlur}
-                    onChange={handleChangeWithValidation}
-                    onEditField={onEditField}
-                    prefillSnippet={prefillSnippets[field.path]}
-                    value={values[field.path]}
-                  />
-                ))}
-              </fieldset>
-            ))}
-
-            {arrayFields.map((field) => (
-              <ArrayFieldRenderer
-                conditions={conditions}
-                errors={errors}
-                field={field}
-                key={field.path}
-                onBlur={handleBlur}
-                onChange={handleChangeWithValidation}
-                onClearPaths={handleClearPaths}
-                onEditField={onEditField}
-                touched={touched}
-                values={values}
-              />
-            ))}
           </div>
-        </div>
-      </div>
+        )}
 
-      {emptyWarning !== null && (
-        <div className="border-warning/30 bg-warning/10 dark:bg-warning/10 flex shrink-0 items-start gap-2 border-t px-3 py-2">
-          <AlertTriangleIcon className="text-warning-foreground mt-0.5 size-4 shrink-0" />
-          <span className="text-warning-foreground flex-1 text-sm">
-            {t("templates.emptyFieldsWarning", {
-              count: emptyWarning.count,
-              names: emptyWarning.names,
-            })}
-          </span>
-          <div className="flex shrink-0 items-center gap-2">
-            <Button
-              onClick={() => setEmptyWarning(null)}
-              size="xs"
-              type="button"
-              variant="ghost"
-            >
-              {t("common.goBack")}
-            </Button>
-            <Button
-              disabled={loading}
-              disabledReason={t("templates.generating")}
-              onClick={confirmEmptyWarning}
-              size="xs"
-              type="button"
-            >
-              {emptyWarningConfirmLabel(emptyWarning.action)}
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {/* Pinned action row, styled like the Studio's other chrome rows.
+        {/* Pinned action row, styled like the Studio's other chrome rows.
           Destination is the axis: download (format is a sub-choice in the
           menu) vs. file the document in a matter (the primary when a matter
           path exists). */}
-      <div
-        className={cn(
-          "flex shrink-0 items-center justify-end gap-2 border-t px-2",
-          TOOLBAR_ROW_HEIGHT,
-        )}
-      >
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
+        <div
+          className={cn(
+            "flex shrink-0 items-center justify-end gap-2 border-t px-2",
+            TOOLBAR_ROW_HEIGHT,
+          )}
+        >
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  disabled={loading || hasErrors}
+                  disabledReason={generationDisabledReason}
+                  type="button"
+                  variant={saveTarget === undefined ? "default" : "outline"}
+                />
+              }
+            >
+              {t("common.download")}
+              <ChevronDownIcon className="size-3.5" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent>
+              <DropdownMenuItem
                 disabled={loading || hasErrors}
-                disabledReason={generationDisabledReason}
-                type="button"
-                variant={saveTarget === undefined ? "default" : "outline"}
-              />
-            }
-          >
-            {t("common.download")}
-            <ChevronDownIcon className="size-3.5" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent>
-            <DropdownMenuItem
-              disabled={loading || hasErrors}
-              onClick={() => {
-                runDownload("docx");
-              }}
-            >
-              {t("templates.downloadDocx")}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={loading || hasErrors}
-              onClick={() => {
-                runDownload("pdf");
-              }}
-            >
-              {t("templates.downloadPdf")}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+                onClick={submission.action(
+                  async () => await runDownload("docx"),
+                )}
+              >
+                {t("templates.downloadDocx")}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={loading || hasErrors}
+                onClick={submission.action(
+                  async () => await runDownload("pdf"),
+                )}
+              >
+                {t("templates.downloadPdf")}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
 
-        {saveTarget?.kind === "chooseMatter" && (
-          <Button
-            disabled={loading || hasErrors}
-            disabledReason={generationDisabledReason}
-            onClick={handleChooseMatter}
-            type="button"
-          >
-            {actionButtonLabel("moveToMatter")}
-          </Button>
-        )}
-        {saveTarget?.kind === "matter" && (
-          <Button
-            disabled={loading || hasErrors}
-            disabledReason={generationDisabledReason}
-            type="submit"
-          >
-            {actionButtonLabel(submitAction)}
-          </Button>
-        )}
-      </div>
-
+          {saveTarget?.kind === "chooseMatter" && (
+            <Button
+              disabled={loading || hasErrors}
+              disabledReason={generationDisabledReason}
+              onClick={handleChooseMatter}
+              type="button"
+            >
+              {actionButtonLabel("moveToMatter")}
+            </Button>
+          )}
+          {saveTarget?.kind === "matter" && (
+            <Button
+              disabled={loading || hasErrors}
+              disabledReason={generationDisabledReason}
+              type="submit"
+            >
+              {actionButtonLabel(submitAction)}
+            </Button>
+          )}
+        </div>
+      </BlockingFields>
       {/* "Move to matter" target picker; the popup portals out of the form,
           so its buttons cannot implicitly submit it. */}
       <Dialog onOpenChange={setMatterDialogOpen} open={matterDialogOpen}>
         <DialogPopup className="max-w-lg">
-          <DialogFormState
+          <BlockingFields
+            pending={loading}
             dirty={matterTarget !== null}
             onDiscard={() => setMatterTarget(null)}
-          />
-          <DialogHeader>
-            <DialogTitle>{t("templates.moveToMatter")}</DialogTitle>
-          </DialogHeader>
-          <DialogPanel>
-            <MatterTargetPicker
-              onChange={setMatterTarget}
-              value={matterTarget}
-            />
-          </DialogPanel>
-          <DialogFooter>
-            <Button onClick={() => setMatterDialogOpen(false)} variant="ghost">
-              {t("common.cancel")}
-            </Button>
-            <Button
-              disabled={matterTarget === null || loading}
-              disabledReason={chooseMatterDisabledReason}
-              onClick={() => {
-                if (matterTarget !== null) {
-                  detached(
-                    fillToMatter(matterTarget),
-                    "template-form.fill-to-matter",
-                  );
-                }
-              }}
-            >
-              {loading
-                ? t("templates.generating")
-                : t("templates.createDocument")}
-            </Button>
-          </DialogFooter>
+          >
+            <DialogHeader>
+              <DialogTitle>{t("templates.moveToMatter")}</DialogTitle>
+            </DialogHeader>
+            <DialogPanel>
+              <MatterTargetPicker
+                onChange={setMatterTarget}
+                value={matterTarget}
+              />
+            </DialogPanel>
+            <DialogFooter>
+              <Button
+                onClick={() => setMatterDialogOpen(false)}
+                variant="ghost"
+              >
+                {t("common.cancel")}
+              </Button>
+              <Button
+                disabled={matterTarget === null || loading}
+                disabledReason={chooseMatterDisabledReason}
+                onClick={submission.action(async () => {
+                  if (matterTarget !== null) {
+                    await fillToMatter(matterTarget);
+                  }
+                })}
+              >
+                {loading
+                  ? t("templates.generating")
+                  : t("templates.createDocument")}
+              </Button>
+            </DialogFooter>
+          </BlockingFields>
         </DialogPopup>
       </Dialog>
     </Form>

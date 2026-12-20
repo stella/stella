@@ -98,8 +98,7 @@
     "memos": 12,
     "reasons": [
       "(BuildHIR::lowerAssignment) Handle computed properties in ObjectPattern",
-      "Cannot access refs during render",
-      "`try`/`finally` without `catch` is not supported by React Compiler"
+      "Cannot access refs during render"
     ]
   },
   "apps/web/src/components/workspaces/hooks/use-create-b-boxes.ts::useCreateBBoxes": {

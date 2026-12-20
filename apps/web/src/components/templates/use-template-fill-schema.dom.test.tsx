@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -30,6 +30,7 @@ const linkedClause = () => ({
 });
 const requests: string[] = [];
 const submittedFills: unknown[] = [];
+let fillGate: Promise<Response | undefined> | undefined;
 const fakeFetch = async (input: string | URL | Request, init?: RequestInit) => {
   const url = new URL(input instanceof Request ? input.url : String(input));
   requests.push(url.pathname);
@@ -38,6 +39,10 @@ const fakeFetch = async (input: string | URL | Request, init?: RequestInit) => {
       throw new TypeError("Expected JSON fill body");
     }
     submittedFills.push(JSON.parse(init.body));
+    const refusal = await fillGate;
+    if (refusal) {
+      return refusal.clone();
+    }
     return Response.json({
       download: {
         downloadUrl: "http://localhost:3001/filled.docx",
@@ -112,7 +117,7 @@ globalThis.fetch = Object.assign(fakeFetch, {
   preconnect: originalFetch.preconnect,
 });
 
-const { cleanup, render, waitFor, fireEvent } =
+const { act, cleanup, render, waitFor, fireEvent } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -364,6 +369,126 @@ test("submitting restored values copies nested paths and preserves existing nume
     expect(current).toBe("Deep clause");
     expect(initialValues[deepPath]).toBe("Deep clause");
   } finally {
+    submittedFills.length = 0;
+    view.unmount();
+    queryClient.clear();
+  }
+});
+
+test("template generation holds the submitted fields through refusal and downloads one corrected document after retry", async () => {
+  submittedFills.length = 0;
+  const completed: string[] = [];
+  const names: string[] = [];
+  const blobs: Blob[] = [];
+  const held = Promise.withResolvers<Response>();
+  const retry = Promise.withResolvers<undefined>();
+  fillGate = held.promise;
+  const { view, queryClient } = renderFillPage(
+    <TemplateForm
+      conditions={[]}
+      fields={[
+        {
+          path: "party",
+          kind: "string",
+          label: "Party",
+          required: true,
+          count: 1,
+        },
+      ]}
+      fileName="Restored_Contract.docx"
+      structureErrors={[]}
+      templateId={TEMPLATE_ID}
+      onBack={() => undefined}
+      onDone={(filename) => {
+        completed.push(filename);
+      }}
+    />,
+  );
+  const url = spyOn(URL, "createObjectURL").mockImplementation((blob) => {
+    if (blob instanceof Blob) {
+      blobs.push(blob);
+    }
+    return "blob:template";
+  });
+  const click = spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+    function (this: HTMLAnchorElement) {
+      names.push(this.download);
+    },
+  );
+  try {
+    const field = () => view.getByRole("textbox", { name: /^Party/u });
+    const input = await view.findByRole("textbox", { name: /^Party/u });
+    const form = input.closest("form");
+    if (!form) {
+      throw new TypeError("Expected fill form");
+    }
+    fireEvent.change(input, { target: { value: "First party" } });
+    fireEvent.click(
+      await view.findByRole("button", { name: messages.common.download }),
+    );
+    fireEvent.click(
+      await view.findByRole("menuitem", {
+        name: messages.templates.downloadDocx,
+      }),
+    );
+    await waitFor(() => expect(submittedFills).toHaveLength(1));
+    expect(submittedFills.at(0)).toMatchObject({
+      values: { party: "First party" },
+    });
+    await waitFor(() => expect(view.queryByRole("menu") === null).toBe(true));
+    // Each group has its own fieldset inside the submission lock.
+    expect(input.closest("fieldset[disabled][inert]")).not.toBeNull();
+    fireEvent.submit(form);
+    await act(async () => {
+      held.resolve(
+        Response.json({ message: "Generation refused" }, { status: 422 }),
+      );
+      await held.promise;
+    });
+    await waitFor(() =>
+      expect(
+        field().closest("fieldset[disabled],fieldset[inert]") === null,
+      ).toBe(true),
+    );
+    expect(submittedFills).toHaveLength(1);
+    expect(view.getByDisplayValue("First party")).toBe(field());
+    expect(completed).toEqual([]);
+    expect(names).toEqual([]);
+    fillGate = retry.promise;
+    fireEvent.change(field(), { target: { value: "Corrected party" } });
+    act(() => {
+      fireEvent.submit(form);
+      fireEvent.submit(form);
+    });
+    await waitFor(() => expect(submittedFills).toHaveLength(2));
+    expect(submittedFills.at(1)).toMatchObject({
+      values: { party: "Corrected party" },
+    });
+    expect(input.closest("fieldset[disabled][inert]")).not.toBeNull();
+    await act(async () => {
+      retry.resolve(undefined);
+      await retry.promise;
+    });
+    await waitFor(() =>
+      expect(completed).toEqual(["filled-Restored_Contract.docx"]),
+    );
+    expect(submittedFills).toHaveLength(2);
+    expect(names).toEqual(completed);
+    expect(blobs).toHaveLength(1);
+    expect(await blobs.at(0)?.arrayBuffer()).toEqual(
+      new Uint8Array([1, 2, 3]).buffer,
+    );
+    expect(field().closest("fieldset[disabled],fieldset[inert]") === null).toBe(
+      true,
+    );
+  } finally {
+    held.resolve(
+      Response.json({ message: "Generation refused" }, { status: 422 }),
+    );
+    retry.resolve(undefined);
+    fillGate = undefined;
+    click.mockRestore();
+    url.mockRestore();
     submittedFills.length = 0;
     view.unmount();
     queryClient.clear();
