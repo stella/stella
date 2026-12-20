@@ -276,7 +276,8 @@ const OUTSIDE = {
   "a second label": (docket) => `${docket}; No. 13`,
   "a second term": (docket) =>
     `September Term 1997, ${docket}, October Term 1998`,
-  "a series apart from its number": (docket) => `CR ${docket}`,
+  "a series without a label": () => "CR 21000",
+  "a heading that names no series": (docket) => `Misc. ${docket}`,
   "a slash": (docket) => `${docket}/46`,
   "an ampersand without spaces": (docket) => `${docket}&13`,
   "an and before a number that is not the last": (docket) =>
@@ -865,6 +866,47 @@ describe("twinDocketOf", () => {
           expectForbidden(`${calendar}`, whole, true);
         },
       ),
+    );
+  });
+
+  test("a label that names a series tells the dockets of two series apart", () => {
+    expectRelations([
+      ["Civ. No. 3268.", "Civ. No. 3268", "proof"],
+      ["Civ.No. 3268", "Civil No. 3268", "proof"],
+      ["Cr. No. 3268", "Criminal No. 3,268", "proof"],
+      ["Crim. Nos. 3268, 3269", "Crim. No. 3269", "proof"],
+      ["Civil Nos. A-13, 14", "No. A-13", "proof"],
+      // A copy may leave the series out.
+      ["Crim. No. 3268", "3268", "proof"],
+      ["Crim. No. 3268", "Docket No. 3268.", "proof"],
+      ["Civ. No. 3268", "Crim. No. 3268", "differ"],
+      ["Civ. No. 3268", "Civ. No. 3269", "differ"],
+      ["Civ. No. 3268", "3269", "differ"],
+      // "File" names no series.
+      ["File No. 6837.", "File No. 6837", "proof"],
+      ["File No. 6837", "Civ. No. 6837", "proof"],
+      ["File No. 6837", "File No. 6838", "differ"],
+      // Without "No." the word is no label.
+      ["Civ. 3268", "Civ. No. 3268", "open"],
+      ["File 6837", "File No. 6837", "open"],
+      // The letters of a number are no label.
+      ["CR 96-123", "Crim. No. 96-123", "open"],
+      ["96-cr-123", "Crim. No. 96-123", "open"],
+    ]);
+    const civil = fc.constantFrom("Civ. ", "Civil ", "CIV.");
+    const criminal = fc.constantFrom("Crim. ", "Criminal ", "Cr. ", "CRIM.");
+    assertProperty(
+      "a label that names a series tells the dockets of two series apart",
+      fc.property(civil, criminal, printedNumber, (one, other, printed) => {
+        const docket = `No. ${printNumber(printed)}`;
+        expectRelations([
+          [`${one}${docket}`, `${one}${docket}`, "proof"],
+          [`${one}${docket}`, docket, "proof"],
+          [`${other}${docket}`, docket, "proof"],
+          [`${one}${docket}`, `${other}${docket}`, "differ"],
+        ]);
+        expectForbidden(`${one}${docket}`, `${other}${docket}`, true);
+      }),
     );
   });
 
@@ -1588,7 +1630,7 @@ describe("twinDocketOf", () => {
       ["1, No. 2, Civil, No. 3", "1, No. 2, CR, No. 3", "open"],
       ["No. 12, September Term 1997, No. 13", "No. 13, 1998", "open"],
       ["No. 13 (CR), Civil, No. 11", "Civil No. 13", "open"],
-      ["Civil Nos. A-13, 14", "No. A-13", "open"],
+      ["Misc. Nos. A-13, 14", "No. A-13", "open"],
       // "no" inside a word is no label.
       ["NOV-12", "No. V-12", "open"],
       [terms.join("; "), "No. 12, 1950", "open"],

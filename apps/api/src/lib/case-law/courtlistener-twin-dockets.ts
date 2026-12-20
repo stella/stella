@@ -15,6 +15,8 @@
  * with one closing full stop allowed, except after "_1". A core is digits and
  * letters, joined by hyphens; a thousands group counts under "No." alone. The
  * cores of a list stand between ", " or "; ", the last also after "and" or "&".
+ * A label may name a series: "Civ. No. 3268" and "Crim. No. 3268" are two
+ * dockets of one court.
  * A string with anything else in it is outside the grammar, and neither proves
  * nor tells apart.
  *
@@ -53,12 +55,14 @@ import {
   DOCKET_LABELS,
   DOCKET_MARKS,
   FILE_LABELS,
+  FILE_WORD,
   FOLLOWING_CODES,
   INNER_CODES,
   LABEL_WORDS_MAX,
   NUMBER_LABELS,
   OPENING_CODES,
   SELF_EVIDENT_OPENING_CODES,
+  SERIES_LABELS,
   SERIES_SPELLINGS,
 } from "@/api/lib/case-law/courtlistener-docket-codes";
 
@@ -238,6 +242,8 @@ type DocketReading = {
    * empty for any other form. A court gives them out anew, so they never prove.
    */
   readonly calendar: readonly DocketCore[];
+  /** The series its label names (`SERIES_LABELS`), apart from the letters of a core. */
+  readonly series: string | null;
   /** The term, up to punctuation and the spelling of its month (`takeTerm`). */
   readonly term: string | null;
 };
@@ -520,10 +526,30 @@ type Label = {
   readonly count: "many" | "one";
   /** Whether it says "No.", under which "21,000" is one number. */
   readonly isNumbered: boolean;
+  readonly series: string | null;
 };
 
-/** "Docket", "No.", "Case No." and their plurals, also attached: "No123". */
+/**
+ * "Civ." or "File" where "No." follows, and the series it names. Before
+ * anything else the word is no label, and is left in place.
+ */
+const takeSeries = (reader: TokenReader): string | null => {
+  const point = reader.peek(1) === "." ? 1 : 0;
+  const space = reader.peek(1 + point) === " " ? 1 : 0;
+  if (!NUMBER_LABELS.has(reader.peek(1 + point + space))) {
+    return null;
+  }
+  const series = reader.takeFrom(SERIES_LABELS);
+  if (series !== null || reader.take(FILE_WORD)) {
+    reader.take(".");
+    reader.take(" ");
+  }
+  return series;
+};
+
+/** "Docket", "No.", "Case No.", "Civ. No." and their plurals, also attached: "No123". */
 const takeLabel = (reader: TokenReader): Label | null => {
+  const series = takeSeries(reader);
   const file = reader.takeFrom(FILE_LABELS);
   if (file !== null) {
     reader.take(".");
@@ -535,7 +561,7 @@ const takeLabel = (reader: TokenReader): Label | null => {
     reader.take(" ");
   }
   const count = number ?? file;
-  return count === null ? null : { count, isNumbered: number !== null };
+  return count === null ? null : { count, isNumbered: number !== null, series };
 };
 
 const isThreeDigits = (text: string): boolean => isWithin(text, "000", "999");
@@ -558,11 +584,13 @@ const takeThousands = (reader: TokenReader): readonly Token[] | null => {
   return [{ kind: "digits", text }];
 };
 
+type ListOptions = CoreOptions & Pick<DocketReading, "series">;
+
 /** A list after its first number, up to the end of the string. */
 const listOf = (
   reader: TokenReader,
   first: readonly Token[],
-  options: CoreOptions,
+  options: ListOptions,
 ): DocketReading | null => {
   const cores: DocketCore[] = [];
   let item = first;
@@ -574,7 +602,7 @@ const listOf = (
     }
     cores.push(core);
     if (reader.isAtEnd()) {
-      return { calendar: [], cores, term: null };
+      return { calendar: [], cores, series: options.series, term: null };
     }
     const isSemicolon = reader.take(";");
     const hasMark = isSemicolon || reader.take(",");
@@ -601,6 +629,10 @@ const listOf = (
 const COPY_MARK = "_";
 const COPY_COUNT = "1";
 
+/** Whether no copy mark follows, or the one that is read, which is taken. */
+const takeCopyMark = (reader: TokenReader): boolean =>
+  !reader.take(COPY_MARK) || (reader.take(COPY_COUNT) && reader.isDone());
+
 /**
  * The string by the grammar; null where it is not read whole. How it begins
  * chooses its form, and what that form leaves is read in no other.
@@ -624,15 +656,12 @@ const readingOf = (
   if (term !== null && label?.count !== "one") {
     return null;
   }
-  const options = { isLabelled: label !== null, lastYear };
+  const series = label?.series ?? null;
+  const options = { isLabelled: label !== null, lastYear, series };
   const thousands =
     label?.count === "one" && label.isNumbered ? takeThousands(reader) : null;
   const number = thousands ?? reader.takeJoined();
-  if (
-    label === null &&
-    reader.take(COPY_MARK) &&
-    !(reader.take(COPY_COUNT) && reader.isDone())
-  ) {
+  if (label === null && !takeCopyMark(reader)) {
     return null;
   }
   const comma = reader.peek() === "," ? 1 : 0;
@@ -656,7 +685,7 @@ const readingOf = (
     }
   }
   const core = coreOf(number, options);
-  return core === null ? null : { calendar: [], cores: [core], term };
+  return core === null ? null : { calendar: [], cores: [core], series, term };
 };
 
 /** A few digits alone: where a court prints calendar numbers, it may be one. */
@@ -688,7 +717,7 @@ const calendaredReadingOf = (
   return calendar?.term === null &&
     docket?.term === null &&
     calendar.cores.every(mayBeCalendarNumber)
-    ? { calendar: calendar.cores, cores: docket.cores, term: null }
+    ? { ...docket, calendar: calendar.cores }
     : null;
 };
 
@@ -958,11 +987,11 @@ export const twinDocketOf = (
     const key = `?${[...numbers].toSorted(compareCodeUnit).join(" ")}`;
     return { key, numbers, reading, sameText };
   }
-  const { calendar, cores } = reading;
+  const { calendar, cores, series } = reading;
   const classesOf = (printed: readonly DocketCore[]) =>
     printed.map(classOf).toSorted(compareCodeUnit).join(" ");
   const heard = calendar.length === 0 ? "" : `${classesOf(calendar)}, `;
-  const key = `=${heard}${classesOf(cores)}`;
+  const key = `=${series ?? ""}=${heard}${classesOf(cores)}`;
   // With the calendar's: a copy may print its calendar number alone.
   const numbers = new Set([...calendar, ...cores].map(({ number }) => number));
   return { key, numbers, reading, sameText };
@@ -1028,11 +1057,15 @@ const isKindUnclear = (left: DocketReading, right: DocketReading): boolean => {
   );
 };
 
+/** A term or a series both copies print is one; a copy may leave its own out. */
+const mayBeOneScope = (left: string | null, right: string | null): boolean =>
+  left === null || right === null || left === right;
+
 /**
  * Whether two dockets are certainly not one: both are inside the grammar, and
- * each prints a number that can be none of the other's. Where one copy's
- * numbers may all be among the other's, it may be a copy of a consolidated
- * caption.
+ * their labels name two series, or each prints a number that can be none of the
+ * other's. Where one copy's numbers may all be among the other's, it may be a
+ * copy of a consolidated caption.
  */
 export const docketsDiffer = (
   left: TwinDocket | null,
@@ -1046,16 +1079,15 @@ export const docketsDiffer = (
   ) {
     return false;
   }
+  if (!mayBeOneScope(left.reading.series, right.reading.series)) {
+    return true;
+  }
   const [ours, theirs] = [left.reading.cores, right.reading.cores];
   return (
     ours.some((one) => !theirs.some((other) => mayBeOneNumber(one, other))) &&
     theirs.some((one) => !ours.some((other) => mayBeOneNumber(one, other)))
   );
 };
-
-/** One number in two terms is two dockets; a copy may leave its term out. */
-const termsAgree = (left: string | null, right: string | null): boolean =>
-  left === null || right === null || left === right;
 
 /**
  * One copy's numbers all among the other's, in their order and each for one of
@@ -1085,8 +1117,9 @@ const sharedNumbersOf = (
 
 /**
  * Whether two dockets are certainly one: the same text (`sharedTextOf`), or
- * docket numbers that are shared and named (`sharedNumbersOf`). Calendar
- * numbers never prove. Where both copies print them, they must be shared too.
+ * docket numbers that are shared and named (`sharedNumbersOf`), in no two terms
+ * and under no two series. Calendar numbers never prove. Where both copies print
+ * them, they must be shared too.
  */
 export const docketsProveOne = (
   left: TwinDocket | null,
@@ -1101,7 +1134,8 @@ export const docketsProveOne = (
   if (
     left.reading === null ||
     right.reading === null ||
-    !termsAgree(left.reading.term, right.reading.term) ||
+    !mayBeOneScope(left.reading.term, right.reading.term) ||
+    !mayBeOneScope(left.reading.series, right.reading.series) ||
     isKindUnclear(left.reading, right.reading)
   ) {
     return false;

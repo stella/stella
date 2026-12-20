@@ -1964,6 +1964,8 @@ describe("twinCandidatesOf", () => {
       // A plain list, which proves one docket with each end it may name.
       (one, other) =>
         `Nos. ${[one, other].map((end) => end.replace(/^No\. /u, "")).join(", ")}`,
+      // The number without its label, which may be of either series.
+      (one) => one.replace(/^[^0-9]+/u, ""),
     );
     const number = fc.integer({ max: 9999, min: 100 });
     const ends = fc.oneof(
@@ -1979,6 +1981,8 @@ describe("twinCandidatesOf", () => {
         ["1:96-cv-01234", "2:96-cv-01234"],
         ["No. 160, Docket 30630", "No. 160, Docket 30631"],
         ["No. 160, Docket 30630", "No. 30630, Docket 30631"],
+        // Two series of one court, each with its own number 3268.
+        ["Civ. No. 3268", "Crim. No. 3268"],
       ),
     );
     const chain = fc.record({

@@ -50,6 +50,12 @@ export const FOLLOWING_CODES: ReadonlySet<string> = new Set([
   ...["ny", "orig", "qu", "rst", "wal", "wap", "wda", "xap"],
 ]);
 
+/** The words before "No." that name a series: "Civ. No.", "Criminal No.". */
+export const SERIES_LABELS: ReadonlyMap<string, string> = new Map([
+  ...SERIES_SPELLINGS,
+  [CRIMINAL, CRIMINAL],
+]);
+
 type Count = "one" | "many";
 /** The words for a court's file that label a number by themselves. */
 export const FILE_LABELS: ReadonlyMap<string, Count> = new Map([
@@ -68,6 +74,8 @@ export const NUMBER_LABELS: ReadonlyMap<string, Count> = new Map([
   ["nos", "many"],
   ["numbers", "many"],
 ]);
+/** A word that labels a number only before "No.": "File No. 6837". */
+export const FILE_WORD = "file";
 
 /** What stands before "No." where the number is a docket's, its points left out. */
 const NUMBERED_FILES = [
