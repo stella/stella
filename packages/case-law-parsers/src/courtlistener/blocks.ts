@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
+// parser-output-unchanged: lists are appended one element at a time instead of spread into push; same elements, same order.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 // parser-output-unchanged: Map and own-property refactor preserves identical runtime output
 // parser-output-unchanged: shared exclusion and text helpers discard the same script/style content as the existing walks.
@@ -22,6 +23,7 @@ import {
 import {
   appendTextInline,
   isExcludedHtmlTag,
+  pushEach,
   walkInlines,
 } from "@stll/case-law-parsers/shared-inlines";
 import type * as cheerio from "@stll/html";
@@ -363,11 +365,11 @@ export const createUnitBuilder = ({
     const plainText = projectPlainText(source);
     if (plainText === "") {
       // Anchors of an empty paragraph belong to the next block.
-      pending.push(
-        ...source.filter(
-          (node): node is PageAnchor => node.type === "page-anchor",
-        ),
-      );
+      for (const node of source) {
+        if (node.type === "page-anchor") {
+          pending.push(node);
+        }
+      }
       return;
     }
     const number = nextBlock();
@@ -494,7 +496,7 @@ export const createUnitBuilder = ({
       const last = units.at(-1)?.blocks.at(-1);
       if (pending.length > 0 && last !== undefined && "inlines" in last) {
         // Anchors after the last block close it.
-        last.inlines.push(...pending);
+        pushEach(last.inlines, pending);
         counts.pageAnchors += pending.length;
         pending = [];
       }
@@ -994,7 +996,7 @@ const createTableWalker = ({
       if (flowed.length > 0) {
         flowed.push({ type: "line-break" });
       }
-      flowed.push(...part);
+      pushEach(flowed, part);
     }
     return flowed;
   };

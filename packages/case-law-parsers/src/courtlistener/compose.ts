@@ -1,4 +1,5 @@
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
+// parser-output-unchanged: lists are appended one element at a time instead of spread into push; same elements, same order.
 // parser-output-unchanged: decision section and metadata types moved to @stll/legal-ast without behavior changes.
 // parser-output-unchanged: imports the unchanged citation scope shape from its pure owner.
 // parser-output-unchanged: Unicode owner migration retains native normalization forms, mark classes and operation order; no folding is added.
@@ -497,7 +498,9 @@ export const composeCourtListenerText = (
     })),
     work: createColumnWork(),
   });
-  blocks.push(...front.blocks);
+  for (const block of front.blocks) {
+    blocks.push(block);
+  }
   appendSections(sections, front.blocks, "header");
   const citationScopes: CitationOpinionScope[] = [];
   const principal: TextUnit[] = [];
@@ -509,10 +512,14 @@ export const composeCourtListenerText = (
     if (selection.text.counts.noteSpanDefects > 0) {
       scoped.principal.length = 0;
     }
-    citationScopes.push(...scoped.scopes);
+    for (const scope of scoped.scopes) {
+      citationScopes.push(scope);
+    }
     if (choice.outcome === "shown") {
       for (const unit of units) {
-        blocks.push(...unit.blocks);
+        for (const block of unit.blocks) {
+          blocks.push(block);
+        }
         let section: DecisionSectionType = "header";
         if (unit.kind !== "outside") {
           const { body } = unitClass(opinion.type, unit.domType, unit.position);
@@ -521,7 +528,9 @@ export const composeCourtListenerText = (
         }
         appendSections(sections, unit.blocks, section);
       }
-      principal.push(...scoped.principal);
+      for (const unit of scoped.principal) {
+        principal.push(unit);
+      }
     } else {
       furtherEditions.push({
         sourceRowId: opinion.row.id,

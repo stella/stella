@@ -1,4 +1,5 @@
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
+// parser-output-unchanged: pushEach is exported for other parsers; its body is unchanged.
 // parser-output-unchanged: HTML parser bindings come from their package owner; DOM and serialization behavior are unchanged.
 // parser-output-unchanged: span styles are read only under the opt-in `parseSpanStyle` option, which only cz-nss passes and cz-nss bumps its own version; every other walk is unchanged.
 // parser-output-unchanged: note calls are read only under the opt-in `noteCall` option, which only us-courtlistener passes and us-courtlistener bumps its own version; every other walk is unchanged.
@@ -200,7 +201,7 @@ type InlinePageAnchor = Extract<Inline, { type: "page-anchor" }>;
  * Appends each inline in turn. A spread passes every item as a call argument,
  * and one element can unwrap into more inlines than a call takes.
  */
-const pushEach = (target: Inline[], items: readonly Inline[]): void => {
+export const pushEach = (target: Inline[], items: readonly Inline[]): void => {
   for (const item of items) {
     target.push(item);
   }

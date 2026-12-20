@@ -1,4 +1,5 @@
 // parser-output-unchanged: native NFC normalization retains the same code points and operation order.
+// parser-output-unchanged: lists are appended one element at a time and the token bound read in a loop (from -Infinity) instead of spread call arguments; same values.
 // parser-output-unchanged: each block is classified once, and the publisher-message check stops at a kept line holding a word no closed message can consume; classifications are unchanged.
 import { panic } from "better-result";
 
@@ -55,7 +56,9 @@ const SOURCE_PLACEHOLDER_WORD_SEQUENCES = SOURCE_PLACEHOLDER_MESSAGES.map(
     const tokens: (string | PublisherSlot)[] = [];
     for (const part of message) {
       if (typeof part === "string") {
-        tokens.push(...part.split(" "));
+        for (const token of part.split(" ")) {
+          tokens.push(token);
+        }
       } else {
         tokens.push(part);
       }
@@ -135,7 +138,9 @@ const publisherMessageEnds = (words: string[], start: number): number[] => {
         break;
       }
     }
-    ends.push(...positions);
+    for (const position of positions) {
+      ends.push(position);
+    }
   }
   return ends;
 };
@@ -341,12 +346,17 @@ const isPresentJudgeList = (text: string): boolean => {
 };
 
 // No production admits more tokens than its fixed words plus a full name slot.
-const NAMED_PRODUCTION_MAX_TOKENS = Math.max(
-  ...NAMED_METADATA_PRODUCTIONS.map(
-    ({ prefix, suffix }) =>
+const namedProductionMaxTokens = (): number => {
+  let most = -Infinity;
+  for (const { prefix, suffix } of NAMED_METADATA_PRODUCTIONS) {
+    most = Math.max(
+      most,
       prefix.length + suffix.length + PERSON_NAME_MAX_TOKENS,
-  ),
-);
+    );
+  }
+  return most;
+};
+const NAMED_PRODUCTION_MAX_TOKENS = namedProductionMaxTokens();
 
 const matchesNamedProductions = (text: string): boolean => {
   if (exceedsTokens(text, NAMED_PRODUCTION_MAX_TOKENS)) {
