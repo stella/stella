@@ -402,6 +402,7 @@ export const KEYBOARD_SOURCES = [
   path.basename(TIMER_STORE),
   "KeyboardViewController.swift",
   "KeyboardKeys.swift",
+  "CzechTyping.swift",
   "KeyboardEmojiPanel.swift",
   "KeyboardHaptics.swift",
   "KeyboardWaveformView.swift",
@@ -509,6 +510,12 @@ export const readKeyboardStrings = (
           typeof catalog.matter === "object" &&
           catalog.matter !== null &&
           "startTimer" in catalog.matter &&
+          "pauseTimer" in catalog.matter &&
+          "resumeTimer" in catalog.matter &&
+          "timers" in catalog &&
+          typeof catalog.timers === "object" &&
+          catalog.timers !== null &&
+          "title" in catalog.timers &&
           "link" in catalog &&
           typeof catalog.link === "object" &&
           catalog.link !== null &&
@@ -518,6 +525,9 @@ export const readKeyboardStrings = (
             ? {
                 ...catalog.keyboard,
                 startTimer: catalog.matter.startTimer,
+                pauseTimer: catalog.matter.pauseTimer,
+                resumeTimer: catalog.matter.resumeTimer,
+                timers: catalog.timers.title,
                 openFailed: catalog.link.openFailed,
               }
             : undefined;

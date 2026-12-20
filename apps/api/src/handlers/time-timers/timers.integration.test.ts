@@ -39,6 +39,7 @@ import actOnTimer from "@/api/handlers/me/timer-activity-devices/act";
 import { archiveWorkspaceHandler } from "@/api/handlers/workspaces/archive";
 import { unarchiveWorkspaceHandler } from "@/api/handlers/workspaces/unarchive";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { quickOwnedTimer } from "@/api/lib/billing/time-timers";
 import { createSafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
@@ -167,10 +168,65 @@ const confirm = async (
   );
 
 describe("global timer lifecycle", () => {
-  test("the keyboard starts an unassigned timer and pauses the previous one", async () => {
+  const shortcut = async (
+    body?: Parameters<typeof quickOwnedTimer>[0]["body"],
+    canStart = true,
+  ) =>
+    await Result.gen(() =>
+      quickOwnedTimer({
+        ...context(),
+        recordAuditEvent: context().audit,
+        body: body ?? { action: "quick" },
+        canStart,
+      }),
+    );
+
+  test("the keyboard starts once, pauses, and resumes the same timer", async () => {
+    expect((await shortcut(undefined, false)).isErr()).toBe(true);
+    const started = (await shortcut()).unwrap();
+    expect(started.action).toBe("start");
+    setSystemTime(new Date("2026-09-02T00:01:00.000Z"));
+    expect((await shortcut(undefined, false)).unwrap()).toEqual({
+      id: started.id,
+      state: "paused",
+      action: "pause",
+    });
+    setSystemTime(new Date("2026-09-02T00:11:00.000Z"));
+    expect(
+      (await shortcut({ action: "quickResume", timerId: started.id })).unwrap(),
+    ).toEqual({ id: started.id, state: "running", action: "resume" });
+    expect(await readTimer(started.id)).toMatchObject({
+      state: "running",
+      accumulatedSeconds: 120,
+    });
+  });
+
+  test("the keyboard pauses active matter work and never guesses between paused matters", async () => {
+    const first = await start();
+    const second = await start();
+    expect(
+      (await shortcut({ action: "quickPause", timerId: first.id })).isErr(),
+    ).toBe(true);
+    expect((await shortcut()).unwrap()).toEqual({
+      id: second.id,
+      state: "paused",
+      action: "pause",
+    });
+    expect((await shortcut()).isErr()).toBe(true);
+    expect(
+      (await shortcut({ action: "quickResume", timerId: second.id })).unwrap(),
+    ).toEqual({ id: second.id, state: "running", action: "resume" });
+    expect(await readTimer(first.id)).toMatchObject({ state: "paused" });
+    expect(await readTimer(second.id)).toMatchObject({
+      workspaceId: ids.wsA1,
+      description: "Research and drafting",
+    });
+  });
+
+  test("explicit creation starts an unassigned timer and pauses the previous one", async () => {
     const first = await start();
     setSystemTime(new Date("2026-09-02T00:01:00.000Z"));
-    const action = checkedBody(actOnTimer.config.body, { action: "start" });
+    const action = checkedBody(actOnTimer.config.body, { action: "quick" });
     expect(v.is(actOnTimer.config.body, { ...action, timerId: first.id })).toBe(
       false,
     );

@@ -1025,6 +1025,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "POST /v1/time-timers/:id/pause": "crud",
   "POST /v1/time-timers/:id/resume": "crud",
   "POST /v1/time-timers/admin/:id/stop": "crud",
+  "POST /v1/time-timers/quick": "crud",
   "POST /v1/time-timers/start": "crud",
   "POST /v1/uploads/:workspaceId/:uploadId/abort": "crud",
   "POST /v1/uploads/:workspaceId/:uploadId/finalize": "crud",

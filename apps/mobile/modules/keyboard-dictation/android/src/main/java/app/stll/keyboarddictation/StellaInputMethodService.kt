@@ -8,6 +8,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.inputmethodservice.InputMethodService
+import android.net.Uri
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -24,6 +25,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.abs
 
@@ -39,6 +41,7 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
 
   private var dictateButton: Button? = null
   private var timerButton: Button? = null
+  private var timerControl = KeyboardTimer.Control.QUICK
   private var offerConnection = false
   private var undoButton: Button? = null
   private var cancelButton: Button? = null
@@ -63,6 +66,7 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
     super.onCreate()
     KeyboardDictationSession.configure(this)
     KeyboardDictationSession.deliveryListener = this
+    KeyboardTimer.onChange = ::refreshTimer
     KeyboardPins.onChange = {
       closePins()
       refreshControls()
@@ -71,6 +75,7 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
 
   override fun onDestroy() {
     if (KeyboardDictationSession.deliveryListener === this) {
+      KeyboardTimer.onChange = null
       KeyboardPins.onChange = null
       KeyboardDictationSession.deliveryListener = null
     }
@@ -137,22 +142,7 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
       LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(6) },
     )
 
-    val timer = makeBarButton("⏱", surfaceColor, textColor) {
-      performHaptic(HapticKind.ACTION)
-      timerButton?.isEnabled = false
-      val session = inputSessionId
-      showTransientStatus("Starting…")
-      KeyboardTimer.start { result ->
-        timerButton?.isEnabled = true
-        if (session == inputSessionId && currentPhase == "ready") {
-          showTransientStatus(when (result) {
-            KeyboardTimer.Result.STARTED -> "Timer started"
-            KeyboardTimer.Result.CHECK_TIMERS -> "Check Timers before retrying"
-            KeyboardTimer.Result.DISCONNECTED -> "Open stella to enable timers"
-          })
-        }
-      }
-    }.apply { contentDescription = "Start timer" }
+    val timer = makeBarButton(timerControl.icon, surfaceColor, textColor, ::handleTimerTap)
     timerButton = timer
     bar.addView(timer, LinearLayout.LayoutParams(dp(42), dp(40)).apply { marginEnd = dp(6) })
 
@@ -250,14 +240,19 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
     super.onWindowHidden()
   }
 
-  private fun availablePins(): KeyboardPins.Lease? {
-    val editor = currentInputEditorInfo ?: return null
-    if (currentPhase != "ready" || editor.inputType and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return null
-    when (editor.inputType and InputType.TYPE_MASK_VARIATION) {
+  private fun isPlainTextEditor(): Boolean {
+    val editor = currentInputEditorInfo ?: return false
+    if (editor.inputType and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return false
+    return when (editor.inputType and InputType.TYPE_MASK_VARIATION) {
       InputType.TYPE_TEXT_VARIATION_PASSWORD,
       InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
-      InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD -> return null
+      InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD -> false
+      else -> true
     }
+  }
+
+  private fun availablePins(): KeyboardPins.Lease? {
+    if (currentPhase != "ready" || !isPlainTextEditor()) return null
     return KeyboardPins.active(this)
   }
 
@@ -306,21 +301,30 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
     val actionBg = if (isDark) Color.parseColor("#3F3F46") else Color.parseColor("#E4E4E7")
     val fg = if (isDark) Color.parseColor("#FAFAFA") else Color.parseColor("#18181B")
 
-    val layout = KeyboardDictationSession.getLayout(this)
-    val row1 = if (layout == "qwertz") {
+    val qwertz = KeyboardDictationSession.getLayout(this) == "qwertz"
+    val row1 = if (qwertz) {
       listOf("q", "w", "e", "r", "t", "z", "u", "i", "o", "p")
     } else {
       listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p")
     }
     val row2 = listOf("a", "s", "d", "f", "g", "h", "j", "k", "l")
-    val row3 = if (layout == "qwertz") {
+    val row3 = if (qwertz) {
       listOf("y", "x", "c", "v", "b", "n", "m")
     } else {
       listOf("z", "x", "c", "v", "b", "n", "m")
     }
 
     container.addView(buildCharacterRow(row1, keyBg, fg))
-    container.addView(buildCharacterRow(row2, keyBg, fg))
+    val secondRow = buildCharacterRow(row2, keyBg, fg)
+    if (qwertz) {
+      secondRow.addView(
+        makeAccentButton(Accent.ACUTE, keyBg, fg),
+        LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+          marginStart = dp(3)
+        },
+      )
+    }
+    container.addView(secondRow)
 
     val thirdRow = LinearLayout(this).apply {
       orientation = LinearLayout.HORIZONTAL
@@ -351,6 +355,14 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
             rebuildKeyRows()
           }
         },
+        LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+          marginEnd = dp(3)
+        },
+      )
+    }
+    if (qwertz) {
+      thirdRow.addView(
+        makeAccentButton(Accent.CARON, keyBg, fg),
         LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
           marginEnd = dp(3)
         },
@@ -432,6 +444,54 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
       )
     }
     return row
+  }
+
+  // Hex CzechTyping suffix rules. NFC preserves case and makes deletion one character.
+  private enum class Accent(val label: String, val bases: String, val mark: Char) {
+    ACUTE("´", "aceilnorsuyz", '\u0301'),
+    CARON("ˇ", "cdelnrstz", '\u030C'),
+    RING("˚", "au", '\u030A');
+
+    fun replacement(letter: Char, slovak: Boolean): String? {
+      if (letter !in 'a'..'z' && letter !in 'A'..'Z') return null
+      val base = letter.lowercaseChar()
+      val accent = if (this == CARON && base == 'u' && !slovak) RING else this
+      if (base !in accent.bases) return null
+      return Normalizer.normalize("$letter${accent.mark}", Normalizer.Form.NFC)
+    }
+  }
+
+  private fun makeAccentButton(accent: Accent, bg: Int, fg: Int): Button =
+    makeKeyButton(accent.label, bg, fg) { typeAccent(accent) }.apply {
+      if (accent == Accent.CARON) {
+        setOnLongClickListener {
+          typeAccent(Accent.RING)
+          true
+        }
+      }
+    }
+
+  private fun typeAccent(accent: Accent) {
+    val ic = currentInputConnection ?: return
+    performHaptic(HapticKind.KEY)
+    clearUndoState()
+    // Read only at the tap: cursor movement or a selection invalidates the last typed key.
+    val replacement = if (isPlainTextEditor() && ic.getSelectedText(0).isNullOrEmpty()) {
+      ic.getTextBeforeCursor(1, 0)?.singleOrNull()?.let { letter ->
+        accent.replacement(letter, slovak = Locale.getDefault().language == "sk")
+      }
+    } else null
+    if (replacement == null) {
+      ic.commitText(accent.label, 1)
+      return
+    }
+    ic.beginBatchEdit()
+    try {
+      val deleted = ic.deleteSurroundingText(1, 0)
+      ic.commitText(if (deleted) replacement else accent.label, 1)
+    } finally {
+      ic.endBatchEdit()
+    }
   }
 
   private fun handleDictateTap() {
@@ -535,7 +595,50 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
     refreshControls()
   }
 
+  private fun handleTimerTap() {
+    performHaptic(HapticKind.ACTION)
+    if (timerControl == KeyboardTimer.Control.CHOOSE) {
+      val link = KeyboardTimer.takeChooser()
+      refreshTimer()
+      if (link == null) {
+        showTransientStatus(getString(R.string.keyboard_timer_setup))
+        return
+      }
+      val open = Intent(Intent.ACTION_VIEW, Uri.parse(link))
+        .setPackage(packageName)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      try {
+        startActivity(open)
+      } catch (_: android.content.ActivityNotFoundException) {
+        showTransientStatus(getString(R.string.keyboard_open_failed))
+      } catch (_: SecurityException) {
+        showTransientStatus(getString(R.string.keyboard_open_failed))
+      }
+      return
+    }
+
+    val session = inputSessionId
+    statusLabel?.visibility = View.GONE
+    KeyboardTimer.start(timerControl) { result ->
+      if (session == inputSessionId && currentPhase == "ready" && isInputViewShown) {
+        showTransientStatus(getString(result.label))
+      }
+    }
+    refreshTimer()
+  }
+
+  private fun refreshTimer() {
+    val (control, pending) = KeyboardTimer.display()
+    timerControl = control
+    timerButton?.apply {
+      isEnabled = !pending
+      text = if (pending) "…" else control.icon
+      contentDescription = getString(control.label)
+    }
+  }
+
   private fun refreshControls() {
+    refreshTimer()
     timerButton?.visibility = if (currentPhase == "ready") View.VISIBLE else View.GONE
     val grant = availablePins()
     if (grant == null) closePins()

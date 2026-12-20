@@ -10,7 +10,7 @@ import { ACCOUNT_ACCESS, createSafeTokenHandler } from "@/api/lib/api-handlers";
 import type { TokenHandlerConfig, VerifyCaller } from "@/api/lib/api-handlers";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import {
-  startOwnedTimer,
+  quickOwnedTimer,
   timerStateTransition,
 } from "@/api/lib/billing/time-timers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -80,21 +80,22 @@ const actOnTimer = createSafeTokenHandler(
         server: null,
       }),
     };
-    if (body.action === "start") {
-      if (!caller.canStart) {
-        return Result.err(
-          new HandlerError({
-            status: 403,
-            code: "permission_denied",
-            message: "Timer creation is unavailable to this account",
-          }),
-        );
-      }
-      return yield* startOwnedTimer({ ...context, body: {} });
+    if (
+      body.action === "quick" ||
+      body.action === "quickPause" ||
+      body.action === "quickResume"
+    ) {
+      return yield* quickOwnedTimer({
+        ...context,
+        body,
+        canStart: caller.canStart,
+      });
     }
-    return yield* timerStateTransition(
+    const result = yield* timerStateTransition(
       body.action === "pause" ? "paused" : "running",
     )({ ...context, params: { id: body.timerId } });
+    const { id, state } = yield* result;
+    return Result.ok({ id, state, action: body.action });
   },
 );
 

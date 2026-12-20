@@ -13,6 +13,9 @@ const SOURCE_ROOT = path.join(import.meta.dir, "..", "..");
 const SCHEDULES = "schedules";
 
 const TIMER_WRITERS: Record<string, typeof SCHEDULES | { reason: string }> = {
+  "handlers/time-timers/quick.ts": {
+    reason: "quickOwnedTimer schedules after commit.",
+  },
   "handlers/time-timers/start.ts": {
     reason: "Its handler is startOwnedTimer, which schedules.",
   },
@@ -24,7 +27,7 @@ const TIMER_WRITERS: Record<string, typeof SCHEDULES | { reason: string }> = {
   "lib/billing/time-timers.ts": SCHEDULES,
   "handlers/me/timer-activity-devices/act.ts": {
     reason:
-      "The keyboard and Lock Screen use startOwnedTimer and timerStateTransition, which schedule.",
+      "The keyboard and Lock Screen use quickOwnedTimer and timerStateTransition, which schedule.",
   },
   "handlers/time-timers/pause.ts": {
     reason: "Its handler is `timerStateTransition`, which schedules.",
@@ -47,7 +50,7 @@ const TIMER_WRITERS: Record<string, typeof SCHEDULES | { reason: string }> = {
 };
 
 const WRITE_PATTERN =
-  /\bstartOwnedTimer\b|\.(?:insert|update|delete)\(timeTimers\)|\b(?:finalizeTimer|pauseRunningTimers|changeTimerState|timerStateTransition)\(/u;
+  /\bquickOwnedTimer\b|\bstartOwnedTimer\b|\.(?:insert|update|delete)\(timeTimers\)|\b(?:finalizeTimer|pauseRunningTimers|changeTimerState|timerStateTransition)\(/u;
 
 const sourceFiles = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

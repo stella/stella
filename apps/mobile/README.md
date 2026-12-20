@@ -156,6 +156,11 @@ check insertion and undo. Tap the timer twice while starting. Reopen
 Timers and confirm a single new entry after refresh. Sign out and confirm
 the keyboard requests a connection without starting a timer.
 
+On both platforms, use Czech QWERTZ and check that `ˇ` appears immediately,
+`ˇr` remains two characters and `rˇ`, `Rˇ`, `e´` and `uˇ` give `ř`, `Ř`, `é`
+and `ů`. Repeat after moving the cursor and waiting. On Slovak, `uˇ` stays
+literal. Hold `ˇ` for `˚` and check `u˚` gives `ů` in both languages.
+
 On iPhone, use the following checks. Record the OS, locale, build
 and result for each path. Use synthetic text and test documents.
 
@@ -176,7 +181,11 @@ and result for each path. Use synthetic text and test documents.
   that opening stella requires an explicit action on the cold path.
 - Start a timer from another app while stella is suspended. Stay in the
   field until confirmation. Reopen Timers and check that one timer runs,
-  the previous one is paused and Close works from a direct link.
+  and Close works from a direct link. On both platforms pause and resume
+  from the keyboard, checking the same matter and elapsed time after refresh.
+  With several paused timers and a fresh keyboard, check the shortcut offers
+  a choice. Switch running matters on another device and verify that tapping
+  a stale pause button leaves both timers unchanged.
 - Open a task with no due date. Tap Due once, choose today, reopen, clear
   and reopen. Repeat offline and check that navigation stays accessible.
 - Open multi-page PDF and Word files. Verify a visible first page, scroll

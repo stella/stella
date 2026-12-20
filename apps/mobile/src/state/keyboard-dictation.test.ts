@@ -18,7 +18,12 @@ import {
   startKeyboardHandoff,
   transcriptionLanguage,
 } from "./keyboard-dictation";
-import type { KeyboardOutcome, KeyboardPiece } from "./keyboard-dictation";
+import type {
+  KeyboardOutcome,
+  KeyboardPiece,
+  KeyboardTimerNotice,
+} from "./keyboard-dictation";
+import type { KeyboardTimerAction, KeyboardTimerResult } from "./timers";
 
 const JOB = "0b9f6c2e-4d1a-4e8b-9c3f-2a7d5e6f8b10";
 const OTHER_JOB = "5c1d2e3f-6a7b-4c8d-9e0f-1a2b3c4d5e6f";
@@ -536,18 +541,19 @@ describe("keyboard dictations", () => {
 
 describe("keyboard timer requests", () => {
   test("only the first signal claims a tap while the server is responding", async () => {
-    const result = Promise.withResolvers<boolean>();
+    const result = Promise.withResolvers<KeyboardTimerResult>();
     let starts = 0;
-    const replies: [string, boolean][] = [];
+    const replies: [string, KeyboardTimerNotice][] = [];
     const ids = [JOB, null, OTHER_JOB];
     const host = keyboardTimerHost({
       take: () => ids.shift() ?? null,
-      start: async () => {
+      run: async () => {
         starts++;
         return await result.promise;
       },
-      finish: (id, started) => {
-        replies.push([id, started]);
+      finish: (id, notice) => {
+        replies.push([id, notice]);
+        return id === OTHER_JOB;
       },
     });
     const first = host.drain();
@@ -556,12 +562,12 @@ describe("keyboard timer requests", () => {
     expect(replies).toEqual([]);
     await host.drain();
     expect(starts).toBe(1);
-    expect(replies).toEqual([[OTHER_JOB, false]]);
-    result.resolve(true);
+    expect(replies).toEqual([[OTHER_JOB, "timerUnknown"]]);
+    result.resolve({ action: "start", state: "running", id: JOB });
     await first;
     expect(replies).toEqual([
-      [OTHER_JOB, false],
-      [JOB, true],
+      [OTHER_JOB, "timerUnknown"],
+      [JOB, "timerStarted"],
     ]);
   });
 
@@ -573,9 +579,11 @@ describe("keyboard timer requests", () => {
         claims++;
         return JOB;
       },
-      start: async () => await Promise.resolve(true),
+      run: async () =>
+        ({ action: "start", state: "running", id: JOB }) as const,
       finish: (id) => {
         replies.push(id);
+        return true;
       },
     });
     const first = host.drain();
@@ -588,16 +596,60 @@ describe("keyboard timer requests", () => {
 
   test("reports an uncertain write once without retrying", async () => {
     const ids = [JOB];
-    const replies: boolean[] = [];
+    const replies: KeyboardTimerNotice[] = [];
     const host = keyboardTimerHost({
       take: () => ids.shift() ?? null,
-      start: async () => await Promise.resolve(false),
-      finish: (_id, started) => {
-        replies.push(started);
+      run: async () => "timerUnknown" as const,
+      finish: (_id, notice) => {
+        replies.push(notice);
+        return true;
       },
     });
     await host.drain();
     await host.drain();
-    expect(replies).toEqual([false]);
+    expect(replies).toEqual(["timerUnknown"]);
+  });
+
+  test("only a confirmed action accepted by this IME targets the same timer next", async () => {
+    const actions: KeyboardTimerAction[] = [];
+    const notices: KeyboardTimerNotice[] = [];
+    const results: KeyboardTimerResult[] = [
+      { id: JOB, action: "start", state: "running" },
+      { id: JOB, action: "pause", state: "paused" },
+      { id: JOB, action: "resume", state: "running" },
+      "timerChoose",
+      { id: OTHER_JOB, action: "pause", state: "paused" },
+      "timerDenied",
+    ];
+    const host = keyboardTimerHost({
+      take: () => String(actions.length),
+      run: async (action) => {
+        actions.push(action);
+        return results.shift() ?? "timerUnknown";
+      },
+      finish: (id, notice) => {
+        notices.push(notice);
+        return id !== "4";
+      },
+    });
+    for (let tap = 0; tap < 6; tap++) {
+      await host.drain();
+    }
+    expect(actions).toEqual([
+      { action: "quick" },
+      { action: "quickPause", timerId: JOB },
+      { action: "quickResume", timerId: JOB },
+      { action: "quickPause", timerId: JOB },
+      { action: "quick" },
+      { action: "quick" },
+    ]);
+    expect(notices).toEqual([
+      "timerStarted",
+      "timerPaused",
+      "timerResumed",
+      "timerChoose",
+      "timerPaused",
+      "timerDenied",
+    ]);
   });
 });
