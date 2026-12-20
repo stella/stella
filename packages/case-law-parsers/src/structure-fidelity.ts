@@ -1,4 +1,5 @@
 // parser-output-unchanged: parser primitives moved to @stll/legal-ast without behavior changes.
+// parser-output-unchanged: note-link findings are appended through pushEach instead of spread into push; same findings, same order.
 /**
  * Printed-page structure that survived into a decision's blocks.
  *
@@ -41,6 +42,7 @@ import {
 } from "@stll/legal-ast/printed-paragraph-labels";
 
 import { inDocumentLinkTargets } from "./note-call-links";
+import { pushEach } from "./push-each";
 
 export const STRUCTURE_FIDELITY_RULES = {
   /** A paragraph that is only a page number: the page's, not the court's. */
@@ -466,7 +468,7 @@ export const structureFidelityIn = (
       excerpt: excerptOf(opening.plainText.trim()),
     });
   }
-  findings.push(...noteLinkFindings(blocks));
+  pushEach(findings, noteLinkFindings(blocks));
   return findings;
 };
 
