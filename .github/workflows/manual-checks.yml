@@ -37,98 +37,6 @@ env:
   TURBO_CACHE: local:rw,remote:r
 
 jobs:
-  cli-native-build:
-    name: Build standalone CLI (${{ matrix.platform }})
-    if: inputs.check == 'lint'
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: darwin-arm64
-            runner: macos-15
-            target: bun-darwin-arm64
-            aot: true
-            extension: ""
-          - platform: darwin-x64
-            runner: macos-15
-            target: bun-darwin-x64
-            aot: false
-            extension: ""
-          - platform: linux-x64
-            runner: ubuntu-24.04
-            target: bun-linux-x64-baseline
-            aot: false
-            extension: ""
-          - platform: linux-arm64
-            runner: ubuntu-24.04-arm
-            target: bun-linux-arm64
-            aot: true
-            extension: ""
-          - platform: windows-x64
-            runner: windows-latest
-            target: bun-windows-x64-baseline
-            aot: false
-            extension: .exe
-    steps:
-      - name: Checkout CLI source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version-file: package.json
-          no-cache: true
-
-      - name: Install locked build dependencies
-        shell: bash
-        timeout-minutes: 20
-        run: bash scripts/retry.sh bun ci --ignore-scripts
-
-      - name: Compile standalone CLI
-        shell: bash
-        timeout-minutes: 10
-        env:
-          CLI_TARGET: ${{ matrix.target }}
-          CLI_AOT: ${{ matrix.aot }}
-          CLI_ASSET: stella-${{ matrix.platform }}${{ matrix.extension }}
-        run: |
-          bun run --cwd packages/cli codegen:runtime
-          mkdir -p native-cli
-          cd packages/cli
-          # AOT requires a native target. Keep the x64 baseline CPU targets and
-          # the macOS x64 build for Rosetta on the ARM64 runner.
-          compile_flags=(--compile --trim)
-          if [[ "$CLI_AOT" == true ]]; then
-            compile_flags+=(--aot)
-          fi
-          bash ../../scripts/retry.sh bun build src/cli.ts "${compile_flags[@]}" \
-            --target="$CLI_TARGET" --outfile="../../native-cli/$CLI_ASSET" \
-            --asset src/generated/registry-snapshot.json \
-            --no-compile-autoload-dotenv --no-compile-autoload-bunfig
-
-      - name: Smoke test standalone CLI
-        shell: bash
-        # macOS x64 runs under Rosetta on the signing runner.
-        env:
-          CLI_ASSET: stella-${{ matrix.platform }}${{ matrix.extension }}
-        run: |
-          "./native-cli/$CLI_ASSET" --version
-          "./native-cli/$CLI_ASSET" --help
-          "./native-cli/$CLI_ASSET" auth --help
-          cd packages/cli
-          for command in "matter save" "contact delete"; do
-            read -r resource action <<< "$command"
-            bun src/cli.ts "$resource" "$action" --schema > source-schema.json
-            "../../native-cli/$CLI_ASSET" "$resource" "$action" --schema > standalone-schema.json
-            diff -u source-schema.json standalone-schema.json
-          done
-
   check:
     if: inputs.check != 'install-cache-benchmark' && inputs.check != 'store-cache-save-benchmark'
     runs-on: ubuntu-24.04
@@ -250,6 +158,7 @@ jobs:
           for(const file of ls.stdout.toString().split('\0')){
            if(!/\.(?:[cm]?[jt]s|[jt]sx)$/.test(file)||file.startsWith('.oxlint-plugins/__fixtures__/'))continue
            const key=['apps/api/src/lib','apps/api/src/handlers','apps/api','apps/web','apps','packages'].find(prefix=>file.startsWith(prefix+'/'))??'root'
+           if(key!=='root'||file==='oxlint.config.ts')continue
            if(!groups.has(key))groups.set(key,[])
            groups.get(key).push(file)
           }

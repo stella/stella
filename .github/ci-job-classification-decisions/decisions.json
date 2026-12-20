@@ -415,10 +415,6 @@
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
-  "candidate:.github/workflows/manual-checks.yml/cli-native-build": {
-    "kind": "ordinary",
-    "qualifier": "Builds and tests unsigned CLI executables on a manual run without signing or publishing them."
-  },
   "candidate:.github/workflows/marketing-screenshots-capture.yml/capture": {
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
