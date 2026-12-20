@@ -6,10 +6,10 @@ import type { ConnectConnectorDecision } from "@stll/api-contract/chat-connector
 import { INTERNAL_UI_TRANSPORT_ROUTES } from "@stll/api-contract/internal-ui-transport";
 import { fetchWithTimeout } from "@stll/fetch";
 
+import type { WebRoutes } from "@/generated/api-routes.gen";
 import { getCoreTranslator } from "@/i18n/translator";
 import { reportUnhandledMeResponse } from "@/lib/account/auth-code-report";
 import { getAnalytics } from "@/lib/analytics/provider";
-import type { WebRoutes } from "@/lib/api-contract";
 import { externalApiOrigin } from "@/lib/api-origins";
 import {
   getApiRequestHeaders,

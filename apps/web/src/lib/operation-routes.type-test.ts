@@ -1,31 +1,41 @@
 import { expectTypeOf } from "bun:test";
 
-import type { WebRoutes as Generated } from "@/generated/api-routes.gen";
-import type { WebRoutes } from "@/lib/api-contract";
+import type { OperationTree, WireAnswer } from "@stll/api-contract/operations";
+import type { ChatTurnResumeProbe } from "@stll/chat/resume-contract";
 
-type Contacts = WebRoutes["v1"]["contacts"];
-type PrintedContacts = Generated["v1"]["contacts"];
+import type { WebRoutes } from "@/generated/api-routes.gen";
 
-expectTypeOf<Contacts[":contactId"]["get"]>().toEqualTypeOf<
-  PrintedContacts[":contactId"]["get"]
+// Compare every enrolled path and method. The printer still owns the common
+// refusal envelope, so select only the statuses declared by each operation.
+// Keep all request fields intact, including the optional replay header.
+type PrintedOperations<TPrinted, TShape> = TShape extends {
+  response: infer Answers;
+}
+  ? {
+      [K in keyof TPrinted]: K extends "response"
+        ? Pick<TPrinted[K], keyof Answers & keyof TPrinted[K]>
+        : TPrinted[K];
+    }
+  : {
+      [K in keyof TShape]: K extends keyof TPrinted
+        ? PrintedOperations<TPrinted[K], TShape[K]>
+        : never;
+    };
+
+type ClientOperations<T> = T extends { response: unknown }
+  ? { [K in keyof T]: K extends "response" ? WireAnswer<T[K]> : T[K] }
+  : { [K in keyof T]: ClientOperations<T[K]> };
+
+type Operations = OperationTree<ChatTurnResumeProbe>;
+type Client = ClientOperations<Operations>;
+expectTypeOf<Client>().toEqualTypeOf<
+  PrintedOperations<WebRoutes, Operations>
 >();
-expectTypeOf<Contacts["export"]["get"]>().toEqualTypeOf<
-  PrintedContacts["export"]["get"]
->();
-expectTypeOf<
-  WebRoutes["v1"]["chat"]["tool-grants"]["coverage"]["get"]
->().toEqualTypeOf<Generated["v1"]["chat"]["tool-grants"]["coverage"]["get"]>();
+
+type Contacts = Client["v1"]["contacts"];
 expectTypeOf<
   Contacts[":contactId"]["get"]["response"][200]["createdAt"]
 >().toEqualTypeOf<string>();
 expectTypeOf<
   Contacts["export"]["get"]["response"][200]
 >().toEqualTypeOf<Response>();
-
-type Turn = WebRoutes["v1"]["chat"]["threads"][":threadId"]["turns"][":turnId"];
-type PrintedTurn =
-  Generated["v1"]["chat"]["threads"][":threadId"]["turns"][":turnId"];
-expectTypeOf<Turn["join"]["get"]>().toEqualTypeOf<PrintedTurn["join"]["get"]>();
-expectTypeOf<Turn["resume"]["get"]>().toEqualTypeOf<
-  PrintedTurn["resume"]["get"]
->();
