@@ -10,6 +10,7 @@ import { createTestState } from "@stll/test-state";
 
 import {
   auditLogs,
+  entities,
   entityVersions,
   organizationSettings,
   SHAREPOINT_PUSH_ATTEMPT_STATUS,
@@ -76,6 +77,13 @@ const seedUnlink = async ({
       },
     };
   };
+  // Missing documents fail visibility checks before the link lookup.
+  const unlinked = {
+    id: createSafeId<"entity">(),
+    kind: "document",
+    currentVersionId: null,
+    readOnly: false,
+  } as const;
   const removed = linked(target, "01TARGET");
   const kept = linked(sibling, "01SIBLING");
   const pairs = [removed, kept];
@@ -93,6 +101,11 @@ const seedUnlink = async ({
     contentHash,
   } as const;
   await scopedDb(async (tx) => {
+    await tx.insert(entities).values({
+      ...unlinked,
+      workspaceId,
+      name: "Local document",
+    });
     await tx.insert(organizationSettings).values({
       id: createSafeId<"organizationSettings">(),
       organizationId,
@@ -197,6 +210,7 @@ const seedUnlink = async ({
   });
   const initial = {
     ...before,
+    entities: new Set([...before.entities, unlinked]),
     source: [{ source }],
     links: new Set([removed.link, kept.link]),
     conflicts: new Set([removed.conflict, kept.conflict]),
@@ -217,6 +231,7 @@ const seedUnlink = async ({
     context,
     workspaceId,
     entityId: target.id,
+    unlinkedId: unlinked.id,
     read: readState,
     before: initial,
     after,

@@ -4,7 +4,6 @@ import { SHAREPOINT_REFUSAL_CODE } from "@stll/api-contract/sharepoint";
 
 import deleteSharepointLink from "@/api/handlers/sharepoint/links/delete";
 import { unwrapStatus } from "@/api/http/status";
-import { createSafeId } from "@/api/lib/branded-types";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { withSharepointUnlinkWorkflow } from "@/api/tests/helpers/sharepoint-unlink-workflow";
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
@@ -15,7 +14,15 @@ testPostgresWriteWorkflow(
   async (verify, databaseUrl) => {
     await withSharepointUnlinkWorkflow(
       databaseUrl,
-      async ({ context, workspaceId, entityId, before, read, after }) => {
+      async ({
+        context,
+        workspaceId,
+        entityId,
+        unlinkedId,
+        before,
+        read,
+        after,
+      }) => {
         const unlink = (id: typeof entityId) =>
           createTestHandlerContext<
             Parameters<typeof deleteSharepointLink.handler>[0]
@@ -40,7 +47,7 @@ testPostgresWriteWorkflow(
         await verify({
           read,
           before,
-          refused: unlink(createSafeId<"entity">()),
+          refused: unlink(unlinkedId),
           refusal,
           retry: unlink(entityId),
           success: { entityId },
