@@ -2561,6 +2561,17 @@ export const installPgliteMigration = async ({
   }
 };
 
+export const installPgliteEditorRevisions = async (db: PgliteSchemaDb) => {
+  await installPgliteMigration({
+    db,
+    migrationPath: nodePath.join(
+      DRIZZLE_DIR,
+      "20261220140900_editor_write_revisions",
+      "migration.sql",
+    ),
+  });
+};
+
 export const installPgliteDocumentProcessingPreference = async (
   db: PgliteSchemaDb,
 ): Promise<void> => {

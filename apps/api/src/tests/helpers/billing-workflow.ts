@@ -32,6 +32,9 @@ import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-del
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
 
 const organizationResources = {
+  "organization-settings/billing-drafts": [
+    AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+  ],
   "seller-profiles": [AUDIT_RESOURCE_TYPE.SELLER_PROFILE],
   "firm-billing-codes": [AUDIT_RESOURCE_TYPE.BILLING_CODE],
   "rate-cards": [
