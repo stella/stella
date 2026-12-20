@@ -45,6 +45,7 @@ export const isCaseLawJurisdiction = (
 export const CASE_LAW_REGION_BY_JURISDICTION = {
   AUT: "AT",
   BRA: "BR",
+  // parser-output-unchanged: [at-findok] The Spanish region leaves Austria mapped to AT.
   ESP: "ES",
   COE: null,
   CZE: "CZ",

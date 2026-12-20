@@ -15,6 +15,7 @@ export type ProvisionLinkCapability =
 export const PROVISION_LINK_CAPABILITIES = {
   AUT: { type: "notSupportedYet", reason: "no_profile" },
   BRA: { type: "notSupportedYet", reason: "no_profile" },
+  // parser-output-unchanged: [at-findok] The Spanish entry leaves Austrian provision linking unchanged.
   ESP: { type: "notSupportedYet", reason: "no_profile" },
   COE: { type: "notSupportedYet", reason: "no_profile" },
   CZE: { type: "supported", languages: ["cs"] },

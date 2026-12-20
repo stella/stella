@@ -68,6 +68,7 @@ export type PublicLawDomain =
 export const PUBLIC_COUNTRY_CAPABILITIES = {
   AUT: { caseLaw: "pending_public", legislation: "pending_public" },
   BRA: { caseLaw: "pending_public", legislation: "pending_public" },
+  // parser-output-unchanged: [at-findok] The Spanish entry only gates public reads for Spain.
   ESP: { caseLaw: "pending_public", legislation: "pending_public" },
   COE: { caseLaw: "pending_public", legislation: "pending_public" },
   CZE: { caseLaw: "admitted", legislation: "admitted" },
