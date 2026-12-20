@@ -35,6 +35,7 @@ import {
   CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawDecisionAliases,
   caseLawDecisionAliasMovedIdentities,
+  type CaseLawDecisionAliasPairKind,
   caseLawDecisionMassime,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
@@ -296,6 +297,7 @@ const identityOwner = async (
 const linkRepublished = async (
   retiredId: SafeId<"caseLawDecision">,
   canonicalId: SafeId<"caseLawDecision">,
+  pairKind: CaseLawDecisionAliasPairKind = CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
 ) => {
   await db.transaction(async (tx) => {
     const moved = await tx
@@ -310,7 +312,7 @@ const linkRepublished = async (
     await tx.insert(caseLawDecisionAliases).values({
       retiredDecisionId: retiredId,
       canonicalDecisionId: canonicalId,
-      pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+      pairKind,
     });
     await tx.insert(caseLawDecisionAliasMovedIdentities).values(
       moved.map((identity) => ({
@@ -772,6 +774,102 @@ test("a newer shared rule winner keeps its pending mirror retryable", async () =
     corpusMirrorStatus: CASE_LAW_CORPUS_MIRROR_STATUS.PENDING,
     sharedTextRuleEpoch: newerEpoch,
     fulltext: before.fulltext,
+  });
+});
+
+describe("an observation of a document retired into its twin", () => {
+  const TWIN_DOCUMENT_ID = "court-1-again";
+
+  /** One source's two documents of one ruling, the second retired. */
+  const linkedTwins = async () => {
+    const source = await createSource("twins");
+    await store({
+      sourceId: source.id,
+      input: observation({ sourceDocumentId: HOST_DOCUMENT_ID }),
+      order: HOST_ORDER,
+    });
+    const canonical = await onlyRow(source.id);
+    await store({
+      sourceId: source.id,
+      input: observation({
+        sourceDocumentId: TWIN_DOCUMENT_ID,
+        caseNumber: "30 Cdo 2418/2025",
+      }),
+      order: HOST_ORDER,
+    });
+    const twin =
+      (await rowsOf(source.id)).find(({ id }) => id !== canonical.id) ??
+      panic("The second document must have its own decision");
+    await linkRepublished(
+      twin.id,
+      canonical.id,
+      CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin,
+    );
+    expect(await identityOwner(source.id, TWIN_DOCUMENT_ID)).toEqual([
+      canonical.id,
+    ]);
+    return { source, canonical, twin, linked: await rowsOf(source.id) };
+  };
+
+  const changedTwin = () =>
+    observation({
+      sourceDocumentId: TWIN_DOCUMENT_ID,
+      caseNumber: "30 Cdo 2418/2025",
+      text: "Pozdější znění druhého dokumentu, které první nesmí přepsat.",
+    });
+
+  test("leaves both decisions as they were, observed or parsed again", async () => {
+    const { canonical, linked, source, twin } = await linkedTwins();
+    expect(await resolutionOf(source.id, changedTwin())).toMatchObject({
+      type: DECISION_IDENTITY_OUTCOME.ABSORBED,
+    });
+    expect(
+      await store({
+        sourceId: source.id,
+        input: changedTwin(),
+        order: HOST_ORDER + 3,
+      }),
+    ).toMatchObject({
+      status: PROCESS_DECISION_STATUS.COMPLETE,
+      inserted: false,
+    });
+    expect(await rowsOf(source.id)).toEqual(linked);
+
+    for (const decisionId of [canonical.id, twin.id]) {
+      const replayed = await processStoredDecision(
+        {
+          sourceId: source.id,
+          input: changedTwin(),
+          decisionId,
+          sourceRawS3Key: `raw/${TWIN_DOCUMENT_ID}`,
+          scopedDb,
+          corpus,
+          observedAt: new Date("2026-11-02T11:00:00Z"),
+          observationOrder: BigInt(HOST_ORDER + 4),
+        },
+        async () => await Promise.resolve(contractFor(null)),
+      );
+      expect(replayed.unwrap()).toMatchObject({ inserted: false });
+      expect(await rowsOf(source.id)).toEqual(linked);
+    }
+    expect(await failureKindsOf(source.id)).toEqual([]);
+  });
+
+  test("the document that stays is still refreshed", async () => {
+    const { canonical, source, twin } = await linkedTwins();
+    await store({
+      sourceId: source.id,
+      input: observation({
+        sourceDocumentId: HOST_DOCUMENT_ID,
+        text: "Opravené úřední znění rozsudku.",
+      }),
+      order: HOST_ORDER + 1,
+    });
+    const rows = await rowsOf(source.id);
+    expect(rows.find(({ id }) => id === canonical.id)?.fulltext).toContain(
+      "Opravené úřední znění",
+    );
+    expect(rows.find(({ id }) => id === twin.id)?.fulltext).toBe(twin.fulltext);
   });
 });
 

@@ -10,6 +10,7 @@ import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-ty
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
 import {
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawDecisionAliases,
   caseLawDecisionFallbackIdentities,
   caseLawDecisionJudges,
@@ -982,7 +983,47 @@ export const DECISION_IDENTITY_OUTCOME = {
   RESOLVED: "resolved",
   /** The observation's identity names a decision another source owns. */
   FOREIGN_OWNER,
+  /**
+   * The observed document is a twin retired into another document of its own
+   * source: the decision that answers for both holds that document's text, so
+   * this one writes nothing.
+   */
+  ABSORBED: "absorbed",
 } as const;
+
+type ObservedDocument = {
+  sourceId: SafeId<"caseLawSource">;
+  sourceDocumentId: string;
+};
+
+/**
+ * Whether the observed document's own row is retired as a twin of another
+ * document of its source.
+ */
+const isRetiredTwinTx = async (
+  tx: Transaction,
+  { sourceId, sourceDocumentId }: ObservedDocument,
+): Promise<boolean> => {
+  const retired = await tx
+    .select({ id: caseLawDecisions.id })
+    .from(caseLawDecisions)
+    .innerJoin(
+      caseLawDecisionAliases,
+      eq(caseLawDecisionAliases.retiredDecisionId, caseLawDecisions.id),
+    )
+    .where(
+      and(
+        eq(caseLawDecisions.sourceId, sourceId),
+        eq(caseLawDecisions.sourceDocumentId, sourceDocumentId),
+        eq(
+          caseLawDecisionAliases.pairKind,
+          CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin,
+        ),
+      ),
+    )
+    .limit(1);
+  return retired.length > 0;
+};
 
 type ResolveDecisionIdentityOptions = ObservedDecision & {
   sourceId: SafeId<"caseLawSource">;
@@ -1149,6 +1190,22 @@ const resolveDecisionIdentityOnceTx = async (
     // decision another source owns. Nothing is bound or reserved for it
     // here: the identity stays as the link left it.
     return { type: DECISION_IDENTITY_OUTCOME.FOREIGN_OWNER, ...foreignOwned };
+  }
+  // Only an observation that reached a row stored under another document can
+  // be a retired twin's, so the usual replay asks nothing more.
+  if (
+    existing !== undefined &&
+    observed.sourceDocumentId !== undefined &&
+    existing.sourceDocumentId !== observed.sourceDocumentId &&
+    (await isRetiredTwinTx(tx, {
+      sourceId,
+      sourceDocumentId: observed.sourceDocumentId,
+    }))
+  ) {
+    return {
+      type: DECISION_IDENTITY_OUTCOME.ABSORBED,
+      decisionId: existing.id,
+    };
   }
   // The row was read without a lock. Lock it, and resolve again if a removal
   // deleted it or another writer re-keyed, redacted or withdrew it since the

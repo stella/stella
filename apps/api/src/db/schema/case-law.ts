@@ -2192,18 +2192,21 @@ export const caseLawDecisionFallbackIdentities = p.pgTable(
 );
 
 /**
- * Which kind of pair an alias joins: the same ruling from two publishers, or
- * a collection's post folded into the decision that holds it as a part. Each
- * kind is applied and reversed only as itself.
+ * Which kind of pair an alias joins: the same ruling from two publishers, a
+ * collection's post folded into the decision that holds it as a part, or one
+ * ruling a single source publishes as two documents. Each kind is applied and
+ * reversed only as itself.
  */
 export const CASE_LAW_DECISION_ALIAS_PAIR_KIND = {
   republished: "republished",
   collectionPart: "collection-part",
+  sourceTwin: "source-twin",
 } as const;
 
 export const CASE_LAW_DECISION_ALIAS_PAIR_KINDS = [
   CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
   CASE_LAW_DECISION_ALIAS_PAIR_KIND.collectionPart,
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin,
 ] as const satisfies readonly (typeof CASE_LAW_DECISION_ALIAS_PAIR_KIND)[keyof typeof CASE_LAW_DECISION_ALIAS_PAIR_KIND][];
 
 export type CaseLawDecisionAliasPairKind =

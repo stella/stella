@@ -631,6 +631,7 @@ export const TAGGED_FAILURE_REASON = {
   SourceReportedTotalError: "tagged_failure",
   SourceStoredTotalAdmissionExpired: "tagged_failure",
   SourceStoredTotalOutcomeUnrecorded: "tagged_failure",
+  SourceTwinFileError: "tagged_failure",
   SqlClientCodecError: "invalid_declaration",
   SsrDocumentAssertionError: "tagged_failure",
   StaleCorrespondenceAttachmentError: "tagged_failure",

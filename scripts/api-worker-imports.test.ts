@@ -784,6 +784,7 @@ review(
   ...[
     "import-cz-us-roster",
     "eu-completion-control",
+    "link-source-twins",
     "load-bulk-case-law-part",
     "corpus-generation",
   ].map((name) => `${api}scripts/${name}.ts`),
