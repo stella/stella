@@ -89,6 +89,7 @@ export type AppOnlyWriteId =
   | "folio-collaboration.refresh-token"
   | "folio-collaboration.seed.acknowledge"
   | "law.statutes.search.read"
+  | "mcp.connections.write-policy.update"
   | "me.notification-preferences.update"
   | "organization-settings.auto-connect.issuers.delete"
   | "organization-settings.auto-connect.issuers.post"

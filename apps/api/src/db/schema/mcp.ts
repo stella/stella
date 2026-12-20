@@ -200,6 +200,19 @@ export const MCP_RESPONSE_DISPOSITIONS = [
   MCP_RESPONSE_DISPOSITION.receiptOnly,
 ] as const;
 
+export const MCP_CONNECTION_WRITE_POLICY = {
+  readOnly: "read_only",
+  askBeforeWriting: "ask_before_writing",
+  allowWrites: "allow_writes",
+} as const;
+export const MCP_CONNECTION_WRITE_POLICIES = [
+  MCP_CONNECTION_WRITE_POLICY.readOnly,
+  MCP_CONNECTION_WRITE_POLICY.askBeforeWriting,
+  MCP_CONNECTION_WRITE_POLICY.allowWrites,
+] as const;
+export type McpConnectionWritePolicy =
+  (typeof MCP_CONNECTION_WRITE_POLICIES)[number];
+
 export const mcpUserConnections = p.pgTable(
   "mcp_user_connections",
   {
@@ -218,6 +231,11 @@ export const mcpUserConnections = p.pgTable(
       .text("response_disposition", { enum: MCP_RESPONSE_DISPOSITIONS })
       .notNull()
       .default(MCP_RESPONSE_DISPOSITION.normal),
+    writePolicy: p
+      .text("write_policy", { enum: MCP_CONNECTION_WRITE_POLICIES })
+      .notNull()
+      .default(MCP_CONNECTION_WRITE_POLICY.askBeforeWriting)
+      .$type<McpConnectionWritePolicy>(),
     responseTargetUrl: p.text("response_target_url"),
     accessTokenEncrypted: bytea("access_token_encrypted"),
     accessTokenIv: bytea("access_token_iv"),
@@ -271,6 +289,13 @@ export const mcpUserConnections = p.pgTable(
       "mcp_user_connections_response_disposition_check",
       sql`${table.responseDisposition} IN (${sql.join(
         MCP_RESPONSE_DISPOSITIONS.map((value) => sql.raw(`'${value}'`)),
+        sql`, `,
+      )})`,
+    ),
+    p.check(
+      "mcp_user_connections_write_policy_check",
+      sql`${table.writePolicy} IN (${sql.join(
+        MCP_CONNECTION_WRITE_POLICIES.map((value) => sql.raw(`'${value}'`)),
         sql`, `,
       )})`,
     ),

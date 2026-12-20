@@ -643,7 +643,12 @@
       "privateCredentialOnly": "Tikai privāta piekļuves informācija",
       "searchPlaceholder": "Meklēt savienojumus",
       "title": "Savienojumi",
-      "turnedOff": "Izslēgts"
+      "turnedOff": "Izslēgts",
+      "writePolicyAllowWrites": "Atļaut rakstīšanu",
+      "writePolicyAskBeforeWriting": "Jautāt pirms rakstīšanas",
+      "writePolicyLabel": "Rakstīšanas piekļuve: {name}",
+      "writePolicyReadOnly": "Tikai lasīšanai",
+      "writePolicyUpdateError": "Neizdevās atjaunināt rakstīšanas piekļuvi"
     },
     "organization": {
       "activeMembers": "Aktīvie dalībnieki",

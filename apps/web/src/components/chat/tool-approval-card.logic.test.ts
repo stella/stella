@@ -7,6 +7,7 @@ import {
   type ToolApprovalGrant,
 } from "@/components/chat/chat-ui-tools";
 import {
+  canGrantExternalMcpTool,
   describeProposedDocxEdits,
   hasAutomaticApproval,
 } from "@/components/chat/tool-approval-card.logic";
@@ -19,6 +20,7 @@ describe("tool approval grant policy", () => {
     expect(
       hasAutomaticApproval({
         alwaysApprovedTools: grants,
+        canAllowInConversation: true,
         canAlwaysAllow: true,
         conversationApprovedTools: grants,
         name: USE_CONNECTOR_SECRET_TOOL_NAME,
@@ -30,6 +32,7 @@ describe("tool approval grant policy", () => {
     expect(
       hasAutomaticApproval({
         alwaysApprovedTools: new Set(),
+        canAllowInConversation: true,
         canAlwaysAllow: true,
         conversationApprovedTools: new Set(),
         name: "business_registry_lookup",
@@ -98,5 +101,52 @@ describe("describeProposedDocxEdits", () => {
     ]);
 
     expect(edits.map(({ summary }) => summary)).toEqual(["Delete a paragraph"]);
+  });
+});
+
+describe("canGrantExternalMcpTool", () => {
+  const connections = [
+    {
+      connectorSlug: "acme-docs",
+      enabled: true,
+      readOnlyExposedToolNames: ["mcp__acme_docs__search"],
+      writePolicy: "ask_before_writing" as const,
+    },
+    {
+      connectorSlug: "trusted",
+      enabled: true,
+      readOnlyExposedToolNames: [],
+      writePolicy: "allow_writes" as const,
+    },
+  ];
+
+  test("allows grants for read-only tools and refuses writes under ask_before_writing", () => {
+    expect(
+      canGrantExternalMcpTool({
+        connections,
+        toolName: "mcp__acme_docs__search",
+      }),
+    ).toBe(true);
+    expect(
+      canGrantExternalMcpTool({
+        connections,
+        toolName: "mcp__acme_docs__delete",
+      }),
+    ).toBe(false);
+  });
+
+  test("allows grants for writes under allow_writes and fails closed when unloaded", () => {
+    expect(
+      canGrantExternalMcpTool({
+        connections,
+        toolName: "mcp__trusted__create",
+      }),
+    ).toBe(true);
+    expect(
+      canGrantExternalMcpTool({
+        connections: undefined,
+        toolName: "mcp__acme_docs__search",
+      }),
+    ).toBe(false);
   });
 });

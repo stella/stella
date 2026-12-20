@@ -64,6 +64,7 @@ type FakeMcpClient = {
 
 const buildRow = (): LoadedMcpConnection => ({
   responseDisposition: "normal",
+  writePolicy: "ask_before_writing",
   allowedTools: null,
   connectorId: toSafeId<"mcpConnector">("connector-test"),
   description: "Test connector",
