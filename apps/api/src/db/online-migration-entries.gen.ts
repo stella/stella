@@ -248,7 +248,6 @@ export { default as indexes_withdrawn_decision_source_index } from "./online-mig
 export { default as indexes_workspace_views_correspondence_uidx } from "./online-migration-entries/indexes-workspace-views-correspondence-uidx";
 export { default as indexes_workspaces_id_org_unq } from "./online-migration-entries/indexes-workspaces-id-org-unq";
 export { default as indexes_workspaces_org_all_members_idx } from "./online-migration-entries/indexes-workspaces-org-all-members-idx";
-export { default as maintenance_corpus_projection_revision_space } from "./online-migration-entries/maintenance-corpus-projection-revision-space";
 export { default as maintenance_space_reclaim } from "./online-migration-entries/maintenance-space-reclaim";
 export { default as repairs_account_audit_constraint_validation } from "./online-migration-entries/repairs-account-audit-constraint-validation";
 export { default as repairs_agent_skill_binding_constraint_validations } from "./online-migration-entries/repairs-agent-skill-binding-constraint-validations";

@@ -1788,6 +1788,7 @@ const GENERATOR_DECLARATIONS = [
     outputs: [
       "apps/api/src/db/online-migration-entries.gen.ts",
       "apps/api/src/db/online-migration-entries.gen.json",
+      "apps/api/src/db/online-maintenance-entries.gen.ts",
     ],
     inputs: [
       "scripts/generate-online-migration-entries.ts",

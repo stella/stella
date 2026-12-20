@@ -1712,14 +1712,6 @@
         "job": "measure-3"
       }
     },
-    "src/db/corpus-projection-revision-space-maintenance.postgres.test.ts": {
-      "peakMb": 238,
-      "baselineMb": 238,
-      "source": {
-        "runId": "50570429548",
-        "job": "measure-1"
-      }
-    },
     "src/db/corpus-projection-unserved-indexes.db.test.ts": {
       "peakMb": 763,
       "baselineMb": 212,
@@ -2342,14 +2334,6 @@
       "source": {
         "runId": "50570429548",
         "job": "measure-1"
-      }
-    },
-    "src/db/online-maintenance-writer-window.test.ts": {
-      "peakMb": 212,
-      "baselineMb": 212,
-      "source": {
-        "runId": "50570429548",
-        "job": "measure-2"
       }
     },
     "src/db/online-migration-provenance.test.ts": {
