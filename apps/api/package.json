@@ -135,7 +135,7 @@
     "@libpdf/core": "catalog:",
     "@modelcontextprotocol/server": "2.5.0",
     "@myriaddreamin/typst-ts-web-compiler": "0.7.0",
-    "@openrouter/sdk": "1.5.228",
+    "@openrouter/sdk": "1.5.229",
     "@resvg/resvg-wasm": "2.6.2",
     "@silurus/ooxml": "catalog:",
     "@smithy/fetch-http-handler": "^5.8.1",
