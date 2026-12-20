@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { PUBLISHER_REQUEST } from "@stll/case-law-ingestion-core/ingestion-types";
 import { createSha256, sha256Hex as hashSha256Hex } from "@stll/sha256/node";
 
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -577,13 +578,20 @@ const runnerDocument = (
   rawHash: hashSha256Hex(eli),
 });
 
+const answeredPage = (
+  page: Omit<LegislationSyncPage, "publisherRequest">,
+): LegislationSyncPage => ({
+  ...page,
+  publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+});
+
 const runnerAdapter = (
-  page: LegislationSyncPage,
+  page: Omit<LegislationSyncPage, "publisherRequest">,
 ): LegislationSourceAdapter => ({
   key: "test-runner",
   name: "Test runner adapter",
   outboundHostPolicy: { type: "exact-origin", origins: [PUBLISHER_ORIGIN] },
-  fetchPage: async () => await Promise.resolve(Result.ok(page)),
+  fetchPage: async () => await Promise.resolve(Result.ok(answeredPage(page))),
   minRequestIntervalMs: 0,
   getTotalCount: async () =>
     await Promise.resolve({
@@ -743,6 +751,97 @@ test("a page the adapter could not fetch holds the cursor", async () => {
   expect(fetchCalls).toBe(1);
 });
 
+const unavailable = (cursor: string | null) =>
+  Result.err(
+    new AdapterFetchError({
+      message: "publisher unavailable",
+      adapterKey: "test-runner",
+      cursor,
+    }),
+  );
+
+const quietPage = (
+  publisherRequest: LegislationSyncPage["publisherRequest"],
+): LegislationSyncPage => ({
+  documents: [],
+  nextCursor: "parked",
+  publisherRequest,
+});
+
+test.each([
+  {
+    run: "the publisher answered, even with nothing new",
+    pages: [Result.ok(quietPage(PUBLISHER_REQUEST.ANSWERED))],
+    lastSync: "moves",
+  },
+  {
+    run: "an answered page is followed by a failed one",
+    pages: [
+      Result.ok(
+        answeredPage({
+          documents: [
+            runnerDocument("SVK/act/sync", `${PUBLISHER_ORIGIN}/act/sync`),
+          ],
+          nextCursor: "page-2",
+        }),
+      ),
+      unavailable("page-2"),
+    ],
+    lastSync: "moves",
+  },
+  {
+    run: "the adapter did not ask the publisher",
+    pages: [Result.ok(quietPage(PUBLISHER_REQUEST.NONE))],
+    lastSync: "stays",
+  },
+  {
+    run: "the page states its requests failed",
+    pages: [Result.ok(quietPage(PUBLISHER_REQUEST.FAILED))],
+    lastSync: "stays",
+  },
+  {
+    run: "the page could not be fetched",
+    pages: [unavailable(null)],
+    lastSync: "stays",
+  },
+])("the last sync $lastSync when $run", async ({ pages, lastSync }) => {
+  const id = createSafeId<"legislationSource">();
+  const previousSync = new Date("2026-01-01T00:00:00.000Z");
+  await db.insert(legislationSources).values({
+    id,
+    adapterKey: `last-sync-${id}`,
+    name: "Last sync source",
+    lastSyncAt: previousSync,
+  });
+  const remaining = [...pages];
+  await runLegislationIngestion({
+    adapter: {
+      ...runnerAdapter({ documents: [], nextCursor: null }),
+      fetchPage: async () =>
+        await Promise.resolve(
+          remaining.shift() ?? panic("asked for an unexpected page"),
+        ),
+    },
+    source: { id, syncCursor: null },
+    scopedDb,
+    signal: new AbortController().signal,
+  });
+
+  expect(remaining).toEqual([]);
+  const source = (
+    await db
+      .select({ lastSyncAt: legislationSources.lastSyncAt })
+      .from(legislationSources)
+      .where(eq(legislationSources.id, id))
+  ).at(0);
+  const storedMs = source?.lastSyncAt?.getTime() ?? panic("no last sync");
+  if (lastSync === "moves") {
+    expect(storedMs).toBeGreaterThan(previousSync.getTime());
+  } else {
+    expect(storedMs).toBe(previousSync.getTime());
+  }
+});
+
 test("coverage is reported only for a page that fully persisted", async () => {
   const coverage = { slice: "2026-08-18", reported: 1, collected: 1 };
   const page = {
@@ -891,27 +990,29 @@ test("a decided country refusal advances past A, B and C without revisiting the 
       fetchPage: async (cursor) => {
         visited.push(cursor);
         return Result.ok(
-          cursor === "country-page-1"
-            ? {
-                documents: [
-                  runnerDocument(
-                    "SVK/country/A",
-                    `${PUBLISHER_ORIGIN}/country/A`,
-                  ),
-                  { ...b, country: "CZE", sourceRaw: "refused payload" },
-                  runnerDocument(
-                    "SVK/country/C",
-                    `${PUBLISHER_ORIGIN}/country/C`,
-                  ),
-                ],
-                nextCursor: "country-page-2",
-                coverage: {
-                  slice: "country-page-1",
-                  reported: 3,
-                  collected: 3,
-                },
-              }
-            : { documents: [], nextCursor: cursor },
+          answeredPage(
+            cursor === "country-page-1"
+              ? {
+                  documents: [
+                    runnerDocument(
+                      "SVK/country/A",
+                      `${PUBLISHER_ORIGIN}/country/A`,
+                    ),
+                    { ...b, country: "CZE", sourceRaw: "refused payload" },
+                    runnerDocument(
+                      "SVK/country/C",
+                      `${PUBLISHER_ORIGIN}/country/C`,
+                    ),
+                  ],
+                  nextCursor: "country-page-2",
+                  coverage: {
+                    slice: "country-page-1",
+                    reported: 3,
+                    collected: 3,
+                  },
+                }
+              : { documents: [], nextCursor: cursor },
+          ),
         );
       },
     };
@@ -1113,10 +1214,12 @@ test("each page takes one order before fetch and shares it across documents", as
           .where(eq(legislationSources.id, id));
         orders.push(row?.order ?? panic("Missing source"));
         updates = 0;
-        return Result.ok({
-          documents,
-          nextCursor: cursor === null ? "second" : null,
-        });
+        return Result.ok(
+          answeredPage({
+            documents,
+            nextCursor: cursor === null ? "second" : null,
+          }),
+        );
       },
     },
     source: { id, syncCursor: null },
