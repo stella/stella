@@ -39,6 +39,9 @@ type Scenario<Input> = {
       createdResponse?: {
         idKey: string;
         expected: (id: string) => unknown;
+        readStoredTimestamps?: (
+          id: string,
+        ) => Promise<{ createdAt: Date; updatedAt: Date }>;
       };
       retry: Input;
       replay?: never;
@@ -76,7 +79,7 @@ export const verifyWrite = async <Input>(
     }) => {
       started++;
       // Snapshot the creation oracle with a probe ID before the handler can
-      // mutate its inputs. Only the server-generated ID may vary on retry.
+      // mutate its inputs. Database timestamps are checked separately by ID.
       const probe = "<generated-id>";
       const idKey = createdResponse?.idKey ?? "id";
       const responseFor =
@@ -151,7 +154,27 @@ export const verifyWrite = async <Input>(
           isRecord(expected.response) && expected.response[idKey] === probe,
           "expected response must include the returned ID",
         );
-        deepStrictEqual(value, responseFor(id), "unexpected creation response");
+        let response = responseFor(id);
+        if (createdResponse?.readStoredTimestamps) {
+          const { createdAt, updatedAt } =
+            await createdResponse.readStoredTimestamps(id);
+          ok(
+            createdAt instanceof Date && Number.isFinite(createdAt.getTime()),
+            "invalid stored createdAt",
+          );
+          ok(
+            updatedAt instanceof Date && Number.isFinite(updatedAt.getTime()),
+            "invalid stored updatedAt",
+          );
+          ok(
+            isRecord(response) &&
+              !("createdAt" in response) &&
+              !("updatedAt" in response),
+            "omit database timestamps from the static response",
+          );
+          response = { ...response, createdAt, updatedAt };
+        }
+        deepStrictEqual(value, response, "unexpected creation response");
         ok(!expected.seededIds.has(id), "creation reused a seeded ID");
         deepStrictEqual(
           created(probe),
