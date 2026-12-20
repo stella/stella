@@ -103,7 +103,6 @@ import {
 } from "@/features/avt/types";
 import type { ClaimRecheckRun } from "@/features/avt/use-bulk-recheck";
 import { useClaimSaveState } from "@/features/avt/use-claim-review-actions";
-import { useReviewText } from "@/features/avt/use-review-text";
 import type { DispositionTone, ShownFact } from "@/features/avt/verdict";
 import {
   confirmLabel,
@@ -114,6 +113,7 @@ import {
 } from "@/features/avt/verdict";
 import { verdictProvenanceLine } from "@/features/avt/verdict-provenance.logic";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useTextSubmission } from "@/hooks/use-text-submission";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { detached } from "@/lib/detached";
@@ -848,7 +848,11 @@ const NoteEditor = ({
   onClose,
 }: NoteEditorProps) => {
   const t = useTranslations();
-  const draft = useReviewText({ initial, onSubmit: onSave, onClose });
+  const draft = useTextSubmission({
+    initial,
+    onSubmit: onSave,
+    onAcknowledged: onClose,
+  });
   return (
     <div className="space-y-1.5">
       <Textarea

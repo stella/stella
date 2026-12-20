@@ -14,7 +14,7 @@ import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import { Textarea } from "@stll/ui/textarea";
 
-import { useReviewText } from "./use-review-text";
+import { useTextSubmission } from "@/hooks/use-text-submission";
 
 /** The field starts at two lines and grows to six before it scrolls. */
 const REASON_FIRST_ROWS = 2;
@@ -40,7 +40,7 @@ export const ReasonField = ({
   onCancel,
 }: ReasonFieldProps) => {
   const t = useTranslations();
-  const draft = useReviewText({ initial: "", onSubmit, onClose: onCancel });
+  const draft = useTextSubmission({ onSubmit, onAcknowledged: onCancel });
   const [missing, setMissing] = React.useState(false);
 
   return (
