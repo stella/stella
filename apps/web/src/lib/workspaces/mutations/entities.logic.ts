@@ -6,6 +6,7 @@ import { getCoreTranslator } from "@/i18n/translator";
 import {
   captureSessionQueryOwner,
   isCurrentSessionQueryOwner,
+  isObservedSessionQueryOwner,
 } from "@/lib/account/auth-query-owner";
 import { shouldRetryAPIRequest } from "@/lib/errors/api";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
@@ -60,9 +61,8 @@ export const captureDeleteAttempt = (
 ) => {
   const owner = captureSessionQueryOwner(queryClient);
   const target = { ...selection, entityIds: [...selection.entityIds] };
-  const isCurrent = () => isCurrentSessionQueryOwner(queryClient, owner);
   return {
-    isCurrent,
+    isCurrent: () => isObservedSessionQueryOwner(queryClient, owner),
     retryAction: (
       error: unknown,
       submit: (request: DeleteEntitiesVars) => void,
@@ -71,7 +71,7 @@ export const captureDeleteAttempt = (
         return undefined;
       }
       return () => {
-        if (isCurrent()) {
+        if (isObservedSessionQueryOwner(queryClient, owner)) {
           submit(target);
         }
       };
@@ -133,9 +133,15 @@ export const offerDeleteUndo = (
       for (const id of entityIds) {
         pending.delete(id);
       }
-      if (commit && isCurrentSessionQueryOwner(queryClient, owner)) {
-        submit(target);
+      if (!commit || !isObservedSessionQueryOwner(queryClient, owner)) {
+        return;
       }
+      // A failed refresh preserves completion ownership but cannot authorize a new write.
+      if (!isCurrentSessionQueryOwner(queryClient, owner)) {
+        notifyUserProblem("expected", t("errors.failedToDeleteEntities"));
+        return;
+      }
+      submit(target);
     },
   });
 };

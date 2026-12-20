@@ -95,7 +95,9 @@ test("a retry keeps the confirmed selection and cannot cross a session change", 
   selection.entityIds.length = 0;
   selection.workspaceId = OTHER_WORKSPACE;
   const submitted: DeleteEntitiesVars[] = [];
-  const submit = (request: DeleteEntitiesVars) => submitted.push(request);
+  const submit = (request: DeleteEntitiesVars) => {
+    submitted.push(request);
+  };
   for (const status of [403, 404, 409]) {
     expect(
       attempt.retryAction(new APIError({ status, message: "Refused" }), submit),
@@ -129,7 +131,9 @@ test("only closing an uncancelled delete toast submits, once, for the original s
     offerDeleteUndo(
       client,
       { workspaceId: WORKSPACE, entityIds: [ENTITY, OTHER_ENTITY], name: null },
-      ({ entityIds }) => submitted.push(entityIds),
+      ({ entityIds }) => {
+        submitted.push(entityIds);
+      },
     );
     const toast = add.mock.calls.at(-1)?.[0];
     if (!toast?.action?.onClick || !toast.onClose) {
@@ -144,7 +148,9 @@ test("only closing an uncancelled delete toast submits, once, for the original s
     offerDeleteUndo(
       client,
       { workspaceId: WORKSPACE, entityIds: [ENTITY], name: "One" },
-      ({ entityIds }) => submitted.push(entityIds),
+      ({ entityIds }) => {
+        submitted.push(entityIds);
+      },
     );
     expect(add.mock.calls.at(-1)?.[0].action).toBeUndefined();
     Reflect.apply(cancelled.undo, undefined, []);
@@ -155,12 +161,31 @@ test("only closing an uncancelled delete toast submits, once, for the original s
     confirmed.close();
     confirmed.close();
     expect(submitted).toEqual([[ENTITY, OTHER_ENTITY]]);
+    const waiting = request();
+    const inFlight = captureDeleteAttempt(client, {
+      workspaceId: WORKSPACE,
+      entityIds: [ENTITY],
+      name: null,
+    });
+    const session = client
+      .getQueryCache()
+      .find({ queryKey: sessionOptions.queryKey, exact: true });
+    session?.setState({
+      status: "error",
+      error: new TypeError("Session unavailable"),
+    });
+    waiting.close();
+    expect(submitted).toHaveLength(1);
+    expect(add.mock.calls.at(-1)?.[0].type).toBe("error");
+    expect(inFlight.isCurrent()).toBe(true);
+    client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
     const stale = request();
     client.setQueryData(
       sessionOptions.queryKey,
       memberSessionFor({ userId: "different", locale: "en" }),
     );
     stale.close();
+    expect(inFlight.isCurrent()).toBe(false);
     expect(submitted).toHaveLength(1);
   } finally {
     add.mockRestore();
