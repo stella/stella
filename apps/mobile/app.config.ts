@@ -401,8 +401,6 @@ const TIMER_STORE = "modules/timer-actions/ios/TimerActionsStore.swift";
 export const KEYBOARD_SOURCES = [
   path.basename(TIMER_STORE),
   "KeyboardViewController.swift",
-  "KeyboardLocalCapture.swift",
-  "KeyboardSpeech.swift",
   "KeyboardKeys.swift",
   "KeyboardEmojiPanel.swift",
   "KeyboardHaptics.swift",

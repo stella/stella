@@ -14,6 +14,7 @@ import {
   clearTimerActions,
   configureTimerActions,
   TIMER_ACTIONS_AVAILABLE,
+  timerActionsExpiry,
 } from "@/native/timer-actions";
 import { keyPart } from "@/state/recent-searches";
 import { unregisterTimerActivityDevice } from "@/state/timer-activity-devices";
@@ -56,17 +57,16 @@ export const nextTimerActivitySequence = async (
   return next;
 };
 
-/** When the Lock Screen button key this sign-in holds stops working. */
-const actionKeyExpiryKey = ({ serverUrl, signInId }: SessionKeys) =>
-  `timer-activity-shared-action-key.${keyPart(serverUrl)}.${keyPart(signInId)}`;
-
 const HOUR_MS = 60 * 60 * 1000;
 
-const actionKeyExpiry = async (session: SessionKeys): Promise<number> =>
-  parseIntegerToken(
-    (await deviceAccountStore.read(actionKeyExpiryKey(session))) ?? "0",
-    { sign: "unsigned" },
-  ).unwrapOr(0);
+// Read the expiry from the actual shared key, including after a rejection
+// in the keyboard or a sign-in change on the same phone.
+const actionKeyExpiry = async (session: SessionKeys): Promise<number> => {
+  const deviceId = await deviceAccountStore.read(deviceIdKey(session));
+  return deviceId === null
+    ? 0
+    : timerActionsExpiry({ serverUrl: session.serverUrl, deviceId });
+};
 
 /** Whether the phone holds a key that still works, which it tells the server. */
 export const timerActionKeyHeld = async (
@@ -102,7 +102,7 @@ export const timerActionKeyRenewalIn = async (
   now: number,
 ): Promise<number | null> => {
   const expiry = await actionKeyExpiry(session);
-  return TIMER_ACTIONS_AVAILABLE && expiry > now
+  return TIMER_ACTIONS_AVAILABLE
     ? Math.max(
         0,
         expiry - TIMER_ACTIVITY_ACTION_KEY_RENEW_HOURS * HOUR_MS - now,
@@ -121,10 +121,8 @@ const keptSequences = new Map<string, number>();
  * - `stale`: a newer registration's key was kept already; this one is left.
  * - `unconfigured`: the native side refused it; the phone then reports that
  *   it holds no key, so no button shows that could not act.
- * - `unsaved`: the native side holds it, but its expiry was not noted; the
- *   next refresh asks for another.
  */
-export const keepTimerActionKey = async ({
+export const keepTimerActionKey = ({
   deviceId,
   expiresAt,
   key,
@@ -136,22 +134,25 @@ export const keepTimerActionKey = async ({
   readonly key: string;
   readonly sequence: number;
   readonly session: SessionKeys;
-}): Promise<"kept" | "stale" | "unconfigured" | "unsaved"> => {
-  const signIn = actionKeyExpiryKey(session);
+}): "kept" | "stale" | "unconfigured" => {
+  const signIn = deviceIdKey(session);
   // Checked and updated in one synchronous step with the native write, so
   // an older refresh finishing late cannot replace a newer key.
   if ((keptSequences.get(signIn) ?? -1) > sequence) {
     return "stale";
   }
-  if (!configureTimerActions({ deviceId, key, serverUrl: session.serverUrl })) {
-    await deviceAccountStore.write(signIn, "0").catch(() => undefined);
+  if (
+    !configureTimerActions({
+      deviceId,
+      key,
+      expiresAt,
+      serverUrl: session.serverUrl,
+    })
+  ) {
     return "unconfigured";
   }
   keptSequences.set(signIn, sequence);
-  return await deviceAccountStore
-    .write(signIn, String(expiresAt))
-    .then(() => "kept" as const)
-    .catch(() => "unsaved" as const);
+  return "kept";
 };
 
 /** The person's own choice, kept for their account on this phone. */
@@ -259,6 +260,5 @@ export const forgetTimerActivityDevice: BeforeSessionEnd = async (
 ) => {
   await deviceAccountStore.remove(deviceIdKey(session));
   await deviceAccountStore.remove(sequenceKey(session));
-  await deviceAccountStore.remove(actionKeyExpiryKey(session));
-  keptSequences.delete(actionKeyExpiryKey(session));
+  keptSequences.delete(deviceIdKey(session));
 };

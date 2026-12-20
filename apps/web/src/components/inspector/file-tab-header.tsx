@@ -2,6 +2,7 @@ import type { ComponentProps, Dispatch, SetStateAction } from "react";
 
 import { useTranslations } from "use-intl";
 
+import { splitFileName } from "@stll/api-contract/file-name-edit";
 import { Button } from "@stll/ui/button";
 import type { ContextMenuSurfaceOpenEvent } from "@stll/ui/entity-actions";
 import { Maximize2Icon, Minimize2Icon, PrinterIcon } from "@stll/ui/icons";
@@ -25,7 +26,6 @@ import type { PdfSignTarget } from "@/components/inspector/pdf-sign-action";
 import type { DesktopOpenTarget } from "@/components/inspector/use-desktop-file-open";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { splitFileName } from "@/lib/files/file-name-edit";
 import {
   AVAILABLE_EVERYWHERE,
   REQUIREMENT,

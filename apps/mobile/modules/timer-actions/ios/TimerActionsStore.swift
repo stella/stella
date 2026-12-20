@@ -8,6 +8,8 @@ struct TimerActionsConfiguration: Codable {
   let serverUrl: String
   let deviceId: String
   let key: String
+  let expiresAt: Double
+  let generation: UUID
 
   func request(action: String, timerId: String? = nil) -> URLRequest? {
     guard let server = URL(string: serverUrl), server.scheme == "https",
@@ -49,11 +51,22 @@ enum TimerActionsStore {
     guard let data = try? JSONEncoder().encode(configuration) else {
       return false
     }
-    SecItemDelete(query as CFDictionary)
-    var item = query
-    item[kSecValueData as String] = data
-    item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+    let values: [String: Any] = [
+      kSecValueData as String: data,
+      kSecAttrLabel as String: configuration.generation.uuidString,
+      kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+    ]
+    let status = SecItemUpdate(query as CFDictionary, values as CFDictionary)
+    guard status == errSecItemNotFound else { return status == errSecSuccess }
+    let item = query.merging(values) { _, value in value }
     return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+  }
+
+  // A late refusal must never remove a replacement issued during the request.
+  static func invalidate(_ configuration: TimerActionsConfiguration) {
+    var match = query
+    match[kSecAttrLabel as String] = configuration.generation.uuidString
+    SecItemDelete(match as CFDictionary)
   }
 
   static func load() -> TimerActionsConfiguration? {
@@ -74,6 +87,40 @@ enum TimerActionsStore {
   }
 }
 
+enum TimerStartOutcome {
+  case started, setup, denied, offline, refused, uncertain
+
+  private struct StartedTimer: Decodable {
+    let id: String
+    let state: String
+  }
+
+  init(data: Data?, response: URLResponse?, error: Error?) {
+    if let failure = error as? URLError, failure.code == .notConnectedToInternet {
+      self = .offline
+      return
+    }
+    guard error == nil, let http = response as? HTTPURLResponse else {
+      self = .uncertain
+      return
+    }
+    switch http.statusCode {
+    case 200..<300:
+      guard let data, let timer = try? JSONDecoder().decode(StartedTimer.self, from: data),
+        !timer.id.isEmpty, timer.state == "running"
+      else {
+        self = .uncertain
+        return
+      }
+      self = .started
+    case 401: self = .setup
+    case 403: self = .denied
+    case 408: self = .uncertain
+    case 400..<500: self = .refused
+    default: self = .uncertain
+    }
+  }
+}
 
 // A timer action must never follow a redirect with the device credential.
 final class TimerActionTransport: NSObject, URLSessionTaskDelegate {

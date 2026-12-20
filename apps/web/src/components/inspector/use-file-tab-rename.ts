@@ -1,5 +1,9 @@
 import { useState } from "react";
 
+import {
+  resolveFileRenameSubmission,
+  splitFileName,
+} from "@stll/api-contract/file-name-edit";
 import { useLayoutSyncEffect } from "@stll/ui/effects";
 
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
@@ -7,10 +11,6 @@ import type {
   FileTab,
   InspectorTab,
 } from "@/components/inspector/inspector-tabs-store";
-import {
-  resolveFileRenameSubmission,
-  splitFileName,
-} from "@/lib/files/file-name-edit";
 import { useRenameEntity } from "@/lib/workspaces/mutations/entities";
 
 type UseFileTabRenameOptions = {

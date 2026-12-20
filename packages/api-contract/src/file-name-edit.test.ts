@@ -1,9 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import {
-  resolveFileRenameSubmission,
-  splitFileName,
-} from "@/lib/files/file-name-edit";
+import { resolveFileRenameSubmission, splitFileName } from "./file-name-edit";
 
 describe("splitting a document name for editing", () => {
   test("separates the extension from the editable base name", () => {

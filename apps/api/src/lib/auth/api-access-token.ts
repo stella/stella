@@ -158,6 +158,21 @@ export const API_OAUTH_ROUTES = {
     scope: "stella:read",
     handler: "apps/api/src/handlers/entities/list.ts",
   },
+  "GET /v1/entities/:workspaceId/folders": {
+    scope: "stella:read",
+    handler: "apps/api/src/handlers/entities/folders/list.ts",
+    client: "mobile",
+  },
+  "PATCH /v1/entities/:workspaceId/rename": {
+    scope: "stella:documents_write",
+    handler: "apps/api/src/handlers/entities/rename.ts",
+    client: "mobile",
+  },
+  "PATCH /v1/entities/:workspaceId/move": {
+    scope: "stella:documents_write",
+    handler: "apps/api/src/handlers/entities/move.ts",
+    client: "mobile",
+  },
   "GET /v1/entities/:workspaceId/entity/:entityId": {
     scope: "stella:read",
     handler: "apps/api/src/handlers/entities/get.ts",
