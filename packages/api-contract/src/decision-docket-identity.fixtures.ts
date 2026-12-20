@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import fc from "fast-check";
 
 import {
@@ -566,6 +567,12 @@ export const DECISION_DOCKET_IDENTITY_FIXTURES = {
   },
 } as const satisfies Record<DecisionDocketJurisdiction, DocketIdentityFixture>;
 
+const fromValues = <T>(values: readonly T[]): fc.Arbitrary<T> =>
+  fc.integer({ min: 0, max: values.length - 1 }).map((index) => {
+    const value = values.at(index);
+    return value === undefined ? panic("Missing docket fixture value") : value;
+  });
+
 const LETTER_CASES = [
   (text: string) => text,
   (text: string) => text.toLowerCase(),
@@ -590,7 +597,7 @@ const readerEntryOf = (
   return fc
     .record({
       docket: dockets,
-      lead: fc.constantFrom(...leads),
+      lead: fromValues(leads),
       letterCase: fc.constantFrom(...LETTER_CASES),
       gap: fc.constantFrom("", " "),
       dash: fc.constantFrom("-", "‑", "–"),
@@ -613,10 +620,8 @@ const readerEntryOf = (
  * test's literal title, so one property spans every grammar and its
  * counterexample names the jurisdiction.
  */
-export const docketReaderEntryArbitrary = fc
-  .constantFrom(
-    ...Object.values(DECISION_DOCKET_GRAMMARS).map(
-      ({ jurisdiction }) => jurisdiction,
-    ),
-  )
-  .chain(readerEntryOf);
+export const docketReaderEntryArbitrary = fromValues(
+  Object.values(DECISION_DOCKET_GRAMMARS).map(
+    ({ jurisdiction }) => jurisdiction,
+  ),
+).chain(readerEntryOf);

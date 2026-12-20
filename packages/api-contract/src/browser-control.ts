@@ -1093,9 +1093,8 @@ export type BrowserExtensionDownloadMessage = v.InferOutput<
 /** Bytes as a download piece carries them. */
 export const encodeDownloadChunk = (bytes: Uint8Array): string => {
   let binary = "";
-  // In slices, so no call passes the engine's argument limit.
-  for (let start = 0; start < bytes.length; start += 0x80_00) {
-    binary += String.fromCodePoint(...bytes.subarray(start, start + 0x80_00));
+  for (const byte of bytes) {
+    binary += String.fromCodePoint(byte);
   }
   return btoa(binary);
 };

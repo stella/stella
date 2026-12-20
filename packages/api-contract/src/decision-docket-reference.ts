@@ -1,5 +1,8 @@
+// parser-output-unchanged: [case-law-citations] list traversal preserves citation order and numeric bounds.
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 // parser-output-unchanged: [case-law-citations] adds the kinds cited only by name and the Advocate General title, read only by the citation check.
 // parser-output-unchanged: [case-law-reviews] adds the kinds cited only by name and the Advocate General title, read only by the citation check.
+import { maxOf } from "@stll/collections";
 import { stripCitationPrefix } from "@stll/legal-ast/citation-prefix";
 
 import type { DecisionTypeKind } from "./case-law-decision-types";
@@ -327,8 +330,8 @@ const trimmedDocketOf = (
   parsed: ParsedDecisionDocket<DecisionDocketJurisdiction>;
   removed: string;
 } | null => {
-  const lastDigit = Math.max(
-    ...Array.from("0123456789", (digit) => spelling.lastIndexOf(digit)),
+  const lastDigit = maxOf(
+    Array.from("0123456789", (digit) => spelling.lastIndexOf(digit)),
   );
   if (
     grammar === null ||
