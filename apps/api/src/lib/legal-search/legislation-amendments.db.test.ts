@@ -35,10 +35,10 @@ import {
 } from "@/api/db/schema";
 import { readPublicLegislationHandler } from "@/api/handlers/legislation/get";
 import type { LegislationCorpusDependencies } from "@/api/handlers/legislation/ingestion";
-import { AMENDMENTS_NOT_TRACKED } from "@/api/handlers/legislation/reader-response";
 import { listStatuteVersionsHandler } from "@/api/handlers/legislation/versions";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
+  AMENDMENTS_NOT_TRACKED,
   LEGISLATION_AMENDMENT_PAGE_MAX,
   LEGISLATION_AMENDMENT_SNAPSHOT_MAX,
   readLegislationAmendments,

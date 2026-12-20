@@ -7,8 +7,8 @@ import type {
   ChatProjectableToolName,
   READ_TOOL_REF_FIELD_MAP,
 } from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
-import { AMENDMENTS_NOT_TRACKED } from "@/api/handlers/legislation/reader-response";
 import type { SafeId } from "@/api/lib/branded-types";
+import { AMENDMENTS_NOT_TRACKED } from "@/api/lib/legal-search/legislation-amendments";
 import {
   brandPersistedEntityId,
   brandPersistedWorkspaceId,

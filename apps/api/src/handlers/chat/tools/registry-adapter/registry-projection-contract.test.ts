@@ -49,7 +49,6 @@ import type { CaseLawSearchHandlerAnswer } from "@/api/handlers/case-law/decisio
 import { resolveToolWorkspaceIds } from "@/api/handlers/chat/tools/authorized-workspace-ids";
 import { CHAT_READ_SCRIPT_POLICY } from "@/api/handlers/chat/tools/execute/chat-read-script-policy";
 import type { readLegislationProvisionVersions } from "@/api/handlers/legislation/provision-versions";
-import { AMENDMENTS_NOT_TRACKED } from "@/api/handlers/legislation/reader-response";
 import type { readWorkspaceHandler } from "@/api/handlers/workspaces/get";
 import type { readOverviewHandler } from "@/api/handlers/workspaces/read-overview";
 import type { readWorkspaceContactsHandler } from "@/api/handlers/workspaces/workspace-contacts-read";
@@ -70,6 +69,7 @@ import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
 import { FILE_DELIVERY_TEXT_MAX_BYTES } from "@/api/lib/file-delivery/text";
 import { scanFile } from "@/api/lib/file-scan/scan";
 import { LEGAL_FILE_READERS } from "@/api/lib/files/read-legal-file";
+import { AMENDMENTS_NOT_TRACKED } from "@/api/lib/legal-search/legislation-amendments";
 import type { readVersionBlocks } from "@/api/lib/legal-search/legislation-version-blocks";
 import {
   SOFT_LAW_DOCUMENT_CLASS,

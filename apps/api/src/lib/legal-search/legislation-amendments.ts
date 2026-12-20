@@ -45,6 +45,15 @@ import {
 } from "./legislation-amendment-observations";
 
 export const LEGISLATION_AMENDMENT_PAGE_MAX = 500;
+
+/** The page of an act whose publisher relations were not read. */
+export const AMENDMENTS_NOT_TRACKED = {
+  items: [],
+  observedAt: null,
+  coverage: { type: "not-tracked" as const },
+  truncated: false,
+};
+
 /**
  * The most relations one observation of a work may carry. Not a page size:
  * the relations are written in batches and read back in pages, so this only

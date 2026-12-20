@@ -33,6 +33,7 @@ import {
   LEGISLATION_AMENDMENT_LEGACY_CHANNEL,
 } from "@/api/lib/legal-search/legislation-amendment-observations";
 import {
+  AMENDMENTS_NOT_TRACKED,
   LEGISLATION_AMENDMENT_PAGE_MAX,
   type readLegislationAmendments,
   type readLegislationAmendmentSnapshot,
@@ -228,13 +229,6 @@ const statuteAmendmentPageSchema = v.object({
 export type StatuteAmendmentPage = v.InferOutput<
   typeof statuteAmendmentPageSchema
 >;
-
-export const AMENDMENTS_NOT_TRACKED = {
-  items: [],
-  observedAt: null,
-  coverage: { type: "not-tracked" },
-  truncated: false,
-} satisfies StatuteAmendmentPage;
 
 // Field by field: a stored snapshot written before its keys were closed must
 // still pass the closed response schema.

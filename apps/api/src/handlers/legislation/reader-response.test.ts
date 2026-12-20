@@ -12,7 +12,6 @@ import { WHOLE_DOCUMENT_WINDOW } from "@stll/legal-ast/document-window";
 import { assertProperty } from "@stll/property-testing";
 
 import {
-  AMENDMENTS_NOT_TRACKED,
   PREVIEW_BLOCK_MAX,
   PREVIEW_HEADING_MAX,
   projectProvisionHistoryItem,
@@ -32,6 +31,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { toRouteJsonSchema } from "@/api/lib/json-schema/valibot-to-json-schema";
 import { wordingCheck } from "@/api/lib/legal-search/legal-answer-basis";
 import { legislationAmendmentEffectSchema } from "@/api/lib/legal-search/legislation-amendment-effect";
+import { AMENDMENTS_NOT_TRACKED } from "@/api/lib/legal-search/legislation-amendments";
 import type { LegislationAmendmentRelation } from "@/api/lib/legal-search/legislation-ingestion-types";
 import { effectOpensVersion } from "@/api/lib/legal-search/legislation-validity-window";
 import { LIMITS } from "@/api/lib/limits";

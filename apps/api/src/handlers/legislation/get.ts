@@ -30,7 +30,6 @@ import {
 } from "@/api/handlers/legislation/citation-count";
 import { readerOwnedLegislationSlug } from "@/api/handlers/legislation/reader-address";
 import {
-  AMENDMENTS_NOT_TRACKED,
   projectStatuteAmendments,
   projectStatuteReader,
 } from "@/api/handlers/legislation/reader-response";
@@ -41,6 +40,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { documentMiss } from "@/api/lib/legal-search/legal-answer-basis";
 import {
+  AMENDMENTS_NOT_TRACKED,
   LEGISLATION_AMENDMENT_PAGE_MAX,
   readLegislationAmendments,
   readLegislationAmendmentSnapshot,

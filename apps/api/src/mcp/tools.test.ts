@@ -105,7 +105,6 @@ import type { CaseLawSearchCallScope } from "@/api/handlers/case-law/decisions/s
 import * as searchInterpretation from "@/api/handlers/case-law/decisions/search-interpretation";
 import { coverageResponseSchema } from "@/api/handlers/case-law/public-response-schemas";
 import * as contactsListQuery from "@/api/handlers/contacts/list-query";
-import { AMENDMENTS_NOT_TRACKED } from "@/api/handlers/legislation/reader-response";
 import type { StatuteAmendmentPage } from "@/api/handlers/legislation/reader-response";
 import { HttpStatusResponse } from "@/api/http/status";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -161,6 +160,7 @@ import {
 } from "@/api/lib/legal-search/corpus-search-cursor";
 import type { LegalMiss } from "@/api/lib/legal-search/legal-answer-basis";
 import { resolveLegislationAmendmentEffect } from "@/api/lib/legal-search/legislation-amendment-observations";
+import { AMENDMENTS_NOT_TRACKED } from "@/api/lib/legal-search/legislation-amendments";
 import type {
   LegislationAmendmentChannelObservation,
   LegislationAmendmentRelation,

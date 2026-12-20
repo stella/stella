@@ -8,11 +8,11 @@
 import { WHOLE_DOCUMENT_WINDOW } from "@stll/legal-ast/document-window";
 
 import {
-  AMENDMENTS_NOT_TRACKED,
   projectStatuteReader,
   projectStatuteVersion,
 } from "@/api/handlers/legislation/reader-response";
 import { toSafeId } from "@/api/lib/branded-types";
+import { AMENDMENTS_NOT_TRACKED } from "@/api/lib/legal-search/legislation-amendments";
 import { isRecord } from "@/api/lib/type-guards";
 import type {
   McpRequestContext,

@@ -36,7 +36,6 @@ import type {
   readProvisionPreviewHandler,
 } from "@/api/handlers/legislation/provision-preview";
 import {
-  AMENDMENTS_NOT_TRACKED,
   projectProvisionPreview,
   projectStatuteReader,
 } from "@/api/handlers/legislation/reader-response";
@@ -48,6 +47,7 @@ import {
   structureMiss,
   wordingBasis,
 } from "@/api/lib/legal-search/legal-answer-basis";
+import { AMENDMENTS_NOT_TRACKED } from "@/api/lib/legal-search/legislation-amendments";
 import { buildProvisionPreview } from "@/api/lib/legal-search/legislation-provision-preview";
 import { buildLegislationDocumentAppUrl } from "@/api/lib/legal-search/public-law-app-urls";
 import { parseAuthProviderId } from "@/api/lib/safe-id-boundaries";
