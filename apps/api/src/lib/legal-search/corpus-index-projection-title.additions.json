@@ -1,0 +1,5 @@
+{
+  "source": "Current tree for jurisdictions added since the pinned title baseline",
+  "command": "bun --no-env-file --preload ./apps/api/src/tests/setup-env.ts apps/api/scripts/generate-case-law-projection-title-additions.ts --write",
+  "cases": []
+}
