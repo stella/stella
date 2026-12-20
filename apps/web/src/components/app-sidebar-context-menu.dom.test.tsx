@@ -26,6 +26,16 @@ beforeEach(() => {
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const request = new Request(input, init);
         const { pathname } = new URL(request.url);
+        if (
+          pathname === "/v1/organization-settings" &&
+          request.method === "GET"
+        ) {
+          return Response.json({
+            declaredFeatureIds: [],
+            deploymentFeatures: { legalLists: false },
+            capabilities: {},
+          });
+        }
         if (pathname.endsWith(`/workspaces/${MATTER_ID}/activity`)) {
           return Response.json({
             items: [
@@ -60,7 +70,7 @@ beforeEach(() => {
   );
 });
 
-const { cleanup, fireEvent, render, screen, waitFor, within } =
+const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -183,7 +193,9 @@ test("sidebar context menus delete only the row that was right-clicked", async (
   const pending = addToast.mock.calls.at(-1)?.[0];
   expect(pending?.action?.label).toBe("Undo");
   expect(entityDeletes).toEqual([]);
-  pending?.onClose?.();
+  await act(async () => {
+    pending?.onClose?.();
+  });
 
   await waitFor(() =>
     expect(entityDeletes).toEqual([
