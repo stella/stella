@@ -9,12 +9,14 @@ import {
   ComboboxPopup,
 } from "@stll/ui/combobox";
 
+import type { useBlockingSubmission } from "@/components/blocking-form";
 import { entitySummariesOptions } from "@/lib/workspaces/queries/entities";
 
 type MatterComboboxProps = {
   workspaceId: string;
   value: string;
   placeholder?: string;
+  popup?: ReturnType<ReturnType<typeof useBlockingSubmission>["picker"]>;
   onChange: (matterId: string) => void;
 };
 
@@ -23,6 +25,7 @@ export const MatterCombobox = ({
   value,
   onChange,
   placeholder,
+  popup,
 }: MatterComboboxProps) => {
   const t = useTranslations();
   // The work items (documents, folders, tasks) inside one matter that billing
@@ -33,6 +36,7 @@ export const MatterCombobox = ({
 
   return (
     <Combobox
+      {...popup}
       onValueChange={(val) => {
         if (val) {
           onChange(val);
