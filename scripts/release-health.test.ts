@@ -54,6 +54,7 @@ const recorded = (name: string): unknown =>
 
 const evaluateFixture = (name: string) =>
   evaluateRelease({
+    runtime: "verified",
     release: RELEASE,
     baselineRelease: PREVIOUS_RELEASE,
     response: recorded(name),
@@ -61,6 +62,29 @@ const evaluateFixture = (name: string) =>
   });
 
 describe("post-release regression check", () => {
+  test("runtime evidence is required for a clean verdict and preserves application findings", () => {
+    const options = {
+      runtime: "unverified",
+      release: RELEASE,
+      baselineRelease: PREVIOUS_RELEASE,
+      checkedAt: CHECKED_AT,
+    } as const;
+    const clean = evaluateRelease({
+      ...options,
+      response: recorded("known-fingerprint"),
+    });
+    expect(clean.verdict).toEqual({
+      verdict: "inconclusive",
+      cause: "runtime_unverified",
+      release: RELEASE,
+      checkedAt: CHECKED_AT,
+    });
+    expect(readPublicRecord(clean.verdict).verdict).toEqual(clean.verdict);
+    expect(
+      evaluateRelease({ ...options, response: recorded("new-fingerprint") }),
+    ).toEqual(evaluateFixture("new-fingerprint"));
+  });
+
   test("a fingerprint the previous release never produced fires", () => {
     const evaluation = evaluateFixture("new-fingerprint");
 
@@ -109,6 +133,7 @@ describe("post-release regression check", () => {
 
   test("the first release has no baseline, so no fingerprint is new", () => {
     const evaluation = evaluateRelease({
+      runtime: "verified",
       release: RELEASE,
       baselineRelease: null,
       response: currentOnlyResponse,
@@ -121,6 +146,7 @@ describe("post-release regression check", () => {
 
   test("a previous release without failures makes every fingerprint new", () => {
     const evaluation = evaluateRelease({
+      runtime: "verified",
       release: RELEASE,
       baselineRelease: PREVIOUS_RELEASE,
       response: currentOnlyResponse,
@@ -194,6 +220,7 @@ describe("post-release regression check", () => {
     for (const { response, cause } of cases) {
       expect(
         evaluateRelease({
+          runtime: "verified",
           release: RELEASE,
           baselineRelease: PREVIOUS_RELEASE,
           response,
@@ -504,6 +531,7 @@ describe("command line", () => {
         }),
       };
       const evaluation = evaluateRelease({
+        runtime: "verified",
         release: RELEASE,
         baselineRelease: PREVIOUS_RELEASE,
         checkedAt: CHECKED_AT,
