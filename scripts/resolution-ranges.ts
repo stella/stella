@@ -539,7 +539,9 @@ export const inspectManifestChange = (
     if (result.status === "rejected") {
       return result;
     }
-    changes.push(...result.changes);
+    for (const item of result.changes) {
+      changes.push(item);
+    }
   }
   if (changes.length === 0) {
     return {

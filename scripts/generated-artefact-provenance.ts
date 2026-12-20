@@ -2,6 +2,8 @@ import { panic } from "better-result";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
+
 import {
   MODEL_OPERATION_BOUNDARIES,
   MODEL_OPERATION_NAMES,
@@ -1383,7 +1385,7 @@ export const checkArtefactProvenance = ({
       file,
       source: readFileSync(path.join(root, file), "utf-8"),
     });
-    errors.push(...assessArtefactGenerator({ file, scanned, ledger }));
+    pushEach(errors, assessArtefactGenerator({ file, scanned, ledger }));
   }
   for (const [module, boundary] of Object.entries(MODEL_OPERATION_BOUNDARIES)) {
     const file =

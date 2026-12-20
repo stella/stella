@@ -3,6 +3,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
+
 import oxlintConfig from "../oxlint.config.ts";
 import {
   type Node,
@@ -452,7 +454,7 @@ for (const match of readme.matchAll(/\]\(\.\/(?<file>[a-z0-9-]+\.ts)\)/gu)) {
 }
 
 if (import.meta.main) {
-  errors.push(...checkNewGuardRollouts());
+  pushEach(errors, checkNewGuardRollouts());
   if (errors.length > 0) {
     console.error("Oxlint plugin registry check failed:");
     for (const error of errors) {

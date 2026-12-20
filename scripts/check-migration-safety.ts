@@ -25,6 +25,7 @@ import {
 import path from "node:path";
 import * as v from "valibot";
 
+import { pushEach } from "@stll/collections";
 import { repoRelativePath } from "@stll/portable-path";
 import { createSha256 } from "@stll/sha256/node";
 
@@ -1481,7 +1482,7 @@ const migrationIndexOperations = (
       operations.push(lifecycle);
       continue;
     }
-    operations.push(...migrationAlterIndexOperations(tokens, position));
+    pushEach(operations, migrationAlterIndexOperations(tokens, position));
     const reindex = migrationReindexOperation(tokens, position);
     if (reindex) {
       operations.push(reindex);
@@ -1548,7 +1549,7 @@ const migrationIndexOperations = (
       ...(index ? { index } : {}),
     });
   }
-  operations.push(...dynamicIndexOperations(statement, tokens));
+  pushEach(operations, dynamicIndexOperations(statement, tokens));
   return operations;
 };
 
@@ -2358,7 +2359,7 @@ const collectMigrationFiles = (directory: string): string[] => {
     const filePath = path.join(directory, entry.name);
 
     if (entry.isDirectory()) {
-      files.push(...collectMigrationFiles(filePath));
+      pushEach(files, collectMigrationFiles(filePath));
       continue;
     }
 

@@ -286,36 +286,37 @@ const install = (reportDir: string): void => {
               return registerRows;
             }
             return (...args: unknown[]) => {
-              const [label, body, ...rest] = args;
+              const [label, body] = args;
               if (typeof label !== "string" || !isFunction(body)) {
                 return Reflect.apply(registerRows, value, args);
               }
               const parentScope = describePath;
               let rowIndex = 0;
-              return Reflect.apply(registerRows, value, [
-                label,
-                (...bodyArgs: unknown[]) => {
-                  const scope = [
-                    ...parentScope,
-                    formatEachTitle(label, bodyArgs, rowIndex++),
-                  ];
-                  const outer = describePath;
-                  describePath = scope;
-                  try {
-                    return body(...bodyArgs);
-                  } finally {
-                    describePath = outer;
-                  }
-                },
-                ...rest,
-              ]);
+              const wrappedBody = (...bodyArgs: unknown[]) => {
+                const scope = [
+                  ...parentScope,
+                  formatEachTitle(label, bodyArgs, rowIndex++),
+                ];
+                const outer = describePath;
+                describePath = scope;
+                try {
+                  return body(...bodyArgs);
+                } finally {
+                  describePath = outer;
+                }
+              };
+              return Reflect.apply(
+                registerRows,
+                value,
+                args.map((arg, index) => (index === 1 ? wrappedBody : arg)),
+              );
             };
           };
         }
         return isFunction(value) ? wrapDescribe(value, target) : value;
       },
       apply: (target, _self, args: unknown[]): unknown => {
-        const [label, body, ...rest] = args;
+        const [label, body] = args;
         if (!isFunction(body)) {
           const result: unknown = Reflect.apply(target, receiver, args);
           return isFunction(result) ? wrapDescribe(result, target) : result;
@@ -324,19 +325,20 @@ const install = (reportDir: string): void => {
           ...describePath,
           isFunction(label) ? label.name : String(label),
         ];
-        return Reflect.apply(target, receiver, [
-          label,
-          (...bodyArgs: unknown[]) => {
-            const outer = describePath;
-            describePath = scope;
-            try {
-              return body(...bodyArgs);
-            } finally {
-              describePath = outer;
-            }
-          },
-          ...rest,
-        ]);
+        const wrappedBody = (...bodyArgs: unknown[]) => {
+          const outer = describePath;
+          describePath = scope;
+          try {
+            return body(...bodyArgs);
+          } finally {
+            describePath = outer;
+          }
+        };
+        return Reflect.apply(
+          target,
+          receiver,
+          args.map((arg, index) => (index === 1 ? wrappedBody : arg)),
+        );
       },
     });
   const describe = wrapDescribe(bunTest.describe, bunTest.describe);

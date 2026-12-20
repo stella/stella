@@ -3,6 +3,8 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
 
+import { pushEach } from "@stll/collections";
+
 // Every network fetch in CI either retries or is served by a cache-first
 // action, and every step that fetches has its own deadline.
 //
@@ -254,7 +256,7 @@ export const liftSubstitutions = (line: string): string[] => {
       line[index + 2] !== "("
     ) {
       const end = substitutionEnd(line, index + 2);
-      lifted.push(...liftSubstitutions(line.slice(index + 2, end)));
+      pushEach(lifted, liftSubstitutions(line.slice(index + 2, end)));
       outer += "SUBSTITUTION";
       index = end;
       continue;
@@ -262,7 +264,7 @@ export const liftSubstitutions = (line: string): string[] => {
     if (character === "`") {
       const close = line.indexOf("`", index + 1);
       const end = close === -1 ? line.length : close;
-      lifted.push(...liftSubstitutions(line.slice(index + 1, end)));
+      pushEach(lifted, liftSubstitutions(line.slice(index + 1, end)));
       outer += "SUBSTITUTION";
       index = end;
       continue;
@@ -997,10 +999,12 @@ const checkoutRetryShortfall = (
   const always = others
     .filter((step) => step["if"] === undefined)
     .reduce((total, step) => total + stepMinutes(step), 0);
-  const conditional = Math.max(
-    0,
-    ...others.filter((step) => step["if"] !== undefined).map(stepMinutes),
-  );
+  let conditional = 0;
+  for (const step of others) {
+    if (step["if"] !== undefined) {
+      conditional = Math.max(conditional, stepMinutes(step));
+    }
+  }
   const needed =
     CHECKOUT_RETRY_MINUTES +
     always +
@@ -1605,8 +1609,8 @@ export const networkViolations = (
         summary.prefetched =
           endsPrefetched(repo, run, context) ||
           (summary.prefetched && historyFetches(fetches).length === 0);
-        summary.fetches.push(...fetches);
-        summary.budgeted.push(...budgetedUses(repo, run, file));
+        pushEach(summary.fetches, fetches);
+        pushEach(summary.budgeted, budgetedUses(repo, run, file));
         const unwrapped = fetches.filter((fetch) => !fetch.wrapped);
         if (unwrapped.length > 0) {
           add({
@@ -1620,8 +1624,8 @@ export const networkViolations = (
       const nested = typeof uses === "string" ? localAction(uses) : null;
       if (nested !== null) {
         const inner = summarizeAction(nested, stack);
-        summary.fetches.push(...inner.fetches);
-        summary.budgeted.push(...inner.budgeted);
+        pushEach(summary.fetches, inner.fetches);
+        pushEach(summary.budgeted, inner.budgeted);
         summary.prefetched =
           inner.prefetched ||
           (summary.prefetched && historyFetches(inner.fetches).length === 0);
@@ -1675,7 +1679,7 @@ export const networkViolations = (
         let prefetched = false;
         let resolvesBase = false;
         if (typeof run === "string") {
-          budgeted.push(...budgetedUses(repo, run, file));
+          pushEach(budgeted, budgetedUses(repo, run, file));
           const context = {
             declared,
             actionDir: null,
@@ -1692,7 +1696,7 @@ export const networkViolations = (
           });
           // A download inside an invoked script hangs the step exactly like
           // an inline one, so script fetches count for the timeout rule too.
-          fetches.push(...own);
+          pushEach(fetches, own);
           const unwrapped = own.filter((fetch) => !fetch.wrapped);
           if (unwrapped.length > 0) {
             add({
@@ -1705,8 +1709,8 @@ export const networkViolations = (
         const action = typeof uses === "string" ? localAction(uses) : null;
         if (action !== null) {
           const summary = summarizeAction(action, new Set());
-          fetches.push(...summary.fetches);
-          budgeted.push(...summary.budgeted);
+          pushEach(fetches, summary.fetches);
+          pushEach(budgeted, summary.budgeted);
           prefetched ||= summary.prefetched;
         }
         for (const violation of prefetchRule.command({

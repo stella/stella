@@ -532,13 +532,19 @@ const pathExpression = ({
     });
     if (resolved.kind !== "repository") {
       if (resolved.kind === "unresolved" && parts.length > 0) {
-        return { kind: "unresolved", prefix: path.posix.join(...parts) };
+        return {
+          kind: "unresolved",
+          prefix: path.posix.normalize(parts.filter(Boolean).join("/")),
+        };
       }
       return resolved;
     }
     parts.push(resolved.value);
   }
-  return { kind: "repository", value: path.posix.join(...parts) };
+  return {
+    kind: "repository",
+    value: path.posix.normalize(parts.filter(Boolean).join("/")),
+  };
 };
 
 // One READDIR declaration covers every listing in the file. An empty list
@@ -617,7 +623,9 @@ const declaredMarkdownInputs = (
     if (values === undefined) {
       return undefined;
     }
-    expressions.push(...values);
+    for (const item of values) {
+      expressions.push(item);
+    }
   }
   const results = expressions.map((value) =>
     declaredMarkdownInputs({ ...options, expression: value, seen }),
@@ -1671,7 +1679,9 @@ const collectMarkdownReaders = (
     let first: { position: number; error: string } | undefined;
     for (const [offset, reply] of replies.entries()) {
       if ("readers" in reply) {
-        readers.push(...reply.readers);
+        for (const item of reply.readers) {
+          readers.push(item);
+        }
       } else {
         // Invert the interleaving to recover sequential diagnostic order.
         const position = reply.index * count + offset;

@@ -183,7 +183,9 @@ export const resolvePublicationTag = async ({ github, context, createdAt }) => {
       status: "completed",
       per_page: 30,
     });
-    runs.push(...data.workflow_runs);
+    for (const item of data.workflow_runs) {
+      runs.push(item);
+    }
   }
   return tagForPublication(runs, createdAt);
 };

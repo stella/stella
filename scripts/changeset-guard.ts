@@ -248,12 +248,14 @@ export const parseWorkspaceCatalogs = (
   const versions: [string, string][] = [];
   for (const source of sources) {
     const named = source["catalogs"];
-    versions.push(
+    for (const item of [
       ...catalogVersions(source["catalog"], DEFAULT_CATALOG),
       ...Object.entries(isJsonObject(named) ? named : {}).flatMap(
         ([name, catalog]) => catalogVersions(catalog, name),
       ),
-    );
+    ]) {
+      versions.push(item);
+    }
   }
   return new Map(versions);
 };

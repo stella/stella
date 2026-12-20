@@ -12,6 +12,8 @@ import {
 } from "node:fs";
 import nodePath from "node:path";
 
+import { pushEach } from "@stll/collections";
+
 import { RECORDINGS_MANIFEST_PATH } from "../apps/web/e2e/marketing/captures";
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
 import { parseChangesetEntry } from "./changeset-entry";
@@ -1029,7 +1031,7 @@ const readGitHubPages = async (
       );
     }
     const entries: unknown[] = payload;
-    items.push(...entries);
+    pushEach(items, entries);
     if (entries.length < GITHUB_PAGE_SIZE) {
       return items;
     }

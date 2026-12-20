@@ -1,5 +1,7 @@
 import { panic } from "better-result";
 
+import { pushEach } from "@stll/collections";
+
 import { bunPackagePath } from "./bun-package-path";
 import type { BaselineEntry } from "./dependency-audit";
 import type {
@@ -535,7 +537,7 @@ export const verifyDependencyAuditRemediation = async ({
         now,
       });
       if (proposal.pins.size === 0) {
-        acceptanceDrafts.push(...proposal.acceptanceDrafts);
+        pushEach(acceptanceDrafts, proposal.acceptanceDrafts);
         continue;
       }
 
@@ -591,8 +593,9 @@ export const verifyDependencyAuditRemediation = async ({
       });
       if (targetRemains || introducedAdvisory || !lockfileChangesAreSafe) {
         await resolved.revert();
-        acceptanceDrafts.push(
-          ...group.flatMap((assessment) =>
+        pushEach(
+          acceptanceDrafts,
+          group.flatMap((assessment) =>
             assessment.acceptance === undefined
               ? [acceptanceDraft(assessment, now)]
               : [],
@@ -605,7 +608,7 @@ export const verifyDependencyAuditRemediation = async ({
       for (const [name, version] of proposal.pins) {
         pins.set(name, version);
       }
-      quarantineExclusions.push(...proposal.quarantineExclusions);
+      pushEach(quarantineExclusions, proposal.quarantineExclusions);
     }
   } catch (error) {
     // Each revert restores a cumulative snapshot, so they must finish one at a

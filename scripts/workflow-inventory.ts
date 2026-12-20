@@ -6,6 +6,8 @@ import { existsSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
 import * as v from "valibot";
 
+import { pushEach } from "@stll/collections";
+
 import {
   ACTION_KIND_COUNTED_BY,
   ACTION_KINDS,
@@ -187,7 +189,10 @@ const inventory = (details: boolean) => {
     }
     lines.push("", `## ${name} (${String(rows.length)})`);
     if (details) {
-      lines.push(...rows.map((row) => `- ${row}`));
+      pushEach(
+        lines,
+        rows.map((row) => `- ${row}`),
+      );
     }
   };
 
@@ -225,7 +230,10 @@ const inventory = (details: boolean) => {
     )} spec files scanned. Static tag references include indexed candidates and can miss indirect bindings.`,
   );
   if (!details) {
-    lines.push(...core.filter((row) => row.includes("NO SPEC REFERENCE")));
+    pushEach(
+      lines,
+      core.filter((row) => row.includes("NO SPEC REFERENCE")),
+    );
   }
 
   const web = files("apps/web/src/routes/**/*.{ts,tsx}").filter(
@@ -242,12 +250,12 @@ const inventory = (details: boolean) => {
   const excluded =
     smoke.split("export const INTENTIONALLY_NOT_SMOKED =").at(1) ??
     panic("Missing web route smoke exclusions");
-  lines.push(
+  pushEach(lines, [
     "Explicit smoke exclusions",
     ...[...excluded.matchAll(/^[ \t]*"([^"]+)",/gmu)].map(
       (match) => `- ${match.at(1) ?? panic("Missing route")}`,
     ),
-  );
+  ]);
 
   section(
     "Expo screens · apps/mobile/src/app",

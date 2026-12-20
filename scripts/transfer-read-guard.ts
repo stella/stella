@@ -2,6 +2,8 @@ import { panic } from "better-result";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
+
 import {
   type ArrowFunctionExpression,
   type BindingPattern,
@@ -302,7 +304,7 @@ class TransferReadInspector {
     const found: Node[] = [];
     for (const property of value.properties) {
       if (property.type === "SpreadElement") {
-        found.push(...this.timeoutProperties(property.argument, depth + 1));
+        pushEach(found, this.timeoutProperties(property.argument, depth + 1));
       } else if (
         ((!property.shorthand &&
           !property.method &&
@@ -328,8 +330,9 @@ class TransferReadInspector {
     const found: Node[] = [];
     for (const property of value.properties) {
       if (property.type === "SpreadElement") {
-        found.push(
-          ...this.headersTimeoutProperties(property.argument, depth + 1),
+        pushEach(
+          found,
+          this.headersTimeoutProperties(property.argument, depth + 1),
         );
         continue;
       }
@@ -1010,8 +1013,9 @@ class TransferReadInspector {
                 called === "fetchWithTimeout" ||
                 called === "createFetchWithTimeout"
               ) {
-                headersTimeouts.push(
-                  ...this.headersTimeoutProperties(argument),
+                pushEach(
+                  headersTimeouts,
+                  this.headersTimeoutProperties(argument),
                 );
               }
             }
@@ -1199,7 +1203,7 @@ export const scanTransferTree = async (): Promise<ReadFinding[]> => {
       if (!TRANSFER_CANDIDATE_RE.test(source)) {
         continue;
       }
-      found.push(...findTransferReads(file, source));
+      pushEach(found, findTransferReads(file, source));
     }
   }
   // Code-unit order: keys are repository paths and identifiers, not display text.

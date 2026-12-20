@@ -210,12 +210,12 @@ const run = async () => {
   for await (const relativePath of new Bun.Glob(API_TEST_GLOB).scan({
     cwd: root,
   })) {
-    violations.push(
-      ...inspectDatabasePropertyBudgets({
-        relativePath,
-        source: await Bun.file(path.join(root, relativePath)).text(),
-      }),
-    );
+    for (const item of inspectDatabasePropertyBudgets({
+      relativePath,
+      source: await Bun.file(path.join(root, relativePath)).text(),
+    })) {
+      violations.push(item);
+    }
   }
   if (violations.length > 0) {
     console.error(violations.join("\n"));

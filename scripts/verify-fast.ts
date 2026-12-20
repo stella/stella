@@ -272,7 +272,9 @@ export const planFastPreflightSteps = (
     });
   }
 
-  steps.push(...mcpSurfaceSteps(normalized));
+  for (const item of mcpSurfaceSteps(normalized)) {
+    steps.push(item);
+  }
 
   const hasRatchetChange = normalized.some(
     (file) =>
