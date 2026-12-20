@@ -125,7 +125,7 @@ type ExecuteFlowStepDependencies = NonNullable<
   Parameters<typeof executeFlowStep>[2]
 >;
 const flowDatabase =
-  asTestRaw<NonNullable<ExecuteFlowStepDependencies["database"]>>(testDb);
+  asTestRaw<Parameters<typeof failFlowRunFromWorker>[2]["database"]>(testDb);
 
 // ── Boundary mocks ───────────────────────────────────────
 //
@@ -204,18 +204,21 @@ const TEST_FLOW_MODEL_ADMISSION =
 const executeFlowStepWithTestModel = async (
   job: Parameters<typeof executeFlowStep>[0],
   signal: AbortSignal,
+  preparation: Partial<
+    Pick<ExecuteFlowStepDependencies, "makeScopedDb" | "loadAIConfig">
+  > = {},
 ) =>
   await executeFlowStep(job, signal, {
     generateTextForTask: generateTextForTest,
     admission: TEST_FLOW_MODEL_ADMISSION,
     database: flowDatabase,
-    makeScopedDb,
+    makeScopedDb: preparation.makeScopedDb ?? makeScopedDb,
     makeSafeDb,
     enqueueStep: enqueueFlowStepMock,
     broadcastUpdate,
     pingRecipients,
     createEntity,
-    loadAIConfig: async () => Result.ok(null),
+    loadAIConfig: preparation.loadAIConfig ?? (async () => Result.ok(null)),
     // Governed workflow on: the gate's task must carry an obligation.
     taskFeatures: { governedWorkflow: true, legalLists: false },
     flushSearchRepairs,
@@ -1082,10 +1085,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
               job,
               new FlowStepError({ message: "Step refused" }),
               {
-                database:
-                  asTestRaw<
-                    Parameters<typeof failFlowRunFromWorker>[2]["database"]
-                  >(testDb),
+                database: flowDatabase,
                 makeScopedDb: gatedMakeScopedDb,
                 broadcastUpdate,
               },
@@ -2093,10 +2093,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
         // (realtime, push, email) is recorded here instead of queued.
         const pinged: NotificationPing[] = [];
         const dependencies = {
-          database:
-            asTestRaw<Parameters<typeof failFlowRunFromWorker>[2]["database"]>(
-              testDb,
-            ),
+          database: flowDatabase,
           makeScopedDb,
           broadcastUpdate,
           pingRecipients: (pings: readonly NotificationPing[]) => {
@@ -2258,10 +2255,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
     // ...and the final-attempt handler records the failure.
     const broadcasts: string[] = [];
     await failFlowRunFromWorker(job, stepError, {
-      database:
-        asTestRaw<Parameters<typeof failFlowRunFromWorker>[2]["database"]>(
-          testDb,
-        ),
+      database: flowDatabase,
       makeScopedDb,
       broadcastUpdate: (broadcastWorkspaceId) => {
         broadcasts.push(broadcastWorkspaceId);
@@ -2291,10 +2285,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
 
     // A redelivered final-attempt event finds the run terminal and does nothing.
     await failFlowRunFromWorker(job, stepError, {
-      database:
-        asTestRaw<Parameters<typeof failFlowRunFromWorker>[2]["database"]>(
-          testDb,
-        ),
+      database: flowDatabase,
       makeScopedDb,
       broadcastUpdate: (broadcastWorkspaceId) => {
         broadcasts.push(broadcastWorkspaceId);
@@ -2303,9 +2294,14 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
     expect(broadcasts).toEqual([workspaceId]);
   });
 
-  test.each(["role", "matter"] as const)(
-    "refuses a queued step after its %s authority is revoked",
-    async (revocation) => {
+  test.each([
+    ["role", "queued"],
+    ["role", "running"],
+    ["matter", "queued"],
+    ["matter", "running"],
+  ] as const)(
+    "rechecks %s authority for a %s step before dispatch",
+    async (revocation, phase) => {
       const definitionId = createSafeId<"flowDefinition">();
       await testDb.insert(flowDefinitions).values({
         id: definitionId,
@@ -2348,28 +2344,77 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
         throw new Error("expected the run's first step to be enqueued");
       }
 
-      if (revocation === "role") {
-        await testDb
-          .update(member)
-          .set({ role: "external" })
-          .where(
-            and(
-              eq(member.organizationId, organizationId),
-              eq(member.userId, userId),
-            ),
-          );
-      } else {
-        await testDb
-          .update(workspaces)
-          .set({ status: "archived" })
-          .where(eq(workspaces.id, workspaceId));
-      }
-
-      let stepError: unknown;
+      const revoke = async () => {
+        if (revocation === "role") {
+          await testDb
+            .update(member)
+            .set({ role: "external" })
+            .where(
+              and(
+                eq(member.organizationId, organizationId),
+                eq(member.userId, userId),
+              ),
+            );
+        } else {
+          await testDb
+            .update(workspaces)
+            .set({ status: "archived" })
+            .where(eq(workspaces.id, workspaceId));
+        }
+      };
+      let configLoaded = false;
+      let changed = false;
+      // Commit the change outside the worker's configuration transaction,
+      // while the step is running and before dispatch.
+      const scopedForStep: typeof makeScopedDb = (scope) => async (work) => {
+        const result = await makeScopedDb(scope)(work);
+        if (phase === "running" && configLoaded && !changed) {
+          await revoke();
+          changed = true;
+        }
+        return result;
+      };
       try {
-        stepError = await rejectionOf(
-          executeFlowStepWithTestModel(job, new AbortController().signal),
+        if (phase === "queued") {
+          await revoke();
+          changed = true;
+        }
+        const stepError = await rejectionOf(
+          executeFlowStepWithTestModel(job, new AbortController().signal, {
+            makeScopedDb: scopedForStep,
+            loadAIConfig: async () => {
+              configLoaded = true;
+              return Result.ok(null);
+            },
+          }),
         );
+        expect(changed).toBe(true);
+        expect(configLoaded).toBe(phase === "running");
+        expect(stepError).toBeInstanceOf(FlowStepError);
+        expect(generateTanStackTextForTaskMock).not.toHaveBeenCalled();
+        expect(enqueuedSteps).toEqual([]);
+        const readStep = async () =>
+          await testDb.query.flowRunSteps.findFirst({
+            where: { runId: { eq: started.value.runId }, index: { eq: 0 } },
+            columns: { status: true, output: true },
+          });
+        expect(await readStep()).toEqual({
+          status: phase === "queued" ? "pending" : "running",
+          output: null,
+        });
+        await failFlowRunFromWorker(job, stepError, {
+          database: flowDatabase,
+          makeScopedDb,
+          broadcastUpdate,
+          pingRecipients,
+        });
+        expect(await readStep()).toEqual({ status: "failed", output: null });
+        expect(
+          await testDb.query.flowRuns.findFirst({
+            where: { id: { eq: started.value.runId } },
+            columns: { status: true },
+          }),
+        ).toEqual({ status: "failed" });
       } finally {
         if (revocation === "role") {
           await testDb
@@ -2388,18 +2433,6 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
             .where(eq(workspaces.id, workspaceId));
         }
       }
-
-      expect(stepError).toBeInstanceOf(FlowStepError);
-      expect(generateTanStackTextForTaskMock).not.toHaveBeenCalled();
-      expect(
-        await testDb.query.flowRunSteps.findFirst({
-          where: {
-            runId: { eq: toSafeId<"flowRun">(job.runId) },
-            index: { eq: 0 },
-          },
-          columns: { status: true },
-        }),
-      ).toEqual({ status: "pending" });
     },
   );
 
@@ -2666,10 +2699,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
     expect(enqueuedSteps.pop()).toEqual({ runId, stepIndex: 0 });
 
     await failFlowRunFromWorker({ runId, stepIndex: 0 }, error, {
-      database:
-        asTestRaw<Parameters<typeof failFlowRunFromWorker>[2]["database"]>(
-          testDb,
-        ),
+      database: flowDatabase,
       makeScopedDb,
       broadcastUpdate,
     });
