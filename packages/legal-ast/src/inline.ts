@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] Only BOE emits the new image marker. Existing citation text and offsets are unchanged.
 // parser-output-unchanged: Only the new BOE parser emits inline image markers. Existing text nodes have no kind.
 // parser-output-unchanged: the citation target identifier bound keeps its value 32 under its own name.
 // parser-output-unchanged: [cz-uohs] the reader supplies fulltext and every block plainText directly; its stored footnote inlines and replay fixture fields are unchanged.

@@ -412,7 +412,8 @@ test("correction lists end before relative clauses even when another decision fo
         " CF.",
       ),
       (preposition, items, marker) => {
-        const ids = items.map((_, index) => `BOE-A-2024-${71 + index}`);
+        const targetId = (index: number) => `BOE-A-2024-${71 + index}`;
+        const ids = items.map((_, index) => targetId(index));
         const list = items
           .map(
             ({ caption, separator, number, date, ref, parentheses }, index) => {
@@ -421,7 +422,7 @@ test("correction lists end before relative clauses even when another decision fo
                   ? "Auto"
                   : caption || "las Sentencias";
               const kind = index === 0 ? first : caption;
-              const reference = `${ref}${ids[index]}`;
+              const reference = `${ref}${targetId(index)}`;
               return `${index === 0 ? "" : separator}${kind} ${number}${index + 1}/2024${date} ${parentheses ? `(${reference})` : reference}`;
             },
           )
@@ -560,7 +561,7 @@ test("the article and decision number can be inside or outside the target anchor
     ["<em>la</em><br>", "Sentencia 3/2024"],
     ["la Sentencia ", "3/2024"],
     ["el ", "Auto 3/2024"],
-  ]) {
+  ] as const) {
     const run = `Corrección de errores de ${prefix}<a href="?id=BOE-A-2024-71">${caption}</a>, véase BOE-A-2024-90`;
     for (const location of ["body", "title", "analysis"]) {
       const page = detail(

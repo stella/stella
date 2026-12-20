@@ -152,7 +152,7 @@ test("mixed BOE citations preserve order after assembly, replay and read with li
         const decision = page.decisions.at(0) ?? panic("Expected BOE detail");
         const replayed = await replay(decision);
         if (replayed?.type !== "parsed") {
-          return panic("Expected BOE replay");
+          panic("Expected BOE replay");
         }
         for (const { fulltext, metadata } of [decision, replayed.result]) {
           const text = fulltext ?? panic("Expected BOE text");
@@ -188,8 +188,8 @@ test("mixed BOE citations preserve order after assembly, replay and read with li
           );
           const read = await withProvisionQuotations({
             metadata,
-            readFulltext: () =>
-              Promise.resolve({ type: "text" as const, text }),
+            readFulltext: async () =>
+              await Promise.resolve({ type: "text" as const, text }),
           });
           const visible = originals.slice(0, MAX_QUOTATIONS);
           expect(read.metadata).not.toHaveProperty("provisionCitations");
@@ -231,13 +231,14 @@ test("BOE act offsets survive omission of the previous oversized quotation", asy
   const decision = page.decisions.at(0) ?? panic("Expected BOE detail");
   const replayed = await replay(decision);
   if (replayed?.type !== "parsed") {
-    return panic("Expected BOE replay");
+    panic("Expected BOE replay");
   }
   const { metadata, fulltext } = replayed.result;
   const text = fulltext ?? panic("Expected BOE text");
   const read = await withProvisionQuotations({
     metadata,
-    readFulltext: () => Promise.resolve({ type: "text" as const, text }),
+    readFulltext: async () =>
+      await Promise.resolve({ type: "text" as const, text }),
   });
   expect(read.provisionQuotations).toMatchObject({
     items: [{ target: DECISION_TARGET, quotation: act }],
@@ -278,7 +279,7 @@ test.each([
       },
     });
     if (result.type !== "built") {
-      return panic("Expected a PDF-only BOE notice");
+      panic("Expected a PDF-only BOE notice");
     }
     expect(result.decision).toMatchObject({
       sourceDocumentId: item.identificador,

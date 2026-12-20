@@ -27,7 +27,7 @@ test("every registered ECLI court has one shared short code with and without its
               CASE_LAW_REGION_BY_JURISDICTION[candidate] === jurisdiction,
           );
     if (!country) {
-      return panic(`Missing country for ${jurisdiction}`);
+      panic(`Missing country for ${jurisdiction}`);
     }
     for (const [code, court] of Object.entries<RegisteredCourt>(courts)) {
       expect(court.shortCode, code).not.toBe("");

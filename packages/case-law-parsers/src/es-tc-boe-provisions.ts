@@ -92,7 +92,8 @@ export function readBoeProvisions(content: string) {
       (!instrument && nextLead < clause.length) ||
       (trailing && !/^(?:[,.!?]|y|e|o)$/iu.test(trailing))
     ) {
-      return unverified();
+      unverified();
+      return;
     }
     const addParsedCitation = () => {
       provisionCitations.push({
@@ -114,7 +115,8 @@ export function readBoeProvisions(content: string) {
       !articles ||
       !CONNECTOR.test(region.slice(parsed[0].length))
     ) {
-      return unverified();
+      unverified();
+      return;
     }
     const reference = {
       ...addParsedCitation(),

@@ -1,3 +1,5 @@
+// parser-output-unchanged: [case-law-citations] Registering the image marker check for JSON Schema export leaves citation extraction unchanged.
+// parser-output-unchanged: Only BOE emits the new image marker. Registering its runtime check for schema export does not alter existing document blocks.
 // parser-output-unchanged: [case-law-citations] the optional boundaries do not change citation extraction on existing blocks or scopes.
 // parser-output-unchanged: [case-law-reviews] review derivation reads the same sections for every existing document.
 // parser-output-unchanged: optional edition boundaries leave single-part documents unchanged.
