@@ -1,5 +1,6 @@
 import {
   type Node,
+  type ParsedSource,
   parseSource,
   type TemplateLiteral,
   walk,
@@ -829,10 +830,47 @@ const declaredConstants = (program: Node) => {
   });
   return constants;
 };
+
+const sqlSite = ({
+  textOf,
+  match,
+  lockedText,
+  expressions,
+  enclosing,
+}: {
+  textOf: (node: Node) => string;
+  match: RegExpExecArray;
+  lockedText: string;
+  expressions: readonly string[];
+  enclosing: SqlClauseContext;
+}) => {
+  const primitive = match[0].toLowerCase().replace(/\s+/gu, " ");
+  if (!ROW_LOCK_PRIMITIVES.has(primitive)) {
+    return { primitive };
+  }
+  const before = `${enclosing.before} ${lockedText.slice(0, match.index)}`;
+  const after = `${lockedText.slice(match.index + match[0].length)} ${enclosing.after}`;
+  return {
+    primitive,
+    ...readSqlRowLock({
+      before,
+      clause: match[0],
+      after,
+      expressions: [
+        ...enclosing.expressionsBefore.map(textOf),
+        ...expressions,
+        ...enclosing.expressionsAfter.map(textOf),
+      ],
+    }),
+  };
+};
+
 export const aggregateLockSites = (
   file: string,
-  source: string,
+  input: string | ParsedSource,
 ): AggregateLockSite[] => {
+  const source = typeof input === "string" ? input : input.sourceText;
+  const textOf = (node: Node) => source.slice(node.start, node.end);
   const sites: AggregateLockSite[] = [];
   const add = ({
     primitive,
@@ -849,43 +887,13 @@ export const aggregateLockSites = (
       ...(rowLock === undefined ? {} : { rowLock }),
       ...(rowLockOrdering === undefined ? {} : orderFields(rowLockOrdering)),
     });
-  const sqlSite = ({
-    match,
-    lockedText,
-    expressions,
-    enclosing,
-  }: {
-    match: RegExpExecArray;
-    lockedText: string;
-    expressions: readonly string[];
-    enclosing: SqlClauseContext;
-  }) => {
-    const primitive = match[0].toLowerCase().replace(/\s+/gu, " ");
-    if (!ROW_LOCK_PRIMITIVES.has(primitive)) {
-      return { primitive };
-    }
-    const before = `${enclosing.before} ${lockedText.slice(0, match.index)}`;
-    const after = `${lockedText.slice(match.index + match[0].length)} ${enclosing.after}`;
-    return {
-      primitive,
-      ...readSqlRowLock({
-        before,
-        clause: match[0],
-        after,
-        expressions: [
-          ...enclosing.expressionsBefore.map(textOf),
-          ...expressions,
-          ...enclosing.expressionsAfter.map(textOf),
-        ],
-      }),
-    };
-  };
   if (file.endsWith(".sql")) {
     for (const match of sqlLocks(source, "sql")) {
       const start = source.lastIndexOf(";", match.index) + 1;
       const end = source.indexOf(";", match.index);
       add({
         ...sqlSite({
+          textOf,
           match,
           lockedText: source,
           expressions: [],
@@ -897,8 +905,8 @@ export const aggregateLockSites = (
     }
     return sites;
   }
-  const { program } = parseSource(file, source);
-  const textOf = (node: Node) => source.slice(node.start, node.end);
+  const { program } =
+    typeof input === "string" ? parseSource(file, input) : input;
   let constants: BuilderRowLockOptions["constants"] | undefined;
   const addFragmentedSites = (
     node: Node,
@@ -1018,6 +1026,7 @@ export const aggregateLockSites = (
     )) {
       add({
         ...sqlSite({
+          textOf,
           match,
           lockedText: text,
           expressions,

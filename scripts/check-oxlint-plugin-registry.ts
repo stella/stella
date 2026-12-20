@@ -27,6 +27,7 @@ export const NON_PLUGIN_MODULES: ReadonlySet<string> = new Set([
   "disabled-control-needs-reason.logic.ts",
   "api-client-chain.ts",
   "icon-ownership.ts",
+  "lint-source.ts",
   "module-id.ts",
   "network-call.ts",
   "no-native-ui-registry.ts",

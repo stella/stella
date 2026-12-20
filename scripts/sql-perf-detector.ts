@@ -263,8 +263,8 @@ const holdsStatements = (node: Node): boolean =>
   ].includes(node.type);
 type ConstBinding = { scope: Node; initializer: Expression };
 type ConstBindings = Map<string, ConstBinding[]> & { sourceText: string };
-const parseFile = (filename: string, sourceText: string) => {
-  const parsed = parseSource(filename, sourceText);
+const indexFile = (parsed: ParsedSource) => {
+  const { sourceText } = parsed;
   const parents = new Map<Node, Node>();
   const bindings: ConstBindings = Object.assign(
     new Map<string, ConstBinding[]>(),
@@ -1143,7 +1143,7 @@ export const reportSqlPerfOrColumns = (
   source: string,
   filename: string,
 ): SqlPerfReportHit[] => {
-  const file = parseFile(filename, source);
+  const file = indexFile(parseSource(filename, source));
   const { bindings } = file;
   const imports = drizzleImports(file);
   const hits: SqlPerfReportHit[] = [];
@@ -1718,8 +1718,11 @@ const jsonSelfRewriteOffsets = (
   return [...found].toSorted((left, right) => left - right);
 };
 
-export const analyzeSqlPerf = (source: string, filename: string) => {
-  const file = parseFile(filename, source);
+export const analyzeSqlPerf = (source: string, filename: string) =>
+  analyzeParsedSqlPerf(parseSource(filename, source));
+
+export const analyzeParsedSqlPerf = (parsed: ParsedSource) => {
+  const file = indexFile(parsed);
   const { bindings } = file;
   const imports = drizzleImports(file);
   const subqueryOperandContext = { imports, bindings, file };
@@ -1876,11 +1879,13 @@ export const analyzeSqlPerf = (source: string, filename: string) => {
     }
   }
 
-  const comments = allowCommentsOf(source, file).map(({ line, reason }) => ({
-    line,
-    reason,
-    used: false,
-  }));
+  const comments = allowCommentsOf(file.sourceText, file).map(
+    ({ line, reason }) => ({
+      line,
+      reason,
+      used: false,
+    }),
+  );
   const hits = rawHits.filter((hit) => {
     const comment = comments.find(
       (entry) =>
