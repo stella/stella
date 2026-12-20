@@ -12,6 +12,7 @@ import { ExpenseForm } from "@/components/billing/expense-form";
 import type { ExpenseFormValues } from "@/components/billing/expense-form";
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
 import { useAsyncOwner } from "@/hooks/use-async-owner";
+import { useSingleFlight } from "@/hooks/use-single-flight";
 import {
   useCreateExpense,
   useDeleteExpense,
@@ -54,6 +55,9 @@ export const ExpenseListView = ({
   const owner = useAsyncOwner(
     JSON.stringify([workspaceId, formOpen, editingId]),
   );
+  // Validation can finish after the dialog has been replaced. Only its
+  // current visit may start a write or dismiss the editor.
+  const save = useSingleFlight(owner);
   const updateExpense = useUpdateExpense();
   const deleteExpense = useDeleteExpense();
 
@@ -76,17 +80,19 @@ export const ExpenseListView = ({
     : null;
 
   const handleCreate = async (values: ExpenseFormValues) => {
-    const result = await Result.tryPromise(
-      async () =>
-        await createExpense.mutateAsync({
-          workspaceId,
-          ...values,
-          timezoneId: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        }),
-    );
-    if (Result.isOk(result) && owner.isCurrent()) {
-      setFormOpen(false);
-    }
+    await save.run(async () => {
+      const result = await Result.tryPromise(
+        async () =>
+          await createExpense.mutateAsync({
+            workspaceId,
+            ...values,
+            timezoneId: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          }),
+      );
+      if (Result.isOk(result) && owner.isCurrent()) {
+        setFormOpen(false);
+      }
+    });
   };
 
   const handleEdit = async ({
@@ -97,21 +103,23 @@ export const ExpenseListView = ({
       return;
     }
     const id = editingId;
-    const result = await Result.tryPromise(
-      async () =>
-        await updateExpense.mutateAsync({
-          workspaceId,
-          id,
-          ...values,
-          ...(editingExpense?.matterReference?.type === "unavailable" &&
-          selectedId === ""
-            ? {}
-            : { matterId: selectedId }),
-        }),
-    );
-    if (Result.isOk(result) && owner.isCurrent()) {
-      setEditingId(null);
-    }
+    await save.run(async () => {
+      const result = await Result.tryPromise(
+        async () =>
+          await updateExpense.mutateAsync({
+            workspaceId,
+            id,
+            ...values,
+            ...(editingExpense?.matterReference?.type === "unavailable" &&
+            selectedId === ""
+              ? {}
+              : { matterId: selectedId }),
+          }),
+      );
+      if (Result.isOk(result) && owner.isCurrent()) {
+        setEditingId(null);
+      }
+    });
   };
 
   const handleDelete = (id: string) => {
