@@ -116,7 +116,16 @@ export const BillingArrangementEditor = ({
                   latest !== null &&
                   source.arrangement?.revision !== latest.arrangement?.revision
                 }
-                onDirtyChange={(dirty) => setDraft(dirty ? source : null)}
+                onDirtyChange={(dirty) => {
+                  if (dirty) {
+                    setDraft(source);
+                  } else {
+                    // A save may finish after Reload mounted a different editor.
+                    setDraft((current) =>
+                      current === source ? null : current,
+                    );
+                  }
+                }}
                 workspaceId={workspaceId}
               />
             ))}
@@ -164,9 +173,13 @@ const HourlyArrangementForm = ({
           ),
       ),
     onSuccess: (saved) => {
-      queryClient.setQueryData(arrangementOptions(workspaceId).queryKey, {
-        arrangement: saved,
-      });
+      queryClient.setQueryData(
+        arrangementOptions(workspaceId).queryKey,
+        (current) =>
+          current?.arrangement && current.arrangement.revision >= saved.revision
+            ? current
+            : { arrangement: saved },
+      );
       onDirtyChange(false);
     },
     onError: async (error) => {
@@ -182,6 +195,8 @@ const HourlyArrangementForm = ({
       notifyUserError(error, t("common.somethingWentWrong"));
     },
   });
+  const refusedRevision =
+    APIError.is(save.error) && save.error.code === "billing_arrangement_stale";
   const hourly = arrangement?.mode === "hourly" ? arrangement : null;
   const currency = hourly?.currency ?? "USD";
   const schema = hourlyArrangementSchema(
@@ -214,7 +229,7 @@ const HourlyArrangementForm = ({
             : formatLocaleDecimalInput({ amount: "80", locale }),
       },
       onSubmit: async ({ value }) => {
-        if (!stale) {
+        if (!stale && !refusedRevision) {
           await save.mutateAsync(value);
         }
       },
@@ -289,14 +304,17 @@ const HourlyArrangementForm = ({
           )}
         </form.Field>
       ))}
-      {stale ? (
+      {stale || refusedRevision ? (
         <div>
           <p role="status">
-            {t("common.stale")} · {t("common.reloadDiscardChanges")}
+            {t("common.stale")}
+            {stale && <> · {t("common.reloadDiscardChanges")}</>}
           </p>
-          <Button type="button" onClick={discard}>
-            {t("common.reload")}
-          </Button>
+          {stale && (
+            <Button type="button" onClick={discard}>
+              {t("common.reload")}
+            </Button>
+          )}
         </div>
       ) : (
         <Button

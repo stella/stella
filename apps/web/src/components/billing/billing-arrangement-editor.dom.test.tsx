@@ -161,3 +161,83 @@ test.each([null, hourly])(
     client.clear();
   },
 );
+
+const startSave = async (respond: (method: string) => Promise<Response>) => {
+  spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        if (new URL(request.url).pathname.startsWith("/api/auth/")) {
+          return Response.json(null);
+        }
+        return await respond(request.method);
+      },
+      { preconnect: () => undefined },
+    ),
+  );
+  const client = mount(hourly);
+  fireEvent.change(await screen.findByDisplayValue("EUR"), {
+    target: { value: "CAD" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: messages.common.save }));
+  return client;
+};
+
+test.each([2, 3])(
+  "a late save preserves the draft and cache after reloading revision %i",
+  async (revision) => {
+    const pending = Promise.withResolvers<Response>();
+    const client = await startSave(async () => await pending.promise);
+    await waitFor(() => expect(client.isMutating()).toBe(1));
+    const saved = { ...hourly, revision: 2, currency: "CAD" };
+    const latest = { arrangement: { ...saved, revision } };
+    client.setQueryData(key, latest);
+    fireEvent.click(
+      await screen.findByRole("button", { name: messages.common.reload }),
+    );
+    const fresh = await screen.findByDisplayValue("CAD");
+    fireEvent.change(fresh, { target: { value: "CHF" } });
+    expect(screen.getByDisplayValue("CHF")).toBe(fresh);
+    pending.resolve(Response.json(saved));
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    expect(client.getQueryData(key)).toEqual(latest);
+    client.setQueryData(key, {
+      arrangement: { ...hourly, revision: revision + 1, currency: "GBP" },
+    });
+    await screen.findByRole("button", { name: messages.common.reload });
+    expect(screen.queryByDisplayValue("CHF")).toBe(fresh);
+    client.clear();
+  },
+);
+
+test("a refused revision stays blocked until a recovery read succeeds", async () => {
+  let reads = 0;
+  const client = await startSave(async (method) => {
+    if (method === "PUT") {
+      return Response.json(
+        { code: "billing_arrangement_stale", message: "Stale" },
+        { status: 409 },
+      );
+    }
+    reads++;
+    return reads === 1
+      ? Response.json({ message: "Unavailable" }, { status: 500 })
+      : Response.json({
+          arrangement: { ...hourly, revision: 2, currency: "GBP" },
+        });
+  });
+  const retry = await screen.findByRole("button", {
+    name: messages.common.retry,
+  });
+  await waitFor(() => expect(client.isMutating()).toBe(0));
+  expect(
+    screen.queryByRole("button", { name: messages.common.save }),
+  ).toBeNull();
+  expect(screen.getByDisplayValue("CAD")).toBeTruthy();
+  fireEvent.click(retry);
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.common.reload }),
+  );
+  expect(await screen.findByDisplayValue("GBP")).toBeTruthy();
+  client.clear();
+});
