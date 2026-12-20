@@ -153,28 +153,31 @@ export const restoreGeneratedOutput = async ({
 }): Promise<
   { output: Buffer; stamp: CompilerInputStamp; outputHash: string } | undefined
 > => {
+  const differences = new Set<string>();
   for (const { name } of entriesNewestFirst(storeDir)) {
     const directory = path.join(storeDir, name);
     const stampBytes = readOptional(path.join(directory, STAMP_FILE));
-    const output = readOptional(path.join(directory, OUTPUT_FILE));
-    if (stampBytes === undefined || output === undefined) {
+    if (stampBytes === undefined) {
       continue;
     }
     const parsed = Result.try(() =>
       v.parse(entrySchema, JSON.parse(stampBytes.toString("utf-8"))),
     );
-    if (
-      parsed.isErr() ||
-      parsed.value.inputs.context !== context ||
-      parsed.value.outputHash !== sha256Hex(output)
-    ) {
+    if (parsed.isErr() || parsed.value.inputs.context !== context) {
       continue;
     }
     const stamp = localizeStamp(parsed.value.inputs, root);
     if (
       stamp !== undefined &&
-      (await isCompilerInputStampCurrent(stamp, context))
+      (await isCompilerInputStampCurrent(stamp, context, differences))
     ) {
+      const output = readOptional(path.join(directory, OUTPUT_FILE));
+      if (
+        output === undefined ||
+        parsed.value.outputHash !== sha256Hex(output)
+      ) {
+        continue;
+      }
       const now = new Date();
       // Another process may evict the entry meanwhile; this read still holds.
       const touched = Result.try(() => utimesSync(directory, now, now));

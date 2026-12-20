@@ -102,6 +102,23 @@ test("an edited dependency is not current", async () => {
   expect(await isCompilerInputStampCurrent(stamp, CONTEXT)).toBe(false);
 });
 
+test("prior differences only reject candidates and never authorize reuse", async () => {
+  const stamp = await recordProgram();
+  const differences = new Set<string>();
+  const current = () =>
+    isCompilerInputStampCurrent(stamp, CONTEXT, differences);
+  write("src/b.ts", "export type B = number;\n");
+  expect(await current()).toBe(false);
+  expect(differences.has(path.join(directory, "src/b.ts"))).toBe(true);
+  expect(await current()).toBe(false);
+  write("src/b.ts", "export type B = string;\n");
+  differences.add(path.join(directory, "unrelated.ts"));
+  expect(await current()).toBe(true);
+  write("src/a.ts", "export type A = number;\n");
+  expect(await current()).toBe(false);
+  expect(differences.has(path.join(directory, "src/a.ts"))).toBe(true);
+});
+
 test("an edited tsconfig is not current", async () => {
   const stamp = await recordProgram();
   write(
