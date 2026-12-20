@@ -619,6 +619,8 @@
     "builtInLookupFormat": "Pagrindinis formatas",
     "categoryDeleteConfirm": "Kategorija bus pašalinta. Šablonai šioje kategorijoje taps nekategorizuoti.",
     "categoryDeleteFailed": "Nepavyko ištrinti kategorijos",
+    "categoryLimitReached": "Pasiektas kategorijų skaičiaus limitas. Naudokite esamą kategoriją arba pašalinkite vieną iš jų ir bandykite dar kartą.",
+    "categoryMissing": "Ši kategorija nebepasiekiama. Atnaujinkite sąrašą ir pasirinkite kitą kategoriją.",
     "categorySaveFailed": "Nepavyko išsaugoti kategorijos",
     "checkErrors": "{count, plural, one {# klaida} few {# klaidos} many {# klaidos} other {# klaidų}}",
     "checkFailed": "Nepavyko patikrinti šablono",

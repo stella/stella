@@ -619,6 +619,8 @@
     "builtInLookupFormat": "Basic format",
     "categoryDeleteConfirm": "This will remove the category. Templates in this category will become uncategorized.",
     "categoryDeleteFailed": "Failed to delete category",
+    "categoryLimitReached": "The category limit has been reached. Use an existing category or remove one before trying again.",
+    "categoryMissing": "This category is no longer available. Refresh the list and choose another category.",
     "categorySaveFailed": "Failed to save category",
     "checkErrors": "{count, plural, one {# error} other {# errors}}",
     "checkFailed": "Failed to check the template",

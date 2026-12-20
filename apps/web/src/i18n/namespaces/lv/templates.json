@@ -619,6 +619,8 @@
     "builtInLookupFormat": "Pamata formāts",
     "categoryDeleteConfirm": "Kategorija tiks noņemta. Veidnes šajā kategorijā kļūs nekategorizētas.",
     "categoryDeleteFailed": "Neizdevās dzēst kategoriju",
+    "categoryLimitReached": "Sasniegts maksimālais kategoriju skaits. Izmantojiet esošu kategoriju vai izdzēsiet kādu no tām un mēģiniet vēlreiz.",
+    "categoryMissing": "Šī kategorija vairs nav pieejama. Atsvaidziniet sarakstu un izvēlieties citu kategoriju.",
     "categorySaveFailed": "Neizdevās saglabāt kategoriju",
     "checkErrors": "{count, plural, zero {# kļūdu} one {# kļūda} other {# kļūdas}}",
     "checkFailed": "Neizdevās pārbaudīt veidni",

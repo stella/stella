@@ -619,6 +619,8 @@
     "builtInLookupFormat": "Základný formát",
     "categoryDeleteConfirm": "Kategória bude odstránená. Vzory v tejto kategórii budú presunuté medzi nekategorizované.",
     "categoryDeleteFailed": "Odstránenie kategórie sa nepodarilo",
+    "categoryLimitReached": "Dosiahli ste limit kategórií. Použite existujúcu kategóriu alebo jednu odstráňte a skúste to znova.",
+    "categoryMissing": "Táto kategória už nie je dostupná. Obnovte zoznam a vyberte inú kategóriu.",
     "categorySaveFailed": "Uloženie kategórie sa nepodarilo",
     "checkErrors": "{count, plural, one {# chyba} few {# chyby} other {# chýb} many {# chyby}}",
     "checkFailed": "Kontrola vzoru sa nepodarila",

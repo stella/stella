@@ -619,6 +619,8 @@
     "builtInLookupFormat": "التنسيق الأساسي",
     "categoryDeleteConfirm": "سيؤدي هذا إلى إزالة الفئة. ستصبح القوالب الموجودة في هذه الفئة غير مصنّفة.",
     "categoryDeleteFailed": "تعذّر حذف الفئة",
+    "categoryLimitReached": "تم بلوغ الحد الأقصى لعدد الفئات. استخدم فئة موجودة أو احذف إحداها ثم حاول مرة أخرى.",
+    "categoryMissing": "لم تعد هذه الفئة متاحة. حدّث القائمة واختر فئة أخرى.",
     "categorySaveFailed": "تعذّر حفظ الفئة",
     "checkErrors": "{count, plural, zero {# خطأ} one {خطأ واحد} two {خطآن} few {# أخطاء} many {# خطأً} other {# خطأ}}",
     "checkFailed": "تعذّر فحص القالب",

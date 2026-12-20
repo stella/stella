@@ -338,12 +338,14 @@ test("creation checks a named ID and the entire response against persisted state
   );
 });
 
-test("creation binds both database timestamps to the returned ID without accepting other stored fields", async () => {
+test("creation binds exactly the stored timestamps to the returned ID without accepting other stored fields", async () => {
   const id = Bun.randomUUIDv7();
   const createdAt = new Date("2026-03-01T10:00:00Z");
   const updatedAt = new Date("2026-03-01T10:05:00Z");
-  const expected = { id, label: "Created", createdAt, updatedAt };
-  const exercise = async (result: typeof expected, stored = expected) => {
+  const created = { id, label: "Created", createdAt };
+  const expected = { ...created, updatedAt };
+  type Creation = typeof created & { updatedAt?: Date };
+  const exercise = async (result: Creation, stored: Creation = expected) => {
     const rows: string[] = [];
     await verifyWrite(
       {
@@ -376,6 +378,14 @@ test("creation binds both database timestamps to the returned ID without accepti
     );
   };
   await exercise(expected);
+  await exercise(created, created);
+  await rejects(exercise(created, expected), /unexpected creation response/u);
+  await rejects(exercise(expected, created), /unexpected creation response/u);
+  const invalidCreation = { ...created, createdAt: new Date(Number.NaN) };
+  await rejects(
+    exercise(invalidCreation, invalidCreation),
+    /invalid stored createdAt/u,
+  );
   await rejects(
     exercise({ ...expected, createdAt: updatedAt }),
     /unexpected creation response/u,

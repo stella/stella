@@ -619,6 +619,8 @@
     "builtInLookupFormat": "Põhivorming",
     "categoryDeleteConfirm": "See eemaldab kategooria. Selles kategoorias olevad mallid muutuvad kategoriseerimata.",
     "categoryDeleteFailed": "Kategooria kustutamine ebaõnnestus",
+    "categoryLimitReached": "Kategooriate ülempiir on saavutatud. Kasutage olemasolevat kategooriat või eemaldage mõni kategooria ja proovige uuesti.",
+    "categoryMissing": "See kategooria pole enam saadaval. Värskendage loendit ja valige teine kategooria.",
     "categorySaveFailed": "Kategooria salvestamine ebaõnnestus",
     "checkErrors": "{count, plural, one {# viga} other {# viga}}",
     "checkFailed": "Malli kontrollimine ebaõnnestus",

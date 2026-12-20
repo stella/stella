@@ -619,6 +619,8 @@
     "builtInLookupFormat": "Basisformat",
     "categoryDeleteConfirm": "Die Kategorie wird entfernt. Vorlagen in dieser Kategorie werden unkategorisiert.",
     "categoryDeleteFailed": "Kategorie konnte nicht gelöscht werden",
+    "categoryLimitReached": "Die maximale Anzahl an Kategorien ist erreicht. Verwenden Sie eine vorhandene Kategorie oder entfernen Sie eine und versuchen Sie es erneut.",
+    "categoryMissing": "Diese Kategorie ist nicht mehr verfügbar. Aktualisieren Sie die Liste und wählen Sie eine andere Kategorie aus.",
     "categorySaveFailed": "Kategorie konnte nicht gespeichert werden",
     "checkErrors": "{count, plural, one {# Fehler} other {# Fehler}}",
     "checkFailed": "Die Vorlage konnte nicht geprüft werden",
