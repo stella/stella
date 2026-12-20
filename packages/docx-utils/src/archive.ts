@@ -235,20 +235,16 @@ const openIndependentArchive = async (
   return result.isErr() ? await Promise.reject(result.error) : result.value;
 };
 
-/**
- * Open a bounded archive and read entries through a running
- * total, so repeated reads stay within `maxTotalBytes` too.
- */
 type ArchiveReader = Omit<DocxArchive, "zip">;
-export function loadDocxArchive(
+function openArchive(
   buffer: ArrayBuffer | Uint8Array,
   options: ArchiveOptions & { entryValidation: "on-read" },
 ): Promise<ArchiveReader>;
-export function loadDocxArchive(
+function openArchive(
   buffer: ArrayBuffer | Uint8Array,
   options?: ArchiveOptions,
 ): Promise<DocxArchive>;
-export async function loadDocxArchive(
+async function openArchive(
   buffer: ArrayBuffer | Uint8Array,
   options: ArchiveOptions & { entryValidation?: EntryValidation } = {},
 ): Promise<DocxArchive | ArchiveReader> {
@@ -314,3 +310,9 @@ export async function loadDocxArchive(
   // The unvalidated directory must never escape the work counter.
   return independent ? reader : { zip, ...reader };
 }
+
+/**
+ * Open a bounded archive and read entries through a running
+ * total, so repeated reads stay within `maxTotalBytes` too.
+ */
+export const loadDocxArchive = openArchive;
