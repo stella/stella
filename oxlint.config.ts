@@ -2659,6 +2659,7 @@ const config = {
     "./.oxlint-plugins/mcp-authorized-context-owner.ts",
     "./.oxlint-plugins/no-unanchored-footnotes.ts",
     "./.oxlint-plugins/no-template-block-anchor.ts",
+    "./.oxlint-plugins/no-spread-into-call.ts",
     "./.oxlint-plugins/no-parser-inline-flatten.ts",
     "./.oxlint-plugins/confine-aggregate-lock.ts",
     "./.oxlint-plugins/count-gated-completion.ts",
@@ -3082,6 +3083,11 @@ const config = {
     {
       files: ["**/*.{ts,tsx,mts,cts,js,mjs}"],
       rules: { "s3-object-boundary/no-etag-content-identity": "error" },
+    },
+    {
+      // Tests included: a test helper that spreads a long list fails the same way.
+      files: ["**/*.{ts,tsx,mts,cts,js,mjs,cjs}"],
+      rules: { "no-spread-into-call/no-spread-into-call": "error" },
     },
     ...SHADCN_LINT_POLICY_OVERRIDES,
     ...SIZE_LINT_POLICY_OVERRIDES,
