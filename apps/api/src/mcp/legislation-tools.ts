@@ -1587,23 +1587,26 @@ const handleReadStatuteProvisionsTool: TypedMcpToolHandler<
 
   // Each AST is an object-storage hop, so the fan-out is bounded rather than
   // one read per requested item.
-  const requestsByDocumentId = new Map<string, ProvisionRequest[]>();
-  for (const [key, resolution] of resolutionsByKey) {
-    if (!namesStatuteText(resolution)) {
-      continue;
-    }
-    const request = requestsByKey.get(key) ?? panic("Lost a provision request");
-    const id = String(resolution.id);
-    const requests = requestsByDocumentId.get(id) ?? [];
-    requests.push(request);
-    requestsByDocumentId.set(id, requests);
-  }
+  const requestsByDocumentId = Map.groupBy(
+    [...resolutionsByKey].flatMap(([key, resolution]) =>
+      namesStatuteText(resolution)
+        ? [
+            {
+              documentId: String(resolution.id),
+              request:
+                requestsByKey.get(key) ?? panic("Lost a provision request"),
+            },
+          ]
+        : [],
+    ),
+    ({ documentId }) => documentId,
+  );
   const readable = versions.filter(
     (version) =>
       version.allowsDerivedAi &&
       requestsByDocumentId
         .get(String(version.id))
-        ?.some((request) => versionAnswers(version, request)) === true,
+        ?.some(({ request }) => versionAnswers(version, request)) === true,
   );
   const readBlocks =
     context.testDependencies?.readVersionBlocks ?? readVersionBlocks;
