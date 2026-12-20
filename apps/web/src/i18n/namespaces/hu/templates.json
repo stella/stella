@@ -619,6 +619,8 @@
     "builtInLookupFormat": "Alapformátum",
     "categoryDeleteConfirm": "Ezzel a kategória törlődik. Az ide tartozó sablonok kategória nélkülivé válnak.",
     "categoryDeleteFailed": "A kategória törlése nem sikerült",
+    "categoryLimitReached": "Elérte a kategóriák maximális számát. Használjon egy meglévő kategóriát, vagy töröljön egyet, és próbálja újra.",
+    "categoryMissing": "Ez a kategória már nem érhető el. Frissítse a listát, és válasszon másik kategóriát.",
     "categorySaveFailed": "A kategória mentése nem sikerült",
     "checkErrors": "{count, plural, one {# hiba} other {# hiba}}",
     "checkFailed": "A sablon ellenőrzése nem sikerült",

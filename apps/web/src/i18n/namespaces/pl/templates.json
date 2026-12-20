@@ -619,6 +619,8 @@
     "builtInLookupFormat": "Format podstawowy",
     "categoryDeleteConfirm": "Spowoduje to usunięcie kategorii. Szablony w tej kategorii staną się niekategoryzowane.",
     "categoryDeleteFailed": "Nie udało się usunąć kategorii",
+    "categoryLimitReached": "Osiągnięto limit kategorii. Użyj istniejącej kategorii lub usuń jedną z nich i spróbuj ponownie.",
+    "categoryMissing": "Ta kategoria nie jest już dostępna. Odśwież listę i wybierz inną kategorię.",
     "categorySaveFailed": "Nie udało się zapisać kategorii",
     "checkErrors": "{count, plural, one {# błąd} few {# błędy} many {# błędów} other {# błędów}}",
     "checkFailed": "Nie udało się sprawdzić szablonu",

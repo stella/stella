@@ -54,7 +54,7 @@ type Scenario<Input> = {
         expected: (id: string) => unknown;
         readStoredTimestamps?: (
           id: string,
-        ) => Promise<{ createdAt: Date; updatedAt: Date }>;
+        ) => Promise<{ createdAt: Date; updatedAt?: Date }>;
       };
       seededIds: readonly string[];
       success?: never;
@@ -166,15 +166,11 @@ export const verifyWrite = async <Input>(
         );
         let response = responseFor(id);
         if (createdResponse?.readStoredTimestamps) {
-          const { createdAt, updatedAt } =
-            await createdResponse.readStoredTimestamps(id);
+          const stored = await createdResponse.readStoredTimestamps(id);
+          const { createdAt, updatedAt } = stored;
           ok(
             createdAt instanceof Date && Number.isFinite(createdAt.getTime()),
             "invalid stored createdAt",
-          );
-          ok(
-            updatedAt instanceof Date && Number.isFinite(updatedAt.getTime()),
-            "invalid stored updatedAt",
           );
           ok(
             isRecord(response) &&
@@ -182,7 +178,15 @@ export const verifyWrite = async <Input>(
               !("updatedAt" in response),
             "omit database timestamps from the static response",
           );
-          response = { ...response, createdAt, updatedAt };
+          if ("updatedAt" in stored) {
+            ok(
+              updatedAt instanceof Date && Number.isFinite(updatedAt.getTime()),
+              "invalid stored updatedAt",
+            );
+            response = { ...response, createdAt, updatedAt };
+          } else {
+            response = { ...response, createdAt };
+          }
         }
         deepStrictEqual(value, response, "unexpected creation response");
         ok(!expected.seededIds.has(id), "creation reused a seeded ID");
