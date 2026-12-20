@@ -161,7 +161,7 @@ test("a settlement failure reaches its owner", async () => {
   const failure = new DrainFailure({ message: "Synthetic settlement failure" });
   const handled = Promise.withResolvers<unknown>();
   const completed = Promise.resolve();
-  const request = createCoalescedDrain(() => completed, {
+  const request = createCoalescedDrain(async () => await completed, {
     onSettlementFailure: handled.resolve,
   });
   const first = request();
