@@ -55,11 +55,9 @@ type InviteMemberVars = {
   resend?: boolean;
 };
 
-/**
- * `isShownInline` is asked when a failure arrives, not when the request
- * starts: a form closed in between can no longer show it, so a toast does.
- */
-export const useInviteMember = (isShownInline: () => boolean = () => false) => {
+// The dialog chooses inline feedback or a toast against the submitted draft.
+// Resends have no field to own an error.
+export const useInviteMember = (errorOwner: "dialog" | "toast" = "toast") => {
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
 
@@ -85,7 +83,7 @@ export const useInviteMember = (isShownInline: () => boolean = () => false) => {
         fingerprintKey: "useInviteMember:failure",
         scope: { type: "handler", handlerId: "useInviteMember:failure" },
       });
-      if (!isShownInline()) {
+      if (errorOwner === "toast") {
         notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
       }
     },
