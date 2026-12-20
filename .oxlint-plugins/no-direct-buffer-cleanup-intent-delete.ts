@@ -10,7 +10,7 @@
 // named aliases and namespace imports; it does not resolve arbitrary reexports
 // or values passed through variables.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   filenameForContext,
@@ -33,7 +33,7 @@ const isSchemaModule = (specifier: string): boolean =>
   specifier === "@/api/db/schema" ||
   /(?:^|\/)db\/schema(?:\/entities)?(?:\.ts)?$/u.test(specifier);
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -117,4 +117,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

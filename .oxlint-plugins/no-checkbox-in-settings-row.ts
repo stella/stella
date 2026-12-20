@@ -7,7 +7,7 @@
 //   <SettingsRow title="Prompt caching"><Switch checked={on} /></SettingsRow>
 //   <ListItem><Checkbox checked={selected} /></ListItem>
 
-import { eslintCompatPlugin, type Ranged } from "@oxlint/plugins";
+import type { Plugin, Ranged } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import { filenameForContext, isAstNode, jsxName } from "./utils.ts";
@@ -46,7 +46,7 @@ const isInsideJsxElement = (
 
 const SETTINGS_ROW_NAMES = new Set(["SettingsRow"]);
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -82,4 +82,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

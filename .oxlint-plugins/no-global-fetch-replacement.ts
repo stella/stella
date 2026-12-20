@@ -1,4 +1,4 @@
-import { eslintCompatPlugin, type ESTree } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -227,7 +227,7 @@ const allowedInsideRestoredTest = ({
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-global-fetch-replacement" },
   rules: {
     "no-global-fetch-replacement": {
@@ -329,4 +329,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -29,7 +29,7 @@
 //   params: { workspaceId, viewId: DEFAULT_WORKSPACE_VIEW_ID }
 //   const filter = "all";
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -148,7 +148,7 @@ const reachesViewIdPosition = (literal: AstNode): boolean => {
   return false;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-literal-view-id" },
   rules: {
     "no-literal-view-id": {
@@ -179,4 +179,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

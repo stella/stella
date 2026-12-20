@@ -995,6 +995,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("exhaustive-union-map.fixture.ts", [
     "exhaustive-union-map/exhaustive-union-map",
   ]),
+  fixtureRuleOverride("no-suspended-shared-write.fixture.ts", [
+    "no-suspended-shared-write/no-suspended-shared-write",
+  ]),
   fixtureRuleOverride("no-identity-wrapper.fixture.ts", [
     "no-identity-wrapper/no-identity-wrapper",
   ]),
@@ -2543,6 +2546,7 @@ const config = {
     "./.oxlint-plugins/no-unbounded-response-body.ts",
     "./.oxlint-plugins/no-computed-key-record-assignment.ts",
     "./.oxlint-plugins/exhaustive-union-map.ts",
+    "./.oxlint-plugins/no-suspended-shared-write.ts",
     "./.oxlint-plugins/no-identity-wrapper.ts",
     "./.oxlint-plugins/require-readonly-exported-collection.ts",
     "./.oxlint-plugins/no-dynamic-key-in-operator.ts",
@@ -7916,6 +7920,14 @@ const config = {
       rules: {
         "exhaustive-union-map/exhaustive-union-map": "error",
       },
+    },
+    {
+      files: [
+        "apps/**/*.{ts,tsx,js,jsx}",
+        "packages/**/*.{ts,tsx,js,jsx}",
+        "scripts/**/*.{ts,tsx,js,jsx}",
+      ],
+      rules: { "no-suspended-shared-write/no-suspended-shared-write": "error" },
     },
     {
       // Pass-through identity wrappers and exported mutable Map/Set singletons

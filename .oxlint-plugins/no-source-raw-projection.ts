@@ -5,7 +5,7 @@
  * on paths into raw writes. Analysis follows local bindings and helper bodies;
  * imported implementations and runtime mutations need their own checks.
  */
-import { type Context, eslintCompatPlugin } from "@oxlint/plugins";
+import type { Context, Plugin } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -341,7 +341,7 @@ const lossyProjection = (
   return null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-source-raw-projection" },
   rules: {
     "no-source-raw-projection": {
@@ -392,4 +392,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

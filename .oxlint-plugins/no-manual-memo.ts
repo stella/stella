@@ -17,7 +17,7 @@
 //   const open = rows.filter(isOpen);                 the compiler caches it
 //   const save = useLatestCallback(() => persist());  one identity across renders
 //   useMemo(...) where `useMemo` is a local function, not React's
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   isImportedFrom,
@@ -37,7 +37,7 @@ const MEMO_DIRECTIVES: ReadonlySet<string> = new Set([
 ]);
 const REACT_MODULES = ["react"];
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-manual-memo" },
   rules: {
     "no-manual-memo": {
@@ -110,4 +110,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

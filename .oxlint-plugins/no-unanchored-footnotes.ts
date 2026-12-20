@@ -2,7 +2,7 @@
 // references. Direct reads can put every note at the document tail. Matches
 // static property access (including aliases) and destructuring; dynamic keys
 // and opaque reflection are outside this syntax guard.
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   getPropertyName,
@@ -11,7 +11,7 @@ import {
   staticStringValue,
 } from "./utils.ts";
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-unanchored-footnotes" },
   rules: {
     "no-unanchored-footnotes": {
@@ -61,4 +61,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

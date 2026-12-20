@@ -2,8 +2,7 @@
 // Flags style.includes("italic"), $el.attr("style").startsWith("x:") and
 // "span[style*=italic]". Allows substring tests on other receivers and
 // declaration readers imported from the inline-style owner.
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { Ranged } from "@oxlint/plugins";
+import type { Plugin, Ranged } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
@@ -43,7 +42,7 @@ const isStyleReceiver = (node: unknown): boolean => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -106,4 +105,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

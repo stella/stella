@@ -34,6 +34,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 import { workingTreePaths } from "../packages/scripts/src/git-tracked-paths.ts";
+import { sourceLineNumber } from "./source-line-number.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const ALLOWLIST_PATH = "scripts/instruction-references-allowlist.json";
@@ -108,9 +109,6 @@ export type Repo = {
 };
 
 // --- Extraction -------------------------------------------------------------
-
-const lineAt = (text: string, offset: number): number =>
-  text.slice(0, offset).split("\n").length;
 
 const BACKTICK_SPAN = /`([^`\n]+)`/gu;
 // Hard-wrapped prose puts the specifier on the next line, so the export form
@@ -231,7 +229,7 @@ const extractReferences = (repo: Repo, text: string): Reference[] => {
     if (span === undefined) {
       continue;
     }
-    const line = lineAt(text, match.index);
+    const line = sourceLineNumber(text, match.index);
     const tokens = span.split(/\s+/u).filter(Boolean);
 
     for (const raw of tokens) {
@@ -276,7 +274,7 @@ const extractReferences = (repo: Repo, text: string): Reference[] => {
     }
     add({
       kind: "export",
-      line: lineAt(text, match.index),
+      line: sourceLineNumber(text, match.index),
       reference: name,
       specifier,
     });

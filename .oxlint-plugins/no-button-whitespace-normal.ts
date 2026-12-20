@@ -5,7 +5,7 @@
 // syntactic: it does not resolve imported class constants or component aliases.
 // Use the Button's `layout="wrap"` API, which owns the required row sizing.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import type { AstNode } from "./utils.ts";
 import {
@@ -119,7 +119,7 @@ const containsNormalWhitespace = (className: unknown): boolean => {
   });
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-button-whitespace-normal" },
   rules: {
     "no-button-whitespace-normal": {
@@ -223,4 +223,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

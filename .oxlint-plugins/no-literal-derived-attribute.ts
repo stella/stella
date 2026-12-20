@@ -28,7 +28,7 @@
 // Types are untouched: a type literal `encrypted: false` states a shape, not a
 // value.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   filenameForContext,
@@ -101,7 +101,7 @@ const assignedName = (target: unknown): string | null => {
   return null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-literal-derived-attribute" },
   rules: {
     "no-literal-derived-attribute": {
@@ -214,4 +214,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

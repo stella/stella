@@ -18,7 +18,7 @@
 // Allowed: `<Button tooltip={...} disabled />`, a tooltip around an enabled
 // Button, and any tooltip whose render target is not a Button.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import type { AstNode } from "./utils.ts";
 import { filenameForContext, isAstNode, jsxName } from "./utils.ts";
@@ -85,7 +85,7 @@ const triggersDisabledButton = (tooltipElement: unknown): boolean => {
   return false;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-disabled-tooltip-trigger" },
   rules: {
     "no-disabled-tooltip-trigger": {
@@ -117,4 +117,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

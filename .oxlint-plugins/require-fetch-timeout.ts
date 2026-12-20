@@ -42,7 +42,7 @@
 // or a call site that manages its own independent abort/timeout
 // lifecycle that fetchWithTimeout's single-timeoutMs shape can't express).
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   filenameForContext,
@@ -346,7 +346,7 @@ const optionsObjectHasSignal = (options: unknown): "yes" | "no" | "opaque" => {
   return "no";
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-fetch-timeout" },
   rules: {
     "require-fetch-timeout": {
@@ -578,4 +578,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

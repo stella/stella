@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { rewriteFixture } from "../../scripts/check-oxlint-fixture-counts.ts";
+import { sourceLineNumber } from "../../scripts/source-line-number.ts";
 import { lintSingleRule } from "./lint-single-rule";
 
 const RULE = "require-audit-on-mutation";
@@ -432,7 +433,9 @@ describe("audit directive placement", () => {
         return {
           label: `case ${index + 1}: ${JSON.stringify(lintCase)}`,
           result: await lintDirective(directiveSource),
-          expected: [directiveSource.split("\n").length + 3],
+          expected: [
+            sourceLineNumber(directiveSource, directiveSource.length) + 3,
+          ],
         };
       }),
     );

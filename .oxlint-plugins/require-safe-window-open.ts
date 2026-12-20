@@ -21,8 +21,7 @@
 // stay allowed. Only immutable aliases with a statically proven initializer
 // retain browser-global identity; mutable or dynamic values stay unreported.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { Variable } from "@oxlint/plugins";
+import type { Plugin, Variable } from "@oxlint/plugins";
 
 import type { ScopeContext } from "./utils.ts";
 import {
@@ -172,7 +171,7 @@ const isBrowserOpen = (resolution: Resolution, node: unknown): boolean => {
   return initializer !== null && isBrowserOpen(resolution, initializer);
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -202,4 +201,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -17,7 +17,7 @@
 //   await waitFor(() => expect(getByRole("switch").getAttribute("aria-checked")).toBe("true"));
 //   await waitFor(() => expect(getByText("Saved")).toBeTruthy());
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import type { AstNode } from "./utils.ts";
@@ -75,7 +75,7 @@ const isPolledWait = (call: AstNode): boolean => {
   return name !== null && POLLED_WAITS.has(name);
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -137,4 +137,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

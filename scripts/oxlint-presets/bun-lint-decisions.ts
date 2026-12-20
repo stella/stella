@@ -328,9 +328,9 @@ const groups = [
     rules: ["no-path-concat"],
   },
   {
-    scope: "all",
+    scope: "off",
     reason:
-      "Detect stale read-modify-write operations across suspension points.",
+      "Reports sequential cursor advances and isolated fixture assignments. Use no-suspended-shared-write for captured read-modify-write expressions and audit cross-statement races separately.",
     rules: ["require-atomic-updates"],
   },
   {
@@ -704,11 +704,7 @@ const nativeRules = (scope: "all" | "react" | "test") =>
   );
 
 export const native = {
-  rules: {
-    ...nativeRules("all"),
-    // The rule cannot see serialized document writes or isolated test state.
-    "require-atomic-updates": ["error", { allowProperties: true }],
-  },
+  rules: nativeRules("all"),
   overrides: [
     { files: ["**/*.{tsx,jsx}"], rules: nativeRules("react") },
     {

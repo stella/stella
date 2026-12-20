@@ -14,7 +14,7 @@
 // Static getQueryData/setQueryData member calls are covered regardless of the
 // receiver name. Dynamic method dispatch and cross-file alias tracing are not.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { getPropertyName, isStringLiteral, resolveVariable } from "./utils.ts";
 
@@ -332,7 +332,7 @@ const isOptionsKey = ({
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-query-options-key" },
   rules: {
     "require-query-options-key": {
@@ -368,4 +368,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

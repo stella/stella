@@ -1,6 +1,6 @@
 // Proves a local owner boundary, not arbitrary SQL data flow: a citation
 // evidence writer must invoke the shared text-revision fence and graph transaction.
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 import { panic } from "better-result";
 import { readFileSync } from "node:fs";
 
@@ -208,7 +208,7 @@ const isDerivedObject = (
   });
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "citation-evidence-text-fence" },
   rules: {
     "citation-evidence-text-fence": {
@@ -387,4 +387,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

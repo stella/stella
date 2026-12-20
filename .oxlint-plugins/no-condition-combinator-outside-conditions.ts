@@ -32,7 +32,7 @@
 // are checked here too so the rule stays correct on its own even if a future
 // config change broadens the enabling scope.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import type { FoldHandlers } from "../packages/conditions/src/fold.ts";
 import {
@@ -219,7 +219,7 @@ const collectPossibleLeafCallbacks = (
   }
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-condition-combinator-outside-conditions" },
   rules: {
     "no-condition-combinator-outside-conditions": {
@@ -439,4 +439,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

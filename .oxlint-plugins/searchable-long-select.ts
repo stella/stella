@@ -2,7 +2,7 @@
 // This rule detects direct lists and statically sized `.map` sources. It also
 // resolves exported literal arrays from local and `@/` modules.
 
-import { eslintCompatPlugin, type Variable } from "@oxlint/plugins";
+import type { Plugin, Variable } from "@oxlint/plugins";
 import { panic } from "better-result";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
@@ -463,7 +463,7 @@ const isMappedHelperCall = (
   node.callee.object.type === "CallExpression" &&
   identifierResolvesTo(context, node.callee.object.callee, helpers);
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "searchable-long-select" },
   rules: {
     "searchable-long-select": {
@@ -651,4 +651,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

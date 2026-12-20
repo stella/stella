@@ -73,7 +73,7 @@ export const planTauriRepairs = ({ base, head }: PlanTauriRepairsOptions) => {
     const before = base.pairs.filter((pair) => pair.crate === crate);
     const crateVersions = pairs.flatMap((pair) => pair.crateVersions);
     const npmVersions = pairs.map((pair) => pair.npmVersion);
-    if (lines([...crateVersions, ...npmVersions]).split(",").length === 1) {
+    if (!lines([...crateVersions, ...npmVersions]).includes(",")) {
       continue;
     }
     const changedLines = new Set<string>();

@@ -34,8 +34,7 @@
 //
 // Test files are outside the rule (oxlint.config.ts): tests drive React on
 // purpose, and the DOM-test storm check holds them instead.
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { ESTree } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 
 import {
   getPropertyName,
@@ -181,7 +180,7 @@ const isEffectCleanup = (fn) => {
   return false;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-effect-state-write" },
   rules: {
     "no-effect-state-write": {
@@ -334,4 +333,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

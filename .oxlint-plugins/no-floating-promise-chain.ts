@@ -27,7 +27,7 @@
 // `.finally` call. Assigning the chain to a binding or returning it hands
 // ownership to code that can await it, which is outside this rule.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { isAstNode, memberPropertyName } from "./utils.ts";
 
@@ -54,7 +54,7 @@ const chainMethod = (expression: unknown): string | null => {
   return method !== null && CHAIN_METHODS.has(method) ? method : null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-floating-promise-chain" },
   rules: {
     "no-floating-promise-chain": {
@@ -87,4 +87,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

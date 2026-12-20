@@ -1,5 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { Context, Variable } from "@oxlint/plugins";
+import type { Context, Plugin, Variable } from "@oxlint/plugins";
 
 import {
   CASE_LAW_DECISION_INPUTS,
@@ -1395,7 +1394,7 @@ const GRAPH_SQL_OWNER = "apps/api/src/lib/case-law/citation-resolution.ts";
 const FIXTURE =
   ".oxlint-plugins/__fixtures__/case-law-graph-write-owner.fixture.ts";
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -1524,4 +1523,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

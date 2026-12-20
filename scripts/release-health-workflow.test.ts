@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { RELEASE_HEALTH_ASSET } from "./release-health";
+import { sourceLineNumber } from "./source-line-number.ts";
 
 const WORKFLOWS = path.join(import.meta.dir, "../.github/workflows");
 
@@ -276,9 +277,8 @@ printf '%s\\n' "\${published#-}"
           CALLS: path.join(root, "calls"),
         },
       });
-      const calls = readFileSync(path.join(root, "calls"), "utf-8")
-        .trim()
-        .split("\n").length;
+      const log = readFileSync(path.join(root, "calls"), "utf-8").trim();
+      const calls = sourceLineNumber(log, log.length);
       return {
         exitCode: result.exitCode,
         stdout: result.stdout.toString(),

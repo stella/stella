@@ -22,8 +22,7 @@
 //   if (router.history.canGoBack()) router.history.back();
 //   const history = useUndoStack(); history.length;
 
-import type { Context } from "@oxlint/plugins";
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Context, Plugin } from "@oxlint/plugins";
 
 import {
   getPropertyName,
@@ -67,7 +66,7 @@ const isBrowserHistory = (context: Context, value: unknown): boolean => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-raw-history-state" },
   rules: {
     "no-raw-history-state": {
@@ -119,4 +118,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

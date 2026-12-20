@@ -43,7 +43,6 @@ for (const { name, rolloutType, changedLines, expected } of [
     await writeFile(
       wrapper,
       `
-import { eslintCompatPlugin } from "@oxlint/plugins";
 import { createTestDeterminismRule } from ${JSON.stringify(factory)};
 import { createTimeResolver } from ${JSON.stringify(resolver)};
 import { guardEnforcesLine } from ${JSON.stringify(policy)};
@@ -62,7 +61,7 @@ const rule = createTestDeterminismRule({
     new Set(${JSON.stringify(changedLines)}),
   ]]),
 }));
-export default eslintCompatPlugin({meta:{name:${JSON.stringify(RULE)}}, rules:{[${JSON.stringify(RULE)}]:rule}});
+export default {meta:{name:${JSON.stringify(RULE)}}, rules:{[${JSON.stringify(RULE)}]:rule}};
 `,
     );
     try {

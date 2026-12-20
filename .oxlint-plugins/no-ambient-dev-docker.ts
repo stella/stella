@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 import parseShell from "shell-quote/parse.js";
 
 import {
@@ -129,7 +129,7 @@ const executesDocker = (source: string): boolean => {
   return false;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-ambient-dev-docker" },
   rules: {
     "no-ambient-dev-docker": {
@@ -192,4 +192,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

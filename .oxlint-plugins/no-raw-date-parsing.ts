@@ -1,5 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { ESTree } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 
 import { unwrapExpression } from "./utils.ts";
 
@@ -109,7 +108,7 @@ const isDateOnlyStringArg = (arg): boolean => {
   return false;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-raw-date-parsing" },
   rules: {
     "no-raw-date-parsing": {
@@ -169,4 +168,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

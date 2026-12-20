@@ -50,8 +50,7 @@
 // state or imported from another module is out of scope, as is content shared
 // through a value computed separately for each parent (`fallback ?? children`).
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { ESTree, SourceCode } from "@oxlint/plugins";
+import type { ESTree, Plugin, SourceCode } from "@oxlint/plugins";
 
 import type { AstNode } from "./utils.ts";
 import {
@@ -368,7 +367,7 @@ const renderedElsewhere = (
   return out.rendered;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-lazy-wrapped-content" },
   rules: {
     "no-lazy-wrapped-content": {
@@ -521,4 +520,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

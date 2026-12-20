@@ -21,7 +21,7 @@
 // aliases or variables, and a SAFETY comment is evidence of review rather than
 // proof that the assertion is sound.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { isAstNode } from "./utils.ts";
 
@@ -78,7 +78,7 @@ const unwrapParentheses = (node: unknown): unknown => {
   return current;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-unjustified-double-assertion" },
   rules: {
     "no-unjustified-double-assertion": {
@@ -158,4 +158,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

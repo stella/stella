@@ -1,4 +1,4 @@
-import { type Context, eslintCompatPlugin, type ESTree } from "@oxlint/plugins";
+import type { Context, ESTree, Plugin } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
@@ -184,7 +184,7 @@ const rule = (
   },
 });
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     "reveal-on-focus": rule(
@@ -238,4 +238,4 @@ export default eslintCompatPlugin({
       },
     ),
   },
-});
+} satisfies Plugin;

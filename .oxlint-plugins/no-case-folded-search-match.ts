@@ -25,11 +25,7 @@
 // which compares against a fixed token such as a file extension or a URL
 // prefix rather than a query; and keys built any other way.
 
-import {
-  eslintCompatPlugin,
-  type ESTree,
-  type Variable,
-} from "@oxlint/plugins";
+import type { ESTree, Plugin, Variable } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -184,7 +180,7 @@ const usesCollatorFilter = (element: AstNode): boolean => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-case-folded-search-match" },
   rules: {
     "no-case-folded-search-match": {
@@ -242,4 +238,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -2,7 +2,7 @@
 // a concrete bound. Per-source counts require single-source equality; grouped
 // source facets are not covered.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 import path from "node:path";
 
 import { repoRelativePath } from "@stll/portable-path";
@@ -17,7 +17,7 @@ const message = (shape: string) =>
   `${shape} can scan rows before output is bounded. Use // sql-perf-allow: ` +
   `small table <name>, index <name>, or bounded by <description> when safe.`;
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "sql-perf" },
   rules: {
     "sql-perf": {
@@ -70,4 +70,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

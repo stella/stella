@@ -25,10 +25,11 @@
 // Accepted:  `Ported from` t3code (MIT)           the root NOTICE names t3code
 // Accepted:  `Approach adapted from` t3code (MIT) a design reference
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
+import { locator } from "../packages/scripts/src/syntax-tree.ts";
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
   filenameForContext,
@@ -678,9 +679,6 @@ const repositoryRelative = (filename: string): string => {
   return filename.startsWith(root) ? filename.slice(root.length) : filename;
 };
 
-const lineAt = (text: string, offset: number): number =>
-  text.slice(0, offset).split("\n").length;
-
 type ClaimLines = { file: string; line: number; lastLine: number };
 
 /**
@@ -693,7 +691,7 @@ const claimTouched = ({ file, line, lastLine }: ClaimLines): boolean =>
       guardEnforcesLine({ guard: RULE_NAME, file, line: claimLine }),
   );
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -751,14 +749,16 @@ export default eslintCompatPlugin({
               .getAllComments()
               .filter(isSourceComment);
             for (const group of commentGroups(comments, source)) {
+              const locate = locator(group.text);
               for (const { offset, end, message } of checkThirdPartyNotices(
                 file,
                 group.text,
                 repository,
               )) {
-                const firstLine = lineAt(source, group.start) - 1;
-                const line = firstLine + lineAt(group.text, offset);
-                const lastLine = firstLine + lineAt(group.text, end);
+                const firstLine =
+                  context.sourceCode.getLocFromIndex(group.start).line - 1;
+                const line = firstLine + locate(offset).line;
+                const lastLine = firstLine + locate(end).line;
                 if (!claimTouched({ file: filename, line, lastLine })) {
                   continue;
                 }
@@ -777,4 +777,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

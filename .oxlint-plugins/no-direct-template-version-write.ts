@@ -3,7 +3,7 @@
 // existing-template coordinator so object cleanup intents, optimistic checks,
 // and row publication cannot drift apart.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   filenameForContext,
@@ -32,7 +32,7 @@ const isSchemaModule = (specifier: string): boolean =>
   specifier === "@/api/db/schema" ||
   /(?:^|\/)db\/schema(?:\/templates)?(?:\.ts)?$/u.test(specifier);
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -119,4 +119,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

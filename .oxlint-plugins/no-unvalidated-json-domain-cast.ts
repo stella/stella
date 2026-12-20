@@ -23,8 +23,7 @@
 //   v.parse(schema, await response.json())
 //   v.safeParse(openSchema, JSON.parse(raw))
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { ESTree, Variable } from "@oxlint/plugins";
+import type { ESTree, Plugin, Variable } from "@oxlint/plugins";
 
 import {
   filenameForContext,
@@ -143,7 +142,7 @@ const isRawJsonType = (node: unknown): boolean => {
   return Array.isArray(typeArguments) && isRawJsonType(typeArguments.at(0));
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-unvalidated-json-domain-cast" },
   rules: {
     "no-unvalidated-json-domain-cast": {
@@ -797,4 +796,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

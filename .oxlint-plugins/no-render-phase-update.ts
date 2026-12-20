@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { EFFECTS_OWNER_DIRECTORY } from "./no-effect-state-write.ts";
 import {
@@ -222,7 +222,7 @@ const isGuardedAdjustment = (node, setters, context, owner) => {
   return false;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-render-phase-update" },
   rules: {
     "no-render-phase-update": {
@@ -316,4 +316,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

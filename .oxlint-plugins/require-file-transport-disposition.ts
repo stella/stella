@@ -42,7 +42,7 @@
 //   const config = { permissions, mcp: { type: "internal", reason },
 //     body: bodySchema } satisfies HandlerConfig;
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   isSafeHandlerFactory,
@@ -144,7 +144,7 @@ const inlineFactoryConfig = (node: unknown): unknown => {
     : unwrapExpression(propertyValue(first, "config"));
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-file-transport-disposition" },
   rules: {
     "require-file-transport-disposition": {
@@ -225,4 +225,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -24,7 +24,7 @@ const viewIdPositions = [
   'type Route = { params: { workspaceId: string; viewId: "all" } };',
   'target.viewId = "all";',
   'const typed = { viewId: "all" as const };',
-].join("\n");
+];
 
 const unrelatedSlugs = [
   'const filter = "all";',
@@ -36,14 +36,11 @@ const unrelatedSlugs = [
   'const isAll = mode === "all";',
 ].join("\n");
 
-const flaggedLines = Array.from(
-  { length: viewIdPositions.split("\n").length },
-  (_, index) => index + 1,
-);
+const flaggedLines = viewIdPositions.map((_, index) => index + 1);
 
 describe("default view slug", () => {
   test("rejects the slug in every view-id position", async () => {
-    expect(await lint(viewIdPositions)).toEqual(flaggedLines);
+    expect(await lint(viewIdPositions.join("\n"))).toEqual(flaggedLines);
   });
 
   test("accepts the same word where it names no view", async () => {

@@ -24,7 +24,7 @@
 // detects a change; and comparisons built any other way. A TypeScript `===` on
 // key strings is out of reach; `caseNumberKeysMatch` is its owner.
 
-import { eslintCompatPlugin, type ESTree } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -276,7 +276,7 @@ const templateComparesKeyProperty = (template: AstNode): boolean => {
 const MESSAGE =
   "Compare case-number keys through apps/api/src/lib/case-law/case-number-match-key.ts: caseNumberKeysMatchSql or caseNumberKeyAmongSql for two printings of a case (a year in four digits or two), sameStoredCaseNumberKeySql for a row against its own copy. A raw comparison misses 'c-679/18' for 'c-679/2018'.";
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-raw-case-number-key-equality" },
   rules: {
     "no-raw-case-number-key-equality": {
@@ -324,4 +324,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

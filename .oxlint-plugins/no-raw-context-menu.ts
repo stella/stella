@@ -24,7 +24,7 @@
 // Merged handlers are carried per file in `scripts/design-lint-baseline.json`
 // until they move onto the owner.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   filenameForContext,
@@ -98,7 +98,7 @@ const memberName = (node: unknown): string | null => {
     : getPropertyName(node.property);
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-raw-context-menu" },
   rules: {
     "no-raw-context-menu": {
@@ -166,4 +166,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

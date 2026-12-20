@@ -62,11 +62,7 @@
 // Scoped to touched lines while the rollout lasts
 // (scripts/guard-rollouts/crypto-algorithm-policy.json).
 
-import {
-  eslintCompatPlugin,
-  type ESTree,
-  type Variable,
-} from "@oxlint/plugins";
+import type { ESTree, Plugin, Variable } from "@oxlint/plugins";
 import { panic, Result } from "better-result";
 import { readFileSync } from "node:fs";
 import nodePath from "node:path";
@@ -2853,7 +2849,7 @@ const ownersOption = (options: unknown): Owners | null => {
   return new Map(entries);
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -3005,4 +3001,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

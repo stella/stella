@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 // Ban bare `String.prototype.localeCompare` in application code.
 //
 // `"a".localeCompare("b")` without an explicit locale sorts with the
@@ -29,7 +29,7 @@ import { eslintCompatPlugin } from "@oxlint/plugins";
 
 import { getPropertyName, isFileIn } from "./utils.ts";
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-cached-collator" },
   rules: {
     "require-cached-collator": {
@@ -83,4 +83,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

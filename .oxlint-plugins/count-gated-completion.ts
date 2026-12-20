@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -231,7 +231,7 @@ export const overlapProblem = (
   return null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -254,9 +254,8 @@ export default eslintCompatPlugin({
             if (!inScope(file)) {
               return;
             }
-            const text = context.sourceCode.text;
             const lineOf = (offset: number) =>
-              text.slice(0, offset).split("\n").length;
+              context.sourceCode.getLocFromIndex(offset).line;
             const found = countGatedFunctions(node, lineOf);
             const registered = COUNT_GATED_COMPLETIONS.filter(
               (registration) => registration.file === file,
@@ -297,4 +296,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

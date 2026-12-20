@@ -23,7 +23,7 @@
 //   panic("invariant violated");
 //   throw err; // re-throw
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import type { ImportedFromOptions } from "./utils.ts";
 import {
@@ -135,7 +135,7 @@ const isErrWrapper = (context: RuleContext, node: unknown): boolean => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-bare-error" },
   rules: {
     "no-bare-error": {
@@ -181,4 +181,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

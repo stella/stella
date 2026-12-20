@@ -1,8 +1,4 @@
-import {
-  eslintCompatPlugin,
-  type ESTree,
-  type Variable,
-} from "@oxlint/plugins";
+import type { ESTree, Plugin, Variable } from "@oxlint/plugins";
 import { panic, Result } from "better-result";
 import { readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -475,7 +471,7 @@ const isReflectiveWrite = (owner: string, method: string | null) => {
   }
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-direct-test-state" },
   rules: {
     "no-direct-test-state": {
@@ -654,4 +650,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

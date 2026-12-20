@@ -69,7 +69,7 @@
 //   string `replace(pattern, value)` method takes a non-object second
 //   argument, add a callee-name/type exclusion here.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   isAstNode,
@@ -109,7 +109,7 @@ const isNoSubstitutionTemplateLiteral = (node: unknown): boolean =>
   Array.isArray(node.expressions) &&
   node.expressions.length === 0;
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-function-replacer" },
   rules: {
     "require-function-replacer": {
@@ -234,4 +234,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

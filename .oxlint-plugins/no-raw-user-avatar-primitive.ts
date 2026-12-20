@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 // User avatars must render through UserIdentityAvatar or UserIdentity. Six user
 // surfaces composed the raw Avatar primitive and independently rebuilt
 // initials, display-name fallbacks, image alternatives, deleted styling, or
@@ -34,7 +34,7 @@ const ALLOWED_FILES = [
   "apps/web/src/components/ai-suggestions/review-panel.impl.tsx",
 ];
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-raw-user-avatar-primitive" },
   rules: {
     "no-raw-user-avatar-primitive": {
@@ -83,4 +83,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

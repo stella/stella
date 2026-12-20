@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -93,7 +93,7 @@ const isInternalErrorMessage = (
   return false;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-raw-mcp-error-result" },
   rules: {
     "no-raw-mcp-error-result": {
@@ -148,4 +148,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -32,8 +32,7 @@
 // and neither reads as a gavel or a balance. Names match exactly, so
 // `BottleWine` or `Bottom*` glyphs are untouched.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { Ranged } from "@oxlint/plugins";
+import type { Plugin, Ranged } from "@oxlint/plugins";
 
 import {
   canonicalModuleId,
@@ -97,7 +96,7 @@ const isValueReference = (node: unknown): boolean => {
   return true;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-banned-glyph" },
   rules: {
     "no-banned-glyph": {
@@ -210,4 +209,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;
