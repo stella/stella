@@ -3,8 +3,10 @@ import { expect, spyOn, test } from "bun:test";
 
 import { REVIEW_DECISION } from "@stll/api-contract/review-decision";
 
+import { toSafeId } from "@/lib/safe-id";
 import { docxSuggestionsOptions } from "@/lib/workspaces/queries/docx-suggestions";
 
+import { createdDocxSuggestionRows } from "./docx-suggestion-cache";
 import {
   createDocxSuggestionsRequest,
   rejectPendingDocxSuggestionsRequest,
@@ -405,3 +407,85 @@ test("a lost undo reply leaves the accepted text undone and the suggestion pendi
     queryClient.clear();
   }
 });
+
+test.each([
+  { operation: "create", laterStatus: "rejected" },
+  { operation: "resolve", laterStatus: "pending" },
+  { operation: "revert", laterStatus: "accepted" },
+] as const)(
+  "a $operation receipt preserves a later $laterStatus decision",
+  async ({ operation, laterStatus }) => {
+    const queryClient = new QueryClient();
+    const target = { queryClient, entityId: "document", workspaceId: "matter" };
+    const { queryKey } = docxSuggestionsOptions(target);
+    const row = {
+      ...suggestion("11111111-1111-4111-8111-111111111111"),
+      createdAt: new Date("2026-01-01T00:00:00Z"),
+    };
+    // Another reviewer undid the resolution or reviewed the newly pending row.
+    const newer = {
+      items:
+        laterStatus === "pending"
+          ? createdDocxSuggestionRows({
+              suggestions: [row],
+              created: [
+                { ref: row.id, id: toSafeId<"docxSuggestion">(row.id) },
+              ],
+              createdAt: row.createdAt,
+            })
+          : [],
+    };
+    let attempts = 0;
+    const fetch = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async () => {
+          if (++attempts === 1) {
+            throw new DOMException("Missing reply", "NetworkError");
+          }
+          queryClient.setQueryData(queryKey, newer);
+          return Response.json(
+            operation === "create"
+              ? {
+                  items: [{ ref: row.id, id: row.id }],
+                  createdAt: row.createdAt,
+                }
+              : { updated: true },
+          );
+        },
+        { preconnect: () => undefined },
+      ),
+    );
+    try {
+      if (operation === "create") {
+        const created = await createDocxSuggestionsRequest({
+          ...target,
+          chatThreadId: undefined,
+          suggestions: [row],
+        });
+        expect(created.unwrap()?.refToId).toEqual({ [row.id]: row.id });
+      } else if (operation === "resolve") {
+        expect(
+          await resolveDocxSuggestionRequest({
+            ...target,
+            suggestionId: row.id,
+            status: "accepted",
+            appliedMode: "direct",
+          }),
+        ).toBe("synced");
+      } else {
+        expect(
+          await revertDocxSuggestionRequest({
+            ...target,
+            suggestion: row,
+          }),
+        ).toBe("synced");
+      }
+      expect(attempts).toBe(2);
+      expect(queryClient.getQueryData(queryKey)).toEqual(newer);
+      expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(true);
+    } finally {
+      fetch.mockRestore();
+      queryClient.clear();
+    }
+  },
+);

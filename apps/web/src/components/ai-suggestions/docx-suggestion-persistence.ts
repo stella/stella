@@ -59,7 +59,11 @@ type DocxSuggestionTarget = {
 // One immediate replay, then one after backoff for a connection still recovering.
 // A later refusal cannot rule out an earlier commit.
 const MAX_RECEIPT_REPLAYS = 2;
-const sendWithReceipt = async <T>(send: () => Promise<T>) => {
+const sendWithReceipt = async <T>(
+  target: DocxSuggestionTarget,
+  send: () => Promise<T>,
+  onFreshSuccess: (value: T) => Promise<void>,
+) => {
   for (let replays = 0; ; replays++) {
     const result = await Result.tryPromise({
       try: send,
@@ -72,6 +76,13 @@ const sendWithReceipt = async <T>(send: () => Promise<T>) => {
       (result.error.transportKind !== "network" &&
         result.error.transportKind !== "timeout")
     ) {
+      // A receipt confirms an earlier write. Another reviewer may already
+      // have changed the row, so only a first response can patch the list.
+      if (replays > 0) {
+        await refetchDocxSuggestionsList(target);
+      } else if (result.isOk()) {
+        await onFreshSuccess(result.value);
+      }
       return { result, replayed: replays > 0 };
     }
     if (replays > 0) {
@@ -145,17 +156,34 @@ export const createDocxSuggestionsRequest = async ({
   // Suggestion refs already identify this immutable batch intent across retries.
   const intent = createSubmitIntent(() => first.ref);
   const request = intent.request();
-  const { result, replayed } = await sendWithReceipt(async () => {
-    const response = await api["docx-suggestions"]({ workspaceId })
-      .entity({ entityId })
-      .put(
-        { suggestions: body, originThreadId: chatThreadId ?? null },
-        request,
-      );
-    return unwrapApiResponse(response);
-  });
+  const { result, replayed } = await sendWithReceipt(
+    { queryClient, workspaceId, entityId },
+    async () => {
+      const response = await api["docx-suggestions"]({ workspaceId })
+        .entity({ entityId })
+        .put(
+          { suggestions: body, originThreadId: chatThreadId ?? null },
+          request,
+        );
+      return unwrapApiResponse(response);
+    },
+    async ({ items, createdAt }) => {
+      await writeDocxSuggestionsCache({
+        queryClient,
+        workspaceId,
+        entityId,
+        write: {
+          type: DOCX_SUGGESTION_CACHE_WRITE.enterPending,
+          rows: createdDocxSuggestionRows({
+            suggestions,
+            created: items,
+            createdAt: readDocxSuggestionCreatedAt(createdAt),
+          }),
+        },
+      });
+    },
+  );
   if (replayed && result.isErr()) {
-    await refetchDocxSuggestionsList({ queryClient, workspaceId, entityId });
     return Result.err({
       type: CREATE_DOCX_SUGGESTIONS_ERROR.uncertain,
       cause: result.error,
@@ -177,20 +205,6 @@ export const createDocxSuggestionsRequest = async ({
 
   const { items } = result.value;
   const createdAt = readDocxSuggestionCreatedAt(result.value.createdAt);
-  await writeDocxSuggestionsCache({
-    queryClient,
-    workspaceId,
-    entityId,
-    write: {
-      type: DOCX_SUGGESTION_CACHE_WRITE.enterPending,
-      rows: createdDocxSuggestionRows({
-        suggestions,
-        created: items,
-        createdAt,
-      }),
-    },
-  });
-
   return Result.ok({
     refToId: Object.fromEntries(items.map(({ ref, id }) => [ref, id])),
     createdAt,
@@ -228,30 +242,30 @@ export const resolveDocxSuggestionRequest = async ({
   // owns a fresh receipt, shared only by its transport retry.
   const intent = createSubmitIntent(createUuid);
   const request = intent.request();
-  const { result, replayed } = await sendWithReceipt(async () => {
-    const response = await api["docx-suggestions"]({ workspaceId })
-      .entity({ entityId })
-      .suggestion({ suggestionId })
-      .resolve.patch(body, request);
-    return unwrapApiResponse(response);
-  });
+  const { result } = await sendWithReceipt(
+    { queryClient, workspaceId, entityId },
+    async () => {
+      const response = await api["docx-suggestions"]({ workspaceId })
+        .entity({ entityId })
+        .suggestion({ suggestionId })
+        .resolve.patch(body, request);
+      return unwrapApiResponse(response);
+    },
+    async () => {
+      await writeDocxSuggestionsCache({
+        queryClient,
+        workspaceId,
+        entityId,
+        write: {
+          type: DOCX_SUGGESTION_CACHE_WRITE.leavePending,
+          suggestionIds: [suggestionId],
+        },
+      });
+    },
+  );
   if (Result.isError(result)) {
-    if (replayed) {
-      await refetchDocxSuggestionsList({ queryClient, workspaceId, entityId });
-    }
     return "failed";
   }
-  // Either way the server row is no longer pending: this call resolved it, or
-  // another write already had.
-  await writeDocxSuggestionsCache({
-    queryClient,
-    workspaceId,
-    entityId,
-    write: {
-      type: DOCX_SUGGESTION_CACHE_WRITE.leavePending,
-      suggestionIds: [suggestionId],
-    },
-  });
   return result.value.updated ? "synced" : "stale";
 };
 
@@ -276,46 +290,50 @@ export const revertDocxSuggestionRequest = async ({
 }: RevertDocxSuggestionRequestArgs): Promise<DocxRevertResult> => {
   const intent = createSubmitIntent(createUuid);
   const request = intent.request();
-  const { result, replayed } = await sendWithReceipt(async () => {
-    const response = await api["docx-suggestions"]({ workspaceId })
-      .entity({ entityId })
-      .suggestion({ suggestionId: suggestion.id })
-      .revert.patch(undefined, request);
-    return unwrapApiResponse(response);
-  });
-  if (replayed) {
-    // A receipt proves this undo, but a later decision may already have
-    // closed the row again. Never insert an old proposal over a fresh read.
-    await refetchDocxSuggestionsList({ queryClient, workspaceId, entityId });
-    if (result.isErr()) {
-      return "failed";
-    }
-    return result.value.updated ? "synced" : "stale";
-  }
+  const { result, replayed } = await sendWithReceipt(
+    { queryClient, workspaceId, entityId },
+    async () => {
+      const response = await api["docx-suggestions"]({ workspaceId })
+        .entity({ entityId })
+        .suggestion({ suggestionId: suggestion.id })
+        .revert.patch(undefined, request);
+      return unwrapApiResponse(response);
+    },
+    async ({ updated }) => {
+      if (!updated) {
+        // Nothing reverted: the row was already pending, or no longer matches.
+        // The response cannot tell which, so the list is read from the server
+        // again rather than assuming a pending row.
+        await refetchDocxSuggestionsList({
+          queryClient,
+          workspaceId,
+          entityId,
+        });
+        return;
+      }
+      const row = revertedDocxSuggestionRow(suggestion);
+      if (row !== null) {
+        await writeDocxSuggestionsCache({
+          queryClient,
+          workspaceId,
+          entityId,
+          write: {
+            type: DOCX_SUGGESTION_CACHE_WRITE.enterPending,
+            rows: [row],
+          },
+        });
+      }
+    },
+  );
   if (Result.isError(result)) {
     // Reopening the row would take the document past its pending cap.
-    return APIError.is(result.error) &&
+    return !replayed &&
+      APIError.is(result.error) &&
       result.error.code === DOCX_SUGGESTIONS_PENDING_LIMIT_ERROR_CODE
       ? "pending-limit"
       : "failed";
   }
-  if (!result.value.updated) {
-    // Nothing reverted: the row was already pending, or no longer matches.
-    // The response cannot tell which, so the list is read from the server
-    // again rather than assuming a pending row.
-    await refetchDocxSuggestionsList({ queryClient, workspaceId, entityId });
-    return "stale";
-  }
-  const row = revertedDocxSuggestionRow(suggestion);
-  if (row !== null) {
-    await writeDocxSuggestionsCache({
-      queryClient,
-      workspaceId,
-      entityId,
-      write: { type: DOCX_SUGGESTION_CACHE_WRITE.enterPending, rows: [row] },
-    });
-  }
-  return "synced";
+  return result.value.updated ? "synced" : "stale";
 };
 
 type RejectPendingDocxSuggestionsRequestArgs = DocxSuggestionTarget & {
