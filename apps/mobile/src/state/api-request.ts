@@ -146,9 +146,11 @@ const requestJson = async <TSchema extends v.GenericSchema>(
   },
 ): Promise<Result<v.InferOutput<TSchema>, ApiRequestError>> => {
   const form = body instanceof FormData ? body : undefined;
-  const answered = await Result.tryPromise({
-    try: async () => {
-      const response = await fetchWithTimeout(
+  const failed = (cause: unknown) =>
+    new ApiRequestError({ message: `The request to ${url} failed`, cause });
+  const transport = await Result.tryPromise({
+    try: async () =>
+      await fetchWithTimeout(
         fetch,
         url,
         {
@@ -168,7 +170,16 @@ const requestJson = async <TSchema extends v.GenericSchema>(
             : { body: replay?.json ?? form ?? JSON.stringify(body) }),
         },
         timeoutMs,
-      );
+      ),
+    catch: failed,
+  });
+  reportConnectivity(transport);
+  if (Result.isError(transport)) {
+    return Result.err(transport.error);
+  }
+  const response = transport.value;
+  const answered = await Result.tryPromise({
+    try: async () => {
       if (!response.ok) {
         const insufficientScope =
           response.headers
@@ -194,14 +205,11 @@ const requestJson = async <TSchema extends v.GenericSchema>(
         refusal: undefined,
       };
     },
-    catch: (cause) =>
-      new ApiRequestError({ message: `The request to ${url} failed`, cause }),
+    catch: failed,
   });
   if (Result.isError(answered)) {
-    reportConnectivity(false);
     return Result.err(answered.error);
   }
-  reportConnectivity(true);
   const { status, json, insufficientScope, detail, code, refusal } =
     answered.value;
   if (json === undefined) {

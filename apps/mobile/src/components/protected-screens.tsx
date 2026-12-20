@@ -61,7 +61,6 @@ export const ProtectedScreens = () => {
                         <KeyboardDictationHost />
                         <Screens />
                         <RunBanners />
-                        <OfflinePill />
                         <DeviceLockGate />
                       </UndoToastProvider>
                     </KeptDictationsProvider>
@@ -387,6 +386,7 @@ const Screens = () => {
             <Stack.Screen name="sign-in" />
           </Stack.Protected>
         </Stack>
+        {signedIn ? <OfflinePill /> : null}
       </KeyCommands>
     </ThemeProvider>
   );

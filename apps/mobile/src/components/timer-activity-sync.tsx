@@ -15,9 +15,9 @@ import type {
   TimerActivityLabels,
   TimerActivityProps,
 } from "@stll/api-contract/timer-activity";
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
-import { useRevision } from "@/components/changes";
+import { useChanged, useRevision } from "@/components/changes";
 import { epochMilliseconds } from "@/connection/clock";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
@@ -301,6 +301,7 @@ const TimerActivityRefresh = ({
 export const TimerActivitySync = () => {
   const { state } = useSession();
   const revision = useRevision("timers");
+  const changed = useLatestCallback(useChanged());
   const [returns, setReturns] = useState(0);
   const [refresh] = useState(() => () => {
     setReturns((count) => count + 1);
@@ -310,7 +311,8 @@ export const TimerActivitySync = () => {
   useExternalSyncEffect(() => {
     const subscription = AppState.addEventListener("change", (next) => {
       if (next === "active") {
-        refresh();
+        // The keyboard and Lock Screen act while the app is suspended.
+        changed("timers");
       }
     });
     const stopDetails = onTimerActivityDetailsChange(refresh);
@@ -328,7 +330,7 @@ export const TimerActivitySync = () => {
       stopDetails();
       startTokens?.remove();
     };
-  }, [refresh]);
+  }, [changed, refresh]);
 
   useExternalSyncEffect(() => {
     if (source === null) {

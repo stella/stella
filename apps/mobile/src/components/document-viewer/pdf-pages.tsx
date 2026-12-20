@@ -358,6 +358,16 @@ const PdfPage = ({
       element.width = 0;
       element.height = 0;
     };
+    // Draw the opening page before waiting on WebKit's visibility events.
+    // Once open, zoom and scroll keep using the normal visibility window.
+    if (number === 1 && scroller.scrollTop === 0 && width > 0) {
+      drawn = true;
+      const result = Result.try(draw);
+      if (result.isErr()) {
+        failed(result.error);
+        return undefined;
+      }
+    }
     const near = new IntersectionObserver(
       (entries) => {
         if (drawn || !entries.some((entry) => entry.isIntersecting)) {

@@ -1,16 +1,10 @@
 import { Result } from "better-result";
 import { File } from "expo-file-system";
-import { Alert, AppState, Platform } from "react-native";
-import { useLocale, useTranslations } from "use-intl";
+import { useLocale } from "use-intl";
 
 import type { LearnedFix } from "@stll/transcript/corrections";
-import {
-  useExternalSyncEffect,
-  useLatest,
-  useLatestCallback,
-} from "@stll/ui/effects";
+import { useExternalSyncEffect, useLatest } from "@stll/ui/effects";
 
-import { useChanged } from "@/components/changes";
 import { discardRecording } from "@/components/dictation-transcription";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
@@ -18,14 +12,12 @@ import { deviceAccountStore } from "@/native/account-store";
 import {
   deliverKeyboardOutcome,
   endKeyboardSession,
-  finishKeyboardTimer,
   keyboardDictationAvailable,
   onKeyboardDictation,
   setKeyboardCloudModels,
   setKeyboardMicrophone,
   setKeyboardPins,
   takeKeyboardPieces,
-  takeKeyboardTimer,
 } from "@/native/keyboard-dictation";
 import {
   finishDictation,
@@ -45,71 +37,6 @@ import {
   transcriptionLanguage,
 } from "@/state/keyboard-dictation";
 import type { KeyboardLanguage } from "@/state/keyboard-dictation";
-import { startTimer } from "@/state/timers";
-
-// Darwin wakeups, launch and foreground all consume the same one-shot
-// request. A URL alone carries no authority to start a timer.
-const useKeyboardTimer = (source: AccessTokenSource | null) => {
-  const changed = useChanged();
-  const { end } = useSession();
-  const t = useTranslations("keyboard");
-  const drain = useLatestCallback(() => {
-    const id = takeKeyboardTimer();
-    if (id === null) {
-      return;
-    }
-    const fail = () => {
-      finishKeyboardTimer(id, false);
-      if (AppState.currentState === "active") {
-        Alert.alert(t("timerFailed"));
-      }
-    };
-    if (source === null) {
-      fail();
-      return;
-    }
-    if (source.session() === undefined) {
-      fail();
-      return;
-    }
-    const start = async () => {
-      const result = await startTimer({
-        description: null,
-        matterId: null,
-        fetch,
-        source,
-      });
-      if (result.isErr()) {
-        fail();
-        if (result.error._tag === "SignedOutError") {
-          end(source);
-        }
-        return;
-      }
-      finishKeyboardTimer(id, true);
-      changed("timers");
-    };
-    void start().catch(fail);
-  });
-
-  useExternalSyncEffect(() => {
-    if (Platform.OS !== "ios" || !keyboardDictationAvailable()) {
-      return undefined;
-    }
-    const stop = onKeyboardDictation("onTimer", drain);
-    const foreground = AppState.addEventListener("change", (next) => {
-      if (next === "active") {
-        drain();
-      }
-    });
-    drain();
-    return () => {
-      foreground.remove();
-      stop();
-    };
-  }, [drain]);
-};
-
 /**
  * Transcribes what the stella keyboard records. The native session records
  * in pieces and hands each over as it ends; each is transcribed through
@@ -125,7 +52,6 @@ export const KeyboardDictationHost = () => {
   const cleanupLocale = useLatest(locale);
   const source = state.status === "signed-in" ? state.source : null;
 
-  useKeyboardTimer(source);
   useExternalSyncEffect(() => {
     if (!keyboardDictationAvailable()) {
       return undefined;

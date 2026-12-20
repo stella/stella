@@ -28,7 +28,7 @@ import {
 import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
-import DocumentView from "@/components/document-viewer/document-view.dom";
+import { DocumentView } from "@/components/document-viewer/document-view";
 import type { DocumentMode } from "@/components/document-viewer/edit-transfer";
 import { useDocumentFind } from "@/components/document-viewer/find-bar";
 import { FIT_ZOOM, pageAppearance } from "@/components/document-viewer/zoom";
@@ -202,10 +202,12 @@ const DocumentPreviewFallback = ({
   fileName,
   unrendered,
   onPreview,
+  onRetry,
 }: {
   fileName: string;
   unrendered: boolean;
   onPreview: () => void;
+  onRetry: () => void;
 }) => {
   const t = useTranslations("document");
   return (
@@ -217,6 +219,11 @@ const DocumentPreviewFallback = ({
         <Button className="mt-4" onPress={onPreview} variant="outline">
           {t("preview")}
         </Button>
+        {unrendered ? (
+          <Button className="mt-2" onPress={onRetry}>
+            {t("retry")}
+          </Button>
+        ) : null}
       </EmptyCard>
     </View>
   );
@@ -264,7 +271,16 @@ const OpenedDocument = ({
     let current = true;
     let opened: OpenedFile | null = null;
     const open = async () => {
-      const next = await openDocument({ source, workspaceId, entityId });
+      const result = await Result.tryPromise(
+        async () => await openDocument({ source, workspaceId, entityId }),
+      );
+      if (result.isErr()) {
+        if (current) {
+          setPhase({ status: "failed", failure: "failed" });
+        }
+        return;
+      }
+      const next = result.value;
       if (next.status === "open") {
         opened = next.opened;
       }
@@ -401,6 +417,7 @@ const OpenedDocument = ({
         <DocumentPreviewFallback
           fileName={file.fileName}
           unrendered={phase.unrendered}
+          onRetry={onRetry}
           onPreview={() => {
             void showPreview(opened);
           }}
@@ -479,11 +496,7 @@ const OpenedDocument = ({
         ) : (
           <View
             pointerEvents="none"
-            style={[
-              StyleSheet.absoluteFill,
-              styles.center,
-              { backgroundColor: colors.background },
-            ]}
+            style={[StyleSheet.absoluteFill, styles.center]}
           >
             <Loader />
           </View>

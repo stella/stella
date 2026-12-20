@@ -3,7 +3,7 @@ import { Suspense, use, useRef, useState, useTransition } from "react";
 import { panic, Result } from "better-result";
 import { randomUUID } from "expo-crypto";
 import { File, Paths } from "expo-file-system";
-import { Stack, useNavigation, usePreventRemove, useRouter } from "expo-router";
+import { useNavigation, usePreventRemove, useRouter } from "expo-router";
 import { Alert, ScrollView, Share, View } from "react-native";
 import { useFormatter, useLocale, useTranslations } from "use-intl";
 
@@ -16,6 +16,7 @@ import { Textarea } from "@stll/ui/textarea";
 import { DictateButton } from "@/components/dictate-button";
 import { EmptyCard, screenStyles } from "@/components/empty-state-screen";
 import { useKeptDictations } from "@/components/kept-dictations";
+import { LinkedScreenHeader } from "@/components/linked-screen-header";
 import { RetryButton } from "@/components/retry-button";
 import { epochMilliseconds } from "@/connection/clock";
 import type { AccessTokenSource } from "@/connection/session";
@@ -56,15 +57,21 @@ import type {
 const DictationScreen = () => {
   const { state } = useSession();
   const [attempt, setAttempt] = useState(0);
-  return state.status === "signed-in" ? (
-    <DictationLoader
-      key={attempt}
-      onRetry={() => {
-        setAttempt((count) => count + 1);
-      }}
-      source={state.source}
-    />
-  ) : null;
+  const settings = useTranslations("settings");
+  return (
+    <>
+      <LinkedScreenHeader title={settings("dictationTitle")} />
+      {state.status === "signed-in" ? (
+        <DictationLoader
+          key={attempt}
+          onRetry={() => {
+            setAttempt((count) => count + 1);
+          }}
+          source={state.source}
+        />
+      ) : null}
+    </>
+  );
 };
 
 /**
@@ -131,10 +138,7 @@ const LoadedDictation = ({
   reading: Promise<Reading>;
   source: AccessTokenSource;
 }) => {
-  const settings = useTranslations("settings");
-  const tabs = useTranslations("tabs");
   const t = useTranslations("quickDictation");
-  const router = useRouter();
   const { end } = useSession();
   const read = use(reading);
   const chat = useTranslations("chat");
@@ -192,28 +196,12 @@ const LoadedDictation = ({
     },
   );
 
-  const close = () => {
-    router.back();
-  };
-
-  return (
-    <>
-      <Stack.Screen
-        options={{
-          title: settings("dictationTitle"),
-          unstable_headerLeftItems: () => [
-            { label: tabs("close"), onPress: close, type: "button" },
-          ],
-        }}
-      />
-      {review.type === "text" ? (
-        <DictationText initial={review} source={source} />
-      ) : (
-        <View className="bg-background flex-1" style={screenStyles.content}>
-          <NoText onText={setRecorded} onRetry={onRetry} read={review} />
-        </View>
-      )}
-    </>
+  return review.type === "text" ? (
+    <DictationText initial={review} source={source} />
+  ) : (
+    <View className="bg-background flex-1" style={screenStyles.content}>
+      <NoText onText={setRecorded} onRetry={onRetry} read={review} />
+    </View>
   );
 };
 

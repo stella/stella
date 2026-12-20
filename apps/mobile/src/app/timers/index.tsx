@@ -9,6 +9,7 @@ import { Loader } from "@stll/ui/loader";
 
 import { useChanged, useRevisedLoad } from "@/components/changes";
 import { EmptyCard } from "@/components/empty-state-screen";
+import { LinkedScreenHeader } from "@/components/linked-screen-header";
 import { LoadFailedCard } from "@/components/load-failure";
 import { cardListContentStyle } from "@/components/screen-content";
 import { TimerCard } from "@/components/timer-card";
@@ -41,7 +42,7 @@ const TimersScreen = () => {
 
   return (
     <>
-      <Stack.Screen options={{ title: t("title") }} />
+      <LinkedScreenHeader title={t("title")} />
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button
           onPress={() => {

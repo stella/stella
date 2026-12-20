@@ -58,7 +58,7 @@ export const nextTimerActivitySequence = async (
 
 /** When the Lock Screen button key this sign-in holds stops working. */
 const actionKeyExpiryKey = ({ serverUrl, signInId }: SessionKeys) =>
-  `timer-activity-action-key.${keyPart(serverUrl)}.${keyPart(signInId)}`;
+  `timer-activity-shared-action-key.${keyPart(serverUrl)}.${keyPart(signInId)}`;
 
 const HOUR_MS = 60 * 60 * 1000;
 

@@ -1,14 +1,12 @@
 import UIKit
 
-/// The app owns the microphone and transcribes through the signed-in account.
-/// The extension exchanges commands and results through the App Group.
+/// Warm sessions use the signed-in app. A cold tap tries local speech first.
 final class KeyboardViewController: UIInputViewController {
   private struct Configuration {
     let group: String
     let scheme: String
     let dictateRoute: String
     let setupRoute: String
-    let timerRoute: String
   }
 
   private enum Mode: Equatable {
@@ -24,6 +22,7 @@ final class KeyboardViewController: UIInputViewController {
   private enum Notice: Equatable {
     case silent
     case failed
+    case offerApp
     case openApp
     case timerStarted
     case timerFailed
@@ -48,7 +47,10 @@ final class KeyboardViewController: UIInputViewController {
   private var cancelledAt: [String: Int64] = [:]
   private var insertionTarget: (jobId: String, document: UUID)?
   private var sessionId: UUID?
-  private var pendingTimer: KeyboardTimerRequest?
+  private var localCapture: KeyboardLocalCapture?
+  private var localLevel: Float?
+  private let dictateInApp = UIButton(type: .system)
+  private var startingTimer = false
   private var pendingJob: String?
   private var pendingSince: Int64 = 0
   private var lastUndo: KeyboardDictationUndo?
@@ -117,6 +119,7 @@ final class KeyboardViewController: UIInputViewController {
 
   override func viewWillDisappear(_ animated: Bool) {
     super.viewWillDisappear(animated)
+    cancelLocal()
     dismissPins()
     refreshTimer?.invalidate()
     refreshTimer = nil
@@ -168,19 +171,12 @@ final class KeyboardViewController: UIInputViewController {
       apply(offered: false, audioLevel: nil)
       return
     }
-    if let request = pendingTimer {
-      if let result = store.read(KeyboardTimerResult.self, KeyboardDictationBridge.timerResultKey),
-        result.id == request.id
-      {
-        pendingTimer = nil
-        showNotice(result.started ? .timerStarted : .timerFailed)
-      } else if now - request.sentAt > 35_000 {
-        pendingTimer = nil
-        showNotice(.timerFailed)
-      }
+    timerButton.isEnabled = !startingTimer
+    timerButton.configuration?.showsActivityIndicator = startingTimer
+    if localCapture != nil {
+      apply(offered: false, audioLevel: localLevel)
+      return
     }
-    timerButton.isEnabled = pendingTimer == nil
-    timerButton.configuration?.showsActivityIndicator = pendingTimer != nil
     let snapshot = store.snapshot
     sessionId = snapshot?.sessionId
     // A previous snapshot can outlive several successive cancellations.
@@ -224,7 +220,7 @@ final class KeyboardViewController: UIInputViewController {
   private func showNotice(_ next: Notice) {
     notice = next
     noticeTimer?.invalidate()
-    noticeTimer = Timer.scheduledTimer(withTimeInterval: 4, repeats: false) { [weak self] _ in
+    noticeTimer = Timer.scheduledTimer(withTimeInterval: next == .offerApp ? 12 : 4, repeats: false) { [weak self] _ in
       self?.notice = nil
       self?.render()
     }
@@ -317,12 +313,13 @@ final class KeyboardViewController: UIInputViewController {
       micButton.accessibilityLabel = recording ? strings.stop : strings.dictate
     }
     micButton.configuration = mic
-    micButton.accessibilityHint = mode == .cold ? strings.openToDictate : nil
+    micButton.accessibilityHint = mode == .ready ? strings.ready : nil
 
     // Inline notice (only for actionable errors or missing Full Access).
     let noticeText = activeNoticeText()
     let showingNotice = (!activeSession || mode == .stalled) && noticeText != nil
-    noticeLabel.isHidden = !showingNotice
+    dictateInApp.isHidden = !showingNotice || notice != .offerApp
+    noticeLabel.isHidden = !showingNotice || notice == .offerApp
     noticeLabel.text = noticeText
 
     timerButton.isHidden = activeSession || showingNotice
@@ -354,6 +351,7 @@ final class KeyboardViewController: UIInputViewController {
     case .silent: return strings.silent
     case .failed: return strings.failed
     case .openApp: return strings.openFailed
+    case .offerApp: return strings.openToDictate
     case .timerStarted: return strings.timerStarted
     case .timerFailed: return strings.timerFailed
     case nil: return nil
@@ -362,25 +360,29 @@ final class KeyboardViewController: UIInputViewController {
 
   @objc private func timerTapped() {
     haptics.keyTap()
-    guard let store, pendingTimer == nil else { return }
-    let request = KeyboardTimerRequest(id: UUID(), sentAt: KeyboardDictationBridge.now())
-    guard store.submit(request, for: .timer) else {
+    guard !startingTimer else { return }
+    guard hasFullAccess, let request = TimerActionsStore.load()?.request(action: "start") else {
       showNotice(.timerFailed)
       render()
       return
     }
-    pendingTimer = request
+    startingTimer = true
     render()
-    KeyboardDictationBridge.post(KeyboardDictationBridge.commandNotification(group: store.group))
-    // A suspended app cannot answer Darwin notifications. Only foreground
-    // it if it has not already claimed this particular request.
-    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
-      guard let self, self.viewIfLoaded?.window != nil,
-        self.pendingTimer?.id == request.id,
-        store.pending(KeyboardTimerRequest.self, for: .timer)?.id == request.id
-      else { return }
-      self.open(route: \.timerRoute, query: [])
+    struct StartedTimer: Decodable {
+      let id: UUID
+      let state: String
     }
+    TimerActionTransport.session.dataTask(with: request) { [weak self] data, response, error in
+      let result = data.flatMap { try? JSONDecoder().decode(StartedTimer.self, from: $0) }
+      let started = error == nil && (response as? HTTPURLResponse)?.statusCode == 200
+        && result?.state == "running"
+      DispatchQueue.main.async {
+        guard let self else { return }
+        self.startingTimer = false
+        self.showNotice(started ? .timerStarted : .timerFailed)
+        self.render()
+      }
+    }.resume()
   }
 
   @objc private func micDown() {
@@ -421,14 +423,21 @@ final class KeyboardViewController: UIInputViewController {
     case .noFullAccess:
       haptics.keyTap()
       open(route: \.setupRoute, query: [])
-    case .cold, .stalled:
+    case .cold:
       haptics.dictationStart()
+      startLocal()
+    case .stalled:
       startThroughApp()
     case .ready:
       haptics.dictationStart()
       startInBackground()
     case .recording:
-      if let jobId = pendingJob {
+      if let localCapture {
+        haptics.dictationStop()
+        mode = .transcribing
+        render()
+        localCapture.stop()
+      } else if let jobId = pendingJob {
         haptics.dictationStop()
         send(.stop, jobId: jobId)
         render()
@@ -460,7 +469,50 @@ final class KeyboardViewController: UIInputViewController {
     render()
   }
 
-  private func startThroughApp() {
+  private func cancelLocal() {
+    localCapture?.cancel()
+    localCapture = nil
+    localLevel = nil
+  }
+
+  private func startLocal() {
+    let capture = KeyboardLocalCapture()
+    let target = textDocumentProxy.documentIdentifier
+    localCapture = capture
+    mode = .starting
+    render()
+    capture.start(host: accessoryRow, language: language) { [weak self, weak capture] event in
+      guard let self, let capture, self.localCapture === capture else { return }
+      guard self.hasFullAccess, self.viewIfLoaded?.window != nil,
+        self.textDocumentProxy.documentIdentifier == target else {
+        self.cancelLocal()
+        self.render()
+        return
+      }
+      switch event {
+      case .level(let level):
+        self.localLevel = level
+        if self.mode == .starting {
+          self.mode = .recording
+          self.render()
+        } else {
+          self.waveform.update(level: level)
+        }
+        return
+      case .finished(let text):
+        self.insert(text)
+      case .silence:
+        self.showNotice(.silent)
+      case .unavailable:
+        self.showNotice(.offerApp)
+      }
+      self.cancelLocal()
+      self.render()
+    }
+  }
+
+  @objc private func startThroughApp() {
+    notice = nil
     let jobId = UUID().uuidString.lowercased()
     let now = KeyboardDictationBridge.now()
     let handoff = KeyboardHandoff(jobId: jobId, language: language, modelId: selectedModelId, sentAt: now)
@@ -485,6 +537,7 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   @objc private func cancelTapped() {
+    cancelLocal()
     haptics.keyTap()
     if let jobId = pendingJob {
       cancelledAt[jobId] = KeyboardDictationBridge.now()
@@ -558,17 +611,6 @@ final class KeyboardViewController: UIInputViewController {
     let job = pendingJob
     let failed = { [weak self] in
       guard let self else { return }
-      if route == \.timerRoute {
-        if let request = self.pendingTimer,
-          self.store?.pending(KeyboardTimerRequest.self, for: .timer)?.id == request.id
-        {
-          self.store?.consume(.timer)
-          self.pendingTimer = nil
-          self.showNotice(.openApp)
-          self.render()
-        }
-        return
-      }
       guard self.pendingJob == job else { return }
       if let job, self.store?.pending(KeyboardHandoff.self, for: .microphone)?.jobId == job {
         self.store?.consume(.microphone)
@@ -695,13 +737,12 @@ final class KeyboardViewController: UIInputViewController {
       let group = info["StellaAppGroup"] as? String,
       let scheme = info["StellaAppScheme"] as? String,
       let dictateRoute = info["StellaKeyboardDictateRoute"] as? String,
-      let setupRoute = info["StellaKeyboardSetupRoute"] as? String,
-      let timerRoute = info["StellaKeyboardTimerRoute"] as? String
+      let setupRoute = info["StellaKeyboardSetupRoute"] as? String
     else {
       return nil
     }
     return Configuration(
-      group: group, scheme: scheme, dictateRoute: dictateRoute, setupRoute: setupRoute, timerRoute: timerRoute)
+      group: group, scheme: scheme, dictateRoute: dictateRoute, setupRoute: setupRoute)
   }
 
   private static func iconCapsuleConfig(symbol: String) -> UIButton.Configuration {
@@ -775,6 +816,11 @@ final class KeyboardViewController: UIInputViewController {
     leftControls.translatesAutoresizingMaskIntoConstraints = false
     leftControls.addArrangedSubview(timerButton)
     leftControls.addArrangedSubview(pinsButton)
+    dictateInApp.setTitle(strings.openToDictate, for: .normal)
+    dictateInApp.titleLabel?.adjustsFontSizeToFitWidth = true
+    dictateInApp.addTarget(self, action: #selector(startThroughApp), for: .touchUpInside)
+    dictateInApp.isHidden = true
+    leftControls.addArrangedSubview(dictateInApp)
     leftControls.addArrangedSubview(noticeLabel)
     accessoryRow.addSubview(leftControls)
 
