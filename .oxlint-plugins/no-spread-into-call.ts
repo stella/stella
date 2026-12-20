@@ -371,7 +371,8 @@ const collectionFix = (
   let parameters: string;
   if (method === "push" && node.parent.type === "ExpressionStatement") {
     const variable = resolveVariable(context, receiver);
-    if (!variable || stableInitializer(variable)?.type !== "ArrayExpression") {
+    const array = variable && stableInitializer(variable);
+    if (!variable || array?.type !== "ArrayExpression") {
       return undefined;
     }
     if (target === "standalone") {
@@ -384,6 +385,20 @@ const collectionFix = (
           node.parent,
           `for (const appendedItem of [...(${list})]) { ${receiver.name}.push(appendedItem); }`,
         );
+    }
+    // TypeScript infers the element type of an unannotated [] from push
+    // calls. A helper call would leave such an array implicitly any[].
+    const declaration = variable.defs.at(0)?.node;
+    if (
+      Array.isArray(array.elements) &&
+      array.elements.length === 0 &&
+      !(
+        isAstNode(declaration) &&
+        isIdentifier(declaration.id) &&
+        declaration.id.typeAnnotation
+      )
+    ) {
+      return undefined;
     }
     helper = "pushEach";
     parameters = `${receiver.name}, ${list}`;

@@ -171,9 +171,9 @@ test("private workspaces use the shared operations and reach a fixed point", asy
   const header = 'import { values } from "./source";\n';
   for (const [source, helper, expected] of [
     [
-      "const target = []; target.push(...values);",
+      "const target: number[] = []; target.push(...values);",
       "pushEach",
-      "const target = []; pushEach(target, values);",
+      "const target: number[] = []; pushEach(target, values);",
     ],
     ["Math.min(...values);", "minOf", "minOf(values);"],
     ["Math.max(...values);", "maxOf", "maxOf(values);"],
@@ -205,6 +205,7 @@ test("published workspaces and install-free scripts iterate without private impo
 test("uncertain receivers and observable push results stay for review", async () => {
   for (const call of [
     "target.push(...values);",
+    "const list = []; list.push(...values);",
     "const list = []; const length = list.push(...values);",
     "const Math = custom; Math.max(...values);",
     "const list = []; list.push(.../* keep */ values);",
