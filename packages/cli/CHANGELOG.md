@@ -1,5 +1,11 @@
 # @stll/cli
 
+## 9.11.6
+
+### Patch Changes
+
+- [#11698](https://github.com/stella/stella/pull/11698) [`15d8a02`](https://github.com/stella/stella/commit/15d8a0249a7e0de684e96da2f781fa2654626238) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The case-law tool schemas now include Spain, the BOE licence identifier and inline image markers.
+
 ## 9.11.5
 
 ### Patch Changes
