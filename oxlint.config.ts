@@ -2288,7 +2288,7 @@ const config = {
     "@tanstack/eslint-plugin-query",
     "@tanstack/eslint-plugin-router",
     "./.oxlint-plugins/drizzle.ts",
-    "oxlint-tailwindcss",
+    { name: "tailwindcss", specifier: "./scripts/oxlint-presets/tailwind.ts" },
     "./scripts/oxlint-presets/no-raw-colors-plugin.mjs",
     "./.oxlint-plugins/no-raw-date-input.ts",
     "./.oxlint-plugins/no-native-ui.ts",
