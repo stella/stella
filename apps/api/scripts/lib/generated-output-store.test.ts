@@ -214,12 +214,17 @@ test("restores the entry that matches when several are stored", async () => {
 });
 
 test("a failed filesystem probe skips only the affected entry", async () => {
+  // Keep the checkout root listing unchanged for the valid entry.
+  mkdirSync(path.join(checkout, "probes"));
   const stamp = await portableStamp(checkout);
   const unreadable = {
     ...stamp,
-    files: { ...stamp.files, absent: [...stamp.files.absent, "<root>/loop"] },
+    files: {
+      ...stamp.files,
+      absent: [...stamp.files.absent, "<root>/probes/loop"],
+    },
   };
-  symlinkSync("loop", path.join(checkout, "loop"));
+  symlinkSync("loop", path.join(checkout, "probes/loop"));
   publishGeneratedOutput({ storeDir, stamp: unreadable, output: "newer" });
   expect(await restore(checkout)).toBeUndefined();
   const [newer] = readdirSync(storeDir);
