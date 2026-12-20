@@ -8,6 +8,7 @@ import type { ReaderAnnotationTargetType } from "@stll/api-contract/legal-reader
 import { LIBRARY_SECTION_NOT_FOUND_CODE } from "@stll/api-contract/library";
 
 import { member, user } from "@/api/db/auth-schema";
+import { allOf } from "@/api/db/predicates";
 import { legalReaderAnnotations, librarySections } from "@/api/db/schema";
 import { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-read";
 import {
@@ -233,12 +234,12 @@ export const listReaderAnnotationsHandler = async function* ({
         )
         .innerJoin(user, eq(user.id, member.userId))
         .where(
-          and(
+          allOf([
             ...conditions,
             librarySection
               ? libraryAnnotationSections(tx, organizationId, librarySection)
               : undefined,
-          ),
+          ]),
         )
         .orderBy(
           asc(legalReaderAnnotations.createdAt),

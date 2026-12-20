@@ -5,6 +5,7 @@ import * as v from "valibot";
 import { numberFromString } from "@stll/api-contract/http-input";
 import { LOOKUP_REGISTRIES } from "@stll/docx-engine/types";
 
+import { allOf } from "@/api/db/predicates";
 import {
   LOOKUP_FORMAT_PREFERENCE,
   templateLookupFormats,
@@ -88,7 +89,7 @@ const listLookupFormats = createSafeRootHandler(
         tx
           .select()
           .from(templateLookupFormats)
-          .where(and(...conditions))
+          .where(allOf(conditions))
           // IDs are server-minted UUIDv7: immutable newest-first pagination.
           .orderBy(desc(templateLookupFormats.id))
           .limit(limit + 1),

@@ -20,6 +20,7 @@ import { panic, Result } from "better-result";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
 import type {
@@ -86,7 +87,7 @@ const promptRefs = (sections: ReportSection[]): string[] => {
         break;
       case "grouped":
       case "appendix":
-        refs.push(...promptRefs(section.children));
+        pushEach(refs, promptRefs(section.children));
         break;
       case "cover":
       case "toc":
@@ -242,7 +243,7 @@ const mapInChunks = async <T, R>(
       return results;
     }
     const chunk = nextBatch.value;
-    results.push(...(await Promise.all(chunk.map(fn))));
+    pushEach(results, await Promise.all(chunk.map(fn)));
     return await mapFrom();
   };
   return await mapFrom();

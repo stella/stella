@@ -150,7 +150,10 @@ export const openSignedMarks = async (source: Uint8Array) => {
       if (!page) {
         return false;
       }
-      addMarkup(page, subtype, { ...options, color: rgb(...color) });
+      addMarkup(page, subtype, {
+        ...options,
+        color: rgb(color[0], color[1], color[2]),
+      });
       return true;
     },
     pdf,

@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 
+import { maxOf, minOf } from "@stll/collections";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { sha256Hex } from "@stll/sha256/bun";
 
@@ -292,7 +293,7 @@ type PackStage = {
 
 const longestOf = (durations: readonly (number | null)[]): number | null => {
   const held = durations.filter((duration) => duration !== null);
-  return held.length === 0 ? null : Math.max(...held);
+  return held.length === 0 ? null : maxOf(held);
 };
 
 type FramedCorpusStage = {
@@ -775,8 +776,7 @@ const leaseTransferSignal = ({
   if (leases.length === 0) {
     return signal;
   }
-  const remainingMs =
-    Math.min(...leases) - CORPUS_UPLOAD_TRANSFER_MARGIN_MS - nowMs;
+  const remainingMs = minOf(leases) - CORPUS_UPLOAD_TRANSFER_MARGIN_MS - nowMs;
   const deadline =
     remainingMs > 0
       ? AbortSignal.timeout(remainingMs)

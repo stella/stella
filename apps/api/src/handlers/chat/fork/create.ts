@@ -9,6 +9,7 @@ import {
 import { chatLocalRunOfCall } from "@stll/api-contract/chat-local-run-step-output";
 import { memberWaitsOf } from "@stll/api-contract/chat-member-wait";
 import { CHAT_THREAD_ACCESS_TYPE } from "@stll/api-contract/chat-thread-shares";
+import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { sha256Hex } from "@stll/sha256/bun";
 
@@ -466,10 +467,11 @@ const copyUserFiles = async ({
   const cleanupIntentIds: SafeId<"pendingUpload">[] = [];
   const prepared: Awaited<ReturnType<typeof prepareUserFileCopy>>[] = [];
   for (const itemBatch of chunkItems(staged, FORK_COPY_CONCURRENCY)) {
-    prepared.push(
-      ...(await Promise.all(
+    pushEach(
+      prepared,
+      await Promise.all(
         itemBatch.map(async (copy) => await prepareUserFileCopy(copy)),
-      )),
+      ),
     );
   }
   const ready = Result.all(prepared);
@@ -517,8 +519,9 @@ const copyUserFiles = async ({
       db: fileUsageDb,
     });
     return copied.map(({ copies, publicationIntents }) => {
-      cleanupIntentIds.push(
-        ...publicationIntents.flatMap(({ cleanupIntentIds: ids }) => ids),
+      pushEach(
+        cleanupIntentIds,
+        publicationIntents.flatMap(({ cleanupIntentIds: ids }) => ids),
       );
       return new Map(
         inputs.map((input, index) => {
@@ -582,12 +585,13 @@ const copyUserFiles = async ({
   }
   const inspected: Awaited<ReturnType<typeof prepareUserFileThumbnail>>[] = [];
   for (const itemBatch of chunkItems(successful, FORK_COPY_CONCURRENCY)) {
-    inspected.push(
-      ...(await Promise.all(
+    pushEach(
+      inspected,
+      await Promise.all(
         itemBatch.map(
           async (copy) => await prepareUserFileThumbnail(copy, organizationId),
         ),
-      )),
+      ),
     );
   }
   const thumbnailObjects: typeof mainObjects = [];

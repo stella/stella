@@ -1,5 +1,5 @@
 import { panic, Result, TaggedError } from "better-result";
-import { and, asc, eq, inArray, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
 
 import {
   WORKSPACE_STATUS,
@@ -7,6 +7,7 @@ import {
 } from "@stll/api-contract/workspace-status";
 import { Temporal } from "@stll/time";
 
+import { anyOf } from "@/api/db/predicates";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
   BUFFER_OBJECT_CLEANUP_INTENT_STATUS,
@@ -1157,7 +1158,7 @@ export const reconcileBufferObjectCleanupIntents = async ({
   if (retirements.length > 0) {
     const retired = await safeDb(async (tx) => {
       // audit: skip; terminal cleanup bookkeeping after exact-key deletion.
-      await tx.delete(bufferObjectCleanupIntents).where(or(...retirements));
+      await tx.delete(bufferObjectCleanupIntents).where(anyOf(retirements));
     });
     if (Result.isError(retired)) {
       throw retired.error;

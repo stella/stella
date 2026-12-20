@@ -1,5 +1,6 @@
 import { asc, gt } from "drizzle-orm";
 
+import { maxOf } from "@stll/collections";
 import { DAY_IN_MS, Temporal } from "@stll/time";
 import { isUuid } from "@stll/uuid-codec";
 
@@ -186,8 +187,8 @@ export const censusCaseLawRawObjectsPage = async ({
           counts.orphaned += 1;
           break;
       }
-      const newestMs = Math.max(
-        ...objects.map(({ lastModified }) => lastModified.getTime()),
+      const newestMs = maxOf(
+        objects.map(({ lastModified }) => lastModified.getTime()),
       );
       const sweepable =
         state === RAW_PREFIX_STATE.ERASED ||

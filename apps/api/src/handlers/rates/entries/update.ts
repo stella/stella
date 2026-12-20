@@ -5,6 +5,7 @@ import * as v from "valibot";
 import { apiDateSchema } from "@stll/api-contract/api-date";
 import { currencyCodeSchema } from "@stll/api-contract/currency-code";
 
+import { allOf } from "@/api/db/predicates";
 import { resultTx } from "@/api/db/safe-db";
 import { rateEntries, rateTables } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -156,7 +157,7 @@ export const updateRateEntryInTx = async ({
       const overlapRows = await tx
         .select({ id: rateEntries.id })
         .from(rateEntries)
-        .where(and(...overlapConditions))
+        .where(allOf(overlapConditions))
         .limit(1);
       const overlap = overlapRows.at(0);
 

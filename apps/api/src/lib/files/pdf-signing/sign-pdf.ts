@@ -40,6 +40,7 @@ import type {
  */
 import { panic, Result, TaggedError } from "better-result";
 
+import { pushEach } from "@stll/collections";
 import { sha256Bytes as browserHashSha256Bytes } from "@stll/sha256/browser";
 import { sha256Bytes as hashSha256Bytes } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
@@ -715,7 +716,7 @@ export const applySignature = async (
     if (signed === undefined) {
       return panic("a signing pass produced neither a result nor an error");
     }
-    warnings.push(...libpdfWarnings(signed.warnings));
+    pushEach(warnings, libpdfWarnings(signed.warnings));
     if (signed.pdf.getForm()?.properties.needAppearances === true) {
       warnings.push({
         code: "FIELD_APPEARANCES_LEFT_TO_VIEWER",
@@ -823,7 +824,7 @@ export const applySignature = async (
       ),
       trust: invocation.timestampTrust,
     });
-    warnings.push(...archival.warnings);
+    pushEach(warnings, archival.warnings);
     return Result.ok({
       bytes: archival.bytes,
       level: archival.status === "archived" ? "B-LTA" : level,

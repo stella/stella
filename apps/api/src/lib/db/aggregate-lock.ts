@@ -33,6 +33,7 @@ import {
   WORKSPACE_STATUSES,
 } from "@stll/api-contract/workspace-status";
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 import { sleep as sleepFor } from "@stll/concurrency/sleep";
 import { declareFingerprintFields } from "@stll/errors";
 import { Temporal } from "@stll/time";
@@ -51,6 +52,7 @@ import type {
   OnlineMigrationConnection,
   OnlineMigrationParam,
 } from "@/api/db/online-migration-connection";
+import { allOf, anyOf } from "@/api/db/predicates";
 import type {
   AgentSkillScope,
   caseLawCorpusUploadIntents,
@@ -904,7 +906,7 @@ const transactionHasAggregateLocks = (history: LockHistory): boolean => {
     if (level.reservations.size > 0 || level.status === "acquiring") {
       return true;
     }
-    levels.push(...level.children);
+    pushEach(levels, level.children);
   }
   return false;
 };
@@ -921,7 +923,7 @@ const allHeldLocks = (history: LockHistory): HeldLock[] => {
     level !== undefined;
     level = level.parent
   ) {
-    held.push(...level.held.values());
+    pushEach(held, level.held.values());
   }
   return held;
 };
@@ -934,7 +936,7 @@ const allOrderingReservations = (
     level !== undefined;
     level = level.parent
   ) {
-    reservations.push(...level.reservations.values());
+    pushEach(reservations, level.reservations.values());
   }
   return reservations;
 };
@@ -2066,8 +2068,8 @@ export const withAggregateEntityBatch = async ({
         .where(
           and(
             eligibility,
-            or(
-              ...ordered.map((id) =>
+            anyOf(
+              ordered.map((id) =>
                 and(
                   eq(entities.id, id.id),
                   eq(entities.workspaceId, id.workspaceId),
@@ -2115,8 +2117,8 @@ export const withAggregateFolioCollabRoomBatch = async ({
         })
         .from(folioCollabRooms)
         .where(
-          or(
-            ...ordered.map((id) =>
+          anyOf(
+            ordered.map((id) =>
               and(
                 eq(folioCollabRooms.id, id.id),
                 eq(folioCollabRooms.workspaceId, id.workspaceId),
@@ -3448,7 +3450,7 @@ export async function withAggregateRowQuery<Row>(
   const children = options.children;
   const identities: RowIdentityOptions[] = [options];
   if (children !== undefined) {
-    identities.push(...children);
+    pushEach(identities, children);
   }
   const requests = identities.map((identity) =>
     rowLock(identity, options.mode),
@@ -3527,7 +3529,7 @@ export async function withAggregateRowQuery<Row>(
       registeredProjection(selection, resource),
     );
     const predicate =
-      and(
+      allOf([
         ...resources.flatMap((resource) => {
           const columns = [...resource.columns, ...resource.scopeColumns];
           const values = [...resource.values, ...resource.scopeValues];
@@ -3537,7 +3539,7 @@ export async function withAggregateRowQuery<Row>(
           );
         }),
         options.where,
-      ) ?? panic("Missing registered aggregate predicate");
+      ]) ?? panic("Missing registered aggregate predicate");
     const scopedQuery = query.where(predicate);
     aggregateSelectTarget(scopedQuery.toSQL().sql);
     assertAggregateLevelAvailable(queryHistory);
@@ -4688,7 +4690,7 @@ export const buildCaseLawReplayPendingBatchQuery = ({
         ),
       ),
     )
-    .orderBy(
+    .orderBy(() => [
       ...(cursor === null
         ? []
         : [
@@ -4696,7 +4698,7 @@ export const buildCaseLawReplayPendingBatchQuery = ({
           ]),
       asc(caseLawReplayBatches.firstDecisionId),
       asc(caseLawReplayBatches.id),
-    )
+    ])
     .limit(1);
 
 type ReplayCompactionQueryOptions = { cutoff: Date; limit: number };
@@ -6204,7 +6206,7 @@ export const claimCaseLawSourceRow = async ({
       .select({ id: caseLawSources.id })
       .from(caseLawSources)
       .where(where)
-      .orderBy(...orderBy)
+      .orderBy(() => [...orderBy])
       .limit(1)
       .for("update", { skipLocked: true })
   ).at(0)?.id;
@@ -7273,11 +7275,11 @@ export const lockCaseLawBootstrapCandidateSources = async (
         }),
       ),
     )
-    .orderBy(
+    .orderBy(() => [
       ...(order.type === "id"
         ? [asc(decisions.id)]
         : [asc(orderDate), asc(decisions.id)]),
-    )
+    ])
     .limit(limit)
     .for("key share", { of: caseLawSources });
   recordCaseLawSourceLocks(

@@ -1,7 +1,8 @@
-import { and, eq, inArray, not, or, sql } from "drizzle-orm";
+import { eq, inArray, not, or, sql } from "drizzle-orm";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
+import { allOf } from "@/api/db/predicates";
 import { entityVersions, fields } from "@/api/db/schema";
 import type { FieldContent } from "@/api/db/schema-validators";
 import type { Transaction } from "@/api/db/types";
@@ -61,7 +62,7 @@ export const filterUnreferencedFieldFileRefs = async ({
     .from(fields)
     .innerJoin(entityVersions, eq(fields.entityVersionId, entityVersions.id))
     .where(
-      and(
+      allOf([
         eq(fields.workspaceId, workspaceId),
         sql`${fields.content}->>'type' = 'file'`,
         or(
@@ -75,7 +76,7 @@ export const filterUnreferencedFieldFileRefs = async ({
         ...(excludedEntityVersionIds.length > 0
           ? [not(inArray(entityVersions.id, excludedEntityVersionIds))]
           : []),
-      ),
+      ]),
     );
 
   const liveFileIds = new Set(

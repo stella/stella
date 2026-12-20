@@ -1,6 +1,7 @@
 import { panic, Result, TaggedError } from "better-result";
 import * as slimdom from "slimdom";
 
+import { pushEach } from "@stll/collections";
 import { declareFingerprintFields } from "@stll/errors";
 import type { FolioReviewChangeKind } from "@stll/folio-core/server";
 
@@ -318,7 +319,7 @@ export const extractDocxTranslationSegments = async (
       if (xml === undefined) {
         continue;
       }
-      segments.push(...(yield* parsePart(path, xml)));
+      pushEach(segments, yield* parsePart(path, xml));
     }
     return Result.ok(Object.freeze({ segments: Object.freeze(segments) }));
   });

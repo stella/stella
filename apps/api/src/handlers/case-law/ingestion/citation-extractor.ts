@@ -1,10 +1,4 @@
-// parser-output-unchanged: [case-law-citations] Single-edition documents retain the same citation scopes, scan order and annotations.
-// parser-output-unchanged: [case-law-reviews] Review extraction reads the same primary sections.
-// parser-output-unchanged: [case-law-citations] only publisher record references are exempt from self-citation; no existing decision carries one.
-// parser-output-unchanged: [case-law-reviews] the added publisher record type has no effect on review extraction.
-// parser-output-unchanged: existing typed identifier sets already fit the old cap, and legacy metadata aliases retain their historical limit.
-// parser-output-unchanged: only USA case-number identifier keys use the new docket prefix.
-// parser-output-unchanged: [case-law-reviews] a competition authority decision number is cited as a reference number; reviews read only CZE dockets.
+// parser-output-unchanged: [case-law-citations] list traversal preserves citation order and numeric bounds.
 import { panic, Result } from "better-result";
 
 import {
@@ -37,6 +31,15 @@ import {
   type CitationScopesRejectedError,
   indexCitationScopes,
 } from "@stll/case-law-parsers/citation-scopes";
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
+// parser-output-unchanged: [case-law-citations] Single-edition documents retain the same citation scopes, scan order and annotations.
+// parser-output-unchanged: [case-law-reviews] Review extraction reads the same primary sections.
+// parser-output-unchanged: [case-law-citations] only publisher record references are exempt from self-citation; no existing decision carries one.
+// parser-output-unchanged: [case-law-reviews] the added publisher record type has no effect on review extraction.
+// parser-output-unchanged: existing typed identifier sets already fit the old cap, and legacy metadata aliases retain their historical limit.
+// parser-output-unchanged: only USA case-number identifier keys use the new docket prefix.
+// parser-output-unchanged: [case-law-reviews] a competition authority decision number is cited as a reference number; reviews read only CZE dockets.
+import { pushEach } from "@stll/collections";
 import {
   CZ_FILE_NUMBER_PREFIX_SOURCE,
   stripCitationPrefix,
@@ -1656,7 +1659,7 @@ export const decisionIdentifiersFromMetadata = ({
       : []),
   ];
   if (identifiers !== undefined) {
-    candidates.push(...identifiers);
+    pushEach(candidates, identifiers);
   }
   const normalizedCaseNumber = normalizeDecisionIdentifierIn(
     jurisdiction,

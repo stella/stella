@@ -64,7 +64,9 @@ const readChunks = (png: Uint8Array): PngLayout | null => {
   };
   while (offset + 8 <= png.length) {
     const length = view.getUint32(offset);
-    const type = String.fromCodePoint(...png.subarray(offset + 4, offset + 8));
+    const type = Buffer.from(png.subarray(offset + 4, offset + 8)).toString(
+      "latin1",
+    );
     const body = png.subarray(offset + 8, offset + 8 + length);
     if (body.length !== length || offset + 12 + length > png.length) {
       return null;

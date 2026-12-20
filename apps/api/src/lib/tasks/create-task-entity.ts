@@ -8,6 +8,7 @@ import {
 } from "@stll/api-contract/api-date";
 import { taskNameSchema } from "@stll/api-contract/domain-schemas";
 import { LIST_ITEM_TYPE } from "@stll/api-contract/entity-options";
+import { pushEach } from "@stll/collections";
 
 import type { SafeDbOrTx } from "@/api/db/safe-db";
 import { withScopedTx } from "@/api/db/safe-db";
@@ -320,7 +321,7 @@ export const createTaskEntityHandler = async function* ({
       const requestedAssigneeIds =
         body.assigneeIds === undefined ? [] : [...new Set(body.assigneeIds)];
       const memberIdsToValidate = body.ownerUserId ? [body.ownerUserId] : [];
-      memberIdsToValidate.push(...requestedAssigneeIds);
+      pushEach(memberIdsToValidate, requestedAssigneeIds);
       const memberIdsToLoad = [...memberIdsToValidate];
       if (!memberIdsToLoad.includes(userId)) {
         memberIdsToLoad.push(userId);

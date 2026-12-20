@@ -2,6 +2,7 @@ import { and, desc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 
 import type { GuidanceKind } from "@stll/legal-ast/document-kind";
 
+import { allOf } from "@/api/db/predicates";
 import {
   softLawDocumentLocators,
   softLawDocuments,
@@ -173,7 +174,7 @@ export const searchSoftLawDocuments = async (
       ),
     )
     .where(
-      and(
+      allOf([
         eq(softLawDocuments.listingState, "listed"),
         inArray(
           softLawDocuments.authority,
@@ -207,7 +208,7 @@ export const searchSoftLawDocuments = async (
             sql`${bodyVector} @@ ${query}`,
           ),
         ),
-      ),
+      ]),
     )
     .orderBy(
       sql`ts_rank(${titleVector}, ${query}) DESC`,

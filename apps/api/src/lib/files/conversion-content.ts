@@ -135,7 +135,7 @@ const HEIF_MAJOR_BRANDS: ReadonlySet<string> = new Set([
 const isHeif = (bytes: Uint8Array): boolean =>
   startsWithBytes(bytes, ascii("ftyp"), 4) &&
   bytes.byteLength >= 12 &&
-  HEIF_MAJOR_BRANDS.has(String.fromCodePoint(...bytes.subarray(8, 12)));
+  HEIF_MAJOR_BRANDS.has(Buffer.from(bytes.subarray(8, 12)).toString("latin1"));
 
 const isImage = (bytes: Uint8Array): boolean =>
   IMAGE_SIGNATURES.some((signature) => startsWithBytes(bytes, signature)) ||

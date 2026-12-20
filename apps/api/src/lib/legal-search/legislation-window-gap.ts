@@ -1,8 +1,9 @@
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { asc, desc, eq, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 
 import type { LegislationInconsistentVersion } from "@stll/api-contract/legislation-expression";
 
+import { allOf } from "@/api/db/predicates";
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
 import { inconsistentVersionColumns } from "@/api/lib/legal-search/legislation-expression-label";
 import {
@@ -55,7 +56,7 @@ export const selectInconsistentWindowVersions = async (
       legislationSources,
       eq(legislationSources.id, legislationDocuments.sourceId),
     )
-    .where(and(...conditions, isInconsistentWindowGapOn(asOf)))
+    .where(allOf([...conditions, isInconsistentWindowGapOn(asOf)]))
     .orderBy(
       desc(versionSortKey(legislationDocuments.versionValidFrom)),
       asc(legislationDocuments.language),
@@ -84,7 +85,7 @@ export const selectPromulgatedOnlyVersion = async (
       legislationSources,
       eq(legislationSources.id, legislationDocuments.sourceId),
     )
-    .where(and(...conditions, isPromulgatedOnlyTextOn(asOf)))
+    .where(allOf([...conditions, isPromulgatedOnlyTextOn(asOf)]))
     .orderBy(
       desc(versionSortKey(legislationDocuments.versionValidFrom)),
       asc(legislationDocuments.language),

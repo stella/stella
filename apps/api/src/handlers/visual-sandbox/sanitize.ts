@@ -333,7 +333,7 @@ export const sanitizeVisualHtml = (html: string) => {
     for (const [name, value] of Object.entries(element.attribs)) {
       const attribute = presentationAttribute({ tag, name, value });
       if (attribute) {
-        attributes.set(...attribute);
+        attributes.set(attribute[0], attribute[1]);
       }
     }
     if (tag === "button") {

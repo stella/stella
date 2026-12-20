@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import type { SQL } from "drizzle-orm";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 
+import { anyOf } from "@/api/db/predicates";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   softLawDocumentLocators,
@@ -221,8 +222,8 @@ const loadSoftLawCollisions = async (
           and(
             eq(softLawIngestionAttempts.sourceId, sourceId),
             sql`${softLawIngestionAttempts.tag} = 'identity_collision'`,
-            or(
-              ...entries.map(({ url, identityKey }) =>
+            anyOf(
+              entries.map(({ url, identityKey }) =>
                 and(
                   eq(softLawIngestionAttempts.url, url),
                   eq(softLawIngestionAttempts.identityKey, identityKey),

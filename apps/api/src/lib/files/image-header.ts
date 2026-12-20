@@ -1,3 +1,4 @@
+import { pushEach } from "@stll/collections";
 /**
  * Image dimensions read from the container header, without decoding pixels.
  *
@@ -450,7 +451,9 @@ const heifBoxes = (
       return null;
     }
     boxes.push({
-      type: String.fromCodePoint(...bytes.subarray(offset + 4, offset + 8)),
+      type: Buffer.from(bytes.subarray(offset + 4, offset + 8)).toString(
+        "latin1",
+      ),
       start: offset + headerSize,
       end: offset + size,
     });
@@ -660,7 +663,7 @@ const heifPrimaryProperties = (
     if (own === null) {
       return null;
     }
-    associated.push(...own);
+    pushEach(associated, own);
   }
   return associated;
 };
@@ -699,7 +702,9 @@ const readHeifHeader = (bytes: Uint8Array): ImageHeader | null => {
   const colourType =
     colour === undefined || colour.start + 4 > colour.end
       ? null
-      : String.fromCodePoint(...bytes.subarray(colour.start, colour.start + 4));
+      : Buffer.from(bytes.subarray(colour.start, colour.start + 4)).toString(
+          "latin1",
+        );
   const data = view(bytes);
   // ispe is a full box: version and flags, then width and height.
   return header(

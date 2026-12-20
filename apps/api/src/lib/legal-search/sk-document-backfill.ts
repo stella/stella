@@ -1,3 +1,4 @@
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 // parser-output-unchanged: retain fetched PDF bodies and settle their raw pointers; parsing is unchanged.
 // parser-output-unchanged: document writes coordinate with source ownership; parsing is unchanged.
 // parser-output-unchanged: bound the deferred queue scan; fetch processing and parsing are unchanged.
@@ -734,7 +735,7 @@ const loadTier = async ({
       .select(PENDING_DOCUMENT_COLUMNS)
       .from(caseLawDecisions)
       .where(where)
-      .orderBy(...orderBy)
+      .orderBy(() => [...orderBy])
       .limit(limit),
   );
 

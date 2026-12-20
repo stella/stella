@@ -26,6 +26,7 @@ import {
   entityContextId,
   entityContextReference,
 } from "@/api/db/entity-feature-policies";
+import { allOf } from "@/api/db/predicates";
 import { invoices, timeEntries } from "@/api/db/schema";
 import { deleteTimeEntryHandler } from "@/api/handlers/time-entries/delete";
 import { updateTimeEntryHandler } from "@/api/handlers/time-entries/update";
@@ -816,7 +817,7 @@ const handleListTimeEntriesTool: TypedMcpToolHandler<
       .select(timeEntryColumns)
       .from(timeEntries)
       .where(
-        and(
+        allOf([
           ...accessConditions,
           selection.ids === undefined
             ? undefined
@@ -848,7 +849,7 @@ const handleListTimeEntriesTool: TypedMcpToolHandler<
                   gt(timeEntries.id, boundary.id),
                 ),
               ),
-        ),
+        ]),
       )
       .orderBy(asc(timeEntries.dateWorked), asc(timeEntries.id))
       .limit(limit + 1),

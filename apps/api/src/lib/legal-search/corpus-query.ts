@@ -4,6 +4,7 @@ import {
   DECISION_TYPE_KIND_OTHER,
   type DecisionTypeKind,
 } from "@stll/api-contract/case-law-decision-types";
+import { maxOf, pushEach } from "@stll/collections";
 import type {
   JurisdictionProfile,
   WorkIdentifier,
@@ -469,10 +470,10 @@ const legalAlternativeLeaves = (
     case "expandable": {
       const leaves: string[] = [];
       for (const alternative of legalAlternatives(token.value)) {
-        leaves.push(
+        pushEach(leaves, [
           quoteCorpusValue(alternative),
           ...stemLeaves(alternative, stemming),
-        );
+        ]);
       }
       return leaves;
     }
@@ -609,10 +610,10 @@ const spendLeafBudget = (
     leaves += extras.length;
     granted[group] = [...granted[group], ...extras];
   };
-  const furtherLanguages = Math.max(
+  const furtherLanguages = maxOf([
     0,
     ...tokens.map(({ furtherStems }) => furtherStems.length),
-  );
+  ]);
 
   for (const pass of LEAF_BUDGET_PASSES) {
     for (const entry of budgeted) {
@@ -1037,7 +1038,7 @@ export const corpusFreeTextClause = (
     const extras = LEAF_EMIT_ORDER.flatMap((group) =>
       group === "stem" ? core.primary.concat(granted[group]) : granted[group],
     );
-    extras.push(...core.faithful);
+    pushEach(extras, core.faithful);
     // Additional compatibility fields spend only what the ordinary passes left.
     if (
       legacyStemming !== null &&
@@ -1055,7 +1056,7 @@ export const corpusFreeTextClause = (
         ),
       ].filter((leaf) => !extras.includes(leaf));
       if (used + faithful.length <= CORPUS_QUERY_LEAF_BUDGET) {
-        extras.push(...faithful);
+        pushEach(extras, faithful);
         used += faithful.length;
       }
     }

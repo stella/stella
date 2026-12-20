@@ -1,5 +1,4 @@
 import { Result } from "better-result";
-import { and } from "drizzle-orm";
 
 import { moneyExportSchema } from "@stll/api-contract/billing-money";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -8,6 +7,7 @@ import { MoneyTotals, timeEntryAmount } from "@stll/money";
 import { withBillingRead } from "@stll/permissions";
 import { Temporal, todayFor } from "@stll/time";
 
+import { allOf } from "@/api/db/predicates";
 import { timeEntries } from "@/api/db/schema";
 import {
   loadTimekeeperNames,
@@ -52,7 +52,7 @@ export const exportPdfHandler = async ({
         status: timeEntries.status,
       })
       .from(timeEntries)
-      .where(and(...conditions))
+      .where(allOf(conditions))
       .orderBy(timeEntries.dateWorked)
       .limit(LIMITS.exportPdfRowLimit),
   }));

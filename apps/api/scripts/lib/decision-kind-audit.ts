@@ -4,6 +4,7 @@ import {
   type DecisionTypeKind,
 } from "@stll/api-contract/case-law-decision-types";
 import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
+import { maxOf, minOf } from "@stll/collections";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import {
@@ -150,7 +151,7 @@ export const auditDecisionKinds = ({
         continue;
       }
       const values = shares.map(({ share }) => share);
-      if (Math.max(...values) - Math.min(...values) >= minimumShareJump) {
+      if (maxOf(values) - minOf(values) >= minimumShareJump) {
         shareJumps.push({ court, kind, sources: shares });
       }
     }

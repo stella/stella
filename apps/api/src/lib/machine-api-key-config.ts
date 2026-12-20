@@ -1,6 +1,7 @@
 import * as v from "valibot";
 
 import { MCP_ADVANCED_RESOURCE_SCOPES } from "@stll/api-contract";
+import { maxOf } from "@stll/collections";
 import { statements } from "@stll/permissions";
 import type { PermissionInput } from "@stll/permissions";
 
@@ -18,16 +19,16 @@ const STATEMENT_ACTIONS: Record<string, readonly string[]> = statements;
 /** Shape ceilings for new requests; stored grants retain their existing parser. */
 export const MACHINE_API_KEY_PERMISSION_REQUEST_LIMITS = {
   resources: Object.keys(STATEMENT_ACTIONS).length,
-  actionsPerResource: Math.max(
+  actionsPerResource: maxOf([
     0,
     ...Object.values(STATEMENT_ACTIONS).map((actions) => actions.length),
-  ),
-  actionNameChars: Math.max(
+  ]),
+  actionNameChars: maxOf([
     0,
     ...Object.values(STATEMENT_ACTIONS).flatMap((actions) =>
       actions.map((action) => action.length),
     ),
-  ),
+  ]),
 };
 
 /**

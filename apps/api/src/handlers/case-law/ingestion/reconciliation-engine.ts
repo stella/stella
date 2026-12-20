@@ -80,6 +80,8 @@ import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import { createDatabaseLoadVerdictReader } from "@/api/db/backfill-runtime";
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
+import { anyOf } from "@/api/db/predicates";
 import type { IngestionScopedDb, ScopedDb } from "@/api/db/safe-db-types";
 import {
   caseLawCoverageSlices,
@@ -834,8 +836,8 @@ const releaseTextlessHeldRechecks = async ({
     async (tx) =>
       await writeTextlessRecheckTimes(tx, {
         recheckedAt: sql`CASE ${caseLawDecisions.id} ${previous} END`,
-        where: or(
-          ...rows.map(({ id }) =>
+        where: anyOf(
+          rows.map(({ id }) =>
             and(
               eq(caseLawDecisions.id, id),
               timestampMatchesCasToken(

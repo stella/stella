@@ -1,9 +1,10 @@
 import { Result } from "better-result";
-import { and, desc, eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { numberFromString } from "@stll/api-contract/http-input";
 
+import { allOf } from "@/api/db/predicates";
 import { legalListGenerationRuns } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
@@ -106,7 +107,7 @@ const readGenerations = createSafeHandler(
               generationCursor.cursorValue.as("created_at_cursor"),
           })
           .from(legalListGenerationRuns)
-          .where(and(...conditions))
+          .where(allOf(conditions))
           .orderBy(
             desc(legalListGenerationRuns.createdAt),
             desc(legalListGenerationRuns.id),

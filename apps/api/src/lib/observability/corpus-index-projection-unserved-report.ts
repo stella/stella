@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 
+import { maxOf } from "@stll/collections";
 import type { Temporal } from "@stll/time";
 
 import type { Transaction } from "@/api/db/types";
@@ -121,7 +122,7 @@ const generationAgeOf = (
   ) {
     return { type: "unknown" as const };
   }
-  return { type: "measured" as const, seconds: Math.max(0, ...measured) };
+  return { type: "measured" as const, seconds: maxOf([0, ...measured]) };
 };
 
 export const emitCorpusProjectionUnservedReport = (

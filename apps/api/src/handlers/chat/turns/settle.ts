@@ -7,6 +7,7 @@ import {
   isHarnessChatToolCall,
   isServerChatToolCall,
 } from "@stll/api-contract/chat";
+import { pushEach } from "@stll/collections";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
@@ -368,7 +369,7 @@ const resolveAssistantMessageRefs = ({
     const shownRefBindings = refRegistry.collectRefBindings(
       chatRefsWrittenIn({ isServerTool, parts: message.parts }),
     );
-    refBindings.push(...shownRefBindings);
+    pushEach(refBindings, shownRefBindings);
     const refContext = {
       version: 2,
       refs: shownRefBindings,

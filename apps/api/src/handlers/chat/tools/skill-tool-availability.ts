@@ -1,3 +1,5 @@
+import { pushEach } from "@stll/collections";
+
 import {
   getChatTools,
   type GetChatToolsProps,
@@ -76,7 +78,7 @@ const chatOfferedToolNames = ({
     tool === undefined ? [] : [name],
   );
   if (names.includes(CODE_MODE_EXECUTE_TOOL_NAME)) {
-    names.push(...chatScriptReadToolNames(context));
+    pushEach(names, chatScriptReadToolNames(context));
   }
   for (const [readName, directTool] of Object.entries(
     DIRECT_ONLY_CHAT_READ_TOOLS,

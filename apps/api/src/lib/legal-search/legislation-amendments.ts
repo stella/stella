@@ -5,6 +5,7 @@ import { brand, custom, parse, pipe, safeParse } from "valibot";
 import type { Brand } from "valibot";
 
 import { compareCodeUnit } from "@stll/collation";
+import { maxOf } from "@stll/collections";
 import { declareFingerprintFields } from "@stll/errors";
 import { Temporal } from "@stll/time";
 
@@ -763,8 +764,8 @@ export const syncLegislationAmendmentsTx = async (
       .values(rows.slice(start, start + AMENDMENT_WRITE_BATCH_SIZE));
   }
   const observedAt = new Date(
-    Math.max(
-      ...nextChannels.map(
+    maxOf(
+      nextChannels.map(
         (item) => Temporal.Instant.from(item.observedAt).epochMilliseconds,
       ),
     ),

@@ -6,6 +6,7 @@ import {
   PUBLIC_LAW_DOMAIN,
   PUBLIC_LAW_DOMAINS,
 } from "@stll/api-contract/public-country-capability";
+import { maxOf } from "@stll/collections";
 
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -21,7 +22,7 @@ export const PUBLIC_ERROR_TEXT_BYTES = {
   hint: 2048,
   contactUrl: 2048,
   country: 3,
-  domain: Math.max(...PUBLIC_LAW_DOMAINS.map((domain) => domain.length)),
+  domain: maxOf(PUBLIC_LAW_DOMAINS.map((domain) => domain.length)),
   status: 32,
   reason: 128,
   issuePath: 256,

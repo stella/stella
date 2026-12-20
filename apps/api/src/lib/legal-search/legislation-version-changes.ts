@@ -1,5 +1,5 @@
 import { panic, Result, TaggedError } from "better-result";
-import { and, asc, eq, or, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import * as v from "valibot";
@@ -19,6 +19,7 @@ import {
   countStatuteChanges,
 } from "@stll/legal-ast/statute-compare";
 
+import { anyOf } from "@/api/db/predicates";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { legislationDocuments } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -336,8 +337,8 @@ export const planVersionChangeTasks = async ({
           .from(legislationDocuments)
           .where(
             and(
-              or(
-                ...works.map((work) =>
+              anyOf(
+                works.map((work) =>
                   and(
                     eq(legislationDocuments.sourceId, work.sourceId),
                     eq(legislationDocuments.eli, work.eli),
