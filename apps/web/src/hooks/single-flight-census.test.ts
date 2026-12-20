@@ -182,17 +182,20 @@ const submitsOnce = (program: Node, hooks: ReadonlySet<string>) => {
       ) {
         route.writes += 1;
       }
-      const blocking =
-        method === "submit" &&
-        imports.get(name) ===
-          "@/components/blocking-form#useBlockingSubmission";
-      if (blocking || method === "handleSubmit") {
+      const ownsFlight =
+        (method === "submit" &&
+          imports.get(name) ===
+            "@/components/blocking-form#useBlockingSubmission") ||
+        (method === "save" &&
+          imports.get(name) ===
+            "@/hooks/use-text-submission#useTextSubmission");
+      if (ownsFlight || method === "handleSubmit") {
         walk(binding, (property, parent) => {
           if (
             isKeyValueProperty(property, parent.at(-1)) &&
             identifierKeyName(property) === "onSubmit"
           ) {
-            visit(property.value, blocking ? guarded : route);
+            visit(property.value, ownsFlight ? guarded : route);
           }
         });
       }
@@ -266,6 +269,7 @@ describe("create forms submit once", () => {
     const relativePath = "fixture.tsx";
     const sourceText = `
       import { useSingleFlight } from "@/hooks/use-single-flight";
+      import { useTextSubmission } from "@/hooks/use-text-submission";
       import { BlockingForm, useBlockingSubmission } from "@/components/blocking-form";
       const Editor = () => {
         const create = useCreateThing();
@@ -321,6 +325,29 @@ describe("create forms submit once", () => {
       return <Dialog onSubmit={submit} />;
     `),
     ).toEqual([]);
+  });
+
+  test("an editable text draft submits through its own save action", () => {
+    const draft = `
+      const draft = useTextSubmission({
+        onSubmit: async (value) => {
+          if (!value) return false;
+          await create.mutateAsync(value);
+          return true;
+        },
+      });
+    `;
+    expect(
+      check(`${draft}
+        return <Form onSubmit={(event) => {
+          event.preventDefault();
+          draft.save();
+        }} />;
+      `),
+    ).toEqual([]);
+    expect(check(`${draft}return <Form onSubmit={save} />;`)).toEqual([
+      "fixture.tsx",
+    ]);
   });
 
   test("a blocking submit protects only the handler wired to it", () => {
