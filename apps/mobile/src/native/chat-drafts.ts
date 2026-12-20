@@ -49,7 +49,9 @@ const createDeviceDrafts = () =>
       const bytes = await decryptDraft(sealed, key, {
         additionalData: new TextEncoder().encode(slot),
       });
-      return new TextDecoder().decode(bytes);
+      return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+        bytes,
+      );
     },
     write: async ({ owner, slot }, text) => {
       const { name, folder } = await filesFor(owner);
