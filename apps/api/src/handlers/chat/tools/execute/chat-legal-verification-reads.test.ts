@@ -166,7 +166,9 @@ const RESOLVED_PROVISION = {
     title: "Občanský zákoník",
     section: "2910",
     readerUrl: "https://example.test/legislation/89-2012#par_2910",
-    inForce: { from: "2014-01-01", to: null },
+    versionValidFrom: "2014-01-01",
+    versionValidTo: null,
+    documentStatus: "current",
     wordingCheck: "dated_wording",
     versionStatus: "current",
     blocks: [

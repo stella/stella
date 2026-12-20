@@ -729,10 +729,6 @@ const createLawResolver =
         return panic("Unknown cited provision read");
     }
     const { preview } = found;
-    const inForce = {
-      from: document.versionValidFrom,
-      to: document.versionValidTo,
-    };
     return {
       status: "resolved",
       document: {
@@ -745,7 +741,9 @@ const createLawResolver =
         readerUrl:
           preview.url ??
           panic("Resolved public-law provision has no reader URL"),
-        inForce,
+        versionValidFrom: document.versionValidFrom,
+        versionValidTo: document.versionValidTo,
+        documentStatus: document.status,
         wordingCheck: document.wordingCheck,
         versionStatus:
           document.wordingCheck === "date_unchecked"

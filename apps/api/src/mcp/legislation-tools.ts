@@ -516,7 +516,10 @@ const legislationResourceName = (documentId: string): string =>
     }),
   );
 
-/** A resolution that names a text to read: one in force, or a Work's text as promulgated. */
+/**
+ * A resolution that names a text to read: the wording on record for the day,
+ * or a Work's text as promulgated. Whether it is in force is its status.
+ */
 type StatuteTextResolution = Extract<
   StatuteExpressionResolution,
   { type: "expression" | "promulgated-only" }
@@ -823,6 +826,7 @@ const readStatutePageContext = async ({
       amendedBy: projectToolAmendmentPage(version.amendedBy ?? null),
       documentId: version.id,
       resourceName: legislationResourceName(version.id),
+      status: version.status,
       versionValidFrom: version.versionValidFrom,
       versionValidTo: version.versionValidTo,
       expressionKind: version.expressionKind,
@@ -1339,6 +1343,7 @@ const provisionItemResult = ({
           documentId: version.id,
           resourceName: legislationResourceName(version.id),
           status: PROVISION_STATUS.found,
+          documentStatus: version.documentStatus,
           versionValidFrom: version.versionValidFrom,
           versionValidTo: version.versionValidTo,
           wordingCheck: wordingCheck(version, resolution.asOf),
@@ -1714,6 +1719,7 @@ const handleReadProvisionHistoryTool: TypedMcpToolHandler<
       resourceName: legislationResourceName(item.documentId),
       versionValidFrom: item.versionValidFrom,
       versionValidTo: item.versionValidTo,
+      documentStatus: item.documentStatus,
       expressionKind: item.expressionKind,
       windowDisposition: item.windowDisposition,
       windowDispositionBasis: item.windowDispositionBasis,

@@ -16,9 +16,9 @@
     {
       "name": "case_law_coverage",
       "nameChars": 17,
-      "descriptionChars": 271,
-      "inputSchemaChars": 475,
-      "totalChars": 763,
+      "descriptionChars": 278,
+      "inputSchemaChars": 469,
+      "totalChars": 764,
       "estimatedTokens": 294
     },
     {
@@ -512,18 +512,18 @@
     {
       "name": "resolve_case_law_decision",
       "nameChars": 25,
-      "descriptionChars": 493,
+      "descriptionChars": 536,
       "inputSchemaChars": 609,
-      "totalChars": 1127,
-      "estimatedTokens": 427
+      "totalChars": 1170,
+      "estimatedTokens": 441
     },
     {
       "name": "resolve_law_citation",
       "nameChars": 20,
-      "descriptionChars": 719,
+      "descriptionChars": 673,
       "inputSchemaChars": 1797,
-      "totalChars": 2536,
-      "estimatedTokens": 996
+      "totalChars": 2490,
+      "estimatedTokens": 980
     },
     {
       "name": "resolve_rate",
@@ -727,7 +727,7 @@
     }
   ],
   "totals": {
-    "characters": 156237,
-    "estimatedTokens": 62188
+    "characters": 156235,
+    "estimatedTokens": 62186
   }
 }

@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 
 import { isEligibleLegislationExpression } from "@stll/api-contract/legislation-expression";
+import { isLegislationWindowStatus } from "@stll/api-contract/legislation-status";
 import { versionCoversDate } from "@stll/api-contract/statute-version";
 import { DAY_IN_MS } from "@stll/time";
 import { diffWords } from "@stll/ui/review-word-diff";
@@ -28,7 +29,14 @@ export const mergeHistory = (
   };
 };
 
-export const isCurrentVersion = versionCoversDate;
+/**
+ * Whether a version is in force today: its window covers the day, and its
+ * status is one the window answers. A publisher statement (`unknown`,
+ * `repealed`, `draft`) is never overridden by dates.
+ */
+export const isCurrentVersion = (version: ProvisionVersion, today: string) =>
+  isLegislationWindowStatus(version.documentStatus) &&
+  versionCoversDate(version, today);
 
 export const versionWording = (version: ProvisionVersion) => {
   switch (version.status) {

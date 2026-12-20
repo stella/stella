@@ -2546,7 +2546,9 @@ const CONTRACT_CORPUS = {
             title: "Občanský zákoník",
             section: "2910",
             readerUrl: `https://example.test/legislation/${uid(98)}#par_2910`,
-            inForce: { from: "2014-01-01", to: null },
+            versionValidFrom: "2014-01-01",
+            versionValidTo: null,
+            documentStatus: "current",
             wordingCheck: "dated_wording",
             versionStatus: "current",
             blocks: [
@@ -2606,6 +2608,7 @@ const CONTRACT_CORPUS = {
           items: [
             {
               id: uid(71),
+              status: "current" as const,
               versionValidFrom: "2014-01-01",
               versionValidTo: null,
               expressionKind: "consolidation" as const,
@@ -2639,6 +2642,7 @@ const CONTRACT_CORPUS = {
             eli: "/eli/cz/sb/2012/89",
             versionValidFrom: "2014-01-01",
             versionValidTo: null,
+            documentStatus: "current" as const,
             expressionKind: "consolidation" as const,
             windowDisposition: "effective" as const,
             windowDispositionBasis: null,
@@ -2676,6 +2680,7 @@ const CONTRACT_CORPUS = {
               documentId: uid(73),
               versionValidFrom: "2014-01-01",
               versionValidTo: null,
+              documentStatus: "current" as const,
               expressionKind: "consolidation" as const,
               windowDisposition: "effective" as const,
               windowDispositionBasis: null,

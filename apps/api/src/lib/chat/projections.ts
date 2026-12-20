@@ -32,6 +32,7 @@ import {
   wordingCheckSchema,
   wordingDateSchema,
 } from "@stll/api-contract/legal-resolve";
+import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-status";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
 import { publicCountryUnavailableSchema } from "@stll/api-contract/public-country-capability";
 import { LEGISLATION_SEARCH_MATCH_TYPES } from "@stll/api-contract/search";
@@ -2370,6 +2371,9 @@ const STATUTE_VERSION_PROJECTION = v.strictObject({
   amendedBy: STATUTE_AMENDMENT_PAGE_PROJECTION,
   documentId: passthroughId(),
   resourceName: passthroughId(),
+  // The window says when the wording was on record; only the status says
+  // whether the version is in force.
+  status: v.picklist(LEGISLATION_DOCUMENT_STATUSES),
   versionValidFrom: v.nullable(v.string()),
   versionValidTo: v.nullable(v.string()),
   ...statuteExpressionLabel,

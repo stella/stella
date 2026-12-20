@@ -5,6 +5,7 @@ import type {
 import type * as v from "valibot";
 
 import type { wordingCheckSchema } from "@stll/api-contract/legal-resolve";
+import type { LegislationDocumentStatus } from "@stll/api-contract/legislation-status";
 import type {
   CaseLawSearchPaginationOutcome,
   SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
@@ -482,7 +483,11 @@ export type McpCompatFetchSubject =
       kind: "decision";
       textState?: (typeof COMPAT_DECISION_TEXT_STATES)[number];
     }
-  | { kind: "statute"; wordingCheck: v.InferOutput<typeof wordingCheckSchema> };
+  | {
+      kind: "statute";
+      documentStatus: LegislationDocumentStatus;
+      wordingCheck: v.InferOutput<typeof wordingCheckSchema>;
+    };
 
 /**
  * One anonymizable text field inside a generic `structured` egress payload.

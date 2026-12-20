@@ -462,7 +462,7 @@ const ProvisionVersionBar = ({
     status: selectedVersion.status,
     validFrom: selectedVersion.versionValidFrom,
   });
-  let statusLabel = selectedVersion.status;
+  let statusLabel: string = selectedVersion.status;
   if (ineligibleLabel !== null) {
     statusLabel = t(ineligibleLabel);
   } else if (displayStatus !== null) {

@@ -12,6 +12,7 @@ import {
 import {
   isLegislationWindowStatus,
   LEGISLATION_WINDOW_STATUSES,
+  type LegislationDocumentStatus,
 } from "@stll/api-contract/legislation-status";
 import { PUBLIC_COUNTRY_LEGAL_DAY_TIME_ZONE } from "@stll/api-contract/public-country-legal-day";
 
@@ -316,7 +317,7 @@ export const versionStandingOn = (
  */
 export const legislationStatusToday = (
   ref: LegislationVersionRef,
-): SQL<string> => sql<string>`(CASE
+): SQL<LegislationDocumentStatus> => sql<LegislationDocumentStatus>`(CASE
   WHEN NOT ${statusReadsFromWindow(ref)} THEN ${ref.status}
   WHEN ${legalDayAt(ref.country)} IS NULL THEN 'unknown'
   WHEN ${ref.validFrom} IS NOT NULL

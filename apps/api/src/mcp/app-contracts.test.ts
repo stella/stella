@@ -73,6 +73,7 @@ const PROVISION_HISTORY_FIXTURE = v.parse(READ_PROVISION_HISTORY_PROJECTION, {
         "stella://resource/legislation_document/id=history-version-found",
       versionValidFrom: "2020-01-01",
       versionValidTo: "2020-12-31",
+      documentStatus: "historical",
       expressionKind: "consolidation",
       windowDisposition: "effective",
       windowDispositionBasis: null,
@@ -89,6 +90,7 @@ const PROVISION_HISTORY_FIXTURE = v.parse(READ_PROVISION_HISTORY_PROJECTION, {
         "stella://resource/legislation_document/id=history-version-withheld",
       versionValidFrom: null,
       versionValidTo: "2019-12-31",
+      documentStatus: "historical",
       expressionKind: "consolidation",
       windowDisposition: "effective",
       windowDispositionBasis: null,
@@ -121,6 +123,7 @@ const STATUTE_PROVISIONS_FIXTURE = v.parse(READ_STATUTE_PROVISIONS_PROJECTION, {
       text: "The full provision wording.",
       governingText: [],
       truncated: false,
+      documentStatus: "historical",
       ...READ_WORDING,
       // The sample answers a read as of a day inside the stated window.
       wordingCheck: wordingCheck(READ_WORDING, "2020-06-01"),
