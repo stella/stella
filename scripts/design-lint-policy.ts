@@ -1,7 +1,7 @@
 // Design-system lint policy: the `@shadcn/lint` rules loaded through the
 // Ultracite `shadcn` preset, plus the local rules whose debt is ratcheted
 // beside them. Both `oxlint.config.ts` (the repository lint) and
-// `oxlint.design.config.ts` (the rule-only pass the backlog guard runs) spread
+// `lint/design/oxlint.config.ts` (the rule-only pass the backlog guard runs) spread
 // these exports, so the policy cannot drift between the two.
 //
 // Three of the six upstream rules overlap guards this repository already

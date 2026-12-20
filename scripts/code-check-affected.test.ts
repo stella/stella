@@ -212,7 +212,7 @@ describe("changed-file result boundary lint", () => {
       "--no-script",
       "--flavor=oxlint",
       "-c",
-      "oxlint.result-boundary.config.ts",
+      "lint/result-boundary/oxlint.config.ts",
       "--deny-warnings",
       "apps/api/src/lib/new-client.ts",
       "packages/boe/src/new-client.ts",
@@ -249,7 +249,7 @@ describe("changed-file result boundary lint", () => {
       "--no-script",
       "--flavor=oxlint",
       "-c",
-      "oxlint.result-boundary.config.ts",
+      "lint/result-boundary/oxlint.config.ts",
       "--deny-warnings",
       "apps/api/src/lib/new-client.ts",
       "apps/web/src/lib/example.ts",
@@ -358,10 +358,11 @@ describe("affected code-check planning", () => {
       "scripts/ci-generated-sources.ts",
       "prepare",
     ]);
-    const oxc = commands.find((command) => command.includes("--flavor=oxlint"));
-    expect(oxc).toContain("--type-aware");
-    expect(oxc).toContain("--type-check");
-    expect(oxc?.at(-1)).toBe("scripts/guard.ts");
+    expect(commands).toContainEqual([
+      "bun",
+      "scripts/lint.ts",
+      "scripts/guard.ts",
+    ]);
   });
 
   // timeout: starts the real type-aware Oxlint on a fixture; 5.3 s measured on CI.
@@ -386,7 +387,7 @@ describe("affected code-check planning", () => {
         throw new Error("Expected a scoped code-check plan");
       }
       const command = scopedCommands(planned).find((candidate) =>
-        candidate.includes("--flavor=oxlint"),
+        candidate.includes("scripts/lint.ts"),
       );
       expect(command).toBeDefined();
       expect(command).toContain(fixture);
@@ -803,7 +804,7 @@ describe("plugin fixture selection", () => {
         writeFileSync(path.join(directory, file), text);
       };
       write("oxlint.config.ts", "export default {};\n");
-      write("oxlint.result-boundary.config.ts", "export default {};\n");
+      write("lint/result-boundary/oxlint.config.ts", "export default {};\n");
       write(
         ".oxlint-plugins/rule.ts",
         'import { owned } from "../apps/api/src/lib/owned.ts";\nexport default owned;\n',
@@ -1051,7 +1052,7 @@ process.exit(childExitStatus(result));
       expect(output).toContain("code-check: lint all; typecheck all");
       expect(output).toContain("turbo run lint typecheck");
       expect(output).not.toContain(
-        "--flavor=oxlint -c oxlint.result-boundary.config.ts",
+        "--flavor=oxlint -c lint/result-boundary/oxlint.config.ts",
       );
     } finally {
       rmSync(directory, { recursive: true, force: true });
@@ -2266,6 +2267,7 @@ test("the CLI stops after failure, reports it, and propagates its exit code", ()
     "result-boundary-globs.ts",
     "root-script-lint.ts",
     "rust-source-mask.ts",
+    "source-line-number.ts",
     "rust-test-determinism-scan.ts",
   ]) {
     symlinkSync(

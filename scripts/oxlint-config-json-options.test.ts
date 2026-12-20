@@ -5,17 +5,17 @@
 
 import { expect, test } from "bun:test";
 
+import design from "../lint/design/oxlint.config.ts";
+import resultBoundary from "../lint/result-boundary/oxlint.config.ts";
+import tailwind from "../lint/tailwind/oxlint.config.ts";
 import repository from "../oxlint.config.ts";
-import design from "../oxlint.design.config.ts";
-import resultBoundary from "../oxlint.result-boundary.config.ts";
-import tailwind from "../oxlint.tailwind.config.ts";
 import { isRecord, readScopes, ruleOptions } from "./oxlint-config-scopes.ts";
 
 const CONFIGS: Readonly<Record<string, unknown>> = {
   "oxlint.config.ts": repository,
-  "oxlint.design.config.ts": design,
-  "oxlint.result-boundary.config.ts": resultBoundary,
-  "oxlint.tailwind.config.ts": tailwind,
+  "lint/design/oxlint.config.ts": design,
+  "lint/result-boundary/oxlint.config.ts": resultBoundary,
+  "lint/tailwind/oxlint.config.ts": tailwind,
 };
 
 /** The paths under `at` whose values have no JSON form. */

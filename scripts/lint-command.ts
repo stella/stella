@@ -23,9 +23,9 @@ const LINTER = {
 /** The repository's lint configs, by the name callers pass. */
 export const LINT_CONFIGS = {
   main: "oxlint.config.ts",
-  design: "oxlint.design.config.ts",
-  "result-boundary": "oxlint.result-boundary.config.ts",
-  tailwind: "oxlint.tailwind.config.ts",
+  design: "lint/design/oxlint.config.ts",
+  "result-boundary": "lint/result-boundary/oxlint.config.ts",
+  tailwind: "lint/tailwind/oxlint.config.ts",
 } as const;
 export type LintConfig = keyof typeof LINT_CONFIGS;
 

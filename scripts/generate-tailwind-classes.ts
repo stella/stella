@@ -273,7 +273,7 @@ const withinPassTime = async <T>(what: string, work: Promise<T>) => {
 
 /**
  * Lints every Tailwind entry point and returns why its rules did not run. The
- * pass runs only the Tailwind rules (oxlint.tailwind.config.ts), which ask the
+ * pass runs only the Tailwind rules (lint/tailwind/oxlint.config.ts), which ask the
  * design system for the same classes as the repository lint. Bun runs the
  * linter directly, so a timeout ends the whole pass.
  */

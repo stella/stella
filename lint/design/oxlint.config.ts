@@ -1,4 +1,4 @@
-import repository from "./oxlint.config.ts";
+import repository from "../../oxlint.config.ts";
 import {
   DESIGN_LINT_MEASURED_RULES,
   isDesignLintLocalPlugin,
@@ -8,9 +8,9 @@ import {
   SHADCN_LINT_SETTINGS,
   SIZE_LINT_UNMEASURED,
   sizeLintPolicyOverrides,
-} from "./scripts/design-lint-policy.ts";
-import type { LintConfig } from "./scripts/lint-config.ts";
-import shadcn from "./scripts/oxlint-presets/shadcn.mjs";
+} from "../../scripts/design-lint-policy.ts";
+import type { LintConfig } from "../../scripts/lint-config.ts";
+import shadcn from "../../scripts/oxlint-presets/shadcn.mjs";
 
 // Design-system pass for scripts/design-lint-baseline.ts: the tracked rules
 // under the repository policy, without the backlog overrides, so the guard can
@@ -28,7 +28,9 @@ export default {
   ignorePatterns: repository.ignorePatterns,
   jsPlugins: [
     ...SHADCN_LINT_JS_PLUGINS,
-    ...repository.jsPlugins.filter(isDesignLintLocalPlugin),
+    ...repository.jsPlugins
+      .filter(isDesignLintLocalPlugin)
+      .map((plugin) => `../../${plugin.slice(2)}`),
   ],
   settings: { shadcn: SHADCN_LINT_SETTINGS },
   rules: DESIGN_LINT_MEASURED_RULES,

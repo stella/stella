@@ -87,7 +87,7 @@ describe("pre-commit lint", () => {
     writeFileSync(path.join(directory, "fixture.ts"), source);
     writeFileSync(
       path.join(directory, "bun"),
-      '#!/bin/sh\ncase "$LINT_EXIT" in\n  signal) kill -TERM $$ ;;\n  *) exit "$LINT_EXIT" ;;\nesac\n',
+      '#!/bin/sh\nif [ "$1" = "lint" ]; then exec "$REAL_BUN" "$@"; fi\ncase "$LINT_EXIT" in\n  signal) kill -TERM $$ ;;\n  *) exit "$LINT_EXIT" ;;\nesac\n',
       { mode: 0o755 },
     );
     try {
@@ -107,6 +107,7 @@ describe("pre-commit lint", () => {
             env: {
               ...process.env,
               PATH: `${directory}:${process.env["PATH"] ?? ""}`,
+              REAL_BUN: process.execPath,
               LINT_EXIT: lintExit,
             },
             stdout: "pipe",

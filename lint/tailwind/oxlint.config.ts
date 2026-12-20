@@ -1,5 +1,5 @@
-import oxlintConfig from "./oxlint.config.ts";
-import type { LintConfig, LintRules } from "./scripts/lint-config.ts";
+import oxlintConfig from "../../oxlint.config.ts";
+import type { LintConfig, LintRules } from "../../scripts/lint-config.ts";
 
 const repository: LintConfig = oxlintConfig;
 const { tailwindcss } = repository.settings ?? {};

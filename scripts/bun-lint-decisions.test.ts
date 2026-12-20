@@ -49,8 +49,13 @@ test("the repository config activates native syntax, JSX and test rules in one p
         `expect(text).toMatchInlineSnapshot(\`a \${text}\`);`,
       ].join("\n"),
     );
+    const source = path.join(dir, "example.ts");
+    await Bun.write(
+      source,
+      'const padding = " ".repeat(width - label.length);',
+    );
     const result = Bun.spawnSync(
-      lintCommand({ typeAware: false }, ["--format=json", file]),
+      lintCommand({ typeAware: false }, ["--format=json", file, source]),
       { cwd: root },
     );
     expect(result.exitCode, result.stderr.toString()).toBe(1);
@@ -59,8 +64,10 @@ test("the repository config activates native syntax, JSX and test rules in one p
       JSON.parse(result.stdout.toString()),
     );
     const codes = report.diagnostics.map(({ code }) => code);
+    expect(
+      codes.filter((code) => code.includes("no-negative-repeat-count")),
+    ).toHaveLength(1);
     for (const rule of [
-      "no-negative-repeat-count",
       "jsx-no-forbidden-nesting",
       "no-array-just-to-count",
       "no-unhandled-emitter-errors",
@@ -75,5 +82,24 @@ test("the repository config activates native syntax, JSX and test rules in one p
     }
   } finally {
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("every narrow config runs Bun's Oxlint reader on a real file", () => {
+  // Bun selects the reader by basename even with --flavor=oxlint. The
+  // ESLint reader can exit successfully after ignoring the entire input.
+  for (const config of ["design", "result-boundary", "tailwind"] as const) {
+    const result = Bun.spawnSync(
+      lintCommand({ config }, ["--format=json", "apps/playground/src/App.tsx"]),
+      { cwd: path.resolve(import.meta.dirname, "..") },
+    );
+    expect(
+      result.exitCode === 0 || result.exitCode === 1,
+      result.stderr.toString(),
+    ).toBeTrue();
+    expect(JSON.parse(result.stdout.toString())).toMatchObject({
+      number_of_files: 1,
+      number_of_rules: expect.any(Number),
+    });
   }
 });

@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import path from "node:path";
 
-import { isRuntimeCrashOutcome, runWithCrashRetry } from "./lint";
+import {
+  isRuntimeCrashOutcome,
+  runWithCrashRetry,
+  scopedLintReport,
+} from "./lint";
 import {
   formatLintCommand,
   lintCommand,
@@ -48,11 +52,11 @@ const EQUIVALENT_COMMANDS: readonly [string, readonly string[]][] = [
     ["--no-type-aware", ".claude/mcp/doc-sources.ts"],
   ],
   [
-    "bun lint --no-script --flavor=oxlint -c oxlint.design.config.ts packages/ui/src/button.tsx",
+    "bun lint --no-script --flavor=oxlint -c lint/design/oxlint.config.ts packages/ui/src/button.tsx",
     ["--config=design", "packages/ui/src/button.tsx"],
   ],
   [
-    "bun lint --no-script --flavor=oxlint -c oxlint.result-boundary.config.ts --deny-warnings apps/api/src/lib/a.ts",
+    "bun lint --no-script --flavor=oxlint -c lint/result-boundary/oxlint.config.ts --deny-warnings apps/api/src/lib/a.ts",
     ["--config=result-boundary", "--deny-warnings", "apps/api/src/lib/a.ts"],
   ],
 ];
@@ -98,7 +102,7 @@ describe("lint entry script", () => {
       "--no-script",
       "--flavor=oxlint",
       "-c",
-      "oxlint.tailwind.config.ts",
+      "lint/tailwind/oxlint.config.ts",
       "--format",
       "json",
       "apps/web",
@@ -179,4 +183,46 @@ describe("lint entry script", () => {
     expect(failed).toEqual({ exitCode: 1, signalCode: null });
     expect(lintErrorAttempts).toBe(1);
   });
+});
+
+test("only newly introduced native diagnostics on unchanged lines can be deferred", () => {
+  const filename = "scripts/example.ts";
+  const finding = {
+    code: "bun(no-array-just-to-count)",
+    message: "count separators",
+    severity: "error",
+    filename,
+    labels: [{ span: { line: 8, column: 2 } }],
+  };
+  const report = { diagnostics: [finding] };
+  expect(scopedLintReport(report, () => false)).toEqual({
+    messages: [],
+    deferred: new Map([[finding.code, 1]]),
+  });
+  expect(
+    scopedLintReport(report, (file, line) => file === filename && line === 8)
+      ?.messages,
+  ).toHaveLength(1);
+  for (const other of [
+    { code: "bun:test(valid-title)" },
+    { code: "typescript(no-floating-promises)" },
+    { code: "custom(no-array-just-to-count)" },
+    { labels: [] },
+    { severity: "warning" },
+  ]) {
+    expect(
+      scopedLintReport(
+        { diagnostics: [finding, { ...finding, ...other }] },
+        () => false,
+      )?.messages,
+    ).toHaveLength(1);
+  }
+  for (const malformed of [
+    null,
+    {},
+    { diagnostics: [] },
+    { diagnostics: [finding, {}] },
+  ]) {
+    expect(scopedLintReport(malformed, () => false)).toBeUndefined();
+  }
 });

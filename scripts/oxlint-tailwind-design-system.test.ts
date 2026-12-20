@@ -19,8 +19,8 @@ import {
 } from "oxlint-tailwindcss";
 import * as v from "valibot";
 
+import tailwindConfig from "../lint/tailwind/oxlint.config.ts";
 import oxlintConfig from "../oxlint.config.ts";
-import tailwindConfig from "../oxlint.tailwind.config.ts";
 import {
   CI_GENERATED_DIRECTORIES,
   TAILWIND_CLASS_CACHE,
@@ -933,7 +933,7 @@ test.each([
 );
 
 test("the generation config sees every Tailwind rule the repository lint enables", () => {
-  // oxlint.tailwind.config.ts copies the Tailwind rules of oxlint.config.ts
+  // lint/tailwind/oxlint.config.ts copies the Tailwind rules of oxlint.config.ts
   // and its overrides; a preset naming one would escape it.
   expect(JSON.stringify(oxlintConfig.extends)).not.toContain('"tailwindcss/');
   const repository: LintConfig = oxlintConfig;

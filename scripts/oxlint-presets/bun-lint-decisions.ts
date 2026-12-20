@@ -704,7 +704,11 @@ const nativeRules = (scope: "all" | "react" | "test") =>
   );
 
 export const native = {
-  rules: nativeRules("all"),
+  rules: {
+    ...nativeRules("all"),
+    // The rule cannot see serialized document writes or isolated test state.
+    "require-atomic-updates": ["error", { allowProperties: true }],
+  },
   overrides: [
     { files: ["**/*.{tsx,jsx}"], rules: nativeRules("react") },
     {
@@ -712,6 +716,8 @@ export const native = {
       excludeFiles: [".oxlint-plugins/__fixtures__/**"],
       rules: {
         ...nativeRules("test"),
+        // Boundary fixtures subtract from imported positive limits on purpose.
+        "bun/no-negative-repeat-count": "off",
         "bun:test/no-standalone-expect": [
           "error",
           {
