@@ -158,6 +158,7 @@ test("Postgres registrations verify inside the supplied database scope", () => {
 test("new gaps, deleted tests and weakened registrations fail while legacy gaps may shrink", () => {
   const current = {
     required: new Set<string>(),
+    requirePostgres: new Set<string>(),
     previous: new Set([id]),
     previousFiles: new Set([file]),
     writes: [id],
@@ -198,6 +199,7 @@ test("an ordinary registration cannot replace enrolled Postgres coverage", () =>
   const postgres = workflowTest(id, true);
   const regular = {
     required: new Set<string>(),
+    requirePostgres: new Set<string>(),
     previous: new Set([id]),
     writes: [id],
     enforce: () => true,
@@ -284,6 +286,7 @@ test("each changed helper needs its own caller and rechecks every enrolled calle
     writes,
     previous: new Set(writes),
     required: new Set<string>(),
+    requirePostgres: new Set<string>(),
     previousFiles: new Set([file]),
     source: (path: string) => (path === file ? valid : undefined),
     enforce: () => false,
@@ -299,4 +302,32 @@ test("each changed helper needs its own caller and rechecks every enrolled calle
   expect(missingEvidence(snapshot)).toEqual([
     "other.ts: add a workflow for an importing write: rates.create, tasks.update",
   ]);
+});
+
+test("new and reclassified destructive writes require database readback even with a valid ordinary test", () => {
+  const ordinary = "| `matters.archive` | write |";
+  const destructive = ordinary.replace("write", "write, destructive");
+  const other = "| `tasks.create` | write |";
+  for (const base of [other, ordinary]) {
+    const scope = workflowScope(base, destructive, []);
+    const inventory = {
+      ...scope,
+      previousFiles: new Set([file]),
+      enforce: () => false,
+    };
+    expect(
+      missingEvidence({
+        ...inventory,
+        source: (path) => (path === file ? valid : undefined),
+      }),
+    ).toEqual([
+      `${id}: require Postgres readback in ${workflowTest(id, true)}`,
+    ]);
+    expect(
+      missingEvidence({
+        ...inventory,
+        source: (path) => (path === workflowTest(id, true) ? gated : undefined),
+      }),
+    ).toEqual([]);
+  }
 });

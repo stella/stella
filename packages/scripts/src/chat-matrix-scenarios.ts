@@ -17,6 +17,7 @@ const MATRIX_FILES = [
   "apps/api/scripts/chat-mutation-matrix.json",
   "apps/api/scripts/sharepoint-mutation-matrix.json",
   "apps/api/scripts/document-mutation-matrix.json",
+  "apps/api/scripts/draft-mutation-matrix.json",
 ];
 
 /** Entry paths are relative to apps/api; one under this prefix lies in the
@@ -57,17 +58,54 @@ const isEntry = (value: unknown): value is MutationEntry => {
     isRecord(scenario) &&
     typeof scenario["file"] === "string" &&
     typeof scenario["test"] === "string" &&
+    (value["reason"] === undefined || typeof value["reason"] === "string") &&
     (value["rerecord"] === undefined || typeof value["rerecord"] === "boolean")
   );
 };
 
-const readEntries = (matrixPath: string): MutationEntry[] => {
-  const parsed: unknown = JSON.parse(readFileSync(matrixPath, "utf-8"));
+export const parseMutationMatrix = (
+  matrixPath: string,
+  source: string,
+): MutationEntry[] => {
+  const parsed: unknown = JSON.parse(source);
   const entries = isRecord(parsed) ? parsed["entries"] : undefined;
   if (!Array.isArray(entries) || !entries.every(isEntry)) {
     return panic(`${matrixPath} does not match the entry shape`);
   }
   return entries;
+};
+
+const readEntries = (file: string) =>
+  parseMutationMatrix(file, readFileSync(file, "utf-8"));
+
+// Follow a behavior across file moves and test renames. Matching a total
+// would let an unrelated new entry hide the loss of an existing oracle.
+export const missingMutationOutcomes = (
+  previous: readonly MutationEntry[],
+  current: readonly MutationEntry[],
+  targetExists: (file: string) => boolean,
+) => {
+  const byId = new Map(current.map((entry) => [entry.id, entry]));
+  const failures: string[] = [];
+  for (const entry of previous) {
+    if (entry.status !== "active") {
+      continue;
+    }
+    const now = byId.get(entry.id);
+    if (
+      now?.oracle === entry.oracle &&
+      (now.status === "active" ||
+        (now.status === "retired" &&
+          now.reason?.trim() &&
+          !targetExists(entry.file)))
+    ) {
+      continue;
+    }
+    failures.push(
+      `${entry.id}: preserve active oracle ${entry.oracle}. Retire it with a reason only when removing ${entry.file}.`,
+    );
+  }
+  return failures;
 };
 
 export const readMutationMatrix = (matrixPath?: string) =>
@@ -182,7 +220,7 @@ export const missingScenarioMessage = (
       ({ file, id, test, why }) =>
         `  ${id}: ${file}: ${JSON.stringify(test)} ${why === "skipped" ? "is skipped" : "matches no test"}`,
     ),
-    "Point the entry's scenario.test at the test that now covers its behaviour, or set its status to retired with a reason.",
+    "Point the entry's scenario.test at the test that now covers its behaviour, or retire it with a reason if its target was removed.",
   ].join("\n");
 
 /**

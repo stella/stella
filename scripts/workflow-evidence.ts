@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 import { existsSync, readFileSync } from "node:fs";
+import nodePath from "node:path";
 
 import apiPackage from "../apps/api/package.json" with { type: "json" };
 import {
@@ -7,6 +8,11 @@ import {
   isWellFormedCapabilityId,
 } from "../apps/api/scripts/lib/capability-catalog";
 import { CORE_WORKFLOW } from "../apps/web/e2e/core/workflows";
+import {
+  missingMutationOutcomes,
+  parseMutationMatrix,
+  readMutationMatrix,
+} from "../packages/scripts/src/chat-matrix-scenarios";
 import {
   gitIn,
   listCommitBlobs,
@@ -138,13 +144,18 @@ export const workflowScope = (
   );
   const consumers = helperConsumers(current, paths);
   const required = new Set<string>();
+  const requirePostgres = new Set<string>();
   for (const [id, access] of current) {
+    if (access === "write, destructive" && prior.get(id) !== access) {
+      requirePostgres.add(id);
+    }
     if (touched.has(id) || prior.get(id) !== access) {
       required.add(id);
     }
   }
   return {
     previous: new Set(prior.keys()),
+    requirePostgres,
     writes: [...current.keys()],
     consumers,
     required,
@@ -374,6 +385,7 @@ type Inventory = {
   consumers?: ReadonlyMap<string, ReadonlySet<string>>;
   previous: ReadonlySet<string>;
   required: ReadonlySet<string>;
+  requirePostgres: ReadonlySet<string>;
   previousFiles: ReadonlySet<string>;
   writes: readonly string[];
   source: (file: string) => string | undefined;
@@ -384,6 +396,7 @@ export const missingEvidence = ({
   consumers,
   previous,
   required,
+  requirePostgres,
   previousFiles,
   writes,
   source,
@@ -404,6 +417,11 @@ export const missingEvidence = ({
     if (!enrolled && previous.has(id) && !required.has(id) && !present.length) {
       continue;
     }
+    const postgres = workflowTest(id, true);
+    if (requirePostgres.has(id) && !present.includes(postgres)) {
+      failures.push(`${id}: require Postgres readback in ${postgres}`);
+      continue;
+    }
     if (present.length === 0) {
       failures.push(
         `${id}: add ${workflowTest(id)} or ${workflowTest(id, true)}`,
@@ -412,7 +430,6 @@ export const missingEvidence = ({
     if (present.length) {
       presentWrites.add(id);
     }
-    const postgres = workflowTest(id, true);
     if (
       enrolled &&
       previousFiles.has(postgres) &&
@@ -479,22 +496,29 @@ if (import.meta.main) {
   const base = treeBaseRevision({ repoRoot: process.cwd(), baseRef });
   const browser = "apps/web/e2e/core/workflows.ts";
   const repository = process.cwd();
-  const prior = readRevisionFiles({
-    repository,
-    revision: base,
-    files: [catalog, browser],
-    missingObjects: "fetch",
-  });
+  // Discover the base matrices independently of the current runner. Removing
+  // a matrix and its registration together must not lower the floor.
   const registrations = listCommitBlobs({
     repository,
     revision: base,
-    paths: [folder],
+    paths: [folder, "apps/api/scripts"],
+  });
+  if (registrations.type === "failed") {
+    panic(registrations.detail);
+  }
+  const matrices = registrations.blobs
+    .map(({ file }) => file)
+    .filter((file) =>
+      /^apps\/api\/scripts\/[^/]+-mutation-matrix\.json$/u.test(file),
+    );
+  const prior = readRevisionFiles({
+    repository,
+    revision: base,
+    files: [catalog, browser, ...matrices],
+    missingObjects: "fetch",
   });
   if (prior.type === "failed") {
     panic(prior.detail);
-  }
-  if (registrations.type === "failed") {
-    panic(registrations.detail);
   }
   const readBase = (file: string) =>
     new TextDecoder().decode(
@@ -531,6 +555,11 @@ if (import.meta.main) {
   });
   failures.push(
     ...missingBrowserOutcomes(readBase(browser), Object.values(CORE_WORKFLOW)),
+    ...missingMutationOutcomes(
+      matrices.flatMap((file) => parseMutationMatrix(file, readBase(file))),
+      readMutationMatrix(),
+      (file) => existsSync(nodePath.join("apps/api", file)),
+    ),
   );
   if (failures.length) {
     panic(`${failures.join("\n")}\nSee conventions-testing, Core workflows.`);

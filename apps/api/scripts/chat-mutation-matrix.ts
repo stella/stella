@@ -66,6 +66,7 @@ const ORACLE_IDS = new Set<string>([
   ...Object.values(CHAT_ORACLE),
   "sharepoint.push.claim-owner",
   "docx.release.leave",
+  "draft.submitted-revision",
 ]);
 
 /** Problems with the data itself, before anything runs. */
@@ -94,14 +95,14 @@ const validate = (entries: readonly Entry[]): string[] => {
       // every active entry names a test that ran cannot see it.
       if (!existsSync(path.join(API_ROOT, entry.scenario.file))) {
         problems.push(
-          `${entry.id}: the scenario file ${entry.scenario.file} does not exist; point the entry at the test that now covers its behaviour, or retire it with a reason`,
+          `${entry.id}: the scenario file ${entry.scenario.file} does not exist; point the entry at the test that now covers its behaviour, or retire it with a reason if its target was removed`,
         );
       }
       const source = readFileSync(path.join(API_ROOT, entry.file), "utf-8");
       const occurrences = source.split(entry.search).length - 1;
       if (entry.search === "" || occurrences !== 1) {
         problems.push(
-          `${entry.id}: the mutation no longer applies (${String(occurrences)} matches in ${entry.file}); replace it or retire it with a reason`,
+          `${entry.id}: the mutation no longer applies (${String(occurrences)} matches in ${entry.file}); replace it or retire it with a reason if its target was removed`,
         );
       }
     }

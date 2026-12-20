@@ -73,7 +73,9 @@ For every new write in the generated capability catalog and every existing
 write whose handler file or access classification changes, add or keep
 `apps/api/src/tests/workflows/<public-id>.test.ts` or the gated
 `<public-id>.postgres.test.ts`. Import the handler directly as the default
-from `@/api/handlers/…`. Keep Postgres coverage once enrolled. Register one
+from `@/api/handlers/…`. New writes classified as destructive and writes
+changing to destructive require the Postgres workflow. Keep Postgres
+coverage once enrolled. Register one
 unconditional top-level
 `testWriteWorkflow(handler, title, async verify => { … })` from
 `@/api/tests/helpers/write-workflow`. For Postgres use
@@ -112,6 +114,14 @@ For a generated-ID create with a JSON receipt, use a fresh request factory
 with the same `Idempotency-Key` and `replay: "stored-response"`. The verifier
 checks the replay header, status, original JSON body and saved state.
 Keep simultaneous requests in the PostgreSQL contention tests.
+For a shared limit, compete for the last slot through distinct entry
+points. Observe the database lock wait, then verify both responses,
+the exact committed set and audit counts. For an operation that needs a
+parent, race a parent deletion against the child write. Exercise the
+production transaction and validate the parent and available capacity
+after locking the owning resource.
+[test: apps/api/src/tests/workflows/lists.create.postgres.test.ts,
+apps/api/src/handlers/contacts/import-delete-concurrency.postgres.test.ts]
 Supply real handler contexts and explicit expected responses and state.
 Read the stored projection afresh by identity. For destructive writes verify
 that an adjacent record survives and check the audit effect where applicable.
@@ -216,6 +226,14 @@ A test guarding behavior X is finished only once reverting X makes it fail.
 Until you have seen it go red against the known-bad behavior, it may be
 passing for an unrelated reason. When the test is the evidence for a fix,
 say in the PR that you ran the mutation and what it broke.
+
+For a recurring regression, keep the failing change in the nightly
+mutation matrix. Give the failing assertion a stable oracle ID. A compile
+error, a timeout or an unrelated failure does not demonstrate detection.
+Keep active entry IDs and oracle IDs when moving code or renaming tests.
+Retire an entry with a reason only when removing its target. Check one
+case with `bun apps/api/scripts/chat-mutation-matrix.ts --only <id>`.
+[check: bun scripts/workflow-evidence.ts]
 
 The usual failure is a fixture the fault cannot reach. Assert the fixture
 DIFFERS before asserting the equivalence: check
