@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import * as slimdom from "slimdom";
 
+import { ZipArchive } from "@stll/docx-core/zip";
+import { OOXML_NS } from "@stll/docx-utils";
+
 import {
   collectExistingIds,
   createIdGenerator,
@@ -56,23 +59,41 @@ describe("collectExistingIds", () => {
 });
 
 describe("templateContentPartPaths", () => {
-  test("defines one deterministic scope for every template pipeline phase", () => {
-    expect(
-      templateContentPartPaths([
-        "word/styles.xml",
-        "word/header2.xml",
-        "word/document.xml",
-        "word/footer1.xml",
-        "word/header1.xml",
-        "word/_rels/document.xml.rels",
-        "word/header.xml",
-      ]),
-    ).toEqual([
+  test("finds linked stories once across sections, independent of relationship order or file names", async () => {
+    const zip = new ZipArchive();
+    const refs = `<w:sectPr xmlns:link="${OOXML_NS.r}"><w:headerReference link:id="band"/><w:footerReference link:id="end"/><w:footerReference link:id="wrong"/><w:headerReference link:id="external"/></w:sectPr>`;
+    zip.set(
       "word/document.xml",
-      "word/footer1.xml",
-      "word/header1.xml",
-      "word/header2.xml",
-    ]);
+      WRAP(`<w:p><w:pPr>${refs}</w:pPr></w:p>${refs}`),
+    );
+    const links = [
+      `<Relationship Id="end" Type="${OOXML_NS.r}/footer" Target="/word/footer_lh_3.xml"/>`,
+      `<Relationship Id="band" Type="${OOXML_NS.r}/header" Target="stories/./firm.xml"/>`,
+      `<Relationship Id="orphan" Type="${OOXML_NS.r}/header" Target="header1.xml"/>`,
+      `<Relationship Id="wrong" Type="${OOXML_NS.r}/header" Target="header2.xml"/>`,
+      `<Relationship Id="external" Type="${OOXML_NS.r}/header" Target="header3.xml" TargetMode="External"/>`,
+    ];
+    for (const path of [
+      "header1.xml",
+      "header2.xml",
+      "header3.xml",
+      "stories/firm.xml",
+    ]) {
+      zip.set(`word/${path}`, `<w:hdr xmlns:w="${W_NS}"/>`);
+    }
+    zip.set("word/footer_lh_3.xml", `<w:ftr xmlns:w="${W_NS}"/>`);
+    expect(await templateContentPartPaths(zip)).toEqual(["word/document.xml"]);
+    for (const relationships of [links, links.toReversed()]) {
+      zip.set(
+        "word/_rels/document.xml.rels",
+        `<Relationships xmlns="${OOXML_NS.pr}">${relationships.join("")}</Relationships>`,
+      );
+      expect(await templateContentPartPaths(zip)).toEqual([
+        "word/document.xml",
+        "word/footer_lh_3.xml",
+        "word/stories/firm.xml",
+      ]);
+    }
   });
 });
 

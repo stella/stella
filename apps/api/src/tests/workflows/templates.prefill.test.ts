@@ -1,0 +1,71 @@
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
+import { envBase } from "@/api/env-base";
+import prefill from "@/api/handlers/templates/prefill";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import {
+  createTestHandlerContext,
+  NO_AUDIT,
+} from "@/api/tests/helpers/handler-context";
+import { capturePrefillModel } from "@/api/tests/helpers/template-prefill-model";
+import { letterheadTemplate } from "@/api/tests/helpers/template-stories";
+import { testWriteWorkflow } from "@/api/tests/helpers/write-workflow";
+import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
+
+testWriteWorkflow(
+  prefill,
+  "prefill sends only the stored header's active field after a missing source is refused",
+  async (verify) => {
+    const organizationId = toSafeId<"organization">("org_test");
+    const templateId = createSafeId<"template">();
+    const s3Key = `${organizationId}/templates/${templateId}.docx`;
+    const bytes = await letterheadTemplate("{{firm}}");
+    const db = createScopedDbMock({
+      query: {
+        templates: {
+          findFirst: async () => ({
+            s3Key,
+            scanState: "scanned",
+            fileName: "firm.docx",
+          }),
+        },
+      },
+    });
+    const request = (text: string) =>
+      createTestHandlerContext<Parameters<typeof prefill.handler>[0]>({
+        ...db,
+        audit: NO_AUDIT,
+        session: { activeOrganizationId: organizationId },
+        params: { templateId },
+        body: { text },
+      });
+    const value = "Example Firm";
+    const store = startFakeS3();
+    const model = capturePrefillModel(value);
+    try {
+      store.put(envBase.S3_BUCKET, s3Key, bytes, DOCX_MIME_TYPE);
+      await verify({
+        read: async () =>
+          model.prompts.map((prompt) => ({
+            firm: prompt.includes("f1: firm"),
+            obsolete: prompt.includes("obsolete"),
+          })),
+        before: [],
+        refused: request(""),
+        refusal: {
+          code: 400,
+          response: {
+            message: "Provide at least one source: text, a file, or documents.",
+          },
+        },
+        retry: request(value),
+        success: { fields: [{ path: "firm", value, sourceSnippet: value }] },
+        after: [{ firm: true, obsolete: false }],
+      });
+    } finally {
+      model.restore();
+      store.stop();
+    }
+  },
+);

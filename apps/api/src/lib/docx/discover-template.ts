@@ -1217,6 +1217,7 @@ const mergeAnalysis = (
  */
 const analyzeHeadersAndFooters = async (
   zip: ZipArchive,
+  mainDocument: slimdom.Document,
   slots: Map<string, ClauseSlot>,
 ): Promise<AnalysisResult> => {
   const result: AnalysisResult = {
@@ -1234,7 +1235,7 @@ const analyzeHeadersAndFooters = async (
 
   // Sort entries alphabetically to match the order used by
   // extractText (which assigns globally sequential indices).
-  const entries = templateContentPartPaths(zip.paths()).filter(
+  const entries = (await templateContentPartPaths(zip, mainDocument)).filter(
     (path) => path !== MAIN_DOCUMENT_PART_PATH,
   );
 
@@ -1332,7 +1333,7 @@ export const discoverTemplate = async (
 
   // Headers and footers are merged after the clauses, but the clause slots
   // they hold place clause bodies too.
-  const hfAnalysis = await analyzeHeadersAndFooters(zip, slots);
+  const hfAnalysis = await analyzeHeadersAndFooters(zip, doc, slots);
   const slotScopes = new Map(primary.clauseSlotScopes);
   mergeClauseSlotScopes(slotScopes, hfAnalysis.clauseSlotScopes);
 

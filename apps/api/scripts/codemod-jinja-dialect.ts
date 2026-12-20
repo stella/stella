@@ -258,7 +258,7 @@ export const migrateDocx = async (bytes: Buffer): Promise<Buffer | null> => {
   const zip = await ZipArchive.read(bytes);
   let changed = false;
 
-  for (const partName of templateContentPartPaths(zip.paths())) {
+  for (const partName of await templateContentPartPaths(zip)) {
     const entry = zip.entry(partName);
     if (!entry) {
       continue;
