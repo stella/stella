@@ -145,7 +145,9 @@ export const vatBucketKey = ({
 }: Pick<VatBreakdownLine, "vatTreatment" | "vatRateBps">): string =>
   `${vatTreatment}:${String(vatRateBps)}`;
 
-const isDeductionAmount = (deduction: AdvanceDeductionAmounts): boolean =>
+export const isDeductionAmount = (
+  deduction: AdvanceDeductionAmounts,
+): boolean =>
   [
     deduction.netAmountMinor,
     deduction.vatAmountMinor,
