@@ -2091,7 +2091,7 @@ const caseLawDecisionProjection = v.strictObject({
         v.pipe(
           v.string(),
           v.description(
-            "Pass as matches_cursor with the same query and section to read the next matches.",
+            "Pass as matches_cursor with the same single decision id, query, section and preferred_language to read the next matches.",
           ),
         ),
       ),

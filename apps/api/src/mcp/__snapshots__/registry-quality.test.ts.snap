@@ -577,7 +577,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "description": "matches.nextMatchesCursor of a previous query; pass the same query and section, one decision id."
+          "description": "nextMatchesCursor; reuse with the same single decision id, query, section, preferred_language."
         },
         "section": {
           "enum": [
@@ -9278,7 +9278,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "description": "matches.nextMatchesCursor of a previous query; pass the same query and section, one decision id."
+          "description": "nextMatchesCursor; reuse with the same single decision id, query, section, preferred_language."
         },
         "section": {
           "enum": [
@@ -18959,7 +18959,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "description": "matches.nextMatchesCursor of a previous query; pass the same query and section, one decision id."
+          "description": "nextMatchesCursor; reuse with the same single decision id, query, section, preferred_language."
         },
         "section": {
           "enum": [
@@ -21546,7 +21546,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "description": "matches.nextMatchesCursor of a previous query; pass the same query and section, one decision id."
+          "description": "nextMatchesCursor; reuse with the same single decision id, query, section, preferred_language."
         },
         "section": {
           "enum": [

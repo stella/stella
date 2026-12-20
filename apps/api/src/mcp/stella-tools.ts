@@ -482,7 +482,7 @@ const readCaseLawDecisionArgsSchema = nullAsAbsent(
     matches_cursor: cursorInput({
       maxLength: LIMITS.caseLawDecisionQueryCursorMaxLength,
       description:
-        "matches.nextMatchesCursor of a previous query; pass the same query and section, one decision id.",
+        "nextMatchesCursor; reuse with the same single decision id, query, section, preferred_language.",
     }),
     section: v.optional(
       v.pipe(
