@@ -540,6 +540,7 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   decideTimeSuggestion: {
     resources: [RESOURCE_TYPE.TIME_ENTRY],
   },
+  createExpense: { resources: [RESOURCE_TYPE.EXPENSE] },
   updateExpense: {
     resources: [RESOURCE_TYPE.EXPENSE],
   },

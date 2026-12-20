@@ -830,6 +830,9 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/time-entries/:workspaceId/suggestions/decisions",
     },
   ],
+  createExpense: [
+    { type: "handler-route", method: "PUT", route: "/expenses/:workspaceId" },
+  ],
   updateExpense: [
     {
       type: "handler-route",
