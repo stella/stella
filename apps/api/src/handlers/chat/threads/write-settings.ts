@@ -34,13 +34,15 @@ const runTargetChange = (
         },
       };
 
-type Settings = typeof chatThreads.$inferSelect;
+type LockedSettings = NonNullable<
+  Awaited<ReturnType<typeof lockChatThreadSettings>>
+>;
 type Change =
   | { type: "rename"; title: string }
   | { type: "webSearch"; webSearchEnabled: boolean }
   | {
       type: "model";
-      settings: Pick<Settings, "chatModel" | "chatReasoningEffort"> & {
+      settings: Pick<LockedSettings, "chatModel" | "chatReasoningEffort"> & {
         runTarget: StoredRunTargetColumns | undefined;
       };
     };
@@ -63,10 +65,7 @@ const settingValues = (change: Change) => {
   }
 };
 
-const changedSettings = (
-  previous: NonNullable<Awaited<ReturnType<typeof lockChatThreadSettings>>>,
-  change: Change,
-) => {
+const changedSettings = (previous: LockedSettings, change: Change) => {
   switch (change.type) {
     case "rename":
       return {
