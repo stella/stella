@@ -32,6 +32,7 @@ import { readStatuteQueryReferences } from "@stll/api-contract/statute-query-int
 import {
   anchorEndsWithPath,
   statuteAnchorKindPrefix,
+  type StatuteAnchorScheme,
 } from "@stll/legal-ast/statute-anchor-scheme";
 import { actIssuedFrom, pickNamedAct } from "@stll/legal-atlas/act-titles";
 import {
@@ -60,9 +61,14 @@ import {
   resolveActCitation,
   resolveProvisionCitation,
 } from "@stll/legal-atlas/provision-citation-resolve";
+import type { UsCodeWorkAddresses } from "@stll/legal-atlas/us-code-citations";
 import { todayFor } from "@stll/time";
 
 import type { LawReadAdmission } from "@/api/handlers/legal-resolve/admission";
+import {
+  readUsLawCitation,
+  usProvisionFiledUnder,
+} from "@/api/handlers/legal-resolve/us-law-citation";
 import {
   resolveStatuteExpression,
   statuteRefusal,
@@ -173,6 +179,9 @@ type LawDependencies = {
 
 type CitedActRead =
   | { type: "work"; eli: string }
+  /** Every Work the number is printed on: two where the publisher repeats it. */
+  | { type: "works"; elis: UsCodeWorkAddresses }
+  | { type: "incomplete"; missing: string[] }
   | { type: "unknown"; hint?: string }
   | { type: "unresolved"; actName: string };
 
@@ -455,13 +464,10 @@ const locateClauseCitations = (
   });
 };
 
-type StructuredActRead =
-  CitedActRead | { type: "incomplete"; missing: string[] };
-
 const readStructuredAct = (
   { collection, year, number }: LawResolveInput,
   profile: LawProfile,
-): StructuredActRead => {
+): CitedActRead => {
   if (collection === undefined || year === undefined || number === undefined) {
     return {
       type: "incomplete",
@@ -517,19 +523,40 @@ type LawGrammar = {
   country: PublicCountry;
   readCitedAct: (options: {
     citation: string;
+    /** Read with the citation where a section is a Work of its own. */
+    section: string | undefined;
     citedOn: string;
     readNamedWorks: ReadNamedWorks;
   }) => Promise<CitedActRead>;
-  readStructuredAct: (input: LawResolveInput) => StructuredActRead;
-  citedProvisions: (section: string) => readonly CitedProvision[];
+  readStructuredAct: (input: LawResolveInput) => CitedActRead;
+  /** Empty where the section reads as none; null where none is named. */
+  citedProvisions: (
+    input: Pick<LawResolveInput, "citation" | "section">,
+  ) => readonly CitedProvision[] | null;
+  /**
+   * Where a section is a Work of its own: the section the document itself is
+   * filed under, for a citation of another number it also holds.
+   */
+  provisionFiledUnder?: (
+    provision: CitedProvision,
+    documentEli: string,
+  ) => CitedProvision | null;
 };
+
+/** A grammar whose provision is named by the section alone, never by the act's citation. */
+const sectionProvisions =
+  (read: (section: string) => readonly CitedProvision[]) =>
+  ({ section }: Pick<LawResolveInput, "section">) =>
+    section === undefined ? null : read(section);
 
 /** Czech and Slovak law: gazette numbers, the citation profile's titles. */
 const gazetteLawGrammar = (profile: LawProfile): LawGrammar => ({
   country: profile.citation.jurisdiction,
   readCitedAct: async (options) => await readCitedAct({ ...options, profile }),
   readStructuredAct: (input) => readStructuredAct(input, profile),
-  citedProvisions: (section) => citedProvisions(section, profile.citation),
+  citedProvisions: sectionProvisions((section) =>
+    citedProvisions(section, profile.citation),
+  ),
 });
 
 type ProvisionPreviewRead = Awaited<
@@ -559,6 +586,114 @@ const recordedWindow = ({
   versionValidTo: to,
   inForce: { from, to },
 });
+
+type ReadCitedProvisionOptions = {
+  anchorScheme: StatuteAnchorScheme;
+  readAt: (provision: CitedProvision) => Promise<ProvisionPreviewRead>;
+};
+
+/**
+ * The first of the candidates the wording holds; the next one is asked only
+ * when the one before it is missing.
+ */
+const readCitedProvision = async (
+  [provision, ...rest]: readonly CitedProvision[],
+  options: ReadCitedProvisionOptions,
+): Promise<CitedProvisionRead> => {
+  if (provision === undefined) {
+    return { type: "absent" };
+  }
+  const preview = await options.readAt(provision);
+  // A preview falls back to the whole provision when the cited unit is
+  // not in it, so a cited subdivision counts only when its own block is
+  // there: `§ 52 písm. z)` never answers with all of § 52. The block may
+  // sit under a container the citation does not name (the Charter's
+  // `prilohy-cl_38-odst_2` for `čl. 38 odst. 2`), as the preview reads it.
+  if (!("blocks" in preview)) {
+    const { reason, basis } = preview.response;
+    return reason === "unknown_section"
+      ? await readCitedProvision(rest, options)
+      : { type: "unchecked", basis };
+  }
+  const { citedAnchor } = provision;
+  return citedAnchor === undefined ||
+    preview.blocks.some(
+      ({ anchorId }) =>
+        anchorId === citedAnchor ||
+        anchorEndsWithPath(options.anchorScheme, {
+          anchor: anchorId,
+          tail: citedAnchor,
+        }),
+    )
+    ? { type: "found", section: provision.section, preview }
+    : await readCitedProvision(rest, options);
+};
+
+type WorkResolveResponse =
+  | {
+      status: "resolved";
+      document: Extract<
+        Extract<LegalResolveResponse, { status: "resolved" }>["document"],
+        { kind: "provision" }
+      >;
+    }
+  | Extract<LegalResolveResponse, { status: "not_found" }>;
+
+/** The section as written names no provision, so no wording was read. */
+const unparsedSection = (asked: {
+  eli: string;
+  asOf: string;
+}): WorkResolveResponse => ({
+  status: "not_found",
+  reason: "unparsed_section",
+  basis: {
+    read: "section_parser",
+    scope: asked.eli,
+    asOf: asked.asOf,
+    completeness: "unchecked",
+  },
+});
+
+/**
+ * The answer to a number several Works are printed under, from the answer of
+ * each. The number never says which is meant, so every provision found is
+ * listed. Only a cited paragraph can settle it: where the other Works were
+ * read whole and do not have it, one provision is left.
+ */
+const answerForSharedNumber = (
+  answers: readonly WorkResolveResponse[],
+): LegalResolveResponse => {
+  const found = answers.filter((answer) => answer.status === "resolved");
+  const missing = answers.filter((answer) => answer.status === "not_found");
+  const unsettled = missing.filter(
+    ({ reason }) => reason !== "unknown_section",
+  );
+  const [only, ...others] = found;
+  if (only === undefined) {
+    return (
+      unsettled.at(0) ??
+      missing.at(0) ??
+      panic("A shared number was answered for no Work")
+    );
+  }
+  if (others.length === 0 && unsettled.length === 0) {
+    return only;
+  }
+  return {
+    status: "ambiguous",
+    candidates: [],
+    provisionCandidates: found.map(
+      ({ document: { documentId, eli, title, section, readerUrl } }) => ({
+        consolidationId: documentId,
+        eli,
+        title,
+        section,
+        readerUrl,
+      }),
+    ),
+    ...(unsettled.length === 0 ? {} : { candidateSet: "truncated" }),
+  };
+};
 
 const createLawResolver =
   (grammar: LawGrammar) =>
@@ -595,13 +730,17 @@ const createLawResolver =
         ? grammar.readStructuredAct(input)
         : await grammar.readCitedAct({
             citation: input.citation,
+            section: input.section,
             citedOn: asOf,
             readNamedWorks,
           });
-    let eli: string;
+    let elis: UsCodeWorkAddresses;
     switch (act.type) {
       case "work":
-        eli = act.eli;
+        elis = [act.eli];
+        break;
+      case "works":
+        ({ elis } = act);
         break;
       case "incomplete":
         return { status: "incomplete_identifier", missing: act.missing };
@@ -623,147 +762,139 @@ const createLawResolver =
         act satisfies never;
         return panic("Unknown cited act read");
     }
-    if (input.section === undefined) {
+    const provisions = grammar.citedProvisions(input);
+    if (provisions === null) {
       return { status: "incomplete_identifier", missing: ["section"] };
     }
-    const provisions = grammar.citedProvisions(input.section);
-    if (provisions.length === 0) {
-      return {
-        status: "not_found",
-        reason: "unparsed_section",
-        basis: {
-          read: "section_parser",
-          scope: eli,
-          asOf,
-          completeness: "unchecked",
-        },
-      };
-    }
-    const expression = await resolveExpression(
-      { eli, asOf },
-      legislationDb,
-      "search",
-    );
-    if (expression.type !== "expression") {
-      if (expression.type === "promulgated-only") {
-        return {
-          status: "not_found",
-          reason: "promulgated_only",
-          basis: {
-            ...wordingBasis({ scope: eli, asOf }),
-            sourceDocument: expression.id,
-          },
-          hint: "Read the original wording with read_statute. No consolidation was selected.",
-        };
+    const resolveWork = async (eli: string): Promise<WorkResolveResponse> => {
+      if (provisions.length === 0) {
+        return unparsedSection({ eli, asOf });
       }
-      const { reason, basis, message } = statuteRefusal(expression);
-      return { status: "not_found", reason, basis, hint: message };
-    }
-    const anchorScheme = STATUTE_ANCHOR_SCHEMES[grammar.country];
-    // The next candidate is asked only when the one before it is missing.
-    const readCited = async (
-      remaining: readonly CitedProvision[],
-    ): Promise<CitedProvisionRead> => {
-      const [provision, ...rest] = remaining;
-      if (provision === undefined) {
-        return { type: "absent" };
-      }
-      const preview = await readPreview({
-        documentId: expression.id,
-        anchor: provision.anchor,
-        citedAnchor: provision.citedAnchor,
+      const expression = await resolveExpression(
+        { eli, asOf },
         legislationDb,
-      });
-      // A preview falls back to the whole provision when the cited unit is
-      // not in it, so a cited subdivision counts only when its own block is
-      // there: `§ 52 písm. z)` never answers with all of § 52. The block may
-      // sit under a container the citation does not name (the Charter's
-      // `prilohy-cl_38-odst_2` for `čl. 38 odst. 2`), as the preview reads it.
-      if (!("blocks" in preview)) {
-        const { reason, basis } = preview.response;
-        return reason === "unknown_section"
-          ? await readCited(rest)
-          : { type: "unchecked", basis };
+        "search",
+      );
+      if (expression.type !== "expression") {
+        if (expression.type === "promulgated-only") {
+          return {
+            status: "not_found",
+            reason: "promulgated_only",
+            basis: {
+              ...wordingBasis({ scope: eli, asOf }),
+              sourceDocument: expression.id,
+            },
+            hint: "Read the original wording with read_statute. No consolidation was selected.",
+          };
+        }
+        const { reason, basis, message } = statuteRefusal(expression);
+        return { status: "not_found", reason, basis, hint: message };
       }
-      const { citedAnchor } = provision;
-      return citedAnchor === undefined ||
-        preview.blocks.some(
-          ({ anchorId }) =>
-            anchorId === citedAnchor ||
-            anchorEndsWithPath(anchorScheme, {
-              anchor: anchorId,
-              tail: citedAnchor,
+      const readCited = async (candidates: readonly CitedProvision[]) =>
+        await readCitedProvision(candidates, {
+          anchorScheme: STATUTE_ANCHOR_SCHEMES[grammar.country],
+          readAt: async ({ anchor, citedAnchor }) =>
+            await readPreview({
+              documentId: expression.id,
+              anchor,
+              citedAnchor,
+              legislationDb,
             }),
-        )
-        ? { type: "found", section: provision.section, preview }
-        : await readCited(rest);
-    };
-    const [document, found] = await Promise.all([
-      readDocument(expression.id, legislationDb, "search", { asOf }),
-      readCited(provisions),
-    ]);
-    if (!("eli" in document)) {
-      return {
-        status: "not_found",
-        reason: "document_unavailable",
-        basis: {
-          read: "document",
-          scope: eli,
-          sourceDocument: expression.id,
-          asOf,
-          completeness: "partial",
-        },
-      };
-    }
-    switch (found.type) {
-      case "unchecked":
+        });
+      const [document, cited] = await Promise.all([
+        readDocument(expression.id, legislationDb, "search", { asOf }),
+        readCited(provisions),
+      ]);
+      if (!("eli" in document)) {
         return {
           status: "not_found",
           reason: "document_unavailable",
-          basis: { ...found.basis, scope: eli, asOf },
-          hint: "The provision was not checked in this wording. Read its text with read_statute.",
-        };
-      case "absent":
-        return {
-          status: "not_found",
-          reason: "unknown_section",
           basis: {
+            read: "document",
+            scope: eli,
+            sourceDocument: expression.id,
+            asOf,
+            completeness: "partial",
+          },
+        };
+      }
+      const { provisionFiledUnder } = grammar;
+      const found =
+        cited.type === "absent" &&
+        provisionFiledUnder !== undefined &&
+        document.eli !== eli
+          ? await readCited(
+              provisions
+                .map((provision) =>
+                  provisionFiledUnder(provision, document.eli),
+                )
+                .filter((provision) => provision !== null),
+            )
+          : cited;
+      switch (found.type) {
+        case "unchecked":
+          return {
+            status: "not_found",
+            reason: "document_unavailable",
+            basis: { ...found.basis, scope: eli, asOf },
+            hint: "The provision was not checked in this wording. Read its text with read_statute.",
+          };
+        case "absent": {
+          const basis = {
             read: "provision",
             scope: eli,
             sourceDocument: expression.id,
             asOf,
             completeness: "complete",
-          },
-        };
-      case "found":
-        break;
-      default:
-        found satisfies never;
-        return panic("Unknown cited provision read");
-    }
-    const { preview } = found;
-    return {
-      status: "resolved",
-      document: {
-        kind: "provision",
-        documentId: expression.id,
-        eli,
-        country: grammar.country,
-        title: document.title,
-        section: found.section,
-        readerUrl:
-          preview.url ??
-          panic("Resolved public-law provision has no reader URL"),
-        ...recordedWindow(document),
-        documentStatus: document.status,
-        wordingCheck: document.wordingCheck,
-        versionStatus:
-          document.wordingCheck === "date_unchecked"
-            ? "date_unchecked"
-            : versionStandingOn(document, legalDay),
-        blocks: preview.blocks,
-      },
+          } as const;
+          // The document is the section, so a whole section it holds no text
+          // for (`[Reserved]`) is on file all the same, never unknown.
+          return provisionFiledUnder !== undefined &&
+            provisions.every(({ citedAnchor }) => citedAnchor === undefined)
+            ? {
+                status: "not_found",
+                reason: "document_unavailable",
+                basis,
+                hint: `The section is on file as "${document.title}", with no text under its number. Read it with read_statute.`,
+              }
+            : { status: "not_found", reason: "unknown_section", basis };
+        }
+        case "found":
+          break;
+        default:
+          found satisfies never;
+          return panic("Unknown cited provision read");
+      }
+      const { preview } = found;
+      return {
+        status: "resolved",
+        document: {
+          kind: "provision",
+          documentId: expression.id,
+          eli,
+          country: grammar.country,
+          title: document.title,
+          section: found.section,
+          readerUrl:
+            preview.url ??
+            panic("Resolved public-law provision has no reader URL"),
+          ...recordedWindow(document),
+          documentStatus: document.status,
+          wordingCheck: document.wordingCheck,
+          versionStatus:
+            document.wordingCheck === "date_unchecked"
+              ? "date_unchecked"
+              : versionStandingOn(document, legalDay),
+          blocks: preview.blocks,
+        },
+      };
     };
+    const [eli, other] = elis;
+    return other === undefined
+      ? await resolveWork(eli)
+      : answerForSharedNumber(
+          await Promise.all([resolveWork(eli), resolveWork(other)]),
+        );
   };
 
 const STRUCTURED_LAW_HINT =
@@ -819,12 +950,55 @@ const HUNGARIAN_LAW_GRAMMAR: LawGrammar = {
       ? { type: "unknown", hint: STRUCTURED_LAW_HINT }
       : readHungarianAct([law]);
   },
-  citedProvisions: (section) =>
+  citedProvisions: sectionProvisions((section) =>
     readHungarianProvision(section).map(({ unit, designator }) => ({
       anchor: `${statuteAnchorKindPrefix(STATUTE_ANCHOR_SCHEMES.HUN, unit)}${designator}`,
       citedAnchor: undefined,
       section: `${designator}. ${unit === "section" ? "§" : "cikk"}`,
     })),
+  ),
+};
+
+const US_STRUCTURED_LAW_HINT =
+  "United States law has no year and number to name it by. Pass the citation as text: 42 U.S.C. § 1983 or 12 C.F.R. § 1026.18.";
+
+const readUsAct = (cited: {
+  citation: string;
+  section: string | undefined;
+}): CitedActRead => {
+  const read = readUsLawCitation(cited);
+  switch (read.type) {
+    case "provision":
+      return { type: "works", elis: read.elis };
+    case "unparsed_section":
+      return { type: "work", eli: read.eli };
+    case "no_section":
+      return { type: "incomplete", missing: ["section"] };
+    case "unknown":
+      return { type: "unknown", hint: read.hint };
+    default:
+      read satisfies never;
+      return panic("Unknown United States citation read");
+  }
+};
+
+/**
+ * United States law: a section of the Code (`42 U.S.C. § 1983(a)`) or of the
+ * federal regulations (`12 C.F.R. § 1026.18`). Each is a Work of its own, so
+ * the act and the provision are read from the same words.
+ */
+const US_LAW_GRAMMAR: LawGrammar = {
+  country: "USA",
+  readCitedAct: async (cited) => await Promise.resolve(readUsAct(cited)),
+  readStructuredAct: () => ({ type: "unknown", hint: US_STRUCTURED_LAW_HINT }),
+  citedProvisions: ({ citation, section }) => {
+    if (citation === undefined) {
+      return null;
+    }
+    const read = readUsLawCitation({ citation, section });
+    return read.type === "provision" ? [read.provision] : [];
+  },
+  provisionFiledUnder: usProvisionFiledUnder,
 };
 
 export const resolveCzechLaw = createLawResolver(
@@ -834,6 +1008,7 @@ export const resolveSlovakLaw = createLawResolver(
   gazetteLawGrammar(LAW_PROFILES.SVK),
 );
 export const resolveHungarianLaw = createLawResolver(HUNGARIAN_LAW_GRAMMAR);
+export const resolveUsLaw = createLawResolver(US_LAW_GRAMMAR);
 
 /** The resolver of a jurisdiction no law reader serves. */
 export const unavailableLawResolver: LawResolver = async () =>
@@ -851,7 +1026,7 @@ export const LAW_RESOLVERS = {
   ITA: unavailableLawResolver,
   POL: unavailableLawResolver,
   SVK: resolveSlovakLaw,
-  USA: unavailableLawResolver,
+  USA: resolveUsLaw,
 } as const satisfies Record<PublicCountry, LawResolver>;
 
 type ResolveLawCitationOptions = {

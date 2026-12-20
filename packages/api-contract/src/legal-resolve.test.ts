@@ -113,6 +113,20 @@ describe("legal resolve response", () => {
         },
       ],
     },
+    {
+      status: "ambiguous",
+      candidates: [],
+      provisionCandidates: [
+        {
+          consolidationId: "consolidation-id",
+          eli: "/us/usc/t28/s1932",
+          title: "Judicial Panel on Multidistrict Litigation",
+          section: "§ 1932",
+          readerUrl: "https://example.test/legislation",
+        },
+      ],
+      candidateSet: "truncated",
+    },
     { status: "incomplete_identifier", missing: ["section"] },
     { status: "country_unavailable" },
   ])("accepts the $status envelope", (value) => {

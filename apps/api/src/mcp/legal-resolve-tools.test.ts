@@ -218,6 +218,20 @@ const responses = {
         },
       ],
     },
+    {
+      status: "ambiguous",
+      candidates: [],
+      provisionCandidates: [
+        {
+          consolidationId: "00000000-0000-4000-8000-0000000d0043",
+          eli: "/us/usc/t28/s1932",
+          title: "Judicial Panel on Multidistrict Litigation",
+          section: "§ 1932",
+          readerUrl: "https://example.test/legislation/s1932",
+        },
+      ],
+      candidateSet: "truncated",
+    },
   ],
   incomplete_identifier: [
     { status: "incomplete_identifier", missing: ["sheet"] },

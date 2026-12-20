@@ -2566,6 +2566,32 @@ const CONTRACT_CORPUS = {
       expectPayloadContains: ["Škůdce, který vlastním zaviněním"],
     },
     {
+      mode: "ambiguous",
+      buildArgs: () => ({
+        country: "CZE",
+        source: { type: "citation", citation: "89/2012 Sb." },
+        section: "2910",
+      }),
+      setup: () => {
+        resolveLawCitationMock.mockResolvedValue({
+          status: "ambiguous",
+          candidates: [],
+          provisionCandidates: [
+            {
+              consolidationId: uid(98),
+              eli: "/us/usc/t28/s1932",
+              title: "Judicial Panel on Multidistrict Litigation",
+              section: "§ 1932",
+              readerUrl: `https://example.test/legislation/${uid(98)}`,
+            },
+          ],
+          candidateSet: "truncated",
+        } satisfies LegalResolveResponse);
+      },
+      expectRefPaths: [],
+      expectPayloadContains: ["/us/usc/t28/s1932"],
+    },
+    {
       mode: "not-found",
       buildArgs: () => ({
         country: "CZE",

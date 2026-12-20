@@ -117,6 +117,16 @@ const legalResolveDecisionAlternateSchema = v.strictObject({
   language: v.string(),
 });
 
+/** One of several provisions a statute citation may mean. */
+const legalResolveProvisionCandidateSchema = v.strictObject({
+  /** The consolidated version, as `consolidation_id` takes it. */
+  consolidationId: v.string(),
+  eli: v.string(),
+  title: v.string(),
+  section: v.string(),
+  readerUrl: v.string(),
+});
+
 const legalResolveDocumentSchema = v.variant("kind", [
   v.strictObject({
     kind: v.literal("decision"),
@@ -261,7 +271,12 @@ export const legalResolveResponseSchema = v.variant("status", [
   }),
   v.strictObject({
     status: v.literal("ambiguous"),
+    /** The decisions an identifier may mean; none for a statute citation. */
     candidates: v.array(legalResolveCandidateSchema),
+    /** Set for a statute citation: the provisions it may mean. */
+    provisionCandidates: v.optional(
+      v.array(legalResolveProvisionCandidateSchema),
+    ),
     /** More candidates exist than this bounded response can enumerate. */
     candidateSet: v.optional(v.literal("truncated")),
     otherCourtCandidates: otherCourtCandidatesSchema,
