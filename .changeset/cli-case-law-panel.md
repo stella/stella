@@ -2,4 +2,4 @@
 "@stll/cli": patch
 ---
 
-The tool reference now includes `preview_case_law_results` for grouping decisions from multiple searches.
+The registry snapshot includes `preview_case_law_results` and updated guidance for case-law searches. CLI commands are unchanged.

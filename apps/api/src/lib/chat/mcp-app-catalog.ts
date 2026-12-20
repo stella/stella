@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 
-import { MCP_APPS } from "@stll/mcp-apps/manifest";
+import { chatPresentationTools, MCP_APPS } from "@stll/mcp-apps/manifest";
 import type { PresentationApp } from "@stll/mcp-apps/manifest";
 
 /**
@@ -19,13 +19,6 @@ export const chatMcpAppByDirectory = (
   directory: string,
 ): PresentationApp | undefined =>
   CHAT_MCP_APPS.find((app) => app.directory === directory);
-
-// Native chat chooses which saved calls to display itself. Existing messages
-// refer to search calls, while external hosts open a grouped preview explicitly.
-export const chatPresentationTools = (app: PresentationApp) =>
-  app.linkedTools.map((name) =>
-    name === "preview_case_law_results" ? "search_case_law" : name,
-  );
 
 export const appPresentsTool = (app: PresentationApp, toolName: string) =>
   chatPresentationTools(app).some((name) => name === toolName);

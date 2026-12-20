@@ -90,6 +90,13 @@ export type PresentationApp = Extract<
   { type: "presentation" }
 >;
 
+// Native chat chooses which saved calls to display itself. Existing messages
+// refer to search calls, while external hosts open a grouped preview explicitly.
+export const chatPresentationTools = (app: PresentationApp) =>
+  app.linkedTools.map((name) =>
+    name === "preview_case_law_results" ? "search_case_law" : name,
+  );
+
 // Every presentation app opens links through the shared handoff refresh, so
 // its host must allow the handoff tool; a manifest without it fails to build.
 type LacksHandoffTool<App> = App extends {

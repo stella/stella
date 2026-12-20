@@ -79,6 +79,8 @@ const Input = ({
     contentDir.trackValue(event.currentTarget.value);
     onChange?.(event);
   };
+  // The grouped icon sits beside the input. A native label makes it a focus target.
+  const Control = unstyled && props.type === "search" ? "label" : "span";
   const inputClassName = cn(
     inline ? INLINE_FIELD_CLASS_NAME : INPUT_ELEMENT_CLASS_NAME,
     !inline && INPUT_SIZE_CLASS_NAMES[controlSize],
@@ -89,7 +91,7 @@ const Input = ({
   );
 
   return (
-    <span
+    <Control
       className={cn(controlClassName({ inline, unstyled }), className)}
       data-size={size}
       data-slot="input-control"
@@ -99,10 +101,10 @@ const Input = ({
         <SearchIcon
           aria-hidden="true"
           className={cn(
-            "text-muted-foreground pointer-events-none size-3.5",
+            "text-muted-foreground size-3.5",
             unstyled
-              ? "ms-2.5 me-2 shrink-0 self-center"
-              : "absolute start-2.5 top-1/2 z-1 -translate-y-1/2",
+              ? "ms-2.5 me-2 shrink-0 cursor-text self-center"
+              : "pointer-events-none absolute start-2.5 top-1/2 z-1 -translate-y-1/2",
           )}
           data-slot="input-search-icon"
         />
@@ -126,7 +128,7 @@ const Input = ({
           onChange={handleChange}
         />
       )}
-    </span>
+    </Control>
   );
 };
 

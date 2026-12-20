@@ -482,7 +482,11 @@ const StellaAppFrame = ({
     return {
       toolInput: call.input,
       toolResult: stellaAppToolResult(call),
-      hostContext: stellaAppHostContext({ theme: resolvedTheme, locale }),
+      hostContext: stellaAppHostContext({
+        theme: resolvedTheme,
+        locale,
+        toolName: part.toolName,
+      }),
       hostCapabilities: STELLA_APP_HOST_CAPABILITIES,
       onCallTool: callTool,
       onOpenLink: async ({ url }) =>

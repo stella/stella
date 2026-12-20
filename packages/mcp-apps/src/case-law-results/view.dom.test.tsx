@@ -7,6 +7,7 @@ import { DECISION_SEARCH_MATCHES } from "@stll/api-contract/search";
 
 import { CASE_LAW_RESULTS_APP } from "../manifest";
 import { appFailure, formatAppFailure } from "../shared/app-error";
+import { createPresentationBridge } from "../shared/bridge";
 import { appLocale } from "../shared/locale";
 import { searchView } from "./model";
 import { createCaseLawParser } from "./parse";
@@ -388,4 +389,37 @@ test("a single question needs no redundant tab strip", () => {
   expect(ui.queryByRole("tablist")).toBeNull();
   expect(ui.getByRole("heading", { name: /Notice/u })).toBeDefined();
   expect(ui.getByRole("status").textContent).toContain("Unavailable decisions");
+});
+
+test("only native searches can be replayed from the initial case-law view", async () => {
+  for (const name of [
+    "search_case_law",
+    "preview_case_law_results",
+    "open_case_law_decision",
+  ]) {
+    const sent: string[] = [];
+    const bridge = createPresentationBridge({
+      manifest: CASE_LAW_RESULTS_APP,
+      parse: () => ({ results: [] }),
+      host: {
+        callServerTool: async (request) => {
+          sent.push(request.name);
+          return { content: [], structuredContent: {} };
+        },
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        getHostContext: () => ({
+          toolInfo: { tool: { name, inputSchema: { type: "object" } } },
+        }),
+        getHostCapabilities: () => undefined,
+        connect: async () => {},
+        openLink: async () => ({}),
+        requestDisplayMode: async () => ({ mode: "inline" }),
+        onteardown: undefined,
+      },
+    });
+    await bridge.connect();
+    await bridge.retry();
+    expect(sent).toEqual(name === "search_case_law" ? [name] : []);
+  }
 });

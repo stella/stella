@@ -14,7 +14,7 @@ import { parseLegalCitationHttpUrl } from "@stll/api-contract/legal-citation-lin
 import { MCP_WEB_HANDOFF_TOOL_NAME } from "@stll/api-contract/mcp-web-handoff";
 import { createDetached } from "@stll/errors";
 
-import type { PresentationApp } from "../manifest";
+import { chatPresentationTools, type PresentationApp } from "../manifest";
 import {
   appFailure,
   createAppRequestId,
@@ -337,7 +337,10 @@ const mergeHostContextSnapshot = <View>({
   return {
     context: merged,
     input: snapshot.input,
-    tool: manifest.linkedTools.find((entry) => entry === name) ?? snapshot.tool,
+    tool:
+      manifest.linkedTools.find((entry) => entry === name) ??
+      chatPresentationTools(manifest).find((entry) => entry === name) ??
+      snapshot.tool,
     result:
       snapshot.result.status === "error"
         ? {
