@@ -280,7 +280,7 @@ export const SURFACE_ECHOES: Readonly<
 })();
 
 /** The tables a name may wait in for its first use. */
-export const AWAITING_FIRST_USE_TABLES = [
+const AWAITING_FIRST_USE_TABLES = [
   "idInputNames",
   "outputIdNames",
   "toolVerbs",

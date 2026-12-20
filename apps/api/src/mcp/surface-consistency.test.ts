@@ -220,7 +220,9 @@ const ID_INPUT_NAMES = SURFACE_VOCABULARY.idInputNames;
 const USED_VOCABULARY = {
   idInputNames: new Set(inputProperties.map(({ name }) => name)),
   outputIdNames: new Set(outputProperties.map(({ name }) => name)),
-  toolVerbs: new Set(wireTools.map((tool) => tool.name.split("_")[0])),
+  toolVerbs: new Set(
+    wireTools.flatMap((tool) => tool.name.split("_").slice(0, 1)),
+  ),
 } as const;
 
 const ID_NAME = /(?:^|_)ids?$/u;
