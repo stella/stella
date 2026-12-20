@@ -127,6 +127,14 @@
       "types": "./src/printed-date.ts",
       "import": "./src/printed-date.ts"
     },
+    "./cfr-appendix": {
+      "types": "./src/cfr-appendix.ts",
+      "import": "./src/cfr-appendix.ts"
+    },
+    "./cfr-appendix-citations": {
+      "types": "./src/cfr-appendix-citations.ts",
+      "import": "./src/cfr-appendix-citations.ts"
+    },
     "./us-code-citations": {
       "types": "./src/us-code-citations.ts",
       "import": "./src/us-code-citations.ts"

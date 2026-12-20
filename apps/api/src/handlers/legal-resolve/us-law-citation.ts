@@ -8,6 +8,11 @@
 import { panic } from "better-result";
 
 import {
+  cfrAppendixEli,
+  cfrAppendixIdentifier,
+} from "@stll/legal-atlas/cfr-appendix";
+import { readCfrAppendixCitation } from "@stll/legal-atlas/cfr-appendix-citations";
+import {
   formatUsCodeReference,
   US_CODES,
   usCodeAnchor,
@@ -40,6 +45,8 @@ type UsLawCitationRead =
       elis: UsCodeWorkAddresses;
       provision: UsCitedProvision;
     }
+  /** A CFR appendix, a Work cited whole: `section` is its listed identifier. */
+  | { type: "appendix"; eli: string; section: string }
   /** The citation names a section; the section passed beside it reads as none. */
   | { type: "unparsed_section"; eli: string }
   /** A title and code with no section. */
@@ -58,6 +65,9 @@ const REFUSAL_HINTS = {
   unread_text:
     "Pass the citation alone, without other words or a year: 42 U.S.C. § 1983(a).",
 } as const satisfies Record<SingleUsProvisionRefusal, string>;
+
+const APPENDIX_HINT =
+  "Cite one CFR appendix with its title and the part, subpart or chapter it belongs to: 12 C.F.R. pt. 1026, Supp. I or 31 C.F.R. ch. V, app. A.";
 
 const MISMATCH_HINT =
   "The citation and the section name different provisions. Pass the same one in both.";
@@ -143,11 +153,47 @@ type UsLawCitation = {
   section: string | undefined;
 };
 
+/**
+ * A CFR appendix the citation names, alone or with what is passed beside it
+ * (`12 C.F.R. pt. 1026` with `Supp. I`); null where it names none.
+ */
+const readAppendix = (
+  citation: string,
+  beside: string | undefined,
+): UsLawCitationRead | null => {
+  const alone = readCfrAppendixCitation(citation);
+  const read =
+    alone.type === "not_appendix" && beside !== undefined
+      ? readCfrAppendixCitation(`${citation.trim()}, ${beside}`)
+      : alone;
+  switch (read.type) {
+    case "appendix": {
+      const { target } = read;
+      return {
+        type: "appendix",
+        eli: cfrAppendixEli(target),
+        section: cfrAppendixIdentifier(target),
+      };
+    }
+    case "unplaced":
+      return { type: "unknown", hint: APPENDIX_HINT };
+    case "not_appendix":
+      return null;
+    default:
+      read satisfies never;
+      return panic("Unknown CFR appendix citation read");
+  }
+};
+
 export const readUsLawCitation = ({
   citation,
   section,
 }: UsLawCitation): UsLawCitationRead => {
   const beside = section?.trim();
+  const appendix = readAppendix(citation, beside);
+  if (appendix !== null) {
+    return appendix;
+  }
   const whole = readSingleUsProvision(citation);
   if (whole.type === "single") {
     return beside === undefined
