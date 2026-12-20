@@ -468,7 +468,7 @@ test("a comment being written on one claim is discarded when another claim is se
           claim={selected}
           contested={new Set()}
           factsById={new Map()}
-          onReviewEvent={() => undefined}
+          onReviewEvent={async () => true}
           run={{
             id: toSafeId<"legalListVerificationRun">(runId),
             evidence: {
