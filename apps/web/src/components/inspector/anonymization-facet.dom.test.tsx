@@ -1,0 +1,165 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
+import { afterAll, afterEach, expect, test } from "bun:test";
+
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+import messages from "@/i18n/langs/en.json";
+
+GlobalRegistrator.register({ url: "http://localhost:3000/document" });
+const originalFetch = globalThis.fetch;
+const { act, cleanup, fireEvent, render, waitFor } =
+  await import("@testing-library/react");
+const { QueryClient, QueryClientProvider } =
+  await import("@tanstack/react-query");
+const { IntlProvider } = await import("use-intl");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { useInspectorAnonymizationStore } =
+  await import("./inspector-anonymization-store");
+const { AnonymizationFacet } = await import("./anonymization-facet");
+
+afterEach(() => {
+  cleanup();
+  globalThis.fetch = originalFetch;
+  useInspectorAnonymizationStore.setState(
+    useInspectorAnonymizationStore.getInitialState(),
+  );
+});
+
+afterAll(async () => {
+  await unregisterDomEnvironment();
+});
+
+const FIELD = "active";
+
+const mountTerms = () => {
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, gcTime: 0 },
+      mutations: { gcTime: 0 },
+    },
+  });
+  const writes: unknown[] = [];
+  const first = Promise.withResolvers<Response>();
+  globalThis.fetch = Object.assign(
+    async (
+      input: Parameters<typeof globalThis.fetch>[0],
+      init?: Parameters<typeof globalThis.fetch>[1],
+    ) => {
+      const request = new Request(input, init);
+      if (
+        request.method === "PUT" &&
+        request.url.endsWith("/anonymization-terms")
+      ) {
+        writes.push(await request.json());
+        if (writes.length === 1) {
+          return await first.promise;
+        }
+        return Response.json({ inserted: 1 });
+      }
+      return Response.json({ entries: [] });
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const view = render(
+    <QueryClientProvider client={client}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale="en" timeZone="UTC">
+          <AnonymizationFacet
+            activeFieldId={FIELD}
+            workspaceId="workspace"
+            entityId="document"
+          />
+        </FormattingProvider>
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+  const input = view.getByPlaceholderText(
+    messages.inspector.anonymization.addPlaceholder,
+  );
+  if (!(input instanceof HTMLInputElement) || !input.form) {
+    return panic("Expected a term input inside the add form");
+  }
+  const form = input.form;
+  const select = (text: string) => {
+    act(() => {
+      useInspectorAnonymizationStore
+        .getState()
+        .publishDocumentTextSelection(FIELD, text);
+    });
+    expect(input.value).toBe(text);
+  };
+  const submit = () => fireEvent.submit(form);
+  const settle = async (response = Response.json({ inserted: 1 })) => {
+    await waitFor(() => expect(input.disabled).toBe(true));
+    await act(async () => {
+      first.resolve(response);
+      await first.promise;
+    });
+    await waitFor(() => expect(input.disabled).toBe(false));
+  };
+  const addFromMenu = (text: string) => {
+    const add =
+      useInspectorAnonymizationStore.getState().selectionActions.get(FIELD) ??
+      panic("Expected the active document menu to be registered");
+    act(() => add(text));
+  };
+  return { input, select, submit, settle, writes, addFromMenu };
+};
+
+test("a term saved from the document menu keeps the next selection available for submission", async () => {
+  const { input, select, submit, settle, writes, addFromMenu } = mountTerms();
+  select("First term");
+  addFromMenu("First term");
+  await waitFor(() =>
+    expect(writes).toEqual([
+      { entries: [{ canonical: "First term", label: "misc" }] },
+    ]),
+  );
+  select("Next term");
+  await settle();
+  expect(input.value).toBe("Next term");
+  submit();
+  await waitFor(() => expect(input.value).toBe(""));
+  expect(writes).toEqual([
+    { entries: [{ canonical: "First term", label: "misc" }] },
+    { entries: [{ canonical: "Next term", label: "misc" }] },
+  ]);
+});
+
+test("reselecting the same text creates a fresh draft during a form submission", async () => {
+  const { input, select, submit, settle, writes } = mountTerms();
+  select("Same term");
+  submit();
+  await waitFor(() => expect(writes).toHaveLength(1));
+  select("Another term");
+  select("Same term");
+  await settle();
+  expect(input.value).toBe("Same term");
+});
+
+test("the menu saves its captured range without clearing a different typed term", async () => {
+  const { input, addFromMenu, settle, writes } = mountTerms();
+  fireEvent.change(input, { target: { value: "Typed term" } });
+  addFromMenu("Captured term");
+  await settle();
+  expect(writes).toEqual([
+    { entries: [{ canonical: "Captured term", label: "misc" }] },
+  ]);
+  expect(input.value).toBe("Typed term");
+});
+
+test("a refused save retains the term until a corrected retry succeeds", async () => {
+  const { input, select, submit, settle, writes } = mountTerms();
+  select("Original term");
+  submit();
+  await settle(Response.json({ message: "Invalid term" }, { status: 400 }));
+  expect(input.value).toBe("Original term");
+  fireEvent.change(input, { target: { value: "Corrected term" } });
+  submit();
+  await waitFor(() => expect(input.value).toBe(""));
+  expect(writes).toEqual([
+    { entries: [{ canonical: "Original term", label: "misc" }] },
+    { entries: [{ canonical: "Corrected term", label: "misc" }] },
+  ]);
+});
