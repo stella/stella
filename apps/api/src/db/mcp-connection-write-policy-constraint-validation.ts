@@ -4,10 +4,10 @@ import type { OnlineConstraintValidation } from "./online-ddl";
 import type { OnlineRepair } from "./online-migration-connection";
 
 const TABLE_NAME = "mcp_user_connections";
-const INTRODUCED_BY = "20261218145446_mcp_connection_write_policy";
+const INTRODUCED_BY = "20261220035543_mcp_connection_write_policy";
 
 /**
- * The write_policy check migration 20261218145446_mcp_connection_write_policy
+ * The write_policy check migration 20261220035543_mcp_connection_write_policy
  * adds NOT VALID. Every existing row receives the column default
  * `ask_before_writing`, so validation has no data work.
  */
