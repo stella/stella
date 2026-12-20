@@ -1,8 +1,8 @@
 import { toServerSentEventsResponse } from "@tanstack/ai";
 import { Result, UnhandledException } from "better-result";
 import { and, eq } from "drizzle-orm";
-import * as v from "valibot";
 
+import { chatTurnProbe } from "@stll/api-contract/chat-turn-replay";
 import type { ChatTurnResumeProbe } from "@stll/chat/resume-contract";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
@@ -33,7 +33,6 @@ import {
   createChatRunLogReplay,
 } from "@/api/lib/chat/run-log";
 import { CHAT_TURN_LOG_IS_LIVE } from "@/api/lib/chat/turn-status";
-import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   memberSessionStreamBinding,
@@ -55,21 +54,8 @@ const config = {
   accountAccess: ACCOUNT_ACCESS.sandbox,
   access: "read",
   mcp: { type: "internal", reason: "realtime_stream" },
-  params: v.object({
-    threadId: resourceIdSchema("chatThread"),
-    turnId: resourceIdSchema("chatTurn"),
-  }),
-  query: v.object({
-    workspaceId: v.optional(resourceIdSchema("workspace")),
-    runId: v.optional(v.pipe(v.string(), v.maxLength(128))),
-    lastEventId: v.optional(
-      v.pipe(
-        v.string(),
-        v.maxLength(19),
-        v.regex(/^(-1|now|[1-9][0-9]{0,18})$/u),
-      ),
-    ),
-  }),
+  params: chatTurnProbe.params,
+  query: chatTurnProbe.query,
 } satisfies HandlerConfig;
 
 type ResumeHandler = Parameters<

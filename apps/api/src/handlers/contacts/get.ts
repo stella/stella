@@ -1,7 +1,7 @@
 import { Result } from "better-result";
 import { and, desc, eq, sql } from "drizzle-orm";
-import * as v from "valibot";
 
+import { readContact } from "@stll/api-contract/read-contact";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 
@@ -9,26 +9,22 @@ import { workspaceContacts, workspaces } from "@/api/db/schema";
 import { dateOfBirthFromColumns } from "@/api/handlers/contacts/person-details";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { contactMoneyResponse } from "@/api/lib/billing/response-schemas";
-import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
-
-const readContactByIdParamsSchema = v.object({
-  contactId: resourceIdSchema("contact", { description: "Contact ID" }),
-});
 
 const readContactById = createSafeRootHandler(
   {
     effect: "unverified",
     moneyResponse: contactMoneyResponse,
+    response: readContact.response,
     contract: "patch",
     description: "Read a contact by ID.",
     permissions: { workspace: ["read"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: { type: "tool", name: "read_contact" },
     access: "read",
-    params: readContactByIdParamsSchema,
+    params: readContact.params,
   },
   async function* ({ safeDb, session, params, memberRole }) {
     // One shared scoped transaction for the whole read-only sequence: the

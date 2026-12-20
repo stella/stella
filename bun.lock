@@ -880,6 +880,7 @@
         "@stll/errors": "workspace:*",
         "@stll/http-wire": "workspace:*",
         "@stll/legal-ast": "workspace:*",
+      "@stll/money": "workspace:*",
         "@stll/template-conditions": "workspace:*",
         "@stll/text-normalize": "workspace:*",
         "@stll/time": "0.5.2",

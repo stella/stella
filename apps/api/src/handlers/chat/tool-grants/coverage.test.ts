@@ -1,8 +1,12 @@
 import { Result } from "better-result";
 import { expect, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import readChatToolGrantCoverage from "@/api/handlers/chat/tool-grants/coverage";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
+import { HTTP_FAILURE } from "@/api/http/errors";
+import { decodeRequestInput, encodeResponseOutput } from "@/api/http/input";
 import { toSafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -41,6 +45,39 @@ const setup = ({
   });
   return context;
 };
+
+test("coverage requires a thread and a tool name of 1 to 128 characters", async () => {
+  const { query } = readChatToolGrantCoverage.config;
+  for (const toolName of ["a", "a".repeat(128)]) {
+    const input = { threadId, toolName };
+    expect(await decodeRequestInput(query, input)).toEqual(input);
+  }
+  for (const input of [
+    { toolName: "web_search" },
+    { threadId, toolName: "" },
+    { threadId, toolName: "a".repeat(129) },
+  ]) {
+    expect(await rejectionOf(decodeRequestInput(query, input))).toMatchObject({
+      kind: HTTP_FAILURE.invalidRequest,
+    });
+  }
+});
+
+test("coverage returns only the decision and refuses non-boolean answers", async () => {
+  const schema = readChatToolGrantCoverage.config.response[200];
+  for (const covered of [true, false]) {
+    expect(
+      await encodeResponseOutput(schema, { covered, connectorId }),
+    ).toEqual({
+      covered,
+    });
+  }
+  expect(
+    await rejectionOf(encodeResponseOutput(schema, { covered: "false" })),
+  ).toMatchObject({
+    kind: HTTP_FAILURE.invalidResponse,
+  });
+});
 
 test("a stored grant for a built-in tool covers it", async () => {
   const context = setup({
