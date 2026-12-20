@@ -74,6 +74,7 @@ describe("legal resolve response", () => {
         readerUrl: "https://example.test/provision",
         versionValidFrom: null,
         versionValidTo: null,
+        inForce: { from: null, to: null },
         documentStatus: "unknown",
         wordingCheck: "date_unchecked",
         versionStatus: "date_unchecked",

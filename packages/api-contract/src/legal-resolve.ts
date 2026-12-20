@@ -151,6 +151,14 @@ const legalResolveDocumentSchema = v.variant("kind", [
      */
     versionValidFrom: v.nullable(v.string()),
     versionValidTo: v.nullable(v.string()),
+    /**
+     * The same window under its published name, for clients that list tools
+     * from an earlier release. Remove it once output fields can be retired.
+     */
+    inForce: v.strictObject({
+      from: v.nullable(v.string()),
+      to: v.nullable(v.string()),
+    }),
     documentStatus: v.picklist(LEGISLATION_DOCUMENT_STATUSES),
     wordingCheck: wordingCheckSchema,
     versionStatus: v.picklist([

@@ -168,6 +168,7 @@ const RESOLVED_PROVISION = {
     readerUrl: "https://example.test/legislation/89-2012#par_2910",
     versionValidFrom: "2014-01-01",
     versionValidTo: null,
+    inForce: { from: "2014-01-01", to: null },
     documentStatus: "current",
     wordingCheck: "dated_wording",
     versionStatus: "current",

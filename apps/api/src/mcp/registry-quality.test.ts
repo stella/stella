@@ -477,8 +477,10 @@ test("every surface's read declarations are covered by the census", () => {
 // the schema, so a client can tell it from an empty result. Raised again by
 // the 154 characters search_case_law needs to say which words each hit holds
 // (`terms`), how many decisions hold each word, and that unread partial
-// matches stopped a page (4473 before, 4627 after).
-const OUTPUT_SCHEMA_CHAR_CEILING = 4650;
+// matches stopped a page (4473 before, 4627 after). Raised for the resolve
+// tools, which state the document status and the recorded window beside the
+// published `inForce`: a released output field cannot be removed.
+const OUTPUT_SCHEMA_CHAR_CEILING = 4800;
 
 // An editorial limit on one description; the largest measured one is in the
 // surface baseline.

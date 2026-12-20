@@ -2548,6 +2548,7 @@ const CONTRACT_CORPUS = {
             readerUrl: `https://example.test/legislation/${uid(98)}#par_2910`,
             versionValidFrom: "2014-01-01",
             versionValidTo: null,
+            inForce: { from: "2014-01-01", to: null },
             documentStatus: "current",
             wordingCheck: "dated_wording",
             versionStatus: "current",

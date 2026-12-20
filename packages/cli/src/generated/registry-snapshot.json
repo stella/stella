@@ -4765,6 +4765,18 @@
             "versionValidTo": {
               "type": ["string", "null"]
             },
+            "inForce": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": ["string", "null"]
+                },
+                "to": {
+                  "type": ["string", "null"]
+                }
+              },
+              "required": ["from", "to"]
+            },
             "documentStatus": {
               "examples": [
                 "current",
@@ -5254,6 +5266,18 @@
             },
             "versionValidTo": {
               "type": ["string", "null"]
+            },
+            "inForce": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": ["string", "null"]
+                },
+                "to": {
+                  "type": ["string", "null"]
+                }
+              },
+              "required": ["from", "to"]
             },
             "documentStatus": {
               "examples": [

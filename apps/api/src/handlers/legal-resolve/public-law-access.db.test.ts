@@ -120,6 +120,7 @@ const provision = {
     readerUrl: "/law/fixture",
     versionValidFrom: null,
     versionValidTo: null,
+    inForce: { from: null, to: null },
     documentStatus: "current",
     wordingCheck: "date_unchecked",
     versionStatus: "date_unchecked",

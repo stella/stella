@@ -307,12 +307,10 @@ describe("law citation resolution", () => {
             documentStatus: stored,
             versionValidFrom,
             versionValidTo: null,
+            inForce: { from: versionValidFrom, to: null },
             wordingCheck,
           },
         });
-        expect(
-          result.status === "resolved" ? result.document : result,
-        ).not.toHaveProperty("inForce");
       }
     },
   );
