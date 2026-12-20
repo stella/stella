@@ -289,6 +289,7 @@
         "refundDue": "Atmaksājams",
         "summary": "Samaksāts {paid}, atlikums {outstanding}",
         "title": "Maksājumi",
+        "unconfirmed": "Šis maksājums, iespējams, jau ir reģistrēts. Pirms mēģināt vēlreiz, pārbaudiet šī rēķina maksājumus.",
         "void": "Anulēt maksājumu",
         "voided": "Anulēts"
       },

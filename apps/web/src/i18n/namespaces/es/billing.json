@@ -289,6 +289,7 @@
         "refundDue": "Reembolso pendiente",
         "summary": "Pagado {paid}, pendiente {outstanding}",
         "title": "Pagos",
+        "unconfirmed": "Es posible que el pago ya se haya registrado. Revisa los pagos de esta factura antes de volver a intentarlo.",
         "void": "Anular pago",
         "voided": "Anulado"
       },
