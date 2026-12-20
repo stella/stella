@@ -1,14 +1,9 @@
 import type { Page } from "@playwright/test";
+import tailwindcss from "@tailwindcss/postcss";
 import { execFileSync } from "node:child_process";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
+import postcss from "postcss";
 import type * as v from "valibot";
 
 import { CASE_LAW_JURISDICTIONS } from "@stll/api-contract/case-law-jurisdictions";
@@ -37,7 +32,7 @@ const directory = mkdtempSync(path.join(cache, "law-coverage-"));
 let bundle = "";
 let styles = "";
 test.use({ storageState: { cookies: [], origins: [] } });
-test.beforeAll(() => {
+test.beforeAll(async () => {
   const output = path.join(directory, "fixture.js");
   execFileSync(
     "bun",
@@ -62,33 +57,13 @@ test.beforeAll(() => {
     { maxBuffer: 2 ** 30, stdio: "pipe" },
   );
   bundle = readFileSync(output, "utf-8");
-  writeFileSync(
-    path.join(directory, "index.html"),
-    '<!doctype html><link rel="stylesheet" href="../../src/styles/app.css">',
+  const base = path.resolve(import.meta.dirname, "../..");
+  const from = path.join(base, "src/styles/app.css");
+  const result = await postcss([tailwindcss({ base })]).process(
+    readFileSync(from, "utf-8"),
+    { from },
   );
-  execFileSync(
-    "bun",
-    [
-      "run",
-      "--bun",
-      "vite",
-      "build",
-      directory,
-      "--config",
-      path.resolve(
-        import.meta.dirname,
-        "../../../../packages/ui/vite.config.ts",
-      ),
-      "--outDir",
-      "dist",
-    ],
-    { maxBuffer: 2 ** 30, stdio: "pipe" },
-  );
-  const assets = path.join(directory, "dist/assets");
-  styles = readdirSync(assets)
-    .filter((file) => file.endsWith(".css"))
-    .map((file) => readFileSync(path.join(assets, file), "utf-8"))
-    .join("\n");
+  styles = result.css;
 });
 test.afterAll(() => rmSync(directory, { recursive: true, force: true }));
 test.beforeEach(async ({ page }) => {
