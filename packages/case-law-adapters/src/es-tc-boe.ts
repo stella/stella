@@ -68,7 +68,7 @@ import { adapterCatch } from "./utils";
 
 const key = ADAPTER_KEYS.ES_TC_BOE;
 const language = "es";
-const BOE_REQUEST_TIMEOUT_MS = 30_000;
+const BOE_REQUEST_TIMEOUT = { type: "total", ms: 30_000 } as const;
 const LISTING_ONLY = {
   key: "listedOnlyReason",
   pdf: "pdf-only",
@@ -296,7 +296,7 @@ async function listDay(slice: string, signal?: AbortSignal) {
         redirect: "error",
         fetchStage: "listing",
         refusalMode: "stop-rate-limit",
-        timeoutMs: BOE_REQUEST_TIMEOUT_MS,
+        timeout: BOE_REQUEST_TIMEOUT,
         signal,
       });
       // A missing daily issue is a zero page. Check refusal headers before
@@ -371,7 +371,7 @@ async function build(row: BoeListing, signal?: AbortSignal): Promise<BoeRead> {
       redirect: "error",
       fetchStage: "document",
       refusalScope: "document",
-      timeoutMs: BOE_REQUEST_TIMEOUT_MS,
+      timeout: BOE_REQUEST_TIMEOUT,
       signal,
     },
   );
