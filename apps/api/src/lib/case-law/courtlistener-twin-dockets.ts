@@ -11,6 +11,7 @@
  *   unlabelled := core [term]  or  core "_1"  or  list
  *   list       := core [, core ...] [and core]
  *   calendared := "No." or "Nos." list, "Docket" or "Dockets" list
+ *   district   := [label] number district year, as in "605 EDA 2018"
  *
  * with one closing full stop allowed, except after "_1". A core is digits and
  * letters, joined by hyphens; a thousands group counts under "No." alone. The
@@ -52,6 +53,7 @@ import { compareCodeUnit } from "@stll/collation";
 import {
   CLOSING_CODES,
   COMPANION_LABELS,
+  DISTRICT_CODES,
   DOCKET_LABELS,
   DOCKET_MARKS,
   FILE_LABELS,
@@ -688,6 +690,47 @@ const readingOf = (
   return core === null ? null : { calendar: [], cores: [core], series, term };
 };
 
+/**
+ * "605 EDA 2018": appeal 605 of one district and year. The three name a docket
+ * by themselves, and the number is the first, also where it looks like a year.
+ * Null for any other form.
+ */
+const districtReadingOf = (
+  tokens: readonly Token[],
+  lastYear: string,
+): DocketReading | null => {
+  const reader = new TokenReader(tokens);
+  const series = takeLabel(reader)?.series ?? null;
+  const [number, district] = [reader.peek(), reader.peek(2)];
+  if (
+    !/^[0-9]+$/u.test(number) ||
+    reader.peek(1) !== " " ||
+    !DISTRICT_CODES.has(district) ||
+    reader.peek(3) !== " "
+  ) {
+    return null;
+  }
+  for (const part of [number, " ", district, " "]) {
+    reader.take(part);
+  }
+  const year = takeYear(reader, lastYear);
+  if (year === null || !reader.isAtEnd()) {
+    return null;
+  }
+  const value = withoutLeadingZeros(number);
+  const core = {
+    groups: [
+      { printed: number, value, year: null },
+      digitGroupOf(year, lastYear),
+    ],
+    isNamed: true,
+    letters: [[], [district], []],
+    name: [value, district, year].join("-"),
+    number: value,
+  };
+  return { calendar: [], cores: [core], series, term: null };
+};
+
 /** A few digits alone: where a court prints calendar numbers, it may be one. */
 const mayBeCalendarNumber = ({ groups, letters }: DocketCore): boolean =>
   groups.length === 1 &&
@@ -981,7 +1024,9 @@ export const twinDocketOf = (
   const lastYear = decisionYear === null ? "2099" : `${decisionYear + 1}`;
   const sameText = sharedTextOf(tokens);
   const reading =
-    calendaredReadingOf(tokens, lastYear) ?? readingOf(tokens, lastYear);
+    calendaredReadingOf(tokens, lastYear) ??
+    districtReadingOf(tokens, lastYear) ??
+    readingOf(tokens, lastYear);
   if (reading === null) {
     const numbers = looseNumbersOf(tokens);
     const key = `?${[...numbers].toSorted(compareCodeUnit).join(" ")}`;

@@ -50,6 +50,11 @@ export const FOLLOWING_CODES: ReadonlySet<string> = new Set([
   ...["ny", "orig", "qu", "rst", "wal", "wap", "wda", "xap"],
 ]);
 
+/** The districts of a court that numbers its appeals by district and year: "605 EDA 2018". */
+export const DISTRICT_CODES: ReadonlySet<string> = new Set([
+  ...["eal", "eda", "em", "mal", "map", "mda", "wal", "wap", "wda"],
+]);
+
 /** The words before "No." that name a series: "Civ. No.", "Criminal No.". */
 export const SERIES_LABELS: ReadonlyMap<string, string> = new Map([
   ...SERIES_SPELLINGS,

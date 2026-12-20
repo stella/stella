@@ -6,6 +6,7 @@ import { assertProperty } from "@stll/property-testing";
 import {
   CLOSING_CODES,
   COMPANION_LABELS,
+  DISTRICT_CODES,
   DOCKET_LABELS,
   FOLLOWING_CODES,
   INNER_CODES,
@@ -906,6 +907,50 @@ describe("twinDocketOf", () => {
           [`${one}${docket}`, `${other}${docket}`, "differ"],
         ]);
         expectForbidden(`${one}${docket}`, `${other}${docket}`, true);
+      }),
+    );
+  });
+
+  test("a number, its district and its year name one appeal together", () => {
+    expectRelations([
+      ["605 EDA 2018", "605 EDA 2018", "proof"],
+      ["1914 EDA 2018", "No. 1914 EDA 2018.", "proof"],
+      ["523 EAL 2008", "Appeal No. 0523 eal 2008", "proof"],
+      ["605 EDA 2018", "606 EDA 2018", "differ"],
+      ["605 EDA 2018", "605 WDA 2018", "differ"],
+      ["605 EDA 2018", "605 EDA 2017", "differ"],
+      // A part alone may be of another docket.
+      ["605 EDA 2018", "No. 605", "open"],
+      ["605 EDA 2018", "2018", "open"],
+      // A short year, an unknown district, a list and a note stay unread.
+      ["605 EDA 18", "605 EDA 18", "open"],
+      ["605 XDA 2018", "605 XDA 2018", "open"],
+      ["605 EDA 2018, 606 EDA 2018", "605 EDA 2018", "open"],
+      ["605 EDA 2018 (Granted)", "605 EDA 2018", "open"],
+    ]);
+    // No appeal is of a year after its decision.
+    expect(twinDocketOf("605 EDA 2018", 2015)?.reading).toBeNull();
+    const appeal = fc
+      .record({
+        district: fc.constantFrom(...DISTRICT_CODES),
+        number: fc.integer({ max: 3999, min: 1 }),
+        year: fc.integer({ max: 2020, min: 1990 }),
+      })
+      .map(({ district, number, year }) => ({
+        number: `${number}`,
+        text: `${number} ${district.toUpperCase()} ${year}`,
+      }));
+    assertProperty(
+      "a number, its district and its year name one appeal together",
+      fc.property(appeal, appeal, ({ number, text }, other) => {
+        expectRelation(text, `No. ${text}`, "proof");
+        expectRelation(
+          text,
+          other.text,
+          text === other.text ? "proof" : "differ",
+        );
+        // The year never stands in for the number, however it looks.
+        expect(twinDocketOf(text)?.numbers).toEqual(new Set([number]));
       }),
     );
   });
