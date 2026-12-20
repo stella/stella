@@ -274,7 +274,7 @@ const OUTSIDE = {
   "a raised digit": (docket) => `${docket}\u00B9`,
   "a range": () => "Nos. 12345-12400",
   "a range in a list": (docket) => `${docket}, 45-46`,
-  "a range in words": (docket) => `${docket} to 99999`,
+  "a range without an end": (docket) => `${docket} to date`,
   "a range of thousands": () => "Nos. 12,345-12,450",
   "a second label": (docket) => `${docket}; No. 13`,
   "a second term": (docket) =>
@@ -531,7 +531,6 @@ describe("twinDocketOf", () => {
       // A word or a mark on no list, and a number of something else.
       "No. 12 (In Bank)",
       "No. 173\u00BD",
-      "Nos. 541 to 545",
       "Journal 7, No. 12",
       "Slip Opinion 2020, No. 12",
       "Motion No. 7192",
@@ -1231,6 +1230,60 @@ describe("twinDocketOf", () => {
       ["Nos. 12, 45-46", "No. 12", "open"],
       ["Nos. 12,13", "No. 12", "open"],
     ]);
+  });
+
+  test("a range proves by the two numbers it prints, and tells nothing apart", () => {
+    expectRelations([
+      ["Nos. 71-1110 to 71-1112", "71-1110", "proof"],
+      ["95-9015 through 95-9019", "No. 95-9019", "proof"],
+      ["Nos. 88-1698 thru 88-1700", "88-1698 to 88-1700", "proof"],
+      ["Nos. 541 to 545", "Nos. 541 to 545", "proof"],
+      // As an item of a list, also its last.
+      ["Nos. 93-1846, 97-1083 to 97-1085", "97-1083", "proof"],
+      ["Nos. 74-1007 to 74-1009 and 74-1675", "74-1675", "proof"],
+      ["Nos. 12 and 14 to 16", "No. 16", "proof"],
+      ["Nos. 12 and 14 to 16, 18", "No. 12", "open"],
+      ["Nos. 597 to 599, Dockets 72-1946 to 72-1948", "72-1948", "proof"],
+      // Calendar numbers never prove.
+      ["Nos. 597 to 599, Dockets 72-1946 to 72-1948", "598", "open"],
+      ["Nos. 12 to 14", "Nos. 12 to 16", "open"],
+      ["Civ. Nos. 12 to 14", "Crim. No. 13", "differ"],
+      // No range: it falls, or its ends differ in more than the last group.
+      ["Nos. 120 to 13", "No. 120", "open"],
+      ["Nos. 12 to 12", "No. 12", "open"],
+      ["Nos. 10-7 to 10-11", "No. 10-7", "open"],
+      ["Nos. 71-1110 to 72-1112", "71-1110", "open"],
+      ["Nos. 71-1110 to 1112", "71-1110", "open"],
+      ["Nos. A-12 to B-14", "No. A-12", "open"],
+      ["Nos. 12 to 14 to 16", "No. 12", "open"],
+      ["No. 12 to 14", "No. 12", "open"],
+    ]);
+    assertProperty(
+      "a range proves by the two numbers it prints, and tells nothing apart",
+      fc.property(
+        fc.integer({ max: 99, min: 10 }),
+        // Shorter numbers may be a range with their year: "10-11".
+        fc.integer({ max: 99_000, min: 100 }),
+        fc.integer({ max: 400, min: 2 }),
+        fc.integer({ max: 500, min: 1 }),
+        fc.constantFrom("to", "through", "thru"),
+        (year, first, span, step, word) => {
+          const last = first + span;
+          const numbered = (number: number) => `No. ${year}-${number}`;
+          const range = `Nos. ${year}-${first} ${word} ${year}-${last}`;
+          expectRelation(range, numbered(first), "proof");
+          expectRelation(range, numbered(last), "proof");
+          const other = first + step;
+          expectRelation(
+            range,
+            numbered(other),
+            other === last ? "proof" : "open",
+          );
+          const falling = `Nos. ${year}-${last} ${word} ${year}-${first}`;
+          expectRelation(falling, numbered(last), "open");
+        },
+      ),
+    );
   });
 
   test("one number in two terms is no proof", () => {

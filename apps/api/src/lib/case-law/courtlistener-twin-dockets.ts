@@ -9,15 +9,18 @@
  *   singular   := label core [term]  or  term label core
  *   plural     := plural label list
  *   unlabelled := core [term]  or  core "_1"  or  list
- *   list       := core [, core ...] [and core]
+ *   list       := item [, item ...] [and item]
+ *   item       := core  or  core "to" core, the ends of a range
  *   calendared := "No." or "Nos." list, "Docket" or "Dockets" list
  *   district   := [label] number district year, as in "605 EDA 2018"
  *   bare       := a number with a thousands comma, or with a check digit
  *
  * with one closing full stop allowed, except after "_1". A core is digits and
  * letters, joined by hyphens; a thousands group counts under "No.", or where it
- * is the whole string. The cores of a list stand between ", " or "; ", the last
- * also after "and" or "&".
+ * is the whole string. The items of a list stand between ", " or "; ", the last
+ * also after "and" or "&". The numbers between the ends of a range are not
+ * printed: they prove nothing, and a string with a range tells nothing apart
+ * but by its series.
  * A label may name a series: "Civ. No. 3268" and "Crim. No. 3268" are two
  * dockets of one court.
  * A string with anything else in it is outside the grammar, and neither proves
@@ -255,6 +258,11 @@ type DocketReading = {
    * empty for any other form. A court gives them out anew, so they never prove.
    */
   readonly calendar: readonly DocketCore[];
+  /**
+   * Whether two of its numbers are the ends of a range (`isRange`). What lies
+   * between is not printed, so the string tells no other docket apart.
+   */
+  readonly hasRange: boolean;
   /** The series its label names (`SERIES_LABELS`), apart from the letters of a core. */
   readonly series: string | null;
   /** The term, up to punctuation and the spelling of its month (`takeTerm`). */
@@ -644,6 +652,29 @@ const takeThousands = (reader: TokenReader): readonly Token[] | null => {
 
 type ListOptions = CoreOptions & Pick<DocketReading, "series">;
 
+const RANGE_WORDS: ReadonlySet<string> = new Set(["through", "thru", "to"]);
+
+const takeRangeWord = (reader: TokenReader): boolean =>
+  reader.peek() === " " &&
+  RANGE_WORDS.has(reader.peek(1)) &&
+  reader.peek(2) === " " &&
+  [" ", reader.peek(1), " "].every((part) => reader.take(part));
+
+/** "71-1110 to 71-1112": two numbers alike up to their last group, which rises. */
+const isRange = (first: DocketCore, last: DocketCore): boolean => {
+  const [from, to] = [first.groups.at(-1), last.groups.at(-1)];
+  const opening = ({ groups, letters }: DocketCore): string =>
+    JSON.stringify([letters, groups.slice(0, -1).map(({ value }) => value)]);
+  return (
+    from !== undefined &&
+    to !== undefined &&
+    opening(first) === opening(last) &&
+    (from.value.length < to.value.length ||
+      isWithin(to.value, from.value, to.value)) &&
+    from.value !== to.value
+  );
+};
+
 /** A list after its first number, up to the end of the string. */
 const listOf = (
   reader: TokenReader,
@@ -652,6 +683,8 @@ const listOf = (
 ): DocketReading | null => {
   const cores: DocketCore[] = [];
   let item = first;
+  let isLast = false;
+  let hasRange = false;
   for (let count = 1; count <= LIST_MAX; count += 1) {
     // Also under a label: a list may hold a range, and close with its year.
     const core = isPlainNumber(item) ? coreOf(item, options) : null;
@@ -659,22 +692,32 @@ const listOf = (
       return null;
     }
     cores.push(core);
+    if (takeRangeWord(reader)) {
+      const end = reader.takeJoined();
+      const last = isPlainNumber(end) ? coreOf(end, options) : null;
+      if (last === null || !isRange(core, last)) {
+        return null;
+      }
+      cores.push(last);
+      hasRange = true;
+    }
     if (reader.isAtEnd()) {
-      return { calendar: [], cores, series: options.series, term: null };
+      const { series } = options;
+      return { calendar: [], cores, hasRange, series, term: null };
+    }
+    if (isLast) {
+      return null;
     }
     const isSemicolon = reader.take(";");
     const hasMark = isSemicolon || reader.take(",");
     if (!reader.take(" ")) {
       return null;
     }
-    const isLast = !isSemicolon && (reader.take("and") || reader.take("&"));
+    isLast = !isSemicolon && (reader.take("and") || reader.take("&"));
     if (isLast ? !reader.take(" ") : !hasMark) {
       return null;
     }
     item = reader.takeJoined();
-    if (isLast && !reader.isAtEnd()) {
-      return null;
-    }
   }
   return null;
 };
@@ -743,7 +786,9 @@ const readingOf = (
     }
   }
   const core = coreOf(number, options);
-  return core === null ? null : { calendar: [], cores: [core], series, term };
+  return core === null
+    ? null
+    : { calendar: [], cores: [core], hasRange: false, series, term };
 };
 
 /**
@@ -785,7 +830,7 @@ const districtReadingOf = (
     name: [value, district, year].join("-"),
     number: value,
   };
-  return { calendar: [], cores: [core], series, term: null };
+  return { calendar: [], cores: [core], hasRange: false, series, term: null };
 };
 
 /**
@@ -819,7 +864,13 @@ const bareReadingOf = (
   const core = coreOf(number, { isLabelled: false, lastYear });
   return core === null
     ? null
-    : { calendar: [], cores: [core], series: null, term: null };
+    : {
+        calendar: [],
+        cores: [core],
+        hasRange: false,
+        series: null,
+        term: null,
+      };
 };
 
 /** A few digits alone: where a court prints calendar numbers, it may be one. */
@@ -851,7 +902,11 @@ const calendaredReadingOf = (
   return calendar?.term === null &&
     docket?.term === null &&
     calendar.cores.every(mayBeCalendarNumber)
-    ? { ...docket, calendar: calendar.cores }
+    ? {
+        ...docket,
+        calendar: calendar.cores,
+        hasRange: calendar.hasRange || docket.hasRange,
+      }
     : null;
 };
 
@@ -1242,11 +1297,12 @@ export const twinDocketOf = (
     const key = `?${[...numbers].toSorted(compareCodeUnit).join(" ")}`;
     return { key, numbers, reading, sameText, tellingText };
   }
-  const { calendar, cores, series } = reading;
+  const { calendar, cores, hasRange, series } = reading;
   const classesOf = (printed: readonly DocketCore[]) =>
     printed.map(classOf).toSorted(compareCodeUnit).join(" ");
   const heard = calendar.length === 0 ? "" : `${classesOf(calendar)}, `;
-  const key = `=${series ?? ""}=${heard}${classesOf(cores)}`;
+  const form = hasRange ? "to" : "";
+  const key = `=${series ?? ""}=${form}=${heard}${classesOf(cores)}`;
   // With the calendar's: a copy may print its calendar number alone.
   const numbers = new Set([...calendar, ...cores].map(({ number }) => number));
   return { key, numbers, reading, sameText, tellingText };
@@ -1336,6 +1392,9 @@ export const docketsDiffer = (
   }
   if (!mayBeOneScope(left.reading.series, right.reading.series)) {
     return true;
+  }
+  if (left.reading.hasRange || right.reading.hasRange) {
+    return false;
   }
   const [ours, theirs] = [left.reading.cores, right.reading.cores];
   return (
