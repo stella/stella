@@ -205,6 +205,14 @@ geometrically.
   breadcrumbs is styled as current and carries `aria-current`. A tab
   shows its selected state through `aria-selected`, which
   `@stll/ui/tabs` supplies; never add `aria-current` to it. [review]
+- **Protect the submitted revision.** In web forms that pause editing during
+  a save, use `BlockingForm` or `useBlockingSubmission` with `BlockingFields`.
+  Wire portaled pickers through `picker` and alternate save buttons through
+  `action` so they share the same pending state as Enter. For text that
+  stays editable, use `useTextSubmission` within one keyed editor. Return
+  success only after the write and required refresh settle. A refusal keeps
+  the draft. Test two submits before render and a delayed reply after the
+  user edits and restores the original text. [review]
 - **A dialog only when the work has to stop.** A small edit happens
   inline; a side task that needs the page behind it opens in a
   `@stll/ui/sheet`. [review]
