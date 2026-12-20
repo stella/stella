@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { pickDefined } from "./pick-defined";
+import { diffScalarPatch, pickDefined } from "./pick-defined";
 
 describe("pickDefined", () => {
   it("picks only defined values for specified keys", () => {
@@ -32,5 +32,25 @@ describe("pickDefined", () => {
     const obj = { count: 0, active: false, label: "" };
     const result = pickDefined(obj, ["count", "active", "label"]);
     expect(result).toEqual({ count: 0, active: false, label: "" });
+  });
+});
+
+describe("diffScalarPatch", () => {
+  it("omits unchanged fields, preserves explicit clears and converges after applying the patch", () => {
+    const previous: {
+      label: string;
+      end: string | null;
+      amount: number;
+      enabled: boolean;
+    } = { label: "Review", end: "2026-03-01", amount: 250, enabled: true };
+    const patch = { label: "Review", end: null, amount: 0, enabled: false };
+    const saved = { ...previous, ...patch };
+    expect(diffScalarPatch(previous, { label: undefined })).toBeNull();
+    expect(diffScalarPatch(previous, patch)).toEqual({
+      end: { old: previous.end, new: null },
+      amount: { old: 250, new: 0 },
+      enabled: { old: true, new: false },
+    });
+    expect(diffScalarPatch(saved, patch)).toBeNull();
   });
 });

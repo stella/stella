@@ -1,6 +1,8 @@
 import { eq, inArray } from "drizzle-orm";
 
 import { rateEntries, rateTables } from "@/api/db/schema";
+import { AUDIT_ACTION } from "@/api/lib/audit-log";
+import { resolveRatesInTransaction } from "@/api/lib/billing/rates";
 import { createSafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
 import {
@@ -93,7 +95,89 @@ const seedRates = async (
     lines: new Set([fallback, line, sibling]),
     events: [],
   };
+  const priced = async () => {
+    const snapshot = await read();
+    const resolved = await scopedRead(
+      async (tx) =>
+        await resolveRatesInTransaction({
+          tx,
+          workspaceId,
+          lookups: [{ userId, dateWorked: "2026-02-01" }],
+        }),
+    );
+    return {
+      ...snapshot,
+      events: new Set(snapshot.events),
+      rates: [...resolved.values()],
+    };
+  };
+  const initial = {
+    ...before,
+    events: new Set(),
+    rates: [
+      {
+        hourlyRate: fallback.hourlyRate,
+        currency: primary.currency,
+        source: scope,
+      },
+    ],
+  };
+  const event = (resourceId: typeof primary.id | typeof line.id) => ({
+    action: AUDIT_ACTION.UPDATE,
+    resourceId,
+    userId,
+  });
+  const tableEdit = {
+    read: priced,
+    before: initial,
+    refusal: {
+      code: 400,
+      response: {
+        code: "rate_table_default_required",
+        message: "Cannot unset default: no other default rate table exists",
+      },
+    },
+    success: { id: secondary.id },
+    after: {
+      tables: new Set([
+        { ...primary, isDefault: false },
+        { ...secondary, isDefault: true, currency: "JPY" },
+      ]),
+      lines: new Set([
+        fallback,
+        { ...line, hourlyRate: cents(240) },
+        { ...sibling, hourlyRate: cents(190) },
+      ]),
+      events: new Set([event(primary.id), event(secondary.id)]),
+      rates: [{ hourlyRate: 240, currency: "JPY", source: scope }],
+    },
+  };
+  const entryEdit = {
+    read: priced,
+    before: initial,
+    refusal: {
+      code: 409,
+      response: {
+        code: "rate_table_currency_changed",
+        hint: "List the rate tables again, then retry with the table's current currency.",
+        message: "Rate table currency changed; reload and try again",
+      },
+    },
+    success: { id: fallback.id },
+    after: {
+      tables: before.tables,
+      lines: new Set([
+        { ...fallback, hourlyRate: cents(17_500) },
+        line,
+        sibling,
+      ]),
+      events: new Set([event(fallback.id)]),
+      rates: [{ hourlyRate: 17_500, currency: "EUR", source: scope }],
+    },
+  };
   return {
+    tableEdit,
+    entryEdit,
     read,
     before,
     primary,
@@ -107,7 +191,7 @@ const seedRates = async (
   };
 };
 
-export const withRateRemovalWorkflow = async (
+export const withRateWorkflow = async (
   databaseUrl: string,
   run: (fixture: Awaited<ReturnType<typeof seedRates>>) => Promise<void>,
   surface: Surface,

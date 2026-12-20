@@ -1,14 +1,14 @@
 import remove from "@/api/handlers/rates/delete";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
-import { withRateRemovalWorkflow } from "@/api/tests/helpers/rate-removal-workflow";
+import { withRateWorkflow } from "@/api/tests/helpers/rate-workflow";
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
 testPostgresWriteWorkflow(
   remove,
   "the default matter rate table survives while another table exists and only the deleted table loses its lines",
   async (verify, databaseUrl) => {
-    await withRateRemovalWorkflow(
+    await withRateWorkflow(
       databaseUrl,
       async ({
         context,
