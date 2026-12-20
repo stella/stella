@@ -82,6 +82,15 @@ unconditional top-level
 `apps/api/src/tests/workflows/contacts.update.postgres.test.ts`.
 [check: bun scripts/workflow-evidence.ts]
 
+When changing a TypeScript helper under `apps/api/src/lib` or
+`apps/api/src/handlers`, trace the changed behavior to its callers. For each
+changed helper imported directly at runtime by catalogued writes, CI requires
+a registered workflow for at least one of those writes and rechecks every
+existing caller registration. Exercise the affected branch through the write
+and verify the saved result independently. Review indirect callers and other
+branches separately. A direct import alone cannot show which branch ran.
+[test: scripts/workflow-evidence.test.ts]
+
 Pass the supplied database URL to the awaited Postgres fixture and call
 the verifier inside its callback. Seed an identified target. Set `before`
 from the seed values independently of the read under test, so a filter
