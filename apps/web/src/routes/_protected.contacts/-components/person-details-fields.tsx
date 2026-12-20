@@ -32,6 +32,7 @@ import {
   SelectValue,
 } from "@stll/ui/select";
 
+import type { useBlockingSubmission } from "@/components/blocking-form";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { createCountryOptions } from "@/lib/jurisdictions";
@@ -43,6 +44,7 @@ import {
 import type { BirthDateDraft } from "@/routes/_protected.contacts/-components/person-details-fields.logic";
 
 type PersonDetailsFieldsProps = {
+  picker?: ReturnType<typeof useBlockingSubmission>["picker"];
   birthDate: BirthDateDraft;
   onBirthDateChange: (value: BirthDateDraft) => void;
   nationalityCodes: readonly string[];
@@ -50,6 +52,7 @@ type PersonDetailsFieldsProps = {
 };
 
 export const PersonDetailsFields = ({
+  picker,
   birthDate,
   onBirthDateChange,
   nationalityCodes,
@@ -67,6 +70,10 @@ export const PersonDetailsFields = ({
   const locale = useFormattingLocale();
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
+  const nationalityPicker = picker?.("nationalities") ?? {
+    open,
+    onOpenChange: setOpen,
+  };
   const parsedNationalityCodes = nationalityCodes.filter(isCountryCode);
   const allCountries = createCountryOptions(locale, format.displayName);
   const nameByCode = new Map(
@@ -88,6 +95,7 @@ export const PersonDetailsFields = ({
         <div className="flex flex-wrap items-center gap-2">
           {birthDate.precision === "day" ? (
             <DatePickerPopover
+              {...picker?.("birthDate")}
               className="w-auto max-w-full"
               dateInputLabel={t("common.anonymizationLabels.dateOfBirth")}
               labelledBy={birthDateLabelId}
@@ -165,6 +173,7 @@ export const PersonDetailsFields = ({
               {t("contacts.datePrecision")}
             </FieldLabel>
             <Select
+              {...picker?.("precision")}
               onValueChange={(precision) => {
                 if (precision === null) {
                   return;
@@ -202,15 +211,14 @@ export const PersonDetailsFields = ({
       <Field>
         <FieldLabel>{t("contacts.fields.nationalities")}</FieldLabel>
         <Combobox
+          {...nationalityPicker}
           filter={null}
           inputValue={query}
           itemToStringLabel={(code) => nameByCode.get(code) ?? code}
           items={visibleCodes}
           multiple
           onInputValueChange={setQuery}
-          onOpenChange={setOpen}
           onValueChange={onNationalityCodesChange}
-          open={open}
           value={parsedNationalityCodes}
         >
           <ComboboxChips startAddon={<SearchIcon />}>
@@ -231,7 +239,7 @@ export const PersonDetailsFields = ({
             </ComboboxValue>
             <ComboboxChipsInput
               aria-label={t("contacts.searchCountries")}
-              onFocus={() => setOpen(true)}
+              onFocus={() => nationalityPicker.onOpenChange(true)}
               placeholder={
                 parsedNationalityCodes.length === 0
                   ? t("contacts.searchCountries")
