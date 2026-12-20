@@ -93,13 +93,11 @@ const seedUnlink = async ({
     contentHash,
   } as const;
   await scopedDb(async (tx) => {
-    await tx
-      .insert(organizationSettings)
-      .values({
-        id: createSafeId<"organizationSettings">(),
-        organizationId,
-        sharepointConnectionEnabled: true,
-      });
+    await tx.insert(organizationSettings).values({
+      id: createSafeId<"organizationSettings">(),
+      organizationId,
+      sharepointConnectionEnabled: true,
+    });
     await tx
       .update(entityVersions)
       .set({ source })
@@ -109,28 +107,24 @@ const seedUnlink = async ({
           eq(entityVersions.id, imported.id),
         ),
       );
-    await tx
-      .insert(links)
-      .values(
-        pairs.map(({ link }) => ({
-          ...scope,
-          ...link,
-          createdBy: userId,
-          webUrl: urlFor(link.itemId),
-          remoteEtag: eTag,
-          remoteContentHash: contentHash,
-        })),
-      );
-    await tx
-      .insert(attempts)
-      .values(
-        pairs.map(({ attempt }) => ({
-          ...scope,
-          ...attempt,
-          baseEtag: eTag,
-          actorUserId: userId,
-        })),
-      );
+    await tx.insert(links).values(
+      pairs.map(({ link }) => ({
+        ...scope,
+        ...link,
+        createdBy: userId,
+        webUrl: urlFor(link.itemId),
+        remoteEtag: eTag,
+        remoteContentHash: contentHash,
+      })),
+    );
+    await tx.insert(attempts).values(
+      pairs.map(({ attempt }) => ({
+        ...scope,
+        ...attempt,
+        baseEtag: eTag,
+        actorUserId: userId,
+      })),
+    );
     await tx
       .insert(conflicts)
       .values(pairs.map(({ conflict }) => ({ ...scope, ...conflict, userId })));
