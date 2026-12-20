@@ -259,8 +259,8 @@ test.each(
       expect(writes.at(0)?.body).toBe(
         JSON.stringify({ status: "accepted", appliedMode: "direct" }),
       );
-      for (const replay of writes.slice(1)) {
-        expect(replay).toEqual(writes.at(0));
+      for (let attempt = 1; attempt <= losses; attempt++) {
+        expect(writes.at(attempt)).toEqual(writes.at(0));
       }
     } finally {
       fetch.mockRestore();
