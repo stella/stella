@@ -13,6 +13,7 @@
  *   item       := core  or  core "to" core, the ends of a range
  *   calendared := "No." or "Nos." list, "Docket" or "Dockets" list
  *   district   := [label] number district year, as in "605 EDA 2018"
+ *   appeal     := [label] "DA" year-number, as in "DA 12-0468"
  *   bare       := a number with a thousands comma, or with a check digit
  *
  * with one closing full stop allowed, except after "_1". A core is digits and
@@ -833,6 +834,44 @@ const districtReadingOf = (
   return { calendar: [], cores: [core], hasRange: false, series, term: null };
 };
 
+/** "DA 12-0468": a year in two digits and a number in four. */
+const APPEAL_CODE = "da";
+const APPEAL_NUMBER = /^[0-9]{2}-[0-9]{4}$/u;
+
+/**
+ * The one form "da" opens. The only court that prints it numbers all its cases
+ * in one sequence, so a copy that leaves the code out names the same docket.
+ * Null for any other form, also for another code before such a number.
+ */
+const appealReadingOf = (
+  tokens: readonly Token[],
+  lastYear: string,
+): DocketReading | null => {
+  const reader = new TokenReader(tokens);
+  const label = takeLabel(reader);
+  if (
+    label?.count === "many" ||
+    !reader.take(APPEAL_CODE) ||
+    !reader.take(" ")
+  ) {
+    return null;
+  }
+  const number = reader.takeJoined();
+  if (
+    !reader.isAtEnd() ||
+    !APPEAL_NUMBER.test(digitRunsOf(number).join("-")) ||
+    hasLetters(number) ||
+    printsDate(tokens)
+  ) {
+    return null;
+  }
+  const core = coreOf(number, { isLabelled: true, lastYear });
+  const series = label?.series ?? null;
+  return core === null
+    ? null
+    : { calendar: [], cores: [core], hasRange: false, series, term: null };
+};
+
 /**
  * "63230-8": a long number and its check digit. A range cut short looks the
  * same, and then too only a copy that prints the same digits proves it.
@@ -1290,6 +1329,7 @@ export const twinDocketOf = (
   const reading =
     calendaredReadingOf(tokens, lastYear) ??
     districtReadingOf(tokens, lastYear) ??
+    appealReadingOf(tokens, lastYear) ??
     bareReadingOf(tokens, lastYear) ??
     readingOf(tokens, lastYear);
   if (reading === null) {

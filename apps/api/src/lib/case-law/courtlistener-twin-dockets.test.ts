@@ -1286,6 +1286,47 @@ describe("twinDocketOf", () => {
     );
   });
 
+  test("the code of an appeal may be left out, and no other code", () => {
+    expectRelations([
+      ["12-0468", "No. DA 12-0468", "proof"],
+      ["DA 06-0052", "06-0052", "proof"],
+      ["DA 06-0052.", "No. 06-52", "proof"],
+      ["DA 06-0052", "DA 06-0053", "differ"],
+      ["DA 06-0052", "07-0052", "differ"],
+      // Another code, another width, a date, or anything beside the number.
+      ["OP 09-0609", "09-0609", "open"],
+      ["DA 06-0052", "OP 06-0052", "open"],
+      ["DA 06-52", "06-52", "open"],
+      ["DA 10-2020", "10-2020", "open"],
+      ["DA 06-0052-A", "06-0052", "open"],
+      ["DA 06-0052, DA 06-0053", "06-0052", "open"],
+      ["Nos. DA 06-0052", "06-0052", "open"],
+    ]);
+    const docket = fc
+      .tuple(
+        fc.integer({ max: 99, min: 10 }),
+        // From 1700 on it may be the year of a date: "DA 10-2020".
+        fc.integer({ max: 1699, min: 1 }),
+      )
+      .map(([year, number]) => `${year}-${`${number}`.padStart(4, "0")}`);
+    assertProperty(
+      "the code of an appeal may be left out, and no other code",
+      fc.property(
+        docket,
+        docket,
+        fc.constantFrom("", "No. "),
+        fc.constantFrom("OP", "PR", "AF"),
+        (one, other, label, code) => {
+          const appeal = `${label}DA ${one}`;
+          expectRelation(appeal, one, "proof");
+          expectRelation(appeal, `No. ${one}`, "proof");
+          expectRelation(appeal, other, one === other ? "proof" : "differ");
+          expectRelation(`${label}${code} ${one}`, one, "open");
+        },
+      ),
+    );
+  });
+
   test("one number in two terms is no proof", () => {
     expectRelations([
       ["No. 45, September Term, 1997", "No. 45", "proof"],
