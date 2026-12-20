@@ -15,6 +15,12 @@ import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph
 import { DECISION_IDENTIFIER_CLAIM } from "@/api/lib/case-law/decision-identifier-claims";
 import type { DecisionResolutionWriteTransaction } from "@/api/lib/case-law/decision-resolution-write";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
+import {
+  savedDecisionId,
+  type SavedDecisionState,
+  savedSatelliteInsert,
+  savedSatelliteRows,
+} from "@/api/lib/case-law/saved-decision-state";
 
 /** Identifier rows change only inside the decision's resolution write. */
 type IdentifierWriteTransaction = DecisionResolutionWriteTransaction<
@@ -146,6 +152,88 @@ export const refreshIdentifiersOfHostsTx = async (
         setWhere: spelling.setWhere,
       });
   }
+};
+
+/**
+ * Write each decision's saved identifiers back, undoing what a refresh of its
+ * host's claims did since: the spelling, the host's claim and the claims a
+ * refresh settles (`knownIndependentClaims`). What anyone else claimed or
+ * withdrew since stands: an identifier only they hold stays, and one they
+ * gave up does not return.
+ */
+export const restoreIdentifiersOfHostsTx = async (
+  tx: IdentifierWriteTransaction,
+  states: readonly SavedDecisionState[],
+): Promise<void> => {
+  if (states.length === 0) {
+    return;
+  }
+  const decisionIds = states.map(({ decisionId }) => decisionId);
+  const { relation, column } = savedSatelliteRows(states, "identifiers");
+  const ofSaved = sql`${savedDecisionId} = ${caseLawDecisionIdentifiers.decisionId}
+    AND ${column("type")} = ${caseLawDecisionIdentifiers.type}
+    AND ${sameStoredCaseNumberKeySql(column("normalizedValue"), caseLawDecisionIdentifiers.normalizedValue)}`;
+  const refreshed = sql`ARRAY[${DECISION_IDENTIFIER_CLAIM.HOST}, ${DECISION_IDENTIFIER_CLAIM.UNVERIFIED}]::varchar[]`;
+  const unsaved = replayWrite(caseLawDecisionIdentifiers, {
+    independentClaims: sql`array_remove(${caseLawDecisionIdentifiers.independentClaims}, ${DECISION_IDENTIFIER_CLAIM.HOST})`,
+  });
+  // audit: skip — canonical public decision identifier ownership
+  await tx
+    .update(caseLawDecisionIdentifiers)
+    .set(unsaved.set)
+    .where(
+      and(
+        inArray(caseLawDecisionIdentifiers.decisionId, decisionIds),
+        sql`NOT EXISTS (SELECT 1 FROM ${relation} WHERE ${ofSaved})`,
+        unsaved.setWhere,
+      ),
+    );
+  const saved = replayWrite(caseLawDecisionIdentifiers, {
+    value: column("value"),
+    createdAt: column("createdAt"),
+    independentClaims: sql`ARRAY(
+        SELECT claim FROM unnest(${column("independentClaims")}) WITH ORDINALITY AS held(claim, ordinal)
+        WHERE claim = ANY(${refreshed})
+           OR claim = ANY(${caseLawDecisionIdentifiers.independentClaims})
+        ORDER BY ordinal
+      ) || ARRAY(
+        SELECT claim FROM unnest(${caseLawDecisionIdentifiers.independentClaims}) WITH ORDINALITY AS since(claim, ordinal)
+        WHERE claim <> ${DECISION_IDENTIFIER_CLAIM.HOST}
+          AND claim <> ALL(${column("independentClaims")})
+        ORDER BY ordinal
+      )`,
+  });
+  // audit: skip — canonical public decision identifier ownership
+  await tx
+    .update(caseLawDecisionIdentifiers)
+    .set(saved.set)
+    .from(relation)
+    .where(and(ofSaved, saved.setWhere));
+  // audit: skip — remove only identifiers that have no independent or attached owner
+  await tx
+    .delete(caseLawDecisionIdentifiers)
+    .where(
+      and(
+        inArray(caseLawDecisionIdentifiers.decisionId, decisionIds),
+        sql`cardinality(${caseLawDecisionIdentifiers.independentClaims}) = 0`,
+        sql`NOT ${hasAttachmentClaim}`,
+      ),
+    );
+  // A refresh deletes only rows nobody else claims, so one that is gone
+  // returns under the claims a refresh takes away, and no others.
+  const returned = sql`ARRAY(
+    SELECT claim FROM unnest(${column("independentClaims")}) WITH ORDINALITY AS held(claim, ordinal)
+    WHERE claim = ANY(${refreshed}) ORDER BY ordinal)`;
+  const { columns, values } = savedSatelliteInsert("identifiers", {
+    independentClaims: returned,
+  });
+  // audit: skip — canonical public decision identifier ownership
+  await tx.execute(sql`
+    INSERT INTO ${caseLawDecisionIdentifiers} (${columns})
+    SELECT ${values} FROM ${relation}
+    WHERE cardinality(${returned}) > 0
+    ON CONFLICT DO NOTHING
+  `);
 };
 
 type DeclareDecisionIdentifierOptions = RefreshHostIdentifierOptions & {

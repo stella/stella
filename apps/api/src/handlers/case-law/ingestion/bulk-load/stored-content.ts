@@ -225,6 +225,68 @@ export type StoredContentComparison = {
   judgesDiffer: boolean;
 };
 
+/** The satellites a record states, which say what of the stored ones it answers for. */
+export type StatedSatellites = Pick<
+  BulkRecordWrites,
+  "identifierRows" | "judges"
+>;
+
+type StoredContent = Readonly<Record<StatedColumn, unknown>> & {
+  contentHash: string | null;
+  extractionWarnings: unknown;
+};
+
+const contentHashOf = (parts: {
+  contentHash: string | null;
+  row: Record<string, unknown>;
+  extractionWarnings: unknown;
+  identifiers: readonly string[];
+  judges: unknown;
+}) => sha256Hex(new TextEncoder().encode(canonical(parts)));
+
+const comparedSatellites = (
+  decisionId: SafeId<"caseLawDecision">,
+  satellites: StoredSatellites,
+  { identifierRows, judges }: StatedSatellites,
+) => ({
+  identifiers: {
+    stored: identifierKeys(
+      observedIdentifiers(satellites.identifiers, identifierRows),
+    ),
+    incoming: identifierKeys(identifierRows),
+  },
+  judges: comparedJudges(decisionId, judges, satellites.judges),
+});
+
+/**
+ * The canonical hash of what a row stores, as far as a record that states
+ * these satellites answers for it: the record's own hash once it is written.
+ */
+export const hashStoredContent = ({
+  decisionId,
+  stored,
+  satellites,
+  writes,
+}: {
+  decisionId: SafeId<"caseLawDecision">;
+  stored: StoredContent;
+  satellites: StoredSatellites;
+  writes: StatedSatellites;
+}): string => {
+  const { identifiers, judges } = comparedSatellites(
+    decisionId,
+    satellites,
+    writes,
+  );
+  return contentHashOf({
+    contentHash: stored.contentHash,
+    row: statedRow(stored),
+    extractionWarnings: stored.extractionWarnings,
+    identifiers: identifiers.stored,
+    judges: judges.stored,
+  });
+};
+
 /**
  * Compare a stored decision with its record by one canonical content hash:
  * the document (its own hash over text, sections and AST), every stated
@@ -242,39 +304,21 @@ export const compareStoredContent = ({
   contentHash,
 }: {
   decisionId: SafeId<"caseLawDecision">;
-  stored: Readonly<Record<StatedColumn, unknown>> & {
-    contentHash: string | null;
-    extractionWarnings: unknown;
-  };
+  stored: StoredContent;
   satellites: StoredSatellites;
   record: BulkDecisionRecord;
   writes: BulkRecordWrites;
   /** The record's document, as its pack stores it. */
   contentHash: string;
 }): StoredContentComparison => {
-  const identifiers = {
-    stored: identifierKeys(
-      observedIdentifiers(satellites.identifiers, writes.identifierRows),
-    ),
-    incoming: identifierKeys(writes.identifierRows),
-  };
-  const judges = comparedJudges(decisionId, writes.judges, satellites.judges);
-  const hashOf = (parts: {
-    contentHash: string | null;
-    row: Record<string, unknown>;
-    extractionWarnings: unknown;
-    identifiers: readonly string[];
-    judges: unknown;
-  }) => sha256Hex(new TextEncoder().encode(canonical(parts)));
+  const { identifiers, judges } = comparedSatellites(
+    decisionId,
+    satellites,
+    writes,
+  );
   return {
-    storedHash: hashOf({
-      contentHash: stored.contentHash,
-      row: statedRow(stored),
-      extractionWarnings: stored.extractionWarnings,
-      identifiers: identifiers.stored,
-      judges: judges.stored,
-    }),
-    incomingHash: hashOf({
+    storedHash: hashStoredContent({ decisionId, stored, satellites, writes }),
+    incomingHash: contentHashOf({
       contentHash,
       row: statedRow(record.row),
       extractionWarnings: storedExtractionWarnings(writes),

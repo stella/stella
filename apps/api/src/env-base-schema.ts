@@ -247,6 +247,17 @@ export const envBaseServerSchema = {
   // Falls back to S3_BUCKET when unset (dev). Required when corpus
   // storage is on (enforced post-validation).
   LEGAL_CORPUS_S3_BUCKET: v.optional(v.string()),
+  // Read by the bulk case-law loader only, which refuses to replace or
+  // restore decisions without it.
+  CASE_LAW_PRIOR_ROWS_PREFIX: v.optional(
+    v.pipe(
+      v.string(),
+      v.regex(
+        /^(?:[^/\s]+\/)+$/u,
+        "CASE_LAW_PRIOR_ROWS_PREFIX must look like path/to/prefix/ (no leading slash, trailing slash).",
+      ),
+    ),
+  ),
   // Where the canonical corpus payload lives. Unset derives the mode from
   // the legacy CORPUS_STORAGE_ENABLED boolean below.
   CORPUS_STORAGE_MODE: v.optional(v.picklist(CORPUS_STORAGE_MODES)),
