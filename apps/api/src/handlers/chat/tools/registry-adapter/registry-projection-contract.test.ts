@@ -2578,7 +2578,7 @@ const CONTRACT_CORPUS = {
           candidates: [],
           provisionCandidates: [
             {
-              documentId: uid(98),
+              consolidationId: uid(98),
               eli: "/us/usc/t28/s1932",
               title: "Judicial Panel on Multidistrict Litigation",
               section: "§ 1932",

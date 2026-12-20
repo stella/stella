@@ -308,14 +308,14 @@ const FIXTURES: readonly Fixture[] = [
     candidates: [],
     provisionCandidates: [
       {
-        documentId: "00000000-0000-4000-8000-0000000d0043",
+        consolidationId: "00000000-0000-4000-8000-0000000d0043",
         eli: "/us/usc/t28/s1932",
         title: "Judicial Panel on Multidistrict Litigation",
         section: "§ 1932",
         readerUrl: "https://example.test/legislation/s1932",
       },
       {
-        documentId: "00000000-0000-4000-8000-0000000d0044",
+        consolidationId: "00000000-0000-4000-8000-0000000d0044",
         eli: "/us/usc/t28/s1932/other",
         title: "Revocation of earned release credit",
         section: "§ 1932",

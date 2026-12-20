@@ -684,7 +684,7 @@ const answerForSharedNumber = (
     candidates: [],
     provisionCandidates: found.map(
       ({ document: { documentId, eli, title, section, readerUrl } }) => ({
-        documentId,
+        consolidationId: documentId,
         eli,
         title,
         section,

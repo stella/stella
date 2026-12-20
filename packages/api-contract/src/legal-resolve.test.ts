@@ -118,7 +118,7 @@ describe("legal resolve response", () => {
       candidates: [],
       provisionCandidates: [
         {
-          documentId: "document-id",
+          consolidationId: "consolidation-id",
           eli: "/us/usc/t28/s1932",
           title: "Judicial Panel on Multidistrict Litigation",
           section: "§ 1932",

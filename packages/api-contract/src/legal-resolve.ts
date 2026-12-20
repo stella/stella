@@ -119,7 +119,8 @@ const legalResolveDecisionAlternateSchema = v.strictObject({
 
 /** One of several provisions a statute citation may mean. */
 const legalResolveProvisionCandidateSchema = v.strictObject({
-  documentId: v.string(),
+  /** The consolidated version, as `consolidation_id` takes it. */
+  consolidationId: v.string(),
   eli: v.string(),
   title: v.string(),
   section: v.string(),

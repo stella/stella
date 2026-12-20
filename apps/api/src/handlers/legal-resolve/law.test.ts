@@ -1433,7 +1433,7 @@ describe("United States law citations", () => {
             candidates: [],
             provisionCandidates: [first, second].map(
               ({ id, eli: own, title }) => ({
-                documentId: id,
+                consolidationId: id,
                 eli: own,
                 title,
                 section: `§ ${section}${path}`,
@@ -1460,8 +1460,8 @@ describe("United States law citations", () => {
     expect(shared.response).toMatchObject({
       status: "ambiguous",
       provisionCandidates: [
-        { documentId: first.id },
-        { documentId: second.id },
+        { consolidationId: first.id },
+        { consolidationId: second.id },
       ],
     });
     expect(own.response).toMatchObject({
@@ -1493,7 +1493,7 @@ describe("United States law citations", () => {
         }
         expect(response).toMatchObject({
           status: "ambiguous",
-          provisionCandidates: [{ documentId: only.id }],
+          provisionCandidates: [{ consolidationId: only.id }],
           candidateSet: "truncated",
         });
       }

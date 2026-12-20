@@ -37,7 +37,7 @@ const provisionCandidates = v.optional(
   v.array(
     v.strictObject({
       ...ambiguous.entries.provisionCandidates.wrapped.item.entries,
-      documentId: passthroughId(),
+      consolidationId: passthroughId(),
       readerUrl: publicUrl(),
     }),
   ),

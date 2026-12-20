@@ -5000,7 +5000,7 @@
           "items": {
             "type": "object",
             "properties": {
-              "documentId": {
+              "consolidationId": {
                 "type": "string"
               },
               "eli": {
@@ -5016,7 +5016,13 @@
                 "type": "string"
               }
             },
-            "required": ["documentId", "eli", "title", "section", "readerUrl"]
+            "required": [
+              "consolidationId",
+              "eli",
+              "title",
+              "section",
+              "readerUrl"
+            ]
           }
         },
         "candidateSet": {
@@ -5526,7 +5532,7 @@
           "items": {
             "type": "object",
             "properties": {
-              "documentId": {
+              "consolidationId": {
                 "type": "string"
               },
               "eli": {
@@ -5542,7 +5548,13 @@
                 "type": "string"
               }
             },
-            "required": ["documentId", "eli", "title", "section", "readerUrl"]
+            "required": [
+              "consolidationId",
+              "eli",
+              "title",
+              "section",
+              "readerUrl"
+            ]
           }
         },
         "candidateSet": {
