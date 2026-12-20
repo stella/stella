@@ -81,5 +81,16 @@ final="${rc%-rc.*}"
 if git show-ref --verify --quiet "refs/tags/$final"; then
   refuse already-final "$final already exists"
 fi
+# Tags are listed newest first, so the first candidate of this version is the
+# latest one; only that candidate can still be the release PR head.
+latest=""
+while read -r tag _; do
+  if [[ "$tag" == "$final"-rc.* ]]; then
+    latest="$tag"
+    break
+  fi
+done <<< "$tags"
+[[ "$latest" == "$rc" ]] ||
+  refuse superseded-candidate "$rc is superseded by $latest"
 
 echo "sha=$sha"
