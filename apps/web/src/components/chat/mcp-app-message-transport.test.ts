@@ -1,33 +1,28 @@
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { PostMessageTransport } from "@mcp-ui/client";
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 
-import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
-
-GlobalRegistrator.register({ url: "https://app.example.test" });
-
-afterAll(async () => {
-  await unregisterDomEnvironment();
-});
+import { createAppTransport } from "./mcp-app-message-transport";
 
 const LIMIT_ERROR = "MCP App message exceeds host input limits";
 const STRING_LIMIT = 1_048_576;
 const TOTAL_LIMIT = 4_194_304;
 
 const deliver = async (data: unknown) => {
-  const transport = new PostMessageTransport(window, window);
+  const { port1, port2 } = new MessageChannel();
   const messages: unknown[] = [];
   const errors: Error[] = [];
-  // oxlint-disable-next-line unicorn/prefer-add-event-listener -- MCP transport exposes callback properties, not EventTarget listeners.
-  transport.onmessage = (message) => {
-    messages.push(message);
-  };
-  // oxlint-disable-next-line unicorn/prefer-add-event-listener -- MCP transport exposes callback properties, not EventTarget listeners.
-  transport.onerror = (error) => {
-    errors.push(error);
-  };
+  const transport = createAppTransport(port1, {
+    onmessage(message) {
+      messages.push(message);
+    },
+    onerror(error) {
+      errors.push(error);
+    },
+  });
   await transport.start();
-  window.dispatchEvent(new MessageEvent("message", { source: window, data }));
+  // Test the value at receipt. Sending it through Bun would normalize
+  // prototypes and binary objects before they reach the transport.
+  port1.dispatchEvent(new MessageEvent("message", { data }));
+  port2.close();
   await transport.close();
   return { messages, errors: errors.map(({ message }) => message) };
 };

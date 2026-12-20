@@ -3,6 +3,13 @@ import { Result } from "better-result";
 import type { StoredSession } from "@/connection/session";
 import type { BeforeSessionEnd } from "@/connection/session-end";
 
+import {
+  type ComposerDraft,
+  type ComposerDrafts,
+  createComposerDrafts,
+} from "./composer-drafts";
+import type { DraftContent } from "./draft-content";
+
 type Owner = Pick<StoredSession, "serverUrl" | "userId" | "signInId">;
 type Destination = {
   owner: string;
@@ -12,8 +19,8 @@ type Destination = {
 export type DraftStorage = {
   read: (
     destination: Destination,
-  ) => Promise<string | { type: "key-unavailable" }>;
-  write: (destination: Destination, text: string) => Promise<void>;
+  ) => Promise<DraftContent | { type: "key-unavailable" }>;
+  write: (destination: Destination, text: DraftContent) => Promise<void>;
   forget: (owner: string) => Promise<void>;
 };
 
@@ -23,10 +30,10 @@ const ownerOf = ({ serverUrl, userId, signInId }: Owner) =>
   JSON.stringify([serverUrl, userId, signInId]);
 
 export type DraftSnapshot = {
-  text: string;
+  drafts: ComposerDrafts;
+  accepted: () => void;
   storage: "available" | "failed" | "unreadable";
 };
-type Change = string | ((text: string) => string);
 type Slot = {
   snapshot: DraftSnapshot | undefined;
   listeners: Set<() => void>;
@@ -45,6 +52,7 @@ type OpenDraft = {
   // A new conversation gets another random id on each launch. Until the
   // first send it has one scratch draft per matter.
   threadId: string | undefined;
+  fresh?: boolean;
 };
 
 /** One writer also orders a remount's read and session cleanup after a save. */
@@ -71,10 +79,13 @@ export const createChatDrafts = (storage: DraftStorage) => {
     await removal;
   };
 
-  const open = ({ session, matterId, threadId }: OpenDraft) => {
+  const open = ({ session, matterId, threadId, fresh }: OpenDraft) => {
     const owner = ownerOf(session);
     const slot = JSON.stringify([matterId, threadId]);
-    const destination = { owner, slot };
+    const savedThread = { owner, slot };
+    let destination = fresh
+      ? { owner, slot: JSON.stringify([matterId, undefined]) }
+      : savedThread;
     const current = () => active.get(owner)?.get(slot);
     const subscribe = (listener: () => void) => {
       if (ended.has(owner)) {
@@ -97,12 +108,27 @@ export const createChatDrafts = (storage: DraftStorage) => {
           if (current() !== created) {
             return;
           }
-          publish(
-            created,
-            Result.isError(read) || typeof read.value !== "string"
-              ? { text: "", storage: "unreadable" }
-              : { text: read.value, storage: "available" },
+          const content = Result.isError(read) ? undefined : read.value;
+          const loaded =
+            typeof content === "string"
+              ? { text: content, pending: [] }
+              : content;
+          const saved = loaded && "text" in loaded ? loaded : undefined;
+          const drafts = createComposerDrafts(
+            saved?.text,
+            saved?.pending,
+            handBack,
           );
+          drafts.subscribe(() => {
+            if (current() === created) {
+              save(created);
+            }
+          });
+          publish(created, {
+            drafts,
+            accepted,
+            storage: saved ? "available" : "unreadable",
+          });
         });
       }
       entry.listeners.add(listener);
@@ -117,54 +143,71 @@ export const createChatDrafts = (storage: DraftStorage) => {
       };
     };
 
-    const change = (update: Change) => {
+    // A refusal after navigation reopens only the original slot, preserving
+    // both the message and anything entered since as separate drafts.
+    const handBack = (draft: ComposerDraft) => {
       if (ended.has(owner)) {
         return;
       }
-      const entry = current();
-      const previous = entry?.snapshot;
-      if (!entry || !previous) {
-        // A send may be refused after navigation. Reopen the original slot
-        // before merging the returned text with any edits made since.
-        if (typeof update === "function") {
-          let handled = false;
-          const release = subscribe(() => {
-            if (handled || !current()?.snapshot) {
-              return;
-            }
-            handled = true;
-            change(update);
-            release();
-          });
-        }
+      const existing = current()?.snapshot;
+      if (existing) {
+        existing.drafts.keep(draft);
         return;
       }
-      const text =
-        typeof update === "function" ? update(previous.text) : update;
-      const next = { text, storage: previous.storage };
-      publish(entry, next);
-      // A share or dictation can arrive before recovery succeeds. Never
-      // overwrite a draft the device could not read, even with a clear.
-      if (previous.storage === "unreadable") {
-        return;
-      }
-      schedule(async () => {
-        if (ended.has(owner) || entry.snapshot !== next) {
-          return;
-        }
-        const saved = await Result.tryPromise(
-          async () => await storage.write(destination, text),
-        );
-        if (current() !== entry || entry.snapshot !== next) {
-          return;
-        }
-        const status = Result.isError(saved) ? "failed" : "available";
-        if (next.storage !== status) {
-          publish(entry, { text, storage: status });
+      const release = subscribe(() => {
+        const ready = current()?.snapshot;
+        if (ready) {
+          ready.drafts.keep(draft);
+          release();
         }
       });
     };
-    return { subscribe, snapshot: () => current()?.snapshot, change };
+
+    let newest = 0;
+    const save = (entry: Slot, clear?: Destination) => {
+      const previous = entry.snapshot;
+      if (!previous || previous.storage === "unreadable") {
+        return;
+      }
+      const version = ++newest;
+      const writeTo = destination;
+      const {
+        active: { text },
+        pending,
+      } = previous.drafts.read();
+      const waiting = pending
+        .map((draft) => draft.text)
+        .filter((message) => message !== "");
+      const content = waiting.length === 0 ? text : { text, pending: waiting };
+      schedule(async () => {
+        if (ended.has(owner) || (version !== newest && !clear)) {
+          return;
+        }
+        const saved = await Result.tryPromise(async () => {
+          await storage.write(writeTo, content);
+          if (clear) {
+            await storage.write(clear, "");
+          }
+        });
+        if (current() !== entry || version !== newest) {
+          return;
+        }
+        const status = Result.isError(saved) ? "failed" : "available";
+        if (entry.snapshot?.storage !== status) {
+          publish(entry, { ...previous, storage: status });
+        }
+      });
+    };
+
+    const accepted = () => {
+      const entry = current();
+      if (entry && destination !== savedThread) {
+        const scratch = destination;
+        destination = savedThread;
+        save(entry, scratch);
+      }
+    };
+    return { subscribe, snapshot: () => current()?.snapshot };
   };
   const settled = async () => {
     let pending;

@@ -393,9 +393,9 @@
       "name": "read_case_law_decision",
       "nameChars": 22,
       "descriptionChars": 524,
-      "inputSchemaChars": 3100,
-      "totalChars": 3646,
-      "estimatedTokens": 1474
+      "inputSchemaChars": 3098,
+      "totalChars": 3644,
+      "estimatedTokens": 1473
     },
     {
       "name": "read_case_law_decision_blocks",
@@ -719,7 +719,7 @@
     }
   ],
   "totals": {
-    "characters": 156428,
-    "estimatedTokens": 62288
+    "characters": 156426,
+    "estimatedTokens": 62287
   }
 }

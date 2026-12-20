@@ -69,13 +69,20 @@ test("combine models picker runs partial-failure consult, expands worker answer,
 
   // One worker failed visibly and the other succeeded and expands to its full answer.
   await expect(transcript).toContainText("Failed");
-  const workerTriggers = transcript.locator("li button[aria-expanded]");
-  await expect(workerTriggers).toHaveCount(2);
-
-  // Expand both worker rows and assert the succeeded worker's answer is shown.
-  await workerTriggers.nth(0).click();
-  await workerTriggers.nth(1).click();
-  await expect(transcript).toContainText("Final consulted analysis.");
+  const expandWorkers = async () => {
+    const triggers = transcript.locator("li button[aria-expanded]");
+    await expect(triggers).toHaveCount(2);
+    for (const index of [0, 1]) {
+      const trigger = triggers.nth(index);
+      await trigger.click();
+      await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    }
+    await expect(
+      transcript.locator('li button[aria-expanded="true"]'),
+    ).toHaveCount(2);
+    await expect(transcript).toContainText("Final consulted analysis.");
+  };
+  await expandWorkers();
   await expect(transcript.getByRole("button", { name: "Resend" })).toHaveCount(
     0,
   );
@@ -91,11 +98,7 @@ test("combine models picker runs partial-failure consult, expands worker answer,
   });
   await expect(transcript).toContainText("Failed");
 
-  const reloadedTriggers = transcript.locator("li button[aria-expanded]");
-  await expect(reloadedTriggers).toHaveCount(2);
-  await reloadedTriggers.nth(0).click();
-  await reloadedTriggers.nth(1).click();
-  await expect(transcript).toContainText("Final consulted analysis.");
+  await expandWorkers();
   await expect(transcript.getByRole("button", { name: "Resend" })).toHaveCount(
     0,
   );

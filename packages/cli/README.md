@@ -12,8 +12,10 @@ npm i -g @stll/cli
 
 From `packages/cli`, run `bun run build:aot` with Bun 1.5 to compile the
 client for the current host. Run `.cache/stella --help` to inspect the bundled
-commands. This experimental build embeds the registry snapshot and disables
-automatic loading of dotenv and bunfig files.
+commands. This build uses ahead-of-time compilation and runtime trimming,
+embeds the registry snapshot, and disables automatic loading of dotenv and
+bunfig files. Standalone releases use both optimizations on ARM64 macOS and
+Linux. The x64 releases use trimming and retain their existing CPU targets.
 
 ## Usage
 

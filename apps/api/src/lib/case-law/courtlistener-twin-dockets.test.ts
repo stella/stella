@@ -6,6 +6,7 @@ import { assertProperty } from "@stll/property-testing";
 import {
   CLOSING_CODES,
   COMPANION_LABELS,
+  DISTRICT_CODES,
   DOCKET_LABELS,
   FOLLOWING_CODES,
   INNER_CODES,
@@ -247,9 +248,11 @@ const inside = fc
 /** What puts a docket string outside the grammar, whatever else it prints. */
 const OUTSIDE = {
   "a bare term and number": (docket) => `${docket}; September Term 1997, 13`,
-  "a calendar number": (docket) => `No. 160, Docket ${docket}`,
+  "a calendar": (docket) => `Calendar 160, Docket ${docket}`,
+  "a calendar after a docket": (docket) =>
+    `No. 160, Docket 30630, Calendar ${docket}`,
   "a comma without a space": (docket) => `${docket},21001`,
-  "a counter": (docket) => `${docket}_1`,
+  "a counter": (docket) => `${docket}_2`,
   "a date": () => "5-12-97",
   "a division": (docket) => `1:${docket}`,
   "a fraction": (docket) => `${docket}\u00BD`,
@@ -274,7 +277,8 @@ const OUTSIDE = {
   "a second label": (docket) => `${docket}; No. 13`,
   "a second term": (docket) =>
     `September Term 1997, ${docket}, October Term 1998`,
-  "a series apart from its number": (docket) => `CR ${docket}`,
+  "a series without a label": () => "CR 21000",
+  "a heading that names no series": (docket) => `Misc. ${docket}`,
   "a slash": (docket) => `${docket}/46`,
   "an ampersand without spaces": (docket) => `${docket}&13`,
   "an and before a number that is not the last": (docket) =>
@@ -785,6 +789,198 @@ describe("twinDocketOf", () => {
       ["14", "15", "differ"],
       ["71-1352", "22", "differ"],
     ]);
+  });
+
+  test("a bare number that closes with _1 is the number alone", () => {
+    expectRelations([
+      ["21000_1", "No. 21000", "proof"],
+      ["21000_1", "Nos. 20999, 21000", "proof"],
+      ["21000_1", "21000", "proof"],
+      ["1234_1", "No. 1234", "proof"],
+      ["1234_1", "1234", "open"],
+      ["21000_1", "No. 21001", "differ"],
+      ["21000_1", "No. 160, Docket 21000", "proof"],
+      // A year and a range stay unread.
+      ["1951_1", "No. 1951", "open"],
+      ["21000-21002_1", "Nos. 21000-21002", "open"],
+    ]);
+    assertProperty(
+      "a bare number that closes with _1 is the number alone",
+      fc.property(printedNumber, (printed) => {
+        const number = printNumber(printed);
+        const alone = twinDocketOf(number);
+        expect(alone?.reading).not.toBeNull();
+        expect(twinDocketOf(`${number}_1`)).toEqual(alone);
+      }),
+    );
+  });
+
+  test("beside a calendar number the docket number alone decides", () => {
+    expectRelations([
+      ["30630", "No. 160, Docket 30630", "proof"],
+      ["No. 30630", "No. 160, Docket No. 30630", "proof"],
+      ["30631", "Nos. 160, 161, Dockets 30630, 30631", "proof"],
+      ["No. 160, Docket 30630", "Nos. 160, 161, Dockets 30630, 30631", "proof"],
+      ["30632", "No. 160, Docket 30630", "differ"],
+      ["No. 160, Docket 30630", "No. 160, Docket 30631", "differ"],
+      // One docket, heard under two calendar numbers.
+      ["No. 160, Docket 30630", "No. 161, Docket 30630", "open"],
+      // A short number may be of either kind, whatever its label.
+      ["160", "No. 160, Docket 30630", "open"],
+      ["161", "Nos. 160, 161, Dockets 30630, 30631", "open"],
+      ["162", "No. 160, Docket 30630", "open"],
+      ["101", "No. 12, Docket 101", "open"],
+      ["Docket 101", "No. 12, Docket 101", "open"],
+      // Many numbers under a singular label, and a docket among calendars.
+      ["30631", "Nos. 160, 161, Docket 30630, 30631", "open"],
+      ["30630", "No. 21000, Docket 30630", "open"],
+    ]);
+    const docketNumber = fc.oneof(
+      fc.integer({ max: 99_999, min: 10_000 }).map(String),
+      fc
+        .tuple(
+          fc.integer({ max: 99, min: 60 }),
+          fc.integer({ max: 9999, min: 2100 }),
+        )
+        .map((groups) => groups.join("-")),
+    );
+    assertProperty(
+      "beside a calendar number the docket number alone decides",
+      fc.property(
+        fc.integer({ max: 1799, min: 1 }),
+        fc.uniqueArray(docketNumber, { maxLength: 2, minLength: 2 }),
+        (calendar, [docket = "", other = ""]) => {
+          const whole = `No. ${calendar}, Docket ${docket}`;
+          expectRelations([
+            [docket, whole, "proof"],
+            [`${docket}_1`, whole, "proof"],
+            [`No. ${docket}`, whole, "proof"],
+            [`Docket ${docket}`, whole, "proof"],
+            [other, whole, "differ"],
+            [`No. ${calendar}, Docket ${other}`, whole, "differ"],
+            [`${calendar}`, whole, "open"],
+            [`${calendar}_1`, whole, "open"],
+            [`No. ${calendar}`, whole, "open"],
+          ]);
+          // Unproven is not unseen: the pair is compared, and refused.
+          expect(isCandidate(`${calendar}`, whole)).toBe(true);
+          expectForbidden(`${calendar}`, whole, true);
+        },
+      ),
+    );
+  });
+
+  test("a label that names a series tells the dockets of two series apart", () => {
+    expectRelations([
+      ["Civ. No. 3268.", "Civ. No. 3268", "proof"],
+      ["Civ.No. 3268", "Civil No. 3268", "proof"],
+      ["Cr. No. 3268", "Criminal No. 3,268", "proof"],
+      ["Crim. Nos. 3268, 3269", "Crim. No. 3269", "proof"],
+      ["Civil Nos. A-13, 14", "No. A-13", "proof"],
+      // A copy may leave the series out.
+      ["Crim. No. 3268", "3268", "proof"],
+      ["Crim. No. 3268", "Docket No. 3268.", "proof"],
+      ["Civ. No. 3268", "Crim. No. 3268", "differ"],
+      ["Civ. No. 3268", "Civ. No. 3269", "differ"],
+      ["Civ. No. 3268", "3269", "differ"],
+      // "File" names no series.
+      ["File No. 6837.", "File No. 6837", "proof"],
+      ["File No. 6837", "Civ. No. 6837", "proof"],
+      ["File No. 6837", "File No. 6838", "differ"],
+      // Without "No." the word is no label.
+      ["Civ. 3268", "Civ. No. 3268", "open"],
+      ["File 6837", "File No. 6837", "open"],
+      // The letters of a number are no label.
+      ["CR 96-123", "Crim. No. 96-123", "open"],
+      ["96-cr-123", "Crim. No. 96-123", "open"],
+    ]);
+    const civil = fc.constantFrom("Civ. ", "Civil ", "CIV.");
+    const criminal = fc.constantFrom("Crim. ", "Criminal ", "Cr. ", "CRIM.");
+    assertProperty(
+      "a label that names a series tells the dockets of two series apart",
+      fc.property(civil, criminal, printedNumber, (one, other, printed) => {
+        const docket = `No. ${printNumber(printed)}`;
+        expectRelations([
+          [`${one}${docket}`, `${one}${docket}`, "proof"],
+          [`${one}${docket}`, docket, "proof"],
+          [`${other}${docket}`, docket, "proof"],
+          [`${one}${docket}`, `${other}${docket}`, "differ"],
+        ]);
+        expectForbidden(`${one}${docket}`, `${other}${docket}`, true);
+      }),
+    );
+  });
+
+  test("a number, its district and its year name one appeal together", () => {
+    expectRelations([
+      ["605 EDA 2018", "605 EDA 2018", "proof"],
+      ["1914 EDA 2018", "No. 1914 EDA 2018.", "proof"],
+      ["523 EAL 2008", "Appeal No. 0523 eal 2008", "proof"],
+      ["605 EDA 2018", "606 EDA 2018", "differ"],
+      ["605 EDA 2018", "605 WDA 2018", "differ"],
+      ["605 EDA 2018", "605 EDA 2017", "differ"],
+      // A part alone may be of another docket.
+      ["605 EDA 2018", "No. 605", "open"],
+      ["605 EDA 2018", "2018", "open"],
+      // A short year, an unknown district, a list and a note stay unread.
+      ["605 EDA 18", "605 EDA 18", "open"],
+      ["605 XDA 2018", "605 XDA 2018", "open"],
+      ["605 EDA 2018, 606 EDA 2018", "605 EDA 2018", "open"],
+      ["605 EDA 2018 (Granted)", "605 EDA 2018", "open"],
+    ]);
+    // No appeal is of a year after its decision.
+    expect(twinDocketOf("605 EDA 2018", 2015)?.reading).toBeNull();
+    const appeal = fc
+      .record({
+        district: fc.constantFrom(...DISTRICT_CODES),
+        number: fc.integer({ max: 3999, min: 1 }),
+        year: fc.integer({ max: 2020, min: 1990 }),
+      })
+      .map(({ district, number, year }) => ({
+        number: `${number}`,
+        text: `${number} ${district.toUpperCase()} ${year}`,
+      }));
+    assertProperty(
+      "a number, its district and its year name one appeal together",
+      fc.property(appeal, appeal, ({ number, text }, other) => {
+        expectRelation(text, `No. ${text}`, "proof");
+        expectRelation(
+          text,
+          other.text,
+          text === other.text ? "proof" : "differ",
+        );
+        // The year never stands in for the number, however it looks.
+        expect(twinDocketOf(text)?.numbers).toEqual(new Set([number]));
+      }),
+    );
+  });
+
+  test("a bare number that closes with any other counter is unread", () => {
+    assertProperty(
+      "a bare number that closes with any other counter is unread",
+      fc.property(
+        printedNumber,
+        fc.constantFrom(
+          (number: string) => `${number}_`,
+          (number: string) => `${number}_2`,
+          (number: string) => `${number}_01`,
+          (number: string) => `${number}_11`,
+          (number: string) => `${number}_1.`,
+          (number: string) => `${number}_1a`,
+          (number: string) => `${number}_1_1`,
+          (number: string) => `${number}_1-2`,
+          (number: string) => `${number}_1, 13`,
+          (number: string) => `${number}_1, 1997`,
+          (number: string) => `${number} _1`,
+          (number: string) => `No. ${number}_1`,
+          (number: string) => `13, ${number}_1`,
+        ),
+        (printed, close) => {
+          const text = close(printNumber(printed));
+          expect([text, twinDocketOf(text)?.reading]).toEqual([text, null]);
+        },
+      ),
+    );
   });
 
   test("a label, a thousands comma and a closing full stop are no part of the number", () => {
@@ -1312,7 +1508,7 @@ describe("twinDocketOf", () => {
       ["No. 45, Sept. Term 1997", "No. 45 September Term, 1997", false],
       ["No. 18,935", "18935", false],
       // One number more could stand in for the one that tells them apart.
-      ["No. 160, Docket 30630", "Docket 30630", true],
+      ["No. 160, Docket 30630", "No. 160", true],
       ["No. 45 (CR), September Term 1997", "CR 45", true],
       ["Nos. 45,580 and 45,581", "No. 45580", true],
       ["No. 12, Docket 101", "No. 12, Docket 102, Calendar 101", true],
@@ -1330,6 +1526,7 @@ describe("twinDocketOf", () => {
       ["Nos. 12 and 12", "Nos. 12 and 13", true],
       ["No. 45, September Term 1997", "No. 45", false],
       ["No. 160, Docket 30630", "NO. 160,  Docket 30630", false],
+      ["No. 160, Docket 30630", "Docket 30630", false],
       // Zeros are padding; the printed width tells a year from a number.
       ["No. 0096-1", "No. 96-1", false],
       ["No. 0096-1", "No. 1996-1", true],
@@ -1478,7 +1675,7 @@ describe("twinDocketOf", () => {
       ["1, No. 2, Civil, No. 3", "1, No. 2, CR, No. 3", "open"],
       ["No. 12, September Term 1997, No. 13", "No. 13, 1998", "open"],
       ["No. 13 (CR), Civil, No. 11", "Civil No. 13", "open"],
-      ["Civil Nos. A-13, 14", "No. A-13", "open"],
+      ["Misc. Nos. A-13, 14", "No. A-13", "open"],
       // "no" inside a word is no label.
       ["NOV-12", "No. V-12", "open"],
       [terms.join("; "), "No. 12, 1950", "open"],

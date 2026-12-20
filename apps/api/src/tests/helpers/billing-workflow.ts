@@ -132,7 +132,7 @@ const workflow = (
   const organizationScoped = Object.hasOwn(organizationResources, resource);
   const scope = organizationScoped ? [] : [workspaceId];
   const context = (
-    method: "GET" | "PATCH" | "DELETE" | "POST",
+    method: "GET" | "PATCH" | "DELETE" | "POST" | "PUT",
     role: keyof typeof actors,
     suffix:
       | ""
@@ -238,6 +238,7 @@ const workflow = (
     organizationId,
     workspaceId,
     userId: actors.owner,
+    memberId: actors.member,
     context,
     scopedRead,
     readEvents,
