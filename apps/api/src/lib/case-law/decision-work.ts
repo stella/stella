@@ -1,4 +1,4 @@
-// parser-output-unchanged: [case-law-citations] only decision detail reads probe stored citation ranges. Extraction is unchanged.
+// parser-output-unchanged: [case-law-citations] only stored edge reads skip rival checks for a single populated citing version. Extraction is unchanged.
 /**
  * The work a decision row belongs to: one judgment, however many language
  * versions of it the corpus holds.
@@ -152,7 +152,7 @@ export type DecisionWork = {
   readonly subjectId: SafeId<"caseLawDecision">;
   /** Ascending by id; always holds the subject. */
   readonly manifestationIds: readonly SafeId<"caseLawDecision">[];
-  /** Only ranges with rows in this snapshot. Membership still governs deduplication. */
+  /** All versions with rows in each direction, before visibility or cursor filtering. */
   readonly citationAnchors?: Readonly<
     Record<CitationDirection, readonly SafeId<"caseLawDecision">[]>
   >;
@@ -182,7 +182,9 @@ export const isSingleManifestationWork = (work: DecisionWork): boolean =>
 export const canonicalRuleApplies = (
   direction: CitationDirection,
   work: DecisionWork,
-): boolean => direction === "incoming" || !isSingleManifestationWork(work);
+): boolean =>
+  direction === "incoming" ||
+  (work.citationAnchors?.outgoing ?? work.manifestationIds).length > 1;
 
 // A scalar LIMIT keeps each probe on the endpoint index. An EXISTS in a
 // projection can instead hash the entire citation table for a handful of ids.
