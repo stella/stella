@@ -975,7 +975,7 @@
   {
     "access": "destructive",
     "command": ["capability", "contacts", "bulk-delete"],
-    "description": "Permanently delete up to 500 contacts from the organization address book in one transaction. Contacts used as matter clients are skipped.",
+    "description": "Permanently delete up to 500 contacts from the organization address book in one transaction. Contacts that are clients of matters or invoices are skipped.",
     "name": "capability:contacts.bulk.delete",
     "title": "contacts.bulk.delete"
   },
