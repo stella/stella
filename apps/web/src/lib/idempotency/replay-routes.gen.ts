@@ -2,6 +2,10 @@
 import type { RequestReplayRoute } from "@stll/api-client";
 
 export const REPLAY_CAPABLE_ROUTES = [
+  {
+    method: "PATCH",
+    path: "/v1/docx-suggestions/:workspaceId/entity/:entityId/suggestion/:suggestionId/resolve",
+  },
   { method: "POST", path: "/v1/case/matter-links/:workspaceId" },
   { method: "POST", path: "/v1/case/matter-links/:workspaceId/batch" },
   { method: "POST", path: "/v1/chat/browser-site-grants" },

@@ -9,6 +9,7 @@ export const CORE_WORKFLOW = {
   close: "@core-docx-close",
   aiEdit: "@core-docx-ai-edit",
   aiAccept: "@core-docx-ai-accept",
+  aiAcceptReplay: "@core-docx-ai-accept-replay",
   aiReview: "@core-docx-ai-review",
   allMarkup: "@core-docx-all-markup",
   simpleMarkup: "@core-docx-simple-markup",
@@ -43,6 +44,19 @@ type WorkflowTag = (typeof CORE_WORKFLOW)[keyof typeof CORE_WORKFLOW];
 
 const published = ["finalize", "versions", "download", "navigation"] as const;
 const display = [...published, "versions"] as const;
+const acceptedDecision = [
+  "send",
+  "propose",
+  "pending-suggestions",
+  "resolve-proposal",
+  "finalize",
+  "versions",
+  "navigation",
+  "pending-suggestions",
+  "versions",
+  "entity",
+  "download",
+] as const;
 const approved = ["send", "entity", "download", "versions"] as const;
 const task = ["update-task", "task", "navigation"] as const;
 
@@ -79,19 +93,8 @@ export const REQUIRED_EVIDENCE = {
     "versions",
   ],
   [CORE_WORKFLOW.unchanged]: ["finalize", "versions", "entity"],
-  [CORE_WORKFLOW.aiAccept]: [
-    "send",
-    "propose",
-    "pending-suggestions",
-    "resolve-proposal",
-    "finalize",
-    "versions",
-    "navigation",
-    "pending-suggestions",
-    "versions",
-    "entity",
-    "download",
-  ],
+  [CORE_WORKFLOW.aiAccept]: acceptedDecision,
+  [CORE_WORKFLOW.aiAcceptReplay]: acceptedDecision,
   [CORE_WORKFLOW.aiReview]: [
     "send",
     "propose",
