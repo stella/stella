@@ -164,6 +164,14 @@
       "date": "2026-12-16"
     }
   ],
+  "apps/web/src/components/chat/markdown-selection.dom.test.tsx::every generated rendered markdown leaf maps to the same stripped source text": [
+    {
+      "seed": 20260901,
+      "path": "0:0:0:0:0:0",
+      "note": "Regression coverage",
+      "date": "2026-12-19"
+    }
+  ],
   "apps/web/src/components/inspector/inspector-file-metadata.test.ts::renamed file metadata keeps only supported attachment facets": [
     {
       "seed": 20260901,

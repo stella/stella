@@ -73,10 +73,13 @@ export const BROWSER_SUITES = [
     job: "ci-browser",
     package: "@stll/ui",
     script: "test:browser",
-    // Specs open these pages through the package's Vite server.
+    // Specs open these pages through the package's Bun server.
     inputs: [
+      "packages/ui/fixtures",
+      "packages/ui/src/calendar/fixtures",
       "packages/ui/src/components/fixtures",
-      "packages/ui/vite.config.ts",
+      "packages/ui/src/kanban/fixtures",
+      "packages/ui/src/workspace/fixtures",
     ],
     pr: { kind: "ci-browser-leg", leg: "ui" },
   },

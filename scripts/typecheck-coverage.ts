@@ -26,7 +26,6 @@ import {
 } from "node:fs";
 import { availableParallelism } from "node:os";
 import path from "node:path";
-import { API } from "tsrs/async";
 
 import { mapWithConcurrency } from "@stll/concurrency";
 import { isPathInside, repoRelativePath } from "@stll/portable-path";
@@ -377,20 +376,45 @@ const readJsonObject = (file: string): Record<string, unknown> => {
   return parsed;
 };
 
-const readCompilerOptions = async (project: string) => {
-  const configFile = path.join(REPO_ROOT, project);
-  const compiler = new API({ cwd: path.dirname(configFile) });
-  try {
-    const parsed = await compiler.parseConfigFile(configFile);
-    if (parsed.errors.length > 0) {
-      panic(
-        `${project} is invalid:\n${parsed.errors.map(({ text }) => text).join("\n")}`,
-      );
+// Bun has already validated each config (including its extends graph) while
+// listing files. Only these two inherited options enter the cache audit.
+const incrementalOptions = (project: string) => {
+  const root = path.join(REPO_ROOT, project);
+  let incremental: boolean | undefined;
+  let tsBuildInfoFile: string | undefined;
+  const apply = (file: string): void => {
+    const config = readJsonObject(file);
+    const parents = config["extends"] ?? [];
+    for (const parent of Array.isArray(parents) ? parents : [parents]) {
+      if (typeof parent !== "string") {
+        panic(`${file} has an invalid extends entry`);
+      }
+      const json = parent.endsWith(".json") ? parent : `${parent}.json`;
+      apply(Bun.resolveSync(json, path.dirname(file)));
     }
-    return parsed.options;
-  } finally {
-    await compiler.close();
-  }
+    const options = config["compilerOptions"];
+    if (!isRecord(options)) {
+      return;
+    }
+    if ("incremental" in options) {
+      const value = options["incremental"];
+      incremental = typeof value === "boolean" ? value : undefined;
+    }
+    if ("tsBuildInfoFile" in options) {
+      const value = options["tsBuildInfoFile"];
+      // Inherited relative paths belong to their declaring config. TypeScript
+      // expands ${configDir} against the consuming project instead.
+      tsBuildInfoFile =
+        typeof value === "string"
+          ? path.resolve(
+              path.dirname(file),
+              value.replace(/^\$\{configDir\}/u, () => path.dirname(root)),
+            )
+          : undefined;
+    }
+  };
+  apply(root);
+  return { incremental, tsBuildInfoFile };
 };
 
 const duplicateBuildInfoErrors = (projects: ProjectBuildInfo[]): string[] => {
@@ -409,54 +433,34 @@ const duplicateBuildInfoErrors = (projects: ProjectBuildInfo[]): string[] => {
   return errors;
 };
 
-const incrementalProjectErrors = async (projects: string[]) => {
-  const checkedProjects = projects.filter(
-    (project) => !INCREMENTAL_EXEMPT_PROJECTS.has(project),
-  );
-  const results = await mapWithConcurrency({
-    limit: PROJECT_CONCURRENCY,
-    items: checkedProjects,
-    operation: async (project) => {
-      const options = await readCompilerOptions(project);
-      if (options.incremental !== true) {
-        return {
-          buildInfo: undefined,
-          errors: [`${project} must enable incremental compilation`],
-        };
-      }
-      const buildInfoFile = options.tsBuildInfoFile;
-      if (typeof buildInfoFile !== "string") {
-        return {
-          buildInfo: undefined,
-          errors: [`${project} must set tsBuildInfoFile to a string path`],
-        };
-      }
-      const relativeBuildInfo = normalizeRepoPath(
-        repoRelativePath(REPO_ROOT, buildInfoFile),
-      );
-      const projectErrors = /(?:^|\/)\.cache\/tsbuildinfo[^/]*\.json$/u.test(
-        relativeBuildInfo,
-      )
-        ? []
-        : [
-            `${project} stores incremental state outside a .cache/tsbuildinfo*.json path: ${relativeBuildInfo}`,
-          ];
-      return {
-        buildInfo: { buildInfoFile, project },
-        errors: projectErrors,
-      };
-    },
-  });
+const incrementalProjectErrors = (projects: string[]) => {
   const buildInfoFiles: ProjectBuildInfo[] = [];
   const errors: string[] = [];
-  for (const result of results) {
-    errors.push(...result.errors);
-    if (result.buildInfo !== undefined) {
-      buildInfoFiles.push(result.buildInfo);
+  for (const project of projects) {
+    if (INCREMENTAL_EXEMPT_PROJECTS.has(project)) {
+      continue;
     }
+    const { incremental, tsBuildInfoFile: buildInfoFile } =
+      incrementalOptions(project);
+    if (incremental !== true) {
+      errors.push(`${project} must enable incremental compilation`);
+      continue;
+    }
+    if (typeof buildInfoFile !== "string") {
+      errors.push(`${project} must set tsBuildInfoFile to a string path`);
+      continue;
+    }
+    const relative = normalizeRepoPath(
+      repoRelativePath(REPO_ROOT, buildInfoFile),
+    );
+    if (!/(?:^|\/)\.cache\/tsbuildinfo[^/]*\.json$/u.test(relative)) {
+      errors.push(
+        `${project} stores incremental state outside a .cache/tsbuildinfo*.json path: ${relative}`,
+      );
+    }
+    buildInfoFiles.push({ buildInfoFile, project });
   }
-  errors.push(...duplicateBuildInfoErrors(buildInfoFiles));
-  return errors;
+  return errors.concat(duplicateBuildInfoErrors(buildInfoFiles));
 };
 
 const turboTypecheckOutputErrors = (
@@ -488,9 +492,9 @@ const turboTypecheckOutputErrors = (
   return errors;
 };
 
-const assertIncrementalProjectConfigs = async (projects: string[]) => {
+const assertIncrementalProjectConfigs = (projects: string[]) => {
   const errors = [
-    ...(await incrementalProjectErrors(projects)),
+    ...incrementalProjectErrors(projects),
     ...turboTypecheckOutputErrors(),
   ];
   assert(
@@ -882,6 +886,21 @@ const selfTest = (): void => {
     "must reject stale native compiler outputs for Bun checks",
   );
 
+  const inherited = incrementalOptions("apps/mobile/tsconfig.json");
+  assert(
+    inherited.incremental === true &&
+      inherited.tsBuildInfoFile ===
+        path.join(REPO_ROOT, "apps/mobile/.cache/tsbuildinfo.json"),
+    "multiple presets must resolve configDir at the consuming project",
+  );
+  assert(
+    incrementalProjectErrors([
+      "apps/api/tsconfig.json",
+      "apps/api/tsconfig.scripts.json",
+    ]).length === 0,
+    "a project can override its inherited build-info path",
+  );
+
   const duplicateCacheErrors = duplicateBuildInfoErrors([
     {
       buildInfoFile: path.join(
@@ -1066,10 +1085,10 @@ const main = async (): Promise<void> => {
 
   const projects = typecheckProjects();
   assertOxcProjectDiscovery(projects);
-  await assertIncrementalProjectConfigs(projects);
   const repositoryFiles = repositoryTypeScriptFiles();
   const oxcFiles = repositoryOxcFiles();
   const filesByProject = await coveredFilesByProject(projects);
+  assertIncrementalProjectConfigs(projects);
   const covered = coveredFiles(filesByProject);
   const discoverableConfigs = discoverableConfigFiles(projects, filesByProject);
   const sourcesWithoutConfig = findSourcesWithoutDiscoverableConfig(

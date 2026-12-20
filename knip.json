@@ -17,8 +17,6 @@
         // Read from the root by @astrojs/astro2tsx, which declares only the core.
         "@emnapi/core",
         "@emnapi/runtime",
-        // tsc-native.ts constructs this compiler binary path dynamically.
-        "tsrs",
         "squawk-cli"
       ]
     },
@@ -321,7 +319,6 @@
       "entry": ["emails/*.tsx", "map/*.test.ts", "render/*.test.tsx"]
     },
     "packages/ui": {
-      // Browser fixture CSS imports Tailwind; the Vite plugin consumes its peer.
       // The React Native renderers (src/components/*.native.tsx) import React
       // Native, uniwind, react-native-svg and lucide-react-native as optional
       // peers: the app that renders them installs them, and declaring them for
@@ -331,7 +328,6 @@
         "lucide-react-native",
         "react-native",
         "react-native-svg",
-        "tailwindcss",
         "uniwind"
       ],
       // scripts/build-ui-library.ts emits a separate entry for each source module.

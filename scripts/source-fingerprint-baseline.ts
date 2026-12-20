@@ -413,8 +413,8 @@ const fileCensus = (): string[] => {
   const result = Bun.spawnSync(
     [
       process.execPath,
-      "--bun",
-      path.join(ROOT, "node_modules/oxlint/bin/oxlint"),
+      "lint",
+      "--no-script",
       "-c",
       config,
       "--format=json",

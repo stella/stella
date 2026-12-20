@@ -394,6 +394,16 @@ export const BUNDLED_CONSUMERS = [
     },
   },
   {
+    file: "apps/playground/package.json",
+    command:
+      "bun build ./index.html --production --outdir dist --external './fonts/*'",
+    bootCheck: {
+      type: "none",
+      reason:
+        "The local editor playground is a browser fixture without a deployed server.",
+    },
+  },
+  {
     file: "packages/business-registries/scripts/build.ts",
     command: "Bun.build(entrypoints: Object.values(publicModules))",
     bootCheck: {
