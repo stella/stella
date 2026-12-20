@@ -93,6 +93,21 @@ test("runtime imports select a handler test, a changed test itself and workspace
   });
 });
 
+test("direct graph traversal stops at the runtime helper while test selection keeps following imports", () => {
+  withRepository((root, write) => {
+    const start = "apps/api/src/start.ts";
+    const handler = "apps/api/src/handler.ts";
+    write(start, 'import type { Shape } from "./types"; import "./handler";');
+    write("apps/api/src/types.ts", "export type Shape = string;");
+    const direct = buildImportGraph(root, [start], "direct");
+    expect(direct.dependencies(start)).toEqual([handler]);
+    expect(direct.dependencies(handler)).toEqual([]);
+    expect(buildImportGraph(root, [start]).dependencies(handler)).toEqual([
+      "packages/example/src/feature.ts",
+    ]);
+  });
+});
+
 test("import graph roots with and without a trailing separator are equivalent", () => {
   withRepository((root) => {
     const starts = ["apps/api/src/handler.test.ts"];

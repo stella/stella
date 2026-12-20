@@ -11,6 +11,7 @@ import { Directory, File, Paths } from "expo-file-system";
 
 import { deviceAccountStore } from "@/native/account-store";
 import { createChatDrafts } from "@/state/chat-drafts";
+import { decodeDraftContent, encodeDraftContent } from "@/state/draft-content";
 
 // Expo's inherited factories return the native base key. Its public AES
 // functions name an empty subclass and forward that same key to the native API.
@@ -49,9 +50,7 @@ const createDeviceDrafts = () =>
       const bytes = await decryptDraft(sealed, key, {
         additionalData: new TextEncoder().encode(slot),
       });
-      return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
-        bytes,
-      );
+      return decodeDraftContent(bytes);
     },
     write: async ({ owner, slot }, text) => {
       const { name, folder } = await filesFor(owner);
@@ -71,7 +70,7 @@ const createDeviceDrafts = () =>
         await deviceAccountStore.write(name, await key.encoded("base64"));
       }
       const encoder = new TextEncoder();
-      const sealed = await encryptDraft(encoder.encode(text), key, {
+      const sealed = await encryptDraft(encodeDraftContent(text), key, {
         additionalData: encoder.encode(slot),
       });
       folder.create({ idempotent: true });

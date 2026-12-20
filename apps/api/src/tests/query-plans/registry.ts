@@ -77,7 +77,10 @@ import {
   SITEMAP_SHARD_FILE_PLAN_LIMIT,
   sitemapShardFileCandidatesSql,
 } from "@/api/lib/case-law/sitemap-shard-files";
-import { sitemapMonthCountSql } from "@/api/lib/case-law/sitemap-shard-refresh";
+import {
+  sitemapCountryMonthsSql,
+  sitemapMonthCountSql,
+} from "@/api/lib/case-law/sitemap-shard-refresh";
 import {
   getShardConditions,
   SITEMAP_SHARD_DECISIONS_ORDER,
@@ -468,6 +471,17 @@ export const QUERY_PLAN_REGISTRY = [
       }),
     seed: "case-law",
     contract: planContracts["case-law.docket-family-key-identity"],
+  },
+  {
+    id: "case-law.sitemap-country-months",
+    class: "aggregate",
+    role: "root",
+    build: () =>
+      sitemapCountryMonthsSql(QUERY_PLAN_SAMPLE.caseLaw.country, "typed"),
+    seed: "case-law",
+    planMode: "covering-index",
+    heapFetchMitigation: { type: "batched", pageSize: 1 },
+    contract: planContracts["case-law.sitemap-country-months"],
   },
   {
     id: "case-law.sitemap-month-count",

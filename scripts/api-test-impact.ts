@@ -793,6 +793,7 @@ export const analyzeModule = (file: string, source: string) => {
 export const buildImportGraph = (
   repositoryRoot: string,
   starts: readonly string[],
+  traversal: "direct" | "transitive" = "transitive",
 ) => {
   const root = realpathSync(path.resolve(repositoryRoot));
   const packages = workspaceExports(root);
@@ -909,7 +910,9 @@ export const buildImportGraph = (
         continue;
       }
       dependencies.push(repoRelativePath(root, resolution.value));
-      pending.push(resolution.value);
+      if (traversal === "transitive") {
+        pending.push(resolution.value);
+      }
     }
   }
   const closure = (start: string) => {

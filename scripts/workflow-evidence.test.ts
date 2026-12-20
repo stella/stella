@@ -245,3 +245,58 @@ test("the inventory credits only the registered workflow tiers for each write", 
   sources.clear();
   expect(rows()).toMatchObject([{ found: [], invalid: [] }]);
 });
+
+test("delegated writes follow runtime imports across the library alias and relative paths", () => {
+  const catalog = [
+    "tasks.update",
+    "rates.update",
+    "rates.delete",
+    "rates.create",
+  ]
+    .map((name) => `| \`${name}\` | write |`)
+    .join("\n");
+  const task = "apps/api/src/lib/tasks/update-task.ts";
+  const lock = "apps/api/src/handlers/rates/rate-table-lock.ts";
+  const scope = workflowScope(catalog, catalog, [task, lock]);
+  expect(scope.consumers).toEqual(
+    new Map([
+      [task, new Set(["tasks.update"])],
+      [lock, new Set(["rates.update", "rates.delete"])],
+    ]),
+  );
+  expect(
+    missingEvidence({
+      ...scope,
+      previousFiles: new Set<string>(),
+      source: () => undefined,
+      enforce: () => false,
+    }),
+  ).toHaveLength(2);
+});
+
+test("each changed helper needs its own caller and rechecks every enrolled caller", () => {
+  const second = "tasks.update";
+  const third = "rates.create";
+  const writes = [id, second, third];
+  const shared = new Map([["shared.ts", new Set([id, second])]]);
+  const snapshot = {
+    consumers: shared,
+    writes,
+    previous: new Set(writes),
+    required: new Set<string>(),
+    previousFiles: new Set([file]),
+    source: (path: string) => (path === file ? valid : undefined),
+    enforce: () => false,
+  };
+  expect(missingEvidence(snapshot)).toEqual([]);
+  expect(
+    missingEvidence({
+      ...snapshot,
+      source: (path: string) => (path === file ? "// detached" : undefined),
+    }),
+  ).toHaveLength(1);
+  shared.set("other.ts", new Set([second, third]));
+  expect(missingEvidence(snapshot)).toEqual([
+    "other.ts: add a workflow for an importing write: rates.create, tasks.update",
+  ]);
+});

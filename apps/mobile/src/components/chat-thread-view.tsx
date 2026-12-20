@@ -1,5 +1,5 @@
 import { Suspense, use, useRef, useState, useTransition } from "react";
-import type { ReactNode, RefObject } from "react";
+import type { ReactNode } from "react";
 
 import { Result } from "better-result";
 import { GlassView } from "expo-glass-effect";
@@ -27,7 +27,6 @@ import { Text } from "@stll/ui/text";
 
 import { useChangeListener } from "@/components/changes";
 import { ChatComposer } from "@/components/chat-composer";
-import type { ChatComposerHandle } from "@/components/chat-composer";
 import { ChatDraftDocuments } from "@/components/chat-draft-document";
 import { ChatInputCard } from "@/components/chat-input-card";
 import type { InputNotice } from "@/components/chat-input-card";
@@ -52,6 +51,7 @@ import { ReadingAnchoredList } from "@/components/reading-anchor";
 import type { ReadingAnchoredListHandle } from "@/components/reading-anchor";
 import { PagingFooter, RetryButton } from "@/components/retry-button";
 import type { PagingState } from "@/components/retry-button";
+import { ThreadDrafts, useThreadDrafts } from "@/components/thread-drafts";
 import { ThreadMatter } from "@/components/thread-matter";
 import { ThreadSteps } from "@/components/thread-steps";
 import { useChatTurn } from "@/components/use-chat-turn";
@@ -82,6 +82,7 @@ import {
 import type { PendingAnswer, PendingInput } from "@/state/chat-pending-input";
 import { answerEntry } from "@/state/chat-stream";
 import { OWN_PRIVATE_ACCESS } from "@/state/chat-thread-shares";
+import type { ReturnDraft } from "@/state/composer-drafts";
 import { createUserFileLinks } from "@/state/user-file-image";
 import { useAppColors } from "@/theme";
 
@@ -118,7 +119,6 @@ type ThreadProps = {
   source: AccessTokenSource;
   threadId: string;
 };
-
 export const ChatThreadView = (props: ThreadProps) => (
   <ThreadVisit
     key={JSON.stringify([
@@ -141,13 +141,6 @@ const ThreadVisit = ({
   threadId,
 }: ThreadProps) => {
   const { end } = useSession();
-  // Refreshes and refused first sends can remount the landing composer.
-  const initialText = useRef(dictated);
-  const takeDictated = () => {
-    const text = initialText.current;
-    initialText.current = undefined;
-    return text;
-  };
   const [links] = useState(() =>
     createUserFileLinks({ fetch, now: epochMilliseconds, source }),
   );
@@ -170,44 +163,58 @@ const ThreadVisit = ({
     });
   };
 
+  const session = source.session();
+  if (!session) {
+    return null;
+  }
   return (
-    <ThreadMatter value={matterId}>
-      <ThreadSteps value={{ source, threadId, links, fresh }}>
-        <Suspense fallback={<Loader style={styles.fill} />}>
-          <LoadedThread
-            takeDictated={takeDictated}
-            load={load}
-            matterId={matterId}
-            onReload={reload}
-            refreshing={refreshing}
-            shareId={shareId}
-            shareInHeader={shareInHeader}
-            source={source}
-            threadId={threadId}
-          />
-        </Suspense>
-      </ThreadSteps>
-    </ThreadMatter>
+    <ThreadDrafts
+      destination={{
+        session: {
+          signInId: session.signInId,
+          userId: session.userId,
+          serverUrl: session.serverUrl,
+        },
+        matterId,
+        threadId,
+        fresh,
+      }}
+      dictated={fresh ? dictated : undefined}
+      refreshing={refreshing}
+      shareId={fresh ? shareId : undefined}
+    >
+      <ThreadMatter value={matterId}>
+        <ThreadSteps value={{ source, threadId, links, fresh }}>
+          <Suspense fallback={<Loader style={styles.fill} />}>
+            <LoadedThread
+              load={load}
+              matterId={matterId}
+              onReload={reload}
+              refreshing={refreshing}
+              shareInHeader={shareInHeader}
+              source={source}
+              threadId={threadId}
+            />
+          </Suspense>
+        </ThreadSteps>
+      </ThreadMatter>
+    </ThreadDrafts>
   );
 };
 
 const LoadedThread = ({
-  takeDictated,
   load,
   matterId,
   onReload,
   refreshing,
-  shareId,
   shareInHeader,
   source,
   threadId,
 }: {
-  takeDictated: () => string | undefined;
   load: Promise<Load<ChatMessagesPage>>;
   matterId: string | undefined;
   onReload: () => void;
   refreshing: boolean;
-  shareId: string | undefined;
   shareInHeader: boolean;
   source: AccessTokenSource;
   threadId: string;
@@ -228,14 +235,12 @@ const LoadedThread = ({
 
   return (
     <ThreadMessages
-      takeDictated={takeDictated}
       firstPage={result.value}
       // A refresh starts over from the thread's newest page.
       key={loadedAt}
       matterId={matterId}
       onReload={onReload}
       refreshing={refreshing}
-      shareId={shareId}
       shareInHeader={shareInHeader}
       source={source}
       threadId={threadId}
@@ -338,22 +343,18 @@ const ThreadEnd = ({
 };
 
 const ThreadMessages = ({
-  takeDictated,
   firstPage,
   matterId,
   onReload,
   refreshing,
-  shareId,
   shareInHeader,
   source,
   threadId,
 }: {
-  takeDictated: () => string | undefined;
   firstPage: ChatMessagesPage;
   matterId: string | undefined;
   onReload: () => void;
   refreshing: boolean;
-  shareId: string | undefined;
   shareInHeader: boolean;
   source: AccessTokenSource;
   threadId: string;
@@ -388,10 +389,11 @@ const ThreadMessages = ({
   const [retry, setRetry] = useState(firstPage.retry);
   const [inputNotice, setInputNotice] = useState<InputNotice>();
   const [awayFromLatest, setAwayFromLatest] = useState(false);
-  const composer = useRef<ChatComposerHandle>(null);
   const listHandle = useRef<ReadingAnchoredListHandle>(null);
   const startRead = useNewestRead();
+  const { accepted } = useThreadDrafts();
   const turn = useChatTurn({
+    onDraftAccepted: accepted,
     activeTurnId: firstPage.activeTurnId,
     activeTurnSteering: firstPage.activeTurnSteering,
     anonymized,
@@ -571,13 +573,7 @@ const ThreadMessages = ({
     cursor === null &&
     seat.type === "owner"
   ) {
-    return (
-      <EmptyThreadLanding
-        takeDictated={takeDictated}
-        shareId={shareId}
-        turn={turn}
-      />
-    );
+    return <EmptyThreadLanding turn={turn} />;
   }
 
   return (
@@ -631,7 +627,9 @@ const ThreadMessages = ({
           onEndReachedThreshold={0.5}
           refreshControl={
             <RefreshControl
-              onRefresh={onReload}
+              // Remounting the transcript aborts the request. Wait until the
+              // server has named a turn that the new view can rejoin.
+              onRefresh={turn.busy && !turn.accepted ? undefined : onReload}
               refreshing={refreshing}
               tintColor={colors.muted}
             />
@@ -657,7 +655,6 @@ const ThreadMessages = ({
         ) : null}
       </View>
       <ThreadBottom
-        composer={composer}
         editForm={edits.form}
         markFailure={markFailure}
         matterId={matterId}
@@ -685,7 +682,6 @@ const ThreadMessages = ({
  * an edit in their place.
  */
 const ThreadBottom = ({
-  composer,
   editForm,
   markFailure,
   matterId,
@@ -702,7 +698,6 @@ const ThreadBottom = ({
   turn,
   waiting,
 }: {
-  composer: RefObject<ChatComposerHandle | null>;
   editForm: ReactNode;
   markFailure: ReturnType<typeof useMarkChatReadWhileOpen>;
   matterId: string | undefined;
@@ -721,6 +716,7 @@ const ThreadBottom = ({
 }) => {
   const t = useTranslations("chat");
   const tShare = useTranslations("chat.share");
+  const { drafts } = useThreadDrafts();
   const markFailureNotice =
     markFailure === null ? null : (
       <View style={styles.markFailure}>
@@ -757,9 +753,7 @@ const ThreadBottom = ({
           />
         ) : null}
         <ChatQueueList
-          onEdit={(text) => {
-            composer.current?.handBack(text);
-          }}
+          onEdit={drafts.handBack}
           onSentByServer={onSentByServer}
           rightsOf={queuedRightsOf}
           senderOf={personOf}
@@ -771,8 +765,6 @@ const ThreadBottom = ({
         <ChatComposer
           busy={turn.busy}
           canStop={turn.canStop}
-          takeDictated={undefined}
-          handle={composer}
           onQueue={turn.queue}
           onSend={onSend}
           onSteer={steerOffered ? turn.steer : undefined}
@@ -782,7 +774,6 @@ const ThreadBottom = ({
             seat.type === "cowork" ? tShare("coworkPlaceholder") : undefined
           }
           sendError={turn.sendError}
-          shareId={undefined}
           steerRefusal={turn.steerRefusal}
         />
       </View>
@@ -913,7 +904,7 @@ const sendRoutingOf = ({
     !turn.busy && steers && answerable !== null && decline !== null;
   const send = (
     draft: ChatDraft,
-    onRefused: () => void,
+    onRefused: ReturnDraft,
     mode: DraftSendMode,
   ): boolean => {
     // Only text declines and steers; a draft with files goes the ordinary
@@ -1040,12 +1031,8 @@ const LiveTurnView = ({
 
 /** Centered greeting and composer for a brand-new conversation. */
 const EmptyThreadLanding = ({
-  takeDictated,
-  shareId,
   turn,
 }: {
-  takeDictated: () => string | undefined;
-  shareId: string | undefined;
   turn: ReturnType<typeof useChatTurn>;
 }) => {
   const t = useTranslations("chat");
@@ -1061,19 +1048,13 @@ const EmptyThreadLanding = ({
             {t("greetingSubtitle")}
           </Text>
         </View>
-        {/* The composer says why a send was refused, as in a thread. A
-            share or a dictation starts only an empty conversation, so
-            only this one takes it. */}
         <ChatComposer
           busy={turn.busy}
           canStop={turn.canStop}
-          takeDictated={takeDictated}
-          landing
           onSend={turn.send}
           onSteer={undefined}
           onStop={turn.stop}
           sendError={turn.sendError}
-          shareId={shareId}
           steerRefusal={undefined}
         />
       </View>

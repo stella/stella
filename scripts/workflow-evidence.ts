@@ -20,6 +20,7 @@ import {
   walk,
 } from "../packages/scripts/src/syntax-tree";
 import { treeBaseRevision } from "../packages/scripts/src/tree-base-revision";
+import { buildImportGraph } from "./api-test-impact";
 import { guardEnforcesFile } from "./guard-rollouts";
 
 const catalog = "docs/capability-coverage.md";
@@ -75,6 +76,50 @@ export const writeCapabilities = (markdown: string) => [
   ...catalogWrites(markdown).keys(),
 ];
 
+const handlerRoot = "apps/api/src/handlers";
+const libraryRoot = "apps/api/src/lib";
+const handlerId = (file: string) =>
+  deriveCapabilityId({ file, exportName: undefined });
+
+// A write may delegate its whole implementation to a helper. Follow direct
+// runtime edges, keeping each changed module separate so evidence for one
+// cannot satisfy another with disjoint callers.
+const helperConsumers = (
+  writes: ReadonlyMap<string, unknown>,
+  paths: readonly string[],
+) => {
+  const changed = new Set(
+    paths.filter(
+      (file) =>
+        (file.startsWith(`${handlerRoot}/`) ||
+          file.startsWith(`${libraryRoot}/`)) &&
+        file.endsWith(".ts") &&
+        !file.endsWith(".test.ts"),
+    ),
+  );
+  const consumers = new Map<string, Set<string>>();
+  if (!changed.size) {
+    return consumers;
+  }
+  const handlers = [
+    ...new Bun.Glob(`${handlerRoot}/**/*.ts`).scanSync({ onlyFiles: true }),
+  ].filter((file) => writes.has(handlerId(file)));
+  const graph = buildImportGraph(process.cwd(), handlers, "direct");
+  for (const file of handlers) {
+    if (graph.failed.has(file)) {
+      panic(`Cannot resolve write dependencies in ${file}`);
+    }
+    for (const dependency of graph.dependencies(file)) {
+      if (changed.has(dependency)) {
+        const owners = consumers.get(dependency) ?? new Set<string>();
+        owners.add(handlerId(file));
+        consumers.set(dependency, owners);
+      }
+    }
+  }
+  return consumers;
+};
+
 // Enroll legacy writes when their handler or access classification changes.
 export const workflowScope = (
   base: string,
@@ -89,8 +134,9 @@ export const workflowScope = (
         (file) =>
           file.startsWith("apps/api/src/handlers/") && file.endsWith(".ts"),
       )
-      .map((file) => deriveCapabilityId({ file, exportName: undefined })),
+      .map(handlerId),
   );
+  const consumers = helperConsumers(current, paths);
   const required = new Set<string>();
   for (const [id, access] of current) {
     if (touched.has(id) || prior.get(id) !== access) {
@@ -100,6 +146,7 @@ export const workflowScope = (
   return {
     previous: new Set(prior.keys()),
     writes: [...current.keys()],
+    consumers,
     required,
   };
 };
@@ -324,6 +371,7 @@ export const registeredWorkflow = (
 };
 
 type Inventory = {
+  consumers?: ReadonlyMap<string, ReadonlySet<string>>;
   previous: ReadonlySet<string>;
   required: ReadonlySet<string>;
   previousFiles: ReadonlySet<string>;
@@ -333,6 +381,7 @@ type Inventory = {
 };
 
 export const missingEvidence = ({
+  consumers,
   previous,
   required,
   previousFiles,
@@ -341,6 +390,10 @@ export const missingEvidence = ({
   enforce,
 }: Inventory) => {
   const failures: string[] = [];
+  const affected = new Set(
+    [...(consumers?.values() ?? [])].flatMap((owners) => [...owners]),
+  );
+  const presentWrites = new Set<string>();
   for (const id of writes) {
     const files = [workflowTest(id), workflowTest(id, true)];
     const enrolled =
@@ -356,6 +409,9 @@ export const missingEvidence = ({
         `${id}: add ${workflowTest(id)} or ${workflowTest(id, true)}`,
       );
     }
+    if (present.length) {
+      presentWrites.add(id);
+    }
     const postgres = workflowTest(id, true);
     if (
       enrolled &&
@@ -366,13 +422,20 @@ export const missingEvidence = ({
     }
     for (const file of present) {
       if (
-        (!enrolled || required.has(id) || enforce(file)) &&
+        (!enrolled || required.has(id) || affected.has(id) || enforce(file)) &&
         !registeredWorkflow(id, file, source(file) ?? "")
       ) {
         failures.push(
           `${file}: register the matching default handler and await its verifier once, directly in the setup or an awaited fixture callback`,
         );
       }
+    }
+  }
+  for (const [file, owners] of consumers ?? []) {
+    if (![...owners].some((owner) => presentWrites.has(owner))) {
+      failures.push(
+        `${file}: add a workflow for an importing write: ${[...owners].toSorted().join(", ")}`,
+      );
     }
   }
   return failures;
@@ -444,7 +507,8 @@ if (import.meta.main) {
     "-z",
     base,
     "--",
-    "apps/api/src/handlers",
+    handlerRoot,
+    libraryRoot,
     folder,
   ]);
   if (diff.type === "failed") {
