@@ -1,3 +1,4 @@
+// parser-output-unchanged: value lists are appended one element at a time instead of spread into push; same values, same order.
 // parser-output-unchanged: Map and own-property refactor preserves identical runtime output
 /**
  * Read the Cellar branch notice the Publications Office serves for one CJEU
@@ -255,7 +256,9 @@ const dataValues = (
 ): readonly string[] => {
   const values: string[] = [];
   for (const element of children(parent, tag).toArray()) {
-    values.push(...textValues($, $(element)));
+    for (const value of textValues($, $(element))) {
+      values.push(value);
+    }
   }
   return values;
 };
@@ -294,7 +297,9 @@ const agentNames = (
     for (const agentName of $(link)
       .find("EMBEDDED_NOTICE > AGENT > AGENT_NAME")
       .toArray()) {
-      names.push(...textValues($, $(agentName)));
+      for (const name of textValues($, $(agentName))) {
+        names.push(name);
+      }
     }
   }
   return names;
@@ -345,7 +350,9 @@ const reportsReference = (
       if (existing === undefined) {
         reference.set(key, [...values]);
       } else {
-        existing.push(...values);
+        for (const value of values) {
+          existing.push(value);
+        }
       }
     }
   }

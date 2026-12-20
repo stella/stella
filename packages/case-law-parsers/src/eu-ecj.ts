@@ -1,4 +1,5 @@
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
+// parser-output-unchanged: lists are appended one element at a time and the least index and longest reach read in loops (from Infinity and -Infinity) instead of spread call arguments; same values.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 // parser-output-unchanged: replacing static Record lookup tables with Map preserves identical parser output.
 // parser-output-unchanged: HTML loads through @stll/html, which reproduces cheerio.load output; parsed content is unchanged.
@@ -59,6 +60,7 @@ import {
   appendTextInline,
   inlinesToPlainText,
   ownTableRows,
+  pushEach,
   visibleHtmlText,
   walkInlines,
   type WalkInlinesOptions,
@@ -1231,7 +1233,9 @@ const flattenChildren = (
       if (sectionAnchorZone(element) !== undefined) {
         flat.push(element);
       }
-      flat.push(...flattenChildren($, $element.contents().toArray()));
+      for (const child of flattenChildren($, $element.contents().toArray())) {
+        flat.push(child);
+      }
       continue;
     }
     flat.push(element);
@@ -2206,7 +2210,10 @@ const settlePrintedNumbers = (
       numbers.set(chosen.index, expected);
       after = chosen.index;
     } else {
-      after = Math.min(...pool.map((candidate) => candidate.index));
+      after = Infinity;
+      for (const candidate of pool) {
+        after = Math.min(after, candidate.index);
+      }
     }
   }
 };
@@ -2252,7 +2259,10 @@ const preferredCandidates = ({
   courtMarker: PrintedNumberCandidate["marker"] | undefined;
   open: readonly ReachedCandidate[];
 }): PrintedNumberCandidate[] => {
-  const longest = Math.max(...open.map((entry) => entry.reach));
+  let longest = -Infinity;
+  for (const entry of open) {
+    longest = Math.max(longest, entry.reach);
+  }
   return preferring(
     preferring(
       open
@@ -2852,7 +2862,7 @@ const visitCell = (
     // Untrimmed: the run's edges are trimmed once, in `flushRun`, so a
     // span's own leading space still separates it from the text before.
     if (INLINE_TAGS.has(tag)) {
-      run.push(...walkInlines($, $child, inlineOptions));
+      pushEach(run, walkInlines($, $child, inlineOptions));
       return;
     }
 
