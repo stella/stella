@@ -24,7 +24,7 @@ testPostgresWriteWorkflow(
       }) => {
         const input = (id: SafeId<"timeTimer">) =>
           createTestHandlerContext<Parameters<typeof discardTimer.handler>[0]>({
-            ...context("DELETE", "owner", { timerId: id }),
+            ...context("DELETE", "owner", { personalId: id }),
             params: { id },
           });
         const retained = { other: { [peerId]: running }, entries: [entry] };
