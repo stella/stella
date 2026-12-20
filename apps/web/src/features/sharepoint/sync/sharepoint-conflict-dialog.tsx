@@ -5,6 +5,8 @@ import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
+  SHAREPOINT_FILE_LINK_MODE,
+  SHAREPOINT_FILE_LINK_STATUS,
   SHAREPOINT_LINK_DESTINATION,
   SHAREPOINT_SYNC_AVAILABILITY,
   SHAREPOINT_SYNC_CONFLICT_DECISION,
@@ -54,6 +56,7 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { useResourceMutation } from "@/lib/workspace-realtime";
+import { entityVersionsOptions } from "@/lib/workspaces/queries/entity-versions";
 
 import {
   SHAREPOINT_EDITOR_NOTICE,
@@ -62,8 +65,13 @@ import {
   sharepointEditorNotice,
   type SharepointKeptCopy,
 } from "./sharepoint-conflict-dialog.logic";
+import {
+  NOT_IN_SHAREPOINT_KEY,
+  SHAREPOINT_CURRENT_VERSION,
+} from "./sharepoint-link-status.logic";
 import { postSharepointLink } from "./sharepoint-save-dialog";
 import { sharepointCopyName } from "./sharepoint-save.logic";
+import { useSettledCurrentVersion } from "./use-settled-current-version";
 
 /** Who opens the dialog: the editor after a refused push, or a "choose" button. */
 export type SharepointConflictPromptState = {
@@ -590,11 +598,37 @@ const ConflictChoices = ({
   );
 };
 
-/**
- * Tells a person editing a linked document that its SharePoint file moved on:
- * a newer file waits to be taken, or a version SharePoint refused waits for a
- * decision. Renders nothing for a document without a synced link.
- */
+// A detached finalize can publish a document version without a live editor
+// to push it. Compare the same two records as the Versions panel on reopen.
+const PublishedVersionNotice = ({
+  workspaceId,
+  entityId,
+  syncedVersionId,
+}: SharepointDocumentRef & { syncedVersionId: string | null }) => {
+  const t = useTranslations();
+  const versions = queryView(
+    useQuery(entityVersionsOptions({ workspaceId, entityId })),
+  );
+  useQueryViewError(versions, "SharepointEditorNotice:versions");
+  const currentVersion = useSettledCurrentVersion({
+    workspaceId,
+    entityId,
+    syncedVersionId,
+    currentVersionId:
+      versions.type === "items" ? versions.items.currentVersionId : null,
+  });
+  if (currentVersion !== SHAREPOINT_CURRENT_VERSION.notSent) {
+    return null;
+  }
+  return (
+    <div aria-live="polite" className="shrink-0 px-3 pt-3" role="status">
+      <ReviewOutOfDateNotice
+        reasons={[{ id: currentVersion, label: t(NOT_IN_SHAREPOINT_KEY) }]}
+      />
+    </div>
+  );
+};
+
 export const SharepointEditorNotice = ({
   workspaceId,
   entityId,
@@ -669,6 +703,15 @@ const LinkedEditorNotice = ({
         workspaceId={workspaceId}
         {...conflictPrompt}
       />
+      {notice === SHAREPOINT_EDITOR_NOTICE.none &&
+        linked.mode === SHAREPOINT_FILE_LINK_MODE.synced &&
+        linked.status === SHAREPOINT_FILE_LINK_STATUS.inSync && (
+          <PublishedVersionNotice
+            entityId={entityId}
+            workspaceId={workspaceId}
+            syncedVersionId={linked.syncedVersionId}
+          />
+        )}
       {notice !== SHAREPOINT_EDITOR_NOTICE.none && (
         <div aria-live="polite" className="shrink-0 px-3 pt-3" role="status">
           <ReviewOutOfDateNotice
