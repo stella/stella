@@ -415,6 +415,11 @@ describe("SSR admission", () => {
       "/law/svk/statutes",
     );
     expect(renderFamily("/law/cze/cases/nss/fixture")).toBe("/law/cze/cases");
+    expect(renderFamily("/law/eu/cases/court/en/fixture")).toBe(
+      "/law/eu/cases",
+    );
+    expect(renderFamily("/law/eu/courts/court")).toBe("/law/eu/courts");
+    expect(renderFamily("/law/xx/cases")).toBe("/law/other");
     expect(renderFamily("/law/cases")).toBe("/law/cases");
     expect(renderFamily("/law")).toBe("/law");
     expect(renderFamily("/workspaces/0f8a2c4e")).toBe("/other");
