@@ -87,6 +87,7 @@ const TOOL_COVERAGE = {
   read_case_law_decision: excluded(PUBLIC_CORPUS),
   verify_quote: excluded(PUBLIC_CORPUS),
   read_case_law_citations: excluded(PUBLIC_CORPUS),
+  preview_case_law_results: excluded(PUBLIC_CORPUS),
   open_case_law_decision: excluded(PUBLIC_CORPUS),
   read_case_law_decision_blocks: excluded(PUBLIC_CORPUS),
   preview_cited_provision: excluded(PUBLIC_CORPUS),

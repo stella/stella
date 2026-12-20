@@ -139,6 +139,7 @@ export const REGISTRY_READ_TOOL_HANDLERS = {
     CAPABILITY_TOOL_HANDLERS[MCP_CAPABILITY_EXECUTORS.read],
   // Non-projectable: MCP host reader navigation and widget data. Wired only
   // to keep this map exhaustive over every read tool.
+  preview_case_law_results: STELLA_TOOL_HANDLERS.preview_case_law_results,
   open_case_law_decision:
     DECISION_READER_TOOL_SET.handlers.open_case_law_decision,
   read_case_law_decision_blocks:

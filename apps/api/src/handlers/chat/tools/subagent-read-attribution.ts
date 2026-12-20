@@ -51,6 +51,7 @@ export type SubagentReadSink = {
  * is `unattributable`. Reads chat never projects cannot run in a subagent.
  */
 export const SUBAGENT_REGISTRY_READ_ATTRIBUTION = {
+  preview_case_law_results: unattributable,
   open_case_law_decision: unattributable,
   read_case_law_decision_blocks: unattributable,
   preview_cited_provision: unattributable,

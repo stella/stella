@@ -101,12 +101,17 @@ export const openStellaAppLink = (
 export const stellaAppHostContext = ({
   theme,
   locale,
+  toolName,
 }: {
+  toolName: string;
   theme: "light" | "dark";
   locale: string;
 }) => ({
   theme,
   locale,
+  toolInfo: {
+    tool: { name: toolName, inputSchema: { type: "object" as const } },
+  },
   displayMode: "inline" as const,
   availableDisplayModes: ["inline" as const],
 });

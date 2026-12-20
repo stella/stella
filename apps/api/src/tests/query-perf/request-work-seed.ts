@@ -165,6 +165,10 @@ const decisionId = (index: number) =>
   toSafeId<"caseLawDecision">(
     `01990000-0e01-7000-8000-${index.toString(16).padStart(12, "0")}`,
   );
+export const requestWorkListableDecisionId = (index: number) =>
+  toSafeId<"caseLawDecision">(
+    `01990000-0e04-7000-8000-${index.toString(16).padStart(12, "0")}`,
+  );
 const intentId = (index: number) =>
   toSafeId<"corpusIndexProjectionIntent">(
     `01990000-0e02-7000-8000-${index.toString(16).padStart(12, "0")}`,
@@ -734,9 +738,7 @@ export const growRejectedPopulations = async (
     (_unused, offset) => {
       const index = firstListable + offset;
       return {
-        id: toSafeId<"caseLawDecision">(
-          `01990000-0e04-7000-8000-${index.toString(16).padStart(12, "0")}`,
-        ),
+        id: requestWorkListableDecisionId(index),
         sourceId: SOURCES.open,
         ...decisionDocketColumns({
           caseNumber: `${String(index % 97)} Cdo ${String(index)}/2024`,

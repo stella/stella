@@ -12,6 +12,7 @@ import { compareCodeUnit, getCollator } from "@stll/collation";
 
 import type {
   CourtCatalog,
+  PanelResults,
   ResolveResults,
   SearchResults,
 } from "../shared/generated/contracts";
@@ -29,6 +30,12 @@ type RowContent =
         | NonNullable<SearchPage["results"][number]["headnote"]>
         | { type: "not_stated" }
         | { type: "omitted" };
+    }
+  | {
+      type: "panel";
+      snippet: null;
+      keywords: null;
+      headnote: PanelResults["results"][number]["headnote"];
     }
   | { type: "resolve"; snippet: null };
 
@@ -196,8 +203,36 @@ export const resolveView = (data: ResolveResults) => {
       return panic("Unknown legal resolution status");
   }
 };
+export const panelView = (data: PanelResults) => {
+  const byId = new Map(
+    data.results.map((row) => [
+      row.decisionId,
+      resultRow(
+        { ...row, source_url: row.source_url ?? undefined },
+        {
+          type: "panel",
+          snippet: null,
+          keywords: null,
+          headnote: row.headnote,
+        },
+      ),
+    ]),
+  );
+  return {
+    type: "panel",
+    rows: [...byId.values()],
+    groups: data.groups.map(({ label, decisionIds }) => ({
+      label,
+      rows: [...new Set(decisionIds)].flatMap((id) => byId.get(id) ?? []),
+    })),
+    unavailableCount: data.unavailableCount,
+  } as const;
+};
+
 export type CaseLawView =
-  ReturnType<typeof searchView> | ReturnType<typeof resolveView>;
+  | ReturnType<typeof searchView>
+  | ReturnType<typeof resolveView>
+  | ReturnType<typeof panelView>;
 
 type CourtFacets = NonNullable<
   Extract<CaseLawView, { type: "search" }>["facets"]

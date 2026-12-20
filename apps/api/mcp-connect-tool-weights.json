@@ -312,10 +312,10 @@
     {
       "name": "open_case_law_decision",
       "nameChars": 22,
-      "descriptionChars": 201,
+      "descriptionChars": 186,
       "inputSchemaChars": 470,
-      "totalChars": 693,
-      "estimatedTokens": 271
+      "totalChars": 678,
+      "estimatedTokens": 266
     },
     {
       "name": "open_document_version_upload",
@@ -356,6 +356,14 @@
       "inputSchemaChars": 1058,
       "totalChars": 1435,
       "estimatedTokens": 567
+    },
+    {
+      "name": "preview_case_law_results",
+      "nameChars": 24,
+      "descriptionChars": 192,
+      "inputSchemaChars": 616,
+      "totalChars": 832,
+      "estimatedTokens": 329
     },
     {
       "name": "preview_cited_provision",
@@ -632,10 +640,10 @@
     {
       "name": "search_case_law",
       "nameChars": 15,
-      "descriptionChars": 585,
-      "inputSchemaChars": 6104,
-      "totalChars": 6704,
-      "estimatedTokens": 2744
+      "descriptionChars": 637,
+      "inputSchemaChars": 5047,
+      "totalChars": 5699,
+      "estimatedTokens": 2321
     },
     {
       "name": "search_guidance",
@@ -719,7 +727,7 @@
     }
   ],
   "totals": {
-    "characters": 156426,
-    "estimatedTokens": 62287
+    "characters": 156238,
+    "estimatedTokens": 62188
   }
 }

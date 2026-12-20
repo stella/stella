@@ -107,9 +107,18 @@ describe("the host side of a stella app's bridge", () => {
   });
 
   test("describes an inline host that runs tools and opens links", () => {
-    expect(stellaAppHostContext({ theme: "dark", locale: "cs" })).toEqual({
+    expect(
+      stellaAppHostContext({
+        theme: "dark",
+        locale: "cs",
+        toolName: "search_case_law",
+      }),
+    ).toEqual({
       theme: "dark",
       locale: "cs",
+      toolInfo: {
+        tool: { name: "search_case_law", inputSchema: { type: "object" } },
+      },
       displayMode: "inline",
       availableDisplayModes: ["inline"],
     });

@@ -121,6 +121,8 @@ const TOOLS_WITHOUT_ENUMERABLE_ENDPOINT: Record<string, string> = {
     "no enumerable endpoint: MCP handler shares verifyDecisionQuotation with the public POST /case/decisions/quotes/verify route (apps/api/src/handlers/case-law/decisions/quotes/check.ts), which is not a capability",
   read_case_law_citations:
     "no dedicated endpoint: MCP handler reads the citation graph with its citing passages directly (apps/api/src/handlers/case-law/decisions/citation-passages.ts)",
+  preview_case_law_results:
+    "no dedicated endpoint: MCP results panel uses public decision summaries (apps/api/src/lib/case-law/decision-summaries.ts)",
   open_case_law_decision:
     "no dedicated endpoint: MCP reader entry over the public decision read the inline GET /case/decisions/:decisionId uses (apps/api/src/handlers/case-law/decisions/reader.ts)",
   read_case_law_decision_blocks:

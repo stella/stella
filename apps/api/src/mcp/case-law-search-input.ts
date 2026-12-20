@@ -112,7 +112,7 @@ export const searchCaseLawArgsSchema = (texts: SearchCaseLawTexts) =>
       ),
       cursor: cursorInput({
         description:
-          "Prior search_case_law cursor; same queries/order. Tracks each query's position, not prior output: overlapping queries can repeat decisions across pages. Key results by decisionId.",
+          "Same queries/order. Deduplicate overlapping pages by decisionId.",
         maxLength: CASE_LAW_SEARCH_CURSOR_MAX_LENGTH,
       }),
       court: v.optional(
@@ -143,7 +143,7 @@ export const searchCaseLawArgsSchema = (texts: SearchCaseLawTexts) =>
           v.minLength(LIMITS.mcpNonEmptyMin),
           v.maxLength(LIMITS.caseLawFilterValueMaxChars),
           v.description(
-            'Exact metadata.category, e.g. "A"/"B"; does not imply Sbírka publication. Filters live rows in the bounded candidate scan; corpus-index facets/total unavailable.',
+            'Exact metadata.category ("A"/"B"), independent of Sbírka publication. Bounded scan without facets or total.',
           ),
         ),
       ),
@@ -159,7 +159,7 @@ export const searchCaseLawArgsSchema = (texts: SearchCaseLawTexts) =>
           v.minLength(LIMITS.mcpNonEmptyMin),
           v.maxLength(LIMITS.caseLawDocketRegistersFilterMax),
           v.description(
-            'Only decisions whose Czech or Slovak docket carries one of these registers, case-insensitive: ["Cdo"] keeps Supreme Court civil appeals and leaves out "Tdo" criminal ones. Applied to live rows within the bounded candidate scan; corpus-index facets and total are unavailable. Other countries have no register to filter by and refuse it; a docket without one (Constitutional Court) never matches.',
+            'CZ/SK only. Match any register, ignoring case, e.g. ["Cdo"]. Unregistered dockets never match. Bounded scan without facets or total.',
           ),
         ),
       ),
@@ -170,7 +170,7 @@ export const searchCaseLawArgsSchema = (texts: SearchCaseLawTexts) =>
           v.minValue(LIMITS.caseLawSenateMin),
           v.maxValue(LIMITS.caseLawSenateMax),
           v.description(
-            'The senate number a Czech or Slovak docket opens with, for example 21 in "21 Cdo 641/2018". Same limits as docket_registers.',
+            'CZ/SK docket prefix, e.g. 21 in "21 Cdo 641/2018". Same limits as docket_registers.',
           ),
         ),
       ),
@@ -180,7 +180,7 @@ export const searchCaseLawArgsSchema = (texts: SearchCaseLawTexts) =>
           v.nonEmpty(),
           v.maxLength(LIMITS.caseLawProvisionFilterMaxLength),
           v.description(
-            'Only decisions citing this provision, as a lawyer writes it: "§ 316 odst. 2 ZP", "§ 52 písm. g) zákoníku práce", "čl. 10 Listiny". EU acts such as GDPR have no recorded links yet: use queries. A section includes its subsections. Abbreviations name the act in force today; cite an earlier act by number (č. 65/1965 Sb.). With queries: topic decisions applying it. Without: every citing decision, paged, no total.',
+            'Cites this provision or a subsection, e.g. "§ 316 odst. 2 ZP", "čl. 10 Listiny". Abbreviations mean current acts. Cite earlier acts by number (č. 65/1965 Sb.). EU acts have no recorded links. Use queries instead.',
           ),
         ),
       ),
@@ -188,7 +188,7 @@ export const searchCaseLawArgsSchema = (texts: SearchCaseLawTexts) =>
         v.pipe(
           v.boolean(),
           v.description(
-            "True: nonempty stored legal sentence (právní věta); false: none. Filters live rows in the bounded candidate scan; corpus-index facets/total unavailable.",
+            "Has a stored legal sentence (právní věta). Bounded scan without facets or total.",
           ),
         ),
       ),
@@ -209,7 +209,7 @@ export const searchCaseLawArgsSchema = (texts: SearchCaseLawTexts) =>
           v.minLength(LIMITS.mcpNonEmptyMin),
           v.maxLength(LIMITS.mcpLanguageCodeMaxChars),
           v.description(
-            "A language code such as cs or en, read before your organization's languages and English: each result is its decision's version in the first of these it has, its snippet in the language that matched. Ignored with language.",
+            "Prefer this version (cs, en, etc.) before organization languages and English. Snippets keep the matched language. Ignored with language.",
           ),
         ),
       ),
@@ -226,21 +226,21 @@ export const searchCaseLawArgsSchema = (texts: SearchCaseLawTexts) =>
         v.pipe(
           apiDateSchema,
           v.maxLength(LIMITS.mcpIsoDateMaxChars),
-          v.description("Filter decisions from this ISO date (YYYY-MM-DD)"),
+          v.description("From YYYY-MM-DD"),
         ),
       ),
       date_to: v.optional(
         v.pipe(
           apiDateSchema,
           v.maxLength(LIMITS.mcpIsoDateMaxChars),
-          v.description("Filter decisions up to this ISO date (YYYY-MM-DD)"),
+          v.description("Through YYYY-MM-DD"),
         ),
       ),
       sort: v.optional(
         v.pipe(
           v.picklist(SEARCH_SORTS),
           v.description(
-            `relevance blends text match, citation authority and court rank; newest sorts by decision date, undated last. Docket/ECLI queries use identity lookup and ignore sort.`,
+            `relevance weighs text, citations and court rank. newest puts undated last. Docket/ECLI lookups ignore sort.`,
           ),
         ),
         DEFAULT_SEARCH_SORT,
@@ -249,7 +249,7 @@ export const searchCaseLawArgsSchema = (texts: SearchCaseLawTexts) =>
         v.pipe(
           v.boolean(),
           v.description(
-            "Require every query word, including function words. Off, because questions include words absent from judgments; `searches[].queryUsed` reports required words. Set true when every word matters.",
+            "Require every word including function words. searches[].queryUsed reports required words.",
           ),
         ),
         false,

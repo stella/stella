@@ -581,6 +581,7 @@ export const STEP_RECORD_READERS = {
   list_capabilities: null,
   describe_capability: null,
   [MCP_CAPABILITY_EXECUTORS.read]: null,
+  preview_case_law_results: null,
   open_case_law_decision: null,
   read_case_law_decision_blocks: null,
   preview_cited_provision: null,

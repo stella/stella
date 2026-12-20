@@ -20,6 +20,11 @@ export const DEFAULT_MCP_CLI_ANNOTATIONS = defineMcpCliToolAnnotations(
       excluded: true,
       scope: "read",
     },
+    preview_case_law_results: {
+      command: ["case-law", "preview"],
+      excluded: true,
+      scope: "search",
+    },
     open_case_law_decision: {
       command: ["case-law", "open"],
       scope: "read",

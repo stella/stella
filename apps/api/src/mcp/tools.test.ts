@@ -1674,6 +1674,56 @@ describe("OpenAI-compatible MCP tools", () => {
     });
   });
 
+  test("shows overlapping case-law groups from one public summary read", async () => {
+    const reads: string[][] = [];
+    const groups = [
+      { label: "Liability", decision_ids: [DECISION_ID, CITING_DECISION_ID] },
+      { label: " Liability ", decision_ids: [DECISION_ID] },
+      { label: "Remedies", decision_ids: [DECISION_ID] },
+    ];
+    const result = await handleMcpToolCall({
+      args: { groups },
+      context: createContext({
+        testDependencies: {
+          readPublicDecisionSummaries: async ({ decisionIds }) => {
+            reads.push([...decisionIds]);
+            return await Promise.resolve([
+              {
+                id: toSafeId<"caseLawDecision">(DECISION_ID),
+                caseNumber: "29 Cdo 123/2024",
+                caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+                citationCount: 0,
+                country: "CZE",
+                court: "Nejvyšší soud",
+                createdAt: "2024-02-01T00:00:00.000Z",
+                decisionDate: "2024-02-01",
+                decisionType: "rozsudek",
+                ecli: null,
+                headnote: { type: "absent", reason: "not_published" },
+                language: "cs",
+                languageAlternates: [],
+                slug: "stable-official-slug",
+                sourceUrl: "https://example.test/decision",
+                textWithheldReason: null,
+              },
+            ]);
+          },
+        },
+      }),
+      toolName: "preview_case_law_results",
+    });
+    expect(result.isError).not.toBe(true);
+    expect(reads).toEqual([[DECISION_ID, CITING_DECISION_ID]]);
+    expect(parseToolPayload(result)).toMatchObject({
+      groups: [
+        { label: "Liability", decisionIds: [DECISION_ID] },
+        { label: "Remedies", decisionIds: [DECISION_ID] },
+      ],
+      results: [{ decisionId: DECISION_ID }],
+      unavailableCount: 1,
+    });
+  });
+
   test("advertises the case-law search tool with filter support", async () => {
     const searchTool = (await listMcpTools(createContext())).find(
       (tool) => tool.name === "search_case_law",
@@ -1711,7 +1761,7 @@ describe("OpenAI-compatible MCP tools", () => {
         cursor: {
           type: "string",
           description:
-            "Prior search_case_law cursor; same queries/order. Tracks each query's position, not prior output: overlapping queries can repeat decisions across pages. Key results by decisionId.",
+            "Same queries/order. Deduplicate overlapping pages by decisionId.",
           // Derived from the engine cursor codec's own maximum times the query
           // cap, so the tool takes back the longest cursor it can emit.
           maxLength: CASE_LAW_SEARCH_CURSOR_MAX_LENGTH,
@@ -1750,7 +1800,7 @@ describe("OpenAI-compatible MCP tools", () => {
             minLength: 1,
             maxLength: 128,
             description:
-              'Exact metadata.category, e.g. "A"/"B"; does not imply Sbírka publication. Filters live rows in the bounded candidate scan; corpus-index facets/total unavailable.',
+              'Exact metadata.category ("A"/"B"), independent of Sbírka publication. Bounded scan without facets or total.',
           },
           FILTER_KIND,
         ),
@@ -1761,7 +1811,7 @@ describe("OpenAI-compatible MCP tools", () => {
             minItems: 1,
             maxItems: 8,
             description:
-              'Only decisions whose Czech or Slovak docket carries one of these registers, case-insensitive: ["Cdo"] keeps Supreme Court civil appeals and leaves out "Tdo" criminal ones. Applied to live rows within the bounded candidate scan; corpus-index facets and total are unavailable. Other countries have no register to filter by and refuse it; a docket without one (Constitutional Court) never matches.',
+              'CZ/SK only. Match any register, ignoring case, e.g. ["Cdo"]. Unregistered dockets never match. Bounded scan without facets or total.',
           },
           { kind: AGENT_INPUT_NORMALIZATION_KIND.stringList },
         ),
@@ -1770,7 +1820,7 @@ describe("OpenAI-compatible MCP tools", () => {
           minimum: 1,
           maximum: 999,
           description:
-            'The senate number a Czech or Slovak docket opens with, for example 21 in "21 Cdo 641/2018". Same limits as docket_registers.',
+            'CZ/SK docket prefix, e.g. 21 in "21 Cdo 641/2018". Same limits as docket_registers.',
         },
         preferred_language: withKind(
           {
@@ -1778,7 +1828,7 @@ describe("OpenAI-compatible MCP tools", () => {
             minLength: 1,
             maxLength: 8,
             description:
-              "A language code such as cs or en, read before your organization's languages and English: each result is its decision's version in the first of these it has, its snippet in the language that matched. Ignored with language.",
+              "Prefer this version (cs, en, etc.) before organization languages and English. Snippets keep the matched language. Ignored with language.",
           },
           FILTER_KIND,
         ),
@@ -1787,12 +1837,12 @@ describe("OpenAI-compatible MCP tools", () => {
           minLength: 1,
           maxLength: 256,
           description:
-            'Only decisions citing this provision, as a lawyer writes it: "§ 316 odst. 2 ZP", "§ 52 písm. g) zákoníku práce", "čl. 10 Listiny". EU acts such as GDPR have no recorded links yet: use queries. A section includes its subsections. Abbreviations name the act in force today; cite an earlier act by number (č. 65/1965 Sb.). With queries: topic decisions applying it. Without: every citing decision, paged, no total.',
+            'Cites this provision or a subsection, e.g. "§ 316 odst. 2 ZP", "čl. 10 Listiny". Abbreviations mean current acts. Cite earlier acts by number (č. 65/1965 Sb.). EU acts have no recorded links. Use queries instead.',
         },
         has_legal_sentence: {
           type: "boolean",
           description:
-            "True: nonempty stored legal sentence (právní věta); false: none. Filters live rows in the bounded candidate scan; corpus-index facets/total unavailable.",
+            "Has a stored legal sentence (právní věta). Bounded scan without facets or total.",
         },
         country: {
           type: "string",
@@ -1836,7 +1886,7 @@ describe("OpenAI-compatible MCP tools", () => {
           {
             type: "string",
             format: "date",
-            description: "Filter decisions from this ISO date (YYYY-MM-DD)",
+            description: "From YYYY-MM-DD",
             maxLength: 10,
           },
           { kind: AGENT_INPUT_NORMALIZATION_KIND.date, bound: "start" },
@@ -1845,7 +1895,7 @@ describe("OpenAI-compatible MCP tools", () => {
           {
             type: "string",
             format: "date",
-            description: "Filter decisions up to this ISO date (YYYY-MM-DD)",
+            description: "Through YYYY-MM-DD",
             maxLength: 10,
           },
           { kind: AGENT_INPUT_NORMALIZATION_KIND.date, bound: "end" },
@@ -1855,13 +1905,13 @@ describe("OpenAI-compatible MCP tools", () => {
           enum: [...SEARCH_SORTS],
           default: DEFAULT_SEARCH_SORT,
           description:
-            "relevance blends text match, citation authority and court rank; newest sorts by decision date, undated last. Docket/ECLI queries use identity lookup and ignore sort.",
+            "relevance weighs text, citations and court rank. newest puts undated last. Docket/ECLI lookups ignore sort.",
         },
         strict: {
           type: "boolean",
           default: false,
           description:
-            "Require every query word, including function words. Off, because questions include words absent from judgments; `searches[].queryUsed` reports required words. Set true when every word matters.",
+            "Require every word including function words. searches[].queryUsed reports required words.",
         },
       },
       required: ["country"],
@@ -2061,6 +2111,7 @@ describe("OpenAI-compatible MCP tools", () => {
       "list_matters",
       "search_across_matters",
       "search_case_law",
+      "preview_case_law_results",
       "case_law_coverage",
       "read_content_across_matters",
       "read_case_law_decision",
@@ -2109,6 +2160,7 @@ describe("OpenAI-compatible MCP tools", () => {
       "search",
       "fetch",
       "search_case_law",
+      "preview_case_law_results",
       "case_law_coverage",
       "read_case_law_decision",
       "read_case_law_citations",

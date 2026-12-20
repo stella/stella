@@ -14,7 +14,7 @@ import { parseLegalCitationHttpUrl } from "@stll/api-contract/legal-citation-lin
 import { MCP_WEB_HANDOFF_TOOL_NAME } from "@stll/api-contract/mcp-web-handoff";
 import { createDetached } from "@stll/errors";
 
-import type { PresentationApp } from "../manifest";
+import { chatPresentationTools, type PresentationApp } from "../manifest";
 import {
   appFailure,
   createAppRequestId,
@@ -133,14 +133,15 @@ type ResultState<View> =
       failure: AppFailure;
       previous: { status: "empty" } | { status: "ready"; view: View };
     };
-type ToolName = PresentationApp["callableTools"][number];
+type CallableToolName = PresentationApp["callableTools"][number];
+type ToolName = CallableToolName | PresentationApp["linkedTools"][number];
 type AppSnapshot<View> = {
   context: McpUiHostContext;
   input: Record<string, unknown>;
   tool: ToolName;
   result: ResultState<View>;
 };
-type ReadCall = { name: ToolName; arguments: Record<string, unknown> };
+type ReadCall = { name: CallableToolName; arguments: Record<string, unknown> };
 
 /** The last page shown, with the arguments that produced it. */
 type ShownPage<View> =
@@ -336,7 +337,10 @@ const mergeHostContextSnapshot = <View>({
   return {
     context: merged,
     input: snapshot.input,
-    tool: manifest.linkedTools.find((entry) => entry === name) ?? snapshot.tool,
+    tool:
+      manifest.linkedTools.find((entry) => entry === name) ??
+      chatPresentationTools(manifest).find((entry) => entry === name) ??
+      snapshot.tool,
     result:
       snapshot.result.status === "error"
         ? {
@@ -420,8 +424,24 @@ export const createPresentationBridge = <View>({
     snapshot = withRead(snapshot, snapshot.tool, snapshot.input, result);
     notify();
   };
+  const retryRequest = (): ReadCall | undefined => {
+    if (lastCall) {
+      return lastCall;
+    }
+    const name = manifest.callableTools.find(
+      (entry) => entry === snapshot.tool,
+    );
+    return name === undefined ? undefined : { name, arguments: snapshot.input };
+  };
   const publishFailure = (failure: AppFailure) => {
-    snapshot = failedSnapshot({ snapshot, shown, failure });
+    snapshot = failedSnapshot({
+      snapshot,
+      shown,
+      failure:
+        failure.retryable && !retryRequest()
+          ? { ...failure, retryable: false }
+          : failure,
+    });
     publish(snapshot.result);
   };
   const publishUnavailable = () =>
@@ -558,9 +578,10 @@ export const createPresentationBridge = <View>({
     call,
     openLink,
     retry: async () => {
-      await call(
-        lastCall ?? { name: snapshot.tool, arguments: snapshot.input },
-      );
+      const request = retryRequest();
+      if (request) {
+        await call(request);
+      }
     },
     subscribe: (listener: () => void) => {
       listeners.add(listener);
