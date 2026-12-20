@@ -1014,6 +1014,41 @@ const deriveBodyDocumentState = async ({
   return { documentState, normalizesEmptyAst };
 };
 
+// Lift structured publisher fields out of the reader's bounded metadata.
+const readPublisherFields = (
+  shownMetadata: Parameters<typeof readDecisionTextMetadata>[0],
+  adapterKey: string,
+) => {
+  const { metadata: storedMetadata, textFields } =
+    readDecisionTextMetadata(shownMetadata);
+  const {
+    [PUBLISHER_METADATA_CONFLICTS_KEY]: storedConflicts,
+    sourceAttribution: storedCredit,
+    ...metadata
+  } = publicDateObservationMetadata(storedMetadata);
+  const attribution = decisionSourceAttribution({
+    adapterKey,
+    stored: storedCredit,
+    listingOnly:
+      metadata["listedOnly"] === true ||
+      typeof metadata["detailStatus"] === "string",
+  });
+  const conflicts = v.safeParse(
+    publisherMetadataConflictsSchema,
+    storedConflicts,
+  );
+  return {
+    metadata,
+    textFields,
+    ...(attribution.type === "structured" || attribution.type === "legacy"
+      ? { sourceAttribution: attribution.credit }
+      : {}),
+    ...(conflicts.success
+      ? { publisherMetadataConflicts: conflicts.output }
+      : {}),
+  };
+};
+
 export const readDecisionHandler = definePublicLawSharedQuery(
   PUBLIC_LAW_SHARED_QUERY.caseLawDecisionRead,
   async ({
@@ -1043,23 +1078,9 @@ export const readDecisionHandler = definePublicLawSharedQuery(
     const source =
       decision.source ?? panic("Case-law decision has no source relation");
     const shownMetadata = shownDecisionMetadata(decision);
-    const { metadata: storedMetadata, textFields } =
-      readDecisionTextMetadata(shownMetadata);
-    const {
-      [PUBLISHER_METADATA_CONFLICTS_KEY]: storedConflicts,
-      sourceAttribution: storedCredit,
-      ...metadata
-    } = publicDateObservationMetadata(storedMetadata);
-    const attribution = decisionSourceAttribution({
-      adapterKey: source.adapterKey,
-      stored: storedCredit,
-      listingOnly:
-        metadata["listedOnly"] === true ||
-        typeof metadata["detailStatus"] === "string",
-    });
-    const conflicts = v.safeParse(
-      publisherMetadataConflictsSchema,
-      storedConflicts,
+    const publisherFields = readPublisherFields(
+      shownMetadata,
+      source.adapterKey,
     );
     // The resolved row and work membership share the gated snapshot. SQL
     // equality cannot match another version when the group key is null.
@@ -1125,7 +1146,7 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       decision,
       decisionId,
       astProjection,
-      textFields,
+      textFields: publisherFields.textFields,
     });
     const {
       documentAst,
@@ -1203,18 +1224,12 @@ export const readDecisionHandler = definePublicLawSharedQuery(
         // Where this decision's data is freely available, resolved once here:
         // the reader ends every decision with it, and some courts require the
         // line, so no surface may be left to work it out for itself.
-        ...(attribution.type === "structured" || attribution.type === "legacy"
-          ? { sourceAttribution: attribution.credit }
-          : {}),
         sourceAttributionUrl: decisionSourceAttributionUrl({
           adapterKey: source.adapterKey,
           sourceUrl: decision.sourceUrl,
         }),
         documentUrl: decision.documentUrl,
-        metadata,
-        ...(conflicts.success
-          ? { publisherMetadataConflicts: conflicts.output }
-          : {}),
+        ...publisherFields,
         // The publisher's list of the work's languages, served as its own field:
         // the metadata projection is node-budgeted, and a multilingual record's
         // manifest is exactly what that budget would cut.
@@ -1231,7 +1246,6 @@ export const readDecisionHandler = definePublicLawSharedQuery(
             metadata: shownMetadata,
           }),
         ),
-        textFields,
         createdAt: decision.createdAt,
         updatedAt: decision.updatedAt,
         source: {
