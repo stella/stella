@@ -181,6 +181,15 @@ export const isConcurrentUsCodeSection = (work: UsCodeWork): boolean => {
 };
 
 /**
+ * Every address the corpus may store a cited section under: its own, and the
+ * second page's where the Code prints two sections under the number.
+ */
+export const usCodeWorkAddresses = (work: UsCodeWork): readonly string[] => {
+  const eli = usCodeWorkEli(work);
+  return isConcurrentUsCodeSection(work) ? [eli, `${eli}/other`] : [eli];
+};
+
+/**
  * What the reader locates in a text, and how it names it. Raised whenever the
  * same text reads differently: index contracts carry it, so keys read under
  * two revisions never share an index (`us-code-citations.corpus.test.ts` pins

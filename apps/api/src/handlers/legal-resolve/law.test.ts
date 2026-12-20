@@ -10,7 +10,12 @@ import {
   PUBLIC_COUNTRIES,
   PUBLIC_COUNTRY_CAPABILITIES,
 } from "@stll/api-contract/public-country-capability";
+import type { Block } from "@stll/legal-ast/document-ast";
 import { WHOLE_DOCUMENT_WINDOW } from "@stll/legal-ast/document-window";
+import {
+  US_CODE_CONCURRENT_SECTIONS,
+  usSectionIdentity,
+} from "@stll/legal-atlas/us-code-citations";
 
 import {
   admitLawRead,
@@ -22,6 +27,7 @@ import {
   resolveHungarianLaw,
   resolveLawCitation,
   resolveSlovakLaw,
+  resolveUsLaw,
 } from "@/api/handlers/legal-resolve/law";
 import type { resolveStatuteExpression } from "@/api/handlers/legislation/by-eli";
 import type { readPublicLegislationHandler } from "@/api/handlers/legislation/get";
@@ -31,11 +37,14 @@ import {
   projectStatuteReader,
 } from "@/api/handlers/legislation/reader-response";
 import { status } from "@/api/http/status";
+import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
   documentMiss,
   structureMiss,
+  wordingBasis,
 } from "@/api/lib/legal-search/legal-answer-basis";
+import { buildProvisionPreview } from "@/api/lib/legal-search/legislation-provision-preview";
 import { buildLegislationDocumentAppUrl } from "@/api/lib/legal-search/public-law-app-urls";
 import { parseAuthProviderId } from "@/api/lib/safe-id-boundaries";
 
@@ -1034,7 +1043,497 @@ describe("Hungarian law citations", () => {
   });
 });
 
+const usHeading = (anchorId: string, text: string): Block => ({
+  id: anchorId,
+  anchorId,
+  type: "heading",
+  level: 1,
+  inlines: [{ type: "text", text }],
+  plainText: text,
+});
+
+const usParagraph = (anchorId: string, text: string): Block => ({
+  id: anchorId,
+  anchorId,
+  type: "paragraph",
+  inlines: [{ type: "text", text }],
+  plainText: text,
+});
+
+/** One stored US section: its addresses, and every block of its text. */
+type UsDocument = {
+  id: SafeId<"legislationDocument">;
+  /** The primary key. */
+  eli: string;
+  /** Further addresses of the same document: sections grouped in one entry. */
+  aliases?: readonly string[];
+  title: string;
+  blocks: readonly Block[];
+};
+
+const CIVIL_ACTION: UsDocument = {
+  id: createSafeId<"legislationDocument">(),
+  eli: "/us/usc/t42/s1983",
+  title: "Civil action for deprivation of rights",
+  blocks: [
+    usHeading("s1983", "§ 1983. Civil action for deprivation of rights"),
+    usParagraph("s1983-text_2", "Every person who, under color of any statute"),
+  ],
+};
+
+/** The levels the Code prints under `28 U.S.C. § 2244(b)(3)`, and one beside them. */
+const FINALITY: UsDocument = {
+  id: createSafeId<"legislationDocument">(),
+  eli: "/us/usc/t28/s2244",
+  title: "Finality of determination",
+  blocks: [
+    usHeading("s2244", "§ 2244. Finality of determination"),
+    usParagraph(
+      "s2244/a",
+      "(a) No circuit or district judge shall be required",
+    ),
+    usParagraph("s2244/b", "(b)"),
+    usParagraph("s2244/b/3", "(3)"),
+    usParagraph("s2244/b/3/A", "(A) Before a second or successive application"),
+    usParagraph("s2244/b/3/B", "(B) A motion in the court of appeals"),
+  ],
+};
+
+/**
+ * Resolves a US citation against a corpus holding the given documents, each
+ * found by its own addresses alone and read through the preview the resolver
+ * serves from.
+ */
+const readUs = async (
+  input: Parameters<typeof resolveUsLaw>[0],
+  corpus: readonly UsDocument[] = [CIVIL_ACTION, FINALITY],
+) => {
+  const asked: string[] = [];
+  const stored = (id: UsDocument["id"]) =>
+    corpus.find((document) => document.id === id) ??
+    panic(`${id} is not in the corpus`);
+  const response = await resolveUsLaw(input, {
+    resolveExpression: (async (expression) => {
+      asked.push(expression.eli);
+      const document = corpus.find(({ eli: primary, aliases = [] }) =>
+        [primary, ...aliases].includes(expression.eli),
+      );
+      return document === undefined
+        ? {
+            type: "unknown-work",
+            basis: wordingBasis({ scope: expression.eli }),
+          }
+        : { type: "expression", asOf: "2020-01-01", id: document.id };
+    }) satisfies typeof resolveStatuteExpression,
+    readDocument: (async (id, _db, _surface, options) => {
+      const document = stored(id);
+      return {
+        ...documentFor("2020-01-01", null, options?.asOf ?? null),
+        id,
+        eli: document.eli,
+        title: document.title,
+        country: "USA",
+      };
+    }) satisfies typeof readPublicLegislationHandler,
+    readPreview: (async ({ documentId: id, anchor, citedAnchor }) => {
+      const built = buildProvisionPreview({
+        version: { id, country: "USA", language: "en" },
+        blocks: stored(id).blocks,
+        anchor,
+        citedAnchor,
+      });
+      return built.blocks.length === 0
+        ? status(404, documentMiss(id, anchor))
+        : projectProvisionPreview({
+            ...built,
+            country: "USA",
+            url: `https://example.test/${citedAnchor ?? anchor}`,
+          });
+    }) satisfies typeof readProvisionPreviewHandler,
+    reportUnresolvedAct: (name) => panic(`${name} was reported as a miss`),
+    today: () => "2026-12-20",
+  });
+  return { asked, response };
+};
+
+describe("United States law citations", () => {
+  test.each([
+    { citation: "42 U.S.C. § 1983" },
+    { citation: "42 USC 1983" },
+    { citation: "42 U.S.C.", section: "1983" },
+    { citation: "42 U.S.C. §", section: "1983" },
+    { citation: "42 U.S.C.", section: "§ 1983" },
+    { citation: "42 U.S.C. § 1983", section: "1983" },
+    { citation: "42 U.S.C. § 1983", section: "§ 1983" },
+    { citation: "section 1983 of title 42, United States Code" },
+  ])(
+    "$citation with section $section opens the whole section",
+    async (input) => {
+      const { asked, response } = await readUs(input);
+      expect(asked).toEqual(["/us/usc/t42/s1983"]);
+      expect(response).toMatchObject({
+        status: "resolved",
+        document: {
+          country: "USA",
+          documentId: CIVIL_ACTION.id,
+          eli: "/us/usc/t42/s1983",
+          section: "§ 1983",
+          versionStatus: "current",
+          blocks: [{ anchorId: "s1983-text_2" }],
+        },
+      });
+    },
+  );
+
+  test.each([
+    // As an opinion in `us-code-citations.courtlistener.ndjson.gz` cites it.
+    { citation: "28 U.S.C. § 2244(b)(3)(A)" },
+    { citation: "28 U.S.C.", section: "2244(b)(3)(A)" },
+    { citation: "28 U.S.C. § 2244", section: "2244(b)(3)(A)" },
+    { citation: "28 U.S.C. § 2244", section: "(b)(3)(A)" },
+    { citation: "28 U.S.C. § 2244(b)(3)", section: "(b)(3)(A)" },
+    // The more exact of the two wins, wherever it stands.
+    { citation: "28 U.S.C. § 2244(b)(3)(A)", section: "2244" },
+    { citation: "28 U.S.C. § 2244(b)(3)(A)", section: "2244(b)(3)" },
+  ])("$citation with section $section opens that paragraph", async (input) => {
+    const { response } = await readUs(input);
+    expect(response).toMatchObject({
+      status: "resolved",
+      document: {
+        documentId: FINALITY.id,
+        section: "§ 2244(b)(3)(A)",
+        readerUrl: "https://example.test/s2244/b/3/A",
+        blocks: [{ anchorId: "s2244/b/3/A" }],
+      },
+    });
+  });
+
+  test("a paragraph opens with the levels printed under it, and no others", async () => {
+    const { response } = await readUs({ citation: "28 U.S.C. § 2244(b)(3)" });
+    expect(response).toMatchObject({
+      status: "resolved",
+      document: {
+        section: "§ 2244(b)(3)",
+        blocks: [
+          { anchorId: "s2244/b/3" },
+          { anchorId: "s2244/b/3/A" },
+          { anchorId: "s2244/b/3/B" },
+        ],
+      },
+    });
+  });
+
+  test.each([
+    { citation: "12 C.F.R. § 1026.18(c)" },
+    { citation: "12 C.F.R.", section: "1026.18(c)" },
+  ])("$citation with section $section opens the regulation", async (input) => {
+    const { asked, response } = await readUs(input, [
+      {
+        id: documentId,
+        eli: "https://www.ecfr.gov/current/title-12/section-1026.18",
+        title: "Content of disclosures",
+        blocks: [
+          usHeading("s1026.18", "§ 1026.18 Content of disclosures."),
+          usParagraph("s1026.18/c", "(c) Itemization of amount financed."),
+        ],
+      },
+    ]);
+    expect(asked).toEqual([
+      "https://www.ecfr.gov/current/title-12/section-1026.18",
+    ]);
+    expect(response).toMatchObject({
+      status: "resolved",
+      document: { section: "§ 1026.18(c)" },
+    });
+  });
+
+  test.each([
+    // Two provisions, never a pick between them.
+    ["42 U.S.C. § 1983", "1985", "different provisions"],
+    ["42 U.S.C. § 1983(a)", "1983(b)", "different provisions"],
+    ["42 U.S.C. §§ 1981-1983", undefined, "range"],
+    ["42 U.S.C. § 1983 et seq.", "1983", "range"],
+    ["42 U.S.C.", "1981-1983", "range"],
+    ["42 U.S.C. §§ 1983, 1985", "1983", "several"],
+    ["28 U.S.C. § 1331 (2018)", "1331", "without other words"],
+    // A number the reader declined is not replaced by the section beside it.
+    ["42 U.S.C. § 2000-5", "1983", "Cite one section"],
+    ["50 U.S.C. App. § 1", "1", "Cite one section"],
+    ["15 U.S.C. ch. 2", "1", "Cite one section"],
+    ["Clayton Act", "5", "Cite one section"],
+    ["42 U.S.C.", "civil rights", "Cite one section"],
+    ["§ 1983", "1983", "Cite one section"],
+    ["0/0000", undefined, "Cite one section"],
+  ])("%s with section %s opens nothing", async (citation, section, hint) => {
+    const { asked, response } = await readUs({ citation, section });
+    expect(asked).toEqual([]);
+    expect(response).toMatchObject({
+      status: "not_found",
+      reason: "unknown_document",
+      hint: expect.stringContaining(hint),
+    });
+  });
+
+  test("a title and code alone asks for the section", async () => {
+    for (const citation of ["42 U.S.C.", "12 C.F.R."]) {
+      const { asked, response } = await readUs({ citation });
+      expect(asked).toEqual([]);
+      expect(response).toEqual({
+        status: "incomplete_identifier",
+        missing: ["section"],
+      });
+    }
+  });
+
+  test("a section that reads as none never answers with the whole section", async () => {
+    const { asked, response } = await readUs({
+      citation: "42 U.S.C. § 1983",
+      section: "civil rights",
+    });
+    expect(asked).toEqual([]);
+    expect(response).toMatchObject({
+      status: "not_found",
+      reason: "unparsed_section",
+      basis: { scope: "/us/usc/t42/s1983" },
+    });
+  });
+
+  test("a paragraph the section does not have is unknown, never the whole section", async () => {
+    const { response } = await readUs({ citation: "42 U.S.C. § 1983(z)" });
+    expect(response).toMatchObject({
+      status: "not_found",
+      reason: "unknown_section",
+      basis: { read: "provision", completeness: "complete" },
+    });
+  });
+
+  test("a structured identity is answered with how to cite", async () => {
+    const { asked, response } = await readUs({
+      collection: "U.S.C.",
+      year: "2024",
+      number: "42",
+      section: "1983",
+    });
+    expect(asked).toEqual([]);
+    expect(response).toMatchObject({
+      status: "not_found",
+      reason: "unknown_document",
+      hint: expect.stringContaining("42 U.S.C. § 1983"),
+    });
+  });
+
+  // The Code prints `[§§ 75, 76. Transferred]` as one entry that carries the
+  // two addresses `/us/usc/t45/s75 /us/usc/t45/s76`.
+  const TRANSFERRED_TOGETHER: UsDocument = {
+    id: createSafeId<"legislationDocument">(),
+    eli: "/us/usc/t45/s75",
+    aliases: ["/us/usc/t45/s76"],
+    title: "Transferred",
+    blocks: [
+      usHeading("s75", "§§ 75, 76. Transferred"),
+      usParagraph("s75-text_2", "Section 75 was transferred to section 466a"),
+    ],
+  };
+
+  test("a section grouped with others opens the document that holds it, and says so", async () => {
+    const corpus = [CIVIL_ACTION, TRANSFERRED_TOGETHER];
+    const own = await readUs({ citation: "45 U.S.C. § 75" }, corpus);
+    const other = await readUs({ citation: "45 U.S.C. § 76" }, corpus);
+    const paragraph = await readUs({ citation: "45 U.S.C. § 76(a)" }, corpus);
+    expect(own.response).toMatchObject({
+      status: "resolved",
+      document: { documentId: TRANSFERRED_TOGETHER.id, section: "§ 75" },
+    });
+    expect(other.asked).toEqual(["/us/usc/t45/s76"]);
+    expect(other.response).toMatchObject({
+      status: "resolved",
+      document: {
+        documentId: TRANSFERRED_TOGETHER.id,
+        eli: "/us/usc/t45/s76",
+        section: "§ 76 (filed under § 75)",
+        blocks: [{ anchorId: "s75-text_2" }],
+      },
+    });
+    expect(paragraph.response).toMatchObject({
+      status: "not_found",
+      reason: "unknown_section",
+    });
+  });
+
+  test.each(["45 U.S.C. § 74", "45 U.S.C. § 77", "42 U.S.C. § 75"])(
+    "%s, which the group does not carry, is not on file",
+    async (citation) => {
+      const { response } = await readUs({ citation }, [
+        CIVIL_ACTION,
+        TRANSFERRED_TOGETHER,
+      ]);
+      expect(response).toMatchObject({
+        status: "not_found",
+        reason: "unknown_document",
+      });
+    },
+  );
+
+  /** Both pages of a number the Code prints twice: same anchors, two addresses. */
+  const printedTwice = (
+    address: string,
+    paragraphs: readonly [first: readonly string[], second: readonly string[]],
+  ) => {
+    const section = address.slice(address.lastIndexOf("/") + 1);
+    const page = (
+      pageEli: string,
+      title: string,
+      letters: readonly string[],
+    ): UsDocument => ({
+      id: createSafeId<"legislationDocument">(),
+      eli: pageEli,
+      title,
+      blocks: [
+        usHeading(section, title),
+        usParagraph(`${section}-text_2`, title),
+        ...letters.map((letter) =>
+          usParagraph(`${section}/${letter}`, `(${letter}) ${title}`),
+        ),
+      ],
+    });
+    return [
+      page(address, "The first enactment", paragraphs[0]),
+      page(`${address}/other`, "The second enactment", paragraphs[1]),
+    ] as const;
+  };
+
+  const citationOf = (address: string) => {
+    const identity = usSectionIdentity(address);
+    return identity.type === "section"
+      ? {
+          code: `${String(identity.work.title)} U.S.C.`,
+          section: identity.work.section,
+        }
+      : panic(`${address} is no section`);
+  };
+
+  test.each([...US_CODE_CONCURRENT_SECTIONS])(
+    "%s, printed twice, answers with both sections and picks neither",
+    async (address) => {
+      const [first, second] = printedTwice(address, [["a"], ["a"]]);
+      const { code, section } = citationOf(address);
+      for (const [path, anchor] of [
+        ["", ""],
+        ["(a)", "/a"],
+      ] as const) {
+        for (const input of [
+          { citation: `${code} § ${section}${path}` },
+          { citation: code, section: `${section}${path}` },
+          { citation: `${code} § ${section}${path}`, section },
+        ]) {
+          const { asked, response } = await readUs(input, [second, first]);
+          expect(asked).toEqual([address, `${address}/other`]);
+          expect(response).toEqual({
+            status: "ambiguous",
+            candidates: [],
+            provisionCandidates: [first, second].map(
+              ({ id, eli: own, title }) => ({
+                documentId: id,
+                eli: own,
+                title,
+                section: `§ ${section}${path}`,
+                readerUrl: `https://example.test/s${section}${anchor}`,
+              }),
+            ),
+          });
+        }
+      }
+    },
+  );
+
+  test("a paragraph only one of the two sections has names that section", async () => {
+    // 5 U.S.C. § 3598 is printed with paragraphs (a) to (f), and again with
+    // (a) to (g).
+    const [first, second] = printedTwice("/us/usc/t5/s3598", [
+      ["a", "b", "c", "d", "e", "f"],
+      ["a", "b", "c", "d", "e", "f", "g"],
+    ]);
+    const corpus = [first, second];
+    const shared = await readUs({ citation: "5 U.S.C. § 3598(f)" }, corpus);
+    const own = await readUs({ citation: "5 U.S.C. § 3598(g)" }, corpus);
+    const neither = await readUs({ citation: "5 U.S.C. § 3598(h)" }, corpus);
+    expect(shared.response).toMatchObject({
+      status: "ambiguous",
+      provisionCandidates: [
+        { documentId: first.id },
+        { documentId: second.id },
+      ],
+    });
+    expect(own.response).toMatchObject({
+      status: "resolved",
+      document: {
+        documentId: second.id,
+        eli: "/us/usc/t5/s3598/other",
+        section: "§ 3598(g)",
+      },
+    });
+    expect(neither.response).toMatchObject({
+      status: "not_found",
+      reason: "unknown_section",
+    });
+  });
+
+  test("a section on file never stands in for its missing twin", async () => {
+    const [first, second] = printedTwice("/us/usc/t28/s1932", [[], ["1"]]);
+    for (const only of [first, second]) {
+      for (const citation of ["28 U.S.C. § 1932", "28 U.S.C. § 1932(1)"]) {
+        const { response } = await readUs({ citation }, [only]);
+        if (citation.endsWith("(1)") && only === first) {
+          // The missing section may be the one that has the paragraph.
+          expect(response).toMatchObject({
+            status: "not_found",
+            reason: "unknown_document",
+          });
+          continue;
+        }
+        expect(response).toMatchObject({
+          status: "ambiguous",
+          provisionCandidates: [{ documentId: only.id }],
+          candidateSet: "truncated",
+        });
+      }
+    }
+    const { response } = await readUs({ citation: "28 U.S.C. § 1932" }, []);
+    expect(response).toMatchObject({
+      status: "not_found",
+      reason: "unknown_document",
+    });
+  });
+
+  test("a section on file with no text is not called unknown", async () => {
+    const { response } = await readUs({ citation: "12 C.F.R. § 1026.50" }, [
+      {
+        id: documentId,
+        eli: "https://www.ecfr.gov/current/title-12/section-1026.50",
+        title: "[Reserved]",
+        blocks: [usHeading("s1026.50", "§ 1026.50 [Reserved]")],
+      },
+    ]);
+    expect(response).toMatchObject({
+      status: "not_found",
+      reason: "document_unavailable",
+      hint: expect.stringContaining('"[Reserved]"'),
+    });
+  });
+});
+
 describe("country admission", () => {
+  test("a resolver alone opens no country", async () => {
+    expect(PUBLIC_COUNTRY_CAPABILITIES.USA.legislation).not.toBe("admitted");
+    expect(
+      await resolveLawCitation({
+        admission,
+        country: "USA",
+        input: { citation: "42 U.S.C. § 1983" },
+      }),
+    ).toEqual({ status: "country_unavailable" });
+  });
+
   test("returns country unavailable for an unsupported country", async () => {
     expect(
       await resolveLawCitation({

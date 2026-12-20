@@ -33,6 +33,16 @@ const candidate = v.strictObject({
   readerUrl: publicUrl(),
 });
 
+const provisionCandidates = v.optional(
+  v.array(
+    v.strictObject({
+      ...ambiguous.entries.provisionCandidates.wrapped.item.entries,
+      documentId: passthroughId(),
+      readerUrl: publicUrl(),
+    }),
+  ),
+);
+
 const otherCourtCandidates = v.optional(
   v.array(
     v.strictObject({
@@ -128,6 +138,7 @@ export const LEGAL_RESOLVE_PROJECTION = v.variant("status", [
     v.strictObject({
       ...ambiguous.entries,
       candidates: v.array(candidate),
+      provisionCandidates,
       otherCourtCandidates,
     }),
   ),

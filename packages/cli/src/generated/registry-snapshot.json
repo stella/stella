@@ -4995,6 +4995,30 @@
             "required": ["decisionId", "identifier", "label", "readerUrl"]
           }
         },
+        "provisionCandidates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "documentId": {
+                "type": "string"
+              },
+              "eli": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "section": {
+                "type": "string"
+              },
+              "readerUrl": {
+                "type": "string"
+              }
+            },
+            "required": ["documentId", "eli", "title", "section", "readerUrl"]
+          }
+        },
         "candidateSet": {
           "examples": ["truncated"],
           "type": "string"
@@ -5495,6 +5519,30 @@
               }
             },
             "required": ["decisionId", "identifier", "label", "readerUrl"]
+          }
+        },
+        "provisionCandidates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "documentId": {
+                "type": "string"
+              },
+              "eli": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "section": {
+                "type": "string"
+              },
+              "readerUrl": {
+                "type": "string"
+              }
+            },
+            "required": ["documentId", "eli", "title", "section", "readerUrl"]
           }
         },
         "candidateSet": {
