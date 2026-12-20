@@ -1,5 +1,11 @@
 # @stll/cli
 
+## 9.11.8
+
+### Patch Changes
+
+- [#11877](https://github.com/stella/stella/pull/11877) [`346f812`](https://github.com/stella/stella/commit/346f812d3c3796fa6594ed6781fca6cc590d3356) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Describe the `status_unknown` version status and shorten two field descriptions in the CLI capability reference for legal resolve.
+
 ## 9.11.7
 
 ### Patch Changes
