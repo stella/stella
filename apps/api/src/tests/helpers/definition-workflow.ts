@@ -61,12 +61,12 @@ const prepare = async (
   const context = (
     role: "intern" | "owner",
     compete?: () => Promise<unknown>,
+    request = new Request("https://example.test/definition", {
+      method: "DELETE",
+    }),
   ) => {
     const userId = role === "owner" ? actorUserId : internId;
     const client = compete ? holder : waiter;
-    const request = new Request("https://example.test/definition", {
-      method: "DELETE",
-    });
     const record = createAuditRecorder({
       organizationId,
       workspaceId: scope === "matter" ? workspaceId : null,

@@ -1194,18 +1194,6 @@
     "reason": "The same row lock now also reads vat_id and vat_payer so the VAT payer rule is checked against the locked row; no new acquisition."
   },
   {
-    "file": "apps/api/src/handlers/style-sets/delete.ts",
-    "fingerprint": "40f72130f05402fe4c92c3e8bbd413c543e4c60654220fad6f858da434d6b6b7",
-    "count": 1,
-    "reason": "pg_advisory_xact_lock( in apps/api/src/handlers/style-sets/delete.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/handlers/style-sets/storage.ts",
-    "fingerprint": "74fc6b664ad3ced12b15c390657f1d48d699a3c1cfe86188abdf453203980f7c",
-    "count": 1,
-    "reason": "pg_advisory_xact_lock( in apps/api/src/handlers/style-sets/storage.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
     "file": "apps/api/src/handlers/style-sets/storage.ts",
     "fingerprint": "939a41ef5abaae42b9dc4e8a11e2cf17d26a02422209beced1d98261b2dbb789",
     "count": 1,

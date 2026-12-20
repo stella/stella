@@ -7641,6 +7641,14 @@ export const lockSkillProposal = async (
       .for("update")
   ).at(0);
 
+/** Keep the existing per-package key shared by replacement, rename and deletion. */
+export const lockStyleSetForEdit = async (
+  tx: ExecuteTransaction,
+  styleSetId: SafeId<"styleSet">,
+) => {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${styleSetId}))`);
+};
+
 export const lockSkillForPublication = async (
   tx: Transaction,
   predicate: SQL | undefined,
