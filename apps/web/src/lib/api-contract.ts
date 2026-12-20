@@ -40,8 +40,8 @@ import type {
   ViewLayout,
   ViewSort,
   ViewTemplateProperty,
-  WebRoutes,
 } from "@/generated/api-routes.gen";
+import type { WebRoutes } from "@/lib/operation-routes";
 
 export type WebApiRoutes = WebRoutes["v1"];
 
