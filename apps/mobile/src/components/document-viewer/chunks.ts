@@ -32,16 +32,11 @@ export const decodeChunkInto = (
   return binary.length;
 };
 
-/**
- * Encodes one slice as base64, as `decodeChunkInto` reads it. The bytes go
- * to `btoa` a few thousand at a time, so no call takes a whole slice as
- * arguments.
- */
+/** Encodes one slice as base64, as `decodeChunkInto` reads it. */
 export const encodeChunk = (bytes: Uint8Array): string => {
-  const step = 8192;
   let binary = "";
-  for (let offset = 0; offset < bytes.length; offset += step) {
-    binary += String.fromCodePoint(...bytes.subarray(offset, offset + step));
+  for (const byte of bytes) {
+    binary += String.fromCodePoint(byte);
   }
   return btoa(binary);
 };
