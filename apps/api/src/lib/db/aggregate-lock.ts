@@ -76,6 +76,7 @@ import {
   caseLawSources,
   chatRunLogs,
   chatThreads,
+  clauseVariants,
   contacts,
   correspondenceAllowedSenders,
   desktopEditSessions,
@@ -5452,6 +5453,38 @@ export const lockSellerProfileForIssue = async ({
     )
     .for("share");
 };
+
+/** Capture the audit preimage under the same lock as the variant edit. */
+export const lockClauseVariantForEdit = async ({
+  tx,
+  organizationId,
+  clauseId,
+  variantId,
+}: {
+  tx: Transaction;
+  organizationId: SafeId<"organization">;
+  clauseId: SafeId<"clause">;
+  variantId: SafeId<"clauseVariant">;
+}) =>
+  lockRowsForWrite({
+    table: clauseVariants,
+    mode: "no key update",
+    query: tx
+      .select({
+        id: clauseVariants.id,
+        label: clauseVariants.label,
+        body: clauseVariants.body,
+        sortOrder: clauseVariants.sortOrder,
+      })
+      .from(clauseVariants)
+      .where(
+        and(
+          eq(clauseVariants.id, variantId),
+          eq(clauseVariants.clauseId, clauseId),
+          eq(clauseVariants.organizationId, organizationId),
+        ),
+      ),
+  });
 
 type MatterAccessRowsLockOptions = MemberAccessRowLockOptions & {
   workspaceIds: readonly SafeId<"workspace">[];

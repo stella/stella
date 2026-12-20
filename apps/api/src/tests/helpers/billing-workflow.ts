@@ -35,6 +35,8 @@ const organizationResources = {
   "organization-settings/billing-drafts": [
     AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
   ],
+  "number-series": [AUDIT_RESOURCE_TYPE.NUMBER_SERIES],
+  "vat-rates": [AUDIT_RESOURCE_TYPE.VAT_RATE],
   "seller-profiles": [AUDIT_RESOURCE_TYPE.SELLER_PROFILE],
   "firm-billing-codes": [AUDIT_RESOURCE_TYPE.BILLING_CODE],
   "rate-cards": [
@@ -145,7 +147,12 @@ const workflow = (
       | ""
       | "/batch"
       | "/arrangement"
-      | { sellerProfileId: SafeId<"sellerProfile"> }
+      | {
+          sellerProfileId: SafeId<"sellerProfile">;
+          child?: "/logo" | "/default";
+        }
+      | { numberSeriesId: SafeId<"numberSeries">; child?: "/default" }
+      | { vatRateId: SafeId<"vatRate"> }
       | { rateTableId: SafeId<"rateTable"> }
       | { personalId: SafeId<"timeTimer"> | SafeId<"savedTimeNarrative"> }
       | { confirmTimerId: SafeId<"timeTimer"> }
@@ -166,8 +173,20 @@ const workflow = (
       }
       if ("sellerProfileId" in suffix) {
         return {
-          path: `/${suffix.sellerProfileId}/logo`,
-          route: "/:sellerProfileId/logo",
+          path: `/${suffix.sellerProfileId}${suffix.child ?? ""}`,
+          route: `/:sellerProfileId${suffix.child ?? ""}`,
+        };
+      }
+      if ("numberSeriesId" in suffix) {
+        return {
+          path: `/${suffix.numberSeriesId}${suffix.child ?? ""}`,
+          route: `/:numberSeriesId${suffix.child ?? ""}`,
+        };
+      }
+      if ("vatRateId" in suffix) {
+        return {
+          path: `/${suffix.vatRateId}`,
+          route: "/:vatRateId",
         };
       }
       if ("rateTableId" in suffix) {
