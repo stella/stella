@@ -2,7 +2,10 @@ import { eq, inArray } from "drizzle-orm";
 
 import { rateEntries, rateTables } from "@/api/db/schema";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
-import { resolveRatesInTransaction } from "@/api/lib/billing/rates";
+import {
+  rateLookupKey,
+  resolveRatesInTransaction,
+} from "@/api/lib/billing/rates";
 import { createSafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
 import {
@@ -19,6 +22,7 @@ const seedRates = async (
     workspaceId,
     scopedRead,
     readEvents,
+    memberId,
     userId,
   }: BillingWorkflow,
   surface: Surface,
@@ -95,32 +99,65 @@ const seedRates = async (
     lines: new Set([fallback, line, sibling]),
     events: [],
   };
-  const priced = async () => {
+  const priced = async (lookups = [{ userId, dateWorked: "2026-02-01" }]) => {
     const snapshot = await read();
     const resolved = await scopedRead(
       async (tx) =>
-        await resolveRatesInTransaction({
-          tx,
-          workspaceId,
-          lookups: [{ userId, dateWorked: "2026-02-01" }],
-        }),
+        await resolveRatesInTransaction({ tx, workspaceId, lookups }),
     );
     return {
       ...snapshot,
       events: new Set(snapshot.events),
-      rates: [...resolved.values()],
+      rates: lookups.map((lookup) => resolved.get(rateLookupKey(lookup))),
     };
+  };
+  const standardRate = {
+    hourlyRate: fallback.hourlyRate,
+    currency: primary.currency,
+    source: scope,
   };
   const initial = {
     ...before,
     events: new Set(),
-    rates: [
-      {
-        hourlyRate: fallback.hourlyRate,
-        currency: primary.currency,
-        source: scope,
+    rates: [standardRate],
+  };
+  const work = [
+    { userId, dateWorked: "2026-01-31" },
+    { userId, dateWorked: "2026-02-01" },
+    { userId, dateWorked: "2026-02-28" },
+    { userId, dateWorked: "2026-03-01" },
+    { userId: memberId, dateWorked: "2026-02-15" },
+  ];
+  const entryCreate = {
+    read: async () => await priced(work),
+    before: { ...initial, rates: work.map(() => standardRate) },
+    refusal: {
+      code: 400,
+      response: {
+        code: "rate_entry_overlap",
+        message:
+          "Date range overlaps with an existing entry for this person, role, or table default",
       },
-    ],
+    },
+    seededIds: [...before.lines].map(({ id }) => id),
+    created: (id: string) => {
+      const february = {
+        hourlyRate: cents(21_000),
+        currency: "EUR",
+        source: scope,
+      };
+      return {
+        tables: before.tables,
+        lines: new Set([
+          ...before.lines,
+          { id, rateTableId: primary.id, hourlyRate: february.hourlyRate },
+        ]),
+        events: new Set([
+          { action: AUDIT_ACTION.CREATE, resourceId: id, userId },
+        ]),
+        rates: [standardRate, february, february, standardRate, standardRate],
+      };
+    },
   };
   const event = (resourceId: typeof primary.id | typeof line.id) => ({
     action: AUDIT_ACTION.UPDATE,
@@ -178,6 +215,7 @@ const seedRates = async (
   return {
     tableEdit,
     entryEdit,
+    entryCreate,
     read,
     before,
     primary,

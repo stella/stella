@@ -238,6 +238,7 @@ const workflow = (
     organizationId,
     workspaceId,
     userId: actors.owner,
+    memberId: actors.member,
     context,
     scopedRead,
     readEvents,
