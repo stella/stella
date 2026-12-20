@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import { deepEquals } from "bun";
 import { and, eq, inArray } from "drizzle-orm";
+import type { GetColumnData } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
@@ -217,13 +218,13 @@ const hasCircularDependency = ({
   return false;
 };
 
-type PropertyRow = typeof properties.$inferSelect;
 type PropertyUpdatePlanInput = {
-  previous: Pick<
-    PropertyRow,
-    "name" | "role" | "tool" | "kinds" | "status" | "playbookSourceId"
-  >;
-  next: Pick<PropertyRow, "name" | "role" | "tool" | "content">;
+  previous: Pick<PropertyWithDeps, "name" | "role" | "tool"> & {
+    kinds: GetColumnData<typeof properties.kinds>;
+    status: GetColumnData<typeof properties.status>;
+    playbookSourceId: GetColumnData<typeof properties.playbookSourceId>;
+  };
+  next: Pick<PropertyWithDeps, "name" | "role" | "tool" | "content">;
   extractionChanged: boolean;
   storedDependencyCount: number;
 };
