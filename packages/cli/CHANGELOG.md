@@ -1,5 +1,23 @@
 # @stll/cli
 
+## 9.11.9
+
+### Patch Changes
+
+- [#11898](https://github.com/stella/stella/pull/11898) [`05d3f96`](https://github.com/stella/stella/commit/05d3f965d37e8e1396a42a1bcc90145cf4b2c048) Thanks [@jan-kubica](https://github.com/jan-kubica)! - An `ambiguous` result of `resolve_law_citation` can list the provisions a statute citation may mean in the new optional `provisionCandidates`.
+
+- [#11696](https://github.com/stella/stella/pull/11696) [`4bc9f35`](https://github.com/stella/stella/commit/4bc9f35852bd08fb82f80365ad82d0ee59a312ee) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow `ITA` in the case-law coverage filter while Italian case law is in preparation.
+
+- [#11887](https://github.com/stella/stella/pull/11887) [`fcc5cf6`](https://github.com/stella/stella/commit/fcc5cf6765b1141cda862cd6744b13193ce11716) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `read_statute_provisions` and `read_provision_history` results state the consolidation's own status as `documentStatus`, beside the `status` of the read. `fetch` and `resolve_law_citation` state it too, each entry in a `read_statute` result's `versions` carries its `status`, and `resolve_law_citation` names the recorded window `versionValidFrom` and `versionValidTo`; `inForce` keeps the same dates.
+
+- [#11849](https://github.com/stella/stella/pull/11849) [`d170022`](https://github.com/stella/stella/commit/d170022e35eed739c2329e67382d6850796e2490) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep the ERÚ facility parser and CLI file argument generator compatible with Bun 1.5 lint checks while preserving how they handle missing input.
+
+- [#11849](https://github.com/stella/stella/pull/11849) [`d170022`](https://github.com/stella/stella/commit/d170022e35eed739c2329e67382d6850796e2490) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve decimal padding and CLI example lengths while avoiding unnecessary allocations when measuring textarea placeholders.
+
+- [#11911](https://github.com/stella/stella/pull/11911) [`8e8da9b`](https://github.com/stella/stella/commit/8e8da9bda1e0c95664563275f677a3e6e79daf44) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Mark DOCX suggestion resolution as replayable in the capability catalog. Retrying the same decision with the same idempotency key returns its recorded response.
+- Updated dependencies [[`d170022`](https://github.com/stella/stella/commit/d170022e35eed739c2329e67382d6850796e2490)]:
+  - @stll/agent-input@0.7.3
+
 ## 9.11.8
 
 ### Patch Changes
