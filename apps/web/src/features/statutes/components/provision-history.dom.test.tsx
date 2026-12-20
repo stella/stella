@@ -4,6 +4,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import { WHOLE_DOCUMENT_WINDOW } from "@stll/legal-ast/document-window";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { amendmentsNotTracked } from "@/__fixtures__/statute-amendments";
 import { fixtureWordingCheck } from "@/__fixtures__/wording-check";
 import type { PublicStatute } from "@/features/statutes/queries/statutes";
 import { toSafeId } from "@/lib/safe-id";
@@ -44,7 +45,7 @@ const STATUTE: PublicStatute = {
   windowDisposition: "effective",
   windowDispositionBasis: null,
   allowsDerivedAi: true,
-  citationCaseCount: null,
+  citedBy: { status: "counting" },
   country: "CZE",
   createdAt: "2026-01-01T00:00:00.000Z",
   documentAst: {
@@ -83,7 +84,7 @@ const STATUTE: PublicStatute = {
   fulltext: null,
   id: DOCUMENT_ID,
   language: "cs",
-  pendingChanges: null,
+  pendingChanges: amendmentsNotTracked(),
   sections: null,
   slug: "998-2024-sb-synthetic-procedure-act",
   sourceUrl: null,
