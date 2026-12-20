@@ -83,8 +83,9 @@ const Input = ({
     inline ? INLINE_FIELD_CLASS_NAME : INPUT_ELEMENT_CLASS_NAME,
     !inline && INPUT_SIZE_CLASS_NAMES[controlSize],
     unstyled && !inline && "px-0",
+    props.type === "search" && !unstyled && "ps-8",
     props.type === "search" &&
-      "ps-8 [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none [&::-webkit-search-results-button]:appearance-none [&::-webkit-search-results-decoration]:appearance-none",
+      "[&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none [&::-webkit-search-results-button]:appearance-none [&::-webkit-search-results-decoration]:appearance-none",
   );
 
   return (
@@ -97,7 +98,12 @@ const Input = ({
       {props.type === "search" && (
         <SearchIcon
           aria-hidden="true"
-          className="text-muted-foreground pointer-events-none absolute start-2.5 top-1/2 z-1 size-3.5 -translate-y-1/2"
+          className={cn(
+            "text-muted-foreground pointer-events-none size-3.5",
+            unstyled
+              ? "ms-2.5 me-2 shrink-0 self-center"
+              : "absolute start-2.5 top-1/2 z-1 -translate-y-1/2",
+          )}
           data-slot="input-search-icon"
         />
       )}
