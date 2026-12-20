@@ -81,8 +81,10 @@ import {
   uniqueSorted,
 } from "@/api/mcp/surface-rules";
 import {
+  activeVocabularyNames,
   echoLooserKey,
   parseSurfaceVocabulary,
+  settledAwaitingFirstUse,
   SURFACE_ECHOES,
   SURFACE_EXCEPTIONS,
   SURFACE_VOCABULARY,
@@ -90,6 +92,7 @@ import {
   surfaceExceptionGrowth,
   surfaceVocabularyGrowth,
   TOOL_SURFACE_PATHS,
+  unusedVocabularyNames,
 } from "@/api/mcp/surface-vocabulary";
 import { isMcpToolVisibleTo } from "@/api/mcp/tool-visibility";
 import {
@@ -212,6 +215,13 @@ const outputProperties: readonly SchemaProperty[] = wireOutputProperties.filter(
 // --- ids -----------------------------------------------------------------
 
 const ID_INPUT_NAMES = SURFACE_VOCABULARY.idInputNames;
+
+/** What the surface uses of each table a name may wait in for its first use. */
+const USED_VOCABULARY = {
+  idInputNames: new Set(inputProperties.map(({ name }) => name)),
+  outputIdNames: new Set(outputProperties.map(({ name }) => name)),
+  toolVerbs: new Set(wireTools.map((tool) => tool.name.split("_")[0])),
+} as const;
 
 const ID_NAME = /(?:^|_)ids?$/u;
 
@@ -754,6 +764,150 @@ describe("MCP surface vocabulary", () => {
     ]);
   });
 
+  // A new name lands in two changes: the vocabulary on its own, then the
+  // first tool that uses it. Neither may fail a rule.
+  const awaitingVocabulary = (
+    outputIdNames: Record<string, string>,
+    awaitingFirstUse: Record<string, string>,
+  ) => ({
+    // In the ledger's order: awaitingFirstUse is its first table.
+    awaitingFirstUse,
+    idInputNames: { matter_id: "a matter" },
+    outputIdNames,
+    toolVerbs: { read: "returns one record" },
+  });
+  const usedBefore = {
+    idInputNames: new Set(["matter_id"]),
+    outputIdNames: new Set<string>(),
+    toolVerbs: new Set(["read"]),
+  };
+  const fileOf = (vocabulary: ReturnType<typeof awaitingVocabulary>) => ({
+    vocabulary,
+    exceptions: {},
+  });
+
+  test("a vocabulary line lands ahead of its first tool, and that tool lands next", () => {
+    const base = awaitingVocabulary({}, {});
+    // The vocabulary change: it grows the vocabulary and touches no tool, so
+    // no tool uses the name yet; its row keeps it from reading as unused.
+    const vocabularyStep = awaitingVocabulary(
+      { reviewId: "a review" },
+      { "outputIdNames.reviewId": "the review tool that lands next" },
+    );
+    expect(
+      surfaceVocabularyGrowth(fileOf(vocabularyStep), fileOf(base)),
+    ).toEqual([
+      "awaitingFirstUse.outputIdNames.reviewId",
+      "outputIdNames.reviewId",
+    ]);
+    expect(
+      unusedVocabularyNames({
+        vocabulary: vocabularyStep,
+        table: "outputIdNames",
+        used: usedBefore.outputIdNames,
+      }),
+    ).toEqual([]);
+    expect(
+      settledAwaitingFirstUse({ vocabulary: vocabularyStep, used: usedBefore }),
+    ).toEqual([]);
+
+    // The tool change: a payload carries the name and the row goes. Removing
+    // a row is no growth, so it lands together with the tool.
+    const toolStep = awaitingVocabulary({ reviewId: "a review" }, {});
+    const usedAfter = { ...usedBefore, outputIdNames: new Set(["reviewId"]) };
+    expect(
+      surfaceVocabularyGrowth(fileOf(toolStep), fileOf(vocabularyStep)),
+    ).toEqual([]);
+    expect(
+      unusedVocabularyNames({
+        vocabulary: toolStep,
+        table: "outputIdNames",
+        used: usedAfter.outputIdNames,
+      }),
+    ).toEqual([]);
+    expect(
+      settledAwaitingFirstUse({ vocabulary: toolStep, used: usedAfter }),
+    ).toEqual([]);
+  });
+
+  test("a name no tool uses and no row awaits is unused", () => {
+    expect(
+      unusedVocabularyNames({
+        vocabulary: awaitingVocabulary({ reviewId: "a review" }, {}),
+        table: "outputIdNames",
+        used: usedBefore.outputIdNames,
+      }),
+    ).toEqual(["reviewId"]);
+  });
+
+  test("a parked input name excuses no output id until an input takes it", () => {
+    const parked = {
+      ...awaitingVocabulary(
+        {},
+        { "idInputNames.review_id": "the review tool that lands next" },
+      ),
+      idInputNames: { matter_id: "a matter", review_id: "a review" },
+    };
+    const outputs = [
+      {
+        path: "read_review.reviewId",
+        name: "reviewId",
+        depth: 0,
+        schema: { type: "string" },
+        documents: [],
+      },
+    ];
+    const misnamedIn = (vocabulary: typeof parked) =>
+      misnamedOutputIds({
+        outputs,
+        idInputNames: activeVocabularyNames({
+          vocabulary,
+          table: "idInputNames",
+        }),
+        outputOnlyIdNames: vocabulary.outputIdNames,
+        publicReadTools: new Set(),
+      });
+    // No input takes review_id, so its row stays, and it names no output.
+    expect(
+      settledAwaitingFirstUse({ vocabulary: parked, used: usedBefore }),
+    ).toEqual([]);
+    expect(misnamedIn(parked)).toEqual(["read_review.reviewId"]);
+    // Once an input takes it and its row goes, the output is that input's.
+    expect(misnamedIn({ ...parked, awaitingFirstUse: {} })).toEqual([]);
+  });
+
+  test("a row goes once a tool uses its name", () => {
+    expect(
+      settledAwaitingFirstUse({
+        vocabulary: awaitingVocabulary(
+          { reviewId: "a review" },
+          { "outputIdNames.reviewId": "the review tool that lands next" },
+        ),
+        used: { ...usedBefore, outputIdNames: new Set(["reviewId"]) },
+      }),
+    ).toEqual(["outputIdNames.reviewId (used)"]);
+  });
+
+  test("a row that names no entry of a table a name may wait in is refused", () => {
+    expect(
+      settledAwaitingFirstUse({
+        vocabulary: awaitingVocabulary(
+          {},
+          {
+            "outputIdNames.reviewId": "an entry the table does not hold",
+            "semanticNames.read_thing.page": "a table no name waits in",
+            reviewId: "no table named at all",
+          },
+        ),
+        used: usedBefore,
+      }),
+    ).toEqual([
+      "outputIdNames.reviewId (names no entry)",
+      "semanticNames.read_thing.page (names no entry)",
+      "reviewId (names no entry)",
+    ]);
+  });
+
   test("an added exception is growth, a removed or reworded one is not", () => {
     const base = {
       vocabulary: { idInputNames: { matter_id: "a matter" } },
@@ -1029,11 +1183,24 @@ describe("MCP surface consistency", () => {
     ).toEqual([]);
   });
 
-  test("every listed id name is still used", () => {
-    const used = new Set(inputProperties.map(({ name }) => name));
+  test("every listed id name is still used, or awaits its first use", () => {
     expect(
-      Object.keys(ID_INPUT_NAMES).filter((name) => !used.has(name)),
-      "An id name no tool takes any more stays in ID_INPUT_NAMES. Remove it, so the list is the surface's vocabulary and not its history.",
+      unusedVocabularyNames({
+        vocabulary: SURFACE_VOCABULARY,
+        table: "idInputNames",
+        used: USED_VOCABULARY.idInputNames,
+      }),
+      "An id name no tool takes any more stays in ID_INPUT_NAMES. Remove it, so the list is the surface's vocabulary and not its history. A name added ahead of its first tool is listed in awaitingFirstUse.",
+    ).toEqual([]);
+  });
+
+  test("a name awaits its first use only until a tool uses it", () => {
+    expect(
+      settledAwaitingFirstUse({
+        vocabulary: SURFACE_VOCABULARY,
+        used: USED_VOCABULARY,
+      }),
+      "An awaitingFirstUse row names a name a tool now uses, or no entry of idInputNames, outputIdNames or toolVerbs. Remove it.",
     ).toEqual([]);
   });
 
@@ -1058,10 +1225,13 @@ describe("MCP surface consistency", () => {
       ),
       "A toolNameExceptions or connectorToolNames entry names a tool that is gone or that now meets the rule. Remove it.",
     ).toEqual([]);
-    const used = new Set(names.map((name) => name.split("_")[0]));
     expect(
-      Object.keys(verbs).filter((verb) => !used.has(verb)),
-      "A verb no tool starts with any more stays in toolVerbs. Remove it, so the list is the surface's vocabulary and not its history.",
+      unusedVocabularyNames({
+        vocabulary: SURFACE_VOCABULARY,
+        table: "toolVerbs",
+        used: USED_VOCABULARY.toolVerbs,
+      }),
+      "A verb no tool starts with any more stays in toolVerbs. Remove it, so the list is the surface's vocabulary and not its history. A verb added ahead of its first tool is listed in awaitingFirstUse.",
     ).toEqual([]);
   });
 
@@ -1075,19 +1245,23 @@ describe("MCP surface consistency", () => {
     expect(
       misnamedOutputIds({
         outputs: outputProperties,
-        idInputNames: ID_INPUT_NAMES,
+        idInputNames: activeVocabularyNames({
+          vocabulary: SURFACE_VOCABULARY,
+          table: "idInputNames",
+        }),
         outputOnlyIdNames: SURFACE_VOCABULARY.outputIdNames,
         publicReadTools,
       }),
       "An output id is not named as the input that takes it. A caller passes back what it was handed: name it the camelCase of the id input (`matterId` for `matter_id`), not a storage name the inputs replaced, and not a workspace record's name on a tool that reads public law. An id no input takes is named in outputIdNames. outputIdNameDebt only shrinks.",
     ).toEqual(Object.keys(SURFACE_EXCEPTIONS.outputIdNameDebt).toSorted());
 
-    const used = new Set(outputProperties.map(({ name }) => name));
     expect(
-      Object.keys(SURFACE_VOCABULARY.outputIdNames).filter(
-        (name) => !used.has(name),
-      ),
-      "An output id name no payload carries any more stays in outputIdNames. Remove it.",
+      unusedVocabularyNames({
+        vocabulary: SURFACE_VOCABULARY,
+        table: "outputIdNames",
+        used: USED_VOCABULARY.outputIdNames,
+      }),
+      "An output id name no payload carries any more stays in outputIdNames. Remove it. A name added ahead of its first tool is listed in awaitingFirstUse.",
     ).toEqual([]);
   });
 
