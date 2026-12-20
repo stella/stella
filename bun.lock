@@ -73,7 +73,7 @@
         "@libpdf/core": "catalog:",
         "@modelcontextprotocol/server": "2.5.0",
         "@myriaddreamin/typst-ts-web-compiler": "0.7.0",
-        "@openrouter/sdk": "1.5.228",
+        "@openrouter/sdk": "1.5.229",
         "@resvg/resvg-wasm": "2.6.2",
         "@silurus/ooxml": "catalog:",
         "@smithy/fetch-http-handler": "^5.8.1",
@@ -3244,7 +3244,7 @@
 
     "@oozcitak/util": ["@oozcitak/util@10.0.0", "", {}, "sha512-hAX0pT/73190NLqBPPWSdBVGtbY6VOhWYK3qqHqtXQ1gK7kS2yz4+ivsN07hpJ6I3aeMtKP6J6npsEKOAzuTLA=="],
 
-    "@openrouter/sdk": ["@openrouter/sdk@1.5.228", "", { "dependencies": { "zod": "^3.25.0 || ^4.0.0" } }, "sha512-1wAvfMHhHndNItcB6H7VywigRu6KriSk9/SHV1T9fWYjftikd+DXMyrUWuzcSxq2RnSk+M3ZOBrLV42mlqokrg=="],
+    "@openrouter/sdk": ["@openrouter/sdk@1.5.229", "", { "dependencies": { "zod": "^3.25.0 || ^4.0.0" } }, "sha512-3yVV+LAhFckf5vQcEgpSfL0PhtvOJj/Tn1XNgtXizCCxof6vknJMjgI5z6wim+XUJJbPDuwNiZB3ULwAnSG2Ug=="],
 
     "@opentelemetry/api": ["@opentelemetry/api@1.9.1", "", {}, "sha512-gLyJlPHPZYdAk1JENA9LeHejZe1Ti77/pTeFm/nMXmQH/HFZlcS/O2XJB+L8fkbrNSqhdtlvjBVjxwUYanNH5Q=="],
 
