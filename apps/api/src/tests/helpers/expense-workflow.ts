@@ -27,6 +27,11 @@ const seedExpenses = async ({
     currency: "USD",
     status: BILLING_STATUS.DRAFT,
     description: "Copying fee",
+    invoiceDescription: null,
+    category: "filing_fee" as const,
+    dateIncurred: "2026-01-02",
+    billable: true,
+    markup: 0,
   };
   await db.insert(entities).values({
     id: matterId,
@@ -40,8 +45,6 @@ const seedExpenses = async ({
       id,
       workspaceId,
       organizationId,
-      category: "filing_fee" as const,
-      dateIncurred: "2026-01-02",
     })),
   );
   const read = async () =>
@@ -55,6 +58,11 @@ const seedExpenses = async ({
           currency: expenses.currency,
           status: expenses.status,
           description: expenses.description,
+          invoiceDescription: expenses.invoiceDescription,
+          category: expenses.category,
+          dateIncurred: expenses.dateIncurred,
+          billable: expenses.billable,
+          markup: expenses.markup,
         })
         .from(expenses)
         .where(
