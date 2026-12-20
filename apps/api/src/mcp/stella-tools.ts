@@ -2527,7 +2527,7 @@ const decisionStaticFields = ({
     read.provisionQuotations !== undefined
       ? { provisionQuotations: read.provisionQuotations }
       : {}),
-    ...(read.source.allowsDerivedAi &&
+    ...(read.aiUse.publisherFields &&
     includedFields.has("metadata") &&
     read.publisherMetadataConflicts !== undefined
       ? { publisherMetadataConflicts: read.publisherMetadataConflicts }

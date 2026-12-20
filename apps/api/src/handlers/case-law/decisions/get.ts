@@ -1412,7 +1412,7 @@ export const readDecisionHandler = definePublicLawSharedQuery(
         },
         aiUse: decisionAiUse({
           source: { allowsDerivedAi: allowsDerivedAi(source.descriptor) },
-          bodySource,
+          bodySource: resolvedBody.bodySource,
         }),
         judges,
         citationsFrom: citationsFromPage.items,
