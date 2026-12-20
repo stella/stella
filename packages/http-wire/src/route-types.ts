@@ -1,8 +1,8 @@
 /**
  * The browser's view of the routes, computed from their definitions: what a
- * client sends to each path and method, and what it gets back by status. Only
- * the web contract printer (`scripts/generate-web-api-types.ts`) evaluates
- * these types; apps/web reads the printed result.
+ * client sends to each path and method, and what it gets back by status. The
+ * API printer uses the mounted table. The client can project a feature
+ * independently from a contract with no server imports.
  */
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 
@@ -143,17 +143,20 @@ type ReplayHeaders<TConfig> = TConfig extends {
   : { readonly "Idempotency-Key"?: never };
 
 /** What one route takes and answers, as the browser client is typed from it. */
-type RouteIO<TDefinition> = {
+type RouteIO<
+  TDefinition,
+  TDeclared = DeclaredResponses<ConfigOf<TDefinition>>,
+> = {
   body: Slot<ConfigOf<TDefinition>, "body">;
   params: Slot<ConfigOf<TDefinition>, "params">;
   query: Slot<ConfigOf<TDefinition>, "query">;
   headers: Slot<ConfigOf<TDefinition>, "headers"> &
     ReplayHeaders<ConfigOf<TDefinition>>;
-  response: RouteResponses<
-    DeclaredResponses<ConfigOf<TDefinition>>,
-    AnswerOf<TDefinition>
-  >;
+  response: RouteResponses<TDeclared, AnswerOf<TDefinition>>;
 };
+
+/** Check the implementation before a declared schema can mask a changed answer. */
+type InferredRouteIO<TDefinition> = RouteIO<TDefinition, Record<never, never>>;
 
 type RelativePath<TPath extends string> = TPath extends `/${infer TRest}`
   ? TRest
@@ -217,3 +220,52 @@ type RouteNode<TRoutes> = {
  * walks: `RouteTree<…>["v1"]["files"][":fileId"]["get"]`.
  */
 export type RouteTree<TRoutes> = RouteNode<Relative<TRoutes>>;
+
+type Identical<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
+    ? true
+    : false;
+
+/** The shared handler factory owns refusal statuses. Check all other statuses,
+ * including the raw answer before the encoder removes undeclared fields. */
+type WithoutRefusals<
+  T extends { response: unknown },
+  TRefusal extends number,
+> = {
+  [K in keyof T]: K extends "response" ? Omit<T[K], TRefusal> : T[K];
+};
+
+type MatchesOperation<TExpected, TActual, TRefusal extends number> =
+  ConfigOf<TActual> extends Omit<ConfigOf<TExpected>, "path" | "method">
+    ? Identical<
+        RouteIO<TExpected>,
+        WithoutRefusals<InferredRouteIO<TActual>, TRefusal>
+      > extends true
+      ? Identical<
+          RouteIO<TExpected>,
+          WithoutRefusals<RouteIO<TActual>, TRefusal>
+        >
+      : false
+    : false;
+
+/** Index by the mounted path and method, so deleting or remounting an operation
+ * fails the same proof as changing a handler's input or output. */
+export type OperationMismatches<
+  TContracts,
+  TServed,
+  TRefusal extends number,
+> = {
+  [P in keyof TContracts]: {
+    [M in keyof TContracts[P]]: P extends keyof TServed
+      ? M extends keyof TServed[P]
+        ? MatchesOperation<
+            TContracts[P][M],
+            TServed[P][M],
+            TRefusal
+          > extends true
+          ? never
+          : [P, M, "incompatible"]
+        : [P, M, "missing method"]
+      : [P, M, "missing path"];
+  }[keyof TContracts[P]];
+}[keyof TContracts];
