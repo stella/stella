@@ -2,12 +2,12 @@ import { Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
-import { statuteCitedBy } from "@stll/api-contract/provision-link-capability";
 import {
   isPublicCountry,
   type PublicCountrySurface,
 } from "@stll/api-contract/public-country-capability";
 import { legalDayTimeZone } from "@stll/api-contract/public-country-legal-day";
+import { statuteCitedBy } from "@stll/api-contract/statute-citation-tracking";
 import { hasUsableAst } from "@stll/legal-ast/document-ast";
 import {
   DOCUMENT_WINDOW_KIND,

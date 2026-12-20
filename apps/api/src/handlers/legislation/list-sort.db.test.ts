@@ -4,11 +4,11 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { statuteEliParts } from "@stll/api-contract/statute-act-number";
 import {
   type StatuteCitedBy,
   statuteCitedBy,
-} from "@stll/api-contract/provision-link-capability";
-import { statuteEliParts } from "@stll/api-contract/statute-act-number";
+} from "@stll/api-contract/statute-citation-tracking";
 import {
   STATUTE_LIST_SORT_NEEDS_YEAR_CODE,
   STATUTE_LIST_SORT_ORDERS,

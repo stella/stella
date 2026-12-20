@@ -326,6 +326,7 @@
     "./statute-gazette": "./src/statute-gazette.ts",
     "./statute-list-sort": "./src/statute-list-sort.ts",
     "./statute-acts": "./src/statute-acts.ts",
+    "./statute-citation-tracking": "./src/statute-citation-tracking.ts",
     "./statute-aliases": "./src/statute-aliases.ts",
     "./statute-query-capability": "./src/statute-query-capability.ts",
     "./statute-anchor-schemes": "./src/statute-anchor-schemes.ts",

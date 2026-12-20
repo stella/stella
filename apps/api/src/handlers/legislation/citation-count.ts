@@ -1,6 +1,6 @@
 import { eq, inArray, sql } from "drizzle-orm";
 
-import { STATUTE_CITATION_COUNTED_JURISDICTIONS } from "@stll/api-contract/provision-link-capability";
+import { STATUTE_CITATION_COUNTED_JURISDICTIONS } from "@stll/api-contract/statute-citation-tracking";
 
 import {
   caseLawStatuteCitationCountState,

@@ -11,7 +11,7 @@ import {
   PROVISION_CITING_FILTER_LIMITS,
   PROVISION_CITING_SNAPSHOT_LIMIT,
 } from "@stll/api-contract/provision-citing-decisions";
-import { statuteCitationTracking } from "@stll/api-contract/provision-link-capability";
+import { statuteCitationTracking } from "@stll/api-contract/statute-citation-tracking";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import {

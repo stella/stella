@@ -5,7 +5,7 @@ import {
   PUBLIC_CASE_LAW_COUNTRIES,
   publicCaseLawCountry,
 } from "@stll/api-contract/case-law-launch-readiness";
-import { statuteCitationTracking } from "@stll/api-contract/provision-link-capability";
+import { statuteCitationTracking } from "@stll/api-contract/statute-citation-tracking";
 
 import {
   caseLawProvisionCitations,

@@ -4,11 +4,11 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 
-import type { StatuteCitedBy } from "@stll/api-contract/provision-link-capability";
 import {
   PUBLIC_COUNTRY_UNAVAILABLE_STATUS,
   publicCountryUnavailable,
 } from "@stll/api-contract/public-country-capability";
+import type { StatuteCitedBy } from "@stll/api-contract/statute-citation-tracking";
 import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
 import { EMPTY_AST } from "@stll/legal-ast/document-types";
 import type { EmptyAst } from "@stll/legal-ast/document-types";

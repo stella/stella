@@ -5,8 +5,8 @@ import {
   PROVISION_CITING_FILTER_LIMITS,
   PROVISION_CITING_SNAPSHOT_LIMIT,
 } from "@stll/api-contract/provision-citing-decisions";
-import { PROVISION_LINK_TRACKINGS } from "@stll/api-contract/provision-link-capability";
 import { DECISION_DATE_VERSION_BASIS } from "@stll/api-contract/provision-version-basis";
+import { PROVISION_LINK_TRACKINGS } from "@stll/api-contract/statute-citation-tracking";
 import type { UiLocale } from "@stll/locales";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 

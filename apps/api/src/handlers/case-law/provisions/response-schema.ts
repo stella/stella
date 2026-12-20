@@ -3,9 +3,9 @@ import * as v from "valibot";
 import { COURT_TIER_LABELS } from "@stll/api-contract/case-law-court-tiers";
 import { STATED_DATE_RELATIONS } from "@stll/api-contract/provision-applied-version";
 import { PROVISION_CITING_SNAPSHOT_LIMIT } from "@stll/api-contract/provision-citing-decisions";
-import { PROVISION_LINK_TRACKINGS } from "@stll/api-contract/provision-link-capability";
 import type { ProvisionLinkCapability } from "@stll/api-contract/provision-link-capability";
 import { PROVISION_LINK_STATUS_TYPES } from "@stll/api-contract/provision-link-status";
+import { PROVISION_LINK_TRACKINGS } from "@stll/api-contract/statute-citation-tracking";
 
 import { caseLawProvisionCitations } from "@/api/db/schema";
 import { languageAlternatesSchema } from "@/api/handlers/case-law/decisions/search-schema";

@@ -16,9 +16,9 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { LegislationListValidity } from "@stll/api-contract/legislation-status";
-import { shownStatuteCitationCount } from "@stll/api-contract/provision-link-capability";
 import { STATUTE_COLUMN_IDS } from "@stll/api-contract/public-law-table";
 import type { StatuteColumnId } from "@stll/api-contract/public-law-table";
+import { shownStatuteCitationCount } from "@stll/api-contract/statute-citation-tracking";
 import { statuteDisplayLabel } from "@stll/api-contract/statute-display-label";
 import { STATUTE_LIST_SORT_KEY_KINDS } from "@stll/api-contract/statute-list-sort";
 import type { StatuteListSortKey } from "@stll/api-contract/statute-list-sort";

@@ -16,7 +16,7 @@ import {
   LEGISLATION_DOCUMENT_STATUSES,
   LEGISLATION_LIST_VALIDITIES,
 } from "@stll/api-contract/legislation-status";
-import { statuteCitedBySchema } from "@stll/api-contract/provision-link-capability";
+import { statuteCitedBySchema } from "@stll/api-contract/statute-citation-tracking";
 
 import {
   PAGINATION_CURSOR_MAX_CHARS,
