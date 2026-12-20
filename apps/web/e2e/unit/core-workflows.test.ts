@@ -7,6 +7,11 @@ import { panic } from "better-result";
 import { expect, onTestFinished, test } from "bun:test";
 
 import {
+  AUDIT_ACTION,
+  AUDIT_RESOURCE_TYPE,
+} from "@stll/api-contract/audit-log";
+
+import {
   EVIDENCE_ANNOTATION,
   MOCK_ANNOTATION,
   observeFulfillment,
@@ -203,7 +208,10 @@ test("a second matter's write cannot finish the first matter's visibility round 
 });
 
 const observeConversation = (
-  tag: typeof CORE_WORKFLOW.newThread | typeof CORE_WORKFLOW.sendAfterStop,
+  tag:
+    | typeof CORE_WORKFLOW.newThread
+    | typeof CORE_WORKFLOW.sendAfterStop
+    | typeof CORE_WORKFLOW.teamSkill,
 ) => {
   const annotations: TestInfo["annotations"] = [];
   const workflow =
@@ -211,6 +219,7 @@ const observeConversation = (
   onTestFinished(async () => await workflow.stop());
   const ok = () => true;
   return {
+    workflow,
     send: ({ threadId, id }: { threadId: string; id: string }) =>
       workflow.response({
         ok,
@@ -243,6 +252,60 @@ const observeConversation = (
       ),
   };
 };
+
+test("skill evidence requires one access for the edited skill after the turn and a matching reopen", async () => {
+  const { workflow, send, reload, failures } = observeConversation(
+    CORE_WORKFLOW.teamSkill,
+  );
+  const ok = () => true;
+  const read = async (path: string, value: unknown) =>
+    await observeRead("GET", async () => ({
+      response: { ok, url: () => `http://localhost/v1/${path}` },
+      value,
+    }));
+  const saved = { id: "one", scope: "team", enabled: true };
+  const access = {
+    action: AUDIT_ACTION.ACCESS,
+    resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
+    resourceId: "one",
+  };
+  const path = `audit-logs?${new URLSearchParams(access)}`;
+  const page = { items: [access], nextCursor: null };
+  for (const body of [
+    { name: "Review" },
+    { description: "Check terms" },
+    { enabled: true },
+  ]) {
+    workflow.response({
+      ok,
+      request: () => ({
+        method: () => "PATCH",
+        url: () => "http://localhost/v1/skills/one",
+        postDataJSON: () => body,
+      }),
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+  }
+  await read("skills/one", saved);
+  reload();
+  await read(path, page);
+  send({ threadId: "first", id: "question" });
+  await read(path, { ...page, items: [] });
+  await read(path, { ...page, items: [{ ...access, resourceId: "other" }] });
+  await read(path, { ...page, items: [access, access] });
+  await read(path, { ...page, nextCursor: "more" });
+  await read(`${path}&limit=1`, page);
+  await read("skills/one", saved);
+  expect(failures()).toHaveLength(1);
+  await read(path, page);
+  await read("skills/other", saved);
+  await read("skills/one", { ...saved, id: "other" });
+  await read("skills/one", { ...saved, enabled: false });
+  await read("skills/one", { ...saved, scope: "personal" });
+  expect(failures()).toHaveLength(1);
+  await read("skills/one", saved);
+  expect(failures()).toEqual([]);
+});
 
 test("/new needs independent reads for both submitted threads, even when history polling repeats", async () => {
   const { send, read, reload, failures } = observeConversation(
