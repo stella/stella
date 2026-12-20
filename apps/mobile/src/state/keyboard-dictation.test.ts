@@ -6,6 +6,7 @@ import { assertProperty } from "@stll/property-testing";
 
 import {
   defaultKeyboardLayout,
+  handoffSession,
   KEEP_WARM_CHOICES,
   keepWarmOf,
   KEYBOARD_HANDOFF_WINDOW_MS,
@@ -144,7 +145,7 @@ describe("keyboard microphone startup", () => {
         return attempts === 3 ? "started" : "failed";
       },
     });
-    expect(result.type).toBe("started");
+    expect(result).toEqual({ type: "started", jobId: JOB });
     expect(claims).toBe(1);
     expect(waits).toEqual([100, 100, 250, 500]);
   });
@@ -160,6 +161,24 @@ describe("keyboard microphone startup", () => {
       },
     });
     expect(result.type).toBe("ignored");
+  });
+
+  test("losing the sign-in between retries prevents another microphone open", async () => {
+    let signedIn = true;
+    let attempts = 0;
+    const result = await startKeyboardHandoff({
+      ...options,
+      current: () => signedIn,
+      wait: async () => {
+        signedIn = false;
+      },
+      open: () => {
+        attempts += 1;
+        return "failed";
+      },
+    });
+    expect(result).toEqual({ type: "ignored" });
+    expect(attempts).toBe(1);
   });
 
   test("a declined prompt and an unavailable audio session have distinct outcomes", async () => {
@@ -181,6 +200,70 @@ describe("the session's answers", () => {
       expect(keepWarmOf(choice)).toBe(choice);
     }
     expect(keepWarmOf(42)).toBe(0);
+  });
+
+  test("only the initiating link sees first audio, recording and transcription", () => {
+    for (const phase of ["starting", "recording", "transcribing"] as const) {
+      const status = parseKeyboardStatus({
+        active: true,
+        phase,
+        keepWarmSeconds: 0,
+        warmUntil: NOW,
+        jobId: JOB,
+      });
+      expect(handoffSession(status, JOB)).toEqual({
+        type: "warm",
+        phase,
+        warmUntil: NOW,
+        jobId: JOB,
+      });
+      expect(handoffSession(status, OTHER_JOB)).toEqual({ type: "off" });
+    }
+  });
+
+  test("only a recording exposes normalized energy, including silence", () => {
+    const status = {
+      active: true,
+      phase: "recording",
+      keepWarmSeconds: 0,
+      jobId: JOB,
+    };
+    for (const audioLevel of [0, 0.3, 1]) {
+      expect(
+        parseKeyboardStatus({ ...status, audioLevel }).session,
+      ).toMatchObject({ audioLevel });
+    }
+    for (const phase of ["ready", "starting", "transcribing"]) {
+      expect(
+        parseKeyboardStatus({ ...status, phase, audioLevel: 0.5 }).session,
+      ).not.toHaveProperty("audioLevel");
+    }
+    for (const audioLevel of [-1, 1.01, Number.NaN]) {
+      expect(() => parseKeyboardStatus({ ...status, audioLevel })).toThrow(
+        v.ValiError,
+      );
+    }
+  });
+
+  test("a failed microphone start is scoped to the closed job and clears on retry", () => {
+    const status = parseKeyboardStatus({
+      active: false,
+      phase: "ready",
+      keepWarmSeconds: 0,
+      failedStartJobId: JOB,
+    });
+    expect(handoffSession(status, JOB)).toEqual({ type: "failed" });
+    expect(handoffSession(status, OTHER_JOB)).toEqual({ type: "off" });
+    const retry = parseKeyboardStatus({
+      active: true,
+      phase: "starting",
+      keepWarmSeconds: 0,
+      jobId: OTHER_JOB,
+    });
+    expect(handoffSession(retry, JOB)).toEqual({ type: "off" });
+    expect(handoffSession(retry, OTHER_JOB)).toMatchObject({
+      phase: "starting",
+    });
   });
 
   test("a status reads as a warm session or none", () => {

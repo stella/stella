@@ -106,8 +106,7 @@ final class KeyboardViewController: UIInputViewController {
       timerTarget = nil
     }
     updateTimerButton()
-    keys.returnKeyType = textDocumentProxy.returnKeyType ?? .default
-    keys.followCursor()
+    syncField()
     refreshTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
       guard let self else { return }
       if let id = self.pinMenuLease {
@@ -183,7 +182,7 @@ final class KeyboardViewController: UIInputViewController {
     cancelledAt = cancelledAt.filter { now - $0.value < KeyboardDictationBridge.stalledAfterMs }
     // A reappearing keyboard can control the recording. Only the initiating
     // document can receive automatic insertion. Other fields offer Paste.
-    if pendingJob == nil, let snapshot, snapshot.phase == .recording,
+    if pendingJob == nil, let snapshot, snapshot.phase == .recording || snapshot.phase == .starting,
       let jobId = snapshot.jobId, cancelledAt[jobId] == nil, snapshot.isLive(at: now)
     {
       pendingJob = jobId
@@ -198,7 +197,11 @@ final class KeyboardViewController: UIInputViewController {
     }
     if let jobId = pendingJob {
       if let snapshot, snapshot.jobId == jobId, snapshot.isLive(at: now) {
-        mode = snapshot.phase == .transcribing ? .transcribing : .recording
+        switch snapshot.phase {
+        case .ready, .starting: mode = .starting
+        case .recording: mode = .recording
+        case .transcribing: mode = .transcribing
+        }
       } else if snapshot?.isLive(at: now) != true {
         mode =
           now - pendingSince >= KeyboardDictationBridge.stalledAfterMs ? .stalled : .starting
@@ -234,6 +237,7 @@ final class KeyboardViewController: UIInputViewController {
         let text = result.text, !text.isEmpty
       else { return }
       insert(text)
+    case .cancelled: break
     case .silent:
       showNotice(.silent)
     case .failed:
@@ -656,7 +660,7 @@ final class KeyboardViewController: UIInputViewController {
     let before = beforeContext.last
     let opensWord = text.first.map { !".,;:!?)]}…".contains($0) } ?? false
     let runsOn = before.map { !$0.isWhitespace && !"([{„“‚'\"".contains($0) } ?? false
-    let inserted = runsOn && opensWord ? " \(text)" : text
+    let inserted = keys.field.takesWords && runsOn && opensWord ? " \(text)" : text
     proxy.insertText(inserted)
     lastUndo = KeyboardDictationUndo(text: inserted, before: beforeContext, after: afterContext)
     keys.followCursor()
@@ -664,7 +668,18 @@ final class KeyboardViewController: UIInputViewController {
 
   override func textDidChange(_ textInput: UITextInput?) {
     super.textDidChange(textInput)
-    keys.returnKeyType = textDocumentProxy.returnKeyType ?? .default
+    syncField()
+  }
+
+  override func selectionDidChange(_ textInput: UITextInput?) {
+    super.selectionDidChange(textInput)
+    syncField()
+  }
+
+  private func syncField() {
+    let proxy = textDocumentProxy
+    keys.setField(proxy.keyboardType, document: proxy.documentIdentifier)
+    keys.returnKeyType = proxy.returnKeyType ?? .default
     keys.followCursor()
   }
 
@@ -830,6 +845,7 @@ final class KeyboardViewController: UIInputViewController {
     leftControls.addArrangedSubview(noticeLabel)
     accessoryRow.addSubview(leftControls)
 
+    waveform.backgroundColor = KeyboardPalette.accessoryCapsule
     waveform.translatesAutoresizingMaskIntoConstraints = false
     waveform.isHidden = true
     accessoryRow.addSubview(waveform)

@@ -14,7 +14,8 @@ model is by Moondream, based on NVIDIA Parakeet TDT 0.6B v3, converted to GGUF
 by handy-computer, and licensed under CC BY 4.0
 (https://creativecommons.org/licenses/by/4.0/). stella does not modify it.
 
-Mobile keyboard Czech and Slovak accent handling is adapted from Hex.
+Mobile keyboard accents, field layouts, touch handling and the dictation
+waveform simulation are adapted from Hex.
 Desktop dictation's design and behavior are inspired by and informed by Hex
 (https://github.com/anomalyco/hex), under the following license:
 
