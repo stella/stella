@@ -44,23 +44,19 @@ const prepare = async (
     organizationId,
     now: createdAt,
   });
-  await db
-    .insert(user)
-    .values({
-      id: colleague,
-      name: "Colleague",
-      email: `${colleague}@example.test`,
-      emailVerified: true,
-    });
-  await db
-    .insert(member)
-    .values({
-      id: mintAuthProviderIdValue(),
-      organizationId,
-      userId: colleague,
-      role: "member",
-      createdAt,
-    });
+  await db.insert(user).values({
+    id: colleague,
+    name: "Colleague",
+    email: `${colleague}@example.test`,
+    emailVerified: true,
+  });
+  await db.insert(member).values({
+    id: mintAuthProviderIdValue(),
+    organizationId,
+    userId: colleague,
+    role: "member",
+    createdAt,
+  });
   await db
     .insert(workspaceMembers)
     .values([userId, colleague].map((id) => ({ userId: id, workspaceId })));
