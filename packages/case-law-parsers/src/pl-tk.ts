@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
+// parser-output-unchanged: a run's cloned nodes are appended one at a time instead of spread into append; same nodes, same order.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 // parser-output-unchanged: parser primitives moved to @stll/legal-ast without behavior changes.
 // parser-output-unchanged: HTML loads through @stll/html, which reproduces cheerio.load output; parsed content is unchanged.
@@ -1254,9 +1255,10 @@ const buildBlocks = ($: Root, text: cheerio.Cheerio<AnyNode>): Block[] => {
     let run: AnyNode[] = [];
     const flush = (): void => {
       if (run.length > 0) {
-        const wrapper = $("<p></p>").append(
-          ...run.map((node) => $(node).clone()),
-        );
+        const wrapper = $("<p></p>");
+        for (const node of run) {
+          wrapper.append($(node).clone());
+        }
         emit(wrapper, context);
       }
       run = [];

@@ -1,4 +1,5 @@
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
+// parser-output-unchanged: body and note lines are appended one at a time instead of spread into push; same lines, same order.
 // parser-output-unchanged: Map and narrow-union lookup refactor preserves identical runtime output
 /**
  * Polish competition and consumer protection authority (Prezes UOKiK)
@@ -114,16 +115,12 @@ const plUokikDocumentContent = async (
       pdf,
       PDF_PARAGRAPH_START.INDENT_OR_OUTDENT,
     );
-    body.push(
-      ...content.body.map((line) =>
-        qualifyFileFootnotes(asPrinted(line), file),
-      ),
-    );
-    notes.push(
-      ...content.notes.map((line) =>
-        qualifyFileFootnotes(asPrinted(line), file),
-      ),
-    );
+    for (const line of content.body) {
+      body.push(qualifyFileFootnotes(asPrinted(line), file));
+    }
+    for (const line of content.notes) {
+      notes.push(qualifyFileFootnotes(asPrinted(line), file));
+    }
   }
   return { body, notes };
 };

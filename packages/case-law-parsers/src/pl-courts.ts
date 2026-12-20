@@ -1,4 +1,5 @@
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
+// parser-output-unchanged: lists are appended one element at a time instead of spread into push; same elements, same order.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 // parser-output-unchanged: parser primitives moved to @stll/legal-ast without behavior changes.
 // parser-output-unchanged: Map and narrow-union lookup refactor preserves identical runtime output
@@ -57,6 +58,7 @@ import {
   inlinesToPlainText,
   isExcludedHtmlTag,
   ownTableRows,
+  pushEach,
   walkInlines as walkInlinesShared,
 } from "@stll/case-law-parsers/shared-inlines";
 import { stripHtml } from "@stll/case-law-parsers/strip-html";
@@ -2011,7 +2013,7 @@ const joinOpeningRecitalLines = (state: ParserState): void => {
       RECITAL_CONTINUATION_RE.test(block.plainText)
     ) {
       appendTextInline(previous.inlines, " ");
-      previous.inlines.push(...block.inlines);
+      pushEach(previous.inlines, block.inlines);
       previous.plainText = `${previous.plainText} ${block.plainText}`;
       continue;
     }
@@ -2355,7 +2357,9 @@ const dropSerializerNewlines = ($: cheerio.CheerioAPI): void => {
   const pending: AnyNode[] = $.root().toArray();
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (hasChildren(node)) {
-      pending.push(...node.children);
+      for (const child of node.children) {
+        pending.push(child);
+      }
       continue;
     }
     const previous = node.prev;

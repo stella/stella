@@ -1,3 +1,4 @@
+// parser-output-unchanged: moved children are appended one at a time instead of spread into push; same nodes, same order.
 // parser-output-unchanged: Grouping by printed number minus page index counts the same agreeing pages, excluding the candidate itself.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
@@ -779,7 +780,11 @@ const splitAt = ($: CheerioAPI, br: Element): void => {
     moved = [reopened];
     branch = ancestor;
   }
-  moved.push(...block.children.slice(block.children.indexOf(branch) + 1));
+  for (const child of block.children.slice(
+    block.children.indexOf(branch) + 1,
+  )) {
+    moved.push(child);
+  }
   const opened = createElement("p", { ...block.attribs }, []);
   $(block).after(opened);
   $(opened).append(moved);
