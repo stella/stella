@@ -12,7 +12,8 @@
 // - a `const` of this module bound once to such a literal with `as const`
 //   (optionally checked with `satisfies`): the readonly tuple type forbids
 //   growing it, so its size is the literal's;
-// - a rest parameter never reassigned, or the implicit `arguments`: each
+// - an unmodified rest parameter or proxy apply trap argument list, a one-to-one
+//   map of either, or the implicit `arguments`. Each
 //   holds what one call passed, and that call's own spread is checked where
 //   it is written.
 // We rely on the readonly tuple contract. Deliberate mutation through
@@ -21,12 +22,15 @@
 // Anything else fails closed: imports, plain arrays, a `const` aliasing
 // another binding, tuples typed without `as const`. The analysis is
 // syntactic, so a list it cannot prove bounded is a hit.
-import type { Context, Plugin } from "@oxlint/plugins";
+import type { Context, ESTree, FixFn, Plugin } from "@oxlint/plugins";
+import { existsSync, readFileSync } from "node:fs";
+import { isBuiltin } from "node:module";
 
-import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
+import { isPublishedPackageFile } from "../scripts/published-packages.ts";
 import {
   type AstNode,
   filenameForContext,
+  getPropertyName,
   isAstNode,
   isIdentifier,
   isIdentifierReference,
@@ -34,6 +38,7 @@ import {
   isUnshadowedGlobalIdentifier,
   memberPropertyName,
   resolveVariable,
+  stableInitializer,
   unwrapExpression,
 } from "./utils.ts";
 
@@ -112,6 +117,57 @@ const directRest = (rest: AstNode): boolean => {
   );
 };
 
+// A proxy apply trap receives the original call's arguments as its third
+// parameter. A method named apply on another object proves nothing.
+const proxyArguments = (context: Context, parameter: AstNode) => {
+  const fn = parameter.parent;
+  if (
+    !isAstNode(fn) ||
+    !Array.isArray(fn.params) ||
+    fn.params.at(2) !== parameter
+  ) {
+    return false;
+  }
+  const property = fn.parent;
+  if (
+    !isAstNode(property) ||
+    property.type !== "Property" ||
+    property.computed ||
+    getPropertyName(property.key) !== "apply"
+  ) {
+    return false;
+  }
+  const handler = property.parent;
+  if (!isAstNode(handler) || handler.type !== "ObjectExpression") {
+    return false;
+  }
+  const proxy = handler.parent;
+  return (
+    isAstNode(proxy) &&
+    proxy.type === "NewExpression" &&
+    isIdentifier(proxy.callee, "Proxy") &&
+    isUnshadowedGlobalIdentifier(context, proxy.callee) &&
+    Array.isArray(proxy.arguments) &&
+    proxy.arguments.at(1) === handler
+  );
+};
+
+// Mapping a forwarded list changes its elements one-for-one.
+const mappedParameter = (context: Context, node: AstNode) => {
+  const { callee } = node;
+  if (
+    node.type !== "CallExpression" ||
+    !isAstNode(callee) ||
+    callee.type !== "MemberExpression" ||
+    memberPropertyName(callee) !== "map" ||
+    !isIdentifierReference(callee.object)
+  ) {
+    return undefined;
+  }
+  const source = resolveVariable(context, callee.object);
+  return source?.defs.at(0)?.type === "Parameter" ? callee.object : undefined;
+};
+
 const isBoundedList = (
   context: Context,
   input: unknown,
@@ -134,6 +190,10 @@ const isBoundedList = (
           isBoundedList(context, element.argument, visited),
       )
     );
+  }
+  const mapped = mappedParameter(context, node);
+  if (mapped) {
+    return isBoundedList(context, mapped, visited);
   }
   if (!isIdentifierReference(node)) {
     return false;
@@ -166,7 +226,8 @@ const isBoundedList = (
     definition?.type === "Parameter" &&
     isAstNode(definition.name) &&
     isAstNode(definition.name.parent) &&
-    directRest(definition.name.parent) &&
+    (directRest(definition.name.parent) ||
+      proxyArguments(context, definition.name)) &&
     !variable.references.some(({ identifier }) => writesList(identifier)) &&
     isSingleAssignment(variable)
   );
@@ -191,7 +252,10 @@ const isApply = (callee: unknown) =>
   memberPropertyName(callee) === "apply";
 
 /** The argument a call hands over as its argument list, if it has one. */
-const appliedList = (context: Context, node: AstNode): unknown => {
+const appliedList = (
+  context: Context,
+  node: ESTree.CallExpression | ESTree.NewExpression,
+): unknown => {
   const { callee } = node;
   const args: unknown = node.arguments;
   if (
@@ -216,6 +280,145 @@ const appliedList = (context: Context, node: AstNode): unknown => {
   return list;
 };
 
+const COLLECTIONS = "@stll/collections";
+
+// Apps and private packages share the collection operations. Published
+// packages and install-free scripts/plugins must remain standalone.
+const collectionTarget = (context: Context) => {
+  const filename = filenameForContext(context);
+  const match = /(?:^|\/)((?:apps|packages)\/[^/]+)\//u.exec(filename);
+  const root = match?.at(1);
+  if (!root) {
+    // Bootstrap scripts use only relative modules and built-ins. Never
+    // introduce their first dependency on a workspace install.
+    const installed =
+      /(?:^|\/)scripts\//u.test(filename) &&
+      context.sourceCode.ast.body.some(
+        (statement) =>
+          statement.type === "ImportDeclaration" &&
+          statement.importKind !== "type" &&
+          !statement.source.value.startsWith(".") &&
+          !isBuiltin(statement.source.value) &&
+          statement.specifiers.some(
+            (spec) =>
+              spec.type !== "ImportSpecifier" || spec.importKind !== "type",
+          ),
+      );
+    return installed ? "shared" : "standalone";
+  }
+  if (isPublishedPackageFile(`${root}/`)) {
+    return "standalone";
+  }
+  const path = new URL(`../${root}/package.json`, import.meta.url);
+  if (!existsSync(path)) {
+    return "undeclared";
+  }
+  const manifest: unknown = JSON.parse(readFileSync(path, "utf-8"));
+  // Executable packages may also supply tools to isolated workflow checkouts.
+  if (typeof manifest !== "object" || manifest === null || "bin" in manifest) {
+    return "undeclared";
+  }
+  return "dependencies" in manifest &&
+    typeof manifest.dependencies === "object" &&
+    manifest.dependencies !== null &&
+    COLLECTIONS in manifest.dependencies
+    ? "shared"
+    : "undeclared";
+};
+
+const collectionOperation = (context: Context, node: ESTree.CallExpression) => {
+  const { callee, arguments: args } = node;
+  const spread = args.at(0);
+  if (
+    node.optional ||
+    node.typeArguments ||
+    callee.type !== "MemberExpression" ||
+    callee.optional ||
+    callee.computed ||
+    callee.property.type !== "Identifier" ||
+    callee.object.type !== "Identifier" ||
+    args.length !== 1 ||
+    spread?.type !== "SpreadElement" ||
+    context.sourceCode.getCommentsInside(node).length > 0
+  ) {
+    return undefined;
+  }
+  const receiver = callee.object;
+  const method = callee.property.name;
+  const { sourceCode } = context;
+  const list = sourceCode.getText(spread.argument);
+  if (spread.argument.type === "SequenceExpression") {
+    return undefined;
+  }
+  if (method !== "push" && method !== "min" && method !== "max") {
+    return undefined;
+  }
+  return { receiver, method, list };
+};
+
+const collectionFix = (
+  context: Context,
+  node: ESTree.CallExpression,
+): FixFn | undefined => {
+  const operation = collectionOperation(context, node);
+  if (!operation) {
+    return undefined;
+  }
+  const { receiver, method, list } = operation;
+  const { sourceCode } = context;
+  const target = collectionTarget(context);
+  let helper: string;
+  let parameters: string;
+  if (method === "push" && node.parent.type === "ExpressionStatement") {
+    const variable = resolveVariable(context, receiver);
+    if (!variable || stableInitializer(variable)?.type !== "ArrayExpression") {
+      return undefined;
+    }
+    if (target === "standalone") {
+      // Snapshot before mutating, including when a second name aliases the target.
+      if (sourceCode.text.includes("appendedItem")) {
+        return undefined;
+      }
+      return (fixer) =>
+        fixer.replaceText(
+          node.parent,
+          `for (const appendedItem of [...(${list})]) { ${receiver.name}.push(appendedItem); }`,
+        );
+    }
+    helper = "pushEach";
+    parameters = `${receiver.name}, ${list}`;
+  } else if (
+    receiver.name === "Math" &&
+    isUnshadowedGlobalIdentifier(context, receiver) &&
+    (method === "min" || method === "max")
+  ) {
+    helper = method === "min" ? "minOf" : "maxOf";
+    parameters = list;
+  } else {
+    return undefined;
+  }
+  if (target !== "shared") {
+    return undefined;
+  }
+  const firstImport = sourceCode.ast.body.find(
+    (statement) => statement.type === "ImportDeclaration",
+  );
+  if (
+    !firstImport ||
+    sourceCode.text.includes(helper) ||
+    sourceCode.text.includes(COLLECTIONS)
+  ) {
+    return undefined;
+  }
+  return (fixer) => [
+    fixer.insertTextBefore(
+      firstImport,
+      `import { ${helper} } from "${COLLECTIONS}";\n`,
+    ),
+    fixer.replaceText(node, `${helper}(${parameters})`),
+  ];
+};
+
 export default {
   meta: { name: RULE_NAME },
   rules: {
@@ -223,44 +426,36 @@ export default {
       meta: {
         type: "problem",
         schema: [],
+        fixable: "code",
         messages: {
           spread:
-            "Spreading a list into call arguments passes each element as one argument, and past the engine's limit the call throws RangeError. Use pushEach, maxOf or minOf from @stll/collections, or spread a list whose size is bounded (an array literal, a const of this module bound to one `as const`, a rest parameter or `arguments`).",
+            "Spreading a list into call arguments passes each element as one argument, and past the engine's limit the call throws RangeError. Use @stll/collections in apps and private packages, a loop in standalone code, or spread a list whose size is bounded (an array literal, a const of this module bound to one `as const`, a rest parameter or `arguments`).",
           applied:
             "Applying a list as call arguments passes each element as one argument, and past the engine's limit the call throws RangeError. Loop over the list, or apply a list whose size is bounded (an array literal, a const of this module bound to one `as const`, a rest parameter or `arguments`).",
         },
       },
       createOnce(context) {
-        const enforced = (node: AstNode) =>
-          guardEnforcesLine({
-            guard: RULE_NAME,
-            file: filenameForContext(context),
-            line: context.sourceCode.getLocFromIndex(node.range[0]).line,
-          });
-        const check = (node: unknown) => {
-          if (!isAstNode(node)) {
-            return;
-          }
-          const args: unknown = node.arguments;
-          if (Array.isArray(args)) {
-            for (const argument of args) {
-              if (
-                isAstNode(argument) &&
-                argument.type === "SpreadElement" &&
-                (isApply(node.callee) ||
-                  !isBoundedList(context, argument.argument)) &&
-                enforced(argument)
-              ) {
-                context.report({ node: argument, messageId: "spread" });
-              }
+        const check = (node: ESTree.CallExpression | ESTree.NewExpression) => {
+          for (const argument of node.arguments) {
+            if (
+              argument.type !== "SpreadElement" ||
+              (!isApply(node.callee) &&
+                isBoundedList(context, argument.argument))
+            ) {
+              continue;
             }
+            const fix =
+              node.type === "CallExpression"
+                ? collectionFix(context, node)
+                : undefined;
+            context.report({
+              node: argument,
+              messageId: "spread",
+              ...(fix ? { fix } : {}),
+            });
           }
           const list = appliedList(context, node);
-          if (
-            isAstNode(list) &&
-            !isBoundedList(context, list) &&
-            enforced(list)
-          ) {
+          if (isAstNode(list) && !isBoundedList(context, list)) {
             context.report({ node: list, messageId: "applied" });
           }
         };
