@@ -101,6 +101,7 @@ const isBoundedList = (
       isAstNode(declarator) &&
       declarator.type === "VariableDeclarator" &&
       isIdentifier(declarator.id) &&
+      isSingleAssignment(variable) &&
       isBoundedList(context, constTupleLiteral(declarator.init), visited)
     );
   }
@@ -146,14 +147,12 @@ export default {
         schema: [],
         messages: {
           spread:
-            "Spreading a list into call arguments passes each element as one argument, and past the engine's limit the call throws RangeError. Append in a loop (a parser appends with pushEach), take Math.max/min in a loop from -Infinity/Infinity, or spread a list whose size is bounded (an array literal, a const of this module bound to one `as const`, a rest parameter or `arguments`).",
+            "Spreading a list into call arguments passes each element as one argument, and past the engine's limit the call throws RangeError. Use pushEach, maxOf or minOf from @stll/collections, or spread a list whose size is bounded (an array literal, a const of this module bound to one `as const`, a rest parameter or `arguments`).",
           applied:
             "Applying a list as call arguments passes each element as one argument, and past the engine's limit the call throws RangeError. Loop over the list, or apply a list whose size is bounded (an array literal, a const of this module bound to one `as const`, a rest parameter or `arguments`).",
         },
       },
       createOnce(context) {
-        // The changed-lines rollout reports a site only on a line this change
-        // touches; after it expires every site counts.
         const enforced = (node: AstNode) =>
           guardEnforcesLine({
             guard: GUARD,

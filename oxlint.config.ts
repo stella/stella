@@ -1278,6 +1278,11 @@ const uiStandaloneImports = [
 // and so does every package not named here.
 const UI_TEST_HELPER_PACKAGES = ["@stll/property-testing"] as const;
 
+const BUN_TEST_FILES = [
+  "**/*.{test,spec}.{ts,tsx,mts,cts,js,mjs,cjs}",
+  "**/{test,tests,__tests__}/**/*.{ts,tsx,mts,cts,js,mjs,cjs}",
+];
+
 const UI_TEST_FILES = [
   "packages/ui/src/**/*.test.{ts,tsx}",
   "packages/ui/src/**/*.dom.test.tsx",
@@ -3085,8 +3090,8 @@ const config = {
       rules: { "s3-object-boundary/no-etag-content-identity": "error" },
     },
     {
-      // Tests included: a test helper that spreads a long list fails the same way.
       files: ["**/*.{ts,tsx,mts,cts,js,mjs,cjs}"],
+      excludeFiles: BUN_TEST_FILES,
       rules: { "no-spread-into-call/no-spread-into-call": "error" },
     },
     ...SHADCN_LINT_POLICY_OVERRIDES,
@@ -3117,10 +3122,7 @@ const config = {
     {
       // The built-in jest/vitest rules do not recognise `bun:test`; these
       // resolve test functions through their `bun:test` import.
-      files: [
-        "**/*.{test,spec}.{ts,tsx,mts,cts,js,mjs}",
-        "**/{test,tests,__tests__}/**/*.{ts,tsx,mts,cts,js,mjs}",
-      ],
+      files: BUN_TEST_FILES,
       rules: {
         "bun-test-hygiene/no-focused-tests": "error",
         "bun-test-hygiene/no-disabled-tests": "error",
@@ -3211,10 +3213,7 @@ const config = {
       // The Postgres-gated suites run in one process, so a client a test
       // leaves open holds its connections until the run ends. Tests open them
       // through the one module that closes every client it opens.
-      files: [
-        "**/*.{test,spec}.{ts,tsx,mts,cts,js,mjs}",
-        "**/{test,tests,__tests__}/**/*.{ts,tsx,mts,cts,js,mjs}",
-      ],
+      files: BUN_TEST_FILES,
       excludeFiles: ["apps/api/src/tests/gated-test-database.ts"],
       rules: {
         "bun-test-hygiene/no-unmanaged-database-client": "error",

@@ -84,6 +84,7 @@ test("every other const list is unbounded", async () => {
       // `satisfies` alone leaves the binding mutable.
       "const SIZES = [1, 2] satisfies readonly number[];\nf(...SIZES);",
       "let SIZES = [1, 2] as const;\nf(...SIZES);",
+      "const SIZES = [1] as const;\nSIZES = values;\nf(...SIZES);",
       // An alias is not the literal.
       "const A = [1, 2] as const;\nconst B = A;\nf(...B);",
       'import { SIZES } from "./sizes";\nf(...SIZES);',
@@ -95,7 +96,7 @@ test("every other const list is unbounded", async () => {
       // Two literals spreading each other end the walk, unproven.
       "const A = [...B] as const;\nconst B = [...A] as const;\nf(...A);",
     ]),
-  ).toEqual([[6], [6], [6], [7], [6], [6], [6], [8], [7]]);
+  ).toEqual([[6], [6], [6], [7], [7], [6], [6], [6], [8], [7]]);
 });
 
 test("a reassigned rest parameter or a local list is unbounded", async () => {
