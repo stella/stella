@@ -1203,6 +1203,20 @@ describe("United States regulation appendices", () => {
   test.each([
     [{ citation: "12 C.F.R. pt. 1026, Supp. I" }, SUPPLEMENT],
     [{ citation: "12 C.F.R. pt. 1026", section: "Supp. I" }, SUPPLEMENT],
+    [
+      {
+        citation: "12 C.F.R. pt. 1026, Supp. I",
+        section: "Supplement I to Part 1026",
+      },
+      SUPPLEMENT,
+    ],
+    [
+      {
+        citation: "12 CFR Supplement I to Part 1026",
+        section: "12 C.F.R. pt. 1026, Supp. I",
+      },
+      SUPPLEMENT,
+    ],
     [{ citation: "12 CFR Supplement I to Part 1026" }, SUPPLEMENT],
     [{ citation: "31 C.F.R. ch. V, app. A" }, CHAPTER_APPENDIX],
     [{ citation: "Appendix A to Chapter V, Title 31" }, CHAPTER_APPENDIX],
@@ -1349,6 +1363,17 @@ describe("United States law citations", () => {
     // Two provisions, never a pick between them.
     ["42 U.S.C. § 1983", "1985", "different provisions"],
     ["42 U.S.C. § 1983(a)", "1983(b)", "different provisions"],
+    [
+      "12 C.F.R. pt. 1026, Supp. I",
+      "Appendix A to Part 1026",
+      "different provisions",
+    ],
+    [
+      "12 C.F.R. pt. 1026, Supp. I",
+      "13 CFR Supplement I to Part 1026",
+      "different provisions",
+    ],
+    ["12 C.F.R. pt. 1026, Supp. I", "1026.18", "different provisions"],
     ["42 U.S.C. §§ 1981-1983", undefined, "range"],
     ["42 U.S.C. § 1983 et seq.", "1983", "range"],
     ["42 U.S.C.", "1981-1983", "range"],

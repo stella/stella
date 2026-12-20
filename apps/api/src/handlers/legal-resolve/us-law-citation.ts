@@ -10,6 +10,7 @@ import { panic } from "better-result";
 import {
   cfrAppendixEli,
   cfrAppendixIdentifier,
+  type CfrAppendixTarget,
 } from "@stll/legal-atlas/cfr-appendix";
 import { readCfrAppendixCitation } from "@stll/legal-atlas/cfr-appendix-citations";
 import {
@@ -154,6 +155,26 @@ type UsLawCitation = {
 };
 
 /**
+ * Whether what is passed beside an appendix citation names that appendix
+ * again, in full (`12 C.F.R. pt. 1026, Supp. I`) or under its title
+ * (`Supplement I to Part 1026`). Nothing inside an appendix is cited apart
+ * from it, so any other text disagrees.
+ */
+const namesAppendixAgain = (
+  target: CfrAppendixTarget,
+  beside: string,
+): boolean =>
+  [beside, `${String(target.title)} ${US_CODES.cfr.canonical} ${beside}`].some(
+    (text) => {
+      const again = readCfrAppendixCitation(text);
+      return (
+        again.type === "appendix" &&
+        cfrAppendixEli(again.target) === cfrAppendixEli(target)
+      );
+    },
+  );
+
+/**
  * A CFR appendix the citation names, alone or with what is passed beside it
  * (`12 C.F.R. pt. 1026` with `Supp. I`); null where it names none.
  */
@@ -169,6 +190,13 @@ const readAppendix = (
   switch (read.type) {
     case "appendix": {
       const { target } = read;
+      if (
+        alone.type === "appendix" &&
+        beside !== undefined &&
+        !namesAppendixAgain(target, beside)
+      ) {
+        return { type: "unknown", hint: MISMATCH_HINT };
+      }
       return {
         type: "appendix",
         eli: cfrAppendixEli(target),
