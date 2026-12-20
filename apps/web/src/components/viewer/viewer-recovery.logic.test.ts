@@ -43,6 +43,15 @@ describe("classifyViewerError", () => {
       }),
       "reload-app",
     ],
+    [
+      "module worker failed before its first reply",
+      new PDFViewerError({
+        code: "LOAD_FAILED",
+        message: "Failed to load PDF",
+        cause: new ViewerWorkerError({ message: "", startup: true }),
+      }),
+      "reload-app",
+    ],
     // Transient: a fresh URL, worker or connection can succeed.
     ["offline", apiError(0), "retry"],
     ["timeout", apiError(408), "retry"],

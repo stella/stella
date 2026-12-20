@@ -6,6 +6,7 @@ import { Temporal } from "@stll/time";
 
 import { requireBrowserStorage } from "@/lib/account/browser-storage";
 import { detached } from "@/lib/detached";
+import { ViewerWorkerError } from "@/lib/pdf/pdf-errors";
 // Recover from code that a deploy removed. Vite dispatches
 // `vite:preloadError` on the window when a lazily imported module fails to
 // load — typically a stale chunk after a deploy, or a transient network error.
@@ -33,7 +34,6 @@ const STALE_DEPLOYMENT_ERROR_PREFIXES = Object.freeze([
   "error loading dynamically imported module",
   "Importing a module script failed",
   "Unable to preload CSS for",
-  "PDF viewer worker failed to start",
   "Setting up fake worker failed",
 ]);
 
@@ -55,6 +55,9 @@ const getErrorMessage = (error: unknown): string | undefined => {
 };
 
 export const isStaleDeploymentLoadError = (error: unknown): boolean => {
+  if (ViewerWorkerError.is(error) && error.startup) {
+    return true;
+  }
   const message = getErrorMessage(error);
   return (
     message !== undefined &&

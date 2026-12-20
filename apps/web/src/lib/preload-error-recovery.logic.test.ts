@@ -34,7 +34,6 @@ const STALE_DEPLOYMENT_ERROR_PREFIXES = Object.freeze([
   "error loading dynamically imported module",
   "Importing a module script failed",
   "Unable to preload CSS for",
-  "PDF viewer worker failed to start",
   "Setting up fake worker failed",
 ]);
 const errorMessageArbitrary = fc.oneof(
@@ -56,13 +55,12 @@ const loadErrorArbitrary = fc.oneof(
 );
 
 describe("stale deployment load error classification", () => {
-  test("recognizes the supported message prefixes at the start", () => {
+  test("recognizes the five supported message prefixes at the start", () => {
     for (const message of [
       "Failed to fetch dynamically imported module: /assets/app.js",
       "error loading dynamically imported module: app.js",
       "Importing a module script failed.",
       "Unable to preload CSS for /assets/app.css",
-      "PDF viewer worker failed to start",
       'Setting up fake worker failed: "Cannot load"',
     ]) {
       expect(isStaleDeploymentLoadError({ message })).toBe(true);

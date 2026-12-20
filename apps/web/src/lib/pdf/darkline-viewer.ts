@@ -2,8 +2,6 @@ import { panic, Result } from "better-result";
 
 import { sha256Hex } from "@stll/sha256/browser";
 
-import { recoverFromStaleDeploymentLoad } from "@/lib/preload-error-recovery";
-
 import { ViewerWorkerError } from "./pdf-errors";
 import { rotationOf, viewportFor } from "./viewer-geometry";
 import type { PageViewport } from "./viewer-geometry";
@@ -221,10 +219,6 @@ export const createReader = () => {
       const result = await Result.tryPromise(open);
       if (result.isErr()) {
         close(aborted());
-        const cause = result.error.cause;
-        if (cause instanceof ViewerWorkerError && cause.startup) {
-          await recoverFromStaleDeploymentLoad(cause);
-        }
         return await Promise.reject(
           result.error.cause instanceof Error
             ? result.error.cause
