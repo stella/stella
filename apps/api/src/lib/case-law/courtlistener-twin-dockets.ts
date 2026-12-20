@@ -320,10 +320,13 @@ const digitRunsOf = (parts: readonly Token[]): string[] =>
 const hasLetters = (parts: readonly Token[]): boolean =>
   parts.some(({ kind }) => kind === "word");
 
-/** The letters before each digit run and after the last, as the lists spell them. */
-const lettersOf = (parts: readonly Token[]): string[][] => {
+/**
+ * The letters before each digit run and after the last, as the lists spell
+ * them: one place more than there are runs.
+ */
+const lettersOf = (parts: readonly Token[]): [string[], ...string[][]] => {
   let place: string[] = [];
-  const places = [place];
+  const places: [string[], ...string[][]] = [place];
   for (const { kind, text } of parts) {
     if (kind === "digits") {
       place = [];
@@ -395,7 +398,7 @@ const coreOf = (
   const isLong =
     parts.some(({ kind }) => kind === "dash") ||
     runs.reduce((digits, run) => digits + run.length, 0) >= BARE_DIGITS_MIN;
-  const opensAsDocket = (letters[0] ?? []).every((code) =>
+  const opensAsDocket = letters[0].every((code) =>
     SELF_EVIDENT_OPENING_CODES.has(code),
   );
   return {
@@ -778,9 +781,9 @@ const joinedPartsOf = (parts: readonly Token[]): JoinedParts => {
     (NUMBER_LABELS.has(label) || FILE_LABELS.has(label));
   const start = isAttached ? 1 : 0;
   // "06-3107-cv" closes with a code, "No. 2-Supreme Court" goes on in words.
-  const isClosed = (lettersOf(parts).at(-1) ?? []).every((code) =>
-    CLOSING_CODES.has(code),
-  );
+  const closing =
+    lettersOf(parts).at(-1) ?? panic("No place after the last digit run");
+  const isClosed = closing.every((code) => CLOSING_CODES.has(code));
   const end = isClosed ? parts.length : last + 1;
   return {
     after: parts.slice(end),
@@ -944,7 +947,10 @@ const mayBeOneNumber = (left: DocketCore, right: DocketCore): boolean => {
       return other !== undefined && mayBeOneGroup(group, other);
     }) &&
     shorter.letters.every((words, at) =>
-      mayBeOneWording(words, longer.letters[at] ?? []),
+      mayBeOneWording(
+        words,
+        longer.letters[at] ?? panic("The longer number has fewer places"),
+      ),
     )
   );
 };

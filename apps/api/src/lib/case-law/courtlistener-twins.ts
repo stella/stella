@@ -269,7 +269,10 @@ const LETTER_WORD_RE = /\p{L}+/gu;
 const SMALL_START_RE = /^\p{Ll}/u;
 
 const isProseParagraph = (paragraph: string): boolean => {
-  const words = paragraph.match(LETTER_WORD_RE) ?? [];
+  const words = Array.from(
+    paragraph.matchAll(LETTER_WORD_RE),
+    ([word]) => word,
+  );
   if (words.length < BODY_PROSE_MIN_WORDS) {
     return false;
   }
@@ -312,15 +315,17 @@ const NOT_BODY_ROLES: ReadonlySet<ParagraphRole> = new Set<ParagraphRole>([
 export const twinBodyOfAst = (
   ast: Pick<DocumentAst, "blocks"> | null,
 ): string =>
-  twinBodyText(
-    (ast?.blocks ?? []).flatMap((block) =>
-      block.type === "paragraph" &&
-      block.note === undefined &&
-      (block.role === undefined || !NOT_BODY_ROLES.has(block.role))
-        ? [block.plainText]
-        : [],
-    ),
-  );
+  ast === null
+    ? ""
+    : twinBodyText(
+        ast.blocks.flatMap((block) =>
+          block.type === "paragraph" &&
+          block.note === undefined &&
+          (block.role === undefined || !NOT_BODY_ROLES.has(block.role))
+            ? [block.plainText]
+            : [],
+        ),
+      );
 
 /**
  * A word with its hyphens, including a hyphen that breaks the word across a
@@ -1801,9 +1806,12 @@ const classesByNumberOf = (
   const byNumber = new Map<string, NumberedClass[]>();
   for (const one of numbered) {
     for (const number of one.docket.numbers) {
-      const printing = byNumber.get(number) ?? [];
-      printing.push(one);
-      byNumber.set(number, printing);
+      const printing = byNumber.get(number);
+      if (printing === undefined) {
+        byNumber.set(number, [one]);
+      } else {
+        printing.push(one);
+      }
     }
   }
   return byNumber;
@@ -1973,9 +1981,12 @@ const splitBlock = (
       for (const other of byNumber.get(number) ??
         panic(`No docket of the block prints ${number}`)) {
         if (other.at > one.at) {
-          const numbers = shared.get(other) ?? [];
-          numbers.push(number);
-          shared.set(other, numbers);
+          const numbers = shared.get(other);
+          if (numbers === undefined) {
+            shared.set(other, [number]);
+          } else {
+            numbers.push(number);
+          }
         }
       }
     }
