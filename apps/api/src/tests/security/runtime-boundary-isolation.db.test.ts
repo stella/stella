@@ -29,6 +29,8 @@ import {
 import { resolveToolWorkspaceIds } from "@/api/handlers/chat/tools/authorized-workspace-ids";
 import { buildMcpContextFromChat } from "@/api/handlers/chat/tools/registry-adapter/mcp-chat-context";
 import { createCopyToWorkspace } from "@/api/handlers/entities/copy";
+import { readEntityByIdHandler } from "@/api/handlers/entities/get";
+import { removeWorkspaceMemberHandler } from "@/api/handlers/workspaces/members/remove";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { resolveWorkspaceRealtimeAudience } from "@/api/lib/auth";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -44,7 +46,10 @@ import {
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { executeRowsScopedDb } from "@/api/tests/helpers/pglite-rows-scoped-db";
+import {
+  executeRowsSafeDb,
+  executeRowsScopedDb,
+} from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
@@ -550,29 +555,90 @@ describe("runtime boundary isolation", () => {
     });
     expect(leakedProjectionRowsForA).toEqual({ docs: [], passages: [] });
 
-    // Authorized positive control (Member B — Matter B): finds & previews it.
-    const afterB = await searchForMember(memberBId, memberBScopedDb, [matterB]);
-    expect(afterB.hits.map((hit) => hit.id)).toEqual([
-      `entity:${movedEntityId}`,
-    ]);
-
-    const afterPreviewB = (
-      await readSearchPreview(
-        {
-          query: uniqueSecretToken,
-          resultId: movedEntityId,
-          type: "document",
+    const memberSafeDb = (userId: SafeId<"user">) =>
+      executeRowsSafeDb(
+        createMembershipSafeDb(testDb, {
           organizationId,
-          userId: memberBId,
-          accessibleWorkspaceIds: [matterB],
+          serverValidatedWorkspaceIds: [],
+          userId,
+        }),
+      );
+
+    // Keep the result ID across requests, but resolve the reader's matters anew.
+    const readMovedDocument = async (userId: SafeId<"user">) => {
+      const scopedDb = memberScope(userId);
+      const matters = await scopedDb((tx) =>
+        tx
+          .select({ id: workspaces.id })
+          .from(workspaces)
+          .where(inArray(workspaces.id, [matterA, matterB])),
+      );
+      const accessibleWorkspaceIds = matters.map(({ id }) => id);
+      const document = await Result.gen(() =>
+        readEntityByIdHandler({
+          safeDb: memberSafeDb(userId),
+          workspaceId: matterB,
+          entityId: movedEntityId,
+        }),
+      );
+      const { hits } = await searchForMember(
+        userId,
+        scopedDb,
+        accessibleWorkspaceIds,
+      );
+      const preview = (
+        await readSearchPreview(
+          {
+            query: uniqueSecretToken,
+            resultId: movedEntityId,
+            type: "document",
+            organizationId,
+            userId,
+            accessibleWorkspaceIds,
+          },
+          scopedDb,
+        )
+      ).unwrap();
+      return { document, hits, preview };
+    };
+
+    const expectReadable = async (userId: SafeId<"user">) => {
+      const { document, hits, preview } = await readMovedDocument(userId);
+      expect(document.unwrap().entityId).toBe(movedEntityId);
+      expect(hits.map((hit) => hit.id)).toEqual([`entity:${movedEntityId}`]);
+      expect(preview?.type).toBe("highlighted-html");
+      if (preview?.type === "highlighted-html") {
+        expect(preview.content.toLowerCase()).toContain(uniqueSecretToken);
+      }
+    };
+    await expectReadable(memberBId);
+    await expectReadable(moverId);
+
+    const removal = await Result.gen(() =>
+      removeWorkspaceMemberHandler({
+        safeDb: memberSafeDb(moverId),
+        workspaceId: matterB,
+        userId: memberBId,
+        actorUserId: moverId,
+        recordAuditEvent: noAudit,
+        dependencies: {
+          broadcastSessionEvent: () => undefined,
+          broadcastWorkspaceResourceSetUpdated: () => undefined,
+          closeSessionConnections: () => undefined,
+          revokeWorkspaceSseAccess: async () => undefined,
         },
-        memberBScopedDb,
-      )
-    ).unwrap();
-    expect(afterPreviewB?.type).toBe("highlighted-html");
-    if (afterPreviewB?.type === "highlighted-html") {
-      expect(afterPreviewB.content.toLowerCase()).toContain(uniqueSecretToken);
-    }
+      }),
+    );
+    removal.unwrap();
+
+    const removed = await readMovedDocument(memberBId);
+    expect(removed.document).toMatchObject({
+      status: "error",
+      error: { status: 404 },
+    });
+    expect(removed.hits).toEqual([]);
+    expect(removed.preview).toBeNull();
+    await expectReadable(moverId);
   });
 
   test("removing a matter member immediately excludes their session from resolveWorkspaceRealtimeAudience", async () => {

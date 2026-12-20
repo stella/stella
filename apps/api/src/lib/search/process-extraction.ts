@@ -18,6 +18,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import { encryptContent } from "@/api/lib/content-encryption";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import { lockForWrite } from "@/api/lib/db/lock-for-write";
 import { requestAutomaticDocumentOcr } from "@/api/lib/document-processing-automatic-request";
 import { DOCUMENT_NATIVE_EXTRACTION_PROCESSOR_VERSION } from "@/api/lib/document-processing-contract";
@@ -178,10 +179,6 @@ type NativeExtractionProjectionOptions = {
   workspaceId: SafeId<"workspace">;
 };
 
-type PersistedNativeExtractionProjection = {
-  entityId: SafeId<"entity">;
-};
-
 export type NativeExtractionProjectionOutcome =
   "persisted" | "preserved" | "source_cancelled";
 
@@ -214,8 +211,7 @@ export const persistNativeExtractionProjection = async (
     // The entity lock also serializes with manual OCR requests and projections.
     // Keeping the conditional write in the next statement gives it a fresh
     // READ COMMITTED snapshot after any lock waiter ahead of us commits.
-    const lockedSources =
-      await tx.execute<PersistedNativeExtractionProjection>(sql`
+    const lockedSources = await tx.execute(sql`
         SELECT e.id AS "entityId"
         FROM entities e
         INNER JOIN fields f
@@ -230,12 +226,12 @@ export const persistNativeExtractionProjection = async (
           AND f.content->>'sha256Hex' = ${sourceSha256Hex}
         FOR UPDATE OF e
       `);
-    if (!lockedSources.at(0)) {
+    if (executedRows(lockedSources).length === 0) {
       return "source_cancelled";
     }
 
     // sql-perf-allow: index document_processing_runs_workspace_entity_created_idx for one entity/version and LIMIT 1
-    const persisted = await tx.execute<PersistedNativeExtractionProjection>(sql`
+    const persisted = await tx.execute(sql`
         WITH manual_projection_ownership AS MATERIALIZED (
           SELECT 1
           FROM document_processing_runs manual_run
@@ -312,7 +308,7 @@ export const persistNativeExtractionProjection = async (
         WHERE NOT EXISTS (SELECT 1 FROM manual_projection_ownership)
         RETURNING entity_id AS "entityId"
       `);
-    return persisted.at(0) === undefined ? "preserved" : "persisted";
+    return executedRows(persisted).length === 0 ? "preserved" : "persisted";
   });
 
 type NativeExtractionRun = Pick<
