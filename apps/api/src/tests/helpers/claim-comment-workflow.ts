@@ -89,6 +89,11 @@ const prepare = async (
   const own = createMembershipScopedDb(database, author);
   const peer = createMembershipScopedDb(database, await scope(colleague));
   const target = {
+    kind: "comment" as const,
+    blockAnchorId: "p1",
+    quote: text,
+    startOffset: 0,
+    endOffset: text.length,
     id: createSafeId<"legalReaderAnnotation">(),
     userId,
     workspaceId,
@@ -111,22 +116,16 @@ const prepare = async (
     visibility: "shared" as const,
     body: "Reviewed the minutes.",
   };
-  const anchor = {
-    organizationId,
-    kind: "comment" as const,
-    blockAnchorId: "p1",
-    quote: text,
-    startOffset: 0,
-    endOffset: text.length,
-  };
   await own(async (tx) => {
     await tx.insert(legalReaderAnnotations).values([
-      { ...target, ...anchor },
-      { ...neighbor, ...anchor },
+      { ...target, organizationId },
+      { ...neighbor, organizationId },
     ]);
   });
   await peer(async (tx) => {
-    await tx.insert(legalReaderAnnotations).values({ ...shared, ...anchor });
+    await tx
+      .insert(legalReaderAnnotations)
+      .values({ ...shared, organizationId });
   });
   const readMarks = async (read: typeof own) =>
     await read(
@@ -135,6 +134,11 @@ const prepare = async (
           await tx
             .select({
               id: legalReaderAnnotations.id,
+              kind: legalReaderAnnotations.kind,
+              blockAnchorId: legalReaderAnnotations.blockAnchorId,
+              quote: legalReaderAnnotations.quote,
+              startOffset: legalReaderAnnotations.startOffset,
+              endOffset: legalReaderAnnotations.endOffset,
               userId: legalReaderAnnotations.userId,
               workspaceId: legalReaderAnnotations.workspaceId,
               targetType: legalReaderAnnotations.targetType,
@@ -181,6 +185,33 @@ const prepare = async (
         .where(eq(auditLogs.organizationId, organizationId)),
     }))),
   });
+  const access = (request: Request) => ({
+    request,
+    workspaceId,
+    memberRole: sessionMemberRole("owner"),
+    user: { id: userId },
+    session: { activeOrganizationId: organizationId },
+    scopedDb: own,
+    safeDb: createMembershipSafeDb(database, author),
+    featureAccessSnapshot: author.featureAccessSnapshot,
+    audit: createAuditRecorder({
+      organizationId,
+      workspaceId,
+      userId,
+      request,
+      server: null,
+    }),
+  });
+  const createContext = () => ({
+    ...access(
+      new Request(
+        `https://example.test/v1/lists/${workspaceId}/claim-comments`,
+        { method: "POST" },
+      ),
+    ),
+    route: "/v1/lists/:workspaceId/claim-comments" as const,
+    params: { workspaceId },
+  });
   const context = (
     method: "DELETE" | "PATCH",
     annotationId: typeof target.id,
@@ -190,28 +221,15 @@ const prepare = async (
       { method },
     );
     return {
-      request,
+      ...access(request),
       route: "/v1/lists/:workspaceId/claim-comments/:annotationId" as const,
       params: { workspaceId, annotationId },
-      workspaceId,
-      memberRole: sessionMemberRole("owner"),
-      user: { id: userId },
-      session: { activeOrganizationId: organizationId },
-      scopedDb: own,
-      safeDb: createMembershipSafeDb(database, author),
-      featureAccessSnapshot: author.featureAccessSnapshot,
-      audit: createAuditRecorder({
-        organizationId,
-        workspaceId,
-        userId,
-        request,
-        server: null,
-      }),
     };
   };
   return {
     read,
     context,
+    createContext,
     target,
     neighbor,
     shared,
