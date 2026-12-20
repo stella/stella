@@ -955,6 +955,63 @@ describe("twinDocketOf", () => {
     );
   });
 
+  test("the year of the decision tells the century of a short year", () => {
+    for (const [left, right, decisionYear, relation] of [
+      ["2006-1207", "06-1207", 2007, "proof"],
+      ["1994-0063", "No. 94-63", 1995, "proof"],
+      ["2005-506 & 2006-101", "Nos. 05-506 & 06-101", 2007, "proof"],
+      ["1999-CV-123", "99-cv-123", 2003, "proof"],
+      ["1906-1207", "06-1207", 2007, "open"],
+      ["1906-1207", "06-1207", 1907, "proof"],
+      ["2006-1207", "06-1208", 2007, "differ"],
+      // Five digits are no year.
+      ["No. 02006-1207", "No. 06-1207", 2007, "differ"],
+      // Without a decision year nothing tells the century.
+      ["2006-1207", "06-1207", null, "open"],
+      // Only what opens a number is its year.
+      ["No. 45-96", "No. 45-1996", 1997, "open"],
+      ["No. 96", "No. 1996", 1997, "open"],
+    ] as const) {
+      const [one, other] = [
+        docketOf(left, decisionYear),
+        docketOf(right, decisionYear),
+      ];
+      expect([
+        left,
+        right,
+        decisionYear,
+        docketsProveOne(one, other),
+        docketsDiffer(one, other),
+      ]).toEqual([
+        left,
+        right,
+        decisionYear,
+        relation === "proof",
+        relation === "differ",
+      ]);
+    }
+    assertProperty(
+      "the year of the decision tells the century of a short year",
+      fc.property(
+        fc.integer({ max: 2026, min: 1850 }),
+        fc.integer({ max: 98, min: 0 }),
+        fc.integer({ max: 4, min: -4 }),
+        fc.integer({ max: 99_999, min: 2100 }),
+        (decided, age, gap, number) => {
+          const filed = decided - age;
+          const short = `No. ${`${filed}`.slice(2)}-${number}`;
+          const proves = (text: string, year: number) =>
+            docketsProveOne(docketOf(short, decided), docketOf(text, year));
+          // Labelled, as "2007-2100" alone may be a range of dockets.
+          expect(proves(`No. ${filed}-${number}`, decided)).toBe(true);
+          expect(proves(`No. ${filed - 100}-${number}`, decided)).toBe(false);
+          // One string is one docket, whatever year each copy is filed in.
+          expect(proves(short, decided + gap)).toBe(true);
+        },
+      ),
+    );
+  });
+
   test("a bare number that closes with any other counter is unread", () => {
     assertProperty(
       "a bare number that closes with any other counter is unread",
@@ -1353,13 +1410,20 @@ describe("twinDocketOf", () => {
       fc.constantFrom("96", "096", "0096", "00096", "1896", "1996", "1796"),
     );
     const decisionYear = fc.constantFrom(null, 1850, 1905, 1950, 2005, 2020);
-    const place = fc.constantFrom<(group: string, n: number) => string>(
-      (printed) => `No. ${printed}`,
-      (printed, n) => `No. ${printed}-${n}`,
-      (printed, n) => `No. ${printed}-CV-${n}`,
-      (printed, n) => `No. 1-${printed}-${n}`,
-      (printed, n) => `No. ${n}-${printed}`,
-      (printed, n) => `No. ${n}-A${printed}, Fall Term, 1840`,
+    const place = fc.constantFrom<{
+      /** Whether the group opens a longer number, so a year there is its year. */
+      readonly isOpening: boolean;
+      readonly print: (group: string, n: number) => string;
+    }>(
+      { isOpening: false, print: (printed) => `No. ${printed}` },
+      { isOpening: true, print: (printed, n) => `No. ${printed}-${n}` },
+      { isOpening: true, print: (printed, n) => `No. ${printed}-CV-${n}` },
+      { isOpening: false, print: (printed, n) => `No. 1-${printed}-${n}` },
+      { isOpening: false, print: (printed, n) => `No. ${n}-${printed}` },
+      {
+        isOpening: false,
+        print: (printed, n) => `No. ${n}-A${printed}, Fall Term, 1840`,
+      },
     );
     const sayOf = (
       one: string,
@@ -1392,13 +1456,19 @@ describe("twinDocketOf", () => {
         decisionYear,
         // Not "No. 1-6-1700", a date.
         fc.integer({ max: 99_999, min: 2100 }),
-        (print, one, other, decided, number) => {
+        ({ isOpening, print }, one, other, decided, number) => {
           const [left, right] = [print(one, number), print(other, number)];
           const [from, to] = [
             twinDocketOf(left, decided),
             twinDocketOf(right, decided),
           ];
-          const said = sayOf(one, other, decided);
+          const say = sayOf(one, other, decided);
+          // A short year is of the hundred years up to the one after the decision.
+          const isRecent =
+            decided !== null &&
+            Math.max(Number.parseInt(one, 10), Number.parseInt(other, 10)) >
+              decided + 1 - 100;
+          const said = say === "open" && isOpening && isRecent ? "proof" : say;
           const expected = {
             differs: said === "differ",
             forbids: said !== "proof",

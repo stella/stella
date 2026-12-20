@@ -226,6 +226,8 @@ type DigitGroup = {
 type DocketCore = {
   /** Every part by its value, up to case and the spelling of a series. */
   readonly name: string;
+  /** The name with the year that opens it in full. Null where none does, or its century is not known (`fullYearOf`). */
+  readonly fullName: string | null;
   readonly groups: readonly DigitGroup[];
   /** The letters before each group, and after the last. */
   readonly letters: readonly (readonly string[])[];
@@ -284,6 +286,31 @@ const isMonth = (run: string): boolean =>
 const isDay = (run: string): boolean =>
   isWithin(run.padStart(2, "0"), "01", "31");
 
+/** The centuries of `isYear`, the latest first. */
+const CENTURIES = ["20", "19", "18", "17"] as const;
+
+/** The last year a docket may be of where its decision has no date: no limit, so it tells no century. */
+const LAST_YEAR_UNKNOWN = "2099";
+
+/**
+ * A year in full. A short one is the last up to `lastYear` that ends in it: in
+ * a decision of 2007, "06" is 2006 and "96" is 1996. Null for what is no year,
+ * and for a short one where the year of the decision is not known.
+ */
+const fullYearOf = (
+  { printed, year }: DigitGroup,
+  lastYear: string,
+): string | null => {
+  if (year === "long") {
+    return printed;
+  }
+  if (year === null || lastYear === LAST_YEAR_UNKNOWN) {
+    return null;
+  }
+  const years = CENTURIES.map((century) => `${century}${printed}`);
+  return years.find((full) => full <= lastYear) ?? null;
+};
+
 /** `lastYear` is the one after the decision: no docket is of a later year. */
 const digitGroupOf = (printed: string, lastYear: string): DigitGroup => {
   const value = withoutLeadingZeros(printed);
@@ -313,7 +340,7 @@ const numberOf = (runs: readonly string[]): string => {
 /**
  * Whether two groups may be one: the same number, or a year with and without
  * its century. "06" may stand for 2006 and for 1906; two printed centuries are
- * two years. Only equal values are proof (`DocketCore.name`).
+ * two years. Only equal names are proof (`isOneName`).
  */
 const mayBeOneGroup = (left: DigitGroup, right: DigitGroup): boolean =>
   left.value === right.value ||
@@ -406,10 +433,20 @@ const coreOf = (
     return null;
   }
   const groups = runs.map((run) => digitGroupOf(run, lastYear));
-  const name = letters.flatMap((codes, at) => {
-    const group = groups[at];
-    return group === undefined ? codes : [...codes, group.value];
-  });
+  const nameOf = (values: readonly string[]): string =>
+    letters
+      .flatMap((codes, at) => {
+        const value = values[at];
+        return value === undefined ? codes : [...codes, value];
+      })
+      .join("-");
+  const values = groups.map(({ value }) => value);
+  const [opening, ...others] = groups;
+  // Only what opens a longer number is its year: "96-21" is number 21.
+  const fullYear =
+    opening === undefined || others.length === 0
+      ? null
+      : fullYearOf(opening, lastYear);
   const isLong =
     parts.some(({ kind }) => kind === "dash") ||
     runs.reduce((digits, run) => digits + run.length, 0) >= BARE_DIGITS_MIN;
@@ -417,20 +454,25 @@ const coreOf = (
     SELF_EVIDENT_OPENING_CODES.has(code),
   );
   return {
+    fullName: fullYear === null ? null : nameOf([fullYear, ...values.slice(1)]),
     groups,
     isNamed: isLabelled || (isLong && opensAsDocket && tellsOneCase(groups)),
     letters,
-    name: name.join("-"),
+    name: nameOf(values),
     number: numberOf(runs),
   };
 };
 
 /**
  * Two cores of one class say the same of every other: each group by its value
- * and by the year it may be, and the letters in each place.
+ * and by the year it may be, the letters in each place, and the full name.
  */
-const classOf = ({ groups, letters }: DocketCore): string =>
-  [groups.map(({ value, year }) => `${year ?? ""}${value}`), ...letters]
+const classOf = ({ fullName, groups, letters }: DocketCore): string =>
+  [
+    groups.map(({ value, year }) => `${year ?? ""}${value}`),
+    ...letters,
+    [fullName ?? ""],
+  ]
     .map((parts) => parts.join("-"))
     .join("/");
 
@@ -719,6 +761,7 @@ const districtReadingOf = (
   }
   const value = withoutLeadingZeros(number);
   const core = {
+    fullName: null,
     groups: [
       { printed: number, value, year: null },
       digitGroupOf(year, lastYear),
@@ -1021,7 +1064,8 @@ export const twinDocketOf = (
   if (isBlank) {
     return null;
   }
-  const lastYear = decisionYear === null ? "2099" : `${decisionYear + 1}`;
+  const lastYear =
+    decisionYear === null ? LAST_YEAR_UNKNOWN : `${decisionYear + 1}`;
   const sameText = sharedTextOf(tokens);
   const reading =
     calendaredReadingOf(tokens, lastYear) ??
@@ -1135,6 +1179,14 @@ export const docketsDiffer = (
 };
 
 /**
+ * One number as printed, or with its year in full. Both are compared: copies
+ * filed in two years may read one short year as two.
+ */
+const isOneName = (left: DocketCore, right: DocketCore): boolean =>
+  left.name === right.name ||
+  (left.fullName !== null && left.fullName === right.fullName);
+
+/**
  * One copy's numbers all among the other's, in their order and each for one of
  * them. "named" where at least one is surely a docket number in either copy
  * (`DocketCore.isNamed`), null where one is missing.
@@ -1149,7 +1201,7 @@ const sharedNumbersOf = (
   let isNamed = false;
   for (const core of many) {
     const next = few[matched];
-    if (next?.name === core.name) {
+    if (next !== undefined && isOneName(next, core)) {
       matched += 1;
       isNamed ||= next.isNamed || core.isNamed;
     }
