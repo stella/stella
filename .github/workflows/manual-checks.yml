@@ -37,10 +37,102 @@ env:
   TURBO_CACHE: local:rw,remote:r
 
 jobs:
+  cli-native-build:
+    name: Build standalone CLI (${{ matrix.platform }})
+    if: inputs.check == 'lint'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: darwin-arm64
+            runner: macos-15
+            target: bun-darwin-arm64
+            aot: true
+            extension: ""
+          - platform: darwin-x64
+            runner: macos-15
+            target: bun-darwin-x64
+            aot: false
+            extension: ""
+          - platform: linux-x64
+            runner: ubuntu-24.04
+            target: bun-linux-x64-baseline
+            aot: false
+            extension: ""
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
+            target: bun-linux-arm64
+            aot: true
+            extension: ""
+          - platform: windows-x64
+            runner: windows-latest
+            target: bun-windows-x64-baseline
+            aot: false
+            extension: .exe
+    steps:
+      - name: Checkout CLI source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+          no-cache: true
+
+      - name: Install locked build dependencies
+        shell: bash
+        timeout-minutes: 20
+        run: bash scripts/retry.sh bun ci --ignore-scripts
+
+      - name: Compile standalone CLI
+        shell: bash
+        timeout-minutes: 10
+        env:
+          CLI_TARGET: ${{ matrix.target }}
+          CLI_AOT: ${{ matrix.aot }}
+          CLI_ASSET: stella-${{ matrix.platform }}${{ matrix.extension }}
+        run: |
+          bun run --cwd packages/cli codegen:runtime
+          mkdir -p native-cli
+          cd packages/cli
+          # AOT requires a native target. Keep the x64 baseline CPU targets and
+          # the macOS x64 build for Rosetta on the ARM64 runner.
+          compile_flags=(--compile --trim)
+          if [[ "$CLI_AOT" == true ]]; then
+            compile_flags+=(--aot)
+          fi
+          bash ../../scripts/retry.sh bun build src/cli.ts "${compile_flags[@]}" \
+            --target="$CLI_TARGET" --outfile="../../native-cli/$CLI_ASSET" \
+            --asset src/generated/registry-snapshot.json \
+            --no-compile-autoload-dotenv --no-compile-autoload-bunfig
+
+      - name: Smoke test standalone CLI
+        shell: bash
+        # macOS x64 runs under Rosetta on the signing runner.
+        env:
+          CLI_ASSET: stella-${{ matrix.platform }}${{ matrix.extension }}
+        run: |
+          "./native-cli/$CLI_ASSET" --version
+          "./native-cli/$CLI_ASSET" --help
+          "./native-cli/$CLI_ASSET" auth --help
+          cd packages/cli
+          for command in "matter save" "contact delete"; do
+            read -r resource action <<< "$command"
+            bun src/cli.ts "$resource" "$action" --schema > source-schema.json
+            "../../native-cli/$CLI_ASSET" "$resource" "$action" --schema > standalone-schema.json
+            diff -u source-schema.json standalone-schema.json
+          done
+
   check:
     if: inputs.check != 'install-cache-benchmark' && inputs.check != 'store-cache-save-benchmark'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Refuse protected refs
         env:
@@ -112,6 +204,105 @@ jobs:
         env:
           NPM_TOKEN: ""
 
+      - name: Prepare lint comparison
+        if: inputs.check == 'lint'
+        timeout-minutes: 10
+        run: |
+          bunx --bun --no-install turbo run generate:typecheck-declarations --filter=@stll/api
+          cat > .measure-lint.mjs <<'PROBE'
+          import {readFileSync,writeFileSync,renameSync} from "node:fs"
+          import {join} from "node:path"
+          const repo=process.cwd()
+          const inventory=Bun.spawnSync([process.execPath,'lint','--no-script','--rules','--format=json'])
+          if (!inventory.success) throw Error(inventory.stderr.toString())
+          const defs=Object.fromEntries(JSON.parse(inventory.stdout.toString()).flatMap(rule=>rule.aliases.map(alias=>[alias,rule.id])))
+          defs['no-non-null-assertion']='@typescript-eslint/no-non-null-assertion'
+          const pkg=readFileSync('package.json','utf8'), clean=JSON.parse(pkg)
+          delete clean.devDependencies.oxlint
+          delete clean.devDependencies.eslint
+          const fig=readFileSync('bunfig.toml','utf8')
+          const config=(await import(join(repo,'oxlint.config.ts'))).default
+          const layers=[...config.extends,config]
+          const plugins=[]
+          for(const p of config.jsPlugins){
+           const specifier=p.specifier??p
+           const mod=(await import(specifier.startsWith('./')?join(repo,specifier):specifier)).default
+           const name=(p.name??mod.meta.name).replace('@tanstack/eslint-plugin-','@tanstack/')
+           plugins.push({name,specifier})
+          }
+          const encode=v=>Array.isArray(v)?'['+v.map(encode).join(',')+']':v&&typeof v==='object'?'{'+Object.entries(v).filter(([k,x])=>x!==undefined).map(([k,x])=>JSON.stringify(k)+'='+encode(x)).join(',')+'}':JSON.stringify(v)
+          const rules=r=>Object.fromEntries(Object.entries(r).filter(([k])=>k!=='typescript/no-unsafe-class-instance-assignment').map(([k,v])=>[defs[k]??k,v]))
+          let native='[lint]\nplugins = '+encode(plugins)+'\nignorePatterns = '+encode(config.ignorePatterns)+'\nsettings = '+encode(config.settings)+'\n[lint.rules]\n'
+          const main=Object.assign({},...layers.map(l=>rules(l.rules)))
+          main['@typescript-eslint/no-unused-vars']=main['no-unused-vars']
+          for(const [k,v] of Object.entries(main))native+=JSON.stringify(k)+' = '+encode(v)+'\n'
+          const overrides=layers.flatMap(l=>l.overrides??[])
+          for(const o of overrides){
+          const r=rules(o.rules)
+          if(!Object.keys(r).length)continue
+          native+='[[lint.overrides]]\nfiles = '+encode(o.files)+'\n'+(o.excludeFiles?'excludeFiles = '+encode(o.excludeFiles)+'\n':'')+'rules = '+encode(r)+'\n'
+          }
+          native=fig.replace('[[lint.overrides]]',()=>native+'\n[[lint.overrides]]')
+          console.log('TRANSLATED',plugins.length,Object.keys(main).length,overrides.length,native.length)
+          const ls=Bun.spawnSync(['git','ls-files','-z'])
+          if (!ls.success) throw Error(ls.stderr.toString())
+          const groups=new Map()
+          for(const file of ls.stdout.toString().split('\0')){
+           if(!/\.(?:[cm]?[jt]s|[jt]sx)$/.test(file)||file.startsWith('.oxlint-plugins/__fixtures__/'))continue
+           const key=['apps/api/src/lib','apps/api/src/handlers','apps/api','apps/web','apps','packages'].find(prefix=>file.startsWith(prefix+'/'))??'root'
+           if(!groups.has(key))groups.set(key,[])
+           groups.get(key).push(file)
+          }
+          const totals={ox:0,bun:0},counts={ox:0,bun:0}
+          const flags=['--format=json','--threads=2']
+          let failed=false
+          let index=0
+          for(const [group,files] of groups){
+           const measured={}
+           for(const engine of index++%2?['bun','ox']:['ox','bun']){
+            const useBun=engine==='bun'
+            if(useBun){
+             renameSync('oxlint.config.ts','oxlint.config.ts.saved')
+             writeFileSync('package.json',JSON.stringify(clean))
+             writeFileSync('bunfig.toml',native)
+            }
+            try{
+             const args=useBun?['lint','--no-script','--type-aware','--type-check','--report-unused-disable-directives-severity=error']:['scripts/lint.ts']
+             const t=performance.now()
+             const r=Bun.spawnSync([process.execPath,...args,...flags,...files],{maxBuffer:128*1024*1024,timeout:600000})
+             const ms=Math.round(performance.now()-t)
+             totals[engine]+=ms
+             if(!r.stdout.toString().trim().match(/^[\[{]/)){
+              console.log("INCOMPLETE",group,engine,r.exitCode,r.signalCode,r.stderr.toString().slice(-800))
+              failed=true
+              continue
+             }
+             const data=JSON.parse(r.stdout.toString())
+             const issues=data.diagnostics??data.flatMap(x=>x.messages)
+             const n=data.number_of_files??Number(r.stderr.toString().match(/Linted ([0-9,]+) files?/)?.[1].replaceAll(',','')??data.length)
+             counts[engine]+=n
+             measured[engine]=n
+             const rules={}
+             for(const issue of issues){
+              const id=issue.code??issue.ruleId??"unknown"
+              rules[id]=(rules[id]??0)+1
+             }
+             console.log("RESULT",group,engine,ms,n,r.exitCode,issues.length,JSON.stringify(Object.entries(rules).sort((a,b)=>b[1]-a[1]).slice(0,12)))
+             if(!n||r.exitCode!==0)failed=true
+            }finally{
+             if(useBun){
+              renameSync('oxlint.config.ts.saved','oxlint.config.ts')
+              writeFileSync('package.json',pkg)
+              writeFileSync('bunfig.toml',fig)
+             }
+            }
+           }
+           if(measured.ox!==measured.bun)failed=true
+          }
+          console.log("TOTAL",JSON.stringify({totals,counts,failed}))
+          if(failed)process.exitCode=1
+          PROBE
+
       - name: Run check
         id: run-check
         continue-on-error: true
@@ -128,7 +319,7 @@ jobs:
             typecheck-repo) bun run typecheck --concurrency=1 && bun run typecheck:repo ;;
             typecheck-package) bun --filter "$CHECK_TARGET" typecheck ;;
             typecheck-probe) bash scripts/typecheck-command-probe.sh ;;
-            lint) bun run lint ;;
+            lint) GOMAXPROCS=2 GOMEMLIMIT=6GiB bun .measure-lint.mjs ;;
             test-files) bun scripts/run-manual-test-files.ts ;;
             verify-affected) bun run verify ;;
           esac 2>&1 | tee "$CHECK_LOG_FILE"
