@@ -14,6 +14,7 @@ import { AUDIT_ACTION, createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { invoiceTransitionFixture } from "@/api/tests/helpers/invoice-transition-fixture";
 import {
   ISSUABLE_BUYER_PARTICULARS,
   removeIssuingSeller,
@@ -21,16 +22,12 @@ import {
 } from "@/api/tests/helpers/issuing-seller";
 import { enrolTimeBilling } from "@/api/tests/helpers/time-billing-enrolment";
 import { testWriteWorkflow } from "@/api/tests/helpers/write-workflow";
-import {
-  getRlsFixture,
-  releaseRlsFixture,
-} from "@/api/tests/security/rls-fixture";
 
 testWriteWorkflow(
   transitionInvoice,
   "an exhausted period preserves its draft and the next period issues once",
   async (verify) => {
-    const { testDb, ids } = await getRlsFixture();
+    const { testDb, ids } = invoiceTransitionFixture();
     const { orgA: organizationId, wsA1: workspaceId, userA1: userId } = ids;
     const seriesId = createSafeId<"numberSeries">();
     const blocked = createSafeId<"invoice">();
@@ -199,7 +196,6 @@ testWriteWorkflow(
       await testDb.delete(numberSeries).where(eq(numberSeries.id, seriesId));
       await testDb.delete(invoices).where(inArray(invoices.id, invoiceIds));
       await removeIssuingSeller(testDb, sellerProfileId);
-      await releaseRlsFixture();
     }
   },
 );
