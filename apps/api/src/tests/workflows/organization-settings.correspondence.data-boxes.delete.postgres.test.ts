@@ -1,5 +1,4 @@
 import { panic } from "better-result";
-import { expect } from "bun:test";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -197,14 +196,11 @@ testPostgresWriteWorkflow(
             code: 403,
             response: { code: "forbidden", message: "Forbidden" },
           },
-          retry: remove(owner),
+          retry: () => remove(owner),
+          replay: "same-success",
           success,
           after,
         });
-        expect(await removeOrganizationDataBox.handler(remove(owner))).toEqual(
-          success,
-        );
-        expect(await read()).toEqual(after);
       } finally {
         await cleanup();
       }
