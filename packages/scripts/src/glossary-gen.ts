@@ -1,4 +1,7 @@
 #!/usr/bin/env bun
+import { panic } from "better-result";
+import path from "node:path";
+
 /**
  * Generates the canonical term tables in TERMINOLOGY.md from the
  * machine-readable term base glossary.json (the source of truth).
@@ -13,9 +16,6 @@
  *          generated from glossary.json. Exits non-zero on drift
  *          without writing.
  */
-import { panic } from "better-result";
-import path from "node:path";
-
 import type { UiLocale } from "@stll/locales";
 import { normalizeUnicode } from "@stll/text-normalize";
 
@@ -343,9 +343,13 @@ const width = (cell: string): number =>
   Array.from(normalizeUnicode(cell, "NFC")).length;
 
 export const renderTable = (headers: string[], rows: string[][]): string => {
-  const widths = headers.map((header, col) =>
-    Math.max(width(header), ...rows.map((row) => width(row[col] ?? ""))),
-  );
+  const widths = headers.map((header, col) => {
+    let widest = width(header);
+    for (const row of rows) {
+      widest = Math.max(widest, width(row[col] ?? ""));
+    }
+    return widest;
+  });
   const renderRow = (cells: string[]): string =>
     `| ${cells
       .map((cell, col) => {

@@ -51,13 +51,13 @@ export const formattedArtifactsLikeRepository = async (
   const formatted: GeneratedArtifact[] = [];
   const width = os.availableParallelism();
   for (let start = 0; start < artifacts.length; start += width) {
-    formatted.push(
-      ...(await Promise.all(
-        artifacts
-          .slice(start, start + width)
-          .map(async (artifact) => formatArtifact(artifact, repositoryRoot)),
-      )),
-    );
+    for (const item of await Promise.all(
+      artifacts
+        .slice(start, start + width)
+        .map(async (artifact) => formatArtifact(artifact, repositoryRoot)),
+    )) {
+      formatted.push(item);
+    }
   }
   return formatted;
 };

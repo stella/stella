@@ -1,18 +1,4 @@
 #!/usr/bin/env bun
-/**
- * Generates `packages/ai-catalog/src/benchmarks.gen.ts` from the Text Arena
- * (LMArena) leaderboard dataset on Hugging Face.
- *
- * Only the rows referenced by the hand-reviewed `MODEL_BENCHMARK_SOURCES`
- * are written, in catalogue order. `--check` regenerates in memory and fails
- * with a field-level diff when the committed snapshot differs, or when a
- * referenced source id is no longer ranked upstream. Unavailable benchmark
- * pages are inconclusive in check mode; scheduled checks persist the outage
- * start with --state-file and fail only after an outage lasts more than 7 days.
- *
- *   bun --filter @stll/ai-catalog gen:benchmarks
- *   bun packages/scripts/src/model-catalog-benchmarks-gen.ts --check
- */
 import { Result, TaggedError } from "better-result";
 import type { TaggedErrorClass } from "better-result";
 import path from "node:path";
@@ -30,6 +16,21 @@ import {
   MODEL_BENCHMARK_SPLIT,
 } from "@stll/ai-catalog/benchmarks";
 import type { ModelBenchmarkRating } from "@stll/ai-catalog/benchmarks";
+/**
+ * Generates `packages/ai-catalog/src/benchmarks.gen.ts` from the Text Arena
+ * (LMArena) leaderboard dataset on Hugging Face.
+ *
+ * Only the rows referenced by the hand-reviewed `MODEL_BENCHMARK_SOURCES`
+ * are written, in catalogue order. `--check` regenerates in memory and fails
+ * with a field-level diff when the committed snapshot differs, or when a
+ * referenced source id is no longer ranked upstream. Unavailable benchmark
+ * pages are inconclusive in check mode; scheduled checks persist the outage
+ * start with --state-file and fail only after an outage lasts more than 7 days.
+ *
+ *   bun --filter @stll/ai-catalog gen:benchmarks
+ *   bun packages/scripts/src/model-catalog-benchmarks-gen.ts --check
+ */
+import { pushEach } from "@stll/collections";
 import { fetchWithTimeout } from "@stll/fetch";
 import {
   BodyByteLimitError,
@@ -275,7 +276,7 @@ export const fetchArenaRows = async (
       );
     }
     totalRows = page.value.totalRows;
-    rows.push(...page.value.rows);
+    pushEach(rows, page.value.rows);
   }
   return Result.ok(rows);
 };
