@@ -87,6 +87,7 @@
       "passed": "Comprobado con las fuentes",
       "revised": "Comprobado con las fuentes. A continuación sigue una versión corregida."
     },
+    "draftStorageFailed": "No se pueden recuperar borradores en este dispositivo.",
     "edit": {
       "action": "Editar",
       "cancel": "Cancelar",

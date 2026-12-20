@@ -87,6 +87,7 @@
       "passed": "Checked against the sources",
       "revised": "Checked against the sources. A corrected version follows."
     },
+    "draftStorageFailed": "Draft recovery is unavailable on this device.",
     "edit": {
       "action": "Edit",
       "cancel": "Cancel",

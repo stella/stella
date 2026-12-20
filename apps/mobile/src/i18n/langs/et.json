@@ -87,6 +87,7 @@
       "passed": "Allikate põhjal kontrollitud",
       "revised": "Allikate põhjal kontrollitud. Parandatud versioon järgneb."
     },
+    "draftStorageFailed": "Mustandite taastamine pole selles seadmes saadaval.",
     "edit": {
       "action": "Muuda",
       "cancel": "Tühista",

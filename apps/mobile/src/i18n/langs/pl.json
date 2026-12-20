@@ -87,6 +87,7 @@
       "passed": "Sprawdzono na podstawie źródeł",
       "revised": "Sprawdzono na podstawie źródeł. Poprawiona wersja znajduje się poniżej."
     },
+    "draftStorageFailed": "Na tym urządzeniu nie można odzyskać wersji roboczych.",
     "edit": {
       "action": "Edytuj",
       "cancel": "Anuluj",

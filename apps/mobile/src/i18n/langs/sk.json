@@ -87,6 +87,7 @@
       "passed": "Skontrolované podľa podkladov",
       "revised": "Skontrolované podľa podkladov. Opravená verzia nasleduje."
     },
+    "draftStorageFailed": "Obnovenie konceptu nie je v tomto zariadení dostupné.",
     "edit": {
       "action": "Upraviť",
       "cancel": "Zrušiť",

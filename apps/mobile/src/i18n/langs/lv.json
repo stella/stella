@@ -87,6 +87,7 @@
       "passed": "Pārbaudīts pēc avotiem",
       "revised": "Pārbaudīts pēc avotiem. Tālāk seko labotā versija."
     },
+    "draftStorageFailed": "Šajā ierīcē nevar atjaunot melnrakstus.",
     "edit": {
       "action": "Rediģēt",
       "cancel": "Atcelt",
