@@ -17,6 +17,7 @@
   "scripts": {
     "dev": "([ -n \"$TURBO_HASH\" ] || bun run generate:web-sources) && bun --bun vite dev",
     "build": "([ -n \"$TURBO_HASH\" ] || bun run generate:web-sources) && bun --bun vite build && bun build --target=bun --outfile=dist/runtime.js --external ./server/server.js src/runtime.ts && bun scripts/assert-start-runtime-build.ts",
+    "css:fixture": "bun --bun tailwindcss -i src/styles/app.css --minify",
     "build:analyze": "([ -n \"$TURBO_HASH\" ] || bun run generate:web-sources) && bun --bun vite build --mode analyze",
     "generate:route-tree": "bun scripts/generate-route-tree.ts",
     "generate:messages": "bun ../../packages/scripts/src/i18n-namespaces.ts build src/i18n && bun ../../packages/scripts/src/i18n-typegen.ts src/i18n/langs --compact && bun scripts/browser-gate.ts --write",
@@ -201,7 +202,7 @@
     "@stll/ssr-testkit": "workspace:^",
     "@stll/test-kit": "0.8.0",
     "@stll/typescript-config": "workspace:*",
-    "@tailwindcss/postcss": "catalog:",
+    "@tailwindcss/cli": "4.3.5",
     "@tailwindcss/vite": "catalog:",
     "@tanstack/devtools-vite": "^0.8.7",
     "@tanstack/hotkeys": "^0.50.0",
@@ -220,7 +221,6 @@
     "happy-dom": "21.0.4",
     "icu-minify": "catalog:",
     "oxc-transform-react": "catalog:",
-    "postcss": "catalog:",
     "rollup-plugin-visualizer": "^7.3.0",
     "unified": "^11.0.5",
     "vite": "catalog:"

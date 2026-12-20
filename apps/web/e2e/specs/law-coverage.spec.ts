@@ -1,9 +1,7 @@
 import type { Page } from "@playwright/test";
-import tailwindcss from "@tailwindcss/postcss";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
-import postcss from "postcss";
 import type * as v from "valibot";
 
 import { CASE_LAW_JURISDICTIONS } from "@stll/api-contract/case-law-jurisdictions";
@@ -32,7 +30,7 @@ const directory = mkdtempSync(path.join(cache, "law-coverage-"));
 let bundle = "";
 let styles = "";
 test.use({ storageState: { cookies: [], origins: [] } });
-test.beforeAll(async () => {
+test.beforeAll(() => {
   const output = path.join(directory, "fixture.js");
   execFileSync(
     "bun",
@@ -57,13 +55,12 @@ test.beforeAll(async () => {
     { maxBuffer: 2 ** 30, stdio: "pipe" },
   );
   bundle = readFileSync(output, "utf-8");
-  const base = path.resolve(import.meta.dirname, "../..");
-  const from = path.join(base, "src/styles/app.css");
-  const result = await postcss([tailwindcss({ base })]).process(
-    readFileSync(from, "utf-8"),
-    { from },
-  );
-  styles = result.css;
+  styles = execFileSync("bun", ["run", "css:fixture"], {
+    cwd: path.resolve(import.meta.dirname, "../.."),
+    encoding: "utf-8",
+    maxBuffer: 2 ** 30,
+    stdio: "pipe",
+  });
 });
 test.afterAll(() => rmSync(directory, { recursive: true, force: true }));
 test.beforeEach(async ({ page }) => {
