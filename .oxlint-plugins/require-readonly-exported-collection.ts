@@ -11,8 +11,7 @@
 //   export const ROUTES: ReadonlyMap<string, number> = new Map([["a", 1]]);
 //   const LOCAL = new Map<string, number>(); // module-private
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { ESTree } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
@@ -112,7 +111,7 @@ const isExportedBySpecifier = (
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-readonly-exported-collection" },
   rules: {
     "require-readonly-exported-collection": {
@@ -170,4 +169,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

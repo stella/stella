@@ -693,9 +693,9 @@ const nextTitleBlock = (
   position: number,
 ): DocxBlock | null => {
   const next = rows[position + 1];
+  const isUnlabelled = next?.raw === null;
   if (
-    next === undefined ||
-    next.raw !== null ||
+    !isUnlabelled ||
     next.block.kind !== "paragraph" ||
     printedLabel(next.block) !== null ||
     next.block.text.trim() === "" ||

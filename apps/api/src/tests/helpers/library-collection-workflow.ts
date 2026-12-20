@@ -64,6 +64,7 @@ const collectionWorkflow = async (
   const membership = { collectionId: root.id, workId: book.id };
   const nested = { collectionId: child.id, workId: other.id };
   const retained = { collectionId: sibling.id, workId: other.id };
+  const createdAt = new Date("2026-01-02T09:00:00Z");
   const collections = [root, child, sibling];
   const works = [book, other];
   const memberships = [membership, nested, retained];
@@ -78,6 +79,7 @@ const collectionWorkflow = async (
     await tx.insert(libraryCollections).values(
       collections.map((row) => ({
         ...row,
+        createdAt,
         organizationId,
         createdBy: actorUserId,
       })),
@@ -178,6 +180,8 @@ const collectionWorkflow = async (
     read,
     context,
     pending,
+    createdAt,
+    organizationId,
     root,
     child,
     sibling,

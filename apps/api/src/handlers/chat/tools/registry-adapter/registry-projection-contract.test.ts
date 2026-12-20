@@ -2546,7 +2546,10 @@ const CONTRACT_CORPUS = {
             title: "Občanský zákoník",
             section: "2910",
             readerUrl: `https://example.test/legislation/${uid(98)}#par_2910`,
+            versionValidFrom: "2014-01-01",
+            versionValidTo: null,
             inForce: { from: "2014-01-01", to: null },
+            documentStatus: "current",
             wordingCheck: "dated_wording",
             versionStatus: "current",
             blocks: [
@@ -2561,6 +2564,32 @@ const CONTRACT_CORPUS = {
       },
       expectRefPaths: [],
       expectPayloadContains: ["Škůdce, který vlastním zaviněním"],
+    },
+    {
+      mode: "ambiguous",
+      buildArgs: () => ({
+        country: "CZE",
+        source: { type: "citation", citation: "89/2012 Sb." },
+        section: "2910",
+      }),
+      setup: () => {
+        resolveLawCitationMock.mockResolvedValue({
+          status: "ambiguous",
+          candidates: [],
+          provisionCandidates: [
+            {
+              consolidationId: uid(98),
+              eli: "/us/usc/t28/s1932",
+              title: "Judicial Panel on Multidistrict Litigation",
+              section: "§ 1932",
+              readerUrl: `https://example.test/legislation/${uid(98)}`,
+            },
+          ],
+          candidateSet: "truncated",
+        } satisfies LegalResolveResponse);
+      },
+      expectRefPaths: [],
+      expectPayloadContains: ["/us/usc/t28/s1932"],
     },
     {
       mode: "not-found",
@@ -2606,6 +2635,7 @@ const CONTRACT_CORPUS = {
           items: [
             {
               id: uid(71),
+              status: "current" as const,
               versionValidFrom: "2014-01-01",
               versionValidTo: null,
               expressionKind: "consolidation" as const,
@@ -2639,6 +2669,7 @@ const CONTRACT_CORPUS = {
             eli: "/eli/cz/sb/2012/89",
             versionValidFrom: "2014-01-01",
             versionValidTo: null,
+            documentStatus: "current" as const,
             expressionKind: "consolidation" as const,
             windowDisposition: "effective" as const,
             windowDispositionBasis: null,
@@ -2676,6 +2707,7 @@ const CONTRACT_CORPUS = {
               documentId: uid(73),
               versionValidFrom: "2014-01-01",
               versionValidTo: null,
+              documentStatus: "current" as const,
               expressionKind: "consolidation" as const,
               windowDisposition: "effective" as const,
               windowDispositionBasis: null,

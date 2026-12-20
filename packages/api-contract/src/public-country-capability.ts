@@ -1,3 +1,4 @@
+// parser-output-unchanged: The new ITA entry leaves existing jurisdictions and their outputs unchanged.
 // parser-output-unchanged: exact-identity admission only changes read surfaces, not parsed decision records.
 // parser-output-unchanged: public admission metadata does not change parsed decision records.
 // parser-output-unchanged: the pages/search surface split gates public reads only; parsed decision records are identical.
@@ -76,6 +77,7 @@ export const PUBLIC_COUNTRY_CAPABILITIES = {
   EU: { caseLaw: "admitted", legislation: "pending_public" },
   GBR: { caseLaw: "pending_public", legislation: "pending_public" },
   HUN: { caseLaw: "admitted", legislation: "pending_public" },
+  ITA: { caseLaw: "pending_public", legislation: "pending_public" },
   // parser-output-unchanged: Poland's row is read by no parser; the EU and US parsers read only their own rows.
   POL: { caseLaw: "admitted", legislation: "pending_public" },
   SVK: { caseLaw: "admitted", legislation: "admitted" },

@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
@@ -341,13 +342,15 @@ describe("compareTwinCandidates", () => {
   test("a look-alike object never stands in for counted shingles", () => {
     const left = cluster("1", { text: NEAR });
     const right = cluster("2", { publisherSource: "U", text: NEAR });
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the forgery a cast lets through is what the runtime brand check must refuse
-    const forged = {
-      belongsTo: () => true,
-      bodyNamesPartyOf: () => true,
-      containedIn: () => 1,
-      size: 1000,
-    } as unknown as NonNullable<ReturnType<typeof twinShingles>>;
+    const counted =
+      twinShingles(NEAR, NEAR) ?? panic("Expected counted shingles");
+    // A proxy can expose every public member but lacks the private brand.
+    const forged = new Proxy(counted, {
+      get: (target, key): unknown => {
+        const member: unknown = Reflect.get(target, key);
+        return typeof member === "function" ? member.bind(target) : member;
+      },
+    });
     expect(compareWith(left, right, () => forged)).toMatchObject({
       reason: "text-mismatch",
     });

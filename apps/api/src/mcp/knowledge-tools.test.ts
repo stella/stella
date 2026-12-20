@@ -113,6 +113,7 @@ const createClauseWriteScopedDb = () => {
   const insertedBodies: unknown[] = [];
   const scopedDb: AuthorizedMcpRequestContext["scopedDb"] = async (run) => {
     const tx = {
+      execute: async () => [],
       $count: async () => 0,
       insert: () => ({
         values: (row: { body?: unknown }) => {

@@ -13,7 +13,7 @@
 // It does not prove helper internals, runtime environment values, or dynamic
 // control flow outside the accepted shape.
 
-import { eslintCompatPlugin, type Variable } from "@oxlint/plugins";
+import type { Plugin, Variable } from "@oxlint/plugins";
 
 import { PUBLIC_READ_TRANSPORTS } from "../apps/api/src/lib/legal-search/public-read-transports.ts";
 import {
@@ -435,7 +435,7 @@ const isRawPublicReadFetch = (
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "public-law-read-boundary" },
   rules: {
     "require-owned-public-read-transport": {
@@ -669,4 +669,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

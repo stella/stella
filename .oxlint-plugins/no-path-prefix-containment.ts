@@ -15,8 +15,7 @@
 // Allowed:
 //   isPathInside(root, candidate) from @stll/portable-path
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { Variable } from "@oxlint/plugins";
+import type { Plugin, Variable } from "@oxlint/plugins";
 
 import {
   getImportedName,
@@ -96,7 +95,7 @@ const staticMemberParts = (
   return parent;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-path-prefix-containment" },
   rules: {
     "no-path-prefix-containment": {
@@ -361,4 +360,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

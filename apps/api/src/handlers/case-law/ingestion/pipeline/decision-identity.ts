@@ -827,8 +827,7 @@ const findExistingDecisionTx = async (
   const repairClaimIsCurrent =
     exactClaimedDecisionId !== undefined ||
     repairClaimedDecisionId === undefined ||
-    (provisionalIdentified !== undefined &&
-      provisionalIdentified.sourceDocumentId !== null &&
+    (typeof provisionalIdentified?.sourceDocumentId === "string" &&
       repairSourceIdentityCandidates.includes(
         provisionalIdentified.sourceDocumentId,
       ));

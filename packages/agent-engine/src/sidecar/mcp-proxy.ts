@@ -326,7 +326,8 @@ export const startMcpProxy = ({
         return duplicate();
       }
       const held = endpoints.get(key);
-      if (held === undefined || held.token !== null) {
+      const parked = held?.token === null;
+      if (!parked) {
         return Result.err(
           new McpProxyRegistrationError({
             reason: "not_parked",

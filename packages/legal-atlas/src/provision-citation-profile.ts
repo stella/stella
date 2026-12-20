@@ -151,6 +151,12 @@ export const PROVISION_CITATION_ADMISSION = {
       "HUN: the profile is being written; it enters as parses with its own change.",
     statedOn: "2026-12-01",
   },
+  ITA: {
+    state: "no-profile",
+    reason:
+      "ITA: constitutional and statutory provision keys remain unverified.",
+    statedOn: "2026-12-19",
+  },
   POL: {
     state: "no-profile",
     reason:

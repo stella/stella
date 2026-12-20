@@ -27,6 +27,7 @@ import {
   resourceIdSchema,
 } from "@/api/lib/custom-schema";
 import { documentMiss } from "@/api/lib/legal-search/legal-answer-basis";
+import { legislationDocumentStatusToday } from "@/api/lib/legal-search/legislation-current-version";
 import { legislationExpressionLabelColumns } from "@/api/lib/legal-search/legislation-expression-label";
 import { derivedAiLegislationSource } from "@/api/lib/legal-search/legislation-redistribution";
 import {
@@ -126,6 +127,8 @@ const versionColumns = () => ({
 
   versionValidFrom: legislationDocuments.versionValidFrom,
   versionValidTo: legislationDocuments.versionValidTo,
+  // An item's own `status` says whether the provision was read.
+  documentStatus: legislationDocumentStatusToday,
   ...legislationExpressionLabelColumns,
   // Displaying a consolidation's wording and feeding it to a model are
   // separate publisher permissions. The reader ignores this; the agent-facing
@@ -247,6 +250,7 @@ export const readProvisionHistoryHandler = async ({
 
       versionValidFrom: version.versionValidFrom,
       versionValidTo: version.versionValidTo,
+      documentStatus: version.documentStatus,
       expressionKind: version.expressionKind,
       windowDisposition: version.windowDisposition,
       windowDispositionBasis: version.windowDispositionBasis,

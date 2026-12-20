@@ -18,23 +18,19 @@ import { detached } from "@/lib/detached";
 import { scheduleIdle } from "@/lib/platform/schedule-idle";
 
 import {
+  type CheckpointConnection,
+  type FinishAfterDrain,
+  prepareSnapshot,
+} from "./checkpoint-protocol";
+import {
   createTrailingSingleFlight,
   resolveCheckpointAutosaveStatus,
 } from "./docx-edit-mode.logic";
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
 import type { EditSession } from "./use-edit-session";
-import type { CheckpointOutcome } from "./use-edit-session.logic";
 
 const CHANGE_CHECKPOINT_DELAY = 2000;
 const MAX_CHECKPOINT_WAIT_MS = 10_000;
-
-// A superseded snapshot may neither acknowledge newer edits nor finalize.
-type WriteSnapshot = (
-  buffer: ArrayBuffer,
-) => Promise<CheckpointOutcome | { type: "superseded" } | null>;
-export type FinishAfterDrain = (
-  prepare: () => WriteSnapshot | null,
-) => Promise<boolean>;
 
 type UseDocxCheckpointAutosaveOptions = {
   editorRef: RefObject<Pick<DocxEditorRef, "save"> | null>;
@@ -46,11 +42,6 @@ type UseDocxCheckpointAutosaveOptions = {
   sessionId: string | null;
   setAutosaveStatus: (status: AutosaveStatus) => void;
   timingSurface: DocumentTimingSurface;
-};
-
-type CheckpointConnection = {
-  generation: number;
-  retryAfter: number | null;
 };
 
 // A late failure from a previous session must not arm a retry on its
@@ -111,45 +102,19 @@ const useCheckpointWriter = ({
     isUnlocked && !isCollaborativeEditing ? sessionId : null,
   );
 
-  // Capture before serialization so a reconnect or session change during
-  // ref.save() counts the same as one during the upload.
   const beginCheckpoint = (
     owner: CheckpointConnection,
     mode: "autosave" | "final",
-  ): WriteSnapshot => {
-    const generation = owner.generation;
-    const revision = changeRevision.current;
-    // A close can stop before it has bytes to upload. Preserve any armed
-    // retry until the upload actually starts.
-    if (mode === "autosave") {
-      owner.retryAfter = null;
-    }
-    return async (buffer) => {
-      if (owner !== connection.current) {
-        return null;
-      }
-      if (mode === "final") {
-        setAutosaveStatus("syncing");
-      }
-      owner.retryAfter = null;
-      const outcome = await saveCheckpoint(buffer);
-      if (owner !== connection.current) {
-        return null;
-      }
-      if (outcome.type === "unreachable") {
-        owner.retryAfter = generation;
-        return outcome;
-      }
-      if (revision !== changeRevision.current) {
-        // Acknowledging an older snapshot must not clear the unload guard.
-        markDirty();
-        return mode === "final" && outcome.type === "saved"
-          ? { type: "superseded" }
-          : null;
-      }
-      return outcome;
-    };
-  };
+  ) =>
+    prepareSnapshot({
+      owner,
+      mode,
+      connection,
+      changeRevision,
+      markDirty,
+      saveCheckpoint,
+      setAutosaveStatus,
+    });
 
   const runCheckpointSave = useLatestCallback(async () => {
     const owner = connection.current;

@@ -1077,7 +1077,6 @@ const createWorkspaceRoot = ({
       ...(isRecord(rootPackageJson["catalog"])
         ? rootPackageJson["catalog"]
         : {}),
-      oxlint: repositoryPackage.catalog.oxlint,
       tsrs: repositoryPackage.catalog.tsrs,
     },
     catalogs: { ts6: { typescript: "6.0.3" } },

@@ -16,7 +16,7 @@
 //   Out of scope: a method read off `jest` into a local
 //     (`const { useRealTimers } = jest`).
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   isAstNode,
@@ -37,7 +37,7 @@ const TIMER_OWNERS = [
   { source: "vitest", imported: "vitest" },
 ] as const;
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-dropped-fake-timers" },
   rules: {
     "no-dropped-fake-timers": {
@@ -82,4 +82,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

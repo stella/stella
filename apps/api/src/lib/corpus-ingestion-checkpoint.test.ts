@@ -171,6 +171,7 @@ describe("advanceCorpusIngestionCheckpoint", () => {
       scopedDb,
       source: {
         id: legislationSourceId,
+        publisherCheck: PUBLISHER_CHECK.ANSWERED,
         type: CORPUS_SOURCE_TYPE.LEGISLATION,
       },
     });

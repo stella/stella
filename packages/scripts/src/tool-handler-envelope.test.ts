@@ -89,7 +89,7 @@ type Placement = {
 };
 
 /** Where every handler lookup in `source` sits, and every use of one kept. */
-export const handlerPlacements = (
+const handlerPlacements = (
   fileName: string,
   source: string,
 ): readonly Placement[] => {

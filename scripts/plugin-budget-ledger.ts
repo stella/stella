@@ -279,8 +279,9 @@ export const runPluginBudgetLedger = ({
       const result = Bun.spawnSync(
         [
           "bun",
-          "--bun",
-          "oxlint",
+          "lint",
+          "--no-script",
+          "--flavor=oxlint",
           "-c",
           configPath,
           "--format=json",

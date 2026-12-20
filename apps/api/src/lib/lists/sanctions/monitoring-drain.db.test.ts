@@ -13,6 +13,7 @@ import { deepStrictEqual } from "node:assert/strict";
 import { loadavg } from "node:os";
 
 import { compareCodeUnit } from "@stll/collation";
+import { loadOnce } from "@stll/concurrency/load-once";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import {
   buildScreeningIndex,
@@ -616,10 +617,11 @@ test(
         })
         .where(eq(sanctionsMonitoringBackfills.organizationId, orgId));
     });
+    const activate = loadOnce(emptyEdition);
     let newerEdition: typeof nextEdition | undefined;
     const activateAfterClaim: OrganizationBackgroundDb = async (run) => {
       const value = await scopedDb(run);
-      newerEdition ??= await emptyEdition();
+      newerEdition = await activate();
       return value;
     };
     expect(

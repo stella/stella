@@ -267,11 +267,8 @@ const createEndpoints = (chatGone: (threadId: string) => void) => {
     /** A parked endpoint serves `run`; `null` when it is not parked. */
     attach: (key: string, run: BrowserMcpRun) => {
       const endpoint = endpoints.get(key);
-      if (
-        endpoint === undefined ||
-        endpoint.serving !== null ||
-        runs.has(run.runId)
-      ) {
+      const parked = endpoint?.serving === null;
+      if (!parked || runs.has(run.runId)) {
         return null;
       }
       endpoint.serving = serve(run);

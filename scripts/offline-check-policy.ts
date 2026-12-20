@@ -19,6 +19,7 @@ import {
 } from "./install-free-ci";
 import { readFileAtCommit } from "./ledger-membership";
 import { parseSyntax } from "./parse-memo";
+import { sourceLineNumber } from "./source-line-number.ts";
 import { flattenWorkflowSteps } from "./workflow-steps";
 
 export class OfflineCheckPolicyError extends TaggedError(
@@ -104,9 +105,6 @@ const directCheckEntry = (words: readonly string[], cwd: string) => {
     : path.resolve(cwd, entry);
 };
 
-const sourceLine = (source: string, offset: number) =>
-  source.slice(0, offset).split("\n").length;
-
 /** Find direct protected-check callers outside the workflow-only policy inventory. */
 export const protectedOfflineCheckCallerViolations = (
   protectedEntries: readonly string[],
@@ -138,7 +136,7 @@ export const protectedOfflineCheckCallerViolations = (
         !usesOfflineCheckPreload(words, cwd)
       ) {
         const offset = fileSource.indexOf(commandSource);
-        report(file, offset === -1 ? 1 : sourceLine(fileSource, offset));
+        report(file, offset === -1 ? 1 : sourceLineNumber(fileSource, offset));
       }
     }
   };
@@ -221,7 +219,7 @@ export const protectedOfflineCheckCallerViolations = (
         call.includes('"--check"') &&
         !call.includes("offline-network-preload.ts")
       ) {
-        report(file, sourceLine(source, node.start));
+        report(file, sourceLineNumber(source, node.start));
       }
     });
   }

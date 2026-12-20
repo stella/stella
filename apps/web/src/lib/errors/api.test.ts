@@ -5,6 +5,11 @@ import {
   API_VALIDATION_ERROR_CODE,
   PREVIEW_UNAVAILABLE_ERROR_CODE,
 } from "@stll/api-contract";
+import {
+  CATEGORY_LIMIT_REACHED_CODE,
+  CATEGORY_NOT_FOUND_ERROR_CODE,
+  CLAUSE_LIMIT_ERROR_CODE,
+} from "@stll/api-contract/error";
 import { MODEL_RUN_CAP_CODES } from "@stll/api-contract/model-run-caps";
 
 import messages from "@/i18n/langs/en.json";
@@ -232,4 +237,17 @@ describe("organization run caps", () => {
       }
     }
   });
+});
+
+test("category refusals tell the user how to retry", () => {
+  for (const [status, code, message] of [
+    [400, CLAUSE_LIMIT_ERROR_CODE, messages.clauses.limitReached],
+    [400, CATEGORY_LIMIT_REACHED_CODE, messages.templates.categoryLimitReached],
+    [404, CATEGORY_NOT_FOUND_ERROR_CODE, messages.templates.categoryMissing],
+  ] as const) {
+    expect(
+      toAPIError({ status, value: { code, message: "Server wording" } })
+        .message,
+    ).toBe(message);
+  }
 });

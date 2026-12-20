@@ -1,7 +1,7 @@
 // User-entered values in web forms must carry the formatting locale into the
 // money owner. This syntactic boundary detects direct DOM/Form field values;
 // aliases and values returned by other functions are outside its analysis.
-import { eslintCompatPlugin, type Variable } from "@oxlint/plugins";
+import type { Plugin, Variable } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -60,7 +60,7 @@ const isFormText = (node: AstNode): boolean => {
   return ownerName !== null && FORM_FIELD_OWNERS.has(ownerName);
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-canonical-money-form-parse" },
   rules: {
     "no-canonical-money-form-parse": {
@@ -114,4 +114,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

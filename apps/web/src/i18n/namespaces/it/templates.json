@@ -619,6 +619,8 @@
     "builtInLookupFormat": "Formato di base",
     "categoryDeleteConfirm": "La categoria verrà rimossa. I modelli in questa categoria diventeranno senza categoria.",
     "categoryDeleteFailed": "Impossibile eliminare la categoria",
+    "categoryLimitReached": "Hai raggiunto il limite di categorie. Usa una categoria esistente oppure eliminane una e riprova.",
+    "categoryMissing": "Questa categoria non è più disponibile. Aggiorna l’elenco e scegli un’altra categoria.",
     "categorySaveFailed": "Impossibile salvare la categoria",
     "checkErrors": "{count, plural, one {# errore} many {# errori} other {# errori}}",
     "checkFailed": "Verifica del modello non riuscita",

@@ -35,6 +35,7 @@ export const STATUTE_QUERY_CAPABILITIES = {
   eu: NO_QUERY_GRAMMAR,
   gbr: NO_QUERY_GRAMMAR,
   hun: { type: "supported", grammar: "magyar_kozlony" },
+  ita: NO_QUERY_GRAMMAR,
   pol: NO_QUERY_GRAMMAR,
   svk: {
     type: "supported",

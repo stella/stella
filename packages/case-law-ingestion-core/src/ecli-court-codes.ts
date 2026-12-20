@@ -1,5 +1,7 @@
 // parser-output-unchanged: [case-law-citations] The Spanish ECLI name map is separate from all existing court maps.
 // parser-output-unchanged: The Spanish ECLI name map is separate from all existing court maps.
+// parser-output-unchanged: [case-law-citations] Italian source registration adds no citation patterns or changes to existing court and docket keys.
+// parser-output-unchanged: The Italian court map is read only by the Italian archive.
 // parser-output-unchanged: The separate ECHR court table leaves the existing court code tables unchanged.
 // parser-output-unchanged: Registry-derived CZ, SK and EU court-name maps preserve all existing codes and names.
 import {
@@ -118,6 +120,9 @@ export const EU_ECLI_COURTS = {
 export const ES_ECLI_COURTS = {
   TC: ECLI_COURT_REGISTRY.ES.TC.name,
 } as const satisfies Record<keyof typeof ECLI_COURT_REGISTRY.ES, string>;
+export const IT_ECLI_COURTS = {
+  COST: ECLI_COURT_REGISTRY.IT.COST.name,
+} as const satisfies Record<keyof typeof ECLI_COURT_REGISTRY.IT, string>;
 
 export const ECHR_ECLI_COURTS = {
   ECHR: ECLI_COURT_REGISTRY.CE.ECHR.name,

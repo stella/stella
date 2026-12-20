@@ -189,6 +189,7 @@
     "./decision-docket-identity.fixtures": "./src/decision-docket-identity.fixtures.ts",
     "./decision-docket-reference": "./src/decision-docket-reference.ts",
     "./decision-kind-words": "./src/decision-kind-words.ts",
+    "./number-sequence": "./src/number-sequence.ts",
     "./case-number-match-key": "./src/case-number-match-key.ts",
     "./decision-query-intent": "./src/decision-query-intent.ts",
     "./decision-stated-kind": "./src/decision-stated-kind.ts",

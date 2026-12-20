@@ -147,6 +147,35 @@ export const writeDecisionAnchorMovesTx = async (
   `);
 };
 
+/**
+ * Add where each move's anchors went beside the redirects a decision already
+ * has: one stored for the same anchor stands. The caller holds the decisions'
+ * row locks.
+ */
+export const addDecisionAnchorMovesTx = async (
+  tx: Pick<Transaction, "execute">,
+  moves: readonly DecisionAnchorMove[],
+): Promise<void> => {
+  const moved = moves.flatMap(({ decisionId, step }) =>
+    [...step].map(([fromAnchor, toAnchor]) => ({
+      decisionId,
+      fromAnchor,
+      toAnchor,
+    })),
+  );
+  if (moved.length === 0) {
+    return;
+  }
+  // audit: skip — background case-law ingestion pipeline; public case-law data, not user actions
+  await tx.execute(sql`
+    INSERT INTO ${caseLawDecisionAnchorRedirects} (decision_id, from_anchor, to_anchor)
+    SELECT redirect."decisionId", redirect."fromAnchor", redirect."toAnchor"
+    FROM jsonb_to_recordset(${jsonbParameter(moved)})
+      AS redirect("decisionId" uuid, "fromAnchor" text, "toAnchor" text)
+    ON CONFLICT DO NOTHING
+  `);
+};
+
 type ReadDecisionAnchorRedirectsOptions = {
   decisionId: SafeId<"caseLawDecision">;
   anchors: readonly string[];

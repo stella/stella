@@ -32,6 +32,7 @@ import {
   wordingCheckSchema,
   wordingDateSchema,
 } from "@stll/api-contract/legal-resolve";
+import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-status";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
 import { publicCountryUnavailableSchema } from "@stll/api-contract/public-country-capability";
 import { LEGISLATION_SEARCH_MATCH_TYPES } from "@stll/api-contract/search";
@@ -75,7 +76,11 @@ import {
   DECISION_READ_ABSENCE_STATUSES,
   DECISION_READ_STATUS,
 } from "@/api/lib/case-law/decision-read-vocabulary";
-import { provisionQuotationsSchema } from "@/api/lib/case-law/provision-quotations";
+import {
+  MAX_QUOTATIONS,
+  provisionQuotationsSchema,
+  quotationSchema,
+} from "@/api/lib/case-law/provision-quotations";
 import {
   createPublicationProofFields,
   PUBLICATION_YEAR_DESCRIPTION,
@@ -1984,7 +1989,25 @@ const caseLawDecisionProjection = v.strictObject({
   language: v.optional(v.string()),
   // Publisher metadata less every value the fields beside it already state.
   metadata: v.optional(unenumeratedJson()),
-  provisionQuotations: v.optional(provisionQuotationsSchema),
+  // Chat attaches the selected branch to an object. Lift the target
+  // union to its quotation item so even the decision literal has an owner.
+  provisionQuotations: v.optional(
+    v.strictObject({
+      ...provisionQuotationsSchema.entries,
+      items: v.pipe(
+        v.array(
+          v.union(
+            quotationSchema.entries.target.options.map((target) =>
+              projectionBranch(
+                v.strictObject({ ...quotationSchema.entries, target }),
+              ),
+            ),
+          ),
+        ),
+        v.maxLength(MAX_QUOTATIONS),
+      ),
+    }),
+  ),
   publisherMetadataConflicts: v.optional(
     v.pipe(
       v.array(
@@ -2348,6 +2371,9 @@ const STATUTE_VERSION_PROJECTION = v.strictObject({
   amendedBy: STATUTE_AMENDMENT_PAGE_PROJECTION,
   documentId: passthroughId(),
   resourceName: passthroughId(),
+  // The window says when the wording was on record; only the status says
+  // whether the version is in force.
+  status: v.picklist(LEGISLATION_DOCUMENT_STATUSES),
   versionValidFrom: v.nullable(v.string()),
   versionValidTo: v.nullable(v.string()),
   ...statuteExpressionLabel,

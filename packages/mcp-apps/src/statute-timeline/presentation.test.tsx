@@ -15,6 +15,7 @@ const historical = {
   resourceName: "historical-resource",
   versionValidFrom: "2020-01-01",
   versionValidTo: "2021-01-01",
+  documentStatus: "historical",
   expressionKind: "consolidation",
   windowDisposition: "effective",
   windowDispositionBasis: null,

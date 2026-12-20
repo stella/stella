@@ -110,8 +110,9 @@ const census = (): Map<string, TargetCounts> => {
     const result = Bun.spawnSync(
       [
         process.execPath,
-        "--bun",
-        "oxlint",
+        "lint",
+        "--no-script",
+        "--flavor=oxlint",
         "-c",
         configPath,
         "-f",

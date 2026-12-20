@@ -503,10 +503,10 @@ const expandExponent = (text: string): string | null => {
   const digits = `${groups["whole"] ?? ""}${groups["fraction"] ?? ""}`;
   const point = (groups["whole"] ?? "").length + exponent;
   if (point <= 0) {
-    return `${sign}0.${"0".repeat(-point)}${digits}`;
+    return `${sign}0.${digits.padStart(digits.length - point, "0")}`;
   }
   if (point >= digits.length) {
-    return `${sign}${digits}${"0".repeat(point - digits.length)}`;
+    return `${sign}${digits.padEnd(point, "0")}`;
   }
   return `${sign}${digits.slice(0, point)}.${digits.slice(point)}`;
 };

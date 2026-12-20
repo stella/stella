@@ -390,7 +390,11 @@ export const createOutlookAuth = ({
   };
 
   return {
-    forget,
+    forgetIfCurrent: (rejected: string) => {
+      if (access?.token === rejected) {
+        forget();
+      }
+    },
     getAccessToken,
     getStatus: (): AuthStatus => status,
     prepareSignIn: async () =>

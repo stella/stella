@@ -12,6 +12,7 @@ import {
   MCP_CAPABILITY_EXECUTORS,
   type McpCapabilityExecutor,
 } from "@stll/api-contract/mcp-capability-executors";
+import { loadOnce } from "@stll/concurrency/load-once";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import type { RouteAccess } from "@/api/http/route";
@@ -357,35 +358,22 @@ export const parseCatalog = (raw: unknown): readonly CatalogEntry[] => {
   );
 };
 
-let catalog: readonly CatalogEntry[] | undefined;
-let catalogById: Map<string, CatalogEntry> | undefined;
-// Tool definitions are also imported by the exporter before shards exist.
-// Defer the generated runtime data until a capability is actually used.
-const getCatalog = async () => {
-  if (catalog !== undefined) {
-    return catalog;
-  }
+// The exporter imports tool definitions before the generated shards exist.
+const getCatalog = loadOnce(async () => {
   const generated = await import("./generated/capability-catalog");
-  catalog = parseCatalog(generated.default);
-  return catalog;
-};
+  return parseCatalog(generated.default);
+});
 /** The parsed capability catalog, for checks over every capability. */
-export const loadCapabilityCatalog = async (): Promise<
-  readonly CatalogEntry[]
-> => await getCatalog();
-const getCatalogById = async () =>
-  (catalogById ??= new Map(
-    (await getCatalog()).map((entry) => [entry.id, entry]),
-  ));
-let dispatchById: Map<string, CapabilityDispatchEntry> | undefined;
-const getDispatchById = async () => {
-  if (dispatchById !== undefined) {
-    return dispatchById;
-  }
+export const loadCapabilityCatalog = getCatalog;
+const getCatalogById = loadOnce(
+  async () => new Map((await getCatalog()).map((entry) => [entry.id, entry])),
+);
+const getDispatchById = loadOnce(async () => {
   const generated = await import("./generated/capability-dispatch");
-  dispatchById = new Map(Object.entries(generated.CAPABILITY_DISPATCH));
-  return dispatchById;
-};
+  return new Map<string, CapabilityDispatchEntry>(
+    Object.entries(generated.CAPABILITY_DISPATCH),
+  );
+});
 
 const capabilityDomain = (id: string): string => id.split(".").at(0) ?? id;
 const capabilityLeaf = (id: string): string => id.split(".").at(-1) ?? id;

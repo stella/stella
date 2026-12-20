@@ -1478,9 +1478,9 @@
   },
   {
     "file": "apps/api/src/lib/auth.ts",
-    "fingerprint": "93f02f053635a2b9da1d223e93a26f63e9dabe3b58b5a67743388ebe790df978",
+    "fingerprint": "860c81f68a923c929494b9aa13dba580dde7905cd1e4f84cb1660350140e988d",
     "count": 1,
-    "reason": "The provider write transaction also reads the organization's SSO decision for the token's session after the credential fence, and fills the grant's session when it has none; it takes no new lock and the single in-transaction create is unchanged."
+    "reason": "The session update shares the existing organization grant check with the SSO decision. Its session and client checks, write order and transaction locks are unchanged."
   },
   {
     "file": "apps/api/src/lib/auth.ts",
@@ -2694,15 +2694,15 @@
   },
   {
     "file": "apps/api/src/lib/search/process-extraction.ts",
-    "fingerprint": "b28e61552ca0d85d6dfbfcd337d2e95b9a8a2d332ee12016471a6ad50b8bb93d",
+    "fingerprint": "31bbd98c5f73b097e86671c25021ae03dd3e50aa979258e0372c80b37c966840",
     "count": 1,
-    "reason": "for update in apps/api/src/lib/search/process-extraction.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
+    "reason": "The existing native extraction transaction normalizes driver results after both statements. Its SQL, lock order and transaction scope are unchanged."
   },
   {
     "file": "apps/api/src/lib/search/process-extraction.ts",
-    "fingerprint": "bafef3180a607f1e28266adf36a58a23fd8466b1f77c8cfeb2cafbd77dc31815",
+    "fingerprint": "b28e61552ca0d85d6dfbfcd337d2e95b9a8a2d332ee12016471a6ad50b8bb93d",
     "count": 1,
-    "reason": "transaction-boundary in apps/api/src/lib/search/process-extraction.ts: Existing root transaction runner on database; opens the owning database transaction for this module."
+    "reason": "for update in apps/api/src/lib/search/process-extraction.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
     "file": "apps/api/src/lib/skills/install.ts",

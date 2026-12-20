@@ -174,9 +174,9 @@ const reconcileRawRow = async ({
         .where(eq(caseLawDecisions.id, decisionId))
     ).at(0),
   );
+  const isUnredacted = row?.redactedAt === null;
   if (
-    row === undefined ||
-    row.redactedAt !== null ||
+    !isUnredacted ||
     row.textWithdrawnAt !== null ||
     row.sourceRawS3Key === null
   ) {
@@ -431,7 +431,8 @@ const movePayload = async ({
         .where(eq(caseLawDecisions.id, row.id))
         .limit(1)
     ).at(0);
-    if (current === undefined || current.redactedAt !== null) {
+    const stillUnredacted = current?.redactedAt === null;
+    if (!stillUnredacted) {
       // Erased or removed while this ran: what was just written under its
       // prefix may have landed after the erasure's sweep.
       await enqueueCaseLawRawSweepTx(tx, {

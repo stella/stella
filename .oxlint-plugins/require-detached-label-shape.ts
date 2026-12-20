@@ -36,7 +36,7 @@
 // should take the promise and let each site pass its own literal, rather
 // than forwarding a label parameter.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { isStringLiteral } from "./utils.ts";
 
@@ -47,7 +47,7 @@ import { isStringLiteral } from "./utils.ts";
 const KEBAB_WORD = String.raw`[a-z0-9]+(?:-[a-z0-9]+)*`;
 const LABEL_SHAPE = new RegExp(`^${KEBAB_WORD}\\.${KEBAB_WORD}$`, "u");
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-detached-label-shape" },
   rules: {
     "require-detached-label-shape": {
@@ -90,4 +90,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

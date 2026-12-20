@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import type { AstNode } from "./utils.ts";
 import {
@@ -155,7 +155,7 @@ const isFieldTypeExpression = (node, aliases) => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-workspace-field-value-drift" },
   rules: {
     "no-workspace-field-value-drift": {
@@ -254,4 +254,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import path from "node:path";
 
+import { readMutationMatrix } from "../packages/scripts/src/chat-matrix-scenarios";
 import { readSelectionGraph } from "./ci-affected-selection";
 import { rootCheckInputs, selectRootChecks } from "./ci-root-checks";
 
@@ -18,6 +19,26 @@ test("instruction policy retains repository-wide input selection after its renam
       pathChange: "content",
     }),
   ).toContain(check);
+});
+
+test("every active mutation source and scenario selects target validation", () => {
+  const targets = new Set(
+    readMutationMatrix().flatMap(({ status, file, scenario }) =>
+      status === "active" ? [file, scenario.file] : [],
+    ),
+  );
+  for (const target of targets) {
+    const file = path.posix.normalize(`apps/api/${target}`);
+    expect(
+      selectRootChecks({
+        changed: [file],
+        graph,
+        inputs,
+        pathChange: "content",
+      }),
+      file,
+    ).toContain("ci-checks-rest/Chat mutation targets");
+  }
 });
 
 // One content edit inside each check's declared inputs and one beside them,

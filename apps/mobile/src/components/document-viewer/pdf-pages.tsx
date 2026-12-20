@@ -31,9 +31,12 @@ const DARK_PAGE_FILTER = "invert(1) hue-rotate(180deg)";
 let loading: ReturnType<typeof init> | undefined;
 const openDocument = async (bytes: Uint8Array, read: ReadAsset) => {
   loading ??= init({ module_or_path: readBundledAsset(read) });
-  const result = await Result.tryPromise(async () => await loading);
+  const current = loading;
+  const result = await Result.tryPromise(async () => await current);
   if (result.isErr()) {
-    loading = undefined;
+    if (loading === current) {
+      loading = undefined;
+    }
     return result;
   }
   return Result.try(() => new PdfDocument(bytes));

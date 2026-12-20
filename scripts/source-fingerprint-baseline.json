@@ -135,6 +135,11 @@
       "storedInputIdentity": "501c400415fec47ca77c75e00c27544433695a49cdad2946c7fd1b7bcc0950ec",
       "version": 0
     },
+    "it-constitutional::decision": {
+      "fingerprint": "f968f868562db6a8f417a386c0953f3bf60257a7ea5e6b60eae9e05e6c6aabcf",
+      "storedInputIdentity": "07b909c388cf8a8f3873e093727b6c6ec9b29fbe21f99bd7df3ff2319ccac9cb",
+      "version": 0
+    },
     "pl-courts::decision": {
       "fingerprint": "9fae365d3a5029b47b69ac97a69f5d41a1b868cd938f3b31648b565e96b31dd4",
       "storedInputIdentity": "af103e7701eb5fe09e5b247a40e9c5cb7eeb9f8b42dcdc3d91f2b9cf95179e54",

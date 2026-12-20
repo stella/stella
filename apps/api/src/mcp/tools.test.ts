@@ -959,16 +959,27 @@ const EFFECTIVE_LABEL = {
   windowDispositionBasis: null,
 } as const;
 
+/**
+ * The same consolidation behind a provision read. Its publisher states no
+ * status, which a `found` provision must still say.
+ */
+const PROVISION_LABEL = {
+  ...EFFECTIVE_LABEL,
+  documentStatus: "unknown",
+} as const;
+
 const createStatuteVersionsPage = () => ({
   items: [
     {
       id: STATUTE_ID,
+      status: "unknown",
       versionValidFrom: "2014-01-01",
       versionValidTo: null,
       ...EFFECTIVE_LABEL,
     },
     {
       id: STATUTE_PRIOR_ID,
+      status: "historical",
       versionValidFrom: "2012-03-22",
       versionValidTo: "2013-12-31",
       ...EFFECTIVE_LABEL,
@@ -1001,7 +1012,7 @@ const createProvisionVersionRow = ({
   id: toSafeId<"legislationDocument">(id),
   versionValidFrom,
   versionValidTo: null,
-  ...EFFECTIVE_LABEL,
+  ...PROVISION_LABEL,
 });
 
 const createSelectBuilder = (rows: unknown[]) => {
@@ -6758,6 +6769,7 @@ describe("OpenAI-compatible MCP tools", () => {
             amendedBy: null,
             documentId: STATUTE_ID,
             resourceName: `stella://resource/legislation_document/id=${STATUTE_ID}`,
+            status: "unknown",
             versionValidFrom: "2014-01-01",
             versionValidTo: null,
             ...EFFECTIVE_LABEL,
@@ -6766,6 +6778,7 @@ describe("OpenAI-compatible MCP tools", () => {
             amendedBy: null,
             documentId: STATUTE_PRIOR_ID,
             resourceName: `stella://resource/legislation_document/id=${STATUTE_PRIOR_ID}`,
+            status: "historical",
             versionValidFrom: "2012-03-22",
             versionValidTo: "2013-12-31",
             ...EFFECTIVE_LABEL,
@@ -7589,6 +7602,7 @@ describe("OpenAI-compatible MCP tools", () => {
           documentId: STATUTE_ID,
           eli: STATUTE_ELI,
           status: "found",
+          documentStatus: "unknown",
           // A provision is bounded far below the document text window, so
           // this fixture's long body is cut here and says so.
           truncated: true,
@@ -8396,7 +8410,7 @@ describe("OpenAI-compatible MCP tools", () => {
           governingText: [],
           versionValidFrom: "2014-01-01",
           versionValidTo: null,
-          ...EFFECTIVE_LABEL,
+          ...PROVISION_LABEL,
         },
         {
           country: "CZE",
@@ -8410,7 +8424,7 @@ describe("OpenAI-compatible MCP tools", () => {
           governingText: [],
           versionValidFrom: "2012-03-22",
           versionValidTo: "2013-12-31",
-          ...EFFECTIVE_LABEL,
+          ...PROVISION_LABEL,
         },
         {
           // A consolidation whose structure could not be read: leaving it out
@@ -8423,7 +8437,7 @@ describe("OpenAI-compatible MCP tools", () => {
           documentId: STATUTE_UNREADABLE_ID,
           versionValidFrom: "2010-01-01",
           versionValidTo: "2012-03-21",
-          ...EFFECTIVE_LABEL,
+          ...PROVISION_LABEL,
         },
       ],
       nextCursor: "history_cursor_2",
@@ -8466,7 +8480,7 @@ describe("OpenAI-compatible MCP tools", () => {
           truncated: false,
           versionValidFrom: "2014-01-01",
           versionValidTo: null,
-          ...EFFECTIVE_LABEL,
+          ...PROVISION_LABEL,
         },
         {
           url: `${APP_BASE_URL}/law/cze/statutes/89-2012-sb-obcansky-zakonik/v/2012-03-22#${PROVISION_ANCHOR}`,
@@ -8481,7 +8495,7 @@ describe("OpenAI-compatible MCP tools", () => {
           versionValidFrom: "2012-03-22",
           nextTextCursor: null,
           versionValidTo: "2013-12-31",
-          ...EFFECTIVE_LABEL,
+          ...PROVISION_LABEL,
         },
         {
           url: `${APP_BASE_URL}/law/cze/statutes/89-2012-sb-obcansky-zakonik/v/2010-01-01#${PROVISION_ANCHOR}`,
@@ -8493,7 +8507,7 @@ describe("OpenAI-compatible MCP tools", () => {
           message: expect.stringContaining("was not checked"),
           versionValidFrom: "2010-01-01",
           versionValidTo: "2012-03-21",
-          ...EFFECTIVE_LABEL,
+          ...PROVISION_LABEL,
         },
       ],
       nextCursor: "history_cursor_2",
@@ -8520,7 +8534,7 @@ describe("OpenAI-compatible MCP tools", () => {
           governingText: [],
           versionValidFrom: "2014-01-01",
           versionValidTo: null,
-          ...EFFECTIVE_LABEL,
+          ...PROVISION_LABEL,
         },
         {
           // The Work was re-licensed between consolidations, so the gate is
@@ -8536,7 +8550,7 @@ describe("OpenAI-compatible MCP tools", () => {
           governingText: [],
           versionValidFrom: "2012-03-22",
           versionValidTo: "2013-12-31",
-          ...EFFECTIVE_LABEL,
+          ...PROVISION_LABEL,
         },
       ],
       nextCursor: null,
@@ -8567,7 +8581,7 @@ describe("OpenAI-compatible MCP tools", () => {
           versionValidFrom: "2014-01-01",
           nextTextCursor: null,
           versionValidTo: null,
-          ...EFFECTIVE_LABEL,
+          ...PROVISION_LABEL,
         },
         {
           url: `${APP_BASE_URL}/law/cze/statutes/89-2012-sb-obcansky-zakonik/v/2012-03-22#${PROVISION_ANCHOR}`,
@@ -8580,7 +8594,7 @@ describe("OpenAI-compatible MCP tools", () => {
           status: "text_withheld",
           versionValidFrom: "2012-03-22",
           versionValidTo: "2013-12-31",
-          ...EFFECTIVE_LABEL,
+          ...PROVISION_LABEL,
         },
       ],
       nextCursor: null,
@@ -8604,7 +8618,7 @@ describe("OpenAI-compatible MCP tools", () => {
         documentId: STATUTE_UNREADABLE_ID,
         versionValidFrom: "2010-01-01",
         versionValidTo: "2012-03-21",
-        ...EFFECTIVE_LABEL,
+        ...PROVISION_LABEL,
       })),
       nextCursor: null,
     });
@@ -8643,7 +8657,7 @@ describe("OpenAI-compatible MCP tools", () => {
           governingText: [],
           versionValidFrom: null,
           versionValidTo: "2013-12-31",
-          ...EFFECTIVE_LABEL,
+          ...PROVISION_LABEL,
         },
       ],
       nextCursor: null,

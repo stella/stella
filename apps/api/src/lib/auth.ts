@@ -2115,27 +2115,22 @@ export const createAuth = (
               userId: grant.userId,
               sessionId: grant.sessionId,
             });
-          }
-          // A grant that predates its recorded session takes the one its own
-          // token names; a recorded one is never replaced by a refresh.
-          if (
-            grant !== undefined &&
-            grant.organizationId !== null &&
-            grant.sessionId !== null &&
-            grant.clientId !== null
-          ) {
-            // audit: skip - grant provenance: records which session authorized the app grant for later token decisions; the grant and every refusal are audited by their owners.
-            await tx
-              .update(oauthConsent)
-              .set({ grantingSessionId: grant.sessionId })
-              .where(
-                and(
-                  eq(oauthConsent.clientId, grant.clientId),
-                  eq(oauthConsent.userId, grant.userId),
-                  eq(oauthConsent.referenceId, grant.organizationId),
-                  isNull(oauthConsent.grantingSessionId),
-                ),
-              );
+            // A grant that predates its recorded session takes the one its own
+            // token names; a recorded one is never replaced by a refresh.
+            if (grant.sessionId !== null && grant.clientId !== null) {
+              // audit: skip - grant provenance: records which session authorized the app grant for later token decisions; the grant and every refusal are audited by their owners.
+              await tx
+                .update(oauthConsent)
+                .set({ grantingSessionId: grant.sessionId })
+                .where(
+                  and(
+                    eq(oauthConsent.clientId, grant.clientId),
+                    eq(oauthConsent.userId, grant.userId),
+                    eq(oauthConsent.referenceId, grant.organizationId),
+                    isNull(oauthConsent.grantingSessionId),
+                  ),
+                );
+            }
           }
           if (clientId) {
             const clients = await tx.execute(

@@ -2,7 +2,7 @@
 // migrated to explicit leaf modules. These aliases hide side effects, obscure
 // ownership, and turn small leaf changes into high-fanout dependency edges.
 
-import { type Context, eslintCompatPlugin, type Node } from "@oxlint/plugins";
+import type { Context, Node, Plugin } from "@oxlint/plugins";
 
 import { canonicalModuleId } from "./module-id.ts";
 import { repoRelativeFilename } from "./utils.ts";
@@ -168,7 +168,7 @@ const reportInvalidImport = ({
   });
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-facade-imports" },
   rules: {
     "no-facade-imports": {
@@ -232,4 +232,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

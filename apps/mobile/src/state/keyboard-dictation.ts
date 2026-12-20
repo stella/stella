@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import { joinChunks } from "@/state/dictation-chunks";
+import type { KeyboardTimerAction, KeyboardTimerResult } from "@/state/timers";
 
 /**
  * The stella keyboard's side of the app, without the device: what the
@@ -149,7 +150,7 @@ export const readKeyboardHandoff = (
 export type RecordingRequest = Extract<KeyboardHandoff, { type: "record" }>;
 
 export type HandoffStart =
-  | { readonly type: "started" }
+  | { readonly type: "started"; readonly jobId: string }
   | { readonly type: "denied" }
   | { readonly type: "ignored" }
   | { readonly type: "failed"; readonly request: RecordingRequest };
@@ -191,6 +192,9 @@ export const startKeyboardHandoff = async ({
     return request;
   }
   const access = await Result.tryPromise(permission);
+  if (!current()) {
+    return { type: "ignored" };
+  }
   if (access.isErr()) {
     return { type: "failed", request };
   }
@@ -205,7 +209,10 @@ export const startKeyboardHandoff = async ({
       return { type: "ignored" };
     }
     const result = open(request);
-    if (result !== "failed") {
+    if (result === "started") {
+      return { type: result, jobId: request.jobId };
+    }
+    if (result === "denied") {
       return { type: result };
     }
   }
@@ -237,7 +244,9 @@ export const parseKeyboardPieces = (raw: unknown): KeyboardPiece[] =>
 
 const statusSchema = v.object({
   active: v.boolean(),
-  phase: v.picklist(["ready", "recording", "transcribing"]),
+  phase: v.picklist(["ready", "starting", "recording", "transcribing"]),
+  audioLevel: v.optional(v.pipe(v.number(), v.minValue(0), v.maxValue(1))),
+  failedStartJobId: v.optional(v.pipe(v.string(), v.uuid())),
   keepWarmSeconds: v.number(),
   warmUntil: v.optional(v.number()),
   jobId: v.optional(v.string()),
@@ -253,7 +262,8 @@ type KeyboardSession =
   | { readonly type: "off" }
   | {
       readonly type: "warm";
-      readonly phase: "ready" | "recording" | "transcribing";
+      readonly phase: v.InferOutput<typeof statusSchema>["phase"];
+      readonly audioLevel?: number;
       /** When a session with nothing under way closes. */
       readonly warmUntil: number;
       readonly jobId: string | undefined;
@@ -261,6 +271,7 @@ type KeyboardSession =
 
 export type KeyboardStatus = {
   readonly session: KeyboardSession;
+  readonly failedStartJobId?: string;
   readonly keepWarm: KeepWarm;
   /** When the keyboard last ran with Full Access; null before it has. */
   readonly keyboardSeenAt: number | null;
@@ -277,6 +288,8 @@ export type KeyboardStatus = {
 export const parseKeyboardStatus = (raw: unknown): KeyboardStatus => {
   const {
     active,
+    audioLevel,
+    failedStartJobId,
     haptics,
     jobId,
     keepWarmSeconds,
@@ -288,8 +301,17 @@ export const parseKeyboardStatus = (raw: unknown): KeyboardStatus => {
     warmUntil,
   } = v.parse(statusSchema, raw);
   return {
+    ...(failedStartJobId === undefined ? {} : { failedStartJobId }),
     session: active
-      ? { type: "warm", phase, warmUntil: warmUntil ?? 0, jobId }
+      ? {
+          type: "warm",
+          phase,
+          warmUntil: warmUntil ?? 0,
+          jobId,
+          ...(phase === "recording" && audioLevel !== undefined
+            ? { audioLevel }
+            : {}),
+        }
       : { type: "off" },
     keepWarm: keepWarmOf(keepWarmSeconds),
     keyboardSeenAt: keyboardSeenAt ?? null,
@@ -301,6 +323,24 @@ export const parseKeyboardStatus = (raw: unknown): KeyboardStatus => {
         ? selectedModelId
         : null,
   };
+};
+
+/** A previous link must never expose controls for another dictation. */
+export const handoffSession = (
+  status: KeyboardStatus | null,
+  jobId: string,
+) => {
+  if (status?.failedStartJobId === jobId) {
+    return { type: "failed" } as const;
+  }
+  const session = status?.session;
+  if (
+    session?.type !== "warm" ||
+    (session.phase !== "ready" && session.jobId !== jobId)
+  ) {
+    return { type: "off" } as const;
+  }
+  return session;
 };
 
 /** What a keyboard dictation came to, for the keyboard to insert or say. */
@@ -432,21 +472,31 @@ const conclude = async <Setup>(
   options.deliver(jobId, { type: "text", text });
 };
 
-type KeyboardTimerHost = {
+const timerNotices = {
+  start: "timerStarted",
+  pause: "timerPaused",
+  resume: "timerResumed",
+} as const satisfies Record<
+  Exclude<KeyboardTimerResult, string>["action"],
+  string
+>;
+
+export type KeyboardTimerNotice =
+  | (typeof timerNotices)[keyof typeof timerNotices]
+  | Extract<KeyboardTimerResult, string>;
+
+export type KeyboardTimerHost = {
   take: () => string | null;
-  start: () => Promise<boolean>;
-  finish: (id: string, started: boolean) => void;
+  run: (action: KeyboardTimerAction) => Promise<KeyboardTimerResult>;
+  finish: (id: string, notice: KeyboardTimerNotice) => boolean;
 };
 
 /** A queued native event may outlive its sign-in. Never claim a tap after detach. */
-export const keyboardTimerHost = ({
-  take,
-  start,
-  finish,
-}: KeyboardTimerHost) => {
+export const keyboardTimerHost = ({ take, run, finish }: KeyboardTimerHost) => {
   let active = true;
   const isActive = () => active;
   let pending = false;
+  let next: KeyboardTimerAction = { action: "quick" };
   return {
     drain: async () => {
       if (!active) {
@@ -458,14 +508,33 @@ export const keyboardTimerHost = ({
       }
       if (pending) {
         // A new native request can arrive after the previous reply timed out.
-        finish(id, false);
+        finish(id, "timerUnknown");
         return;
       }
       pending = true;
-      const result = await Result.tryPromise(start);
+      const action = next;
+      next = { action: "quick" };
+      const result = await Result.tryPromise(async () => run(action));
       pending = false;
-      if (isActive()) {
-        finish(id, result.isOk() && result.value);
+      if (!isActive()) {
+        return;
+      }
+      if (result.isErr()) {
+        finish(id, "timerUnknown");
+        return;
+      }
+      const change = result.value;
+      if (typeof change === "string") {
+        finish(id, change);
+        return;
+      }
+      // Only a result the IME actually accepted can turn a neutral tap
+      // into a guarded command for this particular timer.
+      if (finish(id, timerNotices[change.action])) {
+        next = {
+          action: change.state === "running" ? "quickPause" : "quickResume",
+          timerId: change.id,
+        };
       }
     },
     close: () => {

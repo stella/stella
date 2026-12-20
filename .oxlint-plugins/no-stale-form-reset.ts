@@ -3,7 +3,7 @@
 // Allowed: BlockingForm, a pending-disabled field, or a revision-aware
 // acknowledgement. Only local submit bodies and one layer of helpers are
 // inspected. A separate component's state or a server action is opaque.
-import { eslintCompatPlugin, type ESTree } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import type { AstNode, ScopeContext } from "./utils.ts";
@@ -383,7 +383,7 @@ const resetsAfterWrite = (
   return null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -540,4 +540,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -1,5 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { ESTree } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 
 // A SQL statement whose text changes with its data leaves a prepared plan on
 // its connection for every length it ever sees: Bun keeps each prepared
@@ -80,7 +79,7 @@ const quasiText = (quasi: unknown): string => {
   return "raw" in value && typeof value.raw === "string" ? value.raw : "";
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-variable-arity-values" },
   rules: {
     "no-variable-arity-values": {
@@ -127,4 +126,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

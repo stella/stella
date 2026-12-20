@@ -1,4 +1,5 @@
 // parser-output-unchanged: [case-law-citations] The new reach applies only to citations originating in Spain.
+// parser-output-unchanged: [case-law-citations] The new ITA entry leaves existing jurisdictions and their outputs unchanged.
 // parser-output-unchanged: [case-law-citations] adds the reach of a key change several decisions share, read by the reopen drain only; extracted citations are unchanged.
 /**
  * Which decisions a citation written in one jurisdiction is allowed to reach.
@@ -104,7 +105,7 @@ export const CITATION_COURT_COUNTRY_HOLDINGS = {
 
 /**
  * EU membership is the member state's declaration, not the CJEU's. Austria,
- * Czechia, Hungary, Poland and Slovakia are all member states, so a citation
+ * Czechia, Hungary, Italy, Poland and Slovakia are all member states, so a citation
  * in any of their decisions can name a Court of Justice judgment; a CJEU
  * judgment citing a bare national docket is not a pattern this corpus can
  * honour, so by number `EU` reaches nothing but itself.
@@ -155,6 +156,11 @@ export const CITATION_RESOLUTION_JURISDICTION_POLICY = {
     alsoResolvesToWhenNamed: [],
   },
   HUN: {
+    alsoResolvesTo: ["EU"],
+    alsoResolvesToByEcli: ["COE"],
+    alsoResolvesToWhenNamed: [],
+  },
+  ITA: {
     alsoResolvesTo: ["EU"],
     alsoResolvesToByEcli: ["COE"],
     alsoResolvesToWhenNamed: [],

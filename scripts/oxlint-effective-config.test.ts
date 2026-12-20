@@ -221,6 +221,9 @@ describe("effectiveBaseRules", () => {
     const effective = effectiveBaseRules(
       {
         plugins: ["oxc"],
+        extends: [
+          { rules: { "eslint/complexity": "warn", "no-debugger": "error" } },
+        ],
         rules: {
           complexity: ["deny", [{ max: 30 }]],
           "oxc/no-map-spread": "deny",
@@ -233,6 +236,7 @@ describe("effectiveBaseRules", () => {
     expect(effective).toEqual(
       new Map([
         ["eslint/complexity", SEVERITY.error],
+        ["eslint/no-debugger", SEVERITY.error],
         ["oxc/no-map-spread", SEVERITY.error],
         ["react_perf/jsx-no-new-object-as-prop", SEVERITY.warn],
       ]),

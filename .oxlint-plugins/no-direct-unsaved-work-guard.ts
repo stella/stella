@@ -19,7 +19,7 @@
 //   window.addEventListener("pagehide", handler);
 //   import { useRouter } from "@tanstack/react-router";
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   getImportedName,
@@ -59,7 +59,7 @@ const staticMemberKey = (node: unknown): string | null => {
     : getPropertyName(node.property);
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-direct-unsaved-work-guard" },
   rules: {
     "no-direct-unsaved-work-guard": {
@@ -136,4 +136,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

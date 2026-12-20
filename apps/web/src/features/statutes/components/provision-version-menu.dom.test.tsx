@@ -1,6 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-status";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { ProvisionHistoryWalk } from "@/features/statutes/queries/provision-history";
@@ -42,7 +43,7 @@ const version = ({
   validFrom: string;
   validTo: string | null;
   isDefault?: boolean;
-  status?: string;
+  status?: PublicStatuteVersion["status"];
 }): PublicStatuteVersion => ({
   id: toSafeId<"legislationDocument">(id(index)),
   eli: "/eli/cz/sb/2024/998",
@@ -144,6 +145,7 @@ const historyVersion = (of: PublicStatuteVersion) => ({
   allowsDerivedAi: true,
   versionValidFrom: of.versionValidFrom,
   versionValidTo: of.versionValidTo,
+  documentStatus: of.status,
   expressionKind: of.expressionKind,
   windowDisposition: of.windowDisposition,
   windowDispositionBasis: of.windowDispositionBasis,
@@ -234,6 +236,13 @@ const rowTexts = (list: HTMLElement) =>
   [...list.children]
     .filter((child) => child.tagName === "LI")
     .map((row) => row.querySelector("button")?.textContent ?? "");
+
+/** Rows labelled "In force", not those titled "In force from" a later day. */
+const inForceRows = (view: ReturnType<typeof render>) =>
+  view
+    .getAllByRole("listitem")
+    .map((row) => row.textContent)
+    .filter((text) => /In force(?! from)/u.test(text));
 
 test("a row starts only where the provision's wording changed", () => {
   const { view } = renderMenu();
@@ -352,6 +361,31 @@ test("an in-force version of the act shows its change counts once", () => {
   expect(
     inForce?.querySelectorAll('[data-slot="statute-version-changes"]'),
   ).toHaveLength(1);
+});
+
+test.each(
+  LEGISLATION_DOCUMENT_STATUSES.filter((status) => status !== "current"),
+)(
+  "neither list marks a default version with status %s as in force",
+  (status) => {
+    const { view } = renderMenu({
+      versions: VERSIONS.map((entry) =>
+        entry.id === V_2026.id ? { ...entry, status } : entry,
+      ),
+    });
+    openMenu(view);
+    expect(inForceRows(view)).toEqual([]);
+    fireEvent.click(view.getByText(en.statutes.provisionVersionsAll));
+    expect(inForceRows(view)).toEqual([]);
+  },
+);
+
+test("both lists mark the default version with a current status as in force", () => {
+  const { view } = renderMenu({ versions: VERSIONS });
+  openMenu(view);
+  expect(inForceRows(view)).toHaveLength(1);
+  fireEvent.click(view.getByText(en.statutes.provisionVersionsAll));
+  expect(inForceRows(view)).toHaveLength(1);
 });
 
 test("the Czech menu counts the versions with the right plural and names the change", () => {

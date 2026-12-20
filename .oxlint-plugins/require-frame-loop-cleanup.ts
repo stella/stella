@@ -39,8 +39,7 @@
 // `window` is not the browser API. One-shot timers (`setTimeout`) and loops
 // driven by `await` are outside this rule.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { Variable } from "@oxlint/plugins";
+import type { Plugin, Variable } from "@oxlint/plugins";
 
 import {
   everyNode,
@@ -2600,7 +2599,7 @@ const intervalReports = (
     effectInvocations,
   });
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -2707,4 +2706,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

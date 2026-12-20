@@ -31,8 +31,9 @@ export const rawSha256Files = (root: string): string[] => {
   const result = Bun.spawnSync(
     [
       process.execPath,
-      "--bun",
-      "oxlint",
+      "lint",
+      "--no-script",
+      "--flavor=oxlint",
       "-c",
       config,
       "-f",

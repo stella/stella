@@ -65,6 +65,8 @@ const PUBLISHER_GATE_TIMEOUT_LABEL = {
   "sn-pl": "sn-pl publisher gate reservation",
   "uzp-pl": "uzp-pl publisher gate reservation",
   "boe-es": "boe-es publisher gate reservation",
+  "corte-costituzionale-it":
+    "corte-costituzionale-it publisher gate reservation",
   "trybunal-pl": "trybunal-pl publisher gate reservation",
   "ms-gov-pl": "ms-gov-pl publisher gate reservation",
   "wl2-mf-pl": "Polish VAT register request budget",

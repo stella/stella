@@ -749,7 +749,9 @@ describe("twinDocketOf", () => {
     expect(SELF_EVIDENT_OPENING_CODES.isSubsetOf(OPENING_CODES)).toBe(true);
     expect(DOCKET_LABELS.isDisjointFrom(COMPANION_LABELS)).toBe(true);
     for (const label of [...DOCKET_LABELS, ...COMPANION_LABELS]) {
-      expect(label.split(" ").length).toBeLessThanOrEqual(LABEL_WORDS_MAX);
+      expect(
+        label.length - label.replaceAll(" ", "").length + 1,
+      ).toBeLessThanOrEqual(LABEL_WORDS_MAX);
     }
   });
 

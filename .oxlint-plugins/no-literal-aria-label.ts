@@ -6,7 +6,7 @@
 // values such as `${label}: ${reason}` stay allowed: their words come from
 // the props.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { getPropertyName, isAstNode, jsxName } from "./utils.ts";
 
@@ -58,7 +58,7 @@ const writesLiteralText = (node: unknown): boolean => {
   }
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-literal-aria-label" },
   rules: {
     "no-literal-aria-label": {
@@ -111,4 +111,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -34,7 +34,9 @@ describe("source comment masking", () => {
 
     expect(masked).toHaveLength(source.length);
     expect([...masked.matchAll(/<img/gu)]).toHaveLength(1);
-    expect(masked.split("\n")).toHaveLength(source.split("\n").length);
+    expect(masked.replaceAll(/[^\n]/gu, "")).toBe(
+      source.replaceAll(/[^\n]/gu, ""),
+    );
   });
 
   test("does not treat comment markers in source strings as comments", () => {

@@ -665,7 +665,12 @@ const fromExports = (
     return exact(lookup.get(subpath));
   }
   const expanding = [...lookup.keys()]
-    .filter((key) => key.endsWith("/") || key.split("*").length === 2)
+    .filter((key) => {
+      const star = key.indexOf("*");
+      return (
+        key.endsWith("/") || (star !== -1 && star === key.lastIndexOf("*"))
+      );
+    })
     .toSorted(patternKeyOrder);
   // The first matching key decides.
   for (const key of expanding) {
@@ -886,7 +891,7 @@ const sourceClosureChecker = (root: string, tree: SourceTree) => {
       if (
         marker !== -1 &&
         name.startsWith("@stll/") &&
-        name.split("/").length === 2
+        name.lastIndexOf("/") === "@stll".length
       ) {
         workspaces.set(
           name,

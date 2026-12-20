@@ -8,11 +8,9 @@
     ".": {
       // Include compiler-only ambient types from the tooling/test projects.
       "typescript": { "config": ["tsconfig*.json", "package.json"] },
-      "entry": [
-        "scripts/*.ts",
-        "oxlint.design.config.ts",
-        "oxlint.tailwind.config.ts"
-      ],
+      // Bun reads Oxlint configs directly, so Knip cannot infer the plugin from dependencies.
+      "oxlint": { "config": ["oxlint.config.ts", "lint/*/oxlint.config.ts"] },
+      "entry": ["scripts/*.ts"],
       "ignoreDependencies": [
         // Read from the root by @astrojs/astro2tsx, which declares only the core.
         "@emnapi/core",

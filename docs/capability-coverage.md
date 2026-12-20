@@ -926,7 +926,7 @@ mechanics, and similar), not gaps in coverage.
 | hosted_billing | 7 |
 | human_confirmation | 5 |
 | mcp_transport | 12 |
-| native_device | 5 |
+| native_device | 6 |
 | native_tool_ui | 21 |
 | organization_export | 2 |
 | provider_secret | 49 |

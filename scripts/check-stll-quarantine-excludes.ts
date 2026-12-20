@@ -217,7 +217,14 @@ const readDuplicateExcludeErrors = (bunfig: string): string[] => {
     return [];
   }
 
-  const firstBlockLine = bunfig.slice(0, range.start).split("\n").length;
+  let firstBlockLine = 1;
+  for (
+    let lf = bunfig.indexOf("\n");
+    lf !== -1 && lf < range.start;
+    lf = bunfig.indexOf("\n", lf + 1)
+  ) {
+    firstBlockLine += 1;
+  }
   const declarationLines = new Map<string, number[]>();
   for (const [index, line] of bunfig
     .slice(range.start, range.end)

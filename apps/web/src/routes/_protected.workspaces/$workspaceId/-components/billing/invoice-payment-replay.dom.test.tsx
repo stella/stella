@@ -149,7 +149,11 @@ test.each([
       fireEvent.change(firstField, { target: { value: "Receipt 1" } });
       submit();
       await waitFor(() => {
-        expect(toast).toHaveBeenCalled();
+        expect(toast).toHaveBeenCalledWith(
+          expect.objectContaining({
+            title: messages.billing.invoices.payments.unconfirmed,
+          }),
+        );
         expect(
           screen
             .getByRole("button", {

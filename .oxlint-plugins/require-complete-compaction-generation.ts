@@ -15,7 +15,7 @@
 // differently named compactor needs either this rule's scope widened or its own
 // explicit guard.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   filenameForContext,
@@ -117,7 +117,7 @@ const spreadCanOverridePolicy = (
   });
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-complete-compaction-generation" },
   rules: {
     "require-complete-compaction-generation": {
@@ -202,4 +202,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

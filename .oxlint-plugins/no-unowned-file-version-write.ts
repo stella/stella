@@ -7,7 +7,7 @@
 // The version row itself is inserted in one place (insertEntityVersion), which
 // is what makes a verification-code collision recoverable at every writer.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   REVIEWED_VERSION_MUTATION_OWNERS,
@@ -122,7 +122,7 @@ const ownerEntryForFilename = (
   return null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-unowned-file-version-write" },
   rules: {
     "no-unowned-file-version-write": {
@@ -439,4 +439,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

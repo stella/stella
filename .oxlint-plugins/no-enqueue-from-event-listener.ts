@@ -13,7 +13,7 @@
 // Node stream on cancel, and pause it while the reader is behind. A source
 // whose `pull` reads the Node stream's async iterator does the same.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { isAstNode, isIdentifier } from "./utils.ts";
 import type { AstNode } from "./utils.ts";
@@ -68,7 +68,7 @@ const isEventListener = (fn: AstNode): boolean => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-enqueue-from-event-listener" },
   rules: {
     "no-enqueue-from-event-listener": {
@@ -98,4 +98,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

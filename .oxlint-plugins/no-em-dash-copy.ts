@@ -26,7 +26,7 @@
 //   {" — "}   parts.join(" — ")
 //   const separator = "—"; parts.join(separator)
 
-import { eslintCompatPlugin, type ESTree } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 
 import {
   getCalleeName,
@@ -250,7 +250,7 @@ const isConsoleArgument = (node: ESTree.Node): boolean => {
   return false;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-em-dash-copy" },
   rules: {
     "no-em-dash-copy": {
@@ -316,4 +316,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -52,6 +52,7 @@ testPostgresWriteWorkflow(
         });
         const createdAt = new Date("2026-01-02T09:00:00Z");
         const updatedAt = new Date("2026-01-02T10:00:00Z");
+        const renamedAt = new Date(updatedAt.getTime() + 1);
         const name = "Contract";
         const initial = {
           id,
@@ -178,7 +179,7 @@ testPostgresWriteWorkflow(
                 ...initial,
                 name: "Lease",
                 fileName: "Lease.docx",
-                updatedAt,
+                updatedAt: renamedAt,
                 updatedBy: actorUserId,
                 cleanupS3Key: originalKey,
                 scanState: "scanned",
@@ -202,7 +203,7 @@ testPostgresWriteWorkflow(
               name: "Lease",
               fileName: "Lease.docx",
               createdAt,
-              updatedAt,
+              updatedAt: renamedAt,
               sizeBytes,
             },
           ]);

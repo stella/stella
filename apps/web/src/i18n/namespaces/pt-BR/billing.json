@@ -289,6 +289,7 @@
         "refundDue": "Reembolso devido",
         "summary": "Pago {paid}, em aberto {outstanding}",
         "title": "Pagamentos",
+        "unconfirmed": "Este pagamento pode já ter sido registrado. Confira os pagamentos desta fatura antes de tentar novamente.",
         "void": "Cancelar pagamento",
         "voided": "Cancelado"
       },

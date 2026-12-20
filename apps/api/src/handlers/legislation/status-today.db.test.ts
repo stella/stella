@@ -4,6 +4,8 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import type { LegislationDocumentStatus } from "@stll/api-contract/legislation-status";
+
 import {
   corpusIndexGenerations,
   corpusIndexProjectionIntents,
@@ -53,18 +55,18 @@ const today = daysFromToday(0);
 type Seed = {
   id: SafeId<"legislationDocument">;
   eli: string;
-  stored: string;
+  stored: LegislationDocumentStatus;
   validFrom: string | null;
   validTo: string | null;
   /** The status every read must show today. */
-  expected: string;
+  expected: LegislationDocumentStatus;
 };
 
 const seed = (
   eli: string,
-  stored: string,
+  stored: LegislationDocumentStatus,
   [validFrom, validTo]: [string | null, string | null],
-  expected: string,
+  expected: LegislationDocumentStatus,
 ): Seed => ({
   id: createSafeId<"legislationDocument">(),
   eli,

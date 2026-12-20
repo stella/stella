@@ -36,7 +36,7 @@
 // does not recognize counts as prose, so an unfamiliar shape cannot produce a
 // report.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import type { AstNode } from "./utils.ts";
 import {
@@ -145,7 +145,7 @@ const objectSchemaEntries = (schema: AstNode): unknown[] | null => {
   return values;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "decision-shaped-output-schema" },
   rules: {
     "decision-shaped-output-schema": {
@@ -306,4 +306,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

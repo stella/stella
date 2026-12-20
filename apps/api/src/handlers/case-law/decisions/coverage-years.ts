@@ -127,6 +127,7 @@ const COVERAGE_SLICE_GRAMMAR = {
   [ADAPTER_KEYS.PL_NSA]: NOT_DATE_SLICED,
   [ADAPTER_KEYS.PL_NCOURT]: YEAR_PREFIX_SLICE,
   [ADAPTER_KEYS.AT_COURTS]: YEAR_PREFIX_SLICE,
+  [ADAPTER_KEYS.IT_CONSTITUTIONAL]: YEAR_PREFIX_SLICE,
   [ADAPTER_KEYS.AT_VFGH]: YEAR_PREFIX_SLICE,
   [ADAPTER_KEYS.AT_VWGH]: YEAR_PREFIX_SLICE,
   [ADAPTER_KEYS.AT_BVWG]: YEAR_PREFIX_SLICE,
@@ -314,7 +315,7 @@ export const summarizePublicationCoverage = (
       unlistedSlices: 0,
     };
     const proofObservedAt =
-      row !== undefined && row.reported !== null && row.collected !== null
+      typeof row?.reported === "number" && row.collected !== null
         ? row.checkedAt.toISOString()
         : null;
     if (recheck !== undefined && proofObservedAt !== null) {

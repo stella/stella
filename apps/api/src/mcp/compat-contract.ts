@@ -3,6 +3,7 @@ import * as v from "valibot";
 import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
 import { wordingCheckSchema } from "@stll/api-contract/legal-resolve";
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
+import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-status";
 
 import { DECISION_REFERENCE } from "@/api/lib/chat/case-law-result-projections";
 import { SEARCH_PAGINATION_OUTCOME_SCHEMA } from "@/api/lib/search/pagination-outcome-projection";
@@ -54,6 +55,8 @@ const DECISION_FETCH_METADATA = v.strictObject({
 
 const STATUTE_FETCH_METADATA = v.strictObject({
   kind: v.literal("statute"),
+  /** `wordingCheck` says which wording was read, never that it is in force. */
+  documentStatus: v.picklist(LEGISLATION_DOCUMENT_STATUSES),
   wordingCheck: wordingCheckSchema,
   ...fetchMetadataCommonEntries,
 });

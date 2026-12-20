@@ -1,3 +1,6 @@
+export const CLAUSE_LIMIT_ERROR_CODE = "clause_limit_reached";
+export const CATEGORY_LIMIT_REACHED_CODE = "category_limit_reached";
+export const CATEGORY_NOT_FOUND_ERROR_CODE = "category_not_found";
 export const CLAUSE_DIRECTIVES_INVALID_CODE =
   "clause_directives_invalid" as const;
 export const CLAUSE_VERSION_LIMIT_ERROR_CODE = "clause_version_limit_reached";

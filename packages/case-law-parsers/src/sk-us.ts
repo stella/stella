@@ -1625,9 +1625,18 @@ const openingNumberOf = (text: string): number | undefined => {
  */
 const SENTENCE_END = /[.!?][“”"»)]*(?:\s{2,}\d{1,4})?\s*$/u;
 
-/** Quotations the text opens („) less those it closes (“). */
-const quotationDepth = (text: string): number =>
-  text.split("„").length - text.split("“").length;
+// parser-output-unchanged: count the same two quote characters in one pass.
+const quotationDepth = (text: string): number => {
+  let depth = 0;
+  for (const character of text) {
+    if (character === "„") {
+      depth += 1;
+    } else if (character === "“") {
+      depth -= 1;
+    }
+  }
+  return depth;
+};
 
 /** Whether the text has opened a „quotation“ it has not closed. */
 const insideQuotation = (text: string): boolean => quotationDepth(text) > 0;

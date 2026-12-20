@@ -412,7 +412,11 @@ export type IngestionResult = Omit<
   RawIngestionResult,
   keyof PlainTextResultFields
 > &
-  PlainTextResultFields & { plainTextOutcome: PlainTextOutcome };
+  PlainTextResultFields & {
+    plainTextOutcome: PlainTextOutcome;
+    /** Publisher headnotes travel with the write, outside the decision metadata. */
+    linkedMassime?: readonly PlainTextMetadataValue[];
+  };
 
 /** Total over the fields whose source text cannot reach ingestion unbranded. */
 export const PLAIN_TEXT_RESULT_FIELDS = {

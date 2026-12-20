@@ -188,6 +188,26 @@ describe("notifyUserError", () => {
     expect(add).toHaveBeenCalledTimes(2);
   });
 
+  test("only a missing write response replaces the usual error guidance", () => {
+    spyOn(getAnalytics(), "captureError").mockImplementation(() => undefined);
+    const add = spyOn(stellaToast, "add").mockReturnValue("failure-toast");
+    const options = { unconfirmedWriteMessage: "Check the ledger first." };
+    notifyUserError(
+      toAPIError({ status: 0, value: null, kind: "timeout" }),
+      FAILURE,
+      options,
+    );
+    const refusedWrite = toAPIError({
+      status: 400,
+      value: { code: "some_refusal" },
+    });
+    notifyUserError(refusedWrite, FAILURE, options);
+    expect(add.mock.calls).toEqual([
+      [expect.objectContaining({ title: options.unconfirmedWriteMessage })],
+      [expect.objectContaining({ title: FAILURE })],
+    ]);
+  });
+
   test("aborted fetch errors are neither shown nor reported", () => {
     const capture = spyOn(getAnalytics(), "captureError").mockImplementation(
       () => undefined,

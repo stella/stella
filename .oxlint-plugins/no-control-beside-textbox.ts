@@ -59,7 +59,7 @@
 // component (a row built by a wrapper) is invisible here; the rendered-route
 // guard that measures button and text rectangles covers that side.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   classBaseName,
@@ -426,7 +426,7 @@ const layoutAncestors = (textbox: AstNode): AstNode[] => {
   return ancestors;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-control-beside-textbox" },
   rules: {
     "no-control-beside-textbox": {
@@ -500,4 +500,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

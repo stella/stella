@@ -1,4 +1,4 @@
-import { eslintCompatPlugin, type ESTree } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 
 import { isIdentifierReference, resolveVariable } from "./utils.ts";
 
@@ -83,7 +83,7 @@ const isNameValue = (node: ESTree.Node) => {
   return false;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-persisted-name-placeholders" },
   rules: {
     "no-persisted-name-placeholders": {
@@ -153,4 +153,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

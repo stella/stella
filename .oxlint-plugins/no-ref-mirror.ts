@@ -1,5 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { ESTree } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 // Ban render-body ref mirrors.
 //
 // The pattern `const valueRef = useRef(value); valueRef.current = value`
@@ -67,7 +66,7 @@ const isUseRefCall = (
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-ref-mirror" },
   rules: {
     "no-ref-mirror": {
@@ -211,4 +210,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

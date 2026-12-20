@@ -4,6 +4,7 @@ import { isDecisionTypeKind } from "./case-law-decision-types";
 import { decisionReviewsSchema } from "./case-law-reviews";
 import { DECISION_IDENTITY_MATCHES } from "./decision-query-intent";
 import { LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_CODE } from "./legislation-expression";
+import { LEGISLATION_DOCUMENT_STATUSES } from "./legislation-status";
 
 export const WORDING_MISS = {
   beforeFirst: "before_first_wording",
@@ -116,6 +117,16 @@ const legalResolveDecisionAlternateSchema = v.strictObject({
   language: v.string(),
 });
 
+/** One of several provisions a statute citation may mean. */
+const legalResolveProvisionCandidateSchema = v.strictObject({
+  /** The consolidated version, as `consolidation_id` takes it. */
+  consolidationId: v.string(),
+  eli: v.string(),
+  title: v.string(),
+  section: v.string(),
+  readerUrl: v.string(),
+});
+
 const legalResolveDocumentSchema = v.variant("kind", [
   v.strictObject({
     kind: v.literal("decision"),
@@ -130,7 +141,7 @@ const legalResolveDocumentSchema = v.variant("kind", [
     languageAlternates: v.array(legalResolveDecisionAlternateSchema),
     identityMatch: v.pipe(
       v.picklist(DECISION_IDENTITY_MATCHES),
-      v.description("sheet_unchecked: unknown; only_of_kind: others held"),
+      v.description("only_of_kind: others held"),
     ),
     readerUrl: v.string(),
     text: legalResolveDecisionTextSchema,
@@ -144,10 +155,21 @@ const legalResolveDocumentSchema = v.variant("kind", [
     title: v.string(),
     section: v.string(),
     readerUrl: v.string(),
+    /**
+     * The recorded window `[from, to)` of the wording read. It is no claim
+     * that the act was in force: `documentStatus` is the publisher's.
+     */
+    versionValidFrom: v.nullable(v.string()),
+    versionValidTo: v.nullable(v.string()),
+    /**
+     * The same window under its published name, for clients that list tools
+     * from an earlier release. Remove it once output fields can be retired.
+     */
     inForce: v.strictObject({
       from: v.nullable(v.string()),
       to: v.nullable(v.string()),
     }),
+    documentStatus: v.picklist(LEGISLATION_DOCUMENT_STATUSES),
     wordingCheck: wordingCheckSchema,
     versionStatus: v.picklist([
       "current",
@@ -249,11 +271,14 @@ export const legalResolveResponseSchema = v.variant("status", [
   }),
   v.strictObject({
     status: v.literal("ambiguous"),
+    /** The decisions an identifier may mean; none for a statute citation. */
     candidates: v.array(legalResolveCandidateSchema),
-    /** More candidates exist than this bounded response can enumerate. */
-    candidateSet: v.optional(
-      v.pipe(v.literal("truncated"), v.description("Add court or ECLI.")),
+    /** Set for a statute citation: the provisions it may mean. */
+    provisionCandidates: v.optional(
+      v.array(legalResolveProvisionCandidateSchema),
     ),
+    /** More candidates exist than this bounded response can enumerate. */
+    candidateSet: v.optional(v.literal("truncated")),
     otherCourtCandidates: otherCourtCandidatesSchema,
   }),
   v.strictObject({

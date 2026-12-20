@@ -29,6 +29,7 @@ import { Result } from "better-result";
 import type { UnhandledException } from "better-result";
 
 import { DOCX_SUGGESTIONS_PENDING_LIMIT_ERROR_CODE } from "@stll/api-contract";
+import { sleep } from "@stll/concurrency/sleep";
 import type { FolioAIEditApplyMode } from "@stll/folio-react";
 
 import {
@@ -41,9 +42,10 @@ import {
 import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store";
 import type { ChatThreadId } from "@/features/chat/chat-thread-ref-types";
 import { api } from "@/lib/api";
-import { APIError, unwrapApiResponse } from "@/lib/errors/api";
+import { APIError, apiRetryDelayMs, unwrapApiResponse } from "@/lib/errors/api";
 import { createSubmitIntent } from "@/lib/idempotency/idempotent-submit.logic";
 import { toSafeId } from "@/lib/safe-id";
+import { createUuid } from "@/lib/uuid";
 import { readDocxSuggestionCreatedAt } from "@/lib/workspaces/queries/docx-suggestions";
 
 export type DocxResolveResult = "synced" | "stale" | "failed";
@@ -52,6 +54,30 @@ type DocxSuggestionTarget = {
   queryClient: QueryClient;
   workspaceId: string;
   entityId: string;
+};
+
+// One immediate replay, then one after backoff for a connection still recovering.
+// A later refusal cannot rule out an earlier commit.
+const MAX_RECEIPT_REPLAYS = 2;
+const sendWithReceipt = async <T>(send: () => Promise<T>) => {
+  for (let replays = 0; ; replays++) {
+    const result = await Result.tryPromise({
+      try: send,
+      catch: (cause) => cause,
+    });
+    if (
+      result.isOk() ||
+      replays >= MAX_RECEIPT_REPLAYS ||
+      !APIError.is(result.error) ||
+      (result.error.transportKind !== "network" &&
+        result.error.transportKind !== "timeout")
+    ) {
+      return { result, replayed: replays > 0 };
+    }
+    if (replays > 0) {
+      await sleep(apiRetryDelayMs(replays - 1, result.error));
+    }
+  }
 };
 
 type CreateDocxSuggestionsRequestArgs = DocxSuggestionTarget & {
@@ -119,30 +145,16 @@ export const createDocxSuggestionsRequest = async ({
   // Suggestion refs already identify this immutable batch intent across retries.
   const intent = createSubmitIntent(() => first.ref);
   const request = intent.request();
-  const send = async () =>
-    await Result.tryPromise({
-      try: async () => {
-        const response = await api["docx-suggestions"]({ workspaceId })
-          .entity({ entityId })
-          .put(
-            { suggestions: body, originThreadId: chatThreadId ?? null },
-            request,
-          );
-        return unwrapApiResponse(response);
-      },
-      catch: (cause) => cause,
-    });
-  const attempt = await send();
-  // Only a missing response permits replay. This PUT is registered for
-  // idempotency, and the original refs, payload and key stay fixed.
-  const unconfirmed =
-    attempt.isErr() &&
-    APIError.is(attempt.error) &&
-    (attempt.error.transportKind === "network" ||
-      attempt.error.transportKind === "timeout");
-  const result = unconfirmed ? await send() : attempt;
-  if (unconfirmed && result.isErr()) {
-    // Even a refusal on replay cannot tell us whether the first write landed.
+  const { result, replayed } = await sendWithReceipt(async () => {
+    const response = await api["docx-suggestions"]({ workspaceId })
+      .entity({ entityId })
+      .put(
+        { suggestions: body, originThreadId: chatThreadId ?? null },
+        request,
+      );
+    return unwrapApiResponse(response);
+  });
+  if (replayed && result.isErr()) {
     await refetchDocxSuggestionsList({ queryClient, workspaceId, entityId });
     return Result.err({
       type: CREATE_DOCX_SUGGESTIONS_ERROR.uncertain,
@@ -212,14 +224,21 @@ export const resolveDocxSuggestionRequest = async ({
     status === "accepted"
       ? { status, appliedMode: appliedMode ?? "tracked-changes" }
       : { status };
-  const result = await Result.tryPromise(async () => {
+  // The same suggestion can be accepted again after a revert. Each decision
+  // owns a fresh receipt, shared only by its transport retry.
+  const intent = createSubmitIntent(createUuid);
+  const request = intent.request();
+  const { result, replayed } = await sendWithReceipt(async () => {
     const response = await api["docx-suggestions"]({ workspaceId })
       .entity({ entityId })
       .suggestion({ suggestionId })
-      .resolve.patch(body);
+      .resolve.patch(body, request);
     return unwrapApiResponse(response);
   });
   if (Result.isError(result)) {
+    if (replayed) {
+      await refetchDocxSuggestionsList({ queryClient, workspaceId, entityId });
+    }
     return "failed";
   }
   // Either way the server row is no longer pending: this call resolved it, or

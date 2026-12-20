@@ -44,7 +44,7 @@ const identity = (text: string) => ({
 const shelfItem = (text: string) => ({
   ...identity(text),
   documentType: text,
-  status: text,
+  status: "historical" as const,
   versionValidFrom: text,
 });
 
@@ -149,6 +149,7 @@ test("statute resolver bounds serialized Unicode matches and echoes", () => {
             statute: {
               wordingCheck: "dated_wording",
               ...identity(text),
+              status: "historical",
               versionValidFrom: text,
               versionValidTo: text,
               expressionKind: "consolidation",

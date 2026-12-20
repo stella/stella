@@ -50,6 +50,18 @@ import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
+const requestLineCount = (text: string) => {
+  let lines = 1;
+  for (
+    let lf = text.indexOf("\n");
+    lf !== -1;
+    lf = text.indexOf("\n", lf + 1)
+  ) {
+    lines += 1;
+  }
+  return lines;
+};
+
 const TARGET = {
   family: "case_law",
   generation: "case_law_v5",
@@ -471,7 +483,7 @@ test("repeated 413 cycles park only the rejected revision after its healthy batc
   const engine = createLegislationEngine();
   const warn = spyOn(logger, "warn");
   const ingest = async (_indexId: string, ndjson: string) => {
-    const size = ndjson.split("\n").length;
+    const size = requestLineCount(ndjson);
     requestSizes.push(size);
     if (ndjson.includes(failingEntity)) {
       return Result.err(
@@ -637,7 +649,7 @@ test("an unknown two-revision outcome does not charge either batch mate", async 
   const entityIds = await seedLegislation([7, 8]);
   const requestSizes: number[] = [];
   const ingest = async (_indexId: string, ndjson: string) => {
-    requestSizes.push(ndjson.split("\n").length);
+    requestSizes.push(requestLineCount(ndjson));
     return Result.err(new CorpusIndexError({ message: "partial receipt" }));
   };
   const first = await runLegislationCycle({

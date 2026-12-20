@@ -16,7 +16,7 @@
 // copy that only goes to a model as input uses `savePdfForModelInput` from the
 // same module. Client code (`apps/web`) is not covered.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   filenameForContext,
@@ -82,7 +82,7 @@ const isCommandText = (text: unknown): boolean =>
   typeof text === "string" &&
   PDF_REWRITE_COMMANDS.has(text.trim().split(/\s+/u).at(0) ?? "");
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -298,4 +298,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

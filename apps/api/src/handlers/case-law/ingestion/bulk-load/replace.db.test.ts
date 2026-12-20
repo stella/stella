@@ -59,6 +59,7 @@ import { registerReplaceInterruptionCases } from "@/api/tests/helpers/case-law-r
 import {
   clusterId,
   type Corpus,
+  corpusArbitrary,
   corpusOf,
   editedCorpus,
   loadedSummary,
@@ -115,6 +116,8 @@ afterAll(async () => {
 });
 
 const clear = async () => {
+  // A cleared source numbers its observations anew, so saves would collide.
+  priors.clear();
   await db.delete(corpusIndexProjectionStates).where(sql`true`);
   await db.delete(corpusIndexGenerationRouteModes).where(sql`true`);
   await db.delete(corpusIndexGenerations).where(sql`true`);
@@ -146,7 +149,7 @@ beforeEach(clear);
 
 const currentDb: ScopedDb = async (work) => await scopedDb(work);
 const opened = openDoor(currentDb);
-const { insertAll, load, rowsByDocument, transform } = replaceLoader({
+const { insertAll, load, priors, rowsByDocument, transform } = replaceLoader({
   scopedDb: currentDb,
   sourceId: SOURCE_ID,
 });
@@ -1314,36 +1317,13 @@ test("a replaced decision is indexed again in the generation that holds it, and 
   ]);
 });
 
-const statedArbitrary = (n: number): fc.Arbitrary<Stated> =>
-  fc.record({
-    paragraphs: fc.uniqueArray(
-      fc.constantFrom(
-        `The petition in matter ${n} is granted.`,
-        `The judgment below in matter ${n} is vacated.`,
-        "It is so ordered.",
-        "Justice White dissents from the denial of certiorari.",
-      ),
-      { minLength: 1, maxLength: 3 },
-    ),
-    quoted: fc.boolean(),
-    caseName: fc.constantFrom(`Petitioner ${n} v. Warden`, `In re Matter ${n}`),
-    docketNumber: fc.constantFrom(`No. 91-${1000 + n}`, `No. 92-${1000 + n}`),
-    page: fc.constantFrom(100 + n, 200 + n),
-    author: fc.constantFrom("White", "Souter", ""),
-    dissenters: fc.shuffledSubarray(["White", "Souter"]),
-    court: fc.constantFrom("scotus", "ca9"),
-    snapshot: fc.constantFrom("2026-03-31", "2026-06-30", "2026-09-30"),
-  });
-
 const PROPERTY_RUNS = 10;
 const SIZE = 3;
 
 test(
   "replacing any stored corpus stores what inserting the newer one would, and replacing again writes nothing",
   async () => {
-    const corpus = fc
-      .tuple(...Array.from({ length: SIZE }, (_, n) => statedArbitrary(n)))
-      .map((versions): Corpus => new Map(versions.entries()));
+    const corpus = corpusArbitrary(SIZE);
     await assertProperty(
       "replacing any stored corpus stores what inserting the newer one would, and replacing again writes nothing",
       fc.asyncProperty(corpus, corpus, async (before, after) => {

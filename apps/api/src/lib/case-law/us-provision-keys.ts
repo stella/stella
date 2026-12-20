@@ -279,8 +279,9 @@ const builderSamples = (): Record<string, readonly string[]> => {
         ...sections.slice(0, half),
       ].join(" "),
     ],
-    longLists: [64, 65].map(
-      (paths) => `42 U.S.C. § 1983(a)${", (b)(1)".repeat(paths - 1)}.`,
+    // The opening (a) counts toward the 64-path limit.
+    longLists: [63, 64].map(
+      (additional) => `42 U.S.C. § 1983(a)${", (b)(1)".repeat(additional)}.`,
     ),
     // Four sections; as many as are expanded and one more; an end not listed.
     ranges: [

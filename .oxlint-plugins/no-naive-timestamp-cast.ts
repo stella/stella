@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 // Forbid naive `::timestamp` casts in SQL text.
 //
 // Every timestamp column is `timestamptz` (see require-timestamptz-column), so
@@ -64,7 +64,7 @@ const hasNaiveCast = (text: string): boolean => {
   return false;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-naive-timestamp-cast" },
   rules: {
     "no-naive-timestamp-cast": {
@@ -109,4 +109,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

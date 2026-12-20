@@ -19,7 +19,7 @@ const expectedRefusal = ({ code, response }: Refusal) => {
   return { code, value: response };
 };
 
-type Attempt<Input, Replay = "same-success" | Refusal> =
+type Attempt<Input, Replay = "same-success" | "stored-response" | Refusal> =
   { retry: Input; replay?: never } | { retry: () => Input; replay: Replay };
 
 type Scenario<Input> = {
@@ -54,7 +54,7 @@ type Scenario<Input> = {
         expected: (id: string) => unknown;
         readStoredTimestamps?: (
           id: string,
-        ) => Promise<{ createdAt: Date; updatedAt: Date }>;
+        ) => Promise<{ createdAt: Date; updatedAt?: Date }>;
       };
       seededIds: readonly string[];
       success?: never;
@@ -166,15 +166,11 @@ export const verifyWrite = async <Input>(
         );
         let response = responseFor(id);
         if (createdResponse?.readStoredTimestamps) {
-          const { createdAt, updatedAt } =
-            await createdResponse.readStoredTimestamps(id);
+          const stored = await createdResponse.readStoredTimestamps(id);
+          const { createdAt, updatedAt } = stored;
           ok(
             createdAt instanceof Date && Number.isFinite(createdAt.getTime()),
             "invalid stored createdAt",
-          );
-          ok(
-            updatedAt instanceof Date && Number.isFinite(updatedAt.getTime()),
-            "invalid stored updatedAt",
           );
           ok(
             isRecord(response) &&
@@ -182,7 +178,15 @@ export const verifyWrite = async <Input>(
               !("updatedAt" in response),
             "omit database timestamps from the static response",
           );
-          response = { ...response, createdAt, updatedAt };
+          if ("updatedAt" in stored) {
+            ok(
+              updatedAt instanceof Date && Number.isFinite(updatedAt.getTime()),
+              "invalid stored updatedAt",
+            );
+            response = { ...response, createdAt, updatedAt };
+          } else {
+            response = { ...response, createdAt };
+          }
         }
         deepStrictEqual(value, response, "unexpected creation response");
         ok(!expected.seededIds.has(id), "creation reused a seeded ID");
@@ -204,10 +208,9 @@ export const verifyWrite = async <Input>(
         );
         expected.after = structuredClone(saved);
         if (replay === "stored-response") {
-          // The handler returns Dates, the stored HTTP receipt returns ISO strings.
           expected.success = {
             code: result.code,
-            value: await Response.json(response).json(),
+            value: response,
           };
         }
       } else if (expected.delivery) {
@@ -244,7 +247,8 @@ export const verifyWrite = async <Input>(
           );
           deepStrictEqual(
             await answer.json(),
-            expected.success.value,
+            // The stored HTTP receipt serializes Dates as ISO strings.
+            await Response.json(expected.success.value).json(),
             "unexpected replay body",
           );
         } else {

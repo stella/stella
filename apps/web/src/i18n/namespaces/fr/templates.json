@@ -619,6 +619,8 @@
     "builtInLookupFormat": "Format de base",
     "categoryDeleteConfirm": "La catégorie sera supprimée. Les modèles qui lui appartiennent seront déplacés vers « Non catégorisé ».",
     "categoryDeleteFailed": "Impossible de supprimer la catégorie",
+    "categoryLimitReached": "Le nombre maximal de catégories est atteint. Utilisez une catégorie existante ou supprimez-en une avant de réessayer.",
+    "categoryMissing": "Cette catégorie n’est plus disponible. Actualisez la liste et choisissez une autre catégorie.",
     "categorySaveFailed": "Impossible d'enregistrer la catégorie",
     "checkErrors": "{count, plural, one {# erreur} many {# erreurs} other {# erreurs}}",
     "checkFailed": "Échec de la vérification du modèle",

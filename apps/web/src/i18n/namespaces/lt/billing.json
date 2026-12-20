@@ -289,6 +289,7 @@
         "refundDue": "Grąžintina",
         "summary": "Sumokėta {paid}, liko sumokėti {outstanding}",
         "title": "Mokėjimai",
+        "unconfirmed": "Šis mokėjimas jau gali būti užregistruotas. Prieš bandydami dar kartą patikrinkite šios sąskaitos mokėjimus.",
         "void": "Anuliuoti mokėjimą",
         "voided": "Anuliuotas"
       },

@@ -38,7 +38,7 @@
 //   // SAFETY: url validated as http/https
 //   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 const DISABLE_RE = /\b(?:eslint|oxlint)-disable(?:-next-line|-line)?\b/u;
 const ENABLE_RE = /\b(?:eslint|oxlint)-enable\b/u;
@@ -95,7 +95,7 @@ const collectComments = (node) =>
     ? node.comments.filter(isComment)
     : [];
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "suppression-hygiene" },
   rules: {
     "canonical-rule-id": {
@@ -270,4 +270,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

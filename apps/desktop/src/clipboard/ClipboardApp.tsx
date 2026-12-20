@@ -1257,8 +1257,7 @@ const ClipboardContextMenu = ({
   const t = useTranslations("clipboard");
   const sourceApp = menu.item.sourceApp;
   const sourceAppCanBeExcluded =
-    sourceApp !== null &&
-    sourceApp.identifier !== null &&
+    typeof sourceApp?.identifier === "string" &&
     !sourceAppExclusions.some(
       ({ identifier }) =>
         identifier.toLowerCase() === sourceApp.identifier?.toLowerCase(),

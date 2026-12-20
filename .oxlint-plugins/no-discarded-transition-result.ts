@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   canonicalModuleId,
@@ -8,7 +8,7 @@ import {
   unwrapExpression,
 } from "./utils.ts";
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-discarded-transition-result" },
   rules: {
     "no-discarded-transition-result": {
@@ -64,4 +64,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

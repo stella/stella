@@ -619,6 +619,8 @@
     "builtInLookupFormat": "Formato básico",
     "categoryDeleteConfirm": "Esta acción eliminará la categoría. Las plantillas de esta categoría pasarán a estar sin categorizar.",
     "categoryDeleteFailed": "Error al eliminar la categoría",
+    "categoryLimitReached": "Se ha alcanzado el límite de categorías. Use una categoría existente o elimine una y vuelva a intentarlo.",
+    "categoryMissing": "Esta categoría ya no está disponible. Actualice la lista y elija otra categoría.",
     "categorySaveFailed": "Error al guardar la categoría",
     "checkErrors": "{count, plural, one {# error} other {# errores} many {# errores}}",
     "checkFailed": "No se pudo comprobar la plantilla",

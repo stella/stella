@@ -231,7 +231,8 @@ test("repeat requests use fresh contexts and preserve the first committed effect
       | "wrong-status"
       | "lost-first"
       | "reuse",
-    replay: "same-success" | typeof refusal = "same-success",
+    replay:
+      "same-success" | "stored-response" | typeof refusal = "same-success",
   ) => {
     const events: string[] = [];
     const cached = { allowed: true };
@@ -251,6 +252,14 @@ test("repeat requests use fresh contexts and preserve the first committed effect
             events.push("removed");
           }
           if (attempts === 2) {
+            if (replay === "stored-response") {
+              return Response.json(
+                { removed: mode !== "wrong-status" },
+                {
+                  headers: { "Idempotency-Replayed": "true" },
+                },
+              );
+            }
             if (mode === "missing") {
               return status(404, "missing");
             }
@@ -276,6 +285,12 @@ test("repeat requests use fresh contexts and preserve the first committed effect
     deepStrictEqual(attempts, 2);
   };
   await exercise("success");
+  await exercise("success", "stored-response");
+  await rejects(
+    exercise("wrong-status", "stored-response"),
+    /unexpected replay body/u,
+  );
+  await rejects(exercise("duplicate", "stored-response"), /replay changed/u);
   const missing = { code: 404, response: "missing" };
   await exercise("missing", missing);
   await rejects(exercise("reuse"), /fresh request context/u);
@@ -338,12 +353,14 @@ test("creation checks a named ID and the entire response against persisted state
   );
 });
 
-test("creation binds both database timestamps to the returned ID without accepting other stored fields", async () => {
+test("creation binds exactly the stored timestamps to the returned ID without accepting other stored fields", async () => {
   const id = Bun.randomUUIDv7();
   const createdAt = new Date("2026-03-01T10:00:00Z");
   const updatedAt = new Date("2026-03-01T10:05:00Z");
-  const expected = { id, label: "Created", createdAt, updatedAt };
-  const exercise = async (result: typeof expected, stored = expected) => {
+  const created = { id, label: "Created", createdAt };
+  const expected = { ...created, updatedAt };
+  type Creation = typeof created & { updatedAt?: Date };
+  const exercise = async (result: Creation, stored: Creation = expected) => {
     const rows: string[] = [];
     await verifyWrite(
       {
@@ -376,6 +393,14 @@ test("creation binds both database timestamps to the returned ID without accepti
     );
   };
   await exercise(expected);
+  await exercise(created, created);
+  await rejects(exercise(created, expected), /unexpected creation response/u);
+  await rejects(exercise(expected, created), /unexpected creation response/u);
+  const invalidCreation = { ...created, createdAt: new Date(Number.NaN) };
+  await rejects(
+    exercise(invalidCreation, invalidCreation),
+    /invalid stored createdAt/u,
+  );
   await rejects(
     exercise({ ...expected, createdAt: updatedAt }),
     /unexpected creation response/u,

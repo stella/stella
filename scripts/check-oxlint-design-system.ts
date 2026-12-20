@@ -1,90 +1,51 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-
-import { childExitStatus } from "../packages/scripts/src/child-exit-status.ts";
+import * as v from "valibot";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
-// Lint reads the committed Tailwind cache; this probe drives the design-system
-// workers that scripts/generate-tailwind-classes.ts uses to fill it, under Node,
-// with a throwaway cache so it never writes the committed one. Phase timings go
-// to stderr.
-const CHILD_MODE = "--probe";
 const RULE = "no-conflicting-classes";
 const BENIGN = "size-[1em] object-contain";
 const CONFLICTING = "size-[1em] w-[2em]";
 
-const probe = async () => {
-  const started = performance.now();
-  const phase = (name: string) =>
-    process.stderr.write(
-      `design-system probe: ${name} (${Math.round(performance.now() - started)}ms)\n`,
-    );
-  phase("Node design config import");
-  // Load the config that reaches the collation export before starting the
-  // Tailwind service. A plain TypeScript loader fixture never starts it.
-  await import("../oxlint.design.config.ts");
-  const [{ default: config }, { default: plugin }] = await Promise.all([
-    import("../oxlint.config.ts"),
-    import("oxlint-tailwindcss"),
-  ]);
-  const { RuleTester } = await import("oxlint/plugins-dev");
-  const rule = plugin.rules[RULE];
-  assert.ok(rule, "the declarations rule must exist");
-  const tester = new RuleTester({ cwd: ROOT });
-  const filename = path.join(ROOT, "packages/chat/src/link.tsx");
-  phase("app.css declarations worker");
-  tester.run(RULE, rule, {
-    valid: [
-      {
-        code: `<span className="${BENIGN}" />`,
-        filename,
-        settings: { tailwindcss: config.settings.tailwindcss },
+// Force the declaration worker to answer from the web stylesheet, independently
+// of the snapshots used during ordinary repository lint.
+const cache = mkdtempSync(path.join(tmpdir(), "stella-tailwind-probe-"));
+const started = performance.now();
+try {
+  const config = path.join(cache, "oxlint.json");
+  const source = path.join(cache, "link.tsx");
+  writeFileSync(
+    config,
+    JSON.stringify({
+      categories: { correctness: "off" },
+      jsPlugins: [path.join(ROOT, "node_modules/oxlint-tailwindcss")],
+      settings: {
+        tailwindcss: {
+          entryPoint: path.join(ROOT, "apps/web/src/styles/app.css"),
+        },
       },
-    ],
-    invalid: [
-      {
-        code: `<span className="${CONFLICTING}" />`,
-        filename,
-        settings: { tailwindcss: config.settings.tailwindcss },
-        errors: [
-          {
-            messageId: "conflictUnordered",
-            data: {
-              classA: "size-[1em]",
-              classB: "w-[2em]",
-              properties: '"width"',
-            },
-          },
-        ],
-      },
-    ],
-  });
-  process.stdout.write(
-    `${JSON.stringify({
-      rule: RULE,
-      elapsedMs: Math.round(performance.now() - started),
-      runtime: process.version,
-      conflict: "conflictUnordered",
-      properties: '"width"',
-    })}\n`,
+      rules: { [`tailwindcss/${RULE}`]: "error" },
+    }),
   );
-};
-
-if (process.argv.at(2) === CHILD_MODE) {
-  await probe();
-} else {
-  const started = performance.now();
-  const cache = mkdtempSync(path.join(tmpdir(), "stella-tailwind-probe-"));
-  const result = spawnSync(
-    process.execPath,
-    [import.meta.filename, CHILD_MODE],
+  writeFileSync(
+    source,
+    `const good = <span className="${BENIGN}" />;\nconst bad = <span className="${CONFLICTING}" />;\n`,
+  );
+  const result = Bun.spawnSync(
+    [
+      process.execPath,
+      "lint",
+      "--no-script",
+      "--flavor=oxlint",
+      "-c",
+      config,
+      "--format=json",
+      source,
+    ],
     {
-      maxBuffer: 2 ** 30,
       cwd: ROOT,
-      encoding: "utf-8",
       env: {
         ...process.env,
         OXLINT_TAILWINDCSS_CACHE_DIR: cache,
@@ -92,19 +53,30 @@ if (process.argv.at(2) === CHILD_MODE) {
       },
     },
   );
+  assert.equal(
+    result.exitCode,
+    1,
+    result.stderr.toString() + result.stdout.toString(),
+  );
+  const report = v.parse(
+    v.object({
+      diagnostics: v.array(v.object({ code: v.string(), message: v.string() })),
+      number_of_files: v.literal(1),
+    }),
+    JSON.parse(result.stdout.toString()),
+  );
+  assert.deepEqual(
+    report.diagnostics.map(({ code }) => code),
+    [`tailwindcss(${RULE})`],
+  );
+  assert.ok(
+    report.diagnostics
+      .at(0)
+      ?.message.includes('"size-[1em]" and "w-[2em]" both affect "width"'),
+  );
+  process.stdout.write(
+    `${JSON.stringify({ rule: RULE, totalMs: Math.round(performance.now() - started), runtime: Bun.version })}\n`,
+  );
+} finally {
   rmSync(cache, { recursive: true, force: true });
-  process.stderr.write(result.stderr);
-  const status = childExitStatus(result);
-  if (status !== 0) {
-    process.stderr.write(
-      `Design-system worker probe failed (signal=${result.signal ?? "none"}).\n`,
-    );
-    process.exitCode = status;
-  } else {
-    const receipt = JSON.parse(result.stdout);
-    assert.equal(receipt.conflict, "conflictUnordered");
-    process.stdout.write(
-      `${JSON.stringify({ ...receipt, totalMs: Math.round(performance.now() - started) })}\n`,
-    );
-  }
 }

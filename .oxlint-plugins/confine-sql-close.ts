@@ -1,4 +1,4 @@
-import { eslintCompatPlugin, type Variable } from "@oxlint/plugins";
+import type { Plugin, Variable } from "@oxlint/plugins";
 
 import {
   canonicalModuleId,
@@ -15,7 +15,7 @@ import {
 
 const SQL_CLOSE_OWNER = "apps/api/src/db/sql-close";
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "confine-sql-close" },
   rules: {
     "confine-sql-close": {
@@ -111,4 +111,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -4,7 +4,9 @@ import * as v from "valibot";
 import {
   clockOf,
   elapsedSeconds,
+  keyboardTimerAction,
   TIMER_ACTIVITY_TEXT_MAX_LENGTH,
+  timerActivityActionSchema,
   timerActivityActionTarget,
   timerActivityDeviceRegistrationSchema,
   timerActivityOf,
@@ -246,5 +248,64 @@ describe("a phone's registration", () => {
         }).success,
       ).toBe(false);
     }
+  });
+});
+
+describe("the keyboard timer shortcut", () => {
+  const one = timer({ id: "one" });
+  const two = timer({ id: "two" });
+  const quick = { action: "quick" } as const;
+  const resume = { action: "quickResume", timerId: one.id } as const;
+  const pause = { action: "quickPause", timerId: RUNNING.id } as const;
+  test("only a fresh empty list can start work", () => {
+    expect(keyboardTimerAction([], quick)).toEqual({ action: "start" });
+    for (const rows of [
+      [],
+      [two],
+      [RUNNING, one],
+      [{ ...one, state: "running" } as const],
+    ]) {
+      expect(keyboardTimerAction(rows, resume)).toEqual({ action: "choose" });
+    }
+    expect(
+      keyboardTimerAction([{ ...RUNNING, state: "paused" }], pause),
+    ).toEqual({ action: "choose" });
+  });
+  test("pause running work regardless of list order", () => {
+    for (const rows of [
+      [one, two, RUNNING],
+      [RUNNING, two, one],
+      [two, RUNNING, one],
+    ]) {
+      for (const request of [quick, pause]) {
+        expect(keyboardTimerAction(rows, request)).toEqual({
+          action: "pause",
+          timer: RUNNING,
+        });
+      }
+    }
+  });
+  test("resume only an identified or unambiguous timer", () => {
+    expect(keyboardTimerAction([one], quick)).toEqual({
+      action: "resume",
+      timer: one,
+    });
+    expect(keyboardTimerAction([one, two], quick)).toEqual({
+      action: "choose",
+    });
+    expect(keyboardTimerAction([two, one], resume)).toEqual({
+      action: "resume",
+      timer: one,
+    });
+  });
+  test("requires a timer id only on targeted actions", () => {
+    expect(v.is(timerActivityActionSchema, { action: "start" })).toBe(false);
+    expect(v.is(timerActivityActionSchema, quick)).toBe(true);
+    expect(
+      v.is(timerActivityActionSchema, { ...quick, timerId: RUNNING.id }),
+    ).toBe(false);
+    expect(v.is(timerActivityActionSchema, { action: "quickResume" })).toBe(
+      false,
+    );
   });
 });

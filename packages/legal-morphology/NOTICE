@@ -1,3 +1,7 @@
+The Italian function words in src/function-words.ts are selected from
+Apache Spark ML, with additions for legal queries.
+https://github.com/apache/spark/blob/master/mllib/src/main/resources/org/apache/spark/ml/feature/stopwords/italian.txt
+
 The Spanish function words in src/function-words.ts are adapted from
 Apache Spark ML 4.0.0, with selections and additions for legal queries.
 https://github.com/apache/spark/blob/v4.0.0/mllib/src/main/resources/org/apache/spark/ml/feature/stopwords/spanish.txt

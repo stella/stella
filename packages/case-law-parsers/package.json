@@ -187,6 +187,10 @@
       "types": "./src/inline-style.ts",
       "import": "./src/inline-style.ts"
     },
+    "./it-constitutional": {
+      "types": "./src/it-constitutional.ts",
+      "import": "./src/it-constitutional.ts"
+    },
     "./court-pdf-text": {
       "types": "./src/court-pdf-text.ts",
       "import": "./src/court-pdf-text.ts"

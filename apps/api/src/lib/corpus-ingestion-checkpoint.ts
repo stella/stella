@@ -23,8 +23,8 @@ export const INGESTION_CHECKPOINT_STATUS = {
 } as const;
 
 /**
- * Whether a case-law run heard from the publisher. Only a run that did may
- * move `last_sync_at`, which coverage reads as how current the source is: a
+ * Whether a case-law or legislation run heard from the publisher. Only a run
+ * that did may move `last_sync_at`, which says how current the source is: a
  * run whose every request failed, or that asked nothing (a parked snapshot),
  * says nothing about what the publisher holds today.
  */
@@ -36,6 +36,19 @@ export const PUBLISHER_CHECK = {
 
 export type PublisherCheck =
   (typeof PUBLISHER_CHECK)[keyof typeof PUBLISHER_CHECK];
+
+/** A legislation source records no complete listing. */
+export type LegislationPublisherCheck = Exclude<
+  PublisherCheck,
+  typeof PUBLISHER_CHECK.COMPLETE_LISTING
+>;
+
+const lastSyncUpdate = (
+  publisherCheck: PublisherCheck,
+): { lastSyncAt?: Date } =>
+  publisherCheck === PUBLISHER_CHECK.NOT_ASKED_OR_FAILED
+    ? {}
+    : { lastSyncAt: new Date() };
 
 type CorpusSource =
   | {
@@ -52,6 +65,7 @@ type CorpusSource =
     }
   | {
       id: SafeId<"legislationSource">;
+      publisherCheck: LegislationPublisherCheck;
       type: typeof CORPUS_SOURCE_TYPE.LEGISLATION;
     };
 
@@ -114,9 +128,7 @@ export const advanceCorpusIngestionCheckpoint = async ({
           .update(caseLawSources)
           .set({
             syncCursor: nextCursor,
-            ...(source.publisherCheck !== PUBLISHER_CHECK.NOT_ASKED_OR_FAILED
-              ? { lastSyncAt: new Date() }
-              : {}),
+            ...lastSyncUpdate(source.publisherCheck),
             ...(source.publisherCheck === PUBLISHER_CHECK.COMPLETE_LISTING
               ? { lastCompleteListingAt: sql`now()` }
               : {}),
@@ -157,7 +169,10 @@ export const advanceCorpusIngestionCheckpoint = async ({
       case CORPUS_SOURCE_TYPE.LEGISLATION: {
         const advanced = await tx
           .update(legislationSources)
-          .set({ syncCursor: nextCursor, lastSyncAt: new Date() })
+          .set({
+            syncCursor: nextCursor,
+            ...lastSyncUpdate(source.publisherCheck),
+          })
           .where(
             and(
               eq(legislationSources.id, source.id),
