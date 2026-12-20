@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { and, eq } from "drizzle-orm";
-import { deepStrictEqual } from "node:assert";
+import { deepStrictEqual, ok } from "node:assert";
 import * as v from "valibot";
 
 import { isHttpStatusResponse } from "@stll/http-wire/status";
@@ -211,9 +211,7 @@ testPostgresWriteWorkflow(
             params: { contactId: row.id },
           }),
         );
-        if (isHttpStatusResponse(detail)) {
-          return panic("Expected the created contact to be readable");
-        }
+        ok(!isHttpStatusResponse(detail));
         deepStrictEqual(detail, {
           ...expectedFields,
           id: row.id,
