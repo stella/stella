@@ -168,6 +168,7 @@ const entityWorkflow = async (seed: Matter) => {
     }));
   return {
     ...documents,
+    database,
     organizationId,
     workspaceId,
     userId,
