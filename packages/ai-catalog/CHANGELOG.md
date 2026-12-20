@@ -1,5 +1,11 @@
 # @stll/ai-catalog
 
+## 0.28.0
+
+### Minor Changes
+
+- [#11665](https://github.com/stella/stella/pull/11665) [`599cbc5`](https://github.com/stella/stella/commit/599cbc5f0be826fe540e2878d84b16c0db2c4d04) Thanks [@stella-provenance-updater](https://github.com/apps/stella-provenance-updater)! - Offer Gemini Helium through Google and OpenRouter. Refresh upstream model rates and request capabilities.
+
 ## 0.27.1
 
 ### Patch Changes

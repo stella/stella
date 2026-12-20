@@ -1,5 +1,11 @@
 # @stll/cli
 
+## 9.11.2
+
+### Patch Changes
+
+- [#11691](https://github.com/stella/stella/pull/11691) [`bfdc4dd`](https://github.com/stella/stella/commit/bfdc4dd0cc9ed1c0b4eb779ab7ccb745e0ef838f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The case-law decision read schema now describes the `sourceAttribution` field.
+
 ## 9.11.1
 
 ### Patch Changes
