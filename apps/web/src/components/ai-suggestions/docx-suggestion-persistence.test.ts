@@ -177,9 +177,14 @@ test.each(["NetworkError", "TimeoutError"])(
   },
 );
 
-test.each([...REVIEW_DECISION])(
-  "a lost resolve acknowledgement preserves the winning decision (%s)",
-  async (winner) => {
+test.each(
+  REVIEW_DECISION.flatMap((winner) => [
+    { winner, losses: 1 },
+    { winner, losses: 2 },
+  ]),
+)(
+  "the winning decision survives $losses lost replies ($winner)",
+  async ({ winner, losses }) => {
     const queryClient = new QueryClient();
     const target = { queryClient, entityId: "document", workspaceId: "matter" };
     const row = {
@@ -208,10 +213,10 @@ test.each([...REVIEW_DECISION])(
             serverStatus = "accepted";
             commits++;
           }
-          if (writes.length === 1) {
-            if (key) {
-              receipts.set(key, updated);
-            }
+          if (key && !receipts.has(key)) {
+            receipts.set(key, updated);
+          }
+          if (writes.length <= losses) {
             throw new DOMException("Response lost", "TimeoutError");
           }
           return Response.json({
@@ -249,12 +254,14 @@ test.each([...REVIEW_DECISION])(
       expect(commits).toBe(winner === "accepted" ? 1 : 0);
       expect(editorText).toBe(winner === "accepted" ? "" : "text");
       expect(results).toEqual([winner === "accepted" ? "synced" : "stale"]);
-      expect(writes).toHaveLength(2);
+      expect(writes).toHaveLength(losses + 1);
       expect(writes.at(0)?.key).toBeTruthy();
       expect(writes.at(0)?.body).toBe(
         JSON.stringify({ status: "accepted", appliedMode: "direct" }),
       );
-      expect(writes.at(1)).toEqual(writes.at(0));
+      for (const replay of writes.slice(1)) {
+        expect(replay).toEqual(writes.at(0));
+      }
     } finally {
       fetch.mockRestore();
       queryClient.clear();
@@ -263,23 +270,27 @@ test.each([...REVIEW_DECISION])(
 );
 
 test.each([
-  { first: "aborted", attempts: 1, outcome: "failed" },
-  { first: "refused", attempts: 1, outcome: "failed" },
-  { first: "timeout", attempts: 2, outcome: "uncertain" },
+  { terminal: "aborted", attempts: 1, outcome: "failed" },
+  { terminal: "refused", attempts: 1, outcome: "failed" },
+  { terminal: "aborted", attempts: 2, outcome: "uncertain" },
+  { terminal: "refused", attempts: 2, outcome: "uncertain" },
+  { terminal: "timeout", attempts: 3, outcome: "uncertain" },
 ] as const)(
-  "suggestion creation and resolution bound recovery after $first",
-  async ({ first, attempts, outcome }) => {
+  "suggestion creation and resolution stop on $terminal at attempt $attempts",
+  async ({ terminal, attempts, outcome }) => {
     const queryClient = new QueryClient();
     const invalidate = spyOn(queryClient, "invalidateQueries");
+    let sent = 0;
     const fetch = spyOn(globalThis, "fetch").mockImplementation(
       Object.assign(
         async (...[input, init]: Parameters<typeof globalThis.fetch>) => {
           await new Request(input, init).text();
-          if (first === "aborted") {
-            throw new DOMException("Cancelled", "AbortError");
-          }
-          if (first === "timeout") {
+          sent++;
+          if (sent < attempts || terminal === "timeout") {
             throw new DOMException("Response lost", "TimeoutError");
+          }
+          if (terminal === "aborted") {
+            throw new DOMException("Cancelled", "AbortError");
           }
           return Response.json(
             { message: "Invalid operation" },
@@ -303,6 +314,7 @@ test.each([
 
       fetch.mockClear();
       invalidate.mockClear();
+      sent = 0;
       const resolved = await resolveDocxSuggestionRequest({
         queryClient,
         workspaceId: "matter",

@@ -29,6 +29,7 @@ import { Result } from "better-result";
 import type { UnhandledException } from "better-result";
 
 import { DOCX_SUGGESTIONS_PENDING_LIMIT_ERROR_CODE } from "@stll/api-contract";
+import { sleep } from "@stll/concurrency/sleep";
 import type { FolioAIEditApplyMode } from "@stll/folio-react";
 
 import {
@@ -41,7 +42,7 @@ import {
 import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store";
 import type { ChatThreadId } from "@/features/chat/chat-thread-ref-types";
 import { api } from "@/lib/api";
-import { APIError, unwrapApiResponse } from "@/lib/errors/api";
+import { APIError, apiRetryDelayMs, unwrapApiResponse } from "@/lib/errors/api";
 import { createSubmitIntent } from "@/lib/idempotency/idempotent-submit.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { createUuid } from "@/lib/uuid";
@@ -55,24 +56,28 @@ type DocxSuggestionTarget = {
   entityId: string;
 };
 
-// Replay only a missing reply, once, with the original payload and receipt key.
-// A refusal on the second attempt cannot rule out a committed first write.
+// One immediate replay, then one after backoff for a connection still recovering.
+// A later refusal cannot rule out an earlier commit.
+const MAX_RECEIPT_REPLAYS = 2;
 const sendWithReceipt = async <T>(send: () => Promise<T>) => {
-  const attempt = async () =>
-    await Result.tryPromise({
+  for (let replays = 0; ; replays++) {
+    const result = await Result.tryPromise({
       try: send,
       catch: (cause) => cause,
     });
-  const first = await attempt();
-  if (
-    first.isErr() &&
-    APIError.is(first.error) &&
-    (first.error.transportKind === "network" ||
-      first.error.transportKind === "timeout")
-  ) {
-    return { result: await attempt(), replayed: true };
+    if (
+      result.isOk() ||
+      replays >= MAX_RECEIPT_REPLAYS ||
+      !APIError.is(result.error) ||
+      (result.error.transportKind !== "network" &&
+        result.error.transportKind !== "timeout")
+    ) {
+      return { result, replayed: replays > 0 };
+    }
+    if (replays > 0) {
+      await sleep(apiRetryDelayMs(replays - 1, result.error));
+    }
   }
-  return { result: first, replayed: false };
 };
 
 type CreateDocxSuggestionsRequestArgs = DocxSuggestionTarget & {
