@@ -58,7 +58,7 @@
   {
     "access": "read",
     "command": ["case-law", "search"],
-    "description": "Search case law. `queries` merges phrasings; matchedQueries names each hit's phrasings. `limit` is split evenly. Facets are opt-in, first phrasing, page one. total needs facets and one phrasing; not_counted means unknown, never zero. strict needs every word, not necessarily adjacent (quote a phrase for it); otherwise function words are optional and some_terms hits may appear; terms names each hit's words. searches[] has queryUsed/warnings; time_budget, partial_matches_budget, empty_page: use nextCursor. source_id uses facets.source values. Reader: `url`; publisher: `source_url`.",
+    "description": "Search case law. `queries` merges phrasings; matchedQueries names each hit's phrasings. `limit` is split evenly. Facets are opt-in, first phrasing, page one. total needs facets and one phrasing; not_counted means unknown, never zero. strict needs every word, not necessarily adjacent (quote a phrase for it); otherwise function words are optional and some_terms hits may appear; terms names each hit's words. searches[] has queryUsed/warnings; time_budget, partial_matches_budget, empty_page: use nextCursor. source_id uses facets.source values. Reader: `url`; publisher: `source_url`. In Apps, finish with preview_case_law_results once.",
     "name": "search_case_law",
     "title": "Search case law"
   },
@@ -93,7 +93,7 @@
   {
     "access": "read",
     "command": ["case-law", "open"],
-    "description": "Open a decision the user asks to read/open: metadata, outline, small target window. paragraphs uses court-printed numbers (48 or 48-53); url opens that range in the web reader. Once per answer at most.",
+    "description": "Open a selected decision in the embedded reader. Returns metadata, outline and a text window. paragraphs uses court-printed numbers (48 or 48-53); url opens that range in the web reader.",
     "name": "open_case_law_decision",
     "title": "Open case-law decision"
   },

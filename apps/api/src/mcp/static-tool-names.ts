@@ -10,6 +10,7 @@ export const MCP_STATIC_TOOL_NAMES = [
   "list_matters",
   "search_across_matters",
   "search_case_law",
+  "preview_case_law_results",
   "case_law_coverage",
   "read_content_across_matters",
   "read_case_law_decision",

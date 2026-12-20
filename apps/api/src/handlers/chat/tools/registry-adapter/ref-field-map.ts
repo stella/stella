@@ -194,6 +194,7 @@ export type ProjectionDataByName<TMap, TNames extends keyof TMap> = {
  */
 export const READ_TOOL_REF_FIELD_MAP = {
   // Host reader navigation and widget data are served by MCP; chat uses its decision text read.
+  preview_case_law_results: { chatProjectable: false },
   open_case_law_decision: { chatProjectable: false },
   read_case_law_decision_blocks: { chatProjectable: false },
   preview_cited_provision: { chatProjectable: false },

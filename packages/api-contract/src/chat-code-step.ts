@@ -104,6 +104,7 @@ const SCRIPT_READ_AREA = {
   search_across_matters: "documents",
   search_boe_legislation: "legislation",
   search_case_law: "caseLaw",
+  preview_case_law_results: "caseLaw",
   search_guidance: "other",
   search_legislation: "legislation",
   set_field_value: "other",

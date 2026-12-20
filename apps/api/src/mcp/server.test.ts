@@ -1540,6 +1540,7 @@ describe("handleMcpHttpRequest", () => {
         "search",
         "fetch",
         "search_case_law",
+        "preview_case_law_results",
         "case_law_coverage",
         "read_case_law_decision",
         "read_case_law_citations",
@@ -1557,6 +1558,18 @@ describe("handleMcpHttpRequest", () => {
         "resolve_case_law_decision",
         "resolve_law_citation",
       ]);
+      expect(
+        listed.tools.find(({ name }) => name === "search_case_law")?._meta?.[
+          "ui"
+        ] ?? {},
+      ).not.toHaveProperty("resourceUri");
+      expect(
+        listed.tools.find(({ name }) => name === "preview_case_law_results")
+          ?._meta?.["ui"],
+      ).toMatchObject({
+        resourceUri: "ui://stella/case-law-results",
+        visibility: ["model"],
+      });
       expect(
         listed.tools.find(({ name }) => name === "read_case_law_citations")
           ?._meta?.["ui"],

@@ -441,7 +441,7 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "search_case_law",
-    "description": "Search case law. `queries` merges phrasings; matchedQueries names each hit's phrasings. `limit` is split evenly. Facets are opt-in, first phrasing, page one. total needs facets and one phrasing; not_counted means unknown, never zero. strict needs every word, not necessarily adjacent (quote a phrase for it); otherwise function words are optional and some_terms hits may appear; terms names each hit's words. searches[] has queryUsed/warnings; time_budget, partial_matches_budget, empty_page: use nextCursor. source_id uses facets.source values. Reader: `url`; publisher: `source_url`.",
+    "description": "Search case law. `queries` merges phrasings; matchedQueries names each hit's phrasings. `limit` is split evenly. Facets are opt-in, first phrasing, page one. total needs facets and one phrasing; not_counted means unknown, never zero. strict needs every word, not necessarily adjacent (quote a phrase for it); otherwise function words are optional and some_terms hits may appear; terms names each hit's words. searches[] has queryUsed/warnings; time_budget, partial_matches_budget, empty_page: use nextCursor. source_id uses facets.source values. Reader: `url`; publisher: `source_url`. In Apps, finish with preview_case_law_results once.",
     "inputSchema": {
       "type": "object",
       "required": ["country"],
@@ -489,7 +489,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 12450,
-          "description": "Prior search_case_law cursor; same queries/order. Tracks each query's position, not prior output: overlapping queries can repeat decisions across pages. Key results by decisionId."
+          "description": "Same queries/order. Deduplicate overlapping pages by decisionId."
         },
         "court": {
           "type": "string",
@@ -518,7 +518,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "description": "Exact metadata.category, e.g. \"A\"/\"B\"; does not imply Sbírka publication. Filters live rows in the bounded candidate scan; corpus-index facets/total unavailable. Omit it to search without this filter; a placeholder such as \"all\" or \"-\" reads as no filter.",
+          "description": "Exact metadata.category (\"A\"/\"B\"), independent of Sbírka publication. Bounded scan without facets or total. Omit it to search without this filter; a placeholder such as \"all\" or \"-\" reads as no filter.",
           "x-stella-agent-input": {
             "kind": "filter"
           }
@@ -532,7 +532,7 @@
           },
           "minItems": 1,
           "maxItems": 8,
-          "description": "Only decisions whose Czech or Slovak docket carries one of these registers, case-insensitive: [\"Cdo\"] keeps Supreme Court civil appeals and leaves out \"Tdo\" criminal ones. Applied to live rows within the bounded candidate scan; corpus-index facets and total are unavailable. Other countries have no register to filter by and refuse it; a docket without one (Constitutional Court) never matches. Use a JSON array of strings; a single string is read as a one-item list.",
+          "description": "CZ/SK only. Match any register, ignoring case, e.g. [\"Cdo\"]. Unregistered dockets never match. Bounded scan without facets or total. Use a JSON array of strings; a single string is read as a one-item list.",
           "x-stella-agent-input": {
             "kind": "string-list"
           }
@@ -541,17 +541,17 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 999,
-          "description": "The senate number a Czech or Slovak docket opens with, for example 21 in \"21 Cdo 641/2018\". Same limits as docket_registers."
+          "description": "CZ/SK docket prefix, e.g. 21 in \"21 Cdo 641/2018\". Same limits as docket_registers."
         },
         "provision": {
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "Only decisions citing this provision, as a lawyer writes it: \"§ 316 odst. 2 ZP\", \"§ 52 písm. g) zákoníku práce\", \"čl. 10 Listiny\". EU acts such as GDPR have no recorded links yet: use queries. A section includes its subsections. Abbreviations name the act in force today; cite an earlier act by number (č. 65/1965 Sb.). With queries: topic decisions applying it. Without: every citing decision, paged, no total."
+          "description": "Cites this provision or a subsection, e.g. \"§ 316 odst. 2 ZP\", \"čl. 10 Listiny\". Abbreviations mean current acts. Cite earlier acts by number (č. 65/1965 Sb.). EU acts have no recorded links. Use queries instead."
         },
         "has_legal_sentence": {
           "type": "boolean",
-          "description": "True: nonempty stored legal sentence (právní věta); false: none. Filters live rows in the bounded candidate scan; corpus-index facets/total unavailable."
+          "description": "Has a stored legal sentence (právní věta). Bounded scan without facets or total."
         },
         "country": {
           "type": "string",
@@ -579,7 +579,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 8,
-          "description": "A language code such as cs or en, read before your organization's languages and English: each result is its decision's version in the first of these it has, its snippet in the language that matched. Ignored with language. Omit it to search without this filter; a placeholder such as \"all\" or \"-\" reads as no filter.",
+          "description": "Prefer this version (cs, en, etc.) before organization languages and English. Snippets keep the matched language. Ignored with language. Omit it to search without this filter; a placeholder such as \"all\" or \"-\" reads as no filter.",
           "x-stella-agent-input": {
             "kind": "filter"
           }
@@ -602,7 +602,7 @@
           "type": "string",
           "format": "date",
           "maxLength": 10,
-          "description": "Filter decisions from this ISO date (YYYY-MM-DD). Use ISO YYYY-MM-DD; a bare year or year-month reads as its first day.",
+          "description": "From YYYY-MM-DD. Use ISO YYYY-MM-DD; a bare year or year-month reads as its first day.",
           "x-stella-agent-input": {
             "kind": "date",
             "bound": "start"
@@ -612,7 +612,7 @@
           "type": "string",
           "format": "date",
           "maxLength": 10,
-          "description": "Filter decisions up to this ISO date (YYYY-MM-DD). Use ISO YYYY-MM-DD; a bare year or year-month reads as its last day.",
+          "description": "Through YYYY-MM-DD. Use ISO YYYY-MM-DD; a bare year or year-month reads as its last day.",
           "x-stella-agent-input": {
             "kind": "date",
             "bound": "end"
@@ -621,12 +621,12 @@
         "sort": {
           "enum": ["relevance", "newest"],
           "type": "string",
-          "description": "relevance blends text match, citation authority and court rank; newest sorts by decision date, undated last. Docket/ECLI queries use identity lookup and ignore sort.",
+          "description": "relevance weighs text, citations and court rank. newest puts undated last. Docket/ECLI lookups ignore sort.",
           "default": "relevance"
         },
         "strict": {
           "type": "boolean",
-          "description": "Require every query word, including function words. Off, because questions include words absent from judgments; `searches[].queryUsed` reports required words. Set true when every word matters.",
+          "description": "Require every word including function words. searches[].queryUsed reports required words.",
           "default": false
         }
       }
@@ -972,6 +972,133 @@
     },
     "annotations": {
       "title": "Search case law",
+      "destructiveHint": false,
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "cli": {
+      "command": ["case-law", "preview"],
+      "excluded": true,
+      "scope": "search",
+      "feature": "FEATURE_PUBLIC_LAW"
+    },
+    "name": "preview_case_law_results",
+    "description": "In MCP Apps call once per answer after all search_case_law calls. Group decisionIds by legal issue, not search attempt. Use short labels without names or matter details. All merges duplicates.",
+    "inputSchema": {
+      "type": "object",
+      "required": ["groups"],
+      "additionalProperties": false,
+      "properties": {
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "description": "Short topic in the user’s language."
+              },
+              "decision_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "decisionId"
+                },
+                "minItems": 1,
+                "maxItems": 20,
+                "description": "Copy decisionId values from search hits, best first."
+              }
+            },
+            "required": ["label", "decision_ids"],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 5,
+          "description": "One tab per legal issue. Combine alternate phrasings."
+        }
+      }
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "decisionIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": ["label", "decisionIds"]
+          }
+        },
+        "results": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "decisionId": {
+                "type": "string"
+              },
+              "court": {
+                "type": "string"
+              },
+              "courtAbbreviation": {
+                "type": ["string", "null"]
+              },
+              "caseNumber": {
+                "type": "string"
+              },
+              "ecli": {
+                "type": ["string", "null"]
+              },
+              "decisionDate": {
+                "type": ["string", "null"]
+              },
+              "url": {
+                "type": ["string", "null"]
+              },
+              "source_url": {
+                "type": ["string", "null"]
+              },
+              "headnote": {
+                "type": ["object", "null"],
+                "additionalProperties": true
+              }
+            },
+            "required": [
+              "decisionId",
+              "court",
+              "courtAbbreviation",
+              "caseNumber",
+              "ecli",
+              "decisionDate",
+              "url",
+              "source_url",
+              "headnote"
+            ]
+          }
+        },
+        "unavailableCount": {
+          "type": "number"
+        }
+      },
+      "required": ["groups", "results", "unavailableCount"]
+    },
+    "annotations": {
+      "title": "Show case-law results",
       "destructiveHint": false,
       "readOnlyHint": true,
       "openWorldHint": false
@@ -2298,7 +2425,7 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "open_case_law_decision",
-    "description": "Open a decision the user asks to read/open: metadata, outline, small target window. paragraphs uses court-printed numbers (48 or 48-53); url opens that range in the web reader. Once per answer at most.",
+    "description": "Open a selected decision in the embedded reader. Returns metadata, outline and a text window. paragraphs uses court-printed numbers (48 or 48-53); url opens that range in the web reader.",
     "inputSchema": {
       "type": "object",
       "required": ["decision_id"],

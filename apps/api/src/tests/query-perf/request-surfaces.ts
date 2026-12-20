@@ -34,6 +34,7 @@ import { LIMITS } from "@/api/lib/limits";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 import { MAX_SEARCH_LIMIT } from "@/api/mcp/input-schemas";
 import type { RegisteredMcpToolInput } from "@/api/mcp/static-tool-definitions";
+import { previewCaseLawResultsArgs } from "@/api/mcp/stella-tools";
 import { searchCaseLawArgs } from "@/api/mcp/stella-tools-case-law-helpers";
 import { handleMcpToolCall } from "@/api/mcp/tools";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
@@ -55,6 +56,7 @@ import {
   REQUEST_WORK_HOME,
   REQUEST_WORK_HOME_COURTS,
   REQUEST_WORK_VALUES,
+  requestWorkListableDecisionId,
 } from "./request-work-seed";
 
 /** What a measured request answered: a page of results, or a refusal. */
@@ -308,7 +310,15 @@ export const callSearchCaseLawTool = async (
   caseLawDb: CaseLawPublicReadDb,
   /** Who calls: each user is its own caller in the engine queue. */
   userId = "user_request_work",
-) => {
+) =>
+  await handleMcpToolCall({
+    args: input,
+    context: requestWorkContext(caseLawDb, userId),
+    mode: "default",
+    toolName: "search_case_law",
+  });
+
+const requestWorkContext = (caseLawDb: CaseLawPublicReadDb, userId: string) => {
   const { safeDb, scopedDb } = createScopedDbMock({
     query: {
       organizationSettings: {
@@ -316,30 +326,84 @@ export const callSearchCaseLawTool = async (
       },
     },
   });
-  return await handleMcpToolCall({
-    args: input,
-    context: authorizedMcpContextForTest({
-      accessibleWorkspaceIds: [],
-      accessibleWorkspaceIdSet: new Set(),
-      accessibleWorkspaceStatusById: new Map(),
-      accessibleWorkspaces: [],
-      grantedScopes: [],
-      memberRole: "owner",
-      organizationId: toSafeId<"organization">("org_request_work"),
-      recordAuditEvent: asTestRaw(async () => await Promise.resolve()),
-      safeDb,
-      scopedDb,
-      thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
-      testDependencies: {
-        caseLawPublicReadDb: caseLawDb,
-      },
-      userId: toSafeId<"user">(userId),
-      userEmail: "request-work@example.test",
-    }),
-    mode: "default",
-    toolName: "search_case_law",
+  return authorizedMcpContextForTest({
+    accessibleWorkspaceIds: [],
+    accessibleWorkspaceIdSet: new Set(),
+    accessibleWorkspaceStatusById: new Map(),
+    accessibleWorkspaces: [],
+    grantedScopes: [],
+    memberRole: "owner",
+    organizationId: toSafeId<"organization">("org_request_work"),
+    recordAuditEvent: asTestRaw(async () => await Promise.resolve()),
+    safeDb,
+    scopedDb,
+    thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
+    testDependencies: {
+      caseLawPublicReadDb: caseLawDb,
+    },
+    userId: toSafeId<"user">(userId),
+    userEmail: "request-work@example.test",
   });
 };
+
+type PreviewCaseLawInput = v.InferInput<
+  typeof previewCaseLawResultsArgs.advertisedSchema
+>;
+
+const oneGroup = [
+  { label: "Topic", decision_ids: [requestWorkListableDecisionId(1)] },
+];
+export const previewCaseLawToolSurface = {
+  id: "mcp:preview_case_law_results",
+  budgetId: "request.caseLaw.previewCaseLawResultsTool",
+  schema: previewCaseLawResultsArgs.advertisedSchema,
+  base: { groups: oneGroup },
+  dimensions: {
+    groups: {
+      type: "cardinality",
+      one: oneGroup,
+      max: Array.from(
+        { length: LIMITS.caseLawSearchQueriesMax },
+        (_, group) => ({
+          label: `Topic ${group + 1}`,
+          decision_ids: Array.from(
+            { length: LIMITS.caseLawDecisionBatchMax },
+            (__, row) =>
+              requestWorkListableDecisionId(
+                group * LIMITS.caseLawDecisionBatchMax + row + 1,
+              ),
+          ),
+        }),
+      ),
+      scales: {
+        reason:
+          "Each distinct decision named in a group adds a returned summary to the batched primary-key lookup.",
+      },
+    },
+  },
+  run: async (input, caseLawDb) => {
+    const result = await handleMcpToolCall({
+      args: input,
+      context: requestWorkContext(caseLawDb, "user_request_work"),
+      mode: "default",
+      toolName: "preview_case_law_results",
+    });
+    const answer = result.structuredContent;
+    const rows = isRecord(answer) ? answer["results"] : undefined;
+    const expected = input.groups.reduce(
+      (count, group) => count + group.decision_ids.length,
+      0,
+    );
+    if (
+      result.isError === true ||
+      !isUnknownArray(rows) ||
+      rows.length !== expected
+    ) {
+      return panic("The case-law panel must return every seeded decision");
+    }
+    return { type: "answered", results: rows.length };
+  },
+} satisfies RequestSurface<PreviewCaseLawInput>;
 
 const listDecisionsSurface: RequestSurface<
   v.InferInput<typeof listDecisionsQuerySchema>
@@ -552,6 +616,7 @@ const searchDecisionFacetsSurface: RequestSurface<
 
 export const REQUEST_SURFACES = [
   searchCaseLawToolSurface,
+  previewCaseLawToolSurface,
   listDecisionsSurface,
   searchDecisionsSurface,
   browseCalendarSurface,
@@ -562,6 +627,7 @@ export const REQUEST_SURFACES = [
 
 export const measuredRequests = (): MeasuredRequest[] => [
   ...surfaceRequests(searchCaseLawToolSurface),
+  ...surfaceRequests(previewCaseLawToolSurface),
   ...surfaceRequests(listDecisionsSurface),
   ...surfaceRequests(searchDecisionsSurface),
   ...surfaceRequests(browseCalendarSurface),

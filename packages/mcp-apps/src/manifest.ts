@@ -34,7 +34,7 @@ export const MCP_APPS = [
   {
     directory: "case-law-results",
     uri: CASE_LAW_RESULTS_RESOURCE_URI,
-    linkedTools: ["search_case_law", "resolve_case_law_decision"],
+    linkedTools: ["preview_case_law_results", "resolve_case_law_decision"],
     type: "presentation",
     callableTools: [
       MCP_WEB_HANDOFF_TOOL_NAME,

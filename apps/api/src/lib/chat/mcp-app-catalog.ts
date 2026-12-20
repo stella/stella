@@ -20,9 +20,15 @@ export const chatMcpAppByDirectory = (
 ): PresentationApp | undefined =>
   CHAT_MCP_APPS.find((app) => app.directory === directory);
 
-/** The app presents this tool's result: the tool links the app's resource. */
+// Native chat chooses which saved calls to display itself. Existing messages
+// refer to search calls, while external hosts open a grouped preview explicitly.
+export const chatPresentationTools = (app: PresentationApp) =>
+  app.linkedTools.map((name) =>
+    name === "preview_case_law_results" ? "search_case_law" : name,
+  );
+
 export const appPresentsTool = (app: PresentationApp, toolName: string) =>
-  app.linkedTools.some((name) => name === toolName);
+  chatPresentationTools(app).some((name) => name === toolName);
 
 /**
  * The manifest's `callableTools` is the whole of what an app may ask the host
@@ -34,7 +40,7 @@ export const appMayCall = (app: PresentationApp, toolName: string) =>
 
 const appByLinkedTool = new Map<string, PresentationApp>();
 for (const app of CHAT_MCP_APPS) {
-  for (const toolName of app.linkedTools) {
+  for (const toolName of chatPresentationTools(app)) {
     if (appByLinkedTool.has(toolName)) {
       panic(`Two chat apps present ${toolName}`);
     }

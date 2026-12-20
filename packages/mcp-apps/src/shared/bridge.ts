@@ -133,14 +133,15 @@ type ResultState<View> =
       failure: AppFailure;
       previous: { status: "empty" } | { status: "ready"; view: View };
     };
-type ToolName = PresentationApp["callableTools"][number];
+type CallableToolName = PresentationApp["callableTools"][number];
+type ToolName = CallableToolName | PresentationApp["linkedTools"][number];
 type AppSnapshot<View> = {
   context: McpUiHostContext;
   input: Record<string, unknown>;
   tool: ToolName;
   result: ResultState<View>;
 };
-type ReadCall = { name: ToolName; arguments: Record<string, unknown> };
+type ReadCall = { name: CallableToolName; arguments: Record<string, unknown> };
 
 /** The last page shown, with the arguments that produced it. */
 type ShownPage<View> =
@@ -420,8 +421,24 @@ export const createPresentationBridge = <View>({
     snapshot = withRead(snapshot, snapshot.tool, snapshot.input, result);
     notify();
   };
+  const retryRequest = (): ReadCall | undefined => {
+    if (lastCall) {
+      return lastCall;
+    }
+    const name = manifest.callableTools.find(
+      (entry) => entry === snapshot.tool,
+    );
+    return name === undefined ? undefined : { name, arguments: snapshot.input };
+  };
   const publishFailure = (failure: AppFailure) => {
-    snapshot = failedSnapshot({ snapshot, shown, failure });
+    snapshot = failedSnapshot({
+      snapshot,
+      shown,
+      failure:
+        failure.retryable && !retryRequest()
+          ? { ...failure, retryable: false }
+          : failure,
+    });
     publish(snapshot.result);
   };
   const publishUnavailable = () =>
@@ -558,9 +575,10 @@ export const createPresentationBridge = <View>({
     call,
     openLink,
     retry: async () => {
-      await call(
-        lastCall ?? { name: snapshot.tool, arguments: snapshot.input },
-      );
+      const request = retryRequest();
+      if (request) {
+        await call(request);
+      }
     },
     subscribe: (listener: () => void) => {
       listeners.add(listener);

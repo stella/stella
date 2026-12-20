@@ -486,6 +486,13 @@ export const TOOL_ROUTES = {
       loser: "prepare_file_comparison",
     },
   ],
+  preview_case_law_results: [
+    {
+      intent: { verb: "preview", entity: "case law", selector: "id" },
+      request: "Show the decisions we found together, grouped by question.",
+      loser: "search_case_law",
+    },
+  ],
   preview_cited_provision: [
     {
       intent: { verb: "preview", entity: "provision", selector: "anchor" },
