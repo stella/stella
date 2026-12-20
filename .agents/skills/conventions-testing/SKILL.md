@@ -95,6 +95,12 @@ Build the expected state from the seed and that ID, including the new row,
 its unchanged neighbors and any audit event. The verifier calls this pure
 projection before and after the write. Keep database reads in `read`.
 See `apps/api/src/tests/workflows/billing-codes.create.postgres.test.ts`.
+When a repeat must leave the saved result unchanged, use a fresh request
+factory for `retry` and declare `replay: "same-success"` or the expected
+`replay: { code, response }` refusal. The verifier checks the first success
+before repeating the request, then checks the exact response and reads
+the same saved state again. Include audit and handoff counts in that state.
+Keep simultaneous requests in the PostgreSQL contention tests.
 Supply real handler contexts
 and explicit expected responses and state. Read the stored projection afresh
 by identity, including effect counts where relevant. For external effects,

@@ -1,4 +1,3 @@
-import { deepStrictEqual } from "node:assert";
 import * as v from "valibot";
 
 import subject from "@/api/handlers/organization-settings/groups/members/add";
@@ -48,14 +47,11 @@ testPostgresWriteWorkflow(
             code: 403,
             response: { code: "forbidden", message: "Forbidden" },
           },
-          retry: input(actorUserId),
+          retry: () => input(actorUserId),
+          replay: "same-success",
           success: { success: true },
           after,
         });
-        deepStrictEqual(await subject.handler(input(actorUserId)), {
-          success: true,
-        });
-        deepStrictEqual(await read(), after);
       },
       "absent",
     );

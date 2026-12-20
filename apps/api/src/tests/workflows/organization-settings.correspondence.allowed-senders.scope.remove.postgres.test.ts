@@ -70,16 +70,11 @@ testPostgresWriteWorkflow(
                 "Organization-scoped senders do not have matter-specific scope",
             },
           },
-          retry: remove(targetId),
+          retry: () => remove(targetId),
+          replay: "same-success",
           success,
           after,
         });
-        expect(
-          unwrapStatus(
-            await removeAllowedSenderMatter.handler(remove(targetId)),
-          ).value,
-        ).toEqual(success);
-        expect(await read()).toEqual(after);
       },
     );
   },

@@ -1,8 +1,6 @@
-import { expect } from "bun:test";
 import * as v from "valibot";
 
 import revokeAllowedSender from "@/api/handlers/organization-settings/correspondence/allowed-senders/delete";
-import { unwrapStatus } from "@/api/http/status";
 import { withAllowedSenderWorkflow } from "@/api/tests/helpers/allowed-sender-workflow";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
@@ -50,14 +48,11 @@ testPostgresWriteWorkflow(
             code: 403,
             response: { code: "forbidden", message: "Forbidden" },
           },
-          retry: revoke(),
+          retry: () => revoke(),
+          replay: "same-success",
           success,
           after,
         });
-        expect(
-          unwrapStatus(await revokeAllowedSender.handler(revoke())).value,
-        ).toEqual(success);
-        expect(await read()).toEqual(after);
       },
     );
   },
