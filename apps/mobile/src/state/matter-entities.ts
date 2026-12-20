@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { documentFormat } from "@stll/api-contract/document-format";
@@ -378,5 +378,8 @@ export const changeMatterFile = async ({
         body: { entityId, parentId: change.parentId },
         schema: v.object({}),
       });
+    default:
+      change satisfies never;
+      return panic("Unknown file change");
   }
 };

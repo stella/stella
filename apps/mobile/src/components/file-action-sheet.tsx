@@ -194,7 +194,9 @@ const MoveFile = ({
     }
     return { folders, cursor: page.value.nextCursor, failed: false };
   };
-  const [pending, setPending] = useState(() => load(null, new Map()));
+  const [pending, setPending] = useState(
+    async () => await load(null, new Map()),
+  );
   const [loading, startLoading] = useTransition();
   return (
     <Suspense fallback={<Loader />}>
@@ -295,7 +297,7 @@ const Destinations = ({
                 {failed ? t("retry") : t("loadMore")}
               </Button>
             </View>
-          ) : null
+          ) : undefined
         }
       />
       <View className="pb-10">
