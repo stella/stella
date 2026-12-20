@@ -382,6 +382,7 @@ import {
   findSignInAccountByEmail,
   hasAccountForProvider,
   hasCredentialAccount,
+  readAccountAccess,
 } from "@/api/lib/db/account-row";
 import {
   lockMemberBillingAccessRows,
@@ -398,10 +399,7 @@ import {
 } from "@/api/lib/db/member-authority";
 import type { OrganizationRefusal } from "@/api/lib/db/organization-refusal-audit";
 import { readBounded } from "@/api/lib/db/read-bounded";
-import {
-  liveSessionAdapterWhere,
-  liveSessionPredicate,
-} from "@/api/lib/db/session-liveness";
+import { liveSessionPredicate } from "@/api/lib/db/session-liveness";
 import {
   SSO_ACCESS_STATUS,
   ssoAccessColumn,
@@ -2869,6 +2867,14 @@ export const createAuth = (
       session: {
         create: {
           before: async (session, ctx) => {
+            // New SSO accounts can still be uncommitted on the adapter connection.
+            const access = await readAccountAccess(
+              rootDb,
+              toSafeId<"user">(session.userId),
+            );
+            if (access?.pauseId) {
+              return false;
+            }
             const accountPolicy =
               (await demoSessionPolicy(session)) ??
               (await reviewSessionPolicy(session)) ??
@@ -4092,27 +4098,27 @@ export const authenticateSession = async (
     return { ok: false, answer: status(401, AUTH_REJECTION_BODY[401]) };
   }
 
-  // The signed snapshot may outlive its stored session for its cache
-  // lifetime; one indexed read confirms the session still exists. Signing
-  // out elsewhere deletes the row, and deleting the account cascades.
-  // The read goes through the auth layer's own database adapter, which
-  // only reaches auth tables.
-  const liveResult = await Result.tryPromise(async () => {
-    const { adapter } = await getAuth().$context;
-    return await adapter.findOne<{ id: string }>({
-      model: "session",
-      where: [
-        { field: "id", value: session.id },
-        { field: "userId", value: user.id },
-        ...liveSessionAdapterWhere(new Date()),
-      ],
-      select: ["id"],
-    });
-  });
+  // Session-only requests have no membership lookup. Check the same live
+  // account and session as the uncached path even when a snapshot was used.
+  const liveResult = await Result.tryPromise(async () =>
+    (
+      await rootDb
+        .select({ id: authSession.id })
+        .from(authSession)
+        .where(
+          and(
+            eq(authSession.id, session.id),
+            eq(authSession.userId, user.id),
+            liveSessionPredicate(new Date()),
+          ),
+        )
+        .limit(1)
+    ).at(0),
+  );
   if (Result.isError(liveResult)) {
     return { ok: false, answer: authUnavailableAnswer(liveResult.error) };
   }
-  if (liveResult.value === null) {
+  if (liveResult.value === undefined) {
     return { ok: false, answer: status(401, AUTH_REJECTION_BODY[401]) };
   }
 
@@ -4190,7 +4196,10 @@ const resolveOrgMemberAuthorization = async (
       aiClientAccess: aiClientAccessColumn(aiClient),
     })
     .from(member)
-    .innerJoin(authUser, eq(authUser.id, member.userId))
+    .innerJoin(
+      authUser,
+      and(eq(authUser.id, member.userId), isNull(authUser.accessPauseId)),
+    )
     .leftJoin(
       userProfessionalUseAcceptances,
       eq(userProfessionalUseAcceptances.userId, member.userId),
@@ -4269,7 +4278,10 @@ export const resolveMemberAuthorization = async (
       aiClientAccess: aiClientAccessColumn(aiClient),
     })
     .from(member)
-    .innerJoin(authUser, eq(authUser.id, member.userId))
+    .innerJoin(
+      authUser,
+      and(eq(authUser.id, member.userId), isNull(authUser.accessPauseId)),
+    )
     .leftJoin(
       userProfessionalUseAcceptances,
       eq(userProfessionalUseAcceptances.userId, member.userId),

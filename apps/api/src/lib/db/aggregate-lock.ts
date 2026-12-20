@@ -119,6 +119,7 @@ import type { Transaction } from "@/api/db/types";
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import type { SafeId } from "@/api/lib/branded-types";
 import { sameStoredCaseNumberKeySql } from "@/api/lib/case-law/case-number-match-key";
+import { accountAllowsAccess } from "@/api/lib/db/account-access-predicate";
 import {
   type AdvisoryLockLine,
   pollAdvisoryLockInLine,
@@ -5165,6 +5166,7 @@ export const lockStaleDataExportRun = async ({
 };
 
 type MemberAccessRowLockOptions = {
+  purpose?: "actor" | "target";
   tx: Transaction;
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
@@ -5348,6 +5350,7 @@ export const lockChatThreadForTurnOnTx = async ({
 
 /** Lock the member within the caller's lifecycle or access-hold sequence. */
 export const lockMemberAccessRow = async ({
+  purpose = "actor",
   tx,
   organizationId,
   userId,
@@ -5361,6 +5364,7 @@ export const lockMemberAccessRow = async ({
         and(
           eq(member.organizationId, organizationId),
           eq(member.userId, userId),
+          purpose === "actor" ? accountAllowsAccess(member) : undefined,
         ),
       )
       .limit(1)

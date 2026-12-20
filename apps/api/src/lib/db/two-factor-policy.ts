@@ -508,6 +508,7 @@ export const resetMemberTwoFactor = async (
         tx,
         organizationId,
         userId: brandPersistedUserId(target.userId),
+        purpose: "target",
         mode: "share",
       })
     )?.role;
