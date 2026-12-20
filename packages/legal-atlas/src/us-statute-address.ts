@@ -10,15 +10,13 @@ import { panic, Result } from "better-result";
 import { usSectionIdentity } from "./us-code-citations";
 
 const USLM_ADDRESS =
-  /^\/?us\/usc\/t(?<title>[1-9]\d?a?)\/(?<law>pl\/\d+\/\d+\/)?s(?<section>\d[^\s/?#]*)(?<other>\/other)?\/?$/iu;
+  /^\/?us\/usc\/t(?<title>[1-9]\d?a?)\/(?<law>pl\/\d+\/\d+\/)?s(?<section>\d[\da-z\p{Pd}\u2212.]*)(?<other>\/other)?\/?$/iu;
 const ECFR_ADDRESS =
-  /^(?:https?:\/\/)?(?:www\.)?ecfr\.gov\/current\/title-(?<title>[1-9]\d?)\/(?:section-(?<section>\d[^/?#]*)|part-(?<part>\d[^\s/?#]*)\/appendix-(?<appendix>[^/?#]+))\/?$/iu;
+  /^(?:https?:\/\/)?(?:www\.)?ecfr\.gov\/current\/title-(?<title>[1-9]\d?)\/(?:section-(?<section>\d[^/?#]*)|part-(?<part>\d[\da-z.-]*)\/appendix-(?<appendix>[^/?#]+))\/?$/iu;
 
-/** A path segment as the eCFR escapes it, from its escaped or plain spelling. */
-const escapedSegment = (segment: string): string | undefined =>
-  Result.try(() => encodeURIComponent(decodeURIComponent(segment))).unwrapOr(
-    undefined,
-  );
+// A single stored heading can include dashed parts or a span of sections.
+const ECFR_SECTION_HEADING =
+  /^\d[\da-z.()\p{Pd}\u2212]*(?: (?:through|[\p{Pd}\u2212]) \d[\da-z.()\p{Pd}\u2212]*)?$/iu;
 
 const uslmSpelling = (text: string): string | undefined => {
   const groups = USLM_ADDRESS.exec(text)?.groups;
@@ -35,7 +33,13 @@ const ecfrSpelling = (text: string): string | undefined => {
     return undefined;
   }
   const { title = "", section, part = "", appendix = "" } = groups;
-  const tail = escapedSegment(section ?? appendix);
+  const tail = Result.try(() => {
+    const decoded = decodeURIComponent(section ?? appendix);
+    if (section !== undefined && !ECFR_SECTION_HEADING.test(decoded)) {
+      return undefined;
+    }
+    return encodeURIComponent(decoded);
+  }).unwrapOr(undefined);
   if (tail === undefined) {
     return undefined;
   }

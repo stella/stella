@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
@@ -144,15 +145,31 @@ describe("US statute addresses as work identifiers", () => {
   test("a US citation reads to the address its section is stored under", () => {
     assertProperty(
       "a US citation reads to the address its section is stored under",
-      fc.property(storedAddress, (address) => {
-        const identity = usSectionIdentity(address);
-        fc.pre(identity.type === "section");
-        const cited = read(usCodeWorkIdentifier(identity.work));
-        if (cited.ok) {
-          expect(cited.value).toBe(address);
-          expect(isConcurrentUsCodeSection(identity.work)).toBe(false);
-        }
-      }),
+      fc.property(
+        fc.oneof(
+          joined(uscTitle, fc.constant("/s"), number(9999)),
+          joined(cfrTitle, fc.constant("/section-"), cfrSection),
+          fc.constantFrom(
+            "/us/usc/t42/s1983",
+            "/us/usc/t42/s2000e-2",
+            "/us/usc/t5/s3598",
+          ),
+        ),
+        (address) => {
+          const identity = usSectionIdentity(address);
+          if (identity.type !== "section") {
+            return panic(`Expected a section address: ${address}`);
+          }
+          const citation = usCodeWorkIdentifier(identity.work);
+          const cited = read(citation);
+          expect(cited).toMatchObject(
+            isConcurrentUsCodeSection(identity.work)
+              ? { ok: false }
+              : { ok: true, value: address },
+          );
+          expect(read(`${citation} and /us/usc/t28/s1331`).ok).toBe(false);
+        },
+      ),
       { numRuns: 500 },
     );
   });

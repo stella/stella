@@ -1224,6 +1224,7 @@ const provisionItemResult = ({
         item: {
           ...subject,
           basis: closed === null ? resolution.basis : requestBasis(item.eli),
+          ...(closed === null ? {} : { reason: closed.code }),
           message:
             closed === null
               ? `No stored work matched this ELI. ${FIND_THE_ELI_HINT}`

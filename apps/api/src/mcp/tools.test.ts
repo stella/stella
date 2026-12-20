@@ -10051,6 +10051,7 @@ describe("OpenAI-compatible MCP tools", () => {
         items: [
           {
             basis: closed === null ? basis : requested,
+            ...(closed === null ? {} : { reason: closed.code }),
             message:
               closed === null
                 ? "No stored work matched this ELI. Find the ELI with search_legislation and pass it as eli."

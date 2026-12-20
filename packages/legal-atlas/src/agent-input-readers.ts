@@ -30,8 +30,13 @@ const usCodeWorks = (text: string): (string | null)[] => {
   const unplaced = ranges + refused + undecided + unproven > 0 ? [null] : [];
   return [
     ...unplaced,
-    ...citations.map(({ openEnded, work }) =>
-      openEnded || isConcurrentUsCodeSection(work) ? null : usCodeWorkEli(work),
+    ...citations.map(({ start, end, openEnded, work }) =>
+      start !== 0 ||
+      end !== text.length ||
+      openEnded ||
+      isConcurrentUsCodeSection(work)
+        ? null
+        : usCodeWorkEli(work),
     ),
   ];
 };

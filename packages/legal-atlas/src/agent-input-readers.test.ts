@@ -14,6 +14,7 @@ describe("citations read as one work identifier", () => {
       "123/2020. Korm. rendelet (123/2020. (IV. 30.) Korm. rendelet)",
       "urn:hu:magyar-kozlony:123-2020-iv-30-korm-rendelet",
     ],
+    ["section 1983 of title 42, United States Code", "/us/usc/t42/s1983"],
     ["42 U.S.C. § 1983", "/us/usc/t42/s1983"],
     ["42 U.S.C. § 1983(a)", "/us/usc/t42/s1983"],
     [
@@ -31,6 +32,9 @@ describe("citations read as one work identifier", () => {
     "a polgári törvénykönyv",
     "42 U.S.C. §§ 1981-1983",
     "42 U.S.C. § 1983 et seq.",
+    "section 1983 of title 42, United States Code et seq.",
+    "42 USC § 1983 and /us/usc/t28/s1331",
+    "/us/usc/t28/s1331 and 42 USC § 1983",
     "42 U.S.C. § 1983 and 28 U.S.C. § 1331",
     "89/2012 Sb. and 42 U.S.C. § 1983",
     // The Code prints two sections under this number.
@@ -63,6 +67,11 @@ describe("US addresses read as one work identifier", () => {
 
   test.each([
     "/us/usc/t42",
+    "/us/usc/t42/s1983,1985",
+    "/us/usc/t42/s1983;1985",
+    "https://www.ecfr.gov/current/title-12/section-1026.18, 1026.19",
+    "https://www.ecfr.gov/current/title-12/section-1026.18%2C%201026.19",
+    "https://www.ecfr.gov/current/title-12/section-1026.18 and 1026.19",
     "/us/usc/t42/s1983/a/1",
     "/us/usc/t42/chapter21",
     "https://www.ecfr.gov/current/title-12/section-1026.18#p-1026.18(c)",
