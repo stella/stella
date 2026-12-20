@@ -32,6 +32,7 @@ import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-del
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
 
 const organizationResources = {
+  "seller-profiles": [AUDIT_RESOURCE_TYPE.SELLER_PROFILE],
   "firm-billing-codes": [AUDIT_RESOURCE_TYPE.BILLING_CODE],
   "rate-cards": [
     AUDIT_RESOURCE_TYPE.RATE_TABLE,
@@ -136,6 +137,7 @@ const workflow = (
     suffix:
       | ""
       | "/batch"
+      | { sellerProfileId: SafeId<"sellerProfile"> }
       | { rateTableId: SafeId<"rateTable"> }
       | { personalId: SafeId<"timeTimer"> | SafeId<"savedTimeNarrative"> }
       | {
@@ -151,6 +153,12 @@ const workflow = (
         return {
           path: `${prefix}${suffix}`,
           route: `${pattern}${suffix}`,
+        };
+      }
+      if ("sellerProfileId" in suffix) {
+        return {
+          path: `/${suffix.sellerProfileId}/logo`,
+          route: "/:sellerProfileId/logo",
         };
       }
       if ("rateTableId" in suffix) {
