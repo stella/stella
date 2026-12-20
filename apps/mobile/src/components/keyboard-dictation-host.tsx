@@ -132,12 +132,13 @@ export const KeyboardDictationHost = () => {
     };
     const session = source.session();
     let active = true;
+    const isActive = () => active;
     void (async () => {
       const [choice, models] = await Promise.all([
         readDictationChoice(deviceAccountStore, session),
         readDictationModels({ fetch, source }),
       ]);
-      if (!active) {
+      if (!isActive()) {
         return;
       }
       if (choice.isOk()) {

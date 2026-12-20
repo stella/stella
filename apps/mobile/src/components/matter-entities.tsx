@@ -81,8 +81,9 @@ export const MatterEntities = ({
     return applyEntityPage(previous, result, epochMilliseconds());
   };
   // A cursor belongs to one query. Reset the load, but keep expanded folders.
-  const [load, setLoad] = useKeyedState(filter, () =>
-    loadPage(EMPTY_ENTITIES_LOAD),
+  const [load, setLoad] = useKeyedState(
+    filter,
+    async () => await loadPage(EMPTY_ENTITIES_LOAD),
   );
   useChangeListener(["documents", "tasks"], () => {
     setLoad(loadPage(EMPTY_ENTITIES_LOAD));

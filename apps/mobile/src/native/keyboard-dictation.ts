@@ -273,8 +273,10 @@ export const onKeyboardDictation = (
 /** Android owns the tap, the signed-in host owns the request and credentials. */
 export const onKeyboardTimer = (start: () => Promise<boolean>) => {
   const native = keyboardDictation();
+  if (native === null) {
+    return () => undefined;
+  }
   if (
-    native === null ||
     native.takeTimerRequest === undefined ||
     native.finishTimerRequest === undefined
   ) {

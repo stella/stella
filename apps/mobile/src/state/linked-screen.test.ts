@@ -4,14 +4,20 @@ import type { Href } from "expo-router";
 import { leaveLinkedScreen } from "./linked-screen";
 
 const navigation = (history: "empty" | "previous") => {
-  const actions: (Href | "back" | "cleanup")[] = [];
+  const actions: Href[] = [];
   return {
     actions,
-    cleanup: () => actions.push("cleanup"),
+    cleanup: () => {
+      actions.push("cleanup");
+    },
     router: {
-      back: () => actions.push("back"),
+      back: () => {
+        actions.push("back");
+      },
       canGoBack: () => history === "previous",
-      replace: (target: Href) => actions.push(target),
+      replace: (target: Href) => {
+        actions.push(target);
+      },
     },
   };
 };

@@ -440,6 +440,7 @@ export const keyboardTimerHost = ({
   finish,
 }: KeyboardTimerHost) => {
   let active = true;
+  const isActive = () => active;
   let pending = false;
   return {
     drain: async () => {
@@ -453,7 +454,7 @@ export const keyboardTimerHost = ({
       pending = true;
       const result = await Result.tryPromise(start);
       pending = false;
-      if (active) {
+      if (isActive()) {
         finish(id, result.isOk() && result.value);
       }
     },

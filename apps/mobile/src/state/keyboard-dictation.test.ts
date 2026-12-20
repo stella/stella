@@ -511,9 +511,9 @@ describe("keyboard timer requests", () => {
     const replies: [string, boolean][] = [];
     const host = keyboardTimerHost({
       take: () => JOB,
-      start: () => {
+      start: async () => {
         starts++;
-        return result.promise;
+        return await result.promise;
       },
       finish: (id, started) => {
         replies.push([id, started]);
@@ -536,7 +536,7 @@ describe("keyboard timer requests", () => {
         claims++;
         return JOB;
       },
-      start: () => Promise.resolve(true),
+      start: async () => await Promise.resolve(true),
       finish: (id) => {
         replies.push(id);
       },
@@ -554,7 +554,7 @@ describe("keyboard timer requests", () => {
     const replies: boolean[] = [];
     const host = keyboardTimerHost({
       take: () => ids.shift() ?? null,
-      start: () => Promise.resolve(false),
+      start: async () => await Promise.resolve(false),
       finish: (_id, started) => {
         replies.push(started);
       },

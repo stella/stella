@@ -104,7 +104,9 @@ export const useLinkedScreen = ({
 
   const showClose = presentation === "modal" || !hasHistory;
   return {
-    completed: () => leave("completed"),
+    completed: () => {
+      leave("completed");
+    },
     options: {
       headerShown: presentation !== "detail" || showClose,
       headerBackVisible: !showClose,
