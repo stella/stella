@@ -249,7 +249,7 @@ const OUTSIDE = {
   "a bare term and number": (docket) => `${docket}; September Term 1997, 13`,
   "a calendar number": (docket) => `No. 160, Docket ${docket}`,
   "a comma without a space": (docket) => `${docket},21001`,
-  "a counter": (docket) => `${docket}_1`,
+  "a counter": (docket) => `${docket}_2`,
   "a date": () => "5-12-97",
   "a division": (docket) => `1:${docket}`,
   "a fraction": (docket) => `${docket}\u00BD`,
@@ -785,6 +785,58 @@ describe("twinDocketOf", () => {
       ["14", "15", "differ"],
       ["71-1352", "22", "differ"],
     ]);
+  });
+
+  test("a bare number that closes with _1 is the number alone", () => {
+    expectRelations([
+      ["21000_1", "No. 21000", "proof"],
+      ["21000_1", "Nos. 20999, 21000", "proof"],
+      ["21000_1", "21000", "proof"],
+      ["1234_1", "No. 1234", "proof"],
+      ["1234_1", "1234", "open"],
+      ["21000_1", "No. 21001", "differ"],
+      // A year, a range and the calendar form stay unread.
+      ["1951_1", "No. 1951", "open"],
+      ["21000-21002_1", "Nos. 21000-21002", "open"],
+      ["21000_1", "No. 160, Docket 21000", "open"],
+    ]);
+    assertProperty(
+      "a bare number that closes with _1 is the number alone",
+      fc.property(printedNumber, (printed) => {
+        const number = printNumber(printed);
+        const alone = twinDocketOf(number);
+        expect(alone?.reading).not.toBeNull();
+        expect(twinDocketOf(`${number}_1`)).toEqual(alone);
+      }),
+    );
+  });
+
+  test("a bare number that closes with any other counter is unread", () => {
+    assertProperty(
+      "a bare number that closes with any other counter is unread",
+      fc.property(
+        printedNumber,
+        fc.constantFrom(
+          (number: string) => `${number}_`,
+          (number: string) => `${number}_2`,
+          (number: string) => `${number}_01`,
+          (number: string) => `${number}_11`,
+          (number: string) => `${number}_1.`,
+          (number: string) => `${number}_1a`,
+          (number: string) => `${number}_1_1`,
+          (number: string) => `${number}_1-2`,
+          (number: string) => `${number}_1, 13`,
+          (number: string) => `${number}_1, 1997`,
+          (number: string) => `${number} _1`,
+          (number: string) => `No. ${number}_1`,
+          (number: string) => `13, ${number}_1`,
+        ),
+        (printed, close) => {
+          const text = close(printNumber(printed));
+          expect([text, twinDocketOf(text)?.reading]).toEqual([text, null]);
+        },
+      ),
+    );
   });
 
   test("a label, a thousands comma and a closing full stop are no part of the number", () => {
