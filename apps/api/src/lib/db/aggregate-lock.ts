@@ -2870,6 +2870,11 @@ const acquireAggregateLock = async (
   return rows.length > 0 ? { status: "locked" } : { status: "missing" };
 };
 
+/** Pin the queued run and lease only for the input insert. A concurrent
+ * claim or reassignment leaves this invocation with no input to deliver. */
+export const assignedSourceInsertLock = () =>
+  sql`FOR SHARE OF j, l SKIP LOCKED`;
+
 /** The queue claim owns this nonblocking row-lock clause. */
 export const chatCompactionQueueClaimLock = () => sql`FOR UPDATE SKIP LOCKED`;
 

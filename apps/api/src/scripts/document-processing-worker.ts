@@ -19,8 +19,12 @@ import {
   isDocumentProcessingReconciliationInFlight,
   processDocumentProcessingRun,
 } from "@/api/lib/document-processing-queue";
-import { nextAssignedReading } from "@/api/lib/document-understanding/assigned-reading";
+import { assignedReadingStatus } from "@/api/lib/document-understanding/assigned-reading";
 import { nextAssignedSource } from "@/api/lib/document-understanding/assigned-source";
+import {
+  assignmentDispatch,
+  waitForAssignedReading,
+} from "@/api/lib/document-understanding/assignment-dispatch";
 import { prepareAssignedSource } from "@/api/lib/document-understanding/prepare-source";
 import { errorTag } from "@/api/lib/errors/utils";
 import { logger } from "@/api/lib/observability/logger";
@@ -79,35 +83,45 @@ const idleExitFields = (reason: IdleExitReason): LoggerAttributes => {
   }
 };
 
+const dispatch = assignmentDispatch({
+  argv: process.argv.slice(2),
+  claimMode: envDocumentProcessingWorker.DOCUMENT_PROCESSING_CLAIM_MODE,
+  assignmentKey: envDocumentProcessingWorker.DOCUMENT_PROCESSING_ASSIGNMENT_KEY,
+});
+const ASSIGNMENT_TIMEOUT_MS = 15 * 60_000;
 await assertDatabaseLoginPosture(rootDb);
-if (process.argv.includes("--prepare-assigned")) {
-  if (
-    envDocumentProcessingWorker.DOCUMENT_PROCESSING_CLAIM_MODE !== "direct" ||
-    process.argv.includes("--publish-assigned")
-  ) {
-    panic("Source preparation requires a separate dispatcher");
+if (dispatch) {
+  let exitCode = 0;
+  try {
+    const { operation, target } = dispatch;
+    switch (operation) {
+      case "prepare":
+        if ((await prepareAssignedSource(rootDb, target)) !== "prepared") {
+          exitCode = 1;
+        }
+        break;
+      case "publish": {
+        const reading = await waitForAssignedReading(
+          async () => await assignedReadingStatus(rootDb, target),
+          async (ms) => await Bun.sleep(ms),
+        );
+        if (reading.status === "ready") {
+          await processDocumentProcessingRun(
+            rootDb,
+            reading.runId,
+            AbortSignal.timeout(ASSIGNMENT_TIMEOUT_MS),
+            { publishGeneration: target.generation },
+          );
+        } else {
+          exitCode = 1;
+        }
+        break;
+      }
+    }
+  } finally {
+    await rootDb.$client.close();
   }
-  await prepareAssignedSource(rootDb);
-  await rootDb.$client.close();
-  process.exit(0);
-}
-// A separate dispatcher invocation consumes one reading without starting
-// queue consumers or the reconciliation loop.
-if (process.argv.includes("--publish-assigned")) {
-  if (envDocumentProcessingWorker.DOCUMENT_PROCESSING_CLAIM_MODE !== "direct") {
-    panic("Publication requires a separate dispatcher");
-  }
-  const next = await nextAssignedReading(rootDb);
-  if (next) {
-    await processDocumentProcessingRun(
-      rootDb,
-      next.runId,
-      new AbortController().signal,
-      { publishGeneration: next.generation },
-    );
-  }
-  await rootDb.$client.close();
-  process.exit(0);
+  process.exit(exitCode);
 }
 // An assigned reader never consumes the shared queue or runs reconciliation.
 if (envDocumentProcessingWorker.DOCUMENT_PROCESSING_CLAIM_MODE === "leased") {
@@ -117,7 +131,7 @@ if (envDocumentProcessingWorker.DOCUMENT_PROCESSING_CLAIM_MODE === "leased") {
       await processDocumentProcessingRun(
         rootDb,
         next.runId,
-        AbortSignal.timeout(15 * 60_000),
+        AbortSignal.timeout(ASSIGNMENT_TIMEOUT_MS),
         {
           assignedGeneration: next.generation,
         },
