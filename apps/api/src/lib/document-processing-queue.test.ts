@@ -367,7 +367,7 @@ describe("OCR near-duplicate signature", () => {
 describe("lease heartbeat", () => {
   test("aborts the attempt when a renewal no longer owns the run", () => {
     const heartbeatStart = queueSource.indexOf(
-      "const startDocumentProcessingLeaseHeartbeat",
+      "export const refreshDocumentProcessingClaim",
     );
     const heartbeatEnd = queueSource.indexOf(
       "\nexport const readCurrentDocumentSource",

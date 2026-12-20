@@ -4,10 +4,15 @@ import * as v from "valibot";
 
 const PREPARE = "--prepare-assigned";
 const PUBLISH = "--publish-assigned";
+const generationSchema = v.pipe(v.string(), v.uuid(), v.toLowerCase());
+const readerArguments = v.strictTuple([
+  v.literal("--read-assigned"),
+  generationSchema,
+]);
 const dispatchArguments = v.strictTuple([
   v.picklist([PREPARE, PUBLISH]),
   v.pipe(v.string(), v.regex(/^[a-z_][a-z0-9_]{0,62}$/u)),
-  v.pipe(v.string(), v.uuid()),
+  generationSchema,
 ]);
 
 export type AssignmentTarget = { login: string; generation: string };
@@ -21,14 +26,21 @@ export const assignmentDispatch = ({
   claimMode: "leased" | "direct";
   assignmentKey: string | undefined;
 }) => {
+  if (claimMode === "leased") {
+    const reader = v.safeParse(readerArguments, argv);
+    if (!reader.success || !assignmentKey) {
+      return panic("Expected a reader operation and lease generation");
+    }
+    return { operation: "read", generation: reader.output[1] } as const;
+  }
   if (argv.length === 0) {
-    if (claimMode === "direct" && assignmentKey !== undefined) {
+    if (assignmentKey !== undefined) {
       return panic("An assignment key requires a dispatcher operation");
     }
     return undefined;
   }
   const parsed = v.safeParse(dispatchArguments, argv);
-  if (!parsed.success || claimMode !== "direct" || !assignmentKey) {
+  if (!parsed.success || !assignmentKey) {
     return panic(
       "Expected a dispatcher operation, reader login and lease generation",
     );

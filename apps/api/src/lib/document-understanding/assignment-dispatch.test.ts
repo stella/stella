@@ -22,7 +22,7 @@ test("dispatch requires an explicit operation, reader and generation", () => {
     });
     expect(() =>
       assignmentDispatch({ ...settings, argv, claimMode: "leased" }),
-    ).toThrow("Expected a dispatcher operation");
+    ).toThrow("Expected a reader operation");
     expect(() =>
       assignmentDispatch({ ...settings, argv, assignmentKey: undefined }),
     ).toThrow("Expected a dispatcher operation");
@@ -44,9 +44,31 @@ test("dispatch requires an explicit operation, reader and generation", () => {
   expect(
     assignmentDispatch({ ...settings, argv: [], assignmentKey: undefined }),
   ).toBeUndefined();
-  expect(
-    assignmentDispatch({ ...settings, argv: [], claimMode: "leased" }),
-  ).toBeUndefined();
+});
+
+test("readers require their own generation and cannot enter queue mode", () => {
+  const reader = { ...settings, claimMode: "leased" } as const;
+  const argv = ["--read-assigned", generation];
+  expect(assignmentDispatch({ ...reader, argv })).toEqual({
+    operation: "read",
+    generation,
+  });
+  for (const invalid of [
+    [],
+    ["--read-assigned"],
+    ["--read-assigned", login],
+    [...argv, login],
+  ]) {
+    expect(() => assignmentDispatch({ ...reader, argv: invalid })).toThrow(
+      "Expected a reader operation",
+    );
+  }
+  expect(() =>
+    assignmentDispatch({ ...reader, argv, assignmentKey: undefined }),
+  ).toThrow("Expected a reader operation");
+  expect(() => assignmentDispatch({ ...settings, argv })).toThrow(
+    "Expected a dispatcher operation",
+  );
 });
 
 // timeout: the first PGlite schema initialization can exceed the default test budget.
