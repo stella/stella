@@ -14,7 +14,6 @@ import { panic, Result } from "better-result";
  */
 
 import { indexCitationScopes } from "@stll/case-law-parsers/citation-scopes";
-import type { OpinionRow } from "@stll/case-law-parsers/courtlistener/opinion-row";
 import {
   COURTLISTENER_REJECTION_REASON,
   type CourtListenerRejectionReason,
@@ -42,6 +41,8 @@ import { stripDangerousChars } from "@stll/legal-ast/text-sanitize";
 import { normalizeWordHyphens } from "@stll/legal-ast/word-hyphens";
 import { normalizeUnicode } from "@stll/text-normalize";
 
+import { withoutCaptions } from "./caption-paragraphs";
+import { createColumnWork } from "./column-work";
 import {
   composeFrontMatter,
   type CourtListenerFrontMatter,
@@ -51,6 +52,7 @@ import {
   unitClass,
   unrecognizedOpinionType,
 } from "./opinion-class";
+import { otherColumnsOf, type OtherTextColumn } from "./other-columns";
 import {
   COURTLISTENER_TEXT_LIMITS,
   createTextBudget,
@@ -59,13 +61,14 @@ import {
   type TextUnit,
 } from "./outcome";
 import { chooseRenderings, type Rendering } from "./rendering-sets";
-import { type OpinionTextSelection, selectOpinionText } from "./select";
+import {
+  type CourtListenerTextOpinion,
+  type OpinionTextSelection,
+  selectOpinionText,
+} from "./select";
 import type { PublishedTextDefect } from "./source-defects";
 
-export type CourtListenerTextOpinion = {
-  readonly row: OpinionRow;
-  readonly type: OpinionType;
-};
+export type { CourtListenerTextOpinion } from "./select";
 
 /** What became of one opinion row, bounded and free of source text. */
 type OpinionTextReport = {
@@ -78,6 +81,8 @@ type OpinionTextReport = {
     Extract<OpinionTextSelection, { status: "parsed" }>["structure"] | null;
   readonly rendering: Rendering;
   readonly attempts: OpinionTextSelection["attempts"];
+  /** The row's other columns that differ from what the decision holds. */
+  readonly otherColumns: readonly OtherTextColumn[];
   readonly counts: TextCounts | null;
   readonly sourceDefects: readonly PublishedTextDefect[];
   /** `block-only` where no opinion boundary inside the row is proven. */
@@ -258,7 +263,11 @@ const report = (
   { row, type }: CourtListenerTextOpinion,
   selection: OpinionTextSelection,
   scoped: ScopedRow | null,
-  details?: { rendering: Rendering; duplicateCaptionParagraphs?: number },
+  details?: {
+    rendering: Rendering;
+    otherColumns: readonly OtherTextColumn[];
+    duplicateCaptionParagraphs: number;
+  },
 ): OpinionTextReport => ({
   opinionId: row.id,
   rendering: details?.rendering ?? {
@@ -271,6 +280,7 @@ const report = (
   format: "format" in selection ? selection.format : null,
   structure: selection.status === "parsed" ? selection.structure : null,
   attempts: selection.attempts,
+  otherColumns: details?.otherColumns ?? [],
   counts: selection.status === "parsed" ? selection.text.counts : null,
   sourceDefects: selection.status === "parsed" ? selection.sourceDefects : [],
   coverage: scoped?.coverage ?? null,
@@ -373,23 +383,31 @@ const displayBudget = (rows: readonly { spent: TextBudget }[]) => {
   return total;
 };
 
-const choicesFor = (
-  selected: readonly {
-    opinion: CourtListenerTextOpinion;
-    selection: OpinionTextSelection;
-  }[],
-) =>
+type ParsedSelection = Extract<OpinionTextSelection, { status: "parsed" }>;
+
+type SelectedOpinion<Selection = OpinionTextSelection> = {
+  readonly opinion: CourtListenerTextOpinion;
+  readonly selection: Selection;
+  readonly spent: TextBudget;
+};
+
+/** Every opinion's selection, where each one is parsed. */
+const parsedOpinions = (
+  selected: readonly SelectedOpinion[],
+): SelectedOpinion<ParsedSelection>[] =>
+  selected.map(({ selection, ...opinion }) =>
+    selection.status === "parsed"
+      ? { ...opinion, selection }
+      : panic("Unparsed writing after selection"),
+  );
+
+const choicesFor = (selected: readonly SelectedOpinion<ParsedSelection>[]) =>
   chooseRenderings(
-    selected.map(({ opinion: { row, type }, selection }) => {
-      if (selection.status !== "parsed") {
-        return panic("Unparsed writing after selection");
-      }
-      return {
-        row,
-        type,
-        format: selection.format,
-      };
-    }),
+    selected.map(({ opinion: { row, type }, selection }) => ({
+      row,
+      type,
+      format: selection.format,
+    })),
   );
 
 /**
@@ -400,23 +418,34 @@ export const composeCourtListenerText = (
   opinions: readonly CourtListenerTextOpinion[],
   frontMatter: CourtListenerFrontMatter = {},
 ): CourtListenerTextOutcome => {
-  const selected = opinions.toSorted(compareOpinionOrder).map((opinion) => {
-    const spent = createTextBudget();
-    return {
-      opinion,
-      spent,
-      selection: selectOpinionText({ ...opinion, budget: spent }),
-    };
+  const chosen = opinions
+    .toSorted(compareOpinionOrder)
+    .map((opinion): SelectedOpinion => {
+      const spent = createTextBudget();
+      return {
+        opinion,
+        spent,
+        selection: selectOpinionText({ ...opinion, budget: spent }),
+      };
+    });
+  const hold = (reason: HeldReason): CourtListenerTextOutcome => ({
+    status: "held",
+    reason,
+    opinions: chosen.map(({ opinion, selection }) =>
+      report(opinion, selection, null),
+    ),
   });
-  const held = heldReason(selected.map((x) => x.selection));
+  const held = heldReason(chosen.map((x) => x.selection));
   if (held !== null) {
-    return {
-      status: "held",
-      reason: held,
-      opinions: selected.map(({ opinion, selection }) =>
-        report(opinion, selection, null),
-      ),
-    };
+    return hold(held);
+  }
+  const selected = parsedOpinions(chosen);
+  const budget = displayBudget(selected);
+  if (
+    budget.blocks > COURTLISTENER_TEXT_LIMITS.BLOCKS ||
+    budget.domNodes > COURTLISTENER_TEXT_LIMITS.DOM_NODES
+  ) {
+    return hold("over-limit");
   }
   const choices = choicesFor(selected);
   const rendering = (id: string) =>
@@ -424,72 +453,57 @@ export const composeCourtListenerText = (
   const shown = selected.filter(
     ({ opinion }) => rendering(opinion.row.id).outcome === "shown",
   );
-  const budget = displayBudget(selected);
-  if (
-    budget.blocks > COURTLISTENER_TEXT_LIMITS.BLOCKS ||
-    budget.domNodes > COURTLISTENER_TEXT_LIMITS.DOM_NODES
-  ) {
-    return {
-      status: "held",
-      reason: "over-limit",
-      opinions: selected.map(({ opinion, selection }) =>
-        report(opinion, selection, null),
-      ),
-    };
-  }
   const blocks: Block[] = [];
   const sections: DecisionSection[] = [];
   const front = composeFrontMatter({
     budget,
     source: frontMatter,
     existing: shown.flatMap(({ selection }) =>
-      selection.status === "parsed"
-        ? selection.text.units.flatMap((unit) => [...unit.blocks])
-        : [],
+      selection.text.units.flatMap((unit) => [...unit.blocks]),
     ),
   });
   if (front.status === "held") {
-    return {
-      ...front,
-      opinions: selected.map(({ opinion, selection }) =>
-        report(opinion, selection, null),
-      ),
-    };
+    return hold(front.reason);
   }
+  // Only headmatter equality removes a paragraph; repeated body language is
+  // never deduplicated. Scope construction follows removal, so no stale IDs remain.
+  const captionText = new Set(
+    front.blocks
+      .filter((block) => block.id.startsWith("cl-headmatter-"))
+      .map((block) => block.plainText),
+  );
+  const composed = [
+    ...shown,
+    ...selected.filter((x) => rendering(x.opinion.row.id).outcome !== "shown"),
+  ].map(({ opinion, selection }) => {
+    const choice = rendering(opinion.row.id);
+    const captions =
+      choice.outcome === "other-edition" ? new Set<string>() : captionText;
+    return {
+      opinion,
+      selection,
+      choice,
+      captions,
+      ...withoutCaptions(selection.text.units, captions),
+    };
+  });
+  const otherColumns = otherColumnsOf({
+    frontMatter: front.blocks,
+    opinions: composed.map(({ captions, opinion, selection, units }) => ({
+      opinion,
+      format: selection.format,
+      units,
+      captions,
+    })),
+    work: createColumnWork(),
+  });
   blocks.push(...front.blocks);
   appendSections(sections, front.blocks, "header");
   const citationScopes: CitationOpinionScope[] = [];
   const principal: TextUnit[] = [];
   const furtherEditions: NonNullable<DocumentAst["furtherEditions"]> = [];
   const reports = new Map<string, OpinionTextReport>();
-  const append = ({ opinion, selection }: (typeof selected)[number]) => {
-    const choice = rendering(opinion.row.id);
-    if (selection.status !== "parsed") {
-      return report(opinion, selection, null, { rendering: choice });
-    }
-    // Only headmatter equality removes a paragraph; repeated body language is
-    // never deduplicated. Scope construction follows removal, so no stale IDs remain.
-    const captionText = new Set(
-      front.blocks
-        .filter((block) => block.id.startsWith("cl-headmatter-"))
-        .map((block) => block.plainText),
-    );
-    let duplicateCaptionParagraphs = 0;
-    const units = selection.text.units.flatMap((unit) => {
-      const kept = unit.blocks.filter((block) => {
-        if (
-          choice.outcome === "other-edition" ||
-          block.type !== "paragraph" ||
-          block.note !== undefined ||
-          !captionText.has(block.plainText)
-        ) {
-          return true;
-        }
-        duplicateCaptionParagraphs += 1;
-        return false;
-      });
-      return kept.length === 0 ? [] : [{ ...unit, blocks: kept }];
-    });
+  for (const { choice, opinion, removed, selection, units } of composed) {
     const scoped = scopeRow(opinion, units);
     // A damaged note span leaves principal-body membership as unproven too.
     if (selection.text.counts.noteSpanDefects > 0) {
@@ -514,16 +528,16 @@ export const composeCourtListenerText = (
         blocks: units.flatMap((unit) => unit.blocks),
       });
     }
-    return report(opinion, selection, scoped, {
-      duplicateCaptionParagraphs,
-      rendering: choice,
-    });
-  };
-  for (const item of [
-    ...shown,
-    ...selected.filter((x) => rendering(x.opinion.row.id).outcome !== "shown"),
-  ]) {
-    reports.set(item.opinion.row.id, append(item));
+    reports.set(
+      opinion.row.id,
+      report(opinion, selection, scoped, {
+        duplicateCaptionParagraphs: removed,
+        otherColumns:
+          otherColumns.get(opinion.row.id) ??
+          panic("An opinion's other columns were not read"),
+        rendering: choice,
+      }),
+    );
   }
   const opinionsInOrder = selected.map(
     (x) => reports.get(x.opinion.row.id) ?? panic("Missing row report"),

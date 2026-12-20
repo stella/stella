@@ -10,10 +10,10 @@
  * shared budget ran out).
  */
 
-import type { AnyNode } from "@stll/html/nodes";
 // parser-output-unchanged: imports the document AST from its package owner
 import type { Block } from "@stll/legal-ast/document-ast";
 
+import type { ColumnWork } from "./column-work";
 import type { UnitPosition } from "./opinion-class";
 import type { CourtListenerTextUsability } from "./usability";
 
@@ -44,6 +44,8 @@ export const TEXT_CANDIDATE_UNUSABLE = {
   MALFORMED_XML: "malformed-xml",
   /** Well-formed XML holding no `<opinion>` element. */
   MISSING_OPINION: "missing-opinion",
+  /** Too many stray marks to tell which open a tag, so no word is certain. */
+  UNSETTLED_MARKUP: "unsettled-markup",
   /** Markup whose visible text is empty, such as a script-only body. */
   NO_VISIBLE_TEXT: "no-visible-text",
   CONTENT_LOSS: "content-loss",
@@ -140,41 +142,20 @@ export type FormatParse =
  * One budget per cluster: DOM nodes parsed by every candidate its opinions
  * try, and blocks of the candidates already accepted.
  */
-export type TextBudget = { domNodes: number; blocks: number };
+export type TextBudget = {
+  domNodes: number;
+  blocks: number;
+  /**
+   * What the nodes built for a column read for comparison are charged to; null
+   * for a text that may be shown, which only the limits above refuse.
+   */
+  readonly work: ColumnWork | null;
+};
 
-export const createTextBudget = (): TextBudget => ({ domNodes: 0, blocks: 0 });
+export const createTextBudget = (
+  work: ColumnWork | null = null,
+): TextBudget => ({ domNodes: 0, blocks: 0, work });
 
 /** The blocks one more candidate may emit before the cluster is over. */
 export const blockAllowance = (budget: TextBudget): number =>
   COURTLISTENER_TEXT_LIMITS.BLOCKS - budget.blocks;
-
-/**
- * Charges `root`'s nodes to the budget and measures its nesting, without
- * recursing, before any walk does. Stops at the first limit passed, so an
- * oversized tree is not read to its end; `null` when the tree is within both.
- */
-export const spendDomNodes = (
-  budget: TextBudget,
-  root: AnyNode,
-): Extract<CourtListenerTextLimit, "DOM_NODES" | "DOM_DEPTH"> | null => {
-  const stack: { node: AnyNode; depth: number }[] = [{ node: root, depth: 0 }];
-  while (stack.length > 0) {
-    const next = stack.pop();
-    if (next === undefined) {
-      break;
-    }
-    budget.domNodes += 1;
-    if (budget.domNodes > COURTLISTENER_TEXT_LIMITS.DOM_NODES) {
-      return "DOM_NODES";
-    }
-    if (next.depth > COURTLISTENER_TEXT_LIMITS.DOM_DEPTH) {
-      return "DOM_DEPTH";
-    }
-    if ("children" in next.node) {
-      for (const child of next.node.children) {
-        stack.push({ node: child, depth: next.depth + 1 });
-      }
-    }
-  }
-  return null;
-};

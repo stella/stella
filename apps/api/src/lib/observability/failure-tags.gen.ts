@@ -326,6 +326,7 @@ export const FAILURE_TAGS = [
   "HostedProviderUnknownStatus",
   "HostedUsageProviderApiError",
   "HtmlAllocationBudgetExceeded",
+  "HtmlNodeLimitExceeded",
   "HtmlParseFailed",
   "HtmlReadFailed",
   "ImageDerivativeError",
