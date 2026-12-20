@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 
 import { useIsMounted } from "@stll/ui/effects";
 
+import { useSingleFlight } from "@/hooks/use-single-flight";
 import { detached } from "@/lib/detached";
 
 type ReviewTextOptions = {
@@ -16,34 +17,28 @@ export const useReviewText = ({
   onClose,
 }: ReviewTextOptions) => {
   const [text, setText] = useState(initial);
-  const [saving, setSaving] = useState(false);
+  const flight = useSingleFlight();
   const revision = useRef(0);
   const isMounted = useIsMounted();
 
   const submit = async () => {
     const submitted = revision.current;
-    setSaving(true);
     const saved = await onSubmit(text.trim());
-    if (isMounted()) {
-      setSaving(false);
-      // A retry or a slow response may finish after another edit.
-      if (saved && revision.current === submitted) {
-        onClose();
-      }
+    // A retry or a slow response may finish after another edit.
+    if (saved && isMounted() && revision.current === submitted) {
+      onClose();
     }
   };
 
   return {
     text,
-    saving,
+    saving: flight.pending,
     edit: (value: string) => {
       revision.current++;
       setText(value);
     },
     save: () => {
-      if (!saving) {
-        detached(submit(), "claim-review.save-text");
-      }
+      detached(flight.run(submit), "claim-review.save-text");
     },
   };
 };
