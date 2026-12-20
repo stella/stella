@@ -69,6 +69,14 @@ test("registration binds an unconditional executable call to the actual subject"
     valid.replace("testWriteWorkflow(", "testWriteWorkflow.skip("),
     valid.replace("testWriteWorkflow(", "if (enabled) testWriteWorkflow("),
     valid.replace("async verify", "async ()"),
+    valid.replace(
+      "await verify(fixture);",
+      "if (enabled) await verify(fixture);",
+    ),
+    valid.replace(
+      "await verify(fixture);",
+      "const later = async () => { await verify(fixture); };",
+    ),
     `${valid}test.only("other", () => {});`,
   ]) {
     expect(registeredWorkflow(id, file, source)).toBe(false);
@@ -102,10 +110,34 @@ test("Postgres registrations verify inside the supplied database scope", () => {
   }
   const step = "await verify(fixture);";
   for (const body of [
+    `try { await withRows(url, async rows => { ${step} }); } finally { await cleanup(); }`,
+    `{ ${step} }`,
+    `return ${step}`,
+    `const done = ${step}`,
+    `try { await seed(); } finally { ${step} }`,
+  ]) {
+    expect(
+      registeredWorkflow(
+        id,
+        path,
+        gated.replace(step, () => body),
+      ),
+    ).toBe(true);
+  }
+  for (const body of [
     "",
     "await seedOnly(); /* await verify(fixture); */",
     "verify(fixture);",
     "await verify();",
+    `if (enabled) { ${step} }`,
+    `return; ${step}`,
+    `{ return; } ${step}`,
+    `try { return; } finally { await cleanup(); } ${step}`,
+    `try { await seed(); } finally { throw failure; } ${step}`,
+    `const later = async () => { ${step} };`,
+    `void withRows(url, async rows => { ${step} });`,
+    `try { await seed(); } catch { ${step} }`,
+    `for (const row of rows) { ${step} }`,
     step.repeat(2),
   ]) {
     expect(
