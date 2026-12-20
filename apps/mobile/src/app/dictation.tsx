@@ -60,7 +60,10 @@ const DictationScreen = () => {
   const settings = useTranslations("settings");
   return (
     <>
-      <LinkedScreenHeader title={settings("dictationTitle")} />
+      <LinkedScreenHeader
+        presentation="modal"
+        title={settings("dictationTitle")}
+      />
       {state.status === "signed-in" ? (
         <DictationLoader
           key={attempt}

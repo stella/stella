@@ -43,6 +43,7 @@ import {
   FilePartRow,
 } from "@/components/file-part-list";
 import { LegalFilePreviewText } from "@/components/legal-file-preview-text";
+import { LinkedScreenHeader } from "@/components/linked-screen-header";
 import { MailboxMessages } from "@/components/mailbox-messages";
 import { LucideGlyphs } from "@/components/ui/lucide-glyphs";
 import { UnscannedContentNotice } from "@/components/unscanned-content-notice";
@@ -60,6 +61,7 @@ import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import {
   canOpenFiles,
+  canPreviewFiles,
   discardOpenedFile,
   downloadDocument,
   previewOpenedFile,
@@ -142,11 +144,14 @@ const openDocument = async ({
   ) {
     return { status: "legalPreview", file: file.value };
   }
-  if (!canOpenFiles()) {
-    // An older iPhone build gains the viewer by updating; Android has none.
+  if (
+    !canOpenFiles() ||
+    (file.value.viewer === "quick-look" && !canPreviewFiles())
+  ) {
     return {
       status: "failed",
-      failure: Platform.OS === "android" ? "android" : "unsupported",
+      failure:
+        canOpenFiles() && Platform.OS === "android" ? "android" : "unsupported",
     };
   }
   const opened = await downloadDocument(file.value.url, file.value.fileName);
@@ -216,9 +221,11 @@ const DocumentPreviewFallback = ({
         description={unrendered ? t("unrendered") : t("previewDescription")}
         title={fileName}
       >
-        <Button className="mt-4" onPress={onPreview} variant="outline">
-          {t("preview")}
-        </Button>
+        {unrendered ? null : (
+          <Button className="mt-4" onPress={onPreview} variant="outline">
+            {t("preview")}
+          </Button>
+        )}
         {unrendered ? (
           <Button className="mt-2" onPress={onRetry}>
             {t("retry")}
@@ -311,9 +318,7 @@ const OpenedDocument = ({
   // Any other file opens in Quick Look straight away; closing it returns here,
   // where it can be opened again.
   const quickLook =
-    phase.status === "open" &&
-    (phase.file.viewer === "quick-look" ||
-      (phase.file.viewer === "pdf" && phase.unrendered))
+    phase.status === "open" && phase.file.viewer === "quick-look"
       ? phase.opened
       : null;
   useExternalSyncEffect(() => {
@@ -482,7 +487,6 @@ const OpenedDocument = ({
         {ready ? (
           <ViewerControls
             modePicker={
-              Platform.OS === "ios" &&
               editableProperty !== null &&
               (editing.phase.status === "viewing" || editing.canEdit)
                 ? { mode, select: chooseMode }
@@ -507,6 +511,7 @@ const OpenedDocument = ({
 
   return (
     <View style={[screenStyles.screen, { backgroundColor: colors.background }]}>
+      <LinkedScreenHeader title={title} fallback="/matters" />
       <Stack.Screen
         options={{
           headerRight: () => (
@@ -667,28 +672,22 @@ const SignaturePreviewBody = ({
   );
 };
 
-const LegalFilePreview = ({
-  file,
-  onRetry,
-  showPreview,
+const useDocumentParts = ({
   source,
   workspaceId,
+  fieldId,
+  showPreview,
 }: {
-  file: LegalDocumentFile;
-  onRetry: () => void;
-  showPreview: (file: OpenedFile) => Promise<void>;
   source: AccessTokenSource;
   workspaceId: string;
+  fieldId: string;
+  showPreview: (file: OpenedFile) => Promise<void>;
 }) => {
-  const t = useTranslations("document");
-  const common = useTranslations("common");
-  const signedFile = useTranslations("signedFile");
-  const structuredDocument = useTranslations("structuredDocument");
-  const eInvoice = useTranslations("eInvoice");
-  const fileParts = useTranslations("fileParts");
-  const mailbox = useTranslations("mailbox");
-  const { fieldId, preview, viewer } = file;
-  const { opening, open: openDelivered } = useOpenDeliveredFile(showPreview);
+  const {
+    opening,
+    reader,
+    open: openDelivered,
+  } = useOpenDeliveredFile(showPreview);
   const openOriginal = async () => {
     await openDelivered(
       ORIGINAL,
@@ -723,6 +722,36 @@ const LegalFilePreview = ({
           }),
       }
     : null;
+  return { opening, reader, openOriginal, partOpener };
+};
+
+const LegalFilePreview = ({
+  file,
+  onRetry,
+  showPreview,
+  source,
+  workspaceId,
+}: {
+  file: LegalDocumentFile;
+  onRetry: () => void;
+  showPreview: (file: OpenedFile) => Promise<void>;
+  source: AccessTokenSource;
+  workspaceId: string;
+}) => {
+  const t = useTranslations("document");
+  const common = useTranslations("common");
+  const signedFile = useTranslations("signedFile");
+  const structuredDocument = useTranslations("structuredDocument");
+  const eInvoice = useTranslations("eInvoice");
+  const fileParts = useTranslations("fileParts");
+  const mailbox = useTranslations("mailbox");
+  const { fieldId, preview, viewer } = file;
+  const { opening, reader, openOriginal, partOpener } = useDocumentParts({
+    source,
+    workspaceId,
+    fieldId,
+    showPreview,
+  });
   const savePart = usePartSave({ workspaceId, fieldId });
 
   const previewBody = (() => {
@@ -954,6 +983,7 @@ const LegalFilePreview = ({
       contentContainerStyle={screenStyles.content}
       contentInsetAdjustmentBehavior="automatic"
     >
+      {reader}
       {canOpenFiles() ? (
         <Button
           loading={opening === ORIGINAL}

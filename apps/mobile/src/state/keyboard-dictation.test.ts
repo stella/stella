@@ -11,6 +11,7 @@ import {
   KEYBOARD_HANDOFF_WINDOW_MS,
   KEYBOARD_LAYOUTS,
   keyboardJobs,
+  keyboardTimerHost,
   parseKeyboardPieces,
   parseKeyboardStatus,
   readKeyboardHandoff,
@@ -500,5 +501,66 @@ describe("keyboard dictations", () => {
         },
       ),
     );
+  });
+});
+
+describe("keyboard timer requests", () => {
+  test("only the first signal claims a tap while the server is responding", async () => {
+    const result = Promise.withResolvers<boolean>();
+    let starts = 0;
+    const replies: [string, boolean][] = [];
+    const host = keyboardTimerHost({
+      take: () => JOB,
+      start: () => {
+        starts++;
+        return result.promise;
+      },
+      finish: (id, started) => {
+        replies.push([id, started]);
+      },
+    });
+    const first = host.drain();
+    await host.drain();
+    expect(starts).toBe(1);
+    expect(replies).toEqual([]);
+    result.resolve(true);
+    await first;
+    expect(replies).toEqual([[JOB, true]]);
+  });
+
+  test("old listeners cannot consume a new account's tap or report late success", async () => {
+    let claims = 0;
+    const replies: string[] = [];
+    const host = keyboardTimerHost({
+      take: () => {
+        claims++;
+        return JOB;
+      },
+      start: () => Promise.resolve(true),
+      finish: (id) => {
+        replies.push(id);
+      },
+    });
+    const first = host.drain();
+    host.close();
+    await first;
+    await host.drain();
+    expect(claims).toBe(1);
+    expect(replies).toEqual([]);
+  });
+
+  test("reports an uncertain write once without retrying", async () => {
+    const ids = [JOB];
+    const replies: boolean[] = [];
+    const host = keyboardTimerHost({
+      take: () => ids.shift() ?? null,
+      start: () => Promise.resolve(false),
+      finish: (_id, started) => {
+        replies.push(started);
+      },
+    });
+    await host.drain();
+    await host.drain();
+    expect(replies).toEqual([false]);
   });
 });

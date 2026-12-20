@@ -62,9 +62,29 @@ Agents drive the app on a simulator against the local stack with the
 `test-mobile` skill (`.ai/local-skills/test-mobile/SKILL.md`), through the
 pinned `agent-device` CLI.
 
-The app uses only modules that Expo Go ships, so Expo Go can run it for a quick
-look. `expo-dev-client` is installed for the native development client, which
-every native module beyond Expo Go's set requires.
+Use a native development client for the keyboard and document readers.
+Rebuild both clients after native changes. Expo Go lacks these modules.
+
+### Shared device journeys
+
+Run the same Maestro flows on the latest stable Android emulator and an
+iPhone simulator. Use English, a signed-in development build connected to
+the isolated seeded stack and synthetic fixtures. Use a disposable matter
+with a folder, a task and two four-page portrait files. Give both files
+selectable text with the word `orchard` exactly once on page two and once
+on page four. Use a writable DOCX with no active editing session. The Word
+flow starts and ends an edit. Run from `apps/mobile` with the IDs of these
+entities and the target device set in the shell.
+
+```sh
+maestro --device "$DEVICE" test -e MATTER="$MATTER" -e PDF="$PDF" -e WORD="$WORD" .maestro
+```
+
+Record OS, client fingerprint and the first failed step per device. A YAML
+parse or a passing JS test does not verify a device journey. Repeat with
+network off during download, reconnect and tap Retry. Check that the PDF
+stays in Darkline and the Word file stays in Folio. On both platforms,
+also try a malformed file and confirm the screen offers an exit.
 
 Run the native compatibility and repository checks with:
 
@@ -127,7 +147,16 @@ loads a speech model or requests microphone access.
 
 ### Checking native flows
 
-Use a signed iPhone build for keyboard tests. Record the OS, locale, build
+Use a signed iPhone and a current Android phone for keyboard tests.
+On Android, enable the stella input method and use a separate host app.
+With the stella process stopped, the first Dictate tap must stay in the
+field and offer Open stella. Check denied and granted microphone access.
+With the signed-in listener connected, dictate, cancel, switch fields and
+check insertion and undo. Tap the timer twice while starting. Reopen
+Timers and confirm a single new entry after refresh. Sign out and confirm
+the keyboard requests a connection without starting a timer.
+
+On iPhone, use the following checks. Record the OS, locale, build
 and result for each path. Use synthetic text and test documents.
 
 - With stella suspended and warming off, tap the microphone in another app.

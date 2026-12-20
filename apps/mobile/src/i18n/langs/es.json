@@ -583,12 +583,12 @@
     },
     "failedTitle": "No se pudo abrir este documento",
     "failure": {
-      "android": "Los documentos aún no se pueden abrir en la app para Android.",
+      "android": "Este tipo de archivo no tiene vista previa en Android.",
       "dataBoxUnreadable": "No se ha podido leer este archivo como mensaje del buzón de datos ni como acuse de recibo.",
       "failed": "Algo salió mal al abrirlo. Vuelva a intentarlo en un momento.",
       "noFile": "Este documento aún no tiene archivo.",
       "offline": "No tiene conexión. Conéctese a internet y vuelva a intentarlo.",
-      "unsupported": "Actualice la app para abrir documentos."
+      "unsupported": "Actualice stella para abrir archivos en este dispositivo."
     },
     "find": {
       "close": "Cerrar búsqueda",
@@ -605,7 +605,7 @@
     "previewDescription": "Este archivo se abre en la vista previa del sistema.",
     "retry": "Reintentar",
     "title": "Documento",
-    "unrendered": "Este documento no se puede mostrar aquí, pero la vista previa del sistema quizá pueda abrirlo.",
+    "unrendered": "No se pudo mostrar el documento. Intente abrirlo de nuevo.",
     "unscannedContent": {
       "encrypted": "Algunos archivos que contiene están protegidos con contraseña, por lo que no se han analizado en busca de amenazas.",
       "unsupportedCompression": "Algunos archivos que contiene están comprimidos en un formato que stella no puede leer, por lo que no se han analizado en busca de amenazas."
@@ -852,6 +852,12 @@
       "name": "Nombre del archivo",
       "rename": "Renombrar",
       "root": "Nivel superior"
+    },
+    "filters": {
+      "all": "Todo",
+      "empty": "No hay elementos que coincidan",
+      "folders": "Carpetas",
+      "reset": "Mostrar todo"
     },
     "kind": {
       "document": "Documento",

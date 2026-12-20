@@ -28,22 +28,40 @@ class CloudModelRecord : Record {
  * shared React Native `KeyboardDictationHost` transcription pipeline.
  */
 class KeyboardDictationModule : Module() {
+  private val capture: () -> Unit = { sendEvent("onCapture", emptyMap<String, Any>()) }
+  private val status: () -> Unit = { sendEvent("onStatus", emptyMap<String, Any>()) }
+  private val timer: () -> Unit = { sendEvent("onTimerRequest", emptyMap<String, Any>()) }
+
   override fun definition() = ModuleDefinition {
     Name("KeyboardDictation")
 
-    Events("onCapture", "onStatus")
+    Events("onCapture", "onStatus", "onTimerRequest")
 
     OnCreate {
       appContext.reactContext?.let { KeyboardDictationSession.configure(it) }
-      KeyboardDictationSession.onCapture = {
-        sendEvent("onCapture", emptyMap<String, Any>())
-      }
-      KeyboardDictationSession.onStatus = {
-        sendEvent("onStatus", emptyMap<String, Any>())
-      }
+      KeyboardDictationSession.onStatus = status
     }
 
-    OnDestroy { KeyboardPins.clear() }
+    OnStartObserving("onCapture") {
+      KeyboardDictationSession.onCapture = capture
+    }
+    OnStopObserving("onCapture") {
+      if (KeyboardDictationSession.onCapture === capture) KeyboardDictationSession.onCapture = null
+    }
+
+    OnStartObserving("onTimerRequest") { KeyboardTimer.attach(timer) }
+    OnStopObserving("onTimerRequest") { KeyboardTimer.detach(timer) }
+    Function("takeTimerRequest") { KeyboardTimer.take() }
+    Function("finishTimerRequest") { id: String, started: Boolean ->
+      KeyboardTimer.finish(id, started)
+    }
+
+    OnDestroy {
+      KeyboardTimer.detach(timer)
+      if (KeyboardDictationSession.onCapture === capture) KeyboardDictationSession.onCapture = null
+      if (KeyboardDictationSession.onStatus === status) KeyboardDictationSession.onStatus = null
+      KeyboardPins.clear()
+    }
 
     AsyncFunction("openPins") { code: String, ciphertext: String, context: String ->
       KeyboardPins.open(code, ciphertext, context)
@@ -70,6 +88,11 @@ class KeyboardDictationModule : Module() {
     Function("setLayout") { layout: String ->
       val context = appContext.reactContext ?: return@Function false
       KeyboardDictationSession.setLayout(context, layout)
+    }
+
+    Function("setLanguage") { language: String ->
+      val context = appContext.reactContext ?: return@Function false
+      KeyboardDictationSession.setLanguage(context, language)
     }
 
     Function("setHaptics") { haptics: String ->

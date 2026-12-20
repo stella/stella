@@ -250,25 +250,6 @@ object KeyboardDictationSession {
   }
 
   @Synchronized
-  fun cycleCloudModel(context: Context): String? {
-    val models = getCloudModels(context)
-    if (models.isEmpty()) return null
-    val options: List<String?> = listOf(null) + models.map { it.id }
-    val current = getSelectedCloudModelId(context)
-    val currentIndex = options.indexOf(current).coerceAtLeast(0)
-    val next = options[(currentIndex + 1) % options.size]
-    val editor = prefs(context).edit()
-    if (next != null) {
-      editor.putString(KEY_CLOUD_MODEL_ID, next)
-    } else {
-      editor.remove(KEY_CLOUD_MODEL_ID)
-    }
-    editor.apply()
-    emitStatus()
-    return next
-  }
-
-  @Synchronized
   fun setMicrophone(context: Context, microphone: String): Boolean {
     if (!SUPPORTED_MICROPHONES.contains(microphone)) return false
     appContext = context.applicationContext
@@ -277,18 +258,17 @@ object KeyboardDictationSession {
   }
 
   @Synchronized
-  fun getLanguage(context: Context): String {
-    val saved = prefs(context).getString(KEY_LANGUAGE, "auto")
-    return if (saved != null && SUPPORTED_LANGUAGES.contains(saved)) saved else "auto"
+  fun setLanguage(context: Context, language: String): Boolean {
+    if (language !in SUPPORTED_LANGUAGES) return false
+    prefs(context).edit().putString(KEY_LANGUAGE, language).apply()
+    emitStatus()
+    return true
   }
 
   @Synchronized
-  fun cycleLanguage(context: Context): String {
-    val current = getLanguage(context)
-    val nextIndex = (SUPPORTED_LANGUAGES.indexOf(current) + 1) % SUPPORTED_LANGUAGES.size
-    val next = SUPPORTED_LANGUAGES[nextIndex]
-    prefs(context).edit().putString(KEY_LANGUAGE, next).apply()
-    return next
+  private fun getLanguage(context: Context): String {
+    val saved = prefs(context).getString(KEY_LANGUAGE, "auto")
+    return if (saved != null && SUPPORTED_LANGUAGES.contains(saved)) saved else "auto"
   }
 
   fun isHostAttached(): Boolean = onCapture != null
@@ -330,7 +310,7 @@ object KeyboardDictationSession {
   @Synchronized
   fun startCaptureFromIme(context: Context): String? {
     appContext = context.applicationContext
-    if (!hasRecordPermission(context)) return null
+    if (phase != "ready" || !isHostAttached() || !hasRecordPermission(context)) return null
     val jobId = UUID.randomUUID().toString()
     val language = getLanguage(context)
     val modelId = getSelectedCloudModelId(context)
@@ -443,6 +423,7 @@ object KeyboardDictationSession {
     return buildMap {
       put("active", active)
       put("phase", phase)
+      ctx?.let { put("language", getLanguage(it)) }
       put("keepWarmSeconds", keepWarmSeconds)
       if (active) {
         put("warmUntil", warmUntilMs.toDouble())

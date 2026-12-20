@@ -1,7 +1,13 @@
 import type { ComponentProps } from "react";
 
 import { GlassView } from "expo-glass-effect";
-import { ActionSheetIOS, Platform, StyleSheet, View } from "react-native";
+import {
+  ActionSheetIOS,
+  Alert,
+  Platform,
+  StyleSheet,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFormatter, useTranslations } from "use-intl";
 
@@ -85,10 +91,28 @@ export const ViewerControls = ({
       {modePicker === undefined ? null : (
         <>
           <ControlButton
+            testID={`reader-mode-${modePicker.mode}`}
             glyph={MODE_GLYPHS[modePicker.mode]}
             label={t("edit.mode")}
             value={t(MODE_LABELS[modePicker.mode])}
             onPress={() => {
+              if (Platform.OS === "android") {
+                Alert.alert(
+                  t("edit.mode"),
+                  undefined,
+                  [
+                    ...MODES.filter((choice) => choice !== modePicker.mode).map(
+                      (choice) => ({
+                        text: t(MODE_LABELS[choice]),
+                        onPress: () => modePicker.select(choice),
+                      }),
+                    ),
+                    { text: t("edit.cancel"), style: "cancel" },
+                  ],
+                  { cancelable: true },
+                );
+                return;
+              }
               ActionSheetIOS.showActionSheetWithOptions(
                 {
                   title: t("edit.mode"),
@@ -175,12 +199,14 @@ export const ViewerControls = ({
 };
 
 const ControlButton = ({
+  testID,
   disabled = false,
   glyph,
   label,
   value,
   onPress,
 }: {
+  testID?: string;
   disabled?: boolean;
   glyph: GlyphName;
   label: string;
@@ -190,6 +216,7 @@ const ControlButton = ({
   const colors = useAppColors();
   return (
     <Button
+      testID={testID}
       accessibilityLabel={label}
       {...(value === undefined ? {} : { accessibilityValue: { text: value } })}
       disabled={disabled}

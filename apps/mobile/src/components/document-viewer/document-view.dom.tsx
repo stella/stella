@@ -216,6 +216,7 @@ const DocumentView = ({
     pages =
       kind === "pdf" ? (
         <PdfPages
+          locale={locale}
           find={find}
           onFound={onFound}
           readEngine={readEngine}

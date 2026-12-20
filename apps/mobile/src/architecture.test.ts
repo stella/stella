@@ -921,7 +921,6 @@ describe("native modules support Android by default", () => {
    */
   const APPLE_ONLY_MODULES = new Set([
     "dictation-device",
-    "document-files",
     "key-commands",
     "layout-metrics",
     "quick-dictation",

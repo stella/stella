@@ -583,12 +583,12 @@
     },
     "failedTitle": "A dokumentumot nem sikerült megnyitni",
     "failure": {
-      "android": "Az Android-alkalmazásban még nem lehet dokumentumokat megnyitni.",
+      "android": "Ehhez a fájltípushoz Androidon nem érhető el előnézet.",
       "dataBoxUnreadable": "A fájl sem adatfiók-üzenetként, sem kézbesítési igazolásként nem olvasható.",
       "failed": "Hiba történt a megnyitáskor. Próbálja újra egy kis idő múlva.",
       "noFile": "Ehhez a dokumentumhoz még nincs fájl.",
       "offline": "Nincs internetkapcsolat. Csatlakozzon az internethez, és próbálja újra.",
-      "unsupported": "Frissítse az alkalmazást a dokumentumok megnyitásához."
+      "unsupported": "Frissítse a stella alkalmazást, hogy fájlokat nyithasson meg ezen az eszközön."
     },
     "find": {
       "close": "Keresés bezárása",
@@ -605,7 +605,7 @@
     "previewDescription": "Ez a fájl a rendszer előnézetében nyílik meg.",
     "retry": "Újra",
     "title": "Dokumentum",
-    "unrendered": "Ez a dokumentum itt nem jeleníthető meg, de a rendszer előnézete talán meg tudja nyitni.",
+    "unrendered": "Nem sikerült megjeleníteni a dokumentumot. Próbálja meg újra megnyitni.",
     "unscannedContent": {
       "encrypted": "Néhány benne lévő fájl jelszóval védett, ezért nem ellenőriztük őket fenyegetések szempontjából.",
       "unsupportedCompression": "Néhány benne lévő fájl olyan formátumban van tömörítve, amelyet a stella nem tud beolvasni, ezért nem ellenőriztük őket fenyegetések szempontjából."
@@ -852,6 +852,12 @@
       "name": "Fájlnév",
       "rename": "Átnevezés",
       "root": "Legfelső szint"
+    },
+    "filters": {
+      "all": "Mind",
+      "empty": "Nincs megfelelő elem",
+      "folders": "Mappák",
+      "reset": "Összes megjelenítése"
     },
     "kind": {
       "document": "Dokumentum",

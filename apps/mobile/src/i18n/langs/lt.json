@@ -583,12 +583,12 @@
     },
     "failedTitle": "Nepavyko atidaryti šio dokumento",
     "failure": {
-      "android": "Android programėlėje dokumentų dar negalima atidaryti.",
+      "android": "Šio tipo failų peržiūra sistemoje „Android“ negalima.",
       "dataBoxUnreadable": "Failo nepavyko perskaityti nei kaip duomenų dėžutės pranešimo, nei kaip pristatymo patvirtinimo.",
       "failed": "Atidarant kažkas nepavyko. Po akimirkos bandykite dar kartą.",
       "noFile": "Šis dokumentas dar neturi failo.",
       "offline": "Esate neprisijungę. Prisijunkite prie interneto ir bandykite dar kartą.",
-      "unsupported": "Atnaujinkite programėlę, kad galėtumėte atidaryti dokumentus."
+      "unsupported": "Atnaujinkite programėlę „stella“, kad galėtumėte atidaryti failus šiame įrenginyje."
     },
     "find": {
       "close": "Uždaryti paiešką",
@@ -605,7 +605,7 @@
     "previewDescription": "Šis failas atidaromas sistemos peržiūroje.",
     "retry": "Bandyti dar kartą",
     "title": "Dokumentas",
-    "unrendered": "Šio dokumento čia parodyti negalima, bet sistemos peržiūra gali jį atidaryti.",
+    "unrendered": "Nepavyko parodyti dokumento. Pabandykite jį atidaryti dar kartą.",
     "unscannedContent": {
       "encrypted": "Kai kurie viduje esantys failai apsaugoti slaptažodžiu, todėl jie nebuvo patikrinti dėl grėsmių.",
       "unsupportedCompression": "Kai kurie viduje esantys failai suglaudinti formatu, kurio stella negali perskaityti, todėl jie nebuvo patikrinti dėl grėsmių."
@@ -852,6 +852,12 @@
       "name": "Failo pavadinimas",
       "rename": "Pervadinti",
       "root": "Aukščiausias lygis"
+    },
+    "filters": {
+      "all": "Visi",
+      "empty": "Nėra atitinkančių elementų",
+      "folders": "Aplankai",
+      "reset": "Rodyti visus"
     },
     "kind": {
       "document": "Dokumentas",

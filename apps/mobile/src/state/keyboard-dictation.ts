@@ -10,7 +10,7 @@ import { joinChunks } from "@/state/dictation-chunks";
  */
 
 /**
- * The languages the keyboard's language key offers, `auto` first: the
+ * The languages the keyboard settings offer, `auto` first: the
  * transcription then hears which one is spoken. The keyboard's own list
  * (`KeyboardDictationBridge.swift`) is pinned to this one by its test.
  */
@@ -425,4 +425,40 @@ const conclude = async <Setup>(
   const text =
     finished.isOk() && finished.value !== "" ? finished.value : joined;
   options.deliver(jobId, { type: "text", text });
+};
+
+type KeyboardTimerHost = {
+  take: () => string | null;
+  start: () => Promise<boolean>;
+  finish: (id: string, started: boolean) => void;
+};
+
+/** A queued native event may outlive its sign-in. Never claim a tap after detach. */
+export const keyboardTimerHost = ({
+  take,
+  start,
+  finish,
+}: KeyboardTimerHost) => {
+  let active = true;
+  let pending = false;
+  return {
+    drain: async () => {
+      if (!active || pending) {
+        return;
+      }
+      const id = take();
+      if (id === null) {
+        return;
+      }
+      pending = true;
+      const result = await Result.tryPromise(start);
+      pending = false;
+      if (active) {
+        finish(id, result.isOk() && result.value);
+      }
+    },
+    close: () => {
+      active = false;
+    },
+  };
 };

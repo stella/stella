@@ -10,6 +10,7 @@ import {
 } from "@/state/dictation-chunks";
 import type { DictationMicrophone } from "@/state/dictation-preferences";
 import {
+  keyboardTimerHost,
   parseKeyboardPieces,
   parseKeyboardStatus,
 } from "@/state/keyboard-dictation";
@@ -29,6 +30,7 @@ type KeyboardDictationEvents = {
   onCapture: () => void;
   /** The session's state changed. */
   onStatus: () => void;
+  onTimerRequest: () => void;
 };
 
 /**
@@ -40,6 +42,8 @@ type KeyboardDictationModule = {
     event: keyof KeyboardDictationEvents,
     listener: () => void,
   ) => { remove: () => void };
+  takeTimerRequest?: () => string | null;
+  finishTimerRequest?: (id: string, started: boolean) => void;
   configure: (group: string) => boolean;
   setKeepWarm: (seconds: number) => boolean;
   setLanguage?: (language: KeyboardLanguage) => boolean;
@@ -263,5 +267,29 @@ export const onKeyboardDictation = (
   const subscription = native.addListener(event, listener);
   return () => {
     subscription.remove();
+  };
+};
+
+/** Android owns the tap, the signed-in host owns the request and credentials. */
+export const onKeyboardTimer = (start: () => Promise<boolean>) => {
+  const native = keyboardDictation();
+  if (
+    native === null ||
+    native.takeTimerRequest === undefined ||
+    native.finishTimerRequest === undefined
+  ) {
+    return () => undefined;
+  }
+  const host = keyboardTimerHost({
+    take: native.takeTimerRequest.bind(native),
+    finish: native.finishTimerRequest.bind(native),
+    start,
+  });
+  const unsubscribe = onKeyboardDictation("onTimerRequest", () => {
+    void host.drain();
+  });
+  return () => {
+    host.close();
+    unsubscribe();
   };
 };

@@ -54,6 +54,7 @@ const KeyboardDictateScreen = () => {
       contentInsetAdjustmentBehavior="automatic"
     >
       <LinkedScreenHeader
+        presentation="modal"
         title={t("title")}
         beforeClose={() => {
           const session = readKeyboardStatus()?.session;

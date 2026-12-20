@@ -20,6 +20,7 @@ import {
   folderTrail,
   listFileDestinations,
   listMatterEntities,
+  MATTER_FILTERS,
   type MatterEntity,
 } from "./matter-entities";
 
@@ -101,6 +102,7 @@ describe("listing a matter's entities", () => {
       }),
     );
     const result = await listMatterEntities({
+      filter: "all",
       fetch,
       source: sourceFor(fetch),
       workspaceId: "matter 1",
@@ -163,6 +165,7 @@ describe("listing a matter's entities", () => {
       }),
     );
     const result = await listMatterEntities({
+      filter: "all",
       fetch,
       source: sourceFor(fetch),
       workspaceId: "m",
@@ -184,11 +187,81 @@ describe("listing a matter's entities", () => {
     });
   });
 
+  test.each(MATTER_FILTERS)(
+    "applies the %s filter before paging",
+    async (filter) => {
+      const rows = [
+        row("f", "folder"),
+        { ...row("d", "document"), parentId: "f" },
+        row("t", "task"),
+        row("m", "message"),
+        row("l", "link"),
+      ];
+      const { fetch } = server(({ body }) => {
+        if (
+          typeof body !== "object" ||
+          body === null ||
+          !("excludedKinds" in body) ||
+          !Array.isArray(body.excludedKinds)
+        ) {
+          return new Response(null, { status: 400 });
+        }
+        const { excludedKinds } = body;
+        const matches = rows.filter(
+          ({ kind }) => !excludedKinds.includes(kind),
+        );
+        const offset = "cursor" in body ? Number(body.cursor) : 0;
+        return Response.json({
+          items: matches.slice(offset, offset + 1),
+          nextCursor: matches.length > offset + 1 ? String(offset + 1) : null,
+        });
+      });
+      const source = sourceFor(fetch);
+      let load = EMPTY_ENTITIES_LOAD;
+      for (const _row of rows) {
+        const result = await listMatterEntities({
+          fetch,
+          source,
+          filter,
+          workspaceId: "m",
+          cursor: load.nextCursor,
+          fileFieldId: null,
+        });
+        expect(result.isOk()).toBe(true);
+        load = applyEntityPage(load, result, 0);
+        if (load.nextCursor === null) {
+          break;
+        }
+      }
+      expect(load.nextCursor).toBeNull();
+      const visible = entitySections(load.entities, new Set(["f"])).flatMap(
+        ({ data }) => data.map(({ entity, depth }) => [entity.entityId, depth]),
+      );
+      expect(visible).toEqual(
+        {
+          all: [
+            ["f", 0],
+            ["d", 1],
+            ["t", 0],
+          ],
+          documents: [
+            ["f", 0],
+            ["d", 1],
+          ],
+          folders: [["f", 0]],
+          tasks: [["t", 0]],
+        }[filter],
+      );
+      expect(load.entities).toHaveLength(visible.length);
+    },
+  );
+
   test("the first page carries no cursor", async () => {
     const { fetch, calls } = server(() =>
       Response.json({ items: [], limit: 50, nextCursor: null }),
     );
     await listMatterEntities({
+      filter: "all",
       fetch,
       source: sourceFor(fetch),
       workspaceId: "m",
@@ -202,6 +275,7 @@ describe("listing a matter's entities", () => {
   test("a rejected token is replaced once, then the server's answer stands", async () => {
     const refused = server(() => new Response(null, { status: 401 }));
     const result = await listMatterEntities({
+      filter: "all",
       fetch: refused.fetch,
       source: sourceFor(refused.fetch),
       workspaceId: "m",
@@ -216,6 +290,7 @@ describe("listing a matter's entities", () => {
   test("a page in a shape this build cannot read is an error", async () => {
     const { fetch } = server(() => Response.json({ items: [{ id: 7 }] }));
     const result = await listMatterEntities({
+      filter: "all",
       fetch,
       source: sourceFor(fetch),
       workspaceId: "m",
@@ -440,6 +515,7 @@ describe("matter file actions", () => {
         ).isOk(),
       ).toBe(true);
       const read = await listMatterEntities({
+        filter: "all",
         ...request,
         cursor: null,
         fileFieldId: null,

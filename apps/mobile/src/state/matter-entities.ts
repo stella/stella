@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import { ENTITY_KINDS } from "@stll/api-contract";
 import { documentFormat } from "@stll/api-contract/document-format";
 import type { DocumentFormat } from "@stll/api-contract/document-format";
 
@@ -87,6 +88,19 @@ export type KnownEntityKind = "folder" | "document" | "task";
 export const isKnownEntityKind = (kind: string): kind is KnownEntityKind =>
   kind === "folder" || kind === "document" || kind === "task";
 
+export const MATTER_FILTERS = ["all", "documents", "folders", "tasks"] as const;
+export type MatterFilter = (typeof MATTER_FILTERS)[number];
+
+// Filter before pagination, keeping the folder tree navigable for documents.
+const excludedKinds = {
+  all: ENTITY_KINDS.filter((kind) => !isKnownEntityKind(kind)),
+  documents: ENTITY_KINDS.filter(
+    (kind) => kind !== "document" && kind !== "folder",
+  ),
+  folders: ENTITY_KINDS.filter((kind) => kind !== "folder"),
+  tasks: ENTITY_KINDS.filter((kind) => kind !== "task"),
+} satisfies Record<MatterFilter, readonly string[]>;
+
 export type EntityPage = {
   readonly items: MatterEntity[];
   readonly nextCursor: string | null;
@@ -101,12 +115,14 @@ export const listMatterEntities = async ({
   source,
   workspaceId,
   cursor,
+  filter,
   fileFieldId,
 }: {
   readonly fetch: Fetch;
   readonly source: AccessTokenSource;
   readonly workspaceId: string;
   readonly cursor: string | null;
+  readonly filter: MatterFilter;
   /** The matter's documents column, when known: the one column asked for. */
   readonly fileFieldId: string | null;
 }): Promise<Result<EntityPage, ApiError>> =>
@@ -119,7 +135,7 @@ export const listMatterEntities = async ({
         schema: entityPageSchema,
         body: {
           limit: ENTITY_PAGE_SIZE,
-          excludedKinds: ["message", "link"],
+          excludedKinds: excludedKinds[filter],
           // The built-in fields, and the documents column for each file's type.
           fieldMode: "visible",
           fieldIds: fileFieldId === null ? [] : [fileFieldId],

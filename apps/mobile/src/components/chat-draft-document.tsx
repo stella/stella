@@ -1,9 +1,8 @@
 import { useState } from "react";
 
 import { panic } from "better-result";
-import { StyleSheet, useColorScheme, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useLocale, useTranslations } from "use-intl";
+import { View } from "react-native";
+import { useTranslations } from "use-intl";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { Button } from "@stll/ui/button";
@@ -11,22 +10,14 @@ import { Sheet } from "@stll/ui/sheet";
 import { Text } from "@stll/ui/text";
 
 import { ChatAttachmentChip } from "@/components/chat-attachment-chip";
-import { DocumentView } from "@/components/document-viewer/document-view";
-import { useDocumentFind } from "@/components/document-viewer/find-bar";
-import { FIT_ZOOM } from "@/components/document-viewer/zoom";
+import { ReadOnlyPages } from "@/components/document-viewer/read-only-pages";
 import {
   type DraftCheckNote,
   draftCheckNoteOf,
 } from "@/components/draft-check-note.logic";
 import { AlertTriangleIcon, CheckIcon, InfoIcon } from "@/icons.gen";
 import type { ChatDraftDocument } from "@/state/chat-documents";
-import { draftTitleFallback } from "@/state/chat-documents";
 import { useUiColors } from "@/theme";
-
-/** The draft's pages never ask the app for bytes, edit or save. */
-const IGNORED = () => undefined;
-const NO_BYTES = async () => await Promise.resolve("");
-const NOT_SAVED = async () => await Promise.resolve(false);
 
 /**
  * The drafts an answer wrote with `create-document`, each a file under the
@@ -73,8 +64,8 @@ export const ChatDraftDocuments = ({
         open={open !== null}
       >
         {open === null ? null : (
-          <DraftPages
-            draft={open}
+          <ReadOnlyPages
+            source={{ type: "draft", draft: open }}
             onClose={() => {
               setOpen(null);
             }}
@@ -133,67 +124,3 @@ const DraftCheckLine = ({ note }: { note: DraftCheckNote | null }) => {
       return panic(`Unhandled draft check note: ${String(note)}`);
   }
 };
-
-const DraftPages = ({
-  draft,
-  onClose,
-}: {
-  draft: ChatDraftDocument;
-  onClose: () => void;
-}) => {
-  const t = useTranslations("chat");
-  const locale = useLocale();
-  const scheme = useColorScheme();
-  const insets = useSafeAreaInsets();
-  const search = useDocumentFind();
-  const [failed, setFailed] = useState(false);
-
-  return (
-    <View className="bg-background" style={styles.fill}>
-      <View className="border-border flex-row items-center gap-2 border-b px-4 py-3">
-        <Text className="flex-1" numberOfLines={1} variant="rowTitle">
-          {draft.fileName}
-        </Text>
-        {failed ? null : search.button}
-        <Button onPress={onClose} size="sm" variant="ghost">
-          {t("documentClose")}
-        </Button>
-      </View>
-      {failed ? null : search.bar}
-      {failed ? (
-        <View className="p-4">
-          <Text variant="error">{t("documentFailed")}</Text>
-        </View>
-      ) : (
-        <DocumentView
-          find={search.find}
-          onFound={search.onFound}
-          appearance={scheme === "dark" ? "dark" : "light"}
-          clearance={insets.bottom}
-          dom={{ style: styles.fill }}
-          draftSource={draft.source}
-          draftTitle={draftTitleFallback(draft.name)}
-          mode="viewing"
-          fileName={draft.fileName}
-          kind="docx"
-          locale={locale}
-          onEditDirty={IGNORED}
-          onEditSaved={NOT_SAVED}
-          onFailed={() => {
-            setFailed(true);
-          }}
-          onReady={IGNORED}
-          readChunk={NO_BYTES}
-          saveRequest={0}
-          size={0}
-          writeEdit={IGNORED}
-          zoom={FIT_ZOOM}
-        />
-      )}
-    </View>
-  );
-};
-
-const styles = StyleSheet.create({
-  fill: { flex: 1 },
-});
