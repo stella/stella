@@ -660,7 +660,7 @@ export const unaudited = () => {
   ).toEqual([9]);
 });
 
-describe("single-row removal outcomes", () => {
+describe("single-row mutation outcomes", () => {
   const underHandler = async (snippet: string) =>
     await lintSingleRule(RULE, snippet, {
       sourcePath: "apps/api/src/handlers/examples/delete.ts",
@@ -668,6 +668,38 @@ describe("single-row removal outcomes", () => {
     });
   const start = "export async function remove(tx, recordAuditEvent) {";
   const audit = "  await recordAuditEvent(tx, { resourceId: id });";
+  const updateAudit =
+    "  await recordAuditEvent(tx, { action: AUDIT_ACTION.UPDATE, resourceId: id });";
+  test("rejects a stale read followed by a discarded single-row update and its audit", async () => {
+    const snippet = [
+      start,
+      "  const existing = await tx.query.rows.findFirst();",
+      "  await tx.update(rows).set(patch).where(and(eq(rows.organizationId, org), eq(rows.id, id)));",
+      updateAudit,
+      "  await tx.update(rows).set(patch).where(eq(id, rows.id)).returning({ id: rows.id });",
+      updateAudit,
+      "}",
+    ].join("\n");
+    expect(await underHandler(snippet)).toEqual([3, 5]);
+  });
+  test("leaves checked updates, bulk writes and secondary effects alone", async () => {
+    const snippet = [
+      start,
+      "  const [written] = await tx.update(rows).set(patch).where(eq(rows.id,id)).returning();",
+      "  if (!written) return;",
+      updateAudit,
+      "  await tx.update(rows).set(patch).where(eq(rows.parentId,id));",
+      updateAudit,
+      "  await tx.update(rows).set(patch).where(inArray(rows.id,ids));",
+      updateAudit,
+      "  await db.update(rows).set(patch).where(eq(rows.id,id));",
+      updateAudit,
+      "  await tx.update(rows).set(patch).where(eq(rows.id,id));",
+      "  await recordAuditEvent(tx, { action: AUDIT_ACTION.CREATE, resourceId: id });",
+      "}",
+    ].join("\n");
+    expect(await underHandler(snippet)).toEqual([]);
+  });
   test("a prior read and a discarded returning clause cannot establish removal", async () => {
     const snippet = [
       start,
