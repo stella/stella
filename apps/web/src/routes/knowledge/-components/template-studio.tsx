@@ -102,6 +102,7 @@ import {
   defaultStudioField,
   type StudioActions,
   type StudioField,
+  type StudioSaveCheckpoint,
   useTemplateStudioStore,
 } from "@/routes/knowledge/-components/template-studio-store";
 import { filledByForFieldMeta } from "@/routes/knowledge/-components/template-studio-suggestions";
@@ -268,7 +269,11 @@ const enclosingDirectivePair = (
  *  the document has no spelling for stopped the save, or there was no editable
  *  view to write into. */
 type MarkerProjectionResult =
-  | { status: "written"; unplaced: readonly UnplacedField[] }
+  | {
+      status: "written";
+      unplaced: readonly UnplacedField[];
+      checkpoint: StudioSaveCheckpoint;
+    }
   | { status: "refused"; refused: UnplacedField }
   | { status: "noEditor" }
   | { status: "writeFailed" };
@@ -313,13 +318,11 @@ export const TemplateStudioPage = ({
   const setSelected = useTemplateStudioStore((s) => s.setSelected);
   const upsertField = useTemplateStudioStore((s) => s.upsertField);
   const markDirty = useTemplateStudioStore((s) => s.markDirty);
-  const markSaved = useTemplateStudioStore((s) => s.markSaved);
   const openView = useInspectorTabsStore((s) => s.openView);
   const closeTab = useInspectorTabsStore((s) => s.closeTab);
   const flashTab = useInspectorTabsStore((s) => s.flashTab);
 
   const [hasSelection, setHasSelection] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
   const [showDirectives, setShowDirectives] = useState(true);
   // Latest fill-preview values; re-dispatched when the eye toggles modes
   // (eye on = orange preview accents, eye off = plain final-looking text).
@@ -378,9 +381,6 @@ export const TemplateStudioPage = ({
   useExternalSyncEffect(() => {
     patchUi({ hasSelection });
   }, [patchUi, hasSelection]);
-  useExternalSyncEffect(() => {
-    patchUi({ isSaving });
-  }, [patchUi, isSaving]);
 
   const {
     data: loadedBuffer,
@@ -1009,54 +1009,62 @@ export const TemplateStudioPage = ({
    * Runs once per save rather than on every inspector keystroke, which keeps
    * one transaction (and one undo step) per save instead of one per character.
    */
-  const projectSessionIntoDocument =
-    async (): Promise<MarkerProjectionResult> => {
-      // The editable view is created lazily, so a session where the author only
-      // touched the inspector has none yet; without it the configuration would
-      // silently never reach the bytes.
-      const view = await awaitEditorViewWithin({
-        editor: editorRef,
-        view: editorViewRef,
-      });
-      if (!view) {
-        return { status: "noEditor" };
-      }
-      const { fields } = useTemplateStudioStore.getState();
-      const { rewrites, unplaced } = markerConfigRewrites({
-        directives: studioDirectives(view.state),
-        fields,
-        markerText: ({ from, to }) => view.state.doc.textBetween(from, to),
-      });
-      // A setting the document has no spelling for stops the save before the
-      // document is touched. The MCP tool reports the same shapes as issues and
-      // still applies the rest, because its caller still holds what did not
-      // land; here the session is reseeded from the saved bytes, so saving
-      // around it would be the only copy of that setting going away.
-      const refused = unplaced.find(refusesSave);
-      if (refused !== undefined) {
-        return { status: "refused", refused };
-      }
-      if (
-        rewrites.length > 0 &&
-        !write({
-          edits: rewrites.map((range) => ({
-            type: "text",
-            range,
-            text: range.text,
-          })),
-        })
-      ) {
-        return { status: "writeFailed" };
-      }
-      return { status: "written", unplaced };
+  const projectSessionIntoDocument = async (
+    isCurrent: () => boolean,
+  ): Promise<MarkerProjectionResult> => {
+    // The editable view is created lazily, so a session where the author only
+    // touched the inspector has none yet; without it the configuration would
+    // silently never reach the bytes.
+    const view = await awaitEditorViewWithin({
+      editor: editorRef,
+      view: editorViewRef,
+    });
+    if (!view || !isCurrent()) {
+      return { status: "noEditor" };
+    }
+    const { fields } = useTemplateStudioStore.getState();
+    const { rewrites, unplaced } = markerConfigRewrites({
+      directives: studioDirectives(view.state),
+      fields,
+      markerText: ({ from, to }) => view.state.doc.textBetween(from, to),
+    });
+    // A setting the document has no spelling for stops the save before the
+    // document is touched. The MCP tool reports the same shapes as issues and
+    // still applies the rest, because its caller still holds what did not
+    // land; here the session is reseeded from the saved bytes, so saving
+    // around it would be the only copy of that setting going away.
+    const refused = unplaced.find(refusesSave);
+    if (refused !== undefined) {
+      return { status: "refused", refused };
+    }
+    if (
+      rewrites.length > 0 &&
+      !write({
+        edits: rewrites.map((range) => ({
+          type: "text",
+          range,
+          text: range.text,
+        })),
+      })
+    ) {
+      return { status: "writeFailed" };
+    }
+    return {
+      status: "written",
+      unplaced,
+      checkpoint: { fields, document: view.state.doc },
     };
+  };
 
   const handleSave = async (): Promise<boolean> => {
     const editor = editorRef.current;
     if (!editor) {
       return false;
     }
-    setIsSaving(true);
+    const save = useTemplateStudioStore.getState().beginSave(templateId);
+    if (!save) {
+      return false;
+    }
     try {
       // Snapshot the pending rename log BEFORE the bytes are produced: a
       // rename made while the save is in flight is not represented in the
@@ -1066,7 +1074,7 @@ export const TemplateStudioPage = ({
       // appended mid-save stay pending for the next save.
       const pendingAtSave =
         useTemplateStudioStore.getState().pendingSlotRenames;
-      const projected = await projectSessionIntoDocument();
+      const projected = await projectSessionIntoDocument(save.isCurrent);
       if (projected.status === "writeFailed") {
         return false;
       }
@@ -1085,6 +1093,9 @@ export const TemplateStudioPage = ({
                   fieldPath: projected.refused.path,
                 }),
         });
+        return false;
+      }
+      if (!save.isCurrent()) {
         return false;
       }
       const bytes = await editor.save();
@@ -1109,8 +1120,6 @@ export const TemplateStudioPage = ({
         });
         return false;
       }
-
-      markSaved();
 
       // A field whose marker the author deleted has nothing left to configure,
       // so it goes with the marker. The bytes were still worth storing; the
@@ -1151,10 +1160,7 @@ export const TemplateStudioPage = ({
         // obsolete: drop it and keep replaying.
         const resolvedSteps: typeof pendingSlotRenames = [];
         for (const step of pendingSlotRenames) {
-          // A rejected request (network drop) must land in the same retryable
-          // path as an error response: letting it escape to the outer catch
-          // after markSaved() would leave the pending steps stranded with the
-          // Save affordance (gated on isDirty) gone.
+          // A network rejection must preserve the same retryable suffix as a refused PATCH.
           try {
             // oxlint-disable-next-line no-network-await-in-loop/no-network-await-in-loop -- ordered replay: a later rename reuses the slot name an earlier one frees, and the first hard failure must stop the run
             const patched = await api
@@ -1184,19 +1190,10 @@ export const TemplateStudioPage = ({
         }
         dropPendingSlotRenames(resolvedSteps);
         if (slotRenameErrorMessage !== null) {
-          // Re-mark dirty so the Save affordance (gated on isDirty) stays live
-          // for the retry; the document itself already saved successfully.
-          markDirty();
           notifyUserError(slotRenameError, t("errors.actionFailed"), {
             description: slotRenameErrorMessage,
           });
         }
-      }
-      // Steps appended while the save was in flight (their markers are not in
-      // the stored bytes) survive at the tail of the live log; markSaved()
-      // above would otherwise hide the Save affordance they need.
-      if (useTemplateStudioStore.getState().pendingSlotRenames.length > 0) {
-        markDirty();
       }
       // Invalidate the templates subtree (which nests the clauses, check, and
       // preview keys) only AFTER the flush: refetching between the document
@@ -1230,17 +1227,19 @@ export const TemplateStudioPage = ({
           ),
         "template-studio.invalidate",
       );
-      if (slotRenameErrorMessage === null) {
+      const view = editorViewRef.current;
+      if (!view || slotRenameErrorMessage !== null) {
+        return false;
+      }
+      // Save and leave can only exit for the exact revision acknowledged by storage.
+      const saved = save.markSaved(projected.checkpoint, view.state.doc);
+      if (saved) {
         stellaToast.add({
           title: t("templates.templateSaved"),
           type: "success",
         });
       }
-      // Report overall failure when a slot PATCH hard-failed: the document
-      // itself saved, but "Save and leave" must stay in the Studio so the
-      // still-pending steps (and their retry) are not discarded by the
-      // unmount's store reset.
-      return slotRenameErrorMessage === null;
+      return saved;
     } catch (error) {
       getAnalytics().captureError(error, {
         fingerprintKey: "TemplateStudioPage.handleSave:failure",
@@ -1252,7 +1251,7 @@ export const TemplateStudioPage = ({
       notifyUserError(error, t("templates.saveFailed"));
       return false;
     } finally {
-      setIsSaving(false);
+      save.release();
     }
   };
 
@@ -1261,7 +1260,7 @@ export const TemplateStudioPage = ({
   // dialog never appears in the Studio; with nothing to save it does nothing,
   // which is what the header's Save affordance does by disappearing.
   useHotkey("Mod+S", () => {
-    if (isSaving || !useTemplateStudioStore.getState().isDirty) {
+    if (!useTemplateStudioStore.getState().isDirty) {
       return;
     }
     detached(handleSave(), "template-studio.save");
