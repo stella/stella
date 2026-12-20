@@ -2015,39 +2015,41 @@ describe("a listed item whose read stays unavailable", () => {
     expect(await decisionRow(sourceId, "first")).toBeUndefined();
   });
 
-  const findokArchiveFaults: {
-    name: string;
-    body: string | Uint8Array<ArrayBuffer>;
-    inArchive?: boolean;
-    missingEntry?: boolean;
-    unusable?: boolean;
-  }[] = [
+  const findokArchiveFaults = [
     {
       name: "HTML replacing the archive",
+      type: "archive",
       body: "<html><script></script></html>",
     },
-    { name: "empty JSON replacing the archive", body: "{}" },
-    { name: "wrong JSON replacing the archive", body: '{"data":[]}' },
-    { name: "truncated ZIP", body: new Uint8Array([0x50, 0x4b, 3, 4]) },
+    { name: "empty JSON replacing the archive", type: "archive", body: "{}" },
+    {
+      name: "wrong JSON replacing the archive",
+      type: "archive",
+      body: '{"data":[]}',
+    },
+    {
+      name: "truncated ZIP",
+      type: "archive",
+      body: new Uint8Array([0x50, 0x4b, 3, 4]),
+    },
     {
       name: "HTML replacing the decision XML",
+      type: "partial",
       body: "<html><form></form></html>",
-      inArchive: true,
+      decision: { type: "present" },
     },
     {
       name: "malformed decision XML with the expected root",
+      type: "partial",
       body: "<Segmente><Segment></Segmente>",
-      inArchive: true,
-      unusable: true,
+      decision: { type: "invalid", reason: "invalid-syntax" },
     },
     {
       name: "complete ZIP missing decision XML",
+      type: "missing",
       body: "<Segmente/>",
-      inArchive: true,
-      missingEntry: true,
-      unusable: true,
     },
-  ];
+  ] as const;
   test.each(
     findokArchiveFaults.flatMap(
       (fault) =>
@@ -2057,10 +2059,9 @@ describe("a listed item whose read stays unavailable", () => {
         ] as const,
     ),
   )(
-    "Findok $name holds the ordered row with a $canary canary",
-    async ({ body, canary, inArchive, missingEntry, unusable }) => {
-      const stopKind =
-        unusable === true ? "adapter_error" : "source_unreachable";
+    "Findok $name preserves ordered progress with a $canary canary",
+    async (fault) => {
+      const { canary } = fault;
       const base = parseFindokManifest("bfg", AT_FINDOK_MANIFEST).items.at(0);
       if (base?.type !== "document") {
         panic("Expected the fixture manifest document");
@@ -2099,12 +2100,12 @@ describe("a listed item whose read stays unavailable", () => {
         return await zip.generate({ compression: "store" });
       };
       const blockedBody =
-        inArchive && typeof body === "string"
-          ? await zipBody(
-              missingEntry === true ? suffix.stammNr : blocked.stammNr,
-              body,
-            )
-          : body;
+        fault.type === "archive"
+          ? fault.body
+          : await zipBody(
+              fault.type === "missing" ? suffix.stammNr : blocked.stammNr,
+              fault.body,
+            );
       const recoveredBody = await zipBody(blocked.stammNr, document);
       const suffixBody = await zipBody(suffix.stammNr, document);
       const manifest = Bun.gzipSync(
@@ -2161,6 +2162,38 @@ describe("a listed item whose read stays unavailable", () => {
             },
           });
         const first = await run();
+        if (fault.type === "partial") {
+          expect(first.outcome).toBe("completed");
+          expect(JSON.parse(first.nextCursor ?? "null")).toMatchObject({
+            phase: "verify",
+            collected: 3,
+          });
+          expect((await sourceState(sourceId)).cursor).toBe(first.nextCursor);
+          expect(await decisionRow(sourceId, blocked.dokumentId)).toMatchObject(
+            {
+              fulltext: null,
+              metadata: {
+                detailStatus: "detail-partial",
+                fiscalFields: {
+                  decision: fault.decision,
+                  headnote: { type: "missing" },
+                  textFailure: "parse_failed",
+                },
+              },
+            },
+          );
+          expect(
+            (await decisionRow(sourceId, prefix.dokumentId))?.fulltext,
+          ).toBeTruthy();
+          expect(
+            (await decisionRow(sourceId, suffix.dokumentId))?.fulltext,
+          ).toBeTruthy();
+          expect(prefixReads).toBe(1);
+          expect(buildSpy).not.toHaveBeenCalled();
+          return;
+        }
+        const stopKind =
+          fault.type === "missing" ? "adapter_error" : "source_unreachable";
         expect(first).toMatchObject({
           outcome: "failed",
           stopKind,
