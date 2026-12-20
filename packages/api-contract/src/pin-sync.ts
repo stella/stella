@@ -5,7 +5,11 @@ import { userIdSchema } from "./safe-id";
 
 export const PIN_SALT_BYTES = 32;
 export const MAX_PIN_BYTES = 65_536 - PIN_SALT_BYTES;
-export const snapshotKey = v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/u));
+export const snapshotKey = v.pipe(
+  v.string(),
+  v.length(64),
+  v.regex(/^[a-f0-9]+$/u),
+);
 export const pinCiphertext = v.pipe(
   v.string(),
   v.maxLength(4 * Math.ceil(MAX_PIN_BYTES / 3)),
