@@ -337,3 +337,59 @@ test("creation checks a named ID and the entire response against persisted state
     /retry did not persist/u,
   );
 });
+
+test("creation binds both database timestamps to the returned ID without accepting other stored fields", async () => {
+  const id = Bun.randomUUIDv7();
+  const createdAt = new Date("2026-03-01T10:00:00Z");
+  const updatedAt = new Date("2026-03-01T10:05:00Z");
+  const expected = { id, label: "Created", createdAt, updatedAt };
+  const exercise = async (result: typeof expected, stored = expected) => {
+    const rows: string[] = [];
+    await verifyWrite(
+      {
+        handler: (retry: boolean) => {
+          if (!retry) {
+            return status(409, "conflict");
+          }
+          rows.push(id);
+          return result;
+        },
+      },
+      async (verify) =>
+        await verify({
+          refused: false,
+          refusal,
+          retry: true,
+          read: async () => rows,
+          before: [],
+          seededIds: [],
+          created: (returned) => [returned],
+          createdResponse: {
+            idKey: "id",
+            expected: (returned) => ({ id: returned, label: "Created" }),
+            readStoredTimestamps: async (returned) => {
+              deepStrictEqual(returned, id);
+              return { ...stored, label: "Unexpected" };
+            },
+          },
+        }),
+    );
+  };
+  await exercise(expected);
+  await rejects(
+    exercise({ ...expected, createdAt: updatedAt }),
+    /unexpected creation response/u,
+  );
+  await rejects(
+    exercise({ ...expected, updatedAt: createdAt }),
+    /unexpected creation response/u,
+  );
+  await rejects(
+    exercise({ ...expected, label: "Unexpected" }),
+    /unexpected creation response/u,
+  );
+  for (const field of ["createdAt", "updatedAt"]) {
+    const invalid = { ...expected, [field]: new Date(Number.NaN) };
+    await rejects(exercise(invalid, invalid), /invalid stored/u);
+  }
+});
