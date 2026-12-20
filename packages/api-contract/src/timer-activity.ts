@@ -325,6 +325,51 @@ export type TimerActivityDeviceRegistrationResponse = {
   actionKey: TimerActivityActionKey | null;
 };
 
+export const keyboardTimerActionSchemaFor = <
+  T extends v.GenericSchema<string, string>,
+>(
+  timerId: T,
+) =>
+  v.variant("action", [
+    v.strictObject({ action: v.literal("quick") }),
+    v.strictObject({
+      action: v.picklist(["quickPause", "quickResume"]),
+      timerId,
+    }),
+  ]);
+
+/** A shortcut cannot choose between matters. A stale play or pause button must never change another timer. */
+export const keyboardTimerAction = <
+  T extends { id: string; state: "running" | "paused" },
+>(
+  timers: readonly T[],
+  request: v.InferOutput<ReturnType<typeof keyboardTimerActionSchemaFor>>,
+) => {
+  const running = timers.find((timer) => timer.state === "running");
+  if (request.action !== "quick") {
+    const timer = running ?? timers.find((row) => row.id === request.timerId);
+    if (
+      timer?.id !== request.timerId ||
+      (request.action === "quickPause") !== (timer.state === "running")
+    ) {
+      return { action: "choose" } as const;
+    }
+    return timer.state === "running"
+      ? ({ action: "pause", timer } as const)
+      : ({ action: "resume", timer } as const);
+  }
+  if (running !== undefined) {
+    return { action: "pause", timer: running } as const;
+  }
+  const only = timers.at(0);
+  if (only === undefined) {
+    return { action: "start" } as const;
+  }
+  return timers.length === 1
+    ? ({ action: "resume", timer: only } as const)
+    : ({ action: "choose" } as const);
+};
+
 /**
  * `POST /v1/me/timer-activity-devices/:deviceId/actions`, sent by the
  * phone's native side for a keyboard or Lock Screen button, with the key as its bearer
@@ -334,7 +379,7 @@ export const timerActionSchemaFor = <T extends v.GenericSchema<string, string>>(
   timerId: T,
 ) =>
   v.variant("action", [
-    v.strictObject({ action: v.literal("start") }),
+    ...keyboardTimerActionSchemaFor(timerId).options,
     v.strictObject({ timerId, action: v.picklist(TIMER_ACTIVITY_ACTIONS) }),
   ]);
 

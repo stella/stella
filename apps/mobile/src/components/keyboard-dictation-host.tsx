@@ -43,7 +43,7 @@ import {
   transcriptionLanguage,
 } from "@/state/keyboard-dictation";
 import type { KeyboardLanguage } from "@/state/keyboard-dictation";
-import { startTimer } from "@/state/timers";
+import { keyboardTimerFailure, quickTimer } from "@/state/timers";
 /**
  * Transcribes what the stella keyboard records. The native session records
  * in pieces and hands each over as it ends; each is transcribed through
@@ -60,12 +60,12 @@ export const KeyboardDictationHost = () => {
   const cleanupLocale = useLatest(locale);
   const source = state.status === "signed-in" ? state.source : null;
 
-  const reportStart = useLatestCallback(
-    (owner: AccessTokenSource, outcome: "started" | "signed-out") => {
+  const reportTimer = useLatestCallback(
+    (owner: AccessTokenSource, outcome: "changed" | "signed-out") => {
       if (source !== owner) {
         return;
       }
-      if (outcome === "started") {
+      if (outcome === "changed") {
         changed("timers");
       } else {
         end(owner);
@@ -76,23 +76,18 @@ export const KeyboardDictationHost = () => {
     if (source === null) {
       return undefined;
     }
-    return onKeyboardTimer(async () => {
-      const started = await startTimer({
-        fetch,
-        source,
-        description: null,
-        matterId: null,
-      });
-      if (started.isOk()) {
-        reportStart(source, "started");
-        return true;
+    return onKeyboardTimer(async (action) => {
+      const result = await quickTimer({ action, fetch, source });
+      if (result.isOk()) {
+        reportTimer(source, "changed");
+        return result.value;
       }
-      if (started.error._tag === "SignedOutError") {
-        reportStart(source, "signed-out");
+      if (result.error._tag === "SignedOutError") {
+        reportTimer(source, "signed-out");
       }
-      return false;
+      return keyboardTimerFailure(result.error);
     });
-  }, [source, reportStart]);
+  }, [source, reportTimer]);
 
   useExternalSyncEffect(() => {
     if (!keyboardDictationAvailable()) {

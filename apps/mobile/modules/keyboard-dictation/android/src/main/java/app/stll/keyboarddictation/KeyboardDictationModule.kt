@@ -52,8 +52,8 @@ class KeyboardDictationModule : Module() {
     OnStartObserving("onTimerRequest") { KeyboardTimer.attach(timer) }
     OnStopObserving("onTimerRequest") { KeyboardTimer.detach(timer) }
     Function("takeTimerRequest") { KeyboardTimer.take() }
-    Function("finishTimerRequest") { id: String, started: Boolean ->
-      KeyboardTimer.finish(id, started)
+    Function("finishTimerRequest") { id: String, notice: String, chooser: String? ->
+      KeyboardTimer.finish(id, notice, chooser)
     }
 
     OnDestroy {

@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import type { keyboardTimerActionSchemaFor } from "@stll/api-contract/timer-activity";
+
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
 import { requestApi } from "@/state/api-request";
@@ -8,6 +10,78 @@ import type { ApiError } from "@/state/api-request";
 
 /** The person's own timers in the active organization. */
 const TIMERS_PATH = "/v1/time-timers";
+
+export type KeyboardTimerAction = v.InferOutput<
+  ReturnType<typeof keyboardTimerActionSchemaFor>
+>;
+
+const quickChange = v.variant("action", [
+  v.object({
+    id: v.pipe(v.string(), v.uuid()),
+    action: v.picklist(["start", "resume"]),
+    state: v.literal("running"),
+  }),
+  v.object({
+    id: v.pipe(v.string(), v.uuid()),
+    action: v.literal("pause"),
+    state: v.literal("paused"),
+  }),
+]);
+
+export type KeyboardTimerResult =
+  v.InferOutput<typeof quickChange> | ReturnType<typeof keyboardTimerFailure>;
+
+/** Only the server can atomically pick a timer and change it. */
+export const quickTimer = async ({
+  action,
+  fetch,
+  source,
+}: {
+  action: KeyboardTimerAction;
+  fetch: Fetch;
+  source: AccessTokenSource;
+}) =>
+  requestApi({
+    body: action,
+    fetch,
+    path: `${TIMERS_PATH}/quick`,
+    schema: v.pipe(
+      quickChange,
+      v.check(
+        (change) =>
+          action.action === "quick" ||
+          (change.id === action.timerId &&
+            change.action ===
+              (action.action === "quickPause" ? "pause" : "resume")),
+      ),
+    ),
+    source,
+  });
+
+export const keyboardTimerFailure = (error: ApiError) => {
+  switch (error._tag) {
+    case "SignedOutError":
+      return "timerSetup";
+    case "TokenError":
+      return error.status === undefined ? "timerOffline" : "timerSetup";
+    case "ApiRequestError":
+      switch (error.status) {
+        case 401:
+          return "timerSetup";
+        case 403:
+          return "timerDenied";
+        case 409:
+          return "timerChoose";
+        case 408:
+        case undefined:
+          return "timerUnknown";
+        default:
+          return error.status >= 400 && error.status < 500
+            ? "timerFailed"
+            : "timerUnknown";
+      }
+  }
+};
 
 /** More running and paused timers than anyone keeps at once. */
 const TIMERS_PAGE_SIZE = 50;

@@ -1429,6 +1429,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "POST /v1/time-timers/quick": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "POST /v1/time-timers/start": {
     type: "non-replay",
     reason: "current-state",

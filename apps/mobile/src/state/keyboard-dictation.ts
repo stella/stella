@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import { joinChunks } from "@/state/dictation-chunks";
+import type { KeyboardTimerAction, KeyboardTimerResult } from "@/state/timers";
 
 /**
  * The stella keyboard's side of the app, without the device: what the
@@ -432,21 +433,31 @@ const conclude = async <Setup>(
   options.deliver(jobId, { type: "text", text });
 };
 
-type KeyboardTimerHost = {
+const timerNotices = {
+  start: "timerStarted",
+  pause: "timerPaused",
+  resume: "timerResumed",
+} as const satisfies Record<
+  Exclude<KeyboardTimerResult, string>["action"],
+  string
+>;
+
+export type KeyboardTimerNotice =
+  | (typeof timerNotices)[keyof typeof timerNotices]
+  | Extract<KeyboardTimerResult, string>;
+
+export type KeyboardTimerHost = {
   take: () => string | null;
-  start: () => Promise<boolean>;
-  finish: (id: string, started: boolean) => void;
+  run: (action: KeyboardTimerAction) => Promise<KeyboardTimerResult>;
+  finish: (id: string, notice: KeyboardTimerNotice) => boolean;
 };
 
 /** A queued native event may outlive its sign-in. Never claim a tap after detach. */
-export const keyboardTimerHost = ({
-  take,
-  start,
-  finish,
-}: KeyboardTimerHost) => {
+export const keyboardTimerHost = ({ take, run, finish }: KeyboardTimerHost) => {
   let active = true;
   const isActive = () => active;
   let pending = false;
+  let next: KeyboardTimerAction = { action: "quick" };
   return {
     drain: async () => {
       if (!active) {
@@ -458,14 +469,33 @@ export const keyboardTimerHost = ({
       }
       if (pending) {
         // A new native request can arrive after the previous reply timed out.
-        finish(id, false);
+        finish(id, "timerUnknown");
         return;
       }
       pending = true;
-      const result = await Result.tryPromise(start);
+      const action = next;
+      next = { action: "quick" };
+      const result = await Result.tryPromise(async () => run(action));
       pending = false;
-      if (isActive()) {
-        finish(id, result.isOk() && result.value);
+      if (!isActive()) {
+        return;
+      }
+      if (result.isErr()) {
+        finish(id, "timerUnknown");
+        return;
+      }
+      const change = result.value;
+      if (typeof change === "string") {
+        finish(id, change);
+        return;
+      }
+      // Only a result the IME actually accepted can turn a neutral tap
+      // into a guarded command for this particular timer.
+      if (finish(id, timerNotices[change.action])) {
+        next = {
+          action: change.state === "running" ? "quickPause" : "quickResume",
+          timerId: change.id,
+        };
       }
     },
     close: () => {
