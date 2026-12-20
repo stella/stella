@@ -224,6 +224,7 @@ final class KeyboardKeys: UIView {
     let label = UILabel()
     let iconView = UIImageView()
     var hitFrame: CGRect = .zero
+    var highlightUntil: TimeInterval = 0
 
     init(kind: KeyKind) {
       self.kind = kind
@@ -259,6 +260,7 @@ final class KeyboardKeys: UIView {
 
   private final class TouchState {
     let startedAt = CACurrentMediaTime()
+    var enteredAt = CACurrentMediaTime()
     var key: KeyCapView
     var startPoint: CGPoint
     var lastPoint: CGPoint
@@ -278,6 +280,7 @@ final class KeyboardKeys: UIView {
     }
   }
 
+  private static let minimumHighlight: TimeInterval = 0.085
   private static let accentWindow: TimeInterval = 2
   private static let holdDelay: TimeInterval = 0.35
   private static let doubleTapWindow: TimeInterval = 0.32
@@ -339,7 +342,10 @@ final class KeyboardKeys: UIView {
     isMultipleTouchEnabled = true
     clipsToBounds = false
     nextKeyboardButton.tintColor = .label
-    nextKeyboardButton.backgroundColor = .clear
+    nextKeyboardButton.layer.cornerRadius = KeyboardMetrics.cornerRadius
+    nextKeyboardButton.configurationUpdateHandler = { button in
+      button.backgroundColor = button.isHighlighted ? KeyboardPalette.pressedKey : .clear
+    }
     nextKeyboardButton.setImage(
       UIImage(
         systemName: "globe",
@@ -388,6 +394,7 @@ final class KeyboardKeys: UIView {
       state.spaceHoldTimer?.invalidate()
     }
     activeTouches.removeAll()
+    for cap in allKeys { cap.highlightUntil = 0 }
     callout?.removeFromSuperview()
     callout = nil
     calloutTouchId = nil
@@ -596,11 +603,12 @@ final class KeyboardKeys: UIView {
   // MARK: - Key Styling
 
   private func refreshKeyAppearance() {
+    let now = CACurrentMediaTime()
     let pressedKeys = Set(activeTouches.values.map { ObjectIdentifier($0.key) })
     let uppercase = shift != .off
 
     for cap in allKeys {
-      let isPressed = pressedKeys.contains(ObjectIdentifier(cap))
+      let isPressed = cap.highlightUntil > now || pressedKeys.contains(ObjectIdentifier(cap))
       cap.iconView.image = nil
       cap.label.text = nil
       cap.label.textColor = .label
@@ -616,7 +624,7 @@ final class KeyboardKeys: UIView {
         cap.label.font = .systemFont(ofSize: 23, weight: .regular)
         cap.label.text = text
       case .deadKey(let dead):
-        let active = pendingDeadKey == dead
+        let active = !isPressed && pendingDeadKey == dead
         cap.backgroundColor =
           active
           ? KeyboardPalette.activeKeyBackground
@@ -625,7 +633,7 @@ final class KeyboardKeys: UIView {
         cap.label.font = .systemFont(ofSize: 24, weight: .regular)
         cap.label.text = dead.rawValue
       case .shift:
-        let active = shift != .off
+        let active = !isPressed && shift != .off
         cap.backgroundColor =
           active
           ? KeyboardPalette.activeKeyBackground
@@ -657,11 +665,10 @@ final class KeyboardKeys: UIView {
         cap.label.text = layout.spacebarLabel
       case .returnKey:
         let accented = isAccentedReturnKey
-        cap.backgroundColor =
-          accented
-          ? (isPressed ? tintColor.withAlphaComponent(0.75) : tintColor)
-          : (isPressed ? KeyboardPalette.pressedKey : KeyboardPalette.functionKey)
-        let fg: UIColor = accented ? .white : .label
+        cap.backgroundColor = isPressed
+          ? KeyboardPalette.pressedKey
+          : (accented ? tintColor : KeyboardPalette.functionKey)
+        let fg: UIColor = accented && !isPressed ? .white : .label
         if let title = returnKeyTitle {
           cap.label.font = .systemFont(ofSize: 16, weight: .medium)
           cap.label.textColor = fg
@@ -716,6 +723,7 @@ final class KeyboardKeys: UIView {
       guard let cap = key(at: point) else { continue }
       let id = ObjectIdentifier(touch)
       let state = TouchState(key: cap, point: point)
+      cap.highlightUntil = 0
       activeTouches[id] = state
       beginKey(cap, state: state, touchId: id)
     }
@@ -758,6 +766,8 @@ final class KeyboardKeys: UIView {
       {
         state.accentTimer?.invalidate()
         state.accentTimer = nil
+        state.enteredAt = CACurrentMediaTime()
+        hovered.highlightUntil = 0
         state.key = hovered
         showKeyPopup(for: hovered)
         scheduleAccentIfNeeded(for: hovered, state: state, touchId: id)
@@ -807,8 +817,14 @@ final class KeyboardKeys: UIView {
       haptics?.keyTap()
       pendingDeadKey = nil
       lastTypedLetter = nil
+      // Rebuilding replaces the pressed 123, ABC or symbol key under the finger.
+      let row = keyRows.firstIndex { $0.first === cap }
       plane = target
       rebuild()
+      if let row, let replacement = keyRows[row].first, case .planeSwitch = replacement.kind {
+        state.key = replacement
+        activeTouches[touchId] = state
+      }
     case .emojiSwitch:
       haptics?.keyTap()
       pendingDeadKey = nil
@@ -858,6 +874,32 @@ final class KeyboardKeys: UIView {
     }
   }
 
+  // Edge gestures can deliver down and up within one display frame. Keep
+  // only the visual feedback alive. Text entry still finishes on touch-up.
+  private func finishHighlight(_ state: TouchState, cancelled: Bool) {
+    let cap = state.key
+    let popup = keyPopup?.anchorKey === cap ? keyPopup : nil
+    let until = state.enteredAt + Self.minimumHighlight
+    let remaining = until - CACurrentMediaTime()
+    guard !cancelled, remaining > 0 else {
+      if let popup {
+        popup.removeFromSuperview()
+        keyPopup = nil
+      }
+      return
+    }
+    cap.highlightUntil = until
+    DispatchQueue.main.asyncAfter(deadline: .now() + remaining) { [weak self, weak cap, weak popup] in
+      guard let self, let cap, cap.highlightUntil == until else { return }
+      cap.highlightUntil = 0
+      if let popup, self.keyPopup === popup {
+        popup.removeFromSuperview()
+        self.keyPopup = nil
+      }
+      self.refreshKeyAppearance()
+    }
+  }
+
   private func finishTouch(state: TouchState, touchId: ObjectIdentifier, cancelled: Bool) {
     state.accentTimer?.invalidate()
     state.accentTimer = nil
@@ -876,10 +918,8 @@ final class KeyboardKeys: UIView {
       return
     }
 
-    if keyPopup?.anchorKey === state.key {
-      keyPopup?.removeFromSuperview()
-      keyPopup = nil
-    }
+    finishHighlight(state, cancelled: cancelled)
+    if case .planeSwitch = state.key.kind { return }
 
     if state.key.kind == .delete {
       stopDeleting()

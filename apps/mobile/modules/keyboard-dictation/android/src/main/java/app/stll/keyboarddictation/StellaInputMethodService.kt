@@ -6,6 +6,7 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.VibrationEffect
@@ -795,20 +796,26 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
       minimumHeight = 0
       minWidth = 0
       minimumWidth = 0
-      background = GradientDrawable().apply {
-        setColor(bg)
-        cornerRadius = dp(6).toFloat()
-      }
+      background = keyBackground(bg, 6)
       setTextColor(fg)
       setOnClickListener { onClick() }
     }
 
+  private fun keyBackground(bg: Int, radius: Int): StateListDrawable {
+    fun fill(color: Int) = GradientDrawable().apply {
+      setColor(color)
+      cornerRadius = dp(radius).toFloat()
+    }
+    val pressed = if (Color.luminance(bg) < 0.5f) "#626269" else "#B9BEC6"
+    return StateListDrawable().apply {
+      addState(intArrayOf(android.R.attr.state_pressed), fill(Color.parseColor(pressed)))
+      addState(intArrayOf(), fill(bg))
+    }
+  }
+
   private fun stylePill(button: Button?, bg: Int, fg: Int) {
     button ?: return
-    button.background = GradientDrawable().apply {
-      setColor(bg)
-      cornerRadius = dp(10).toFloat()
-    }
+    button.background = keyBackground(bg, 10)
     button.setTextColor(fg)
   }
 

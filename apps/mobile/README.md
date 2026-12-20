@@ -159,6 +159,10 @@ the keyboard requests a connection without starting a timer.
 On iPhone, use the following checks. Record the OS, locale, build
 and result for each path. Use synthetic text and test documents.
 
+- In light and dark mode, rapidly tap 123, 1, 2, #+=, 123 and ABC. Check
+  that each tap highlights the key and enters exactly `12`. Repeat along
+  both edges with Shift, letters, a slide and a cancelled long press.
+  Check that an earlier release never removes a newer key preview.
 - With stella suspended and warming off, tap the microphone in another app.
   Check the keyboard stays visible. Choose **Dictate in stella** and check
   first permission, the waveform, stop, insertion once in the original
