@@ -565,6 +565,7 @@ const placeLiveTurnStatus = ({
 const PRIVATE_AUTHORSHIP: ChatThreadAuthorship = { type: "private" };
 
 type ChatMessageNodeProps = {
+  turnConsult: ChatActivityPartProps["part"] | undefined;
   activeFileName: ChatThreadMessagesProps["activeFileName"];
   activeOrganizationId: string;
   askUserEditAndRerun: ChatThreadMessagesProps["onAskUserEditAndRerun"];
@@ -605,6 +606,7 @@ type ChatMessageNodeProps = {
 };
 
 const ChatMessageNodeImpl = ({
+  turnConsult,
   activeFileName,
   activeOrganizationId,
   askUserEditAndRerun,
@@ -682,6 +684,7 @@ const ChatMessageNodeImpl = ({
                         isAwaitingUser={isAwaitingUser}
                       >
                         <AssistantMessageParts
+                          turnConsult={turnConsult}
                           activeFileName={activeFileName}
                           activeOrganizationId={activeOrganizationId}
                           textDensity={textDensity}
@@ -771,6 +774,7 @@ const areAssistantStatePropsEqual = (
   prev: ChatMessageNodeProps,
   next: ChatMessageNodeProps,
 ): boolean =>
+  prev.turnConsult === next.turnConsult &&
   prev.activeFileName === next.activeFileName &&
   prev.activeOrganizationId === next.activeOrganizationId &&
   prev.textDensity === next.textDensity &&
@@ -928,7 +932,11 @@ export const ChatThreadMessages = ({
   // Rendered per message in both the flat and sticky layouts, so the message
   // body markup stays identical across surfaces; only the surrounding turn
   // grouping differs when `stickyUserMessages` is on.
-  const renderMessageNode = (message: ChatUIMessage, index: number) => {
+  const renderMessageNode = (
+    message: ChatUIMessage,
+    index: number,
+    turnConsult?: ChatActivityPartProps["part"],
+  ) => {
     if (showsNothing(message, index === messages.length - 1)) {
       return null;
     }
@@ -942,6 +950,7 @@ export const ChatThreadMessages = ({
     const isTextMessage = CHAT_MESSAGE_RENDER_POLICY[message.role] === "text";
     return (
       <ChatMessageNode
+        turnConsult={turnConsult}
         activeFileName={activeFileName}
         activeOrganizationId={activeOrganizationId}
         askUserEditAndRerun={turnAction(onAskUserEditAndRerun)}
@@ -1032,15 +1041,50 @@ export const ChatThreadMessages = ({
             latestAssistantId: retryableAssistantMessageId,
             sentAt: turnSentAt,
           });
+          // A consult starts as a standalone message and becomes the first
+          // part of the stored answer. Keep its DOM target through pointer-up.
+          const first = turn.body.at(0)?.message;
+          const part = first?.parts.at(0);
+          const turnConsult =
+            part?.type === "activity" &&
+            part.activityType === CHAT_CONSULT_ACTIVITY_TYPE &&
+            (first?.role === "assistant" ||
+              (first?.role === "activity" && first.parts.length === 1))
+              ? part
+              : undefined;
           const body = live.body(
             <TurnSkills
               activeSkillId={activeSkill?.skillId}
               header={turn.type === "user" ? turn.header : undefined}
               body={turn.body}
             >
-              {turn.body.map((item) =>
-                renderMessageNode(item.message, item.index),
+              {turnConsult && first && (
+                <ChatRenderErrorBoundary
+                  fallback={<MessageRenderFallback message={first} />}
+                  resetOn={turnConsult}
+                  surface="chat-message"
+                >
+                  <Message from="activity" data-chat-message-id={first.id}>
+                    <MessageContent className="w-full">
+                      <ChatActivityPart part={turnConsult} />
+                    </MessageContent>
+                  </Message>
+                </ChatRenderErrorBoundary>
               )}
+              {turn.body.map(({ message, index }) => {
+                if (
+                  turnConsult &&
+                  message === first &&
+                  message.role === "activity"
+                ) {
+                  return null;
+                }
+                return renderMessageNode(
+                  message,
+                  index,
+                  message === first ? turnConsult : undefined,
+                );
+              })}
             </TurnSkills>,
           );
           if (turn.type === "orphan") {
@@ -2713,6 +2757,7 @@ type AssistantMessagePartsProps = Pick<
   | "workspaceId"
 > & {
   activeOrganizationId: string;
+  turnConsult?: ChatActivityPartProps["part"] | undefined;
   /** See `ChatThreadMessagesProps.readOnly`. */
   readOnly: boolean;
   textDensity: "compact" | "default";
@@ -3593,7 +3638,7 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
 
     const { part } = entry;
     if (part.type === "activity") {
-      return (
+      return part === props.turnConsult ? null : (
         <ChatActivityPart key={`${message.id}-activity-${index}`} part={part} />
       );
     }
