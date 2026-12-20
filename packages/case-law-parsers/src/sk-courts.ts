@@ -1,3 +1,4 @@
+// parser-output-unchanged: segments and inlines are appended through pushEach instead of spread into push; same elements, same order.
 /**
  * Slovak Courts PDF parser.
  *
@@ -49,6 +50,7 @@ import type {
   PdfSegment,
   PdfSpan,
 } from "@stll/case-law-parsers/court-pdf-text";
+import { pushEach } from "@stll/case-law-parsers/push-each";
 import { createBlockAnchorAllocator } from "@stll/legal-ast/block-anchors";
 import type {
   Block,
@@ -603,7 +605,7 @@ const mergeWrappedLines = (lines: readonly PdfLine[]): PdfLine[] => {
       // Continuation: append text and segments.
       // Keep latest pageIndex for page boundary detection.
       prev.text += ` ${line.text}`;
-      prev.segments.push(...line.segments);
+      pushEach(prev.segments, line.segments);
       prev.pageIndex = line.pageIndex;
     }
   }
@@ -700,7 +702,8 @@ const appendDecisionTitle = ({
   const previous = blocks.at(-1);
   if (previous?.type === "heading" && previous.role === "decision-title") {
     previous.plainText += ` ${line.text}`;
-    previous.inlines.push({ type: "text", text: " " }, ...line.inlines);
+    previous.inlines.push({ type: "text", text: " " });
+    pushEach(previous.inlines, line.inlines);
     return;
   }
   blocks.push({

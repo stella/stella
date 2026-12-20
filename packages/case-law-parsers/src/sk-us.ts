@@ -1,4 +1,5 @@
 // parser-output-unchanged: Direct lookahead skips the same blank and page-number lines at page boundaries.
+// parser-output-unchanged: inlines are appended through pushEach and a split line's parts replace it by moving the tail, not by spreading them into splice; same lines, same order.
 // parser-output-unchanged: uses parseIntegerToken/parseDecimalToken from @stll/agent-input/numeric-token; parsed values unchanged.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
@@ -38,6 +39,7 @@ import {
   parseIntegerToken,
 } from "@stll/agent-input/numeric-token";
 import { courtParagraphNumbers } from "@stll/case-law-parsers/court-paragraph-numbers";
+import { pushEach } from "@stll/case-law-parsers/push-each";
 import {
   ANONYMIZED_CLASS,
   inlinesToPlainText,
@@ -232,7 +234,7 @@ const readMarkupLines = ($: cheerio.CheerioAPI): MarkupLine[] => {
       if (open === null) {
         open = { inlines: [...lineInlines], text, fontSize };
       } else {
-        open.inlines.push(...lineInlines);
+        pushEach(open.inlines, lineInlines);
         open.text += text;
         open.fontSize = Math.max(open.fontSize, fontSize);
       }
@@ -1524,12 +1526,16 @@ const classifyLines = (lines: readonly MarkupLine[]): Block[] => {
       line.spacing === "preserved" ? [] : lostBreakOffsets(line.text, builder);
     if (lostBreaks.length > 0) {
       const parts = splitLineAt(line, lostBreaks);
-      readLines.splice(index, 1, ...parts);
-      openings.splice(
-        index,
-        1,
-        ...parts.map(({ text }) => openingNumberOf(text)),
-      );
+      // The split line and everything after it come off, its parts go on,
+      // then the rest returns: one pass, however many parts.
+      const linesAfter = readLines.splice(index).slice(1);
+      const openingsAfter = openings.splice(index).slice(1);
+      for (const part of parts) {
+        readLines.push(part);
+        openings.push(openingNumberOf(part.text));
+      }
+      pushEach(readLines, linesAfter);
+      pushEach(openings, openingsAfter);
       continue;
     }
     if (line.text.length === 0) {
