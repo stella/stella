@@ -14,6 +14,7 @@ import {
   apikey,
   oauthAccessToken,
   oauthClient,
+  oauthConsent,
   oauthRefreshToken,
   session,
   user,
@@ -24,6 +25,7 @@ import {
   revokeAllUserDurableCredentials,
   revokeAllUserOAuthTokens,
   revokeAllUserSessions,
+  revokeOrganizationMemberAuthArtifacts,
 } from "@/api/lib/auth-artifacts";
 import { toSafeId } from "@/api/lib/branded-types";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
@@ -134,6 +136,7 @@ const seedTokens = async (): Promise<void> => {
     .insert(oauthRefreshToken)
     .values([
       tokenRow("refresh-leaver-a", LEAVER, ORG_A),
+      tokenRow("refresh-leaver-b", LEAVER, ORG_B),
       tokenRow("refresh-leaver-none", LEAVER, null),
       tokenRow("refresh-other-a", OTHER, ORG_A),
     ]);
@@ -142,6 +145,7 @@ const seedTokens = async (): Promise<void> => {
     .values([
       tokenRow("access-leaver-a", LEAVER, ORG_A),
       tokenRow("access-leaver-b", LEAVER, ORG_B),
+      tokenRow("access-leaver-none", LEAVER, null),
       tokenRow("access-other-a", OTHER, ORG_A),
     ]);
 };
@@ -223,6 +227,57 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await releaseTestDb();
+});
+
+test("membership revocation ends only that member’s organization sessions and OAuth grants", async () => {
+  await seedSessions();
+  await seedTokens();
+  const grants = [
+    { id: "consent-leaver-a", userId: LEAVER, referenceId: ORG_A },
+    { id: "consent-leaver-b", userId: LEAVER, referenceId: ORG_B },
+    { id: "consent-leaver-none", userId: LEAVER, referenceId: null },
+    { id: "consent-other-a", userId: OTHER, referenceId: ORG_A },
+  ];
+  await testDb.insert(oauthConsent).values(
+    grants.map((grant) => ({
+      ...grant,
+      clientId: CLIENT,
+      scopes: ["openid"],
+    })),
+  );
+
+  await testDb.transaction(
+    async (tx) =>
+      await revokeOrganizationMemberAuthArtifacts(tx, {
+        organizationId: toSafeId<"organization">(ORG_A),
+        userId: toSafeId<"user">(LEAVER),
+      }),
+  );
+
+  expect(await sessionIdsOf(LEAVER)).toEqual([
+    "session-leaver-b",
+    "session-leaver-none",
+  ]);
+  expect(await sessionIdsOf(OTHER)).toEqual(["session-other-a"]);
+  expect(await tokenIdsOf(LEAVER)).toEqual([
+    "access-leaver-b",
+    "access-leaver-none",
+    "refresh-leaver-b",
+    "refresh-leaver-none",
+  ]);
+  expect(await tokenIdsOf(OTHER)).toEqual([
+    "access-other-a",
+    "refresh-other-a",
+  ]);
+  const remaining = await testDb
+    .select({ id: oauthConsent.id })
+    .from(oauthConsent)
+    .where(eq(oauthConsent.clientId, CLIENT));
+  expect(remaining.map(({ id }) => id).toSorted()).toEqual([
+    "consent-leaver-b",
+    "consent-leaver-none",
+    "consent-other-a",
+  ]);
 });
 
 describe("account-wide auth revocation", () => {
