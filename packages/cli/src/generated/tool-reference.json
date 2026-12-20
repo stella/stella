@@ -3154,7 +3154,7 @@
   {
     "access": "write",
     "command": ["capability", "rates", "arrangement-update"],
-    "description": "Set the matter's current billing arrangement in integer minor currency units. Hourly supports optional positive amount and minute caps with an alert threshold in basis points; flat fee supplies one amount. Refused for mixed-currency existing charged work or a cap below reserved invoice time. Changes do not change invoice snapshots.",
+    "description": "Set the matter's current billing arrangement in integer minor currency units. Hourly supports optional positive amount and minute caps with an alert threshold in basis points; flat fee supplies one amount. Refused for mixed-currency existing charged work or a cap below reserved invoice time. Pass the revision from rates.arrangement.get or 0 when arrangement is null to prevent replacing concurrent changes. Issued invoices retain their snapshots.",
     "name": "capability:rates.arrangement.update",
     "title": "rates.arrangement.update"
   },
