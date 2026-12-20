@@ -105,8 +105,8 @@ test("an edited dependency is not current", async () => {
 test("prior differences only reject candidates and never authorize reuse", async () => {
   const stamp = await recordProgram();
   const differences = new Set<string>();
-  const current = () =>
-    isCompilerInputStampCurrent(stamp, CONTEXT, differences);
+  const current = async () =>
+    await isCompilerInputStampCurrent(stamp, CONTEXT, differences);
   write("src/b.ts", "export type B = number;\n");
   expect(await current()).toBe(false);
   expect(differences.has(path.join(directory, "src/b.ts"))).toBe(true);
