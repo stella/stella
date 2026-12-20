@@ -226,6 +226,35 @@ test("workflow evidence compares product and test changes with the selected base
   );
 });
 
+test("the MCP surface check runs when a tool, a capability or a contract schema changes", () => {
+  for (const file of [
+    "apps/api/src/mcp/tools/case-law.ts",
+    "apps/api/src/handlers/tasks/create.ts",
+    "packages/api-contract/src/legislation-expression.ts",
+    "packages/cli/capabilities/tasks.create.json",
+  ]) {
+    expect(
+      planFastPreflightSteps([file], "deadbeef").find(
+        (step) => step.id === "mcp-surface-compat",
+      ),
+    ).toEqual({
+      id: "mcp-surface-compat",
+      name: "MCP surface compatibility with the last release",
+      command: ["bun", "run", "check:mcp-surface-compat"],
+    });
+  }
+  for (const file of [
+    "apps/api/src/lib/tasks/update-task.ts",
+    "apps/web/src/example.ts",
+    "packages/api-contract/package.json",
+    "packages/cli/src/index.ts",
+  ]) {
+    expect(ids(planFastPreflightSteps([file], "deadbeef"))).not.toContain(
+      "mcp-surface-compat",
+    );
+  }
+});
+
 test("the ratchet runs against the selected base when its resolver, metrics or inputs change", () => {
   for (const file of [
     "packages/errors/package.json",
