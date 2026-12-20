@@ -268,6 +268,15 @@ describe("matrixScenariosToCheck", () => {
     expect(check([{ ...active, id: "replacement" }])).toHaveLength(1);
     expect(check([{ ...active, oracle: "another.oracle" }])).toHaveLength(1);
     expect(check([{ ...retired, status: "pending" }])).toHaveLength(1);
+    const moved = { ...retired, file: "moved.ts" };
+    expect(
+      missingMutationOutcomes([active], [moved], (file) => file === moved.file),
+    ).toHaveLength(1);
+    const revised = { ...active, search: "revised" };
+    expect(check([revised])).toEqual([]);
+    expect(
+      check([{ ...revised, scenario: { file: "other.ts", test: "other" } }]),
+    ).toHaveLength(1);
     expect(check([retired])).toHaveLength(1);
     expect(check([{ ...retired, reason: " " }], false)).toHaveLength(1);
     expect(check([retired], false)).toEqual([]);

@@ -94,15 +94,18 @@ export const missingMutationOutcomes = (
     const now = byId.get(entry.id);
     if (
       now?.oracle === entry.oracle &&
-      (now.status === "active" ||
+      ((now.status === "active" &&
+        ((now.search === entry.search && now.replace === entry.replace) ||
+          now.scenario.test === entry.scenario.test)) ||
         (now.status === "retired" &&
           now.reason?.trim() &&
-          !targetExists(entry.file)))
+          !targetExists(entry.file) &&
+          !targetExists(now.file)))
     ) {
       continue;
     }
     failures.push(
-      `${entry.id}: preserve active oracle ${entry.oracle}. Retire it with a reason only when removing ${entry.file}.`,
+      `${entry.id}: preserve oracle ${entry.oracle} and either the mutation or its test title. Retire only with a reason when the target is removed, including moves from ${entry.file}.`,
     );
   }
   return failures;

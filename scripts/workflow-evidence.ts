@@ -28,6 +28,7 @@ import {
 import { treeBaseRevision } from "../packages/scripts/src/tree-base-revision";
 import { buildImportGraph } from "./api-test-impact";
 import { guardEnforcesFile } from "./guard-rollouts";
+import { relocateLedgerEntries } from "./ledger-membership";
 
 const catalog = "docs/capability-coverage.md";
 const folder = "apps/api/src/tests/workflows";
@@ -571,7 +572,20 @@ if (import.meta.main) {
     ...missingMutationOutcomes(
       matrices.flatMap((file) => parseMutationMatrix(file, readBase(file))),
       readMutationMatrix(),
-      (file) => existsSync(nodePath.join("apps/api", file)),
+      (file) => {
+        const target = nodePath.posix.join("apps/api", file);
+        if (existsSync(target)) {
+          return true;
+        }
+        // Only a proposed retirement pays for rename detection.
+        const [relocated] = relocateLedgerEntries({
+          baseCommit: base,
+          repoRoot: repository,
+          entries: [target],
+          current: [],
+        });
+        return relocated !== target;
+      },
     ),
   );
   if (failures.length) {

@@ -232,6 +232,8 @@ For a recurring regression, keep the failing change in the nightly
 mutation matrix. Give the failing assertion a stable oracle ID. A compile
 error, a timeout or an unrelated failure does not demonstrate detection.
 Keep active entry IDs and oracle IDs when moving code or renaming tests.
+Keep either the mutation text or the test title stable in each change.
+Split simultaneous rewrites across PRs so one link remains reviewable.
 Retire an entry with a reason only when removing its target. Check one
 case with `bun apps/api/scripts/chat-mutation-matrix.ts --only <id>`.
 [check: bun scripts/workflow-evidence.ts]
