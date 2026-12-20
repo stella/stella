@@ -855,6 +855,7 @@ const PanelList = ({
       </div>
       <ResultsTable
         rows={sorted.slice(start, start + PANEL_PAGE_SIZE)}
+        hasNextPage={false}
         bridge={bridge}
         onOpen={onOpen}
       />
