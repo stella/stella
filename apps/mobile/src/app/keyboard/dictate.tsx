@@ -3,7 +3,7 @@ import { useState } from "react";
 import { panic } from "better-result";
 import { requestRecordingPermissionsAsync } from "expo-audio";
 import * as Linking from "expo-linking";
-import { Stack, useLocalSearchParams, useNavigation } from "expo-router";
+import { useLocalSearchParams, useNavigation } from "expo-router";
 import { AppState, ScrollView, View } from "react-native";
 import { useFormatter, useTranslations } from "use-intl";
 
@@ -14,6 +14,7 @@ import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
 import { screenStyles } from "@/components/empty-state-screen";
+import { LinkedScreenHeader } from "@/components/linked-screen-header";
 import { RetryButton } from "@/components/retry-button";
 import { useKeyboardStatus } from "@/components/use-keyboard-status";
 import { epochMilliseconds } from "@/connection/clock";
@@ -52,7 +53,20 @@ const KeyboardDictateScreen = () => {
       contentContainerStyle={screenStyles.content}
       contentInsetAdjustmentBehavior="automatic"
     >
-      <Stack.Screen options={{ title: t("title") }} />
+      <LinkedScreenHeader
+        title={t("title")}
+        beforeClose={() => {
+          const session = readKeyboardStatus()?.session;
+          if (
+            session?.type === "warm" &&
+            session.phase === "recording" &&
+            session.jobId !== undefined &&
+            session.jobId === params["job"]
+          ) {
+            stopKeyboardCapture(session.jobId);
+          }
+        }}
+      />
       {state.status === "signed-in" ? (
         <Handoff key={String(params["job"])} params={params} />
       ) : null}

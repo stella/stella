@@ -29,7 +29,6 @@ type KeyboardDictationEvents = {
   onCapture: () => void;
   /** The session's state changed. */
   onStatus: () => void;
-  onTimer: () => void;
 };
 
 /**
@@ -70,8 +69,6 @@ type KeyboardDictationModule = {
   ) => Promise<string | null>;
   setPins?: (json: string | null) => boolean;
   pinsActive?: () => boolean;
-  takeTimer?: () => string | null;
-  finishTimer?: (id: string, started: boolean) => void;
   claimHandoff: (jobId: string, language: string) => boolean;
   startCapture: (
     jobId: string,
@@ -219,14 +216,6 @@ export const setKeyboardPins = (
       : JSON.stringify(Platform.OS === "android" ? offer : offer.groups),
   ) ?? false;
 
-/** The keyboard never receives the account token or details of the timer. */
-export const takeKeyboardTimer = () =>
-  keyboardDictation()?.takeTimer?.() ?? null;
-
-export const finishKeyboardTimer = (id: string, started: boolean) => {
-  keyboardDictation()?.finishTimer?.(id, started);
-};
-
 /** Keeps the choice in the App Group; a session under way takes it at once. */
 export const setKeepWarm = (seconds: KeepWarm): boolean =>
   keyboardDictation()?.setKeepWarm(seconds) ?? false;
@@ -268,10 +257,7 @@ export const onKeyboardDictation = (
   listener: () => void,
 ): (() => void) => {
   const native = keyboardDictation();
-  if (
-    native === null ||
-    (event === "onTimer" && native.takeTimer === undefined)
-  ) {
+  if (native === null) {
     return () => undefined;
   }
   const subscription = native.addListener(event, listener);

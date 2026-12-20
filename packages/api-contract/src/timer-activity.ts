@@ -327,13 +327,20 @@ export type TimerActivityDeviceRegistrationResponse = {
 
 /**
  * `POST /v1/me/timer-activity-devices/:deviceId/actions`, sent by the
- * phone's native side for a Lock Screen button, with the key as its bearer
+ * phone's native side for a keyboard or Lock Screen button, with the key as its bearer
  * credential instead of a session.
  */
-export const timerActivityActionSchema = v.strictObject({
-  timerId: v.pipe(v.string(), v.uuid()),
-  action: v.picklist(TIMER_ACTIVITY_ACTIONS),
-});
+export const timerActionSchemaFor = <T extends v.GenericSchema<string, string>>(
+  timerId: T,
+) =>
+  v.variant("action", [
+    v.strictObject({ action: v.literal("start") }),
+    v.strictObject({ timerId, action: v.picklist(TIMER_ACTIVITY_ACTIONS) }),
+  ]);
+
+export const timerActivityActionSchema = timerActionSchemaFor(
+  v.pipe(v.string(), v.uuid()),
+);
 
 export type TimerActivityActionRequest = v.InferOutput<
   typeof timerActivityActionSchema

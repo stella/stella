@@ -3,7 +3,6 @@ import { useState, useTransition } from "react";
 import { panic } from "better-result";
 import { requestRecordingPermissionsAsync } from "expo-audio";
 import * as Linking from "expo-linking";
-import { Stack } from "expo-router";
 import { ActionSheetIOS, Platform, ScrollView, View } from "react-native";
 import { useFormatter, useLocale, useTranslations } from "use-intl";
 
@@ -12,6 +11,7 @@ import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
 
 import { screenStyles } from "@/components/empty-state-screen";
+import { LinkedScreenHeader } from "@/components/linked-screen-header";
 import { PickerRow } from "@/components/picker-row";
 import { useKeyboardStatus } from "@/components/use-keyboard-status";
 import { CheckIcon, ChevronDownIcon } from "@/icons.gen";
@@ -61,7 +61,7 @@ const KeyboardSetupScreen = () => {
       contentContainerStyle={screenStyles.content}
       contentInsetAdjustmentBehavior="automatic"
     >
-      <Stack.Screen options={{ title: t("title") }} />
+      <LinkedScreenHeader title={t("title")} />
       <View className="gap-2">
         <View className="px-1">
           <Text accessibilityRole="header" variant="section">

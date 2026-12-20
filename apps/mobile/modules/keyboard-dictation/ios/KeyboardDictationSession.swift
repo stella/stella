@@ -63,7 +63,6 @@ final class KeyboardDictationSession {
   var onCapture: (() -> Void)?
   /// The session's state changed.
   var onStatus: (() -> Void)?
-  var onTimer: (() -> Void)?
 
   /// A session started for one dictation stays this long before it starts.
   private static let oneShotGraceMs: Int64 = 30_000
@@ -340,25 +339,6 @@ final class KeyboardDictationSession {
 
   func pinsActive() -> Bool {
     queue.sync { store?.pins() != nil }
-  }
-
-  func takeTimer() -> String? {
-    queue.sync {
-      guard let store, let request = store.pending(KeyboardTimerRequest.self, for: .timer),
-        store.consume(.timer)
-      else { return nil }
-      let age = KeyboardDictationBridge.now() - request.sentAt
-      guard age >= 0, age <= KeyboardDictationBridge.handoffWindowMs else { return nil }
-      return request.id.uuidString
-    }
-  }
-
-  func finishTimer(id: String, started: Bool) {
-    queue.sync {
-      guard let store, let uuid = UUID(uuidString: id) else { return }
-      store.write(KeyboardTimerResult(id: uuid, started: started), KeyboardDictationBridge.timerResultKey)
-      KeyboardDictationBridge.post(KeyboardDictationBridge.snapshotNotification(group: store.group))
-    }
   }
 
   func takeCaptures() -> [[String: Any]] {
@@ -789,9 +769,6 @@ final class KeyboardDictationSession {
         let session = Unmanaged<KeyboardDictationSession>.fromOpaque(observer).takeUnretainedValue()
         session.queue.async {
           session.handleCommands()
-          if session.store?.pending(KeyboardTimerRequest.self, for: .timer) != nil {
-            session.onTimer?()
-          }
         }
       },
       KeyboardDictationBridge.commandNotification(group: group) as CFString,
