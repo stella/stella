@@ -47,7 +47,8 @@ export const isLegislationDocumentStatus = (
  * A Work none of whose versions can apply is listed by its latest version
  * instead. `never-in-force`: the publisher states that every consolidation of
  * it never took effect. `unknown`: anything short of that proof, such as
- * versions whose publisher windows are inconsistent.
+ * versions whose publisher windows are inconsistent, or an open window whose
+ * publisher states no window status.
  */
 export const LEGISLATION_LIST_VALIDITIES = [
   "in-force",
