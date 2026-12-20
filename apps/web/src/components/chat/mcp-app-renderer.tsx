@@ -91,8 +91,6 @@ export const McpAppRenderer = ({
         new AppFrameError({ message: "MCP App frame communication failed" }),
       );
     };
-    // oxlint-disable-next-line unicorn/prefer-add-event-listener -- Protocol errors use the SDK callback, outside the UI event map.
-    host.onerror = fail;
     const run = async (operation: () => Promise<void>) => {
       const result = await Result.tryPromise(operation);
       if (Result.isError(result)) {
@@ -170,7 +168,7 @@ export const McpAppRenderer = ({
         return;
       }
       window.removeEventListener("message", connect);
-      const transport = createAppTransport(port);
+      const transport = createAppTransport(port, { onerror: fail });
       detached(
         run(async () => {
           await host.connect(transport);

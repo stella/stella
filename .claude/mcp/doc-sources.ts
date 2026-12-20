@@ -471,14 +471,6 @@ export const DOC_SOURCE_EXCLUSIONS = [
   },
   {
     checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "@mcp-ui/client",
-    explanation:
-      "https://mcpui.dev/llms.txt and https://raw.githubusercontent.com/MCP-UI-Org/mcp-ui/HEAD/llms.txt return no llms.txt. Use the project's own documentation directly.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "@neftaly/editcontext-polyfill",
     explanation:
       "https://neftaly.com/editcontext-polyfill/llms.txt returns no llms.txt. Use the project's own documentation directly.",

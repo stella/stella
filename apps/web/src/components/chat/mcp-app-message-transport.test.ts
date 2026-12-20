@@ -8,17 +8,16 @@ const TOTAL_LIMIT = 4_194_304;
 
 const deliver = async (data: unknown) => {
   const { port1, port2 } = new MessageChannel();
-  const transport = createAppTransport(port1);
   const messages: unknown[] = [];
   const errors: Error[] = [];
-  Object.assign(transport, {
+  const transport = createAppTransport(port1, {
     onmessage(message) {
       messages.push(message);
     },
     onerror(error) {
       errors.push(error);
     },
-  } satisfies Pick<typeof transport, "onmessage" | "onerror">);
+  });
   await transport.start();
   // Test the value at receipt. Sending it through Bun would normalize
   // prototypes and binary objects before they reach the transport.

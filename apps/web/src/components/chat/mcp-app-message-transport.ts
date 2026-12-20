@@ -91,7 +91,10 @@ class AppMessageError extends TaggedError("AppMessageError")<{
 }> {}
 
 // The frame transfers a private port once. Bound structured clones before SDK parsing.
-export const createAppTransport = (port: MessagePort): Transport => {
+export const createAppTransport = (
+  port: MessagePort,
+  callbacks: Pick<Transport, "onerror" | "onmessage">,
+): Transport => {
   const receive = (event: MessageEvent<unknown>) => {
     if (!withinBudget(event.data)) {
       transport.onerror?.(
@@ -111,6 +114,7 @@ export const createAppTransport = (port: MessagePort): Transport => {
     transport.onmessage?.(parsed.value);
   };
   const transport: Transport = {
+    ...callbacks,
     async start() {
       port.addEventListener("message", receive);
       port.start();
