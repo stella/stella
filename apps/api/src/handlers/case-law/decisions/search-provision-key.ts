@@ -2,7 +2,11 @@ import type { Result } from "better-result";
 import { panic } from "better-result";
 
 import { HttpStatusResponse, status } from "@/api/http/status";
-import type { CaseLawProvisionFilter } from "@/api/lib/case-law/provision-filter";
+import {
+  type CaseLawProvisionFilter,
+  linkJurisdictionOf,
+} from "@/api/lib/case-law/provision-filter";
+import { provisionFilterIndexKey } from "@/api/lib/case-law/provision-keys";
 import type { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { caseLawJurisdictionProvisionKeySource } from "@/api/lib/legal-search/case-law-index-groups";
 import type { CorpusIndexGroupContract } from "@/api/lib/legal-search/corpus-index-group-contract";
@@ -77,28 +81,124 @@ export const provisionFilterRefusal = (
     : null;
 
 /**
- * A request's provision key as the filter the engine applies. The search
- * refuses a key no contract maps before it builds a query, so one reaching
- * here without a field is a defect, never a query without the clause.
+ * The one exact term on the provision key field a search filters by, and what
+ * it settles:
+ *
+ * - `named`: a key the request names, for a country whose citations only
+ *   the index holds. The term is the membership rule, and the copy it was
+ *   found on proves each shown decision.
+ * - `section`: a cited section's key. The key, or a capped key set's marker
+ *   (`provisionKeyFilterTerms`), is the membership rule, and the recorded
+ *   links prove each shown decision again, so a capped decision that does
+ *   not cite the section is checked and not shown. Counts run over the same
+ *   terms, so a capped decision is never left out of one; one that holds
+ *   every word and does not cite is counted too.
+ * - `narrowing`: a section's key under a deeper or foreign filter, with the
+ *   same marker. The terms only narrow; each candidate's links decide, and
+ *   nothing is counted over them.
+ */
+export type CaseLawProvisionKeyFilter = NonNullable<
+  CaseLawCorpusFilters["provision"]
+>;
+
+/**
+ * Whether the term decides membership, so the engine's ranking, totals and
+ * facets run over the citing decisions only.
+ */
+export const keyDecidesMembership = (
+  filter: CaseLawProvisionKeyFilter | null | undefined,
+): boolean => {
+  if (filter === null || filter === undefined) {
+    return false;
+  }
+  switch (filter.type) {
+    case "named":
+    case "section":
+      return true;
+    case "narrowing":
+      return false;
+    default:
+      filter.type satisfies never;
+      return panic("Unknown provision key filter");
+  }
+};
+
+type ProvisionKeyFilterRequest = ProvisionFilterRequest & {
+  /** A citing set read from the links, which is the filter itself. */
+  provisionDecisionIds?: readonly string[] | undefined;
+};
+
+/**
+ * The provision filter the engine applies, for every jurisdiction:
+ *
+ * - a key the request names (a country whose citations only the index
+ *   holds) is the filter; the search refuses one no contract maps before it
+ *   builds a query, so one reaching here without a field is a defect;
+ * - a provision whose links are recorded, where the group maps keys and no
+ *   citing set was read, filters by its section's key
+ *   (`provisionFilterIndexKey`), or the capped marker a decision writes in
+ *   place of keys it lost. It decides only a filter on a section alone of the searched
+ *   country's own acts: a deeper level, a key cut short or an act of another
+ *   jurisdiction (keys carry none) is left to the links.
+ *
+ * Undefined where the index filters by no key: a citing set, a group without
+ * the field (the links then check the candidates within the engine's window),
+ * or no provision.
  */
 export const provisionKeyFilterOf = (
-  key: string | undefined,
+  {
+    country,
+    provision,
+    provisionKey,
+    provisionDecisionIds,
+  }: ProvisionKeyFilterRequest,
   contract: CorpusIndexGroupContract | null,
-): CaseLawCorpusFilters["provision"] =>
-  key === undefined
-    ? undefined
-    : {
-        field:
-          corpusIndexProvisionKeysField(contract) ??
-          panic("A provision key reached an index that maps none"),
-        key,
-      };
+): CaseLawProvisionKeyFilter | undefined => {
+  const field = corpusIndexProvisionKeysField(contract);
+  if (provisionKey !== undefined) {
+    return {
+      type: "named",
+      field: field ?? panic("A provision key reached an index that maps none"),
+      key: provisionKey,
+    };
+  }
+  if (
+    provision === undefined ||
+    provisionDecisionIds !== undefined ||
+    field === null
+  ) {
+    return undefined;
+  }
+  const linkJurisdiction = linkJurisdictionOf({
+    jurisdiction: country,
+    provision,
+  });
+  const sectionKey = provisionFilterIndexKey({
+    jurisdiction: linkJurisdiction,
+    workIdentifier: provision.work,
+    anchor: provision.anchor,
+  });
+  if (sectionKey === null) {
+    return undefined;
+  }
+  const sectionAlone =
+    sectionKey.whole &&
+    provision.subsection === undefined &&
+    provision.letter === undefined &&
+    provision.point === undefined &&
+    linkJurisdiction === country;
+  return {
+    type: sectionAlone ? "section" : "narrowing",
+    field,
+    key: sectionKey.key,
+  };
+};
 
 /** The copy of each decision the index answered a key filter from. */
 export type KeyJudgedCopies = ReadonlyMap<string, CorpusProjectionRevision>;
 
 type ShownCopiesOptions = {
-  filter: CaseLawCorpusFilters["provision"];
+  filter: CaseLawProvisionKeyFilter | undefined;
   judged: KeyJudgedCopies;
   /** The page's rows, read after the index answered. */
   shown: ReadonlyMap<
@@ -113,14 +213,15 @@ type ShownCopiesOptions = {
  * page reads, and its words are read off the copy it shows; only the index
  * knows what a decision cites, so here a newer copy is not shown to cite the
  * provision. A revision belongs to one generation: a country moved to another
- * index shows as another revision too, or as none.
+ * index shows as another revision too, or as none. Only a named key is asked:
+ * the links prove a section's citers again on the row shown.
  */
 export const showsUnjudgedCopy = ({
   filter,
   judged,
   shown,
 }: ShownCopiesOptions): boolean =>
-  filter !== undefined &&
+  filter?.type === "named" &&
   [...shown].some(
     ([id, { appliedRevision }]) =>
       appliedRevision === null || judged.get(id) !== appliedRevision,
