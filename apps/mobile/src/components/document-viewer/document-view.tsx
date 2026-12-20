@@ -33,6 +33,10 @@ export const DocumentView = ({
       {...props}
       dom={{
         ...props.dom,
+        // The inner page scroller already includes the safe area in clearance.
+        // Automatic insets would leave a second gap outside the document.
+        automaticallyAdjustContentInsets: false,
+        contentInsetAdjustmentBehavior: "never",
         onContentProcessDidTerminate: fail,
         onRenderProcessGone: fail,
         onError: fail,

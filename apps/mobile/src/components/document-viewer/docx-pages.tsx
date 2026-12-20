@@ -101,6 +101,7 @@ const SAVE_PAUSE_MS = 1500;
  */
 export const DocxPages = ({
   bytes,
+  clearance,
   fileName,
   locale,
   zoom,
@@ -114,6 +115,7 @@ export const DocxPages = ({
   onFailed,
 }: {
   bytes: Uint8Array;
+  clearance: number;
   /** The document's name, which folio gives its editor as accessible name. */
   fileName: string;
   locale: string;
@@ -316,6 +318,7 @@ export const DocxPages = ({
         // A DOM bundle does not inherit React Native's utility styles. A
         // definite height lets folio's inner scroll pane shrink to the screen.
         style={{ height: "100%" }}
+        data-mobile-docx=""
         data-reading={!editable || undefined}
         onMouseDownCapture={
           editable
@@ -331,6 +334,12 @@ export const DocxPages = ({
         }
       >
         <style>{`
+          /* Scroll beneath the floating controls. Only the end of the document
+             needs space for them, including when a search scrolls into view. */
+          [data-mobile-docx] [data-folio-scroll] {
+            padding-block-end: ${String(clearance)}px;
+            scroll-padding-block-end: ${String(clearance)}px;
+          }
           [data-reading] .layout-page, [data-reading] .layout-page * {
             -webkit-touch-callout: default;
             -webkit-user-select: text !important;
