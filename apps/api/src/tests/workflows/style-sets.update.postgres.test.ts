@@ -49,7 +49,7 @@ testPostgresWriteWorkflow(
             createdBy: actorUserId,
           })),
         );
-        const updatedAt = new Date("2026-01-02T10:00:00Z");
+        const updatedAt = new Date(createdAt.getTime() + 1);
         const renamed = {
           ...target,
           name: "Firm contract",
@@ -88,7 +88,7 @@ testPostgresWriteWorkflow(
               .where(eq(styleSets.organizationId, organizationId)),
           ),
         });
-        setSystemTime(updatedAt);
+        setSystemTime(createdAt);
         try {
           await verify({
             read,
