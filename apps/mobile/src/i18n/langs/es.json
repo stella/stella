@@ -840,6 +840,15 @@
     "documents": "Documentos",
     "emptyDescription": "Los documentos y tareas de este asunto aparecerán aquí.",
     "emptyTitle": "Aún no hay nada",
+    "fileActions": {
+      "current": "Ubicación actual",
+      "loadFailed": "No se pudieron cargar las carpetas.",
+      "move": "Mover…",
+      "moveHere": "Mover aquí",
+      "name": "Nombre del archivo",
+      "rename": "Renombrar",
+      "root": "Nivel superior"
+    },
     "kind": {
       "document": "Documento",
       "folder": "Carpeta",

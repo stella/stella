@@ -840,6 +840,15 @@
     "documents": "Dokumentai",
     "emptyDescription": "Čia bus rodomi šios bylos dokumentai ir užduotys.",
     "emptyTitle": "Kol kas čia nieko nėra",
+    "fileActions": {
+      "current": "Dabartinė vieta",
+      "loadFailed": "Nepavyko įkelti aplankų.",
+      "move": "Perkelti…",
+      "moveHere": "Perkelti čia",
+      "name": "Failo pavadinimas",
+      "rename": "Pervadinti",
+      "root": "Aukščiausias lygis"
+    },
     "kind": {
       "document": "Dokumentas",
       "folder": "Aplankas",

@@ -840,6 +840,15 @@
     "documents": "Dokumenty",
     "emptyDescription": "Tu pojawią się dokumenty i zadania tej sprawy.",
     "emptyTitle": "Na razie nic tu nie ma",
+    "fileActions": {
+      "current": "Bieżąca lokalizacja",
+      "loadFailed": "Nie udało się wczytać folderów.",
+      "move": "Przenieś…",
+      "moveHere": "Przenieś tutaj",
+      "name": "Nazwa pliku",
+      "rename": "Zmień nazwę",
+      "root": "Najwyższy poziom"
+    },
     "kind": {
       "document": "Dokument",
       "folder": "Folder",

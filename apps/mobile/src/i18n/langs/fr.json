@@ -840,6 +840,15 @@
     "documents": "Documents",
     "emptyDescription": "Les documents et tâches de ce dossier apparaîtront ici.",
     "emptyTitle": "Rien pour l’instant",
+    "fileActions": {
+      "current": "Emplacement actuel",
+      "loadFailed": "Impossible de charger les classeurs.",
+      "move": "Déplacer…",
+      "moveHere": "Déplacer ici",
+      "name": "Nom du fichier",
+      "rename": "Renommer",
+      "root": "Premier niveau"
+    },
     "kind": {
       "document": "Document",
       "folder": "Classeur",

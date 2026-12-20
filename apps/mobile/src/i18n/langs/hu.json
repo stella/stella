@@ -840,6 +840,15 @@
     "documents": "Dokumentumok",
     "emptyDescription": "Az ügy dokumentumai és feladatai itt jelennek meg.",
     "emptyTitle": "Még nincs itt semmi",
+    "fileActions": {
+      "current": "Jelenlegi hely",
+      "loadFailed": "Nem sikerült betölteni a mappákat.",
+      "move": "Áthelyezés…",
+      "moveHere": "Áthelyezés ide",
+      "name": "Fájlnév",
+      "rename": "Átnevezés",
+      "root": "Legfelső szint"
+    },
     "kind": {
       "document": "Dokumentum",
       "folder": "Mappa",

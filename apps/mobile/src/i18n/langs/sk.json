@@ -840,6 +840,15 @@
     "documents": "Dokumenty",
     "emptyDescription": "Tu sa zobrazia dokumenty a úlohy tohto spisu.",
     "emptyTitle": "Zatiaľ tu nič nie je",
+    "fileActions": {
+      "current": "Aktuálne umiestnenie",
+      "loadFailed": "Priečinky sa nepodarilo načítať.",
+      "move": "Presunúť…",
+      "moveHere": "Presunúť sem",
+      "name": "Názov súboru",
+      "rename": "Premenovať",
+      "root": "Najvyššia úroveň"
+    },
     "kind": {
       "document": "Dokument",
       "folder": "Priečinok",

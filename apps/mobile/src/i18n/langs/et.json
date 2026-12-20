@@ -840,6 +840,15 @@
     "documents": "Dokumendid",
     "emptyDescription": "Selle toimiku dokumendid ja ülesanded kuvatakse siin.",
     "emptyTitle": "Siin pole veel midagi",
+    "fileActions": {
+      "current": "Praegune asukoht",
+      "loadFailed": "Kaustu ei õnnestunud laadida.",
+      "move": "Teisalda…",
+      "moveHere": "Teisalda siia",
+      "name": "Faili nimi",
+      "rename": "Nimeta ümber",
+      "root": "Ülemine tase"
+    },
     "kind": {
       "document": "Dokument",
       "folder": "Kaust",

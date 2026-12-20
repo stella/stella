@@ -13,9 +13,12 @@ import { readEntityDetail } from "@/state/entity-detail";
 import {
   appendEntityPage,
   applyEntityPage,
+  changeMatterFile,
   EMPTY_ENTITIES_LOAD,
   ENTITY_PAGE_SIZE,
   entitySections,
+  folderTrail,
+  listFileDestinations,
   listMatterEntities,
   type MatterEntity,
 } from "./matter-entities";
@@ -379,5 +382,105 @@ describe("sections", () => {
       "fb",
       "fc",
     ]);
+  });
+});
+
+describe("matter file actions", () => {
+  test("rename and move persist through independent list reads, including a return to the root", async () => {
+    let file: MatterEntity = {
+      ...row("doc", "document"),
+      readOnly: false,
+      parentId: null,
+    };
+    const backend = server(({ url, body }) => {
+      if (url.endsWith("/query")) {
+        return Response.json({ items: [file], nextCursor: null });
+      }
+      if (
+        !body ||
+        typeof body !== "object" ||
+        !("entityId" in body) ||
+        body.entityId !== file.entityId
+      ) {
+        return new Response(null, { status: 400 });
+      }
+      if (
+        url.endsWith("/rename") &&
+        "name" in body &&
+        typeof body.name === "string"
+      ) {
+        file = { ...file, name: body.name };
+        return Response.json({ entityId: file.entityId, name: file.name });
+      }
+      if (
+        url.endsWith("/move") &&
+        "parentId" in body &&
+        (body.parentId === null || typeof body.parentId === "string")
+      ) {
+        file = { ...file, parentId: body.parentId };
+        return Response.json({});
+      }
+      return new Response(null, { status: 400 });
+    });
+    const fetch: Fetch = async (input, init) => {
+      if (!input.endsWith("/query")) {
+        expect(init?.method).toBe("PATCH");
+      }
+      return await backend.fetch(input, init);
+    };
+    const request = { fetch, source: sourceFor(fetch), workspaceId: "matter" };
+    for (const change of [
+      { type: "rename", name: "Návrh.docx" },
+      { type: "move", parentId: "folder" },
+      { type: "move", parentId: null },
+    ] as const) {
+      expect(
+        (
+          await changeMatterFile({ ...request, entityId: "doc", change })
+        ).isOk(),
+      ).toBe(true);
+      const read = await listMatterEntities({
+        ...request,
+        cursor: null,
+        fileFieldId: null,
+      });
+      expect(read.isOk() && read.value.items.at(0)).toMatchObject({
+        name: "Návrh.docx",
+        parentId: change.type === "move" ? change.parentId : null,
+        readOnly: false,
+      });
+    }
+  });
+  test("folder pages retain parent paths and distinguish an unreadable page from an empty one", async () => {
+    const child = { id: "child", name: "Copies", parentId: "parent" };
+    const parent = { id: "parent", name: "Contracts", parentId: null };
+    const { fetch } = server(({ url }) =>
+      url.endsWith("/matter%201/folders?cursor=a%2Fb")
+        ? Response.json({ items: [child, parent], nextCursor: null })
+        : new Response(null, { status: 403 }),
+    );
+    const request = {
+      fetch,
+      source: sourceFor(fetch),
+      workspaceId: "matter 1",
+    };
+    const read = await listFileDestinations({ ...request, cursor: "a/b" });
+    expect(read.isOk() && read.value.items).toEqual([child, parent]);
+    expect(folderTrail(child, new Map(), "Untitled")).toBe("…");
+    expect(folderTrail(child, new Map([[parent.id, parent]]), "Untitled")).toBe(
+      "Contracts",
+    );
+    expect(
+      (await listFileDestinations({ ...request, cursor: null })).isErr(),
+    ).toBe(true);
+    expect(
+      (
+        await changeMatterFile({
+          ...request,
+          entityId: "doc",
+          change: { type: "move", parentId: null },
+        })
+      ).isErr(),
+    ).toBe(true);
   });
 });

@@ -840,6 +840,15 @@
     "documents": "Dokumente",
     "emptyDescription": "Dokumente und Aufgaben dieser Akte erscheinen hier.",
     "emptyTitle": "Noch nichts vorhanden",
+    "fileActions": {
+      "current": "Aktueller Speicherort",
+      "loadFailed": "Die Ordner konnten nicht geladen werden.",
+      "move": "Verschieben…",
+      "moveHere": "Hierher verschieben",
+      "name": "Dateiname",
+      "rename": "Umbenennen",
+      "root": "Oberste Ebene"
+    },
     "kind": {
       "document": "Dokument",
       "folder": "Ordner",

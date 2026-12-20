@@ -840,6 +840,15 @@
     "documents": "Documents",
     "emptyDescription": "Documents and tasks in this matter will appear here.",
     "emptyTitle": "Nothing here yet",
+    "fileActions": {
+      "current": "Current location",
+      "loadFailed": "Couldn’t load folders.",
+      "move": "Move…",
+      "moveHere": "Move here",
+      "name": "File name",
+      "rename": "Rename",
+      "root": "Top level"
+    },
     "kind": {
       "document": "Document",
       "folder": "Folder",

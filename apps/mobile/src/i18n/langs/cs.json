@@ -840,6 +840,15 @@
     "documents": "Dokumenty",
     "emptyDescription": "Zde se zobrazí dokumenty a úkoly tohoto spisu.",
     "emptyTitle": "Zatím tu nic není",
+    "fileActions": {
+      "current": "Aktuální umístění",
+      "loadFailed": "Složky se nepodařilo načíst.",
+      "move": "Přesunout…",
+      "moveHere": "Přesunout sem",
+      "name": "Název souboru",
+      "rename": "Přejmenovat",
+      "root": "Nejvyšší úroveň"
+    },
     "kind": {
       "document": "Dokument",
       "folder": "Složka",

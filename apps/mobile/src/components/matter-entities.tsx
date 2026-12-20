@@ -19,7 +19,10 @@ import { Text } from "@stll/ui/text";
 import { useRevisedLoad } from "@/components/changes";
 import { EmptyCard } from "@/components/empty-state-screen";
 import { EntityRow } from "@/components/entity-row";
+import { FileActionSheet } from "@/components/file-action-sheet";
+import type { FileAction } from "@/components/file-action-sheet";
 import { LoadFailedCard } from "@/components/load-failure";
+import { useCan } from "@/components/role";
 import { listContentStyle } from "@/components/screen-content";
 import { epochMilliseconds } from "@/connection/clock";
 import type { AccessTokenSource } from "@/connection/session";
@@ -96,6 +99,7 @@ export const MatterEntities = ({
         onLoadMore={loadMore}
         onReload={reload}
         refreshing={refreshing}
+        source={source}
         workspaceId={workspaceId}
       />
     </Suspense>
@@ -108,6 +112,7 @@ const LoadedEntities = ({
   onLoadMore,
   onReload,
   refreshing,
+  source,
   workspaceId,
 }: {
   load: Promise<EntitiesLoad>;
@@ -115,6 +120,7 @@ const LoadedEntities = ({
   onLoadMore: (current: EntitiesLoad) => void;
   onReload: () => void;
   refreshing: boolean;
+  source: AccessTokenSource;
   workspaceId: string;
 }) => {
   const t = useTranslations("matter");
@@ -122,6 +128,8 @@ const LoadedEntities = ({
   const colors = useAppColors();
   const router = useRouter();
   const current = use(load);
+  const canEdit = useCan({ entity: ["update"] });
+  const [action, setAction] = useState<FileAction | null>(null);
   const [openFolders, setOpenFolders] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
@@ -190,81 +198,98 @@ const LoadedEntities = ({
   })();
 
   return (
-    <SectionList
-      // An empty matter holds only its card, which fits: nothing to bounce.
-      alwaysBounceVertical={current.entities.length > 0}
-      contentContainerStyle={listContentStyle(
-        current.entities.length === 0,
-        Platform.OS === "android" ? bottom : 0,
-      )}
-      contentInsetAdjustmentBehavior="automatic"
-      keyExtractor={(tree) => tree.entity.entityId}
-      ListEmptyComponent={
-        current.error !== null && current.entities.length === 0 ? (
-          <LoadFailedCard
-            error={current.error}
-            onRetry={onReload}
-            retryLabel={t("retry")}
-            title={t("loadFailed")}
+    <>
+      <SectionList
+        // An empty matter holds only its card, which fits: nothing to bounce.
+        alwaysBounceVertical={current.entities.length > 0}
+        contentContainerStyle={listContentStyle(
+          current.entities.length === 0,
+          Platform.OS === "android" ? bottom : 0,
+        )}
+        contentInsetAdjustmentBehavior="automatic"
+        keyExtractor={(tree) => tree.entity.entityId}
+        ListEmptyComponent={
+          current.error !== null && current.entities.length === 0 ? (
+            <LoadFailedCard
+              error={current.error}
+              onRetry={onReload}
+              retryLabel={t("retry")}
+              title={t("loadFailed")}
+            />
+          ) : (
+            <EmptyCard
+              description={t("emptyDescription")}
+              title={t("emptyTitle")}
+            />
+          )
+        }
+        ListFooterComponent={footer ?? undefined}
+        refreshControl={
+          <RefreshControl
+            onRefresh={onReload}
+            refreshing={refreshing}
+            tintColor={colors.muted}
           />
-        ) : (
-          <EmptyCard
-            description={t("emptyDescription")}
-            title={t("emptyTitle")}
-          />
-        )
-      }
-      ListFooterComponent={footer ?? undefined}
-      refreshControl={
-        <RefreshControl
-          onRefresh={onReload}
-          refreshing={refreshing}
-          tintColor={colors.muted}
-        />
-      }
-      renderItem={({ item: tree }) => (
-        <EntityRow
-          depth={tree.depth}
-          entity={tree.entity}
-          folder={tree.type === "folder" ? { open: tree.open } : null}
-          onPress={() => {
-            const item = tree.entity;
-            // A folder opens and closes in place, as on the web; a document
-            // opens to its pages; a task to its details.
-            if (tree.type === "folder") {
-              toggleFolder(item.entityId);
-              return;
+        }
+        renderItem={({ item: tree }) => (
+          <EntityRow
+            fileActions={
+              canEdit &&
+              tree.entity.kind === "document" &&
+              tree.entity.readOnly === false
+                ? { workspaceId, show: setAction }
+                : undefined
             }
-            if (item.kind === "document") {
+            depth={tree.depth}
+            entity={tree.entity}
+            folder={tree.type === "folder" ? { open: tree.open } : null}
+            onPress={() => {
+              const item = tree.entity;
+              // A folder opens and closes in place, as on the web; a document
+              // opens to its pages; a task to its details.
+              if (tree.type === "folder") {
+                toggleFolder(item.entityId);
+                return;
+              }
+              if (item.kind === "document") {
+                router.push({
+                  pathname: "/document/[workspaceId]/[entityId]",
+                  params: {
+                    workspaceId,
+                    entityId: item.entityId,
+                    ...(item.name === null ? {} : { name: item.name }),
+                  },
+                });
+                return;
+              }
               router.push({
-                pathname: "/document/[workspaceId]/[entityId]",
-                params: {
-                  workspaceId,
-                  entityId: item.entityId,
-                  ...(item.name === null ? {} : { name: item.name }),
-                },
+                pathname: "/matter/[workspaceId]/[entityId]",
+                params: { workspaceId, entityId: item.entityId },
               });
-              return;
-            }
-            router.push({
-              pathname: "/matter/[workspaceId]/[entityId]",
-              params: { workspaceId, entityId: item.entityId },
-            });
-          }}
+            }}
+          />
+        )}
+        renderSectionHeader={({ section }) => (
+          <View className={`${section.first ? "pt-1" : "pt-6"} pb-1.5`}>
+            <Text accessibilityRole="header" variant="section">
+              {t(section.key)}
+            </Text>
+          </View>
+        )}
+        sections={entitySections(current.entities, openFolders).map(
+          (section, index) => ({ ...section, first: index === 0 }),
+        )}
+        stickySectionHeadersEnabled={false}
+      />
+      {action && (
+        <FileActionSheet
+          action={action}
+          source={source}
+          workspaceId={workspaceId}
+          onClose={() => setAction(null)}
         />
       )}
-      renderSectionHeader={({ section }) => (
-        <View className={`${section.first ? "pt-1" : "pt-6"} pb-1.5`}>
-          <Text accessibilityRole="header" variant="section">
-            {t(section.key)}
-          </Text>
-        </View>
-      )}
-      sections={entitySections(current.entities, openFolders).map(
-        (section, index) => ({ ...section, first: index === 0 }),
-      )}
-      stickySectionHeadersEnabled={false}
-    />
+    </>
   );
 };
 

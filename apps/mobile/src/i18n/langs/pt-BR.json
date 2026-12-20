@@ -840,6 +840,15 @@
     "documents": "Documentos",
     "emptyDescription": "Os documentos e tarefas deste caso aparecerão aqui.",
     "emptyTitle": "Nada por aqui ainda",
+    "fileActions": {
+      "current": "Local atual",
+      "loadFailed": "Não foi possível carregar as pastas.",
+      "move": "Mover…",
+      "moveHere": "Mover para cá",
+      "name": "Nome do arquivo",
+      "rename": "Renomear",
+      "root": "Nível superior"
+    },
     "kind": {
       "document": "Documento",
       "folder": "Pasta",

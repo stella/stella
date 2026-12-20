@@ -840,6 +840,15 @@
     "documents": "Documenti",
     "emptyDescription": "Qui compariranno i documenti e le attività di questa pratica.",
     "emptyTitle": "Ancora nulla qui",
+    "fileActions": {
+      "current": "Posizione attuale",
+      "loadFailed": "Non è stato possibile caricare le cartelle.",
+      "move": "Sposta…",
+      "moveHere": "Sposta qui",
+      "name": "Nome del file",
+      "rename": "Rinomina",
+      "root": "Livello principale"
+    },
     "kind": {
       "document": "Documento",
       "folder": "Cartella",

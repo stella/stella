@@ -840,6 +840,15 @@
     "documents": "Dokumenti",
     "emptyDescription": "Šeit būs redzami šīs lietas dokumenti un uzdevumi.",
     "emptyTitle": "Šeit vēl nekā nav",
+    "fileActions": {
+      "current": "Pašreizējā atrašanās vieta",
+      "loadFailed": "Neizdevās ielādēt mapes.",
+      "move": "Pārvietot…",
+      "moveHere": "Pārvietot šeit",
+      "name": "Faila nosaukums",
+      "rename": "Pārdēvēt",
+      "root": "Augstākais līmenis"
+    },
     "kind": {
       "document": "Dokuments",
       "folder": "Mape",

@@ -39,6 +39,7 @@ export const DESCENDANT_MOVE_MESSAGE =
   "Cannot move a folder into one of its descendants";
 
 export type MoveEntityHandlerProps = {
+  requiredKind?: "document" | undefined;
   safeDb: SafeDb;
   workspaceId: SafeId<"workspace">;
   recordAuditEvent: AuditRecorder;
@@ -47,6 +48,7 @@ export type MoveEntityHandlerProps = {
 };
 
 type LockMovesOptions = {
+  requiredKind?: "document" | undefined;
   tx: Transaction;
   workspaceId: SafeId<"workspace">;
   entityIds: readonly SafeId<"entity">[];
@@ -70,6 +72,7 @@ const lockMoves = async ({
   workspaceId,
   entityIds,
   parentId,
+  requiredKind,
 }: LockMovesOptions): Promise<Result<LockedMove[], HandlerError>> => {
   // Lock the entity rows, in id order, to prevent concurrent moves.
   const entityRows = await tx
@@ -90,7 +93,11 @@ const lockMoves = async ({
     .limit(entityIds.length)
     .for("update");
 
-  if (entityRows.length !== new Set(entityIds).size) {
+  if (
+    entityRows.length !== new Set(entityIds).size ||
+    (requiredKind !== undefined &&
+      entityRows.some((entity) => entity.kind !== requiredKind))
+  ) {
     return Result.err(
       new HandlerError({ status: 404, message: "Entity not found" }),
     );
@@ -236,6 +243,7 @@ export const moveEntityHandler = async function* ({
   workspaceId,
   recordAuditEvent,
   body,
+  requiredKind,
   syncSearchActivity = syncWorkspaceSearchActivity,
 }: MoveEntityHandlerProps) {
   const attempt = await safeDb(async (tx) => {
@@ -243,6 +251,7 @@ export const moveEntityHandler = async function* ({
       tx,
       workspaceId,
       entityIds: [body.entityId],
+      requiredKind,
       parentId: body.parentId,
       recordAuditEvent,
     });
@@ -363,11 +372,13 @@ const config = {
 
 const moveEntity = createSafeHandler(
   config,
-  async function* ({ safeDb, workspaceId, body, recordAuditEvent }) {
+  async function* ({ safeDb, workspaceId, body, recordAuditEvent, session }) {
     return yield* moveEntityHandler({
       safeDb,
       workspaceId,
       recordAuditEvent,
+      requiredKind:
+        session.grantedScopes === undefined ? undefined : "document",
       body,
     });
   },
