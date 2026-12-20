@@ -2,10 +2,7 @@ import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { and, asc, eq, sql, TransactionRollbackError } from "drizzle-orm";
 
-import {
-  type DataBoxStatedEnvelope,
-  ORGANIZATION_DATA_BOX_LIMIT,
-} from "@stll/api-contract/data-box";
+import { ORGANIZATION_DATA_BOX_LIMIT } from "@stll/api-contract/data-box";
 import { roles } from "@stll/permissions";
 
 import type { SafeDb } from "@/api/db/safe-db";
@@ -23,6 +20,12 @@ import { createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { createCorrespondence } from "@/api/lib/email/correspondence/create";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import {
+  COURT_BOX,
+  envelope,
+  fileMessage,
+  FIRM_BOX,
+} from "@/api/tests/helpers/data-box-message";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -49,88 +52,6 @@ beforeAll(async () => {
 afterAll(releaseRlsFixture);
 
 type Tx = Parameters<Parameters<TestDatabase["transaction"]>[0]>[0];
-
-const FIRM_BOX = "abc2def";
-const COURT_BOX = "xyz9876";
-
-const envelope = {
-  messageId: "1234567890",
-  messageType: "V",
-  sender: {
-    boxId: FIRM_BOX,
-    name: "Advokátní kancelář Příklad",
-    address: null,
-    referenceNumber: null,
-    fileMark: null,
-  },
-  recipient: {
-    boxId: COURT_BOX,
-    name: "Okresní soud v Testově",
-    address: null,
-    referenceNumber: null,
-    fileMark: null,
-  },
-  toHands: null,
-  personalDelivery: null,
-  substituteDelivery: null,
-  deliveredAt: "2026-10-14T07:12:33.120Z",
-  acceptedAt: null,
-  status: "delivered",
-  seal: {
-    status: "unverified",
-    signerName: null,
-    issuerName: null,
-    serialNumber: null,
-    signedAt: null,
-  },
-} as const satisfies DataBoxStatedEnvelope;
-
-type FileMessageOptions = {
-  tx: Tx;
-  organizationId: SafeId<"organization">;
-  workspaceId: SafeId<"workspace">;
-  createdBy: SafeId<"user">;
-};
-
-// Store only the file assertions; reads use the current organization boxes.
-const fileMessage = async ({
-  tx,
-  organizationId,
-  workspaceId,
-  createdBy,
-}: FileMessageOptions) => {
-  const id = createSafeId<"correspondence">();
-  const sourceEntityId = createSafeId<"entity">();
-  await tx.insert(entities).values({
-    id: sourceEntityId,
-    workspaceId,
-    name: "zprava.zfo",
-    createdBy,
-  });
-  await tx.insert(correspondence).values({
-    id,
-    organizationId,
-    workspaceId,
-    channel: "data_box",
-    dataBox: envelope,
-    certifiedEmail: null,
-    direction: null,
-    source: "upload",
-    sourceEntityId,
-    originalSignature: { status: "unverified" },
-    messageId: envelope.messageId,
-    contentHash: "a".repeat(64),
-    dedupKey: id.replaceAll("-", "").repeat(2),
-    from: { address: FIRM_BOX, name: null },
-    to: [{ address: COURT_BOX, name: null }],
-    cc: [],
-    subject: "Odpor",
-    receivedAt: new Date(envelope.deliveredAt),
-    references: [],
-    bodyText: "",
-  });
-  return id;
-};
 
 const contextFor = (tx: Tx) => ({
   route: "/v1/organization-settings/correspondence/data-boxes",
@@ -321,13 +242,13 @@ describe("organization data boxes", () => {
 
   test("adding and removing a box re-derives directions in the organization only", async () => {
     await runInRollback(async (tx) => {
-      const own = await fileMessage({
+      const { id: own } = await fileMessage({
         tx,
         organizationId: ids.orgA,
         workspaceId: ids.wsA2,
         createdBy: ids.userA1,
       });
-      const otherOrganization = await fileMessage({
+      const { id: otherOrganization } = await fileMessage({
         tx,
         organizationId: ids.orgB,
         workspaceId: ids.wsB1,
@@ -413,7 +334,7 @@ describe("organization data boxes", () => {
 
   test("settings changes never rewrite filed envelope or record timestamps", async () => {
     await runInRollback(async (tx) => {
-      const id = await fileMessage({
+      const { id } = await fileMessage({
         tx,
         organizationId: ids.orgA,
         workspaceId: ids.wsA1,
@@ -501,7 +422,7 @@ describe("organization data boxes", () => {
 
   test("the recipient box marks a message incoming", async () => {
     await runInRollback(async (tx) => {
-      const message = await fileMessage({
+      const { id: message } = await fileMessage({
         tx,
         organizationId: ids.orgA,
         workspaceId: ids.wsA2,
