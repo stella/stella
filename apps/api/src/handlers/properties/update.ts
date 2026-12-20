@@ -1,4 +1,5 @@
 import { Result } from "better-result";
+import { deepEquals } from "bun";
 import { and, eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -214,6 +215,51 @@ const hasCircularDependency = ({
   }
 
   return false;
+};
+
+type PropertyRow = typeof properties.$inferSelect;
+type PropertyUpdatePlanInput = {
+  previous: Pick<
+    PropertyRow,
+    "name" | "role" | "tool" | "kinds" | "status" | "playbookSourceId"
+  >;
+  next: Pick<PropertyRow, "name" | "role" | "tool" | "content">;
+  extractionChanged: boolean;
+  storedDependencyCount: number;
+};
+
+const planPropertyUpdate = ({
+  previous,
+  next,
+  extractionChanged,
+  storedDependencyCount,
+}: PropertyUpdatePlanInput) => {
+  // A manual playbook column keeps its classifier gates even after the
+  // definition is deleted. Its composer cannot round-trip those inputs.
+  const preserveGates =
+    previous.playbookSourceId !== null && next.tool.type === "manual-input";
+  const rewriteDependencies =
+    !preserveGates &&
+    (extractionChanged ||
+      (next.tool.type === "manual-input" && storedDependencyCount > 0));
+  const kinds = propertyKindsForUpdate({ previous, next: next.tool });
+
+  // Extraction compares a verdict like a manual tool. A tool change, a
+  // classifier tag or a scope correction still needs a write.
+  if (
+    !extractionChanged &&
+    !rewriteDependencies &&
+    previous.tool.type === next.tool.type &&
+    previous.name === next.name &&
+    previous.role === next.role &&
+    deepEquals(previous.kinds, kinds)
+  ) {
+    return null;
+  }
+
+  // Only recomputation can make an outstanding extraction fresh.
+  const status = extractionChanged ? "stale" : previous.status;
+  return { values: { ...next, kinds, status }, rewriteDependencies };
 };
 
 const updatePropertyBodySchema = v.object({
@@ -468,7 +514,7 @@ const updateProperty = createSafeHandler(
 
         const resolvedTool =
           tool.type === "ai-model" ? { ...tool, dependencies } : tool;
-        const isStale = comparePropertiesForStale({
+        const extractionChanged = comparePropertiesForStale({
           oldProperty: {
             content: oldProperty.content,
             // Manual-input and verdict columns both compare as a plain manual
@@ -485,7 +531,7 @@ const updateProperty = createSafeHandler(
           newProperty: { content, tool: resolvedTool },
         });
 
-        if (body.tool.type !== "ai-model" && isStale) {
+        if (body.tool.type !== "ai-model" && extractionChanged) {
           allProperties = await tx.query.properties.findMany({
             where: { workspaceId: { eq: workspaceId } },
             columns: {
@@ -519,37 +565,24 @@ const updateProperty = createSafeHandler(
           };
         }
 
+        const plan = planPropertyUpdate({
+          previous: oldProperty,
+          next: { name, content, tool: dbTool, role: nextRole },
+          extractionChanged,
+          storedDependencyCount: oldDependencies.length,
+        });
+        if (!plan) {
+          return { ok: true as const };
+        }
+        const { values, rewriteDependencies } = plan;
         const updatePropertyQuery = tx
           .update(properties)
-          .set({
-            name,
-            content,
-            tool: dbTool,
-            kinds: propertyKindsForUpdate({
-              previous: oldProperty,
-              next: dbTool,
-            }),
-            role: nextRole,
-            status: isStale ? "stale" : "fresh",
-          })
+          .set(values)
           .where(eq(properties.id, propertyId));
-
-        // Playbook-materialized manual ASK columns carry classifier gate rows
-        // that the composer's update body cannot round-trip; deleting and
-        // reinserting from an empty `dependencies` here would wipe the gate and
-        // leak the column into every document-type group. Preserve the existing
-        // rows on a manual save of a playbook-materialized property.
-        //
-        // Keyed on `playbookSourceId`, not on the definition reference: that
-        // reference nulls when the playbook is deleted, and an orphaned column
-        // still carries the same gate rows that must survive a manual save.
-        const preserveDependencies =
-          oldProperty.playbookSourceId !== null &&
-          body.tool.type === "manual-input";
 
         const promises: Promise<unknown>[] = [updatePropertyQuery];
 
-        if (!preserveDependencies) {
+        if (rewriteDependencies) {
           promises.push(
             tx
               .delete(propertyDependencies)
@@ -557,7 +590,7 @@ const updateProperty = createSafeHandler(
           );
         }
 
-        if (isStale) {
+        if (extractionChanged) {
           const staleIds = getTransitiveDependents(propertyId, allProperties);
 
           if (staleIds.size > 0) {
@@ -572,7 +605,7 @@ const updateProperty = createSafeHandler(
 
         await Promise.all(promises);
 
-        if (dependencies.length > 0) {
+        if (rewriteDependencies && dependencies.length > 0) {
           await tx.insert(propertyDependencies).values(
             dependencies.map(({ dependsOnPropertyId, condition }) => ({
               workspaceId,
@@ -594,11 +627,11 @@ const updateProperty = createSafeHandler(
             role: { old: oldProperty.role, new: nextRole },
             dependencies: {
               old: oldDependencies,
-              new: preserveDependencies ? oldDependencies : dependencies,
+              new: rewriteDependencies ? dependencies : oldDependencies,
             },
             status: {
               old: oldProperty.status,
-              new: isStale ? "stale" : "fresh",
+              new: values.status,
             },
           },
         });
