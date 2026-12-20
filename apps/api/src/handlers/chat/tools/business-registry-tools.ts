@@ -27,6 +27,7 @@ import {
   LOOKUP_DETAIL_DESCRIPTION,
   type RegistryHandler,
   type RegistryJurisdictionCode,
+  type RegistrySelectionFields,
   SLOVAK_REGISTRY_GUIDANCE,
   validateRegistryLookupSelection,
 } from "@/api/lib/business-registries/dispatch";
@@ -282,11 +283,15 @@ export const createBusinessRegistryTools = ({
               : `Registry '${registry}' does not cover jurisdiction ${jurisdiction}`,
         };
       }
-      const invalidSelection = validateRegistryLookupSelection(
-        handler.slug,
+      const invalidSelection = validateRegistryLookupSelection({
+        registry: handler.slug,
         detail,
         query,
-      );
+        fields: {
+          query: "query",
+          detail: "detail",
+        } satisfies RegistrySelectionFields<v.InferOutput<typeof inputSchema>>,
+      });
       if (invalidSelection) {
         return raiseChatToolError(
           toRegistryChatToolError({

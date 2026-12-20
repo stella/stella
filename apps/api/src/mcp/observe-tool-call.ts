@@ -1,7 +1,10 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { panic, Result } from "better-result";
 
-import { isAgentInputRefusalReason } from "@stll/agent-input";
+import {
+  AGENT_INPUT_REFUSAL_REASON,
+  isAgentInputRefusalReason,
+} from "@stll/agent-input";
 
 import { getServerAnalytics } from "@/api/lib/analytics/client";
 import {
@@ -23,13 +26,16 @@ import { runWithPublicReadSlotWaitSink } from "@/api/lib/rate-limit/mcp-public-r
 import { isRecord } from "@/api/lib/type-guards";
 import type { McpMode } from "@/api/mcp/constants";
 import type { McpRequestContext } from "@/api/mcp/context";
-import { isMcpErrorCode } from "@/api/mcp/error-codes";
+import { isMcpErrorCode, type McpErrorCode } from "@/api/mcp/error-codes";
 import { classifyMcpMetricToolName } from "@/api/mcp/metric-tool-name";
 import {
   addMcpSlotWait,
   currentMcpMetricTransport,
 } from "@/api/mcp/request-metrics";
-import { getStaticMcpToolDefinition } from "@/api/mcp/static-tool-definitions";
+import {
+  ALL_MCP_TOOL_DEFINITIONS,
+  getStaticMcpToolDefinition,
+} from "@/api/mcp/static-tool-definitions";
 import {
   getMcpToolCallAnalyticsOutcome,
   getMcpToolCallOutcome,
@@ -154,41 +160,89 @@ const declaredPropertyNames = (
   return names;
 };
 
+let registryDeclaredNames: ReadonlySet<string> | undefined;
+
+/**
+ * Every property name a static tool declares, at any depth. Tenant-defined
+ * tools are left out: their names are tenant text.
+ */
+const getRegistryDeclaredNames = (): ReadonlySet<string> => {
+  if (registryDeclaredNames === undefined) {
+    const names = new Set<string>();
+    for (const { inputSchema } of ALL_MCP_TOOL_DEFINITIONS) {
+      declaredPropertyNames(inputSchema, names);
+    }
+    registryDeclaredNames = names;
+  }
+  return registryDeclaredNames;
+};
+
 const ROOT_FIELD = "(root)";
 const UNDECLARED_FIELD = "(undeclared)";
 const UNCLASSIFIED_REASON = "unclassified";
+// Not `:` or `=`: the log sanitizer drops a whole value in which a label
+// such as `query` precedes either, and `query` is a common argument name.
+const REASON_SEPARATOR = "/";
 
 /**
- * The field a refused issue names, as a token the server owns: a declared
- * argument, a property the tool declares deeper (a flat `eli` sent beside the
- * `items[]` that holds it), the root, or `(undeclared)`. A key the caller made
- * up is caller text, so it is never logged as itself.
+ * The field a refused issue names, as tokens the server owns: names some
+ * static tool declares (a flat `eli` sent beside the `items[]` that holds it,
+ * a key another tool takes), the root, or `(undeclared)`. An unknown
+ * parameter keeps its parent path, so `source.query` says where the key was
+ * sent; any other issue names its top-level argument. A key no tool declares
+ * is caller text, so it is never logged as itself.
  */
 const refusedFieldToken = ({
   path,
-  topLevel,
-  nested,
+  reason,
+  declared,
 }: {
   path: string;
-  topLevel: readonly string[];
-  nested: ReadonlySet<string>;
+  reason: string;
+  declared: ReadonlySet<string>;
 }): string => {
-  if (path.length === 0) {
-    return ROOT_FIELD;
+  const segments = path
+    .split(".")
+    .map((segment) => segment.replace(/\[\]$/u, ""))
+    .filter((segment) => segment.length > 0 && !/^\d+$/u.test(segment));
+  const named =
+    reason === AGENT_INPUT_REFUSAL_REASON.unknownParameter
+      ? segments
+      : segments.slice(0, 1);
+  const tokens: string[] = [];
+  for (const segment of named) {
+    if (!declared.has(segment)) {
+      tokens.push(UNDECLARED_FIELD);
+      break;
+    }
+    tokens.push(segment);
   }
-  const root = (path.split(".").at(0) ?? "").replace(/\[\]$/u, "");
-  return topLevel.includes(root) || nested.has(root) ? root : UNDECLARED_FIELD;
+  return tokens.length === 0 ? ROOT_FIELD : tokens.join(".");
 };
+
+/**
+ * The refusal attributes of an `mcp_tool_call` line. A validation refusal
+ * always says why: its reasons are required, never left out.
+ */
+type McpToolCallRefusal =
+  | {
+      "error.code": "validation_error";
+      refused_fields?: string;
+      refused_reasons: string;
+    }
+  | {
+      "error.code": Exclude<McpErrorCode, "validation_error"> | "unknown";
+      refused_fields?: string;
+    };
 
 /**
  * What a refused call refused: the envelope's code, the declared arguments
  * its issues name, and on a validation_error per refused field the closed
- * reason. Only server-owned
- * tokens are logged (argument names the tool declares, the closed reasons),
- * never an issue's message, an undeclared key a caller sent or a reason the
- * set does not hold, so the line carries no input value. This is the one
- * place every tool's refusals are described, so every tool reports the same
- * way.
+ * reason. Only server-owned tokens are logged (names a static tool declares,
+ * the closed reasons), never an issue's message, a key no tool declares or a
+ * reason the set does not hold, so the line carries no input value. This is
+ * the one place every tool's refusals are described, so every tool reports
+ * the same way.
  */
 const describeRefusal = ({
   result,
@@ -198,7 +252,7 @@ const describeRefusal = ({
   result: CallToolResult;
   toolName: string;
   mode: McpMode;
-}) => {
+}): McpToolCallRefusal | undefined => {
   const envelope = readToolErrorEnvelope(result);
   if (envelope === undefined) {
     // A failure without the typed envelope still says so: an absent code
@@ -207,25 +261,45 @@ const describeRefusal = ({
   }
   const inputSchema = getStaticMcpToolDefinition(toolName, mode)?.inputSchema;
   const topLevel = Object.keys(inputSchema?.properties ?? {});
-  const nested = declaredPropertyNames(inputSchema);
-  const refused = envelope.issues.map(({ path, reason }) => ({
-    field: refusedFieldToken({ path, topLevel, nested }),
-    reason: isAgentInputRefusalReason(reason) ? reason : UNCLASSIFIED_REASON,
-  }));
+  const declared = getRegistryDeclaredNames();
+  const refused = envelope.issues.map(({ path, reason }) => {
+    const closed = isAgentInputRefusalReason(reason)
+      ? reason
+      : UNCLASSIFIED_REASON;
+    return {
+      field: refusedFieldToken({ path, reason: closed, declared }),
+      reason: closed,
+    };
+  });
   const fields = [
     ...new Set(
-      refused.flatMap(({ field }) => (topLevel.includes(field) ? [field] : [])),
+      refused.flatMap(({ field }) => {
+        const argument = field.split(".").at(0) ?? "";
+        return topLevel.includes(argument) ? [argument] : [];
+      }),
     ),
   ];
   const reasons = [
-    ...new Set(refused.map(({ field, reason }) => `${field}:${reason}`)),
+    ...new Set(
+      refused.map(
+        ({ field, reason }) => `${field}${REASON_SEPARATOR}${reason}`,
+      ),
+    ),
   ];
+  const refusedFields =
+    fields.length === 0 ? {} : { refused_fields: fields.join(",") };
+  const code = isMcpErrorCode(envelope.code) ? envelope.code : "unknown";
+  if (code !== "validation_error") {
+    return { "error.code": code, ...refusedFields };
+  }
   return {
-    "error.code": isMcpErrorCode(envelope.code) ? envelope.code : "unknown",
-    ...(fields.length === 0 ? {} : { refused_fields: fields.join(",") }),
-    ...(reasons.length === 0 || envelope.code !== "validation_error"
-      ? {}
-      : { refused_reasons: reasons.join(",") }),
+    "error.code": code,
+    ...refusedFields,
+    // No readable issue still leaves a reason, so a gap shows as a value.
+    refused_reasons:
+      reasons.length === 0
+        ? `${ROOT_FIELD}${REASON_SEPARATOR}${UNCLASSIFIED_REASON}`
+        : reasons.join(","),
   };
 };
 

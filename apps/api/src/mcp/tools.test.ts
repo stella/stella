@@ -10698,7 +10698,7 @@ describe("OpenAI-compatible MCP tools", () => {
       ).toMatchObject({
         "error.code": "validation_error",
         refused_fields: "section",
-        refused_reasons: "section:conflict",
+        refused_reasons: "section/conflict",
       });
     });
 
