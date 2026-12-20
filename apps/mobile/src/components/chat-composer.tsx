@@ -114,7 +114,7 @@ export const ChatComposer = ({
   const dictationEnabled = useDictationEnabled();
   useActiveTurnStopRegistration(busy && canStop, onStop);
   const prompt = placeholder ?? t("composerPlaceholder");
-  const { drafts, files, refreshing } = useThreadDrafts();
+  const { drafts, files, refreshing, storage } = useThreadDrafts();
   const composer = useSyncExternalStore(drafts.subscribe, drafts.read);
   const { active, pending, importing } = composer;
   const { text: draft, attachments } = active;
@@ -133,7 +133,7 @@ export const ChatComposer = ({
   });
   const hasDraft = message !== "" || attachments.length > 0;
   const canChange = canChangeDraft({ dictation, refreshing, importing });
-  const canSend = canChange && canSubmit(composer);
+  const canSend = canSubmit(composer, canChange);
 
   const submit = (take: TakeDraft, mode: DraftSendMode) => {
     if (!canSend) {
@@ -173,6 +173,11 @@ export const ChatComposer = ({
 
   return (
     <View className={`${glass ? "" : "bg-background"} gap-1 px-4 pt-1 pb-2`}>
+      {storage !== "available" ? (
+        <Text accessibilityLiveRegion="polite" className="px-1" variant="error">
+          {t("draftStorageFailed")}
+        </Text>
+      ) : null}
       {notice === undefined ? null : (
         <Text accessibilityLiveRegion="polite" className="px-1" variant="error">
           {notice.text}

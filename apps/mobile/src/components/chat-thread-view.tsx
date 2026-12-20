@@ -106,7 +106,7 @@ const EMPTY_PAGE: ChatMessagesPage = {
  * `fresh` thread is one this phone just named; the server creates it with
  * its first message, so there is nothing to load yet.
  */
-type ThreadViewProps = {
+type ThreadProps = {
   /** Dictated text a new conversation's message starts with (`src/app/dictation.tsx`). */
   dictated: string | undefined;
   fresh: boolean;
@@ -119,8 +119,8 @@ type ThreadViewProps = {
   source: AccessTokenSource;
   threadId: string;
 };
-export const ChatThreadView = (props: ThreadViewProps) => (
-  <ThreadSession
+export const ChatThreadView = (props: ThreadProps) => (
+  <ThreadVisit
     key={JSON.stringify([
       props.source.session()?.signInId,
       props.matterId,
@@ -131,7 +131,7 @@ export const ChatThreadView = (props: ThreadViewProps) => (
   />
 );
 
-const ThreadSession = ({
+const ThreadVisit = ({
   dictated,
   fresh,
   matterId,
@@ -139,7 +139,7 @@ const ThreadSession = ({
   shareInHeader = false,
   source,
   threadId,
-}: ThreadViewProps) => {
+}: ThreadProps) => {
   const { end } = useSession();
   const [links] = useState(() =>
     createUserFileLinks({ fetch, now: epochMilliseconds, source }),
@@ -163,8 +163,22 @@ const ThreadSession = ({
     });
   };
 
+  const session = source.session();
+  if (!session) {
+    return null;
+  }
   return (
     <ThreadDrafts
+      destination={{
+        session: {
+          signInId: session.signInId,
+          userId: session.userId,
+          serverUrl: session.serverUrl,
+        },
+        matterId,
+        threadId,
+        fresh,
+      }}
       dictated={fresh ? dictated : undefined}
       refreshing={refreshing}
       shareId={fresh ? shareId : undefined}
@@ -377,7 +391,9 @@ const ThreadMessages = ({
   const [awayFromLatest, setAwayFromLatest] = useState(false);
   const listHandle = useRef<ReadingAnchoredListHandle>(null);
   const startRead = useNewestRead();
+  const { accepted } = useThreadDrafts();
   const turn = useChatTurn({
+    onDraftAccepted: accepted,
     activeTurnId: firstPage.activeTurnId,
     activeTurnSteering: firstPage.activeTurnSteering,
     anonymized,

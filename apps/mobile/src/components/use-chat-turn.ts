@@ -169,6 +169,7 @@ export const useChatTurn = ({
   activeTurnSteering,
   anonymized,
   matterId,
+  onDraftAccepted,
   onSettled,
   source,
   threadId,
@@ -179,6 +180,7 @@ export const useChatTurn = ({
   /** The thread has sent anonymized text, so a message sent now is anonymized too. */
   anonymized: boolean;
   matterId: string | undefined;
+  onDraftAccepted: () => void;
   onSettled: () => Promise<boolean>;
   source: AccessTokenSource;
   threadId: string;
@@ -234,6 +236,7 @@ export const useChatTurn = ({
           onEvent: turn.applyEvent,
           onTurn: (accepted) => {
             accept(opened, accepted);
+            onDraftAccepted();
           },
           runId: randomUUID(),
           signal: opened.controller.signal,

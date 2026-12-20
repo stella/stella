@@ -30,7 +30,8 @@ export type TakeDraft = (
   mode: DraftSendMode,
 ) => boolean;
 
-export const canSubmit = ({ active, importing }: Composer) =>
+export const canSubmit = ({ active, importing }: Composer, canChange = true) =>
+  canChange &&
   !importing &&
   (active.text.trim() !== "" || active.attachments.length > 0) &&
   attachmentsSendable(active.attachments);
@@ -38,10 +39,14 @@ export const canSubmit = ({ active, importing }: Composer) =>
 /** One instance per open thread. The greeting, message list and reloads all
  * use the same owner. Even an empty input may have dictation or a picker in
  * progress, so a late refusal always waits for an explicit edit. */
-export function createComposerDrafts(text = "") {
+export function createComposerDrafts(
+  text = "",
+  waiting: readonly string[] = [],
+  returnDraft?: (draft: ComposerDraft) => void,
+) {
   let state: Composer = {
     active: { text, attachments: [] },
-    pending: [],
+    pending: waiting.map((message) => ({ text: message, attachments: [] })),
     importing: false,
   };
   const listeners = new Set<() => void>();
@@ -101,8 +106,9 @@ export function createComposerDrafts(text = "") {
         keep(incoming);
       }
     },
+    keep,
     handBack: (message: string) => {
-      keep({ text: message, attachments: [] });
+      (returnDraft ?? keep)({ text: message, attachments: [] });
     },
     edit: (draft: ComposerDraft) => {
       const { active, pending } = state;
@@ -126,7 +132,7 @@ export function createComposerDrafts(text = "") {
       const accepted = take(
         { text: draft.text.trim(), files: readyFiles(draft.attachments) },
         (refusal) => {
-          keep({ ...draft, refusal });
+          (returnDraft ?? keep)({ ...draft, refusal });
         },
         mode,
       );

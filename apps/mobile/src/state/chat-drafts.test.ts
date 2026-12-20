@@ -1,6 +1,9 @@
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
+import { ValiError } from "valibot";
 
 import { createChatDrafts, type DraftStorage } from "./chat-drafts";
+import { decodeDraftContent, encodeDraftContent } from "./draft-content";
 
 const session = {
   serverUrl: "https://stella.example.com",
@@ -15,12 +18,15 @@ const session = {
 const target = { session, matterId: "matter", threadId: "thread" };
 
 const device = () => {
-  const files = new Map<string, string>();
+  const files = new Map<string, Uint8Array>();
   const storage: DraftStorage = {
-    read: async ({ owner, slot }) => files.get(owner + slot) ?? "",
+    read: async ({ owner, slot }) => {
+      const file = files.get(owner + slot);
+      return file ? decodeDraftContent(file) : "";
+    },
     write: async ({ owner, slot }, text) => {
       if (text) {
-        files.set(owner + slot, text);
+        files.set(owner + slot, encodeDraftContent(text));
       } else {
         files.delete(owner + slot);
       }
@@ -45,7 +51,14 @@ const mount = async (
   const editor = drafts.open(destination);
   const close = editor.subscribe(() => undefined);
   await drafts.settled();
-  return { ...editor, close };
+  const ready = editor.snapshot() ?? panic("Draft owner was not loaded");
+  return {
+    ...editor,
+    close,
+    drafts: ready.drafts,
+    accepted: ready.accepted,
+    text: () => ready.drafts.read().active.text,
+  };
 };
 
 test("a restart restores exact Unicode text only to its grant, matter and conversation", async () => {
@@ -65,15 +78,15 @@ test("a restart restores exact Unicode text only to its grant, matter and conver
   const drafts = createChatDrafts(storage);
   for (const [index, destination] of destinations.entries()) {
     const editor = await mount(drafts, destination);
-    expect(editor.snapshot()?.text).toBe("");
-    editor.change(`${index} ${"📄 §".repeat(900)}\n`);
+    expect(editor.text()).toBe("");
+    editor.drafts.setText(`${index} ${"📄 §".repeat(900)}\n`);
     editor.close();
   }
   await drafts.settled();
   const restarted = createChatDrafts(storage);
   for (const [index, destination] of destinations.entries()) {
     const editor = await mount(restarted, destination);
-    expect(editor.snapshot()?.text).toBe(`${index} ${"📄 §".repeat(900)}\n`);
+    expect(editor.text()).toBe(`${index} ${"📄 §".repeat(900)}\n`);
   }
 });
 
@@ -90,21 +103,23 @@ test("clearing after a send wins over a delayed write and a remount", async () =
     },
   });
   const first = await mount(drafts, target);
-  first.change("sending");
+  first.drafts.setText("sending");
   await started.promise;
-  first.change("");
+  first.drafts.setText("");
   first.close();
   const reopened = mount(drafts, target);
   pending.resolve(undefined);
   const next = await reopened;
-  expect(next.snapshot()?.text).toBe("");
+  expect(next.text()).toBe("");
   expect(files.size).toBe(0);
-  next.change("new text");
-  first.change((text) => `refused\n${text}`);
+  next.drafts.setText("new text");
+  first.drafts.handBack("refused");
   await drafts.settled();
-  expect(
-    (await mount(createChatDrafts(storage), target)).snapshot()?.text,
-  ).toBe("refused\nnew text");
+  const after = await mount(createChatDrafts(storage), target);
+  expect(after.text()).toBe("new text");
+  expect(after.drafts.read().pending).toEqual([
+    { text: "refused", attachments: [] },
+  ]);
 });
 
 test("a late refusal survives navigation, but cannot recreate signed-out drafts", async () => {
@@ -112,11 +127,13 @@ test("a late refusal survives navigation, but cannot recreate signed-out drafts"
   const drafts = createChatDrafts(storage);
   const editor = await mount(drafts, target);
   editor.close();
-  editor.change(() => "returned");
+  editor.drafts.handBack("returned");
   await drafts.settled();
-  expect((await mount(drafts, target)).snapshot()?.text).toBe("returned");
+  expect((await mount(drafts, target)).drafts.read().pending).toEqual([
+    { text: "returned", attachments: [] },
+  ]);
   const ending = drafts.forget("ended", session);
-  editor.change(() => "too late");
+  editor.drafts.handBack("too late");
   await ending;
   await drafts.settled();
   expect(files.size).toBe(0);
@@ -130,18 +147,16 @@ test("read and write failures remain distinct from an empty saved draft", async 
   const drafts = createChatDrafts({ ...storage, write: failed });
   const editor = await mount(drafts, target);
   expect(editor.snapshot()?.storage).toBe("available");
-  editor.change("still editable");
+  editor.drafts.setText("still editable");
   await drafts.settled();
-  expect(editor.snapshot()).toEqual({
-    text: "still editable",
-    storage: "failed",
-  });
+  expect(editor.text()).toBe("still editable");
+  expect(editor.snapshot()?.storage).toBe("failed");
 });
 
 test("an unreadable draft survives new input and clearing", async () => {
   const { storage } = device();
   const first = createChatDrafts(storage);
-  (await mount(first, target)).change("original");
+  (await mount(first, target)).drafts.setText("original");
   await first.settled();
   const locked = createChatDrafts({
     ...storage,
@@ -149,13 +164,13 @@ test("an unreadable draft survives new input and clearing", async () => {
   });
   const editor = await mount(locked, target);
   expect(editor.snapshot()?.storage).toBe("unreadable");
-  editor.change("imported");
+  editor.drafts.setText("imported");
   await locked.settled();
-  editor.change("");
+  editor.drafts.setText("");
   await locked.settled();
-  expect(
-    (await mount(createChatDrafts(storage), target)).snapshot()?.text,
-  ).toBe("original");
+  expect((await mount(createChatDrafts(storage), target)).text()).toBe(
+    "original",
+  );
 });
 
 test("sign-out drains an in-flight save before deleting the grant and blocks subsequent writes", async () => {
@@ -171,13 +186,57 @@ test("sign-out drains an in-flight save before deleting the grant and blocks sub
     },
   });
   const first = await mount(drafts, target);
-  first.change("unsent");
+  first.drafts.setText("unsent");
   await started.promise;
   const ending = drafts.forget("signed-out", session);
-  first.change("late update");
+  first.drafts.setText("late update");
   pending.resolve(undefined);
   await ending;
   await drafts.settled();
   expect(files.size).toBe(0);
   expect(first.snapshot()).toBeUndefined();
+});
+
+test("a fresh conversation moves the next draft to its named thread only on acceptance", async () => {
+  const { storage } = device();
+  const drafts = createChatDrafts(storage);
+  const editor = await mount(drafts, { ...target, fresh: true });
+  editor.drafts.setText("first");
+  const refusal = Promise.withResolvers<() => void>();
+  editor.drafts.submit(
+    editor.drafts.read().active,
+    (_draft, reject) => {
+      refusal.resolve(reject);
+      return true;
+    },
+    "as-thread",
+  );
+  editor.drafts.setText("second");
+  const reject = await refusal.promise;
+  reject();
+  await drafts.settled();
+  const scratch = { ...target, threadId: undefined };
+  const restored = await mount(createChatDrafts(storage), scratch);
+  expect(restored.text()).toBe("second");
+  expect(restored.drafts.read().pending).toEqual([
+    { text: "first", attachments: [] },
+  ]);
+  editor.drafts.edit(
+    editor.drafts.read().pending.at(0) ?? panic("Missing returned message"),
+  );
+  editor.drafts.submit(editor.drafts.read().active, () => true, "as-thread");
+  editor.accepted();
+  editor.close();
+  await drafts.settled();
+  const reopened = createChatDrafts(storage);
+  expect((await mount(reopened, scratch)).drafts.read().pending).toEqual([]);
+  expect((await mount(reopened, target)).drafts.read().pending).toEqual([
+    { text: "second", attachments: [] },
+  ]);
+});
+
+test("plain saved text remains opaque even if it matches the structured draft shape", () => {
+  const literal = JSON.stringify({ text: "question", pending: ["another"] });
+  expect(decodeDraftContent(new TextEncoder().encode(literal))).toBe(literal);
+  expect(() => decodeDraftContent(new Uint8Array([255, 0]))).toThrow(ValiError);
 });
