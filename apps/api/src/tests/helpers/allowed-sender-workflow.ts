@@ -151,6 +151,7 @@ const seedSenders = async ({
           target: await permits(targetId, matterId),
           otherMatter: await permits(targetId, otherMatterId),
           sibling: await permits(siblingId, matterId),
+          siblingOtherMatter: await permits(siblingId, otherMatterId),
           firm: await permits(firmId, matterId),
         },
         events: await tx
@@ -161,6 +162,9 @@ const seedSenders = async ({
             field: sql<string>`${auditLogs.metadata} ->> 'field'`,
             allowedSenderId: sql<string>`${auditLogs.metadata} ->> 'allowedSenderId'`,
             change: sql<string | null>`${auditLogs.metadata} ->> 'change'`,
+            addedMatterId: sql<
+              string | null
+            >`${auditLogs.metadata} ->> 'addedMatterId'`,
             removedMatterId: sql<
               string | null
             >`${auditLogs.metadata} ->> 'removedMatterId'`,
@@ -180,7 +184,13 @@ const seedSenders = async ({
   const before = {
     approvals: new Set(approvals.map((row) => ({ ...row, revoked: false }))),
     grants: new Set(memberships),
-    filing: { target: true, otherMatter: true, sibling: true, firm: true },
+    filing: {
+      target: true,
+      otherMatter: true,
+      sibling: true,
+      siblingOtherMatter: false,
+      firm: true,
+    },
     events: [],
   };
   return {
@@ -189,6 +199,8 @@ const seedSenders = async ({
     context,
     memberId,
     matterId,
+    otherMatterId,
+    siblingId,
     targetId,
     firmId,
     retained,
@@ -197,6 +209,7 @@ const seedSenders = async ({
       userId,
       resourceId: organizationId,
       allowedSenderId: targetId,
+      addedMatterId: null,
     },
   };
 };
