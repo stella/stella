@@ -1053,7 +1053,10 @@ export const readDecisionHandler = definePublicLawSharedQuery(
     const work =
       decision.languageGroupKey === null
         ? ownTextScope(subject.id)
-        : await decisionWorkOf(subject);
+        : await decisionWorkOf(
+            subject,
+            citationsCursor === undefined ? "citation-pages" : "membership",
+          );
 
     const [
       courtWeights,
