@@ -228,23 +228,21 @@ const DocumentView = ({
           zoom={zoom}
         />
       ) : (
-        // folio scrolls within its own box, so the box ends above the bar.
-        <div style={{ height: `calc(100vh - ${String(clearance)}px)` }}>
-          <DocxPages
-            find={find}
-            onFound={onFound}
-            bytes={bytes}
-            mode={mode}
-            fileName={fileName}
-            locale={locale}
-            onEditDirty={onEditDirty}
-            onFailed={failed}
-            onReady={ready}
-            onSaved={saved}
-            saveRequest={saveRequest}
-            zoom={zoom}
-          />
-        </div>
+        <DocxPages
+          find={find}
+          onFound={onFound}
+          bytes={bytes}
+          clearance={clearance}
+          mode={mode}
+          fileName={fileName}
+          locale={locale}
+          onEditDirty={onEditDirty}
+          onFailed={failed}
+          onReady={ready}
+          onSaved={saved}
+          saveRequest={saveRequest}
+          zoom={zoom}
+        />
       );
   }
 

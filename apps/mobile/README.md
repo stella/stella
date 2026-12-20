@@ -83,7 +83,10 @@ maestro --device "$DEVICE" test -e MATTER="$MATTER" -e PDF="$PDF" -e WORD="$WORD
 Record OS, client fingerprint and the first failed step per device. A YAML
 parse or a passing JS test does not verify a device journey. Repeat with
 network off during download, reconnect and tap Retry. Check that the PDF
-stays in Darkline and the Word file stays in Folio. On both platforms,
+stays in Darkline and the Word file stays in Folio. On page two check that
+content scrolls behind the floating controls all the way to the bottom
+edge. Scroll to the end and check that the final line clears the controls.
+Repeat in landscape, at higher zoom and while tracking changes. On both platforms,
 also try a malformed file and confirm the screen offers an exit.
 
 Run the native compatibility and repository checks with:
