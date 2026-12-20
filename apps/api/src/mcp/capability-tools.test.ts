@@ -2954,16 +2954,21 @@ describe("capability executor execution", () => {
     expect(loadOrgSettingsMock).toHaveBeenCalledTimes(1);
   });
 
-  test("runs a write capability end-to-end through the safe-handler wrapper", async () => {
+  test("forwards the submitted category name through the safe-handler wrapper", async () => {
     const insertTx = {
-      $count: async () => 0,
+      execute: async () => [],
+      select: () => ({
+        from: () => ({
+          where: async () => [{ size: 0, matches: 0 }],
+        }),
+      }),
       insert: () => ({
-        values: () => ({
+        values: ({ name }: { name: string }) => ({
           returning: async () => [
             {
               id: "cc_1",
               parentId: null,
-              name: "Test Category",
+              name,
               description: null,
               sortOrder: 0,
               createdAt: new Date().toISOString(),
@@ -2976,7 +2981,7 @@ describe("capability executor execution", () => {
     const result = await handleCapabilityCall({
       args: {
         capability: "clauses.categories.create",
-        input: { body: { name: "Test Category" } },
+        input: { body: { name: "Assignment clauses" } },
       },
       context: createContext({ safeDb, scopedDb }),
     });
@@ -2984,7 +2989,7 @@ describe("capability executor execution", () => {
       asTestRaw<{ id: string; name: string }>(parseToolPayload(result)),
     ).toMatchObject({
       id: "cc_1",
-      name: "Test Category",
+      name: "Assignment clauses",
     });
   });
 
