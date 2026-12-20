@@ -287,3 +287,53 @@ test("repeat requests use fresh contexts and preserve the first committed effect
     /expected an HTTP refusal/u,
   );
 });
+
+test("creation checks a named ID and the entire response against persisted state", async () => {
+  const id = Bun.randomUUIDv7();
+  const other = Bun.randomUUIDv7();
+  const exercise = async (result: unknown, seededIds: string[] = []) => {
+    const rows = [...seededIds];
+    await verifyWrite(
+      {
+        handler: (retry: boolean) => {
+          if (!retry) {
+            return status(409, "conflict");
+          }
+          rows.push(id);
+          return result;
+        },
+      },
+      async (verify) =>
+        await verify({
+          refused: false,
+          refusal,
+          retry: true,
+          read: async () => rows,
+          before: seededIds,
+          seededIds,
+          created: (returned) => [...seededIds, returned],
+          createdResponse: {
+            idKey: "key",
+            expected: (key) => ({ key, keys: [key] }),
+          },
+        }),
+    );
+  };
+  const expected = { key: id, keys: [id] };
+  await exercise(expected);
+  await rejects(exercise({ id }), /missing generated ID/u);
+  await rejects(exercise({ key: "bad", keys: ["bad"] }), /generated UUID/u);
+  await rejects(exercise(expected, [id]), /creation reused/u);
+  await rejects(
+    exercise({ key: id, keys: [other] }),
+    /unexpected creation response/u,
+  );
+  await rejects(
+    exercise({ ...expected, extra: true }),
+    /unexpected creation response/u,
+  );
+  await rejects(
+    exercise({ key: other, keys: [other] }),
+    /retry did not persist/u,
+  );
+});

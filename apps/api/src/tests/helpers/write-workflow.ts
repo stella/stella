@@ -5,6 +5,7 @@ import { deepStrictEqual, notDeepStrictEqual, ok } from "node:assert";
 import { isUuid } from "@stll/uuid-codec";
 
 import { unwrapStatus } from "@/api/http/status";
+import { isRecord } from "@/api/lib/type-guards";
 
 type Subject<Input> = { handler: (input: Input) => unknown };
 type Refusal = { code: number; response: unknown };
@@ -30,10 +31,15 @@ type Scenario<Input> = {
       success: unknown;
       after: unknown;
       created?: never;
+      createdResponse?: never;
       seededIds?: never;
     })
   | {
       created: (id: string) => unknown;
+      createdResponse?: {
+        idKey: string;
+        expected: (id: string) => unknown;
+      };
       retry: Input;
       replay?: never;
       seededIds: readonly string[];
@@ -65,12 +71,16 @@ export const verifyWrite = async <Input>(
       success,
       after,
       created,
+      createdResponse,
       seededIds,
     }) => {
       started++;
       // Snapshot the creation oracle with a probe ID before the handler can
       // mutate its inputs. Only the server-generated ID may vary on retry.
       const probe = "<generated-id>";
+      const idKey = createdResponse?.idKey ?? "id";
+      const responseFor =
+        createdResponse?.expected ?? ((id: string) => ({ id }));
       // A handler can mutate a fixture by reference. Freeze the expected
       // projections before either invocation can change the oracle.
       const expected = structuredClone({
@@ -82,6 +92,7 @@ export const verifyWrite = async <Input>(
             ? replay
             : expectedRefusal(replay),
         success: unwrapStatus(success),
+        response: created ? responseFor(probe) : undefined,
         after: created ? created(probe) : after,
       });
       // A missing target can make a no-op delete look successful when the
@@ -120,15 +131,27 @@ export const verifyWrite = async <Input>(
       const result = unwrapStatus(await run(first));
       if (created) {
         const { value } = result;
-        ok(value !== null && typeof value === "object" && "id" in value);
-        const { id } = value;
+        ok(
+          isRecord(value) && Object.hasOwn(value, idKey),
+          "missing generated ID",
+        );
+        const id = value[idKey];
         ok(typeof id === "string" && isUuid(id), "expected a generated UUID");
         ok(
           result.code === undefined ||
             (result.code >= 200 && result.code < 300),
           "creation must succeed",
         );
-        deepStrictEqual(value, { id });
+        deepStrictEqual(
+          responseFor(probe),
+          expected.response,
+          "creation response oracle changed",
+        );
+        ok(
+          isRecord(expected.response) && expected.response[idKey] === probe,
+          "expected response must include the returned ID",
+        );
+        deepStrictEqual(value, responseFor(id), "unexpected creation response");
         ok(!expected.seededIds.has(id), "creation reused a seeded ID");
         deepStrictEqual(
           created(probe),
