@@ -90,6 +90,7 @@ import {
   isAdapterRecord as isRecord,
 } from "./internal-helpers";
 import { buildPlainTextItem } from "./item-build";
+import { publisherCredit } from "./publisher-credits";
 import {
   inspectPublisherJson,
   PublisherPageError,
@@ -829,7 +830,6 @@ const decisionMetadata = (
     branch: data.sourceMetadata,
     sections,
   }).metadataValues,
-  sourceAttribution: "RIS, Austrian Federal Chancellery, CC BY 4.0",
 });
 
 /**
@@ -1133,6 +1133,7 @@ const buildListingOnly = ({
       metadata: checkedDecisionMetadata(
         {
           ...decisionMetadata(source, data, NO_SECTIONS),
+          sourceAttribution: publisherCredit("ris", { type: "unmodified" }),
           court,
           detailStatus: reason,
           ...(readOutcome === undefined
@@ -1437,6 +1438,7 @@ export const assembleAtRisDecision = (
       metadata: checkedDecisionMetadata(
         {
           ...decisionMetadata(source, data, parsed.sections),
+          sourceAttribution: publisherCredit("ris", { type: "adapted" }),
           headnotes: headnotesOf(source, headnoteListing, sourceDocumentId),
           ...(headnotesReadOutcome === undefined
             ? {}

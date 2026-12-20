@@ -23,6 +23,7 @@
 @source "../../../decision-reader/src/decision-title.ts";
 @source "../../../decision-reader/src/display-elision-policy.tsx";
 @source "../../../decision-reader/src/document-ast-text.tsx";
+@source "../../../decision-reader/src/publisher-credit.tsx";
 @source "../../../decision-reader/src/reader-adapters.tsx";
 @source "../../../decision-reader/src/reader-disclosure.tsx";
 @source "../../../decision-reader/src/reader-landing.ts";

@@ -549,9 +549,21 @@
   },
   {
     "source": "at-asylgh",
+    "parserVersion": 15,
+    "type": "pending-enrolment-wave",
+    "wave": "structured-publisher-credits"
+  },
+  {
+    "source": "at-asylgh",
     "parserVersion": 14,
     "type": "pending-enrolment-wave",
     "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "at-bks",
+    "parserVersion": 15,
+    "type": "pending-enrolment-wave",
+    "wave": "structured-publisher-credits"
   },
   {
     "source": "at-bks",
@@ -561,9 +573,21 @@
   },
   {
     "source": "at-bvwg",
+    "parserVersion": 15,
+    "type": "pending-enrolment-wave",
+    "wave": "structured-publisher-credits"
+  },
+  {
+    "source": "at-bvwg",
     "parserVersion": 14,
     "type": "pending-enrolment-wave",
     "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "at-courts",
+    "parserVersion": 15,
+    "type": "pending-enrolment-wave",
+    "wave": "structured-publisher-credits"
   },
   {
     "source": "at-courts",
@@ -573,9 +597,21 @@
   },
   {
     "source": "at-findok",
+    "parserVersion": 17,
+    "type": "pending-enrolment-wave",
+    "wave": "austrian-fiscal-attribution"
+  },
+  {
+    "source": "at-findok",
     "parserVersion": 16,
     "type": "pending-enrolment-wave",
     "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "at-lvwg",
+    "parserVersion": 15,
+    "type": "pending-enrolment-wave",
+    "wave": "structured-publisher-credits"
   },
   {
     "source": "at-lvwg",
@@ -585,9 +621,21 @@
   },
   {
     "source": "at-ubas",
+    "parserVersion": 15,
+    "type": "pending-enrolment-wave",
+    "wave": "structured-publisher-credits"
+  },
+  {
+    "source": "at-ubas",
     "parserVersion": 14,
     "type": "pending-enrolment-wave",
     "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "at-umse",
+    "parserVersion": 15,
+    "type": "pending-enrolment-wave",
+    "wave": "structured-publisher-credits"
   },
   {
     "source": "at-umse",
@@ -597,9 +645,21 @@
   },
   {
     "source": "at-uvs",
+    "parserVersion": 15,
+    "type": "pending-enrolment-wave",
+    "wave": "structured-publisher-credits"
+  },
+  {
+    "source": "at-uvs",
     "parserVersion": 14,
     "type": "pending-enrolment-wave",
     "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "at-verg",
+    "parserVersion": 15,
+    "type": "pending-enrolment-wave",
+    "wave": "structured-publisher-credits"
   },
   {
     "source": "at-verg",
@@ -609,9 +669,21 @@
   },
   {
     "source": "at-vfgh",
+    "parserVersion": 15,
+    "type": "pending-enrolment-wave",
+    "wave": "structured-publisher-credits"
+  },
+  {
+    "source": "at-vfgh",
     "parserVersion": 14,
     "type": "pending-enrolment-wave",
     "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "at-vwgh",
+    "parserVersion": 15,
+    "type": "pending-enrolment-wave",
+    "wave": "structured-publisher-credits"
   },
   {
     "source": "at-vwgh",
@@ -1417,6 +1489,12 @@
     "parserVersion": 37,
     "type": "pending-enrolment-wave",
     "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "pl-kis",
+    "parserVersion": 45,
+    "type": "pending-enrolment-wave",
+    "wave": "structured-publisher-credits"
   },
   {
     "source": "pl-kis",

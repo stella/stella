@@ -588,21 +588,28 @@ test.each([
   },
 );
 
-test("metadata projection preserves publisherBlocked even when earlier keys exceed the node cap", () => {
+test("metadata projection preserves source credits and publisherBlocked even when earlier keys exceed the node cap", () => {
   const oversizedMetadata: Record<string, unknown> = {};
   for (let index = 0; index < 40; index += 1) {
     oversizedMetadata[`extra_${index}`] = { nested: index };
   }
+  const credit = {
+    publisher: "Archiv",
+    licence: "CC-BY-4.0",
+    adaptation: { type: "adapted" },
+  } as const;
   oversizedMetadata["publisherBlocked"] = {
     blocked: true,
     dateBlocked: "2020-01-01",
   };
   const decision = {
     ...decisionWithText("text"),
+    sourceAttribution: credit,
     metadata: oversizedMetadata,
   };
   const projected = projectDecisionReader(decision);
   expect(schemaIssues(projected)).toEqual([]);
+  expect(projected.sourceAttribution).toEqual(credit);
   expect(projected.metadata["publisherBlocked"]).toEqual({
     blocked: true,
     dateBlocked: "2020-01-01",

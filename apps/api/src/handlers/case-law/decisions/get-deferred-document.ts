@@ -130,6 +130,7 @@ const DECISION_READ_FIELD_KINDS = {
   citationCount: DECISION_READ_FIELD_KIND.METADATA,
   appealReviews: DECISION_READ_FIELD_KIND.METADATA,
   sourceUrl: DECISION_READ_FIELD_KIND.METADATA,
+  sourceAttribution: DECISION_READ_FIELD_KIND.METADATA,
   sourceAttributionUrl: DECISION_READ_FIELD_KIND.METADATA,
   documentUrl: DECISION_READ_FIELD_KIND.METADATA,
   sourceLanguages: DECISION_READ_FIELD_KIND.METADATA,
@@ -201,6 +202,9 @@ const decisionReadMetadata = (
   citationCount: read.citationCount,
   appealReviews: read.appealReviews,
   sourceUrl: read.sourceUrl,
+  ...(read.sourceAttribution === undefined
+    ? {}
+    : { sourceAttribution: read.sourceAttribution }),
   sourceAttributionUrl: read.sourceAttributionUrl,
   documentUrl: read.documentUrl,
   sourceLanguages: read.sourceLanguages,

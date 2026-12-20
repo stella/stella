@@ -14,6 +14,7 @@ import {
   TEXT_ABSENCE_REASONS,
   TEXT_FIELD_TYPE,
 } from "@stll/api-contract/case-law-text-field";
+import { sourceAttributionSchema } from "@stll/api-contract/source-attribution";
 import {
   DECISION_IDENTIFIER_MAX_LENGTH,
   DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
@@ -273,6 +274,7 @@ const readableDecisionResponseSchema = v.object({
     ),
   ),
   sourceUrl: nullableBoundedString(DECISION_READER_TEXT_BYTES.sourceUrl),
+  sourceAttribution: v.exactOptional(sourceAttributionSchema),
   sourceAttributionUrl: nullableBoundedString(
     DECISION_READER_TEXT_BYTES.sourceAttributionUrl,
   ),
@@ -599,6 +601,9 @@ export const projectDecisionReader = (
         blockIndices: section.blockIndices,
       })) ?? null,
     sourceUrl: nullableText(decision.sourceUrl, text.sourceUrl),
+    ...(decision.sourceAttribution === undefined
+      ? {}
+      : { sourceAttribution: decision.sourceAttribution }),
     sourceAttributionUrl: nullableText(
       decision.sourceAttributionUrl,
       text.sourceAttributionUrl,

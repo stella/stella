@@ -9,6 +9,8 @@ import {
   TEXT_ABSENCE_REASON,
   TEXT_FIELD_TYPE,
 } from "@stll/api-contract/case-law-text-field";
+import { isOwnKey } from "@stll/api-contract/own-key";
+import { SOURCE_LICENCES } from "@stll/api-contract/source-attribution";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { PUBLISHER_SUMMARY_ROLES } from "@stll/legal-ast/document-ast";
 import { E_SBIRKA_ANCHORS } from "@stll/legal-ast/statute-anchor-scheme";
@@ -1755,6 +1757,78 @@ test.each([
   },
 );
 
+test("the footer links every registered licence and localizes the adaptation notice only for adapted text", () => {
+  const placements = prepareDecisionTextPlacements({
+    adapters: fakeReaderAdapters,
+    blocks: ast.blocks,
+    annotationAnchors: [],
+    statuteCitationAnchors: [],
+    unresolvedCitationAnchors: [],
+    citationAnchors: [],
+    provisionAnchors: [],
+  });
+  for (const [licence, { label, url }] of Object.entries(SOURCE_LICENCES)) {
+    if (!isOwnKey(SOURCE_LICENCES, licence)) {
+      panic("Missing licence");
+    }
+    for (const type of ["adapted", "unmodified"] as const) {
+      const sourceAttribution = {
+        publisher: "Archiv",
+        licence,
+        adaptation: { type },
+      };
+      const markup = renderReaderFixture(
+        <DecisionText
+          decision={{ ...decision, sourceAttribution }}
+          decisionId={decision.id}
+          isHydrated
+          placements={placements}
+        />,
+      );
+      const footer = markup.slice(markup.indexOf("<footer"));
+      expect(footer).toContain(`href="${decision.sourceAttributionUrl}"`);
+      expect(footer).toContain("Archiv");
+      expect(footer).toContain(`href="${url}"`);
+      expect(footer).toContain(label);
+      expect(
+        footer.includes(
+          fakeReaderAdapters.messages["caseLaw.reader.searchAdaptation"],
+        ),
+      ).toBe(type === "adapted");
+    }
+  }
+});
+
+test("a plain publisher credit survives a missing source URL without turning into a link", () => {
+  const placements = prepareDecisionTextPlacements({
+    adapters: fakeReaderAdapters,
+    blocks: ast.blocks,
+    annotationAnchors: [],
+    statuteCitationAnchors: [],
+    unresolvedCitationAnchors: [],
+    citationAnchors: [],
+    provisionAnchors: [],
+  });
+  const sourceAttribution = {
+    publisher: "Αρχείο",
+    licence: null,
+    exceptionNote: "CC BY 4.0 does not apply.",
+    adaptation: { type: "unmodified" },
+  } as const;
+  const markup = renderReaderFixture(
+    <DecisionText
+      decision={{ ...decision, sourceAttribution, sourceAttributionUrl: null }}
+      decisionId={decision.id}
+      isHydrated
+      placements={placements}
+    />,
+  );
+  const footer = markup.slice(markup.indexOf("<footer"));
+  expect(footer).toContain(sourceAttribution.publisher);
+  expect(footer).toContain(sourceAttribution.exceptionNote);
+  expect(footer).not.toContain("href=");
+});
+
 test("collection body attribution names its publisher and retrieval date outside quoted text", () => {
   const publication = {
     extent: "unclassified",
@@ -1771,6 +1845,11 @@ test("collection body attribution names its publisher and retrieval date outside
   } as const;
   const collected = {
     ...decision,
+    sourceAttribution: {
+      publisher: "Archiv",
+      licence: null,
+      adaptation: { type: "adapted" },
+    },
     bodySource: {
       textSource: "collection",
       source: publication.source,
@@ -1805,6 +1884,10 @@ test("collection body attribution names its publisher and retrieval date outside
   const footer = markup.slice(markup.indexOf("<footer"));
   expect(footer).toContain('href="https://sbirka.nsoud.cz/sbirka/123/"');
   expect(footer).toContain("Retrieved");
+  expect(footer.split("Archiv")).toHaveLength(2);
+  expect(footer).toContain(
+    fakeReaderAdapters.messages["caseLaw.reader.searchAdaptation"],
+  );
   expect(footer).toContain("2026");
   expect(footer).not.toContain("court.example");
   expect(footer).toContain('data-reader-chrome=""');
