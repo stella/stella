@@ -4131,17 +4131,19 @@ jobs:
         env:
           NPM_TOKEN: ""
 
+      # Coverage generates the API declarations before auditing the whole
+      # checkout. Other partitions need the declarations alone.
+      - name: Generate API typecheck declarations
+        if: ${{ success() && matrix.partition != 1 }}
+        run: bunx --bun --no-install turbo run generate:typecheck-declarations --filter=@stll/api
+
       - name: Typecheck coverage
-        id: typecheck_coverage
-        # Loaders can execute a TypeScript file that belongs to no project in
-        # the turbo typecheck graph. Compare every repository source with the
-        # compiler's own --listFilesOnly output so none bypass typechecking.
+        if: ${{ success() && matrix.partition == 1 }}
         run: |
           bun scripts/typecheck-coverage.ts --self-test
           bun scripts/typecheck-coverage.ts
 
       - name: Run independent code-quality checks
-        if: ${{ !cancelled() && steps.typecheck_coverage.outcome == 'success' }}
         env:
           CI_CHECK_KIND: CONTEXTUAL
           CI_CHECK_CONTEXT: "Runs the checks declared in .github/ci-checks/code-quality-web-rest.yml; each check keeps its own condition and classification."
