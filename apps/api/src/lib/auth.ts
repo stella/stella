@@ -150,7 +150,10 @@ import {
   createAppleProviderOptions,
 } from "@/api/lib/auth/apple-sign-in";
 import { configuredAppleSignIn } from "@/api/lib/auth/apple-sign-in-env";
-import { createAuthenticationAdapter } from "@/api/lib/auth/auth-adapter-transaction";
+import {
+  authenticationReader,
+  createAuthenticationAdapter,
+} from "@/api/lib/auth/auth-adapter-transaction";
 import { authCookiePolicy } from "@/api/lib/auth/auth-cookie-name";
 import {
   AUTH_API_PATH,
@@ -2867,12 +2870,11 @@ export const createAuth = (
       session: {
         create: {
           before: async (session, ctx) => {
-            // New SSO accounts can still be uncommitted on the adapter connection.
             const access = await readAccountAccess(
-              rootDb,
+              authenticationReader(),
               toSafeId<"user">(session.userId),
             );
-            if (access?.pauseId) {
+            if (!access || access.pauseId !== null) {
               return false;
             }
             const accountPolicy =
@@ -4102,7 +4104,7 @@ export const authenticateSession = async (
   // account and session as the uncached path even when a snapshot was used.
   const liveResult = await Result.tryPromise(async () =>
     (
-      await rootDb
+      await authenticationReader()
         .select({ id: authSession.id })
         .from(authSession)
         .where(
