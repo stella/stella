@@ -132,7 +132,8 @@ export const ChatComposer = ({
     steerRefusal,
   });
   const hasDraft = message !== "" || attachments.length > 0;
-  const canSend = !refreshing && canSubmit(composer);
+  const canChange = canChangeDraft({ dictation, refreshing, importing });
+  const canSend = canChange && canSubmit(composer);
 
   const submit = (take: TakeDraft, mode: DraftSendMode) => {
     if (!canSend) {
@@ -156,7 +157,7 @@ export const ChatComposer = ({
     canSend,
     canStop,
     dictation,
-    dictationEnabled,
+    dictationEnabled: dictationEnabled && !importing,
     hasDraft,
     onSend: () => {
       submit(onSend, "as-thread");
@@ -179,9 +180,9 @@ export const ChatComposer = ({
       )}
       <ReturnedDraft
         returned={pending.at(0)}
-        disabled={dictation.phase !== "idle" || importing}
+        disabled={!canChange}
         onEdit={(returned) => {
-          field.reset();
+          field.reset(returned.text);
           files.clearNotice();
           drafts.edit(returned);
         }}
@@ -305,6 +306,18 @@ export const ChatComposer = ({
     </View>
   );
 };
+
+// Only this field’s own retained audio can insert text automatically.
+const canChangeDraft = ({
+  dictation: { phase, waiting },
+  refreshing,
+  importing,
+}: {
+  dictation: Pick<ReturnType<typeof useDictation>, "phase" | "waiting">;
+  refreshing: boolean;
+  importing: boolean;
+}) =>
+  !refreshing && !importing && phase === "idle" && waiting?.earlier !== false;
 
 const ReturnedDraft = ({
   returned,

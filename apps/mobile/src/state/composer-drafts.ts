@@ -78,10 +78,18 @@ export function createComposerDrafts(text = "") {
       }
     },
     setText: (next: string) => {
-      update({ text: next, attachments: state.active.attachments });
+      if (next !== state.active.text) {
+        update({ text: next, attachments: state.active.attachments });
+      }
     },
     setFiles: (attachments: readonly ChatAttachment[]) => {
-      update({ text: state.active.text, attachments });
+      const current = state.active.attachments;
+      if (
+        attachments.length !== current.length ||
+        attachments.some((file, index) => file !== current[index])
+      ) {
+        update({ text: state.active.text, attachments });
+      }
     },
     receiveShare: (incoming: Pick<ComposerDraft, "text" | "attachments">) => {
       if (incoming.text === "" && incoming.attachments.length === 0) {

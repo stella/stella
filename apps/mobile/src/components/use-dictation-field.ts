@@ -46,9 +46,10 @@ export const useDictationField = (
 
   return {
     /** Switching drafts must not train corrections across unrelated messages. */
-    reset: () => {
+    reset: (text: string) => {
       spans.current = [];
-      cursor.current = { text: "", selection: undefined };
+      latestRef.current = text;
+      cursor.current = { text, selection: undefined };
       setPlaced(undefined);
     },
     inputProps: {

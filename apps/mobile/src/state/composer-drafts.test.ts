@@ -102,6 +102,24 @@ describe("thread composer handoff", () => {
     expect(sent).toEqual(["second", "as-written"]);
   });
 
+  test("a declined pick preserves unmasked retry only for unchanged content", async () => {
+    const drafts = createComposerDrafts("same text");
+    const file = attachment("file.pdf");
+    drafts.setFiles([file]);
+    await submitDeferred(drafts).refuse("local-run-not-anonymizable");
+    editNext(drafts);
+    const original = drafts.read().active;
+    drafts.setFiles([file]);
+    drafts.setText(original.text);
+    expect(drafts.read().active).toBe(original);
+    expect(original.refusal).toBe("local-run-not-anonymizable");
+    drafts.setFiles([attachment("replacement.pdf")]);
+    expect(drafts.read().active.refusal).toBeUndefined();
+    expect(drafts.submit(drafts.read().active, () => true, "as-written")).toBe(
+      false,
+    );
+  });
+
   for (const text of ["", "shared link"]) {
     test(`an incoming share with ${text.length} characters remains separate from text typed during loading`, async () => {
       const drafts = createComposerDrafts();
