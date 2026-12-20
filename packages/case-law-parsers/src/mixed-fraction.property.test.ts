@@ -129,6 +129,24 @@ describe("mixed fractions (properties)", () => {
     ]);
   });
 
+  test("markup after a numerator is read whatever its number of children", () => {
+    // More children than a call takes arguments.
+    const many = "<!---->".repeat(1_000_000);
+    expect(readTexts(`<b>8<sup>1</sup></b><span>${many}/2</span>`)).toEqual([
+      "8 1/2",
+      "8 1/2",
+    ]);
+  });
+
+  test("a wrapper unwraps into any number of inlines", () => {
+    // More inlines than a call takes arguments.
+    const breaks = 1_000_000;
+    const $ = load(`<p><span>${"<br>".repeat(breaks)}</span></p>`);
+    const inlines = walkInlines($, $("p"));
+    expect(inlines).toHaveLength(breaks);
+    expect(inlines.every(({ type }) => type === "line-break")).toBe(true);
+  });
+
   // Counted, not timed: re-reading the collected text at every element would
   // match about a thousand times the document's length here.
   test("a long document is matched a bounded number of times over", () => {

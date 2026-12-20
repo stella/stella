@@ -196,6 +196,16 @@ const isSuperscriptElement = (
 
 type InlinePageAnchor = Extract<Inline, { type: "page-anchor" }>;
 
+/**
+ * Appends each inline in turn. A spread passes every item as a call argument,
+ * and one element can unwrap into more inlines than a call takes.
+ */
+const pushEach = (target: Inline[], items: readonly Inline[]): void => {
+  for (const item of items) {
+    target.push(item);
+  }
+};
+
 export const walkInlines = (
   $: cheerio.CheerioAPI,
   el: cheerio.Cheerio<AnyNode>,
@@ -216,10 +226,10 @@ export const walkInlines = (
     element: Element,
     anonymized: boolean,
   ): void => {
-    const gap = spacer.gapBefore(element);
-    // A numerator kept as a superscript stays apart from the whole number.
-    if (gap !== "" && !isSuperscriptElement($(element), options)) {
-      append(target, gap, anonymized);
+    // A numerator kept as a superscript stays apart from the whole number, so
+    // its markup is not read.
+    if (!isSuperscriptElement($(element), options)) {
+      append(target, spacer.gapBefore(element), anonymized);
     }
   };
 
@@ -270,7 +280,7 @@ export const walkInlines = (
         if (plainTextOf(children).trim() !== "") {
           inlines.push({ type: "link", href: noteHref, children });
         } else {
-          inlines.push(...children);
+          pushEach(inlines, children);
         }
         return;
       }
@@ -334,7 +344,7 @@ export const walkInlines = (
         } else if (isItalic) {
           inlines.push({ type: "italic", children });
         } else {
-          inlines.push(...children);
+          pushEach(inlines, children);
         }
         return;
       }
@@ -372,7 +382,7 @@ export const walkInlines = (
         if (href && children.length > 0) {
           inlines.push({ type: "link", href, children });
         } else if (children.length > 0) {
-          inlines.push(...children);
+          pushEach(inlines, children);
         }
         return;
       }
@@ -404,7 +414,7 @@ export const walkInlines = (
       }
 
       // Unwrap presentational wrappers.
-      inlines.push(...walk($child, childAnon));
+      pushEach(inlines, walk($child, childAnon));
     });
 
     return inlines;

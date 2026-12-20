@@ -43,7 +43,11 @@ const openingText = (nodes: readonly AnyNode[]): string => {
     if (isText(node)) {
       text += node.data.replaceAll(/\s+/gu, " ").slice(0, DENOMINATOR_WINDOW);
     } else if (isTag(node)) {
-      pending.push(...node.children.toReversed());
+      // One push per child: an element can hold more children than a spread
+      // passes as arguments.
+      for (const child of node.children.toReversed()) {
+        pending.push(child);
+      }
     }
     if (text.length >= DENOMINATOR_WINDOW) {
       break;
