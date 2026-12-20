@@ -30,7 +30,6 @@ import {
   resolveRefsInDoc,
 } from "@stll/docx-engine/numbering";
 import {
-  MAIN_DOCUMENT_PART_PATH,
   paragraphText,
   templateContentPartPaths,
   W_NS,
@@ -74,12 +73,10 @@ const isPatchValues = (
 ): value is PatchValues => Object.values(value).every(isPatchableValue);
 
 const fillTemplateWithValues = async (
-  data: Buffer,
+  zip: ZipArchive,
   values: PatchValues,
+  partNames: readonly string[],
 ): Promise<Buffer> => {
-  const zip = await loadDocx(data);
-  const partNames = templateContentPartPaths(zip.paths());
-
   // Each part is read, patched, and written back independently — `values` is
   // read-only and `patchXmlPart` carries no cross-part counter (unlike the
   // occurrence-indexed patcher), so the parts can be processed concurrently.
@@ -108,11 +105,11 @@ const fillTemplateWithValues = async (
  * fast path. Discovery and rendering share templateContentPartPaths, making
  * supported document-part coverage a single invariant.
  */
-const templatePartSource = (path: string): ParagraphSource => {
-  if (path === MAIN_DOCUMENT_PART_PATH) {
+const templatePartSource = (doc: slimdom.Document): ParagraphSource => {
+  if (doc.documentElement?.localName === "document") {
     return "body";
   }
-  if (path.startsWith("word/header")) {
+  if (doc.documentElement?.localName === "hdr") {
     return "header";
   }
   return "footer";
@@ -196,6 +193,7 @@ type DirectivePassInspection = {
 };
 
 type DirectiveEvaluationOptions = {
+  partNames: readonly string[];
   namedConditions?: NamedCondition[] | undefined;
   conditionValues?: Record<string, string> | undefined;
   visitClauseSlot?: ClauseSlotVisitor | undefined;
@@ -206,11 +204,12 @@ const preProcessTemplateDirectives = async (
   zip: ZipArchive,
   templateData: TemplateData,
   {
+    partNames,
     namedConditions,
     conditionValues,
     visitClauseSlot,
     inspection,
-  }: DirectiveEvaluationOptions = {},
+  }: DirectiveEvaluationOptions,
 ): Promise<{
   buffer: Buffer;
   expandedValues: Record<string, RichPatchValue>;
@@ -218,7 +217,7 @@ const preProcessTemplateDirectives = async (
 } | null> => {
   const parts = (
     await Promise.all(
-      templateContentPartPaths(zip.paths()).map(async (path) => {
+      partNames.map(async (path) => {
         const entry = zip.entry(path);
         if (!entry) {
           return undefined;
@@ -251,7 +250,7 @@ const preProcessTemplateDirectives = async (
 
   for (const { path, xml } of parts) {
     const doc = slimdom.parseXmlDocument(xml);
-    const source = templatePartSource(path);
+    const source = templatePartSource(doc);
     const container = templatePartContainer(doc, source);
     if (!container) {
       continue;
@@ -352,8 +351,9 @@ export const renderedTemplateMarkers = async (
     return undefined;
   };
   const zip = await loadDocx(Buffer.from(template.bytes));
+  const partNames = await templateContentPartPaths(zip);
   const authoredTexts = await Promise.all(
-    templateContentPartPaths(zip.paths()).map(async (path) => {
+    partNames.map(async (path) => {
       const xml = await zip.entry(path)?.text();
       if (xml === undefined) {
         return "";
@@ -390,6 +390,7 @@ export const renderedTemplateMarkers = async (
     },
   };
   const evaluated = await preProcessTemplateDirectives(zip, values, {
+    partNames,
     namedConditions: namedConditions.length > 0 ? namedConditions : undefined,
     conditionValues: readConditionRawValues(values),
     inspection,
@@ -402,15 +403,13 @@ export const renderedTemplateMarkers = async (
     return Result.ok(rendered);
   }
   // No part carries a directive: every marker renders at document scope.
-  for (const path of templateContentPartPaths(zip.paths())) {
+  for (const path of partNames) {
     const xml = await zip.entry(path)?.text();
-    const container =
-      xml === undefined
-        ? undefined
-        : templatePartContainer(
-            slimdom.parseXmlDocument(xml),
-            templatePartSource(path),
-          );
+    if (xml === undefined) {
+      continue;
+    }
+    const doc = slimdom.parseXmlDocument(xml);
+    const container = templatePartContainer(doc, templatePartSource(doc));
     if (container) {
       const prepared = inspection.prepare(container);
       if (Result.isError(prepared)) {
@@ -452,6 +451,7 @@ export const fillTemplate = async (
 
   // Open ZIP once for manifest + block-directive checks
   const zip = await loadDocx(data);
+  let partNames = await templateContentPartPaths(zip);
 
   // A boolean condition-field IS a named condition (addressed by its path), so
   // synthesize both shapes into one list the evaluator resolves bare names
@@ -481,6 +481,7 @@ export const fillTemplate = async (
     // Checks for block directives internally; returns null
     // when none are found
     const result = await preProcessTemplateDirectives(zip, values, {
+      partNames,
       namedConditions,
       conditionValues,
       visitClauseSlot: options?.clauseSlots,
@@ -488,6 +489,8 @@ export const fillTemplate = async (
 
     if (result) {
       data = result.buffer;
+      // A conditional can remove a section break and its story references.
+      partNames = await templateContentPartPaths(zip);
       effectiveValues = result.expandedValues;
       structureErrors = result.structureErrors;
     } else {
@@ -513,13 +516,11 @@ export const fillTemplate = async (
   // (paragraph span text) rather than the raw string lets a `num()`/`ref()`
   // that Word split across runs be seen and rewritten, the same way the
   // placeholder pipeline handles split markers.
-  const numberingZip = await loadDocx(data);
-  const numberingParts = templateContentPartPaths(numberingZip.paths());
   const numberingDocs = new Map<string, slimdom.Document>();
   const numbers = new Map<string, number>();
 
-  for (const partName of numberingParts) {
-    const entry = numberingZip.entry(partName);
+  for (const partName of partNames) {
+    const entry = zip.entry(partName);
     if (!entry) {
       continue;
     }
@@ -539,10 +540,10 @@ export const fillTemplate = async (
     }
     for (const [partName, doc] of numberingDocs) {
       resolveRefsInDoc(doc, numbers);
-      numberingZip.set(partName, slimdom.serializeToWellFormedString(doc));
+      zip.set(partName, slimdom.serializeToWellFormedString(doc));
     }
     data = Buffer.from(
-      Buffer.from(await numberingZip.generate({ compression: "store" })),
+      Buffer.from(await zip.generate({ compression: "store" })),
     );
   }
 
@@ -564,7 +565,7 @@ export const fillTemplate = async (
   // still carry the old custom XML manifest; a filled document must not take
   // template metadata out of the workspace with it.
   const filled = await stripManifest(
-    await fillTemplateWithValues(data, effectiveValues),
+    await fillTemplateWithValues(zip, effectiveValues, partNames),
   );
 
   // Inspect the delivered content, including rich clause patches inserted

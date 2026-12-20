@@ -70,7 +70,7 @@ export const discoverClauseSlotsFromBytes = async (
   const zip = await loadDocx(bytes);
   const slots = new Map<string, ClauseSlot>();
 
-  for (const path of templateContentPartPaths(zip.paths())) {
+  for (const path of await templateContentPartPaths(zip)) {
     const entry = zip.entry(path);
     if (!entry) {
       continue;
