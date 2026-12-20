@@ -132,7 +132,7 @@ const workflow = (
   const organizationScoped = Object.hasOwn(organizationResources, resource);
   const scope = organizationScoped ? [] : [workspaceId];
   const context = (
-    method: "PATCH" | "DELETE" | "POST",
+    method: "GET" | "PATCH" | "DELETE" | "POST",
     role: keyof typeof actors,
     suffix:
       | ""
@@ -249,14 +249,22 @@ export type BillingWorkflow = ReturnType<typeof workflow>;
 export const withBillingWorkflow = async (
   databaseUrl: string,
   resource: keyof typeof resources,
-  run: (fixture: BillingWorkflow) => Promise<void>,
+  run: (
+    fixture: BillingWorkflow,
+    contextFor: (
+      resource: keyof typeof resources,
+    ) => BillingWorkflow["context"],
+  ) => Promise<void>,
 ) =>
   await withGatedTestClients(databaseUrl, async ({ openClient }) => {
     const { db } = openClient();
     const scope = makeScope();
     try {
       await seed(db, scope);
-      await run(workflow(db, scope, resource));
+      await run(
+        workflow(db, scope, resource),
+        (target) => workflow(db, scope, target).context,
+      );
     } finally {
       await deleteMatterBillingRecords(db, {
         workspaceIds: [scope.workspaceId],

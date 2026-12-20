@@ -131,21 +131,26 @@ export const withBillingCodeWorkflow = async (
     await run(await seedBillingCodes(fixture));
   });
 
-const seedFirmCodes = async ({
-  db,
-  context,
-  organizationId,
-  workspaceId,
-  userId,
-  readEvents,
-  scopedRead,
-}: BillingWorkflow) => {
+const seedFirmCodes = async (
+  {
+    db,
+    context,
+    organizationId,
+    workspaceId,
+    userId,
+    readEvents,
+    scopedRead,
+  }: BillingWorkflow,
+  matterContext: BillingWorkflow["context"],
+) => {
   const matter = {
     id: createSafeId<"billingCode">(),
     workspaceId,
     type: "activity" as const,
     code: "A1",
     label: "Review",
+    active: true,
+    sortOrder: 0,
   };
   const firm = {
     ...matter,
@@ -166,13 +171,15 @@ const seedFirmCodes = async ({
             type: billingCodes.type,
             code: billingCodes.code,
             label: billingCodes.label,
+            active: billingCodes.active,
+            sortOrder: billingCodes.sortOrder,
           })
           .from(billingCodes)
           .where(eq(billingCodes.organizationId, organizationId)),
       ),
       events: await readEvents(tx),
     }));
-  return { context, userId, read, firm, matter };
+  return { context, matterContext, userId, read, firm, matter };
 };
 export const withFirmCodes = async (
   databaseUrl: string,
@@ -181,7 +188,8 @@ export const withFirmCodes = async (
   await withBillingWorkflow(
     databaseUrl,
     "firm-billing-codes",
-    async (fixture) => await run(await seedFirmCodes(fixture)),
+    async (fixture, contextFor) =>
+      await run(await seedFirmCodes(fixture, contextFor("billing-codes"))),
   );
 
 export const duplicateBillingCode = {
