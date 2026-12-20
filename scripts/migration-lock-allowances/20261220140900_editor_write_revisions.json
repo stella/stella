@@ -1,3 +1,3 @@
 {
-  "create-trigger": "Installing the two BEFORE UPDATE triggers takes SHARE ROW EXCLUSIVE locks on organization_settings and playbook_definitions until commit. Writers can briefly wait. Both changes are metadata only with no scan, backfill or subsequent data changes. Lock waits are limited to 1s and each statement to 5s. A timeout rolls back both triggers."
+  "create-trigger": "Installing the three BEFORE UPDATE triggers takes SHARE ROW EXCLUSIVE locks on organization_settings, playbook_definitions and style_sets until commit. Writers can briefly wait. All three changes are metadata only with no scan, backfill or subsequent data changes. Lock waits are limited to 1s and each statement to 5s. A timeout rolls back all three triggers."
 }
