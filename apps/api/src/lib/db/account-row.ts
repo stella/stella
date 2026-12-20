@@ -280,7 +280,8 @@ export const lockActiveAccountRow = async (
       lockedTx.select({ id: user.id, deletedAt: user.deletedAt }).from(user),
   });
   const row = result.rows.at(0);
-  if (row === undefined || row.deletedAt !== null) {
+  const isActive = row?.deletedAt === null;
+  if (!isActive) {
     abortTransaction(
       new HandlerError({
         status: 404,
@@ -547,7 +548,8 @@ export const writeNotificationOverrides = async (
           .from(user),
     });
     const row = locked.rows.at(0);
-    if (row === undefined || row.deletedAt !== null) {
+    const isActive = row?.deletedAt === null;
+    if (!isActive) {
       return null;
     }
     const next = change(parseNotificationOverrides(row.notificationOverrides));

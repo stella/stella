@@ -56,7 +56,7 @@ test("a role alias is read only as a whole name, never a prefix", async () => {
   ).toEqual([3, 4, 6]);
 });
 
-test("test files are out of scope", async () => {
+test("excludes test files", async () => {
   const source = [
     'import { sql } from "drizzle-orm";',
     'import { caseLawDecisions } from "@/api/db/schema";',

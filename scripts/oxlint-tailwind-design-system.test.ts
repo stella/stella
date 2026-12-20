@@ -19,6 +19,7 @@ import {
 } from "oxlint-tailwindcss";
 import * as v from "valibot";
 
+import { nestedScope } from "../lint/scopes.ts";
 import tailwindConfig from "../lint/tailwind/oxlint.config.ts";
 import oxlintConfig from "../oxlint.config.ts";
 import {
@@ -954,7 +955,12 @@ test("the generation config sees every Tailwind rule the repository lint enables
       ),
     ].filter(({ rule }) => rule.startsWith("tailwindcss/"));
   expect(scopes(generation).length).toBeGreaterThan(0);
-  expect(scopes(generation)).toEqual(scopes(repository));
+  expect(scopes(generation)).toEqual(
+    scopes({
+      ...repository,
+      overrides: repository.overrides?.map(nestedScope) ?? [],
+    }),
+  );
   expect(generation.jsPlugins).toEqual(["oxlint-tailwindcss"]);
   expect(generation.ignorePatterns).toEqual(repository.ignorePatterns);
   expect(generation.settings).toEqual({

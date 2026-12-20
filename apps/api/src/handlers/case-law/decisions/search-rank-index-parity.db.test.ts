@@ -440,11 +440,11 @@ const servableInstanceLookups = async (
     query.params,
   );
   const document = rows[0]?.["QUERY PLAN"];
+  const parsed: unknown =
+    typeof document === "string" ? JSON.parse(document) : document;
   // SAFETY: EXPLAIN (FORMAT JSON) returns one document of plan nodes.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- PostgreSQL's plan document shape
-  const [{ Plan: plan }] = (
-    typeof document === "string" ? JSON.parse(document) : document
-  ) as [{ Plan: PlanNode }];
+  const [{ Plan: plan }] = parsed as [{ Plan: PlanNode }];
   const lookups = planNodes(plan).filter(
     (node) =>
       node["Parent Relationship"] === "SubPlan" &&

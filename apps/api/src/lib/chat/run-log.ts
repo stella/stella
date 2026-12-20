@@ -994,7 +994,8 @@ const createRunLogReader = ({
       restoreRolesAfter,
     });
   const unsettledTailAfter = (log: RunLogHeader) => {
-    if (log === undefined || log.closedAt !== null) {
+    const isOpen = log?.closedAt === null;
+    if (!isOpen) {
       return undefined;
     }
     if (log.tailType === EventType.TEXT_MESSAGE_END && log.tailHasTiming) {

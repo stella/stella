@@ -190,21 +190,37 @@ const resolvedModel = ({
     apiKey: "structured-output-contract-key",
     dataClass: "customer",
   })(modelId);
-  // SAFETY: the provider and its own model options are built together from
-  // one `provider`, which the union cannot see through the generic call.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY above
-  return {
-    adapter,
-    keySource: "byok",
-    modelId,
-    provider,
-    modelOptions: tanStackModelOptionsForTask({
-      modelId,
-      organizationId: null,
-      provider,
-      task: "short-text",
-    }),
-  } as ResolvedTanStackTextModel;
+  const model = { adapter, keySource: "byok", modelId } as const;
+  const task = { modelId, organizationId: null, task: "short-text" } as const;
+  switch (provider) {
+    case "anthropic":
+      return {
+        ...model,
+        provider,
+        modelOptions: tanStackModelOptionsForTask({ ...task, provider }),
+      };
+    case "google":
+      return {
+        ...model,
+        provider,
+        modelOptions: tanStackModelOptionsForTask({ ...task, provider }),
+      };
+    case "openai":
+      return {
+        ...model,
+        provider,
+        modelOptions: tanStackModelOptionsForTask({ ...task, provider }),
+      };
+    case "openrouter":
+      return {
+        ...model,
+        provider,
+        modelOptions: tanStackModelOptionsForTask({ ...task, provider }),
+      };
+    default:
+      provider satisfies never;
+      return panic("Unknown fixture provider");
+  }
 };
 
 const objectOptions = (

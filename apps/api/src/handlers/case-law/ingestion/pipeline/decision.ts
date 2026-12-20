@@ -243,8 +243,11 @@ const rowClosedToInput = (
   input: ProcessDecisionAttemptOptions["inputProvenance"],
   endsWithdrawal: ProcessDecisionAttemptOptions["endsWithdrawal"],
 ): boolean => {
-  if (existing === undefined || existing.redactedAt !== null) {
-    return existing !== undefined;
+  if (existing === undefined) {
+    return false;
+  }
+  if (existing.redactedAt !== null) {
+    return true;
   }
   const withdrawn = existing.textWithdrawnToken;
   if (withdrawn === null) {

@@ -573,7 +573,9 @@ export const advanceCorpusIndexGenerationSeedingTx = async (
   }
   const locked = await lockCorpusIndexGenerationSeedingPass(tx, target);
   let pass: PassRow;
-  if (locked === undefined || locked.completedAt !== null) {
+  if (locked?.completedAt === null) {
+    pass = locked;
+  } else {
     // Read without the projection fence: an erase-only mode set after this
     // read only takes a jurisdiction out of the routes (the mode is final),
     // so these routes ask for no less than the walk owes, and the walk's
@@ -590,8 +592,6 @@ export const advanceCorpusIndexGenerationSeedingTx = async (
       }
     }
     pass = await startPassTx(tx, target, routes, locked);
-  } else {
-    pass = locked;
   }
   const after = pass.afterEntityId ?? undefined;
   const page = await bootstrapCorpusProjectionDesiredStateBatchTx(

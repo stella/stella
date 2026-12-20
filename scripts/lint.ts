@@ -106,7 +106,7 @@ const lintReport = v.object({
   diagnostics: v.array(
     v.object({
       message: v.string(),
-      code: v.string(),
+      code: v.optional(v.string()),
       filename: v.pipe(v.string(), v.nonEmpty()),
       severity: v.string(),
       labels: v.array(
@@ -137,6 +137,7 @@ export const scopedLintReport = (
     const span = labels.at(0)?.span;
     if (
       severity === "error" &&
+      code !== undefined &&
       nativeCodes.has(code) &&
       span !== undefined &&
       !enforce(filename, span.line)
@@ -146,7 +147,8 @@ export const scopedLintReport = (
     }
     const location =
       span === undefined ? filename : `${filename}:${span.line}:${span.column}`;
-    messages.push(`${location} ${severity} ${code}: ${message}`);
+    const rule = code === undefined ? "" : ` ${code}`;
+    messages.push(`${location} ${severity}${rule}: ${message}`);
   }
   return { messages, deferred };
 };

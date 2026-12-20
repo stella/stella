@@ -1478,9 +1478,9 @@
   },
   {
     "file": "apps/api/src/lib/auth.ts",
-    "fingerprint": "93f02f053635a2b9da1d223e93a26f63e9dabe3b58b5a67743388ebe790df978",
+    "fingerprint": "860c81f68a923c929494b9aa13dba580dde7905cd1e4f84cb1660350140e988d",
     "count": 1,
-    "reason": "The provider write transaction also reads the organization's SSO decision for the token's session after the credential fence, and fills the grant's session when it has none; it takes no new lock and the single in-transaction create is unchanged."
+    "reason": "The session update shares the existing organization grant check with the SSO decision. Its session and client checks, write order and transaction locks are unchanged."
   },
   {
     "file": "apps/api/src/lib/auth.ts",

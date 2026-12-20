@@ -1382,6 +1382,7 @@ const GENERATOR_DECLARATIONS = [
       "packages/workspace-ui/package.json",
       "oxlint.config.ts",
       "lint/tailwind/oxlint.config.ts",
+      "lint/scopes.ts",
       "scripts/generate-tailwind-classes.ts",
       "patches/oxlint-tailwindcss@*.patch",
       "package.json",

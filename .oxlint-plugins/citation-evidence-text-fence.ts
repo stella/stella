@@ -80,11 +80,7 @@ export const citationEvidenceFieldsFrom = (contents: string) => {
       declaration.id.type === "Identifier" &&
       declaration.id.name === "caseLawCitations",
   )?.init;
-  if (
-    group === undefined ||
-    group === null ||
-    group.type !== "ObjectExpression"
-  ) {
+  if (group?.type !== "ObjectExpression") {
     return panic(
       "citationTextEvidenceColumns must declare the citation evidence columns",
     );

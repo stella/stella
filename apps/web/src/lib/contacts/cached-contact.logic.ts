@@ -70,8 +70,8 @@ export const cachedContactSummary = (
   })) {
     // A read whose last fetch failed counts as absent, as it does for the
     // page.
-    const state = queryClient.getQueryState(queryKey);
-    if (state === undefined || state.error !== null) {
+    const readable = queryClient.getQueryState(queryKey)?.error === null;
+    if (!readable) {
       continue;
     }
     const own = summaryOf(data, contactId);

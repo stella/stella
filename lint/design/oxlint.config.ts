@@ -11,6 +11,7 @@ import {
 } from "../../scripts/design-lint-policy.ts";
 import type { LintConfig } from "../../scripts/lint-config.ts";
 import shadcn from "../../scripts/oxlint-presets/shadcn.mjs";
+import { nestedScope } from "../scopes.ts";
 
 // Design-system pass for scripts/design-lint-baseline.ts: the tracked rules
 // under the repository policy, without the backlog overrides, so the guard can
@@ -21,6 +22,7 @@ import shadcn from "../../scripts/oxlint-presets/shadcn.mjs";
 // repository lint keeps on exempt files. Oxlint enables its
 // correctness category by default, which would assert rules the main config
 // turns off.
+
 export default {
   extends: [shadcn],
   categories: { correctness: "off" },
@@ -38,5 +40,5 @@ export default {
     ...SHADCN_LINT_POLICY_OVERRIDES,
     ...sizeLintPolicyOverrides(SIZE_LINT_UNMEASURED),
     ...repository.overrides.filter(isDesignLintLocalRuleScope),
-  ],
+  ].map(nestedScope),
 } satisfies LintConfig;

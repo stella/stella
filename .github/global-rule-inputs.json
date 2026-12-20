@@ -20,6 +20,7 @@
     "apps/api/scripts/processed-field-backlog-guard.ts",
     "lint/design/oxlint.config.ts",
     "lint/result-boundary/oxlint.config.ts",
+    "lint/scopes.ts",
     "lint/tailwind/oxlint.config.ts",
     "oxlint.config.ts",
     "packages/scripts/src/chat-matrix-scenarios.ts",

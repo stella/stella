@@ -723,6 +723,8 @@ export const native = {
           {
             additionalTestBlockFunctions: [
               // Hooks may assert on their setup and teardown.
+              "withGatedTestClients",
+              "testPostgresWriteWorkflow",
               "beforeAll",
               "beforeEach",
               "afterAll",
@@ -743,6 +745,19 @@ export const native = {
         "bun:test/valid-title": ["error", { ignoreTypeOfTestName: true }],
       },
     },
+    // These exports are compile-only contracts containing @ts-expect-error.
+    {
+      files: [
+        "apps/api/src/lib/errors/ingestion-stop-kind.test.ts",
+        "apps/api/src/mcp/tool-utils.test.ts",
+        "apps/api/src/tests/helpers/handler-context.test.ts",
+        "apps/web/src/lib/analytics/capture-error-contract.test.ts",
+        "apps/web/src/lib/errors/user-toast.test.ts",
+        "apps/web/src/lib/workspaces/use-resource-mutation.dom.test.tsx",
+        "apps/web/src/lib/workspaces/use-resource-query.dom.test.tsx",
+      ],
+      rules: { "bun:test/no-export": "off" },
+    },
     // A file-level declaration read by the CI package selector.
     {
       files: [
@@ -761,6 +776,7 @@ export const native = {
     // Harness methods assert on behalf of their owning test.
     {
       files: [
+        "apps/api/src/lib/agent-skills/content-hash.db.test.ts",
         "apps/api/src/db/corpus-projection-delete-task-queue.postgres.test.ts",
         "apps/api/src/db/online-repairs-beside-writer.postgres.test.ts",
         "apps/api/src/handlers/case-law/ingestion/background-replay-store.postgres.test.ts",

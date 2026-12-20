@@ -334,8 +334,7 @@ const typeLevel = (site: TypeSite, type: unknown, depth = 0): Level | null => {
   const imported = importOf(program, name);
   if (imported !== null) {
     const admitted = ADMITTED_TYPES.get(imported.imported);
-    return admitted !== undefined &&
-      canonicalModuleId(imported.source, importer) === admitted.module
+    return admitted?.module === canonicalModuleId(imported.source, importer)
       ? admitted.level
       : null;
   }

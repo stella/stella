@@ -103,3 +103,29 @@ test("every narrow config runs Bun's Oxlint reader on a real file", () => {
     });
   }
 });
+
+test("the nested design config still enforces repository-relative overrides", async () => {
+  const root = path.resolve(import.meta.dirname, "..");
+  const dir = await mkdtemp(path.join(root, "apps/desktop/src/lint-policy-"));
+  try {
+    const file = path.join(dir, "example.tsx");
+    await Bun.write(
+      file,
+      'export const content = <div className="overflow-auto" />;',
+    );
+    const result = Bun.spawnSync(
+      lintCommand({ config: "design" }, ["--format=json", file]),
+      { cwd: root, env: { ...process.env, STELLA_GUARD_SCOPE: "all" } },
+    );
+    expect(result.exitCode, result.stderr.toString()).toBe(1);
+    expect(JSON.parse(result.stdout.toString())).toMatchObject({
+      diagnostics: expect.arrayContaining([
+        expect.objectContaining({
+          code: "no-raw-overflow-scroll(no-raw-overflow-scroll)",
+        }),
+      ]),
+    });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

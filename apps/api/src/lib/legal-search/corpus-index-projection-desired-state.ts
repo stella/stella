@@ -2718,8 +2718,7 @@ export const refreshCaseLawProjectionTextTx = async (
   const values = upserts.flatMap(({ generation, descriptor }) => {
     const state = existing.get(generation);
     if (
-      state === undefined ||
-      state.appliedAction !== "upsert" ||
+      state?.appliedAction !== "upsert" ||
       state.appliedEpoch !== state.desiredEpoch ||
       state.appliedFingerprint !== state.desiredFingerprint ||
       state.appliedIndexId !== state.desiredIndexId ||

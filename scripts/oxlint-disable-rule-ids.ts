@@ -60,7 +60,12 @@ export const canonicalDisableRuleIds = (config: LintConfig) => {
   }
   for (const [name, owners] of names) {
     const soleOwner = owners.at(0);
-    if (!aliases.has(name) && owners.length === 1 && soleOwner !== undefined) {
+    if (
+      !aliases.has(name) &&
+      owners.length === 1 &&
+      soleOwner !== undefined &&
+      (identity(name) === name || identity(name) === identity(soleOwner))
+    ) {
       aliases.set(name, soleOwner);
     }
   }

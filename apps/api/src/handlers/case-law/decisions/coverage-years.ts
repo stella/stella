@@ -314,7 +314,7 @@ export const summarizePublicationCoverage = (
       unlistedSlices: 0,
     };
     const proofObservedAt =
-      row !== undefined && row.reported !== null && row.collected !== null
+      typeof row?.reported === "number" && row.collected !== null
         ? row.checkedAt.toISOString()
         : null;
     if (recheck !== undefined && proofObservedAt !== null) {

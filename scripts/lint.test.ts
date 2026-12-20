@@ -203,6 +203,18 @@ test("only newly introduced native diagnostics on unchanged lines can be deferre
     scopedLintReport(report, (file, line) => file === filename && line === 8)
       ?.messages,
   ).toHaveLength(1);
+  const directive = {
+    message: "Unused oxlint-disable directive (no problems were reported).",
+    filename,
+    severity: "error",
+    labels: [{ span: { line: 12, column: 3 } }],
+  };
+  expect(
+    scopedLintReport({ diagnostics: [finding, directive] }, () => false),
+  ).toEqual({
+    messages: [`${filename}:12:3 error: ${directive.message}`],
+    deferred: new Map([[finding.code, 1]]),
+  });
   for (const other of [
     { code: "bun:test(valid-title)" },
     { code: "typescript(no-floating-promises)" },
