@@ -372,6 +372,11 @@ const RecordPaymentForm = ({
           notifyUserError(
             toAPIError(response.error),
             t("billing.failedToSave"),
+            {
+              unconfirmedWriteMessage: t(
+                "billing.invoices.payments.unconfirmed",
+              ),
+            },
           );
           return;
         }

@@ -289,6 +289,7 @@
         "refundDue": "Do zwrotu",
         "summary": "Zapłacono {paid}, pozostało {outstanding}",
         "title": "Płatności",
+        "unconfirmed": "Płatność mogła już zostać zarejestrowana. Przed ponowną próbą sprawdź płatności za tę fakturę.",
         "void": "Anuluj płatność",
         "voided": "Anulowana"
       },

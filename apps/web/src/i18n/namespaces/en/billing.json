@@ -289,6 +289,7 @@
         "refundDue": "Refund due",
         "summary": "Paid {paid}, outstanding {outstanding}",
         "title": "Payments",
+        "unconfirmed": "This payment may already be recorded. Check the payments on this invoice before trying again.",
         "void": "Void payment",
         "voided": "Voided"
       },
