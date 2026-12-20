@@ -62,7 +62,7 @@ const fraction = fc.record({
 describe("mixed fractions (properties)", () => {
   test("a whole number and its fraction stay two numbers", () => {
     assertProperty(
-      "a whole number and its fraction stay two numbers in flattened markup",
+      "a whole number and its fraction stay two numbers",
       fc.property(
         fc.integer({ min: 0, max: 99_999 }),
         fraction,
@@ -85,7 +85,7 @@ describe("mixed fractions (properties)", () => {
 
   test("a fraction after anything but a digit gains nothing", () => {
     assertProperty(
-      "a fraction after anything but a digit gains nothing in flattened markup",
+      "a fraction after anything but a digit gains nothing",
       fc.property(
         fraction,
         fc.constantFrom(...FRACTION_MARKUP),
