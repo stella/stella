@@ -73,8 +73,8 @@ For every new write in the generated capability catalog and every existing
 write whose handler file or access classification changes, add or keep
 `apps/api/src/tests/workflows/<public-id>.test.ts` or the gated
 `<public-id>.postgres.test.ts`. Import the handler directly as the default
-from `@/api/handlers/…`. New writes classified as destructive and writes
-changing to destructive require the Postgres workflow. Keep Postgres
+from `@/api/handlers/…`. For destructive writes and IDs ending in `.update`,
+require the Postgres workflow on creation, handler edits or access changes. Keep Postgres
 coverage once enrolled. Register one
 unconditional top-level
 `testWriteWorkflow(handler, title, async verify => { … })` from
@@ -88,7 +88,8 @@ When changing a TypeScript helper under `apps/api/src/lib` or
 `apps/api/src/handlers`, trace the changed behavior to its callers. For each
 changed helper imported directly at runtime by catalogued writes, CI requires
 a registered workflow for at least one of those writes and rechecks every
-existing caller registration. Exercise the affected branch through the write
+existing caller registration. If any caller is an `.update` write, at least
+one such update must have a Postgres workflow. Exercise the affected branch through the write
 and verify the saved result independently. Review indirect callers and other
 branches separately. A direct import alone cannot show which branch ran.
 [test: scripts/workflow-evidence.test.ts]

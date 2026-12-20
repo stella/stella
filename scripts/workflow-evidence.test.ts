@@ -277,7 +277,7 @@ test("delegated writes follow runtime imports across the library alias and relat
 });
 
 test("each changed helper needs its own caller and rechecks every enrolled caller", () => {
-  const second = "tasks.update";
+  const second = "tasks.create";
   const third = "rates.create";
   const writes = [id, second, third];
   const shared = new Map([["shared.ts", new Set([id, second])]]);
@@ -300,7 +300,7 @@ test("each changed helper needs its own caller and rechecks every enrolled calle
   ).toHaveLength(1);
   shared.set("other.ts", new Set([second, third]));
   expect(missingEvidence(snapshot)).toEqual([
-    "other.ts: add a workflow for an importing write: rates.create, tasks.update",
+    "other.ts: add a workflow for an importing write: rates.create, tasks.create",
   ]);
 });
 
@@ -330,4 +330,59 @@ test("new and reclassified destructive writes require database readback even wit
       }),
     ).toEqual([]);
   }
+});
+
+test("new, reclassified and edited updates need readback, untouched legacy updates can wait", () => {
+  const update = "entities.versions.label.update";
+  const handler = "entities/versions/label/update";
+  const catalog = `| \`${update}\` | write |`;
+  const existing = valid.replace("workspaces/archive", () => handler);
+  const check = (base: string, paths: string[]) =>
+    missingEvidence({
+      ...workflowScope(base, catalog, paths),
+      previousFiles: new Set([workflowTest(update)]),
+      enforce: () => false,
+      source: (path) => (path === workflowTest(update) ? existing : undefined),
+    });
+  expect(check(catalog, [])).toEqual([]);
+  const failure = [
+    `${update}: require Postgres readback in ${workflowTest(update, true)}`,
+  ];
+  expect(check("| `tasks.create` | write |", [])).toEqual(failure);
+  expect(check(catalog.replace("write", "write, destructive"), [])).toEqual(
+    failure,
+  );
+  expect(check(catalog, [`apps/api/src/handlers/${handler}.ts`])).toEqual(
+    failure,
+  );
+});
+
+test("a different write cannot stand in for an update using the same helper", () => {
+  const update = "tasks.update";
+  const helper = "shared.ts";
+  const scope = {
+    ...workflowScope(
+      "| `tasks.update` | write |",
+      "| `tasks.update` | write |",
+      [],
+    ),
+    consumers: new Map([[helper, new Set([id, update])]]),
+    writes: [id, update],
+    previousFiles: new Set<string>(),
+    enforce: () => true,
+  };
+  const source = (path: string) =>
+    path === workflowTest(id, true) ? gated : undefined;
+  expect(missingEvidence({ ...scope, source })).toEqual([
+    "shared.ts: require Postgres readback for an importing update: tasks.update",
+  ]);
+  expect(
+    missingEvidence({
+      ...scope,
+      source: (path) =>
+        path === workflowTest(update, true)
+          ? gated.replace("workspaces/archive", "tasks/update")
+          : source(path),
+    }),
+  ).toEqual([]);
 });

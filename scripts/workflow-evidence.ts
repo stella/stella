@@ -126,6 +126,8 @@ const helperConsumers = (
   return consumers;
 };
 
+const isUpdate = (id: string) => id.endsWith(".update");
+
 // Enroll legacy writes when their handler or access classification changes.
 export const workflowScope = (
   base: string,
@@ -146,11 +148,12 @@ export const workflowScope = (
   const required = new Set<string>();
   const requirePostgres = new Set<string>();
   for (const [id, access] of current) {
-    if (access === "write, destructive" && prior.get(id) !== access) {
-      requirePostgres.add(id);
+    if (!touched.has(id) && prior.get(id) === access) {
+      continue;
     }
-    if (touched.has(id) || prior.get(id) !== access) {
-      required.add(id);
+    required.add(id);
+    if (access === "write, destructive" || isUpdate(id)) {
+      requirePostgres.add(id);
     }
   }
   return {
@@ -407,6 +410,7 @@ export const missingEvidence = ({
     [...(consumers?.values() ?? [])].flatMap((owners) => [...owners]),
   );
   const presentWrites = new Set<string>();
+  const postgresWrites = new Set<string>();
   for (const id of writes) {
     const files = [workflowTest(id), workflowTest(id, true)];
     const enrolled =
@@ -418,7 +422,9 @@ export const missingEvidence = ({
       continue;
     }
     const postgres = workflowTest(id, true);
-    if (requirePostgres.has(id) && !present.includes(postgres)) {
+    if (present.includes(postgres)) {
+      postgresWrites.add(id);
+    } else if (requirePostgres.has(id)) {
       failures.push(`${id}: require Postgres readback in ${postgres}`);
       continue;
     }
@@ -449,7 +455,14 @@ export const missingEvidence = ({
     }
   }
   for (const [file, owners] of consumers ?? []) {
-    if (![...owners].some((owner) => presentWrites.has(owner))) {
+    const updates = [...owners].filter(isUpdate);
+    if (updates.length) {
+      if (!updates.some((owner) => postgresWrites.has(owner))) {
+        failures.push(
+          `${file}: require Postgres readback for an importing update: ${updates.toSorted().join(", ")}`,
+        );
+      }
+    } else if (![...owners].some((owner) => presentWrites.has(owner))) {
       failures.push(
         `${file}: add a workflow for an importing write: ${[...owners].toSorted().join(", ")}`,
       );
