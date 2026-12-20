@@ -8,19 +8,19 @@ Some licenses may require additional attribution text or redistribution steps.
 Project: root
 - @ag-ui/core 1.0.5 — MIT
 - @anomaly/tear 0.3.1 — MIT
-- @anthropic-ai/sdk 1.19.0 — Apache-2.0
+- @anthropic-ai/sdk 1.20.0 — Apache-2.0
 - @astrojs/react 7.1.10 — MIT
-- @astrojs/sitemap 3.7.7 — MIT
-- @astrojs/starlight 0.43.2 — MIT
-- @atlaskit/pragmatic-drag-and-drop 4.0.0 — Apache-2.0
+- @astrojs/sitemap 3.7.8 — MIT
+- @astrojs/starlight 0.43.3 — MIT
+- @atlaskit/pragmatic-drag-and-drop 4.0.1 — Apache-2.0
 - @atlaskit/pragmatic-drag-and-drop-auto-scroll 3.2.1 — Apache-2.0
 - @atlaskit/pragmatic-drag-and-drop-hitbox 3.0.0 — Apache-2.0
 - @atlaskit/pragmatic-drag-and-drop-live-region 2.1.0 — Apache-2.0
-- @aws-sdk/client-bedrock-runtime 3.1187.0 — Apache-2.0
-- @aws-sdk/client-s3 3.1187.0 — Apache-2.0
-- @aws-sdk/client-ssm 3.1187.0 — Apache-2.0
-- @aws-sdk/client-sts 3.1187.0 — Apache-2.0
-- @aws-sdk/s3-request-presigner 3.1187.0 — Apache-2.0
+- @aws-sdk/client-bedrock-runtime 3.1189.0 — Apache-2.0
+- @aws-sdk/client-s3 3.1189.0 — Apache-2.0
+- @aws-sdk/client-ssm 3.1189.0 — Apache-2.0
+- @aws-sdk/client-sts 3.1189.0 — Apache-2.0
+- @aws-sdk/s3-request-presigner 3.1189.0 — Apache-2.0
 - @base-ui/react 1.9.0 — MIT
 - @better-auth/api-key 1.7.30 — MIT
 - @better-auth/cimd 1.7.30 — MIT
@@ -29,41 +29,39 @@ Project: root
 - @better-auth/scim 1.7.30 — MIT
 - @better-auth/sso 1.7.30 — MIT
 - @eloqnt/icu-minify 4.16.1 — MIT
-- @embedpdf/pdfium 2.15.1 — MIT
 - @expo-google-fonts/dm-sans 0.4.2 — MIT AND OFL-1.1
 - @expo/fingerprint 0.22.0 — MIT
-- @expo/ui 58.1.1 — MIT
+- @expo/ui 58.1.2 — MIT
 - @expo/vector-icons 15.1.1 — MIT
 - @firecrawl/anydoc 0.2.5 — MIT
 - @floating-ui/react-dom 2.1.9 — MIT
 - @formatjs/icu-messageformat-parser 3.5.23 — MIT
 - @gdp-ts/core 0.1.0 — MIT
-- @google/genai 3.8.0 — Apache-2.0
+- @google/genai 3.9.0 — Apache-2.0
 - @happy-dom/global-registrator 21.0.4 — MIT
 - @hocuspocus/extension-redis 4.10.0 — MIT
 - @hocuspocus/provider 4.10.0 — MIT
 - @hocuspocus/server 4.10.0 — MIT
 - @jitl/quickjs-wasmfile-release-asyncify 0.32.0 — MIT
 - @libpdf/core 0.5.4 — MIT
-- @litko/yara-x 0.14.0 — (MIT AND BSD-3-Clause)
 - @mcp-ui/client 7.1.1 — Apache-2.0
 - @mdn/browser-compat-data 8.1.13 — CC0-1.0
 - @modelcontextprotocol/client 2.5.0 — Apache-2.0
-- @modelcontextprotocol/ext-apps 2.0.4 — MIT
+- @modelcontextprotocol/ext-apps 2.1.0 — MIT
 - @modelcontextprotocol/server 2.5.0 — Apache-2.0
 - @myriaddreamin/typst-ts-web-compiler 0.7.0 — Apache-2.0
 - @neftaly/editcontext-polyfill 0.1.1 — MIT
 - @noble/hashes 2.5.0 — MIT
 - @nodable/entities 3.1.0 — MIT
-- @openrouter/sdk 1.5.201 — Apache-2.0
-- @playwright/test 1.65.2 — Apache-2.0
+- @openrouter/sdk 1.5.221 — Apache-2.0
+- @playwright/test 1.66.0 — Apache-2.0
 - @resvg/resvg-js 2.6.2 — MPL-2.0
 - @resvg/resvg-wasm 2.6.2 — MPL-2.0
 - @silurus/ooxml 0.91.2 — MIT
 - @smithy/fetch-http-handler 5.8.1 — Apache-2.0
 - @sparticuz/chromium-min 158.0.1 — MIT
 - @standard-schema/spec 1.1.0 — MIT
-- @streamdown/cjk 1.0.6 — Apache-2.0
+- @streamdown/cjk 1.0.7 — Apache-2.0
 - @streamdown/math 1.1.0 — Apache-2.0
 - @stricli/core 1.3.0 — Apache-2.0
 - @tailwindcss/postcss 4.3.5 — MIT
@@ -83,7 +81,7 @@ Project: root
 - @tanstack/charts 1.5.0 — MIT
 - @tanstack/react-devtools 0.10.15 — MIT
 - @tanstack/react-form 1.33.6 — MIT
-- @tanstack/react-hotkeys 0.35.0 — MIT
+- @tanstack/react-hotkeys 0.38.0 — MIT
 - @tanstack/react-query 5.108.7 — MIT
 - @tanstack/react-query-devtools 5.108.7 — MIT
 - @tanstack/react-router 1.171.0 — MIT
@@ -92,7 +90,7 @@ Project: root
 - @tanstack/react-start 1.170.1 — MIT
 - @tanstack/react-table 9.3.1 — MIT
 - @tanstack/react-table-devtools 9.3.2 — MIT
-- @tanstack/react-virtual 3.14.33 — MIT
+- @tanstack/react-virtual 3.15.0 — MIT
 - @tanstack/router-generator 1.169.1 — MIT
 - @tauri-apps/api 2.13.0 — Apache-2.0 OR MIT
 - @testing-library/react 16.3.3 — MIT
@@ -112,81 +110,81 @@ Project: root
 - @tiptap/suggestion 3.35.2 — MIT
 - @valibot/to-json-schema 1.8.1 — MIT
 - @vscode/diff 0.0.2-0 — MIT
-- @vscode/markdown-editor 0.0.2-199 — MIT
+- @vscode/markdown-editor 0.0.2-200 — MIT
 - @vscode/observables 0.1.1-0 — MIT
 - ajv 8.20.0 — MIT
 - ajv-formats 3.0.1 — MIT
 - asn1js 4.1.0 — BSD-3-Clause
-- astro 7.4.14 — MIT
-- baseline-browser-mapping 2.11.43 — Apache-2.0
+- astro 7.5.1 — MIT
+- baseline-browser-mapping 2.11.44 — Apache-2.0
 - better-auth 1.7.30 — MIT
 - better-result 3.0.1 — MIT
-- bullmq 6.7.13 — MIT
+- bullmq 6.7.14 — MIT
 - cheerio 1.2.0 — MIT
 - cobe 2.2.0 — MIT
 - crossws 0.4.17 — MIT
 - d3-scale 4.0.3 — ISC
 - diff 9.0.0 — BSD-3-Clause
-- disposable-email-domains-js 2.6.0 — CC0-1.0
+- disposable-email-domains-js 2.8.0 — CC0-1.0
 - domhandler 6.0.1 — BSD-2-Clause
 - driver.js 1.14.0 — MIT
 - drizzle-kit 1.0.0-rc.6 — MIT
 - drizzle-orm 1.0.0-rc.6 — Apache-2.0
 - entities 9.0.0 — BSD-2-Clause
-- expo 58.1.2 — MIT
+- expo 58.1.3 — MIT
+- expo-asset 58.0.21 — MIT
 - expo-audio 58.0.12 — MIT
 - expo-constants 58.0.16 — MIT
 - expo-crypto 58.0.9 — MIT
 - expo-document-picker 58.0.5 — MIT
-- expo-file-system 58.0.17 — MIT
+- expo-file-system 58.0.18 — MIT
 - expo-glass-effect 58.0.6 — MIT
 - expo-haptics 58.0.8 — MIT
 - expo-linking 58.0.17 — MIT
 - expo-notifications 58.1.11 — MIT
-- expo-quick-actions 6.0.2 — MIT
-- expo-router 58.0.35 — MIT
+- expo-router 58.1.0 — MIT
 - expo-secure-store 58.0.4 — MIT
 - expo-status-bar 58.0.6 — MIT
 - expo-updates 58.0.23 — MIT
 - expo-web-browser 58.1.0 — MIT
-- expo-widgets 58.0.32 — MIT
+- expo-widgets 58.0.33 — MIT
 - fast-check 4.11.0 — MIT
 - franc 6.2.0 — MIT
 - happy-dom 21.0.4 — MIT
-- hyparquet 1.35.0 — MIT
+- hyparquet 1.35.1 — MIT
 - icu-minify 4.16.0 — MIT
-- ioredis 6.1.1 — MIT
+- ioredis 6.2.0 — MIT
 - isbot 5.2.5 — Unlicense
 - jose 6.3.1 — MIT
 - katex 0.19.1 — MIT
 - libxml2-wasm 0.7.2 — MIT
 - lightningcss 1.33.0 — MPL-2.0
-- linkify-it 6.1.0 — MIT
-- lucide-react 1.89.0 — ISC
-- lucide-react-native 1.89.0 — ISC
-- lucide-static 1.89.0 — ISC
+- linkify-it 6.1.1 — MIT
+- lucide-react 1.91.0 — ISC
+- lucide-react-native 1.91.0 — ISC
+- lucide-static 1.91.0 — ISC
 - lzma1 0.8.0 — MIT OR Apache-2.0
 - mailauth 8.2.1 — MIT
 - mdast-util-from-markdown 2.1.0 — MIT
 - mdast-util-gfm 3.1.0 — MIT
 - micromark-extension-gfm 3.0.0 — MIT
 - mimetext 3.0.28 — MIT
-- nodemailer 10.6.6 — MIT-0
+- nodemailer 10.6.7 — MIT-0
 - onnxruntime-node 1.31.1 — MIT
-- openai 7.71.0 — Apache-2.0
-- oxc-parser 0.162.0 — MIT
-- oxc-transform-react 0.158.0 — MIT
-- oxlint 1.97.0 — MIT
+- openai 7.74.0 — Apache-2.0
+- oxc-parser 0.163.0 — MIT
+- oxc-transform-react 0.163.0 — MIT
+- oxlint 1.98.0 — MIT
 - oxlint-tailwindcss 1.17.3 — MIT
 - parse5 8.1.1 — MIT
 - parse5-htmlparser2-tree-adapter 8.0.2 — MIT
 - pdfjs-dist 6.5.438 — Apache-2.0
 - pele 1.13.0 — MIT
 - pkijs 4.0.1 — BSD-3-Clause
-- playwright-core 1.65.2 — Apache-2.0
+- playwright-core 1.66.0 — Apache-2.0
 - postal-mime 4.2.1 — MIT-0
-- postcss 8.5.34 — MIT
-- posthog-js 1.458.2 — (Apache-2.0 AND MIT)
+- postcss 8.5.35 — MIT
+- posthog-js 1.459.1 — (Apache-2.0 AND MIT)
 - prism-react-renderer 2.4.1 — MIT
 - quickjs-emscripten-core 0.32.0 — MIT
 - re2-wasm 1.0.2 — Apache-2.0
@@ -203,11 +201,11 @@ Project: root
 - shell-quote 1.12.0 — MIT
 - slimdom 4.3.5 — MIT
 - ssf 0.11.2 — Apache-2.0
-- streamdown 2.8.2 — Apache-2.0
+- streamdown 2.8.3 — Apache-2.0
 - tailwind-merge 3.7.3 — MIT
 - tailwindcss 4.3.5 — MIT
 - temporal-polyfill 1.0.9 — MIT
-- tldts 7.6.6 — MIT
+- tldts 7.6.8 — MIT
 - tsrs 7.1.0-rc.4 — Apache-2.0
 - unicode-segmenter 0.17.3 — MIT
 - unified 11.0.5 — MIT
@@ -216,7 +214,7 @@ Project: root
 - use-intl 4.16.2 — MIT
 - utif2 4.1.0 — MIT
 - valibot 1.6.0 — MIT
-- vite 8.4.2 — MIT
+- vite 8.4.3 — MIT
 - wxt 0.21.5 — MIT
 - y-protocols 1.0.7 — MIT
 - yjs 13.6.33 — MIT
@@ -235,7 +233,7 @@ Project: desktop-tauri
 - alsa 0.11.0 — Apache-2.0/MIT
 - alsa-sys 0.4.0 — MIT
 - ammonia 4.2.6 — Apache-2.0 OR MIT
-- android_system_properties 0.1.6 — Apache-2.0 OR MIT
+- android_system_properties 0.1.7 — Apache-2.0 OR MIT
 - anyhow 1.0.105 — Apache-2.0 OR MIT
 - apple-native-keyring-store 1.0.3 — Apache-2.0 OR MIT
 - arboard 3.7.0 — Apache-2.0 OR MIT
@@ -244,18 +242,18 @@ Project: desktop-tauri
 - async-executor 1.14.1 — Apache-2.0 OR MIT
 - async-io 2.6.0 — Apache-2.0 OR MIT
 - async-lock 3.5.0 — Apache-2.0 OR MIT
-- async-process 2.5.0 — Apache-2.0 OR MIT
+- async-process 2.6.0 — Apache-2.0 OR MIT
 - async-recursion 1.2.0 — Apache-2.0 OR MIT
-- async-signal 0.2.14 — Apache-2.0 OR MIT
-- async-task 4.7.1 — Apache-2.0 OR MIT
+- async-signal 0.2.15 — Apache-2.0 OR MIT
+- async-task 4.8.0 — Apache-2.0 OR MIT
 - async-trait 0.1.92 — Apache-2.0 OR MIT
 - atk 0.19.0 — MIT
 - atk-sys 0.19.0 — MIT
 - atomic-waker 1.1.2 — Apache-2.0 OR MIT
-- auto-launch 0.6.0 — MIT
-- autocfg 1.5.1 — Apache-2.0 OR MIT
-- aws-lc-rs 1.19.0 — ISC AND (Apache-2.0 OR ISC)
-- aws-lc-sys 0.47.0 — ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)
+- auto-launch 0.6.1 — MIT
+- autocfg 1.5.2 — Apache-2.0 OR MIT
+- aws-lc-rs 1.20.0 — ISC AND (Apache-2.0 OR ISC)
+- aws-lc-sys 0.48.0 — ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)
 - axum 0.8.9 — MIT
 - axum-core 0.5.6 — MIT
 - backtrace 0.3.77 — Apache-2.0 OR MIT
@@ -264,16 +262,15 @@ Project: desktop-tauri
 - bit-set 0.11.1 — Apache-2.0 OR MIT
 - bit-vec 0.10.2 — Apache-2.0 OR MIT
 - bitflags 2.13.2 — Apache-2.0 OR MIT
-- block-buffer 0.12.1 — Apache-2.0 OR MIT
+- block-buffer 0.12.2 — Apache-2.0 OR MIT
 - block-padding 0.4.2 — Apache-2.0 OR MIT
 - block2 0.6.2 — MIT
 - blocking 1.7.0 — Apache-2.0 OR MIT
-- brotli 9.1.3 — BSD-3-Clause AND MIT
-- brotli-decompressor 6.4.0 — BSD-3-Clause/MIT
-- bs58 0.5.1 — MIT/Apache-2.0
+- brotli 9.1.5 — BSD-3-Clause AND MIT
+- brotli-decompressor 6.4.2 — BSD-3-Clause/MIT
 - bumpalo 3.20.4 — Apache-2.0 OR MIT
 - bytemuck 1.25.2 — Apache-2.0 OR MIT OR Zlib
-- byteorder 1.5.0 — MIT OR Unlicense
+- byteorder 1.5.1 — MIT OR Unlicense
 - byteorder-lite 0.1.0 — MIT OR Unlicense
 - bytes 1.12.2 — MIT
 - cairo-rs 0.22.11 — MIT
@@ -283,7 +280,7 @@ Project: desktop-tauri
 - cargo_metadata 0.23.1 — MIT
 - cargo_toml 1.0.1 — Apache-2.0 OR MIT
 - cbc 0.2.1 — Apache-2.0 OR MIT
-- cc 1.11.3 — Apache-2.0 OR MIT
+- cc 1.14.0 — Apache-2.0 OR MIT
 - cesu8 1.1.0 — Apache-2.0/MIT
 - cfb 0.14.0 — MIT
 - cfg-expr 0.20.11 — Apache-2.0 OR MIT
@@ -297,15 +294,14 @@ Project: desktop-tauri
 - cmake 0.1.58 — Apache-2.0 OR MIT
 - cmov 0.5.4 — Apache-2.0 OR MIT
 - color_quant 1.1.0 — MIT
-- combine 4.6.9 — MIT
+- combine 4.6.10 — MIT
 - concurrent-queue 2.5.0 — Apache-2.0 OR MIT
 - const-oid 0.10.3 — Apache-2.0 OR MIT
 - const-random 0.1.20 — Apache-2.0 OR MIT
 - const-random-macro 0.1.18 — Apache-2.0 OR MIT
-- constant_time_eq 0.6.1 — Apache-2.0 OR CC0-1.0 OR MIT-0
-- cookie 0.18.3 — Apache-2.0 OR MIT
+- constant_time_eq 0.6.2 — Apache-2.0 OR CC0-1.0 OR MIT-0
+- cookie 0.18.4 — Apache-2.0 OR MIT
 - core-foundation 0.10.1 — Apache-2.0 OR MIT
-- core-foundation 0.9.4 — Apache-2.0 OR MIT
 - core-foundation-sys 0.8.7 — Apache-2.0 OR MIT
 - core-graphics 0.25.0 — Apache-2.0 OR MIT
 - core-graphics-types 0.2.0 — Apache-2.0 OR MIT
@@ -313,7 +309,7 @@ Project: desktop-tauri
 - coreaudio-rs 0.14.2 — MIT/Apache-2.0
 - cpal 0.18.2 — Apache-2.0
 - cpubits 0.1.1 — Apache-2.0 OR MIT
-- cpufeatures 0.3.1 — Apache-2.0 OR MIT
+- cpufeatures 0.3.2 — Apache-2.0 OR MIT
 - crc32fast 1.5.6 — Apache-2.0 OR MIT
 - crossbeam-channel 0.5.17 — Apache-2.0 OR MIT
 - crossbeam-utils 0.8.23 — Apache-2.0 OR MIT
@@ -326,7 +322,7 @@ Project: desktop-tauri
 - cssparser-macros 0.7.1 — MPL-2.0
 - ctor 1.0.14 — Apache-2.0 OR MIT
 - ctr 0.10.1 — Apache-2.0 OR MIT
-- ctutils 0.4.8 — Apache-2.0 OR MIT
+- ctutils 0.4.9 — Apache-2.0 OR MIT
 - darling 0.24.1 — MIT
 - darling_core 0.24.1 — MIT
 - darling_macro 0.24.1 — MIT
@@ -372,7 +368,7 @@ Project: desktop-tauri
 - fdeflate 0.3.7 — Apache-2.0 OR MIT
 - field-offset 0.3.6 — Apache-2.0 OR MIT
 - filetime 0.2.30 — MIT/Apache-2.0
-- find-msvc-tools 0.1.15 — Apache-2.0 OR MIT
+- find-msvc-tools 0.1.18 — Apache-2.0 OR MIT
 - fixedbitset 0.5.9 — Apache-2.0 OR MIT
 - flate2 1.1.11 — Apache-2.0 OR MIT
 - fnv 1.0.7 — Apache-2.0 / MIT
@@ -382,12 +378,11 @@ Project: desktop-tauri
 - foreign-types-macros 0.2.4 — MIT/Apache-2.0
 - foreign-types-shared 0.3.1 — MIT/Apache-2.0
 - form_urlencoded 1.2.3 — Apache-2.0 OR MIT
-- fs_extra 1.3.0 — MIT
 - futures-channel 0.3.34 — Apache-2.0 OR MIT
 - futures-core 0.3.34 — Apache-2.0 OR MIT
 - futures-executor 0.3.34 — Apache-2.0 OR MIT
 - futures-io 0.3.34 — Apache-2.0 OR MIT
-- futures-lite 2.6.1 — Apache-2.0 OR MIT
+- futures-lite 2.7.0 — Apache-2.0 OR MIT
 - futures-macro 0.3.34 — Apache-2.0 OR MIT
 - futures-sink 0.3.34 — Apache-2.0 OR MIT
 - futures-task 0.3.34 — Apache-2.0 OR MIT
@@ -402,10 +397,10 @@ Project: desktop-tauri
 - gethostname 1.1.0 — Apache-2.0
 - getrandom 0.2.17 — Apache-2.0 OR MIT
 - getrandom 0.3.4 — Apache-2.0 OR MIT
-- getrandom 0.4.3 — Apache-2.0 OR MIT
+- getrandom 0.4.4 — Apache-2.0 OR MIT
 - ghash 0.6.0 — Apache-2.0 OR MIT
 - gif 0.14.2 — Apache-2.0 OR MIT
-- gimli 0.34.0 — Apache-2.0 OR MIT
+- gimli 0.34.1 — Apache-2.0 OR MIT
 - gio 0.22.11 — MIT
 - gio-sys 0.22.11 — MIT
 - glib 0.22.11 — MIT
@@ -417,7 +412,7 @@ Project: desktop-tauri
 - gtk 0.19.0 — MIT
 - gtk-sys 0.19.0 — MIT
 - gtk3-macros 0.19.0 — MIT
-- h2 0.4.20 — MIT
+- h2 0.4.21 — MIT
 - half 2.7.1 — Apache-2.0 OR MIT
 - hashbrown 0.12.3 — Apache-2.0 OR MIT
 - hashbrown 0.14.5 — Apache-2.0 OR MIT
@@ -429,15 +424,15 @@ Project: desktop-tauri
 - hkdf 0.13.0 — Apache-2.0 OR MIT
 - hmac 0.13.0 — Apache-2.0 OR MIT
 - html5ever 0.40.1 — Apache-2.0 OR MIT
-- http 1.5.0 — Apache-2.0 OR MIT
+- http 1.6.0 — Apache-2.0 OR MIT
 - http-body 1.1.0 — MIT
 - http-body-util 0.1.5 — MIT
 - httparse 1.10.1 — Apache-2.0 OR MIT
 - httpdate 1.0.3 — Apache-2.0 OR MIT
-- hybrid-array 0.4.15 — Apache-2.0 OR MIT
-- hyper 1.13.0 — MIT
+- hybrid-array 0.4.16 — Apache-2.0 OR MIT
+- hyper 1.13.1 — MIT
 - hyper-rustls 0.27.10 — Apache-2.0 OR ISC OR MIT
-- hyper-util 0.1.21 — MIT
+- hyper-util 0.1.22 — MIT
 - iana-time-zone 0.1.65 — Apache-2.0 OR MIT
 - iana-time-zone-haiku 0.1.2 — Apache-2.0 OR MIT
 - icns 0.5.0 — MIT
@@ -455,29 +450,19 @@ Project: desktop-tauri
 - idna 1.1.0 — Apache-2.0 OR MIT
 - idna_adapter 1.2.2 — Apache-2.0 OR MIT
 - image 0.25.10 — Apache-2.0 OR MIT
-- image-webp 0.2.4 — Apache-2.0 OR MIT
+- image-webp 0.2.5 — Apache-2.0 OR MIT
 - indexmap 1.9.3 — Apache-2.0 OR MIT
-- indexmap 2.14.2 — Apache-2.0 OR MIT
+- indexmap 2.15.0 — Apache-2.0 OR MIT
 - infer 0.22.0 — MIT
 - inotify 0.11.5 — ISC
 - inotify-sys 0.1.8 — ISC
 - inout 0.2.6 — Apache-2.0 OR MIT
-- ipnet 2.12.2 — Apache-2.0 OR MIT
+- ipnet 2.12.3 — Apache-2.0 OR MIT
 - is-docker 0.2.0 — MIT
 - is-wsl 0.4.0 — MIT
 - itoa 1.0.19 — Apache-2.0 OR MIT
-- javascriptcore-rs 2.0.0 — MIT
-- javascriptcore-rs-sys 2.0.0 — MIT
-- jiff 0.2.46 — MIT OR Unlicense
-- jiff 1.0.3 — MIT OR Unlicense
-- jiff-core 0.1.8 — MIT OR Unlicense
-- jiff-core 1.0.2 — MIT OR Unlicense
-- jiff-static 0.2.46 — MIT OR Unlicense
-- jiff-static 1.0.3 — MIT OR Unlicense
-- jiff-tzdb 0.1.10 — MIT OR Unlicense
-- jiff-tzdb 1.0.0 — MIT OR Unlicense
-- jiff-tzdb-platform 0.1.3 — MIT OR Unlicense
-- jiff-tzdb-platform 1.0.0 — MIT OR Unlicense
+- javascriptcore-rs 2.1.0 — MIT
+- javascriptcore-rs-sys 2.1.0 — MIT
 - jni 0.21.1 — MIT/Apache-2.0
 - jni 0.22.4 — Apache-2.0 OR MIT
 - jni-macros 0.22.4 — Apache-2.0 OR MIT
@@ -508,13 +493,13 @@ Project: desktop-tauri
 - lock_api 0.4.14 — Apache-2.0 OR MIT
 - log 0.4.35 — Apache-2.0 OR MIT
 - lru-slab 0.1.3 — Apache-2.0 OR MIT OR Zlib
-- mac-notification-sys 0.6.15 — MIT/Apache-2.0
+- mac-notification-sys 0.6.16 — MIT/Apache-2.0
 - mach2 0.6.0 — Apache-2.0 OR BSD-2-Clause OR MIT
 - maplit 1.0.2 — MIT/Apache-2.0
 - markup5ever 0.40.0 — Apache-2.0 OR MIT
 - matchers 0.2.0 — MIT
 - matchit 0.8.4 — MIT AND BSD-3-Clause
-- memchr 2.8.3 — MIT OR Unlicense
+- memchr 2.8.4 — MIT OR Unlicense
 - memoffset 0.9.1 — MIT
 - mime 0.3.18 — Apache-2.0 OR MIT
 - mime_guess 2.0.5 — MIT
@@ -522,9 +507,9 @@ Project: desktop-tauri
 - miniz_oxide 0.8.9 — Apache-2.0 OR MIT OR Zlib
 - miniz_oxide 0.9.1 — Apache-2.0 OR MIT OR Zlib
 - mintex 0.1.4 — Apache-2.0
-- mio 1.2.5 — MIT
-- moxcms 0.8.1 — Apache-2.0 OR BSD-3-Clause
-- muda 0.22.0 — Apache-2.0 OR MIT
+- mio 1.2.6 — MIT
+- moxcms 0.8.2 — Apache-2.0 OR BSD-3-Clause
+- muda 0.22.2 — Apache-2.0 OR MIT
 - multiversion_no_op 1.0.0 — Apache-2.0 OR MIT
 - ndk 0.9.0 — Apache-2.0 OR MIT
 - ndk-context 0.1.1 — Apache-2.0 OR MIT
@@ -586,7 +571,7 @@ Project: desktop-tauri
 - ordered-multimap 0.7.3 — MIT
 - ordered-stream 0.2.0 — Apache-2.0 OR MIT
 - os_info 3.15.0 — MIT
-- os_pipe 1.2.3 — MIT
+- os_pipe 1.2.4 — MIT
 - osakit 0.3.1 — Apache-2.0 OR MIT
 - pango 0.22.9 — MIT
 - pango-sys 0.22.11 — MIT
@@ -607,16 +592,14 @@ Project: desktop-tauri
 - pkg-config 0.3.34 — Apache-2.0 OR MIT
 - plist 1.10.5 — MIT
 - png 0.18.1 — Apache-2.0 OR MIT
-- polling 3.11.0 — Apache-2.0 OR MIT
+- polling 3.12.0 — Apache-2.0 OR MIT
 - polyval 0.7.3 — Apache-2.0 OR MIT
-- portable-atomic 1.15.0 — Apache-2.0 OR MIT
-- portable-atomic-util 0.2.8 — Apache-2.0 OR MIT
 - potential_utf 0.1.6 — Unicode-3.0
 - powerfmt 0.2.1 — Apache-2.0 OR MIT
 - precomputed-hash 0.1.1 — MIT
 - proc-macro-crate 3.5.0 — Apache-2.0 OR MIT
 - proc-macro2 1.0.107 — Apache-2.0 OR MIT
-- pxfm 0.1.30 — Apache-2.0 OR BSD-3-Clause
+- pxfm 0.2.2 — Apache-2.0 OR BSD-3-Clause
 - quick-error 2.0.1 — MIT/Apache-2.0
 - quick-xml 0.41.0 — MIT
 - quick-xml 0.42.0 — MIT
@@ -625,15 +608,13 @@ Project: desktop-tauri
 - quinn-udp 0.5.16 — Apache-2.0 OR MIT
 - quote 1.0.47 — Apache-2.0 OR MIT
 - r-efi 5.3.0 — Apache-2.0 OR LGPL-2.1-or-later OR MIT
-- r-efi 6.0.0 — Apache-2.0 OR LGPL-2.1-or-later OR MIT
-- rand 0.10.4 — Apache-2.0 OR MIT
+- r-efi 7.2.0 — Apache-2.0 OR LGPL-2.1-or-later OR MIT
+- rand 0.10.5 — Apache-2.0 OR MIT
 - rand_core 0.10.1 — Apache-2.0 OR MIT
 - rand_pcg 0.10.3 — Apache-2.0 OR MIT
 - raw-window-handle 0.6.2 — Apache-2.0 OR MIT OR Zlib
 - redox_syscall 0.5.18 — MIT
 - redox_users 0.5.3 — MIT
-- ref-cast 1.0.27 — Apache-2.0 OR MIT
-- ref-cast-impl 1.0.27 — Apache-2.0 OR MIT
 - regex 1.13.2 — Apache-2.0 OR MIT
 - regex-automata 0.4.19 — Apache-2.0 OR MIT
 - regex-lite 0.1.9 — Apache-2.0 OR MIT
@@ -644,10 +625,10 @@ Project: desktop-tauri
 - rust-ini 0.21.3 — MIT
 - rustc-demangle 0.1.28 — MIT/Apache-2.0
 - rustc-hash 1.1.0 — Apache-2.0/MIT
-- rustc-hash 2.1.3 — Apache-2.0 OR MIT
+- rustc-hash 2.1.4 — Apache-2.0 OR MIT
 - rustc_version 0.4.1 — Apache-2.0 OR MIT
 - rustix 1.1.6 — Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
-- rustls 0.23.48 — Apache-2.0 OR ISC OR MIT
+- rustls 0.23.49 — Apache-2.0 OR ISC OR MIT
 - rustls-native-certs 0.8.5 — Apache-2.0 OR ISC OR MIT
 - rustls-pki-types 1.16.0 — Apache-2.0 OR MIT
 - rustls-platform-verifier 0.7.1 — Apache-2.0 OR MIT
@@ -656,10 +637,8 @@ Project: desktop-tauri
 - rustversion 1.0.23 — Apache-2.0 OR MIT
 - ryu 1.0.23 — Apache-2.0 OR BSL-1.0
 - same-file 1.0.6 — Unlicense/MIT
-- schannel 0.1.30 — MIT
+- schannel 0.1.31 — MIT
 - schemars 0.8.22 — MIT
-- schemars 0.9.0 — MIT
-- schemars 1.2.3 — MIT
 - schemars_derive 0.8.22 — MIT
 - scopeguard 1.2.0 — Apache-2.0 OR MIT
 - secrecy 0.10.3 — Apache-2.0 OR MIT
@@ -687,16 +666,15 @@ Project: desktop-tauri
 - sha2 0.11.3 — Apache-2.0 OR MIT
 - sharded-slab 0.1.7 — MIT
 - shlex 2.0.1 — Apache-2.0 OR MIT
-- signal-hook-registry 1.4.8 — Apache-2.0 OR MIT
+- signal-hook-registry 1.4.9 — Apache-2.0 OR MIT
 - simd-adler32 0.3.10 — MIT
-- simd_cesu8 1.2.0 — Apache-2.0 OR MIT
+- simd_cesu8 1.2.1 — Apache-2.0 OR MIT
 - simdutf8 0.1.5 — Apache-2.0 OR MIT
-- siphasher 1.0.4 — Apache-2.0 OR MIT
+- siphasher 1.0.5 — Apache-2.0 OR MIT
 - slab 0.4.12 — MIT
 - smallvec 1.16.6 — Apache-2.0 OR MIT
 - smappservice-rs 0.1.3 — MIT
-- socket2 0.6.5 — Apache-2.0 OR MIT
-- softbuffer 0.4.8 — Apache-2.0 OR MIT
+- socket2 0.6.7 — Apache-2.0 OR MIT
 - soup3 0.9.0 — MIT
 - soup3-sys 0.9.0 — MIT
 - stable_deref_trait 1.2.1 — Apache-2.0 OR MIT
@@ -724,10 +702,10 @@ Project: desktop-tauri
 - symphonia-metadata 0.6.1 — MPL-2.0
 - syn 2.0.119 — Apache-2.0 OR MIT
 - syn 3.0.10 — Apache-2.0 OR MIT
-- sync_wrapper 1.0.2 — Apache-2.0
+- sync_wrapper 1.0.3 — Apache-2.0
 - synstructure 0.14.0 — MIT
 - sys-locale 0.3.2 — Apache-2.0 OR MIT
-- system-configuration 0.7.0 — Apache-2.0 OR MIT
+- system-configuration 0.8.0 — Apache-2.0 OR MIT
 - system-configuration-sys 0.6.0 — Apache-2.0 OR MIT
 - system-deps 7.0.8 — Apache-2.0 OR MIT
 - system-deps 9.0.1 — Apache-2.0 OR MIT
@@ -735,11 +713,11 @@ Project: desktop-tauri
 - tao-macros 0.1.4 — Apache-2.0 OR MIT
 - tar 0.4.46 — Apache-2.0 OR MIT
 - target-lexicon 0.13.5 — Apache-2.0 WITH LLVM-exception
-- tauri 2.13.0 — Apache-2.0 OR MIT
-- tauri-build 2.8.0 — Apache-2.0 OR MIT
-- tauri-codegen 2.8.0 — Apache-2.0 OR MIT
-- tauri-macros 2.8.0 — Apache-2.0 OR MIT
-- tauri-plugin 2.8.0 — Apache-2.0 OR MIT
+- tauri 2.13.1 — Apache-2.0 OR MIT
+- tauri-build 2.8.1 — Apache-2.0 OR MIT
+- tauri-codegen 2.8.1 — Apache-2.0 OR MIT
+- tauri-macros 2.8.1 — Apache-2.0 OR MIT
+- tauri-plugin 2.8.1 — Apache-2.0 OR MIT
 - tauri-plugin-autostart 2.7.0 — Apache-2.0 OR MIT
 - tauri-plugin-clipboard-manager 2.5.0 — Apache-2.0 OR MIT
 - tauri-plugin-deep-link 2.6.3 — Apache-2.0 OR MIT
@@ -750,9 +728,9 @@ Project: desktop-tauri
 - tauri-plugin-opener 2.7.3 — Apache-2.0 OR MIT
 - tauri-plugin-single-instance 2.5.5 — Apache-2.0 OR MIT
 - tauri-plugin-updater 2.14.1 — Apache-2.0 OR MIT
-- tauri-runtime 2.13.0 — Apache-2.0 OR MIT
-- tauri-runtime-wry 2.13.0 — Apache-2.0 OR MIT
-- tauri-utils 2.11.0 — Apache-2.0 OR MIT
+- tauri-runtime 2.13.1 — Apache-2.0 OR MIT
+- tauri-runtime-wry 2.14.0 — Apache-2.0 OR MIT
+- tauri-utils 2.11.1 — Apache-2.0 OR MIT
 - tauri-winres 0.3.7 — MIT
 - tauri-winrt-notification 0.8.1 — Apache-2.0 OR MIT
 - tempfile 3.27.0 — Apache-2.0 OR MIT
@@ -771,23 +749,23 @@ Project: desktop-tauri
 - tiny-keccak 2.0.2 — CC0-1.0
 - tinystr 0.8.5 — Unicode-3.0
 - tinyvec 1.13.3 — Apache-2.0 OR MIT OR Zlib
-- tokio 1.54.1 — MIT
+- tokio 1.54.2 — MIT
 - tokio-macros 2.7.2 — MIT
 - tokio-rustls 0.26.6 — Apache-2.0 OR MIT
 - tokio-tungstenite 0.30.0 — MIT
 - tokio-util 0.7.20 — MIT
-- toml 1.2.2+spec-1.1.0 — Apache-2.0 OR MIT
+- toml 1.2.3+spec-1.1.0 — Apache-2.0 OR MIT
 - toml_datetime 1.1.3+spec-1.1.0 — Apache-2.0 OR MIT
-- toml_edit 0.25.20+spec-1.1.0 — Apache-2.0 OR MIT
-- toml_parser 1.1.6+spec-1.1.0 — Apache-2.0 OR MIT
+- toml_edit 0.25.21+spec-1.1.0 — Apache-2.0 OR MIT
+- toml_parser 1.1.7+spec-1.1.0 — Apache-2.0 OR MIT
 - toml_writer 1.2.0+spec-1.1.0 — Apache-2.0 OR MIT
 - tower 0.5.3 — MIT
 - tower-http 0.6.11 — MIT
 - tower-layer 0.3.3 — MIT
 - tower-service 0.3.3 — MIT
 - tracing 0.1.44 — MIT
-- tracing-attributes 0.1.31 — MIT
-- tracing-core 0.1.36 — MIT
+- tracing-attributes 0.1.32 — MIT
+- tracing-core 0.1.37 — MIT
 - tracing-log 0.2.0 — MIT
 - tracing-subscriber 0.3.23 — MIT
 - transcribe-cpp 0.6.0 — MIT
@@ -806,7 +784,7 @@ Project: desktop-tauri
 - uncased 0.9.10 — Apache-2.0 OR MIT
 - unicase 2.10.0 — Apache-2.0 OR MIT
 - unicode-ident 1.0.27 — (MIT OR Apache-2.0) AND Unicode-3.0
-- unicode-segmentation 1.13.3 — Apache-2.0 OR MIT
+- unicode-segmentation 1.14.0 — Apache-2.0 OR MIT
 - universal-hash 0.6.1 — Apache-2.0 OR MIT
 - untrusted 0.9.0 — ISC
 - url 2.5.9 — Apache-2.0 OR MIT
@@ -838,8 +816,8 @@ Project: desktop-tauri
 - web-sys 0.3.107 — Apache-2.0 OR MIT
 - web-time 1.1.0 — Apache-2.0 OR MIT
 - web_atoms 0.3.0 — Apache-2.0 OR MIT
-- webkit2gtk 3.0.0 — MIT
-- webkit2gtk-sys 3.0.0 — MIT
+- webkit2gtk 3.1.0 — MIT
+- webkit2gtk-sys 3.1.0 — MIT
 - webpki-root-certs 1.0.12 — CDLA-Permissive-2.0
 - webview2-com 0.39.1 — MIT
 - webview2-com-macros 0.8.1 — MIT
@@ -917,15 +895,15 @@ Project: desktop-tauri
 - yoke 0.8.4 — Unicode-3.0
 - yoke-derive 0.8.4 — Unicode-3.0
 - zbus 5.19.0 — MIT
-- zbus 6.5.0 — MIT
+- zbus 6.6.0 — MIT
 - zbus-secret-service-keyring-store 1.0.1 — Apache-2.0 OR MIT
 - zbus_macros 5.19.0 — MIT
-- zbus_macros 6.5.0 — MIT
+- zbus_macros 6.6.0 — MIT
 - zbus_names 4.3.5 — MIT
-- zbus_utils 6.1.0 — MIT
+- zbus_utils 6.2.0 — MIT
 - zcheapstr 1.4.0 — MIT
-- zerocopy 0.8.64 — Apache-2.0 OR BSD-2-Clause OR MIT
-- zerocopy-derive 0.8.64 — Apache-2.0 OR BSD-2-Clause OR MIT
+- zerocopy 0.8.66 — Apache-2.0 OR BSD-2-Clause OR MIT
+- zerocopy-derive 0.8.66 — Apache-2.0 OR BSD-2-Clause OR MIT
 - zerofrom 0.1.8 — Unicode-3.0
 - zerofrom-derive 0.1.8 — Unicode-3.0
 - zeroize 1.9.2 — Apache-2.0 OR MIT
@@ -936,8 +914,9 @@ Project: desktop-tauri
 - zip 9.9.0 — MIT
 - zlib-rs 0.6.9 — Zlib
 - zmij 1.0.23 — MIT
-- zruntime 0.2.4 — MIT
-- zune-core 0.5.3 — Apache-2.0 OR MIT OR Zlib
+- zocket 0.2.1 — MIT
+- zruntime 0.2.5 — MIT
+- zune-core 0.5.4 — Apache-2.0 OR MIT OR Zlib
 - zune-jpeg 0.5.15 — Apache-2.0 OR MIT OR Zlib
 - zvariant 5.15.1 — MIT
 - zvariant_derive 5.15.1 — MIT
