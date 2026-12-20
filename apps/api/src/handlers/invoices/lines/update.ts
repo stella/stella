@@ -21,6 +21,7 @@ import {
   manualLineDraft,
   priceLines,
   recalculateInvoiceTotals,
+  recordedLineValues,
   storedLineCredit,
   tExemptionReason,
   tInvoiceLineQuantity,
@@ -80,15 +81,6 @@ const changesLineAmount = (changed: LineAmountPatch, line: StoredLineAmount) =>
     quantityText(changed.quantity) !== quantityText(line.quantity)) ||
   (changed.unitPriceMinor !== undefined &&
     changed.unitPriceMinor !== line.unitPrice);
-
-const recordedLineValues = (line: typeof invoiceLines.$inferSelect) => ({
-  recordedDescription: line.recordedDescription ?? line.description,
-  recordedQuantity: line.recordedQuantity ?? line.quantity,
-  recordedUnit:
-    line.recordedDescription === null ? line.unit : line.recordedUnit,
-  recordedUnitPrice: line.recordedUnitPrice ?? line.unitPrice,
-  recordedNetAmount: line.recordedNetAmount ?? cents(Math.abs(line.netAmount)),
-});
 
 type FixedLineChangeOptions = {
   billingMode: (typeof BILLING_ARRANGEMENT_MODES)[number];

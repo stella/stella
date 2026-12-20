@@ -149,6 +149,29 @@ export type InvoiceLineDraft = LineVat & {
   recordedDescription?: string;
 };
 
+type RecordedLineColumns = Pick<
+  typeof invoiceLines.$inferSelect,
+  | "recordedDescription"
+  | "recordedQuantity"
+  | "recordedUnit"
+  | "recordedUnitPrice"
+  | "recordedNetAmount"
+  | "description"
+  | "quantity"
+  | "unit"
+  | "unitPrice"
+  | "netAmount"
+>;
+
+export const recordedLineValues = (line: RecordedLineColumns) => ({
+  recordedDescription: line.recordedDescription ?? line.description,
+  recordedQuantity: line.recordedQuantity ?? line.quantity,
+  recordedUnit:
+    line.recordedDescription === null ? line.unit : line.recordedUnit,
+  recordedUnitPrice: line.recordedUnitPrice ?? line.unitPrice,
+  recordedNetAmount: line.recordedNetAmount ?? cents(Math.abs(line.netAmount)),
+});
+
 type CreditColumns = Pick<
   typeof invoiceLines.$inferSelect,
   "creditedLineId" | "amountCreditedLineId"
