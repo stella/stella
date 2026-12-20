@@ -31,6 +31,7 @@ import {
   fileComparisonUploads,
   organizationSettings,
   properties,
+  propertyDependencies,
   templates,
   timeEntries,
   workspaceMembers,
@@ -266,6 +267,9 @@ export const seedEntityReadScaling = async (db: GatedTestDb, size: number) => {
         .delete(entityVersions)
         .where(eq(entityVersions.workspaceId, workspaceId));
       await db.delete(entities).where(eq(entities.workspaceId, workspaceId));
+      await db
+        .delete(propertyDependencies)
+        .where(eq(propertyDependencies.workspaceId, workspaceId));
       await db
         .delete(properties)
         .where(eq(properties.workspaceId, workspaceId));
