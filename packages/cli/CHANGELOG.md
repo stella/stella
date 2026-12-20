@@ -1,5 +1,17 @@
 # @stll/cli
 
+## 9.11.4
+
+### Patch Changes
+
+- [#11834](https://github.com/stella/stella/pull/11834) [`8e9b050`](https://github.com/stella/stella/commit/8e9b0507cbf9eb04fac45e0e36b3c75355fd1300) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The case-law decision read schema says `matches_cursor` is reused with the same single decision id, query, section and `preferred_language`.
+
+## 9.11.3
+
+### Patch Changes
+
+- [#11828](https://github.com/stella/stella/pull/11828) [`6d798bf`](https://github.com/stella/stella/commit/6d798bfe172411e9082cd37c9852d3369a214bbc) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reduce standalone CLI download sizes and use ahead-of-time compilation for faster startup on ARM64 macOS and Linux.
+
 ## 9.11.2
 
 ### Patch Changes
