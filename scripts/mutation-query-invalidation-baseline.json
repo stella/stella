@@ -173,7 +173,6 @@
     "apps/web/src/components/public-law-search.tsx:PublicLawAskInChat/ensureAccount:useRequireAccount:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/components/public-law-search.tsx:PublicLawRefine/ensureAccount:useRequireAccount:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/components/public-workspace-shell.tsx:PublicWorkspaceShell/authStatus:useClientAuthStatus:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
-    "apps/web/src/components/quick-entry-dialog.tsx:QuickEntryDialog/createExpense:useCreateExpense:mutation": "Existing mutation pending migration to resourceMutation with its resource declaration.",
     "apps/web/src/components/quick-entry-dialog.tsx:QuickEntryDialog:useQuery:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/components/references/reference-hints.ts:referenceHintOptions:queryOptions:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/components/registry-credential-setup.tsx:RegistryCredentialSetup/remove:useMutation:mutation": "Existing mutation pending migration to resourceMutation with its resource declaration.",
@@ -611,7 +610,6 @@
     "apps/web/src/lib/workspaces/mutations/entities.ts:useCreateFolderFromSelection:useIdempotentMutation:mutation": "Existing mutation pending migration to resourceMutation with its resource declaration.",
     "apps/web/src/lib/workspaces/mutations/entities.ts:useDeleteEntities/mutation:useMutation:mutation": "Existing mutation pending migration to resourceMutation with its resource declaration.",
     "apps/web/src/lib/workspaces/mutations/entities.ts:useUpsertField:useMutation:mutation": "Existing mutation pending migration to resourceMutation with its resource declaration.",
-    "apps/web/src/lib/workspaces/mutations/expenses.ts:useCreateExpense:useIdempotentMutation:mutation": "Existing mutation pending migration to resourceMutation with its resource declaration.",
     "apps/web/src/lib/workspaces/mutations/properties.ts:useCreatePropertiesBatch:useIdempotentMutation:mutation": "Existing mutation pending migration to resourceMutation with its resource declaration.",
     "apps/web/src/lib/workspaces/mutations/properties.ts:useCreateProperty:useIdempotentMutation:mutation": "Existing mutation pending migration to resourceMutation with its resource declaration.",
     "apps/web/src/lib/workspaces/mutations/tasks.ts:useAddTaskAssignee:useMutation:mutation": "Existing mutation pending migration to resourceMutation with its resource declaration.",
@@ -879,7 +877,6 @@
     "apps/web/src/components/billing/billing-codes-dialog.tsx:MatterBillingCodesDialog/createCode:useCapabilityMutation:mutation": "Existing mutation pending migration to resourceMutation with its resource declaration.",
     "apps/web/src/components/billing/billing-codes-dialog.tsx:MatterBillingCodesDialog/deleteCode:useCapabilityMutation:mutation": "Existing mutation pending migration to resourceMutation with its resource declaration.",
     "apps/web/src/components/billing/billing-codes-dialog.tsx:MatterBillingCodesDialog/updateCode:useCapabilityMutation:mutation": "Existing mutation pending migration to resourceMutation with its resource declaration.",
-    "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/expense-list-view.tsx:ExpenseListView/createExpense:useCreateExpense:mutation": "Existing mutation pending migration to resourceMutation with its resource declaration.",
     "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/expense-list-view.tsx:ExpenseListView:useSuspenseQuery:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-export-menu.tsx:InvoiceExportMenu/exportFile:useMutation:mutation": "Existing mutation pending migration to resourceMutation with its resource declaration.",
     "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-line-editor.tsx:InvoiceLineEditor/remove:useMutation:mutation": "Existing mutation pending migration to resourceMutation with its resource declaration.",
@@ -1157,7 +1154,10 @@
     "apps/web/src/routes/onboarding/route.tsx:Route/loader:ensureRouteQueryData:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata."
   },
   "migratedMutationTargets": {
-    "transitionInvoice": ["invoicesKeys.all", "timeEntriesKeys.all"],
+    "transitionInvoice": [
+      "invoicesKeys.all",
+      "timeEntriesKeys.all"
+    ],
     "renameEntity": [
       "entitiesKeys.all",
       "entityViewKeys.all",
@@ -1175,11 +1175,26 @@
       "knowledgeKeys.mcp.all",
       "mcpQueryRoot"
     ],
-    "addMcpServer": ["catalogueKeys.all", "knowledgeKeys.mcp.all"],
-    "connectMcpServer": ["catalogueKeys.all", "knowledgeKeys.mcp.all"],
-    "saveMcpToken": ["catalogueKeys.all", "knowledgeKeys.mcp.all"],
-    "recordClaimReview": ["avtKeys.reviewHistoryOfRun", "avtKeys.run"],
-    "acceptRoutineClaims": ["avtKeys.reviewHistoryOfRun", "avtKeys.run"],
+    "addMcpServer": [
+      "catalogueKeys.all",
+      "knowledgeKeys.mcp.all"
+    ],
+    "connectMcpServer": [
+      "catalogueKeys.all",
+      "knowledgeKeys.mcp.all"
+    ],
+    "saveMcpToken": [
+      "catalogueKeys.all",
+      "knowledgeKeys.mcp.all"
+    ],
+    "recordClaimReview": [
+      "avtKeys.reviewHistoryOfRun",
+      "avtKeys.run"
+    ],
+    "acceptRoutineClaims": [
+      "avtKeys.reviewHistoryOfRun",
+      "avtKeys.run"
+    ],
     "createTask": [
       "entitiesKeys.all",
       "legalListsQueryRoot",
@@ -1187,6 +1202,8 @@
       "taskKeys.all",
       "workspacesKeys.overview"
     ],
-    "createListItemSource": ["legalListKeys.items"]
+    "createListItemSource": [
+      "legalListKeys.items"
+    ]
   }
 }
