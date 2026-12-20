@@ -108,6 +108,9 @@ factory for `retry` and declare `replay: "same-success"` or the expected
 `replay: { code, response }` refusal. The verifier checks the first success
 before repeating the request, then checks the exact response and reads
 the same saved state again. Include audit and handoff counts in that state.
+For a generated-ID create with a JSON receipt, use a fresh request factory
+with the same `Idempotency-Key` and `replay: "stored-response"`. The verifier
+checks the replay header, status, original JSON body and saved state.
 Keep simultaneous requests in the PostgreSQL contention tests.
 Supply real handler contexts and explicit expected responses and state.
 Read the stored projection afresh by identity. For destructive writes verify

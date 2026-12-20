@@ -19,9 +19,8 @@ const expectedRefusal = ({ code, response }: Refusal) => {
   return { code, value: response };
 };
 
-type Attempt<Input> =
-  | { retry: Input; replay?: never }
-  | { retry: () => Input; replay: "same-success" | Refusal };
+type Attempt<Input, Replay = "same-success" | Refusal> =
+  { retry: Input; replay?: never } | { retry: () => Input; replay: Replay };
 
 type Scenario<Input> = {
   read: () => Promise<unknown>;
@@ -47,7 +46,7 @@ type Scenario<Input> = {
       createdResponse?: never;
       seededIds?: never;
     }
-  | {
+  | (Attempt<Input, "stored-response"> & {
       delivery?: never;
       created: (id: string) => unknown;
       createdResponse?: {
@@ -57,12 +56,10 @@ type Scenario<Input> = {
           id: string,
         ) => Promise<{ createdAt: Date; updatedAt: Date }>;
       };
-      retry: Input;
-      replay?: never;
       seededIds: readonly string[];
       success?: never;
       after?: never;
-    }
+    })
 );
 type Setup<Input> = (
   verify: (scenario: Scenario<Input>) => Promise<void>,
@@ -105,10 +102,7 @@ export const verifyWrite = async <Input>(
         before,
         seededIds: new Set(seededIds),
         refusal: expectedRefusal(refusal),
-        replay:
-          replay === undefined || replay === "same-success"
-            ? replay
-            : expectedRefusal(replay),
+        replay: typeof replay === "object" ? expectedRefusal(replay) : replay,
         success: unwrapStatus(success),
         delivery,
         response: created ? responseFor(probe) : undefined,
@@ -209,6 +203,13 @@ export const verifyWrite = async <Input>(
           "creation must change observable state",
         );
         expected.after = structuredClone(saved);
+        if (replay === "stored-response") {
+          // The handler returns Dates, the stored HTTP receipt returns ISO strings.
+          expected.success = {
+            code: result.code,
+            value: await Response.json(response).json(),
+          };
+        }
       } else if (expected.delivery) {
         const { verifyStoredDelivery } =
           await import("./verify-stored-delivery");
@@ -228,13 +229,33 @@ export const verifyWrite = async <Input>(
           typeof first !== "object" || first === null || repeated !== first,
           "replay requires a fresh request context",
         );
-        deepStrictEqual(
-          unwrapStatus(await run(repeated)),
-          expected.replay === "same-success"
-            ? expected.success
-            : expected.replay,
-          "unexpected replay response",
-        );
+        const answer = await run(repeated);
+        if (expected.replay === "stored-response") {
+          ok(answer instanceof Response, "expected a stored response");
+          deepStrictEqual(
+            answer.headers.get("Idempotency-Replayed"),
+            "true",
+            "missing replay header",
+          );
+          deepStrictEqual(
+            answer.status,
+            expected.success.code ?? 200,
+            "unexpected replay status",
+          );
+          deepStrictEqual(
+            await answer.json(),
+            expected.success.value,
+            "unexpected replay body",
+          );
+        } else {
+          deepStrictEqual(
+            unwrapStatus(answer),
+            expected.replay === "same-success"
+              ? expected.success
+              : expected.replay,
+            "unexpected replay response",
+          );
+        }
         deepStrictEqual(
           await read(),
           expected.after,

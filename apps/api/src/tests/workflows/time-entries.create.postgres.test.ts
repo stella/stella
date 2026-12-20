@@ -13,7 +13,7 @@ import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
 testPostgresWriteWorkflow(
   createTimeEntry,
-  "correcting the work date records the task, rate effective that day, and rounded minutes",
+  "correcting the work date records the task, rate effective that day, and rounded minutes once across a replay",
   async (verify, databaseUrl) => {
     await withTimeEntryWorkflow(
       databaseUrl,
@@ -71,21 +71,24 @@ testPostgresWriteWorkflow(
           taskCode: "L110",
           activityCode: "A104",
         };
-        const input = (day: string) =>
-          createTestHandlerContext<
+        const input = ({ day, key }: { day: string; key: string }) => {
+          const attempt = context("PUT", "owner");
+          attempt.request.headers.set("Idempotency-Key", key);
+          return createTestHandlerContext<
             Parameters<typeof createTimeEntry.handler>[0]
           >({
-            ...context("PUT", "owner"),
+            ...attempt,
             body: v.parse(createTimeEntry.config.body, {
               ...work,
               dateWorked: day,
             }),
           });
+        };
         const entries = { [entryId]: draft, [neighborId]: draft };
         await verify({
           read,
           before: { entries, events: [] },
-          refused: input("2026-01-01"),
+          refused: input({ day: "2026-01-01", key: "initial-time-entry" }),
           refusal: {
             code: 400,
             response: {
@@ -94,7 +97,8 @@ testPostgresWriteWorkflow(
               hint: "Add an effective matter rate for this person and date, or set billable to false.",
             },
           },
-          retry: input(dateWorked),
+          retry: () => input({ day: dateWorked, key: "corrected-time-entry" }),
+          replay: "stored-response",
           seededIds: Object.keys(entries),
           created: (id) => ({
             entries: {
