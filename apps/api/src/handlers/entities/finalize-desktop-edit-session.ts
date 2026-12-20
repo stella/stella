@@ -684,6 +684,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
         } as const;
       }
 
+      // oxlint-disable-next-line no-network-in-transaction/no-network-in-transaction -- The session lock keeps the checkpoint bytes consistent with the recorded hash.
       const checkpointBytes = await readS3ObjectBounded({
         bucket: envBase.S3_BUCKET,
         key: checkpointKey,
@@ -757,6 +758,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
 
       if (!isDeploymentFeatureEnabled("FEATURE_FILE_USAGE_LIMITS")) {
         writeState = S3_OBJECT_WRITE_CERTAINTY.UNCERTAIN;
+        // oxlint-disable-next-line no-network-in-transaction/no-network-in-transaction -- Hold the session, entity and cleanup locks until the new version is published.
         writeState = await writeS3ObjectWithRetry(
           {
             contentType: canonicalMimeType,

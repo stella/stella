@@ -253,6 +253,7 @@ export const checkpointDesktopEditSessionHandler = async ({
     // a low-frequency, single-session path.
     const checkpointBytes = new Uint8Array(buffer);
     if (!isDeploymentFeatureEnabled("FEATURE_FILE_USAGE_LIMITS")) {
+      // oxlint-disable-next-line no-network-in-transaction/no-network-in-transaction -- The session lock prevents a stale token from overwriting the fixed checkpoint slot.
       await writeS3ObjectWithRetry(
         { data: checkpointBytes, key },
         { type: "fixed-key", reason: "Row-locked per-session checkpoint slot" },
