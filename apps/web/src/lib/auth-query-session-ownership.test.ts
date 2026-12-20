@@ -1,4 +1,8 @@
-import { CancelledError, QueryClient } from "@tanstack/react-query";
+import {
+  CancelledError,
+  QueryClient,
+  QueryObserver,
+} from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -155,6 +159,11 @@ describe("session-owned auth queries", () => {
       });
       const started = deferred<AbortSignal>();
       const reply = deferred<undefined>();
+      const observer = new QueryObserver(queryClient, {
+        ...preview,
+        refetchOnMount: false,
+      });
+      const unsubscribe = observer.subscribe(() => undefined);
       const outcome = rejectionOf(
         queryClient.query({
           ...preview,
@@ -168,11 +177,14 @@ describe("session-owned auth queries", () => {
       );
       const signal = await started.promise;
       try {
+        expect(observer.getCurrentResult().fetchStatus).toBe("fetching");
         queryClient.setQueryData(sessionOptions.queryKey, next);
         await settleAuthTransition(queryClient);
         expect(signal.aborted).toBe(true);
+        expect(observer.getCurrentResult().fetchStatus).toBe("idle");
       } finally {
         reply.resolve(undefined);
+        unsubscribe();
       }
       expect(await outcome).toBeInstanceOf(CancelledError);
       expect(queryClient.getQueryState(preview.queryKey)).toBeUndefined();
