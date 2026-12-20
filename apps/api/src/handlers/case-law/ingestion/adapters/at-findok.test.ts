@@ -729,6 +729,24 @@ describe("Austrian Findok adapter", () => {
     },
   );
 
+  it("keeps manifest keys distinct from XML paths in the drift inventory", async () => {
+    const xml =
+      "<Segmente><extension><gz>extension value</gz></extension></Segmente>";
+    const { adapter } = await fetchArchive({ xml, headnote: xml });
+    const path = "xml/Segmente/extension/gz";
+    const names = await adapter.sourceFields.listSourceFields({
+      listing: JSON.stringify({
+        gz: "manifest docket",
+        [path]: "manifest extension",
+      }),
+      "document-xml": xml,
+      "headnote-xml": xml,
+    });
+    for (const key of ["gz", path, `listing/${path}`, `headnote/${path}`]) {
+      expect(names).toContain(key);
+    }
+  });
+
   it("preserves publisher extensions and attributes through fetch and reconciliation", async () => {
     const member = (body: string) =>
       `<Segmente><Grundk><extra>X</extra><vgesamt_erf_sub><vgesamt_erf id="42">R</vgesamt_erf><vgesamt_erf id="43">S</vgesamt_erf></vgesamt_erf_sub><extra/></Grundk><Segk><newField>Y</newField>${body}</Segk></Segmente>`;

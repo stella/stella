@@ -2497,12 +2497,12 @@ const AT_FINDOK_DECISION_XHTML =
   "&lt;p&gt;Die Beschwerde wird als unbegründet abgewiesen.&lt;/p&gt;" +
   "&lt;/body&gt;&lt;/html&gt;";
 
-const AT_FINDOK_DECISION_XML =
+export const AT_FINDOK_DECISION_XML =
   `<?xml version="1.0" encoding="UTF-8"?><Segmente><Segment>${findokEnvelope("Frist", "RV/1000001/2025")}` +
   `<Segk>${findokSegmentBookkeeping()}<ngesamt_sub><ngesamt>§ 2 Abs. 1 EKBSG</ngesamt></ngesamt_sub><txt>${AT_FINDOK_DECISION_XHTML}</txt><txtascii>Zusatz</txtascii><rsnr>2</rsnr>` +
   `</Segk></Segment></Segmente>`;
 
-const AT_FINDOK_HEADNOTE_XML =
+export const AT_FINDOK_HEADNOTE_XML =
   `<?xml version="1.0" encoding="UTF-8"?><Segmente><Segment>${findokEnvelope("Antrag", "RV/1000002/2025")}` +
   `<Segk>${findokSegmentBookkeeping()}<rsnr>1</rsnr>` +
   `<ngesamt_sub><ngesamt>§ 3 Abs. 1 EKBSG</ngesamt></ngesamt_sub>` +

@@ -65,7 +65,9 @@ import {
 } from "@/api/db/schema";
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
 import {
+  assembleAtFindokDecision,
   atFindokAdapter,
+  type AtFindokDecisionPayloads,
   createAtFindokAdapter,
   parseFindokManifest,
 } from "@/api/handlers/case-law/ingestion/adapters/at-findok";
@@ -150,6 +152,8 @@ import { MissingCorpusObjectError } from "@/api/lib/s3";
 import { isRecord } from "@/api/lib/type-guards";
 import { readPgliteTestSnapshotPath } from "@/api/tests/env";
 import {
+  AT_FINDOK_DECISION_XML,
+  AT_FINDOK_HEADNOTE_XML,
   AT_FINDOK_MANIFEST,
   atRisListingItem,
   CZ_NS_SBIRKA_HEADING_ONLY_FIXTURE,
@@ -341,7 +345,7 @@ const storeDecision = async (
   storage: CaseLawCorpusDependencies = corpus,
 ) => {
   observationOrder += 1n;
-  await processDecision({
+  const processed = await processDecision({
     input,
     observationOrder,
     sourceId,
@@ -350,6 +354,7 @@ const storeDecision = async (
     refresh: DECISION_REFRESH.WHEN_SOURCE_CHANGED,
     corpus: storage,
   });
+  processed.unwrap("Expected the pipeline to store the fixture observation");
   return (
     (await decisionRow(
       sourceId,
@@ -5962,6 +5967,68 @@ describe("a listed item whose read stays unavailable", () => {
         READ_OUTCOME_METADATA_KEY
       ],
     ).toMatchObject({ consecutiveCycles: 3 });
+  });
+
+  test("a failed Findok headnote read publishes the first decision and preserves recovered XML until replacement", async () => {
+    const sourceId = await crawlSource(ADAPTER_KEYS.AT_FINDOK, null);
+    const item = parseFindokManifest("bfg", AT_FINDOK_MANIFEST).items.at(0);
+    if (item?.type !== "document") {
+      panic("Expected a Findok document");
+    }
+    const write = async (
+      headnoteXml: AtFindokDecisionPayloads["headnoteXml"],
+    ) =>
+      await storeDecision(
+        sourceId,
+        assembleAtFindokDecision(
+          { collection: "bfg", item },
+          { documentXml: AT_FINDOK_DECISION_XML, headnoteXml },
+        ),
+        postgresOnly,
+      );
+    const first = await write("<Segmente>");
+    expect(first.fulltext).toBeTruthy();
+    expect(partialObservationFromMetadata(first.metadata).detail).toBe(
+      OBSERVATION_DETAIL.SECONDARY_PENDING,
+    );
+    const recovered = await write(AT_FINDOK_HEADNOTE_XML);
+    expect(recovered.metadata).toMatchObject({
+      headnoteReferences: ["RV/1000002/2025"],
+      fiscalFields: { headnote: { type: "present" } },
+    });
+    for (const failure of [
+      {
+        type: "invalid",
+        reason: "archive-read-failed",
+        archiveHash: "a".repeat(64),
+      },
+      { type: "invalid", reason: "invalid-utf8", bytes: new Uint8Array([255]) },
+      "<Segmente>",
+      `<Segmente>${"<Segk/>".repeat(100)}</Segmente>`,
+    ] as const) {
+      const retained = await write(failure);
+      expect(retained.metadata).toEqual(recovered.metadata);
+      expect(retained.sourceRawS3Key).toBe(recovered.sourceRawS3Key);
+      expect(retained.contentHash).toBe(recovered.contentHash);
+    }
+    const key =
+      recovered.sourceRawS3Key ?? panic("Expected retained Findok source");
+    const bytes =
+      (await readStoredRawFromS3(key)).unwrap(
+        "Fixture source object must be readable",
+      ) ?? panic("Expected Findok bytes");
+    expect(
+      decodeSourceRawEnvelope(new TextDecoder().decode(bytes))?.[
+        "headnote-xml"
+      ],
+    ).toBe(AT_FINDOK_HEADNOTE_XML);
+    const updated = await write(
+      AT_FINDOK_HEADNOTE_XML.replace("RV/1000002/2025", "RV/1000003/2025"),
+    );
+    expect(updated.metadata).toMatchObject({
+      headnoteReferences: ["RV/1000003/2025"],
+    });
+    expect(updated.sourceRawS3Key).not.toBe(recovered.sourceRawS3Key);
   });
 
   test("a pending secondary part can create a decision and cannot replace a stored one", async () => {

@@ -543,6 +543,55 @@ it("projects complete subtree text only through official unqualified paths", () 
   ).toHaveLength(2);
 });
 
+it("keeps extension paths distinct from listing fields and official XML fields", () => {
+  const long = "x".repeat(4096);
+  const elements = [
+    "<gz>1</gz>",
+    "<extension><gz>2</gz></extension>",
+    "<Grundk><extra><gz>3</gz></extra></Grundk>",
+    "<Grundk><gz>4</gz></Grundk>",
+    '<extension xmlns="urn:one"><gz>5</gz></extension>',
+    '<extension xmlns="urn:two"><gz>6</gz></extension>',
+    `<${long}><gz>7</gz><gz>8</gz></${long}>`,
+  ];
+  const inventory = (parts: string[]) => {
+    const entry = listFindokDocumentFields(
+      `<Segmente>${parts.join("")}</Segmente>`,
+    );
+    if (entry.type !== "present") {
+      return panic("Missing extension inventory");
+    }
+    return entry.names.filter((key) => key.endsWith("gz")).toSorted();
+  };
+  const names = inventory(elements);
+  expect(names).toHaveLength(elements.length);
+  expect(names).not.toContain("gz");
+  expect(names).toContain("Grundk/gz");
+  expect(names).toContain("xml/Segmente/gz");
+  expect(names).toContain("xml/Segmente/extension/gz");
+  expect(names).toContain("xml/Segmente/Grundk/extra/gz");
+  expect(names).toEqual(inventory(elements.toReversed()));
+  expect(names.every((name) => name.length < 256)).toBe(true);
+});
+
+it("deduplicates statutes at their first position across alternating group kinds", () => {
+  const groups = [
+    "<Segk><ngesamt_sub><ngesamt>B</ngesamt><ngesamt> A </ngesamt></ngesamt_sub></Segk>",
+    "<Grundk><ngesamt_erf>C</ngesamt_erf><ngesamt_erf>B</ngesamt_erf></Grundk>",
+    "<Segk><ngesamt>D</ngesamt></Segk>",
+    "<Grundk><ngesamt_erf>A</ngesamt_erf></Grundk>",
+  ];
+  for (const origin of ["decision", "headnote"] as const) {
+    for (const { order, expected } of [
+      { order: groups, expected: ["B", "A", "C", "D"] },
+      { order: groups.toReversed(), expected: ["A", "D", "C", "B"] },
+    ]) {
+      const xml = `<Segmente>${order.map((group) => `<Segment>${group}</Segment>`).join("")}</Segmente>`;
+      expect(parseFindokFiscalEntry(xml, origin).statutes).toEqual(expected);
+    }
+  }
+});
+
 it("stores the fiscal inventory in linear space at depth 50", () => {
   const size = (depth: number) => {
     const xml = `<Segmente>${"<extension>".repeat(depth)}X${"</extension>".repeat(depth)}</Segmente>`;

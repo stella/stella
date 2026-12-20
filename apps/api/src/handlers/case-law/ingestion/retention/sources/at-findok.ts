@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { parseXmlFragment } from "slimdom";
 
 import {
@@ -89,10 +89,22 @@ const projectFindokDecision = (sourceRaw: string): RetentionProjection => {
   }
   const result = projection.value;
   if (result.type === "invalid") {
-    return {
-      type: "unreadable",
-      reason: RETENTION_PROJECTION_FAILURE.UNREADABLE_ENVELOPE,
-    };
+    const { reason } = result;
+    switch (reason) {
+      case "invalid-syntax":
+        return {
+          type: "unreadable",
+          reason: RETENTION_PROJECTION_FAILURE.UNREADABLE_DOCUMENT,
+        };
+      case "over-budget":
+        return {
+          type: "no-text",
+          reason: RETENTION_TEXT_ABSENCE.OVER_CHECK_BUDGET,
+        };
+      default:
+        reason satisfies never;
+        return panic("Unhandled Findok member failure");
+    }
   }
   if (result.paragraphs.length === 0) {
     return {

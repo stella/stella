@@ -360,6 +360,17 @@ test("Findok retention contains deeply nested HTML serialization failures", asyn
   }
 });
 
+test.each(["<Segmente><Segk></Segmente>", "<Segmente/><Segmente/>"])(
+  "Findok distinguishes invalid member XML %s from envelope failure",
+  async (xml) => {
+    expect(
+      await project(
+        encodeSourceRawEnvelope({ listing: "{}", "document-xml": xml }),
+      ),
+    ).toEqual({ type: "unreadable", reason: "unreadable-document" });
+  },
+);
+
 test("Findok retention respects the same group reservation as inventory", async () => {
   const xml = `<Segmente><Segk><txt>&lt;p&gt;Text&lt;/p&gt;</txt></Segk>${"<Segk> </Segk>".repeat(100)}</Segmente>`;
   expect(listFindokDocumentFields(xml)).toEqual({
@@ -370,5 +381,5 @@ test("Findok retention respects the same group reservation as inventory", async 
     await project(
       encodeSourceRawEnvelope({ listing: "{}", "document-xml": xml }),
     ),
-  ).toMatchObject({ type: "unreadable" });
+  ).toEqual({ type: "no-text", reason: "over-check-budget" });
 });

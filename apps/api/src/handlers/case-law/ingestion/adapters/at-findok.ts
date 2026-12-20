@@ -105,6 +105,7 @@ import { toPlainText } from "@/api/lib/case-law/plain-text";
 import { DocxArchiveError, loadDocxArchive } from "@/api/lib/docx-archive";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
+import { OBSERVATION_DETAIL } from "@/api/lib/legal-search/partial-observation-sql";
 import { isRecord } from "@/api/lib/type-guards";
 
 import { findokAttribution } from "./at-findok-attribution";
@@ -999,6 +1000,10 @@ const decisionFields = ({
   headnotes,
   member,
 }: DecisionFieldsOptions) => ({
+  // Keep the last complete envelope and its projections together on refresh.
+  ...(typeof member === "object" || headnotes?.fiscalFields.type === "invalid"
+    ? { observationDetail: OBSERVATION_DETAIL.SECONDARY_PENDING }
+    : {}),
   ecli: decision?.ecli,
   textFields: {
     ...absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
@@ -1315,7 +1320,9 @@ export const assembleAtFindokDecision = (
       validFrom: item.gueltigAb,
       inFindokSince: item.inFindokSeitDate,
       ...fiscalMetadata(parsed, headnotes, { documentXml, headnoteXml }),
-      textFidelity: parsed.textFidelity,
+      ...(parsed.textFidelity === undefined
+        ? {}
+        : { textFidelity: parsed.textFidelity }),
     }),
     rawHash: hashContent(raw.sourceRaw),
     documentAst: parsed.documentAst,
@@ -1722,7 +1729,7 @@ const listFindokSourceFields = (parts: SourceRawParts): readonly string[] => {
   const row: unknown = JSON.parse(parts[FINDOK_PART.LISTING] ?? "null");
   if (isRecord(row)) {
     for (const key of Object.keys(row)) {
-      names.add(key);
+      names.add(key.includes("/") ? `listing/${key}` : key);
     }
   }
   for (const part of [FINDOK_PART.DOCUMENT_XML, FINDOK_PART.HEADNOTE_XML]) {

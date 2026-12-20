@@ -236,17 +236,24 @@ const openIndependentArchive = async (
 };
 
 type ArchiveReader = Omit<DocxArchive, "zip">;
+type ArchiveOpenOptions = ArchiveOptions & {
+  entryValidation?: EntryValidation;
+};
 function openArchive(
   buffer: ArrayBuffer | Uint8Array,
   options: ArchiveOptions & { entryValidation: "on-read" },
 ): Promise<ArchiveReader>;
 function openArchive(
   buffer: ArrayBuffer | Uint8Array,
-  options?: ArchiveOptions,
+  options?: ArchiveOptions & { entryValidation?: "on-open" },
 ): Promise<DocxArchive>;
+function openArchive(
+  buffer: ArrayBuffer | Uint8Array,
+  options?: ArchiveOpenOptions,
+): Promise<DocxArchive | ArchiveReader>;
 async function openArchive(
   buffer: ArrayBuffer | Uint8Array,
-  options: ArchiveOptions & { entryValidation?: EntryValidation } = {},
+  options: ArchiveOpenOptions = {},
 ): Promise<DocxArchive | ArchiveReader> {
   const maxTotalBytes = options.maxTotalBytes ?? DOCX_MAX_TOTAL_BYTES;
   const maxEntryBytes = options.maxEntryBytes ?? DOCX_MAX_ENTRY_BYTES;

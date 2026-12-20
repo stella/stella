@@ -1,11 +1,16 @@
-import { expect, test } from "bun:test";
+import { expect, expectTypeOf, test } from "bun:test";
 import fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import { DocxArchiveError, loadDocx, loadDocxArchive } from "./archive";
+import {
+  type DocxArchive,
+  DocxArchiveError,
+  loadDocx,
+  loadDocxArchive,
+} from "./archive";
 
 const part = fc.record({
   path: fc
@@ -364,6 +369,38 @@ test(
   },
   propertyTestTimeout(10_000),
 );
+
+test("archive access reflects the validation mode even when supplied at runtime", async () => {
+  const buffer = await buildZip([
+    { path: "word/document.xml", bytes: new Uint8Array([42]) },
+  ]);
+  const defaults = await loadDocxArchive(buffer);
+  const limited = await loadDocxArchive(buffer, { maxEntries: 1 });
+  const eager = await loadDocxArchive(buffer, { entryValidation: "on-open" });
+  const deferred = await loadDocxArchive(buffer, {
+    entryValidation: "on-read",
+  });
+  expectTypeOf(defaults).toEqualTypeOf<DocxArchive>();
+  expectTypeOf(limited).toEqualTypeOf<DocxArchive>();
+  expectTypeOf(eager).toEqualTypeOf<DocxArchive>();
+  expectTypeOf(deferred).toEqualTypeOf<Omit<DocxArchive, "zip">>();
+  for (const archive of [defaults, limited, eager]) {
+    expect(archive.zip).toBeInstanceOf(ZipArchive);
+  }
+  expect("zip" in deferred).toBe(false);
+
+  for (const entryValidation of ["on-open", "on-read"] as const) {
+    // A named options object with a shared limit is structurally assignable
+    // to ArchiveOptions even when its validation mode is still unknown.
+    const options = { maxEntries: 1, entryValidation };
+    const archive = await loadDocxArchive(buffer, options);
+    expectTypeOf(archive).toEqualTypeOf<DocxArchive | typeof deferred>();
+    expect("zip" in archive).toBe(entryValidation === "on-open");
+    expect(await archive.readEntryUint8("word/document.xml")).toEqual(
+      new Uint8Array([42]),
+    );
+  }
+});
 
 test("on-read validation keeps archive limits and isolates entry checksums", async () => {
   const zip = new ZipArchive();

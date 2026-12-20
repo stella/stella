@@ -107,6 +107,8 @@ const ROOT_PASSES = 4;
 const ELEMENT_WORK = 192;
 const INVENTORY_ENVELOPE_BYTES = 64;
 const SHORT_PREFIX_BYTES = 48;
+const XML_PATH_LIMIT = 128;
+const XML_PREFIX = "xml/";
 const OVER_BUDGET = { type: "invalid", reason: "over-budget" } as const;
 
 // A lower-cost admission pass precedes the DOM allocation. Skip markup
@@ -321,11 +323,12 @@ const walkMember = (root: XmlElement, budget: Budget) => {
       pending.push(child);
     }
   }
-  const grouped = groupFindokOccurrences(occurrences, budget);
+  const namespaceTable = [...namespaces.keys()];
+  const grouped = groupFindokOccurrences(occurrences, namespaceTable, budget);
   if (grouped.type === "invalid") {
     return grouped;
   }
-  return { ...grouped, occurrences, namespaces: [...namespaces.keys()] };
+  return { ...grouped, occurrences, namespaces: namespaceTable };
 };
 
 export const findokOccurrencePath = (
@@ -444,6 +447,7 @@ const projectField = (
 // is official. An extension subtree cannot re-enter this grammar.
 const groupFindokOccurrences = (
   occurrences: FindokOccurrence[],
+  namespaces: string[],
   budget: Budget,
 ) => {
   // Reserve the parent index pass and the ordered grouping pass.
@@ -466,12 +470,46 @@ const groupFindokOccurrences = (
       id = budget.hash(key);
       prefixes.set(key, id);
     }
-    return `#${id}`;
+    return key.startsWith(XML_PREFIX) ? `${XML_PREFIX}#${id}` : `#${id}`;
   };
   const groups: FindokField[][] = [];
   const segments: FindokField[][] = [];
   const headerFields: FindokField[] = [];
   const segmentFields: FindokField[] = [];
+  const statuteFields: FindokField[] = [];
+  // A descendant must not copy an unbounded ancestor path or namespace URI.
+  // Hash each URI once. Compact long paths before any children reuse them.
+  const namespaceIds = namespaces.map(budget.hash);
+  const paths: string[] = [];
+  const extensionKey = ({
+    parent,
+    namespaceIndex,
+    name,
+    localName,
+  }: FindokOccurrence) => {
+    const ancestor =
+      parent === null
+        ? ""
+        : `${paths[parent] ?? panic("Findok parent path missing")}/`;
+    const component =
+      namespaceIndex === null
+        ? name
+        : `{${namespaceIds[namespaceIndex] ?? panic("Findok namespace missing")}}${localName}`;
+    const path = ancestor + component;
+    paths.push(path.length > XML_PATH_LIMIT ? `#${budget.hash(path)}` : path);
+    return XML_PREFIX + path;
+  };
+  const appendField = (group: Group, field: FindokField) => {
+    if (
+      (group.name === HEADER &&
+        field.localName === FINDOK_FISCAL_FIELDS.statutes) ||
+      (group.name === BODY && field.localName === FINDOK_SEGMENT_FIELDS.ngesamt)
+    ) {
+      statuteFields.push(field);
+    }
+    group.fields.push(field);
+    group.ordered.push(field);
+  };
   const contexts: (Context | undefined)[] = [];
   const names = new Set<string>();
   const add = (name: string) => {
@@ -508,7 +546,7 @@ const groupFindokOccurrences = (
     const { parent, name, namespaceIndex } = occurrence;
     const owner = parent === null ? undefined : contexts[parent];
     let context: Context | undefined;
-    let key = name;
+    let key = extensionKey(occurrence);
     let official = false;
     if (namespaceIndex === null) {
       if (parent === null && name === ROOT) {
@@ -536,7 +574,6 @@ const groupFindokOccurrences = (
         };
       } else if (owner?.type === "group") {
         const { group, repeated } = owner;
-        key = `${group.name}/${name}`;
         if (name.endsWith(SUFFIX)) {
           const base = name.slice(0, -SUFFIX.length);
           if (repeated === null || repeated === base) {
@@ -547,9 +584,9 @@ const groupFindokOccurrences = (
           if (!field) {
             return OVER_BUDGET;
           }
+          key = `${group.name}/${name}`;
           official = true;
-          group.fields.push(field);
-          group.ordered.push(field);
+          appendField(group, field);
         }
       }
     }
@@ -566,6 +603,7 @@ const groupFindokOccurrences = (
     segments,
     headerFields,
     segmentFields,
+    statuteFields,
     names: [...names],
     prefixes: [...prefixes.keys()],
   };

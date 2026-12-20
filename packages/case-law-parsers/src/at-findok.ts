@@ -356,12 +356,11 @@ const fiscalProjection = <Origin extends "decision" | "headnote">(
     ),
     subjectCodes: distinctTexts(fields, FISCAL_FIELDS.subjectCodes),
     references: distinctTexts(fields, FISCAL_FIELDS.references),
-    statutes: [
-      ...new Set([
-        ...nonblankTexts(fields, FISCAL_FIELDS.statutes),
-        ...nonblankTexts(entry.segmentFields, SEGMENT_FIELDS.ngesamt),
-      ]),
-    ],
+    statutes: distinctTexts(
+      entry.statuteFields,
+      FISCAL_FIELDS.statutes,
+      SEGMENT_FIELDS.ngesamt,
+    ),
     fiscalFields: {
       type: "present" as const,
       origin,
