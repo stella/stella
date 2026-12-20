@@ -41,6 +41,7 @@ import {
   listOutgoingDecisionCitations,
 } from "@/api/lib/case-law/decision-citations";
 import {
+  canonicalRuleApplies,
   DECISION_WORK_MANIFESTATIONS_MAX,
   decisionWorkQuery,
   readDecisionWork,
@@ -48,6 +49,7 @@ import {
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
 import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-subject";
 import { queryCountLogger } from "@/api/lib/db-query-counter";
+import { LIMITS } from "@/api/lib/limits";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { planLines } from "@/api/tests/helpers/explain-plan";
 import {
@@ -616,10 +618,19 @@ test("empty language versions do not add citation ranges or change the reader pa
       ),
     );
     const citing = decisionId(base + size - 1);
-    // db-await-in-loop: the last version alone carries a reference.
-    await db
-      .insert(caseLawCitations)
-      .values(edge({ id: base, citing, cited: null, text: UNRESOLVED_TEXT }));
+    // db-await-in-loop: only the last version carries references, across two pages.
+    await db.insert(caseLawCitations).values(
+      Array.from(
+        { length: LIMITS.caseLawDecisionCitationPageSize + 1 },
+        (_, index) =>
+          edge({
+            id: base + index,
+            citing,
+            cited: index === 0 ? CITED.en : null,
+            text: `${UNRESOLVED_TEXT} ${index}`,
+          }),
+      ),
+    );
     const anchors = await withSubject(id, async ({ tx }) => {
       const work = await readDecisionWork(tx, id, "citation-pages");
       expect(work.manifestationIds).toHaveLength(size);
@@ -629,9 +640,18 @@ test("empty language versions do not add citation ranges or change the reader pa
         ...options,
         work: { subjectId: id, manifestationIds: work.manifestationIds },
       };
-      expect(await listOutgoingDecisionCitations(options)).toEqual(
-        await listOutgoingDecisionCitations(all),
-      );
+      expect(canonicalRuleApplies("outgoing", work)).toBe(false);
+      expect(canonicalRuleApplies("outgoing", all.work)).toBe(true);
+      expect(canonicalRuleApplies("incoming", work)).toBe(true);
+      const first = await listOutgoingDecisionCitations(options);
+      expect(first).toEqual(await listOutgoingDecisionCitations(all));
+      if (!("items" in first) || first.nextCursor === null) {
+        return panic("Expected a second citation page");
+      }
+      const cursor = first.nextCursor;
+      expect(
+        await listOutgoingDecisionCitations({ ...options, cursor }),
+      ).toEqual(await listOutgoingDecisionCitations({ ...all, cursor }));
       expect(await listIncomingDecisionCitations(options)).toEqual(
         await listIncomingDecisionCitations(all),
       );
