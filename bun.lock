@@ -1127,7 +1127,7 @@
     },
     "packages/cli": {
       "name": "@stll/cli",
-      "version": "9.11.5",
+      "version": "9.11.6",
       "bin": {
         "stella": "./dist/cli.js",
       },
