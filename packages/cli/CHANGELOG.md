@@ -1,5 +1,11 @@
 # @stll/cli
 
+## 9.11.5
+
+### Patch Changes
+
+- [#11820](https://github.com/stella/stella/pull/11820) [`dfd02b6`](https://github.com/stella/stella/commit/dfd02b61a7d216d069edf06c08c467322a922571) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Explain how to use revision zero for a first billing arrangement and the saved revision for subsequent updates in the CLI capability reference.
+
 ## 9.11.4
 
 ### Patch Changes
