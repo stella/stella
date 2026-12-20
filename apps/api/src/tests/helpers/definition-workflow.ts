@@ -16,6 +16,7 @@ import type { GatedTestClientScope } from "@/api/tests/gated-test-database";
 import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 import { seedMemberBillingScaling } from "@/api/tests/read-scaling/member-billing-access";
 
+type DefinitionScope = "organization" | "matter";
 const prepare = async (
   { openClient }: GatedTestClientScope,
   {
@@ -24,6 +25,7 @@ const prepare = async (
     actorUserId,
     targetMemberId,
   }: Awaited<ReturnType<typeof seedMemberBillingScaling>>,
+  scope: DefinitionScope,
 ) => {
   const workspaceId = createSafeId<"workspace">();
   const [intern] = await db
@@ -50,6 +52,10 @@ const prepare = async (
     workspaceId,
     userId: actorUserId,
   });
+  if (scope === "matter") {
+    await db.insert(workspaceMembers).values({ workspaceId, userId: internId });
+  }
+  const workspaceIds = scope === "matter" ? [workspaceId] : [];
   const winner = openClient({ max: 1 });
   const competitor = openClient({ max: 1 });
   const observer = openClient();
@@ -70,7 +76,7 @@ const prepare = async (
     });
     const record = createAuditRecorder({
       organizationId,
-      workspaceId: null,
+      workspaceId: scope === "matter" ? workspaceId : null,
       userId,
       request,
       server: null,
@@ -91,8 +97,8 @@ const prepare = async (
       session: { activeOrganizationId: organizationId },
       user: { id: userId },
       request,
-      safeDb: createSafeDb(database, [], organizationId, userId),
-      scopedDb: createScopedDb(database, [], organizationId, userId),
+      safeDb: createSafeDb(database, workspaceIds, organizationId, userId),
+      scopedDb: createScopedDb(database, workspaceIds, organizationId, userId),
       audit,
     };
   };
@@ -114,25 +120,42 @@ const prepare = async (
     organizationId,
     actorUserId,
     workspaceId,
+    internId,
     context,
     events,
     pending,
   };
 };
 
+export type DefinitionFixture = Awaited<ReturnType<typeof prepare>>;
+
+type RemovalPolicy = {
+  scope: DefinitionScope;
+  replay: "missing" | "idempotent";
+};
+const organizationRemoval = {
+  scope: "organization",
+  replay: "missing",
+} as const satisfies RemovalPolicy;
+
 export const withDefinitionWorkflow = async (
   databaseUrl: string,
-  run: (fixture: Awaited<ReturnType<typeof prepare>>) => Promise<void>,
+  run: (fixture: DefinitionFixture) => Promise<void>,
+  { scope, replay }: RemovalPolicy = organizationRemoval,
 ) =>
   await withGatedTestClients(databaseUrl, async (clients) => {
     const seed = await seedMemberBillingScaling(clients.openClient().db, 2);
     try {
-      const fixture = await prepare(clients, seed);
+      const fixture = await prepare(clients, seed, scope);
       try {
         await run(fixture);
         strictEqual(fixture.pending.length, 1);
         const [response] = await Promise.all(fixture.pending);
-        deepStrictEqual(unwrapStatus(response).code, 404);
+        if (replay === "idempotent") {
+          deepStrictEqual(response, {});
+        } else {
+          deepStrictEqual(unwrapStatus(response).code, 404);
+        }
       } finally {
         await Promise.allSettled(fixture.pending);
       }
