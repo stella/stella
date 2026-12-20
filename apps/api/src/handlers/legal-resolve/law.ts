@@ -61,6 +61,7 @@ import {
   resolveActCitation,
   resolveProvisionCitation,
 } from "@stll/legal-atlas/provision-citation-resolve";
+import type { UsCodeWorkAddresses } from "@stll/legal-atlas/us-code-citations";
 import { todayFor } from "@stll/time";
 
 import type { LawReadAdmission } from "@/api/handlers/legal-resolve/admission";
@@ -179,7 +180,7 @@ type LawDependencies = {
 type CitedActRead =
   | { type: "work"; eli: string }
   /** Every Work the number is printed on: two where the publisher repeats it. */
-  | { type: "works"; elis: readonly string[] }
+  | { type: "works"; elis: UsCodeWorkAddresses }
   | { type: "incomplete"; missing: string[] }
   | { type: "unknown"; hint?: string }
   | { type: "unresolved"; actName: string };
@@ -733,7 +734,7 @@ const createLawResolver =
             citedOn: asOf,
             readNamedWorks,
           });
-    let elis: readonly string[];
+    let elis: UsCodeWorkAddresses;
     switch (act.type) {
       case "work":
         elis = [act.eli];
@@ -888,7 +889,12 @@ const createLawResolver =
         },
       };
     };
-    return answerForSharedNumber(await Promise.all(elis.map(resolveWork)));
+    const [eli, other] = elis;
+    return other === undefined
+      ? await resolveWork(eli)
+      : answerForSharedNumber(
+          await Promise.all([resolveWork(eli), resolveWork(other)]),
+        );
   };
 
 const STRUCTURED_LAW_HINT =

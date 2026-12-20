@@ -180,11 +180,14 @@ export const isConcurrentUsCodeSection = (work: UsCodeWork): boolean => {
   return US_CODE_CONCURRENT_SECTIONS.some((address) => address === eli);
 };
 
+/** A section's own address, and the second one where its number has two. */
+export type UsCodeWorkAddresses = readonly [own: string, other?: string];
+
 /**
  * Every address the corpus may store a cited section under: its own, and the
  * second page's where the Code prints two sections under the number.
  */
-export const usCodeWorkAddresses = (work: UsCodeWork): readonly string[] => {
+export const usCodeWorkAddresses = (work: UsCodeWork): UsCodeWorkAddresses => {
   const eli = usCodeWorkEli(work);
   return isConcurrentUsCodeSection(work) ? [eli, `${eli}/other`] : [eli];
 };

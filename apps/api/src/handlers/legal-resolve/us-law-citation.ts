@@ -13,6 +13,7 @@ import {
   usCodeAnchor,
   usCodeReference,
   type UsCodeWork,
+  type UsCodeWorkAddresses,
   usCodeWorkAddresses,
   usCodeWorkEli,
   usCodeWorkIdentifier,
@@ -35,8 +36,8 @@ type UsCitedProvision = {
 type UsLawCitationRead =
   | {
       type: "provision";
-      /** More than one where the Code prints several sections under the number. */
-      elis: readonly string[];
+      /** Two where the Code prints two sections under the number. */
+      elis: UsCodeWorkAddresses;
       provision: UsCitedProvision;
     }
   /** The citation names a section; the section passed beside it reads as none. */
