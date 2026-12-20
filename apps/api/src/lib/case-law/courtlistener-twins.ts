@@ -1584,7 +1584,7 @@ export type TwinBlockingInput = Pick<
  * decision: those that print one number, or, where a cluster of the block
  * prints none, every cluster of the block (`docketNumber` null).
  */
-export type TwinCandidateSet = {
+type TwinCandidateSet = {
   readonly courtFamily: string;
   readonly citationKey: string;
   /**
@@ -1603,7 +1603,7 @@ export type TwinCandidateSet = {
  * key it shares. A pair inside one component of
  * `TwinCandidates.oversized` is not counted: its dockets may be unread.
  */
-export type TwinDocketSplitPairs = {
+type TwinDocketSplitPairs = {
   readonly total: number;
   /** Courts with at least one such pair, in code-unit order. */
   readonly byCourt: Readonly<Record<string, number>>;
