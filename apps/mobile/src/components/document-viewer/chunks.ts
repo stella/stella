@@ -51,19 +51,33 @@ export type ReadAsset = (
   length: number,
 ) => Promise<{ size: number; base64: string }>;
 
-/** The native file supplies the size with its first slice. Reject a short
- * read or a file replaced during transfer before handing bytes to WebKit. */
-export const readBundledAsset = async (read: ReadAsset) => {
-  const first = await read(0, CHUNK_BYTES);
-  const bytes = new Uint8Array(first.size);
-  for (const [offset, length] of chunksOf(bytes.length)) {
-    const chunk = offset === 0 ? first : await read(offset, length);
-    if (
-      chunk.size !== bytes.length ||
-      decodeChunkInto(chunk.base64, bytes, offset) !== length
-    ) {
+/** Only complete files reach the renderer. A cancelled view stops asking
+ * for slices as soon as its current bridge call returns. */
+export const readViewerFile = async (
+  size: number,
+  read: (offset: number, length: number) => Promise<string>,
+  signal?: AbortSignal,
+) => {
+  const bytes = new Uint8Array(size);
+  for (const [offset, length] of chunksOf(size)) {
+    const base64 = await read(offset, length);
+    signal?.throwIfAborted();
+    if (decodeChunkInto(base64, bytes, offset) !== length) {
       panic("Incomplete viewer asset");
     }
   }
   return bytes;
+};
+
+/** The native file supplies the size with its first slice. Reject a file
+ * replaced during transfer before handing bytes to WebKit. */
+export const readBundledAsset = async (read: ReadAsset) => {
+  const first = await read(0, CHUNK_BYTES);
+  return await readViewerFile(first.size, async (offset, length) => {
+    const chunk = offset === 0 ? first : await read(offset, length);
+    if (chunk.size !== first.size) {
+      panic("Incomplete viewer asset");
+    }
+    return chunk.base64;
+  });
 };

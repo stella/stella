@@ -7,6 +7,7 @@ import {
   decodeChunkInto,
   encodeChunk,
   readBundledAsset,
+  readViewerFile,
 } from "./chunks";
 
 test("slices a file into whole chunks and a shorter last one", () => {
@@ -75,4 +76,32 @@ test("an offline asset crosses the bridge in exact slices including a short tail
   ).toMatchObject({
     message: expect.stringContaining("Incomplete viewer asset"),
   });
+});
+
+test("a truncated or oversized native slice never reaches a document renderer", async () => {
+  for (const size of [1, 3]) {
+    expect(
+      await rejectionOf(
+        readViewerFile(size, async () => await Promise.resolve("AQI=")),
+      ),
+    ).toMatchObject({
+      message: expect.stringContaining("Incomplete viewer asset"),
+    });
+  }
+});
+
+test("closing the document stops the transfer at the outstanding bridge reply", async () => {
+  const controller = new AbortController();
+  const offsets: number[] = [];
+  const transfer = readViewerFile(
+    1024 * 1024,
+    async (offset) => {
+      offsets.push(offset);
+      controller.abort();
+      return await Promise.resolve("");
+    },
+    controller.signal,
+  );
+  expect(await rejectionOf(transfer)).toMatchObject({ name: "AbortError" });
+  expect(offsets).toEqual([0]);
 });

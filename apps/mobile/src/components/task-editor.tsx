@@ -54,14 +54,12 @@ import {
   applyTaskChange,
   settleTaskEdit,
   taskDraft,
+  taskDueControl,
   taskNameChange,
 } from "@/state/task-edit";
 import {
-  chosenDueDate,
   dayAt,
   deleteTask,
-  DUE_CHOICES,
-  dueChoiceOf,
   isTaskClosed,
   readTask,
   taskLinks,
@@ -354,9 +352,7 @@ const TaskFields = ({
           disabled={!editable || saving}
           dueDate={values.dueDate}
           onChange={(dueDate) => {
-            if (dueDate !== values.dueDate) {
-              save({ type: "dueDate", value: dueDate });
-            }
+            save({ type: "dueDate", value: dueDate });
           }}
         />
         <Separator />
@@ -477,11 +473,17 @@ const TaskDue = ({
   const format = useFormatter();
   const timeZone = useTimeZone() ?? "UTC";
   const today = dayAt(epochMilliseconds(), timeZone);
-  const shown = dueChoiceOf(dueDate, today);
-  // The calendar opens on the task's own day, or tomorrow for an undated one.
   const [picking, setPicking] = useState(false);
-  const pickedOn = dueDate ?? today.add({ days: 1 }).toString();
-
+  const control = taskDueControl({
+    disabled,
+    dueDate,
+    onChange,
+    picking,
+    platform: Platform.OS,
+    setPicking,
+    today,
+  });
+  const { shown } = control;
   const value =
     shown === "pick" && dueDate !== null
       ? format.dateTime(pickerDate(dueDate, { timeZone, plainTime: "12:00" }), {
@@ -491,56 +493,44 @@ const TaskDue = ({
           weekday: "short",
         })
       : t(`dueChoice.${shown}`);
-  const presets = DUE_CHOICES.map((choice) => ({
-    key: choice.key,
-    label: t(`dueChoice.${choice.key}`),
-    selected: shown === choice.key,
-    choose: () => {
-      setPicking(false);
-      onChange(chosenDueDate({ days: choice.days, picked: null }, today));
-    },
-  }));
-  const calendar = {
-    key: "pick",
-    label: t("dueChoice.pick"),
-    selected: shown === "pick",
-    choose: () => setPicking(true),
-  };
+  const row = { icon: CalendarIcon, label: t("dueTitle"), value, disabled };
+  if (control.type === "menu") {
+    return (
+      <TaskChoiceRow
+        {...row}
+        choices={control.choices.map((choice) => ({
+          ...choice,
+          label: t(`dueChoice.${choice.key}`),
+        }))}
+      />
+    );
+  }
   return (
     <View>
-      {picking && !disabled ? (
-        <TaskFieldRow
-          disabled={false}
-          expanded
-          icon={CalendarIcon}
-          label={t("dueTitle")}
-          onPress={() => setPicking(false)}
-          value={value}
-        />
-      ) : (
-        <TaskChoiceRow
-          choices={Platform.OS === "web" ? presets : [...presets, calendar]}
-          disabled={disabled}
-          icon={CalendarIcon}
-          label={t("dueTitle")}
-          value={value}
-        />
+      <TaskFieldRow
+        {...row}
+        expanded={control.calendar !== null}
+        onPress={control.onPress}
+      />
+      {control.calendar === null ? null : (
+        <>
+          <DueDatePicker {...control.calendar} />
+          {control.shortcuts.length === 0 ? null : (
+            <View className="flex-row flex-wrap justify-evenly px-2 pb-2">
+              {control.shortcuts.map((choice) => (
+                <Button
+                  key={choice.key}
+                  onPress={choice.choose}
+                  size="touch"
+                  variant="ghost"
+                >
+                  {t(`dueChoice.${choice.key}`)}
+                </Button>
+              ))}
+            </View>
+          )}
+        </>
       )}
-      {picking && !disabled ? (
-        <DueDatePicker
-          day={pickedOn}
-          // A task already overdue keeps its day pickable.
-          earliest={
-            dueDate !== null && dueDate < today.toString()
-              ? dueDate
-              : today.toString()
-          }
-          onChange={(day) => {
-            setPicking(false);
-            onChange(day);
-          }}
-        />
-      ) : null}
     </View>
   );
 };

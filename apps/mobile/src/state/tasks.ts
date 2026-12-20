@@ -548,6 +548,22 @@ export const chosenDueDate = (
 ): string | null =>
   picked ?? (days === null ? null : today.add({ days }).toString());
 
+/**
+ * A native calendar always highlights a day, even for an undated task.
+ * Opening it must not write that suggestion. An overdue task keeps its own
+ * day in range, so iOS never clamps the selection to today on mount.
+ */
+export const taskDueCalendar = (
+  dueDate: string | null,
+  today: Temporal.PlainDate,
+) => {
+  const start = today.toString();
+  return {
+    day: dueDate ?? start,
+    earliest: dueDate !== null && dueDate < start ? dueDate : start,
+  };
+};
+
 /** The due choices a task offers, as days from today; null leaves it undated. */
 export const DUE_CHOICES = [
   { key: "none", days: null },

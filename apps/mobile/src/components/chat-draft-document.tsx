@@ -11,7 +11,7 @@ import { Sheet } from "@stll/ui/sheet";
 import { Text } from "@stll/ui/text";
 
 import { ChatAttachmentChip } from "@/components/chat-attachment-chip";
-import DocumentView from "@/components/document-viewer/document-view.dom";
+import { DocumentView } from "@/components/document-viewer/document-view";
 import { useDocumentFind } from "@/components/document-viewer/find-bar";
 import { FIT_ZOOM } from "@/components/document-viewer/zoom";
 import {

@@ -11,7 +11,7 @@ import { useDomAppearance } from "@/components/dom-theme";
 import type { DomAppearance } from "@/components/dom-theme";
 
 import type { ReadAsset } from "./chunks";
-import { chunksOf, decodeChunkInto } from "./chunks";
+import { readViewerFile } from "./chunks";
 import { DocxPages } from "./docx-pages";
 import { deliverViewerEdit } from "./edit-transfer";
 import type {
@@ -157,11 +157,11 @@ const DocumentView = ({
 
   useExternalSyncEffect(() => {
     allowZoom();
-    let cancelled = false;
+    const controller = new AbortController();
     if (draftSource !== undefined) {
       buildDraft(draftSource, draftTitle ?? "")
         .then((draft) => {
-          if (cancelled) {
+          if (controller.signal.aborted) {
             return undefined;
           }
           if (draft.built) {
@@ -172,44 +172,28 @@ const DocumentView = ({
           return undefined;
         })
         .catch((error: unknown) => {
-          if (!cancelled) {
+          if (!controller.signal.aborted) {
             loadFailed(error);
           }
         });
       return () => {
-        cancelled = true;
+        controller.abort();
       };
     }
-    const target = new Uint8Array(size);
-    const chunks = chunksOf(size);
-    // One slice after another, so a single bridge message stays small. The
-    // whole file, or null once the effect is cancelled.
-    const load = async (index: number): Promise<Uint8Array | null> => {
-      const chunk = chunks[index];
-      if (cancelled) {
-        return null;
-      }
-      if (chunk === undefined) {
-        return target;
-      }
-      const [offset, length] = chunk;
-      decodeChunkInto(await read(offset, length), target, offset);
-      return await load(index + 1);
-    };
-    load(0)
+    readViewerFile(size, read, controller.signal)
       .then((loaded) => {
-        if (loaded !== null && !cancelled) {
+        if (!controller.signal.aborted) {
           setBytes(loaded);
         }
         return undefined;
       })
       .catch((error: unknown) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           loadFailed(error);
         }
       });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [size, draftSource, draftTitle, read, loadFailed]);
 
