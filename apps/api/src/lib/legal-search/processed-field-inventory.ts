@@ -273,9 +273,11 @@ export const PROCESSED_FIELD_INVENTORY = {
   },
   [ADAPTER_KEYS.ES_TC_BOE]: {
     "court-paragraph-numbers": skippedField(
-      PROCESSED_FIELD_SKIP_REASONS.UNASSESSED,
-      "Numbered sections are retained as text without inferring paragraph identifiers.",
-      unrecordedEvidence("No verified court paragraph numbering convention."),
+      PROCESSED_FIELD_SKIP_REASONS.SOURCE_LACKS,
+      "The BOE numbers sections within Antecedentes and Fundamentos jurídicos separately. Each can span multiple paragraphs without individual paragraph identifiers.",
+      recordedEvidence(
+        "src/handlers/case-law/ingestion/adapters/__fixtures__/es-tc-boe.html",
+      ),
     ),
   },
   [ADAPTER_KEYS.PL_TK]: {

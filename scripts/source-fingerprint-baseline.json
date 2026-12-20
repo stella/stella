@@ -119,6 +119,11 @@
       "version": 0,
       "parserVersion": 52
     },
+    "es-tc-boe::decision": {
+      "fingerprint": "0b036a64be65c149d02b3c0b79a8267c0e892000c7856c2f00c3f9a39bea91b3",
+      "storedInputIdentity": "3c1b26f6ff536d15221aadc48a4d9c8a7ef27e551da87db0cf76788413770715",
+      "version": 0
+    },
     "eu-ecj::decision": {
       "fingerprint": "6f42763d4600f1e9d9c94d08d18ccb1337ec2ea857f4500e7831837181f4342a",
       "storedInputIdentity": "68f416ec43ae70e336493ba4de91ccd73957dd874af059a662ce28a223cd3861",

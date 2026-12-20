@@ -29,6 +29,7 @@ import {
   type ParseRegionalInput,
 } from "@stll/case-law-parsers/cz-regional";
 import { parseUsDecisionHtml as uncheckedParseUsDecisionHtml } from "@stll/case-law-parsers/cz-us";
+import { parseEsTcBoeDetail } from "@stll/case-law-parsers/es-tc-boe";
 import { parseEcjDecisionHtml as uncheckedParseEcjDecisionHtml } from "@stll/case-law-parsers/eu-ecj";
 import { parseHuBhgyDecision as uncheckedParseHuBhgyDecision } from "@stll/case-law-parsers/hu-bhgy";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
@@ -508,7 +509,12 @@ export const PROCESSED_FIELD_EVIDENCE_READERS = {
   "cz-ns": readCzNs,
   "cz-nss": readCzNss,
   "cz-us": readCzUs,
-  "es-tc-boe": null,
+  "es-tc-boe": async (fixture) => {
+    const decision = guardParser(parseEsTcBoeDetail)(await textOf(fixture));
+    return decision && isDocumentAst(decision.documentAst)
+      ? [{ id: fixture, ast: decision.documentAst }]
+      : panic("Expected a BOE decision document");
+  },
   "cz-uohs": readCzUohs,
   "cz-ns-sbirka": readCzNsSbirka,
   "cz-isir": readCzIsir,

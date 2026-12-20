@@ -125,7 +125,7 @@ export const PROVISION_CITATION_ADMISSION = {
   ESP: {
     state: "no-profile",
     gap: "gap:unverified",
-    reason: "Spanish article and work identities await verification.",
+    reason: "ESP: Spanish article and work identities await verification.",
     statedOn: "2026-12-19",
   },
   COE: {

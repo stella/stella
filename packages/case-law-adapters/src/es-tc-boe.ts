@@ -31,6 +31,7 @@ import {
   type UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { readGatedResponse } from "@stll/case-law-ingestion-core/publisher-response";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import {
   parseEsTcBoeDetail,
@@ -56,10 +57,13 @@ import {
 import { publisherRequestIntervalMs } from "./publisher-policy";
 import {
   readBodyText,
+  readPageResponseText,
   readPublisher,
+  releaseRejectedPublisherBody,
   unreadPublisherError,
   type UnreadPublisherOutcome,
 } from "./publisher-read";
+import { fetchPublisher } from "./retry";
 import { adapterCatch } from "./utils";
 
 const key = ADAPTER_KEYS.ES_TC_BOE;
@@ -277,20 +281,51 @@ const summaryUrl = (date: string) =>
 async function listDay(slice: string, signal?: AbortSignal) {
   dayStart(slice);
   const date = slice.replaceAll("-", "");
-  const response = await readPublisher(summaryUrl(date), {
+  const context = {
     adapterKey: key,
-    headers: { Accept: "application/json" },
-    redirect: "error",
-    fetchStage: "listing",
+    cursor: slice,
     refusalScope: "source",
-    timeoutMs: BOE_REQUEST_TIMEOUT_MS,
+  } as const;
+  const response = await readGatedResponse({
     signal,
+    refusalScope: context.refusalScope,
+    request: async () => {
+      const page = await fetchPublisher(summaryUrl(date), {
+        adapterKey: key,
+        headers: { Accept: "application/json" },
+        redirect: "error",
+        fetchStage: "listing",
+        refusalMode: "stop-rate-limit",
+        timeoutMs: BOE_REQUEST_TIMEOUT_MS,
+        signal,
+      });
+      // A missing daily issue is a zero page. Check refusal headers before
+      // the status reader discards the response and returns an absence.
+      if (page.status === 404) {
+        const zero = readPublisherTextPage({
+          ...context,
+          headers: page.headers,
+          httpStatus: page.status,
+          body: "",
+          emptyBody: "inspect",
+          inspect: () => Result.ok([]),
+          isEmpty: () => true,
+        });
+        if (zero.isErr()) {
+          await releaseRejectedPublisherBody(page);
+          return await Promise.reject(zero.error);
+        }
+      }
+      return page;
+    },
   });
-  // Only a missing daily issue is a valid negative answer from the summary API.
   if (response.type === "absent" && response.evidence === "http-404") {
     return [];
   }
-  const body = await readBodyText(response, signal);
+  const body =
+    response.type === "present"
+      ? await readPageResponseText(response.value, signal)
+      : response;
   if (body.type !== "present") {
     return await Promise.reject(
       unreadPublisherError({
@@ -302,10 +337,8 @@ async function listDay(slice: string, signal?: AbortSignal) {
     );
   }
   const result = readPublisherTextPage({
-    adapterKey: key,
-    cursor: slice,
-    body: body.value,
-    headers: response.type === "present" ? response.value.headers : undefined,
+    ...context,
+    ...body.value,
     inspect: (raw) =>
       inspectPublisherJson(raw, (input) => parseBoeSummary(input, date)),
     isEmpty: (rows) => rows.length === 0,

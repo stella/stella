@@ -33,6 +33,7 @@ import {
   corpusIndexRouteProofs,
 } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
+import { CASE_LAW_INDEX_GROUPS_REQUIRE_ENROLLMENT } from "@/api/lib/legal-search/case-law-index-groups";
 import { CorpusIndexError } from "@/api/lib/legal-search/corpus-index-client";
 import { registeredCorpusIndexGroups } from "@/api/lib/legal-search/corpus-index-group-contract";
 import {
@@ -977,7 +978,11 @@ describe("route readiness proof", () => {
     ).toBe(true);
 
     for (const group of registeredCorpusIndexGroups(MANIFEST)) {
-      if (group.indexGroup === COE_GROUP) {
+      if (
+        CASE_LAW_INDEX_GROUPS_REQUIRE_ENROLLMENT.some(
+          (name) => name === group.indexGroup,
+        )
+      ) {
         continue;
       }
       // db-await-in-loop: one attestation per registered group
