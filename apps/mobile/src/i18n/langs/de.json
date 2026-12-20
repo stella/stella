@@ -980,16 +980,12 @@
     "showList": "Liste einblenden"
   },
   "pinSync": {
-    "code": "64-stelliger Code",
     "disable": "Aus der Tastatur entfernen",
     "enable": "5 Minuten in der Tastatur verwenden",
     "enabled": "Diese Pins sind bis zu 5 Minuten in der stella-Tastatur verfügbar.",
-    "failed": "Die Pins konnten nicht entsperrt werden. Prüfen Sie den Code und Ihr Konto.",
-    "hint": "Öffnen Sie in Clips am Computer das Gruppenmenü, wählen Sie „Pin-Gruppen teilen“, markieren Sie Gruppen und bestätigen Sie. Geben Sie den angezeigten Code ein.",
+    "failed": "Ihre synchronisierten Pins konnten nicht geladen werden. Versuchen Sie, die Gruppen erneut über die Desktop-App zu teilen.",
     "keyboardFailed": "Der Tastaturzugriff konnte nicht geändert werden.",
-    "lock": "Pins sperren",
-    "unavailable": "Es wurden noch keine Gruppen synchronisiert.",
-    "unlock": "Pins entsperren"
+    "unavailable": "Es wurden noch keine Gruppen synchronisiert."
   },
   "quickDictation": {
     "activityReady": "Diktat bereit",

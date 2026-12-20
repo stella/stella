@@ -980,16 +980,12 @@
     "showList": "Pokaż listę"
   },
   "pinSync": {
-    "code": "Kod złożony z 64 znaków",
     "disable": "Usuń z klawiatury",
     "enable": "Używaj na klawiaturze przez 5 minut",
     "enabled": "Te przypięte elementy są dostępne na klawiaturze stella przez maksymalnie 5 minut.",
-    "failed": "Nie udało się odblokować przypiętych elementów. Sprawdź kod i swoje konto.",
-    "hint": "W klipach na komputerze otwórz menu grupy, wybierz „Udostępnij grupy przypięć”, zaznacz grupy i potwierdź. Wpisz wyświetlony kod.",
+    "failed": "Nie udało się wczytać zsynchronizowanych przypiętych elementów. Spróbuj ponownie udostępnić grupy z aplikacji komputerowej.",
     "keyboardFailed": "Nie udało się zmienić dostępu klawiatury.",
-    "lock": "Zablokuj przypięte elementy",
-    "unavailable": "Nie zsynchronizowano żadnych grup.",
-    "unlock": "Odblokuj przypięte elementy"
+    "unavailable": "Nie zsynchronizowano żadnych grup."
   },
   "quickDictation": {
     "activityReady": "Dyktowanie gotowe",

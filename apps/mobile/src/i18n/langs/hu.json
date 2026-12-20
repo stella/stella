@@ -980,16 +980,12 @@
     "showList": "Lista megjelenítése"
   },
   "pinSync": {
-    "code": "64 karakteres kód",
     "disable": "Eltávolítás a billentyűzetről",
     "enable": "Használat a billentyűzeten 5 percig",
     "enabled": "Ezek a kitűzött elemek legfeljebb 5 percig érhetők el a stella billentyűzetén.",
-    "failed": "Nem sikerült feloldani a kitűzött elemeket. Ellenőrizd a kódot és a fiókodat.",
-    "hint": "A számítógépen a klipeknél nyissa meg a csoport menüjét, válassza a „Kitűzött csoportok megosztása” lehetőséget, jelölje ki a csoportokat, majd erősítse meg. Adja meg a megjelenő kódot.",
+    "failed": "Nem sikerült betölteni a szinkronizált kitűzéseket. Próbáld meg újra megosztani a csoportokat az asztali alkalmazásból.",
     "keyboardFailed": "Nem sikerült módosítani a billentyűzet hozzáférését.",
-    "lock": "Kitűzött elemek zárolása",
-    "unavailable": "Még nincs szinkronizált csoport.",
-    "unlock": "Kitűzött elemek feloldása"
+    "unavailable": "Még nincs szinkronizált csoport."
   },
   "quickDictation": {
     "activityReady": "A diktálás kész",

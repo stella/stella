@@ -980,16 +980,12 @@
     "showList": "Zobraziť zoznam"
   },
   "pinSync": {
-    "code": "Kód s 64 znakmi",
     "disable": "Odobrať z klávesnice",
     "enable": "Sprístupniť na klávesnici na 5 minút",
     "enabled": "Tieto pripnuté položky sú na klávesnici stella dostupné až 5 minút.",
-    "failed": "Pripnuté položky sa nepodarilo odomknúť. Skontrolujte kód a svoj účet.",
-    "hint": "V klipoch na počítači otvorte ponuku skupiny, zvoľte „Zdieľať skupiny pripnutých položiek“, vyberte skupiny a potvrďte. Zadajte zobrazený kód.",
+    "failed": "Synchronizované pripnuté položky sa nepodarilo načítať. Skúste skupiny znova zdieľať z počítačovej aplikácie.",
     "keyboardFailed": "Prístup klávesnice sa nepodarilo zmeniť.",
-    "lock": "Zamknúť pripnuté položky",
-    "unavailable": "Zatiaľ sa nesynchronizovali žiadne skupiny.",
-    "unlock": "Odomknúť pripnuté položky"
+    "unavailable": "Zatiaľ sa nesynchronizovali žiadne skupiny."
   },
   "quickDictation": {
     "activityReady": "Diktát je pripravený",

@@ -980,16 +980,12 @@
     "showList": "Rādīt sarakstu"
   },
   "pinSync": {
-    "code": "64 rakstzīmju kods",
     "disable": "Noņemt no tastatūras",
     "enable": "Lietot tastatūrā 5 minūtes",
     "enabled": "Šie piespraustie vienumi ir pieejami stella tastatūrā līdz 5 minūtēm.",
-    "failed": "Neizdevās atbloķēt piespraustos vienumus. Pārbaudiet kodu un savu kontu.",
-    "hint": "Datorā atveriet klipu grupas izvēlni, izvēlieties “Kopīgot piesprausto vienumu grupas”, atlasiet grupas un apstipriniet. Ievadiet parādīto kodu.",
+    "failed": "Neizdevās ielādēt sinhronizētos piespraustos vienumus. Mēģiniet vēlreiz kopīgot grupas no datora lietotnes.",
     "keyboardFailed": "Neizdevās mainīt tastatūras piekļuvi.",
-    "lock": "Bloķēt piespraustos vienumus",
-    "unavailable": "Neviena grupa nav sinhronizēta.",
-    "unlock": "Atbloķēt piespraustos vienumus"
+    "unavailable": "Neviena grupa nav sinhronizēta."
   },
   "quickDictation": {
     "activityReady": "Diktāts ir gatavs",

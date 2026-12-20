@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { openPinSnapshot, pinCode } from "@stll/api-contract/pin-sync";
+import { openPinSnapshot } from "@stll/api-contract/pin-sync";
 import type { PinGroups } from "@stll/api-contract/pin-sync";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
@@ -22,7 +22,6 @@ import {
 } from "@stll/ui/dialog";
 import { useMountEffect } from "@stll/ui/effects";
 import { Label } from "@stll/ui/label";
-import { SecretInput } from "@stll/ui/secret-input";
 
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import type { DesktopAccountSnapshot } from "../shared/rpc";
@@ -109,10 +108,33 @@ export const ClipboardPinDialog = ({
   );
 
   const receive = action.type === "receivePins";
-  const [code, setCode] = useState("");
   const mounted = useRef(false);
   const active = () =>
     mounted.current && document.hasFocus() && !document.hidden;
+  const loadPins = async (linked: ConnectedAccount) => {
+    const response = await Result.tryPromise(async () =>
+      invoke<unknown>("clipboard_receive_pins", {
+        expectedIdentity: linked.identity,
+        expectedServer: linked.server,
+      }),
+    );
+    if (!active()) {
+      return;
+    }
+    if (response.isErr()) {
+      setPhase({ status: "error", message: "unlockFailed" });
+      return;
+    }
+    const opened = await openPinSnapshot({
+      owner: linked.identity,
+      response: response.value,
+      decrypt: decryptPins,
+    });
+    if (!active()) {
+      return;
+    }
+    setPhase(openedPhase(opened));
+  };
   useMountEffect(() => {
     mounted.current = true;
     const lock = () => {
@@ -137,19 +159,29 @@ export const ClipboardPinDialog = ({
       onSubscribed: () => {
         void Result.tryPromise(async () =>
           invoke<DesktopAccountSnapshot>("account_get_state"),
-        ).then((result) => {
-          if (!mounted.current) {
+        )
+          .then(async (result) => {
+            if (!mounted.current) {
+              return undefined;
+            }
+            if (Result.isError(result)) {
+              setPhase({ status: "error", message: "accountFailed" });
+            } else if (result.value.status === "connected") {
+              if (receive) {
+                await loadPins(result.value);
+                return undefined;
+              }
+              setPhase({ status: "ready", linked: result.value });
+            } else {
+              setPhase({ status: "error", message: "accountRequired" });
+            }
             return undefined;
-          }
-          if (Result.isError(result)) {
-            setPhase({ status: "error", message: "accountFailed" });
-          } else if (result.value.status === "connected") {
-            setPhase({ status: "ready", linked: result.value });
-          } else {
-            setPhase({ status: "error", message: "accountRequired" });
-          }
-          return undefined;
-        });
+          })
+          .catch(() => {
+            if (active()) {
+              setPhase({ status: "error", message: "unlockFailed" });
+            }
+          });
       },
     });
     return () => {
@@ -162,11 +194,9 @@ export const ClipboardPinDialog = ({
 
   const remove = action.type === "removePins";
   const sending = phase.status === "sending";
-  const empty = receive
-    ? !pinCode.test(code)
-    : !remove && groupIds.length === 0;
+  const empty = !remove && groupIds.length === 0;
   const confirm = async () => {
-    if (phase.status !== "ready" || empty) {
+    if (phase.status !== "ready" || empty || action.type === "receivePins") {
       return;
     }
     const { linked } = phase;
@@ -176,30 +206,6 @@ export const ClipboardPinDialog = ({
       expectedServer: linked.server,
     };
     switch (action.type) {
-      case "receivePins": {
-        setCode("");
-        const response = await Result.tryPromise(async () =>
-          invoke<unknown>("clipboard_receive_pins", target),
-        );
-        if (!active()) {
-          return;
-        }
-        if (response.isErr()) {
-          setPhase({ status: "error", message: "unlockFailed" });
-          return;
-        }
-        const opened = await openPinSnapshot({
-          code,
-          owner: linked.identity,
-          response: response.value,
-          decrypt: decryptPins,
-        });
-        if (!active()) {
-          return;
-        }
-        setPhase(openedPhase(opened));
-        return;
-      }
       case "removePins": {
         const result = await Result.tryPromise(async () =>
           invoke("clipboard_remove_pins", target),
@@ -300,23 +306,6 @@ export const ClipboardPinDialog = ({
                   {phase.linked.identity.organizationId}
                 </BidiText>
               </p>
-              {action.type === "receivePins" ? (
-                <Label className="grid gap-2">
-                  {t("pinSync.code")}
-                  <SecretInput
-                    showValueLabel={t("pinSync.showCode")}
-                    hideValueLabel={t("pinSync.hideCode")}
-                    dir="ltr"
-                    autoComplete="off"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    maxLength={64}
-                    value={code}
-                    disabled={sending}
-                    onChange={(event) => setCode(event.currentTarget.value)}
-                  />
-                </Label>
-              ) : null}
               {action.type === "removePins" ? (
                 <p>{t("pinSync.removeDescription")}</p>
               ) : null}
@@ -363,7 +352,7 @@ export const ClipboardPinDialog = ({
           {reviewing ? (
             <Button
               disabled={empty}
-              disabledReason={receive ? t("pinSync.code") : t("pinSync.choose")}
+              disabledReason={t("pinSync.choose")}
               loading={sending}
               onClick={() => {
                 void confirm().catch(() => {
@@ -375,7 +364,7 @@ export const ClipboardPinDialog = ({
               }}
               variant={remove ? "destructive" : "default"}
             >
-              {receive ? t("pinSync.unlock") : label}
+              {label}
             </Button>
           ) : null}
         </DialogFooter>

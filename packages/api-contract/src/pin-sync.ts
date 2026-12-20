@@ -3,7 +3,13 @@ import * as v from "valibot";
 
 import { userIdSchema } from "./safe-id";
 
-export const MAX_PIN_BYTES = 65_536;
+export const PIN_SALT_BYTES = 32;
+export const MAX_PIN_BYTES = 65_536 - PIN_SALT_BYTES;
+export const snapshotKey = v.pipe(
+  v.string(),
+  v.length(64),
+  v.regex(/^[a-f0-9]+$/u),
+);
 export const pinCiphertext = v.pipe(
   v.string(),
   v.maxLength(4 * Math.ceil(MAX_PIN_BYTES / 3)),
@@ -16,6 +22,7 @@ export const pinResponse = v.strictObject({
       userId: userIdSchema,
       organizationId: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
       ciphertext: pinCiphertext,
+      key: snapshotKey,
     }),
   ),
 });
@@ -33,10 +40,7 @@ const groups = v.pipe(
 
 export type PinGroups = v.InferOutput<typeof groups>;
 
-export const pinCode = /^[a-f0-9]{64}$/iu;
-
 type OpenPins = {
-  code: string;
   owner: { userId: string; organizationId: string };
   response: unknown;
   decrypt: (input: {
@@ -47,13 +51,12 @@ type OpenPins = {
 };
 
 export const openPinSnapshot = async ({
-  code,
   owner,
   response,
   decrypt,
 }: OpenPins) => {
   const parsed = v.safeParse(pinResponse, response);
-  if (!parsed.success || !pinCode.test(code)) {
+  if (!parsed.success) {
     return { type: "failed" } as const;
   }
   const { envelope } = parsed.output;
@@ -73,7 +76,7 @@ export const openPinSnapshot = async ({
       envelope.organizationId,
     ]);
     const plaintext = await decrypt({
-      code,
+      code: envelope.key,
       ciphertext: envelope.ciphertext,
       additionalData: aad,
     });

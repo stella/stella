@@ -2,7 +2,7 @@ import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import type * as v from "valibot";
 
-import { pinResponse } from "@stll/api-contract/pin-sync";
+import { PIN_SALT_BYTES, pinResponse } from "@stll/api-contract/pin-sync";
 
 import { clipboardPinEnvelopes } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -11,13 +11,18 @@ import {
   createSafeRootHandler,
   safeHandlerResponseSchemas,
 } from "@/api/lib/api-handlers";
+import { pinSnapshotKey } from "@/api/lib/content-encryption";
 import type {
   UnbackedProjectionKeys,
   UnprojectedColumns,
 } from "@/api/lib/projection-totality";
 
 type Row = typeof clipboardPinEnvelopes.$inferSelect;
-type Envelope = NonNullable<v.InferOutput<typeof pinResponse>["envelope"]>;
+// The response key is derived on demand, never a stored column.
+type Envelope = Omit<
+  NonNullable<v.InferOutput<typeof pinResponse>["envelope"]>,
+  "key"
+>;
 // The replacement timestamp is internal bookkeeping.
 true satisfies UnprojectedColumns<Row, Envelope, "updatedAt"> extends never
   ? true
@@ -47,7 +52,13 @@ export const readPinSnapshot = async (
         : {
             userId,
             organizationId,
-            ciphertext: row.ciphertext.toString("base64"),
+            key: await pinSnapshotKey(
+              { userId, organizationId },
+              row.ciphertext.subarray(0, PIN_SALT_BYTES).toString("hex"),
+            ),
+            ciphertext: row.ciphertext
+              .subarray(PIN_SALT_BYTES)
+              .toString("base64"),
           },
   };
 };

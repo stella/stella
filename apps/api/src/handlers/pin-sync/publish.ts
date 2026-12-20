@@ -4,8 +4,10 @@ import * as v from "valibot";
 
 import {
   MAX_PIN_BYTES,
+  PIN_SALT_BYTES,
   pinCiphertext,
   pinResponse,
+  snapshotKey,
 } from "@stll/api-contract/pin-sync";
 
 import { safeDbFromScoped } from "@/api/db/safe-db";
@@ -22,18 +24,25 @@ import {
   createAuditRecorder,
 } from "@/api/lib/audit-log";
 import { authorizeDesktopAccount } from "@/api/lib/business-registries/desktop/auth";
+import { pinSnapshotKey } from "@/api/lib/content-encryption";
 import { lockMemberAccessRow } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 import { readPinSnapshot } from "./read";
 
-// The desktop owns the selection and encryption key. The server sees a
-// single bounded envelope, with no group ids, source metadata or search.
+// No clipboard access or group identifiers are needed to prepare a publication.
+const saltSchema = v.pipe(
+  v.string(),
+  v.length(PIN_SALT_BYTES * 2),
+  v.hexadecimal(),
+);
 const change = v.variant("type", [
+  v.strictObject({ type: v.literal("prepare") }),
   v.strictObject({ type: v.literal("receive") }),
   v.strictObject({ type: v.literal("remove") }),
   v.strictObject({
     type: v.literal("replace"),
+    salt: saltSchema,
     ciphertext: v.pipe(
       pinCiphertext,
       v.check((value) => {
@@ -49,6 +58,7 @@ const change = v.variant("type", [
 ]);
 
 const reply = v.union([
+  v.strictObject({ salt: saltSchema, key: snapshotKey }),
   pinResponse,
   v.strictObject({ saved: v.literal(true) }),
 ]);
@@ -79,6 +89,15 @@ export const createPinPublisher = (
         authorize(request),
       );
       // Desktop credentials require a device proof. The phone uses the session GET.
+      if (body.type === "prepare") {
+        const salt = Buffer.from(
+          crypto.getRandomValues(new Uint8Array(PIN_SALT_BYTES)),
+        ).toString("hex");
+        return Result.ok({
+          salt,
+          key: await pinSnapshotKey({ userId, organizationId }, salt),
+        });
+      }
       if (body.type === "receive") {
         const snapshot = yield* Result.await(
           safeDbFromScoped(scopedDb)(
@@ -118,7 +137,10 @@ export const createPinPublisher = (
                 );
               break;
             case "replace": {
-              const ciphertext = Buffer.from(body.ciphertext, "base64");
+              const ciphertext = Buffer.concat([
+                Buffer.from(body.salt, "hex"),
+                Buffer.from(body.ciphertext, "base64"),
+              ]);
               await tx
                 .insert(clipboardPinEnvelopes)
                 .values({ userId, organizationId, ciphertext })

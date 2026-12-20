@@ -40,7 +40,6 @@ test("only an active owner can open selected groups, and the request never carri
           active = false;
         },
       },
-      code,
       fetch: async (url, init) => {
         calls.push([url, init?.method, init?.body]);
         return await Promise.resolve(
@@ -51,12 +50,14 @@ test("only an active owner can open selected groups, and the request never carri
                 : {
                     userId: scenario === "different" ? "peer" : session.userId,
                     organizationId: "firm",
+                    key: code,
                     ciphertext: "YQ==",
                   },
           }),
         );
       },
-      decrypt: async ({ additionalData }) => {
+      decrypt: async ({ code: key, additionalData }) => {
+        expect(key).toBe(code);
         calls.push(additionalData);
         active = scenario !== "changed";
         return await Promise.resolve(scenario === "failed" ? null : json);
