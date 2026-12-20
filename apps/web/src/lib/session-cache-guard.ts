@@ -80,7 +80,12 @@ const cleanup = async (
   queryClient: QueryClient,
   predicate: (query: Query) => boolean,
 ) => {
-  const pending = queryClient.cancelQueries({ predicate });
+  // A reverting cancellation can resolve an awaiting caller with the previous
+  // value. Reads being removed must finish as cancellations, even on refresh.
+  const pending = queryClient.cancelQueries(
+    { predicate },
+    { revert: false, silent: true },
+  );
   queryClient.removeQueries({ predicate });
   await pending;
 };

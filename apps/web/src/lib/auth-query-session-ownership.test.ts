@@ -13,6 +13,7 @@ import {
 } from "@/lib/auth-queries";
 import { rootKeys } from "@/lib/auth-query-options";
 import { AuthClientError } from "@/lib/errors/auth";
+import { searchPreviewOptions } from "@/lib/search";
 import {
   installSessionCacheGuard,
   resetAuthTransition,
@@ -128,6 +129,56 @@ const holdNextRole = () => {
 };
 
 describe("session-owned auth queries", () => {
+  test.each([
+    { change: "sign-out", next: null },
+    { change: "member switch", next: sessionFor({ userId: "member-b" }) },
+    {
+      change: "organization switch",
+      next: sessionFor({ organizationId: "org-b" }),
+    },
+  ])(
+    "an in-flight preview refresh ends as cancelled on $change",
+    async ({ next }) => {
+      const queryClient = createClient();
+      queryClient.setQueryData(sessionOptions.queryKey, serverSession);
+      const preview = searchPreviewOptions({
+        organizationId: "org-a",
+        userId: "member-a",
+        query: "filing",
+        resultId: "entity_1",
+        type: "document",
+        updatedAt: MEMBER_SESSION.session.updatedAt.toISOString(),
+      });
+      queryClient.setQueryData(preview.queryKey, {
+        type: "plain-text",
+        content: "First edition",
+      });
+      const started = deferred<AbortSignal>();
+      const reply = deferred<undefined>();
+      const outcome = rejectionOf(
+        queryClient.query({
+          ...preview,
+          staleTime: 0,
+          queryFn: async ({ signal }) => {
+            started.resolve(signal);
+            await reply.promise;
+            return { type: "plain-text", content: "Second edition" } as const;
+          },
+        }),
+      );
+      const signal = await started.promise;
+      try {
+        queryClient.setQueryData(sessionOptions.queryKey, next);
+        await settleAuthTransition(queryClient);
+        expect(signal.aborted).toBe(true);
+      } finally {
+        reply.resolve(undefined);
+      }
+      expect(await outcome).toBeInstanceOf(CancelledError);
+      expect(queryClient.getQueryState(preview.queryKey)).toBeUndefined();
+    },
+  );
+
   test("an accepted role survives cancellation of a same-owner replacement", async () => {
     const queryClient = createClient();
     queryClient.setQueryData(sessionOptions.queryKey, serverSession);
