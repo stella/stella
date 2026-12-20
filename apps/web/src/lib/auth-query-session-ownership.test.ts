@@ -182,11 +182,12 @@ describe("session-owned auth queries", () => {
         await settleAuthTransition(queryClient);
         expect(signal.aborted).toBe(true);
         expect(observer.getCurrentResult().fetchStatus).toBe("idle");
+        expect(await outcome).toBeInstanceOf(CancelledError);
       } finally {
         reply.resolve(undefined);
         unsubscribe();
       }
-      expect(await outcome).toBeInstanceOf(CancelledError);
+      await reply.promise;
       expect(queryClient.getQueryState(preview.queryKey)).toBeUndefined();
     },
   );
