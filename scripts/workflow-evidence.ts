@@ -14,6 +14,8 @@ import {
 } from "../packages/scripts/src/git-objects";
 import {
   type ArrowFunctionExpression,
+  type AwaitExpression,
+  type Node,
   parseSource,
   walk,
 } from "../packages/scripts/src/syntax-tree";
@@ -132,6 +134,64 @@ const postgresFixture = (setup: ArrowFunctionExpression) => {
     : undefined;
 };
 
+// Recognize direct verifier steps without counting conditional branches or
+// callbacks left for later. The runtime verifier still checks completion.
+const verificationFlow = (
+  node: Node,
+  step: AwaitExpression,
+): "verified" | "exit" | "continue" => {
+  if (node === step) {
+    return "verified";
+  }
+  if (node.type === "BlockStatement") {
+    for (const statement of node.body) {
+      const flow = verificationFlow(statement, step);
+      if (flow !== "continue") {
+        return flow;
+      }
+    }
+    return "continue";
+  }
+  if (node.type === "TryStatement") {
+    const flow = verificationFlow(node.block, step);
+    if (flow === "verified" || !node.finalizer) {
+      return flow;
+    }
+    const cleanup = verificationFlow(node.finalizer, step);
+    return cleanup === "continue" ? flow : cleanup;
+  }
+  if (node.type === "ReturnStatement") {
+    return node.argument && verificationFlow(node.argument, step) === "verified"
+      ? "verified"
+      : "exit";
+  }
+  if (node.type === "ThrowStatement") {
+    return "exit";
+  }
+  if (node.type === "ExpressionStatement") {
+    return verificationFlow(node.expression, step);
+  }
+  if (node.type === "VariableDeclaration") {
+    return node.declarations.some(
+      ({ init }) => init && verificationFlow(init, step) === "verified",
+    )
+      ? "verified"
+      : "continue";
+  }
+  if (node.type === "AwaitExpression") {
+    return node.argument.type === "CallExpression" &&
+      node.argument.arguments.some(
+        (arg) =>
+          arg.type === "ArrowFunctionExpression" &&
+          arg.async &&
+          verificationFlow(arg.body, step) === "verified",
+      )
+      ? "verified"
+      : "continue";
+  }
+  return "continue";
+};
+
 const awaitsVerification = (
   setup: ArrowFunctionExpression,
   postgres: boolean,
@@ -146,7 +206,7 @@ const awaitsVerification = (
   if (!scope) {
     return false;
   }
-  let calls = 0;
+  const calls: AwaitExpression[] = [];
   let shadowed = 0;
   walk(scope, (node) => {
     if (
@@ -167,10 +227,14 @@ const awaitsVerification = (
       node.argument.callee.name === verify.name &&
       node.argument.arguments.length === 1
     ) {
-      calls++;
+      calls.push(node);
     }
   });
-  return shadowed === 0 && calls === 1;
+  return (
+    shadowed === 0 &&
+    calls.length === 1 &&
+    calls.every((step) => verificationFlow(scope.body, step) === "verified")
+  );
 };
 
 export const registeredWorkflow = (
@@ -310,7 +374,7 @@ export const missingEvidence = ({
         !registeredWorkflow(id, file, source(file) ?? "")
       ) {
         failures.push(
-          `${file}: register the matching default handler with the write workflow helper and await its verifier once`,
+          `${file}: register the matching default handler and await its verifier once, directly in the setup or an awaited fixture callback`,
         );
       }
     }
