@@ -78,6 +78,16 @@ describe("live organization ownership", () => {
       },
       headers: owner.headers(),
     });
+    await successor.setActiveOrganization(organization.id);
+    const canDeleteOrganization = async (browser: typeof owner) =>
+      (
+        await auth.api.hasPermission({
+          headers: browser.headers(),
+          body: { permissions: { organization: ["delete"] } },
+        })
+      ).success;
+    expect(await canDeleteOrganization(owner)).toBe(true);
+    expect(await canDeleteOrganization(successor)).toBe(false);
     const initialOwners = await getTestDatabase()
       .select()
       .from(member)
@@ -113,7 +123,7 @@ describe("live organization ownership", () => {
           ),
         ),
     ).toHaveLength(2);
-    await successor.setActiveOrganization(organization.id);
+    expect(await canDeleteOrganization(successor)).toBe(true);
     const demotion = await auth.api.updateMemberRole({
       body: {
         organizationId: organization.id,
@@ -124,6 +134,8 @@ describe("live organization ownership", () => {
       asResponse: true,
     });
     expect(demotion.status).toBe(200);
+    expect(await canDeleteOrganization(owner)).toBe(false);
+    expect(await canDeleteOrganization(successor)).toBe(true);
     expect(
       await getTestDatabase()
         .select({ userId: member.userId, role: member.role })
