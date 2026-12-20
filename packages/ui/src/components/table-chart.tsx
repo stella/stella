@@ -34,10 +34,17 @@ const PALETTE_SIZE = 8;
 // Normalize before subtracting so even finite values at opposite numeric
 // extremes cannot overflow their domain span.
 const scale = (values: readonly number[], includeZero: boolean) => {
-  const magnitude = Math.max(1, ...values.map((value) => Math.abs(value)));
-  const normalized = values.map((value) => value / magnitude);
-  let low = Math.min(...normalized, ...(includeZero ? [0] : []));
-  let high = Math.max(...normalized, ...(includeZero ? [0] : []));
+  let magnitude = 1;
+  for (const value of values) {
+    magnitude = Math.max(magnitude, Math.abs(value));
+  }
+  let low = includeZero ? 0 : Infinity;
+  let high = includeZero ? 0 : -Infinity;
+  for (const value of values) {
+    const normalized = value / magnitude;
+    low = Math.min(low, normalized);
+    high = Math.max(high, normalized);
+  }
   if (low === high) {
     low = Math.min(0, low);
     high = Math.max(0, high);
@@ -99,7 +106,10 @@ const CartesianPlot = ({
   // category with several series is labelled once rather than once per bar.
   const barGroups = [...Map.groupBy(keyedPoints, ({ point }) => point.x)];
   const barSlot = PLOT.width / barGroups.length;
-  const barsPerGroup = Math.max(...barGroups.map(([, group]) => group.length));
+  let barsPerGroup = -Infinity;
+  for (const [, group] of barGroups) {
+    barsPerGroup = Math.max(barsPerGroup, group.length);
+  }
   const barWidth = (barSlot * 0.7) / barsPerGroup;
   const barLabelStep = Math.max(1, Math.ceil(barGroups.length / 8));
   const categories = [
@@ -257,7 +267,10 @@ const PiePlot = ({ points, formatNumber }: Omit<PlotProps, "kind">) => {
   if (points.some(({ y }) => y < 0)) {
     panic("Pie chart values must be nonnegative");
   }
-  const magnitude = Math.max(1, ...points.map(({ y }) => y));
+  let magnitude = 1;
+  for (const { y } of points) {
+    magnitude = Math.max(magnitude, y);
+  }
   const total = points.reduce((sum, { y }) => sum + y / magnitude, 0);
   const radius = 110;
   const center = { x: WIDTH / 2, y: 155 };

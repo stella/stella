@@ -313,10 +313,11 @@ const glyphStrokes = (glyph: MarkGlyph) =>
 /** One stroke path for every letter of the tag, centred on the page. */
 const tagPath = (lines: readonly (readonly MarkGlyph[])[]) => {
   // Every line takes the widest line's scale, so the letters match.
-  const scale = Math.min(
-    TAG_MAX_SCALE,
-    TAG_MAX_WIDTH / Math.max(...lines.map(lineWidth)),
-  );
+  let widest = -Infinity;
+  for (const line of lines) {
+    widest = Math.max(widest, lineWidth(line));
+  }
+  const scale = Math.min(TAG_MAX_SCALE, TAG_MAX_WIDTH / widest);
   const lineHeight = GLYPH_HEIGHT * scale;
   const blockHeight =
     lines.length * lineHeight + (lines.length - 1) * TAG_LINE_GAP;
