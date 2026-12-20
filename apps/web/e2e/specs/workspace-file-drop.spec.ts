@@ -1,8 +1,16 @@
 import type { APIRequestContext, Page, Request } from "@playwright/test";
+import { panic } from "better-result";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { CORE_WORKFLOW } from "../core/workflows";
-import { apiPost, apiPut, apiStatus } from "../helpers/api";
+import {
+  apiDownloadFileField,
+  apiPost,
+  apiPut,
+  apiStatus,
+} from "../helpers/api";
+import { findFileFieldForProperty, readEntity } from "../helpers/docx";
 import type { ApiOk } from "../helpers/route-mock";
 import { openSavedView } from "../helpers/saved-views";
 import { expect, test } from "../helpers/test";
@@ -102,26 +110,40 @@ const expectSavedUpload = async (
   expectedParentId: string | null,
 ) => {
   // A pending upload renders the same row as a saved file.
+  let savedId: string | undefined;
   await expect
     .poll(
       async () => {
         const tree = await apiPost<
           ApiOk<"v1/entities/:workspaceId/filesystem-tree", "post">
         >(request, `/entities/${id}/filesystem-tree`, {});
-        return tree.items
-          .filter(({ fields }) =>
-            fields.some(
-              ({ propertyId, content }) =>
-                propertyId === filePropertyId &&
-                content.type === "file" &&
-                content.fileName === path.basename(DOCX_PATH),
-            ),
-          )
-          .map(({ parentId }) => parentId);
+        const matches = tree.items.filter(({ fields }) =>
+          fields.some(
+            ({ propertyId, content }) =>
+              propertyId === filePropertyId &&
+              content.type === "file" &&
+              content.fileName === path.basename(DOCX_PATH),
+          ),
+        );
+        savedId = matches.at(0)?.entityId;
+        return matches.map(({ parentId }) => parentId);
       },
       { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_60_SECONDS_MS },
     )
     .toEqual([expectedParentId]);
+  const saved = await readEntity(
+    request,
+    id,
+    savedId ?? panic("Missing uploaded document"),
+  );
+  const field =
+    findFileFieldForProperty(saved, filePropertyId) ??
+    panic("Missing stored file");
+  const bytes = await apiDownloadFileField(request, id, field.id);
+  expect(
+    bytes.equals(await readFile(DOCX_PATH)),
+    "Stored file matches the selected DOCX",
+  ).toBe(true);
 };
 
 const uploadParentId = (uploadRequest: Request): unknown => {
