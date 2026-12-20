@@ -203,14 +203,12 @@ export const decisionWorkQuery = (
   tx
     .select({
       id: sql<string>`decision_work.id`,
-      incoming:
-        projection === "citation-pages"
-          ? hasCitation("incoming")
-          : sql<boolean>`true`,
-      outgoing:
-        projection === "citation-pages"
-          ? hasCitation("outgoing")
-          : sql<boolean>`true`,
+      ...(projection === "citation-pages"
+        ? {
+            incoming: hasCitation("incoming"),
+            outgoing: hasCitation("outgoing"),
+          }
+        : {}),
     })
     .from(sql`(${decisionWorkMembersSql(sql`${subjectId}`)}) AS decision_work`);
 
@@ -243,8 +241,12 @@ export const readDecisionWork = async (
   return {
     ...work,
     citationAnchors: {
-      incoming: versions.filter((row) => row.incoming).map((row) => row.id),
-      outgoing: versions.filter((row) => row.outgoing).map((row) => row.id),
+      incoming: versions
+        .filter((row) => row.incoming !== false)
+        .map((row) => row.id),
+      outgoing: versions
+        .filter((row) => row.outgoing !== false)
+        .map((row) => row.id),
     },
   };
 };
