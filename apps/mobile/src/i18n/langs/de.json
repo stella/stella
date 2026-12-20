@@ -122,8 +122,9 @@
     },
     "elsewhereBrowser": "Dieser Schritt läuft in Ihrem Browser auf Ihrem Computer, über die stella-Erweiterung. Öffnen Sie diese Unterhaltung dort in stella, um ihn abzuschließen.",
     "elsewhereConnector": "Dieser Schritt verbindet eine App. Aus Sicherheitsgründen werden Apps in stella auf Ihrem Computer verbunden, nicht in der App.",
-    "elsewhereOther": "Dieser Schritt lässt sich in dieser App-Version nicht beantworten. Schließen Sie ihn in stella auf Ihrem Computer ab.",
+    "elsewhereReview": "Prüfen Sie die vorgeschlagenen Änderungen im Dokumenteditor. Kehren Sie dann hierher zurück und aktualisieren Sie den Chat.",
     "elsewhereSecret": "Dieser Schritt braucht einen Schlüssel. Aus Sicherheitsgründen werden Schlüssel in stella auf Ihrem Computer hinzugefügt, nicht in der App.",
+    "elsewhereUnreadable": "Die App konnte den nächsten Schritt nicht laden. Aktualisieren Sie den Chat oder öffnen Sie ihn im Web.",
     "emptyDescription": "Neue Konversationen und aktuelle Verläufe erscheinen hier.",
     "emptyTitle": "Noch keine Konversationen",
     "failure": {
@@ -248,6 +249,7 @@
     "newChat": "Neue Unterhaltung",
     "noMatchesDescription": "Kein Chattitel und keine Akte enthält „{search}“.",
     "noMatchesTitle": "Keine passenden Chats",
+    "openChatWeb": "Chat im Web öffnen",
     "pickDescription": "Wählen Sie einen Verlauf aus der Liste oder beginnen Sie mit + einen neuen.",
     "pickFailed": "Die Dateiauswahl konnte nicht geöffnet werden. Versuchen Sie es erneut.",
     "pickTitle": "Unterhaltung wählen",
@@ -302,6 +304,7 @@
       "sendNow": "Jetzt senden"
     },
     "reasoning": "Argumentation",
+    "refreshChat": "Chat aktualisieren",
     "removeAttachment": "{name} entfernen",
     "resend": "Erneut senden",
     "retry": "Erneut versuchen",

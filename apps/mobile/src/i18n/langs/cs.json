@@ -122,8 +122,9 @@
     },
     "elsewhereBrowser": "Tento krok běží ve vašem prohlížeči na počítači, přes rozšíření stella. Dokončete ho tam, v aplikaci stella otevřete tuto konverzaci.",
     "elsewhereConnector": "Tento krok připojuje aplikaci. Z bezpečnostních důvodů se aplikace připojují v aplikaci stella na počítači, ne v mobilní aplikaci.",
-    "elsewhereOther": "Na tento krok nelze v této verzi aplikace odpovědět. Dokončete ho v aplikaci stella na počítači.",
+    "elsewhereReview": "Zkontrolujte navržené změny v editoru dokumentů. Pak se sem vraťte a obnovte chat.",
     "elsewhereSecret": "Tento krok potřebuje klíč. Z bezpečnostních důvodů se klíče přidávají v aplikaci stella na počítači, ne v mobilní aplikaci.",
+    "elsewhereUnreadable": "Aplikaci se nepodařilo načíst další krok. Obnovte chat nebo ho otevřete na webu.",
     "emptyDescription": "Zde se zobrazí nové konverzace a nedávná vlákna.",
     "emptyTitle": "Zatím žádné konverzace",
     "failure": {
@@ -248,6 +249,7 @@
     "newChat": "Nová konverzace",
     "noMatchesDescription": "Žádný název konverzace ani spisu neobsahuje „{search}“.",
     "noMatchesTitle": "Žádné odpovídající konverzace",
+    "openChatWeb": "Otevřít chat na webu",
     "pickDescription": "Vyberte vlákno ze seznamu nebo začněte nové tlačítkem +.",
     "pickFailed": "Výběr souborů se nepodařilo otevřít. Zkuste to znovu.",
     "pickTitle": "Vyberte konverzaci",
@@ -302,6 +304,7 @@
       "sendNow": "Odeslat hned"
     },
     "reasoning": "Uvažování",
+    "refreshChat": "Obnovit chat",
     "removeAttachment": "Odebrat {name}",
     "resend": "Odeslat znovu",
     "retry": "Zkusit znovu",
