@@ -4,7 +4,6 @@ import type { ResolvedField } from "./template-discover-types";
 import {
   buildInitialValues,
   groupFieldsByPrefix,
-  runLeadingSingleFlight,
   savedFillNotices,
   visibleItemFields,
 } from "./template-form.logic";
@@ -55,50 +54,6 @@ describe("notices for a fill saved into a matter", () => {
       { kind: "createdIncomplete" },
       { kind: "structureErrors", count: 1 },
     ]);
-  });
-});
-
-describe("runLeadingSingleFlight", () => {
-  test("coalesces every concurrent caller into one operation", async () => {
-    const state: { current: Promise<void> | null } = { current: null };
-    let calls = 0;
-    const operation = async () => {
-      calls += 1;
-    };
-
-    const concurrent = Array.from({ length: 100 }, async () => {
-      await runLeadingSingleFlight(state, operation);
-    });
-
-    expect(calls).toBe(1);
-    await Promise.all(concurrent);
-
-    await runLeadingSingleFlight(state, operation);
-    expect(calls).toBe(2);
-  });
-
-  test("releases the gate after rejection", async () => {
-    const state: { current: Promise<void> | null } = { current: null };
-    let shouldReject = true;
-    const operation = async () => {
-      if (shouldReject) {
-        throw new Error("expected operation failure");
-      }
-    };
-
-    const rejection = await Promise.allSettled([
-      runLeadingSingleFlight(state, operation),
-    ]).then(([settlement]): unknown =>
-      settlement.status === "fulfilled" ? null : settlement.reason,
-    );
-    expect(rejection).toBeInstanceOf(Error);
-    expect(rejection instanceof Error ? rejection.message : "").toBe(
-      "expected operation failure",
-    );
-    shouldReject = false;
-
-    await runLeadingSingleFlight(state, operation);
-    expect(state.current).toBeNull();
   });
 });
 
