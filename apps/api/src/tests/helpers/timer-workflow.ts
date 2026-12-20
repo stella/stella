@@ -20,7 +20,7 @@ const seedTimers = async ({
   const timerId = createSafeId<"timeTimer">();
   const neighborId = createSafeId<"timeTimer">();
   const peerId = createSafeId<"timeTimer">();
-  const peer = context("DELETE", "member", { timerId: peerId });
+  const peer = context("DELETE", "member", { personalId: peerId });
   const startedAt = new Date("2026-01-02T09:00:00Z");
   const paused = {
     workspaceId,

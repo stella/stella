@@ -31,14 +31,19 @@ import { deleteMatterBillingRecords } from "@/api/tests/helpers/matter-billing-c
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
 
-const resources = {
-  "billing-codes": [AUDIT_RESOURCE_TYPE.BILLING_CODE],
+const organizationResources = {
   "firm-billing-codes": [AUDIT_RESOURCE_TYPE.BILLING_CODE],
-  rates: [AUDIT_RESOURCE_TYPE.RATE_TABLE, AUDIT_RESOURCE_TYPE.RATE_ENTRY],
   "rate-cards": [
     AUDIT_RESOURCE_TYPE.RATE_TABLE,
     AUDIT_RESOURCE_TYPE.RATE_ENTRY,
   ],
+  "saved-time-narratives": [AUDIT_RESOURCE_TYPE.SAVED_TIME_NARRATIVE],
+};
+
+const resources = {
+  ...organizationResources,
+  "billing-codes": [AUDIT_RESOURCE_TYPE.BILLING_CODE],
+  rates: [AUDIT_RESOURCE_TYPE.RATE_TABLE, AUDIT_RESOURCE_TYPE.RATE_ENTRY],
   expenses: [AUDIT_RESOURCE_TYPE.EXPENSE],
   invoices: [
     AUDIT_RESOURCE_TYPE.INVOICE,
@@ -123,8 +128,8 @@ const workflow = (
   resource: keyof typeof resources,
 ) => {
   const database = markRlsDatabase(db);
-  const firm = resource === "rate-cards" || resource === "firm-billing-codes";
-  const scope = firm ? [] : [workspaceId];
+  const organizationScoped = Object.hasOwn(organizationResources, resource);
+  const scope = organizationScoped ? [] : [workspaceId];
   const context = (
     method: "PATCH" | "DELETE" | "POST",
     role: keyof typeof actors,
@@ -132,7 +137,7 @@ const workflow = (
       | ""
       | "/batch"
       | { rateTableId: SafeId<"rateTable"> }
-      | { timerId: SafeId<"timeTimer"> }
+      | { personalId: SafeId<"timeTimer"> | SafeId<"savedTimeNarrative"> }
       | {
           invoiceId: SafeId<"invoice">;
           child?: { path: string; route: string };
@@ -140,8 +145,8 @@ const workflow = (
   ) => {
     const userId = actors[role];
     const target = () => {
-      const prefix = firm ? "" : `/${workspaceId}`;
-      const pattern = firm ? "" : "/:workspaceId";
+      const prefix = organizationScoped ? "" : `/${workspaceId}`;
+      const pattern = organizationScoped ? "" : "/:workspaceId";
       if (typeof suffix === "string") {
         return {
           path: `${prefix}${suffix}`,
@@ -154,8 +159,8 @@ const workflow = (
           route: `${pattern}/:rateTableId/entries`,
         };
       }
-      if ("timerId" in suffix) {
-        return { path: `/${suffix.timerId}`, route: "/:id" };
+      if ("personalId" in suffix) {
+        return { path: `/${suffix.personalId}`, route: "/:id" };
       }
       return {
         path: `/${workspaceId}/${suffix.invoiceId}${suffix.child?.path ?? ""}`,
@@ -181,7 +186,7 @@ const workflow = (
       scopedDb: createScopedDb(database, scope, organizationId, userId),
       audit: createAuditRecorder({
         organizationId,
-        workspaceId: firm ? null : workspaceId,
+        workspaceId: organizationScoped ? null : workspaceId,
         userId,
         request,
         server: null,
@@ -189,8 +194,7 @@ const workflow = (
     };
   };
 
-  // Read as the owner in a fresh application-role transaction. The audit
-  // policy isolates organizations, so also restrict these events to this matter.
+  // Independent readback also covers adjacent matter rows for organization writes.
   const scopedRead = createScopedDb(
     database,
     [workspaceId],
@@ -208,7 +212,7 @@ const workflow = (
       .where(
         and(
           eq(auditLogs.organizationId, organizationId),
-          firm
+          organizationScoped
             ? isNull(auditLogs.workspaceId)
             : eq(auditLogs.workspaceId, workspaceId),
           inArray(auditLogs.resourceType, resources[resource]),
