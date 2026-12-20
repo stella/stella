@@ -25,6 +25,7 @@ import {
 import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
 import {
   applyRepublishedDecisionBatch,
+  type DecisionAliasPair,
   type ReadPartHosts,
   type RepublishedDecisionCandidate,
   reverseRepublishedDecisionBatch,
@@ -484,7 +485,7 @@ test("apply resolves the retired id and reverse restores identity ownership", as
       await reverseRepublishedDecisionBatch(
         tx,
         REPUBLISHED.type,
-        10,
+        { type: "page", limit: 10 },
         async (reversed, direction) => {
           reconciled.push(
             ...reversed.map(
@@ -630,7 +631,7 @@ test("a survivor cannot be retired into a later publication", async () => {
         await reverseRepublishedDecisionBatch(
           tx,
           REPUBLISHED.type,
-          1,
+          { type: "page", limit: 1 },
           async () => undefined,
         ),
     ),
@@ -1100,7 +1101,7 @@ test("reverse restores the projection desired state for every repaired pair", as
     status: "building",
   });
   const desiredValues = (
-    candidate: RepublishedDecisionCandidate,
+    candidate: DecisionAliasPair,
     direction: "apply" | "reverse",
   ) =>
     [candidate.canonical.id, candidate.duplicate.id].map(
@@ -1173,7 +1174,7 @@ test("reverse restores the projection desired state for every repaired pair", as
     await reverseRepublishedDecisionBatch(
       tx,
       REPUBLISHED.type,
-      10,
+      { type: "page", limit: 10 },
       async (reversed, direction) => {
         await tx
           .insert(corpusIndexProjectionStates)
@@ -1311,9 +1312,7 @@ test("reverse prioritizes a reversible pair and refuses erased or unrestorable p
     );
 
   const reconciled: SafeId<"caseLawDecision">[] = [];
-  const recordReconciled = async (
-    batch: readonly RepublishedDecisionCandidate[],
-  ) => {
+  const recordReconciled = async (batch: readonly DecisionAliasPair[]) => {
     reconciled.push(...batch.map(({ duplicate }) => duplicate.id));
   };
   expect(
@@ -1323,7 +1322,7 @@ test("reverse prioritizes a reversible pair and refuses erased or unrestorable p
         await reverseRepublishedDecisionBatch(
           tx,
           REPUBLISHED.type,
-          1,
+          { type: "page", limit: 1 },
           recordReconciled,
         ),
     ),
@@ -1335,7 +1334,7 @@ test("reverse prioritizes a reversible pair and refuses erased or unrestorable p
         await reverseRepublishedDecisionBatch(
           tx,
           REPUBLISHED.type,
-          2,
+          { type: "page", limit: 2 },
           recordReconciled,
         ),
     ),
@@ -1893,7 +1892,7 @@ test("reverse takes only its own kind, never the other", async () => {
           await reverseRepublishedDecisionBatch(
             tx,
             pairKind,
-            100,
+            { type: "page", limit: 100 },
             async () => undefined,
           ),
       );

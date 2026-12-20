@@ -220,6 +220,12 @@ RUN bun build --compile --aot --no-compile-runtime \
 #      "--extract-prefix", "<prefix/>", "--output-prefix", "<prefix/>",
 #      "--part", "<part>", "--source-id", "<uuid>"]
 #
+# The documents a source publishes twice are linked, or unlinked, the same way:
+# it counts without writing until `--apply`, and resumes when run again:
+#     ["bun", "/app/link-source-twins.js", "--bucket", "<bucket>",
+#      "--pairs-key", "<key>", "--pairs-sha256", "<sha256>",
+#      "--source-id", "<uuid>"]
+#
 # The image smoke probes run in the verification stage below, on the runner
 # filesystem, so their native addons and WASM load from the same sidecar
 # layout as the scripts: image-smoke.js initializes the anonymize and QuickJS
@@ -255,6 +261,7 @@ RUN bun build \
     apps/api/src/scripts/case-law-raw-layout.ts \
     apps/api/src/scripts/complete-sk-us-raw.ts \
     apps/api/src/scripts/load-bulk-case-law-part.ts \
+    apps/api/src/scripts/link-source-twins.ts \
     apps/api/src/scripts/decision-analysis-candidates.ts \
     apps/api/src/scripts/decision-analysis-input.ts \
     apps/api/src/scripts/decision-analysis-save.ts \

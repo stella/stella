@@ -604,6 +604,7 @@ export const FAILURE_TAGS = [
   "SourceReportedTotalError",
   "SourceStoredTotalAdmissionExpired",
   "SourceStoredTotalOutcomeUnrecorded",
+  "SourceTwinFileError",
   "SqlClientCodecError",
   "SsrDocumentAssertionError",
   "StaleCorrespondenceAttachmentError",
