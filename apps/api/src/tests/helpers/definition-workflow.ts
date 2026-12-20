@@ -82,8 +82,8 @@ const prepare = async (
       server: null,
     });
     const audit: AuditRecorder = async (tx, event) => {
-      // The winner already deleted the row but has not committed. A plain
-      // SELECT in the second request still sees it. Wait for its DELETE to
+      // The first write is uncommitted. A plain
+      // SELECT still sees the previous version. Wait for the next writer to
       // block on the winner before allowing that transaction to commit.
       if (compete) {
         pending.push(compete());
@@ -103,7 +103,7 @@ const prepare = async (
     };
   };
   const events = async () => {
-    // Read committed history after both DELETE requests have settled.
+    // Read committed history after both requests have settled.
     await Promise.all(pending);
     return await db
       .select({
@@ -138,10 +138,10 @@ const organizationRemoval = {
   replay: "missing",
 } as const satisfies RemovalPolicy;
 
-export const withDefinitionWorkflow = async (
+export const withOverlappingWrites = async (
   databaseUrl: string,
   run: (fixture: DefinitionFixture) => Promise<void>,
-  { scope, replay }: RemovalPolicy = organizationRemoval,
+  scope: DefinitionScope = "organization",
 ) =>
   await withGatedTestClients(databaseUrl, async (clients) => {
     const seed = await seedMemberBillingScaling(clients.openClient().db, 2);
@@ -150,12 +150,7 @@ export const withDefinitionWorkflow = async (
       try {
         await run(fixture);
         strictEqual(fixture.pending.length, 1);
-        const [response] = await Promise.all(fixture.pending);
-        if (replay === "idempotent") {
-          deepStrictEqual(response, {});
-        } else {
-          deepStrictEqual(unwrapStatus(response).code, 404);
-        }
+        await Promise.all(fixture.pending);
       } finally {
         await Promise.allSettled(fixture.pending);
       }
@@ -163,3 +158,22 @@ export const withDefinitionWorkflow = async (
       await seed.cleanup();
     }
   });
+
+export const withDefinitionWorkflow = async (
+  databaseUrl: string,
+  run: (fixture: DefinitionFixture) => Promise<void>,
+  { scope, replay }: RemovalPolicy = organizationRemoval,
+) =>
+  await withOverlappingWrites(
+    databaseUrl,
+    async (fixture) => {
+      await run(fixture);
+      const [response] = await Promise.all(fixture.pending);
+      if (replay === "idempotent") {
+        deepStrictEqual(response, {});
+      } else {
+        deepStrictEqual(unwrapStatus(response).code, 404);
+      }
+    },
+    scope,
+  );

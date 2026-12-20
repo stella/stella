@@ -5298,6 +5298,24 @@ export const lockMatterCreationMembers = async ({
     .limit(userIds.length)
     .for("update");
 
+/** Capture the value the next settings change will replace, including after a wait. */
+export const lockChatThreadSettings = async (tx: Transaction, predicate: SQL) =>
+  (
+    await tx
+      .select({
+        id: chatThreads.id,
+        titleSource: chatThreads.titleSource,
+        webSearchEnabled: chatThreads.webSearchEnabled,
+        chatModel: chatThreads.chatModel,
+        chatReasoningEffort: chatThreads.chatReasoningEffort,
+        chatLocalRunTarget: chatThreads.chatLocalRunTarget,
+        chatCloudApprovals: chatThreads.chatCloudApprovals,
+      })
+      .from(chatThreads)
+      .where(predicate)
+      .for("update")
+  ).at(0);
+
 /**
  * Lock the chat thread every write of its turns and its queue serializes on:
  * acceptance, settlement, a stop and every queue change. False when the
