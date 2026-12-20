@@ -14,6 +14,8 @@
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 
 import {
+  CFR_DESIGNATION,
+  CFR_LEVEL,
   type CfrAppendixLabel,
   type CfrAppendixParent,
   type CfrAppendixTarget,
@@ -312,3 +314,37 @@ export const readCfrAppendixCitation = (
     ? { type: "not_appendix" }
     : readAfterTitle(title.value, rest);
 };
+
+/** Candidate spans only. The standalone reader owns placement and identity. */
+const label = Object.keys({ ...LABEL_WORDS, ...PLURAL_WORDS }).join("|");
+const level = Object.keys(LEVEL_WORDS).join("|");
+const place = String.raw`(?:${level})\.?\s+${CFR_LEVEL}`;
+const places = String.raw`${place}(?:(?:,?\s+|\s+of\s+)${place}){0,4}`;
+const named = String.raw`(?:(?:${label})\b\.?(?:\s+${CFR_DESIGNATION})?|(?:SFAR|Special Federal Aviation Regulation) No\.\s?\d{1,3}(?:-\d{1,2})?)`;
+const namedFirst = String.raw`${named}\s+to\s+${places}`;
+const leadingCode = String.raw`[1-9]\d?\s+${CODE}\s+`;
+const spans = new RegExp(
+  String.raw`\b(?:${leadingCode}(?:${places},?\s+${named}(?!\s+(?:U\.S\.C\.|USC|${CODE}))|${namedFirst})|${namedFirst},?\s+(?:of\s+)?Title\s+[1-9]\d?)(?![\w-])`,
+  "giu",
+);
+
+export function* locateCfrAppendices(text: string) {
+  for (const match of text.matchAll(spans)) {
+    // A closing parenthesis may enclose the citation or belong to A(1).
+    const span = match[0].replace(/\.$/u, "");
+    let depth = 0;
+    for (const char of span) {
+      if (char === "(") {
+        depth += 1;
+      } else if (char === ")") {
+        depth -= 1;
+      }
+    }
+    const citation =
+      depth < 0 && span.endsWith(")") ? span.slice(0, depth) : span;
+    const read = readCfrAppendixCitation(citation);
+    if (read.type === "appendix") {
+      yield read.target;
+    }
+  }
+}

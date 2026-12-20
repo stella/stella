@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
 import { cfrAppendixEli, cfrAppendixIdentifier } from "./cfr-appendix";
-import { readCfrAppendixCitation } from "./cfr-appendix-citations";
+import {
+  locateCfrAppendices,
+  readCfrAppendixCitation,
+} from "./cfr-appendix-citations";
 
 const ECFR = "https://www.ecfr.gov/current";
 
@@ -83,6 +86,11 @@ describe("readCfrAppendixCitation", () => {
       eli,
     });
     expect(read(citation)).toEqual({ identifier, eli });
+    expect(
+      [
+        ...locateCfrAppendices(`Compare ${citation}; see also 42 USC 1983.`),
+      ].map(cfrAppendixEli),
+    ).toEqual([eli]);
   });
 
   test("a citation of a listed alias reaches the alias's own listing", () => {

@@ -4,30 +4,44 @@ import type { ProvisionReference } from "@stll/legal-ast/provision-reference";
 
 import type { CaseLawJurisdiction } from "./case-law-jurisdictions";
 
-/** Stable across consolidation versions and later discovery of a work's ELI. Mint and parse only in legal-atlas. */
-export type ProvisionKey<
-  TJurisdiction extends CaseLawJurisdiction = CaseLawJurisdiction,
-> = Readonly<{
-  jurisdiction: TJurisdiction;
+/** Maximum JSON-encoded bytes per passage term, including quotes and escapes. */
+export const PROVISION_TERM_MAX_BYTES = 255;
+
+type Section<T extends CaseLawJurisdiction> = Readonly<{
+  type: "section";
+  jurisdiction: T;
   workIdentifier: string;
   anchor: string;
-}> &
-  Brand<"ProvisionKey">;
+}>;
 
-/** legal-atlas provisionRefOf derives identity and metadata together through the owning grammar. */
-export type ProvisionRef<
-  TJurisdiction extends CaseLawJurisdiction = CaseLawJurisdiction,
-> = ProvisionKey<TJurisdiction> &
-  Readonly<{
-    workEli: string | null;
-    reference: Readonly<ProvisionReference>;
-  }> &
-  Brand<"ProvisionRef">;
+type WholeWork<T extends CaseLawJurisdiction> = Readonly<{
+  type: "whole-work";
+  jurisdiction: Extract<T, "USA">;
+  workIdentifier: string;
+}>;
 
-/** JSON tuple framing excludes version and reference metadata. */
-export const formatProvisionKey = ({
-  jurisdiction,
-  workIdentifier,
-  anchor,
-}: ProvisionKey): string =>
-  JSON.stringify([jurisdiction, workIdentifier, anchor]);
+/** Stable across consolidation versions and later discovery of a work's ELI. Mint and parse only in legal-atlas. */
+export type ProvisionKey<T extends CaseLawJurisdiction = CaseLawJurisdiction> =
+  (Section<T> | WholeWork<T>) & Brand<"ProvisionKey">;
+
+export type ProvisionRef<T extends CaseLawJurisdiction = CaseLawJurisdiction> =
+  (
+    | (Section<T> &
+        Readonly<{
+          workEli: string | null;
+          reference: Readonly<ProvisionReference>;
+        }>)
+    | (WholeWork<T> & Readonly<{ workEli: string }>)
+  ) &
+    Brand<"ProvisionKey"> &
+    Brand<"ProvisionRef">;
+
+/** Tuple arity carries the kind without changing any existing section frame. */
+export const formatProvisionKey = (key: ProvisionKey): string => {
+  const { jurisdiction, workIdentifier } = key;
+  return JSON.stringify(
+    key.type === "section"
+      ? [jurisdiction, workIdentifier, key.anchor]
+      : [jurisdiction, workIdentifier],
+  );
+};

@@ -8,9 +8,9 @@ import type {
 } from "@stll/api-contract/provision-key";
 import { provisionReferenceSchema } from "@stll/legal-ast/provision-reference";
 import type { ProvisionReference } from "@stll/legal-ast/provision-reference";
-import { normalizeUnicode } from "@stll/text-normalize";
 
 import { PROVISION_CITATION_GRAMMARS } from "./provision-citation-grammars";
+import { keyPartSchema } from "./provision-key-part";
 
 const supportedGrammars = Object.values(PROVISION_CITATION_GRAMMARS).filter(
   (grammar) => grammar.status === "supported",
@@ -20,18 +20,8 @@ const supportedJurisdictions = supportedGrammars.map(
 );
 export type SupportedProvisionJurisdiction =
   (typeof supportedJurisdictions)[number];
-const keyPartSchema = v.pipe(
-  v.string(),
-  v.minLength(1),
-  v.check(
-    (value) =>
-      value.isWellFormed() &&
-      !/[\p{Cc}\p{Cf}]/u.test(value) &&
-      value === normalizeUnicode(value, "NFC"),
-    "Expected canonical provision identity",
-  ),
-);
 const entries = {
+  type: v.literal("section"),
   jurisdiction: v.picklist(supportedJurisdictions),
   workIdentifier: keyPartSchema,
   anchor: keyPartSchema,
@@ -58,10 +48,40 @@ const refSchema = v.pipe(
   unknown,
   ProvisionRef<SupportedProvisionJurisdiction>
 >;
-const keyTuple = v.strictTuple([
-  v.picklist(supportedJurisdictions),
-  v.string(),
-  v.string(),
+const wholeEntries = {
+  type: v.literal("whole-work"),
+  jurisdiction: v.literal("USA"),
+  workIdentifier: keyPartSchema,
+};
+const wholeKeySchema = v.pipe(
+  v.object(wholeEntries),
+  v.brand("ProvisionKey"),
+  v.readonly(),
+);
+const wholeRefSchema = v.pipe(
+  v.object({ ...wholeEntries, workEli: keyPartSchema }),
+  v.brand("ProvisionKey"),
+  v.brand("ProvisionRef"),
+  v.readonly(),
+);
+
+export const appendixRefOf = (workIdentifier: string) => {
+  const work = PROVISION_CITATION_GRAMMARS.USA.gazette.parse(workIdentifier);
+  if (work === null || !("type" in work) || work.type !== "whole-work") {
+    return null;
+  }
+  const ref = v.safeParse(wholeRefSchema, {
+    type: work.type,
+    jurisdiction: "USA",
+    workIdentifier: work.identifier,
+    workEli: work.eli,
+  });
+  return ref.success ? ref.output : null;
+};
+
+const keyTuple = v.union([
+  v.strictTuple([v.literal("USA"), keyPartSchema]),
+  v.strictTuple([v.picklist(supportedJurisdictions), v.string(), v.string()]),
 ]);
 
 /** Decode the canonical frame and revalidate its identifier with the owning grammar. */
@@ -78,7 +98,12 @@ export const parseProvisionKey = (raw: string) => {
     return null;
   }
   const [jurisdiction, workIdentifier, anchor] = tuple.output;
+  if (anchor === undefined) {
+    const ref = appendixRefOf(workIdentifier);
+    return ref === null ? null : v.parse(wholeKeySchema, ref);
+  }
   const key = v.safeParse(keySchema, {
+    type: "section",
     jurisdiction,
     workIdentifier,
     anchor,
@@ -88,7 +113,7 @@ export const parseProvisionKey = (raw: string) => {
   }
   const grammar = PROVISION_CITATION_GRAMMARS[jurisdiction];
   const work = grammar.gazette.parse(key.output.workIdentifier);
-  if (work?.identifier !== key.output.workIdentifier) {
+  if (work?.identifier !== key.output.workIdentifier || "type" in work) {
     return null;
   }
   const reference = grammar.parseAnchor(key.output.anchor);
@@ -111,7 +136,10 @@ type ProvisionRefOfOptions = {
 type ProvisionRefOfResult =
   | {
       status: "resolved";
-      provision: ProvisionRef<SupportedProvisionJurisdiction>;
+      provision: Extract<
+        ProvisionRef<SupportedProvisionJurisdiction>,
+        { type: "section" }
+      >;
     }
   | { status: "unsupported" }
   | { status: "invalid_work_identifier" }
@@ -128,7 +156,7 @@ export const provisionRefOf = ({
     return { status: "unsupported" };
   }
   const work = grammar.gazette.parse(workIdentifier);
-  if (work === null) {
+  if (work === null || "type" in work) {
     return { status: "invalid_work_identifier" };
   }
   const normalized = grammar.normalizeReference(reference);
@@ -140,6 +168,7 @@ export const provisionRefOf = ({
     return { status: "invalid_reference" };
   }
   const provision = v.safeParse(refSchema, {
+    type: "section",
     jurisdiction: grammar.jurisdiction,
     workIdentifier: work.identifier,
     workEli: work.eli,

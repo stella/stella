@@ -204,7 +204,7 @@ export const usCodeWorkAddresses = (work: UsCodeWork): UsCodeWorkAddresses => {
  * two revisions never share an index (`us-code-citations.corpus.test.ts` pins
  * the output of each).
  */
-export const US_CODE_READER_REVISION = 7;
+export const US_CODE_READER_REVISION = 8;
 
 type UsSectionIdentity =
   | { type: "section"; work: UsCodeWork; eli: string }
