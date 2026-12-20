@@ -209,8 +209,10 @@ const QUOTED_OR_COMMENT = /"(?:[^"\\]|\\.)*"|\((?:[^()\\]|\\.)*\)/gu;
  */
 const runsAddressesTogether = (value: string): boolean => {
   const unquoted = value.replace(QUOTED_OR_COMMENT, "");
-  const angles = unquoted.split("<").length - 1;
-  return angles > 1 || (angles === 0 && unquoted.split("@").length > 2);
+  const angle = unquoted.indexOf("<");
+  return angle === -1
+    ? unquoted.indexOf("@") !== unquoted.lastIndexOf("@")
+    : angle !== unquoted.lastIndexOf("<");
 };
 
 export const parseOneMailbox = (value: string): string | null => {

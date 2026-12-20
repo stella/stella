@@ -1233,8 +1233,8 @@ const TemplateStudioChatInner = ({
             },
             scopedContinuationOptions,
           );
-        } catch (reportError) {
-          getAnalytics().captureError(reportError, {
+        } catch (toolResultError) {
+          getAnalytics().captureError(toolResultError, {
             fingerprintKey: "TemplateStudioChatInner:reportError",
             scope: {
               type: "handler",

@@ -91,7 +91,8 @@ const confirmedPeriods = (page: BookPage, candidate: NativeReading) =>
   candidate.periods !== undefined &&
   candidate.periods > 0 &&
   candidate.text.length <= MAX_PAGE_LENGTH &&
-  candidate.periods === page.text.split("\uFFFD").length - 1 &&
+  candidate.periods ===
+    page.text.length - page.text.replaceAll("\uFFFD", "").length &&
   glyphInventory(candidate.text) === glyphInventory(page.text);
 
 type NativeReading = { pageNumber: number; text: string; periods?: number };

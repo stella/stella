@@ -1,4 +1,5 @@
 import { EventType } from "@tanstack/ai";
+import { panic } from "better-result";
 import net from "node:net";
 import * as v from "valibot";
 
@@ -84,6 +85,9 @@ export const connectDesktop = async (
   cleanup: (step: Cleanup) => void,
 ): Promise<Desktop & { send: (message: HostMessage) => void }> => {
   const socket = net.createConnection({ path: endpoint });
+  socket.on("error", (error) => {
+    panic(`Desktop fixture lost the holder connection: ${error.message}`);
+  });
   cleanup(() => {
     socket.destroy();
   });

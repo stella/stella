@@ -760,10 +760,16 @@ const manyRequiredTermsWarnings = ({
     return [];
   }
   const tokens = tokenizeCorpusFreeText(page.queryUsed);
-  const wordCount = tokens.reduce(
-    (count, { value }) => count + value.split(" ").length,
-    0,
-  );
+  let wordCount = tokens.length;
+  for (const { value } of tokens) {
+    for (
+      let space = value.indexOf(" ");
+      space !== -1;
+      space = value.indexOf(" ", space + 1)
+    ) {
+      wordCount += 1;
+    }
+  }
   return wordCount < MANY_REQUIRED_TERMS_THRESHOLD
     ? []
     : [

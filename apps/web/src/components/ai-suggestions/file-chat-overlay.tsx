@@ -1894,8 +1894,8 @@ const FileChatOverlayInner = ({
           tool: part.name,
           toolCallId: part.id,
         });
-      } catch (reportError) {
-        getAnalytics().captureError(reportError, {
+      } catch (toolResultError) {
+        getAnalytics().captureError(toolResultError, {
           fingerprintKey:
             "FileChatOverlayInner.runFolioAgentCommentMutationTool:reportError",
           scope: {
@@ -2063,8 +2063,8 @@ const FileChatOverlayInner = ({
                   : String(toolCallError),
             },
           });
-        } catch (reportError) {
-          getAnalytics().captureError(reportError, {
+        } catch (toolResultError) {
+          getAnalytics().captureError(toolResultError, {
             fingerprintKey: "FileChatOverlayInner:reportError",
             scope: {
               type: "handler",

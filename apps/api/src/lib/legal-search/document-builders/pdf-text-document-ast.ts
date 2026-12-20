@@ -425,8 +425,7 @@ const nextSectionLabels = (current: readonly number[]): Set<string> => {
   return next;
 };
 
-const headingLevelOf = (label: string): HeadingLevel => {
-  const depth = label.split(".").length;
+const headingLevelOf = (depth: number): HeadingLevel => {
   switch (depth) {
     case 1:
       return 2;
@@ -453,7 +452,7 @@ type Draft =
       lines: Line[];
       listDepth: 1 | null;
     }
-  | { type: "heading"; label: string; lines: Line[] }
+  | { type: "heading"; label: string; level: HeadingLevel; lines: Line[] }
   | { type: "contents"; lines: Line[] };
 
 type SegmentState = {
@@ -576,7 +575,12 @@ const segment = (lines: readonly Line[]): Draft[] => {
     const label = sectionLabelAt(lines, index, state);
     if (label !== null) {
       state.section = label.split(".").map(Number);
-      open = { type: "heading", label, lines: [line] };
+      open = {
+        type: "heading",
+        label,
+        level: headingLevelOf(state.section.length),
+        lines: [line],
+      };
       headingLines = 1;
       state.drafts.push(open);
       continue;
@@ -619,7 +623,7 @@ const keyedBlockOf = (draft: Draft): KeyedBlock => {
         key: { type: "section", label: draft.label },
         block: {
           type: "heading",
-          level: headingLevelOf(draft.label),
+          level: draft.level,
           role: "section-heading",
           ...draftText(inlinesOf(line)),
         },

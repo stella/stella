@@ -839,12 +839,15 @@ const patternIntersectionExample = (schema: JsonSchema): string | undefined => {
   const minLength = numericKeywordAcrossAllOf(schema, "minLength", "lower");
   const maxLength = numericKeywordAcrossAllOf(schema, "maxLength", "upper");
   const baseLength = Array.from(candidates[0] ?? "").length;
-  if (minLength !== undefined && baseLength < minLength) {
+  // JSON Schema counts code points, so a supplementary filler must stay whole.
+  const missingCodePoints =
+    minLength === undefined ? 0 : minLength - baseLength;
+  if (missingCodePoints > 0) {
     const fillerSource = prefix || middles.at(-1) || suffix;
     const filler = Array.from(fillerSource).at(-1);
     if (filler !== undefined) {
       candidates.unshift(
-        `${prefix}${middles.join("")}${filler.repeat(minLength - baseLength)}${suffix}`,
+        `${prefix}${middles.join("")}${filler.repeat(missingCodePoints)}${suffix}`,
       );
     }
   }

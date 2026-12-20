@@ -12,6 +12,7 @@ import type {
   SourceAdapter,
   StoredRawReader,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { loadOnce } from "@stll/concurrency/load-once";
 import {
   type BatchState,
   type HealthConfig,
@@ -287,12 +288,16 @@ export const createReplayPreflightGate = ({
   clock,
 }: ReplayPreflightGateOptions) => {
   const config = replayHealthConfig();
+  const initialState = loadOnce(loadState);
   let state: BatchState | undefined;
   return {
     heldTooLong: () =>
       state !== undefined && isHeldTooLong(state, clock(), config),
     readVerdict: async (): Promise<Verdict> => {
-      state ??= await loadState();
+      if (state === undefined) {
+        const initial = await initialState();
+        state ??= initial;
+      }
       if (state.holdUntil !== null && clock() < state.holdUntil) {
         return { kind: "unknown", signals: [] };
       }

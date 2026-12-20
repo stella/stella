@@ -141,7 +141,7 @@ describe("historical PDF anchor coordinates", () => {
         async ({ draws, expected }) => {
           const page = await pageOne(await pdfOf(draws));
           expect(page.text).toBe(expected);
-          expect(page.lineBoxes).toHaveLength(page.text.split("\n").length);
+          expect(page.lineBoxes).toHaveLength(draws.length);
         },
       ),
       { numRuns: 40 },

@@ -1,6 +1,7 @@
 // parser-output-unchanged: [sk-courts] The sk-courts adapter disables the optional collection reader and keeps its decision parser unchanged.
 import { Result, TaggedError } from "better-result";
 
+import { loadOnce } from "@stll/concurrency/load-once";
 import { initSync, PdfDocument } from "@stll/pdf-engine";
 import enginePath from "@stll/pdf-engine/darkline.wasm" with { type: "file" };
 import { readPageLines } from "@stll/pdf-engine/lines";
@@ -22,13 +23,12 @@ const failure = (operation: string) => (cause: unknown) =>
 
 // Keep initialization outside the parser result. Missing assets are worker
 // failures and must never be treated as a verdict on user bytes.
-let initialized = false;
+const initialize = loadOnce(async () => {
+  initSync({ module: await Bun.file(enginePath).arrayBuffer() });
+});
+
 export const openDarklineDocument = async (bytes: Uint8Array) => {
-  if (!initialized) {
-    const module = await Bun.file(enginePath).arrayBuffer();
-    initSync({ module });
-    initialized = true;
-  }
+  await initialize();
   return Result.try({
     try: () => {
       const document = new PdfDocument(bytes);

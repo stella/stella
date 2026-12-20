@@ -535,7 +535,7 @@ const maskRemarks = (
   }
   let masked = text;
   for (const [from, to] of spans) {
-    masked = `${masked.slice(0, from)}${" ".repeat(to - from + 1)}${masked.slice(to + 1)}`;
+    masked = `${masked.slice(0, from).padEnd(to + 1)}${masked.slice(to + 1)}`;
   }
   return masked;
 };

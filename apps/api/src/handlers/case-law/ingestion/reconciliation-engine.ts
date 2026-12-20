@@ -70,6 +70,7 @@ import {
   publisherPartHoldKey,
 } from "@stll/case-law-ingestion-core/ordered-document-hold";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
+import { loadOnce } from "@stll/concurrency/load-once";
 import type {
   AdmitOwedBatch,
   ListingAdmission,
@@ -2607,17 +2608,10 @@ const createSliceWalkCheckpoint = ({
   // A listing whose passes are one page each finishes in the turn that read
   // it, so its pages stay in memory unless a longer pass follows.
   const pending: Parameters<SliceListingCheckpoint["savePage"]>[0][] = [];
-  const save: SliceListingCheckpoint["savePage"] = async ({
-    pass,
-    page,
-    response,
-  }) => {
+  const begin = loadOnce(async () => {
     const observed =
       observedAt ?? panic("Cannot stage a page without its observation fence");
-    turn.enter("lease-renewal", SOURCE_LEASE_RENEWAL_TIMEOUT_MS);
-    await lease.beforeDatabaseMark();
-    turn.enter("marking", turn.databaseWindowMs);
-    walk ??= await beginReconciliationWalk(lease.fencedDb, {
+    return await beginReconciliationWalk(lease.fencedDb, {
       sourceId,
       slice,
       reason,
@@ -2626,13 +2620,24 @@ const createSliceWalkCheckpoint = ({
       // A listing older than a tip's freshness proves nothing about the slice.
       expiresAt: new Date(observed.getTime() + RECONCILIATION_SLICE_STALE_MS),
     });
-    if (walk === undefined) {
+  });
+  const save: SliceListingCheckpoint["savePage"] = async ({
+    pass,
+    page,
+    response,
+  }) => {
+    turn.enter("lease-renewal", SOURCE_LEASE_RENEWAL_TIMEOUT_MS);
+    await lease.beforeDatabaseMark();
+    turn.enter("marking", turn.databaseWindowMs);
+    const current = walk ?? (await begin());
+    if (current === undefined) {
       // The unit checked under this lease that the slot was free or its own.
       return panic("The source's staging slot is held by another walk");
     }
+    walk = current;
     return await saveReconciliationWalkPage(lease.fencedDb, {
       adapterKey,
-      walk,
+      walk: current,
       pass,
       page,
       pageLimit,

@@ -101,11 +101,14 @@ const scheduleRebuild = () => {
 };
 
 for (const directory of ["src", "public"]) {
-  watch(
+  const watcher = watch(
     path.resolve(APP_ROOT, directory),
     { recursive: true },
     scheduleRebuild,
   );
+  watcher.on("error", (error) => {
+    panic(`Lost the Outlook ${directory} watcher: ${error.message}`);
+  });
 }
 
 Bun.serve({

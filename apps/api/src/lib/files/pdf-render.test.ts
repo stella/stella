@@ -830,7 +830,15 @@ describe("what a text preview lays out is bounded", () => {
       LIMITS.pdfRenderTextSourceBytesMax,
     );
     expect(cut.shortened).toBe(true);
-    expect(cut.text.split('"').length % 2).toBe(0);
+    let quoted = false;
+    for (
+      let quote = cut.text.indexOf('"');
+      quote !== -1;
+      quote = cut.text.indexOf('"', quote + 1)
+    ) {
+      quoted = !quoted;
+    }
+    expect(quoted).toBe(true);
 
     const { items } = await textItems(await rendered("text/csv", bytes));
     expect(items.some(({ text }) => text === "Poznámka")).toBe(true);
