@@ -1,6 +1,11 @@
 import { panic } from "better-result";
 import * as v from "valibot";
 
+// parser-output-unchanged: only the Italian archive uses the massima limits. The shared citation schema is unchanged.
+// A distinct lead consumes at least one byte in the annual XML member.
+export const MASSIMA_XML_BYTE_LIMIT = 32 * 1024 * 1024;
+export const MAX_MASSIMA_CITATIONS = MASSIMA_XML_BYTE_LIMIT;
+
 export const PROVISION_CITATION_TYPE = {
   PARSED: "parsed",
   UNVERIFIED: "unverified",

@@ -23,7 +23,11 @@ import { readdir } from "node:fs/promises";
 import path from "node:path";
 import * as v from "valibot";
 
-import { FIXTURE_SOURCE_KEYS } from "@stll/case-law-ingestion-core/adapter-manifest";
+import {
+  ADAPTER_MANIFESTS,
+  FIXTURE_SOURCE_KEYS,
+} from "@stll/case-law-ingestion-core/adapter-manifest";
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { compareCodeUnit } from "@stll/collation";
 import { logErrorOutput, printError } from "@stll/errors";
 import type { PersistedDecisionAnalysis } from "@stll/legal-ast/analysis";
@@ -220,7 +224,8 @@ export const fixtureSourceRow = (source: FixtureSource) => ({
   adapterKey: source.adapter_key,
   name: source.name,
   enabled: source.enabled,
-  lastSyncAt: new Date(),
+  lastSyncAt:
+    source.adapter_key === ADAPTER_KEYS.IT_CONSTITUTIONAL ? null : new Date(),
   config: source.config ?? {},
   descriptor: source.descriptor ?? null,
 });
@@ -310,7 +315,16 @@ const seedFixtures = async ({
 
   const fixtures = await loadRecordedFixtures();
   if (profile === "development") {
-    fixtures.push(...syntheticCaseLawFixtures(), planet49CaseLawFixture());
+    const italian = ADAPTER_MANIFESTS[ADAPTER_KEYS.IT_CONSTITUTIONAL];
+    fixtures.push(...syntheticCaseLawFixtures(), planet49CaseLawFixture(), {
+      source: {
+        adapter_key: italian.key,
+        name: italian.name,
+        enabled: false,
+        config: {},
+      },
+      decisions: [],
+    });
   }
   validateFixtureDecisionIdentities(fixtures);
   console.log(`Found ${fixtures.length} fixtures.`);

@@ -47,6 +47,7 @@ const REACH_BEFORE_COURT_COUNTRIES = {
   EU: ["EU"],
   GBR: ["GBR", "EU"],
   HUN: ["HUN", "EU"],
+  ITA: ["ITA", "EU"],
   POL: ["POL", "EU"],
   SVK: ["SVK", "EU"],
   USA: ["USA"],
@@ -62,6 +63,7 @@ const REACHES_STRASBOURG_BY_ECLI: readonly CaseLawJurisdiction[] = [
   "EU",
   "GBR",
   "HUN",
+  "ITA",
   "POL",
   "SVK",
 ];

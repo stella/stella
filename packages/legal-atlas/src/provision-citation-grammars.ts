@@ -1871,6 +1871,7 @@ export const PROVISION_CITATION_GRAMMARS = {
   },
   GBR: unsupported("GBR"),
   HUN: unsupported("HUN"),
+  ITA: unsupported("ITA"),
   POL: unsupported("POL"),
   SVK: createProvisionCitationGrammar({
     abbreviations: profileAbbreviations(SK_PROFILE, ({ number, year }) =>

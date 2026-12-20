@@ -30,6 +30,7 @@ export const PUBLIC_LAW_RELATION_BY_SCHEMA_IMPORT = {
   caseLawDecisionAnchorRedirects: "case_law_decision_anchor_redirects",
   caseLawDecisionIdentifiers: "case_law_decision_identifiers",
   caseLawDecisionJudges: "case_law_decision_judges",
+  caseLawDecisionMassime: "case_law_decision_massime",
   caseLawDecisionReviews: "case_law_decision_reviews",
   publishedCaseLawDecisions: "case_law_published_decisions",
   unredactedCaseLawDecisions: "case_law_unredacted_decisions",
@@ -266,6 +267,15 @@ export const CASE_LAW_SOURCE_READ_STATE_COLUMN_GRANTS_BY_RELATION = {
   case_law_sources: {
     reported_total_read_at: "permitted",
     reported_total_unreadable_since: "permitted",
+  },
+} as const satisfies PublicLawColumnGrantsByRelation;
+
+// The column grant follows once deployed readers accept these columns.
+export const CASE_LAW_MASSIME_COLUMN_GRANTS_BY_RELATION = {
+  case_law_decision_massime: {
+    decision_id: "permitted",
+    massima_id: "permitted",
+    payload: "permitted",
   },
 } as const satisfies PublicLawColumnGrantsByRelation;
 
@@ -607,6 +617,7 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
     normalized_value: "required",
     created_at: "required",
   },
+  ...CASE_LAW_MASSIME_COLUMN_GRANTS_BY_RELATION,
   // The judges a decision names. `name_key` is the roster join and is not
   // read by the projection, which renders the printed name.
   case_law_decision_judges: {

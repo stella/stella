@@ -141,7 +141,7 @@ const SOURCE_FRAME = /\/api\/src\/\S+\.ts:\d+:\d+/u;
 const LONG_RUNNING_BUNDLES = [
   ["/app/server.aot"],
   ["/app/document-processing-worker.js"],
-  ["/app/legal-atlas.js", "run", "case-law-ingest", "__smoke__"],
+  ["/app/legal-atlas.js", "run", "case-law-ingest"],
 ] as const;
 for (const [bundle, ...args] of LONG_RUNNING_BUNDLES) {
   await probe(`${bundle} frames map to source`, async () => {

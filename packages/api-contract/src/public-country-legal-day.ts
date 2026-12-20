@@ -23,6 +23,7 @@ export const PUBLIC_COUNTRY_LEGAL_DAY_TIME_ZONE = {
   EU: "Europe/Luxembourg",
   GBR: "Europe/London",
   HUN: "Europe/Budapest",
+  ITA: "Europe/Rome",
   POL: "Europe/Warsaw",
   SVK: "Europe/Bratislava",
   USA: "America/New_York",

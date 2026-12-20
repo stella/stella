@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import type { DecisionBodySource } from "@stll/api-contract/case-law-body-source";
@@ -34,6 +34,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 import {
   caseLawDecisionIdentifiers,
   caseLawDecisionJudges,
+  caseLawDecisionMassime,
   caseLawJudges,
   caseLawSources,
   publishedCaseLawDecisions,
@@ -1077,6 +1078,38 @@ const selectedBodyText = ({
   return { type: "unavailable", reason: "absent" };
 };
 
+const readLinkedMassime = async ({
+  tx,
+  decisionId,
+  citationCount,
+}: Pick<ReaderDocumentStateOptions, "tx" | "decisionId"> & {
+  citationCount: number;
+}) => {
+  const { payload, massimaId } = caseLawDecisionMassime;
+  const attempt = await withExecutorSavepoint(tx, async () => ({
+    type: "commit",
+    value: await tx
+      .select({
+        massimaId,
+        testo: sql<unknown>`${payload}->'testo'`,
+        provisionCitations: sql<unknown>`${payload}->'provisionCitations'`,
+      })
+      .from(caseLawDecisionMassime)
+      .where(
+        and(
+          eq(caseLawDecisionMassime.decisionId, decisionId),
+          sql`jsonb_array_length(${payload}->'provisionCitations')>0`,
+        ),
+      )
+      .orderBy(sql`(${payload}->>'position')::integer`)
+      .limit(citationCount),
+  }));
+  if (attempt.isErr()) {
+    reportDecisionPayloadReadFailure(attempt.error, decisionId, "supplement");
+  }
+  return attempt;
+};
+
 // A usable AST normally suppresses fulltext I/O, but its blocks are not
 // the coordinate space for publisher offsets. Resolve before either the
 // reader or MCP paginates this result, under the same gated transaction.
@@ -1102,6 +1135,17 @@ const readProvisionMetadata = async ({
   }
   return await withProvisionQuotations({
     metadata,
+    readMassime: async (citationCount) => {
+      if (
+        body.bodySource.textSource !== "host" ||
+        (selectedText.type === "unavailable" &&
+          selectedText.reason !== "ast-only")
+      ) {
+        return [];
+      }
+      const linked = await readLinkedMassime({ tx, decisionId, citationCount });
+      return linked.isOk() ? linked.value : [];
+    },
     readFulltext: async (): Promise<SelectedBodyText> => {
       if (body.bodySource.textSource !== "host") {
         return { type: "unavailable", reason: "other-body" };

@@ -1,3 +1,4 @@
+// parser-output-unchanged: The new ITA entry leaves existing jurisdictions and their outputs unchanged.
 // parser-output-unchanged: the paragraph-number reader declarations are read by the conformance suite and typed into the extractor subject; no parser output changes.
 // parser-output-unchanged: the cz-ns-sbirka adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 // parser-output-unchanged: the br-tjdft adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
@@ -309,6 +310,15 @@ export const PROCESSED_FIELD_INVENTORY = {
   [ADAPTER_KEYS.AT_COURTS]: {
     "court-paragraph-numbers": AT_RIS_PARAGRAPH_NUMBERS,
   },
+  [ADAPTER_KEYS.IT_CONSTITUTIONAL]: {
+    "court-paragraph-numbers": skippedField(
+      PROCESSED_FIELD_SKIP_REASONS.SOURCE_LACKS,
+      "The decision XML marks sections and titles without a paragraph identifier. Section labels stay in the published text.",
+      recordedEvidence(
+        "src/handlers/case-law/ingestion/adapters/__fixtures__/it-constitutional.xml",
+      ),
+    ),
+  },
   [ADAPTER_KEYS.AT_VFGH]: {
     "court-paragraph-numbers": AT_RIS_PARAGRAPH_NUMBERS,
   },
@@ -511,6 +521,7 @@ export const COURT_PARAGRAPH_NUMBERING_CONVENTIONS = {
   [ADAPTER_KEYS.PL_NSA]: COURT_PARAGRAPH_READERS.NONE,
   [ADAPTER_KEYS.PL_KIS]: COURT_PARAGRAPH_READERS.NONE,
   [ADAPTER_KEYS.AT_COURTS]: COURT_PARAGRAPH_READERS.NONE,
+  [ADAPTER_KEYS.IT_CONSTITUTIONAL]: COURT_PARAGRAPH_READERS.NONE,
   [ADAPTER_KEYS.AT_VFGH]: COURT_PARAGRAPH_READERS.NONE,
   [ADAPTER_KEYS.AT_VWGH]: COURT_PARAGRAPH_READERS.NONE,
   [ADAPTER_KEYS.AT_BVWG]: COURT_PARAGRAPH_READERS.NONE,

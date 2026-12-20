@@ -817,6 +817,16 @@ const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
     endpoint(/\/judgement\/content\?/u),
     plNcourtFixture().buildDecision,
   ),
+  crawl(
+    "it-constitutional",
+    endpoint(/CC_OpenPronunce_1956_1980\.zip$/u),
+    "no-zero",
+  ),
+  reconciliation(
+    "it-constitutional",
+    endpoint(/CC_OpenPronunce_1956_1980\.zip$/u),
+    "no-zero",
+  ),
   enrolledPage("pl-nsa/crawl", shardRange, plNsaFixture().buildDecision),
   {
     ...reconciliation("pl-nsa", shardRange, "no-zero"),
@@ -1490,6 +1500,7 @@ const STAND_IN_LISTING_ONLY = {
   "at-umse": true,
   "at-uvs": true,
   "at-verg": true,
+  "it-constitutional": false,
   "at-vfgh": true,
   "at-vwgh": true,
   "br-tjdft": true,
@@ -1765,6 +1776,11 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
           )
         : undefined,
   },
+  crawl(
+    "it-constitutional",
+    endpoint(/CC_OpenPronunce_1956_1980\.zip$/u),
+    "no-zero",
+  ),
   {
     ...crawl("pl-nsa", shardRange, "no-zero"),
     path: "pl-nsa/crawl",
