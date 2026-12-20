@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import * as v from "valibot";
 
+import { pushEach } from "@stll/collections";
+
 import { claudeArgValue, hasClaudeFlag } from "../src/harness/claude-code/argv";
 import { CLAUDE_STEER_PRIORITY } from "../src/harness/claude-code/protocol";
 import { bundledRecommendedVersion } from "../src/harness/recommended-release";
@@ -2531,8 +2533,12 @@ export const run = async (
   /** The client's answer to the last control request a step sent. */
   let lastResponse: { response?: unknown } | null = null;
   const users: Record<string, unknown>[] = [];
-  const queue = [...steps];
-  for (let step = queue.shift(); step !== undefined; step = queue.shift()) {
+  const pendingSteps = steps.toReversed();
+  for (
+    let step = pendingSteps.pop();
+    step !== undefined;
+    step = pendingSteps.pop()
+  ) {
     if ("expect" in step) {
       const message = await nextRequest(step.expect);
       if (message === null) {
@@ -2602,9 +2608,10 @@ export const run = async (
       log({
         decision: answer.success ? answer.output.response.response : null,
       });
-      queue.unshift(
-        ...(approved ? step.byDecision.approved : step.byDecision.denied),
-      );
+      const branch = approved
+        ? step.byDecision.approved
+        : step.byDecision.denied;
+      pushEach(pendingSteps, branch.toReversed());
     } else if ("cancelLast" in step) {
       write({ type: "control_cancel_request", request_id: "cli-withdrawn" });
     } else if ("raw" in step) {
