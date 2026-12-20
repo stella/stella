@@ -67,6 +67,7 @@ import {
 import { workspacesKeys } from "@/lib/workspaces/queries.logic";
 import { entityOptions } from "@/lib/workspaces/queries/entities";
 import { entitiesKeys } from "@/lib/workspaces/queries/entities.logic";
+import { entityVersionsOptions } from "@/lib/workspaces/queries/entity-versions";
 import {
   entityViewKeys,
   entityViewRowsOptions,
@@ -1848,6 +1849,46 @@ test("an incoming entity rename refetches active file readers to the new filenam
     for (const unsubscribe of subscriptions) {
       unsubscribe();
     }
+    queryClient.clear();
+  }
+});
+
+test("a SharePoint push refreshes only the linked document's registered version readers", async () => {
+  const queryClient = new QueryClient();
+  const document = { workspaceId: WORKSPACE_ID, entityId: ENTITY_ID };
+  const affected = [
+    entityVersionsOptions(document),
+    entityVersionsOptions({
+      ...document,
+      filePropertyId: "00000000-0000-4000-8000-0000000000e3",
+    }),
+  ];
+  const unrelated = [
+    entityVersionsOptions({
+      ...document,
+      entityId: "00000000-0000-4000-8000-0000000000e2",
+    }),
+    entityVersionsOptions({ ...document, workspaceId: OTHER_WORKSPACE_ID }),
+  ];
+  try {
+    for (const { queryKey, meta } of [...affected, ...unrelated]) {
+      expect(meta.resourceReads.resources).toContain(
+        RESOURCE_TYPE.ENTITY_VERSION,
+      );
+      queryClient.getQueryCache().build(queryClient, { queryKey, meta });
+    }
+    await resourceMutation({
+      mutation: "pushSharepointLink",
+      queryClient,
+      mutationFn: async (_variables: typeof document) => undefined,
+    })(document);
+    for (const { queryKey } of affected) {
+      expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(true);
+    }
+    for (const { queryKey } of unrelated) {
+      expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(false);
+    }
+  } finally {
     queryClient.clear();
   }
 });
