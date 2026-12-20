@@ -44,7 +44,11 @@ const organizationResources = {
 const resources = {
   ...organizationResources,
   "billing-codes": [AUDIT_RESOURCE_TYPE.BILLING_CODE],
-  rates: [AUDIT_RESOURCE_TYPE.RATE_TABLE, AUDIT_RESOURCE_TYPE.RATE_ENTRY],
+  rates: [
+    AUDIT_RESOURCE_TYPE.RATE_TABLE,
+    AUDIT_RESOURCE_TYPE.RATE_ENTRY,
+    AUDIT_RESOURCE_TYPE.WORKSPACE,
+  ],
   expenses: [AUDIT_RESOURCE_TYPE.EXPENSE],
   invoices: [
     AUDIT_RESOURCE_TYPE.INVOICE,
@@ -137,6 +141,7 @@ const workflow = (
     suffix:
       | ""
       | "/batch"
+      | "/arrangement"
       | { sellerProfileId: SafeId<"sellerProfile"> }
       | { rateTableId: SafeId<"rateTable"> }
       | { personalId: SafeId<"timeTimer"> | SafeId<"savedTimeNarrative"> }
