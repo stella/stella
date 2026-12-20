@@ -266,6 +266,7 @@
       "turbo.json"
     ],
     "Chat mutation targets": [
+      "@mutation-targets",
       "apps/api/src/handlers/chat/**",
       "apps/api/src/lib/chat/**",
       "apps/api/src/lib/json-schema/null-optionals.ts",

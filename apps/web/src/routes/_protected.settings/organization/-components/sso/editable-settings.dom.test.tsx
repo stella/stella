@@ -131,10 +131,10 @@ for (const field of [
       });
     }
     await waitFor(() => expect(client.isMutating()).toBe(0));
-    expect(screen.getByLabelText(field.name)).toHaveProperty(
-      "value",
-      field.first,
-    );
+    expect(
+      screen.getByLabelText(field.name),
+      JSON.stringify({ oracle: "draft.submitted-revision" }),
+    ).toHaveProperty("value", field.first);
     edit(field.next);
     act(() => {
       fireEvent.submit(form);

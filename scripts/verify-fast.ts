@@ -229,6 +229,8 @@ export const planFastPreflightSteps = (
       (file) =>
         file === "docs/capability-coverage.md" ||
         file === "apps/web/e2e/core/workflows.ts" ||
+        file === "packages/scripts/src/chat-matrix-scenarios.ts" ||
+        file.endsWith("-mutation-matrix.json") ||
         file.startsWith("apps/api/src/handlers/") ||
         file.startsWith("apps/api/src/lib/") ||
         file.startsWith("apps/api/src/tests/workflows/") ||

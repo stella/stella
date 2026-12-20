@@ -262,7 +262,7 @@ const packageLaunches = [
   "packages/scripts/src/api-typecheck-projects.test.ts:264",
   "packages/scripts/src/api-typecheck-regenerate.ts:31",
   "packages/scripts/src/api-typecheck.ts:10",
-  "packages/scripts/src/chat-matrix-scenarios.test.ts:53",
+  "packages/scripts/src/chat-matrix-scenarios.test.ts:54",
   "packages/scripts/src/dev-docker.test.ts:236",
   "packages/scripts/src/dev-docker.ts:688",
   "packages/scripts/src/dev-host-admission.ts:84",
