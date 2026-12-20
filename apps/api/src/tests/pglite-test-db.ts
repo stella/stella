@@ -771,7 +771,7 @@ export const ROLE_GRANT_STATEMENTS = [
     TO stella_ingestion
   `,
   `
-    GRANT UPDATE (sync_cursor, last_sync_at, updated_at, observation_order)
+    GRANT UPDATE (sync_cursor, last_sync_at, updated_at, observation_order, enabled)
       ON TABLE "legislation_sources"
       TO stella_ingestion
   `,
