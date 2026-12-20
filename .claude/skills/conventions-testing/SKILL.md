@@ -88,7 +88,13 @@ the verifier inside its callback. Seed an identified target. Set `before`
 from the seed values independently of the read under test, so a filter
 that hides the target fails before an audit event can mask it. Await
 `verify({ read, before, refused, refusal, retry, success, after })` once
-inside fixture cleanup. Supply real handler contexts
+inside fixture cleanup. For a creation returning only `{ id }` with a
+server-generated UUID, replace `success` and `after` with `created: id => …`.
+Build the expected state from the seed and that ID, including the new row,
+its unchanged neighbors and any audit event. The verifier calls this pure
+projection before and after the write. Keep database reads in `read`.
+See `apps/api/src/tests/workflows/billing-codes.create.postgres.test.ts`.
+Supply real handler contexts
 and explicit expected responses and state. Read the stored projection afresh
 by identity, including effect counts where relevant. For external effects,
 inspect the independent receiver or durable handoff. Never return the expected

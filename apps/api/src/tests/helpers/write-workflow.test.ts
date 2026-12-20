@@ -121,3 +121,51 @@ test("a fixture cannot skip the check", async () => {
     /await exactly one/u,
   );
 });
+
+test("creation binds the response UUID to a newly persisted row", async () => {
+  const id = Bun.randomUUIDv7();
+  const exercise = async (
+    mode: "ok" | "other" | "drop" | "ignore" | "alias" | "invalid" | "reused",
+  ) => {
+    const row = { name: "New" };
+    const before = mode === "reused" ? [{ id, ...row }] : [];
+    const rows = [...before];
+    await verifyWrite(
+      {
+        handler: (retry: boolean) => {
+          if (!retry) {
+            return status(409, "conflict");
+          }
+          if (mode === "alias") {
+            row.name = "Changed";
+          }
+          if (mode !== "drop" && mode !== "reused") {
+            rows.push({ id, ...row });
+          }
+          if (mode === "invalid") {
+            return { id: "invalid" };
+          }
+          return { id: mode === "other" ? Bun.randomUUIDv7() : id };
+        },
+      },
+      async (verify) =>
+        await verify({
+          refused: false,
+          refusal,
+          retry: true,
+          before,
+          read: async () => rows,
+          created: (returned) => [
+            { id: mode === "ignore" ? id : returned, ...row },
+          ],
+        }),
+    );
+  };
+  await exercise("ok");
+  await rejects(exercise("other"), /retry did not persist/u);
+  await rejects(exercise("drop"), /retry did not persist/u);
+  await rejects(exercise("ignore"), /include the returned ID/u);
+  await rejects(exercise("alias"), /creation oracle changed/u);
+  await rejects(exercise("invalid"), /generated UUID/u);
+  await rejects(exercise("reused"), /creation must change/u);
+});
