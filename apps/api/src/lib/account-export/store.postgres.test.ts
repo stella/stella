@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
+import { user } from "@/api/db/auth-schema";
 import { accountAuditLogs, accountExports } from "@/api/db/schema";
 import { ACCOUNT_EXPORT_LIMITS } from "@/api/lib/account-export/constants";
 import {
@@ -51,7 +52,7 @@ describe.skipIf(!enabled)("account export lifecycle", () => {
           `GRANT USAGE ON SCHEMA ${schema} TO stella, ${ownerRole}; GRANT CREATE ON SCHEMA ${schema} TO ${ownerRole}`,
         );
         await client.unsafe(
-          `CREATE TABLE "user" (id text PRIMARY KEY, deleted_at timestamptz); GRANT SELECT, UPDATE ON "user" TO ${ownerRole}`,
+          `CREATE TABLE "user" (id text PRIMARY KEY, deleted_at timestamptz, ${user.accessPauseId.name} ${user.accessPauseId.getSQLType()}); GRANT SELECT, UPDATE ON "user" TO ${ownerRole}`,
         );
         await client`INSERT INTO "user" (id) VALUES (${recoveryUserId}), (${userId})`;
         for (const migration of [
