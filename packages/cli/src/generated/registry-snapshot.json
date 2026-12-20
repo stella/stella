@@ -1338,7 +1338,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "description": "matches.nextMatchesCursor of a previous query; pass the same query and section, one decision id."
+          "description": "nextMatchesCursor; reuse with the same single decision id, query, section, preferred_language."
         },
         "section": {
           "enum": ["court_reasoning"],
