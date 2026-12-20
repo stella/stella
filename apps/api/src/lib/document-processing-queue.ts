@@ -127,7 +127,10 @@ import {
   stageAssignedReading,
   takeAssignedReading,
 } from "@/api/lib/document-understanding/assigned-reading";
-import { loadAssignedSource } from "@/api/lib/document-understanding/assigned-source";
+import {
+  loadAssignedSource,
+  readerOwnsAssignment,
+} from "@/api/lib/document-understanding/assigned-source";
 import { censusDocumentDescriptionPage } from "@/api/lib/document-understanding/description-census";
 import { DOCUMENT_STRUCTURE_VERSION } from "@/api/lib/document-understanding/layers";
 import { recordOcrDocumentStructure } from "@/api/lib/document-understanding/ocr-structure";
@@ -208,6 +211,8 @@ const OCR_ENQUEUE_VISIBILITY_TIMEOUT_MS = 5 * 60 * 1000;
 export const NATIVE_CONTENT_SEARCH_BOUND_MS = 2 * 60 * 1000;
 const ENQUEUE_FAILURE_RETRY_MS = 30_000;
 const WORKER_LEASE_TIMEOUT_MS = 40 * 60 * 1000;
+const READER_HEARTBEAT_MS = 15_000;
+const READER_HEARTBEAT_TIMEOUT_MS = 10_000;
 const WORKER_LEASE_HEARTBEAT_MS = 5 * 60 * 1000;
 const WORKER_LEASE_HEARTBEAT_TIMEOUT_MS = 30_000;
 const DEADLINE_SCOUT_DISPATCH_CONCURRENCY = 4;
@@ -602,37 +607,57 @@ export const createDocumentProcessingLeaseRenewal = ({
   };
 };
 
-const startDocumentProcessingLeaseHeartbeat = ({
-  claimToken,
-  database,
-  runId,
-}: {
+type ProcessingClaim = {
+  generation: string | undefined;
   claimToken: string;
   database: typeof rootDb;
   runId: SafeId<"documentProcessingRun">;
-}): DocumentProcessingLeaseHeartbeat => {
+};
+
+// The reader updates only its job heartbeat. The issuer owns lease expiry.
+export const refreshDocumentProcessingClaim = async (
+  { generation, claimToken, database, runId }: ProcessingClaim,
+  leaseController: AbortController,
+) => {
+  const stamp =
+    generation === undefined ? new Date() : sql`statement_timestamp()`;
+  const renewed = await database
+    .update(documentProcessingRuns)
+    .set({ claimedAt: stamp, updatedAt: stamp })
+    .where(
+      and(
+        eq(documentProcessingRuns.id, runId),
+        eq(documentProcessingRuns.status, "running"),
+        eq(documentProcessingRuns.claimedBy, claimToken),
+        generation === undefined ? undefined : readerOwnsAssignment(generation),
+      ),
+    )
+    .returning({ id: documentProcessingRuns.id });
+  if (!renewed.at(0)) {
+    leaseController.abort();
+  }
+};
+
+const startDocumentProcessingLeaseHeartbeat = (
+  claim: ProcessingClaim,
+): DocumentProcessingLeaseHeartbeat => {
+  const { generation, runId } = claim;
   const leaseController = new AbortController();
   const renew = createDocumentProcessingLeaseRenewal({
+    timeoutMs:
+      generation === undefined
+        ? WORKER_LEASE_HEARTBEAT_TIMEOUT_MS
+        : READER_HEARTBEAT_TIMEOUT_MS,
     renewLease: async () => {
-      const renewed = await database
-        .update(documentProcessingRuns)
-        .set({
-          claimedAt: new Date(),
-          updatedAt: new Date(),
-        })
-        .where(
-          and(
-            eq(documentProcessingRuns.id, runId),
-            eq(documentProcessingRuns.status, "running"),
-            eq(documentProcessingRuns.claimedBy, claimToken),
-          ),
-        )
-        .returning({ id: documentProcessingRuns.id });
-      if (!renewed.at(0)) {
-        leaseController.abort();
+      if (leaseController.signal.aborted) {
+        return;
       }
+      await refreshDocumentProcessingClaim(claim, leaseController);
     },
     onError: (error) => {
+      if (generation !== undefined) {
+        leaseController.abort();
+      }
       logger.warn("document_processing.lease_heartbeat_failed", {
         "error.type": errorTag(error),
         runId,
@@ -640,9 +665,12 @@ const startDocumentProcessingLeaseHeartbeat = ({
     },
   });
 
-  const timer = setInterval(() => {
-    renew();
-  }, WORKER_LEASE_HEARTBEAT_MS);
+  const timer = setInterval(
+    () => {
+      renew();
+    },
+    generation === undefined ? WORKER_LEASE_HEARTBEAT_MS : READER_HEARTBEAT_MS,
+  );
   timer.unref();
 
   return {
@@ -1285,6 +1313,7 @@ const runNativeExtractionAttempt = async ({
       codePage: async () => await Promise.resolve(assignment.zipPage),
     });
     await stageAssignedReading({
+      signal: attemptSignal,
       database,
       run,
       generation: assignment.generation,
@@ -1393,24 +1422,23 @@ export const processDocumentProcessingRun = async (
     executeStructureRun?: typeof executeStructureRun;
     recognizePdfText?: typeof recognizePdfTextLocally;
     writeMeteredDerivative?: OcrDerivativeStore;
-    /** A trusted dispatcher resumes a staged reading with its issued generation. */
-    assignedGeneration?: string;
-    publishGeneration?: string;
+    assignment?: { operation: "read" | "publish"; generation: string };
   } = {},
 ): Promise<void> => {
   lifecycleSignal.throwIfAborted();
   const claimToken = Bun.randomUUIDv7();
   const leased =
     envDocumentProcessingWorker.DOCUMENT_PROCESSING_CLAIM_MODE === "leased";
-  if (leased && dependencies.publishGeneration !== undefined) {
-    panic("Assigned readers cannot publish");
+  const issued = dependencies.assignment;
+  if (leased !== (issued?.operation === "read")) {
+    panic("The assignment operation does not match the worker mode");
   }
   const dispatch = await withAggregateTransaction(database, async (tx) => {
-    if (dependencies.publishGeneration !== undefined) {
+    if (issued?.operation === "publish") {
       return await takeAssignedReading(
         tx,
         runId,
-        dependencies.publishGeneration,
+        issued.generation,
         claimToken,
       );
     }
@@ -1445,8 +1473,8 @@ export const processDocumentProcessingRun = async (
       ? await lockLeasedDispatchSource(tx, runId, runContext)
       : undefined;
     if (
-      dependencies.assignedGeneration !== undefined &&
-      assignment?.generation !== dependencies.assignedGeneration
+      issued?.operation === "read" &&
+      assignment?.generation !== issued.generation
     ) {
       return null;
     }
@@ -1567,6 +1595,7 @@ export const processDocumentProcessingRun = async (
   const { run, assignment, reading } = dispatch;
 
   const heartbeat = startDocumentProcessingLeaseHeartbeat({
+    generation: assignment?.generation,
     claimToken,
     database,
     runId: run.id,
@@ -1675,6 +1704,7 @@ export const processDocumentProcessingRun = async (
 
       if (assignment) {
         await stageAssignedReading({
+          signal: attemptSignal,
           database,
           run,
           generation: assignment.generation,

@@ -87,18 +87,22 @@ export const stageAssignedReading = async ({
   generation,
   claim,
   reading,
+  signal,
 }: {
+  signal: AbortSignal;
   database: Pick<RootDatabase, "execute">;
   run: Run;
   generation: string;
   claim: string;
   reading: Reading;
 }) => {
+  signal.throwIfAborted();
   const { ciphertext, iv } = await assignedCipher(
     run,
     generation,
     "reading",
   ).encrypt(JSON.stringify({ generation, claim, runId: run.id, reading }));
+  signal.throwIfAborted();
   // audit: skip - ephemeral encrypted assignment state consumed by the dispatcher
   await database.execute(sql`
  INSERT INTO extraction_dispatch.results (run_id, generation, claim_token, ciphertext, iv)
