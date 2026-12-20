@@ -10,6 +10,7 @@ import { getOrganizationRegistryHandler } from "@/api/lib/business-registries/cr
 import {
   BUSINESS_REGISTRY_DISPATCH,
   registryConfigurationRequired,
+  type RegistrySelectionFields,
   validateRegistryLookupSelection,
 } from "@/api/lib/business-registries/dispatch";
 import {
@@ -73,12 +74,17 @@ const lookupPreview = createSafeRootHandler(
     const { registry, format } = body;
     const number = body.number.trim();
     const registryName = lookupRegistryName(registry);
-    const invalidSelection = validateRegistryLookupSelection(
+    // A preview asks for the full record by its purpose, not by a detail.
+    const invalidSelection = validateRegistryLookupSelection({
       registry,
-      undefined,
-      number,
-      body.purpose,
-    );
+      detail: undefined,
+      query: number,
+      purpose: body.purpose,
+      fields: {
+        query: "number",
+        detail: "purpose",
+      } satisfies RegistrySelectionFields<typeof body>,
+    });
     if (invalidSelection) {
       return Result.err(invalidSelection);
     }

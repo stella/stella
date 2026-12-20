@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import type {
   BUSINESS_REGISTRY_SEARCH_CAPABILITIES,
   BusinessRegistryLookupDetail,
@@ -389,26 +390,70 @@ export const describeRegistrySelection = (
     .filter(Boolean)
     .join(" ");
 
+/**
+ * A surface's own names for the inputs an ORSR selection refusal points at:
+ * the identifier, and what asks for the full record (`detail`, or a template
+ * preview's `purpose`). Typed against the surface's input so a name it does
+ * not declare does not compile.
+ */
+export type RegistrySelectionFields<TInput> = {
+  query: keyof TInput & string;
+  detail: keyof TInput & string;
+};
+
+type RegistryLookupSelection = {
+  registry: BusinessRegistrySlug;
+  detail: BusinessRegistryLookupDetail | undefined;
+  query: string | undefined;
+  purpose?: "commercial-register-extract" | undefined;
+  fields: { query: string; detail: string };
+};
+
 /** An ordinary Slovak lookup must use RPO. A current ORSR extract needs its own request. */
-export const validateRegistryLookupSelection = (
-  registry: BusinessRegistrySlug,
-  detail: BusinessRegistryLookupDetail | undefined,
-  query: string | undefined,
-  purpose?: "commercial-register-extract",
-): HandlerError | undefined =>
-  registry === "orsr" &&
-  ((detail !== "full" && purpose !== "commercial-register-extract") ||
-    !validateOrsrIco(normalizeOrsrIco(query ?? "")))
-    ? new HandlerError({
+export const validateRegistryLookupSelection = ({
+  registry,
+  detail,
+  query,
+  purpose,
+  fields,
+}: RegistryLookupSelection): HandlerError | undefined => {
+  if (registry !== "orsr") {
+    return undefined;
+  }
+  const message =
+    purpose === "commercial-register-extract"
+      ? "ORSR requires a valid Slovak IČO"
+      : "ORSR requires a Slovak IČO and full detail";
+  const issues = [
+    ...(detail !== "full" && purpose !== "commercial-register-extract"
+      ? [
+          {
+            path: fields.detail,
+            message,
+            reason: AGENT_INPUT_REFUSAL_REASON.conflict,
+          },
+        ]
+      : []),
+    ...(validateOrsrIco(normalizeOrsrIco(query ?? ""))
+      ? []
+      : [
+          {
+            path: fields.query,
+            message,
+            reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+          },
+        ]),
+  ];
+  return issues.length === 0
+    ? undefined
+    : new HandlerError({
         status: 400,
         code: "validation_error",
-        message:
-          purpose === "commercial-register-extract"
-            ? "ORSR requires a valid Slovak IČO"
-            : "ORSR requires a Slovak IČO and full detail",
+        message,
         hint: SLOVAK_REGISTRY_GUIDANCE,
-      })
-    : undefined;
+        issues,
+      });
+};
 
 type RegistryLookupOptions = {
   observer: RegistryRequestObservation;

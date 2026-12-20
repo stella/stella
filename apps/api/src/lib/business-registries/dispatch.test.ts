@@ -447,31 +447,45 @@ describe("jurisdiction routing", () => {
   });
 
   test("ORSR requires full detail or an explicit current-extract request", () => {
+    // Names unlike any surface's, so the issues can only come from `fields`.
+    const select = (
+      detail: "standard" | "full" | undefined,
+      query: string,
+      purpose?: "commercial-register-extract",
+    ) =>
+      validateRegistryLookupSelection({
+        registry: "orsr",
+        detail,
+        query,
+        purpose,
+        fields: { query: "ico_input", detail: "record_input" },
+      });
+    expect(select(undefined, "98004310")).toMatchObject({
+      status: 400,
+      code: "validation_error",
+      issues: [{ path: "record_input", reason: "conflict" }],
+    });
+    expect(select("standard", "98004310")).toMatchObject({
+      status: 400,
+      code: "validation_error",
+    });
+    expect(select("standard", "Dunajská")).toMatchObject({
+      issues: [
+        { path: "record_input", reason: "conflict" },
+        { path: "ico_input", reason: "not_admitted" },
+      ],
+    });
+    expect(select("full", "98004310")).toBeUndefined();
     expect(
-      validateRegistryLookupSelection("orsr", undefined, "98004310"),
-    ).toMatchObject({ status: 400, code: "validation_error" });
-    expect(
-      validateRegistryLookupSelection("orsr", "standard", "98004310"),
-    ).toMatchObject({ status: 400, code: "validation_error" });
-    expect(
-      validateRegistryLookupSelection("orsr", "full", "98004310"),
+      select("standard", "98004310", "commercial-register-extract"),
     ).toBeUndefined();
     expect(
-      validateRegistryLookupSelection(
-        "orsr",
-        "standard",
-        "98004310",
-        "commercial-register-extract",
-      ),
-    ).toBeUndefined();
-    expect(
-      validateRegistryLookupSelection(
-        "orsr",
-        "standard",
-        "Dunajská logistika",
-        "commercial-register-extract",
-      ),
-    ).toMatchObject({ status: 400, code: "validation_error" });
+      select("standard", "Dunajská logistika", "commercial-register-extract"),
+    ).toMatchObject({
+      status: 400,
+      code: "validation_error",
+      issues: [{ path: "ico_input", reason: "not_admitted" }],
+    });
   });
 
   test("RPO treats any eight digits as an IČO, checksum or not", () => {
