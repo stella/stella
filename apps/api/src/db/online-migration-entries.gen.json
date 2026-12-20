@@ -983,7 +983,7 @@
   },
   {
     "id": "indexes-case-law-decisions-sitemap-content-month-idx",
-    "lifecycle": "pending",
+    "lifecycle": "finalized",
     "type": "indexes",
     "indexes": [
       {
