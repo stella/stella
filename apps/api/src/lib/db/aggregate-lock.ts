@@ -52,6 +52,7 @@ import type {
   OnlineMigrationParam,
 } from "@/api/db/online-migration-connection";
 import type {
+  AgentSkillScope,
   caseLawCorpusUploadIntents,
   caseLawDecisions,
   caseLawFailureEvidenceRetryRecords,
@@ -7647,6 +7648,33 @@ export const lockStyleSetForEdit = async (
   styleSetId: SafeId<"styleSet">,
 ) => {
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${styleSetId}))`);
+};
+
+const SKILL_TEAM_CAP_LOCK_NAMESPACE = 0x53_4b_54_4d;
+const SKILL_USER_CAP_LOCK_NAMESPACE = 0x53_4b_55_53;
+
+// Take the organization lock before the personal lock. Private skills only
+// need the latter. Keep both keys stable across installations and authoring.
+export const lockSkillCapacity = async (
+  tx: ExecuteTransaction,
+  {
+    organizationId,
+    userId,
+    scope,
+  }: {
+    organizationId: SafeId<"organization">;
+    userId: SafeId<"user">;
+    scope: AgentSkillScope;
+  },
+) => {
+  if (scope === "team") {
+    await tx.execute(
+      sql`SELECT pg_advisory_xact_lock(${SKILL_TEAM_CAP_LOCK_NAMESPACE}, hashtext(${organizationId}))`,
+    );
+  }
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(${SKILL_USER_CAP_LOCK_NAMESPACE}, hashtext(${`${organizationId}:${userId}`}))`,
+  );
 };
 
 export const lockSkillForPublication = async (
