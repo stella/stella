@@ -25,6 +25,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import java.text.DecimalFormatSymbols
 import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.abs
@@ -51,7 +52,28 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
   private var statusLabel: TextView? = null
   private var keyRowsContainer: LinearLayout? = null
 
-  private var shifted = false
+  private enum class FieldKind {
+    TEXT, EMAIL, URL, NUMBER, DECIMAL;
+
+    companion object {
+      fun from(inputType: Int): FieldKind = when (inputType and InputType.TYPE_MASK_CLASS) {
+        InputType.TYPE_CLASS_NUMBER ->
+          if (inputType and InputType.TYPE_NUMBER_FLAG_DECIMAL != 0) DECIMAL else NUMBER
+        InputType.TYPE_CLASS_TEXT -> when (inputType and InputType.TYPE_MASK_VARIATION) {
+          InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+          InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS -> EMAIL
+          InputType.TYPE_TEXT_VARIATION_URI -> URL
+          else -> TEXT
+        }
+        else -> TEXT
+      }
+    }
+  }
+
+  private enum class Page { LETTERS, SHIFTED, SYMBOLS }
+
+  private var field = FieldKind.TEXT
+  private var page = Page.LETTERS
   private var currentPhase = "ready"
   private var inputSessionId: Long = 0L
   private var activeJobInputSessionId: Long? = null
@@ -86,6 +108,9 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
     super.onStartInputView(info, restarting)
     closePins()
     inputSessionId += 1L
+    field = FieldKind.from(info?.inputType ?: InputType.TYPE_NULL)
+    page = Page.LETTERS
+    clearUndoState()
     offerConnection = false
     statusLabel?.visibility = View.GONE
     KeyboardDictationSession.markKeyboardSeen(this)
@@ -301,149 +326,116 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
     val actionBg = if (isDark) Color.parseColor("#3F3F46") else Color.parseColor("#E4E4E7")
     val fg = if (isDark) Color.parseColor("#FAFAFA") else Color.parseColor("#18181B")
 
-    val qwertz = KeyboardDictationSession.getLayout(this) == "qwertz"
-    val row1 = if (qwertz) {
-      listOf("q", "w", "e", "r", "t", "z", "u", "i", "o", "p")
-    } else {
-      listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p")
-    }
-    val row2 = listOf("a", "s", "d", "f", "g", "h", "j", "k", "l")
-    val row3 = if (qwertz) {
-      listOf("y", "x", "c", "v", "b", "n", "m")
-    } else {
-      listOf("z", "x", "c", "v", "b", "n", "m")
+    if (field == FieldKind.NUMBER || field == FieldKind.DECIMAL) {
+      for (digits in listOf("123", "456", "789")) {
+        container.addView(buildCharacterRow(digits, keyBg, fg))
+      }
+      val bottom = keyRow(last = true)
+      bottom.addKey(enterButton(actionBg, fg))
+      val inputType = currentInputEditorInfo?.inputType ?: InputType.TYPE_NULL
+      if (inputType and InputType.TYPE_NUMBER_FLAG_SIGNED != 0) {
+        bottom.addKey(characterButton("-", actionBg, fg))
+      }
+      bottom.addKey(characterButton("0", keyBg, fg))
+      if (field == FieldKind.DECIMAL) {
+        val locale = resources.configuration.locales[0]
+        val separator = DecimalFormatSymbols.getInstance(locale).decimalSeparator.toString()
+        bottom.addKey(characterButton(separator, keyBg, fg))
+      }
+      bottom.addKey(makeDeleteButton(actionBg, fg))
+      container.addView(bottom)
+      return
     }
 
-    container.addView(buildCharacterRow(row1, keyBg, fg))
-    val secondRow = buildCharacterRow(row2, keyBg, fg)
-    if (qwertz) {
-      secondRow.addView(
-        makeAccentButton(Accent.ACUTE, keyBg, fg),
-        LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
-          marginStart = dp(3)
+    val symbols = page == Page.SYMBOLS
+    val qwertz = !symbols && KeyboardDictationSession.getLayout(this) == "qwertz"
+    val first = when {
+      symbols -> "1234567890"
+      qwertz -> "qwertzuiop"
+      else -> "qwertyuiop"
+    }
+    container.addView(buildCharacterRow(first, keyBg, fg))
+    val second = buildCharacterRow(if (symbols) "-_/:;()@&+" else "asdfghjkl", keyBg, fg)
+    if (qwertz) second.addKey(makeAccentButton(Accent.ACUTE, keyBg, fg))
+    container.addView(second)
+
+    val third = keyRow()
+    if (!symbols) {
+      third.addKey(
+        makeKeyButton(if (page == Page.SHIFTED) "⬆︎" else "⇧", actionBg, fg) {
+          performHaptic(HapticKind.ACTION)
+          page = if (page == Page.SHIFTED) Page.LETTERS else Page.SHIFTED
+          rebuildKeyRows()
         },
+        1.4f,
       )
     }
-    container.addView(secondRow)
-
-    val thirdRow = LinearLayout(this).apply {
-      orientation = LinearLayout.HORIZONTAL
-      layoutParams = LinearLayout.LayoutParams(
-        LinearLayout.LayoutParams.MATCH_PARENT,
-        dp(42),
-      ).apply { bottomMargin = dp(5) }
+    val thirdKeys = when {
+      symbols -> "#%=?!*'~,"
+      qwertz -> "yxcvbnm"
+      else -> "zxcvbnm"
     }
-    thirdRow.addView(
-      makeKeyButton(if (shifted) "⇧" else "shift", actionBg, fg) {
+    for (ch in thirdKeys) third.addKey(characterButton(ch.toString(), keyBg, fg))
+    if (qwertz) third.addKey(makeAccentButton(Accent.CARON, keyBg, fg))
+    third.addKey(makeDeleteButton(actionBg, fg), 1.4f)
+    container.addView(third)
+
+    val bottom = keyRow(last = true)
+    bottom.addKey(
+      makeKeyButton(if (symbols) "ABC" else "123", actionBg, fg) {
         performHaptic(HapticKind.ACTION)
-        shifted = !shifted
+        page = if (symbols) Page.LETTERS else Page.SYMBOLS
         rebuildKeyRows()
       },
-      LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.4f).apply {
-        marginEnd = dp(3)
-      },
+      1.3f,
     )
-    for (ch in row3) {
-      val display = if (shifted) ch.uppercase(Locale.ROOT) else ch
-      thirdRow.addView(
-        makeKeyButton(display, keyBg, fg) {
-          performHaptic(HapticKind.KEY)
-          clearUndoState()
-          currentInputConnection?.commitText(display, 1)
-          if (shifted) {
-            shifted = false
-            rebuildKeyRows()
-          }
-        },
-        LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
-          marginEnd = dp(3)
-        },
-      )
-    }
-    if (qwertz) {
-      thirdRow.addView(
-        makeAccentButton(Accent.CARON, keyBg, fg),
-        LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
-          marginEnd = dp(3)
-        },
-      )
-    }
-    thirdRow.addView(
-      makeDeleteButton(actionBg, fg),
-      LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.4f),
-    )
-    container.addView(thirdRow)
-
-    val bottomRow = LinearLayout(this).apply {
-      orientation = LinearLayout.HORIZONTAL
-      layoutParams = LinearLayout.LayoutParams(
-        LinearLayout.LayoutParams.MATCH_PARENT,
-        dp(42),
-      )
-    }
-    bottomRow.addView(
-      makeKeyButton(",", actionBg, fg) {
-        performHaptic(HapticKind.KEY)
-        clearUndoState()
-        currentInputConnection?.commitText(",", 1)
-      },
-      LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
-        marginEnd = dp(4)
-      },
-    )
-    bottomRow.addView(
-      makeSpacebarButton(keyBg, fg),
-      LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 4.5f).apply {
-        marginEnd = dp(4)
-      },
-    )
-    bottomRow.addView(
-      makeKeyButton(".", actionBg, fg) {
-        performHaptic(HapticKind.KEY)
-        clearUndoState()
-        currentInputConnection?.commitText(".", 1)
-      },
-      LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
-        marginEnd = dp(4)
-      },
-    )
-    bottomRow.addView(
-      makeKeyButton("↵", actionBg, fg) {
-        performHaptic(HapticKind.ACTION)
-        clearUndoState()
-        sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
-      },
-      LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.5f),
-    )
-    container.addView(bottomRow)
+    if (field == FieldKind.TEXT) bottom.addKey(characterButton(",", actionBg, fg))
+    bottom.addKey(makeSpacebarButton(keyBg, fg), 4.5f)
+    // Keep the address keys in the same position on both pages.
+    if (field == FieldKind.EMAIL) bottom.addKey(characterButton("@", actionBg, fg))
+    bottom.addKey(characterButton(".", actionBg, fg))
+    if (field == FieldKind.URL) bottom.addKey(characterButton("/", actionBg, fg))
+    bottom.addKey(enterButton(actionBg, fg), 1.5f)
+    container.addView(bottom)
   }
 
-  private fun buildCharacterRow(keys: List<String>, bg: Int, fg: Int): LinearLayout {
-    val row = LinearLayout(this).apply {
-      orientation = LinearLayout.HORIZONTAL
-      layoutParams = LinearLayout.LayoutParams(
-        LinearLayout.LayoutParams.MATCH_PARENT,
-        dp(42),
-      ).apply { bottomMargin = dp(5) }
+  private fun keyRow(last: Boolean = false) = LinearLayout(this).apply {
+    orientation = LinearLayout.HORIZONTAL
+    layoutDirection = View.LAYOUT_DIRECTION_LTR
+    layoutParams = LinearLayout.LayoutParams(
+      LinearLayout.LayoutParams.MATCH_PARENT,
+      dp(42),
+    ).apply { if (!last) bottomMargin = dp(5) }
+  }
+
+  private fun LinearLayout.addKey(button: Button, weight: Float = 1f) {
+    val params = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, weight)
+    if (childCount > 0) params.marginStart = dp(3)
+    addView(button, params)
+  }
+
+  private fun buildCharacterRow(keys: String, bg: Int, fg: Int): LinearLayout =
+    keyRow().apply {
+      for (ch in keys) addKey(characterButton(ch.toString(), bg, fg))
     }
-    keys.forEachIndexed { index, ch ->
-      val display = if (shifted) ch.uppercase(Locale.ROOT) else ch
-      row.addView(
-        makeKeyButton(display, bg, fg) {
-          performHaptic(HapticKind.KEY)
-          clearUndoState()
-          currentInputConnection?.commitText(display, 1)
-          if (shifted) {
-            shifted = false
-            rebuildKeyRows()
-          }
-        },
-        LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
-          if (index < keys.size - 1) marginEnd = dp(3)
-        },
-      )
+
+  private fun characterButton(key: String, bg: Int, fg: Int): Button {
+    val display = if (page == Page.SHIFTED) key.uppercase(Locale.ROOT) else key
+    return makeKeyButton(display, bg, fg) {
+      performHaptic(HapticKind.KEY)
+      clearUndoState()
+      currentInputConnection?.commitText(display, 1)
+      if (page == Page.SHIFTED) {
+        page = Page.LETTERS
+        rebuildKeyRows()
+      }
     }
-    return row
+  }
+
+  private fun enterButton(bg: Int, fg: Int) = makeKeyButton("↵", bg, fg) {
+    performHaptic(HapticKind.ACTION)
+    clearUndoState()
+    if (!sendDefaultEditorAction(true)) sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
   }
 
   // Hex CzechTyping suffix rules. NFC preserves case and makes deletion one character.
@@ -476,7 +468,7 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
     performHaptic(HapticKind.KEY)
     clearUndoState()
     // Read only at the tap: cursor movement or a selection invalidates the last typed key.
-    val replacement = if (isPlainTextEditor() && ic.getSelectedText(0).isNullOrEmpty()) {
+    val replacement = if (field == FieldKind.TEXT && isPlainTextEditor() && ic.getSelectedText(0).isNullOrEmpty()) {
       ic.getTextBeforeCursor(1, 0)?.singleOrNull()?.let { letter ->
         accent.replacement(letter, slovak = Locale.getDefault().language == "sk")
       }
@@ -720,7 +712,11 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
   }
 
   private fun makeSpacebarButton(bg: Int, fg: Int): Button {
-    val button = makeKeyButton("space", bg, fg) {}
+    val button = makeKeyButton("space", bg, fg) {
+      performHaptic(HapticKind.KEY)
+      clearUndoState()
+      currentInputConnection?.commitText(" ", 1)
+    }
     val dragThreshold = dp(14).toFloat()
     val stepWidth = dp(12).toFloat().coerceAtLeast(1f)
     var downX = 0f
@@ -739,7 +735,6 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
           val dxFromDown = event.x - downX
           if (!dragging && abs(dxFromDown) >= dragThreshold) {
             dragging = true
-            lastStepX = event.x
           }
           if (dragging) {
             val delta = event.x - lastStepX
@@ -757,11 +752,7 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
         }
         MotionEvent.ACTION_UP -> {
           v.isPressed = false
-          if (!dragging) {
-            performHaptic(HapticKind.KEY)
-            clearUndoState()
-            currentInputConnection?.commitText(" ", 1)
-          }
+          if (!dragging) v.performClick()
           dragging = false
           true
         }
@@ -777,40 +768,36 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
   }
 
   private fun makeDeleteButton(bg: Int, fg: Int): Button {
-    val button = makeKeyButton("⌫", bg, fg) {}
+    val button = makeKeyButton("⌫", bg, fg) {
+      performHaptic(HapticKind.KEY)
+      clearUndoState()
+      sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+    }
+    // A whole address is a single whitespace-delimited word.
+    if (field != FieldKind.TEXT || !isPlainTextEditor()) return button
     val swipeWordThreshold = dp(28).toFloat()
     var downX = 0f
-    var swipedWord = false
     button.setOnTouchListener { v, event ->
       when (event.actionMasked) {
         MotionEvent.ACTION_DOWN -> {
           downX = event.x
-          swipedWord = false
           v.isPressed = true
           true
         }
-        MotionEvent.ACTION_MOVE -> {
-          if (!swipedWord && (downX - event.x) >= swipeWordThreshold) {
-            swipedWord = true
+        MotionEvent.ACTION_MOVE -> true
+        MotionEvent.ACTION_UP -> {
+          v.isPressed = false
+          if (downX - event.x >= swipeWordThreshold) {
             clearUndoState()
             deleteWordBeforeCursor()
             performHaptic(HapticKind.ACTION)
+          } else {
+            v.performClick()
           }
-          true
-        }
-        MotionEvent.ACTION_UP -> {
-          v.isPressed = false
-          if (!swipedWord) {
-            performHaptic(HapticKind.KEY)
-            clearUndoState()
-            currentInputConnection?.deleteSurroundingText(1, 0)
-          }
-          swipedWord = false
           true
         }
         MotionEvent.ACTION_CANCEL -> {
           v.isPressed = false
-          swipedWord = false
           true
         }
         else -> false
@@ -901,7 +888,7 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
       minimumWidth = 0
       background = keyBackground(bg, 6)
       setTextColor(fg)
-      setOnClickListener { onClick() }
+      setOnClickListener { if (isAttachedToWindow) onClick() }
     }
 
   private fun keyBackground(bg: Int, radius: Int): StateListDrawable {

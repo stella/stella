@@ -161,6 +161,17 @@ On both platforms, use Czech QWERTZ and check that `ˇ` appears immediately,
 and `ů`. Repeat after moving the cursor and waiting. On Slovak, `uˇ` stays
 literal. Hold `ˇ` for `˚` and check `u˚` gives `ů` in both languages.
 
+With a finger on a letter, roll slightly across its edge, then deliberately
+slide to the next key. Check that the first gesture keeps the letter and the
+second changes it. Drag down out of the accent picker to cancel. Change fields
+while holding delete and verify the new field stays intact. Check email
+(`@`, `.`), URL (`.`, `/`), numeric and decimal fields in Czech and English.
+
+While dictating, check that Cancel works before the first sound. Verify the
+meter follows speech, quiets during a pause and stops when the field closes.
+Repeat with Reduce Motion enabled. Interrupt capture before the first audio
+buffer, then retry and confirm the next recording inserts only once.
+
 On iPhone, use the following checks. Record the OS, locale, build
 and result for each path. Use synthetic text and test documents.
 

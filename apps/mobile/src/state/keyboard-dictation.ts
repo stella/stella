@@ -150,7 +150,7 @@ export const readKeyboardHandoff = (
 export type RecordingRequest = Extract<KeyboardHandoff, { type: "record" }>;
 
 export type HandoffStart =
-  | { readonly type: "started" }
+  | { readonly type: "started"; readonly jobId: string }
   | { readonly type: "denied" }
   | { readonly type: "ignored" }
   | { readonly type: "failed"; readonly request: RecordingRequest };
@@ -192,6 +192,9 @@ export const startKeyboardHandoff = async ({
     return request;
   }
   const access = await Result.tryPromise(permission);
+  if (!current()) {
+    return { type: "ignored" };
+  }
   if (access.isErr()) {
     return { type: "failed", request };
   }
@@ -206,7 +209,10 @@ export const startKeyboardHandoff = async ({
       return { type: "ignored" };
     }
     const result = open(request);
-    if (result !== "failed") {
+    if (result === "started") {
+      return { type: result, jobId: request.jobId };
+    }
+    if (result === "denied") {
       return { type: result };
     }
   }
@@ -238,7 +244,9 @@ export const parseKeyboardPieces = (raw: unknown): KeyboardPiece[] =>
 
 const statusSchema = v.object({
   active: v.boolean(),
-  phase: v.picklist(["ready", "recording", "transcribing"]),
+  phase: v.picklist(["ready", "starting", "recording", "transcribing"]),
+  audioLevel: v.optional(v.pipe(v.number(), v.minValue(0), v.maxValue(1))),
+  failedStartJobId: v.optional(v.pipe(v.string(), v.uuid())),
   keepWarmSeconds: v.number(),
   warmUntil: v.optional(v.number()),
   jobId: v.optional(v.string()),
@@ -254,7 +262,8 @@ type KeyboardSession =
   | { readonly type: "off" }
   | {
       readonly type: "warm";
-      readonly phase: "ready" | "recording" | "transcribing";
+      readonly phase: v.InferOutput<typeof statusSchema>["phase"];
+      readonly audioLevel?: number;
       /** When a session with nothing under way closes. */
       readonly warmUntil: number;
       readonly jobId: string | undefined;
@@ -262,6 +271,7 @@ type KeyboardSession =
 
 export type KeyboardStatus = {
   readonly session: KeyboardSession;
+  readonly failedStartJobId?: string;
   readonly keepWarm: KeepWarm;
   /** When the keyboard last ran with Full Access; null before it has. */
   readonly keyboardSeenAt: number | null;
@@ -278,6 +288,8 @@ export type KeyboardStatus = {
 export const parseKeyboardStatus = (raw: unknown): KeyboardStatus => {
   const {
     active,
+    audioLevel,
+    failedStartJobId,
     haptics,
     jobId,
     keepWarmSeconds,
@@ -289,8 +301,17 @@ export const parseKeyboardStatus = (raw: unknown): KeyboardStatus => {
     warmUntil,
   } = v.parse(statusSchema, raw);
   return {
+    ...(failedStartJobId === undefined ? {} : { failedStartJobId }),
     session: active
-      ? { type: "warm", phase, warmUntil: warmUntil ?? 0, jobId }
+      ? {
+          type: "warm",
+          phase,
+          warmUntil: warmUntil ?? 0,
+          jobId,
+          ...(phase === "recording" && audioLevel !== undefined
+            ? { audioLevel }
+            : {}),
+        }
       : { type: "off" },
     keepWarm: keepWarmOf(keepWarmSeconds),
     keyboardSeenAt: keyboardSeenAt ?? null,
@@ -302,6 +323,24 @@ export const parseKeyboardStatus = (raw: unknown): KeyboardStatus => {
         ? selectedModelId
         : null,
   };
+};
+
+/** A previous link must never expose controls for another dictation. */
+export const handoffSession = (
+  status: KeyboardStatus | null,
+  jobId: string,
+) => {
+  if (status?.failedStartJobId === jobId) {
+    return { type: "failed" } as const;
+  }
+  const session = status?.session;
+  if (
+    session?.type !== "warm" ||
+    (session.phase !== "ready" && session.jobId !== jobId)
+  ) {
+    return { type: "off" } as const;
+  }
+  return session;
 };
 
 /** What a keyboard dictation came to, for the keyboard to insert or say. */
