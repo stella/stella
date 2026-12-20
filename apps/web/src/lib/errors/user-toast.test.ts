@@ -1,3 +1,4 @@
+import { CancelledError } from "@tanstack/react-query";
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 
 import { MCP_HANDOFF_STEP_UP_REQUIRED } from "@stll/api-contract/mcp-web-handoff";
@@ -208,7 +209,7 @@ describe("notifyUserError", () => {
     ]);
   });
 
-  test("aborted fetch errors are neither shown nor reported", () => {
+  test("aborted fetches and silently cancelled reads are neither shown nor reported", () => {
     const capture = spyOn(getAnalytics(), "captureError").mockImplementation(
       () => undefined,
     );
@@ -223,6 +224,8 @@ describe("notifyUserError", () => {
 
     expect(notifyUserError(error, FAILURE)).toBe(false);
     expect(notifyUserError(abort, FAILURE)).toBe(false);
+    const cancelled = new CancelledError({ silent: true });
+    expect(notifyUserError(cancelled, FAILURE)).toBe(false);
     expect(userVisibleReports(capture)).toEqual([]);
     expect(add).not.toHaveBeenCalled();
   });

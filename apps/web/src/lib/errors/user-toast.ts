@@ -1,5 +1,7 @@
 import { createElement } from "react";
 
+import { CancelledError } from "@tanstack/react-query";
+
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { createDetached, type DetachedOperand } from "@stll/errors";
 import { stellaToast } from "@stll/ui/toast";
@@ -185,7 +187,10 @@ export const notifyUserError = <Cause>(
     notifyUserProblem("missing-cause", fallback, { ...options, toastId });
     return true;
   }
-  if (isCancellation(error)) {
+  if (
+    isCancellation(error) ||
+    (error instanceof CancelledError && error.silent)
+  ) {
     return false;
   }
   // A sign-in notice replaces the caller's progress toast, so none is left
