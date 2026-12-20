@@ -1,7 +1,13 @@
 import { requireOptionalNativeModule } from "expo";
 
 type TimerActionsModule = {
-  configure: (serverUrl: string, deviceId: string, key: string) => boolean;
+  configure: (
+    serverUrl: string,
+    deviceId: string,
+    key: string,
+    expiresAt: number,
+  ) => boolean;
+  expiry: (serverUrl: string, deviceId: string) => number;
   clear: () => void;
 };
 
@@ -19,12 +25,23 @@ const timerActions =
 export const configureTimerActions = ({
   deviceId,
   key,
+  expiresAt,
   serverUrl,
 }: {
   readonly deviceId: string;
   readonly key: string;
+  readonly expiresAt: number;
   readonly serverUrl: string;
-}): boolean => timerActions?.configure(serverUrl, deviceId, key) ?? false;
+}): boolean =>
+  timerActions?.configure(serverUrl, deviceId, key, expiresAt) ?? false;
+
+export const timerActionsExpiry = ({
+  serverUrl,
+  deviceId,
+}: {
+  serverUrl: string;
+  deviceId: string;
+}) => timerActions?.expiry(serverUrl, deviceId) ?? 0;
 
 /** Takes the key back, as the person signs out. */
 export const clearTimerActions = (): void => {

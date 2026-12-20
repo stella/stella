@@ -121,18 +121,17 @@ The keyboard and app exchange requests through the App Group and Darwin
 notifications. Settings › Dictation › stella keyboard controls how long
 the microphone stays warm.
 
-With a cold session, the keyboard requests microphone access through a
-local WebKit page and transcribes on the device using Apple Speech. The
-first use of a language may download a model. Automatic uses the system
-locale for local transcription. If local capture is unavailable, choose
-**Dictate in stella** to start a recording in the app.
+With a cold session, tapping the microphone reveals **Dictate in stella**.
+Only that explicit action opens the app. The keyboard extension never
+loads a speech model or requests microphone access.
 
 ### Checking native flows
 
 Use a signed iPhone build for keyboard tests. Record the OS, locale, build
 and result for each path. Use synthetic text and test documents.
 
-- With stella suspended and warming off, dictate in another app. Check
+- With stella suspended and warming off, tap the microphone in another app.
+  Check the keyboard stays visible. Choose **Dictate in stella** and check
   first permission, the waveform, stop, insertion once in the original
   field and undo. Cancel a second recording and switch fields during a
   third. Check for no insertion and a released microphone.

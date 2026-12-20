@@ -160,13 +160,13 @@ const reportTimerActivity = async ({
   if (issued === null || isSignedOut(session)) {
     return false;
   }
-  const kept = await keepTimerActionKey({
+  const kept = keepTimerActionKey({
     deviceId,
     expiresAt: Temporal.Instant.from(issued.expiresAt).epochMilliseconds,
     key: issued.key,
     sequence,
     session,
-  }).catch(() => "unconfigured" as const);
+  });
   return kept === "kept";
 };
 
@@ -239,7 +239,8 @@ const TimerActivityRefresh = ({
         now: epochMilliseconds(),
         timers: timers.value,
       });
-      const activity = await showTimerActivity(props);
+      // Registration also serves the keyboard when Live Activities are disabled.
+      const activity = await showTimerActivity(props).catch(() => null);
       if (gone() || !TIMER_ACTIVITY_PUSH) {
         return;
       }
