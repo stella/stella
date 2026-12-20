@@ -1,9 +1,6 @@
-// parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
-// parser-output-unchanged: lists are appended one element at a time instead of spread into push; same elements, same order.
-// parser-output-unchanged: decision section and metadata types moved to @stll/legal-ast without behavior changes.
-// parser-output-unchanged: imports the unchanged citation scope shape from its pure owner.
-// parser-output-unchanged: Unicode owner migration retains native normalization forms, mark classes and operation order; no folding is added.
 import { panic, Result } from "better-result";
+
+import { indexCitationScopes } from "@stll/case-law-parsers/citation-scopes";
 /**
  * One cluster's opinions composed into one document: the rows in their
  * documented order, each row's blocks under its own ID prefix, and a citation
@@ -13,8 +10,6 @@ import { panic, Result } from "better-result";
  * Every row must yield text. One row that cannot holds the whole cluster;
  * no opinion is published without the others.
  */
-
-import { indexCitationScopes } from "@stll/case-law-parsers/citation-scopes";
 import {
   COURTLISTENER_REJECTION_REASON,
   type CourtListenerRejectionReason,
@@ -27,6 +22,12 @@ import {
   scanRun,
   US_CITATION_WORK_LIMIT,
 } from "@stll/case-law-parsers/us-citation-scanner";
+// parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
+// parser-output-unchanged: lists are appended one element at a time instead of spread into push; same elements, same order.
+// parser-output-unchanged: decision section and metadata types moved to @stll/legal-ast without behavior changes.
+// parser-output-unchanged: imports the unchanged citation scope shape from its pure owner.
+// parser-output-unchanged: Unicode owner migration retains native normalization forms, mark classes and operation order; no folding is added.
+import { pushEach } from "@stll/collections";
 import type { CitationOpinionScope } from "@stll/legal-ast/citation-opinion-scope";
 // parser-output-unchanged: imports the document AST from its package owner
 import {
@@ -498,9 +499,7 @@ export const composeCourtListenerText = (
     })),
     work: createColumnWork(),
   });
-  for (const block of front.blocks) {
-    blocks.push(block);
-  }
+  pushEach(blocks, front.blocks);
   appendSections(sections, front.blocks, "header");
   const citationScopes: CitationOpinionScope[] = [];
   const principal: TextUnit[] = [];
@@ -512,14 +511,10 @@ export const composeCourtListenerText = (
     if (selection.text.counts.noteSpanDefects > 0) {
       scoped.principal.length = 0;
     }
-    for (const scope of scoped.scopes) {
-      citationScopes.push(scope);
-    }
+    pushEach(citationScopes, scoped.scopes);
     if (choice.outcome === "shown") {
       for (const unit of units) {
-        for (const block of unit.blocks) {
-          blocks.push(block);
-        }
+        pushEach(blocks, unit.blocks);
         let section: DecisionSectionType = "header";
         if (unit.kind !== "outside") {
           const { body } = unitClass(opinion.type, unit.domType, unit.position);
@@ -528,9 +523,7 @@ export const composeCourtListenerText = (
         }
         appendSections(sections, unit.blocks, section);
       }
-      for (const unit of scoped.principal) {
-        principal.push(unit);
-      }
+      pushEach(principal, scoped.principal);
     } else {
       furtherEditions.push({
         sourceRowId: opinion.row.id,

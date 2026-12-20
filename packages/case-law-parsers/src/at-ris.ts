@@ -1,6 +1,3 @@
-// parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
-// parser-output-unchanged: lists are appended one element at a time instead of spread into push; same elements, same order.
-// parser-output-unchanged: parser primitives moved to @stll/legal-ast without behavior changes.
 import { Result } from "better-result";
 
 import type { DecisionTextFidelity } from "@stll/api-contract/case-law-text-field";
@@ -16,6 +13,10 @@ import {
   risTextFidelity,
 } from "@stll/case-law-parsers/at-ris-markup";
 import { ParseXmlError } from "@stll/case-law-parsers/parse-xml-error";
+// parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
+// parser-output-unchanged: lists are appended one element at a time instead of spread into push; same elements, same order.
+// parser-output-unchanged: parser primitives moved to @stll/legal-ast without behavior changes.
+import { pushEach } from "@stll/collections";
 // parser-output-unchanged: HTML loads through @stll/html, which reproduces cheerio.load output; parsed content is unchanged.
 /** Parse the publisher-structured XML served by Austria's RIS. */
 import { load } from "@stll/html";
@@ -302,18 +303,14 @@ export const joinWrappedLines = (items: readonly RisItem[]): RisItem[] => {
       joinsLine(current, item, { below, spaced: spacing.length > 0 })
     ) {
       current.item.inlines.push({ type: "text", text: " " });
-      for (const inline of item.inlines) {
-        current.item.inlines.push(inline);
-      }
+      pushEach(current.item.inlines, item.inlines);
       current.lastLine = below;
       spacing = [];
       continue;
     }
     if (current !== undefined) {
       joined.push(current.item);
-      for (const space of spacing) {
-        joined.push(space);
-      }
+      pushEach(joined, spacing);
       current = undefined;
       spacing = [];
     }
@@ -328,9 +325,7 @@ export const joinWrappedLines = (items: readonly RisItem[]): RisItem[] => {
   }
   if (current !== undefined) {
     joined.push(current.item);
-    for (const space of spacing) {
-      joined.push(space);
-    }
+    pushEach(joined, spacing);
   }
   return joined;
 };

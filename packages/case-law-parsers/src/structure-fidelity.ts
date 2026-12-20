@@ -26,6 +26,7 @@
  * parser can never read a signature or a reasons heading differently.
  */
 
+import { pushEach } from "@stll/collections";
 import {
   type DecisionRoleGrammar,
   decisionRoleGrammarOf,
@@ -42,7 +43,6 @@ import {
 } from "@stll/legal-ast/printed-paragraph-labels";
 
 import { inDocumentLinkTargets } from "./note-call-links";
-import { pushEach } from "./push-each";
 
 export const STRUCTURE_FIDELITY_RULES = {
   /** A paragraph that is only a page number: the page's, not the court's. */

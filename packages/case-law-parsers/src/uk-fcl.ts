@@ -1,7 +1,3 @@
-// parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
-// parser-output-unchanged: inlines, notes and blocks are appended through pushEach instead of spread into push; same elements, same order.
-// parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
-// parser-output-unchanged: decision section and metadata types moved to @stll/legal-ast without behavior changes.
 import { panic, Result } from "better-result";
 import * as slimdom from "slimdom";
 
@@ -9,9 +5,13 @@ import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 // parser-output-unchanged: uses DecisionJudgeRole literal directly to decouple from apps/api.
 import type { DecisionJudgeRole } from "@stll/api-contract/case-law-judges";
 import { ParseXmlError } from "@stll/case-law-parsers/parse-xml-error";
-import { pushEach } from "@stll/case-law-parsers/push-each";
 import { sanitizeUrl } from "@stll/case-law-parsers/sanitize-url";
 import { inlinesToPlainText } from "@stll/case-law-parsers/shared-inlines";
+// parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
+// parser-output-unchanged: inlines, notes and blocks are appended through pushEach instead of spread into push; same elements, same order.
+// parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
+// parser-output-unchanged: decision section and metadata types moved to @stll/legal-ast without behavior changes.
+import { pushEach } from "@stll/collections";
 import type {
   Block,
   DecisionDocumentAst,

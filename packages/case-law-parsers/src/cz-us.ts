@@ -1,9 +1,3 @@
-// parser-output-unchanged: index the same ordered lines without creating iterator pairs.
-// parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
-// parser-output-unchanged: inline lists are appended through pushEach instead of spread into push; same inlines, same order.
-// parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
-// parser-output-unchanged: decision section and metadata types moved to @stll/legal-ast without behavior changes.
-// parser-output-unchanged: parser primitives moved to @stll/legal-ast without behavior changes.
 import { panic } from "better-result";
 
 import { courtParagraphNumbers } from "@stll/case-law-parsers/court-paragraph-numbers";
@@ -12,7 +6,6 @@ import {
   createParagraphLineReader,
   type DocumentLine,
 } from "@stll/case-law-parsers/document-footnotes";
-import { pushEach } from "@stll/case-law-parsers/push-each";
 import { readRtfString } from "@stll/case-law-parsers/rtf-reader";
 import { RTF_SOURCE_OPTIONS } from "@stll/case-law-parsers/rtf-source-registry";
 import { runContentVisibleText } from "@stll/case-law-parsers/run-content-text";
@@ -22,6 +15,13 @@ import {
   stripFurniturePrefix,
   visibleHtmlText,
 } from "@stll/case-law-parsers/shared-inlines";
+// parser-output-unchanged: index the same ordered lines without creating iterator pairs.
+// parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
+// parser-output-unchanged: inline lists are appended through pushEach instead of spread into push; same inlines, same order.
+// parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
+// parser-output-unchanged: decision section and metadata types moved to @stll/legal-ast without behavior changes.
+// parser-output-unchanged: parser primitives moved to @stll/legal-ast without behavior changes.
+import { pushEach } from "@stll/collections";
 import type {
   BlockContent as FolioBlockContent,
   Paragraph as FolioParagraph,

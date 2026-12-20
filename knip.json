@@ -68,6 +68,9 @@
     "packages/case-law-parsers": {
       "entry": ["src/**/*.test.ts"]
     },
+    "packages/collections": {
+      "entry": ["src/**/*.test.ts"]
+    },
     "packages/docx-legal-ast": {
       "entry": ["src/**/*.test.ts"]
     },

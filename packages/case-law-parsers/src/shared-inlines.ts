@@ -1,5 +1,5 @@
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
-// parser-output-unchanged: pushEach moved to its own module for every parser; its body is unchanged.
+// parser-output-unchanged: pushEach moved to @stll/collections and preserves inline order.
 // parser-output-unchanged: HTML parser bindings come from their package owner; DOM and serialization behavior are unchanged.
 // parser-output-unchanged: span styles are read only under the opt-in `parseSpanStyle` option, which only cz-nss passes and cz-nss bumps its own version; every other walk is unchanged.
 // parser-output-unchanged: note calls are read only under the opt-in `noteCall` option, which only us-courtlistener passes and us-courtlistener bumps its own version; every other walk is unchanged.
@@ -59,13 +59,13 @@ import {
 } from "@stll/case-law-parsers/inline-style";
 // parser-output-unchanged: the only text that changes is a digit directly before fraction markup, which gains a space; registered replay fixtures hold none.
 import { createFractionSpacer } from "@stll/case-law-parsers/mixed-fraction";
-import { pushEach } from "@stll/case-law-parsers/push-each";
 // parser-output-unchanged: the visible-text helpers moved unchanged to visible-html-text.ts so AST validation can reuse them without importing the parser module.
 import {
   EXCLUDED_HTML_SELECTOR,
   isExcludedHtmlTag,
   visibleHtmlText,
 } from "@stll/case-law-parsers/visible-html-text";
+import { pushEach } from "@stll/collections";
 import type * as cheerio from "@stll/html";
 import { type AnyNode, type Element, isTag, isText } from "@stll/html/nodes";
 // parser-output-unchanged: imports the document AST from its package owner

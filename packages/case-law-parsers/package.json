@@ -279,10 +279,6 @@
       "types": "./src/publisher-cell-text.ts",
       "import": "./src/publisher-cell-text.ts"
     },
-    "./push-each": {
-      "types": "./src/push-each.ts",
-      "import": "./src/push-each.ts"
-    },
     "./rtf-control-vocabulary": {
       "types": "./src/rtf-control-vocabulary.ts",
       "import": "./src/rtf-control-vocabulary.ts"
@@ -375,6 +371,7 @@
   "dependencies": {
     "@stll/agent-input": "workspace:*",
     "@stll/api-contract": "workspace:*",
+    "@stll/collections": "workspace:*",
     "@stll/docx-core": "catalog:",
     "@stll/errors": "workspace:*",
     "@stll/html": "workspace:*",

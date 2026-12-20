@@ -54,7 +54,6 @@ import {
   noteCallHref,
   resolveNoteCallLinks,
 } from "@stll/case-law-parsers/note-call-links";
-import { pushEach } from "@stll/case-law-parsers/push-each";
 import { sanitizeUrl } from "@stll/case-law-parsers/sanitize-url";
 import {
   ANONYMIZED_CLASS,
@@ -66,6 +65,7 @@ import {
   type WalkInlinesOptions,
 } from "@stll/case-law-parsers/shared-inlines";
 import { validateAst } from "@stll/case-law-parsers/validate-ast";
+import { pushEach } from "@stll/collections";
 import { load } from "@stll/html";
 import type * as cheerio from "@stll/html";
 import { type AnyNode, type Element, isTag, isText } from "@stll/html/nodes";
@@ -1233,9 +1233,7 @@ const flattenChildren = (
       if (sectionAnchorZone(element) !== undefined) {
         flat.push(element);
       }
-      for (const child of flattenChildren($, $element.contents().toArray())) {
-        flat.push(child);
-      }
+      pushEach(flat, flattenChildren($, $element.contents().toArray()));
       continue;
     }
     flat.push(element);

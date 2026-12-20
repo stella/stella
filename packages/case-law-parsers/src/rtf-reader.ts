@@ -30,6 +30,7 @@
 
 import { panic } from "better-result";
 
+import { pushEach } from "@stll/collections";
 import type {
   BlockContent,
   ColorValue,
@@ -47,7 +48,6 @@ import type {
 } from "@stll/docx-core/model";
 import { WORD_NON_BREAKING_HYPHEN } from "@stll/legal-ast/word-hyphens";
 
-import { pushEach } from "./push-each";
 import { RTF_CONTROLS } from "./rtf-control-vocabulary";
 import {
   RTF_EMBEDDED_CONTAINERS,

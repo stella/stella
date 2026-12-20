@@ -52,7 +52,6 @@ import {
   PUBLISHER_BREAK,
   replacePublisherBreaks,
 } from "@stll/case-law-parsers/publisher-cell-text";
-import { pushEach } from "@stll/case-law-parsers/push-each";
 import { sanitizeUrl } from "@stll/case-law-parsers/sanitize-url";
 import {
   appendTextInline,
@@ -62,6 +61,7 @@ import {
   walkInlines as walkInlinesShared,
 } from "@stll/case-law-parsers/shared-inlines";
 import { stripHtml } from "@stll/case-law-parsers/strip-html";
+import { pushEach } from "@stll/collections";
 import { load } from "@stll/html";
 import type * as cheerio from "@stll/html";
 import {
@@ -2357,9 +2357,7 @@ const dropSerializerNewlines = ($: cheerio.CheerioAPI): void => {
   const pending: AnyNode[] = $.root().toArray();
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (hasChildren(node)) {
-      for (const child of node.children) {
-        pending.push(child);
-      }
+      pushEach(pending, node.children);
       continue;
     }
     const previous = node.prev;

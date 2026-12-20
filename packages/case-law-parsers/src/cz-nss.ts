@@ -44,7 +44,6 @@ import {
   inlineStyleValue,
 } from "@stll/case-law-parsers/inline-style";
 import { unwrapDanglingLinks } from "@stll/case-law-parsers/note-call-links";
-import { pushEach } from "@stll/case-law-parsers/push-each";
 import {
   inlinesToPlainText,
   isExcludedHtmlTag,
@@ -53,6 +52,7 @@ import {
   visibleHtmlText,
   walkInlines as walkInlinesShared,
 } from "@stll/case-law-parsers/shared-inlines";
+import { pushEach } from "@stll/collections";
 import { load } from "@stll/html";
 import type * as cheerio from "@stll/html";
 import { isComment, isTag, isText } from "@stll/html/nodes";

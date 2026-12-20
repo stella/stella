@@ -27,6 +27,7 @@
  * different courts.
  */
 
+import { pushEach } from "@stll/collections";
 import { load } from "@stll/html";
 import type * as cheerio from "@stll/html";
 import type { Element } from "@stll/html/nodes";
@@ -256,9 +257,7 @@ const dataValues = (
 ): readonly string[] => {
   const values: string[] = [];
   for (const element of children(parent, tag).toArray()) {
-    for (const value of textValues($, $(element))) {
-      values.push(value);
-    }
+    pushEach(values, textValues($, $(element)));
   }
   return values;
 };
@@ -297,9 +296,7 @@ const agentNames = (
     for (const agentName of $(link)
       .find("EMBEDDED_NOTICE > AGENT > AGENT_NAME")
       .toArray()) {
-      for (const name of textValues($, $(agentName))) {
-        names.push(name);
-      }
+      pushEach(names, textValues($, $(agentName)));
     }
   }
   return names;
@@ -350,9 +347,7 @@ const reportsReference = (
       if (existing === undefined) {
         reference.set(key, [...values]);
       } else {
-        for (const value of values) {
-          existing.push(value);
-        }
+        pushEach(existing, values);
       }
     }
   }

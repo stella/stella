@@ -1,7 +1,8 @@
+import { validateAst } from "@stll/case-law-parsers/validate-ast";
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: lists are appended one element at a time instead of spread into push; same elements, same order.
 // parser-output-unchanged: the candidate check reads the same validateAst verdict; only the logging moved to the pipeline.
-import { validateAst } from "@stll/case-law-parsers/validate-ast";
+import { pushEach } from "@stll/collections";
 // parser-output-unchanged: Map and own-property refactor preserves identical runtime output
 // parser-output-unchanged: front matter is validated against its source paragraphs, the text its validation markup held.
 import type { Block } from "@stll/legal-ast/document-ast";
@@ -143,12 +144,8 @@ export const composeFrontMatter = ({
         continue;
       }
     }
-    for (const defect of defects) {
-      sourceDefects.push(defect);
-    }
-    for (const block of added) {
-      blocks.push(block);
-    }
+    pushEach(sourceDefects, defects);
+    pushEach(blocks, added);
     budget.blocks += added.length;
   }
   return { status: "parsed", blocks, textFields, sourceDefects };

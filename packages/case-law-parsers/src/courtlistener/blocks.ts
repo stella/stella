@@ -1,4 +1,6 @@
 import { panic } from "better-result";
+
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: lists are appended one element at a time instead of spread into push; same elements, same order.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
@@ -13,19 +15,17 @@ import { panic } from "better-result";
  * block level needs: footnote grouping, page anchors between blocks and
  * opinion containers. A format declares its vocabulary; the walk is one.
  */
-
-import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 // parser-output-unchanged: the note call link helpers moved to the shared note-call-links owner unchanged.
 import {
   mapBlockInlines,
   relinkInlines,
 } from "@stll/case-law-parsers/note-call-links";
-import { pushEach } from "@stll/case-law-parsers/push-each";
 import {
   appendTextInline,
   isExcludedHtmlTag,
   walkInlines,
 } from "@stll/case-law-parsers/shared-inlines";
+import { pushEach } from "@stll/collections";
 import type * as cheerio from "@stll/html";
 import {
   type AnyNode,

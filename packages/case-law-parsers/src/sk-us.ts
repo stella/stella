@@ -39,13 +39,13 @@ import {
   parseIntegerToken,
 } from "@stll/agent-input/numeric-token";
 import { courtParagraphNumbers } from "@stll/case-law-parsers/court-paragraph-numbers";
-import { pushEach } from "@stll/case-law-parsers/push-each";
 import {
   ANONYMIZED_CLASS,
   inlinesToPlainText,
   isExcludedHtmlTag,
   walkInlines,
 } from "@stll/case-law-parsers/shared-inlines";
+import { pushEach } from "@stll/collections";
 import { load } from "@stll/html";
 import type * as cheerio from "@stll/html";
 import { type AnyNode, isTag, isText } from "@stll/html/nodes";

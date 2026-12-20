@@ -50,7 +50,7 @@ import type {
   PdfSegment,
   PdfSpan,
 } from "@stll/case-law-parsers/court-pdf-text";
-import { pushEach } from "@stll/case-law-parsers/push-each";
+import { pushEach } from "@stll/collections";
 import { createBlockAnchorAllocator } from "@stll/legal-ast/block-anchors";
 import type {
   Block,

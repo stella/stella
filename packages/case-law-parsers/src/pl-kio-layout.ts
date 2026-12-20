@@ -48,6 +48,7 @@ import {
   parseIntegerToken,
 } from "@stll/agent-input/numeric-token";
 import { isExcludedHtmlTag } from "@stll/case-law-parsers/shared-inlines";
+import { pushEach } from "@stll/collections";
 import type { CheerioAPI } from "@stll/html";
 import {
   type AnyNode,
@@ -780,11 +781,7 @@ const splitAt = ($: CheerioAPI, br: Element): void => {
     moved = [reopened];
     branch = ancestor;
   }
-  for (const child of block.children.slice(
-    block.children.indexOf(branch) + 1,
-  )) {
-    moved.push(child);
-  }
+  pushEach(moved, block.children.slice(block.children.indexOf(branch) + 1));
   const opened = createElement("p", { ...block.attribs }, []);
   $(block).after(opened);
   $(opened).append(moved);

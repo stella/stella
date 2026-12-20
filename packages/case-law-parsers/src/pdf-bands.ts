@@ -51,6 +51,7 @@ import type {
   PdfSpan,
   PdfTextPage,
 } from "@stll/case-law-parsers/court-pdf-text";
+import { minOf, pushEach } from "@stll/collections";
 import type { Inline } from "@stll/legal-ast/document-ast";
 import {
   continuesSentence,
@@ -859,11 +860,7 @@ const letterSpacingOf = (line: PdfTextLine): number[] => {
     let gaps: number[] = [];
     let last: PdfTextChar | undefined;
     const close = () => {
-      let narrowest = Infinity;
-      for (const gap of gaps) {
-        narrowest = Math.min(narrowest, gap);
-      }
-      const tracking = gaps.length >= 2 ? Math.max(0, narrowest) : 0;
+      const tracking = gaps.length >= 2 ? Math.max(0, minOf(gaps)) : 0;
       spacing.fill(tracking, start);
       gaps = [];
       last = undefined;
@@ -1101,9 +1098,7 @@ const liftSuperscripts = (
   for (const [index, line] of lines.entries()) {
     const marks = marksOver(line, lines[index + 1]);
     if (marks !== undefined) {
-      for (const mark of marks) {
-        pending.push(mark);
-      }
+      pushEach(pending, marks);
       continue;
     }
     if (inlineMarks) {
