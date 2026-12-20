@@ -98,6 +98,7 @@ import {
   organizationSettings,
   pdfSigningSessions,
   pendingUploads,
+  properties,
   requestIdempotencyReceipts,
   sellerProfiles,
   templates,
@@ -7610,6 +7611,30 @@ export const lockSkillComment = async (
       )
       .limit(1)
       .for("update")
+  ).at(0);
+
+// A property removal cascades to its columns. Hold the key until the
+// binding commits, including when a duplicate returns the existing ID.
+export const lockListColumnProperty = async ({
+  tx,
+  workspaceId,
+  propertyId,
+}: {
+  tx: Transaction;
+  workspaceId: SafeId<"workspace">;
+  propertyId: SafeId<"property">;
+}) =>
+  (
+    await tx
+      .select({ id: properties.id })
+      .from(properties)
+      .where(
+        and(
+          eq(properties.workspaceId, workspaceId),
+          eq(properties.id, propertyId),
+        ),
+      )
+      .for("key share")
   ).at(0);
 
 /** Capture the values a list edit will replace after competing edits commit. */

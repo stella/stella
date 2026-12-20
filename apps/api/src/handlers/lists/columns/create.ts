@@ -53,17 +53,8 @@ const createColumn = createSafeHandler(
           workspaceId,
           listId: body.listId,
           kind: "column",
+          propertyId: body.propertyId,
         });
-        const property = await tx.query.properties.findFirst({
-          where: {
-            id: { eq: body.propertyId },
-            workspaceId: { eq: workspaceId },
-          },
-          columns: { id: true },
-        });
-        if (!property) {
-          return { status: "missing" as const };
-        }
         if (capacity.status !== "available") {
           return capacity;
         }
