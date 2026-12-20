@@ -782,6 +782,15 @@ const descriptorPath = (argument: string) => {
 
 const traceCallFailed = (line: string) => /\)\s+=\s+-1\b/u.test(line);
 
+// A link read that fails with EINVAL found the path and saw it is not a
+// symbolic link; Bun resolves real paths this way, one component at a time.
+const traceLinkReadOfNonLink = (line: string) =>
+  /\breadlink(?:at)?\(/u.test(line) && /\)\s+=\s+-1\s+EINVAL\b/u.test(line);
+
+/** A failed call that probed for a path, so its absence is an input. */
+const traceProbedAbsence = (line: string) =>
+  traceCallFailed(line) && !traceLinkReadOfNonLink(line);
+
 const TRACE_ESCAPES: Readonly<Record<string, number>> = {
   n: 0x0a,
   t: 0x09,
@@ -884,7 +893,7 @@ export const undeclaredTracedFiles = ({
     if (
       outsideRepositoryInputs(relative) ||
       closure.has(relative) ||
-      (!tracked.has(relative) && !traceCallFailed(line)) ||
+      (!tracked.has(relative) && !traceProbedAbsence(line)) ||
       // Bun reads these for every test, and a change to any of them already
       // selects every test.
       Object.values(SCRIPT_TEST_ALL_RULES).some((rule) =>
