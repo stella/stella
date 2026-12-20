@@ -143,37 +143,37 @@ describe("InputOTP", () => {
 
   test("fires onComplete again when a controlled parent clears the value externally", () => {
     const onComplete = mock((_value: string): void => {});
-    let clearExternal = () => {};
     const Controlled = () => {
       const [code, setCode] = React.useState("");
-      clearExternal = () => setCode("");
       return (
-        <InputOTP
-          aria-label="Verification code"
-          maxLength={6}
-          onChange={setCode}
-          onComplete={onComplete}
-          value={code}
-        >
-          <InputOTPGroup>
-            {[0, 1, 2, 3, 4, 5].map((index) => (
-              <InputOTPSlot index={index} key={index} />
-            ))}
-          </InputOTPGroup>
-        </InputOTP>
+        <>
+          <button type="button" onClick={() => setCode("")}>
+            Clear code
+          </button>
+          <InputOTP
+            aria-label="Verification code"
+            maxLength={6}
+            onChange={setCode}
+            onComplete={onComplete}
+            value={code}
+          >
+            <InputOTPGroup>
+              {[0, 1, 2, 3, 4, 5].map((index) => (
+                <InputOTPSlot index={index} key={index} />
+              ))}
+            </InputOTPGroup>
+          </InputOTP>
+        </>
       );
     };
 
-    const { getByLabelText, rerender } = render(<Controlled />);
+    const { getByLabelText, getByRole } = render(<Controlled />);
     const input = getByLabelText("Verification code");
 
     fireEvent.change(input, { target: { value: "654321" } });
     expect(onComplete).toHaveBeenCalledTimes(1);
 
-    React.act(() => {
-      clearExternal();
-    });
-    rerender(<Controlled />);
+    fireEvent.click(getByRole("button", { name: "Clear code" }));
 
     fireEvent.change(input, { target: { value: "654321" } });
     expect(onComplete).toHaveBeenCalledTimes(2);
