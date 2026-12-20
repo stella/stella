@@ -19,7 +19,7 @@ const expectedRefusal = ({ code, response }: Refusal) => {
   return { code, value: response };
 };
 
-type Attempt<Input, Replay = "same-success" | Refusal> =
+type Attempt<Input, Replay = "same-success" | "stored-response" | Refusal> =
   { retry: Input; replay?: never } | { retry: () => Input; replay: Replay };
 
 type Scenario<Input> = {
@@ -208,10 +208,9 @@ export const verifyWrite = async <Input>(
         );
         expected.after = structuredClone(saved);
         if (replay === "stored-response") {
-          // The handler returns Dates, the stored HTTP receipt returns ISO strings.
           expected.success = {
             code: result.code,
-            value: await Response.json(response).json(),
+            value: response,
           };
         }
       } else if (expected.delivery) {
@@ -248,7 +247,8 @@ export const verifyWrite = async <Input>(
           );
           deepStrictEqual(
             await answer.json(),
-            expected.success.value,
+            // The stored HTTP receipt serializes Dates as ISO strings.
+            await Response.json(expected.success.value).json(),
             "unexpected replay body",
           );
         } else {

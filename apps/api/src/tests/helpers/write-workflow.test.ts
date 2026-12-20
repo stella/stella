@@ -231,7 +231,8 @@ test("repeat requests use fresh contexts and preserve the first committed effect
       | "wrong-status"
       | "lost-first"
       | "reuse",
-    replay: "same-success" | typeof refusal = "same-success",
+    replay:
+      "same-success" | "stored-response" | typeof refusal = "same-success",
   ) => {
     const events: string[] = [];
     const cached = { allowed: true };
@@ -251,6 +252,14 @@ test("repeat requests use fresh contexts and preserve the first committed effect
             events.push("removed");
           }
           if (attempts === 2) {
+            if (replay === "stored-response") {
+              return Response.json(
+                { removed: mode !== "wrong-status" },
+                {
+                  headers: { "Idempotency-Replayed": "true" },
+                },
+              );
+            }
             if (mode === "missing") {
               return status(404, "missing");
             }
@@ -276,6 +285,12 @@ test("repeat requests use fresh contexts and preserve the first committed effect
     deepStrictEqual(attempts, 2);
   };
   await exercise("success");
+  await exercise("success", "stored-response");
+  await rejects(
+    exercise("wrong-status", "stored-response"),
+    /unexpected replay body/u,
+  );
+  await rejects(exercise("duplicate", "stored-response"), /replay changed/u);
   const missing = { code: 404, response: "missing" };
   await exercise("missing", missing);
   await rejects(exercise("reuse"), /fresh request context/u);

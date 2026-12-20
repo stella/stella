@@ -1,12 +1,19 @@
 import { QueryClient } from "@tanstack/react-query";
 import { expect, spyOn, test } from "bun:test";
 
+import { REVIEW_DECISION } from "@stll/api-contract/review-decision";
+
 import {
   createDocxSuggestionsRequest,
   rejectPendingDocxSuggestionsRequest,
+  resolveDocxSuggestionRequest,
+  revertDocxSuggestionRequest,
 } from "./docx-suggestion-persistence";
 import { skipEveryMember } from "./review-change-apply.logic";
-import { settleSkippedApplies } from "./review-change-resolution.logic";
+import {
+  settleChangeResolutions,
+  settleSkippedApplies,
+} from "./review-change-resolution.logic";
 import { useReviewStore } from "./review-store";
 import type { ReviewSuggestion } from "./review-store";
 
@@ -170,12 +177,97 @@ test.each(["NetworkError", "TimeoutError"])(
   },
 );
 
+test.each([...REVIEW_DECISION])(
+  "a lost resolve acknowledgement preserves the winning decision (%s)",
+  async (winner) => {
+    const queryClient = new QueryClient();
+    const target = { queryClient, entityId: "document", workspaceId: "matter" };
+    const row = {
+      ...suggestion("11111111-1111-4111-8111-111111111111"),
+      persisted: true,
+    };
+    const writes: { key: string | null; body: string }[] = [];
+    const receipts = new Map<string, boolean>();
+    let serverStatus = winner === "rejected" ? "rejected" : "pending";
+    let commits = 0;
+    const fetch = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async (...[input, init]: Parameters<typeof globalThis.fetch>) => {
+          const request = new Request(input, init);
+          if (
+            request.method !== "PATCH" ||
+            !request.url.endsWith(`/suggestion/${row.id}/resolve`)
+          ) {
+            return Response.json({}, { status: 400 });
+          }
+          const key = request.headers.get("Idempotency-Key");
+          const body = await request.text();
+          writes.push({ key, body });
+          const updated = serverStatus === "pending";
+          if (updated) {
+            serverStatus = "accepted";
+            commits++;
+          }
+          if (writes.length === 1) {
+            if (key) {
+              receipts.set(key, updated);
+            }
+            throw new DOMException("Response lost", "TimeoutError");
+          }
+          return Response.json({
+            updated: (key && receipts.get(key)) ?? updated,
+          });
+        },
+        { preconnect: () => undefined },
+      ),
+    );
+    try {
+      // The editor already applied the deletion before sending its decision.
+      let editorText = "";
+      const { results } = await settleChangeResolutions({
+        resolutions: [
+          {
+            member: row,
+            resolve: async () =>
+              await resolveDocxSuggestionRequest({
+                ...target,
+                suggestionId: row.id,
+                status: "accepted",
+                appliedMode: "direct",
+              }),
+            undo: async () =>
+              await revertDocxSuggestionRequest({ ...target, suggestion: row }),
+          },
+        ],
+        standing: ["synced"],
+        run: async (_member, write) => await write(),
+        rollback: () => {
+          editorText = "text";
+        },
+      });
+      expect(serverStatus).toBe(winner);
+      expect(commits).toBe(winner === "accepted" ? 1 : 0);
+      expect(editorText).toBe(winner === "accepted" ? "" : "text");
+      expect(results).toEqual([winner === "accepted" ? "synced" : "stale"]);
+      expect(writes).toHaveLength(2);
+      expect(writes.at(0)?.key).toBeTruthy();
+      expect(writes.at(0)?.body).toBe(
+        JSON.stringify({ status: "accepted", appliedMode: "direct" }),
+      );
+      expect(writes.at(1)).toEqual(writes.at(0));
+    } finally {
+      fetch.mockRestore();
+      queryClient.clear();
+    }
+  },
+);
+
 test.each([
   { first: "aborted", attempts: 1, outcome: "failed" },
   { first: "refused", attempts: 1, outcome: "failed" },
   { first: "timeout", attempts: 2, outcome: "uncertain" },
 ] as const)(
-  "create recovery is bounded when the first response is $first",
+  "suggestion creation and resolution bound recovery after $first",
   async ({ first, attempts, outcome }) => {
     const queryClient = new QueryClient();
     const invalidate = spyOn(queryClient, "invalidateQueries");
@@ -206,6 +298,20 @@ test.each([
         suggestions: [suggestion("pending")],
       });
       expect(result.isErr() && result.error.type).toBe(outcome);
+      expect(fetch).toHaveBeenCalledTimes(attempts);
+      expect(invalidate).toHaveBeenCalledTimes(outcome === "uncertain" ? 1 : 0);
+
+      fetch.mockClear();
+      invalidate.mockClear();
+      const resolved = await resolveDocxSuggestionRequest({
+        queryClient,
+        workspaceId: "matter",
+        entityId: "document",
+        suggestionId: "11111111-1111-4111-8111-111111111111",
+        status: "rejected",
+        appliedMode: null,
+      });
+      expect(resolved).toBe("failed");
       expect(fetch).toHaveBeenCalledTimes(attempts);
       expect(invalidate).toHaveBeenCalledTimes(outcome === "uncertain" ? 1 : 0);
     } finally {

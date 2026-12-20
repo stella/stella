@@ -1946,15 +1946,23 @@ test("every create route and capability declares JSON request replay or a reason
 test("the create census follows mounted handler identities and capability owners", () => {
   const create = { config: { idempotency: { type: "replay" } } };
   const update = { config: {} };
+  const decision = { config: { idempotency: { type: "replay" } } };
   expect(
     collectIdempotentCreateRoutes({
       routes: [
         { method: "POST", path: "/v1/items", definition: create },
         { method: "PUT", path: "/v1/items/new", definition: create },
+        { method: "PATCH", path: "/v1/items/:id", definition: update },
+        { method: "PATCH", path: "/v1/items/:id/decide", definition: decision },
         { method: "GET", path: "/v1/items", definition: create },
         { method: "POST", path: "/v1/items/update", definition: update },
       ],
       endpoints: [
+        {
+          file: "src/handlers/items/decide.ts",
+          definition: decision,
+          create: false,
+        },
         {
           file: "src/handlers/items/create.ts",
           definition: create,
@@ -1978,6 +1986,12 @@ test("the create census follows mounted handler identities and capability owners
       method: "PUT",
       path: "/v1/items/new",
       file: "src/handlers/items/create.ts",
+      replay: true,
+    },
+    {
+      method: "PATCH",
+      path: "/v1/items/:id/decide",
+      file: "src/handlers/items/decide.ts",
       replay: true,
     },
   ]);
