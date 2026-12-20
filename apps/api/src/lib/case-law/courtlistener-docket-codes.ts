@@ -55,6 +55,18 @@ export const DISTRICT_CODES: ReadonlySet<string> = new Set([
   ...["eal", "eda", "em", "mal", "map", "mda", "wal", "wap", "wda"],
 ]);
 
+/** The opening codes of a number that both copies print without a label: "DA 07-0549", "ED 97011". */
+export const UNLABELLED_CODES: ReadonlySet<string> = new Set([
+  ...SELF_EVIDENT_OPENING_CODES,
+  ...["ca", "da", "ed", "wd"],
+]);
+
+/** Letters between spaces inside a number: "2017 CA 0959", "95 C 6610". */
+export const SPACED_CODES: ReadonlySet<string> = new Set([
+  ...INNER_CODES,
+  "cw",
+]);
+
 /** The words before "No." that name a series: "Civ. No.", "Criminal No.". */
 export const SERIES_LABELS: ReadonlyMap<string, string> = new Map([
   ...SERIES_SPELLINGS,

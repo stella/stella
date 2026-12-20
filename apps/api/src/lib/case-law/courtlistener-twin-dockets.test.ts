@@ -14,6 +14,8 @@ import {
   OPENING_CODES,
   SELF_EVIDENT_OPENING_CODES,
   SERIES_SPELLINGS,
+  SPACED_CODES,
+  UNLABELLED_CODES,
 } from "@/api/lib/case-law/courtlistener-docket-codes";
 import {
   areDocketCandidates,
@@ -272,7 +274,7 @@ const OUTSIDE = {
   "a raised digit": (docket) => `${docket}\u00B9`,
   "a range": () => "Nos. 12345-12400",
   "a range in a list": (docket) => `${docket}, 45-46`,
-  "a range in words": (docket) => `${docket} to 99999`,
+  "a range without an end": (docket) => `${docket} to date`,
   "a range of thousands": () => "Nos. 12,345-12,450",
   "a second label": (docket) => `${docket}; No. 13`,
   "a second term": (docket) =>
@@ -285,7 +287,7 @@ const OUTSIDE = {
     `12 and ${docket}, 13`,
   brackets: (docket) => `[${docket}]`,
   "thousands under a plural label": () => "Nos. 45,580, 45,581",
-  "thousands without a label": () => "45,580",
+  "thousands in a list without a label": () => "45,580, 45,581",
 } as const satisfies Record<string, (docket: string) => string>;
 
 const outside = fc
@@ -363,6 +365,16 @@ const expectForbidden = (left: string, right: string, expected: boolean) => {
   ]);
 };
 
+/** A string without the label that opens it and the full stops after its words. */
+const unlabelled = (text: string): string =>
+  text
+    .toLowerCase()
+    .replace(
+      /^(?:(?:docket|case|appeal)s?\.? ?)?(?:(?:nos?|numbers?)\.? ?)?/u,
+      "",
+    )
+    .replaceAll(/\.(?= |$)/gu, "");
+
 /** Words that name no docket: after a number they are its term or its mark. */
 const NO_DOCKETS: ReadonlySet<string> = new Set(["1997", "Civil", "etc."]);
 
@@ -377,7 +389,8 @@ describe("twinDocketOf", () => {
           inside.map(({ text }) => text),
         ),
         (left, right) => {
-          fc.pre(left.toLowerCase() !== right.toLowerCase());
+          // One string may prove a docket, also where one copy labels it.
+          fc.pre(unlabelled(left) !== unlabelled(right));
           expectRelation(left, right, "open");
         },
       ),
@@ -474,6 +487,10 @@ describe("twinDocketOf", () => {
       "No. 19 Disciplinary Docket No. 3\u2014Supreme Court",
       "No. 72 DB 2001 (No. 26 RST 2001)",
       "Case No.: 2D18-4668",
+      // Without a docket label, by a number long enough to need none.
+      "CR 96-123",
+      "1:96-cv-01234",
+      "28,821, 30",
     ]) {
       expectRelations([
         [text, `  ${text.toUpperCase().replace(" ", " \t ")} `, "proof"],
@@ -500,10 +517,7 @@ describe("twinDocketOf", () => {
       "CV-13-56",
       "Civil",
       "Docket No.",
-      "28,821",
-      // Without a docket label.
-      "CR 96-123",
-      "1:96-cv-01234",
+      "4,582",
       // The label is another thing's, or hides its number.
       "Book No. 12 (a)",
       "P. No. 12 (a)",
@@ -517,7 +531,6 @@ describe("twinDocketOf", () => {
       // A word or a mark on no list, and a number of something else.
       "No. 12 (In Bank)",
       "No. 173\u00BD",
-      "Nos. 541 to 545",
       "Journal 7, No. 12",
       "Slip Opinion 2020, No. 12",
       "Motion No. 7192",
@@ -528,6 +541,57 @@ describe("twinDocketOf", () => {
     ]) {
       expectRelation(text, text, "open");
     }
+  });
+
+  test("one string without a docket label proves only by a number that tells a case", () => {
+    expectRelations([
+      ["2017 CA 0959", "2017 CA 0959", "proof"],
+      ["DA 07-0549", "da 07-0549", "proof"],
+      ["ED 97011", "No. ED 97011", "proof"],
+      ["2 CA-CIV 4605", "No. 2 CA-CIV 4605", "proof"],
+      ["42,317-KA", "No. 42,317-KA", "proof"],
+      ["11330-11334", "Nos. 11330-11334", "proof"],
+      [
+        "Ind No. 1292/18 Appeal No. 16188",
+        "Ind. No. 1292/18 Appeal No. 16188",
+        "proof",
+      ],
+      // Another digit, code or word is another string.
+      ["2017 CA 0959", "2017 CA 0960", "open"],
+      ["ED 97011", "WD 97011", "open"],
+      ["C.A. 96-1234", "CA 96-1234", "open"],
+      ["11330-11334", "Nos. 11330-11335", "open"],
+    ]);
+    for (const text of [
+      // Short numbers, also many of them, and years.
+      ...["388", "48 and 64", "99, 100, 101, 119", "100 101", "8, Orig"],
+      ...["91-1981", "1997 CA 1998", "1997 CA 12", "WD 765"],
+      // Dates.
+      ...["09-1702", "CA 10-2020", "CR 5-12-1997", "Sept. 12345"],
+      // Words on no list, codes out of their place, and companions.
+      ...["COVID-19 Order 12345", "Order List 12345", "12345, Civil"],
+      ...["P 12345", "12345 CA", "B-12345", "Motion No. 16465"],
+    ]) {
+      expectRelation(text, text, "open");
+    }
+    const number = fc.integer({ max: 99_999, min: 10_000 });
+    const text = fc.oneof(
+      fc
+        .tuple(fc.constantFrom(...UNLABELLED_CODES), number)
+        .map(([code, main]) => `${code.toUpperCase()} ${main}`),
+      fc
+        .tuple(fc.nat({ max: 99 }), fc.constantFrom(...SPACED_CODES), number)
+        .map(([first, code, main]) => `${first} ${code.toUpperCase()} ${main}`),
+    );
+    assertProperty(
+      "one string without a docket label proves only by a number that tells a case",
+      fc.property(text, text, (one, other) => {
+        expectRelation(one, `No. ${one}`, "proof");
+        expectForbidden(one, other, one !== other);
+        // A word on no list heads many cases, whatever number it holds.
+        expectForbidden(`Order ${one}`, `Order ${one}`, true);
+      }),
+    );
   });
 
   test("a whole date is no docket, whatever labels it and joins it", () => {
@@ -613,6 +677,7 @@ describe("twinDocketOf", () => {
     const listed: ReadonlySet<string> = new Set([
       ...[...OPENING_CODES, ...INNER_CODES, ...CLOSING_CODES],
       ...[...FOLLOWING_CODES, ...SERIES_SPELLINGS.keys(), "and"],
+      ...[...UNLABELLED_CODES, ...SPACED_CODES],
       ...[...DOCKET_LABELS, ...COMPANION_LABELS].flatMap((label) =>
         label.split(" "),
       ),
@@ -664,9 +729,9 @@ describe("twinDocketOf", () => {
 
   test("an opening code proves by itself only where it is listed for that", () => {
     for (const code of OPENING_CODES) {
-      const isSelfEvident = SELF_EVIDENT_OPENING_CODES.has(code);
+      const isListed = UNLABELLED_CODES.has(code);
       expectRelations([
-        [`${code}-12345`, `${code}-12345`, isSelfEvident ? "proof" : "open"],
+        [`${code}-12345`, `${code}-12345`, isListed ? "proof" : "open"],
         [`${code}-12345`, `No. ${code}-12345`, "proof"],
       ]);
     }
@@ -675,7 +740,7 @@ describe("twinDocketOf", () => {
   test("the lists hold each word once, in the spelling they are read by", () => {
     const codes = [
       ...[OPENING_CODES, INNER_CODES, CLOSING_CODES, FOLLOWING_CODES],
-      SELF_EVIDENT_OPENING_CODES,
+      ...[SELF_EVIDENT_OPENING_CODES, SPACED_CODES, UNLABELLED_CODES],
     ];
     for (const code of codes.flatMap((list) => [...list])) {
       expect([code, /^[a-z]+$/u.test(code)]).toEqual([code, true]);
@@ -810,8 +875,59 @@ describe("twinDocketOf", () => {
         const number = printNumber(printed);
         const alone = twinDocketOf(number);
         expect(alone?.reading).not.toBeNull();
-        expect(twinDocketOf(`${number}_1`)).toEqual(alone);
+        expect(twinDocketOf(`${number}_1`)).toEqual(
+          // Only the number is the same, not the text.
+          alone && { ...alone, tellingText: null },
+        );
       }),
+    );
+  });
+
+  test("a thousands comma or a check digit needs no label where it is the whole string", () => {
+    expectRelations([
+      ["28,821", "No. 28,821", "proof"],
+      ["28,821", "28821", "proof"],
+      ["28,821.", "28,821", "proof"],
+      ["4,582", "Docket No. 4,582", "proof"],
+      ["28,821", "No. 28,822", "differ"],
+      ["63230-8", "No. 63230-8", "proof"],
+      ["63230-8", "63230-8", "proof"],
+      ["63230-8", "No. 63231-6", "differ"],
+      ["63230-8", "No. 63230-6", "differ"],
+      // Too few digits alone, and a number that may be two.
+      ["4,582", "4,582", "open"],
+      ["632-8", "No. 632-8", "open"],
+      ["63230-63238", "No. 63230", "open"],
+      // Beside anything else the digits may be read in two ways.
+      ["28,821, 30", "No. 28,821", "open"],
+      ["28,821 Term 1997", "No. 28,821", "open"],
+      ["28,821_1", "No. 28,821", "open"],
+      ["028,821", "No. 28,821", "open"],
+      ["28,82", "No. 28,82", "open"],
+    ]);
+    const number = fc.integer({ max: 999_999, min: 10_000 });
+    const print = fc.constantFrom<(number: number, digit: number) => string>(
+      (one) => `${one}`.replace(/(?=[0-9]{3}$)/u, ","),
+      (one, digit) => `${one}-${digit}`,
+    );
+    const digit = fc.integer({ max: 9, min: 0 });
+    assertProperty(
+      "a thousands comma or a check digit needs no label where it is the whole string",
+      fc.property(
+        print,
+        fc.tuple(number, digit),
+        fc.tuple(number, digit),
+        (printed, one, other) => {
+          const [left, right] = [printed(...one), printed(...other)];
+          expectRelation(left, `No. ${left}`, "proof");
+          expectRelation(
+            left,
+            `No. ${right}`,
+            left === right ? "proof" : "differ",
+          );
+          expect(twinDocketOf(left)?.numbers).toEqual(new Set([`${one[0]}`]));
+        },
+      ),
     );
   });
 
@@ -955,6 +1071,63 @@ describe("twinDocketOf", () => {
     );
   });
 
+  test("the year of the decision tells the century of a short year", () => {
+    for (const [left, right, decisionYear, relation] of [
+      ["2006-1207", "06-1207", 2007, "proof"],
+      ["1994-0063", "No. 94-63", 1995, "proof"],
+      ["2005-506 & 2006-101", "Nos. 05-506 & 06-101", 2007, "proof"],
+      ["1999-CV-123", "99-cv-123", 2003, "proof"],
+      ["1906-1207", "06-1207", 2007, "open"],
+      ["1906-1207", "06-1207", 1907, "proof"],
+      ["2006-1207", "06-1208", 2007, "differ"],
+      // Five digits are no year.
+      ["No. 02006-1207", "No. 06-1207", 2007, "differ"],
+      // Without a decision year nothing tells the century.
+      ["2006-1207", "06-1207", null, "open"],
+      // Only what opens a number is its year.
+      ["No. 45-96", "No. 45-1996", 1997, "open"],
+      ["No. 96", "No. 1996", 1997, "open"],
+    ] as const) {
+      const [one, other] = [
+        docketOf(left, decisionYear),
+        docketOf(right, decisionYear),
+      ];
+      expect([
+        left,
+        right,
+        decisionYear,
+        docketsProveOne(one, other),
+        docketsDiffer(one, other),
+      ]).toEqual([
+        left,
+        right,
+        decisionYear,
+        relation === "proof",
+        relation === "differ",
+      ]);
+    }
+    assertProperty(
+      "the year of the decision tells the century of a short year",
+      fc.property(
+        fc.integer({ max: 2026, min: 1850 }),
+        fc.integer({ max: 98, min: 0 }),
+        fc.integer({ max: 4, min: -4 }),
+        fc.integer({ max: 99_999, min: 2100 }),
+        (decided, age, gap, number) => {
+          const filed = decided - age;
+          const short = `No. ${`${filed}`.slice(2)}-${number}`;
+          const proves = (text: string, year: number) =>
+            docketsProveOne(docketOf(short, decided), docketOf(text, year));
+          // Labelled, as "2007-2100" alone may be a range of dockets.
+          expect(proves(`No. ${filed}-${number}`, decided)).toBe(true);
+          expect(proves(`No. ${filed - 100}-${number}`, decided)).toBe(false);
+          // One string is one docket, whatever year each copy is filed in.
+          expect(proves(short, decided + gap)).toBe(true);
+        },
+      ),
+    );
+  });
+
   test("a bare number that closes with any other counter is unread", () => {
     assertProperty(
       "a bare number that closes with any other counter is unread",
@@ -991,7 +1164,7 @@ describe("twinDocketOf", () => {
       ["No. 96-5612..", "No. 96-5612", "open"],
       ["No. 18,935", "No. 18935", "proof"],
       ["No. 18,935", "No. 18,936", "differ"],
-      ["No. 18,935", "18,935", "open"],
+      ["No. 18,935", "18,935", "proof"],
       ["No. 18,935", "No. 18-935", "differ"],
       // A labelled number may look like a year; without a label it may be one.
       ["No. 1839", "Docket No. 1839", "proof"],
@@ -1057,6 +1230,101 @@ describe("twinDocketOf", () => {
       ["Nos. 12, 45-46", "No. 12", "open"],
       ["Nos. 12,13", "No. 12", "open"],
     ]);
+  });
+
+  test("a range proves by the two numbers it prints, and tells nothing apart", () => {
+    expectRelations([
+      ["Nos. 71-1110 to 71-1112", "71-1110", "proof"],
+      ["95-9015 through 95-9019", "No. 95-9019", "proof"],
+      ["Nos. 88-1698 thru 88-1700", "88-1698 to 88-1700", "proof"],
+      ["Nos. 541 to 545", "Nos. 541 to 545", "proof"],
+      // As an item of a list, also its last.
+      ["Nos. 93-1846, 97-1083 to 97-1085", "97-1083", "proof"],
+      ["Nos. 74-1007 to 74-1009 and 74-1675", "74-1675", "proof"],
+      ["Nos. 12 and 14 to 16", "No. 16", "proof"],
+      ["Nos. 12 and 14 to 16, 18", "No. 12", "open"],
+      ["Nos. 597 to 599, Dockets 72-1946 to 72-1948", "72-1948", "proof"],
+      // Calendar numbers never prove.
+      ["Nos. 597 to 599, Dockets 72-1946 to 72-1948", "598", "open"],
+      ["Nos. 12 to 14", "Nos. 12 to 16", "open"],
+      ["Civ. Nos. 12 to 14", "Crim. No. 13", "differ"],
+      // No range: it falls, or its ends differ in more than the last group.
+      ["Nos. 120 to 13", "No. 120", "open"],
+      ["Nos. 12 to 12", "No. 12", "open"],
+      ["Nos. 10-7 to 10-11", "No. 10-7", "open"],
+      ["Nos. 71-1110 to 72-1112", "71-1110", "open"],
+      ["Nos. 71-1110 to 1112", "71-1110", "open"],
+      ["Nos. A-12 to B-14", "No. A-12", "open"],
+      ["Nos. 12 to 14 to 16", "No. 12", "open"],
+      ["No. 12 to 14", "No. 12", "open"],
+    ]);
+    assertProperty(
+      "a range proves by the two numbers it prints, and tells nothing apart",
+      fc.property(
+        fc.integer({ max: 99, min: 10 }),
+        // Shorter numbers may be a range with their year: "10-11".
+        fc.integer({ max: 99_000, min: 100 }),
+        fc.integer({ max: 400, min: 2 }),
+        fc.integer({ max: 500, min: 1 }),
+        fc.constantFrom("to", "through", "thru"),
+        (year, first, span, step, word) => {
+          const last = first + span;
+          const numbered = (number: number) => `No. ${year}-${number}`;
+          const range = `Nos. ${year}-${first} ${word} ${year}-${last}`;
+          expectRelation(range, numbered(first), "proof");
+          expectRelation(range, numbered(last), "proof");
+          const other = first + step;
+          expectRelation(
+            range,
+            numbered(other),
+            other === last ? "proof" : "open",
+          );
+          const falling = `Nos. ${year}-${last} ${word} ${year}-${first}`;
+          expectRelation(falling, numbered(last), "open");
+        },
+      ),
+    );
+  });
+
+  test("the code of an appeal may be left out, and no other code", () => {
+    expectRelations([
+      ["12-0468", "No. DA 12-0468", "proof"],
+      ["DA 06-0052", "06-0052", "proof"],
+      ["DA 06-0052.", "No. 06-52", "proof"],
+      ["DA 06-0052", "DA 06-0053", "differ"],
+      ["DA 06-0052", "07-0052", "differ"],
+      // Another code, another width, a date, or anything beside the number.
+      ["OP 09-0609", "09-0609", "open"],
+      ["DA 06-0052", "OP 06-0052", "open"],
+      ["DA 06-52", "06-52", "open"],
+      ["DA 10-2020", "10-2020", "open"],
+      ["DA 06-0052-A", "06-0052", "open"],
+      ["DA 06-0052, DA 06-0053", "06-0052", "open"],
+      ["Nos. DA 06-0052", "06-0052", "open"],
+    ]);
+    const docket = fc
+      .tuple(
+        fc.integer({ max: 99, min: 10 }),
+        // From 1700 on it may be the year of a date: "DA 10-2020".
+        fc.integer({ max: 1699, min: 1 }),
+      )
+      .map(([year, number]) => `${year}-${`${number}`.padStart(4, "0")}`);
+    assertProperty(
+      "the code of an appeal may be left out, and no other code",
+      fc.property(
+        docket,
+        docket,
+        fc.constantFrom("", "No. "),
+        fc.constantFrom("OP", "PR", "AF"),
+        (one, other, label, code) => {
+          const appeal = `${label}DA ${one}`;
+          expectRelation(appeal, one, "proof");
+          expectRelation(appeal, `No. ${one}`, "proof");
+          expectRelation(appeal, other, one === other ? "proof" : "differ");
+          expectRelation(`${label}${code} ${one}`, one, "open");
+        },
+      ),
+    );
   });
 
   test("one number in two terms is no proof", () => {
@@ -1313,7 +1581,7 @@ describe("twinDocketOf", () => {
     // A calendar and a docket may trade places, a panel hide a division.
     const item = fc.oneof(
       fc
-        .tuple(fc.constantFrom("Docket", "Calendar", "Part", "CR"), number)
+        .tuple(fc.constantFrom("Docket", "Calendar", "Part", "Room"), number)
         .map((both) => both.join(" ")),
       fc
         .tuple(fc.constantFrom("Div.", "Panel"), fc.constantFrom("A", "B"))
@@ -1353,13 +1621,20 @@ describe("twinDocketOf", () => {
       fc.constantFrom("96", "096", "0096", "00096", "1896", "1996", "1796"),
     );
     const decisionYear = fc.constantFrom(null, 1850, 1905, 1950, 2005, 2020);
-    const place = fc.constantFrom<(group: string, n: number) => string>(
-      (printed) => `No. ${printed}`,
-      (printed, n) => `No. ${printed}-${n}`,
-      (printed, n) => `No. ${printed}-CV-${n}`,
-      (printed, n) => `No. 1-${printed}-${n}`,
-      (printed, n) => `No. ${n}-${printed}`,
-      (printed, n) => `No. ${n}-A${printed}, Fall Term, 1840`,
+    const place = fc.constantFrom<{
+      /** Whether the group opens a longer number, so a year there is its year. */
+      readonly isOpening: boolean;
+      readonly print: (group: string, n: number) => string;
+    }>(
+      { isOpening: false, print: (printed) => `No. ${printed}` },
+      { isOpening: true, print: (printed, n) => `No. ${printed}-${n}` },
+      { isOpening: true, print: (printed, n) => `No. ${printed}-CV-${n}` },
+      { isOpening: false, print: (printed, n) => `No. 1-${printed}-${n}` },
+      { isOpening: false, print: (printed, n) => `No. ${n}-${printed}` },
+      {
+        isOpening: false,
+        print: (printed, n) => `No. ${n}-A${printed}, Fall Term, 1840`,
+      },
     );
     const sayOf = (
       one: string,
@@ -1392,13 +1667,19 @@ describe("twinDocketOf", () => {
         decisionYear,
         // Not "No. 1-6-1700", a date.
         fc.integer({ max: 99_999, min: 2100 }),
-        (print, one, other, decided, number) => {
+        ({ isOpening, print }, one, other, decided, number) => {
           const [left, right] = [print(one, number), print(other, number)];
           const [from, to] = [
             twinDocketOf(left, decided),
             twinDocketOf(right, decided),
           ];
-          const said = sayOf(one, other, decided);
+          const say = sayOf(one, other, decided);
+          // A short year is of the hundred years up to the one after the decision.
+          const isRecent =
+            decided !== null &&
+            Math.max(Number.parseInt(one, 10), Number.parseInt(other, 10)) >
+              decided + 1 - 100;
+          const said = say === "open" && isOpening && isRecent ? "proof" : say;
           const expected = {
             differs: said === "differ",
             forbids: said !== "proof",

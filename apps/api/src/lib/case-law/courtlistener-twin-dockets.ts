@@ -9,20 +9,27 @@
  *   singular   := label core [term]  or  term label core
  *   plural     := plural label list
  *   unlabelled := core [term]  or  core "_1"  or  list
- *   list       := core [, core ...] [and core]
+ *   list       := item [, item ...] [and item]
+ *   item       := core  or  core "to" core, the ends of a range
  *   calendared := "No." or "Nos." list, "Docket" or "Dockets" list
  *   district   := [label] number district year, as in "605 EDA 2018"
+ *   appeal     := [label] "DA" year-number, as in "DA 12-0468"
+ *   bare       := a number with a thousands comma, or with a check digit
  *
  * with one closing full stop allowed, except after "_1". A core is digits and
- * letters, joined by hyphens; a thousands group counts under "No." alone. The
- * cores of a list stand between ", " or "; ", the last also after "and" or "&".
+ * letters, joined by hyphens; a thousands group counts under "No.", or where it
+ * is the whole string. The items of a list stand between ", " or "; ", the last
+ * also after "and" or "&". The numbers between the ends of a range are not
+ * printed: they prove nothing, and a string with a range tells nothing apart
+ * but by its series.
  * A label may name a series: "Civ. No. 3268" and "Crim. No. 3268" are two
  * dockets of one court.
  * A string with anything else in it is outside the grammar, and neither proves
  * nor tells apart.
  *
  * One more thing is proof, also outside the grammar: both copies print the same
- * text, which opens with a docket label and holds no date (`sharedTextOf`).
+ * text, which holds no date, and opens with a docket label (`sharedTextOf`) or
+ * holds a number long enough to need none (`tellingTextOf`).
  *
  * Labels and the letters of a number come from closed lists
  * (`courtlistener-docket-codes.ts`). Any other word, such as a heading or its
@@ -66,6 +73,8 @@ import {
   SELF_EVIDENT_OPENING_CODES,
   SERIES_LABELS,
   SERIES_SPELLINGS,
+  SPACED_CODES,
+  UNLABELLED_CODES,
 } from "@/api/lib/case-law/courtlistener-docket-codes";
 
 /**
@@ -146,6 +155,10 @@ class TokenReader {
   }
 
   // Methods, not getters: what they say changes with every token taken.
+  position(): number {
+    return this.#at;
+  }
+
   isDone(): boolean {
     return this.#at >= this.#tokens.length;
   }
@@ -226,6 +239,8 @@ type DigitGroup = {
 type DocketCore = {
   /** Every part by its value, up to case and the spelling of a series. */
   readonly name: string;
+  /** The name with the year that opens it in full. Null where none does, or its century is not known (`fullYearOf`). */
+  readonly fullName: string | null;
   readonly groups: readonly DigitGroup[];
   /** The letters before each group, and after the last. */
   readonly letters: readonly (readonly string[])[];
@@ -244,6 +259,11 @@ type DocketReading = {
    * empty for any other form. A court gives them out anew, so they never prove.
    */
   readonly calendar: readonly DocketCore[];
+  /**
+   * Whether two of its numbers are the ends of a range (`isRange`). What lies
+   * between is not printed, so the string tells no other docket apart.
+   */
+  readonly hasRange: boolean;
   /** The series its label names (`SERIES_LABELS`), apart from the letters of a core. */
   readonly series: string | null;
   /** The term, up to punctuation and the spelling of its month (`takeTerm`). */
@@ -262,6 +282,8 @@ export type TwinDocket = {
   readonly reading: DocketReading | null;
   /** Null where an equal text proves nothing (`sharedTextOf`). */
   readonly sameText: string | null;
+  /** The same for a text that needs no docket label (`tellingTextOf`). */
+  readonly tellingText: string | null;
 };
 
 const withoutLeadingZeros = (run: string): string => {
@@ -283,6 +305,31 @@ const isMonth = (run: string): boolean =>
 /** A day or a month. */
 const isDay = (run: string): boolean =>
   isWithin(run.padStart(2, "0"), "01", "31");
+
+/** The centuries of `isYear`, the latest first. */
+const CENTURIES = ["20", "19", "18", "17"] as const;
+
+/** The last year a docket may be of where its decision has no date: no limit, so it tells no century. */
+const LAST_YEAR_UNKNOWN = "2099";
+
+/**
+ * A year in full. A short one is the last up to `lastYear` that ends in it: in
+ * a decision of 2007, "06" is 2006 and "96" is 1996. Null for what is no year,
+ * and for a short one where the year of the decision is not known.
+ */
+const fullYearOf = (
+  { printed, year }: DigitGroup,
+  lastYear: string,
+): string | null => {
+  if (year === "long") {
+    return printed;
+  }
+  if (year === null || lastYear === LAST_YEAR_UNKNOWN) {
+    return null;
+  }
+  const years = CENTURIES.map((century) => `${century}${printed}`);
+  return years.find((full) => full <= lastYear) ?? null;
+};
 
 /** `lastYear` is the one after the decision: no docket is of a later year. */
 const digitGroupOf = (printed: string, lastYear: string): DigitGroup => {
@@ -313,7 +360,7 @@ const numberOf = (runs: readonly string[]): string => {
 /**
  * Whether two groups may be one: the same number, or a year with and without
  * its century. "06" may stand for 2006 and for 1906; two printed centuries are
- * two years. Only equal values are proof (`DocketCore.name`).
+ * two years. Only equal names are proof (`isOneName`).
  */
 const mayBeOneGroup = (left: DigitGroup, right: DigitGroup): boolean =>
   left.value === right.value ||
@@ -331,6 +378,9 @@ const tellsOneCase = (groups: readonly DigitGroup[]): boolean =>
 
 const digitRunsOf = (parts: readonly Token[]): string[] =>
   parts.filter(({ kind }) => kind === "digits").map(({ text }) => text);
+
+const wordsOf = (parts: readonly Token[]): string[] =>
+  parts.filter(({ kind }) => kind === "word").map(({ text }) => text);
 
 const hasLetters = (parts: readonly Token[]): boolean =>
   parts.some(({ kind }) => kind === "word");
@@ -406,10 +456,20 @@ const coreOf = (
     return null;
   }
   const groups = runs.map((run) => digitGroupOf(run, lastYear));
-  const name = letters.flatMap((codes, at) => {
-    const group = groups[at];
-    return group === undefined ? codes : [...codes, group.value];
-  });
+  const nameOf = (values: readonly string[]): string =>
+    letters
+      .flatMap((codes, at) => {
+        const value = values[at];
+        return value === undefined ? codes : [...codes, value];
+      })
+      .join("-");
+  const values = groups.map(({ value }) => value);
+  const [opening, ...others] = groups;
+  // Only what opens a longer number is its year: "96-21" is number 21.
+  const fullYear =
+    opening === undefined || others.length === 0
+      ? null
+      : fullYearOf(opening, lastYear);
   const isLong =
     parts.some(({ kind }) => kind === "dash") ||
     runs.reduce((digits, run) => digits + run.length, 0) >= BARE_DIGITS_MIN;
@@ -417,20 +477,25 @@ const coreOf = (
     SELF_EVIDENT_OPENING_CODES.has(code),
   );
   return {
+    fullName: fullYear === null ? null : nameOf([fullYear, ...values.slice(1)]),
     groups,
     isNamed: isLabelled || (isLong && opensAsDocket && tellsOneCase(groups)),
     letters,
-    name: name.join("-"),
+    name: nameOf(values),
     number: numberOf(runs),
   };
 };
 
 /**
  * Two cores of one class say the same of every other: each group by its value
- * and by the year it may be, and the letters in each place.
+ * and by the year it may be, the letters in each place, and the full name.
  */
-const classOf = ({ groups, letters }: DocketCore): string =>
-  [groups.map(({ value, year }) => `${year ?? ""}${value}`), ...letters]
+const classOf = ({ fullName, groups, letters }: DocketCore): string =>
+  [
+    groups.map(({ value, year }) => `${year ?? ""}${value}`),
+    ...letters,
+    [fullName ?? ""],
+  ]
     .map((parts) => parts.join("-"))
     .join("/");
 
@@ -588,6 +653,29 @@ const takeThousands = (reader: TokenReader): readonly Token[] | null => {
 
 type ListOptions = CoreOptions & Pick<DocketReading, "series">;
 
+const RANGE_WORDS: ReadonlySet<string> = new Set(["through", "thru", "to"]);
+
+const takeRangeWord = (reader: TokenReader): boolean =>
+  reader.peek() === " " &&
+  RANGE_WORDS.has(reader.peek(1)) &&
+  reader.peek(2) === " " &&
+  [" ", reader.peek(1), " "].every((part) => reader.take(part));
+
+/** "71-1110 to 71-1112": two numbers alike up to their last group, which rises. */
+const isRange = (first: DocketCore, last: DocketCore): boolean => {
+  const [from, to] = [first.groups.at(-1), last.groups.at(-1)];
+  const opening = ({ groups, letters }: DocketCore): string =>
+    JSON.stringify([letters, groups.slice(0, -1).map(({ value }) => value)]);
+  return (
+    from !== undefined &&
+    to !== undefined &&
+    opening(first) === opening(last) &&
+    (from.value.length < to.value.length ||
+      isWithin(to.value, from.value, to.value)) &&
+    from.value !== to.value
+  );
+};
+
 /** A list after its first number, up to the end of the string. */
 const listOf = (
   reader: TokenReader,
@@ -596,6 +684,8 @@ const listOf = (
 ): DocketReading | null => {
   const cores: DocketCore[] = [];
   let item = first;
+  let isLast = false;
+  let hasRange = false;
   for (let count = 1; count <= LIST_MAX; count += 1) {
     // Also under a label: a list may hold a range, and close with its year.
     const core = isPlainNumber(item) ? coreOf(item, options) : null;
@@ -603,22 +693,32 @@ const listOf = (
       return null;
     }
     cores.push(core);
+    if (takeRangeWord(reader)) {
+      const end = reader.takeJoined();
+      const last = isPlainNumber(end) ? coreOf(end, options) : null;
+      if (last === null || !isRange(core, last)) {
+        return null;
+      }
+      cores.push(last);
+      hasRange = true;
+    }
     if (reader.isAtEnd()) {
-      return { calendar: [], cores, series: options.series, term: null };
+      const { series } = options;
+      return { calendar: [], cores, hasRange, series, term: null };
+    }
+    if (isLast) {
+      return null;
     }
     const isSemicolon = reader.take(";");
     const hasMark = isSemicolon || reader.take(",");
     if (!reader.take(" ")) {
       return null;
     }
-    const isLast = !isSemicolon && (reader.take("and") || reader.take("&"));
+    isLast = !isSemicolon && (reader.take("and") || reader.take("&"));
     if (isLast ? !reader.take(" ") : !hasMark) {
       return null;
     }
     item = reader.takeJoined();
-    if (isLast && !reader.isAtEnd()) {
-      return null;
-    }
   }
   return null;
 };
@@ -687,7 +787,9 @@ const readingOf = (
     }
   }
   const core = coreOf(number, options);
-  return core === null ? null : { calendar: [], cores: [core], series, term };
+  return core === null
+    ? null
+    : { calendar: [], cores: [core], hasRange: false, series, term };
 };
 
 /**
@@ -719,6 +821,7 @@ const districtReadingOf = (
   }
   const value = withoutLeadingZeros(number);
   const core = {
+    fullName: null,
     groups: [
       { printed: number, value, year: null },
       digitGroupOf(year, lastYear),
@@ -728,7 +831,85 @@ const districtReadingOf = (
     name: [value, district, year].join("-"),
     number: value,
   };
-  return { calendar: [], cores: [core], series, term: null };
+  return { calendar: [], cores: [core], hasRange: false, series, term: null };
+};
+
+/** "DA 12-0468": a year in two digits and a number in four. */
+const APPEAL_CODE = "da";
+const APPEAL_NUMBER = /^[0-9]{2}-[0-9]{4}$/u;
+
+/**
+ * The one form "da" opens. The only court that prints it numbers all its cases
+ * in one sequence, so a copy that leaves the code out names the same docket.
+ * Null for any other form, also for another code before such a number.
+ */
+const appealReadingOf = (
+  tokens: readonly Token[],
+  lastYear: string,
+): DocketReading | null => {
+  const reader = new TokenReader(tokens);
+  const label = takeLabel(reader);
+  if (
+    label?.count === "many" ||
+    !reader.take(APPEAL_CODE) ||
+    !reader.take(" ")
+  ) {
+    return null;
+  }
+  const number = reader.takeJoined();
+  if (
+    !reader.isAtEnd() ||
+    !APPEAL_NUMBER.test(digitRunsOf(number).join("-")) ||
+    hasLetters(number) ||
+    printsDate(tokens)
+  ) {
+    return null;
+  }
+  const core = coreOf(number, { isLabelled: true, lastYear });
+  const series = label?.series ?? null;
+  return core === null
+    ? null
+    : { calendar: [], cores: [core], hasRange: false, series, term: null };
+};
+
+/**
+ * "63230-8": a long number and its check digit. A range cut short looks the
+ * same, and then too only a copy that prints the same digits proves it.
+ */
+const hasCheckDigit = (parts: readonly Token[]): boolean => {
+  const [number = "", digit, ...others] = digitRunsOf(parts);
+  return (
+    number.length >= BARE_DIGITS_MIN &&
+    digit?.length === 1 &&
+    others.length === 0 &&
+    !hasLetters(parts)
+  );
+};
+
+/**
+ * "28,821" or "63230-8" as the whole string: one number, where the same digits
+ * among others may be two ("28,821, 30"). Null for any other form.
+ */
+const bareReadingOf = (
+  tokens: readonly Token[],
+  lastYear: string,
+): DocketReading | null => {
+  const reader = new TokenReader(tokens);
+  const thousands = takeThousands(reader);
+  const number = thousands ?? reader.takeJoined();
+  if (!reader.isAtEnd() || (thousands === null && !hasCheckDigit(number))) {
+    return null;
+  }
+  const core = coreOf(number, { isLabelled: false, lastYear });
+  return core === null
+    ? null
+    : {
+        calendar: [],
+        cores: [core],
+        hasRange: false,
+        series: null,
+        term: null,
+      };
 };
 
 /** A few digits alone: where a court prints calendar numbers, it may be one. */
@@ -760,7 +941,11 @@ const calendaredReadingOf = (
   return calendar?.term === null &&
     docket?.term === null &&
     calendar.cores.every(mayBeCalendarNumber)
-    ? { ...docket, calendar: calendar.cores }
+    ? {
+        ...docket,
+        calendar: calendar.cores,
+        hasRange: calendar.hasRange || docket.hasRange,
+      }
     : null;
 };
 
@@ -970,6 +1155,122 @@ const sharedTextOf = (tokens: readonly Token[]): string | null => {
 };
 
 /**
+ * Whether the digit groups of one number tell a case without a label: enough
+ * digits, and a group of three or more that is no year.
+ */
+const tellsUnlabelled = (runs: readonly string[]): boolean =>
+  runs.reduce((digits, run) => digits + run.length, 0) >= BARE_DIGITS_MIN &&
+  runs.some((run) => run.length > 2 && !isYear(run));
+
+/** The marks inside a number: "1:96-cv-01234", "100332/12", "Civ. 12345". */
+const INNER_MARKS: ReadonlySet<string> = new Set([":", "/", "."]);
+
+/** One number with its letters, also after a thousands comma: "42,317-KA". */
+const takeNumber = (reader: TokenReader): readonly Token[] => {
+  const thousands = takeThousands(reader);
+  if (thousands === null) {
+    return reader.takeJoined();
+  }
+  return reader.peek() === "-"
+    ? [...thousands, reader.next(), ...reader.takeJoined()]
+    : thousands;
+};
+
+/** The text without a full stop that closes a word or the string: "Ind. No." is "Ind No.", "C.A." is not "CA". */
+const textWithoutPoints = (tokens: readonly Token[]): string =>
+  tokens
+    .filter(({ text }, at) => {
+      const next = tokens[at + 1];
+      return text !== "." || (next !== undefined && next.kind !== "space");
+    })
+    .map(({ text }) => text)
+    .join("")
+    .trim();
+
+/**
+ * The text two copies must share to prove one docket without a docket label:
+ * "2017 CA 0959", "DA 07-0549". What `sharedTextOf` leaves out is left out here
+ * too: dates, unlisted words and the numbers of companions. One number in it
+ * must tell a case by itself (`tellsUnlabelled`), so lists of calendar numbers
+ * and headings say nothing. The label that opens it and the full stops after its
+ * words may differ.
+ */
+const tellingTextOf = (tokens: readonly Token[]): string | null => {
+  if (printsDate(tokens)) {
+    return null;
+  }
+  const reader = new TokenReader(tokens);
+  const opening = takeLabel(reader);
+  const rest = tokens.slice(reader.position());
+  let label: LabelRead["kind"] | null = opening === null ? null : "docket";
+  let words: string[] = [];
+  let runs: string[] = [];
+  let isJoint = false;
+  const telling: string[][] = [];
+  const close = () => {
+    if (label !== "companion" && tellsUnlabelled(runs)) {
+      telling.push(runs);
+    }
+    runs = [];
+  };
+  // Whether the words are letters of the number: what opens it, or stands in it.
+  const areCodes = () => {
+    const listed = runs.length === 0 ? UNLABELLED_CODES : SPACED_CODES;
+    return (
+      words.length > 0 &&
+      words.every((word) => listed.has(SERIES_SPELLINGS.get(word) ?? word))
+    );
+  };
+  while (!reader.isDone()) {
+    const joined = takeNumber(reader);
+    if (joined.length === 0) {
+      const { kind, text } = reader.next();
+      if (kind === "other" || (kind === "mark" && !DOCKET_MARKS.has(text))) {
+        return null;
+      }
+      isJoint = INNER_MARKS.has(text);
+      if (kind === "mark" && !isJoint) {
+        close();
+      }
+      continue;
+    }
+    const { after, before, number } = joinedPartsOf(joined);
+    words.push(...wordsOf(before));
+    if (number.length === 0) {
+      continue;
+    }
+    if (!areCodes()) {
+      const kind = labelOf(words, label);
+      if (kind === null) {
+        return null;
+      }
+      if (words.length > 0 || !isJoint) {
+        close();
+      }
+      label = kind;
+    }
+    const letters = lettersOf(number);
+    const isOpened =
+      runs.length > 0 ||
+      label === "docket" ||
+      letters[0].every((code) => UNLABELLED_CODES.has(code));
+    // Letters that go on after the number are words: "No. 2-Supreme Court".
+    if (!isOpened || !areCodesListed(letters) || after.length > 0) {
+      return null;
+    }
+    runs.push(...digitRunsOf(number));
+    label ??= "none";
+    words = [];
+    isJoint = false;
+  }
+  close();
+  const isReadWhole = labelOf(words, label) !== null && words.at(-1) !== "and";
+  return telling.length > 0 && isReadWhole
+    ? `${opening?.series ?? ""}=${textWithoutPoints(rest)}`
+    : null;
+};
+
+/**
  * The numbers of a string outside the grammar, lone years left out. What may
  * be a date is read as a number here: "1-02-2039" is number 2039 of 2002, and
  * without a number it would be a candidate of its whole block.
@@ -1021,25 +1322,30 @@ export const twinDocketOf = (
   if (isBlank) {
     return null;
   }
-  const lastYear = decisionYear === null ? "2099" : `${decisionYear + 1}`;
+  const lastYear =
+    decisionYear === null ? LAST_YEAR_UNKNOWN : `${decisionYear + 1}`;
   const sameText = sharedTextOf(tokens);
+  const tellingText = tellingTextOf(tokens);
   const reading =
     calendaredReadingOf(tokens, lastYear) ??
     districtReadingOf(tokens, lastYear) ??
+    appealReadingOf(tokens, lastYear) ??
+    bareReadingOf(tokens, lastYear) ??
     readingOf(tokens, lastYear);
   if (reading === null) {
     const numbers = looseNumbersOf(tokens);
     const key = `?${[...numbers].toSorted(compareCodeUnit).join(" ")}`;
-    return { key, numbers, reading, sameText };
+    return { key, numbers, reading, sameText, tellingText };
   }
-  const { calendar, cores, series } = reading;
+  const { calendar, cores, hasRange, series } = reading;
   const classesOf = (printed: readonly DocketCore[]) =>
     printed.map(classOf).toSorted(compareCodeUnit).join(" ");
   const heard = calendar.length === 0 ? "" : `${classesOf(calendar)}, `;
-  const key = `=${series ?? ""}=${heard}${classesOf(cores)}`;
+  const form = hasRange ? "to" : "";
+  const key = `=${series ?? ""}=${form}=${heard}${classesOf(cores)}`;
   // With the calendar's: a copy may print its calendar number alone.
   const numbers = new Set([...calendar, ...cores].map(({ number }) => number));
-  return { key, numbers, reading, sameText };
+  return { key, numbers, reading, sameText, tellingText };
 };
 
 const isInOrderWithin = (
@@ -1127,12 +1433,23 @@ export const docketsDiffer = (
   if (!mayBeOneScope(left.reading.series, right.reading.series)) {
     return true;
   }
+  if (left.reading.hasRange || right.reading.hasRange) {
+    return false;
+  }
   const [ours, theirs] = [left.reading.cores, right.reading.cores];
   return (
     ours.some((one) => !theirs.some((other) => mayBeOneNumber(one, other))) &&
     theirs.some((one) => !ours.some((other) => mayBeOneNumber(one, other)))
   );
 };
+
+/**
+ * One number as printed, or with its year in full. Both are compared: copies
+ * filed in two years may read one short year as two.
+ */
+const isOneName = (left: DocketCore, right: DocketCore): boolean =>
+  left.name === right.name ||
+  (left.fullName !== null && left.fullName === right.fullName);
 
 /**
  * One copy's numbers all among the other's, in their order and each for one of
@@ -1149,7 +1466,7 @@ const sharedNumbersOf = (
   let isNamed = false;
   for (const core of many) {
     const next = few[matched];
-    if (next?.name === core.name) {
+    if (next !== undefined && isOneName(next, core)) {
       matched += 1;
       isNamed ||= next.isNamed || core.isNamed;
     }
@@ -1161,10 +1478,10 @@ const sharedNumbersOf = (
 };
 
 /**
- * Whether two dockets are certainly one: the same text (`sharedTextOf`), or
- * docket numbers that are shared and named (`sharedNumbersOf`), in no two terms
- * and under no two series. Calendar numbers never prove. Where both copies print
- * them, they must be shared too.
+ * Whether two dockets are certainly one: the same text (`sharedTextOf`,
+ * `tellingTextOf`), or docket numbers that are shared and named
+ * (`sharedNumbersOf`), in no two terms and under no two series. Calendar numbers
+ * never prove. Where both copies print them, they must be shared too.
  */
 export const docketsProveOne = (
   left: TwinDocket | null,
@@ -1173,7 +1490,10 @@ export const docketsProveOne = (
   if (left === null || right === null) {
     return false;
   }
-  if (left.sameText !== null && left.sameText === right.sameText) {
+  if (
+    (left.sameText !== null && left.sameText === right.sameText) ||
+    (left.tellingText !== null && left.tellingText === right.tellingText)
+  ) {
     return true;
   }
   if (
