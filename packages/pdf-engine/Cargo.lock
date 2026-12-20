@@ -468,6 +468,7 @@ checksum = "bc2d80da85f31c3fdc0366431f44cfd645a9da1e242ed1f4a61f213d9765660f"
 name = "hayro-syntax"
 version = "0.9.0"
 dependencies = [
+ "brotli-decompressor",
  "flate2",
  "hayro-ccitt",
  "hayro-jbig2",

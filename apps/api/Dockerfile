@@ -429,8 +429,8 @@ COPY --from=ocr-models-fetch /ocr-models/ /
 # Static CLI, pinned independently for the two API image platforms.
 FROM base AS darkline
 ARG TARGETARCH
-ADD --checksum=sha256:bb80d86e280d4b0382aefb259cc8553150dcb59b852912ab1778842f1ec4ff95 https://github.com/anomalyco/darkline/releases/download/v1.1.0/darkline-1.1.0-linux-x64-musl.tar.gz /darkline-amd64.tar.gz
-ADD --checksum=sha256:69a67d5b51e911543f75164c301f69136873585d014183fa47b0a034ea4b7bf8 https://github.com/anomalyco/darkline/releases/download/v1.1.0/darkline-1.1.0-linux-arm64-musl.tar.gz /darkline-arm64.tar.gz
+ADD --checksum=sha256:e7f681818c94a7b03d9783c211452e1718d290c5eacc29527a793d2f34cf019e https://github.com/anomalyco/darkline/releases/download/v1.2.0/darkline-1.2.0-linux-x64-musl.tar.gz /darkline-amd64.tar.gz
+ADD --checksum=sha256:79d1adb206acbabd45ece10065a422ac9fbbfec55be16e53324721ccb79d0b90 https://github.com/anomalyco/darkline/releases/download/v1.2.0/darkline-1.2.0-linux-arm64-musl.tar.gz /darkline-arm64.tar.gz
 RUN tar -xzf "/darkline-${TARGETARCH}.tar.gz" -C /usr/local/bin darkline && /usr/local/bin/darkline --version
 
 FROM base AS document-worker-build
