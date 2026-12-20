@@ -21,6 +21,7 @@ import {
   parseLockfile,
   workspaceClosure,
 } from "./landing-deploy-scope";
+import { submodulePaths } from "./submodule-paths.ts";
 import {
   maskSourceNonCode,
   readCallArguments,
@@ -900,14 +901,7 @@ const sourceFiles = (root: string): readonly string[] => {
   }
   // Gitlinks belong to a separate source repository. An exported checkout
   // must enumerate the same first-party files as git ls-files above.
-  const modules = path.join(root, ".gitmodules");
-  const gitlinks = existsSync(modules)
-    ? readFileSync(modules, "utf-8")
-        .split("\n")
-        .map((line) => line.trim())
-        .filter((line) => line.startsWith("path ="))
-        .map((line) => line.slice("path =".length).trim())
-    : [];
+  const gitlinks = submodulePaths(root);
   return [
     ...new Bun.Glob(
       "{scripts,apps,packages,.oxlint-plugins,.claude}/**/*.{ts,tsx,js,mjs,cjs}",

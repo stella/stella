@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
+import path from "node:path";
 
+import { stagedEntries } from "../packages/scripts/src/git-tracked-paths.ts";
 import { trackedPolicyFiles } from "./dated-waiver-tracked-files";
 import { ALL_SOURCE_GLOBS, isIgnoredByLint } from "./source-globs";
 
@@ -25,4 +27,19 @@ test("an ignore pattern on a directory covers every file below it", () => {
   expect(isIgnoredByLint("packages/ui/src/dist")).toBe(false);
   expect(isIgnoredByLint("apps/web/src/server.ts")).toBe(false);
   expect(isIgnoredByLint("apps/web/vite.config.ts")).toBe(false);
+});
+
+test("every Git submodule is outside the lint surface", () => {
+  const links = stagedEntries(path.resolve(import.meta.dirname, "..")).filter(
+    ({ mode }) => mode === "160000",
+  );
+  for (const { path: directory } of links) {
+    expect(isIgnoredByLint(`${directory}/src/example.ts`), directory).toBe(
+      true,
+    );
+    expect(
+      isIgnoredByLint(`${directory}-sibling/src/example.ts`),
+      directory,
+    ).toBe(false);
+  }
 });

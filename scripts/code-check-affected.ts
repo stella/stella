@@ -121,6 +121,8 @@ export const OXLINT_CONFIGURATION_CACHE_INPUTS = [
   "$TURBO_ROOT$/scripts/oxlint-disable-rule-ids.ts",
   "$TURBO_ROOT$/scripts/oxlint-rule-ids.ts",
   "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
+  "$TURBO_ROOT$/scripts/submodule-paths.ts",
+  "$TURBO_ROOT$/.gitmodules",
   "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
   "$TURBO_ROOT$/scripts/guard-rollouts/**",
   "$TURBO_ROOT$/scripts/canonical-base.sh",

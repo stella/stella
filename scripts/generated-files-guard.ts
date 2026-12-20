@@ -21,6 +21,7 @@ import {
   matchesGeneratedGlob,
   orderGenerators,
 } from "./generated-files";
+import { submodulePaths } from "./submodule-paths.ts";
 
 const ROOT = new URL("..", import.meta.url);
 
@@ -681,30 +682,6 @@ export const affectedCheckedGenerators = (
       affected.has(generator.id) &&
       (generator.check !== null || generator.checkedBy !== undefined),
   );
-};
-
-/** The paths `.gitmodules` declares. */
-const submodulePaths = (root: string): readonly string[] => {
-  const config = path.join(root, ".gitmodules");
-  if (!existsSync(config)) {
-    return [];
-  }
-  const paths: string[] = [];
-  for (const rawLine of readFileSync(config, "utf-8").split("\n")) {
-    const line = rawLine.trim();
-    if (!line.startsWith("path")) {
-      continue;
-    }
-    const rest = line.slice("path".length).trimStart();
-    if (!rest.startsWith("=")) {
-      continue;
-    }
-    const value = rest.slice(1).trim();
-    if (value !== "") {
-      paths.push(value);
-    }
-  }
-  return paths;
 };
 
 /** What to do when a check runs a file of a submodule that is not there. */
