@@ -143,6 +143,7 @@ const seedFirmCodes = async ({
   const matter = {
     id: createSafeId<"billingCode">(),
     workspaceId,
+    type: "activity" as const,
     code: "A1",
     label: "Review",
   };
@@ -152,8 +153,8 @@ const seedFirmCodes = async ({
     workspaceId: null,
   };
   await db.insert(billingCodes).values([
-    { ...matter, organizationId, type: "activity", scope: "matter" },
-    { ...firm, organizationId, type: "activity", scope: "organization" },
+    { ...matter, organizationId, scope: "matter" },
+    { ...firm, organizationId, scope: "organization" },
   ]);
   const read = async () =>
     await scopedRead(async (tx) => ({
@@ -162,6 +163,7 @@ const seedFirmCodes = async ({
           .select({
             id: billingCodes.id,
             workspaceId: billingCodes.workspaceId,
+            type: billingCodes.type,
             code: billingCodes.code,
             label: billingCodes.label,
           })
@@ -181,3 +183,11 @@ export const withFirmCodes = async (
     "firm-billing-codes",
     async (fixture) => await run(await seedFirmCodes(fixture)),
   );
+
+export const duplicateBillingCode = {
+  code: 409,
+  response: {
+    code: "billing_code_exists",
+    message: "A billing code with this code already exists",
+  },
+};

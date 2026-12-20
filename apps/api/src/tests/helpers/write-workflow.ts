@@ -2,6 +2,8 @@ import { panic } from "better-result";
 import { test } from "bun:test";
 import { deepStrictEqual, notDeepStrictEqual, ok } from "node:assert";
 
+import { isUuid } from "@stll/uuid-codec";
+
 import { unwrapStatus } from "@/api/http/status";
 
 type Subject<Input> = { handler: (input: Input) => unknown };
@@ -11,9 +13,15 @@ type Scenario<Input> = {
   refused: Input;
   refusal: { code: number; response: unknown };
   retry: Input;
-  success: unknown;
-  after: unknown;
-};
+} & (
+  | { success: unknown; after: unknown; created?: never; seededIds?: never }
+  | {
+      created: (id: string) => unknown;
+      seededIds: readonly string[];
+      success?: never;
+      after?: never;
+    }
+);
 type Setup<Input> = (
   verify: (scenario: Scenario<Input>) => Promise<void>,
 ) => Promise<void>;
@@ -28,15 +36,29 @@ export const verifyWrite = async <Input>(
   let started = 0;
   let completed = 0;
   await setup(
-    async ({ read, before, refused, refusal, retry, success, after }) => {
+    async ({
+      read,
+      before,
+      refused,
+      refusal,
+      retry,
+      success,
+      after,
+      created,
+      seededIds,
+    }) => {
       started++;
+      // Snapshot the creation oracle with a probe ID before the handler can
+      // mutate its inputs. Only the server-generated ID may vary on retry.
+      const probe = "<generated-id>";
       // A handler can mutate a fixture by reference. Freeze the expected
       // projections before either invocation can change the oracle.
       const expected = structuredClone({
         before,
+        seededIds: new Set(seededIds),
         refusal,
         success: unwrapStatus(success),
-        after,
+        after: created ? created(probe) : after,
       });
       // A missing target can make a no-op delete look successful when the
       // audit event alone changes. Check the seed through the same read path.
@@ -75,7 +97,39 @@ export const verifyWrite = async <Input>(
         expected.before,
         "refusal changed saved state",
       );
-      deepStrictEqual(unwrapStatus(await run(retry)), expected.success);
+      const result = unwrapStatus(await run(retry));
+      if (created) {
+        const { value } = result;
+        ok(value !== null && typeof value === "object" && "id" in value);
+        const { id } = value;
+        ok(typeof id === "string" && isUuid(id), "expected a generated UUID");
+        ok(
+          result.code === undefined ||
+            (result.code >= 200 && result.code < 300),
+          "creation must succeed",
+        );
+        deepStrictEqual(value, { id });
+        ok(!expected.seededIds.has(id), "creation reused a seeded ID");
+        deepStrictEqual(
+          created(probe),
+          expected.after,
+          "creation oracle changed",
+        );
+        const saved = created(id);
+        notDeepStrictEqual(
+          saved,
+          expected.after,
+          "expected state must include the returned ID",
+        );
+        notDeepStrictEqual(
+          saved,
+          expected.before,
+          "creation must change observable state",
+        );
+        expected.after = structuredClone(saved);
+      } else {
+        deepStrictEqual(result, expected.success);
+      }
       deepStrictEqual(
         await read(),
         expected.after,
