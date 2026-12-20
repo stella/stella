@@ -274,16 +274,24 @@ export const revertDocxSuggestionRequest = async ({
   entityId,
   suggestion,
 }: RevertDocxSuggestionRequestArgs): Promise<DocxRevertResult> => {
-  const result = await Result.tryPromise({
-    try: async () => {
-      const response = await api["docx-suggestions"]({ workspaceId })
-        .entity({ entityId })
-        .suggestion({ suggestionId: suggestion.id })
-        .revert.patch();
-      return unwrapApiResponse(response);
-    },
-    catch: (cause) => cause,
+  const intent = createSubmitIntent(createUuid);
+  const request = intent.request();
+  const { result, replayed } = await sendWithReceipt(async () => {
+    const response = await api["docx-suggestions"]({ workspaceId })
+      .entity({ entityId })
+      .suggestion({ suggestionId: suggestion.id })
+      .revert.patch(undefined, request);
+    return unwrapApiResponse(response);
   });
+  if (replayed) {
+    // A receipt proves this undo, but a later decision may already have
+    // closed the row again. Never insert an old proposal over a fresh read.
+    await refetchDocxSuggestionsList({ queryClient, workspaceId, entityId });
+    if (result.isErr()) {
+      return "failed";
+    }
+    return result.value.updated ? "synced" : "stale";
+  }
   if (Result.isError(result)) {
     // Reopening the row would take the document past its pending cap.
     return APIError.is(result.error) &&

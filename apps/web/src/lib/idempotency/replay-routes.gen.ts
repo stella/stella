@@ -6,6 +6,10 @@ export const REPLAY_CAPABLE_ROUTES = [
     method: "PATCH",
     path: "/v1/docx-suggestions/:workspaceId/entity/:entityId/suggestion/:suggestionId/resolve",
   },
+  {
+    method: "PATCH",
+    path: "/v1/docx-suggestions/:workspaceId/entity/:entityId/suggestion/:suggestionId/revert",
+  },
   { method: "POST", path: "/v1/case/matter-links/:workspaceId" },
   { method: "POST", path: "/v1/case/matter-links/:workspaceId/batch" },
   { method: "POST", path: "/v1/chat/browser-site-grants" },
