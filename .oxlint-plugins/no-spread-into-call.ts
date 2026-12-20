@@ -7,10 +7,17 @@
 //
 // Flags a spread argument of a call or `new`, and the list handed to
 // `fn.apply(thisArg, list)` or `Reflect.apply(fn, thisArg, list)`, unless
-// that list is bounded: an array literal (whose own spreads are bounded), a
-// rest parameter never reassigned, or the implicit `arguments`. Both of the
-// last two hold what one call already passed. Anything else fails closed,
-// tuples included: the analysis is syntactic.
+// that list is bounded:
+// - an array literal whose own spreads are bounded;
+// - a `const` of this module bound once to such a literal with `as const`
+//   (optionally checked with `satisfies`): the readonly tuple type forbids
+//   growing it, so its size is the literal's;
+// - a rest parameter never reassigned, or the implicit `arguments`: each
+//   holds what one call passed, and that call's own spread is checked where
+//   it is written.
+// Anything else fails closed: imports, plain arrays, a `const` aliasing
+// another binding, tuples typed without `as const`. The analysis is
+// syntactic, so a list it cannot prove bounded is a hit.
 import type { Context, Plugin } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
@@ -19,6 +26,7 @@ import {
   filenameForContext,
   getPropertyName,
   isAstNode,
+  isIdentifier,
   isIdentifierReference,
   isSingleAssignment,
   resolveVariable,
@@ -26,10 +34,40 @@ import {
 
 const GUARD = "no-spread-into-call";
 
-const isBoundedList = (context: Context, node: unknown): boolean => {
-  if (!isAstNode(node)) {
+/**
+ * The array literal of `[...] as const`, also under `satisfies`. A plain
+ * `satisfies readonly [...]` leaves the binding a mutable array or tuple, so
+ * it proves nothing.
+ */
+const constTupleLiteral = (init: unknown): unknown => {
+  const asserted =
+    isAstNode(init) && init.type === "TSSatisfiesExpression"
+      ? init.expression
+      : init;
+  if (
+    !isAstNode(asserted) ||
+    asserted.type !== "TSAsExpression" ||
+    !isAstNode(asserted.typeAnnotation) ||
+    asserted.typeAnnotation.type !== "TSTypeReference" ||
+    !isIdentifier(asserted.typeAnnotation.typeName, "const")
+  ) {
+    return undefined;
+  }
+  const { expression } = asserted;
+  return isAstNode(expression) && expression.type === "ArrayExpression"
+    ? expression
+    : undefined;
+};
+
+const isBoundedList = (
+  context: Context,
+  node: unknown,
+  seen: ReadonlySet<unknown> = new Set(),
+): boolean => {
+  if (!isAstNode(node) || seen.has(node)) {
     return false;
   }
+  const visited = new Set(seen).add(node);
   if (node.type === "ArrayExpression") {
     const elements: unknown = node.elements;
     return (
@@ -39,7 +77,7 @@ const isBoundedList = (context: Context, node: unknown): boolean => {
           element === null ||
           !isAstNode(element) ||
           element.type !== "SpreadElement" ||
-          isBoundedList(context, element.argument),
+          isBoundedList(context, element.argument, visited),
       )
     );
   }
@@ -51,10 +89,22 @@ const isBoundedList = (context: Context, node: unknown): boolean => {
     // The implicit binding has no declaration; a local `arguments` does.
     return variable === null || variable.defs.length === 0;
   }
-  const definition = variable?.defs.at(0);
+  if (variable === null || variable.defs.length !== 1) {
+    return false;
+  }
+  const definition = variable.defs.at(0);
+  if (definition?.type === "Variable") {
+    const { node: declarator, parent } = definition;
+    return (
+      isAstNode(parent) &&
+      parent.kind === "const" &&
+      isAstNode(declarator) &&
+      declarator.type === "VariableDeclarator" &&
+      isIdentifier(declarator.id) &&
+      isBoundedList(context, constTupleLiteral(declarator.init), visited)
+    );
+  }
   return (
-    variable !== null &&
-    variable.defs.length === 1 &&
     definition?.type === "Parameter" &&
     isAstNode(definition.name) &&
     isAstNode(definition.name.parent) &&
@@ -96,9 +146,9 @@ export default {
         schema: [],
         messages: {
           spread:
-            "Spreading a list into call arguments passes each element as one argument, and past the engine's limit the call throws RangeError. Append in a loop, take Math.max/min with reduce, or pass a list whose size is bounded (an array literal, a rest parameter or `arguments`).",
+            "Spreading a list into call arguments passes each element as one argument, and past the engine's limit the call throws RangeError. Append in a loop (a parser appends with pushEach), take Math.max/min in a loop from -Infinity/Infinity, or spread a list whose size is bounded (an array literal, a const of this module bound to one `as const`, a rest parameter or `arguments`).",
           applied:
-            "Applying a list as call arguments passes each element as one argument, and past the engine's limit the call throws RangeError. Loop over the list, or apply a list whose size is bounded (an array literal, a rest parameter or `arguments`).",
+            "Applying a list as call arguments passes each element as one argument, and past the engine's limit the call throws RangeError. Loop over the list, or apply a list whose size is bounded (an array literal, a const of this module bound to one `as const`, a rest parameter or `arguments`).",
         },
       },
       createOnce(context) {

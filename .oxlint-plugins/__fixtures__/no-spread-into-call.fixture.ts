@@ -17,3 +17,12 @@ export const pair = Math.max(...[1, 2]);
 
 // expect-clean: no-spread-into-call/no-spread-into-call
 export const forward = (...parts: number[]) => format(...parts);
+
+const STEPS = [1, 2, 3] as const;
+const GROWING = [1, 2, 3];
+
+// expect-clean: no-spread-into-call/no-spread-into-call
+export const steps = format(...STEPS);
+
+// oxlint-disable-next-line no-spread-into-call/no-spread-into-call -- Positive regression fixture for a plain array, which can grow.
+export const growing = format(...GROWING);

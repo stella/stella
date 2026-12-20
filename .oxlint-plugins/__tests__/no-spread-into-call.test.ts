@@ -64,6 +64,40 @@ test("accepts array literals, rest parameters and arguments", async () => {
   }
 });
 
+test("accepts a const of this module bound once to an as const literal", async () => {
+  const reported = await lintAll([
+    "const SIZES = [1, 2, 3] as const;\nf(...SIZES);",
+    "const SIZES = [1, 2] as const satisfies readonly number[];\nf(...SIZES);",
+    "const A = [1] as const;\nconst B = [...A, 2] as const;\nf(...B);",
+    "export const SIZES = [1, 2] as const;\nf(...SIZES);",
+  ]);
+  for (const lines of reported) {
+    expect(lines).toEqual([]);
+  }
+});
+
+test("every other const list is unbounded", async () => {
+  expect(
+    await lintAll([
+      // A plain array can grow.
+      "const SIZES = [1, 2];\nf(...SIZES);",
+      // `satisfies` alone leaves the binding mutable.
+      "const SIZES = [1, 2] satisfies readonly number[];\nf(...SIZES);",
+      "let SIZES = [1, 2] as const;\nf(...SIZES);",
+      // An alias is not the literal.
+      "const A = [1, 2] as const;\nconst B = A;\nf(...B);",
+      'import { SIZES } from "./sizes";\nf(...SIZES);',
+      // The literal's own spread is checked too.
+      "const SIZES = [...values] as const;\nf(...SIZES);",
+      "const [SIZES] = [[1, 2]] as const;\nf(...SIZES);",
+      // The binding is resolved where the spread is written.
+      "const SIZES = [1] as const;\nconst g = () => {\n  const SIZES = [...values] as const;\n  return f(...SIZES);\n};",
+      // Two literals spreading each other end the walk, unproven.
+      "const A = [...B] as const;\nconst B = [...A] as const;\nf(...A);",
+    ]),
+  ).toEqual([[6], [6], [6], [7], [6], [6], [6], [8], [7]]);
+});
+
 test("a reassigned rest parameter or a local list is unbounded", async () => {
   expect(
     await lintAll([
