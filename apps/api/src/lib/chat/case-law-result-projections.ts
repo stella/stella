@@ -113,8 +113,9 @@ const caseLawSearchIdentityFields = {
   url: v.nullable(publicUrl()),
   source_url: v.optional(publicUrl()),
   ...DECISION_REFERENCE.entries,
-  // Null where the decisions that could cite it are not read.
-  citationCount: v.nullable(v.number()),
+  // 0 where nothing cites it, and where the decisions that could cite it are
+  // not read: the `citation_counts_unread` warning names those countries.
+  citationCount: v.number(),
   // `ln(1 + weighted citations)`, the score the ranking blends in.
   citationAuthority: v.number(),
   country: v.string(),

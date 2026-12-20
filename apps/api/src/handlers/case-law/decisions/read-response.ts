@@ -316,6 +316,9 @@ const readableDecisionResponseSchema = v.object({
     id: resourceIdSchema("caseLawSource"),
     name: boundedString(256 * 4),
     adapterKey: boundedString(64 * 4),
+    // `aiUse.publisherFields` under the name released readers ask for. It says
+    // nothing about the text, which another source may have supplied.
+    allowsDerivedAi: v.boolean(),
   }),
   aiUse: decisionAiUseSchema,
   judges: v.pipe(
@@ -644,6 +647,7 @@ export const projectDecisionReader = (
       ...decision.source,
       name: truncateTextBytes(decision.source.name, 256 * 4),
       adapterKey: truncateTextBytes(decision.source.adapterKey, 64 * 4),
+      allowsDerivedAi: decision.aiUse.publisherFields,
     },
     aiUse: decision.aiUse,
     judges: decision.judges.slice(0, JUDGES_MAX).map((judge) => ({

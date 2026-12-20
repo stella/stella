@@ -205,6 +205,7 @@ const fullDecision = {
     adapterKey: "synthetic",
     id: toSafeId<"caseLawSource">("00000000-0000-4000-8000-000000000002"),
     name: "Synthetic source",
+    allowsDerivedAi: false,
   },
   aiUse: { text: false, publisherFields: false },
   sourceAttributionUrl: null,

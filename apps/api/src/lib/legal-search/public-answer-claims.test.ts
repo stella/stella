@@ -9,6 +9,7 @@ import * as caseLawResponses from "@/api/handlers/case-law/public-response-schem
 import * as statuteCatalogResponses from "@/api/handlers/legislation/catalog-response";
 import * as statuteReaderResponses from "@/api/handlers/legislation/reader-response";
 import * as statuteSearchResponses from "@/api/handlers/legislation/search-schema";
+import type { AGENT_CASE_LAW_SEARCH_WARNING_CODES } from "@/api/lib/case-law/search-warnings";
 import * as citationProjections from "@/api/lib/chat/case-law-citation-projection";
 import * as caseLawProjections from "@/api/lib/chat/case-law-result-projections";
 import * as verificationProjections from "@/api/lib/chat/legal-verification-projections";
@@ -287,6 +288,16 @@ test("a new claim without a basis is reported", () => {
 /** Counts of citing decisions, which are zero only where those were read. */
 const CITATION_COUNTS = new Set(["citationCount", "citationCaseCount"]);
 
+/**
+ * Plain counts in an answer whose warnings say where a count of 0 is unknown,
+ * each with the code that says it.
+ */
+const COUNTS_STATED_BY_WARNING: Readonly<
+  Record<string, (typeof AGENT_CASE_LAW_SEARCH_WARNING_CODES)[number]>
+> = {
+  "SEARCH_CASE_LAW_PROJECTION.results.citationCount": "citation_counts_unread",
+};
+
 test("a citation count can always say that it is not known", () => {
   const bare: string[] = [];
   const visit = (schema: unknown, path: string, open: ReadonlySet<unknown>) => {
@@ -319,5 +330,7 @@ test("a citation count can always say that it is not known", () => {
   for (const [name, schema] of Object.entries(legalSchemas())) {
     visit(schema, name, new Set());
   }
-  expect([...new Set(bare)].toSorted()).toEqual([]);
+  expect([...new Set(bare)].toSorted()).toEqual(
+    Object.keys(COUNTS_STATED_BY_WARNING).toSorted(),
+  );
 });

@@ -67,6 +67,7 @@ const decision = {
     adapterKey: "synthetic",
     id: toSafeId<"caseLawSource">("019a0000-0000-7000-8000-000000000102"),
     name: "Synthetic fixture source",
+    allowsDerivedAi: true,
   },
   aiUse: { text: true, publisherFields: true },
   sourceAttributionUrl: null,

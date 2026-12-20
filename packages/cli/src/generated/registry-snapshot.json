@@ -825,7 +825,7 @@
                 "type": "string"
               },
               "citationCount": {
-                "type": ["number", "null"]
+                "type": "number"
               },
               "citationAuthority": {
                 "type": "number"
@@ -1419,7 +1419,7 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "read_case_law_decision",
-    "description": "Read `decision_ids[]` in order. `page`: `max_chars` window. page/pageCount, textSource 'ast'/'fulltext'. textVersion as text_version; versionChanged flags changes. `full: true` up to 200000 chars. `query`: matches/neighbours/deep links, matches.nextMatchesCursor. Page 1: reader/publisher URLs, metadata, textFields, citation summaries (top citers limited to 2048 edges). appealReviews: not_read means check court records. doctrineCounts null: not read. More: read_case_law_citations. One id adds outline. `include` selects fields; []: text/identity only.",
+    "description": "Read `decision_ids[]` in order. `page`: `max_chars` window. page/pageCount, textSource ast/fulltext. textVersion as text_version; versionChanged flags changes. `full: true`: 200000 chars max. `query`: matches/neighbours/deep links, matches.nextMatchesCursor. Page 1: reader/publisher URLs, metadata, textFields, citation summaries (top citers of 2048 edges). appealReviews not_read: check court records. doctrineCounts null: not read. More: read_case_law_citations. One id adds outline. `include`: fields; []: text/identity.",
     "inputSchema": {
       "type": "object",
       "required": ["decision_ids"],
@@ -1693,13 +1693,14 @@
               "EU",
               "GBR",
               "HUN",
+              "ITA",
               "POL",
               "SVK",
               "USA"
             ],
             "type": "string"
           },
-          "maxItems": 11
+          "maxItems": 12
         },
         "doctrineAvailability": {
           "examples": ["available", "unavailable"],

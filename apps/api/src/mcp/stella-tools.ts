@@ -751,15 +751,15 @@ export const STELLA_TOOL_DEFINITIONS = [
     },
     description:
       "Read `decision_ids[]` in order. `page`: `max_chars` window. " +
-      "page/pageCount, textSource 'ast'/'fulltext'. textVersion as " +
+      "page/pageCount, textSource ast/fulltext. textVersion as " +
       "text_version; versionChanged flags changes. " +
-      `\`full: true\` up to ${READ_DECISION_FULL_MAX_TEXT_CHARS} chars. ` +
+      `\`full: true\`: ${READ_DECISION_FULL_MAX_TEXT_CHARS} chars max. ` +
       "`query`: matches/neighbours/deep links, matches.nextMatchesCursor. Page 1: " +
       "reader/publisher URLs, metadata, textFields, citation summaries (top " +
-      `citers limited to ${CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT} edges). ` +
-      "appealReviews: not_read means check court records. doctrineCounts null: not read. " +
+      `citers of ${CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT} edges). ` +
+      "appealReviews not_read: check court records. doctrineCounts null: not read. " +
       "More: read_case_law_citations. One id adds outline. " +
-      "`include` selects fields; []: text/identity only.",
+      "`include`: fields; []: text/identity.",
     inputSchema: readCaseLawDecisionArgsSchema,
     inputNormalization: {
       max_chars: {

@@ -4180,6 +4180,52 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(none).not.toHaveProperty("sourceUrl");
   });
 
+  test("search_case_law warns where a citation count of zero is unknown", async () => {
+    searchDecisionsHandlerMock.mockResolvedValue({
+      paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+      facets: null,
+      hits: [
+        {
+          ...createCaseLawHit(DECISION_ID, "holding"),
+          country: "CZE",
+          citationCount: 0,
+        },
+        {
+          ...createCaseLawHit(CITING_DECISION_ID, "holding"),
+          country: "USA",
+          citationCount: null,
+        },
+      ],
+      nextCursor: null,
+      total: countedSearchTotal(SEARCH_TOTAL_TYPE.EXACT, 2),
+      queryUsed: "smlouva",
+      warnings: [],
+    });
+    const payload = parseToolPayload(
+      await handleMcpToolCall({
+        args: { country: "CZE", queries: ["smlouva"] },
+        context: createContext(),
+        toolName: "search_case_law",
+      }),
+    );
+    expect(payload).toMatchObject({
+      results: [
+        { country: "CZE", citationCount: 0 },
+        { country: "USA", citationCount: 0 },
+      ],
+      searches: [
+        {
+          warnings: [
+            {
+              code: "citation_counts_unread",
+              message: expect.stringContaining("a decision from USA is read"),
+            },
+          ],
+        },
+      ],
+    });
+  });
+
   test("search_case_law withholds a result's text when its source licence keeps it from AI use", async () => {
     const hit = {
       caseNumber: "29 Cdo 123/2024",
