@@ -370,6 +370,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/src/lib/infosoud/result.ts",
     "apps/api/src/lib/lists/column-error-codes.ts",
     "apps/api/src/lib/lists/fact-tiers.ts",
+    "apps/api/src/lib/lists/lock-list-capacity.ts",
     "apps/api/src/lib/lists/review-decision-maps.ts",
     "apps/api/src/lib/lists/source-decision-history.ts",
     "apps/api/src/lib/lists/source-kind.ts",
