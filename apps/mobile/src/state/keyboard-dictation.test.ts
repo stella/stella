@@ -322,6 +322,36 @@ const settle = async () => {
 };
 
 describe("keyboard dictations", () => {
+  test("cancelling releases partial audio without delivering it or starting another job", async () => {
+    const { jobs, answer, delivered, prepared } = harness();
+    await jobs.take([piece(0, false)]);
+    await settle();
+    const cancelled = parseKeyboardPieces([
+      {
+        jobId: JOB,
+        index: 1,
+        language: "auto",
+        durationMs: 0,
+        last: true,
+        cancelled: true,
+      },
+    ]);
+    await jobs.take(cancelled);
+    await jobs.take(cancelled);
+    answer(0).resolve("discarded");
+    await settle();
+    expect(prepared()).toBe(1);
+    expect(delivered).toEqual([]);
+    const done = jobs.take([piece(0, true)]);
+    await settle();
+    answer(0).resolve("new");
+    await done;
+    expect(prepared()).toBe(2);
+    expect(delivered).toEqual([
+      { jobId: JOB, outcome: { type: "text", text: "new" } },
+    ]);
+  });
+
   test("texts join in spoken order whatever order they arrive in, and setup is read once", async () => {
     const { answer, delivered, jobs, prepared } = harness();
     const first = jobs.take([piece(0, false), piece(1, false)]);
@@ -509,8 +539,9 @@ describe("keyboard timer requests", () => {
     const result = Promise.withResolvers<boolean>();
     let starts = 0;
     const replies: [string, boolean][] = [];
+    const ids = [JOB, null, OTHER_JOB];
     const host = keyboardTimerHost({
-      take: () => JOB,
+      take: () => ids.shift() ?? null,
       start: async () => {
         starts++;
         return await result.promise;
@@ -523,9 +554,15 @@ describe("keyboard timer requests", () => {
     await host.drain();
     expect(starts).toBe(1);
     expect(replies).toEqual([]);
+    await host.drain();
+    expect(starts).toBe(1);
+    expect(replies).toEqual([[OTHER_JOB, false]]);
     result.resolve(true);
     await first;
-    expect(replies).toEqual([[JOB, true]]);
+    expect(replies).toEqual([
+      [OTHER_JOB, false],
+      [JOB, true],
+    ]);
   });
 
   test("old listeners cannot consume a new account's tap or report late success", async () => {

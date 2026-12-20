@@ -221,6 +221,7 @@ const pieceSchema = v.object({
   modelId: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(128))),
   durationMs: v.number(),
   last: v.boolean(),
+  cancelled: v.optional(v.literal(true)),
 });
 
 /** One recorded piece of a keyboard dictation, as the session hands it over. */
@@ -359,6 +360,10 @@ export const keyboardJobs = <Setup>(options: KeyboardJobsOptions<Setup>) => {
     take: async (pieces: readonly KeyboardPiece[]): Promise<void> => {
       const ended: Promise<void>[] = [];
       for (const piece of pieces) {
+        if (piece.cancelled) {
+          jobs.delete(piece.jobId);
+          continue;
+        }
         const job = jobs.get(piece.jobId) ?? {
           setup: options.prepare(),
           pieces: new Map(),
@@ -444,11 +449,16 @@ export const keyboardTimerHost = ({
   let pending = false;
   return {
     drain: async () => {
-      if (!active || pending) {
+      if (!active) {
         return;
       }
       const id = take();
       if (id === null) {
+        return;
+      }
+      if (pending) {
+        // A new native request can arrive after the previous reply timed out.
+        finish(id, false);
         return;
       }
       pending = true;

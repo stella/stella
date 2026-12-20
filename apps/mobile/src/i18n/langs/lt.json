@@ -583,7 +583,7 @@
     },
     "failedTitle": "Nepavyko atidaryti šio dokumento",
     "failure": {
-      "android": "Šio tipo failų peržiūra sistemoje „Android“ negalima.",
+      "android": "Šio failo peržiūra sistemoje „Android“ negalima.",
       "dataBoxUnreadable": "Failo nepavyko perskaityti nei kaip duomenų dėžutės pranešimo, nei kaip pristatymo patvirtinimo.",
       "failed": "Atidarant kažkas nepavyko. Po akimirkos bandykite dar kartą.",
       "noFile": "Šis dokumentas dar neturi failo.",
@@ -856,7 +856,6 @@
     "filters": {
       "all": "Visi",
       "empty": "Nėra atitinkančių elementų",
-      "folders": "Aplankai",
       "reset": "Rodyti visus"
     },
     "kind": {

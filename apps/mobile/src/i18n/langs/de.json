@@ -583,7 +583,7 @@
     },
     "failedTitle": "Dieses Dokument konnte nicht geöffnet werden",
     "failure": {
-      "android": "Für diesen Dateityp ist unter Android keine Vorschau verfügbar.",
+      "android": "Für diese Datei ist unter Android keine Vorschau verfügbar.",
       "dataBoxUnreadable": "Die Datei konnte weder als Databox-Nachricht noch als Zustellnachweis gelesen werden.",
       "failed": "Beim Öffnen ist ein Fehler aufgetreten. Versuchen Sie es gleich noch einmal.",
       "noFile": "Dieses Dokument hat noch keine Datei.",
@@ -856,7 +856,6 @@
     "filters": {
       "all": "Alle",
       "empty": "Keine passenden Einträge",
-      "folders": "Ordner",
       "reset": "Alle anzeigen"
     },
     "kind": {

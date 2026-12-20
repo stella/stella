@@ -31,6 +31,7 @@ import { Text } from "@stll/ui/text";
 import { DocumentView } from "@/components/document-viewer/document-view";
 import type { DocumentMode } from "@/components/document-viewer/edit-transfer";
 import { useDocumentFind } from "@/components/document-viewer/find-bar";
+import { DeliveredReader } from "@/components/document-viewer/read-only-pages";
 import { FIT_ZOOM, pageAppearance } from "@/components/document-viewer/zoom";
 import type { ViewerAppearance } from "@/components/document-viewer/zoom";
 import { EInvoiceDetails } from "@/components/e-invoice-details";
@@ -983,7 +984,7 @@ const LegalFilePreview = ({
       contentContainerStyle={screenStyles.content}
       contentInsetAdjustmentBehavior="automatic"
     >
-      {reader}
+      <DeliveredReader {...reader} />
       {canOpenFiles() ? (
         <Button
           loading={opening === ORIGINAL}

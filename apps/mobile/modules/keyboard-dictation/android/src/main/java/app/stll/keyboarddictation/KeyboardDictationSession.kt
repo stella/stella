@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
 import java.io.File
+import java.net.URI
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.log10
@@ -37,6 +38,7 @@ data class CapturedPiece(
   val modelId: String? = null,
   val durationMs: Long,
   val last: Boolean,
+  val cancelled: Boolean = false,
 )
 
 interface KeyboardDeliveryListener {
@@ -406,6 +408,7 @@ object KeyboardDictationSession {
         }
         put("durationMs", piece.durationMs)
         put("last", piece.last)
+        if (piece.cancelled) put("cancelled", true)
       }
     }
     pendingCaptures.clear()
@@ -541,6 +544,26 @@ object KeyboardDictationSession {
     val (file, durationMs) = stopRecorderLocked()
     if (cancelled || jobId == null) {
       file?.delete()
+      if (jobId != null && pieceIndex > 0) {
+        // Drop queued audio and release any partial job already claimed by JS.
+        pendingCaptures.removeAll { piece ->
+          if (piece.jobId != jobId) return@removeAll false
+          piece.uri?.let { File(URI(it)).delete() }
+          true
+        }
+        pendingCaptures.add(
+          CapturedPiece(
+            jobId = jobId,
+            index = pieceIndex,
+            uri = null,
+            language = currentLanguage,
+            durationMs = 0L,
+            last = true,
+            cancelled = true,
+          ),
+        )
+        emitCapture()
+      }
       phase = "ready"
       currentJobId = null
       currentModelId = null

@@ -583,7 +583,7 @@
     },
     "failedTitle": "This document could not be opened",
     "failure": {
-      "android": "This file type has no preview on Android.",
+      "android": "This file cannot be previewed on Android.",
       "dataBoxUnreadable": "This file could not be read as a data-box message or delivery receipt.",
       "failed": "Something went wrong while opening it. Try again in a moment.",
       "noFile": "This document has no file yet.",
@@ -856,7 +856,6 @@
     "filters": {
       "all": "All",
       "empty": "No matching items",
-      "folders": "Folders",
       "reset": "Show all"
     },
     "kind": {

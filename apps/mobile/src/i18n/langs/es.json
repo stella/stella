@@ -583,7 +583,7 @@
     },
     "failedTitle": "No se pudo abrir este documento",
     "failure": {
-      "android": "Este tipo de archivo no tiene vista previa en Android.",
+      "android": "No se puede previsualizar este archivo en Android.",
       "dataBoxUnreadable": "No se ha podido leer este archivo como mensaje del buzón de datos ni como acuse de recibo.",
       "failed": "Algo salió mal al abrirlo. Vuelva a intentarlo en un momento.",
       "noFile": "Este documento aún no tiene archivo.",
@@ -856,7 +856,6 @@
     "filters": {
       "all": "Todo",
       "empty": "No hay elementos que coincidan",
-      "folders": "Carpetas",
       "reset": "Mostrar todo"
     },
     "kind": {

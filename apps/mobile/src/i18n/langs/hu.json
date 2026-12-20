@@ -583,7 +583,7 @@
     },
     "failedTitle": "A dokumentumot nem sikerült megnyitni",
     "failure": {
-      "android": "Ehhez a fájltípushoz Androidon nem érhető el előnézet.",
+      "android": "Ez a fájl nem tekinthető meg előnézetben Androidon.",
       "dataBoxUnreadable": "A fájl sem adatfiók-üzenetként, sem kézbesítési igazolásként nem olvasható.",
       "failed": "Hiba történt a megnyitáskor. Próbálja újra egy kis idő múlva.",
       "noFile": "Ehhez a dokumentumhoz még nincs fájl.",
@@ -856,7 +856,6 @@
     "filters": {
       "all": "Mind",
       "empty": "Nincs megfelelő elem",
-      "folders": "Mappák",
       "reset": "Összes megjelenítése"
     },
     "kind": {

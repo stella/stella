@@ -12,6 +12,7 @@ import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
 import { ChatAttachmentChip } from "@/components/chat-attachment-chip";
+import { DeliveredReader } from "@/components/document-viewer/read-only-pages";
 import { ThreadSteps } from "@/components/thread-steps";
 import { UnscannedContentMark } from "@/components/unscanned-content-notice";
 import { useOpenDeliveredFile } from "@/components/use-open-delivered-file";
@@ -254,7 +255,7 @@ export const SentAttachment = ({
       return (
         <>
           {chip}
-          {opener.reader}
+          <DeliveredReader {...opener.reader} />
         </>
       );
     case "card": {
@@ -288,7 +289,7 @@ export const SentAttachment = ({
             links={thread.links}
             render={card}
           />
-          {opener.reader}
+          <DeliveredReader {...opener.reader} />
         </>
       );
     }

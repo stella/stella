@@ -583,7 +583,7 @@
     },
     "failedTitle": "Não foi possível abrir este documento",
     "failure": {
-      "android": "Não há prévia para esse tipo de arquivo no Android.",
+      "android": "Não há prévia para este arquivo no Android.",
       "dataBoxUnreadable": "Não foi possível ler o arquivo como uma mensagem da caixa de dados nem como um comprovante de entrega.",
       "failed": "Algo deu errado ao abrir. Tente novamente em instantes.",
       "noFile": "Este documento ainda não tem arquivo.",
@@ -856,7 +856,6 @@
     "filters": {
       "all": "Tudo",
       "empty": "Nenhum item encontrado",
-      "folders": "Pastas",
       "reset": "Mostrar tudo"
     },
     "kind": {

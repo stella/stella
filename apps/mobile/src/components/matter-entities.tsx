@@ -140,6 +140,7 @@ const LoadedEntities = ({
   workspaceId: string;
 }) => {
   const t = useTranslations("matter");
+  const types = useTranslations("search.type");
   const { bottom } = useSafeAreaInsets();
   const colors = useAppColors();
   const router = useRouter();
@@ -178,7 +179,7 @@ const LoadedEntities = ({
   const filterLabels = {
     all: t("filters.all"),
     documents: t("documents"),
-    folders: t("filters.folders"),
+    folders: types("folder"),
     tasks: t("tasks"),
   } satisfies Record<MatterFilter, string>;
   const sections = entitySections(current.entities, openFolders);

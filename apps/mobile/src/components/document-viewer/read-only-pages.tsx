@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { useIsMounted } from "@stll/ui/effects";
+import { Sheet } from "@stll/ui/sheet";
 import { Text } from "@stll/ui/text";
 
 import { type OpenedFile, readOpenedFile } from "@/native/document-files";
@@ -26,18 +27,38 @@ const IGNORED = () => undefined;
 const NO_BYTES = async () => await Promise.resolve("");
 const NOT_SAVED = async () => await Promise.resolve(false);
 
+export type DeliveredPages = {
+  type: "file";
+  fileName: string;
+  kind: "pdf" | "docx";
+  opened: OpenedFile;
+};
+
+export const DeliveredReader = ({
+  source,
+  onClose,
+}: {
+  source: DeliveredPages | null;
+  onClose: () => void;
+}) =>
+  source === null ? null : (
+    <Sheet
+      open
+      onOpenChange={(next) => {
+        if (!next) {
+          onClose();
+        }
+      }}
+    >
+      <ReadOnlyPages source={source} onClose={onClose} />
+    </Sheet>
+  );
+
 export const ReadOnlyPages = ({
   source,
   onClose,
 }: {
-  source:
-    | { type: "draft"; draft: ChatDraftDocument }
-    | {
-        type: "file";
-        fileName: string;
-        kind: "pdf" | "docx";
-        opened: OpenedFile;
-      };
+  source: { type: "draft"; draft: ChatDraftDocument } | DeliveredPages;
   onClose: () => void;
 }) => {
   const t = useTranslations("chat");

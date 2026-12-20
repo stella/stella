@@ -583,7 +583,7 @@
     },
     "failedTitle": "Dokument sa nedá otvoriť",
     "failure": {
-      "android": "Pre tento typ súboru nie je v systéme Android k dispozícii ukážka.",
+      "android": "Pre tento súbor nie je v systéme Android k dispozícii ukážka.",
       "dataBoxUnreadable": "Súbor sa nepodarilo prečítať ako dátovú správu ani ako doručenku.",
       "failed": "Pri otváraní sa niečo pokazilo. Skúste to o chvíľu znova.",
       "noFile": "Tento dokument zatiaľ nemá súbor.",
@@ -856,7 +856,6 @@
     "filters": {
       "all": "Všetko",
       "empty": "Žiadne zodpovedajúce položky",
-      "folders": "Priečinky",
       "reset": "Zobraziť všetko"
     },
     "kind": {

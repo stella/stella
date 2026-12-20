@@ -583,7 +583,7 @@
     },
     "failedTitle": "Dokument nelze otevřít",
     "failure": {
-      "android": "Pro tento typ souboru není v systému Android k dispozici náhled.",
+      "android": "Tento soubor nelze zobrazit v náhledu na Androidu.",
       "dataBoxUnreadable": "Soubor se nepodařilo přečíst jako datovou zprávu ani jako doručenku.",
       "failed": "Při otevírání se něco pokazilo. Zkuste to za chvíli znovu.",
       "noFile": "Tento dokument zatím nemá soubor.",
@@ -856,7 +856,6 @@
     "filters": {
       "all": "Vše",
       "empty": "Žádné odpovídající položky",
-      "folders": "Složky",
       "reset": "Zobrazit vše"
     },
     "kind": {

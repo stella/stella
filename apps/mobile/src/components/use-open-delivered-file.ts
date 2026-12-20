@@ -1,13 +1,12 @@
-import { type ComponentProps, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import { Result } from "better-result";
 import { Alert } from "react-native";
 import { useTranslations } from "use-intl";
 
 import { useMountEffect } from "@stll/ui/effects";
-import { Sheet } from "@stll/ui/sheet";
 
-import { ReadOnlyPages } from "@/components/document-viewer/read-only-pages";
+import type { DeliveredPages } from "@/components/document-viewer/read-only-pages";
 import {
   canPreviewFiles,
   discardOpenedFile,
@@ -37,10 +36,7 @@ export const useOpenDeliveredFile = (
 ) => {
   const t = useTranslations("document");
   const [opening, setOpening] = useState<string | null>(null);
-  const [pages, setPages] = useState<Extract<
-    ComponentProps<typeof ReadOnlyPages>["source"],
-    { type: "file" }
-  > | null>(null);
+  const [pages, setPages] = useState<DeliveredPages | null>(null);
   const showing = useRef<OpenedFile | null>(null);
   const release = () => {
     if (showing.current !== null) {
@@ -121,18 +117,5 @@ export const useOpenDeliveredFile = (
       }
     }
   };
-  const reader =
-    pages === null ? null : (
-      <Sheet
-        open
-        onOpenChange={(next) => {
-          if (!next) {
-            close();
-          }
-        }}
-      >
-        <ReadOnlyPages source={pages} onClose={close} />
-      </Sheet>
-    );
-  return { opening, open, reader };
+  return { opening, open, reader: { source: pages, onClose: close } };
 };

@@ -583,7 +583,7 @@
     },
     "failedTitle": "Ce document n’a pas pu être ouvert",
     "failure": {
-      "android": "Aucun aperçu n’est disponible pour ce type de fichier sur Android.",
+      "android": "Aucun aperçu de ce fichier n’est disponible sur Android.",
       "dataBoxUnreadable": "Ce fichier n’a pu être lu ni comme message de boîte de données ni comme accusé de réception.",
       "failed": "Une erreur s’est produite à l’ouverture. Réessayez dans un instant.",
       "noFile": "Ce document n’a pas encore de fichier.",
@@ -856,7 +856,6 @@
     "filters": {
       "all": "Tout",
       "empty": "Aucun élément correspondant",
-      "folders": "Classeurs",
       "reset": "Tout afficher"
     },
     "kind": {

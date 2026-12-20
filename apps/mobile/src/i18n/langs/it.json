@@ -583,7 +583,7 @@
     },
     "failedTitle": "Non è stato possibile aprire questo documento",
     "failure": {
-      "android": "L’anteprima di questo tipo di file non è disponibile su Android.",
+      "android": "L’anteprima di questo file non è disponibile su Android.",
       "dataBoxUnreadable": "Non è stato possibile leggere questo file come messaggio di casella dati o ricevuta di consegna.",
       "failed": "Si è verificato un problema durante l’apertura. Riprova tra un momento.",
       "noFile": "Questo documento non ha ancora un file.",
@@ -856,7 +856,6 @@
     "filters": {
       "all": "Tutto",
       "empty": "Nessun elemento corrispondente",
-      "folders": "Cartelle",
       "reset": "Mostra tutto"
     },
     "kind": {

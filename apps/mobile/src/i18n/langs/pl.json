@@ -583,7 +583,7 @@
     },
     "failedTitle": "Nie udało się otworzyć tego dokumentu",
     "failure": {
-      "android": "Podgląd tego typu pliku jest niedostępny w systemie Android.",
+      "android": "Podgląd tego pliku jest niedostępny w systemie Android.",
       "dataBoxUnreadable": "Nie można odczytać tego pliku jako wiadomości ze skrzynki danych ani jako potwierdzenia doręczenia.",
       "failed": "Podczas otwierania coś poszło nie tak. Spróbuj ponownie za chwilę.",
       "noFile": "Ten dokument nie ma jeszcze pliku.",
@@ -856,7 +856,6 @@
     "filters": {
       "all": "Wszystko",
       "empty": "Brak pasujących elementów",
-      "folders": "Foldery",
       "reset": "Pokaż wszystko"
     },
     "kind": {
