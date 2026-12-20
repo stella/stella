@@ -6,6 +6,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -37,6 +38,7 @@ import {
   removeOrgAutoConnectIssuer,
   trustOrgAutoConnectIssuer,
 } from "@/features/auto-connect/auto-connect-api";
+import { useTextSubmission } from "@/hooks/use-text-submission";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import { formatFullTimestamp } from "@/lib/relative-time";
@@ -225,7 +227,6 @@ const TrustedIssuers = ({
 const TrustIssuer = ({ onChanged }: { onChanged: () => Promise<void> }) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
-  const [draft, setDraft] = useState("");
 
   const trustMutationFn = resourceMutation({
     mutation: "trustOrganizationAutoConnectIssuer",
@@ -236,11 +237,8 @@ const TrustIssuer = ({ onChanged }: { onChanged: () => Promise<void> }) => {
   });
   const trustMutation = useMutation({
     mutationFn: trustMutationFn,
-    onSuccess: async (_trusted, submitted) => {
+    onSuccess: async () => {
       await onChanged();
-      // The draft as it is now, not as this callback captured it: one typed
-      // while the settings refreshed stays as it is.
-      setDraft((current) => (current.trim() === submitted ? "" : current));
       stellaToast.add({
         title: t("settings.organization.autoConnect.added"),
         type: "success",
@@ -250,17 +248,26 @@ const TrustIssuer = ({ onChanged }: { onChanged: () => Promise<void> }) => {
       notifyUserError(error, t("errors.actionFailed"));
     },
   });
+  const draft = useTextSubmission({
+    onSubmit: async (value) => {
+      if (!value) {
+        return false;
+      }
+      const result = await Result.tryPromise(
+        async () => await trustMutation.mutateAsync(value),
+      );
+      return Result.isOk(result);
+    },
+  });
 
-  const trimmed = draft.trim();
+  const trimmed = draft.text.trim();
   return (
     <Form
       density="compact"
       layout="inline"
       onSubmit={(event) => {
         event.preventDefault();
-        if (trimmed !== "") {
-          trustMutation.mutate(trimmed);
-        }
+        draft.save();
       }}
     >
       <Input
@@ -268,19 +275,19 @@ const TrustIssuer = ({ onChanged }: { onChanged: () => Promise<void> }) => {
         autoComplete="off"
         className="min-w-64 flex-1"
         dir="ltr"
-        onChange={(event) => setDraft(event.target.value)}
+        onChange={(event) => draft.edit(event.target.value)}
         placeholder={ISSUER_PLACEHOLDER}
         type="url"
-        value={draft}
+        value={draft.text}
       />
       <Button
-        disabled={trustMutation.isPending || trimmed === ""}
+        disabled={draft.saving || trimmed === ""}
         disabledReason={
-          trustMutation.isPending
+          draft.saving
             ? t("common.loading")
             : t("errors.apiCodes.validationRequired")
         }
-        loading={trustMutation.isPending}
+        loading={draft.saving}
         type="submit"
         variant="outline"
       >

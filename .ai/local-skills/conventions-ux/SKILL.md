@@ -205,6 +205,16 @@ geometrically.
   breadcrumbs is styled as current and carries `aria-current`. A tab
   shows its selected state through `aria-selected`, which
   `@stll/ui/tabs` supplies; never add `aria-current` to it. [review]
+- **Protect the submitted revision.** In web forms that pause editing during
+  a save, use `BlockingForm` or `useBlockingSubmission` with `BlockingFields`.
+  Two submits before render must start only one write. For text that
+  stays editable, use `useTextSubmission` within one keyed editor. Return
+  success only after the write and required refresh settle. A refusal keeps
+  the draft. A delayed success must preserve any later edit, even when the
+  user restores the original text.
+  [test: apps/web/src/components/blocking-form.dom.test.tsx,
+  apps/web/src/hooks/use-text-submission.dom.test.tsx,
+  apps/web/src/routes/_protected.settings/organization/-components/sso/editable-settings.dom.test.tsx]
 - **A dialog only when the work has to stop.** A small edit happens
   inline; a side task that needs the page behind it opens in a
   `@stll/ui/sheet`. [review]

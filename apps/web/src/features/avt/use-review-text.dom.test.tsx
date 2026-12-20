@@ -7,7 +7,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
 const { act, renderHook } = await import("@testing-library/react");
-const { useReviewText } = await import("./use-review-text");
+const { useTextSubmission } = await import("@/hooks/use-text-submission");
 
 afterAll(async () => {
   await unregisterDomEnvironment();
@@ -23,13 +23,13 @@ const exercise = async (
   let closes = 0;
   const initial = "Signed copy";
   const { result, unmount } = renderHook(() =>
-    useReviewText({
+    useTextSubmission({
       initial,
       onSubmit: async (text) => {
         writes.push(text);
         return await reply.promise;
       },
-      onClose: () => {
+      onAcknowledged: () => {
         closes += 1;
       },
     }),
@@ -50,7 +50,7 @@ const exercise = async (
       await reply.promise;
     });
     expect(result.current.saving).toBe(false);
-    expect(result.current.text).toBe(edits.at(-1) ?? initial);
+    expect(result.current.text).toBe(edits.at(-1) ?? (accepted ? "" : initial));
     expect(closes).toBe(accepted && edits.length === 0 ? 1 : 0);
   } finally {
     unmount();
