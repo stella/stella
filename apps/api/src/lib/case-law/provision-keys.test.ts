@@ -22,11 +22,14 @@ import {
 } from "@/api/lib/case-law/provision-filter";
 import {
   PROVISION_KEY_MAX_BYTES,
+  PROVISION_KEYS_CAPPED,
   PROVISION_KEYS_MAX_COUNT,
   PROVISION_KEYS_MAX_SERIALIZED_BYTES,
   provisionFilterIndexKey,
   provisionKey,
+  provisionKeyFilterTerms,
   provisionKeysOfLinks,
+  provisionKeysOfRecordedLinks,
 } from "@/api/lib/case-law/provision-keys";
 import {
   type CorpusIndexGroupContract,
@@ -496,14 +499,19 @@ const linkFilterAdmits = (
   );
 };
 
-test("the index key never drops a citing decision whose keys were not capped, and decides membership exactly where it says it does", () => {
+/** An act whose keys sort before every key of `WORK`. */
+const EARLIER_WORK = "1/2000 Sb.";
+
+test("the filter's terms reach every citing decision however many sections it cites, and decide membership exactly where its keys are complete", () => {
   assertProperty(
-    "the index key never drops a citing decision whose keys were not capped, and decides membership exactly where it says it does",
+    "the filter's terms reach every citing decision however many sections it cites, and decide membership exactly where its keys are complete",
     fc.property(
+      fc.integer({ min: 0, max: 300 }),
       fc.array(levelArbitrary, { minLength: 1, maxLength: 24 }),
       levelArbitrary,
       fc.boolean(),
-      (links, asked, sameSection) => {
+      fc.boolean(),
+      (earlierSections, links, asked, sameSection, linksCut) => {
         const [first] = links;
         if (first === undefined) {
           throw new TypeError("A decision has at least one link");
@@ -525,22 +533,42 @@ test("the index key never drops a citing decision whose keys were not capped, an
         if (indexFilter === null) {
           throw new TypeError("A short Czech anchor always fits a key");
         }
-        const written = provisionKeysOfLinks(
-          links.map((link) => ({
-            ...CZE,
-            workIdentifier: WORK,
-            anchor: anchorOf(link),
-          })),
+        // Sections of an earlier act first, so past the key cap the cited
+        // act's keys, sorting last, are the ones cut.
+        const written = provisionKeysOfRecordedLinks({
+          links: [
+            ...Array.from({ length: earlierSections }, (_, n) => ({
+              ...CZE,
+              workIdentifier: EARLIER_WORK,
+              anchor: `par_${String(n + 1)}`,
+            })),
+            ...links.map((link) => ({
+              ...CZE,
+              workIdentifier: WORK,
+              anchor: anchorOf(link),
+            })),
+          ],
+          linksCut,
+        });
+        expect(written.keys.length).toBeLessThanOrEqual(
+          PROVISION_KEYS_MAX_COUNT,
         );
-        // The scope: at most four keys a link, so no bound cuts this set. A
-        // capped set is the capped marker's (the engine fixture's bounds).
-        expect(written.dropped).toBe(0);
-        const carried = written.keys.includes(indexFilter.key);
+        expect(written.keys.includes(PROVISION_KEYS_CAPPED)).toBe(
+          written.completeness === "capped",
+        );
+        const reached = provisionKeyFilterTerms(indexFilter).some((term) =>
+          written.keys.includes(term),
+        );
         const admitted = links.some((link) => linkFilterAdmits(filter, link));
-        // Narrowing never drops a decision the links admit.
-        expect(!admitted || carried).toBe(true);
-        if (keyDecidesMembership(indexFilter)) {
-          expect(carried).toBe(admitted);
+        // The terms never drop a decision the links admit, capped or not.
+        expect(!admitted || reached).toBe(true);
+        if (written.completeness === "complete") {
+          // A complete set holds every key, so only a citer carries this one.
+          const carried = written.keys.includes(indexFilter.key);
+          expect(!admitted || carried).toBe(true);
+          if (keyDecidesMembership(indexFilter)) {
+            expect(carried).toBe(admitted);
+          }
         }
         // The key is always the section's; a filter naming anything below
         // the section leaves that level to the links.
@@ -667,6 +695,71 @@ test("a capped decision citing § 2910 odst. 1 is found by that filter's key", (
     type: "narrowing",
   });
   expect(keys).toContain("89/2012 Sb.|par_2910");
+});
+
+test.each([
+  { name: "300 earlier sections", sections: 300, linksCut: false },
+  { name: "a cut link read", sections: 1, linksCut: true },
+])(
+  "a decision citing § 2910 after $name loses its key, writes the marker in its place within the cap, and the section filter's terms reach it",
+  ({ sections, linksCut }) => {
+    const written = provisionKeysOfRecordedLinks({
+      links: [
+        ...Array.from({ length: sections }, (_, n) => ({
+          ...CZE,
+          workIdentifier: EARLIER_WORK,
+          anchor: `par_${String(n + 1)}`,
+        })),
+        { ...CZE, workIdentifier: "89/2012 Sb.", anchor: "par_2910" },
+      ],
+      linksCut,
+    });
+    expect(written.completeness).toBe("capped");
+    expect(written.keys.length).toBeLessThanOrEqual(PROVISION_KEYS_MAX_COUNT);
+    expect(written.keys).toContain(PROVISION_KEYS_CAPPED);
+    // No key is the marker: every key holds the separator, the marker none.
+    expect(
+      written.keys.filter(
+        (key) => key !== PROVISION_KEYS_CAPPED && !key.includes("|"),
+      ),
+    ).toEqual([]);
+    expect(PROVISION_KEYS_CAPPED).not.toContain("|");
+    const indexFilter = ownerFilterOf({
+      jurisdiction: "CZE",
+      provision: { work: "89/2012 Sb.", anchor: "par_2910" },
+      group: KEYED_GROUP,
+    });
+    if (indexFilter === null) {
+      throw new TypeError("§ 2910 fits a key");
+    }
+    expect(indexFilter.type).toBe("section");
+    expect(written.keys.includes(indexFilter.key)).toBe(linksCut);
+    expect(provisionKeyFilterTerms(indexFilter)).toEqual([
+      indexFilter.key,
+      PROVISION_KEYS_CAPPED,
+    ]);
+  },
+);
+
+test("a named key is matched alone, and a set within the bounds writes no marker", () => {
+  expect(
+    provisionKeyFilterTerms({ key: "42 U.S.C.|s1983", type: "named" }),
+  ).toEqual(["42 U.S.C.|s1983"]);
+  expect(
+    provisionKeysOfRecordedLinks({
+      links: CAPPED_LINKS.slice(0, 2),
+      linksCut: false,
+    }),
+  ).toEqual({
+    keys: [
+      "1/2000 Sb.|par_1",
+      "1/2000 Sb.|par_1-odst_1",
+      "1/2000 Sb.|par_2",
+      "1/2000 Sb.|par_2-odst_1",
+    ],
+    dropped: 0,
+    completeness: "complete",
+  });
 });
 
 test.each([

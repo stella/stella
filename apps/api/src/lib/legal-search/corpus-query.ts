@@ -23,6 +23,10 @@ import {
   KINDED_DECISION_TYPES,
   statedDecisionTypesOf,
 } from "@/api/lib/case-law/decision-type-kind";
+import {
+  provisionKeyFilterTerms,
+  type ProvisionKeyFilterType,
+} from "@/api/lib/case-law/provision-keys";
 import { COURT_PARTITION_FIELD } from "@/api/lib/legal-search/corpus-index-group-contract";
 import type { CorpusIndexManifest } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
@@ -1142,10 +1146,12 @@ export type CaseLawCorpusFilters = {
   language?: string | undefined;
   /**
    * A provision the decisions must cite, as one whole key of the field the
-   * index maps them under (`provisionKeyFilterOf`). Every passage of a
-   * decision carries all its keys, so the term filters whole decisions.
+   * index maps them under (`provisionKeyFilterOf`), with the terms its type
+   * matches (`provisionKeyFilterTerms`). Every passage of a decision carries
+   * all its keys, so the terms filter whole decisions.
    */
-  provision?: { field: string; key: string } | undefined;
+  provision?:
+    { field: string; key: string; type: ProvisionKeyFilterType } | undefined;
   source?: string | undefined;
 };
 
@@ -1270,8 +1276,13 @@ export const caseLawCorpusFilterClauses = (
     );
   }
   if (filters.provision !== undefined) {
-    const { field, key } = filters.provision;
-    clauses.push(`${field}:${quoteCorpusValue(key)}`);
+    const { field } = filters.provision;
+    const terms = provisionKeyFilterTerms(filters.provision).map(
+      (term) => `${field}:${quoteCorpusValue(term)}`,
+    );
+    clauses.push(
+      terms.length === 1 ? terms.join("") : `(${terms.join(" OR ")})`,
+    );
   }
   if (filters.decisionIds !== undefined) {
     clauses.push(

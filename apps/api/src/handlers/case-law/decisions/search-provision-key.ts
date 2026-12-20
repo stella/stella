@@ -87,17 +87,19 @@ export const provisionFilterRefusal = (
  * - `named`: a key the request names, for a country whose citations only
  *   the index holds. The term is the membership rule, and the copy it was
  *   found on proves each shown decision.
- * - `section`: a cited section's key. The term is the membership rule, and
- *   the recorded links prove each shown decision again.
- * - `narrowing`: a section's key under a deeper or foreign filter. The term
- *   only narrows; each candidate's links decide, and nothing is counted
- *   over it.
+ * - `section`: a cited section's key. The key, or a capped key set's marker
+ *   (`provisionKeyFilterTerms`), is the membership rule, and the recorded
+ *   links prove each shown decision again, so a capped decision that does
+ *   not cite the section is checked and not shown. Counts run over the same
+ *   terms, so a capped decision is never left out of one; one that holds
+ *   every word and does not cite is counted too.
+ * - `narrowing`: a section's key under a deeper or foreign filter, with the
+ *   same marker. The terms only narrow; each candidate's links decide, and
+ *   nothing is counted over them.
  */
 export type CaseLawProvisionKeyFilter = NonNullable<
   CaseLawCorpusFilters["provision"]
-> & {
-  type: "named" | "section" | "narrowing";
-};
+>;
 
 /**
  * Whether the term decides membership, so the engine's ranking, totals and
@@ -134,8 +136,8 @@ type ProvisionKeyFilterRequest = ProvisionFilterRequest & {
  *   builds a query, so one reaching here without a field is a defect;
  * - a provision whose links are recorded, where the group maps keys and no
  *   citing set was read, filters by its section's key
- *   (`provisionFilterIndexKey`), which a decision whose key set was capped
- *   keeps. It decides only a filter on a section alone of the searched
+ *   (`provisionFilterIndexKey`), or the capped marker a decision writes in
+ *   place of keys it lost. It decides only a filter on a section alone of the searched
  *   country's own acts: a deeper level, a key cut short or an act of another
  *   jurisdiction (keys carry none) is left to the links.
  *

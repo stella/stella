@@ -23,6 +23,8 @@
  * beside its builder (`us-provision-filter.ts`).
  */
 
+import { panic } from "better-result";
+
 import {
   provisionAnchorLineage,
   provisionAnchorNesting,
@@ -86,6 +88,48 @@ export type ProvisionKeyLink = {
 export type ProvisionKeySet = {
   keys: readonly string[];
   dropped: number;
+};
+
+/**
+ * The term a decision's link keys carry when a bound cut a key a filter could
+ * ask for: more links than `PROVISION_LINK_READ_MAX_ROWS`, or more keys than
+ * `PROVISION_KEYS_MAX_COUNT`. It holds no `PROVISION_KEY_SEPARATOR`, so no key
+ * can equal it.
+ */
+export const PROVISION_KEYS_CAPPED = "capped";
+
+/**
+ * Which keys a filter's term is matched against and what a match settles:
+ * a key a request names (`named`) is matched against keys read from the
+ * decision's text; a section's key (`section`, `narrowing`) against keys
+ * written from its recorded links, which the links check again.
+ */
+export type ProvisionKeyFilterType = "named" | "section" | "narrowing";
+
+/**
+ * The terms a key filter matches, any one of them admitting the decision. A
+ * filter over link keys also admits a capped key set, which may have lost the
+ * key: the links, which every candidate under a link filter is checked
+ * against, decide it. A named key is matched alone: nothing checks its
+ * candidates again, and its keys carry no marker.
+ */
+export const provisionKeyFilterTerms = ({
+  key,
+  type: filterType,
+}: {
+  key: string;
+  type: ProvisionKeyFilterType;
+}): readonly [string, ...string[]] => {
+  switch (filterType) {
+    case "named":
+      return [key];
+    case "section":
+    case "narrowing":
+      return [key, PROVISION_KEYS_CAPPED];
+    default:
+      filterType satisfies never;
+      return panic("Unknown provision key filter");
+  }
 };
 
 export const provisionKey = (
@@ -194,6 +238,39 @@ export const provisionKeysOfLinks = (
   return {
     keys: kept.map(({ key }) => key).toSorted(compareText),
     dropped: overlong + (distinct.length - kept.length),
+  };
+};
+
+/**
+ * The keys a decision's recorded links write to the index. `complete` when
+ * the bounds kept every key that fits one; otherwise `capped`: the shallowest
+ * keys that fit beside {@link PROVISION_KEYS_CAPPED}, which is written with
+ * them so a filter whose key was cut still reaches the decision's links. A key
+ * too long to write is counted in `dropped` and does not cap the set: a
+ * filter cuts its own key the same way, so it never asks for one.
+ */
+export type RecordedLinkKeys = ProvisionKeySet & {
+  completeness: "complete" | "capped";
+};
+
+export const provisionKeysOfRecordedLinks = ({
+  links,
+  linksCut,
+}: {
+  /** The links read, at most `PROVISION_LINK_READ_MAX_ROWS` of them. */
+  links: readonly ProvisionKeyLink[];
+  /** Whether the decision has more links than were read. */
+  linksCut: boolean;
+}): RecordedLinkKeys => {
+  const every = provisionKeysOfLinks(links, Number.POSITIVE_INFINITY);
+  if (!linksCut && every.keys.length <= PROVISION_KEYS_MAX_COUNT) {
+    return { ...every, completeness: "complete" };
+  }
+  const kept = provisionKeysOfLinks(links, PROVISION_KEYS_MAX_COUNT - 1);
+  return {
+    keys: [...kept.keys, PROVISION_KEYS_CAPPED].toSorted(compareText),
+    dropped: kept.dropped,
+    completeness: "capped",
   };
 };
 

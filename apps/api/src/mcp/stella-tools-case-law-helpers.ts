@@ -1103,7 +1103,7 @@ export const readSearchProvision = async ({
     warnings: provisionScopeWarnings(
       provisionScope,
       text,
-      await readProvisionIndexFilter({
+      await readProvisionCandidateCheck({
         callScope,
         context,
         scope: { jurisdiction: country, provision },
@@ -1119,20 +1119,30 @@ type ReadProvisionIndexFilterOptions = {
 };
 
 /**
- * How the serving index filters by the provision, as the phrasings' searches
- * will: null under the database search, which reads no serving target, so
- * asking for one there would add a statement.
+ * Which decisions the phrasings' searches check against the provision's
+ * links: every decision matching the query under the database search, whose
+ * statement filters by the links; under the index, the candidates its scan
+ * reaches, unless the serving index filters by the provision's key (`filter`,
+ * null where it filters by none).
  */
-const readProvisionIndexFilter = async ({
+type ProvisionCandidateCheck =
+  | { type: "database" }
+  | { type: "index"; filter: CaseLawProvisionKeyFilter | null };
+
+/**
+ * How the phrasings' searches will check the provision. The database search
+ * reads no serving target, so asking for one there would add a statement.
+ */
+const readProvisionCandidateCheck = async ({
   callScope,
   context,
   scope,
-}: ReadProvisionIndexFilterOptions): Promise<CaseLawProvisionKeyFilter | null> => {
+}: ReadProvisionIndexFilterOptions): Promise<ProvisionCandidateCheck> => {
   const provider =
     context.testDependencies?.legalSearchProvider ??
     envBase.LEGAL_SEARCH_PROVIDER;
   if (provider !== "corpus-index") {
-    return null;
+    return { type: "database" };
   }
   const readTarget =
     context.testDependencies?.readCaseLawServingTarget ??
@@ -1149,24 +1159,28 @@ const readProvisionIndexFilter = async ({
         async () => await readTarget(scope.jurisdiction),
       ),
   );
-  return Result.isError(target)
-    ? null
-    : servedProvisionIndexFilter(target.value, scope);
+  return {
+    type: "index",
+    filter: Result.isError(target)
+      ? null
+      : servedProvisionIndexFilter(target.value, scope),
+  };
 };
 
 /**
- * What a search cited too widely for a set tells the caller: nothing where
+ * What a search cited too widely for a set tells the caller: nothing under
+ * the database search, which checks every match against the links, or where
  * the serving index filters by the provision itself, so the ranking runs over
  * its citing decisions only; otherwise that only the best-ranked candidates
- * are checked against the links, so a citing match ranked past them may be
- * missing.
+ * the index scans are checked against the links, so a citing match ranked
+ * past them may be missing.
  */
 const provisionScopeWarnings = (
   scope: Exclude<CaseLawProvisionScope, { type: "decisions" }>,
   provision: string,
-  indexFilter: CaseLawProvisionKeyFilter | null,
+  check: ProvisionCandidateCheck,
 ): AgentCaseLawSearchWarning[] => {
-  if (keyDecidesMembership(indexFilter)) {
+  if (check.type === "database" || keyDecidesMembership(check.filter)) {
     return [];
   }
   switch (scope.type) {

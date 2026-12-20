@@ -9184,6 +9184,21 @@ describe("OpenAI-compatible MCP tools", () => {
       },
     );
 
+    /** An index search with no serving generation, so no key filter. */
+    const indexWithoutGeneration = () => {
+      readCaseLawServingTargetMock.mockResolvedValue(
+        Result.err(
+          new CorpusServingGenerationAbsentError({
+            message: "No serving corpus generation: case_law",
+            family: "case_law",
+          }),
+        ),
+      );
+      return createContext({
+        testDependencies: { legalSearchProvider: "corpus-index" },
+      });
+    };
+
     test("a provision cited too widely for one search says so once per call without counting every citation", async () => {
       readCaseLawProvisionScopeMock.mockResolvedValue({
         type: "broad",
@@ -9194,7 +9209,7 @@ describe("OpenAI-compatible MCP tools", () => {
           country: "CZE",
           provision: "§ 2910 OZ",
         },
-        context: createContext(),
+        context: indexWithoutGeneration(),
         toolName: "search_case_law",
       });
       expect(result.isError).toBeUndefined();
@@ -9299,26 +9314,28 @@ describe("OpenAI-compatible MCP tools", () => {
       },
     );
 
-    test("under the database search the provision read asks for no serving target", async () => {
-      readCaseLawProvisionScopeMock.mockResolvedValue({ type: "broad" });
-      const result = await handleMcpToolCall({
-        args: {
-          queries: ["odpovědnost lékaře"],
-          country: "CZE",
-          provision: "§ 2910 OZ",
-        },
-        context: createContext({
-          testDependencies: { legalSearchProvider: "pg-fts" },
-        }),
-        toolName: "search_case_law",
-      });
-      expect(readCaseLawServingTargetMock).not.toHaveBeenCalled();
-      expect(
-        searchWarnings(result).some(
-          ({ code }) => code === "provision_cited_widely",
-        ),
-      ).toBe(true);
-    });
+    test.each([{ type: "broad" }, { type: "unread" }] as const)(
+      "under the database search, which checks every match against the links, a $type scope warns of no scan and reads no serving target",
+      async (scope) => {
+        readCaseLawProvisionScopeMock.mockResolvedValue(scope);
+        const result = await handleMcpToolCall({
+          args: {
+            queries: ["odpovědnost lékaře"],
+            country: "CZE",
+            provision: "§ 2910 OZ",
+          },
+          context: createContext({
+            testDependencies: { legalSearchProvider: "pg-fts" },
+          }),
+          toolName: "search_case_law",
+        });
+        expect(result.isError).toBeUndefined();
+        expect(readCaseLawServingTargetMock).not.toHaveBeenCalled();
+        const codes = searchWarnings(result).map(({ code }) => code);
+        expect(codes).not.toContain("provision_cited_widely");
+        expect(codes).not.toContain("provision_scope_unread");
+      },
+    );
 
     test("a scope read that ran out of budget does not claim the provision is widely cited", async () => {
       readCaseLawProvisionScopeMock.mockResolvedValue({ type: "unread" });
@@ -9328,7 +9345,7 @@ describe("OpenAI-compatible MCP tools", () => {
           country: "CZE",
           provision: "§ 2910 OZ",
         },
-        context: createContext(),
+        context: indexWithoutGeneration(),
         toolName: "search_case_law",
       });
       expect(result.isError).toBeUndefined();

@@ -30,6 +30,7 @@ import type {
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
 import {
+  PROVISION_KEYS_CAPPED,
   PROVISION_KEYS_MAX_COUNT,
   PROVISION_LINK_READ_MAX_ROWS,
   provisionKey,
@@ -626,7 +627,11 @@ const cited2910 = (subsection: string | null): CitedLink => ({
  * - `rowCapped`: § 2910 after the read's row bound, so no key of it is
  *   written;
  * - `sectionCapped`: § 2910 after as many earlier sections as the key cap
- *   keeps, so its section key is the one cut.
+ *   keeps, so its section key is the one cut;
+ * - `cappedUncited`: as many earlier sections, and no § 2910, so only the
+ *   capped marker brings it to the links, which reject it.
+ *
+ * Every capped set writes the capped marker in place of the keys it lost.
  */
 const CITATIONS = {
   none: [],
@@ -647,6 +652,9 @@ const CITATIONS = {
     ),
     cited2910(null),
   ],
+  cappedUncited: Array.from({ length: PROVISION_KEYS_MAX_COUNT + 1 }, (_, n) =>
+    earlierAct(n + 1, null),
+  ),
 } as const satisfies Record<string, readonly CitedLink[]>;
 
 type ProvisionFixture = Fixture & { cites: keyof typeof CITATIONS };
@@ -669,7 +677,8 @@ const provisionFixture = (
  * and cite nothing; one that holds each word once in a long decision and
  * cites § 2910, so it ranks past all of them; one whose key set was capped,
  * citing § 2910 odst. 1, ranked as low; two ranked as low whose bounds cut
- * § 2910 whole; one that cites § 2910 and holds no topic word.
+ * § 2910 whole; one ranked as low whose capped set cites no § 2910; one that
+ * cites § 2910 and holds no topic word.
  */
 const PROVISION_FIXTURES = {
   outranking: Array.from({ length: PROVISION_PAGE_REACH + 20 }, (_, n) =>
@@ -698,6 +707,11 @@ const PROVISION_FIXTURES = {
     "25 Cdo 9005/2026",
     `${FILLER}Odpovědnost lékaře podle § 2910 a újma na zdraví. ${FILLER}`,
     "sectionCapped",
+  ),
+  cappedUncited: provisionFixture(
+    "25 Cdo 9006/2026",
+    `${FILLER}Odpovědnost lékaře podle § 1 a újma na zdraví. ${FILLER}`,
+    "cappedUncited",
   ),
   citingOffTopic: provisionFixture(
     "25 Cdo 9002/2026",
@@ -872,6 +886,7 @@ describe.skipIf(!runEngineTests)(
         PROVISION_FIXTURES.capped,
         PROVISION_FIXTURES.rowCapped,
         PROVISION_FIXTURES.sectionCapped,
+        PROVISION_FIXTURES.cappedUncited,
         PROVISION_FIXTURES.citingOffTopic,
       ];
       await db
@@ -1107,22 +1122,29 @@ describe.skipIf(!runEngineTests)(
         expect(windowed.hits).toEqual([]);
 
         const filtered = await searchCiting(target);
-        // The capped decision cites § 2910 at odst. 1, so it answers § 2910.
+        // The capped decision cites § 2910 at odst. 1, so it answers § 2910;
+        // the two whose bounds cut § 2910 whole come through the capped
+        // marker, and so does the capped one citing no § 2910, which the
+        // links reject.
         expect(
           filtered.hits.map(({ decisionId }) => decisionId).toSorted(),
         ).toEqual(
           [
             PROVISION_FIXTURES.citing.id,
             PROVISION_FIXTURES.capped.id,
+            PROVISION_FIXTURES.rowCapped.id,
+            PROVISION_FIXTURES.sectionCapped.id,
           ].toSorted(),
         );
         expect(filtered.paginationOutcome).toEqual({ type: "complete" });
-        // The count and the facet are the citing decisions' that hold every
-        // word: the off-topic citing decision and the window are not in it.
-        expect(filtered.total).toMatchObject({ count: 2 });
+        // The count and the facet run over the key or the marker among the
+        // decisions that hold every word: no capped decision is left out of
+        // them, so the capped one the links reject is counted too. The
+        // off-topic citing decision and the window are not in them.
+        expect(filtered.total).toMatchObject({ count: 5 });
         expect(
           filtered.facets?.source.map(({ value, count }) => ({ value, count })),
-        ).toEqual([{ value: sourceId, count: 2 }]);
+        ).toEqual([{ value: sourceId, count: 5 }]);
       },
       ENGINE_TIMEOUT_MS,
     );
@@ -1132,8 +1154,9 @@ describe.skipIf(!runEngineTests)(
       "a decision whose capped keys lost § 2910 odst. 1 is found by that filter, ranked past the window, and left uncounted",
       async () => {
         const filtered = await searchCiting(target, CITED_SUBSECTION);
-        // The section's key brings both citers of § 2910 into the scan; the
-        // links keep the one citing odst. 1.
+        // The section's key and the capped marker bring every citer of
+        // § 2910 and every capped decision into the scan; the links keep the
+        // one citing odst. 1.
         expect(filtered.hits.map(({ decisionId }) => decisionId)).toEqual([
           PROVISION_FIXTURES.capped.id,
         ]);
@@ -1147,26 +1170,40 @@ describe.skipIf(!runEngineTests)(
 
     // timeout: one search is real engine round trips plus PGlite reads.
     test(
-      "a decision whose bounds cut § 2910 whole carries no key of it and is missed by the section filter",
+      "a decision whose bounds cut § 2910 whole carries the capped marker in its place, and the section filter finds it through its links",
       async () => {
         const sectionKey = provisionKey(CITED_WORK, CITED.anchor);
         // The loader's two bounds: the link rows read, and the keys kept.
-        expect(keysOf(PROVISION_FIXTURES.rowCapped)).toEqual([
-          provisionKey("1/2000 Sb.", "par_1"),
-        ]);
+        expect(keysOf(PROVISION_FIXTURES.rowCapped)).toEqual(
+          [
+            provisionKey("1/2000 Sb.", "par_1"),
+            PROVISION_KEYS_CAPPED,
+          ].toSorted(),
+        );
         expect(keysOf(PROVISION_FIXTURES.sectionCapped)).toHaveLength(
           PROVISION_KEYS_MAX_COUNT,
         );
         expect(keysOf(PROVISION_FIXTURES.sectionCapped)).not.toContain(
           sectionKey,
         );
-        // Both cite § 2910 and rank with the found citers, but the key the
-        // engine decides by is not on them. The capped marker in the next
-        // generation's keys contract is what brings them back to the links.
+        expect(keysOf(PROVISION_FIXTURES.sectionCapped)).toContain(
+          PROVISION_KEYS_CAPPED,
+        );
+        expect(keysOf(PROVISION_FIXTURES.cappedUncited)).toContain(
+          PROVISION_KEYS_CAPPED,
+        );
+        // A set within the bounds carries no marker.
+        expect(keysOf(PROVISION_FIXTURES.citing)).not.toContain(
+          PROVISION_KEYS_CAPPED,
+        );
+        // Both rank with the found citers and carry the marker, so the links
+        // decide them, and they cite § 2910; the capped one citing no § 2910
+        // reaches the links too and is not shown.
         const filtered = await searchCiting(target);
         const shown = filtered.hits.map(({ decisionId }) => decisionId);
-        expect(shown).not.toContain(PROVISION_FIXTURES.rowCapped.id);
-        expect(shown).not.toContain(PROVISION_FIXTURES.sectionCapped.id);
+        expect(shown).toContain(PROVISION_FIXTURES.rowCapped.id);
+        expect(shown).toContain(PROVISION_FIXTURES.sectionCapped.id);
+        expect(shown).not.toContain(PROVISION_FIXTURES.cappedUncited.id);
       },
       ENGINE_TIMEOUT_MS,
     );
