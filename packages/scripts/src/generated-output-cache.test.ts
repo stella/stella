@@ -116,7 +116,7 @@ test("generation restores exact outputs and invalidates on source changes", asyn
   }
 });
 
-test("capability caches ignore only test modules under source roots", async () => {
+test("capability caches ignore test modules in sources and API scripts", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "capability-cache-"));
   let runs = 0;
   const run = async () =>
@@ -139,6 +139,8 @@ test("capability caches ignore only test modules under source roots", async () =
   try {
     await run();
     for (const file of [
+      "apps/api/scripts/example.test.ts",
+      "apps/api/scripts/lib/example.test.tsx",
       "apps/api/src/handlers/example.test.ts",
       "apps/api/src/example.test.tsx",
       "packages/ui/src/components/example.test.tsx",
@@ -149,6 +151,8 @@ test("capability caches ignore only test modules under source roots", async () =
     await run();
     expect(runs).toBe(1);
     for (const file of [
+      "apps/api/scripts/lib/example.ts",
+      "apps/api/scripts/example.spec.ts",
       "apps/api/src/tests/setup-env.ts",
       "apps/api/src/handlers/example.spec.ts",
       "apps/api/src/handlers/example.ts",

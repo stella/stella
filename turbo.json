@@ -162,6 +162,8 @@
         "!$TURBO_ROOT$/apps/**/.turbo/**",
         "!$TURBO_ROOT$/apps/**/*.tsbuildinfo",
         // Match CAPABILITY_CACHE_EXCLUSIONS in the local generators.
+        "!$TURBO_ROOT$/apps/api/scripts/**/*.test.ts",
+        "!$TURBO_ROOT$/apps/api/scripts/**/*.test.tsx",
         "!$TURBO_ROOT$/apps/api/src/**/*.test.ts",
         "!$TURBO_ROOT$/apps/api/src/**/*.test.tsx",
         "!$TURBO_ROOT$/packages/*/src/**/*.test.ts",
@@ -1417,6 +1419,8 @@
         "!**/*.tsbuildinfo",
         "$TURBO_ROOT$/packages/**",
         // Match CAPABILITY_CACHE_EXCLUSIONS in the local generators.
+        "!scripts/**/*.test.ts",
+        "!scripts/**/*.test.tsx",
         "!src/**/*.test.ts",
         "!src/**/*.test.tsx",
         "!$TURBO_ROOT$/packages/*/src/**/*.test.ts",
