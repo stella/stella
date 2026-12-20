@@ -268,11 +268,11 @@ const FROZEN_CONTRACTS = {
       "01ad7f4e57a505dc5c8ac558fd98e40f5a7193251b0796d9719f2067c289fbe2",
   },
   case_law_v13: {
-    groups: "3f2718d86792a4e53e7ef8236d3a544a6bd3600e09bd907c3a79fee001013809",
+    groups: "6cd8494d433e4c5536a1f2b56150fe07e313f21cd99371d8b4227973e1613642",
     fingerprints:
-      "101edc5cd59bcf7f48867e81726fb9fdeeeeb3448198b5a069906ac7325dac65",
+      "01ad6aabcba13b41e5cad803c982d057b1182fcb1c82e1016ef6b37ebd3f42f7",
     documents:
-      "045cafa765ed9064ad25e32ce12e37c2ae4ba241568b18b09c7ede62f0729631",
+      "42da33891ad3c5663d3d81824b3095929be27e9515158fc1bd70231a579a95c2",
   },
   legislation_v2: {
     groups: "42013b5f1ae0430d68165adf80e2094e438916f75ded71661bdaca7094180384",
@@ -335,6 +335,7 @@ test("the sampled decision of a group that reads its keys carries them on every 
       expect.arrayContaining([
         "42 U.S.C. 2000e-5|s2000e-5/f/1/C",
         "20 C.F.R. 404.1520|s404.1520/g",
+        "26 C.F.R. 1.401(k)-1|s1.401(k)-1/a/4/iii",
         "5 U.S.C. 552|s552/b/6",
       ]),
     );

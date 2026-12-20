@@ -104,7 +104,7 @@ const USC_SECTION = new RegExp(
   "u",
 );
 const CFR_SECTION =
-  /^(?:0|[1-9]\d{0,3})[a-zA-Z]?\.\d{1,5}[a-zA-Z0-9]*(?:(?:\((?:[a-zA-Z]{1,3}|\d{1,2})\))*-\d{1,4}[a-zA-Z]?)?$/u;
+  /^(?:0|[1-9]\d{0,3})[a-zA-Z]?\.\d{1,5}[a-zA-Z0-9]*(?:(?:\((?:[a-zA-Z]{1,3}|\d{1,2})\))*-\d{1,4}[a-zA-Z]?(?:\(T\))?)?$/u;
 const SECTION_PATTERNS = {
   usc: USC_SECTION,
   cfr: CFR_SECTION,
@@ -198,7 +198,7 @@ export const usCodeWorkAddresses = (work: UsCodeWork): UsCodeWorkAddresses => {
  * two revisions never share an index (`us-code-citations.corpus.test.ts` pins
  * the output of each).
  */
-export const US_CODE_READER_REVISION = 6;
+export const US_CODE_READER_REVISION = 7;
 
 type UsSectionIdentity =
   | { type: "section"; work: UsCodeWork; eli: string }
@@ -698,64 +698,15 @@ const readUscDesignator = (
 
 /** The title of the Treasury's rules. */
 const TREASURY_TITLE = 26;
-/** What a dash and digits after a regulation's section are. */
-type DashAfterSection =
-  /** More of the section's number. */
-  | "inside"
-  /** The sign of a range, or of a sentence, after the section. */
-  | "after"
-  | "undecided";
-
-/** A regulation's number after its point that can take a dash: `205`, `10b`. */
-const PLAIN_NUMBER = /^\d+[a-zA-Z]*$/u;
+/** The temporary designation in e.g. 17 C.F.R. 240.11a1-1(T). */
+const TEMPORARY_DESIGNATION = "(T)";
 
 /**
- * Whether a dash and digits belong to a regulation's number (`31.205-41`),
- * follow it (`1026.18 - 12 claims`), or leave open which section is meant.
- *
- * They belong to it only where the publisher lists exactly this section, and
- * after a sign for several only where it has none where a range would end. A
- * dash set off by space on both sides is the number's own only before a path
- * (`240.10b - 5(b)`).
+ * Take the longest listed section before reading paragraphs. A label before
+ * the dash belongs to the candidate (`1.401(k)-1`), and a final `(T)` belongs
+ * to it only where listed. Never fall back to a shorter number across an
+ * unproved dash. A full decimal number can instead start a range.
  */
-const readCfrDash = (
-  { title, announced }: SectionPlace,
-  section: string,
-  text: string,
-  dash: RegExpExecArray,
-): DashAfterSection => {
-  const { path = "", tail = "" } = dash.groups ?? {};
-  const point = section.indexOf(".");
-  const part = section.slice(0, point);
-  const number = section.slice(point + 1);
-  const end = endOf(dash);
-  if (matchAt(TITLE_AFTER, text, end) !== null) {
-    return "after";
-  }
-  const listed =
-    path === "" && PLAIN_NUMBER.test(number)
-      ? dashedSectionInForce(title, `${section}-${tail}`)
-      : "none";
-  if (matchAt(DECIMALS_AFTER, text, end) !== null) {
-    // `404.1520-404.1530` ends on a number of its own; before a lower part
-    // (`240.10b-5.1`) none does.
-    const opensNumber =
-      listed === "none" &&
-      (tail === part ||
-        ((announced === "several" || tail.length > 2) &&
-          !tail.startsWith("0") &&
-          leadNumber(tail) > leadNumber(part)));
-    return opensNumber ? "after" : "undecided";
-  }
-  if (listed === "none") {
-    return "undecided";
-  }
-  return (!isSetOff(dash) || matchAt(PATH, text, end) !== null) &&
-    (announced === "one" || listed === "alone")
-    ? "inside"
-    : "undecided";
-};
-
 const readCfrDesignator = (
   place: SectionPlace,
   text: string,
@@ -777,24 +728,41 @@ const readCfrDesignator = (
   if (dash === null) {
     return { type: "section", value: section, end };
   }
-  const read = readCfrDash(place, section, text, dash);
-  switch (read) {
-    case "inside": {
-      const { tail = "" } = dash.groups ?? {};
-      return {
-        type: "section",
-        value: `${section}-${tail}`,
-        end: endOf(dash),
-      };
-    }
-    case "after":
-      return { type: "section", value: section, end };
-    case "undecided":
-      return UNDECIDED;
-    default:
-      read satisfies never;
-      return panic(`Unhandled dash: ${String(read)}`);
+  const { path = "", tail = "" } = dash.groups ?? {};
+  const after = endOf(dash);
+  if (matchAt(TITLE_AFTER, text, after) !== null) {
+    return { type: "section", value: section, end };
   }
+  const candidate = `${section}${path}-${tail}`;
+  const temporary = `${candidate}${TEMPORARY_DESIGNATION}`;
+  const value =
+    text.startsWith(TEMPORARY_DESIGNATION, after) &&
+    dashedSectionInForce(place.title, temporary) !== "none"
+      ? temporary
+      : candidate;
+  const listed = dashedSectionInForce(place.title, value);
+  const numberEnd = after + value.length - candidate.length;
+  if (matchAt(DECIMALS_AFTER, text, numberEnd) !== null) {
+    // `404.1520-404.1530` ends on a number of its own; before a lower part
+    // (`240.10b-5.1`) none does.
+    const part = section.slice(0, section.indexOf("."));
+    const opensNumber =
+      listed === "none" &&
+      (tail === part ||
+        ((place.announced === "several" || tail.length > 2) &&
+          !tail.startsWith("0") &&
+          leadNumber(tail) > leadNumber(part)));
+    return opensNumber ? { type: "section", value: section, end } : UNDECIDED;
+  }
+  // A dash set off on both sides needs a following path (`240.10b - 5(b)`).
+  if (
+    listed === "none" ||
+    (place.announced === "several" && listed === "range") ||
+    (isSetOff(dash) && matchAt(PATH, text, numberEnd) === null)
+  ) {
+    return UNDECIDED;
+  }
+  return { type: "section", value, end: numberEnd };
 };
 
 /** A section with the path it resolved to. */

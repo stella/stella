@@ -11,7 +11,7 @@ import { US_REGULATION_PARTS } from "./us-regulation-parts";
 type TitleSections = {
   /** The parts with a section in force. */
   parts: ReadonlySet<string>;
-  /** The sections in force with a dash, in the form `isPlainDashed` takes. */
+  /** The sections in force with a dash, including any parenthesized labels. */
   dashed: ReadonlySet<string>;
   /** The ones among them that print like a range to another section in force. */
   ranges: ReadonlySet<string>;

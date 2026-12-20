@@ -297,12 +297,33 @@ const FORMS: readonly Case[] = [
     "Code of Federal Regulations, 40 C.F.R. § 52.21(b)(23)",
     [["40 C.F.R. 52.21(b)(23)", "40 C.F.R. § 52.21(b)(23)"]],
   ],
-  // Treasury rules: title 26, a temporary rule's T. A parenthesis before the
-  // dash gives no section.
-  ["26 C.F.R. § 1.401(k)-1(a)(1)", []],
-  ["Treas. Reg. § 1.401(k)-1(a)(4)(iii)", []],
-  ["Treas. Reg. § 1.367(d)-1T(c)(1)", []],
-  ["Treas. Reg. § 301.6231(a)(6)-1(a)(2)", []],
+  // The publisher includes the labels before the dash in the section.
+  [
+    "26 C.F.R. § 1.401(k)-1(a)(1)",
+    [["26 C.F.R. 1.401(k)-1(a)(1)", "26 C.F.R. § 1.401(k)-1(a)(1)"]],
+  ],
+  [
+    "Treas. Reg. § 1.401(k)-1(a)(4)(iii)",
+    [
+      [
+        "26 C.F.R. 1.401(k)-1(a)(4)(iii)",
+        "Treas. Reg. § 1.401(k)-1(a)(4)(iii)",
+      ],
+    ],
+  ],
+  [
+    "Treas. Reg. § 1.367(d)-1T(c)(1)",
+    [["26 C.F.R. 1.367(d)-1T(c)(1)", "Treas. Reg. § 1.367(d)-1T(c)(1)"]],
+  ],
+  [
+    "Treas. Reg. § 301.6231(a)(6)-1(a)(2)",
+    [
+      [
+        "26 C.F.R. 301.6231(a)(6)-1(a)(2)",
+        "Treas. Reg. § 301.6231(a)(6)-1(a)(2)",
+      ],
+    ],
+  ],
   [
     "26 C.F.R. (Treas. Reg.) § 1.170A-14(g)(6).",
     [
@@ -491,7 +512,7 @@ describe("a key the print could continue", () => {
     for (const [text, sections, unproven] of [
       // A dash of any kind, spaced or not, before digits or a scanned letter.
       ["26 C.F.R. § 1.1502—20 provides", "", 1],
-      ["26 C.F.R. § 1.401(k)—1 provides", "", 1],
+      ["26 C.F.R. § 1.401(k)—1 provides", "1.401(k)-1", 0],
       ["20 C.F.R. § 404.1525 - 2 provides", "", 2],
       ["29 C.F.R. § 2520.102 - 30X3)", "", 2],
       ["42 U.S.C. § 2000d–l", "", 1],
@@ -653,13 +674,13 @@ describe("sections announced", () => {
       ["20 C.F.R. §§ 404.1520, 404.1571-76, 416.920", "404.1520", 2],
       ["48 C.F.R. §§ 31.205-41, 15.301-308", "31.205-41", 1],
       ["29 C.F.R. § 2520.102-30X3)", "", 1],
-      // A parenthesis before the dash, the same number with another letter,
+      // An unlisted parenthesis before the dash, another letter,
       // or digits after letters.
       ["20 C.F.R. §§ 404.1520(d)-22", "", 1],
       ["20 C.F.R. § 404.1520(d)-22", "", 1],
       ["49 C.F.R. §§ 178.340(a)-43", "", 1],
       ["49 C.F.R. § 178.340(a)(viii)-43", "", 1],
-      ["26 C.F.R. §§ 1.401(k)-1", "", 1],
+      ["26 C.F.R. §§ 1.401(k)-1", "1.401(k)-1", 0],
       ["17 C.F.R. §§ 240.10a-10b", "", 1],
       ["17 C.F.R. § 240.10a-10b", "", 1],
       ["49 C.F.R. §§ 178.340-340a", "", 1],
