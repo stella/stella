@@ -24,7 +24,8 @@
  * nor tells apart.
  *
  * One more thing is proof, also outside the grammar: both copies print the same
- * text, which opens with a docket label and holds no date (`sharedTextOf`).
+ * text, which holds no date, and opens with a docket label (`sharedTextOf`) or
+ * holds a number long enough to need none (`tellingTextOf`).
  *
  * Labels and the letters of a number come from closed lists
  * (`courtlistener-docket-codes.ts`). Any other word, such as a heading or its
@@ -68,6 +69,8 @@ import {
   SELF_EVIDENT_OPENING_CODES,
   SERIES_LABELS,
   SERIES_SPELLINGS,
+  SPACED_CODES,
+  UNLABELLED_CODES,
 } from "@/api/lib/case-law/courtlistener-docket-codes";
 
 /**
@@ -148,6 +151,10 @@ class TokenReader {
   }
 
   // Methods, not getters: what they say changes with every token taken.
+  position(): number {
+    return this.#at;
+  }
+
   isDone(): boolean {
     return this.#at >= this.#tokens.length;
   }
@@ -266,6 +273,8 @@ export type TwinDocket = {
   readonly reading: DocketReading | null;
   /** Null where an equal text proves nothing (`sharedTextOf`). */
   readonly sameText: string | null;
+  /** The same for a text that needs no docket label (`tellingTextOf`). */
+  readonly tellingText: string | null;
 };
 
 const withoutLeadingZeros = (run: string): string => {
@@ -360,6 +369,9 @@ const tellsOneCase = (groups: readonly DigitGroup[]): boolean =>
 
 const digitRunsOf = (parts: readonly Token[]): string[] =>
   parts.filter(({ kind }) => kind === "digits").map(({ text }) => text);
+
+const wordsOf = (parts: readonly Token[]): string[] =>
+  parts.filter(({ kind }) => kind === "word").map(({ text }) => text);
 
 const hasLetters = (parts: readonly Token[]): boolean =>
   parts.some(({ kind }) => kind === "word");
@@ -1049,6 +1061,122 @@ const sharedTextOf = (tokens: readonly Token[]): string | null => {
 };
 
 /**
+ * Whether the digit groups of one number tell a case without a label: enough
+ * digits, and a group of three or more that is no year.
+ */
+const tellsUnlabelled = (runs: readonly string[]): boolean =>
+  runs.reduce((digits, run) => digits + run.length, 0) >= BARE_DIGITS_MIN &&
+  runs.some((run) => run.length > 2 && !isYear(run));
+
+/** The marks inside a number: "1:96-cv-01234", "100332/12", "Civ. 12345". */
+const INNER_MARKS: ReadonlySet<string> = new Set([":", "/", "."]);
+
+/** One number with its letters, also after a thousands comma: "42,317-KA". */
+const takeNumber = (reader: TokenReader): readonly Token[] => {
+  const thousands = takeThousands(reader);
+  if (thousands === null) {
+    return reader.takeJoined();
+  }
+  return reader.peek() === "-"
+    ? [...thousands, reader.next(), ...reader.takeJoined()]
+    : thousands;
+};
+
+/** The text without a full stop that closes a word or the string: "Ind. No." is "Ind No.", "C.A." is not "CA". */
+const textWithoutPoints = (tokens: readonly Token[]): string =>
+  tokens
+    .filter(({ text }, at) => {
+      const next = tokens[at + 1];
+      return text !== "." || (next !== undefined && next.kind !== "space");
+    })
+    .map(({ text }) => text)
+    .join("")
+    .trim();
+
+/**
+ * The text two copies must share to prove one docket without a docket label:
+ * "2017 CA 0959", "DA 07-0549". What `sharedTextOf` leaves out is left out here
+ * too: dates, unlisted words and the numbers of companions. One number in it
+ * must tell a case by itself (`tellsUnlabelled`), so lists of calendar numbers
+ * and headings say nothing. The label that opens it and the full stops after its
+ * words may differ.
+ */
+const tellingTextOf = (tokens: readonly Token[]): string | null => {
+  if (printsDate(tokens)) {
+    return null;
+  }
+  const reader = new TokenReader(tokens);
+  const opening = takeLabel(reader);
+  const rest = tokens.slice(reader.position());
+  let label: LabelRead["kind"] | null = opening === null ? null : "docket";
+  let words: string[] = [];
+  let runs: string[] = [];
+  let isJoint = false;
+  const telling: string[][] = [];
+  const close = () => {
+    if (label !== "companion" && tellsUnlabelled(runs)) {
+      telling.push(runs);
+    }
+    runs = [];
+  };
+  // Whether the words are letters of the number: what opens it, or stands in it.
+  const areCodes = () => {
+    const listed = runs.length === 0 ? UNLABELLED_CODES : SPACED_CODES;
+    return (
+      words.length > 0 &&
+      words.every((word) => listed.has(SERIES_SPELLINGS.get(word) ?? word))
+    );
+  };
+  while (!reader.isDone()) {
+    const joined = takeNumber(reader);
+    if (joined.length === 0) {
+      const { kind, text } = reader.next();
+      if (kind === "other" || (kind === "mark" && !DOCKET_MARKS.has(text))) {
+        return null;
+      }
+      isJoint = INNER_MARKS.has(text);
+      if (kind === "mark" && !isJoint) {
+        close();
+      }
+      continue;
+    }
+    const { after, before, number } = joinedPartsOf(joined);
+    words.push(...wordsOf(before));
+    if (number.length === 0) {
+      continue;
+    }
+    if (!areCodes()) {
+      const kind = labelOf(words, label);
+      if (kind === null) {
+        return null;
+      }
+      if (words.length > 0 || !isJoint) {
+        close();
+      }
+      label = kind;
+    }
+    const letters = lettersOf(number);
+    const isOpened =
+      runs.length > 0 ||
+      label === "docket" ||
+      letters[0].every((code) => UNLABELLED_CODES.has(code));
+    // Letters that go on after the number are words: "No. 2-Supreme Court".
+    if (!isOpened || !areCodesListed(letters) || after.length > 0) {
+      return null;
+    }
+    runs.push(...digitRunsOf(number));
+    label ??= "none";
+    words = [];
+    isJoint = false;
+  }
+  close();
+  const isReadWhole = labelOf(words, label) !== null && words.at(-1) !== "and";
+  return telling.length > 0 && isReadWhole
+    ? `${opening?.series ?? ""}=${textWithoutPoints(rest)}`
+    : null;
+};
+
+/**
  * The numbers of a string outside the grammar, lone years left out. What may
  * be a date is read as a number here: "1-02-2039" is number 2039 of 2002, and
  * without a number it would be a candidate of its whole block.
@@ -1103,6 +1231,7 @@ export const twinDocketOf = (
   const lastYear =
     decisionYear === null ? LAST_YEAR_UNKNOWN : `${decisionYear + 1}`;
   const sameText = sharedTextOf(tokens);
+  const tellingText = tellingTextOf(tokens);
   const reading =
     calendaredReadingOf(tokens, lastYear) ??
     districtReadingOf(tokens, lastYear) ??
@@ -1111,7 +1240,7 @@ export const twinDocketOf = (
   if (reading === null) {
     const numbers = looseNumbersOf(tokens);
     const key = `?${[...numbers].toSorted(compareCodeUnit).join(" ")}`;
-    return { key, numbers, reading, sameText };
+    return { key, numbers, reading, sameText, tellingText };
   }
   const { calendar, cores, series } = reading;
   const classesOf = (printed: readonly DocketCore[]) =>
@@ -1120,7 +1249,7 @@ export const twinDocketOf = (
   const key = `=${series ?? ""}=${heard}${classesOf(cores)}`;
   // With the calendar's: a copy may print its calendar number alone.
   const numbers = new Set([...calendar, ...cores].map(({ number }) => number));
-  return { key, numbers, reading, sameText };
+  return { key, numbers, reading, sameText, tellingText };
 };
 
 const isInOrderWithin = (
@@ -1250,10 +1379,10 @@ const sharedNumbersOf = (
 };
 
 /**
- * Whether two dockets are certainly one: the same text (`sharedTextOf`), or
- * docket numbers that are shared and named (`sharedNumbersOf`), in no two terms
- * and under no two series. Calendar numbers never prove. Where both copies print
- * them, they must be shared too.
+ * Whether two dockets are certainly one: the same text (`sharedTextOf`,
+ * `tellingTextOf`), or docket numbers that are shared and named
+ * (`sharedNumbersOf`), in no two terms and under no two series. Calendar numbers
+ * never prove. Where both copies print them, they must be shared too.
  */
 export const docketsProveOne = (
   left: TwinDocket | null,
@@ -1262,7 +1391,10 @@ export const docketsProveOne = (
   if (left === null || right === null) {
     return false;
   }
-  if (left.sameText !== null && left.sameText === right.sameText) {
+  if (
+    (left.sameText !== null && left.sameText === right.sameText) ||
+    (left.tellingText !== null && left.tellingText === right.tellingText)
+  ) {
     return true;
   }
   if (
