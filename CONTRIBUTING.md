@@ -126,6 +126,13 @@ dated-waiver inventory and healing checks enforce its seven-day deadline.
    the workflow's safe changed-file fixes first; `--all` checks all packages,
    and `--list` prints the derived plan. Expensive suites remain in CI.
 
+   For a focused check of commits since the merge base with `origin/main`,
+   run `bun run code-check:affected`. It checks formatting on changed files,
+   then runs affected lint and type checks. Changes to formatter settings or
+   shared dependencies trigger a full formatting check. Use `bun run code-check`
+   for the full tree. CI checks formatting once in the policy job and splits
+   lint and type checks across jobs.
+
    Hosts with resource admission configure `~/.config/stella/verify.json`:
    Command settings are argument arrays: `localGate` defaults to
    `["load-admit", "--"]`, `remote` to `["remote-check"]`, and `installer`
