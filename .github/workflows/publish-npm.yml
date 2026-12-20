@@ -791,22 +791,27 @@ jobs:
           - platform: darwin-arm64
             runner: macos-15
             target: bun-darwin-arm64
+            aot: true
             extension: ""
           - platform: darwin-x64
             runner: macos-15
             target: bun-darwin-x64
+            aot: false
             extension: ""
           - platform: linux-x64
             runner: ubuntu-24.04
             target: bun-linux-x64-baseline
+            aot: false
             extension: ""
           - platform: linux-arm64
             runner: ubuntu-24.04-arm
             target: bun-linux-arm64
+            aot: true
             extension: ""
           - platform: windows-x64
             runner: windows-latest
             target: bun-windows-x64-baseline
+            aot: false
             extension: .exe
     steps:
       - name: Checkout validated CLI release source
@@ -831,12 +836,19 @@ jobs:
         timeout-minutes: 10
         env:
           CLI_TARGET: ${{ matrix.target }}
+          CLI_AOT: ${{ matrix.aot }}
           CLI_ASSET: stella-${{ matrix.platform }}${{ matrix.extension }}
         run: |
           bun run --cwd packages/cli codegen:runtime
           mkdir -p native-cli
           cd packages/cli
-          bash ../../scripts/retry.sh bun build src/cli.ts --compile \
+          # AOT requires a native target. Keep the x64 baseline CPU targets and
+          # the macOS x64 build for Rosetta on the ARM64 runner.
+          compile_flags=(--compile --trim)
+          if [[ "$CLI_AOT" == true ]]; then
+            compile_flags+=(--aot)
+          fi
+          bash ../../scripts/retry.sh bun build src/cli.ts "${compile_flags[@]}" \
             --target="$CLI_TARGET" --outfile="../../native-cli/$CLI_ASSET" \
             --asset src/generated/registry-snapshot.json \
             --no-compile-autoload-dotenv --no-compile-autoload-bunfig
@@ -849,6 +861,14 @@ jobs:
         run: |
           "./native-cli/$CLI_ASSET" --version
           "./native-cli/$CLI_ASSET" --help
+          "./native-cli/$CLI_ASSET" auth --help
+          cd packages/cli
+          for command in "matter save" "contact delete"; do
+            read -r resource action <<< "$command"
+            bun src/cli.ts "$resource" "$action" --schema > source-schema.json
+            "../../native-cli/$CLI_ASSET" "$resource" "$action" --schema > standalone-schema.json
+            diff -u source-schema.json standalone-schema.json
+          done
 
       - name: Upload unsigned standalone CLI
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
