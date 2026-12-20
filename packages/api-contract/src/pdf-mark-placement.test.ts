@@ -353,3 +353,65 @@ describe("a mark whose page now reads differently, on words the page repeats", (
     });
   });
 });
+
+test("historical ranges match by digest or unique words, never by proximity", () => {
+  const anchor = {
+    fieldId: "f",
+    pageNumber: 1,
+    quote: "x",
+    startOffset: 2,
+    endOffset: 3,
+    pageTextSha256: "same",
+  };
+  const box = { x: 10, y: 15, width: 4, height: 12 };
+  const page = {
+    text: "x x",
+    sha256: "same",
+    boxesByOffset: [box, null, { ...box, x: 90 }],
+    lineOrder: null,
+  };
+  const options = { viewedFieldId: "f", pagesRead: true };
+  const current = "darkline-utf16-v2" as const;
+  const darkline = { ...page, pdfOffsetVersion: current };
+  expect(
+    placeMark({
+      ...options,
+      page: darkline,
+      anchor: { ...anchor, pdfOffsetVersion: current },
+    }),
+  ).toMatchObject({ type: "placed", boxes: [{ ...box, x: 90 }] });
+  expect(
+    placeMark({
+      ...options,
+      page,
+      anchor: { ...anchor, pdfOffsetVersion: current },
+    }).type,
+  ).toBe("detached");
+  for (const old of [
+    anchor,
+    { ...anchor, pdfOffsetVersion: "libpdf-reading-utf16-v1" },
+  ]) {
+    expect(
+      placeMark({ ...options, page: darkline, anchor: old }),
+    ).toMatchObject({ type: "placed", boxes: [{ ...box, x: 90 }] });
+    const changed = { ...old, pageTextSha256: "different" };
+    expect(
+      placeMark({ ...options, page: darkline, anchor: changed }).type,
+    ).toBe("detached");
+    expect(
+      placeMark({
+        ...options,
+        page: { ...darkline, text: "x y" },
+        anchor: changed,
+      }),
+    ).toMatchObject({ type: "placed", boxes: [box] });
+    expect(
+      placeMark({
+        ...options,
+        viewedFieldId: "other",
+        page: { ...darkline, text: "x y" },
+        anchor: changed,
+      }).type,
+    ).toBe("detached");
+  }
+});

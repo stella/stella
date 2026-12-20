@@ -1,6 +1,9 @@
 /* tslint:disable */
 export const memory: WebAssembly.Memory;
 export const __wbg_documenteditor_free: (a: number, b: number) => void;
+export const __wbg_get_printedpage_boxes: (a: number, b: number) => void;
+export const __wbg_get_printedpage_incomplete: (a: number) => number;
+export const __wbg_get_printedpage_values: (a: number, b: number) => void;
 export const __wbg_get_properties_author: (a: number, b: number) => void;
 export const __wbg_get_properties_created: (a: number, b: number) => void;
 export const __wbg_get_properties_creator: (a: number, b: number) => void;
@@ -13,8 +16,21 @@ export const __wbg_get_properties_subject: (a: number, b: number) => void;
 export const __wbg_get_properties_title: (a: number, b: number) => void;
 export const __wbg_pageeditor_free: (a: number, b: number) => void;
 export const __wbg_pdfsources_free: (a: number, b: number) => void;
+export const __wbg_printedpage_free: (a: number, b: number) => void;
+export const __wbg_printinspection_free: (a: number, b: number) => void;
 export const __wbg_properties_free: (a: number, b: number) => void;
 export const __wbg_rasterpdf_free: (a: number, b: number) => void;
+export const __wbg_set_printedpage_boxes: (
+  a: number,
+  b: number,
+  c: number,
+) => void;
+export const __wbg_set_printedpage_incomplete: (a: number, b: number) => void;
+export const __wbg_set_printedpage_values: (
+  a: number,
+  b: number,
+  c: number,
+) => void;
 export const __wbg_set_properties_author: (
   a: number,
   b: number,
@@ -135,6 +151,13 @@ export const documenteditor_scrub: (
   c: number,
   d: number,
 ) => void;
+export const encodedCopy: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+) => void;
 export const pageeditor_image: (
   a: number,
   b: number,
@@ -193,6 +216,15 @@ export const pdfsources_source: (
   c: number,
   d: number,
 ) => void;
+export const printinspection_flattened: (a: number, b: number) => void;
+export const printinspection_imagePixels: (
+  a: number,
+  b: number,
+  c: number,
+) => void;
+export const printinspection_new: (a: number, b: number, c: number) => void;
+export const printinspection_page: (a: number, b: number, c: number) => void;
+export const printinspection_pageCount: (a: number) => number;
 export const properties: (a: number, b: number, c: number) => void;
 export const rasterpdf_append: (
   a: number,

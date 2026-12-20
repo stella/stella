@@ -6,7 +6,7 @@
  * `@stll/api-contract/pdf-mark-placement`, shared with the API that writes
  * marks into a downloaded copy.
  *
- * A selection in pdf.js's text layer becomes an anchor by finding the
+ * A selection in Darkline’s text layer becomes an anchor by finding the
  * selected words in LibPDF's page text: the two extractors agree on the
  * characters but not always on the whitespace between them, so the words are
  * matched with whitespace ignored, nearest the place on the page where the
@@ -32,6 +32,7 @@ export type SelectedLayerText = {
   before: number;
   /** All units of the layer's text. */
   total: number;
+  point?: { x: number; y: number };
 };
 
 export type LocatedSpan = {
@@ -80,10 +81,26 @@ export const locateSelection = ({
         pageNumber: layer.pageNumber,
       };
     }
-    const near =
+    let near =
       layer.total === 0
         ? 0
         : Math.round((layer.before / layer.total) * page.text.length);
+    if (layer.point) {
+      let distance = Infinity;
+      for (const [index, box] of page.boxesByOffset.entries()) {
+        if (!box) {
+          continue;
+        }
+        const d = Math.hypot(
+          box.x + box.width / 2 - layer.point.x,
+          box.y + box.height / 2 - layer.point.y,
+        );
+        if (d < distance) {
+          distance = d;
+          near = index;
+        }
+      }
+    }
     const range = findWordsOnPage({
       near,
       pageText: page.text,

@@ -35,6 +35,7 @@ const REPLAY_COLUMNS = {
   id: legalReaderAnnotations.id,
   kind: legalReaderAnnotations.kind,
   quote: legalReaderAnnotations.quote,
+  pdfOffsetVersion: legalReaderAnnotations.pdfOffsetVersion,
   quotePrefix: legalReaderAnnotations.quotePrefix,
   quoteSuffix: legalReaderAnnotations.quoteSuffix,
   startOffset: legalReaderAnnotations.startOffset,
@@ -118,7 +119,7 @@ const placementColumns = (
         verificationRunId: null,
         verificationClaimId: null,
         entityId: placement.entityId,
-        pdfOffsetVersion: PDF_OFFSET_VERSION,
+        pdfOffsetVersion: placement.pdfOffsetVersion,
         pageTextSha256:
           placement.pageTextSha256ByAnchorId.get(blockAnchorId) ??
           panic("A placed document span has no page digest"),
@@ -278,6 +279,12 @@ export const createReaderAnnotationHandler = async function* ({
               ),
             );
           if (
+            (placement.type === "matter-document" &&
+              existingRows.some(
+                (row) =>
+                  (row.pdfOffsetVersion ?? PDF_OFFSET_VERSION) !==
+                  placement.pdfOffsetVersion,
+              )) ||
             !storedAnnotationMatchesRequest({
               body,
               identity: replayIdentity,

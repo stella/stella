@@ -1962,6 +1962,21 @@ describe("Docker source closure", () => {
     ).toEqual(["worker.ts imports ./missing, unavailable in Docker stage"]);
   });
 
+  test("requires Vite inlined PDFs to be present in the stage", () => {
+    const files = [
+      put(
+        "inline-entry.ts",
+        'import "./present.pdf?url&inline"; import "./absent.pdf?url&inline";',
+      ),
+      put("present.pdf", "asset"),
+    ];
+    expect(
+      sourceClosureProblems(root, tree(files), ["/app/inline-entry.ts"]),
+    ).toEqual([
+      "inline-entry.ts imports ./absent.pdf?url&inline, unavailable in Docker stage",
+    ]);
+  });
+
   test("resolves a workspace export without checkout symlinks", () => {
     const files = [
       put(

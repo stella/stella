@@ -278,7 +278,7 @@ impl PageEditor {
             }
             doc.set(r, Obj::Dict(d));
         }
-        rewrite(doc)
+        rewrite(&doc)
     }
 }
 
@@ -290,7 +290,7 @@ fn assembly_options() -> AssembleOptions {
     }
 }
 
-fn rewrite(doc: EditDoc) -> Result<Vec<u8>, JsValue> {
+fn rewrite(doc: &EditDoc) -> Result<Vec<u8>, JsValue> {
     doc.to_bytes(&SaveOptions {
         mode: SaveMode::Rewrite,
         new_file: true,
@@ -464,7 +464,7 @@ impl PdfSources {
             add_content(&mut doc, &mut dict, commands.as_bytes(), false);
             doc.set(page, Obj::Dict(dict));
         }
-        rewrite(doc)
+        rewrite(&doc)
     }
 }
 
@@ -590,7 +590,7 @@ impl TextPdf {
             );
             doc.set(r, Obj::Dict(page));
         }
-        rewrite(doc)
+        rewrite(&doc)
     }
 }
 
@@ -823,3 +823,5 @@ impl DocumentEditor {
             .map_err(|e| e.code().into())
     }
 }
+
+mod inspection;

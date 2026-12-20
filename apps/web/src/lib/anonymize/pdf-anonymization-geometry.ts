@@ -1,9 +1,8 @@
-import type { PDFPage } from "@libpdf/core";
 import { Result } from "better-result";
 
 import {
   mergePdfTextBoxes,
-  readPdfPageGlyphText,
+  unpackPageGlyphs,
 } from "@stll/api-contract/pdf-mark-placement";
 
 import {
@@ -13,6 +12,7 @@ import {
 import type { PreparedAnonymizationText } from "@/lib/anonymize/file-anonymization-matches.logic";
 import { ClientOperationError } from "@/lib/errors/client";
 import type { PDFSearchBox } from "@/lib/pdf/pdf-search";
+import { loadViewer } from "@/lib/pdf/viewer-loader";
 
 /**
  * Where anonymized text sits on a PDF page, for the on-screen overlay and the
@@ -30,17 +30,49 @@ export type PdfAnonymizationText = {
   glyphs: (AnonymizationGlyph | null)[];
 };
 
-export const extractPdfAnonymizationText = (
-  pages: readonly PDFPage[],
-): PdfAnonymizationText => {
+export const extractPdfAnonymizationText = async (
+  data: ArrayBuffer | Uint8Array,
+): Promise<PdfAnonymizationText> => {
+  const viewer = await loadViewer();
+  if (viewer.isErr()) {
+    return await Promise.reject(
+      new ClientOperationError({
+        action: "anonymization-geometry",
+        message: "PDF viewer unavailable",
+        cause: viewer.error,
+      }),
+    );
+  }
+  const task = viewer.value.createReader()({ data });
+  try {
+    const doc = await task.promise;
+    return await collectAnonymizationText(doc.numPages, doc.getGlyphs);
+  } finally {
+    await task.destroy();
+  }
+};
+
+export const collectAnonymizationText = async (
+  pageCount: number,
+  getGlyphs: (page: number) => Promise<{ text: string; boxes: Float32Array }>,
+): Promise<PdfAnonymizationText> => {
   const textParts: string[] = [];
   const glyphs: (AnonymizationGlyph | null)[] = [];
-  for (const [pageIndex, page] of pages.entries()) {
+  for (let pageIndex = 0; pageIndex < pageCount; pageIndex++) {
     if (pageIndex > 0) {
       textParts.push("\n");
       glyphs.push(null);
     }
-    const extracted = readPdfPageGlyphText(page.extractText());
+    const page = await getGlyphs(pageIndex);
+    if (page.boxes.length !== page.text.length * 4) {
+      return await Promise.reject(
+        new ClientOperationError({
+          action: "anonymization-geometry",
+          message: "Page text and glyph coordinates are misaligned",
+        }),
+      );
+    }
+    const extracted = unpackPageGlyphs(page);
     textParts.push(extracted.text);
     for (const box of extracted.boxesByOffset) {
       glyphs.push(box === null ? null : { pageIndex, box });

@@ -17,16 +17,39 @@ export class PageLine {
 export class PdfDocument {
   free(): void;
   [Symbol.dispose](): void;
+  canMask(page: number): boolean;
+  caret(page: number, x: number, y: number): number;
   height(page: number): number;
   lines(page: number): PageLine[];
   constructor(bytes: Uint8Array | number[], password?: string | null);
+  paint(
+    page: number,
+    w: number,
+    h: number,
+    annotations: boolean,
+    viewport_scale?: number | null,
+  ): Uint8Array;
+  portfolioFiles(): PortfolioFile[];
   render(page: number, w: number, h: number): Uint8Array;
   searchPage(page: number): SearchPage;
+  styledPage(page: number): StyledPage;
   text(page: number): string;
+  transform(page: number): Float64Array;
+  viewLines(page: number): ViewLine[];
   width(page: number): number;
   readonly encrypted: boolean;
   readonly hasEmbeddedFiles: boolean;
+  readonly hasXfa: boolean;
   readonly pageCount: number;
+}
+
+export class PortfolioFile {
+  private constructor();
+  free(): void;
+  [Symbol.dispose](): void;
+  get content(): Uint8Array;
+  set content(value: Uint8Array | number[]);
+  filename: string;
 }
 
 /**
@@ -42,6 +65,32 @@ export class SearchPage {
   text: string;
 }
 
+/**
+ * Court readers use printed font changes and raised type to locate footnotes.
+ * Use positioned glyphs before the viewer joins words and raised indices.
+ */
+export class StyledPage {
+  private constructor();
+  free(): void;
+  [Symbol.dispose](): void;
+  fonts: string[];
+  get glyphs(): Float32Array;
+  set glyphs(value: Float32Array | number[]);
+  text: string;
+}
+
+export class ViewLine {
+  private constructor();
+  free(): void;
+  [Symbol.dispose](): void;
+  angle: number;
+  height: number;
+  text: string;
+  width: number;
+  x: number;
+  y: number;
+}
+
 export function init(): void;
 
 export type InitInput =
@@ -54,25 +103,75 @@ export interface InitOutput {
   readonly __wbg_get_pageline_width: (a: number) => number;
   readonly __wbg_get_pageline_x: (a: number) => number;
   readonly __wbg_get_pageline_y: (a: number) => number;
+  readonly __wbg_get_portfoliofile_content: (a: number, b: number) => void;
+  readonly __wbg_get_portfoliofile_filename: (a: number, b: number) => void;
   readonly __wbg_get_searchpage_boxes: (a: number, b: number) => void;
   readonly __wbg_get_searchpage_text: (a: number, b: number) => void;
+  readonly __wbg_get_styledpage_fonts: (a: number, b: number) => void;
+  readonly __wbg_get_styledpage_glyphs: (a: number, b: number) => void;
+  readonly __wbg_get_styledpage_text: (a: number, b: number) => void;
+  readonly __wbg_get_viewline_angle: (a: number) => number;
+  readonly __wbg_get_viewline_height: (a: number) => number;
+  readonly __wbg_get_viewline_text: (a: number, b: number) => void;
+  readonly __wbg_get_viewline_width: (a: number) => number;
+  readonly __wbg_get_viewline_x: (a: number) => number;
+  readonly __wbg_get_viewline_y: (a: number) => number;
   readonly __wbg_pageline_free: (a: number, b: number) => void;
   readonly __wbg_pdfdocument_free: (a: number, b: number) => void;
+  readonly __wbg_portfoliofile_free: (a: number, b: number) => void;
   readonly __wbg_searchpage_free: (a: number, b: number) => void;
   readonly __wbg_set_pageline_height: (a: number, b: number) => void;
   readonly __wbg_set_pageline_text: (a: number, b: number, c: number) => void;
   readonly __wbg_set_pageline_width: (a: number, b: number) => void;
   readonly __wbg_set_pageline_x: (a: number, b: number) => void;
   readonly __wbg_set_pageline_y: (a: number, b: number) => void;
+  readonly __wbg_set_portfoliofile_content: (
+    a: number,
+    b: number,
+    c: number,
+  ) => void;
+  readonly __wbg_set_portfoliofile_filename: (
+    a: number,
+    b: number,
+    c: number,
+  ) => void;
   readonly __wbg_set_searchpage_boxes: (
     a: number,
     b: number,
     c: number,
   ) => void;
   readonly __wbg_set_searchpage_text: (a: number, b: number, c: number) => void;
+  readonly __wbg_set_styledpage_fonts: (
+    a: number,
+    b: number,
+    c: number,
+  ) => void;
+  readonly __wbg_set_styledpage_glyphs: (
+    a: number,
+    b: number,
+    c: number,
+  ) => void;
+  readonly __wbg_set_styledpage_text: (a: number, b: number, c: number) => void;
+  readonly __wbg_set_viewline_angle: (a: number, b: number) => void;
+  readonly __wbg_set_viewline_height: (a: number, b: number) => void;
+  readonly __wbg_set_viewline_text: (a: number, b: number, c: number) => void;
+  readonly __wbg_set_viewline_width: (a: number, b: number) => void;
+  readonly __wbg_set_viewline_x: (a: number, b: number) => void;
+  readonly __wbg_set_viewline_y: (a: number, b: number) => void;
+  readonly __wbg_styledpage_free: (a: number, b: number) => void;
+  readonly __wbg_viewline_free: (a: number, b: number) => void;
   readonly init: () => void;
+  readonly pdfdocument_canMask: (a: number, b: number, c: number) => void;
+  readonly pdfdocument_caret: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+  ) => void;
   readonly pdfdocument_encrypted: (a: number) => number;
   readonly pdfdocument_hasEmbeddedFiles: (a: number, b: number) => void;
+  readonly pdfdocument_hasXfa: (a: number, b: number) => void;
   readonly pdfdocument_height: (a: number, b: number, c: number) => void;
   readonly pdfdocument_lines: (a: number, b: number, c: number) => void;
   readonly pdfdocument_new: (
@@ -83,6 +182,16 @@ export interface InitOutput {
     e: number,
   ) => void;
   readonly pdfdocument_pageCount: (a: number) => number;
+  readonly pdfdocument_paint: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number,
+  ) => void;
+  readonly pdfdocument_portfolioFiles: (a: number, b: number) => void;
   readonly pdfdocument_render: (
     a: number,
     b: number,
@@ -91,20 +200,24 @@ export interface InitOutput {
     e: number,
   ) => void;
   readonly pdfdocument_searchPage: (a: number, b: number, c: number) => void;
+  readonly pdfdocument_styledPage: (a: number, b: number, c: number) => void;
   readonly pdfdocument_text: (a: number, b: number, c: number) => void;
+  readonly pdfdocument_transform: (a: number, b: number, c: number) => void;
+  readonly pdfdocument_viewLines: (a: number, b: number, c: number) => void;
   readonly pdfdocument_width: (a: number, b: number, c: number) => void;
-  readonly __wbindgen_externrefs: WebAssembly.Table;
-  readonly __wbindgen_add_to_stack_pointer: (a: number) => number;
-  readonly __wbindgen_export: (a: number, b: number, c: number) => void;
-  readonly __wbindgen_export2: (a: number) => void;
-  readonly __wbindgen_export3: (a: number, b: number) => void;
-  readonly __wbindgen_export4: (a: number, b: number) => number;
-  readonly __wbindgen_export5: (
+  readonly __wbindgen_export: (a: number, b: number) => number;
+  readonly __wbindgen_export2: (
     a: number,
     b: number,
     c: number,
     d: number,
   ) => number;
+  readonly __wbindgen_export3: (a: number, b: number, c: number) => void;
+  readonly __wbindgen_externrefs: WebAssembly.Table;
+  readonly __wbindgen_add_to_stack_pointer: (a: number) => number;
+  readonly __wbindgen_export4: (a: number, b: number) => void;
+  readonly __wbindgen_export5: (a: number) => void;
+  readonly __wbindgen_export6: () => number;
   readonly __wbindgen_start: () => void;
 }
 

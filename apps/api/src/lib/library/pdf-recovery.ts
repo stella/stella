@@ -83,7 +83,7 @@ const restoreGlyphs = ({ page, kind }: Target, candidate: string) => {
   return glyphs.next().done ? restored : null;
 };
 
-// Darkline and LibPDF can visit columns in different orders. Require
+// Book layout and search can visit columns in different orders. Require
 // the same glyph inventory before applying a uniform font correction.
 const glyphInventory = (text: string) =>
   Array.from(text.replaceAll(/\s/gu, "")).toSorted().join("");

@@ -1,6 +1,7 @@
 import { queryOptions, skipToken } from "@tanstack/react-query";
 
 import type { MarkPageText } from "@stll/api-contract/pdf-mark-placement";
+import { DARKLINE_OFFSET_VERSION } from "@stll/api-contract/pdf-page-lines";
 import { sha256Hex } from "@stll/sha256/browser";
 
 import { collectAnnotationPages } from "@/components/legal-reader/annotations/reader-annotations-query";
@@ -22,10 +23,15 @@ export const documentAnnotationKeys = {
   all: (workspaceId: string) =>
     ["documents", workspaceId, "annotations"] as const,
   /** A file's page texts; its bytes never change under its id. */
-  markPages: (fileId: string | null, pageNumbers: readonly number[]) =>
+  markPages: (
+    fileId: string | null,
+    pageNumbers: readonly number[],
+    version: typeof DARKLINE_OFFSET_VERSION,
+  ) =>
     [
       "documents",
       "mark-pages",
+      version,
       fileId,
       [...new Set(pageNumbers)].toSorted((a, b) => a - b),
     ] as const,
@@ -88,6 +94,7 @@ type MarkedFile = { buffer: ArrayBuffer; fileId: string };
 type DocumentMarkPagesArgs = {
   /** The displayed PDF; undefined while it loads. */
   file: MarkedFile | undefined;
+  pdfOffsetVersion: typeof DARKLINE_OFFSET_VERSION;
   pageNumbers: readonly number[];
 };
 
@@ -98,10 +105,12 @@ type DocumentMarkPagesArgs = {
  */
 const readMarkPages = async ({
   bytes,
+  pdfOffsetVersion,
   pageNumbers,
   signal,
 }: {
   bytes: ArrayBuffer;
+  pdfOffsetVersion: typeof DARKLINE_OFFSET_VERSION;
   pageNumbers: readonly number[];
   signal: AbortSignal;
 }): Promise<ReadonlyMap<number, DocumentMarkPage>> => {
@@ -115,6 +124,7 @@ const readMarkPages = async ({
   const withDigests = await Promise.all(
     pages.map(async ({ lineOrder, ...page }): Promise<DocumentMarkPage> => ({
       ...page,
+      pdfOffsetVersion,
       sha256: await sha256Hex(page.text),
       lineOrder:
         lineOrder === null
@@ -128,11 +138,13 @@ const readMarkPages = async ({
 export const documentMarkPagesOptions = ({
   file,
   pageNumbers,
+  pdfOffsetVersion,
 }: DocumentMarkPagesArgs) =>
   queryOptions({
     queryKey: documentAnnotationKeys.markPages(
       file?.fileId ?? null,
       pageNumbers,
+      pdfOffsetVersion,
     ),
     queryFn:
       file === undefined || pageNumbers.length === 0
@@ -142,6 +154,7 @@ export const documentMarkPagesOptions = ({
               // The worker takes the bytes it is sent; the viewer keeps its own.
               bytes: file.buffer.slice(0),
               pageNumbers,
+              pdfOffsetVersion,
               signal,
             }),
     staleTime: Number.POSITIVE_INFINITY,
@@ -156,12 +169,17 @@ export const selectedMarkPagesOptions = ({
   pageNumbers: readonly number[];
 }) =>
   queryOptions({
-    queryKey: documentAnnotationKeys.markPages(file.fileId, pageNumbers),
+    queryKey: documentAnnotationKeys.markPages(
+      file.fileId,
+      pageNumbers,
+      DARKLINE_OFFSET_VERSION,
+    ),
     queryFn: async ({ signal }) =>
       await readMarkPages({
         // The worker takes the bytes it is sent; the viewer keeps its own.
         bytes: file.buffer.slice(0),
         pageNumbers,
+        pdfOffsetVersion: DARKLINE_OFFSET_VERSION,
         signal,
       }),
     staleTime: Number.POSITIVE_INFINITY,

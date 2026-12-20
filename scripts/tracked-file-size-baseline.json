@@ -31,13 +31,13 @@
   },
   {
     "path": "packages/pdf-engine/editor/generated/editor_bg.wasm",
-    "maxBytes": 2300000,
-    "reason": "Pinned Darkline page assembly module loaded only by the web page editor worker."
+    "maxBytes": 2486000,
+    "reason": "Darkline 1.2.0 editor with Brotli stream support and printed form inspection. The 2,485,432-byte module is shared by web editing and API workers."
   },
   {
     "path": "packages/pdf-engine/generated/darkline_bg.wasm",
-    "maxBytes": 7549747,
-    "reason": "Darkline renderer with standard fonts and CMaps for offline mobile viewing and Bun workers. The pinned Rust build is shared by both runtimes."
+    "maxBytes": 7716000,
+    "reason": "Darkline 1.2.0 reader with Brotli stream support, offline fonts, CMaps and styled glyphs. The 7,715,411-byte module is shared by web, mobile and Bun."
   },
   {
     "path": "packages/recording-wasm/generated/recording_bg.wasm",

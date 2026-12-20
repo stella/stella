@@ -1086,7 +1086,7 @@ if (!databaseUrl || !runPostgresTests) {
         expect(outcome).toEqual({
           status: "parked",
           failure: DOCUMENT_FETCH_FAILURE.UNPARSEABLE,
-          detail: "UnrecoverableParseError",
+          detail: "UnreadableCourtPdfError",
         });
         const row = await readFetchState(id);
         expect(row?.documentFetchAttempts).toBe(MAX_DOCUMENT_FETCH_ATTEMPTS);

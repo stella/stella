@@ -4,6 +4,7 @@ import {
   PdfName,
   PdfNumber,
   rectsToQuadPoints,
+  rgb,
 } from "@libpdf/core";
 import { panic } from "better-result";
 import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
@@ -15,20 +16,27 @@ import type { MarkedPdfExportMode } from "@stll/api-contract/marked-pdf-export";
 import {
   mergePdfTextBoxes,
   readPdfPageAnchorText,
-  readPdfPageGlyphText,
+  unpackPageGlyphs,
 } from "@stll/api-contract/pdf-mark-placement";
+import {
+  DARKLINE_OFFSET_VERSION,
+  PDF_OFFSET_VERSION,
+} from "@stll/api-contract/pdf-page-lines";
 import { DocumentEditor } from "@stll/pdf-engine/editor";
 
 import {
   MARKED_PDF_UNCHANGED,
-  pdfMarkColor,
   writeMarksIntoPdf,
 } from "@/api/lib/files/marked-pdf";
 import type {
   MarkedPdfUnchangedReason,
   PdfMark,
 } from "@/api/lib/files/marked-pdf";
-import { pdfPageTextSha256 } from "@/api/lib/files/pdf-page-text";
+import * as pageReader from "@/api/lib/files/pdf-page-text";
+import {
+  pdfPageTextSha256,
+  readIsolatedMarkPages,
+} from "@/api/lib/files/pdf-page-text";
 import {
   installRecordingAnalytics,
   installRecordingLogger,
@@ -60,10 +68,8 @@ const createTextPdf = async (): Promise<Uint8Array> => {
 
 /** Page one's text and glyph boxes, read the way the viewer reads them. */
 const readPageOne = async (bytes: Uint8Array) => {
-  const page =
-    (await PDF.load(bytes)).getPages().at(0) ??
-    panic("the fixture has no first page");
-  return readPdfPageGlyphText(page.extractText());
+  const [page] = (await readIsolatedMarkPages(bytes, new Set([1]))).unwrap();
+  return unpackPageGlyphs(page ?? panic("the fixture has no first page"));
 };
 
 /** A mark over `quote` on page one, anchored to the page as it reads. */
@@ -155,20 +161,15 @@ describe("a downloaded PDF with the reader's marks", () => {
       const source = await createTextPdf();
       const stored = source.slice();
       const mark = await markOn(source, "seller");
-      const pdf = await PDF.load(source);
-      const pages = pdf.getPages();
-      const page = pages.at(0) ?? panic("the fixture has no first page");
-      spyOn(pdf, "getPages").mockReturnValue(pages);
       const failure = new Error("PDF marking fixture failure");
       const fault =
         stage === "extraction"
-          ? spyOn(page, "extractText").mockImplementation(() => {
-              throw failure;
-            })
+          ? spyOn(pageReader, "readIsolatedMarkPages").mockRejectedValue(
+              failure,
+            )
           : spyOn(DocumentEditor.prototype, "append").mockImplementation(() => {
               throw failure;
             });
-      spyOn(PDF, "load").mockResolvedValue(pdf);
       const analytics = installRecordingAnalytics();
       const logs = installRecordingLogger();
       try {
@@ -209,7 +210,7 @@ describe("a downloaded PDF with the reader's marks", () => {
     const [annotation] = await pageOneAnnotations(marked.bytes);
     expect(annotation?.type).toBe("Highlight");
     expect(annotation?.contents).toBe(null);
-    expect(annotation?.color).toEqual(pdfMarkColor("yellow"));
+    expect(annotation?.color).toEqual(rgb(1, 0.85, 0.2));
     const highlights =
       (await PDF.load(marked.bytes))
         .getPages()
@@ -263,7 +264,7 @@ describe("a downloaded PDF with the reader's marks", () => {
       READER_ANNOTATION_STYLES.map((style) => subtypes[style]),
     );
     for (const annotation of annotations) {
-      expect(annotation.color).toEqual(pdfMarkColor("green"));
+      expect(annotation.color).toEqual(rgb(0.49, 0.85, 0.4));
     }
   });
 
@@ -281,7 +282,7 @@ describe("a downloaded PDF with the reader's marks", () => {
     const [annotation] = await pageOneAnnotations(marked.bytes);
     expect(annotation?.type).toBe("Highlight");
     expect(annotation?.contents).toBe("Check against clause 7.");
-    expect(annotation?.color).toEqual(pdfMarkColor("sky"));
+    expect(annotation?.color).toEqual(rgb(0.4, 0.75, 0.95));
   });
 
   test("writes a mark from another version only where its page reads the same", async () => {
@@ -308,7 +309,7 @@ describe("a downloaded PDF with the reader's marks", () => {
     ).toHaveLength(1);
   });
 
-  test("writes a mark made on a page in columns before it was read in reading order", async () => {
+  test("detaches an old mark spanning two unrelated columns", async () => {
     const pdf = PDF.create();
     const page = pdf.addPage({ width: 600, height: 800 });
     const left = [
@@ -340,32 +341,7 @@ describe("a downloaded PDF with the reader's marks", () => {
     expect(anchorText.lineOrder?.text).toBe(legacy);
     const quote = "goods The buyer";
     expect(legacy).toContain(quote);
-    expect(read.text).not.toContain(quote);
     const startOffset = legacy.indexOf(quote);
-    // Where the words stand, from LibPDF's own first line: one rectangle from
-    // "goods" in the left column, over LibPDF's space across the gutter, to
-    // "buyer" in the right one. LibPDF's boxes for this font already span the
-    // band from 0.2 em below the baseline to 0.8 em above it.
-    const firstLine =
-      extracted.lines.at(0)?.spans.flatMap(({ chars }) => chars) ?? [];
-    const lineStart = firstLine
-      .map(({ char }) => char)
-      .join("")
-      .indexOf(quote);
-    const glyphs = firstLine.slice(lineStart, lineStart + quote.length);
-    const first = glyphs.at(0) ?? panic("the quote is not on the first line");
-    const last = glyphs.at(-1) ?? panic("the quote is not on the first line");
-    const bottom = Math.min(...glyphs.map(({ bbox }) => bbox.y));
-    const top = Math.max(...glyphs.map(({ bbox }) => bbox.y + bbox.height));
-    const wordsQuads = rectsToQuadPoints([
-      {
-        x: first.bbox.x,
-        y: bottom,
-        width: last.bbox.x + last.bbox.width - first.bbox.x,
-        height: top - bottom,
-      },
-    ]);
-    expect(top - bottom).toBeCloseTo(10, 6);
     const legacyMark = (fieldId: string): PdfMark => ({
       authorName: "Alex Author",
       body: null,
@@ -380,15 +356,12 @@ describe("a downloaded PDF with the reader's marks", () => {
       style: "highlight",
     });
 
-    // On this file and on another version that reads the same.
+    expect(read.text).not.toContain(quote);
     for (const fieldId of [FIELD, OTHER_FIELD]) {
-      const marked = await markedBytes(source, [legacyMark(fieldId)]);
-      const [highlight] =
-        (await PDF.load(marked.bytes))
-          .getPages()
-          .at(0)
-          ?.getHighlightAnnotations() ?? [];
-      expectSameQuads(highlight?.quadPoints ?? [], wordsQuads);
+      expect(await write(source, [legacyMark(fieldId)])).toEqual({
+        status: "unchanged",
+        reason: MARKED_PDF_UNCHANGED.noMarks,
+      });
     }
   });
 
@@ -454,7 +427,7 @@ describe("the plain Download's copy, with highlights only", () => {
         .at(0)
         ?.getHighlightAnnotations() ?? [];
     expect(written?.title).toBe(null);
-    expect(written?.color).toEqual(pdfMarkColor("yellow"));
+    expect(written?.color).toEqual(rgb(1, 0.85, 0.2));
     expectSameQuads(
       written?.quadPoints ?? [],
       await expectedQuads(source, highlight),
@@ -594,5 +567,59 @@ describe("a signed PDF with the reader's marks", () => {
         reason: MARKED_PDF_UNCHANGED.certified,
       });
     },
+  );
+});
+
+test("exports legacy and Darkline marks together with the original geometry of each", async () => {
+  const source = await createTextPdf();
+  const original = await markOn(source, "seller", {
+    pdfOffsetVersion: PDF_OFFSET_VERSION,
+  });
+  const pages = (
+    await readIsolatedMarkPages(source, new Set([1, 999]))
+  ).unwrap();
+  expect(pages).toHaveLength(1);
+  const page = pages[0] ?? panic("Missing first page");
+  const glyphs = unpackPageGlyphs(page);
+  const quote = "thirty days";
+  const startOffset = page.text.indexOf(quote);
+  expect(startOffset).toBeGreaterThanOrEqual(0);
+  const endOffset = startOffset + quote.length;
+  const current = {
+    ...original,
+    quote,
+    startOffset,
+    endOffset,
+    pdfOffsetVersion: DARKLINE_OFFSET_VERSION,
+    pageTextSha256: pdfPageTextSha256(page.text),
+  };
+  const load = spyOn(PDF, "load");
+  try {
+    const modern = await markedBytes(source, [current, original]);
+    expect(load).not.toHaveBeenCalled();
+    expect(modern.annotationCount).toBe(2);
+    expect(isPrefix(source, modern.bytes)).toBe(true);
+  } finally {
+    load.mockRestore();
+  }
+  const marked = await markedBytes(source, [original, current]);
+  expect(marked.annotationCount).toBe(2);
+  expect(isPrefix(source, marked.bytes)).toBe(true);
+  const annotations = (await PDF.load(marked.bytes))
+    .getPages()[0]
+    ?.getHighlightAnnotations();
+  expectSameQuads(
+    annotations?.[0]?.quadPoints ?? [],
+    await expectedQuads(source, original),
+  );
+  expectSameQuads(
+    annotations?.[1]?.quadPoints ?? [],
+    rectsToQuadPoints(
+      mergePdfTextBoxes(
+        glyphs.boxesByOffset
+          .slice(startOffset, endOffset)
+          .filter((box) => box !== null),
+      ),
+    ),
   );
 });

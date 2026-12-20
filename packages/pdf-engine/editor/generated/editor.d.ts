@@ -104,6 +104,32 @@ export class PdfSources {
   source(bytes: Uint8Array | number[]): number;
 }
 
+export class PrintInspection {
+  free(): void;
+  [Symbol.dispose](): void;
+  flattened(): Uint8Array | undefined;
+  imagePixels(index: number): number;
+  constructor(bytes: Uint8Array | number[]);
+  page(index: number): PrintedPage;
+  readonly pageCount: number;
+}
+
+export class PrintedPage {
+  private constructor();
+  free(): void;
+  [Symbol.dispose](): void;
+  /**
+   * x0, y0, x1, y1 and whether the value is a single selection.
+   */
+  get boxes(): Float64Array;
+  /**
+   * x0, y0, x1, y1 and whether the value is a single selection.
+   */
+  set boxes(value: Float64Array | number[]);
+  incomplete: boolean;
+  values: string[];
+}
+
 export class Properties {
   private constructor();
   free(): void;
@@ -170,6 +196,15 @@ export class TextPdf {
   save(): Uint8Array;
 }
 
+/**
+ * Re-read only selected pages using the explicit simple-font encoding.
+ * Localize inherited resources so shared fonts and unselected pages are untouched.
+ */
+export function encodedCopy(
+  bytes: Uint8Array | number[],
+  pages: Uint32Array | number[],
+): Uint8Array | undefined;
+
 export function properties(bytes: Uint8Array | number[]): Properties;
 
 export type InitInput =
@@ -178,6 +213,9 @@ export type InitInput =
 export interface InitOutput {
   readonly memory: WebAssembly.Memory;
   readonly __wbg_documenteditor_free: (a: number, b: number) => void;
+  readonly __wbg_get_printedpage_boxes: (a: number, b: number) => void;
+  readonly __wbg_get_printedpage_incomplete: (a: number) => number;
+  readonly __wbg_get_printedpage_values: (a: number, b: number) => void;
   readonly __wbg_get_properties_author: (a: number, b: number) => void;
   readonly __wbg_get_properties_created: (a: number, b: number) => void;
   readonly __wbg_get_properties_creator: (a: number, b: number) => void;
@@ -190,8 +228,21 @@ export interface InitOutput {
   readonly __wbg_get_properties_title: (a: number, b: number) => void;
   readonly __wbg_pageeditor_free: (a: number, b: number) => void;
   readonly __wbg_pdfsources_free: (a: number, b: number) => void;
+  readonly __wbg_printedpage_free: (a: number, b: number) => void;
+  readonly __wbg_printinspection_free: (a: number, b: number) => void;
   readonly __wbg_properties_free: (a: number, b: number) => void;
   readonly __wbg_rasterpdf_free: (a: number, b: number) => void;
+  readonly __wbg_set_printedpage_boxes: (
+    a: number,
+    b: number,
+    c: number,
+  ) => void;
+  readonly __wbg_set_printedpage_incomplete: (a: number, b: number) => void;
+  readonly __wbg_set_printedpage_values: (
+    a: number,
+    b: number,
+    c: number,
+  ) => void;
   readonly __wbg_set_properties_author: (
     a: number,
     b: number,
@@ -312,6 +363,13 @@ export interface InitOutput {
     c: number,
     d: number,
   ) => void;
+  readonly encodedCopy: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+  ) => void;
   readonly pageeditor_image: (
     a: number,
     b: number,
@@ -370,6 +428,15 @@ export interface InitOutput {
     c: number,
     d: number,
   ) => void;
+  readonly printinspection_flattened: (a: number, b: number) => void;
+  readonly printinspection_imagePixels: (
+    a: number,
+    b: number,
+    c: number,
+  ) => void;
+  readonly printinspection_new: (a: number, b: number, c: number) => void;
+  readonly printinspection_page: (a: number, b: number, c: number) => void;
+  readonly printinspection_pageCount: (a: number) => number;
   readonly properties: (a: number, b: number, c: number) => void;
   readonly rasterpdf_append: (
     a: number,
