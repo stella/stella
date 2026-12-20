@@ -2,6 +2,11 @@ import { panic, Result } from "better-result";
 import { describe, expect, expectTypeOf, test } from "bun:test";
 
 import {
+  isLegislationWindowStatus,
+  LEGISLATION_DOCUMENT_STATUSES,
+  type LegislationDocumentStatus,
+} from "@stll/api-contract/legislation-status";
+import {
   PUBLIC_COUNTRIES,
   PUBLIC_COUNTRY_CAPABILITIES,
 } from "@stll/api-contract/public-country-capability";
@@ -65,6 +70,7 @@ const documentFor = (
   versionValidFrom: string | null,
   versionValidTo: string | null,
   asOf: string | null,
+  storedStatus: LegislationDocumentStatus = "current",
 ) =>
   projectStatuteReader(
     {
@@ -75,7 +81,7 @@ const documentFor = (
       country: "CZE",
       language: "cs",
       documentType: "act",
-      status: "in_force",
+      status: storedStatus,
       effectiveDate: null,
       versionValidFrom,
       versionValidTo,
@@ -232,6 +238,35 @@ describe("law citation resolution", () => {
         today: "2028-01-01",
       }),
     ).toBe("outdated");
+  });
+
+  test("never labels a version current from its dates when its publisher states no window status", async () => {
+    const input = {
+      collection: "sb",
+      year: "2024",
+      number: "1",
+      section: "12 a",
+      asOf: "2023-01-01",
+    };
+    for (const stored of LEGISLATION_DOCUMENT_STATUSES) {
+      const result = await resolveCzechLaw(input, {
+        ...dependencies("par_12a", "2020-01-01", null),
+        readDocument: (async (_id, _db, _surface, options) =>
+          documentFor(
+            "2020-01-01",
+            null,
+            options?.asOf ?? null,
+            stored,
+          )) satisfies typeof readPublicLegislationHandler,
+        today: () => "2026-01-01",
+      });
+      expect(
+        result.status === "resolved" && result.document.kind === "provision"
+          ? result.document.versionStatus
+          : result.status,
+        stored,
+      ).toBe(isLegislationWindowStatus(stored) ? "current" : "status_unknown");
+    }
   });
 
   test("returns the provision reader URL", async () => {

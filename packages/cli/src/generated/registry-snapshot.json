@@ -4632,7 +4632,7 @@
                 "sheet_unchecked"
               ],
               "type": "string",
-              "description": "sheet_unchecked: sheet unknown; only_of_kind: others held"
+              "description": "sheet_unchecked: unknown; only_of_kind: others held"
             },
             "readerUrl": {
               "type": "string"
@@ -4750,7 +4750,8 @@
                 "current",
                 "not_yet_in_force",
                 "outdated",
-                "date_unchecked"
+                "date_unchecked",
+                "status_unknown"
               ],
               "type": "string"
             },
@@ -4945,7 +4946,7 @@
         },
         "candidateSet": {
           "examples": ["truncated"],
-          "description": "More exist: add court or ECLI.",
+          "description": "Add court or ECLI.",
           "type": "string"
         },
         "missing": {
@@ -5118,7 +5119,7 @@
                 "sheet_unchecked"
               ],
               "type": "string",
-              "description": "sheet_unchecked: sheet unknown; only_of_kind: others held"
+              "description": "sheet_unchecked: unknown; only_of_kind: others held"
             },
             "readerUrl": {
               "type": "string"
@@ -5236,7 +5237,8 @@
                 "current",
                 "not_yet_in_force",
                 "outdated",
-                "date_unchecked"
+                "date_unchecked",
+                "status_unknown"
               ],
               "type": "string"
             },
@@ -5431,7 +5433,7 @@
         },
         "candidateSet": {
           "examples": ["truncated"],
-          "description": "More exist: add court or ECLI.",
+          "description": "Add court or ECLI.",
           "type": "string"
         },
         "missing": {

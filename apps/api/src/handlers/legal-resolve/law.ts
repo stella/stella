@@ -70,6 +70,7 @@ import {
 import { readPublicLegislationHandler } from "@/api/handlers/legislation/get";
 import { readProvisionPreviewHandler } from "@/api/handlers/legislation/provision-preview";
 import { wordingBasis } from "@/api/lib/legal-search/legal-answer-basis";
+import { versionStandingOn } from "@/api/lib/legal-search/legislation-validity-window";
 import { readNamedLegislationWorks } from "@/api/lib/legal-search/legislation-work-names";
 import {
   legislationPublicReadDb,
@@ -454,22 +455,6 @@ const locateClauseCitations = (
   });
 };
 
-/**
- * Where a version's half-open window `[from, to)` stands on `date`: in force,
- * not yet opened, or already closed. A consolidation published ahead of its
- * start date is not yet in force, never outdated.
- */
-const versionStatusOn = (
-  from: string | null,
-  to: string | null,
-  date: string,
-): "current" | "not_yet_in_force" | "outdated" => {
-  if (from !== null && from > date) {
-    return "not_yet_in_force";
-  }
-  return to === null || to > date ? "current" : "outdated";
-};
-
 type StructuredActRead =
   CitedActRead | { type: "incomplete"; missing: string[] };
 
@@ -765,7 +750,7 @@ const createLawResolver =
         versionStatus:
           document.wordingCheck === "date_unchecked"
             ? "date_unchecked"
-            : versionStatusOn(inForce.from, inForce.to, legalDay),
+            : versionStandingOn(document, legalDay),
         blocks: preview.blocks,
       },
     };

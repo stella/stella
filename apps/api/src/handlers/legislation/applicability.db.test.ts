@@ -50,12 +50,12 @@ import { wordingDate } from "@/api/lib/legal-search/legal-answer-basis";
 import { legislationCountriesFor } from "@/api/lib/legal-search/legislation-redistribution";
 import {
   eligibleExpression,
-  inForceOn,
   inForceToday,
   legalDayAt,
   legislationStatusToday,
   legislationVersionRef,
   legislationVersionRefAt,
+  windowAppliesOn,
 } from "@/api/lib/legal-search/legislation-validity-window";
 import { resolveWorksAtDate } from "@/api/lib/legal-search/legislation-works-at-date";
 import type {
@@ -91,7 +91,7 @@ type Seed = {
   id?: SafeId<"legislationDocument">;
   eli: string;
   slug?: string;
-  status?: "repealed";
+  status?: "repealed" | "unknown";
   sourceId?: SafeId<"legislationSource">;
   language?: string;
   kind?: LegislationExpressionKind;
@@ -238,6 +238,24 @@ const neverInForce = version({
   from: "2006-01-01",
   to: null,
 });
+
+// An eligible wording open today whose publisher states no window status: the
+// dates cover today, the statement does not say it applies.
+const UNSTATED_ELI = "CZ/2007/55";
+const unstated = version({
+  eli: UNSTATED_ELI,
+  status: "unknown",
+  from: "2008-01-01",
+  to: null,
+});
+// The same, opened two days ago: what the shelf would list as recently in force.
+const unstatedRecent = version({
+  eli: "CZ/2007/56",
+  status: "unknown",
+  from: daysFromToday(-2),
+  to: null,
+});
+const UNSTATED_TERM = "unstatedstatusterm";
 
 // A Work the corpus holds only as promulgated: no consolidation and no
 // unversioned text. It reads as its text as promulgated from the day its
@@ -504,6 +522,15 @@ beforeAll(async () => {
       tsv: sql`to_tsvector('simple', ${UNLISTED_TERM})`,
     })),
   );
+  await db.insert(legislationSearchDocuments).values(
+    [unstated, unstatedRecent].map((documentId) => ({
+      documentId,
+      searchableText: UNSTATED_TERM,
+      language: "cs",
+      regconfig: "simple",
+      tsv: sql`to_tsvector('simple', ${UNSTATED_TERM})`,
+    })),
+  );
 
   legislationDb = async (read) =>
     await withPublicLawReaderRole(
@@ -658,7 +685,7 @@ describe("the eligibility rule", () => {
       executedRows(
         await tx.execute(sql`
           SELECT w.i AS i,
-                 ${inForceOn(row, sql`w.as_of`)} AS in_force,
+                 ${windowAppliesOn(row, sql`w.as_of`)} AS in_force,
                  ${eligibleExpression(row)} AS eligible
             FROM (VALUES ${values})
               AS w(i, version_valid_from, version_valid_to, window_disposition, expression_kind, as_of)
@@ -896,6 +923,61 @@ describe("the gap reason", () => {
     expect(
       (await listed()).find((item) => item.id === neverInForce)?.validity,
     ).toBe("never-in-force");
+  });
+
+  test("a wording whose publisher states no window status is never listed in force", async () => {
+    expect(
+      (await listed()).find((item) => item.id === unstated)?.validity,
+    ).toBe("unknown");
+    expect(
+      (await listed({ validity: "in-force" })).map((item) => item.id),
+    ).not.toContain(unstated);
+    // It is still the wording on record for its window.
+    expect(await resolveOne(UNSTATED_ELI, "2010-01-01")).toEqual({
+      id: unstated,
+      reason: null,
+    });
+  });
+
+  test("a wording whose publisher states no window status is never shelved or searched as in force", async () => {
+    const idsOf = (answer: unknown) =>
+      v
+        .parse(
+          v.object({ items: v.array(v.object({ documentId: v.string() })) }),
+          answer,
+        )
+        .items.map(({ documentId }) => documentId);
+    const shelf = await readLegislationShelf({ legislationDb, country: "CZE" });
+    expect(shelf.recentlyInForce.map((item) => item.id)).not.toContain(
+      unstatedRecent,
+    );
+    const search = async (asOf?: string) =>
+      await searchLegislationHandler(
+        {
+          query: UNSTATED_TERM,
+          limit: 20,
+          ...(asOf === undefined ? {} : { asOf }),
+        },
+        legislationDb,
+        "unobserved",
+        {
+          loadSearchConfigs: async () => [
+            {
+              regconfig: "simple",
+              useUnaccent: false,
+              includeDefault: true,
+              languages: [],
+            },
+          ],
+        },
+      );
+    // Undated search still finds the wording on record; a date asks which
+    // wording was in force then, and the publisher does not say.
+    expect(idsOf(await search())).toEqual(
+      expect.arrayContaining([String(unstated), String(unstatedRecent)]),
+    );
+    expect(idsOf(await search("2010-01-01"))).toEqual([]);
+    expect(idsOf(await search(daysFromToday(0)))).toEqual([]);
   });
 });
 
@@ -1247,7 +1329,7 @@ describe("a stored row of a country without a legal day", () => {
           await tx.execute(sql`
             select ${legalDayAt(ref.country)}::text as day,
                    ${inForceToday(ref)} as in_force,
-                   ${legislationStatusToday(ref, legislationDocuments.status)} as status,
+                   ${legislationStatusToday(ref)} as status,
                    ${listValidity(legalDayAt(ref.country))} as validity
               from ${legislationDocuments}
              where ${legislationDocuments.id} = ${unlisted[shape].id}`),

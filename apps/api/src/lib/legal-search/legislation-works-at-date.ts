@@ -9,11 +9,11 @@ import { executedRows } from "@/api/lib/db/executed-rows";
 import { publishedLegislationDocumentIn } from "@/api/lib/legal-search/legislation-redistribution";
 import {
   eligibleExpression,
-  inForceOn,
   legislationVersionRef,
   openedBy,
   opensAfter,
   versionSortKey,
+  windowAppliesOn,
 } from "@/api/lib/legal-search/legislation-validity-window";
 import { isInconsistentWindowGapOn } from "@/api/lib/legal-search/legislation-window-gap";
 import type { LegislationReadTransaction } from "@/api/lib/legislation-public-read-db";
@@ -42,7 +42,7 @@ const laterRef = legislationVersionRef(laterVersion);
 const resolvedWorkSchema = v.object({
   key: v.string(),
   id: v.pipe(v.string(), v.uuid()),
-  in_force: v.boolean(),
+  applies: v.boolean(),
 });
 
 const inconsistentWorkSchema = v.object({ key: v.string() });
@@ -90,7 +90,7 @@ const workRequestPayload = (requests: readonly WorkAtDateRequest[]) =>
  *
  * The dates differ per Work, so the windows are joined against a values list
  * rather than folded into one predicate: every request keeps its own `as_of`
- * and the canonical `inForceOn` rule decides all of them at once. The ELI is
+ * and the canonical `windowAppliesOn` rule decides all of them at once. The ELI is
  * matched exactly, so one act's number cannot answer for another sharing its
  * digits. Ordering repeats the point-in-time read's tie-break, so a Work
  * resolved here and the same Work resolved by `by-eli` cannot disagree.
@@ -117,7 +117,7 @@ export const resolveWorksAtDate = async (
     return panic("Too many works to resolve in one batch");
   }
 
-  const inForceAtRequest = inForceOn(documentRef, sql`w.as_of`);
+  const appliesAtRequest = windowAppliesOn(documentRef, sql`w.as_of`);
 
   // sql-perf-allow: bounded by LIMITS.legislationResolveWorksMax exact country and ELI probes
   const resolved = executedRows(
@@ -125,7 +125,7 @@ export const resolveWorksAtDate = async (
       SELECT DISTINCT ON (w.key)
              w.key AS key,
              ${legislationDocuments.id} AS id,
-             ${inForceAtRequest} AS in_force
+             ${appliesAtRequest} AS applies
         FROM jsonb_to_recordset(${workRequestPayload(requests)}::text::jsonb) AS w(key text, country text, eli text, as_of date)
         JOIN ${legislationDocuments}
           ON ${legislationDocuments.country} = w.country
@@ -135,7 +135,7 @@ export const resolveWorksAtDate = async (
         JOIN ${legislationSources}
           ON ${legislationSources.id} = ${legislationDocuments.sourceId}
        WHERE ${publishedLegislationDocumentIn(countries)}
-         AND (${inForceAtRequest}
+         AND (${appliesAtRequest}
               OR NOT EXISTS (
                 SELECT 1
                   FROM ${legislationDocuments} AS ${laterVersion}
@@ -145,7 +145,7 @@ export const resolveWorksAtDate = async (
                    AND ${opensAfter(laterRef, sql`w.as_of`)}
               ))
        ORDER BY w.key,
-                ${inForceAtRequest} DESC,
+                ${appliesAtRequest} DESC,
                 ${versionSortKey(legislationDocuments.versionValidFrom)} DESC,
                 ${legislationDocuments.language} ASC,
                 ${legislationDocuments.id} DESC
@@ -153,8 +153,8 @@ export const resolveWorksAtDate = async (
   ).map((row) => v.parse(resolvedWorkSchema, row));
 
   const fallbackByKey = new Map<string, SafeId<"legislationDocument">>();
-  for (const { key, id, in_force: inForce } of resolved) {
-    (inForce ? idByKey : fallbackByKey).set(
+  for (const { key, id, applies } of resolved) {
+    (applies ? idByKey : fallbackByKey).set(
       key,
       brandPersistedLegislationDocumentId(id),
     );

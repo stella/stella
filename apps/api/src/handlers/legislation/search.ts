@@ -241,10 +241,7 @@ const toNullableString = (x: unknown): string | null => {
 const headlineRegconfig = sql`'public.stella_unaccent'::regconfig`;
 
 /** `legislationStatusToday` for the `d` alias the Postgres search reads. */
-const statusTodayAtD = legislationStatusToday(
-  legislationVersionRefAt("d"),
-  sql.raw("d.status"),
-);
+const statusTodayAtD = legislationStatusToday(legislationVersionRefAt("d"));
 
 /** The engine query for this request, under this process's clock. */
 const corpusQueryNow = (
@@ -320,7 +317,8 @@ type RehydrateLegislationCandidatesOptions = CorpusCandidateRankingInput & {
 };
 
 /** Undated search keeps historical wording discoverable; an explicit date
- * restricts matches to the consolidation actually in force on that date. */
+ * restricts matches to the consolidation actually in force on that date, so a
+ * version whose publisher states no window status never matches one. */
 const legislationSearchWindow = (
   ref: LegislationVersionRef,
   asOf: string | undefined,
@@ -394,7 +392,7 @@ type LegislationWorkRepresentativesQueryOptions = {
 
 /**
  * Per Work, the version a hit shows: the current version when the Work has
- * one (in force today and `isCurrentVersionOfWork`, the definition the
+ * one (`inForceToday` and `isCurrentVersionOfWork`, the definition the
  * listing uses), else its latest eligible version, else its latest version.
  * Only versions the request filters admit are considered.
  *
