@@ -21,6 +21,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { lockTimerOwner } from "@/api/lib/db/aggregate-lock";
+import { readCapped } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type {
   UnbackedProjectionKeys,
@@ -385,15 +386,17 @@ export async function* quickOwnedTimer({
       await lockTimerOwner(tx, owner);
       // One running timer, then the keyboard's previous timer. A second
       // paused row is sufficient to detect an ambiguous choice.
-      const rows = await tx
-        .select({ id: timeTimers.id, state: timeTimers.state })
-        .from(timeTimers)
-        .where(ownedTimers(owner))
-        .orderBy(
-          sql`case when ${timeTimers.state} = 'running' then 0 when ${timeTimers.id} = ${body.action === "quick" ? null : body.timerId} then 1 else 2 end`,
-          timeTimers.id,
-        )
-        .limit(2);
+      const { rows } = await readCapped(
+        tx
+          .select({ id: timeTimers.id, state: timeTimers.state })
+          .from(timeTimers)
+          .where(ownedTimers(owner))
+          .orderBy(
+            sql`case when ${timeTimers.state} = 'running' then 0 when ${timeTimers.id} = ${body.action === "quick" ? null : body.timerId} then 1 else 2 end`,
+            timeTimers.id,
+          ),
+        2,
+      );
       const target = keyboardTimerAction(rows, body);
       switch (target.action) {
         case "choose":
