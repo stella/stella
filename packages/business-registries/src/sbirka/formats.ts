@@ -10,7 +10,13 @@ const XML_CHUNK_BYTES = 64 * 1024;
 
 // PDF markers are ASCII bytes; each byte is read as its own character, so
 // binary content around them is never decoded as text.
-const byteText = (bytes: Uint8Array): string => String.fromCodePoint(...bytes);
+const byteText = (bytes: Uint8Array): string => {
+  let text = "";
+  for (const byte of bytes) {
+    text += String.fromCodePoint(byte);
+  }
+  return text;
+};
 
 const isPdf = (bytes: Uint8Array): boolean =>
   /^%PDF-[12]\.\d(?:\r|\n)/u.test(byteText(bytes.subarray(0, 16))) &&
