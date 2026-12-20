@@ -48,6 +48,7 @@ export const verifyStoredDelivery = async (
   });
   deepStrictEqual(response, {
     ...metadata,
+    text: { status: "not_requested" },
     downloadUrl: response.downloadUrl,
     expiresAt: response.expiresAt,
   });
