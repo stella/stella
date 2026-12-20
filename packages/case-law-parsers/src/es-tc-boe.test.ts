@@ -8,8 +8,14 @@ import {
 } from "@stll/legal-ast/inline";
 import { assertProperty } from "@stll/property-testing";
 
-import { parseEsTcBoeDetail, readBoeListing } from "./es-tc-boe";
+import {
+  parseEsTcBoeDetail as uncheckedParseEsTcBoeDetail,
+  readBoeListing,
+} from "./es-tc-boe";
 import { BOE_HONORIFICS } from "./es-tc-boe-sentences";
+import { guardParser } from "./parser-reader-guard";
+
+const parseEsTcBoeDetail = guardParser(uncheckedParseEsTcBoeDetail);
 
 const detail = (body: string) => `
   <h3 class="documento-tit">Pleno. Sentencia 77/2024, de 29 de febrero de 2024.</h3>

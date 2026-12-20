@@ -508,6 +508,7 @@ export const PROCESSED_FIELD_EVIDENCE_READERS = {
   "cz-ns": readCzNs,
   "cz-nss": readCzNss,
   "cz-us": readCzUs,
+  "es-tc-boe": null,
   "cz-uohs": readCzUohs,
   "cz-ns-sbirka": readCzNsSbirka,
   "cz-isir": readCzIsir,

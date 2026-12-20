@@ -48,8 +48,7 @@ import { AT_UVS_SOURCE } from "@stll/case-law-adapters/at-uvs";
 import { AT_VERG_SOURCE } from "@stll/case-law-adapters/at-verg";
 import { AT_VFGH_SOURCE } from "@stll/case-law-adapters/at-vfgh";
 import { AT_VWGH_SOURCE } from "@stll/case-law-adapters/at-vwgh";
-import { esTcBoeAdapter } from "@stll/case-law-adapters/es-tc-boe";
-import { parseBoeSummary } from "@stll/case-law-adapters/es-tc-boe-summary";
+import type { BoeListing } from "@stll/case-law-adapters/es-tc-boe-summary";
 import {
   buildPlDecision,
   normalizeSaosDumpItem,
@@ -2763,31 +2762,41 @@ const ES_TC_BOE_ITEM = {
   url_html: "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-301",
   url_xml: "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-301",
 };
+const boeContext = {
+  metadatos: { publicacion: "BOE", fecha_publicacion: "20250714" },
+  diario: {
+    numero: "168",
+    sumario_diario: {
+      identificador: "BOE-S-2025-168",
+      url_pdf: {
+        texto: `${ES_TC_BOE_PDF}BOE-S-2025-168.pdf`,
+        szBytes: "348160",
+        szKBytes: "340",
+      },
+    },
+  },
+  seccion: { codigo: "T", nombre: "T.C. Sección del Tribunal Constitucional" },
+  departamento: { codigo: "1410", nombre: "TRIBUNAL CONSTITUCIONAL" },
+  texto: {},
+  epigrafe: { nombre: "Sentencias" },
+} as const satisfies BoeListing["context"];
 export const ES_TC_BOE_SUMMARY = {
   status: { code: "200", text: "ok" },
   data: {
     sumario: {
-      metadatos: { publicacion: "BOE", fecha_publicacion: "20250714" },
+      metadatos: boeContext.metadatos,
       diario: [
         {
-          numero: "168",
-          sumario_diario: {
-            identificador: "BOE-S-2025-168",
-            url_pdf: {
-              texto: `${ES_TC_BOE_PDF}BOE-S-2025-168.pdf`,
-              szBytes: "348160",
-              szKBytes: "340",
-            },
-          },
+          ...boeContext.diario,
           seccion: [
             {
-              codigo: "T",
-              nombre: "T.C. Sección del Tribunal Constitucional",
+              ...boeContext.seccion,
               departamento: {
-                codigo: "1410",
-                nombre: "TRIBUNAL CONSTITUCIONAL",
+                ...boeContext.departamento,
                 texto: {
-                  epigrafe: [{ nombre: "Sentencias", item: [ES_TC_BOE_ITEM] }],
+                  epigrafe: [
+                    { ...boeContext.epigrafe, item: [ES_TC_BOE_ITEM] },
+                  ],
                 },
               },
             },
@@ -2797,9 +2806,12 @@ export const ES_TC_BOE_SUMMARY = {
     },
   },
 };
-export const ES_TC_BOE_LISTING =
-  parseBoeSummary(ES_TC_BOE_SUMMARY, "20250714")?.at(0) ??
-  panic("Expected the BOE supplement listing");
+export const ES_TC_BOE_LISTING = {
+  date: boeContext.metadatos.fecha_publicacion,
+  issueId: boeContext.diario.sumario_diario.identificador,
+  item: ES_TC_BOE_ITEM,
+  context: boeContext,
+} satisfies BoeListing;
 export const ES_TC_BOE_HTML = `
  <h3 class="documento-tit">${ES_TC_BOE_ITEM.titulo}</h3>
  <div class="metadatos"><dl><dt>Referencia:</dt><dd>${ES_TC_BOE_ITEM.identificador}</dd></dl></div>
@@ -2815,6 +2827,9 @@ export const esTcBoeFixture = (): EnrolledAdapterFixture => ({
     url_pdf: ES_TC_BOE_ITEM.url_pdf,
   },
   buildDecision: async () => {
+    // The parser comparison also loads these fixtures on revisions predating this adapter.
+    const { esTcBoeAdapter } =
+      await import("@stll/case-law-adapters/es-tc-boe");
     const built = await withTestFetch(
       asFetchMock(
         async () =>

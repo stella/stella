@@ -56,6 +56,11 @@ const FIXTURE_COVERAGE: Readonly<
   "cz-us": RECORDED,
   "eu-ecj": RECORDED,
   "coe-echr": RECORDED,
+  "es-tc-boe": {
+    type: "unrecorded",
+    reason:
+      "The BOE parser uses synthetic supplement fixtures with invented names.",
+  },
   "hu-bhgy": RECORDED,
   "pl-courts": RECORDED,
   "pl-kio": RECORDED,
