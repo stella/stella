@@ -321,7 +321,11 @@ const removeFormatFromFragment = (
   tags: readonly string[],
 ) => {
   for (const element of Array.from(fragment.querySelectorAll(tags.join(",")))) {
-    element.replaceWith(...Array.from(element.childNodes));
+    const children = fragment.ownerDocument.createDocumentFragment();
+    for (const child of Array.from(element.childNodes)) {
+      children.append(child);
+    }
+    element.replaceWith(children);
   }
 };
 

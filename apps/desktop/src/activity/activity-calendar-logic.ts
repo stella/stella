@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 
 import type { DesktopTimeEntryMatterCandidate } from "@stll/api-contract/desktop-time-entries";
+import { maxOf, minOf } from "@stll/collections";
 import { Temporal } from "@stll/time";
 import {
   DAY_CALENDAR_ONE_LINE_BLOCK_MIN_PX,
@@ -610,7 +611,7 @@ export const combinedSuggestion = (
     apps: appTotals(segments),
     confidence: "manual",
     durationMs: parts.reduce((sum, part) => sum + part.durationMs, 0),
-    endMs: Math.max(...parts.map((part) => part.endMs)),
+    endMs: maxOf(parts.map((part) => part.endMs)),
     evidence: appEvidence(segments),
     id: combinedSuggestionId(parts.map((part) => part.id)),
     matter: shared ? matter : null,
@@ -626,7 +627,7 @@ export const combinedSuggestion = (
     segments,
     session: null,
     slivers: [],
-    startMs: Math.min(...parts.map((part) => part.startMs)),
+    startMs: minOf(parts.map((part) => part.startMs)),
     type: "matched",
     workedMinutes: parts.reduce((sum, part) => sum + part.workedMinutes, 0),
   };
