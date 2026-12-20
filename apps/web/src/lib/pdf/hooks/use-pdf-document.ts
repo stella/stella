@@ -157,7 +157,7 @@ export const usePDFDocument = ({ key, context }: PDFDocumentOptionsInput) => {
     gcTime: STALE_TIME.FIVETEEN.MINUTES,
     queryKey,
     // The viewer's error boundary owns retries: it resets this query and
-    // remounts, which loads the document on a fresh PDF.js worker.
+    // remounts, which loads the document on a fresh PDF worker.
     retry: false,
     queryFn: async (): Promise<PDFDocumentQueryData> => {
       installPDFDocumentCleanup(queryClient);

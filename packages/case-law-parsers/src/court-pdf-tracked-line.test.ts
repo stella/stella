@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
-import { readTrackedLine } from "@stll/case-law-parsers/libpdf-utils";
-import type { PdfTextLine } from "@stll/case-law-parsers/libpdf-utils";
+import { readTrackedLine } from "@stll/case-law-parsers/court-pdf-text";
+import type { PdfTextLine } from "@stll/case-law-parsers/court-pdf-text";
 import { assertProperty } from "@stll/property-testing";
 
-/** A glyph as libpdf lays it out: the character, its left edge and width. */
+/** A glyph as the reader lays it out: the character, its left edge and width. */
 type Glyph = readonly [char: string, x: number, width: number];
 type SpanShape = { font: string; size: number; glyphs: readonly Glyph[] };
 
@@ -36,7 +36,7 @@ const lineOf = (spans: readonly SpanShape[]): PdfTextLine => {
   };
 };
 
-// The glyphs libpdf reads from a letter-spaced heading whose accented letters
+// The glyphs extracted from a letter-spaced heading whose accented letters
 // come from a second font, each followed by a space glyph drawn over it.
 const BOLD = "TimesNewRomanPS-BoldMT";
 const ACCENTS = "GAHGPA+TimesNewRomanPS-BoldMT";
@@ -135,7 +135,7 @@ describe("readTrackedLine", () => {
   });
 
   test("keeps the space drawn in the gap when the tracking has one", () => {
-    // Every letter is followed by libpdf's one space; after "C" a second
+    // Every letter is followed by one space; after "C" a second
     // space is drawn over the letter itself.
     const line = readTrackedLine(
       lineOf([

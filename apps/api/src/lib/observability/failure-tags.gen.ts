@@ -645,6 +645,7 @@ export const FAILURE_TAGS = [
   "UnknownSkillPromptError",
   "UnpersistableDecisionFieldError",
   "Unreachable",
+  "UnreadableCourtPdfError",
   "UnrecognizedDerivativeStateError",
   "UnrecognizedProviderStopReasonError",
   "UnregisteredCaseLawSourceError",

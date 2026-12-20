@@ -27,9 +27,9 @@ type RuntimeAssetContract = {
 const RUNTIME_ASSET_CONTRACTS = [
   {
     expectedCount: 1,
-    label: "PDF.js worker",
-    pattern: "dist/client/assets/pdfjs-worker-????????.js",
-    sourceEntry: "src/lib/pdf/pdfjs-worker.ts",
+    label: "PDF viewer worker",
+    pattern: "dist/client/assets/pdf-viewer-worker-????????.js",
+    sourceEntry: "src/workers/pdf-viewer-worker.ts",
   },
   {
     expectedCount: 1,
@@ -197,25 +197,6 @@ const RUNTIME_ASSET_CONTRACTS = [
   },
 ] as const satisfies readonly RuntimeAssetContract[];
 
-const hasPDFWorkerFallbackContract = (
-  value: unknown,
-): value is {
-  WorkerMessageHandler: { setup: (...args: unknown[]) => unknown };
-} => {
-  if (typeof value !== "object" || value === null) {
-    return false;
-  }
-  if (!("WorkerMessageHandler" in value)) {
-    return false;
-  }
-  const handler = value.WorkerMessageHandler;
-  return (
-    typeof handler === "function" &&
-    "setup" in handler &&
-    typeof handler.setup === "function"
-  );
-};
-
 const isNonEmptyFile = async (relativePath: string): Promise<boolean> => {
   const file = Bun.file(new URL(relativePath, WEB_ROOT_URL));
   return (await file.exists()) && file.size > 0;
@@ -380,18 +361,6 @@ for (const { emittedPath, exists, targetPath } of assetReferenceChecks) {
   if (!exists) {
     contractErrors.push(
       `${emittedPath} references missing or empty ${targetPath}`,
-    );
-  }
-}
-
-const pdfWorkerAsset = contractAssets.get("PDF.js worker")?.at(0);
-if (pdfWorkerAsset !== undefined) {
-  const workerModule: unknown = await import(
-    new URL(pdfWorkerAsset, WEB_ROOT_URL).href
-  );
-  if (!hasPDFWorkerFallbackContract(workerModule)) {
-    contractErrors.push(
-      `${pdfWorkerAsset} does not export WorkerMessageHandler.setup`,
     );
   }
 }

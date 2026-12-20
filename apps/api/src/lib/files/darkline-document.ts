@@ -40,6 +40,14 @@ export const openDarklineDocument = async (bytes: Uint8Array) => {
             catch: failure("read text"),
           }),
         pageCount: document.pageCount,
+        glyphs: (index: number) =>
+          Result.try({
+            try: () => {
+              using page = document.searchPage(index);
+              return { text: page.text, boxes: Array.from(page.boxes) };
+            },
+            catch: failure("read mark glyphs"),
+          }),
         lines: (index: number) =>
           Result.try({
             try: () => readPageLines(document, index),

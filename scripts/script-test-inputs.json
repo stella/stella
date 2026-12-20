@@ -611,7 +611,7 @@
       "apps/web/src/i18n/namespaces/**",
       "apps/web/src/lib/browser-support/floor-probes.gen.json",
       "apps/web/src/lib/browser-support/newer-builtins.gen.json",
-      "apps/web/src/lib/pdf/pdfjs-loader.ts"
+      "apps/web/src/lib/pdf/viewer-loader.ts"
     ],
     "scripts/web-raw-json-api-census.test.ts": ["**"],
     "scripts/workflow-api-probes.test.ts": ["**"],

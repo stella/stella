@@ -4,7 +4,7 @@ import {
   buildBoldRanges,
   buildFontStyleRanges,
   normalizeSpanText,
-} from "@stll/case-law-parsers/libpdf-utils";
+} from "@stll/case-law-parsers/court-pdf-text";
 
 test("keeps the entire line when span spacing differs or a prefix is unmatched", () => {
   for (const lineText of [

@@ -1,5 +1,4 @@
-import type { PageViewport } from "@/lib/pdf/pdfjs-loader";
-import { approximateFraction, floorToMultiple } from "@/lib/pdf/pdfjs-utils";
+import type { PageViewport } from "@/lib/pdf/viewer-loader";
 
 export const getPageId = (instanceId: string, pageNumber: number): string =>
   `${instanceId}-page-${pageNumber}`;
@@ -27,20 +26,14 @@ export const getDevicePixelRatio = () => {
   return window.devicePixelRatio;
 };
 
-// this follows what mozilla pdf viewer does
-export const getCanvasSize = (viewport: PageViewport) => {
-  const dpr = getDevicePixelRatio();
-  const [roundX] = approximateFraction(dpr);
-
-  const width = floorToMultiple(Math.fround(viewport.width * dpr), roundX);
-  const height = floorToMultiple(Math.fround(viewport.height * dpr), roundX);
-
-  return { width, height };
-};
-
-// this follows what mozilla pdf viewer does
-export const getCanvasTransform = () => {
-  const dpr = getDevicePixelRatio();
-
-  return [dpr, 0, 0, dpr, 0, 0];
+// Keep large zoom levels inside the shared renderer's pixel budget.
+export const getCanvasSize = ({ width, height }: PageViewport) => {
+  const scale = Math.min(
+    getDevicePixelRatio(),
+    Math.sqrt(16_777_216 / (width * height)),
+  );
+  return {
+    width: Math.max(1, Math.floor(width * scale)),
+    height: Math.max(1, Math.floor(height * scale)),
+  };
 };

@@ -29,9 +29,25 @@ The model input writer uses the upstream resource and content helpers to
 put labels on all four displayed corners.
 
 Live search returns Darkline text with a PDF user-space rectangle for each
-UTF-16 code unit. Matches follow Darkline extraction order. Only portfolio
-enumeration and saved anchor resolution still use LibPDF in this worker's
-shared search module.
+UTF-16 code unit. Detection, overlays and export masks read the same glyph
+coordinates. A page with a mismatched text and rectangle count stops the
+export before subsequent offsets can shift.
+
+The viewer and search share Darkline's attachment inspector for single-page
+portfolios. Keep document name-tree order,
+ignore annotation-only files and open each child without the outer password.
+New document marks use `darkline-utf16-v2` in the viewer, API validation and
+marked downloads. The browser and the isolated PDF worker both use searchPage
+on the pinned Wasm reader. Deploy API support before the web client. Historical
+marks use the stored offsets only when the page digest and quote match.
+On the original file a unique quote can move with the text. Ambiguous
+references remain unplaced. Verification ranges use the stored page text
+for the same check.
+
+Court readers use Darkline's styled page API. Each Unicode scalar has six
+numbers giving font, size and PDF box (x, y, width,
+height). The attachment check for court documents covers every file type
+and page count. It does not extract the attachment contents.
 
 Metadata scrubbing rewrites reachable objects after replacing Info and
 removing catalog XMP. Invoice exports use the same editor to embed the
@@ -44,22 +60,31 @@ embedding for annotations. Highlight, underline, squiggle and strikeout
 appearances still use the upstream writer. Signed copies retain LibPDF's
 incremental writer and certification checks.
 
-## Removing the remaining dependencies
+## Browser viewing and redaction
 
-- **Saved text ranges.** A UTF-16 position is meaningful only in the page
-  string used when it was saved. Keep the unversioned placement rules and the
-  LibPDF v1 reader until old ranges can be resolved against their original
-  page text. A new version needs identical extraction and glyph placement in
-  the browser and API. Verify placement on both versions of the same file.
-- **Web viewing and anonymization.** The viewer uses PDF.js for selections,
-  cancellation, password prompts, portfolio pages and XFA detection. The
-  anonymized export also inspects drawing operations and refuses unsupported
-  content. A replacement must retain those refusals and demonstrate that
-  exported pages contain no recoverable source text or unmasked pixels.
-- **Structured records.** Printed forms need field values, annotations and
-  image-resource counts. Court parsers use font, span and footnote geometry.
-  Compare parsed records and paragraph boundaries before changing these
-  extractors. Plain text does not carry this information.
-- **Signatures.** Keep the signature policy at every write boundary. A
-  replacement needs to preserve existing signed revisions and support the
-  timestamp and archival validation workflows.
+One Darkline worker owns the root and attached PDFs for each viewer.
+Darkline supplies page transforms, pixels, line geometry and pointer carets.
+The DOM text layer keeps ordinary browser selection and quotation actions.
+When resolving a saved quote, use the selection's position on the page to
+disambiguate repeated words across reading orders.
+
+Manual masks bind to a SHA-256 digest of the complete file. Anonymized
+exports check page content and nested forms before masking, render with
+annotations disabled, and rebuild from opaque masked pixels. Keep the
+graphics operator allowlist conservative. Verify rotated pages, mixed
+content refusals and exported pixels in the anonymized export browser tests.
+Dynamic XFA layouts cannot be rendered by this viewer. Keep all XFA forms
+out of page assembly, including hybrid forms. Darkline preserves AcroForm
+fields during assembly but drops the XFA data.
+
+## Isolated PDF reads
+
+The registry worker uses Darkline to compare visible form values against
+their existing printed appearances. It checks nested images and flags
+incomplete pages. The library worker checks damaged simple fonts against
+their explicit encoding on selected pages. Both operations use disposable
+in-memory copies. Never store these copies or serve them as downloads.
+
+Production LibPDF use is confined to signing, signature policy and signed
+incremental updates. Fixture generators may use LibPDF as an independent
+writer for tests.

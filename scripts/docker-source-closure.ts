@@ -967,7 +967,7 @@ const sourceClosureChecker = (root: string, tree: SourceTree) => {
       const imports = runtimeImports(file, text(root, origin));
       for (const specifier of imports) {
         const clean = specifier.replace(
-          /\?(?:raw|url|worker|sharedworker)(?:&(?:raw|url|worker|sharedworker))*$/u,
+          /\?(?:raw|url|inline|worker|sharedworker)(?:&(?:raw|url|inline|worker|sharedworker))*$/u,
           "",
         );
         if (clean.startsWith(".")) {

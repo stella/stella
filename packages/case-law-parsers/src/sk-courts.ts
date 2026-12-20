@@ -1,13 +1,10 @@
-// parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
-// parser-output-unchanged: parser primitives moved to @stll/legal-ast without behavior changes.
-// parser-output-unchanged: the PDF text-layer read moved unchanged into libpdf-utils.ts (readPdfTextPages): the same load, pages and extraction.
 /**
  * Slovak Courts PDF parser.
  *
  * Extracts structured DocumentAst from court decision PDFs
- * using libpdf/core's text extraction with line/font info.
+ * using Darkline's text extraction with line/font info.
  *
- * libpdf/core provides:
+ * Darkline provides:
  *   - Per-line text with bounding boxes
  *   - Font name per span (Arial-BoldMT vs ArialMT)
  *   - Font size per span (20pt title vs 10pt body)
@@ -39,8 +36,6 @@
  *   Mgr. ...                          (signature)
  */
 
-import { SecurityError } from "@libpdf/core";
-
 import { courtParagraphNumbers } from "@stll/case-law-parsers/court-paragraph-numbers";
 import {
   buildBoldRanges,
@@ -48,8 +43,12 @@ import {
   normalizeSpanText,
   readPdfTextPages,
   segmentsToInlines,
-} from "@stll/case-law-parsers/libpdf-utils";
-import type { PdfSegment, PdfSpan } from "@stll/case-law-parsers/libpdf-utils";
+  UnreadableCourtPdfError,
+} from "@stll/case-law-parsers/court-pdf-text";
+import type {
+  PdfSegment,
+  PdfSpan,
+} from "@stll/case-law-parsers/court-pdf-text";
 import { createBlockAnchorAllocator } from "@stll/legal-ast/block-anchors";
 import type {
   Block,
@@ -122,29 +121,11 @@ type PdfLine = PdfPrintedLine & {
   position?: { y: number; height: number };
 };
 
-/**
- * libpdf's errors about the bytes it was handed. The package exports only
- * `SecurityError` of them (an encrypted document), so the rest are named by
- * the `name` each sets. A rename upstream makes that error unrecognised, which
- * fails safe: it propagates instead of condemning the document.
- */
-const LIBPDF_UNREADABLE_INPUT_ERROR_NAMES = new Set([
-  "UnrecoverableParseError",
-  "RecoverableParseError",
-  "XRefParseError",
-  "ObjectParseError",
-  "StructureError",
-  "DamagedFontError",
-]);
-
-/**
- * Whether `parseSkDecisionPdf` failed because these bytes cannot be read,
- * rather than because the parser or a dependency fails for every document.
- */
-export const isUnreadablePdfError = (error: unknown): boolean =>
-  error instanceof SecurityError ||
-  (error instanceof Error &&
-    LIBPDF_UNREADABLE_INPUT_ERROR_NAMES.has(error.name));
+/** Only document input errors may park a decision during backfill. */
+export const isUnreadablePdfError = (
+  error: unknown,
+): error is Error & { cause: UnreadableCourtPdfError } =>
+  error instanceof Error && error.cause instanceof UnreadableCourtPdfError;
 
 export const parseSkDecisionPdf = async (
   input: ParseSkDecisionInput,
@@ -206,7 +187,7 @@ export const parseSkDecisionPdf = async (
 const ANONYMIZED_PLACEHOLDER = "anonymizované";
 
 /**
- * Extract lines from all PDF pages using libpdf/core.
+ * Extract lines from all PDF pages using Darkline.
  * Each line carries text, bold flag, font size, and
  * segments with anonymization markers for redaction gaps.
  */
@@ -297,7 +278,7 @@ const detectLeftMargin = (lines: readonly PdfTextLine[]): number => {
 /**
  * Minimum gap (in points) for redaction detection.
  * SK ÚS PDFs redact names with black rectangles that
- * libpdf/core renders as missing text or large
+ * Darkline renders as missing text or large
  * whitespace spans.
  */
 const REDACTION_MIN_GAP = 50;
@@ -347,10 +328,10 @@ const buildSpanSegments = (
   }
 
   // 2. Build per-span segments with bold info.
-  //    Use line.text (properly joined by libpdf/core)
+  //    Use line.text (properly joined by Darkline)
   //    for content, and map character offsets to spans
   //    for bold detection. Building text from individual
-  //    spans breaks words that @libpdf splits across
+  //    spans breaks words that Darkline splits across
   //    multiple spans (e.g., "N" + "apadnuté").
   // The gaps stay as the page sets them until each segment is cleaned: a
   // wider gap is the word boundary between two letter-spaced words.
@@ -576,7 +557,7 @@ const mergeWrappedLines = (lines: readonly PdfLine[]): PdfLine[] => {
     // - line is a structural start (numbered, section marker), unless
     //   it continues the previous line's sentence (`continuesPastStart`)
     // - previous line was bold (section markers are standalone)
-    // Font size tolerance: libpdf/core may report
+    // Font size tolerance: Darkline may report
     // slightly different sizes across pages (e.g., 10.0
     // vs 9.98) due to PDF matrix rounding.
     const fontSizeChanged =

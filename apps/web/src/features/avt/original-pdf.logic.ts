@@ -1,20 +1,11 @@
-/**
- * Where a verification's claims sit on the original PDF's pages.
- *
- * The server stored each page's text as `readPdfPageLines` orders LibPDF's
- * extraction (a run stored before reading order holds LibPDF's own line
- * order), and a claim's offsets are UTF-16 units into that text. The viewer
- * reads the same bytes with the same extractor and keeps the glyph box behind
- * every unit, in both orders where they differ, so when a page text it reads
- * equals the stored text, a claim's offsets are the viewer's offsets
- * unchanged. When the two differ (the field now holds a
- * different file, an extractor change), the claim's own words are looked for
- * on the page and the occurrence nearest the stored offset wins; a claim whose
- * words are not on the page is reported rather than drawn somewhere near.
- */
-
-import { mergePdfTextBoxes } from "@stll/api-contract/pdf-mark-placement";
+/** Resolve claims on the original PDF. A historical offset is usable
+ * directly only when the stored page and Darkline text agree. */
+import {
+  findWordsOnPage,
+  mergePdfTextBoxes,
+} from "@stll/api-contract/pdf-mark-placement";
 import type { PdfPageAnchorText } from "@stll/api-contract/pdf-mark-placement";
+import { DARKLINE_OFFSET_VERSION } from "@stll/api-contract/pdf-page-lines";
 import { findSearchMatchRanges } from "@stll/text-normalize";
 
 import type { VerificationClaim, VerificationRun } from "@/features/avt/types";
@@ -55,11 +46,13 @@ const occurrences = (text: string, needle: string): TextRange[] => {
  * offset first.
  */
 export const translatePageRange = ({
+  historical = false,
   stored,
   page,
   start,
   end,
 }: {
+  historical?: boolean;
   stored: string;
   page: string;
   start: number;
@@ -74,6 +67,14 @@ export const translatePageRange = ({
   const needle = stored.slice(start, end);
   if (needle.trim().length === 0) {
     return null;
+  }
+  if (historical) {
+    return findWordsOnPage({
+      pageText: page,
+      words: needle,
+      near: start,
+      unique: true,
+    });
   }
   const exact = occurrences(page, needle);
   const candidates =
@@ -197,12 +198,8 @@ export const locateClaimsOnPages = ({
     const { anchor } = claim;
     const stored =
       anchor.type === "pdf-page" ? storedByPage.get(anchor.pageNumber) : null;
-    const read =
-      anchor.type === "pdf-page" ? pages.get(anchor.pageNumber) : undefined;
-    // A run stored before reading order holds the page in line order.
-    const lineOrder = read?.lineOrder ?? null;
     const page =
-      lineOrder !== null && lineOrder.text === stored ? lineOrder : read;
+      anchor.type === "pdf-page" ? pages.get(anchor.pageNumber) : undefined;
     const range =
       anchor.type !== "pdf-page" ||
       stored === undefined ||
@@ -210,6 +207,7 @@ export const locateClaimsOnPages = ({
       page === undefined
         ? null
         : translatePageRange({
+            historical: anchor.pdfOffsetVersion !== DARKLINE_OFFSET_VERSION,
             stored,
             page: page.text,
             start: anchor.start,

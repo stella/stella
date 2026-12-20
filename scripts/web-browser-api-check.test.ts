@@ -545,19 +545,18 @@ describe("checkBuild", () => {
     ]);
   });
 
-  describe("chunks that load only with PDF.js", () => {
-    const PDFJS =
-      "../../node_modules/.bun/pdfjs-dist@6.0.0/node_modules/pdfjs-dist/build";
+  describe("chunks that load only with the PDF viewer", () => {
+    const VIEWER = "../../apps/web/src";
     /**
-     * An entry chunk that imports the loader and a chunk it shares with PDF.js;
-     * the loader imports PDF.js dynamically; the PDF.js worker stands alone.
+     * An entry chunk that imports the loader and a chunk it shares with the PDF viewer;
+     * the loader imports the PDF viewer dynamically; the PDF viewer worker stands alone.
      */
     const pdfBuild = (
       name: string,
       {
         entry = "",
         loader = 'export const load = () => import("./pdf.js");',
-        loaderSources = ["../../apps/web/src/lib/pdf/pdfjs-loader.ts"],
+        loaderSources = ["../../apps/web/src/lib/pdf/viewer-loader.ts"],
         shared = "export const t = (f) => f();",
       }: {
         entry?: string;
@@ -580,7 +579,7 @@ describe("checkBuild", () => {
           },
           "assets/pdf.js": {
             code: 'import "./shared.js"; export const s = (x) => Math.sumPrecise(x);',
-            sources: [`${PDFJS}/pdf.mjs`],
+            sources: [`${VIEWER}/lib/pdf/darkline-viewer.ts`],
           },
           "assets/shared.js": {
             code: shared,
@@ -588,14 +587,14 @@ describe("checkBuild", () => {
               "../../node_modules/.bun/shared@1.0.0/node_modules/shared/index.js",
             ],
           },
-          "assets/pdfjs-worker.js": {
+          "assets/pdf-viewer-worker.js": {
             code: "export const h = (bytes) => bytes.toHex();",
-            sources: [`${PDFJS}/pdf.worker.mjs`],
+            sources: [`${VIEWER}/workers/pdf-viewer-worker.ts`],
           },
         },
       });
 
-    test("a PDF-only API in a PDF.js chunk passes when the PDF list has it", () => {
+    test("a PDF-only API in a PDF viewer chunk passes when the PDF list has it", () => {
       const { result, problems } = verdictOf({
         client: pdfBuild("pdf-listed"),
         pdf: ["Math.sumPrecise", "Uint8Array.prototype.toHex"],
@@ -605,12 +604,12 @@ describe("checkBuild", () => {
       expect(
         result.gated.map(({ api, file, load }) => `${load} ${file} ${api}`),
       ).toEqual([
+        "pdf assets/pdf-viewer-worker.js Uint8Array.prototype.toHex",
         "pdf assets/pdf.js Math.sumPrecise",
-        "pdf assets/pdfjs-worker.js Uint8Array.prototype.toHex",
       ]);
     });
 
-    test("an API in a chunk the app shares with PDF.js is the app's", () => {
+    test("an API in a chunk the app shares with the PDF viewer is the app's", () => {
       const { problems } = verdictOf({
         client: pdfBuild("pdf-shared", {
           shared: "export const t = (f) => Promise.try(f);",
@@ -619,7 +618,7 @@ describe("checkBuild", () => {
       });
       expect(problems).toHaveLength(2);
       expect(problems[0]).toBe(
-        "Promise.try is in PDF_REQUIRED_BROWSER_FEATURES but no PDF.js chunk uses it, so the PDF viewer turns browsers away for nothing; remove the entry.",
+        "Promise.try is in PDF_REQUIRED_BROWSER_FEATURES but no PDF viewer chunk uses it, so the PDF viewer turns browsers away for nothing; remove the entry.",
       );
       expect(problems[1]).toMatch(
         /^assets\/shared\.js:1:25 Promise\.try from \S+\/node_modules\/shared\/index\.js needs chrome 128/u,
@@ -641,7 +640,7 @@ describe("checkBuild", () => {
       expect(problems[0]).toContain("it runs without a gated loader");
     });
 
-    test("a PDF list entry no PDF.js chunk uses fails", () => {
+    test("a PDF list entry no PDF viewer chunk uses fails", () => {
       const { problems } = verdictOf({
         client: pdfBuild("pdf-stale"),
         pdf: [
@@ -651,36 +650,36 @@ describe("checkBuild", () => {
         ],
       });
       expect(problems).toEqual([
-        "Iterator.prototype.some is in PDF_REQUIRED_BROWSER_FEATURES but no PDF.js chunk uses it, so the PDF viewer turns browsers away for nothing; remove the entry.",
+        "Iterator.prototype.some is in PDF_REQUIRED_BROWSER_FEATURES but no PDF viewer chunk uses it, so the PDF viewer turns browsers away for nothing; remove the entry.",
       ]);
     });
 
-    test("PDF.js loaded other than through loadPdfjs fails", () => {
+    test("the PDF viewer loaded other than through loadViewer fails", () => {
       const { problems } = verdictOf({
         client: pdfBuild("pdf-eager", { entry: 'import "./pdf.js";' }),
         pdf: ["Uint8Array.prototype.toHex"],
       });
       expect(problems[0]).toBe(
-        "assets/pdf.js holds PDF.js and loads without loadPdfjs (imported by assets/index.js), so no browser check runs first; import PDF.js only through loadPdfjs in apps/web/src/lib/pdf/pdfjs-loader.ts.",
+        "assets/pdf.js holds the PDF viewer and loads without loadViewer (imported by assets/index.js), so no browser check runs first; import the PDF viewer only through loadViewer in apps/web/src/lib/pdf/viewer-loader.ts.",
       );
       // Its APIs are then the app's.
       expect(problems.at(-1)).toStartWith("assets/pdf.js:1:47 Math.sumPrecise");
     });
 
-    test("another module sharing the loader's chunk may not import PDF.js", () => {
+    test("another module sharing the loader's chunk may not import the PDF viewer", () => {
       const { problems } = verdictOf({
         client: pdfBuild("pdf-loader-neighbour", {
           loader:
             'export const ok = 1;\nexport const sneak = () => import("./pdf.js");',
           loaderSources: [
-            "../../apps/web/src/lib/pdf/pdfjs-loader.ts",
+            "../../apps/web/src/lib/pdf/viewer-loader.ts",
             "../../apps/web/src/lib/other.ts",
           ],
         }),
         pdf: ["Math.sumPrecise", "Uint8Array.prototype.toHex"],
       });
       expect(problems[0]).toBe(
-        "assets/pdf.js holds PDF.js and loads without loadPdfjs (imported by assets/loader.js), so no browser check runs first; import PDF.js only through loadPdfjs in apps/web/src/lib/pdf/pdfjs-loader.ts.",
+        "assets/pdf.js holds the PDF viewer and loads without loadViewer (imported by assets/loader.js), so no browser check runs first; import the PDF viewer only through loadViewer in apps/web/src/lib/pdf/viewer-loader.ts.",
       );
     });
 
@@ -693,34 +692,34 @@ describe("checkBuild", () => {
       expect(
         loaderOf(
           [
-            "export const loadPdfjs = async () => {",
+            "export const loadViewer = async () => {",
             "  await loadGatedFeature(FEATURES, async () => undefined);",
-            '  return import("pdfjs-dist");',
+            '  return import("./darkline-viewer");',
             "};",
           ].join("\n"),
         ),
       ).toEqual([
-        `apps/web/src/lib/pdf/pdfjs-loader.ts imports code at 3:10 outside a loadGatedFeature loader; ${fix}`,
+        `apps/web/src/lib/pdf/viewer-loader.ts imports code at 3:10 outside a loadGatedFeature loader; ${fix}`,
       ]);
       // The import is the feature list, not the loader.
       expect(
         loaderOf(
-          'export const loadPdfjs = () => loadGatedFeature(() => import("pdfjs-dist"), async () => undefined);',
+          'export const loadViewer = () => loadGatedFeature(() => import("./darkline-viewer"), async () => undefined);',
         ),
       ).toEqual([
-        `apps/web/src/lib/pdf/pdfjs-loader.ts imports code at 1:55 outside a loadGatedFeature loader; ${fix}`,
+        `apps/web/src/lib/pdf/viewer-loader.ts imports code at 1:56 outside a loadGatedFeature loader; ${fix}`,
       ]);
-      expect(loaderOf("export const loadPdfjs = () => undefined;")).toEqual([
-        `apps/web/src/lib/pdf/pdfjs-loader.ts loads nothing through loadGatedFeature; ${fix}`,
+      expect(loaderOf("export const loadViewer = () => undefined;")).toEqual([
+        `apps/web/src/lib/pdf/viewer-loader.ts loads nothing through loadGatedFeature; ${fix}`,
       ]);
       expect(
         loaderOf(
-          'export const loadPdfjs = () => loadGatedFeature(FEATURES, async () => import("pdfjs-dist"));',
+          'export const loadViewer = () => loadGatedFeature(FEATURES, async () => import("./darkline-viewer"));',
         ),
       ).toEqual([]);
     });
 
-    test("a chunk no entry and no PDF.js chunk reaches cannot be classified", () => {
+    test("a chunk no entry and no PDF viewer chunk reaches cannot be classified", () => {
       const client = writeBuild({
         name: "unreachable",
         chunks: {

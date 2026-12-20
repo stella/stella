@@ -3,14 +3,14 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 checksums() {
-  shasum -a 256 Cargo.lock Cargo.toml build.sh pages.patch src/lib.rs generated/editor*
+  shasum -a 256 Cargo.lock Cargo.toml build.sh pages.patch src/lib.rs src/inspection.rs generated/editor*
 }
 if [[ ${1:-} == --check ]]; then
   checksums | diff -u generated/SHA256SUMS -
   exit 0
 fi
-revision=3ff199c58f0ca74cedf83c9dd8ed514bde998804 # Darkline 1.1.0
-sha=48a16962eb95bf0bb88f7a2c5b9ea1ed68bc3420effa6e764ed51d2f3d1e0e7e
+revision=9709f6dc7c790b9cce61b83821996efe228cff5f # Darkline 1.2.0
+sha=a697e1439f1e0300b891057e9612155b83163b05b18f0f9c8b2f9001a8aa85ee
 mkdir -p ../target
 archive=../target/darkline-$revision.tar.gz
 if [[ ! -f $archive ]]; then
