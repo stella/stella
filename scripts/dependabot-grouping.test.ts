@@ -81,6 +81,9 @@ const ignorePolicies = {
   "react-native-screens": {
     type: "expo_sdk",
   },
+  "react-native-web": {
+    type: "expo_sdk",
+  },
   "react-native-svg": {
     type: "expo_sdk",
   },

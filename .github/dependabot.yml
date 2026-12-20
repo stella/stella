@@ -389,6 +389,11 @@ updates:
       - dependency-name: "react-native"
         update-types:
           - "version-update:semver-minor"
+      # Expo SDK 58 requires react-native-web ~0.21.4. Remove this guard
+      # when the bundled range advances to 0.22 or newer.
+      - dependency-name: "react-native-web"
+        update-types:
+          - "version-update:semver-minor"
       # Expo SDK 58 requires react-native-svg 15.16.0 exactly (`expo doctor`
       # fails on 15.16.1). Remove this guard when the SDK upgrade moves it.
       - dependency-name: "react-native-svg"
