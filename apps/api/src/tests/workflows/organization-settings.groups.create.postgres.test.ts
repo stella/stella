@@ -33,6 +33,7 @@ testPostgresWriteWorkflow(
             },
           },
           retry: input(" MÉDIA "),
+          seededIds: Array.from(before.groups, (group) => group.id),
           created: (id) => ({
             ...before,
             groups: new Set([

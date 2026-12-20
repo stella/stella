@@ -31,6 +31,7 @@ testPostgresWriteWorkflow(
           refused: input(activity.code),
           refusal: duplicateBillingCode,
           retry: input(next.code),
+          seededIds: Object.keys(before.codes),
           created: (id) => ({
             ...before,
             codes: { ...before.codes, [id]: next },

@@ -14,8 +14,13 @@ type Scenario<Input> = {
   refusal: { code: number; response: unknown };
   retry: Input;
 } & (
-  | { success: unknown; after: unknown; created?: never }
-  | { created: (id: string) => unknown; success?: never; after?: never }
+  | { success: unknown; after: unknown; created?: never; seededIds?: never }
+  | {
+      created: (id: string) => unknown;
+      seededIds: readonly string[];
+      success?: never;
+      after?: never;
+    }
 );
 type Setup<Input> = (
   verify: (scenario: Scenario<Input>) => Promise<void>,
@@ -40,6 +45,7 @@ export const verifyWrite = async <Input>(
       success,
       after,
       created,
+      seededIds,
     }) => {
       started++;
       // Snapshot the creation oracle with a probe ID before the handler can
@@ -49,6 +55,7 @@ export const verifyWrite = async <Input>(
       // projections before either invocation can change the oracle.
       const expected = structuredClone({
         before,
+        seededIds: new Set(seededIds),
         refusal,
         success: unwrapStatus(success),
         after: created ? created(probe) : after,
@@ -96,7 +103,13 @@ export const verifyWrite = async <Input>(
         ok(value !== null && typeof value === "object" && "id" in value);
         const { id } = value;
         ok(typeof id === "string" && isUuid(id), "expected a generated UUID");
-        deepStrictEqual(result, unwrapStatus({ id }));
+        ok(
+          result.code === undefined ||
+            (result.code >= 200 && result.code < 300),
+          "creation must succeed",
+        );
+        deepStrictEqual(value, { id });
+        ok(!expected.seededIds.has(id), "creation reused a seeded ID");
         deepStrictEqual(
           created(probe),
           expected.after,

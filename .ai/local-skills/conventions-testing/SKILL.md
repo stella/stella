@@ -89,7 +89,8 @@ from the seed values independently of the read under test, so a filter
 that hides the target fails before an audit event can mask it. Await
 `verify({ read, before, refused, refusal, retry, success, after })` once
 inside fixture cleanup. For a creation returning only `{ id }` with a
-server-generated UUID, replace `success` and `after` with `created: id => …`.
+server-generated UUID, replace `success` and `after` with `created: id => …`
+and `seededIds` derived from the initial collection.
 Build the expected state from the seed and that ID, including the new row,
 its unchanged neighbors and any audit event. The verifier calls this pure
 projection before and after the write. Keep database reads in `read`.

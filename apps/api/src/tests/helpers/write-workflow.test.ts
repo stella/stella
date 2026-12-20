@@ -125,7 +125,16 @@ test("a fixture cannot skip the check", async () => {
 test("creation binds the response UUID to a newly persisted row", async () => {
   const id = Bun.randomUUIDv7();
   const exercise = async (
-    mode: "ok" | "other" | "drop" | "ignore" | "alias" | "invalid" | "reused",
+    mode:
+      | "ok"
+      | "other"
+      | "drop"
+      | "ignore"
+      | "alias"
+      | "invalid"
+      | "reused"
+      | "wrapped"
+      | "failed",
   ) => {
     const row = { name: "New" };
     const before = mode === "reused" ? [{ id, ...row }] : [];
@@ -145,6 +154,12 @@ test("creation binds the response UUID to a newly persisted row", async () => {
           if (mode === "invalid") {
             return { id: "invalid" };
           }
+          if (mode === "wrapped") {
+            return status(201, { id });
+          }
+          if (mode === "failed") {
+            return status(409, { id });
+          }
           return { id: mode === "other" ? Bun.randomUUIDv7() : id };
         },
       },
@@ -155,6 +170,7 @@ test("creation binds the response UUID to a newly persisted row", async () => {
           retry: true,
           before,
           read: async () => rows,
+          seededIds: before.map((item) => item.id),
           created: (returned) => [
             { id: mode === "ignore" ? id : returned, ...row },
           ],
@@ -162,10 +178,46 @@ test("creation binds the response UUID to a newly persisted row", async () => {
     );
   };
   await exercise("ok");
+  await exercise("wrapped");
+  await rejects(exercise("failed"), /creation must succeed/u);
   await rejects(exercise("other"), /retry did not persist/u);
   await rejects(exercise("drop"), /retry did not persist/u);
   await rejects(exercise("ignore"), /include the returned ID/u);
   await rejects(exercise("alias"), /creation oracle changed/u);
   await rejects(exercise("invalid"), /generated UUID/u);
-  await rejects(exercise("reused"), /creation must change/u);
+  await rejects(exercise("reused"), /creation reused/u);
+});
+
+test("an overwrite with a create event cannot masquerade as an insertion", async () => {
+  const id = Bun.randomUUIDv7();
+  const before = { codes: { [id]: "Original" }, events: [] };
+  const stored = () => ({ codes: { [id]: "Replacement" }, events: [id] });
+  let written = false;
+  await rejects(
+    verifyWrite(
+      {
+        handler: (retry: boolean) => {
+          if (!retry) {
+            return status(409, "conflict");
+          }
+          written = true;
+          return { id };
+        },
+      },
+      async (verify) =>
+        await verify({
+          before,
+          refused: false,
+          refusal,
+          retry: true,
+          seededIds: Object.keys(before.codes),
+          read: async () => (written ? stored() : before),
+          created: (returned) => ({
+            codes: { ...before.codes, [returned]: "Replacement" },
+            events: [returned],
+          }),
+        }),
+    ),
+    /creation reused/u,
+  );
 });

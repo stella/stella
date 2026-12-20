@@ -24,14 +24,16 @@ testPostgresWriteWorkflow(
             ...context("POST", "owner"),
             body: { ...task, type },
           });
+        const codes = new Set([matter, firm]);
         await verify({
           read,
-          before: { codes: new Set([matter, firm]), events: [] },
+          before: { codes, events: [] },
           refused: input(firm.type),
           refusal: duplicateBillingCode,
           retry: input(task.type),
+          seededIds: Array.from(codes, (code) => code.id),
           created: (id) => ({
-            codes: new Set([matter, firm, { ...task, id, workspaceId: null }]),
+            codes: new Set([...codes, { ...task, id, workspaceId: null }]),
             events: [{ action: AUDIT_ACTION.CREATE, resourceId: id, userId }],
           }),
         });
