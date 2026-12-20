@@ -27,6 +27,9 @@ const seedTimers = async ({
     userId,
     state: "paused",
     startedAt,
+    createdAt: startedAt,
+    updatedAt: startedAt,
+    description: "Review draft terms",
     accumulatedSeconds: 240,
     lastResumedAt: null,
     legacyTimeEntryId: null,
@@ -36,6 +39,9 @@ const seedTimers = async ({
     userId: peer.user.id,
     state: "running",
     startedAt,
+    createdAt: startedAt,
+    updatedAt: startedAt,
+    description: "Review draft terms",
     accumulatedSeconds: 120,
     lastResumedAt: new Date("2026-01-02T09:10:00Z"),
     legacyTimeEntryId: null,
@@ -57,6 +63,7 @@ const seedTimers = async ({
     workspaceId,
     userId,
     durationMinutes: 30,
+    narrative: "Lease review",
     billedMinutes: 30,
     billable: true,
   };
@@ -67,7 +74,6 @@ const seedTimers = async ({
     timezoneId: "UTC",
     rateAtEntry: cents(12_000),
     currency: "USD",
-    narrative: "Lease review",
   });
 
   // Read through each timekeeper's own scope. An owner's administrative
@@ -81,6 +87,9 @@ const seedTimers = async ({
           workspaceId: timeTimers.workspaceId,
           state: timeTimers.state,
           startedAt: timeTimers.startedAt,
+          createdAt: timeTimers.createdAt,
+          updatedAt: timeTimers.updatedAt,
+          description: timeTimers.description,
           accumulatedSeconds: timeTimers.accumulatedSeconds,
           lastResumedAt: timeTimers.lastResumedAt,
           legacyTimeEntryId: timeTimers.legacyTimeEntryId,
@@ -105,6 +114,7 @@ const seedTimers = async ({
             workspaceId: timeEntries.workspaceId,
             userId: timeEntries.userId,
             durationMinutes: timeEntries.durationMinutes,
+            narrative: timeEntries.narrative,
             billedMinutes: timeEntries.billedMinutes,
             billable: timeEntries.billable,
           })

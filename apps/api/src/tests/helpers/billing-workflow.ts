@@ -140,6 +140,7 @@ const workflow = (
       | { sellerProfileId: SafeId<"sellerProfile"> }
       | { rateTableId: SafeId<"rateTable"> }
       | { personalId: SafeId<"timeTimer"> | SafeId<"savedTimeNarrative"> }
+      | { confirmTimerId: SafeId<"timeTimer"> }
       | {
           invoiceId: SafeId<"invoice">;
           child?: { path: string; route: string };
@@ -165,6 +166,12 @@ const workflow = (
         return {
           path: `${prefix}/${suffix.rateTableId}/entries`,
           route: `${pattern}/:rateTableId/entries`,
+        };
+      }
+      if ("confirmTimerId" in suffix) {
+        return {
+          path: `/${suffix.confirmTimerId}/confirm`,
+          route: "/:id/confirm",
         };
       }
       if ("personalId" in suffix) {
