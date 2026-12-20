@@ -131,7 +131,10 @@ const responses = {
         section: "1729",
         readerUrl:
           "https://app.stella.law/legislation/00000000-0000-4000-8000-0000000d0042",
+        versionValidFrom: "2014-01-01",
+        versionValidTo: null,
         inForce: { from: "2014-01-01", to: null },
+        documentStatus: "current",
         wordingCheck: "dated_wording",
         versionStatus: "current",
         blocks: [],

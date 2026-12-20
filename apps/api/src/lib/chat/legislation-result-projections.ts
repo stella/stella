@@ -10,6 +10,7 @@ import {
   LEGISLATION_WINDOW_DISPOSITION_BASES,
   LEGISLATION_WINDOW_DISPOSITIONS,
 } from "@stll/api-contract/legislation-expression";
+import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-status";
 import type { GoverningWordingPosition } from "@stll/legal-ast/provision-preview";
 
 import {
@@ -44,6 +45,15 @@ export const statuteExpressionLabel = {
   windowDispositionBasis: v.nullable(
     v.picklist(Object.values(LEGISLATION_WINDOW_DISPOSITION_BASES).flat()),
   ),
+} as const;
+
+/**
+ * The status of the consolidation a provision was read from, as
+ * `read_statute` states it. An item's own `status` says only whether the
+ * provision was read, so a found one is not thereby in force.
+ */
+const provisionDocumentStatus = {
+  documentStatus: v.picklist(LEGISLATION_DOCUMENT_STATUSES),
 } as const;
 
 const provisionEntrySubject = {
@@ -158,6 +168,7 @@ export const READ_STATUTE_PROVISIONS_PROJECTION = v.strictObject({
           documentId: passthroughId(),
           resourceName: passthroughId(),
           status: v.literal(PROVISION_STATUS.found),
+          ...provisionDocumentStatus,
           wordingCheck: wordingCheckSchema,
           text: v.string(),
           ...governingText,
@@ -228,6 +239,7 @@ const statuteProvisionVersion = {
   resourceName: passthroughId(),
   versionValidFrom: v.nullable(v.string()),
   versionValidTo: v.nullable(v.string()),
+  ...provisionDocumentStatus,
   ...statuteExpressionLabel,
 } as const;
 

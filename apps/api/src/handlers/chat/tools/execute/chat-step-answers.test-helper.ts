@@ -161,6 +161,7 @@ const statuteVersionLabel = {
 const foundProvision = {
   wordingCheck: "dated_wording" as const,
   status: "found" as const,
+  documentStatus: "current" as const,
   eli: ELI,
   anchor: "par_243f",
   citation: "§ 243f o. s. ř.",

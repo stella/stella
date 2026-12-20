@@ -154,7 +154,8 @@ describe("law citation resolution", () => {
       document: {
         kind: "provision",
         section: "12a",
-        inForce: { from: null, to: null },
+        versionValidFrom: null,
+        versionValidTo: null,
         wordingCheck: "date_unchecked",
         versionStatus: "date_unchecked",
       },
@@ -268,6 +269,51 @@ describe("law citation resolution", () => {
       ).toBe(isLegislationWindowStatus(stored) ? "current" : "status_unknown");
     }
   });
+
+  test.each([
+    // A dated wording, and one whose date nothing could check: the status
+    // reaches the reader either way.
+    { versionValidFrom: "2020-01-01", wordingCheck: "dated_wording" },
+    { versionValidFrom: null, wordingCheck: "date_unchecked" },
+  ])(
+    "names the publisher's own status beside a $wordingCheck window",
+    async ({ versionValidFrom, wordingCheck }) => {
+      for (const stored of LEGISLATION_DOCUMENT_STATUSES.filter(
+        (candidate) => !isLegislationWindowStatus(candidate),
+      )) {
+        const result = await resolveCzechLaw(
+          {
+            collection: "sb",
+            year: "2024",
+            number: "1",
+            section: "12 a",
+            asOf: "2023-01-01",
+          },
+          {
+            ...dependencies("par_12a", versionValidFrom, null),
+            readDocument: (async (_id, _db, _surface, options) =>
+              documentFor(
+                versionValidFrom,
+                null,
+                options?.asOf ?? null,
+                stored,
+              )) satisfies typeof readPublicLegislationHandler,
+            today: () => "2026-01-01",
+          },
+        );
+        expect(result).toMatchObject({
+          status: "resolved",
+          document: {
+            documentStatus: stored,
+            versionValidFrom,
+            versionValidTo: null,
+            inForce: { from: versionValidFrom, to: null },
+            wordingCheck,
+          },
+        });
+      }
+    },
+  );
 
   test("returns the provision reader URL", async () => {
     const result = await resolveCzechLaw(

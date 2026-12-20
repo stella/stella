@@ -213,6 +213,16 @@
               "type": "string",
               "description": "Why text is empty. pending: not stored yet, fetch again later; retry: it changed or could not be checked during this read, fetch again; unavailable: this corpus has none. source_url opens the decision at the publisher."
             },
+            "documentStatus": {
+              "examples": [
+                "current",
+                "historical",
+                "repealed",
+                "draft",
+                "unknown"
+              ],
+              "type": "string"
+            },
             "wordingCheck": {
               "examples": [
                 "dated_wording",
@@ -3840,6 +3850,16 @@
                 ],
                 "type": "string"
               },
+              "documentStatus": {
+                "examples": [
+                  "current",
+                  "historical",
+                  "repealed",
+                  "draft",
+                  "unknown"
+                ],
+                "type": "string"
+              },
               "wordingCheck": {
                 "examples": [
                   "dated_wording",
@@ -4076,6 +4096,16 @@
               "versionValidTo": {
                 "type": ["string", "null"]
               },
+              "documentStatus": {
+                "examples": [
+                  "current",
+                  "historical",
+                  "repealed",
+                  "draft",
+                  "unknown"
+                ],
+                "type": "string"
+              },
               "expressionKind": {
                 "examples": [
                   "consolidation",
@@ -4148,6 +4178,7 @@
               "resourceName",
               "versionValidFrom",
               "versionValidTo",
+              "documentStatus",
               "expressionKind",
               "windowDisposition",
               "windowDispositionBasis",
@@ -4551,7 +4582,7 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "resolve_case_law_decision",
-    "description": "Resolve docket or ECLI. For descriptions use search_case_law. CZ/SK court narrows lookup; otherCourtCandidates: distinct decisions, ask which court. Only elsewhere: not_found/not_at_this_court; unknown court: not_found/court_unrecognized. resolved: identity, identityMatch (only_held: case's sole stored decision), appealReviews (not_read: check court records). Text: read_case_law_decision. ambiguous: candidates. incomplete_identifier: missing parts. Missing stella:read needs OAuth consent.",
+    "description": "Resolve docket or ECLI. For descriptions use search_case_law. CZ/SK court narrows lookup; otherCourtCandidates: distinct decisions, ask which court. Only elsewhere: not_found/not_at_this_court; unknown court: not_found/court_unrecognized. resolved: identity, identityMatch (only_held: case's sole stored decision; sheet_unchecked: stored sheet unknown), appealReviews (not_read: check court records). Text: read_case_law_decision. ambiguous: add court/ECLI. incomplete_identifier: missing parts. Missing stella:read needs OAuth consent.",
     "inputSchema": {
       "type": "object",
       "required": ["country", "identifier"],
@@ -4636,7 +4667,7 @@
                 "sheet_unchecked"
               ],
               "type": "string",
-              "description": "sheet_unchecked: unknown; only_of_kind: others held"
+              "description": "only_of_kind: others held"
             },
             "readerUrl": {
               "type": "string"
@@ -4728,6 +4759,12 @@
             "section": {
               "type": "string"
             },
+            "versionValidFrom": {
+              "type": ["string", "null"]
+            },
+            "versionValidTo": {
+              "type": ["string", "null"]
+            },
             "inForce": {
               "type": "object",
               "properties": {
@@ -4739,6 +4776,16 @@
                 }
               },
               "required": ["from", "to"]
+            },
+            "documentStatus": {
+              "examples": [
+                "current",
+                "historical",
+                "repealed",
+                "draft",
+                "unknown"
+              ],
+              "type": "string"
             },
             "wordingCheck": {
               "examples": [
@@ -4950,7 +4997,6 @@
         },
         "candidateSet": {
           "examples": ["truncated"],
-          "description": "Add court or ECLI.",
           "type": "string"
         },
         "missing": {
@@ -4976,7 +5022,7 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "resolve_law_citation",
-    "description": "Resolve one statute provision from a citation or structured gazette identity and section. Supported countries: CZE, SVK; unrecognized or unsupported countries return country_unavailable. Omit as_of for today. Returns the legal resolve API envelope: resolved carries a provision, readerUrl, dates, wordingCheck, versionStatus and blocks; not_found gives reason and basis; incomplete_identifier lists missing parts; ambiguous lists candidates without choosing. Open through readerUrl; supply missing parts and retry. For unknown_document use search_legislation; for section syntax or missing wording check read_statute. Add missing stella:search (search) or stella:read (read) through OAuth consent before recovery calls.",
+    "description": "Resolve one statute provision from a citation or structured gazette identity and section. Supported countries: CZE, SVK; other countries return country_unavailable. Omit as_of for today. resolved: provision, readerUrl, recorded dates, documentStatus, wordingCheck, versionStatus and blocks; not_found gives reason and basis; incomplete_identifier lists missing parts; ambiguous lists candidates without choosing. Open through readerUrl; supply missing parts and retry. For unknown_document use search_legislation; for section syntax or missing wording check read_statute. Add missing stella:search (search) or stella:read (read) through OAuth consent before recovery calls.",
     "inputSchema": {
       "type": "object",
       "required": ["country", "source", "section"],
@@ -5123,7 +5169,7 @@
                 "sheet_unchecked"
               ],
               "type": "string",
-              "description": "sheet_unchecked: unknown; only_of_kind: others held"
+              "description": "only_of_kind: others held"
             },
             "readerUrl": {
               "type": "string"
@@ -5215,6 +5261,12 @@
             "section": {
               "type": "string"
             },
+            "versionValidFrom": {
+              "type": ["string", "null"]
+            },
+            "versionValidTo": {
+              "type": ["string", "null"]
+            },
             "inForce": {
               "type": "object",
               "properties": {
@@ -5226,6 +5278,16 @@
                 }
               },
               "required": ["from", "to"]
+            },
+            "documentStatus": {
+              "examples": [
+                "current",
+                "historical",
+                "repealed",
+                "draft",
+                "unknown"
+              ],
+              "type": "string"
             },
             "wordingCheck": {
               "examples": [
@@ -5437,7 +5499,6 @@
         },
         "candidateSet": {
           "examples": ["truncated"],
-          "description": "Add court or ECLI.",
           "type": "string"
         },
         "missing": {

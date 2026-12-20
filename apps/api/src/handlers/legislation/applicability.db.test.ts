@@ -35,6 +35,7 @@ import {
   listStatutesHandler,
   listValidity,
 } from "@/api/handlers/legislation/list";
+import { readLegislationProvisionVersions } from "@/api/handlers/legislation/provision-versions";
 import { createPublicLegislationRoute } from "@/api/handlers/legislation/public-routes";
 import { resolveStatutesHandler } from "@/api/handlers/legislation/resolve";
 import { searchLegislationHandler } from "@/api/handlers/legislation/search";
@@ -585,6 +586,32 @@ const resolveOne = async (eli: string, asOf: string) => {
   return { id: item.statute?.id ?? null, reason: item.unresolvedReason };
 };
 
+/** The status batch resolve, the provision reads and the document each state. */
+const statedStatuses = async (
+  eli: string,
+  id: SafeId<"legislationDocument">,
+) => {
+  const { items } = await resolveStatutesHandler(
+    { works: [{ country: "CZE", eli, asOf: "2010-01-01" }] },
+    legislationDb,
+  );
+  const versions = await readLegislationProvisionVersions({
+    documentIds: [id],
+    legislationDb,
+    surface: "pages",
+  });
+  const document = await readPublicLegislationHandler(
+    id,
+    legislationDb,
+    "pages",
+  );
+  return {
+    resolved: items.map(({ statute }) => statute?.status ?? null),
+    provision: versions.map(({ documentStatus }) => documentStatus),
+    document: "status" in document ? document.status : null,
+  };
+};
+
 const worksAtDate = async (
   eli: string,
   asOf: string,
@@ -936,6 +963,12 @@ describe("the gap reason", () => {
     expect(await resolveOne(UNSTATED_ELI, "2010-01-01")).toEqual({
       id: unstated,
       reason: null,
+    });
+    // Every read that serves it says so, whatever its window covers.
+    expect(await statedStatuses(UNSTATED_ELI, unstated)).toEqual({
+      resolved: ["unknown"],
+      provision: ["unknown"],
+      document: "unknown",
     });
   });
 

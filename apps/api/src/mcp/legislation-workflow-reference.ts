@@ -124,7 +124,10 @@ const WORKFLOW_STEPS: readonly ReferenceSection[] = [
       "that eligible wording's opening day; several amending acts can share " +
       "one day. A date never supplies the actor's identity. An empty preview " +
       "with incomplete coverage does not establish that no changes exist. " +
-      "The text and every `versions` entry carry " +
+      "The text and every `versions` entry carry `status`: the dates are the " +
+      "window on record, and only `current` says the version is in force " +
+      "today. " +
+      "They also carry " +
       "`expressionKind` and `windowDisposition`; a version applied in its " +
       "window only when both hold: " +
       `\`windowDisposition\` is \`${LEGISLATION_APPLICABLE_WINDOW_DISPOSITION}\` ` +
@@ -195,7 +198,10 @@ const WORKFLOW_STEPS: readonly ReferenceSection[] = [
       "and the rest carry a `message` saying what to change, so resend only " +
       "the entries the reply names. A `found` entry carries the same " +
       "`expressionKind` and `windowDisposition` as the statute it was read " +
-      "from. Provision text is cut at " +
+      "from, and that statute's `status` as `documentStatus`: `found` says " +
+      "the text was read, never that it is in force. `repealed` and `draft` " +
+      "are the publisher's own statements, and `unknown` says no status is " +
+      "established. Provision text is cut at " +
       `${LIMITS.legislationProvisionTextChars} characters with ` +
       "`truncated` set; when `nextTextCursor` is present, pass it as " +
       "`text_cursor` on the same entry and concatenate the text windows until " +
@@ -213,7 +219,8 @@ const WORKFLOW_STEPS: readonly ReferenceSection[] = [
       "that does not carry the anchor is left out of `items`, and each item " +
       "that remains carries the same `status` the batch read uses: `found` " +
       "with its `text`, or `text_withheld` where that consolidation's source " +
-      "bars AI use of its wording. It defaults to " +
+      "bars AI use of its wording. `documentStatus` is that consolidation's " +
+      "own status. It defaults to " +
       `${LIMITS.legislationProvisionHistoryPageSizeDefault} versions per ` +
       "page and takes at most " +
       `${LIMITS.legislationProvisionHistoryPageSizeMax}; pass the returned ` +

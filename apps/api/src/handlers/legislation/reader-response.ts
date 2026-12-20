@@ -7,6 +7,7 @@ import {
   LEGISLATION_WINDOW_DISPOSITION_BASIS_VALUES,
   LEGISLATION_WINDOW_DISPOSITIONS,
 } from "@stll/api-contract/legislation-expression";
+import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-status";
 import { statuteChangeCountsSchema } from "@stll/api-contract/statute-version-changes";
 import { documentAstSchema } from "@stll/legal-ast/document-ast";
 import {
@@ -489,7 +490,7 @@ const versionFields = {
   country: boundedString(readerTextBytes.country),
   language: boundedString(readerTextBytes.language),
   documentType: nullableBoundedString(readerTextBytes.documentType),
-  status: boundedString(readerTextBytes.status),
+  status: v.picklist(LEGISLATION_DOCUMENT_STATUSES),
   effectiveDate: nullableBoundedString(readerTextBytes.effectiveDate),
   ...windowFields,
   sourceUrl: nullableBoundedString(readerTextBytes.sourceUrl),
@@ -568,6 +569,8 @@ const provisionHistoryVersionFields = {
   sourceUrl: nullableBoundedString(readerTextBytes.sourceUrl),
   documentId: resourceIdSchema("legislationDocument"),
   allowsDerivedAi: v.boolean(),
+  /** The consolidation's own status; `status` says whether it was read. */
+  documentStatus: v.picklist(LEGISLATION_DOCUMENT_STATUSES),
   ...windowFields,
 };
 const foundProvisionHistoryItemSchema = v.object({
@@ -671,7 +674,7 @@ export const projectStatuteVersion = (row: VersionRow): Version => ({
   country: truncateTextBytes(row.country, readerTextBytes.country),
   language: truncateTextBytes(row.language, readerTextBytes.language),
   documentType: nullableText(row.documentType, readerTextBytes.documentType),
-  status: truncateTextBytes(row.status, readerTextBytes.status),
+  status: row.status,
   effectiveDate: nullableText(row.effectiveDate, readerTextBytes.effectiveDate),
   versionValidFrom: nullableText(
     row.versionValidFrom,
@@ -741,6 +744,7 @@ const projectHistoryVersion = (row: HistoryItem) => ({
   sourceUrl: nullableText(row.sourceUrl, readerTextBytes.sourceUrl),
   documentId: row.documentId,
   allowsDerivedAi: row.allowsDerivedAi,
+  documentStatus: row.documentStatus,
   expressionKind: row.expressionKind,
   windowDisposition: row.windowDisposition,
   windowDispositionBasis: row.windowDispositionBasis,

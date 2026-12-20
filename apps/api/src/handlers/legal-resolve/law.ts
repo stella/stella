@@ -547,6 +547,19 @@ type CitedProvisionRead =
   /** The wording gave no structure to look in. */
   | { type: "unchecked"; basis: LegalAnswerBasis };
 
+/** The wording's window under its own names and the published `inForce`. */
+const recordedWindow = ({
+  versionValidFrom: from,
+  versionValidTo: to,
+}: {
+  versionValidFrom: string | null;
+  versionValidTo: string | null;
+}) => ({
+  versionValidFrom: from,
+  versionValidTo: to,
+  inForce: { from, to },
+});
+
 const createLawResolver =
   (grammar: LawGrammar) =>
   async (
@@ -729,10 +742,6 @@ const createLawResolver =
         return panic("Unknown cited provision read");
     }
     const { preview } = found;
-    const inForce = {
-      from: document.versionValidFrom,
-      to: document.versionValidTo,
-    };
     return {
       status: "resolved",
       document: {
@@ -745,7 +754,8 @@ const createLawResolver =
         readerUrl:
           preview.url ??
           panic("Resolved public-law provision has no reader URL"),
-        inForce,
+        ...recordedWindow(document),
+        documentStatus: document.status,
         wordingCheck: document.wordingCheck,
         versionStatus:
           document.wordingCheck === "date_unchecked"
