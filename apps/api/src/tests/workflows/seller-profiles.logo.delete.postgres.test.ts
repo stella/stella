@@ -16,7 +16,10 @@ testPostgresWriteWorkflow(
       async ({ target, other, profiles, context, read, userId, bucket }) => {
         const input = (role: "intern" | "owner") =>
           createTestHandlerContext<Parameters<typeof removeLogo.handler>[0]>({
-            ...context("DELETE", role, { sellerProfileId: target.id }),
+            ...context("DELETE", role, {
+              sellerProfileId: target.id,
+              child: "/logo",
+            }),
             params: { sellerProfileId: target.id },
           });
         const after = {
