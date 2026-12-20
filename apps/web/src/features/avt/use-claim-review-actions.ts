@@ -263,12 +263,18 @@ export const useClaimReviewActions = (scope: RunScope) => {
   });
 
   return {
-    recordEvent: (claimId: ClaimId, event: ClaimReviewEvent) => {
-      record.mutate({
-        workspaceId: scope.workspaceId,
-        targetIds: [claimId],
-        event,
-      });
+    recordEvent: (claimId: ClaimId) => async (event: ClaimReviewEvent) => {
+      // The mutation owns rollback and notification. Each editor needs the
+      // outcome of its own submission, even when another claim is saved next.
+      const sent = await Result.tryPromise(
+        async () =>
+          await record.mutateAsync({
+            workspaceId: scope.workspaceId,
+            targetIds: [claimId],
+            event,
+          }),
+      );
+      return Result.isOk(sent);
     },
     acceptRoutine: (claimIds: ClaimId[]) => {
       if (claimIds.length === 0) {
