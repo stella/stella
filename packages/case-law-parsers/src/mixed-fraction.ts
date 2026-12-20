@@ -76,7 +76,7 @@ const textAfter = (element: Element): string => {
 };
 
 /** Whether an element opens a fraction: its numerator, or the whole of it. */
-export const opensFraction = (element: Element): boolean => {
+const opensFraction = (element: Element): boolean => {
   const classes = element.attribs["class"] ?? "";
   if (FRACTION_TAGS.includes(element.name) || FRACTION_CLASS.test(classes)) {
     return true;
@@ -91,6 +91,19 @@ export const opensFraction = (element: Element): boolean => {
   );
 };
 
-/** The space a flattened text needs before an element, or nothing. */
-export const fractionGap = (precedingText: string, element: Element): string =>
-  /\d$/u.test(precedingText) && opensFraction(element) ? " " : "";
+/**
+ * Tracks where a text walk stands. It keeps the last character only, so a
+ * walk's cost per element cannot grow with the text it has collected.
+ */
+export const createFractionSpacer = () => {
+  let last = "";
+  return {
+    /** Records text the walk emitted; an empty one moves nothing. */
+    follow: (text: string): void => {
+      last = text.at(-1) ?? last;
+    },
+    /** The space the flattened text needs before an element, or nothing. */
+    gapBefore: (element: Element): string =>
+      last >= "0" && last <= "9" && opensFraction(element) ? " " : "",
+  };
+};

@@ -3,7 +3,7 @@
  * text read from publisher markup, and no other raised digits move.
  */
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import fc from "fast-check";
 
 import {
@@ -127,5 +127,31 @@ describe("mixed fractions (properties)", () => {
       { type: "text", text: "/" },
       { type: "text", text: "2" },
     ]);
+  });
+
+  // Counted, not timed: re-reading the collected text at every element would
+  // match about a thousand times the document's length here.
+  test("a long document is matched a bounded number of times over", () => {
+    const html = "<p>Part <b>8</b><i>.</i> of 9<sup>1</sup></p>".repeat(2000);
+    const $ = load(`<div>${html}</div>`);
+    const matched = spyOn(RegExp.prototype, "test");
+    try {
+      for (const read of [
+        () => visibleHtmlText($("div")),
+        () => inlinesToPlainText(walkInlines($, $("div"))),
+      ]) {
+        matched.mockClear();
+        const text = read();
+        const characters = matched.mock.calls.reduce(
+          (total, [input]) => total + input.length,
+          0,
+        );
+        expect(text).toStartWith("Part 8. of 91Part 8.");
+        expect(characters).toBeGreaterThan(0);
+        expect(characters).toBeLessThanOrEqual(html.length);
+      }
+    } finally {
+      matched.mockRestore();
+    }
   });
 });

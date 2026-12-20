@@ -57,7 +57,7 @@ import {
   inlineStyleIsItalic,
 } from "@stll/case-law-parsers/inline-style";
 // parser-output-unchanged: the only text that changes is a digit directly before fraction markup, which gains a space; registered replay fixtures hold none.
-import { fractionGap } from "@stll/case-law-parsers/mixed-fraction";
+import { createFractionSpacer } from "@stll/case-law-parsers/mixed-fraction";
 // parser-output-unchanged: the visible-text helpers moved unchanged to visible-html-text.ts so AST validation can reuse them without importing the parser module.
 import {
   EXCLUDED_HTML_SELECTOR,
@@ -201,14 +201,14 @@ export const walkInlines = (
   el: cheerio.Cheerio<AnyNode>,
   options: WalkInlinesOptions = {},
 ): Inline[] => {
-  // The text last appended, in whichever wrapper it stands.
-  let precedingText = "";
+  // Follows the text appended, in whichever wrapper it stands.
+  const spacer = createFractionSpacer();
   const append = (
     target: Inline[],
     text: string,
     anonymized: boolean,
   ): void => {
-    precedingText = text || precedingText;
+    spacer.follow(text);
     appendTextInline(target, text, anonymized);
   };
   const appendFractionGap = (
@@ -216,9 +216,10 @@ export const walkInlines = (
     element: Element,
     anonymized: boolean,
   ): void => {
+    const gap = spacer.gapBefore(element);
     // A numerator kept as a superscript stays apart from the whole number.
-    if (!isSuperscriptElement($(element), options)) {
-      append(target, fractionGap(precedingText, element), anonymized);
+    if (gap !== "" && !isSuperscriptElement($(element), options)) {
+      append(target, gap, anonymized);
     }
   };
 
@@ -276,7 +277,7 @@ export const walkInlines = (
 
       if (tag === "br") {
         inlines.push({ type: "line-break" });
-        precedingText = "\n";
+        spacer.follow("\n");
         return;
       }
 
