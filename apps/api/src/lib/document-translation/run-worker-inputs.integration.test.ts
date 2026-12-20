@@ -295,38 +295,47 @@ describe("document translation run", () => {
     }
   };
 
-  for (const { change, revoke } of [
-    {
-      change: "matter assignment ends",
-      revoke: async () => {
-        await testDb
-          .delete(workspaceMembers)
-          .where(eq(workspaceMembers.id, ids.memberA1wsA1));
-      },
-    },
-    {
-      change: "organization membership ends",
-      revoke: async () => {
-        await testDb.delete(member).where(eq(member.id, ids.memberA1org));
-      },
-    },
-    {
-      change: "role loses permission",
-      revoke: async () => {
-        await testDb
-          .update(member)
-          .set({ role: "external" })
-          .where(eq(member.id, ids.memberA1org));
-      },
-    },
-  ]) {
-    test(`a run stops before reading when the ${change}`, async () => {
-      await revoke();
-      await expectStoppedBeforeReading();
-    });
+  const removeAssignment = async () => {
+    await testDb
+      .delete(workspaceMembers)
+      .where(eq(workspaceMembers.id, ids.memberA1wsA1));
+  };
 
-    test(`a late model reply is discarded when the ${change}`, async () => {
-      await expectLateReplyDiscarded(revoke);
-    });
-  }
+  test("a run stops when its requester no longer has access to the matter", async () => {
+    await removeAssignment();
+    await expectStoppedBeforeReading();
+  });
+
+  test("a late model reply is discarded after matter reassignment", async () => {
+    await expectLateReplyDiscarded(removeAssignment);
+  });
+
+  const removeMembership = async () => {
+    await testDb.delete(member).where(eq(member.id, ids.memberA1org));
+  };
+
+  test("a run stops when its requester has left the organization", async () => {
+    await removeMembership();
+    await expectStoppedBeforeReading();
+  });
+
+  test("a late model reply is discarded after organization removal", async () => {
+    await expectLateReplyDiscarded(removeMembership);
+  });
+
+  const downgradeRole = async () => {
+    await testDb
+      .update(member)
+      .set({ role: "external" })
+      .where(eq(member.id, ids.memberA1org));
+  };
+
+  test("a run stops before model work after a permission-losing role downgrade", async () => {
+    await downgradeRole();
+    await expectStoppedBeforeReading();
+  });
+
+  test("a late model reply is discarded after a role downgrade", async () => {
+    await expectLateReplyDiscarded(downgradeRole);
+  });
 });
