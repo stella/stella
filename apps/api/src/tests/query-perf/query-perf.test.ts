@@ -41,6 +41,7 @@ import {
   LEGISLATION_CANDIDATE_COUNT,
   PROVISION_BACKFILL_SIZES,
   readCoverageRefreshState,
+  seedCourtCatalogPopulation,
   seedExpressionIdBackfillRows,
   seedProvisionBackfillRows,
   serveCaseLaw,
@@ -527,6 +528,12 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
         databaseUrl,
         timeoutMs: CORPUS_PROFILE_TIMEOUT_MS,
         run: async ({ db, deadline, seed }) => {
+          // Only the statement clone reads the catalog. The coverage job reads
+          // all sources and would have to delete these fixtures before measuring.
+          await deadline.run(
+            "seed court catalog population",
+            async () => await seedCourtCatalogPopulation(db),
+          );
           for (const entry of corpusStatementRegistry(seed)) {
             const { budgetId } = entry;
             const id = budgetId;
