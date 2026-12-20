@@ -1062,7 +1062,9 @@ export const readInvoiceTotals = (invoice: InvoiceForReadTotals) =>
  */
 export const recalculateInvoiceTotals = async (
   tx: Transaction,
-  scope: Omit<InvoiceScope, "organizationId">,
+  scope: Omit<InvoiceScope, "organizationId"> & {
+    lineChange?: "changed" | "unchanged";
+  },
   now: Date,
   recordAuditEvent: AuditRecorder,
 ): Promise<Result<InvoiceTotals, HandlerError>> => {
@@ -1194,10 +1196,6 @@ export const recalculateInvoiceTotals = async (
     vatAmount: totals.vatAmountMinor,
     totalAmount: totals.grossAmountMinor,
   };
-  await tx
-    .update(invoices)
-    .set({ ...next, updatedAt: now })
-    .where(invoiceScope);
   const changeEntries = new Map<string, { old: unknown; new: unknown }>();
   for (const field of ["netAmount", "vatAmount", "totalAmount"] as const) {
     const old = stored[field] ?? null;
@@ -1205,6 +1203,15 @@ export const recalculateInvoiceTotals = async (
       changeEntries.set(field, { old, new: next[field] });
     }
   }
+  // Replays still validate the whole draft and repair stale totals. Keep the
+  // invoice edit time when neither the line nor its aggregate changed.
+  if (scope.lineChange === "unchanged" && changeEntries.size === 0) {
+    return Result.ok(totals);
+  }
+  await tx
+    .update(invoices)
+    .set({ ...next, updatedAt: now })
+    .where(invoiceScope);
   const changes: FieldDiffs = Object.fromEntries(changeEntries);
   if (changeEntries.size > 0) {
     await recordAuditEvent(tx, {

@@ -81,6 +81,15 @@ const changesLineAmount = (changed: LineAmountPatch, line: StoredLineAmount) =>
   (changed.unitPriceMinor !== undefined &&
     changed.unitPriceMinor !== line.unitPrice);
 
+const recordedLineValues = (line: typeof invoiceLines.$inferSelect) => ({
+  recordedDescription: line.recordedDescription ?? line.description,
+  recordedQuantity: line.recordedQuantity ?? line.quantity,
+  recordedUnit:
+    line.recordedDescription === null ? line.unit : line.recordedUnit,
+  recordedUnitPrice: line.recordedUnitPrice ?? line.unitPrice,
+  recordedNetAmount: line.recordedNetAmount ?? cents(Math.abs(line.netAmount)),
+});
+
 type FixedLineChangeOptions = {
   billingMode: (typeof BILLING_ARRANGEMENT_MODES)[number];
   line: { source: InvoiceLineSource; unit: string | null };
@@ -227,15 +236,7 @@ const updateInvoiceLine = createSafeHandler(
           if (fixedRefusal !== null) {
             return Result.err(fixedRefusal);
           }
-          const recorded = {
-            recordedDescription: line.recordedDescription ?? line.description,
-            recordedQuantity: line.recordedQuantity ?? line.quantity,
-            recordedUnit:
-              line.recordedDescription === null ? line.unit : line.recordedUnit,
-            recordedUnitPrice: line.recordedUnitPrice ?? line.unitPrice,
-            recordedNetAmount:
-              line.recordedNetAmount ?? cents(Math.abs(line.netAmount)),
-          };
+          const recorded = recordedLineValues(line);
           const values = body.resetToRecorded
             ? {
                 description: recorded.recordedDescription,
@@ -299,38 +300,52 @@ const updateInvoiceLine = createSafeHandler(
           const pricedLine =
             priced.value[0] ?? panic("Pricing one line returned no line");
 
-          await tx
-            .update(invoiceLines)
-            .set({
-              ...recorded,
-              description: pricedLine.description,
-              quantity: pricedLine.quantity,
-              unit: pricedLine.unit,
-              unitPrice: pricedLine.unitPrice,
-              netAmount: pricedLine.netAmount,
-              vatRateBps: pricedLine.vatRateBps,
-              vatTreatment: pricedLine.vatTreatment,
-              exemptionReason: pricedLine.exemptionReason,
-              vatAmount: pricedLine.vatAmount,
-              grossAmount: pricedLine.grossAmount,
-              updatedAt: now,
-            })
-            .where(
-              and(
-                eq(invoiceLines.id, line.id),
-                eq(invoiceLines.workspaceId, workspaceId),
-              ),
-            );
+          // Compare the priced result, including the original values captured on
+          // the first edit. A reset and a partial patch share this decision.
+          const next = {
+            ...recorded,
+            description: pricedLine.description,
+            quantity: pricedLine.quantity,
+            unit: pricedLine.unit,
+            unitPrice: pricedLine.unitPrice,
+            netAmount: pricedLine.netAmount,
+            vatRateBps: pricedLine.vatRateBps,
+            vatTreatment: pricedLine.vatTreatment,
+            exemptionReason: pricedLine.exemptionReason,
+            vatAmount: pricedLine.vatAmount,
+            grossAmount: pricedLine.grossAmount,
+          };
+          const current: Record<string, unknown> = line;
+          const lineChange = Object.entries(next).some(
+            ([field, value]) => current[field] !== value,
+          )
+            ? "changed"
+            : "unchanged";
+          if (lineChange === "changed") {
+            await tx
+              .update(invoiceLines)
+              .set({ ...next, updatedAt: now })
+              .where(
+                and(
+                  eq(invoiceLines.id, line.id),
+                  eq(invoiceLines.workspaceId, workspaceId),
+                ),
+              );
+          }
           // The new totals record their own invoice event.
           const totals = await recalculateInvoiceTotals(
             tx,
-            { invoiceId: params.invoiceId, workspaceId },
+            { invoiceId: params.invoiceId, workspaceId, lineChange },
             now,
             recordAuditEvent,
           );
 
           if (totals.isErr()) {
             return Result.err(totals.error);
+          }
+
+          if (lineChange === "unchanged") {
+            return Result.ok({ id: line.id, totals: totals.value });
           }
 
           // Field names only: a line description can quote privileged work.
