@@ -767,6 +767,12 @@ final class KeyboardViewController: UIInputViewController {
     leftControls.alignment = .center
     leftControls.spacing = 6
     leftControls.translatesAutoresizingMaskIntoConstraints = false
+    for button in [timerButton, pinsButton] {
+      button.configurationUpdateHandler = { control in
+        control.configuration?.baseBackgroundColor = control.isHighlighted
+          ? KeyboardPalette.pressedKey : KeyboardPalette.accessoryCapsule
+      }
+    }
     leftControls.addArrangedSubview(timerButton)
     leftControls.addArrangedSubview(pinsButton)
     dictateInApp.setTitle(strings.openToDictate, for: .normal)

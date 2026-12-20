@@ -583,12 +583,12 @@
     },
     "failedTitle": "Šo dokumentu neizdevās atvērt",
     "failure": {
-      "android": "Android lietotnē dokumentus vēl nevar atvērt.",
+      "android": "Šim failam sistēmā Android nav priekšskatījuma.",
       "dataBoxUnreadable": "Failu neizdevās nolasīt ne kā datu pastkastes ziņojumu, ne kā piegādes apliecinājumu.",
       "failed": "Atverot radās kļūda. Pēc brīža mēģiniet vēlreiz.",
       "noFile": "Šim dokumentam vēl nav faila.",
       "offline": "Jūs esat bezsaistē. Izveidojiet savienojumu ar internetu un mēģiniet vēlreiz.",
-      "unsupported": "Lai atvērtu dokumentus, atjauniniet lietotni."
+      "unsupported": "Atjauniniet lietotni stella, lai šajā ierīcē atvērtu failus."
     },
     "find": {
       "close": "Aizvērt meklēšanu",
@@ -605,7 +605,7 @@
     "previewDescription": "Šis fails tiek atvērts sistēmas priekšskatījumā.",
     "retry": "Mēģināt vēlreiz",
     "title": "Dokuments",
-    "unrendered": "Šo dokumentu šeit nevar parādīt, taču sistēmas priekšskatījums, iespējams, to atvērs.",
+    "unrendered": "Dokumentu neizdevās parādīt. Mēģiniet to atvērt vēlreiz.",
     "unscannedContent": {
       "encrypted": "Daži iekšā esošie faili ir aizsargāti ar paroli, tāpēc tie netika pārbaudīti, vai tajos nav apdraudējumu.",
       "unsupportedCompression": "Daži iekšā esošie faili ir saspiesti formātā, ko stella nevar nolasīt, tāpēc tie netika pārbaudīti, vai tajos nav apdraudējumu."
@@ -852,6 +852,11 @@
       "name": "Faila nosaukums",
       "rename": "Pārdēvēt",
       "root": "Augstākais līmenis"
+    },
+    "filters": {
+      "all": "Visi",
+      "empty": "Nav atbilstošu vienumu",
+      "reset": "Rādīt visus"
     },
     "kind": {
       "document": "Dokuments",

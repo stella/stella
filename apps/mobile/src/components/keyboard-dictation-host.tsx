@@ -3,8 +3,13 @@ import { File } from "expo-file-system";
 import { useLocale } from "use-intl";
 
 import type { LearnedFix } from "@stll/transcript/corrections";
-import { useExternalSyncEffect, useLatest } from "@stll/ui/effects";
+import {
+  useExternalSyncEffect,
+  useLatest,
+  useLatestCallback,
+} from "@stll/ui/effects";
 
+import { useChanged } from "@/components/changes";
 import { discardRecording } from "@/components/dictation-transcription";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
@@ -14,6 +19,7 @@ import {
   endKeyboardSession,
   keyboardDictationAvailable,
   onKeyboardDictation,
+  onKeyboardTimer,
   setKeyboardCloudModels,
   setKeyboardMicrophone,
   setKeyboardPins,
@@ -37,6 +43,7 @@ import {
   transcriptionLanguage,
 } from "@/state/keyboard-dictation";
 import type { KeyboardLanguage } from "@/state/keyboard-dictation";
+import { startTimer } from "@/state/timers";
 /**
  * Transcribes what the stella keyboard records. The native session records
  * in pieces and hands each over as it ends; each is transcribed through
@@ -45,12 +52,47 @@ import type { KeyboardLanguage } from "@/state/keyboard-dictation";
  * the session closes and what it recorded is deleted unheard.
  */
 export const KeyboardDictationHost = () => {
-  const { state } = useSession();
+  const { state, end } = useSession();
+  const changed = useChanged();
   const locale = useLocale();
   // The latest language for cleanup, without starting the jobs over: a
   // dictation under way keeps its pieces.
   const cleanupLocale = useLatest(locale);
   const source = state.status === "signed-in" ? state.source : null;
+
+  const reportStart = useLatestCallback(
+    (owner: AccessTokenSource, outcome: "started" | "signed-out") => {
+      if (source !== owner) {
+        return;
+      }
+      if (outcome === "started") {
+        changed("timers");
+      } else {
+        end(owner);
+      }
+    },
+  );
+  useExternalSyncEffect(() => {
+    if (source === null) {
+      return undefined;
+    }
+    return onKeyboardTimer(async () => {
+      const started = await startTimer({
+        fetch,
+        source,
+        description: null,
+        matterId: null,
+      });
+      if (started.isOk()) {
+        reportStart(source, "started");
+        return true;
+      }
+      if (started.error._tag === "SignedOutError") {
+        reportStart(source, "signed-out");
+      }
+      return false;
+    });
+  }, [source, reportStart]);
 
   useExternalSyncEffect(() => {
     if (!keyboardDictationAvailable()) {
@@ -89,11 +131,16 @@ export const KeyboardDictationHost = () => {
       void jobs.take(takeKeyboardPieces());
     };
     const session = source.session();
+    let active = true;
+    const isActive = () => active;
     void (async () => {
       const [choice, models] = await Promise.all([
         readDictationChoice(deviceAccountStore, session),
         readDictationModels({ fetch, source }),
       ]);
+      if (!isActive()) {
+        return;
+      }
       if (choice.isOk()) {
         setKeyboardMicrophone(choice.value.microphone);
       }
@@ -109,7 +156,10 @@ export const KeyboardDictationHost = () => {
     })();
     const stop = onKeyboardDictation("onCapture", drain);
     drain();
-    return stop;
+    return () => {
+      active = false;
+      stop();
+    };
   }, [source, cleanupLocale]);
 
   return null;

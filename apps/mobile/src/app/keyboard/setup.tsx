@@ -61,7 +61,7 @@ const KeyboardSetupScreen = () => {
       contentContainerStyle={screenStyles.content}
       contentInsetAdjustmentBehavior="automatic"
     >
-      <LinkedScreenHeader title={t("title")} />
+      <LinkedScreenHeader presentation="modal" title={t("title")} />
       <View className="gap-2">
         <View className="px-1">
           <Text accessibilityRole="header" variant="section">
@@ -136,7 +136,7 @@ const KeyboardSetupScreen = () => {
       {status === null ? null : (
         <LayoutSetting layout={status.layout} onChange={refresh} />
       )}
-      {isAndroid || status === null ? null : (
+      {status === null ? null : (
         <LanguageSetting language={status.language} onChange={refresh} />
       )}
       {isAndroid || status === null ? null : (
@@ -214,6 +214,38 @@ const LanguageSetting = ({
   const ui = useUiColors();
   const label = (code: KeyboardLanguage) =>
     code === "auto" ? t("languageAuto") : displayLanguageName(code);
+  const select = (choice: KeyboardLanguage) => {
+    if (setKeyboardLanguage(choice)) {
+      onChange();
+    }
+  };
+  if (Platform.OS === "android") {
+    return (
+      <View className="gap-2">
+        <Text accessibilityRole="header" variant="section">
+          {t("language")}
+        </Text>
+        <View className="border-border bg-card rounded-xl border px-3">
+          {KEYBOARD_LANGUAGES.map((choice, index) => (
+            <PickerRow
+              accessibilityRole="radio"
+              accessibilityState={{ selected: choice === language }}
+              key={choice}
+              onPress={() => select(choice)}
+              last={index === KEYBOARD_LANGUAGES.length - 1}
+            >
+              <Text className="flex-1" variant="rowTitle">
+                {label(choice)}
+              </Text>
+              {choice === language ? (
+                <CheckIcon color={ui.foreground} size={18} />
+              ) : null}
+            </PickerRow>
+          ))}
+        </View>
+      </View>
+    );
+  }
   const choose = () => {
     ActionSheetIOS.showActionSheetWithOptions(
       {
@@ -223,8 +255,8 @@ const LanguageSetting = ({
       },
       (index) => {
         const choice = KEYBOARD_LANGUAGES.at(index);
-        if (choice !== undefined && setKeyboardLanguage(choice)) {
-          onChange();
+        if (choice !== undefined) {
+          select(choice);
         }
       },
     );

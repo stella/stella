@@ -77,6 +77,7 @@ export const useDocumentFind = () => {
     button:
       input === null ? (
         <Button
+          testID="reader-find"
           accessibilityLabel={t("title")}
           size="icon-sm"
           variant="ghost"
@@ -91,6 +92,7 @@ export const useDocumentFind = () => {
           <View className="flex-row items-center">
             <Input
               className="flex-1"
+              testID="reader-query"
               autoFocus
               autoCorrect={false}
               autoCapitalize="none"

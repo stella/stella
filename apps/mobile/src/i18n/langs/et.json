@@ -583,12 +583,12 @@
     },
     "failedTitle": "Dokumenti ei õnnestunud avada",
     "failure": {
-      "android": "Androidi rakenduses ei saa dokumente veel avada.",
+      "android": "Selle faili eelvaade pole Androidis saadaval.",
       "dataBoxUnreadable": "Faili ei saanud lugeda andmepostkasti sõnumi ega kättetoimetamistõendina.",
       "failed": "Avamisel läks midagi valesti. Proovige hetke pärast uuesti.",
       "noFile": "Sellel dokumendil pole veel faili.",
       "offline": "Olete võrguühenduseta. Looge internetiühendus ja proovige uuesti.",
-      "unsupported": "Dokumentide avamiseks värskendage rakendust."
+      "unsupported": "Selles seadmes failide avamiseks värskendage rakendust stella."
     },
     "find": {
       "close": "Sulge otsing",
@@ -605,7 +605,7 @@
     "previewDescription": "See fail avaneb süsteemi eelvaates.",
     "retry": "Proovi uuesti",
     "title": "Dokument",
-    "unrendered": "Seda dokumenti ei saa siin kuvada, kuid süsteemi eelvaade võib selle avada.",
+    "unrendered": "Dokumenti ei saanud kuvada. Proovige see uuesti avada.",
     "unscannedContent": {
       "encrypted": "Mõned sees olevad failid on parooliga kaitstud, seega ei kontrollitud neid ohtude suhtes.",
       "unsupportedCompression": "Mõned sees olevad failid on tihendatud vormingus, mida stella lugeda ei oska, seega ei kontrollitud neid ohtude suhtes."
@@ -852,6 +852,11 @@
       "name": "Faili nimi",
       "rename": "Nimeta ümber",
       "root": "Ülemine tase"
+    },
+    "filters": {
+      "all": "Kõik",
+      "empty": "Sobivaid üksusi pole",
+      "reset": "Kuva kõik"
     },
     "kind": {
       "document": "Dokument",

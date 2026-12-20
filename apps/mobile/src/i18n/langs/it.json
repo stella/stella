@@ -583,12 +583,12 @@
     },
     "failedTitle": "Non è stato possibile aprire questo documento",
     "failure": {
-      "android": "Nell’app Android non è ancora possibile aprire i documenti.",
+      "android": "L’anteprima di questo file non è disponibile su Android.",
       "dataBoxUnreadable": "Non è stato possibile leggere questo file come messaggio di casella dati o ricevuta di consegna.",
       "failed": "Si è verificato un problema durante l’apertura. Riprova tra un momento.",
       "noFile": "Questo documento non ha ancora un file.",
       "offline": "Sei offline. Connettiti a Internet e riprova.",
-      "unsupported": "Aggiorna l’app per aprire i documenti."
+      "unsupported": "Aggiorna stella per aprire i file su questo dispositivo."
     },
     "find": {
       "close": "Chiudi ricerca",
@@ -605,7 +605,7 @@
     "previewDescription": "Questo file si apre nell’anteprima di sistema.",
     "retry": "Riprova",
     "title": "Documento",
-    "unrendered": "Questo documento non può essere mostrato qui, ma l’anteprima di sistema potrebbe aprirlo.",
+    "unrendered": "Impossibile visualizzare il documento. Prova a riaprirlo.",
     "unscannedContent": {
       "encrypted": "Alcuni file contenuti sono protetti da password, quindi non sono stati controllati alla ricerca di minacce.",
       "unsupportedCompression": "Alcuni file contenuti sono compressi in un formato che stella non riesce a leggere, quindi non sono stati controllati alla ricerca di minacce."
@@ -852,6 +852,11 @@
       "name": "Nome del file",
       "rename": "Rinomina",
       "root": "Livello principale"
+    },
+    "filters": {
+      "all": "Tutto",
+      "empty": "Nessun elemento corrispondente",
+      "reset": "Mostra tutto"
     },
     "kind": {
       "document": "Documento",

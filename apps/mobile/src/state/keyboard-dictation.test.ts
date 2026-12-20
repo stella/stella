@@ -11,6 +11,7 @@ import {
   KEYBOARD_HANDOFF_WINDOW_MS,
   KEYBOARD_LAYOUTS,
   keyboardJobs,
+  keyboardTimerHost,
   parseKeyboardPieces,
   parseKeyboardStatus,
   readKeyboardHandoff,
@@ -321,6 +322,36 @@ const settle = async () => {
 };
 
 describe("keyboard dictations", () => {
+  test("cancelling releases partial audio without delivering it or starting another job", async () => {
+    const { jobs, answer, delivered, prepared } = harness();
+    await jobs.take([piece(0, false)]);
+    await settle();
+    const cancelled = parseKeyboardPieces([
+      {
+        jobId: JOB,
+        index: 1,
+        language: "auto",
+        durationMs: 0,
+        last: true,
+        cancelled: true,
+      },
+    ]);
+    await jobs.take(cancelled);
+    await jobs.take(cancelled);
+    answer(0).resolve("discarded");
+    await settle();
+    expect(prepared()).toBe(1);
+    expect(delivered).toEqual([]);
+    const done = jobs.take([piece(0, true)]);
+    await settle();
+    answer(0).resolve("new");
+    await done;
+    expect(prepared()).toBe(2);
+    expect(delivered).toEqual([
+      { jobId: JOB, outcome: { type: "text", text: "new" } },
+    ]);
+  });
+
   test("texts join in spoken order whatever order they arrive in, and setup is read once", async () => {
     const { answer, delivered, jobs, prepared } = harness();
     const first = jobs.take([piece(0, false), piece(1, false)]);
@@ -500,5 +531,73 @@ describe("keyboard dictations", () => {
         },
       ),
     );
+  });
+});
+
+describe("keyboard timer requests", () => {
+  test("only the first signal claims a tap while the server is responding", async () => {
+    const result = Promise.withResolvers<boolean>();
+    let starts = 0;
+    const replies: [string, boolean][] = [];
+    const ids = [JOB, null, OTHER_JOB];
+    const host = keyboardTimerHost({
+      take: () => ids.shift() ?? null,
+      start: async () => {
+        starts++;
+        return await result.promise;
+      },
+      finish: (id, started) => {
+        replies.push([id, started]);
+      },
+    });
+    const first = host.drain();
+    await host.drain();
+    expect(starts).toBe(1);
+    expect(replies).toEqual([]);
+    await host.drain();
+    expect(starts).toBe(1);
+    expect(replies).toEqual([[OTHER_JOB, false]]);
+    result.resolve(true);
+    await first;
+    expect(replies).toEqual([
+      [OTHER_JOB, false],
+      [JOB, true],
+    ]);
+  });
+
+  test("old listeners cannot consume a new account's tap or report late success", async () => {
+    let claims = 0;
+    const replies: string[] = [];
+    const host = keyboardTimerHost({
+      take: () => {
+        claims++;
+        return JOB;
+      },
+      start: async () => await Promise.resolve(true),
+      finish: (id) => {
+        replies.push(id);
+      },
+    });
+    const first = host.drain();
+    host.close();
+    await first;
+    await host.drain();
+    expect(claims).toBe(1);
+    expect(replies).toEqual([]);
+  });
+
+  test("reports an uncertain write once without retrying", async () => {
+    const ids = [JOB];
+    const replies: boolean[] = [];
+    const host = keyboardTimerHost({
+      take: () => ids.shift() ?? null,
+      start: async () => await Promise.resolve(false),
+      finish: (_id, started) => {
+        replies.push(started);
+      },
+    });
+    await host.drain();
+    await host.drain();
+    expect(replies).toEqual([false]);
   });
 });

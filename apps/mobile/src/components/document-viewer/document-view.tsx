@@ -27,10 +27,17 @@ export const DocumentView = ({
     };
   });
 
+  const fail = () => watch.current?.failed();
   return (
     <DocumentDom
       {...props}
-      onFailed={() => watch.current?.failed()}
+      dom={{
+        ...props.dom,
+        onContentProcessDidTerminate: fail,
+        onRenderProcessGone: fail,
+        onError: fail,
+      }}
+      onFailed={fail}
       onReady={() => {
         if (watch.current?.ready()) {
           onReady();

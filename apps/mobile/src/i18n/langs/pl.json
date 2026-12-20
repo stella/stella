@@ -583,12 +583,12 @@
     },
     "failedTitle": "Nie udało się otworzyć tego dokumentu",
     "failure": {
-      "android": "W aplikacji na Androida nie można jeszcze otwierać dokumentów.",
+      "android": "Podgląd tego pliku jest niedostępny w systemie Android.",
       "dataBoxUnreadable": "Nie można odczytać tego pliku jako wiadomości ze skrzynki danych ani jako potwierdzenia doręczenia.",
       "failed": "Podczas otwierania coś poszło nie tak. Spróbuj ponownie za chwilę.",
       "noFile": "Ten dokument nie ma jeszcze pliku.",
       "offline": "Jesteś offline. Połącz się z internetem i spróbuj ponownie.",
-      "unsupported": "Zaktualizuj aplikację, aby otwierać dokumenty."
+      "unsupported": "Zaktualizuj aplikację stella, aby otwierać pliki na tym urządzeniu."
     },
     "find": {
       "close": "Zamknij wyszukiwanie",
@@ -605,7 +605,7 @@
     "previewDescription": "Ten plik otworzy się w podglądzie systemowym.",
     "retry": "Spróbuj ponownie",
     "title": "Dokument",
-    "unrendered": "Tego dokumentu nie można tu wyświetlić, ale podgląd systemowy może go otworzyć.",
+    "unrendered": "Nie udało się wyświetlić dokumentu. Spróbuj otworzyć go ponownie.",
     "unscannedContent": {
       "encrypted": "Niektóre pliki w środku są chronione hasłem, dlatego nie zostały sprawdzone pod kątem zagrożeń.",
       "unsupportedCompression": "Niektóre pliki w środku są skompresowane w formacie, którego stella nie potrafi odczytać, dlatego nie zostały sprawdzone pod kątem zagrożeń."
@@ -852,6 +852,11 @@
       "name": "Nazwa pliku",
       "rename": "Zmień nazwę",
       "root": "Najwyższy poziom"
+    },
+    "filters": {
+      "all": "Wszystko",
+      "empty": "Brak pasujących elementów",
+      "reset": "Pokaż wszystko"
     },
     "kind": {
       "document": "Dokument",

@@ -583,12 +583,12 @@
     },
     "failedTitle": "Dieses Dokument konnte nicht geöffnet werden",
     "failure": {
-      "android": "In der Android-App lassen sich Dokumente noch nicht öffnen.",
+      "android": "Für diese Datei ist unter Android keine Vorschau verfügbar.",
       "dataBoxUnreadable": "Die Datei konnte weder als Databox-Nachricht noch als Zustellnachweis gelesen werden.",
       "failed": "Beim Öffnen ist ein Fehler aufgetreten. Versuchen Sie es gleich noch einmal.",
       "noFile": "Dieses Dokument hat noch keine Datei.",
       "offline": "Sie sind offline. Stellen Sie eine Internetverbindung her und versuchen Sie es erneut.",
-      "unsupported": "Aktualisieren Sie die App, um Dokumente zu öffnen."
+      "unsupported": "Aktualisieren Sie stella, um Dateien auf diesem Gerät zu öffnen."
     },
     "find": {
       "close": "Suche schließen",
@@ -605,7 +605,7 @@
     "previewDescription": "Diese Datei wird in der Systemvorschau geöffnet.",
     "retry": "Erneut versuchen",
     "title": "Dokument",
-    "unrendered": "Dieses Dokument kann hier nicht angezeigt werden, die Systemvorschau kann es aber eventuell öffnen.",
+    "unrendered": "Das Dokument konnte nicht angezeigt werden. Versuchen Sie, es erneut zu öffnen.",
     "unscannedContent": {
       "encrypted": "Einige enthaltene Dateien sind passwortgeschützt und wurden daher nicht auf Bedrohungen geprüft.",
       "unsupportedCompression": "Einige enthaltene Dateien sind in einem Format komprimiert, das stella nicht lesen kann, und wurden daher nicht auf Bedrohungen geprüft."
@@ -852,6 +852,11 @@
       "name": "Dateiname",
       "rename": "Umbenennen",
       "root": "Oberste Ebene"
+    },
+    "filters": {
+      "all": "Alle",
+      "empty": "Keine passenden Einträge",
+      "reset": "Alle anzeigen"
     },
     "kind": {
       "document": "Dokument",

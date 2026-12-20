@@ -583,12 +583,12 @@
     },
     "failedTitle": "This document could not be opened",
     "failure": {
-      "android": "Documents cannot be opened in the Android app yet.",
+      "android": "This file cannot be previewed on Android.",
       "dataBoxUnreadable": "This file could not be read as a data-box message or delivery receipt.",
       "failed": "Something went wrong while opening it. Try again in a moment.",
       "noFile": "This document has no file yet.",
       "offline": "You are offline. Connect to the internet and try again.",
-      "unsupported": "Update the app to open documents."
+      "unsupported": "Update stella to open files on this device."
     },
     "find": {
       "close": "Close search",
@@ -605,7 +605,7 @@
     "previewDescription": "This file opens in the system preview.",
     "retry": "Try again",
     "title": "Document",
-    "unrendered": "This document cannot be shown here, but the system preview may open it.",
+    "unrendered": "The document could not be displayed. Try opening it again.",
     "unscannedContent": {
       "encrypted": "Some files inside are password-protected, so they weren’t checked for threats.",
       "unsupportedCompression": "Some files inside are compressed in a format stella can’t read, so they weren’t checked for threats."
@@ -852,6 +852,11 @@
       "name": "File name",
       "rename": "Rename",
       "root": "Top level"
+    },
+    "filters": {
+      "all": "All",
+      "empty": "No matching items",
+      "reset": "Show all"
     },
     "kind": {
       "document": "Document",

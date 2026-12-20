@@ -10,7 +10,7 @@ import { joinChunks } from "@/state/dictation-chunks";
  */
 
 /**
- * The languages the keyboard's language key offers, `auto` first: the
+ * The languages the keyboard settings offer, `auto` first: the
  * transcription then hears which one is spoken. The keyboard's own list
  * (`KeyboardDictationBridge.swift`) is pinned to this one by its test.
  */
@@ -221,6 +221,7 @@ const pieceSchema = v.object({
   modelId: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(128))),
   durationMs: v.number(),
   last: v.boolean(),
+  cancelled: v.optional(v.literal(true)),
 });
 
 /** One recorded piece of a keyboard dictation, as the session hands it over. */
@@ -359,6 +360,10 @@ export const keyboardJobs = <Setup>(options: KeyboardJobsOptions<Setup>) => {
     take: async (pieces: readonly KeyboardPiece[]): Promise<void> => {
       const ended: Promise<void>[] = [];
       for (const piece of pieces) {
+        if (piece.cancelled) {
+          jobs.delete(piece.jobId);
+          continue;
+        }
         const job = jobs.get(piece.jobId) ?? {
           setup: options.prepare(),
           pieces: new Map(),
@@ -425,4 +430,46 @@ const conclude = async <Setup>(
   const text =
     finished.isOk() && finished.value !== "" ? finished.value : joined;
   options.deliver(jobId, { type: "text", text });
+};
+
+type KeyboardTimerHost = {
+  take: () => string | null;
+  start: () => Promise<boolean>;
+  finish: (id: string, started: boolean) => void;
+};
+
+/** A queued native event may outlive its sign-in. Never claim a tap after detach. */
+export const keyboardTimerHost = ({
+  take,
+  start,
+  finish,
+}: KeyboardTimerHost) => {
+  let active = true;
+  const isActive = () => active;
+  let pending = false;
+  return {
+    drain: async () => {
+      if (!active) {
+        return;
+      }
+      const id = take();
+      if (id === null) {
+        return;
+      }
+      if (pending) {
+        // A new native request can arrive after the previous reply timed out.
+        finish(id, false);
+        return;
+      }
+      pending = true;
+      const result = await Result.tryPromise(start);
+      pending = false;
+      if (isActive()) {
+        finish(id, result.isOk() && result.value);
+      }
+    },
+    close: () => {
+      active = false;
+    },
+  };
 };

@@ -5,6 +5,7 @@ import { useRouter } from "expo-router";
 import {
   Platform,
   RefreshControl,
+  ScrollView,
   SectionList,
   StyleSheet,
   View,
@@ -13,10 +14,11 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { useKeyedState } from "@stll/ui/effects";
 import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
-import { useRevisedLoad } from "@/components/changes";
+import { useChangeListener } from "@/components/changes";
 import { EmptyCard } from "@/components/empty-state-screen";
 import { EntityRow } from "@/components/entity-row";
 import { FileActionSheet } from "@/components/file-action-sheet";
@@ -33,8 +35,9 @@ import {
   EMPTY_ENTITIES_LOAD,
   entitySections,
   listMatterEntities,
+  MATTER_FILTERS,
 } from "@/state/matter-entities";
-import type { EntitiesLoad } from "@/state/matter-entities";
+import type { EntitiesLoad, MatterFilter } from "@/state/matter-entities";
 import { useAppColors } from "@/theme";
 
 /**
@@ -49,6 +52,7 @@ export const MatterEntities = ({
   workspaceId: string;
 }) => {
   const { end } = useSession();
+  const [filter, setFilter] = useState<MatterFilter>("all");
   // The documents column, looked up once: its files name each document's
   // format. Without it the rows still list, only without formats.
   const [fileField] = useState(async () => {
@@ -67,17 +71,23 @@ export const MatterEntities = ({
       source,
       workspaceId,
       cursor: previous.nextCursor,
-      fileFieldId: await fileField,
+      filter,
+      fileFieldId:
+        filter === "all" || filter === "documents" ? await fileField : null,
     });
     if (Result.isError(result) && result.error._tag === "SignedOutError") {
       end(source);
     }
     return applyEntityPage(previous, result, epochMilliseconds());
   };
-  const [load, setLoad] = useRevisedLoad(
+  // A cursor belongs to one query. Reset the load, but keep expanded folders.
+  const [load, setLoad] = useKeyedState(
+    filter,
     async () => await loadPage(EMPTY_ENTITIES_LOAD),
-    ["documents", "tasks"],
   );
+  useChangeListener(["documents", "tasks"], () => {
+    setLoad(loadPage(EMPTY_ENTITIES_LOAD));
+  });
   const [refreshing, startRefresh] = useTransition();
   const [loadingMore, startLoadMore] = useTransition();
   const reload = () => {
@@ -94,6 +104,8 @@ export const MatterEntities = ({
   return (
     <Suspense fallback={<Loader style={styles.loading} />}>
       <LoadedEntities
+        filter={filter}
+        onFilter={setFilter}
         load={load}
         loadingMore={loadingMore}
         onLoadMore={loadMore}
@@ -107,6 +119,8 @@ export const MatterEntities = ({
 };
 
 const LoadedEntities = ({
+  filter,
+  onFilter,
   load,
   loadingMore,
   onLoadMore,
@@ -115,6 +129,8 @@ const LoadedEntities = ({
   source,
   workspaceId,
 }: {
+  filter: MatterFilter;
+  onFilter: (filter: MatterFilter) => void;
   load: Promise<EntitiesLoad>;
   loadingMore: boolean;
   onLoadMore: (current: EntitiesLoad) => void;
@@ -124,6 +140,7 @@ const LoadedEntities = ({
   workspaceId: string;
 }) => {
   const t = useTranslations("matter");
+  const types = useTranslations("search.type");
   const { bottom } = useSafeAreaInsets();
   const colors = useAppColors();
   const router = useRouter();
@@ -159,8 +176,48 @@ const LoadedEntities = ({
     </Button>
   );
 
+  const filterLabels = {
+    all: t("filters.all"),
+    documents: t("documents"),
+    folders: types("folder"),
+    tasks: t("tasks"),
+  } satisfies Record<MatterFilter, string>;
+  const sections = entitySections(current.entities, openFolders);
+  const empty = sections.length === 0 && current.nextCursor === null;
+  const emptyState = (() => {
+    if (!empty) {
+      return undefined;
+    }
+    if (current.error !== null) {
+      return (
+        <LoadFailedCard
+          error={current.error}
+          onRetry={onReload}
+          retryLabel={t("retry")}
+          title={t("loadFailed")}
+        />
+      );
+    }
+    if (filter !== "all") {
+      return (
+        <View className="items-center gap-3 py-8">
+          <Text variant="headline">{t("filters.empty")}</Text>
+          <Button
+            size="touch"
+            variant="outline"
+            onPress={() => onFilter("all")}
+          >
+            {t("filters.reset")}
+          </Button>
+        </View>
+      );
+    }
+    return (
+      <EmptyCard description={t("emptyDescription")} title={t("emptyTitle")} />
+    );
+  })();
   const footer = (() => {
-    if (current.entities.length === 0) {
+    if (empty) {
       return null;
     }
     if (loadingMore) {
@@ -200,29 +257,38 @@ const LoadedEntities = ({
   return (
     <>
       <SectionList
-        // An empty matter holds only its card, which fits: nothing to bounce.
-        alwaysBounceVertical={current.entities.length > 0}
+        alwaysBounceVertical={!empty}
         contentContainerStyle={listContentStyle(
-          current.entities.length === 0,
+          empty,
           Platform.OS === "android" ? bottom : 0,
         )}
         contentInsetAdjustmentBehavior="automatic"
         keyExtractor={(tree) => tree.entity.entityId}
-        ListEmptyComponent={
-          current.error !== null && current.entities.length === 0 ? (
-            <LoadFailedCard
-              error={current.error}
-              onRetry={onReload}
-              retryLabel={t("retry")}
-              title={t("loadFailed")}
-            />
-          ) : (
-            <EmptyCard
-              description={t("emptyDescription")}
-              title={t("emptyTitle")}
-            />
-          )
+        ListHeaderComponent={
+          <ScrollView
+            accessibilityRole="tablist"
+            alwaysBounceVertical={false}
+            contentContainerStyle={{ gap: 4, paddingBottom: 8 }}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+          >
+            {MATTER_FILTERS.map((option) => (
+              <Button
+                key={option}
+                testID={`matter-filter-${option}`}
+                className="rounded-full px-2"
+                accessibilityRole="tab"
+                accessibilityState={{ selected: option === filter }}
+                onPress={() => onFilter(option)}
+                size="touch"
+                variant={option === filter ? "secondary" : "ghost"}
+              >
+                {filterLabels[option]}
+              </Button>
+            ))}
+          </ScrollView>
         }
+        ListEmptyComponent={emptyState}
         ListFooterComponent={footer ?? undefined}
         refreshControl={
           <RefreshControl
@@ -269,16 +335,19 @@ const LoadedEntities = ({
             }}
           />
         )}
-        renderSectionHeader={({ section }) => (
-          <View className={`${section.first ? "pt-1" : "pt-6"} pb-1.5`}>
-            <Text accessibilityRole="header" variant="section">
-              {t(section.key)}
-            </Text>
-          </View>
-        )}
-        sections={entitySections(current.entities, openFolders).map(
-          (section, index) => ({ ...section, first: index === 0 }),
-        )}
+        renderSectionHeader={({ section }) =>
+          filter !== "all" ? null : (
+            <View className={`${section.first ? "pt-1" : "pt-6"} pb-1.5`}>
+              <Text accessibilityRole="header" variant="section">
+                {t(section.key)}
+              </Text>
+            </View>
+          )
+        }
+        sections={sections.map((section, index) => ({
+          ...section,
+          first: index === 0,
+        }))}
         stickySectionHeadersEnabled={false}
       />
       {action && (

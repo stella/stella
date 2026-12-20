@@ -6,6 +6,7 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.VibrationEffect
@@ -37,8 +38,8 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
   private enum class HapticKind { KEY, ACTION, SUCCESS, ERROR }
 
   private var dictateButton: Button? = null
-  private var languageButton: Button? = null
-  private var modelButton: Button? = null
+  private var timerButton: Button? = null
+  private var offerConnection = false
   private var undoButton: Button? = null
   private var cancelButton: Button? = null
   private var pasteButton: Button? = null
@@ -80,12 +81,17 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
     super.onStartInputView(info, restarting)
     closePins()
     inputSessionId += 1L
+    offerConnection = false
+    statusLabel?.visibility = View.GONE
     KeyboardDictationSession.markKeyboardSeen(this)
     rebuildKeyRows()
     refreshControls()
   }
 
   override fun onFinishInputView(finishingInput: Boolean) {
+    if (activeJobInputSessionId != null && currentPhase == "recording") {
+      KeyboardDictationSession.cancelCurrentCapture()
+    }
     activeJobInputSessionId = null
     super.onFinishInputView(finishingInput)
   }
@@ -117,34 +123,6 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
       ).apply { bottomMargin = dp(8) }
     }
 
-    val langBtn = makeBarButton(
-      label = languageDisplay(KeyboardDictationSession.getLanguage(this)),
-      bg = surfaceColor,
-      fg = textColor,
-    ) {
-      performHaptic(HapticKind.ACTION)
-      val next = KeyboardDictationSession.cycleLanguage(this)
-      languageButton?.text = languageDisplay(next)
-    }
-    languageButton = langBtn
-    bar.addView(langBtn, LinearLayout.LayoutParams(dp(52), dp(40)).apply { marginEnd = dp(6) })
-
-    val modelBtn = makeBarButton(
-      label = cloudModelDisplay(),
-      bg = surfaceColor,
-      fg = textColor,
-    ) {
-      performHaptic(HapticKind.ACTION)
-      KeyboardDictationSession.cycleCloudModel(this)
-      refreshControls()
-    }.apply {
-      maxLines = 1
-      ellipsize = TextUtils.TruncateAt.END
-      visibility = View.GONE
-    }
-    modelButton = modelBtn
-    bar.addView(modelBtn, LinearLayout.LayoutParams(dp(84), dp(40)).apply { marginEnd = dp(6) })
-
     val micBtn = makeBarButton(
       label = "Dictate",
       bg = Color.parseColor("#18181B"),
@@ -158,6 +136,25 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
       micBtn,
       LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(6) },
     )
+
+    val timer = makeBarButton("⏱", surfaceColor, textColor) {
+      performHaptic(HapticKind.ACTION)
+      timerButton?.isEnabled = false
+      val session = inputSessionId
+      showTransientStatus("Starting…")
+      KeyboardTimer.start { result ->
+        timerButton?.isEnabled = true
+        if (session == inputSessionId && currentPhase == "ready") {
+          showTransientStatus(when (result) {
+            KeyboardTimer.Result.STARTED -> "Timer started"
+            KeyboardTimer.Result.CHECK_TIMERS -> "Check Timers before retrying"
+            KeyboardTimer.Result.DISCONNECTED -> "Open stella to enable timers"
+          })
+        }
+      }
+    }.apply { contentDescription = "Start timer" }
+    timerButton = timer
+    bar.addView(timer, LinearLayout.LayoutParams(dp(42), dp(40)).apply { marginEnd = dp(6) })
 
     val cancelBtn = makeBarButton(
       label = "Cancel",
@@ -449,10 +446,18 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
         if (!KeyboardDictationSession.hasRecordPermission(this) ||
           !KeyboardDictationSession.isHostAttached()
         ) {
-          showTransientStatus("Open stella to connect")
-          openHostApp()
+          if (offerConnection) {
+            offerConnection = false
+            refreshControls()
+            openHostApp()
+          } else {
+            offerConnection = true
+            refreshControls()
+            showTransientStatus("Open stella to connect")
+          }
           return
         }
+        offerConnection = false
         val started = KeyboardDictationSession.startCaptureFromIme(this)
         if (started == null) {
           showTransientStatus("Could not start microphone")
@@ -466,7 +471,13 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
   private fun openHostApp() {
     val launch = packageManager.getLaunchIntentForPackage(packageName) ?: return
     launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    startActivity(launch)
+    try {
+      startActivity(launch)
+    } catch (_: android.content.ActivityNotFoundException) {
+      showTransientStatus("Open stella to connect")
+    } catch (_: SecurityException) {
+      showTransientStatus("Open stella to connect")
+    }
   }
 
   private fun switchKeyboard() {
@@ -525,18 +536,11 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
   }
 
   private fun refreshControls() {
-    languageButton?.text = languageDisplay(KeyboardDictationSession.getLanguage(this))
+    timerButton?.visibility = if (currentPhase == "ready") View.VISIBLE else View.GONE
     val grant = availablePins()
     if (grant == null) closePins()
     pinsButton?.visibility = if (grant == null) View.GONE else View.VISIBLE
     pinsButton?.contentDescription = grant?.label
-    val models = KeyboardDictationSession.getCloudModels(this)
-    if (grant == null && models.isNotEmpty() && currentPhase == "ready") {
-      modelButton?.text = cloudModelDisplay()
-      modelButton?.visibility = View.VISIBLE
-    } else {
-      modelButton?.visibility = View.GONE
-    }
     val isDark =
       (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
         Configuration.UI_MODE_NIGHT_YES
@@ -559,7 +563,7 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
         statusLabel?.visibility = View.VISIBLE
       }
       else -> {
-        dictateButton?.text = "Dictate"
+        dictateButton?.text = if (offerConnection) "Open stella" else "Dictate"
         stylePill(dictateButton, readyBg, readyFg)
         cancelButton?.visibility = View.GONE
       }
@@ -712,12 +716,6 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
     return button
   }
 
-  private fun cloudModelDisplay(): String {
-    val selectedId = KeyboardDictationSession.getSelectedCloudModelId(this) ?: return "Default"
-    val match = KeyboardDictationSession.getCloudModels(this).firstOrNull { it.id == selectedId }
-    return match?.label ?: "Default"
-  }
-
   private fun performHaptic(kind: HapticKind) {
     // True non-haptic mode: never touch Vibrator when haptics are off.
     val strength = KeyboardDictationSession.getHaptics(this)
@@ -773,9 +771,6 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
     statusLabel?.visibility = View.VISIBLE
   }
 
-  private fun languageDisplay(code: String): String =
-    if (code == "auto") "Auto" else code.uppercase(Locale.ROOT)
-
   private fun makeBarButton(label: String, bg: Int, fg: Int, onClick: () -> Unit): Button =
     Button(this).apply {
       text = label
@@ -801,20 +796,26 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
       minimumHeight = 0
       minWidth = 0
       minimumWidth = 0
-      background = GradientDrawable().apply {
-        setColor(bg)
-        cornerRadius = dp(6).toFloat()
-      }
+      background = keyBackground(bg, 6)
       setTextColor(fg)
       setOnClickListener { onClick() }
     }
 
+  private fun keyBackground(bg: Int, radius: Int): StateListDrawable {
+    fun fill(color: Int) = GradientDrawable().apply {
+      setColor(color)
+      cornerRadius = dp(radius).toFloat()
+    }
+    val pressed = if (Color.luminance(bg) < 0.5f) "#626269" else "#B9BEC6"
+    return StateListDrawable().apply {
+      addState(intArrayOf(android.R.attr.state_pressed), fill(Color.parseColor(pressed)))
+      addState(intArrayOf(), fill(bg))
+    }
+  }
+
   private fun stylePill(button: Button?, bg: Int, fg: Int) {
     button ?: return
-    button.background = GradientDrawable().apply {
-      setColor(bg)
-      cornerRadius = dp(10).toFloat()
-    }
+    button.background = keyBackground(bg, 10)
     button.setTextColor(fg)
   }
 

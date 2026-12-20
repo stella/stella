@@ -583,12 +583,12 @@
     },
     "failedTitle": "Não foi possível abrir este documento",
     "failure": {
-      "android": "Ainda não é possível abrir documentos no app para Android.",
+      "android": "Não há prévia para este arquivo no Android.",
       "dataBoxUnreadable": "Não foi possível ler o arquivo como uma mensagem da caixa de dados nem como um comprovante de entrega.",
       "failed": "Algo deu errado ao abrir. Tente novamente em instantes.",
       "noFile": "Este documento ainda não tem arquivo.",
       "offline": "Você está offline. Conecte-se à internet e tente novamente.",
-      "unsupported": "Atualize o app para abrir documentos."
+      "unsupported": "Atualize o stella para abrir arquivos neste dispositivo."
     },
     "find": {
       "close": "Fechar pesquisa",
@@ -605,7 +605,7 @@
     "previewDescription": "Este arquivo abre na pré-visualização do sistema.",
     "retry": "Tentar novamente",
     "title": "Documento",
-    "unrendered": "Este documento não pode ser exibido aqui, mas a pré-visualização do sistema talvez consiga abri-lo.",
+    "unrendered": "Não foi possível exibir o documento. Tente abri-lo novamente.",
     "unscannedContent": {
       "encrypted": "Alguns arquivos contidos nele estão protegidos por senha, por isso não foram verificados quanto a ameaças.",
       "unsupportedCompression": "Alguns arquivos contidos nele estão compactados em um formato que a stella não consegue ler, por isso não foram verificados quanto a ameaças."
@@ -852,6 +852,11 @@
       "name": "Nome do arquivo",
       "rename": "Renomear",
       "root": "Nível superior"
+    },
+    "filters": {
+      "all": "Tudo",
+      "empty": "Nenhum item encontrado",
+      "reset": "Mostrar tudo"
     },
     "kind": {
       "document": "Documento",

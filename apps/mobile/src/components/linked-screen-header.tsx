@@ -1,36 +1,128 @@
-import { Stack, useRouter } from "expo-router";
+import { useCallback } from "react";
+
+import {
+  Stack,
+  useCanGoBack,
+  useFocusEffect,
+  useNavigation,
+  useRouter,
+} from "expo-router";
+import type { Href } from "expo-router";
+import { BackHandler, Platform } from "react-native";
 import { useTranslations } from "use-intl";
 
-import { barGlyph } from "@/components/ui/bar-glyph";
+import { Button } from "@stll/ui/button";
+import { useLatestCallback } from "@stll/ui/effects";
+
+import { XIcon } from "@/icons.gen";
+import { type ExitSource, leaveLinkedScreen } from "@/state/linked-screen";
+import { useAppColors } from "@/theme";
 
 /** A system link can present a screen without a previous stack entry. */
 export const LinkedScreenHeader = ({
   title,
   beforeClose,
+  fallback = "/more",
+  presentation = "push",
 }: {
   title: string;
   beforeClose?: () => void;
+  fallback?: Href;
+  presentation?: "modal" | "push";
 }) => {
+  const { options } = useLinkedScreen({ beforeClose, fallback, presentation });
+  return <Stack.Screen options={{ ...options, title }} />;
+};
+
+type LinkedScreenOptions = {
+  fallback: Href;
+  presentation: "push" | "modal" | "detail";
+  beforeClose?: (() => void) | undefined;
+  busy?: boolean;
+};
+
+type FormAction = {
+  label: string;
+  disabled: boolean;
+  onPress: () => void;
+};
+
+/** Native stack's done items are iOS-only. */
+export const linkedFormAction = (action: FormAction) =>
+  Platform.OS === "ios"
+    ? {
+        unstable_headerRightItems: () => [
+          { ...action, type: "button", variant: "done" } as const,
+        ],
+      }
+    : {
+        headerRight: () => (
+          <Button
+            disabled={action.disabled}
+            onPress={action.onPress}
+            variant="ghost"
+          >
+            {action.label}
+          </Button>
+        ),
+      };
+
+export const useLinkedScreen = ({
+  fallback,
+  presentation,
+  beforeClose,
+  busy = false,
+}: LinkedScreenOptions) => {
   const tabs = useTranslations("tabs");
+  const colors = useAppColors();
   const router = useRouter();
-  return (
-    <>
-      <Stack.Screen options={{ headerBackVisible: false, title }} />
-      <Stack.Toolbar placement="left">
-        <Stack.Toolbar.Button
-          onPress={() => {
-            beforeClose?.();
-            if (router.canGoBack()) {
-              router.back();
-            } else {
-              router.replace("/more");
-            }
-          }}
-        >
-          {barGlyph("x")}
-          <Stack.Toolbar.Label>{tabs("close")}</Stack.Toolbar.Label>
-        </Stack.Toolbar.Button>
-      </Stack.Toolbar>
-    </>
+  const navigation = useNavigation();
+  const hasHistory = useCanGoBack();
+  const leave = useLatestCallback((source: ExitSource) =>
+    leaveLinkedScreen({
+      beforeClose,
+      busy,
+      fallback,
+      focused: navigation.isFocused(),
+      router,
+      source,
+    }),
   );
+
+  useFocusEffect(
+    useCallback(() => {
+      if (Platform.OS !== "android") {
+        return undefined;
+      }
+      const subscription = BackHandler.addEventListener(
+        "hardwareBackPress",
+        () => leave("system"),
+      );
+      return () => subscription.remove();
+    }, [leave]),
+  );
+
+  const showClose = presentation === "modal" || !hasHistory;
+  return {
+    completed: () => {
+      leave("completed");
+    },
+    options: {
+      headerShown: presentation !== "detail" || showClose,
+      headerBackVisible: !showClose,
+      headerLeft: () =>
+        showClose ? (
+          <Button
+            accessibilityLabel={tabs("close")}
+            disabled={busy}
+            hitSlop={8}
+            onPress={() => leave("close")}
+            size="icon-sm"
+            variant="ghost"
+          >
+            <XIcon color={colors.text} size={22} />
+          </Button>
+        ) : null,
+    },
+  };
 };

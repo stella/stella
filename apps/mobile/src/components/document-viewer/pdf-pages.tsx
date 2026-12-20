@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { memo, useRef, useState } from "react";
 
 import { panic, Result } from "better-result";
 
@@ -10,6 +10,7 @@ import {
   useLatestCallback,
   useLayoutSyncEffect,
 } from "@stll/ui/effects";
+import { useObservedValue } from "@stll/ui/effects-dom";
 import { useComposedRefs } from "@stll/ui/effects-refs";
 
 import { readBundledAsset } from "./chunks";
@@ -17,6 +18,8 @@ import type { ReadAsset } from "./chunks";
 import type { FindRequest, ReportFind } from "./find";
 import { pageMatches, PDF_FIND_LIMIT, pdfHitIndex } from "./pdf-find";
 import type { PdfHit } from "./pdf-find";
+import { startPdfLayout, visiblePdfPage } from "./pdf-layout";
+import type { PdfBatch } from "./pdf-layout";
 import { anchoredScroll, canvasScale, scaledScroll } from "./zoom";
 
 /** The canvas showing between pages and around them, as on the web. */
@@ -116,6 +119,7 @@ const usePdfFind = (
  * the screen's width.
  */
 export const PdfPages = ({
+  locale,
   readEngine,
   find,
   onFound,
@@ -126,6 +130,7 @@ export const PdfPages = ({
   onReady,
   onFailed,
 }: {
+  locale: string;
   readEngine: ReadAsset | undefined;
   find: FindRequest;
   onFound: ReportFind;
@@ -143,11 +148,13 @@ export const PdfPages = ({
     source: Uint8Array;
     pdf: PdfDocument;
     width: number;
-    ratios: number[];
+    total: number;
+    batches: readonly PdfBatch[];
+    painted: () => void;
   } | null>(null);
   // The pages watch how near they are to the screen within this scroller.
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
-  const painted = useRef(false);
+  const ready = useLatestCallback(onReady);
 
   const read = useLatestCallback(
     async (offset: number, length: number) =>
@@ -156,19 +163,9 @@ export const PdfPages = ({
   const failed = useLatestCallback((error: unknown) => {
     onFailed(String(error));
   });
-  const pageFailed = (error: unknown) => {
-    onFailed(String(error));
-  };
-  const pagePainted = () => {
-    if (!painted.current) {
-      painted.current = true;
-      onReady();
-    }
-  };
-
   useExternalSyncEffect(() => {
     let current = true;
-    let active: PdfDocument | undefined;
+    let dispose: (() => void) | undefined;
     const resized = () => {
       setLayout((previous) =>
         previous === null
@@ -179,7 +176,6 @@ export const PdfPages = ({
             },
       );
     };
-    painted.current = false;
     const open = async () => {
       const opened = await openDocument(bytes, read);
       if (opened.isErr()) {
@@ -192,23 +188,29 @@ export const PdfPages = ({
         opened.value.free();
         return;
       }
-      active = opened.value;
       const pdf = opened.value;
-      const ratios = Result.try(() =>
-        Array.from(
-          { length: pdf.pageCount },
-          (_, index) => pdf.height(index) / pdf.width(index),
-        ),
-      );
-      if (ratios.isErr() || ratios.value.length === 0) {
-        failed("Cannot measure PDF pages");
-        return;
-      }
-      setLayout({
-        source: bytes,
+      dispose = startPdfLayout({
         pdf,
-        width: document.documentElement.clientWidth - 2 * PAGE_GAP,
-        ratios: ratios.value,
+        ready,
+        failed,
+        append: (batch, painted, total) => {
+          if (batch.start === 0) {
+            setLayout({
+              source: bytes,
+              pdf,
+              width: document.documentElement.clientWidth - 2 * PAGE_GAP,
+              total,
+              batches: [batch],
+              painted,
+            });
+            return;
+          }
+          setLayout((previous) =>
+            previous?.pdf === pdf
+              ? { ...previous, batches: [...previous.batches, batch] }
+              : previous,
+          );
+        },
       });
       window.addEventListener("resize", resized);
     };
@@ -216,9 +218,9 @@ export const PdfPages = ({
     return () => {
       current = false;
       window.removeEventListener("resize", resized);
-      active?.free();
+      dispose?.();
     };
-  }, [bytes, failed, read]);
+  }, [bytes, failed, read, ready]);
 
   // A new zoom keeps the point at the middle of the screen on the same spot
   // of the same page. The offsets are read as the person scrolls, before a
@@ -234,7 +236,9 @@ export const PdfPages = ({
       return;
     }
     const heights = (at: number) =>
-      layout.ratios.map((ratio) => ratio * layout.width * at);
+      layout.batches.flatMap(({ pages }) =>
+        pages.map(({ width, height }) => (height / width) * layout.width * at),
+      );
     box.scrollTop = anchoredScroll({
       offset: scrolled.current.top,
       viewport: box.clientHeight,
@@ -249,6 +253,7 @@ export const PdfPages = ({
       ratio: zoom / previous,
       lead: PAGE_GAP,
     });
+    scrolled.current = { top: box.scrollTop, left: box.scrollLeft };
   }, [layout, zoom]);
   const holdScroller = useComposedRefs(scrolling, setScroller);
   const hit = usePdfFind(
@@ -261,39 +266,132 @@ export const PdfPages = ({
     return null;
   }
   return (
-    <div
-      onScroll={(event) => {
-        scrolled.current = {
-          top: event.currentTarget.scrollTop,
-          left: event.currentTarget.scrollLeft,
-        };
-      }}
-      ref={holdScroller}
-      style={{
-        height: "100%",
-        overflow: "auto",
-        padding: PAGE_GAP,
-        paddingBottom: PAGE_GAP + clearance,
-      }}
-    >
-      {layout.ratios.map((ratio, index) => (
-        <PdfPage
-          height={ratio * layout.width * zoom}
-          hit={hit?.page === index ? hit : undefined}
-          invert={invert}
-          // Pages never reorder; the number is the page's identity.
-          key={`page-${String(index + 1)}`}
-          number={index + 1}
-          onFailed={pageFailed}
-          onPainted={pagePainted}
-          pdf={layout.pdf}
-          scroller={scroller}
-          width={layout.width * zoom}
-        />
-      ))}
-    </div>
+    <>
+      <div
+        onScroll={(event) => {
+          scrolled.current = {
+            top: event.currentTarget.scrollTop,
+            left: event.currentTarget.scrollLeft,
+          };
+        }}
+        ref={holdScroller}
+        style={{
+          height: "100%",
+          boxSizing: "border-box",
+          overflow: "auto",
+          padding: PAGE_GAP,
+          paddingBottom: PAGE_GAP + clearance,
+        }}
+      >
+        {layout.batches.map((batch) => (
+          <PdfPageBatch
+            key={batch.start}
+            batch={batch}
+            hit={hit}
+            invert={invert}
+            onFailed={failed}
+            onPainted={layout.painted}
+            pdf={layout.pdf}
+            scroller={scroller}
+            width={layout.width * zoom}
+          />
+        ))}
+      </div>
+      {layout.total > 1 ? (
+        <PdfPosition scroller={scroller} total={layout.total} locale={locale} />
+      ) : null}
+    </>
   );
 };
+
+const observePosition = (box: HTMLDivElement, emit: (page: number) => void) => {
+  const update = () => {
+    const origin = box.getBoundingClientRect().top - box.scrollTop;
+    emit(
+      visiblePdfPage({
+        count: box.children.length,
+        top: (index) => {
+          const page = box.children.item(index) ?? panic("Missing PDF page");
+          return page.getBoundingClientRect().top - origin;
+        },
+        viewport: box.clientHeight,
+        offset: box.scrollTop,
+        extent: box.scrollHeight,
+      }),
+    );
+  };
+  const resized = new ResizeObserver(update);
+  resized.observe(box);
+  box.addEventListener("scroll", update, { passive: true });
+  update();
+  return () => {
+    resized.disconnect();
+    box.removeEventListener("scroll", update);
+  };
+};
+
+const PdfPosition = ({
+  scroller,
+  total,
+  locale,
+}: {
+  scroller: HTMLDivElement | null;
+  total: number;
+  locale: string;
+}) => {
+  const page = useObservedValue(scroller, observePosition, [], 1);
+  const number = new Intl.NumberFormat(locale, { useGrouping: false });
+  const label = `${number.format(page)} / ${number.format(total)}`;
+  return (
+    <output
+      aria-label={label}
+      dir="ltr"
+      id="pdf-page-position"
+      style={{
+        position: "fixed",
+        insetInlineEnd: PAGE_GAP,
+        top: PAGE_GAP,
+        pointerEvents: "none",
+        background: "var(--card)",
+        color: "var(--card-foreground)",
+        border: "1px solid var(--border)",
+        borderRadius: 16,
+        padding: "4px 10px",
+        font: "500 14px system-ui",
+        fontVariantNumeric: "tabular-nums",
+      }}
+    >
+      {label}
+    </output>
+  );
+};
+
+type PageProps = {
+  hit: PdfHit | undefined;
+  invert: boolean;
+  pdf: PdfDocument;
+  width: number;
+  scroller: HTMLDivElement | null;
+  onPainted: () => void;
+  onFailed: (error: unknown) => void;
+};
+
+// Adding a batch must not revisit every canvas already mounted.
+const PdfPageBatch = memo(
+  ({ batch, hit, ...props }: PageProps & { batch: PdfBatch }) =>
+    batch.pages.map((size, offset) => {
+      const index = batch.start + offset;
+      return (
+        <PdfPage
+          {...props}
+          key={index}
+          number={index + 1}
+          size={size}
+          hit={hit?.page === index ? hit : undefined}
+        />
+      );
+    }),
+);
 
 const PdfPage = ({
   hit,
@@ -301,21 +399,15 @@ const PdfPage = ({
   pdf,
   number,
   width,
-  height,
+  size: { width: pageWidth, height: pageHeight },
   scroller,
   onPainted,
   onFailed,
-}: {
-  hit: PdfHit | undefined;
-  invert: boolean;
-  pdf: PdfDocument;
+}: PageProps & {
   number: number;
-  width: number;
-  height: number;
-  scroller: HTMLDivElement | null;
-  onPainted: () => void;
-  onFailed: (error: unknown) => void;
+  size: PdfBatch["pages"][number];
 }) => {
+  const height = (pageHeight / pageWidth) * width;
   const canvas = useRef<HTMLCanvasElement>(null);
   const painted = useLatestCallback(onPainted);
   const failed = useLatestCallback(onFailed);
@@ -325,12 +417,11 @@ const PdfPage = ({
     if (element === null || scroller === null) {
       return undefined;
     }
+    let current = true;
     let frame = 0;
     let drawn = false;
     const draw = () => {
       const index = number - 1;
-      const pageWidth = pdf.width(index);
-      const pageHeight = pdf.height(index);
       const scale = canvasScale({
         cssWidth: width,
         pageWidth,
@@ -370,7 +461,11 @@ const PdfPage = ({
     }
     const near = new IntersectionObserver(
       (entries) => {
-        if (drawn || !entries.some((entry) => entry.isIntersecting)) {
+        if (
+          !current ||
+          drawn ||
+          !entries.some((entry) => entry.isIntersecting)
+        ) {
           return;
         }
         drawn = true;
@@ -386,7 +481,11 @@ const PdfPage = ({
     );
     const far = new IntersectionObserver(
       (entries) => {
-        if (drawn && !entries.some((entry) => entry.isIntersecting)) {
+        if (
+          current &&
+          drawn &&
+          !entries.some((entry) => entry.isIntersecting)
+        ) {
           release();
         }
       },
@@ -397,11 +496,12 @@ const PdfPage = ({
     near.observe(element);
     far.observe(element);
     return () => {
+      current = false;
       near.disconnect();
       far.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, [pdf, number, width, scroller, painted, failed]);
+  }, [pdf, number, width, pageWidth, pageHeight, scroller, painted, failed]);
 
   const firstMark = useRef<HTMLDivElement>(null);
   useLayoutSyncEffect(() => {
