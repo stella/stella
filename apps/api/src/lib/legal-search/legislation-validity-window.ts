@@ -256,7 +256,7 @@ const WINDOW_STATUSES_SQL = sql.raw(
  * claimed in force from its dates. It is still the wording on record for its
  * window, served with the statement (`legislationStatusToday`).
  */
-export const statusReadsFromWindow = (ref: LegislationVersionRef): SQL =>
+const statusReadsFromWindow = (ref: LegislationVersionRef): SQL =>
   sql`(${ref.status} IN (${WINDOW_STATUSES_SQL}))`;
 
 /**
