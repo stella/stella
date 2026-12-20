@@ -1127,7 +1127,7 @@
     },
     "packages/cli": {
       "name": "@stll/cli",
-      "version": "9.11.4",
+      "version": "9.11.5",
       "bin": {
         "stella": "./dist/cli.js",
       },
@@ -1325,7 +1325,7 @@
     },
     "packages/docx-utils": {
       "name": "@stll/docx-utils",
-      "version": "0.4.3",
+      "version": "0.4.4",
       "dependencies": {
         "@stll/docx-core": "catalog:",
         "better-result": "catalog:",

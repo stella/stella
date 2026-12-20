@@ -1,5 +1,13 @@
 # @stll/docx-utils
 
+## 0.4.4
+
+### Patch Changes
+
+- [#11699](https://github.com/stella/stella/pull/11699) [`dd954aa`](https://github.com/stella/stella/commit/dd954aa33c808581a06d408c4b7258bbecd6e0a4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `loadDocxArchive` now supports `entryValidation: "on-read"` to validate each member as it is read while enforcing the archive’s total decompression budget.
+
+- [#11841](https://github.com/stella/stella/pull/11841) [`8f83c77`](https://github.com/stella/stella/commit/8f83c77f4e0e49c681f7d81136b595f49f017928) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use @stll/docx-core 0.58.1 for DOCX processing.
+
 ## 0.4.3
 
 ### Patch Changes
