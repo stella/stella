@@ -1687,6 +1687,7 @@
             "examples": [
               "AUT",
               "BRA",
+              "ESP",
               "COE",
               "CZE",
               "EU",
@@ -1698,7 +1699,7 @@
             ],
             "type": "string"
           },
-          "maxItems": 10
+          "maxItems": 11
         },
         "doctrineAvailability": {
           "examples": ["available", "unavailable"],
