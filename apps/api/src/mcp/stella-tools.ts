@@ -2268,9 +2268,11 @@ const handlePreviewCaseLawResults: TypedMcpToolHandler<
   const available = new Map<string, (typeof rows)[number]>(
     rows.map((row) => [row.id, row]),
   );
+  const unavailable = new Set<string>();
   const results = ordered.flatMap((id) => {
     const row = available.get(id);
     if (!row) {
+      unavailable.add(id);
       return [];
     }
     const links = legalCitationLinkFields({
@@ -2299,10 +2301,10 @@ const handlePreviewCaseLawResults: TypedMcpToolHandler<
     projectionPayload(CASE_LAW_PANEL_PROJECTION, {
       groups: [...topics].map(([label, ids]) => ({
         label,
-        decisionIds: [...ids].filter((id) => available.has(id)),
+        decisionIds: [...ids.difference(unavailable)],
       })),
       results,
-      unavailableCount: ordered.length - results.length,
+      unavailableCount: unavailable.size,
     }),
   );
 };
