@@ -12,6 +12,16 @@ import { Directory, File, Paths } from "expo-file-system";
 import { deviceAccountStore } from "@/native/account-store";
 import { createChatDrafts } from "@/state/chat-drafts";
 
+// Expo's inherited factories return the native base key. Its public AES
+// functions name an empty subclass and forward that same key to the native API.
+type DraftCipher<Input, Output> = (
+  input: Input,
+  key: Awaited<ReturnType<typeof AESEncryptionKey.generate>>,
+  options: { additionalData: Uint8Array },
+) => Promise<Output>;
+const encryptDraft: DraftCipher<Uint8Array, AESSealedData> = aesEncryptAsync;
+const decryptDraft: DraftCipher<AESSealedData, Uint8Array> = aesDecryptAsync;
+
 const digest = async (value: string) =>
   await digestStringAsync(CryptoDigestAlgorithm.SHA256, value);
 
@@ -36,7 +46,7 @@ const createDeviceDrafts = () =>
       }
       const key = await AESEncryptionKey.import(stored, "base64");
       const sealed = AESSealedData.fromCombined(await file.bytes());
-      const bytes = await aesDecryptAsync(sealed, key, {
+      const bytes = await decryptDraft(sealed, key, {
         additionalData: new TextEncoder().encode(slot),
       });
       return new TextDecoder().decode(bytes);
@@ -59,7 +69,7 @@ const createDeviceDrafts = () =>
         await deviceAccountStore.write(name, await key.encoded("base64"));
       }
       const encoder = new TextEncoder();
-      const sealed = await aesEncryptAsync(encoder.encode(text), key, {
+      const sealed = await encryptDraft(encoder.encode(text), key, {
         additionalData: encoder.encode(slot),
       });
       folder.create({ idempotent: true });
