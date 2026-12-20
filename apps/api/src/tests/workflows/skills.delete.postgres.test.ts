@@ -1,4 +1,3 @@
-import { panic } from "better-result";
 import { expect } from "bun:test";
 import { and, eq } from "drizzle-orm";
 
@@ -12,9 +11,8 @@ import { unwrapStatus } from "@/api/http/status";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import { withGatedTestClients } from "@/api/tests/gated-test-database";
+import { withContendingWriters } from "@/api/tests/helpers/contending-writers";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
-import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 import { seedSkillExportScaling } from "@/api/tests/read-scaling/skill-export";
 
@@ -22,8 +20,9 @@ testPostgresWriteWorkflow(
   deleteSkill,
   "the author removes only the selected skill and its files, and competing removals record a single deletion",
   async (verify, databaseUrl) => {
-    await withGatedTestClients(databaseUrl, async ({ openClient }) => {
-      const { db, sql } = openClient();
+    await withContendingWriters(databaseUrl, async (writers) => {
+      const { holder, waiter, race } = writers;
+      const { db } = waiter;
       const {
         safeDb,
         scopedDb,
@@ -95,7 +94,9 @@ testPostgresWriteWorkflow(
           resourceId: id,
           userId,
           action: AUDIT_ACTION.DELETE,
-          changes: { deleted: { old: { scope: "private", slug }, new: null } },
+          changes: {
+            deleted: { old: { scope: "private", slug }, new: null },
+          },
         });
         const first = deletion(skillId, "export-scaling");
         await verify({
@@ -116,40 +117,24 @@ testPostgresWriteWorkflow(
           },
         });
 
-        const holder = openClient();
-        const observer = openClient().sql;
-        const [holding] = await holder.sql<
-          { pid: number }[]
-        >`SELECT pg_backend_pid() AS pid`;
-        const [waiting] = await sql<
-          { pid: number }[]
-        >`SELECT pg_backend_pid() AS pid`;
-        if (!holding || !waiting) {
-          panic("Missing skill removal backend");
-        }
-        const race = await createScopedDb(
-          markRlsDatabase(holder.db),
-          [],
-          organizationId,
-          userId,
-        )(async (tx) => {
-          const result = await deleteSkill.handler(
-            remove(
-              sibling,
-              safeDbFromScoped(async (run) => await run(tx)),
-            ),
-          );
-          expect(unwrapStatus(result).value).toEqual({ id: sibling });
-          // Both requests have seen the skill. Commit the first removal only
-          // when PostgreSQL confirms the second writer is waiting on it.
-          const pending = deleteSkill.handler(remove(sibling));
-          await waitForBlockedPid(observer, {
-            holdingPid: holding.pid,
-            waitingPid: waiting.pid,
+        const response = await race(async ({ block }) => {
+          await createScopedDb(
+            markRlsDatabase(holder.db),
+            [],
+            organizationId,
+            userId,
+          )(async (tx) => {
+            const result = await deleteSkill.handler(
+              remove(
+                sibling,
+                safeDbFromScoped(async (run) => await run(tx)),
+              ),
+            );
+            expect(unwrapStatus(result).value).toEqual({ id: sibling });
+            await block(async () => await deleteSkill.handler(remove(sibling)));
           });
-          return { pending };
         });
-        expect(unwrapStatus(await race.pending)).toEqual({
+        expect(unwrapStatus(response)).toEqual({
           code: 404,
           value: {
             code: SKILL_PACKAGE_SKILL_NOT_FOUND_CODE,

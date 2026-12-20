@@ -30,10 +30,9 @@ import { createLibrarySourceKey } from "@/api/lib/file-key";
 import { lockLibrarySourcePublication } from "@/api/lib/library/source-upload";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
-import { withGatedTestClients } from "@/api/tests/gated-test-database";
+import { withContendingWriters } from "@/api/tests/helpers/contending-writers";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
-import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 import { seedMemberBillingScaling } from "@/api/tests/read-scaling/member-billing-access";
 
@@ -41,12 +40,11 @@ testPostgresWriteWorkflow(
   removeWork,
   "library removal owns the audit and object cleanup once and preserves a shared edition source",
   async (verify, databaseUrl) => {
-    await withGatedTestClients(databaseUrl, async ({ openClient }) => {
-      const observer = openClient();
+    await withContendingWriters(databaseUrl, async (writers) => {
+      const { holder, waiter, observer, race } = writers;
       const { db, organizationId, actorUserId, targetMemberId, cleanup } =
         await seedMemberBillingScaling(observer.db, 2);
       const store = startFakeS3();
-      const competing: Promise<unknown>[] = [];
       try {
         const [intern] = await db
           .update(member)
@@ -153,24 +151,16 @@ testPostgresWriteWorkflow(
             partLabel: "Part one",
           });
         });
-        const winner = openClient({ max: 1 });
-        const competitor = openClient({ max: 1 });
-        const pid = async (client: typeof winner) =>
-          (
-            await client.sql<{ pid: number }[]>`select pg_backend_pid() as pid`
-          ).at(0)?.pid ?? panic("Missing writer backend");
-        const holdingPid = await pid(winner);
-        const waitingPid = await pid(competitor);
         // A publisher holding a revision must still be able to activate it
         // while a removal waits. NOWAIT detects an inverted lock immediately.
         const publisher = createScopedDb(
-          markRlsDatabase(winner.db),
+          markRlsDatabase(holder.db),
           [],
           organizationId,
           actorUserId,
         );
         const remover = createScopedDb(
-          markRlsDatabase(competitor.db),
+          markRlsDatabase(waiter.db),
           [],
           organizationId,
           actorUserId,
@@ -179,25 +169,22 @@ testPostgresWriteWorkflow(
           hold: (tx: Transaction) => Promise<unknown>,
           whileWaiting?: (tx: Transaction) => Promise<unknown>,
         ) => {
-          const pendingLocks: Promise<unknown>[] = [];
-          try {
+          await race(async ({ block }) => {
             await publisher(async (tx) => {
               await hold(tx);
-              pendingLocks.push(
-                remover(
-                  async (other) =>
-                    await lockLibraryWorkForRemoval(other, {
-                      organizationId,
-                      workId: target.id,
-                    }),
-                ),
+              await block(
+                async () =>
+                  await remover(
+                    async (other) =>
+                      await lockLibraryWorkForRemoval(other, {
+                        organizationId,
+                        workId: target.id,
+                      }),
+                  ),
               );
-              await waitForBlockedPid(observer.sql, { holdingPid, waitingPid });
               await whileWaiting?.(tx);
             });
-          } finally {
-            await Promise.all(pendingLocks);
-          }
+          });
         };
         await assertRemovalWaits(
           async (tx) =>
@@ -224,146 +211,151 @@ testPostgresWriteWorkflow(
               .where(eq(libraryEditions.id, primary.id))
               .for("no key update", { noWait: true }),
         );
-        const input = (
-          role: "owner" | "intern",
-          compete?: () => Promise<unknown>,
-        ) => {
-          const userId =
-            role === "owner"
-              ? actorUserId
-              : brandPersistedUserId(intern.userId);
-          const request = new Request("https://example.test/library", {
-            method: "DELETE",
-          });
-          const database = markRlsDatabase(compete ? winner.db : competitor.db);
-          const record = createAuditRecorder({
-            organizationId,
-            workspaceId: null,
-            userId,
-            request,
-            server: null,
-          });
-          const audit: AuditRecorder = async (tx, event) => {
-            if (compete) {
-              competing.push(compete());
-              await waitForBlockedPid(observer.sql, { holdingPid, waitingPid });
-            }
-            await record(tx, event);
+        await race(async ({ block, pending }) => {
+          const input = (
+            role: "owner" | "intern",
+            compete?: () => Promise<unknown>,
+          ) => {
+            const userId =
+              role === "owner"
+                ? actorUserId
+                : brandPersistedUserId(intern.userId);
+            const request = new Request("https://example.test/library", {
+              method: "DELETE",
+            });
+            const database = markRlsDatabase(compete ? holder.db : waiter.db);
+            const record = createAuditRecorder({
+              organizationId,
+              workspaceId: null,
+              userId,
+              request,
+              server: null,
+            });
+            const audit: AuditRecorder = async (tx, event) => {
+              if (compete) {
+                await block(compete);
+              }
+              await record(tx, event);
+            };
+            return createTestHandlerContext<
+              Parameters<typeof removeWork.handler>[0]
+            >({
+              memberRole: sessionMemberRole(role),
+              session: { activeOrganizationId: organizationId },
+              user: { id: userId },
+              params: v.parse(removeWork.config.params, {
+                workId: target.id,
+              }),
+              request,
+              safeDb: createSafeDb(database, [], organizationId, userId),
+              scopedDb: createScopedDb(database, [], organizationId, userId),
+              audit,
+            });
           };
-          return createTestHandlerContext<
-            Parameters<typeof removeWork.handler>[0]
-          >({
-            memberRole: sessionMemberRole(role),
-            session: { activeOrganizationId: organizationId },
-            user: { id: userId },
-            params: v.parse(removeWork.config.params, { workId: target.id }),
-            request,
-            safeDb: createSafeDb(database, [], organizationId, userId),
-            scopedDb: createScopedDb(database, [], organizationId, userId),
-            audit,
-          });
-        };
-        const read = async () => {
-          const statuses = (await Promise.all(competing)).map(
-            (result) => unwrapStatus(result).code,
-          );
-          // The scoped transaction occupies the observer's only connection.
-          const intents = await observer.db.$count(
-            bufferObjectCleanupIntents,
-            eq(bufferObjectCleanupIntents.organizationId, organizationId),
-          );
-          return await scope(async (tx) => ({
-            works: new Set(
-              await tx
-                .select({ id: libraryWorks.id, title: libraryWorks.title })
-                .from(libraryWorks)
-                .where(eq(libraryWorks.organizationId, organizationId)),
-            ),
-            editions: new Set(
-              await tx
-                .select({
-                  id: libraryEditions.id,
-                  workId: libraryEditions.workId,
-                  sourceObjectKey: libraryEditions.sourceObjectKey,
-                })
-                .from(libraryEditions)
-                .where(eq(libraryEditions.organizationId, organizationId)),
-            ),
-            sources: await tx
-              .select({
-                id: librarySourceFiles.id,
-                objectKey: librarySourceFiles.objectKey,
-              })
-              .from(librarySourceFiles)
-              .where(eq(librarySourceFiles.organizationId, organizationId)),
-            events: await tx
-              .select({
-                userId: auditLogs.userId,
-                action: auditLogs.action,
-                id: auditLogs.resourceId,
-              })
-              .from(auditLogs)
-              .where(
-                and(
-                  eq(auditLogs.organizationId, organizationId),
-                  eq(auditLogs.resourceType, AUDIT_RESOURCE_TYPE.LIBRARY_WORK),
-                ),
+          const read = async () => {
+            const statuses = (await Promise.all(pending)).map(
+              (result) => unwrapStatus(result).code,
+            );
+            // The scoped transaction occupies the observer's only connection.
+            const intents = await observer.db.$count(
+              bufferObjectCleanupIntents,
+              eq(bufferObjectCleanupIntents.organizationId, organizationId),
+            );
+            return await scope(async (tx) => ({
+              works: new Set(
+                await tx
+                  .select({ id: libraryWorks.id, title: libraryWorks.title })
+                  .from(libraryWorks)
+                  .where(eq(libraryWorks.organizationId, organizationId)),
               ),
-            intents,
-            objects: new Set(store.objects.keys()),
-            removed: store.requests
-              .filter(({ method }) => method === "DELETE")
-              .map(({ key }) => key),
-            statuses,
-          }));
-        };
-        const before = {
-          works: new Set([target, sibling]),
-          editions: new Set(editions),
-          sources: [source],
-          events: [],
-          intents: 0,
-          objects: new Set([
-            `${bucket}/${privateKey}`,
-            `${bucket}/${sharedKey}`,
-          ]),
-          removed: [],
-          statuses: [],
-        };
-        deepStrictEqual(await read(), before);
-        const scenario = {
-          read,
-          before,
-          refused: input("intern"),
-          refusal: {
-            code: 403,
-            response: { code: "forbidden", message: "Forbidden" },
-          },
-          retry: input(
-            "owner",
-            async () => await removeWork.handler(input("owner")),
-          ),
-          success: { deleted: true, id: target.id },
-          after: {
-            works: new Set([sibling]),
-            editions: new Set([retained]),
-            sources: [],
-            events: [
-              {
-                userId: actorUserId,
-                action: AUDIT_ACTION.DELETE,
-                id: target.id,
-              },
-            ],
+              editions: new Set(
+                await tx
+                  .select({
+                    id: libraryEditions.id,
+                    workId: libraryEditions.workId,
+                    sourceObjectKey: libraryEditions.sourceObjectKey,
+                  })
+                  .from(libraryEditions)
+                  .where(eq(libraryEditions.organizationId, organizationId)),
+              ),
+              sources: await tx
+                .select({
+                  id: librarySourceFiles.id,
+                  objectKey: librarySourceFiles.objectKey,
+                })
+                .from(librarySourceFiles)
+                .where(eq(librarySourceFiles.organizationId, organizationId)),
+              events: await tx
+                .select({
+                  userId: auditLogs.userId,
+                  action: auditLogs.action,
+                  id: auditLogs.resourceId,
+                })
+                .from(auditLogs)
+                .where(
+                  and(
+                    eq(auditLogs.organizationId, organizationId),
+                    eq(
+                      auditLogs.resourceType,
+                      AUDIT_RESOURCE_TYPE.LIBRARY_WORK,
+                    ),
+                  ),
+                ),
+              intents,
+              objects: new Set(store.objects.keys()),
+              removed: store.requests
+                .filter(({ method }) => method === "DELETE")
+                .map(({ key }) => key),
+              statuses,
+            }));
+          };
+          const before = {
+            works: new Set([target, sibling]),
+            editions: new Set(editions),
+            sources: [source],
+            events: [],
             intents: 0,
-            objects: new Set([`${bucket}/${sharedKey}`]),
-            removed: [privateKey],
-            statuses: [404],
-          },
-        };
-        await verify(scenario);
+            objects: new Set([
+              `${bucket}/${privateKey}`,
+              `${bucket}/${sharedKey}`,
+            ]),
+            removed: [],
+            statuses: [],
+          };
+          deepStrictEqual(await read(), before);
+          const scenario = {
+            read,
+            before,
+            refused: input("intern"),
+            refusal: {
+              code: 403,
+              response: { code: "forbidden", message: "Forbidden" },
+            },
+            retry: input(
+              "owner",
+              async () => await removeWork.handler(input("owner")),
+            ),
+            success: { deleted: true, id: target.id },
+            after: {
+              works: new Set([sibling]),
+              editions: new Set([retained]),
+              sources: [],
+              events: [
+                {
+                  userId: actorUserId,
+                  action: AUDIT_ACTION.DELETE,
+                  id: target.id,
+                },
+              ],
+              intents: 0,
+              objects: new Set([`${bucket}/${sharedKey}`]),
+              removed: [privateKey],
+              statuses: [404],
+            },
+          };
+          await verify(scenario);
+        });
       } finally {
-        await Promise.allSettled(competing);
         store.stop();
         await cleanup();
       }
