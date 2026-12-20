@@ -126,10 +126,13 @@ export const refetchDocxSuggestionsList = async ({
   workspaceId,
   entityId,
 }: Omit<WriteDocxSuggestionsCacheOptions, "write">): Promise<void> => {
-  await queryClient.invalidateQueries({
+  const list = {
     queryKey: docxSuggestionsOptions({ workspaceId, entityId }).queryKey,
     exact: true,
-  });
+  };
+  // Invalidation can reuse an initial read started before the decision.
+  await queryClient.cancelQueries(list);
+  await queryClient.invalidateQueries(list);
 };
 
 type ServerSuggestionIdentity = {

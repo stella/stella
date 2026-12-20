@@ -1,4 +1,4 @@
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { beforeEach, describe, expect, test } from "bun:test";
 
@@ -7,6 +7,7 @@ import { deferred } from "@stll/test-kit";
 import {
   createdDocxSuggestionRows,
   DOCX_SUGGESTION_CACHE_WRITE,
+  refetchDocxSuggestionsList,
   revertedDocxSuggestionRow,
   writeDocxSuggestionsCache,
 } from "@/components/ai-suggestions/docx-suggestion-cache";
@@ -283,6 +284,42 @@ describe("docx suggestion hydration cache", () => {
 
     hydrateFromCache(queryClient);
     expect(sessionIds()).toEqual(["s2"]);
+  });
+
+  test("a replay refresh replaces a mounted initial read with the post-write rows", async () => {
+    const queryClient = new QueryClient();
+    const first = deferred<undefined>();
+    let reads = 0;
+    const observer = new QueryObserver(queryClient, {
+      queryKey: listQueryKey(),
+      queryFn: async () => {
+        if (++reads === 1) {
+          await first.promise;
+          return { items: [row("s1")] };
+        }
+        return { items: [row("s2")] };
+      },
+    });
+    const unsubscribe = observer.subscribe(() => undefined);
+    try {
+      expect(reads).toBe(1);
+      const refresh = refetchDocxSuggestionsList(target(queryClient));
+      first.resolve(undefined);
+      await refresh;
+      hydrateFromCache(queryClient);
+      expect(sessionIds()).toEqual(["s2"]);
+    } finally {
+      unsubscribe();
+      queryClient.clear();
+    }
+  });
+
+  test("an unmounted initial read cannot repopulate the list after replay", async () => {
+    const queryClient = new QueryClient();
+    const staleFetch = startStaleListFetch(queryClient, ["s1"]);
+    await refetchDocxSuggestionsList(target(queryClient));
+    await staleFetch.land();
+    expect(queryClient.getQueryData(listQueryKey())).toBeUndefined();
   });
 
   test("an initial list fetch in flight during a write never lands its rows", async () => {
