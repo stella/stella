@@ -65,7 +65,17 @@ const seedLogos = async (
       objects: new Set(store.objects.keys()),
       events: await readEvents(tx),
     }));
-  return { target, other, profiles, context, read, userId, bucket };
+  return {
+    target,
+    other,
+    profiles,
+    context,
+    read,
+    userId,
+    bucket,
+    store,
+    organizationId,
+  };
 };
 
 export const withSellerLogos = async (
