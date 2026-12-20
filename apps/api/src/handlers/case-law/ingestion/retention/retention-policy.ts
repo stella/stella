@@ -99,7 +99,7 @@ export const RETENTION_SUSPECT = {
 } as const;
 
 /** One kind of suspect, and how many of it a stored raw holds. */
-export type RetentionSuspect = {
+type RetentionSuspect = {
   readonly suspect: (typeof RETENTION_SUSPECT)[keyof typeof RETENTION_SUSPECT];
   readonly count: number;
 };
