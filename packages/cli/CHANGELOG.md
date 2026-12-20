@@ -1,5 +1,11 @@
 # @stll/cli
 
+## 9.11.7
+
+### Patch Changes
+
+- [#11720](https://github.com/stella/stella/pull/11720) [`2aad2bb`](https://github.com/stella/stella/commit/2aad2bb6cf7c9672904677c34ae0995e43490265) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Accept Darkline text offsets in PDF source ranges while continuing to support references saved with earlier readers.
+
 ## 9.11.6
 
 ### Patch Changes

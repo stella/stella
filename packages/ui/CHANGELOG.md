@@ -1,5 +1,11 @@
 # @stll/ui
 
+## 0.124.4
+
+### Patch Changes
+
+- [#11720](https://github.com/stella/stella/pull/11720) [`2aad2bb`](https://github.com/stella/stella/commit/2aad2bb6cf7c9672904677c34ae0995e43490265) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Remove the global PDF.js text layer and measurement canvas styles now that the viewer manages text layout directly.
+
 ## 0.124.3
 
 ### Patch Changes

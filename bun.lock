@@ -1127,7 +1127,7 @@
     },
     "packages/cli": {
       "name": "@stll/cli",
-      "version": "9.11.6",
+      "version": "9.11.7",
       "bin": {
         "stella": "./dist/cli.js",
       },
@@ -2035,7 +2035,7 @@
     },
     "packages/ui": {
       "name": "@stll/ui",
-      "version": "0.124.3",
+      "version": "0.124.4",
       "dependencies": {
         "better-result": "catalog:",
         "lucide-react": "catalog:",
