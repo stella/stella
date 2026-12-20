@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { Temporal } from "@stll/time";
@@ -10,20 +10,25 @@ import { executedRows } from "@/api/lib/db/executed-rows";
 import { assignedCipher } from "@/api/lib/document-understanding/assignment-cipher";
 import { assignedSourceReader } from "@/api/lib/s3-presign";
 
-// The login can see only its active lease. Recheck the generation under
-// the claim lock in case the dispatcher replaced it during startup.
-export const nextAssignedSource = async (
+// Reader row policies expose only the current slot. Match the launch
+// generation as well so delayed work cannot adopt a replacement lease.
+export const readerOwnsAssignment = (generation: string) => sql`
+  EXISTS (SELECT 1 FROM extraction_dispatch.leases l
+          WHERE l.run_id = ${documentProcessingRuns.id} AND l.lease_id = ${generation}::uuid)
+`;
+
+export const assignedSourceRun = async (
   database: Pick<RootDatabase, "select">,
+  generation: string,
 ) => {
   const rows = await database
-    .select({
-      runId: documentProcessingRuns.id,
-      generation: sql<string>`l.lease_id`,
-    })
+    .select({ runId: documentProcessingRuns.id })
     .from(documentProcessingRuns)
-    .innerJoin(
-      sql`extraction_dispatch.leases l`,
-      sql`l.run_id = ${documentProcessingRuns.id}`,
+    .where(
+      and(
+        eq(documentProcessingRuns.status, "queued"),
+        readerOwnsAssignment(generation),
+      ),
     )
     .limit(2);
   if (rows.length > 1) {

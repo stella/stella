@@ -31,7 +31,6 @@ import {
 import { publishedLegislationDocumentFor } from "@/api/lib/legal-search/legislation-redistribution";
 import {
   eligibleExpression,
-  inForceOn,
   legalDayAt,
   legislationVersionRef,
   legislationVersionRow,
@@ -39,6 +38,7 @@ import {
   promulgatedOnly,
   stillOpenOn,
   versionSortKey,
+  windowAppliesOn,
 } from "@/api/lib/legal-search/legislation-validity-window";
 import { versionAstColumns } from "@/api/lib/legal-search/legislation-version-blocks";
 import {
@@ -221,7 +221,7 @@ const applicableExpression = (
       legislationSources,
       eq(legislationSources.id, legislationDocuments.sourceId),
     )
-    .where(and(...workConditions, inForceOn(documentRef, asOf)))
+    .where(and(...workConditions, windowAppliesOn(documentRef, asOf)))
     .orderBy(
       desc(versionSortKey(legislationDocuments.versionValidFrom)),
       asc(legislationDocuments.language),

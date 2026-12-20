@@ -69,6 +69,7 @@ import {
   opensBefore,
   opensOnOrBefore,
   versionSortKey,
+  windowAppliesOn,
 } from "@/api/lib/legal-search/legislation-validity-window";
 import {
   readPublicLawCountry,
@@ -376,12 +377,15 @@ const workNeverInForce = sql`coalesce((
 /**
  * Whether the listed wording still applies on `asOf`; see
  * `LEGISLATION_LIST_VALIDITIES`. Without a day nothing is known to apply or to
- * have ended.
+ * have ended. A wording whose window covers the day but whose publisher
+ * states no window status (`inForceOn` fails, `windowAppliesOn` holds) is not
+ * known to apply, and has not ended either.
  */
 export const listValidity = (asOf: SQLWrapper): SQL<LegislationListValidity> =>
   sql<LegislationListValidity>`(CASE
     WHEN ${asOf} IS NULL THEN 'unknown'
     WHEN ${inForceOn(listedRef, asOf)} THEN 'in-force'
+    WHEN ${windowAppliesOn(listedRef, asOf)} THEN 'unknown'
     WHEN ${eligibleExpression(listedRef)} THEN 'ended'
     WHEN ${workNeverInForce} THEN 'never-in-force'
     ELSE 'unknown'

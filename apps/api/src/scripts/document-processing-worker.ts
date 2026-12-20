@@ -20,7 +20,7 @@ import {
   processDocumentProcessingRun,
 } from "@/api/lib/document-processing-queue";
 import { assignedReadingStatus } from "@/api/lib/document-understanding/assigned-reading";
-import { nextAssignedSource } from "@/api/lib/document-understanding/assigned-source";
+import { assignedSourceRun } from "@/api/lib/document-understanding/assigned-source";
 import {
   assignmentDispatch,
   waitForAssignedReading,
@@ -88,29 +88,50 @@ const dispatch = assignmentDispatch({
   claimMode: envDocumentProcessingWorker.DOCUMENT_PROCESSING_CLAIM_MODE,
   assignmentKey: envDocumentProcessingWorker.DOCUMENT_PROCESSING_ASSIGNMENT_KEY,
 });
-const ASSIGNMENT_TIMEOUT_MS = 15 * 60_000;
+const PUBLICATION_TIMEOUT_MS = 15 * 60_000;
+const READER_TIMEOUT_MS = 5 * 60_000;
 await assertDatabaseLoginPosture(rootDb);
 if (dispatch) {
   let exitCode = 0;
   try {
-    const { operation, target } = dispatch;
-    switch (operation) {
+    switch (dispatch.operation) {
+      case "read": {
+        const next = await assignedSourceRun(rootDb, dispatch.generation);
+        if (!next) {
+          exitCode = 1;
+          break;
+        }
+        await processDocumentProcessingRun(
+          rootDb,
+          next.runId,
+          AbortSignal.timeout(READER_TIMEOUT_MS),
+          { assignment: dispatch },
+        );
+        break;
+      }
       case "prepare":
-        if ((await prepareAssignedSource(rootDb, target)) !== "prepared") {
+        if (
+          (await prepareAssignedSource(rootDb, dispatch.target)) !== "prepared"
+        ) {
           exitCode = 1;
         }
         break;
       case "publish": {
         const reading = await waitForAssignedReading(
-          async () => await assignedReadingStatus(rootDb, target),
+          async () => await assignedReadingStatus(rootDb, dispatch.target),
           async (ms) => await Bun.sleep(ms),
         );
         if (reading.status === "ready") {
           await processDocumentProcessingRun(
             rootDb,
             reading.runId,
-            AbortSignal.timeout(ASSIGNMENT_TIMEOUT_MS),
-            { publishGeneration: target.generation },
+            AbortSignal.timeout(PUBLICATION_TIMEOUT_MS),
+            {
+              assignment: {
+                operation: dispatch.operation,
+                generation: dispatch.target.generation,
+              },
+            },
           );
         } else {
           exitCode = 1;
@@ -122,25 +143,6 @@ if (dispatch) {
     await rootDb.$client.close();
   }
   process.exit(exitCode);
-}
-// An assigned reader never consumes the shared queue or runs reconciliation.
-if (envDocumentProcessingWorker.DOCUMENT_PROCESSING_CLAIM_MODE === "leased") {
-  try {
-    const next = await nextAssignedSource(rootDb);
-    if (next) {
-      await processDocumentProcessingRun(
-        rootDb,
-        next.runId,
-        AbortSignal.timeout(ASSIGNMENT_TIMEOUT_MS),
-        {
-          assignedGeneration: next.generation,
-        },
-      );
-    }
-  } finally {
-    await rootDb.$client.close();
-  }
-  process.exit(0);
 }
 // The host owns the root connection and hands it to its worker.
 const documentProcessingWorkers = createBullMqWorkerHost(

@@ -5,6 +5,8 @@ import * as v from "valibot";
 import {
   AGENT_INPUT_ABSENCE,
   AGENT_INPUT_NORMALIZATION_KIND,
+  AGENT_INPUT_REFUSAL_REASON,
+  type AgentInputRefusalReason,
 } from "@stll/agent-input";
 import {
   BUSINESS_REGISTRY_LOOKUP_DETAILS,
@@ -81,6 +83,7 @@ import {
   BUSINESS_REGISTRY_SLUGS,
   describeRegistrySelection,
   LOOKUP_DETAIL_DESCRIPTION,
+  type RegistrySelectionFields,
   validateRegistryLookupSelection,
 } from "@/api/lib/business-registries/dispatch";
 import {
@@ -1204,11 +1207,15 @@ const handleLookupBusinessRegistryTool = withThirdPartyOutbound<
     return validationErrorResult(parsed.issues);
   }
 
-  const invalidRegistrySelection = validateRegistryLookupSelection(
-    parsed.output.registry,
-    parsed.output.detail,
-    parsed.output.query,
-  );
+  const invalidRegistrySelection = validateRegistryLookupSelection({
+    registry: parsed.output.registry,
+    detail: parsed.output.detail,
+    query: parsed.output.query,
+    fields: {
+      query: "query",
+      detail: "detail",
+    } satisfies RegistrySelectionFields<typeof parsed.output>,
+  });
   if (invalidRegistrySelection) {
     return internalFailureResult(
       invalidRegistrySelection,
@@ -1377,9 +1384,26 @@ export const CHECK_COUNTERPARTY_ARGS_SCHEMA = nullAsAbsent(
   checkCounterpartyInputSchema,
 );
 
-const invalidCounterpartySubject = (message: string, hint: string) =>
+/** A refused subject names the `subject` property it refuses and why. */
+const invalidCounterpartySubject = ({
+  property,
+  reason,
+  message,
+  hint,
+}: {
+  property: "country" | "nationality_codes";
+  reason: AgentInputRefusalReason;
+  message: string;
+  hint: string;
+}) =>
   Result.err(
-    new HandlerError({ status: 400, code: "validation_error", message, hint }),
+    new HandlerError({
+      status: 400,
+      code: "validation_error",
+      message,
+      hint,
+      issues: [{ path: `subject.${property}`, message, reason }],
+    }),
   );
 
 /** The subject as the shared check reads it, from the tool's snake_case input. */
@@ -1395,10 +1419,12 @@ export const toCounterpartyCheckSubject = (
             value: subject.company_id,
             country,
           })
-        : invalidCounterpartySubject(
-            `Company IDs from ${country} are not read`,
-            "Send a CZ, SK, PL or GB company ID, or the company's name as an organization subject.",
-          );
+        : invalidCounterpartySubject({
+            property: "country",
+            reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+            message: `Company IDs from ${country} are not read`,
+            hint: "Send a CZ, SK, PL or GB company ID, or the company's name as an organization subject.",
+          });
     }
     case "tax-id": {
       return Result.ok({ type: "tax-id", value: subject.tax_id });
@@ -1407,10 +1433,12 @@ export const toCounterpartyCheckSubject = (
       const codes = subject.nationality_codes ?? [];
       const nationalityCodes = codes.filter(isCountryCode);
       if (nationalityCodes.length !== codes.length) {
-        return invalidCounterpartySubject(
-          "Nationalities must be ISO 3166-1 alpha-2 country codes",
-          'Send each nationality as a two-letter code, e.g. "CZ".',
-        );
+        return invalidCounterpartySubject({
+          property: "nationality_codes",
+          reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
+          message: "Nationalities must be ISO 3166-1 alpha-2 country codes",
+          hint: 'Send each nationality as a two-letter code, e.g. "CZ".',
+        });
       }
       return personDateOfBirth({
         birthDate: subject.birth_date,
