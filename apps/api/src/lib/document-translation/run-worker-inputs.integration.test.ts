@@ -232,26 +232,6 @@ const expectStoppedBeforeReading = async () => {
 };
 
 describe("document translation run", () => {
-  test("a run stops when its requester no longer has access to the matter", async () => {
-    await testDb
-      .delete(workspaceMembers)
-      .where(eq(workspaceMembers.id, ids.memberA1wsA1));
-    await expectStoppedBeforeReading();
-  });
-
-  test("a run stops when its requester has left the organization", async () => {
-    await testDb.delete(member).where(eq(member.id, ids.memberA1org));
-    await expectStoppedBeforeReading();
-  });
-
-  test("a run stops before model work after a permission-losing role downgrade", async () => {
-    await testDb
-      .update(member)
-      .set({ role: "external" })
-      .where(eq(member.id, ids.memberA1org));
-    await expectStoppedBeforeReading();
-  });
-
   test("a run completes while its requester keeps access", async () => {
     await processDocumentTranslationRun(
       actor,
@@ -266,4 +246,87 @@ describe("document translation run", () => {
     expect(translateSpy).toHaveBeenCalled();
     expect(writeSpy).toHaveBeenCalledTimes(1);
   });
+
+  const expectLateReplyDiscarded = async (revoke: () => Promise<void>) => {
+    const dispatched = Promise.withResolvers<undefined>();
+    const reply = Promise.withResolvers<undefined>();
+    translateSpy.mockImplementationOnce(async ({ segments }) => {
+      dispatched.resolve(undefined);
+      await reply.promise;
+      return new Map(
+        segments.map((segment) => [segment.id, segment.taggedText]),
+      );
+    });
+    const work = processDocumentTranslationRun(
+      actor,
+      testModelAdmission(actor.organizationId),
+    );
+    try {
+      await Promise.race([dispatched.promise, work]);
+      expect(translateSpy).toHaveBeenCalledTimes(1);
+      await revoke();
+    } finally {
+      reply.resolve(undefined);
+      await work;
+    }
+
+    expect(translateSpy).toHaveBeenCalledTimes(1);
+    expect(writeSpy).not.toHaveBeenCalled();
+    const run = await readRun();
+    expect(run).toMatchObject({
+      status: "failed",
+      completed: 0,
+      outputEntityId: null,
+      outputFieldId: null,
+      outputFileName: null,
+    });
+    expect(run?.finishedAt).not.toBeNull();
+    const units = await testDb
+      .select({
+        status: documentTranslationUnits.status,
+        targetText: documentTranslationUnits.targetText,
+      })
+      .from(documentTranslationUnits)
+      .where(eq(documentTranslationUnits.runId, runId));
+    expect(units.length).toBeGreaterThan(0);
+    expect(run?.total).toBe(units.length);
+    for (const unit of units) {
+      expect(unit).toEqual({ status: "pending", targetText: null });
+    }
+  };
+
+  for (const { change, revoke } of [
+    {
+      change: "matter assignment ends",
+      revoke: async () => {
+        await testDb
+          .delete(workspaceMembers)
+          .where(eq(workspaceMembers.id, ids.memberA1wsA1));
+      },
+    },
+    {
+      change: "organization membership ends",
+      revoke: async () => {
+        await testDb.delete(member).where(eq(member.id, ids.memberA1org));
+      },
+    },
+    {
+      change: "role loses permission",
+      revoke: async () => {
+        await testDb
+          .update(member)
+          .set({ role: "external" })
+          .where(eq(member.id, ids.memberA1org));
+      },
+    },
+  ]) {
+    test(`a run stops before reading when the ${change}`, async () => {
+      await revoke();
+      await expectStoppedBeforeReading();
+    });
+
+    test(`a late model reply is discarded when the ${change}`, async () => {
+      await expectLateReplyDiscarded(revoke);
+    });
+  }
 });
