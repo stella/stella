@@ -13,6 +13,7 @@ import {
 import { MODEL_RUN_CAP_CODES } from "@stll/api-contract/model-run-caps";
 
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
+import { VALIDATION_ERROR_STATUSES } from "@/api/mcp/validation-statuses";
 
 /**
  * Machine-readable error codes for the MCP tool-error envelope. The MCP server
@@ -109,11 +110,10 @@ export const isMcpErrorCode = (code: unknown): code is McpErrorCode =>
  * detail must not leak, so it falls through to `internal_error`.
  */
 export const statusCodeToErrorCode = (status: number): McpErrorCode => {
+  if (VALIDATION_ERROR_STATUSES.some((validation) => validation === status)) {
+    return "validation_error";
+  }
   switch (status) {
-    case 400:
-    case 413:
-    case 422:
-      return "validation_error";
     case 401:
     case 403:
       return "permission_denied";

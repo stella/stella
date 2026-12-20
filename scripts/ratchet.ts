@@ -40,6 +40,7 @@ import {
   retainsPromise,
 } from "../.oxlint-plugins/retained-promise-sites.ts";
 import { GRADED_HANDLER_CODE_REASON } from "../apps/api/src/lib/errors/graded-handler-codes";
+import { VALIDATION_ERROR_STATUSES } from "../apps/api/src/mcp/validation-statuses";
 import * as mimeTypeOwner from "../packages/api-contract/src/mime-types";
 import {
   listCommitBlobs,
@@ -2795,7 +2796,16 @@ const GRADED_HANDLER_CODES: ReadonlySet<string> = new Set(
   Object.keys(GRADED_HANDLER_CODE_REASON),
 );
 
-const mayAnswerServerError = (expression: Node): boolean => {
+// Whether any literal of `literal` type in the expression (a ternary branch,
+// a lookup default) is one of `values`. The type is kept: a status matches
+// only number literals, so `raw === "500"` names no status.
+const holdsLiteral = (
+  expression: Node,
+  {
+    literal,
+    values,
+  }: { literal: "number" | "string"; values: ReadonlySet<string> },
+): boolean => {
   let found = false;
   walk(expression, (node) => {
     if (found) {
@@ -2803,8 +2813,8 @@ const mayAnswerServerError = (expression: Node): boolean => {
     }
     if (
       node.type === "Literal" &&
-      typeof node.value === "number" &&
-      SERVER_ERROR_STATUSES.has(String(node.value))
+      typeof node.value === literal &&
+      values.has(String(node.value))
     ) {
       found = true;
     }
@@ -2812,6 +2822,12 @@ const mayAnswerServerError = (expression: Node): boolean => {
   });
   return found;
 };
+
+const mayAnswerServerError = (expression: Node): boolean =>
+  holdsLiteral(expression, {
+    literal: "number",
+    values: SERVER_ERROR_STATUSES,
+  });
 
 const unwrapParentheses = (expression: Node): Node =>
   expression.type === "ParenthesizedExpression"
@@ -2857,6 +2873,77 @@ const countUnclassifiedHandlerFailures: FileCounter = (content, { file }) => {
       if (status !== undefined && mayAnswerServerError(status) && !graded) {
         count += 1;
       }
+    }
+  });
+  return count;
+};
+
+const VALIDATION_ERROR_CODES: ReadonlySet<string> = new Set([
+  "validation_error",
+]);
+const VALIDATION_STATUS_TEXTS: ReadonlySet<string> = new Set(
+  VALIDATION_ERROR_STATUSES.map(String),
+);
+
+/**
+ * One per `new HandlerError({ … })` that refuses as `validation_error` (its
+ * `code` literal, or no `code` and a 400/413/422 status) without `issues`, or
+ * with `issues: []`. The MCP envelope then names no field (`(root)`), so the
+ * call log cannot say what was refused.
+ *
+ * A syntactic subset, not the envelope: it misses a domain code that falls
+ * back to a validation status, refusals built by factory helpers or
+ * subclasses, spreads, and opaque codes or statuses; it counts any branch
+ * holding a validation literal (`ok ? 400 : 404`, or a status compared with
+ * 400) and leaves out issues that name only the root.
+ */
+const countIssuelessValidationRefusals: FileCounter = (content, { file }) => {
+  if (!content.includes(HANDLER_ERROR_CLASS)) {
+    return 0;
+  }
+  const { program } = parseSyntax({ fileName: file, text: content });
+  let count = 0;
+  walk(program, (node) => {
+    const spec =
+      node.type === "NewExpression" &&
+      isIdentifierNamed(node.callee, HANDLER_ERROR_CLASS)
+        ? node.arguments.at(0)
+        : undefined;
+    if (
+      spec?.type !== "ObjectExpression" ||
+      spec.properties.some((property) => property.type === "SpreadElement")
+    ) {
+      return;
+    }
+    // Shorthand counts as written: `{ issues }` names issues, and a
+    // shorthand `code` or `status` is opaque.
+    const names = (name: string) =>
+      spec.properties.some(
+        (property) =>
+          property.type !== "SpreadElement" &&
+          propertyNameText(property) === name,
+      );
+    const issues = specProperty(spec, "issues")?.value;
+    const namesNoIssue =
+      issues?.type === "ArrayExpression" && issues.elements.length === 0;
+    if (names("issues") && !namesNoIssue) {
+      return;
+    }
+    const code = specProperty(spec, "code")?.value;
+    const status = specProperty(spec, "status")?.value;
+    const refusesValidation = names("code")
+      ? code !== undefined &&
+        holdsLiteral(code, {
+          literal: "string",
+          values: VALIDATION_ERROR_CODES,
+        })
+      : status !== undefined &&
+        holdsLiteral(status, {
+          literal: "number",
+          values: VALIDATION_STATUS_TEXTS,
+        });
+    if (refusesValidation) {
+      count += 1;
     }
   });
   return count;
@@ -4361,6 +4448,17 @@ export const RATCHET_METRICS: readonly RatchetMetric[] = [
     exclude: isExcludedSource,
     count: countUnclassifiedHandlerFailures,
     perFile: true,
+  },
+  {
+    scope: "file",
+    id: "issueless-validation-refusals",
+    description:
+      "`new HandlerError({ … })` refusals that answer `validation_error` (a `validation_error` code, or no code and a 400/413/422 status) with no `issues` or `issues: []`: the MCP envelope names no field, so the tool call log records only `(root)`. Name the refused input in `issues` (path in the surface's own terms, a closed reason) instead of adding one; gated per file. A syntactic census of direct constructions, not of the envelope: domain codes falling back to a validation status, factory helpers, subclasses, spreads and opaque codes or statuses are not counted; any branch holding a validation literal is",
+    include: ["apps/api/src/**/*.{ts,tsx}"],
+    exclude: isExcludedSource,
+    count: countIssuelessValidationRefusals,
+    perFile: true,
+    growth: "shrink-only",
   },
   {
     scope: "repo",
