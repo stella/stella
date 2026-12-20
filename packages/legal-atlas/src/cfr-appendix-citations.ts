@@ -97,7 +97,7 @@ const LEADING_TITLE = new RegExp(
   "u",
 );
 const TRAILING_TITLE =
-  /^(?<rest>\S.*?),?\s+(?:of\s+)?Title\s+(?<title>[1-9]\d?)(?:\s+(?:of\s+the\s+)?(?:C\.\s?F\.\s?R\.|CFR|Code\s+of\s+Federal\s+Regulations))?$/iu;
+  /^(?<rest>\S.*?),?\s+(?:of\s+)?Title\s+(?<title>[1-9]\d?)(?:\s+(?:of\s+the\s+)?(?:C\.\s?F\.\s?R\.|CFR|Code\s+of\s+Federal\s+Regulations))?\.?$/iu;
 const SFAR =
   /^(?:SFAR|Special\s+Federal\s+Aviation\s+Regulation)\s+No\.\s?(?<number>\d{1,3}(?:-\d{1,2})?)$/iu;
 
@@ -221,7 +221,8 @@ const sfarTarget = (
       .trim()
       .split(/\s+/u)
       .filter((token) => token !== "");
-  const part = readLevels(rest)?.get("part");
+  const levels = readLevels(rest);
+  const part = levels?.size === 1 ? levels.get("part") : undefined;
   if (number === undefined || part === undefined) {
     return { type: "unplaced" };
   }
@@ -258,7 +259,7 @@ const readAfterTitle = (
   title: number,
   rest: string,
 ): CfrAppendixCitationRead => {
-  const published = parseCanonical(title, null, rest);
+  const published = parseCanonical(title, null, rest.replace(/\.$/u, ""));
   if (published !== null) {
     return { type: "appendix", target: published };
   }

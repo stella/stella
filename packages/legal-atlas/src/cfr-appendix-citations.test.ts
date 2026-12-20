@@ -78,6 +78,10 @@ describe("readCfrAppendixCitation", () => {
       `${ECFR}/title-14/part-91/appendix-Special%20Federal%20Aviation%20Regulation%20No.%20108`,
     ],
   ])("%s", (citation, identifier, eli) => {
+    expect(read(citation.endsWith(".") ? citation : `${citation}.`)).toEqual({
+      identifier,
+      eli,
+    });
     expect(read(citation)).toEqual({ identifier, eli });
   });
 
@@ -94,6 +98,7 @@ describe("readCfrAppendixCitation", () => {
     // A subpart with no part.
     "29 C.F.R. subpt. Z, app. A",
     // An SFAR is filed under each part it amends.
+    "14 CFR pt. 91, subpt. Z, SFAR No. 108",
     "14 C.F.R. SFAR No. 108",
     // A commentary paragraph inside the supplement.
     "12 C.F.R. pt. 1026, Supp. I, cmt. 18(c)-1",

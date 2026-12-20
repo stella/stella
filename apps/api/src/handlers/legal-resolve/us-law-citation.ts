@@ -164,6 +164,7 @@ const namesAppendixAgain = (
   target: CfrAppendixTarget,
   beside: string,
 ): boolean =>
+  beside === cfrAppendixIdentifier(target) ||
   [beside, `${String(target.title)} ${US_CODES.cfr.canonical} ${beside}`].some(
     (text) => {
       const again = readCfrAppendixCitation(text);
@@ -185,7 +186,7 @@ const readAppendix = (
   const alone = readCfrAppendixCitation(citation);
   const read =
     alone.type === "not_appendix" && beside !== undefined
-      ? readCfrAppendixCitation(`${citation.trim()}, ${beside}`)
+      ? readCfrAppendixCitation(`${citation.trim()} ${beside}`)
       : alone;
   switch (read.type) {
     case "appendix": {

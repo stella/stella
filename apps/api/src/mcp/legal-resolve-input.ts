@@ -69,9 +69,13 @@ export const resolveLawArgsSchema = nullAsAbsent(
         "Choose citation for written text or structured for gazette identity.",
       ),
     ),
-    section: v.pipe(
-      citationText,
-      v.description("Section or article, e.g. 1729, § 5a or čl. 38."),
+    section: v.optional(
+      v.pipe(
+        citationText,
+        v.description(
+          "Section or article, e.g. 1729, § 5a or čl. 38. Omit for a complete US section or CFR appendix citation.",
+        ),
+      ),
     ),
     as_of: v.optional(
       v.pipe(

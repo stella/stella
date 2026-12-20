@@ -1217,6 +1217,7 @@ describe("United States regulation appendices", () => {
       },
       SUPPLEMENT,
     ],
+    [{ citation: "12 CFR", section: "Supplement I to Part 1026" }, SUPPLEMENT],
     [{ citation: "12 CFR Supplement I to Part 1026" }, SUPPLEMENT],
     [{ citation: "31 C.F.R. ch. V, app. A" }, CHAPTER_APPENDIX],
     [{ citation: "Appendix A to Chapter V, Title 31" }, CHAPTER_APPENDIX],
@@ -1254,6 +1255,15 @@ describe("United States regulation appendices", () => {
       reason: "unknown_document",
       hint: expect.stringContaining("Cite one CFR appendix"),
     });
+  });
+
+  test("the returned appendix identifier can be repeated verbatim", async () => {
+    const citation = "10 CFR pt. 2, app. B";
+    const section = "Appendix B to 10 CFR Part 2";
+    const { asked } = await readUs({ citation, section });
+    expect(asked).toEqual([
+      "https://www.ecfr.gov/current/title-10/part-2/appendix-Appendix%20B%20to%2010%20CFR%20Part%202",
+    ]);
   });
 
   test("an appendix not on file is an unknown Work", async () => {
