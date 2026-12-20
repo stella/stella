@@ -46,7 +46,7 @@ impl PdfDocument {
         Ok(self.0.text_page(page).map_err(failure)?.text())
     }
     pub fn render(&self, page: usize, w: u32, h: u32) -> Result<Vec<u8>, JsValue> {
-        self.paint(page, w, h, true)
+        self.paint(page, w, h, true, None)
     }
 
     pub fn paint(
@@ -55,12 +55,18 @@ impl PdfDocument {
         w: u32,
         h: u32,
         annotations: bool,
+        viewport_scale: Option<f32>,
     ) -> Result<Vec<u8>, JsValue> {
         if w == 0 || h == 0 || w.saturating_mul(h) > 16_777_216 {
             return Err("invalid_size".into());
         }
         let size = self.0.page_size(page).map_err(failure)?;
-        let scale = (w as f32 / size.w).max(h as f32 / size.h);
+        // Mask coordinates use the unrounded viewport. Canvas dimensions
+        // include up to one extra pixel on each axis.
+        let scale = viewport_scale.unwrap_or_else(|| (w as f32 / size.w).max(h as f32 / size.h));
+        if !scale.is_finite() || scale <= 0. {
+            return Err("invalid_scale".into());
+        }
         let mut req = RenderRequest::page(page, scale).region(PixelRect { x: 0, y: 0, w, h });
         req.annotations = annotations;
         let bitmap = self.0.render(&req, &CancelToken::new()).map_err(failure)?;
@@ -318,13 +324,28 @@ impl PdfDocument {
         let p = reader_core::Point::new(x, y);
         let mut pos = t.caret_at(p);
         if let Some(i) = t.char_near(p) {
-            let [a, b, c, _] = t.chars[i].quad.points;
+            let [a, b, _, _] = t.chars[i].quad.points;
             // Darkline's horizontal caret uses the x midpoint. Project onto
             // the actual advance direction for rotated text.
             if b.x <= a.x || (b.y - a.y).abs() > (b.x - a.x) * 0.01 {
-                let along =
-                    (x - (a.x + c.x) * 0.5) * (b.x - a.x) + (y - (a.y + c.y) * 0.5) * (b.y - a.y);
-                pos = i + usize::from(along > 0.);
+                let (dx, dy) = (b.x - a.x, b.y - a.y);
+                // char_near falls back to horizontal distance outside ink.
+                // Compare both caret edges along the selected line instead.
+                if let Some(line) = t.lines.iter().find(|line| line.chars.contains(&i)) {
+                    let mut best = f32::INFINITY;
+                    for j in line.chars.clone() {
+                        let [left, right, bottom_right, bottom_left] = t.chars[j].quad.points;
+                        for (u, v, index) in [(left, bottom_left, j), (right, bottom_right, j + 1)]
+                        {
+                            let distance =
+                                ((x - (u.x + v.x) * 0.5) * dx + (y - (u.y + v.y) * 0.5) * dy).abs();
+                            if distance < best {
+                                best = distance;
+                                pos = index;
+                            }
+                        }
+                    }
+                }
             }
         }
         Ok(t.lines
@@ -345,6 +366,27 @@ impl PdfDocument {
         let p = pdf.pages().get(page).ok_or("invalid_page")?;
         if self.has_xfa()? {
             return Ok(false);
+        }
+        // The display decoder skips broken members. Masking must account
+        // for every stream, preserving operators split across boundaries.
+        use hayro_syntax::object::{Array, Stream};
+        if let Some(contents) = p.raw().get::<Array<'_>>(b"Contents") {
+            let mut streams = contents.iter::<Stream<'_>>();
+            let mut bytes = Vec::new();
+            for _ in contents.raw_iter() {
+                let Some(stream) = streams.next() else {
+                    return Ok(false);
+                };
+                let Ok(decoded) = stream.decoded_data() else {
+                    return Ok(false);
+                };
+                if decoded.len() >= 16_777_216 - bytes.len() {
+                    return Ok(false);
+                }
+                bytes.extend_from_slice(&decoded);
+                bytes.push(b' ');
+            }
+            return Ok(text_only(&bytes, p.resources(), 0, &mut 16_777_216));
         }
         Ok(match p.page_stream() {
             Some(data) => text_only(data, p.resources(), 0, &mut 16_777_216),

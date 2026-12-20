@@ -31,5 +31,6 @@ export const browserUnsupportedViewerError = (
   });
 
 export class ViewerWorkerError extends TaggedError("ViewerWorkerError")<{
+  startup?: boolean;
   message: string;
 }> {}

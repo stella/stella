@@ -22,7 +22,13 @@ export class PdfDocument {
   height(page: number): number;
   lines(page: number): PageLine[];
   constructor(bytes: Uint8Array | number[], password?: string | null);
-  paint(page: number, w: number, h: number, annotations: boolean): Uint8Array;
+  paint(
+    page: number,
+    w: number,
+    h: number,
+    annotations: boolean,
+    viewport_scale?: number | null,
+  ): Uint8Array;
   portfolioFiles(): PortfolioFile[];
   render(page: number, w: number, h: number): Uint8Array;
   searchPage(page: number): SearchPage;
@@ -183,6 +189,7 @@ export interface InitOutput {
     d: number,
     e: number,
     f: number,
+    g: number,
   ) => void;
   readonly pdfdocument_portfolioFiles: (a: number, b: number) => void;
   readonly pdfdocument_render: (

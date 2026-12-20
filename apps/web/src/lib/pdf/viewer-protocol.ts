@@ -24,6 +24,7 @@ export type ViewerRequest =
       width: number;
       height: number;
       annotations: boolean;
+      scale?: number;
     };
 export type ViewerReply =
   | { op: "glyphs"; text: string; boxes: Float32Array }

@@ -2,6 +2,8 @@ import { panic, Result } from "better-result";
 
 import { sha256Hex } from "@stll/sha256/browser";
 
+import { recoverFromStaleDeploymentLoad } from "@/lib/preload-error-recovery";
+
 import { ViewerWorkerError } from "./pdf-errors";
 import { rotationOf, viewportFor } from "./viewer-geometry";
 import type { PageViewport } from "./viewer-geometry";
@@ -14,7 +16,10 @@ import type {
 } from "./viewer-protocol";
 
 type Success = Exclude<ViewerReply, { op: "error" }>;
-type Request = (request: ViewerRequest) => Promise<Success>;
+type Request = (
+  request: ViewerRequest,
+  signal?: AbortSignal,
+) => Promise<Success>;
 type Paint = {
   canvas: HTMLCanvasElement;
   viewport: PageViewport;
@@ -57,13 +62,17 @@ const createPage = (
         const swap = turn === 90 || turn === 270;
         const width = swap ? canvas.height : canvas.width;
         const height = swap ? canvas.width : canvas.height;
-        const reply = await ask({
-          op: "paint",
-          page,
-          width,
-          height,
-          annotations,
-        });
+        const reply = await ask(
+          {
+            op: "paint",
+            page,
+            width,
+            height,
+            annotations,
+            ...(!annotations && { scale: viewport.scale }),
+          },
+          controller.signal,
+        );
         controller.signal.throwIfAborted();
         if (reply.op !== "paint") {
           panic("Missing PDF pixels");
@@ -109,6 +118,7 @@ export const createReader = () => {
     { type: "module" },
   );
   let closed = false;
+  let started = false;
   let nextId = 0;
   let nextFile = 0;
   const pending = new Map<number, Pending>();
@@ -123,13 +133,19 @@ export const createReader = () => {
     }
     pending.clear();
   };
-  worker.addEventListener("error", (event) =>
-    close(new ViewerWorkerError({ message: event.message })),
-  );
+  worker.addEventListener("error", (event) => {
+    close(
+      new ViewerWorkerError({
+        message: started ? event.message : "PDF viewer worker failed to start",
+        startup: !started,
+      }),
+    );
+  });
   worker.addEventListener("messageerror", () =>
     close(new ViewerWorkerError({ message: "Invalid PDF worker response" })),
   );
   worker.addEventListener("message", ({ data }: MessageEvent<ViewerResult>) => {
+    started = true;
     const task = pending.get(data.id);
     pending.delete(data.id);
     if (data.reply.op === "error") {
@@ -145,15 +161,26 @@ export const createReader = () => {
   };
   return ({ data, password }: OpenOptions) => {
     const file = nextFile++;
-    const ask: Request = async (request) => {
+    const ask: Request = async (request, signal) => {
       if (closed) {
         return await Promise.reject(aborted());
       }
       const id = nextId++;
-      return await new Promise<Success>((resolve, reject) => {
-        pending.set(id, { resolve, reject });
-        worker.postMessage({ id, request, file } satisfies ViewerMessage, []);
-      });
+      const cancel = () => {
+        pending.get(id)?.reject(aborted());
+        pending.delete(id);
+      };
+      signal?.throwIfAborted();
+      signal?.addEventListener("abort", cancel, { once: true });
+      try {
+        return await new Promise<Success>((resolve, reject) => {
+          pending.set(id, { resolve, reject });
+          worker.postMessage({ id, request, file } satisfies ViewerMessage, []);
+        });
+      } finally {
+        signal?.removeEventListener("abort", cancel);
+        pending.delete(id);
+      }
     };
     const open = async () => {
       const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
@@ -194,6 +221,10 @@ export const createReader = () => {
       const result = await Result.tryPromise(open);
       if (result.isErr()) {
         close(aborted());
+        const cause = result.error.cause;
+        if (cause instanceof ViewerWorkerError && cause.startup) {
+          await recoverFromStaleDeploymentLoad(cause);
+        }
         return await Promise.reject(
           result.error.cause instanceof Error
             ? result.error.cause

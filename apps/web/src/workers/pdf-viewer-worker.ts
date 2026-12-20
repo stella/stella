@@ -55,7 +55,7 @@ const handle = (
     case "paint":
       return {
         op: r.op,
-        pixels: doc.paint(p, r.width, r.height, r.annotations),
+        pixels: doc.paint(p, r.width, r.height, r.annotations, r.scale),
       };
     case "lines":
       return {

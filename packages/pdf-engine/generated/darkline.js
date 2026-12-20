@@ -296,12 +296,23 @@ export class PdfDocument {
    * @param {number} w
    * @param {number} h
    * @param {boolean} annotations
+   * @param {number | null} [viewport_scale]
    * @returns {Uint8Array}
    */
-  paint(page, w, h, annotations) {
+  paint(page, w, h, annotations, viewport_scale) {
     try {
       const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-      wasm.pdfdocument_paint(retptr, this.__wbg_ptr, page, w, h, annotations);
+      wasm.pdfdocument_paint(
+        retptr,
+        this.__wbg_ptr,
+        page,
+        w,
+        h,
+        annotations,
+        isLikeNone(viewport_scale)
+          ? Number.MAX_SAFE_INTEGER
+          : Math.fround(viewport_scale),
+      );
       var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
       var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
       var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);

@@ -73,7 +73,9 @@ exports check page content and nested forms before masking, render with
 annotations disabled, and rebuild from opaque masked pixels. Keep the
 graphics operator allowlist conservative. Verify rotated pages, mixed
 content refusals and exported pixels in the anonymized export browser tests.
-Dynamic XFA layouts cannot be rendered by this viewer.
+Dynamic XFA layouts cannot be rendered by this viewer. Keep all XFA forms
+out of page assembly, including hybrid forms. Darkline preserves AcroForm
+fields during assembly but drops the XFA data.
 
 ## Isolated PDF reads
 

@@ -29,8 +29,7 @@ export const selectionPoint = (layer: Element, range: Range) => {
       continue;
     }
     const [x, y] = viewport.convertToPdfPoint(
-      ((rect.left + Math.min(1, rect.width / 2) - bounds.left) *
-        viewport.width) /
+      ((rect.left + rect.width / 2 - bounds.left) * viewport.width) /
         bounds.width,
       ((rect.top + rect.height / 2 - bounds.top) * viewport.height) /
         bounds.height,

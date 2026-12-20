@@ -38,6 +38,7 @@ const layerSelection = (range: Range, layer: Element): LayerSelection => {
     NodeFilter.SHOW_ALL,
   );
   const parts: string[] = [];
+  let point: ReturnType<typeof selectionPoint>;
   let before = 0;
   let total = 0;
   for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
@@ -66,9 +67,25 @@ const layerSelection = (range: Range, layer: Element): LayerSelection => {
     if (parts.length === 0) {
       before += start;
     }
-    parts.push(node.data.slice(start, end));
+    const selected = node.data.slice(start, end);
+    if (!point) {
+      // A word's left edge can be its end. Measure the first selected
+      // character in DOM order even on a rotated or multi-page selection.
+      const first = selected.search(/\S/u);
+      if (first >= 0) {
+        const unit = layer.ownerDocument.createRange();
+        unit.setStart(node, start + first);
+        unit.setEnd(
+          node,
+          start +
+            first +
+            ((selected.codePointAt(first) ?? 0) > 0xff_ff ? 2 : 1),
+        );
+        point = selectionPoint(layer, unit);
+      }
+    }
+    parts.push(selected);
   }
-  const point = selectionPoint(layer, range);
   return { before, text: parts.join(""), total, ...(point && { point }) };
 };
 

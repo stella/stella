@@ -99,6 +99,7 @@ export const pdfdocument_paint: (
   d: number,
   e: number,
   f: number,
+  g: number,
 ) => void;
 export const pdfdocument_portfolioFiles: (a: number, b: number) => void;
 export const pdfdocument_render: (
