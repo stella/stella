@@ -1,4 +1,4 @@
-import Foundation
+import CoreGraphics
 
 @main
 struct KeyboardTouchTests {

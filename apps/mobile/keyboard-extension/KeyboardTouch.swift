@@ -1,6 +1,6 @@
 // Adapted from anomalyco/hex ios/HEXShared/FullKeyboard/FullKeyboardTouch.swift
 // and Engine/FullKeyboardEngine.swift, c0d3ba8d8d5f5c781ec75dcdb94eac534129ab1d (MIT, see NOTICE).
-import Foundation
+import CoreGraphics
 
 nonisolated enum KeyboardTouch {
   // A small thumb roll across a border should keep the initially pressed key.

@@ -17,7 +17,11 @@ struct DotScopeSimulationTests {
           precondition(y.isFinite && abs(y) <= 1)
           if abs(col) == 30 { precondition(y == 0) }
           let delta = abs(y - quiet.offset(x: x, width: 240, second: second))
-          if frame < 10 && abs(col) > 20 { precondition(delta < 0.001) }
+          // The carrier changes speed immediately. Until the delayed signal
+          // arrives at the edges the opposing traces are still exact mirrors.
+          if frame < 10 && abs(col) > 20 {
+            precondition(y == -speech.offset(x: x, width: 240, second: !second))
+          }
           if frame < 60 { peak = max(peak, delta) }
           if frame >= 170 { tail = max(tail, abs(y)) }
         }
