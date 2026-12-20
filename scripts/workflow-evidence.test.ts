@@ -8,6 +8,7 @@ import {
   workflowTest,
   writeCapabilities,
 } from "./workflow-evidence";
+import { writeInventory } from "./workflow-inventory";
 
 const id = "matters.archive";
 const file = workflowTest(id);
@@ -192,4 +193,20 @@ test("removing an outcome together with its evidence cannot lower the browser fl
     missingBrowserOutcomes(base, ["@core-close", "@core-edit", "@core-new"]),
   ).toEqual([]);
   expect(() => missingBrowserOutcomes("", [])).toThrow("No core");
+});
+
+test("the inventory credits only the registered workflow tiers for each write", () => {
+  const postgres = workflowTest(id, true);
+  const sources = new Map([
+    [file, valid],
+    [postgres, gated],
+  ]);
+  const rows = () => writeInventory([id], (path) => sources.get(path));
+  expect(rows()).toMatchObject([{ found: [file, postgres], invalid: [] }]);
+  sources.set(postgres, gated.replace("await verify", "void verify"));
+  expect(rows()).toMatchObject([{ found: [file], invalid: [postgres] }]);
+  sources.set(file, valid.replace("workspaces/archive", "tasks/archive"));
+  expect(rows()).toMatchObject([{ found: [], invalid: [file, postgres] }]);
+  sources.clear();
+  expect(rows()).toMatchObject([{ found: [], invalid: [] }]);
 });
