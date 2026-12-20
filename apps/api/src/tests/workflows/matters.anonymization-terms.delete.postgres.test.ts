@@ -1,7 +1,4 @@
-import { expect } from "bun:test";
-
 import deleteTerm from "@/api/handlers/workspaces/anonymization-terms/delete";
-import { unwrapStatus } from "@/api/http/status";
 import { withAnonymizationWorkflow } from "@/api/tests/helpers/anonymization-workflow";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
@@ -51,14 +48,11 @@ testPostgresWriteWorkflow(
           before,
           refused: remove(firmTerm.id),
           refusal,
-          retry: remove(term.id),
+          retry: () => remove(term.id),
+          replay: refusal,
           success: { success: true },
           after,
         });
-        expect(unwrapStatus(await deleteTerm.handler(remove(term.id)))).toEqual(
-          { code: refusal.code, value: refusal.response },
-        );
-        expect(await read()).toEqual(after);
       },
     );
   },

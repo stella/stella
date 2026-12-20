@@ -7,16 +7,35 @@ import { isUuid } from "@stll/uuid-codec";
 import { unwrapStatus } from "@/api/http/status";
 
 type Subject<Input> = { handler: (input: Input) => unknown };
+type Refusal = { code: number; response: unknown };
+const expectedRefusal = ({ code, response }: Refusal) => {
+  ok(
+    Number.isInteger(code) && code >= 400 && code < 600,
+    "expected an HTTP refusal",
+  );
+  return { code, value: response };
+};
+
+type Attempt<Input> =
+  | { retry: Input; replay?: never }
+  | { retry: () => Input; replay: "same-success" | Refusal };
+
 type Scenario<Input> = {
   read: () => Promise<unknown>;
   before: unknown;
   refused: Input;
-  refusal: { code: number; response: unknown };
-  retry: Input;
+  refusal: Refusal;
 } & (
-  | { success: unknown; after: unknown; created?: never; seededIds?: never }
+  | (Attempt<Input> & {
+      success: unknown;
+      after: unknown;
+      created?: never;
+      seededIds?: never;
+    })
   | {
       created: (id: string) => unknown;
+      retry: Input;
+      replay?: never;
       seededIds: readonly string[];
       success?: never;
       after?: never;
@@ -42,6 +61,7 @@ export const verifyWrite = async <Input>(
       refused,
       refusal,
       retry,
+      replay,
       success,
       after,
       created,
@@ -56,7 +76,11 @@ export const verifyWrite = async <Input>(
       const expected = structuredClone({
         before,
         seededIds: new Set(seededIds),
-        refusal,
+        refusal: expectedRefusal(refusal),
+        replay:
+          replay === undefined || replay === "same-success"
+            ? replay
+            : expectedRefusal(replay),
         success: unwrapStatus(success),
         after: created ? created(probe) : after,
       });
@@ -66,11 +90,6 @@ export const verifyWrite = async <Input>(
         await read(),
         expected.before,
         "read did not match seeded state",
-      );
-      ok(
-        Number.isInteger(refusal.code) &&
-          refusal.code >= 400 &&
-          refusal.code < 600,
       );
       notDeepStrictEqual(
         expected.before,
@@ -89,7 +108,7 @@ export const verifyWrite = async <Input>(
       );
       deepStrictEqual(
         unwrapStatus(await run(refused)),
-        { code: expected.refusal.code, value: expected.refusal.response },
+        expected.refusal,
         "unexpected refusal",
       );
       deepStrictEqual(
@@ -97,7 +116,8 @@ export const verifyWrite = async <Input>(
         expected.before,
         "refusal changed saved state",
       );
-      const result = unwrapStatus(await run(retry));
+      const first = replay === undefined ? retry : retry();
+      const result = unwrapStatus(await run(first));
       if (created) {
         const { value } = result;
         ok(value !== null && typeof value === "object" && "id" in value);
@@ -135,6 +155,25 @@ export const verifyWrite = async <Input>(
         expected.after,
         "retry did not persist the expected state",
       );
+      if (replay !== undefined) {
+        const repeated = retry();
+        ok(
+          typeof first !== "object" || first === null || repeated !== first,
+          "replay requires a fresh request context",
+        );
+        deepStrictEqual(
+          unwrapStatus(await run(repeated)),
+          expected.replay === "same-success"
+            ? expected.success
+            : expected.replay,
+          "unexpected replay response",
+        );
+        deepStrictEqual(
+          await read(),
+          expected.after,
+          "replay changed saved state",
+        );
+      }
       completed++;
     },
   );

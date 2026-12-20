@@ -1,5 +1,4 @@
 import { panic } from "better-result";
-import { expect } from "bun:test";
 import { and, eq } from "drizzle-orm";
 
 import { SKILL_PROPOSAL_NOT_FOUND_CODE } from "@stll/api-contract";
@@ -11,7 +10,6 @@ import {
   auditLogs,
 } from "@/api/db/schema";
 import deleteProposal from "@/api/handlers/skills/proposals/delete";
-import { unwrapStatus } from "@/api/http/status";
 import { loadLatestSkillRevision } from "@/api/lib/agent-skills/revisions";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -164,14 +162,11 @@ testPostgresWriteWorkflow(
           },
           refused: remove(createSafeId<"agentSkillProposal">()),
           refusal,
-          retry: remove(target),
+          retry: () => remove(target),
+          replay: refusal,
           success: { ok: true },
           after,
         });
-        expect(
-          unwrapStatus(await deleteProposal.handler(remove(target))),
-        ).toEqual({ code: refusal.code, value: refusal.response });
-        expect(await read()).toEqual(after);
       } finally {
         await cleanup();
       }

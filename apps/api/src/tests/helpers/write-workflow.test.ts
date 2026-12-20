@@ -1,5 +1,5 @@
 import { test } from "bun:test";
-import { rejects } from "node:assert";
+import { deepStrictEqual, rejects } from "node:assert";
 
 import { status } from "@/api/http/status";
 
@@ -219,5 +219,71 @@ test("an overwrite with a create event cannot masquerade as an insertion", async
         }),
     ),
     /creation reused/u,
+  );
+});
+
+test("repeat requests use fresh contexts and preserve the first committed effects", async () => {
+  const exercise = async (
+    mode:
+      | "success"
+      | "missing"
+      | "duplicate"
+      | "wrong-status"
+      | "lost-first"
+      | "reuse",
+    replay: "same-success" | typeof refusal = "same-success",
+  ) => {
+    const events: string[] = [];
+    const cached = { allowed: true };
+    let attempts = 0;
+    await verifyWrite(
+      {
+        handler: (input: { allowed: boolean }) => {
+          if (!input.allowed) {
+            return status(409, "conflict");
+          }
+          attempts++;
+          if (
+            (attempts === 1 && mode !== "lost-first") ||
+            mode === "duplicate" ||
+            (attempts === 2 && mode === "lost-first")
+          ) {
+            events.push("removed");
+          }
+          if (attempts === 2) {
+            if (mode === "missing") {
+              return status(404, "missing");
+            }
+            if (mode === "wrong-status") {
+              return status(409, "missing");
+            }
+          }
+          return { removed: true };
+        },
+      },
+      async (verify) =>
+        await verify({
+          refused: { allowed: false },
+          refusal,
+          retry: () => (mode === "reuse" ? cached : { allowed: true }),
+          replay,
+          before: [],
+          success: { removed: true },
+          after: ["removed"],
+          read: async () => events,
+        }),
+    );
+    deepStrictEqual(attempts, 2);
+  };
+  await exercise("success");
+  const missing = { code: 404, response: "missing" };
+  await exercise("missing", missing);
+  await rejects(exercise("reuse"), /fresh request context/u);
+  await rejects(exercise("duplicate"), /replay changed/u);
+  await rejects(exercise("wrong-status", missing), /unexpected replay/u);
+  await rejects(exercise("lost-first"), /retry did not persist/u);
+  await rejects(
+    exercise("success", { code: 200, response: "ok" }),
+    /expected an HTTP refusal/u,
   );
 });

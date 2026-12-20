@@ -1,7 +1,4 @@
-import { deepStrictEqual } from "node:assert";
-
 import remove from "@/api/handlers/saved-time-narratives/delete";
-import { unwrapStatus } from "@/api/http/status";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { withNarratives } from "@/api/tests/helpers/saved-narrative-workflow";
@@ -36,15 +33,11 @@ testPostgresWriteWorkflow(
           },
           refused: input(peerId),
           refusal: { code: 404, response: missing },
-          retry: input(target.id),
+          retry: () => input(target.id),
+          replay: { code: 404, response: missing },
           success: { id: target.id },
           after,
         });
-        deepStrictEqual(unwrapStatus(await remove.handler(input(target.id))), {
-          code: 404,
-          value: missing,
-        });
-        deepStrictEqual(await read(), after);
       },
     );
   },

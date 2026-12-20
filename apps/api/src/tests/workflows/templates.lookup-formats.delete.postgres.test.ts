@@ -1,5 +1,4 @@
 import { and, eq } from "drizzle-orm";
-import { deepStrictEqual } from "node:assert";
 import * as v from "valibot";
 
 import {
@@ -120,12 +119,11 @@ testPostgresWriteWorkflow(
             code: 403,
             response: { code: "forbidden", message: "Forbidden" },
           },
-          retry: input("owner"),
+          retry: () => input("owner"),
+          replay: "same-success",
           success: {},
           after,
         });
-        deepStrictEqual(await removeFormat.handler(input("owner")), {});
-        deepStrictEqual(await read(), after);
       },
     );
   },
