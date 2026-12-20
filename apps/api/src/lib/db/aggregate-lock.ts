@@ -88,6 +88,7 @@ import {
   invoices,
   invoiceSends,
   legalHolds,
+  legalLists,
   legislationDocuments,
   libraryEditions,
   libraryRevisions,
@@ -7608,6 +7609,21 @@ export const lockSkillComment = async (
         ),
       )
       .limit(1)
+      .for("update")
+  ).at(0);
+
+/** Capture the values a list edit will replace after competing edits commit. */
+export const lockLegalListForUpdate = async (tx: Transaction, target: SQL) =>
+  (
+    await tx
+      .select({
+        id: legalLists.id,
+        name: legalLists.name,
+        description: legalLists.description,
+        status: legalLists.status,
+      })
+      .from(legalLists)
+      .where(target)
       .for("update")
   ).at(0);
 
