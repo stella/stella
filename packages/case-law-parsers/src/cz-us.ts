@@ -12,13 +12,13 @@ import {
   createParagraphLineReader,
   type DocumentLine,
 } from "@stll/case-law-parsers/document-footnotes";
+import { pushEach } from "@stll/case-law-parsers/push-each";
 import { readRtfString } from "@stll/case-law-parsers/rtf-reader";
 import { RTF_SOURCE_OPTIONS } from "@stll/case-law-parsers/rtf-source-registry";
 import { runContentVisibleText } from "@stll/case-law-parsers/run-content-text";
 // parser-output-unchanged: uses literal cz-us key directly to decouple from apps/api.
 import { segmentDecisionBlocks } from "@stll/case-law-parsers/segment-decision";
 import {
-  pushEach,
   stripFurniturePrefix,
   visibleHtmlText,
 } from "@stll/case-law-parsers/shared-inlines";

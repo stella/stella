@@ -54,13 +54,13 @@ import {
   noteCallHref,
   resolveNoteCallLinks,
 } from "@stll/case-law-parsers/note-call-links";
+import { pushEach } from "@stll/case-law-parsers/push-each";
 import { sanitizeUrl } from "@stll/case-law-parsers/sanitize-url";
 import {
   ANONYMIZED_CLASS,
   appendTextInline,
   inlinesToPlainText,
   ownTableRows,
-  pushEach,
   visibleHtmlText,
   walkInlines,
   type WalkInlinesOptions,

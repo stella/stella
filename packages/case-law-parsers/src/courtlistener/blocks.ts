@@ -20,10 +20,10 @@ import {
   mapBlockInlines,
   relinkInlines,
 } from "@stll/case-law-parsers/note-call-links";
+import { pushEach } from "@stll/case-law-parsers/push-each";
 import {
   appendTextInline,
   isExcludedHtmlTag,
-  pushEach,
   walkInlines,
 } from "@stll/case-law-parsers/shared-inlines";
 import type * as cheerio from "@stll/html";

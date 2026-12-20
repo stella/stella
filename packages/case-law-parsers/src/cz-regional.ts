@@ -23,7 +23,7 @@
  */
 
 import { courtParagraphNumbers } from "@stll/case-law-parsers/court-paragraph-numbers";
-import { pushEach } from "@stll/case-law-parsers/shared-inlines";
+import { pushEach } from "@stll/case-law-parsers/push-each";
 import { stripHtml } from "@stll/case-law-parsers/strip-html";
 import { opensWithCourtParagraphMarker } from "@stll/legal-ast/court-paragraph-numbers";
 import {

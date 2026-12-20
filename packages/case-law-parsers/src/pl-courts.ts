@@ -52,13 +52,13 @@ import {
   PUBLISHER_BREAK,
   replacePublisherBreaks,
 } from "@stll/case-law-parsers/publisher-cell-text";
+import { pushEach } from "@stll/case-law-parsers/push-each";
 import { sanitizeUrl } from "@stll/case-law-parsers/sanitize-url";
 import {
   appendTextInline,
   inlinesToPlainText,
   isExcludedHtmlTag,
   ownTableRows,
-  pushEach,
   walkInlines as walkInlinesShared,
 } from "@stll/case-law-parsers/shared-inlines";
 import { stripHtml } from "@stll/case-law-parsers/strip-html";

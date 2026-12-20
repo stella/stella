@@ -20,12 +20,12 @@ import { courtParagraphNumbers } from "@stll/case-law-parsers/court-paragraph-nu
 import { collapseHtmlWhitespace } from "@stll/case-law-parsers/html-whitespace";
 // parser-output-unchanged: publisher breaks go through the shared break owner, which yields the text or DOM the hand-written copy did.
 import { publisherCellText } from "@stll/case-law-parsers/publisher-cell-text";
+import { pushEach } from "@stll/case-law-parsers/push-each";
 import { sanitizeUrl } from "@stll/case-law-parsers/sanitize-url";
 import {
   inlinesToPlainText,
   isExcludedHtmlTag,
   ownTableRows,
-  pushEach,
   visibleHtmlText,
   walkInlines as walkInlinesShared,
 } from "@stll/case-law-parsers/shared-inlines";

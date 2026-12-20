@@ -44,11 +44,11 @@ import {
   inlineStyleValue,
 } from "@stll/case-law-parsers/inline-style";
 import { unwrapDanglingLinks } from "@stll/case-law-parsers/note-call-links";
+import { pushEach } from "@stll/case-law-parsers/push-each";
 import {
   inlinesToPlainText,
   isExcludedHtmlTag,
   ownTableRows,
-  pushEach,
   stripFurniturePrefix,
   visibleHtmlText,
   walkInlines as walkInlinesShared,

@@ -1,5 +1,5 @@
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
-// parser-output-unchanged: pushEach is exported for other parsers; its body is unchanged.
+// parser-output-unchanged: pushEach moved to its own module for every parser; its body is unchanged.
 // parser-output-unchanged: HTML parser bindings come from their package owner; DOM and serialization behavior are unchanged.
 // parser-output-unchanged: span styles are read only under the opt-in `parseSpanStyle` option, which only cz-nss passes and cz-nss bumps its own version; every other walk is unchanged.
 // parser-output-unchanged: note calls are read only under the opt-in `noteCall` option, which only us-courtlistener passes and us-courtlistener bumps its own version; every other walk is unchanged.
@@ -59,6 +59,7 @@ import {
 } from "@stll/case-law-parsers/inline-style";
 // parser-output-unchanged: the only text that changes is a digit directly before fraction markup, which gains a space; registered replay fixtures hold none.
 import { createFractionSpacer } from "@stll/case-law-parsers/mixed-fraction";
+import { pushEach } from "@stll/case-law-parsers/push-each";
 // parser-output-unchanged: the visible-text helpers moved unchanged to visible-html-text.ts so AST validation can reuse them without importing the parser module.
 import {
   EXCLUDED_HTML_SELECTOR,
@@ -196,16 +197,6 @@ const isSuperscriptElement = (
     superscriptClasses?.some((name) => element.hasClass(name)) === true);
 
 type InlinePageAnchor = Extract<Inline, { type: "page-anchor" }>;
-
-/**
- * Appends each inline in turn. A spread passes every item as a call argument,
- * and one element can unwrap into more inlines than a call takes.
- */
-export const pushEach = (target: Inline[], items: readonly Inline[]): void => {
-  for (const item of items) {
-    target.push(item);
-  }
-};
 
 export const walkInlines = (
   $: cheerio.CheerioAPI,
