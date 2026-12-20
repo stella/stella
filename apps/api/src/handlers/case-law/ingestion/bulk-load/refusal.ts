@@ -46,6 +46,10 @@ export type BulkLoadRefusal =
   | { type: "identity-raced"; sourceDocumentIds: readonly string[] }
   /** A stored decision changed between its comparison and its replacement. */
   | { type: "stored-moved"; decisions: number }
+  /** What the chunk was about to write over could not be saved; try it again. */
+  | { type: "prior-unsaved"; decisions: number }
+  /** The tables no longer take a saved state as it was. */
+  | { type: "prior-refused"; decisions: number }
   /** The store did not answer for a stored document; read it again. */
   | { type: "stored-unread"; decisions: number };
 

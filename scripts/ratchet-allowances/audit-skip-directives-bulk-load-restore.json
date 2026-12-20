@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 11,
+  "reason": "Writing a replaced chunk of decisions back adds eleven set-based writes of public case-law data with no user action: the rows, their parse proofs, identifiers and identifier claims, judge attributions and anchor redirects."
+}

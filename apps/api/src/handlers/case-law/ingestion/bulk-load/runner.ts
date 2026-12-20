@@ -38,11 +38,18 @@ import {
   readAdmittedBulkShard,
   readBulkLoadPart,
 } from "@/api/handlers/case-law/ingestion/bulk-load/part";
+import {
+  encodePriorSave,
+  priorSaveKey,
+} from "@/api/handlers/case-law/ingestion/bulk-load/prior-save";
 import type {
   BulkLoadRefusal,
   BulkLoadRefusedError,
 } from "@/api/handlers/case-law/ingestion/bulk-load/refusal";
-import { replaceBulkChunk } from "@/api/handlers/case-law/ingestion/bulk-load/replace-chunk";
+import {
+  replaceBulkChunk,
+  type ReplaceBulkChunkOptions,
+} from "@/api/handlers/case-law/ingestion/bulk-load/replace-chunk";
 import {
   type BulkPartSurvey,
   surveyBulkLoadPart,
@@ -147,6 +154,7 @@ type BulkLoadRunStop =
 /** Why a chunk is tried again at the same position. */
 type ChunkRetry =
   | "payloads-unstaged"
+  | "prior-unsaved"
   | "upload-held"
   | "identity-raced"
   | "stored-moved"
@@ -221,6 +229,16 @@ export type BulkLoadRunOptions = {
   read: ScopedDb;
   write: BulkLoadWriteDoor;
   putPacks: typeof putCorpusPacks;
+  /**
+   * Where a replacement stores what it writes over, before it writes; null
+   * for a load that only inserts. A chunk whose save fails is tried again,
+   * then stops the load: nothing is replaced that a restore could not write
+   * back.
+   */
+  priorRows: {
+    prefix: string;
+    put: (key: string, bytes: Uint8Array, signal: AbortSignal) => Promise<void>;
+  } | null;
   /** `prepareBulkChunk` in a deployment. */
   prepare: (
     input: BulkChunkInput,
@@ -262,7 +280,9 @@ const causes = (error: unknown): unknown[] => {
  * stayed locked past the lane's lock budget (tried again as it is), or a
  * statement or the lane's work deadline ran out (the chunk is too big).
  */
-const chunkFailureOf = (error: unknown): "gate-busy" | "overran" | null => {
+export const chunkFailureOf = (
+  error: unknown,
+): "gate-busy" | "overran" | null => {
   if (isPgError(error, PG_ERROR.LOCK_NOT_AVAILABLE)) {
     return "gate-busy";
   }
@@ -563,6 +583,32 @@ const chunkLoaderOf = (writes: CaseLawBulkLoadWrites) => {
   }
 };
 
+/** Stores what one try of a chunk replaces, under that try's own key. */
+const priorSaver =
+  (
+    { priorRows, part }: RunContext,
+    {
+      key: { runId, shardId },
+      fromRecord,
+      toRecord,
+      signal,
+    }: Pick<ChunkAttemptOptions, "key" | "fromRecord" | "toRecord"> & {
+      signal: AbortSignal;
+    },
+  ): ReplaceBulkChunkOptions["savePrior"] =>
+  async ({ order }, decisions) => {
+    const { prefix, put } =
+      priorRows ?? panic("A replacement has nowhere to save what it replaces");
+    await put(
+      priorSaveKey(
+        { priorRowsPrefix: prefix, runId, part },
+        { shardId, fromRecord, toRecord, order },
+      ),
+      await encodePriorSave(decisions),
+      signal,
+    );
+  };
+
 /** One try of one chunk: prepare it from the shard, then load it. */
 const attemptChunk = async (
   context: RunContext,
@@ -617,6 +663,12 @@ const attemptChunk = async (
               mode: context.mode,
               log: context.log,
               signal,
+              savePrior: priorSaver(context, {
+                key,
+                fromRecord,
+                toRecord,
+                signal,
+              }),
             }),
           catch: (cause: unknown) => cause,
         });
@@ -711,6 +763,7 @@ const attemptChunk = async (
   const { refusal } = error;
   switch (refusal.type) {
     case "stored-unread":
+    case "prior-unsaved":
     case "payloads-unstaged": {
       const { failures } = error;
       if (
@@ -747,6 +800,7 @@ const attemptChunk = async (
     case "chunk-invalid":
     case "ledger-mismatch":
     case "raw-unpackable":
+    case "prior-refused":
       return { type: "stopped", stop: refusedStop(error) };
     default: {
       refusal satisfies never;
@@ -1288,6 +1342,11 @@ export const runBulkLoadPart = async (
   if (options.writes === "replace" && options.mode !== "canonical") {
     return panic(
       `A bulk load replaces decisions under canonical corpus storage, not ${options.mode}`,
+    );
+  }
+  if (options.writes === "replace" && options.priorRows === null) {
+    return panic(
+      "A bulk load replaces decisions only where it can save what they were",
     );
   }
   const stopped = (stop: BulkLoadRunStop): BulkLoadRunOutcome => ({

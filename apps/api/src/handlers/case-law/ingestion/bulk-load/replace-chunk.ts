@@ -17,6 +17,7 @@ import {
   commitBulkChunk,
   type LoadedBulkChunk,
 } from "@/api/handlers/case-law/ingestion/bulk-load/chunk-gate";
+import type { PriorDecision } from "@/api/handlers/case-law/ingestion/bulk-load/prior-save";
 import { BulkLoadRefusedError } from "@/api/handlers/case-law/ingestion/bulk-load/refusal";
 import {
   type PlannedReplacement,
@@ -27,6 +28,7 @@ import {
   storedDocumentOf,
   type StoredDocuments,
 } from "@/api/handlers/case-law/ingestion/bulk-load/stored-document";
+import { readDecisionStatesTx } from "@/api/handlers/case-law/ingestion/pipeline/prior-decision-state";
 import {
   type ReplacementJudges,
   replaceSettledDecisions,
@@ -112,6 +114,19 @@ type ReplacementStage = {
   /** Decisions whose new files would lie at addresses readers refuse. */
   refused: ReadonlySet<DecisionId>;
 };
+
+/** Keeps what one chunk is about to write over; throws where it could not. */
+type SavePriorDecisions = (
+  observation: { order: bigint },
+  decisions: readonly PriorDecision[],
+) => Promise<void>;
+
+export type ReplaceBulkChunkOptions = LoadBulkChunkOptions & {
+  savePrior: SavePriorDecisions;
+};
+
+/** The state of each decision the chunk writes over, as it was saved. */
+type SavedStates = ReadonlyMap<DecisionId, string>;
 
 /** Why a decision the comparison would replace is left alone, or null. */
 const leftAloneKindOf = (
@@ -273,23 +288,89 @@ const replacementOf = ({
 };
 
 /**
+ * Save the state of every decision the chunk is about to write over, before
+ * it asks for the gate. A chunk that could not save it writes nothing.
+ */
+const savePriorStates = async (
+  options: ReplaceBulkChunkOptions,
+  {
+    plan,
+    stage,
+    order,
+  }: { plan: ReplacementPlan; stage: ReplacementStage; order: bigint },
+): Promise<Result<SavedStates, BulkLoadRefusedError>> => {
+  const { scopedDb, savePrior, signal } = options;
+  const writing = [...plan.planned.values()].filter(
+    ({ decisionId }) => leftAloneKindOf(plan, stage, decisionId) === null,
+  );
+  if (writing.length === 0) {
+    return Result.ok(new Map());
+  }
+  const states = await scopedDb(
+    async (tx) =>
+      await readDecisionStatesTx(
+        tx,
+        writing.map(({ decisionId }) => decisionId),
+      ),
+  );
+  if (states.size !== writing.length) {
+    return Result.err(storedMoved(writing.length - states.size));
+  }
+  const decisionAt = decisionsByLine(options);
+  const saved = await Result.tryPromise({
+    try: async () =>
+      await savePrior(
+        { order },
+        writing.map(({ line, decisionId, sourceDocumentId, incomingHash }) => {
+          const { record, writes } = decisionAt(line);
+          return {
+            decisionId,
+            sourceDocumentId,
+            writes,
+            written: {
+              hash: incomingHash,
+              parserVersion: record.row.parserVersion,
+            },
+            state:
+              states.get(decisionId) ??
+              panic("Every decision's state was read"),
+          };
+        }),
+      ),
+    catch: (cause: unknown) => cause,
+  });
+  signal?.throwIfAborted();
+  return saved.isErr()
+    ? Result.err(
+        new BulkLoadRefusedError({
+          refusal: { type: "prior-unsaved", decisions: writing.length },
+          message: `The prior state of ${writing.length} decisions could not be saved`,
+          failures: [saved.error],
+        }),
+      )
+    : Result.ok(states);
+};
+
+/**
  * The chunk's part of its gate transaction: compare again under the
  * decisions' row locks, then replace. A decision that became replaceable
- * since the plan, or whose row was modified since it was compared, aborts it
- * (`stored-moved`). A reservation a held decision no longer needs goes with
- * the commit.
+ * since the plan, whose row was modified since it was compared, or that no
+ * longer holds what was saved of it, aborts it (`stored-moved`). A
+ * reservation a held decision no longer needs goes with the commit.
  */
 const replaceInGate =
   ({
     options,
     plan,
     stage,
+    saved,
     observation,
     clock,
   }: {
     options: LoadBulkChunkOptions;
     plan: ReplacementPlan;
     stage: ReplacementStage;
+    saved: SavedStates;
     observation: Parameters<typeof settledRowOf>[2];
     clock: () => number;
   }): Parameters<typeof commitBulkChunk>[0]["work"] =>
@@ -322,6 +403,17 @@ const replaceInGate =
     const writing = replaceable.filter(
       ({ decisionId }) => leftAloneKindOf(plan, stage, decisionId) === null,
     );
+    const held = await readDecisionStatesTx(
+      tx,
+      writing.map(({ decisionId }) => decisionId),
+    );
+    // The rows' modification times do not move with every satellite.
+    const unsaved = writing.filter(
+      ({ decisionId }) => saved.get(decisionId) !== held.get(decisionId),
+    );
+    if (unsaved.length > 0) {
+      return abortTransaction(storedMoved(unsaved.length));
+    }
     const written = await replaceSettledDecisions({
       tx,
       sourceId: key.sourceId,
@@ -420,9 +512,12 @@ const releaseStaged = async (
   }
 };
 
-/** Order the chunk's observation, then commit it through the graph gate. */
+/**
+ * Order the chunk's observation, save what it writes over, then commit it
+ * through the graph gate.
+ */
 const commitReplacement = async (
-  options: LoadBulkChunkOptions,
+  options: ReplaceBulkChunkOptions,
   plan: ReplacementPlan,
   stage: ReplacementStage & { stageMs: number },
 ): Promise<Result<LoadedBulkChunk, BulkLoadRefusedError>> => {
@@ -439,18 +534,27 @@ const commitReplacement = async (
     scopedDb,
     sourceId: key.sourceId,
   });
+  const ordered = clock();
+  const saved = await savePriorStates(options, { plan, stage, order });
+  if (saved.isErr()) {
+    return Result.err(saved.error);
+  }
   return await commitBulkChunk({
     scopedDb,
     key,
     jurisdiction,
     fromRecord: chunk.fromRecord,
     toRecord: chunk.toRecord,
-    outside: { stageMs: stage.stageMs, observationOrderMs: clock() - started },
+    outside: {
+      stageMs: stage.stageMs + (clock() - ordered),
+      observationOrderMs: ordered - started,
+    },
     clock,
     work: replaceInGate({
       options,
       plan,
       stage,
+      saved: saved.value,
       observation: { sourceId: key.sourceId, order, observedAt: new Date() },
       clock,
     }),
@@ -480,13 +584,14 @@ const stagedBy = ({
  * whose block anchors the write redirects (one the store cannot answer for
  * is the exception `stored-unreadable`); the stage, under the stored ids, of
  * every decision whose row does not already hold the files, readable (one
- * whose new addresses readers refuse is the exception `upload-refused`); and
- * the chunk's observation order. Then one exclusive graph transaction
- * (`replaceInGate`).
+ * whose new addresses readers refuse is the exception `upload-refused`); the
+ * chunk's observation order; and the save of every decision's prior state
+ * (`savePrior`), which a restore writes back. Then one exclusive graph
+ * transaction (`replaceInGate`).
  * A chunk refused because the rows moved is tried again whole.
  */
 export const replaceBulkChunk = async (
-  options: LoadBulkChunkOptions,
+  options: ReplaceBulkChunkOptions,
 ): Promise<Result<LoadedBulkChunk, BulkLoadRefusedError>> => {
   const {
     scopedDb,

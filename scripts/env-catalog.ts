@@ -118,6 +118,7 @@ const INTERNAL_SERVER_KEYS = new Set([
   "OPENROUTER_WIF_STS_REGION",
   "BETTER_AUTH_COOKIE_PREFIX",
   "BETTER_AUTH_URL",
+  "CASE_LAW_PRIOR_ROWS_PREFIX",
   "CASE_LAW_PARSED_INPUT_STATE_BACKFILL_KILL_SWITCH",
   "CASE_LAW_EU_COMPLETION_ENABLED",
   "CASE_LAW_EU_COMPLETION_KILL_SWITCH",
@@ -382,6 +383,8 @@ const DESCRIPTION_OVERRIDES: Record<string, string> = {
     "Completion mode: dry-run by default; apply requires durable supervised approval.",
   CASE_LAW_EU_COMPLETION_MAX_ROWS:
     "Maximum completion documents per invocation, from 1 to 100. Defaults to 25.",
+  CASE_LAW_PRIOR_ROWS_PREFIX:
+    "Legal corpus bucket prefix, with a trailing slash, under which the bulk case-law loader saves the decisions it replaces and reads them back to restore them. Unset refuses both.",
   CASE_LAW_REPLAY_ENABLED:
     "Enable bounded background case-law replay. Defaults to false.",
   CASE_LAW_REPLAY_KILL_SWITCH:
@@ -901,6 +904,7 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   CASE_LAW_DERIVED_AI: ENV_CREDENTIAL_KIND.notCredential,
   CASE_LAW_PARSED_INPUT_STATE_BACKFILL_KILL_SWITCH:
     ENV_CREDENTIAL_KIND.notCredential,
+  CASE_LAW_PRIOR_ROWS_PREFIX: ENV_CREDENTIAL_KIND.notCredential,
   CASE_LAW_REPLAY_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
   CASE_LAW_REPLAY_KILL_SWITCH: ENV_CREDENTIAL_KIND.notCredential,
   CASE_LAW_REPLAY_DISABLED_SOURCES: ENV_CREDENTIAL_KIND.notCredential,
