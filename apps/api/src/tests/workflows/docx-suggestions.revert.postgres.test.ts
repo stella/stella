@@ -11,7 +11,10 @@ import revertSuggestion from "@/api/handlers/docx-suggestions/revert";
 import { createSafeId } from "@/api/lib/branded-types";
 import { withEntityWorkflow } from "@/api/tests/helpers/entity-workflow";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
-import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
+import {
+  testPostgresWriteWorkflow,
+  verifyStoredResponse,
+} from "@/api/tests/helpers/write-workflow";
 
 testPostgresWriteWorkflow(
   revertSuggestion,
@@ -120,8 +123,8 @@ testPostgresWriteWorkflow(
             .set({ ...later, resolvedAt: new Date("2026-01-02T00:00:00Z") })
             .where(eq(docxSuggestions.id, suggestionId));
         });
-        deepStrictEqual(await revertSuggestion.handler(input(key)), {
-          updated: true,
+        await verifyStoredResponse(await revertSuggestion.handler(input(key)), {
+          value: { updated: true },
         });
         deepStrictEqual(await read(), { rows: [later], receipts: saved });
       },

@@ -19,6 +19,25 @@ const expectedRefusal = ({ code, response }: Refusal) => {
   return { code, value: response };
 };
 
+export const verifyStoredResponse = async (
+  answer: unknown,
+  { value, code = 200 }: { value: unknown; code?: number | undefined },
+) => {
+  ok(answer instanceof Response, "expected a stored response");
+  deepStrictEqual(
+    answer.headers.get("Idempotency-Replayed"),
+    "true",
+    "missing replay header",
+  );
+  deepStrictEqual(answer.status, code, "unexpected replay status");
+  deepStrictEqual(
+    await answer.json(),
+    // The stored HTTP receipt serializes Dates as ISO strings.
+    await Response.json(value).json(),
+    "unexpected replay body",
+  );
+};
+
 type Attempt<Input, Replay = "same-success" | "stored-response" | Refusal> =
   { retry: Input; replay?: never } | { retry: () => Input; replay: Replay };
 
@@ -234,23 +253,7 @@ export const verifyWrite = async <Input>(
         );
         const answer = await run(repeated);
         if (expected.replay === "stored-response") {
-          ok(answer instanceof Response, "expected a stored response");
-          deepStrictEqual(
-            answer.headers.get("Idempotency-Replayed"),
-            "true",
-            "missing replay header",
-          );
-          deepStrictEqual(
-            answer.status,
-            expected.success.code ?? 200,
-            "unexpected replay status",
-          );
-          deepStrictEqual(
-            await answer.json(),
-            // The stored HTTP receipt serializes Dates as ISO strings.
-            await Response.json(expected.success.value).json(),
-            "unexpected replay body",
-          );
+          await verifyStoredResponse(answer, expected.success);
         } else {
           deepStrictEqual(
             unwrapStatus(answer),
