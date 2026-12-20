@@ -8,6 +8,7 @@
   "apps/api/src/lib/errors/graded-handler-codes.ts",
   "apps/api/src/lib/lists/sanctions/monitoring-transition-identities.ts",
   "apps/api/src/lib/ai-generation/model-operation-registry.ts",
+  "apps/api/src/mcp/validation-statuses.ts",
   "packages/api-contract/src/internal-ui-transport.ts",
   "packages/api-contract/src/mime-types.ts",
   "packages/scripts/src/child-exit-status.ts",
