@@ -34,7 +34,17 @@ const lint = async (source: string) => {
     );
     await Bun.write(input, source);
     const process = Bun.spawn(
-      ["bun", "--bun", "oxlint", "-c", config, "--format", "json", input],
+      [
+        "bun",
+        "lint",
+        "--no-script",
+        "--flavor=oxlint",
+        "-c",
+        config,
+        "--format",
+        "json",
+        input,
+      ],
       {
         cwd: repositoryRoot,
         stderr: "pipe",

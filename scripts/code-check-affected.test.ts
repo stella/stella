@@ -208,8 +208,9 @@ describe("changed-file result boundary lint", () => {
       ),
     ).toEqual([
       "bun",
-      "--bun",
-      "oxlint",
+      "lint",
+      "--no-script",
+      "--flavor=oxlint",
       "-c",
       "oxlint.result-boundary.config.ts",
       "--deny-warnings",
@@ -244,8 +245,9 @@ describe("changed-file result boundary lint", () => {
       ),
     ).toEqual([
       "bun",
-      "--bun",
-      "oxlint",
+      "lint",
+      "--no-script",
+      "--flavor=oxlint",
       "-c",
       "oxlint.result-boundary.config.ts",
       "--deny-warnings",
@@ -356,7 +358,7 @@ describe("affected code-check planning", () => {
       "scripts/ci-generated-sources.ts",
       "prepare",
     ]);
-    const oxc = commands.find((command) => command.includes("oxlint"));
+    const oxc = commands.find((command) => command.includes("--flavor=oxlint"));
     expect(oxc).toContain("--type-aware");
     expect(oxc).toContain("--type-check");
     expect(oxc?.at(-1)).toBe("scripts/guard.ts");
@@ -384,7 +386,7 @@ describe("affected code-check planning", () => {
         throw new Error("Expected a scoped code-check plan");
       }
       const command = scopedCommands(planned).find((candidate) =>
-        candidate.includes("oxlint"),
+        candidate.includes("--flavor=oxlint"),
       );
       expect(command).toBeDefined();
       expect(command).toContain(fixture);
@@ -1049,7 +1051,7 @@ process.exit(childExitStatus(result));
       expect(output).toContain("code-check: lint all; typecheck all");
       expect(output).toContain("turbo run lint typecheck");
       expect(output).not.toContain(
-        "oxlint -c oxlint.result-boundary.config.ts",
+        "--flavor=oxlint -c oxlint.result-boundary.config.ts",
       );
     } finally {
       rmSync(directory, { recursive: true, force: true });

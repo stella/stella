@@ -1,6 +1,6 @@
 // Vendored from ultracite 7.12.0 (MIT).
-import type { OxlintConfig } from "oxlint";
+import type { LintConfig } from "../lint-config.ts";
 
-declare const config: OxlintConfig;
+declare const config: LintConfig;
 
 export default config;

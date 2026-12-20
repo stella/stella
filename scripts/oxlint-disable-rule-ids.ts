@@ -1,5 +1,4 @@
-import type { OxlintConfig } from "oxlint";
-
+import type { LintConfig } from "./lint-config.ts";
 import { BASE_SCOPE, isRecord, readScopes } from "./oxlint-config-scopes.ts";
 import {
   builtinRules,
@@ -16,7 +15,7 @@ const configScopes = (layer: unknown): ReturnType<typeof readScopes> => {
 };
 
 /** Config spellings win over their inherited presets and overrides. */
-export const canonicalDisableRuleIds = (config: OxlintConfig) => {
+export const canonicalDisableRuleIds = (config: LintConfig) => {
   const builtins = builtinRules();
   const identity = ruleCanonicalizer(builtins);
   const scopes = new Set([
@@ -68,7 +67,7 @@ export const canonicalDisableRuleIds = (config: OxlintConfig) => {
   return Object.fromEntries(aliases);
 };
 
-export const withCanonicalDisableRuleIds = <T extends OxlintConfig>(
+export const withCanonicalDisableRuleIds = <T extends LintConfig>(
   config: T,
 ) => ({
   ...config,

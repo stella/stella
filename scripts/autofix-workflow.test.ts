@@ -801,7 +801,7 @@ describe("changed-file autofix boundary", () => {
       ({ write }) => write.join(" "),
     );
     const sourceFixer =
-      /\boxlint\b[^\n]*--fix\b|\bbun fmt\b|scripts\/fix-[\w-]+\.ts|i18n-lint\.ts"? --fix\b|scripts\/typecheck-coverage\.ts[^\n]*--autofix\b/u;
+      /\bbun lint\b[^\n]*--fix\b|\bbun fmt\b|scripts\/fix-[\w-]+\.ts|i18n-lint\.ts"? --fix\b|scripts\/typecheck-coverage\.ts[^\n]*--autofix\b/u;
     const isGenerator = (run: string) =>
       /scripts\/autofix-plan\.ts run\b/u.test(run) ||
       generatorCommands.some((command) => run.includes(command));
@@ -1067,7 +1067,7 @@ describe("changed-file autofix boundary", () => {
     );
     expect(catalogFix).toContain('done < "$RUNNER_TEMP/autofix-format-paths"');
     expect(fix).toContain(
-      `bun --bun oxlint -c oxlint.config.ts --no-error-on-unmatched-pattern --type-aware --fix "\${safe_rule_args[@]}" "\${lint_paths[@]}"`,
+      `bun lint --no-script --flavor=oxlint -c oxlint.config.ts --no-error-on-unmatched-pattern --type-aware --fix "\${safe_rule_args[@]}" "\${lint_paths[@]}"`,
     );
     expect(fix).toContain("lint_status > 1");
     expect(fix).toContain('done < "$RUNNER_TEMP/autofix-format-paths"');
@@ -1086,7 +1086,7 @@ describe("changed-file autofix boundary", () => {
     // A syntactic pass with the same rules runs first, reads nothing it
     // would rewrite, and only its clean exit skips the type graph.
     const precheck = fix.indexOf(
-      `bun --bun oxlint -c oxlint.config.ts --no-error-on-unmatched-pattern --max-warnings 0 "\${safe_rule_args[@]}" "\${lint_paths[@]}" || precheck_status=$?`,
+      `bun lint --no-script --flavor=oxlint -c oxlint.config.ts --no-error-on-unmatched-pattern --max-warnings 0 "\${safe_rule_args[@]}" "\${lint_paths[@]}" || precheck_status=$?`,
     );
     expect(precheck).toBeGreaterThan(0);
     expect(prepare).toBeGreaterThan(precheck);

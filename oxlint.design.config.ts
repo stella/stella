@@ -1,5 +1,3 @@
-import { defineConfig } from "oxlint";
-
 import repository from "./oxlint.config.ts";
 import {
   DESIGN_LINT_MEASURED_RULES,
@@ -11,6 +9,7 @@ import {
   SIZE_LINT_UNMEASURED,
   sizeLintPolicyOverrides,
 } from "./scripts/design-lint-policy.ts";
+import type { LintConfig } from "./scripts/lint-config.ts";
 import shadcn from "./scripts/oxlint-presets/shadcn.mjs";
 
 // Design-system pass for scripts/design-lint-baseline.ts: the tracked rules
@@ -22,7 +21,7 @@ import shadcn from "./scripts/oxlint-presets/shadcn.mjs";
 // repository lint keeps on exempt files. Oxlint enables its
 // correctness category by default, which would assert rules the main config
 // turns off.
-export default defineConfig({
+export default {
   extends: [shadcn],
   categories: { correctness: "off" },
   plugins: ["eslint", "typescript", "unicorn", "oxc", "react", "promise"],
@@ -38,4 +37,4 @@ export default defineConfig({
     ...sizeLintPolicyOverrides(SIZE_LINT_UNMEASURED),
     ...repository.overrides.filter(isDesignLintLocalRuleScope),
   ],
-});
+} satisfies LintConfig;

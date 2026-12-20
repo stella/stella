@@ -274,9 +274,8 @@ const withinPassTime = async <T>(what: string, work: Promise<T>) => {
 /**
  * Lints every Tailwind entry point and returns why its rules did not run. The
  * pass runs only the Tailwind rules (oxlint.tailwind.config.ts), which ask the
- * design system for the same classes as the repository lint. Oxlint's own
- * entry runs in this Bun process's runtime directly, so a timeout kills the
- * whole pass; `bun --bun oxlint` would start it under a wrapper process.
+ * design system for the same classes as the repository lint. Bun runs the
+ * linter directly, so a timeout ends the whole pass.
  */
 const tailwindFailures = async (
   env: Record<string, string | undefined>,
@@ -284,11 +283,7 @@ const tailwindFailures = async (
   targets: readonly string[],
 ) => {
   const { exitCode, stdout } = await runLintPass(
-    lintCommand({ config: "tailwind", inProcess: { root: repositoryRoot } }, [
-      "--format",
-      "json",
-      ...targets,
-    ]),
+    lintCommand({ config: "tailwind" }, ["--format", "json", ...targets]),
     // The plugin's debug lines are the pass's progress; runLintPass keeps
     // them out of the log unless the pass stalls.
     { env: { ...env, DEBUG: "oxlint-tailwindcss" }, pass },

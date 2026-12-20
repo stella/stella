@@ -1,11 +1,10 @@
-import { defineConfig, type DummyRuleMap, type OxlintConfig } from "oxlint";
-
 import oxlintConfig from "./oxlint.config.ts";
+import type { LintConfig, LintRules } from "./scripts/lint-config.ts";
 
-const repository: OxlintConfig = oxlintConfig;
+const repository: LintConfig = oxlintConfig;
 const { tailwindcss } = repository.settings ?? {};
 
-const tailwindRules = (rules: DummyRuleMap | undefined): DummyRuleMap =>
+const tailwindRules = (rules: LintRules | undefined): LintRules =>
   Object.fromEntries(
     Object.entries(rules ?? {}).filter(([rule]) =>
       rule.startsWith("tailwindcss/"),
@@ -17,7 +16,7 @@ const tailwindRules = (rules: DummyRuleMap | undefined): DummyRuleMap =>
 // ignores, so they ask the design system for the same classes the repository
 // lint asks for, without loading or running every other plugin. Oxlint enables
 // its correctness category by default, which this pass does not need.
-export default defineConfig({
+export default {
   categories: { correctness: "off" },
   plugins: [],
   ignorePatterns: repository.ignorePatterns ?? [],
@@ -38,4 +37,4 @@ export default defineConfig({
           ];
     },
   ),
-});
+} satisfies LintConfig;

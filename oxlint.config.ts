@@ -1,6 +1,3 @@
-import { defineConfig } from "oxlint";
-import type { OxlintOverride } from "oxlint";
-
 import { libraryOverrides } from "@stll/oxlint-config";
 
 import concurrencyExceptions from "./.oxlint-plugins/no-hand-rolled-concurrency-exceptions.json" with { type: "json" };
@@ -35,11 +32,13 @@ import {
   SIZE_LINT_RULES,
   THIRD_PARTY_ARTWORK_FILES,
 } from "./scripts/design-lint-policy.ts";
+import type { LintConfig, LintScope } from "./scripts/lint-config.ts";
 import { OWNERSHIP, STATUS_TRANSITION_OWNERSHIP } from "./scripts/ownership.ts";
 import gitObjectOwnership from "./scripts/ownership/git-objects.ts";
 import gitPathOwnership from "./scripts/ownership/git-tracked-paths.ts";
 import { withCanonicalDisableRuleIds } from "./scripts/oxlint-disable-rule-ids.ts";
 import { OXLINT_IGNORE_PATTERNS } from "./scripts/oxlint-ignore-patterns.ts";
+import { native } from "./scripts/oxlint-presets/bun-lint-decisions.ts";
 import core from "./scripts/oxlint-presets/core.mjs";
 import react from "./scripts/oxlint-presets/react.mjs";
 import shadcn from "./scripts/oxlint-presets/shadcn.mjs";
@@ -333,7 +332,7 @@ const publicSsrAmbientStateRules = {
     ...idleCallbackProperties,
     regExpEscapeRestriction,
   ],
-} satisfies NonNullable<OxlintOverride["rules"]>;
+} satisfies NonNullable<LintScope["rules"]>;
 
 // One override carries every registered derived attribute: an oxlint override
 // replaces a rule's whole configuration, so a second override for the same
@@ -371,7 +370,7 @@ const fixtureRuleOverrides = [
       "typescript/dot-notation": "off",
       "typescript/unbound-method": "off",
     },
-  } as const satisfies OxlintOverride,
+  } as const satisfies LintScope,
   {
     // The fixture's subject is un-awaited promise chains and the helper's
     // promise-returning work functions, which the type-aware promise rules
@@ -383,7 +382,7 @@ const fixtureRuleOverrides = [
       "typescript/no-floating-promises": "off",
       "typescript/promise-function-async": "off",
     },
-  } as const satisfies OxlintOverride,
+  } as const satisfies LintScope,
   fixtureRuleOverride("require-json-import-attribute.fixture.ts", [
     "require-json-import-attribute/require-json-import-attribute",
   ]),
@@ -1471,7 +1470,7 @@ const reactCompilerRulesOff = {
   "react/unsupported-syntax": "off",
   "react/use-memo": "off",
   "react/void-use-memo": "off",
-} satisfies NonNullable<OxlintOverride["rules"]>;
+} satisfies NonNullable<LintScope["rules"]>;
 
 // oxlint-tailwindcss validates generated utilities. These classes are owned by
 // component CSS or inline <style> blocks instead, so list each spelling rather
@@ -1698,10 +1697,10 @@ const bunNativeFiles = [
   "scripts/verify.ts",
 ];
 
-const config = defineConfig({
+const config = {
   // Oxlint does not inherit `env` through `extends`.
   env: core.env,
-  extends: [core, react, shadcn],
+  extends: [core, react, shadcn, native],
   // `typeAware` and `reportUnusedDisableDirectives` stay CLI flags: the
   // pre-commit hook and the docs-source check run without type information,
   // where every suppression of a type-aware rule would read as unused.
@@ -1784,7 +1783,7 @@ const config = defineConfig({
       { allowConstantLoopConditions: "only-allowed-literals" },
     ],
     "typescript/consistent-type-definitions": ["error", "type"],
-    "no-redeclare": ["error", { ignoreDeclarationMerge: false }],
+    "no-redeclare": "error",
     // NonNullable<unknown> deliberately admits every defined handler payload;
     // Record<never, never> models empty adapter options and negative type tests.
     // This rule rejects both contracts, including unresolved Drizzle generics.
@@ -1792,12 +1791,11 @@ const config = defineConfig({
     "typescript/no-misused-promises": [
       "error",
       {
-        checksConditionals: { flagUnions: "strict" },
+        checksConditionals: true,
         checksVoidReturn: { attributes: false },
       },
     ],
     "typescript/no-unsafe-enum-assignment": "error",
-    "typescript/no-unsafe-class-instance-assignment": "error",
     "typescript/strict-boolean-expressions": [
       "error",
       { allowNullableString: true, allowNullableBoolean: true },
@@ -2872,17 +2870,6 @@ const config = defineConfig({
         "gdp-ts/no-type-assertion": "error",
         "gdp-ts/no-any": "error",
       },
-    },
-    // Tests compare structurally and type tests check forgery on purpose.
-    {
-      files: [
-        "**/*.test.{ts,tsx}",
-        "**/*.type-test.ts",
-        "**/*.test-fixtures.ts",
-        ".oxlint-plugins/__fixtures__/**",
-        "apps/api/contracts/**",
-      ],
-      rules: { "typescript/no-unsafe-class-instance-assignment": "off" },
     },
     {
       // The API and the packages it runs in-process; test sources as
@@ -5830,7 +5817,7 @@ const config = defineConfig({
     // value built in it is new on every render. Each file with a bailout gets
     // the check inside the functions the baseline lists.
     ...[...reactCompilerBailoutFunctions].map(
-      ([file, functions]): OxlintOverride => ({
+      ([file, functions]): LintScope => ({
         files: [file],
         rules: {
           "no-constructed-context-value/no-constructed-context-value": [
@@ -9270,6 +9257,6 @@ const config = defineConfig({
     // a tracked rule after this point would hand it back to a backlog file.
     ...designLintBacklogOverrides(designLintBaseline),
   ],
-});
+} satisfies LintConfig;
 
 export default withCanonicalDisableRuleIds(config);

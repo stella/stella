@@ -165,8 +165,11 @@ describe("pre-commit lint", () => {
       const control = Bun.spawnSync(
         [
           "bun",
-          "--bun",
-          "oxlint",
+          "lint",
+          "--no-script",
+          "--flavor=oxlint",
+          "-c",
+          "oxlint.config.ts",
           "--format",
           "json",
           "-A",
@@ -279,8 +282,8 @@ describe("pre-commit lint", () => {
       );
     }
     for (const command of Object.values(others)) {
-      expect(isRecord(command) ? String(command["run"]) : "").not.toContain(
-        "oxlint",
+      expect(isRecord(command) ? String(command["run"]) : "").not.toMatch(
+        /\b(?:oxlint|bun lint)\b/u,
       );
     }
   });
