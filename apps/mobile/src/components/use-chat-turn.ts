@@ -66,6 +66,7 @@ import type {
   StreamedAnswer,
   StreamEnd,
 } from "@/state/chat-stream";
+import type { ReturnDraft } from "@/state/composer-drafts";
 
 /**
  * A turn on screen: the message it answers (when this phone sent it), the
@@ -168,6 +169,7 @@ export const useChatTurn = ({
   activeTurnSteering,
   anonymized,
   matterId,
+  onDraftAccepted,
   onSettled,
   source,
   threadId,
@@ -178,6 +180,7 @@ export const useChatTurn = ({
   /** The thread has sent anonymized text, so a message sent now is anonymized too. */
   anonymized: boolean;
   matterId: string | undefined;
+  onDraftAccepted: () => void;
   onSettled: () => Promise<boolean>;
   source: AccessTokenSource;
   threadId: string;
@@ -209,7 +212,7 @@ export const useChatTurn = ({
 
   const send = (
     draft: ChatDraft,
-    onRefused: () => void,
+    onRefused: ReturnDraft,
     mode: DraftSendMode,
   ): boolean => {
     if (connection.current !== null) {
@@ -233,6 +236,7 @@ export const useChatTurn = ({
           onEvent: turn.applyEvent,
           onTurn: (accepted) => {
             accept(opened, accepted);
+            onDraftAccepted();
           },
           runId: randomUUID(),
           signal: opened.controller.signal,
@@ -244,8 +248,9 @@ export const useChatTurn = ({
           void enqueue({ draft, messageId, mode, onRefused });
           return;
         }
-        setSendError(sendRefusal(error, draft.files.length > 0));
-        onRefused();
+        const refusal = sendRefusal(error, draft.files.length > 0);
+        setSendError(refusal);
+        onRefused(refusal);
       },
     );
     return true;
@@ -477,7 +482,7 @@ function declineAndSteerOf({
     draft: ChatDraft;
     messageId: string;
     mode: DraftSendMode;
-    onRefused: () => void;
+    onRefused: ReturnDraft;
   }) => Promise<QueuedChatItem | undefined>;
   setSendError: (refusal: SendRefusal | undefined) => void;
   steerQueuedInto: (turnId: string, queued: QueuedSteer) => Promise<boolean>;
@@ -493,7 +498,7 @@ function declineAndSteerOf({
     }: {
       readonly onAccepted: () => void;
       readonly onDeclineRefused: () => void;
-      readonly onRefused: () => void;
+      readonly onRefused: ReturnDraft;
     },
   ): boolean => {
     if (busy() || !steersDraft(draft)) {
@@ -599,7 +604,7 @@ function useTurnQueue({
     draft: ChatDraft;
     messageId: string;
     mode: DraftSendMode;
-    onRefused: () => void;
+    onRefused: ReturnDraft;
   }): Promise<QueuedChatItem | undefined> => {
     const queued = await enqueueChatMessage({
       fetch,
@@ -615,8 +620,9 @@ function useTurnQueue({
     });
     if (Result.isError(queued)) {
       if (!signedOut(queued.error)) {
-        setSendError(sendRefusal(queued.error, draft.files.length > 0));
-        onRefused();
+        const refusal = sendRefusal(queued.error, draft.files.length > 0);
+        setSendError(refusal);
+        onRefused(refusal);
       }
       return undefined;
     }
@@ -625,7 +631,7 @@ function useTurnQueue({
   };
 
   /** Queues the draft behind the turn answering now and what waits already. */
-  const queue = (draft: ChatDraft, onRefused: () => void): boolean => {
+  const queue = (draft: ChatDraft, onRefused: ReturnDraft): boolean => {
     setSendError(undefined);
     void enqueue({
       draft,
