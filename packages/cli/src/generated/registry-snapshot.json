@@ -3969,6 +3969,7 @@
               },
               "reason": {
                 "examples": [
+                  "public_country_unavailable",
                   "before_first_wording",
                   "wording_gap",
                   "after_last_wording",
