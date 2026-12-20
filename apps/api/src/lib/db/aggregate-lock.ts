@@ -99,6 +99,7 @@ import {
   pendingUploads,
   requestIdempotencyReceipts,
   sellerProfiles,
+  templates,
   timeEntries,
   workspaceMembers,
   workspaces,
@@ -7649,6 +7650,42 @@ export const lockSkillsForCitationBackfill = async (
       .where(inArray(agentSkills.id, ids))
       .orderBy(asc(agentSkills.id))
       .limit(ids.length),
+  });
+
+/** Serialize metadata comparisons with edits without loading the template manifest. */
+export const lockTemplateForMetadataEdit = async (
+  tx: Transaction,
+  {
+    organizationId,
+    templateId,
+  }: {
+    organizationId: SafeId<"organization">;
+    templateId: SafeId<"template">;
+  },
+) =>
+  await lockRowsForWrite({
+    table: templates,
+    mode: "no key update",
+    query: tx
+      .select({
+        id: templates.id,
+        fieldCount: templates.fieldCount,
+        updatedAt: templates.updatedAt,
+        name: templates.name,
+        categoryId: templates.categoryId,
+        tags: templates.tags,
+        languages: templates.languages,
+        whenToUse: templates.whenToUse,
+        whenNotToUse: templates.whenNotToUse,
+      })
+      .from(templates)
+      .where(
+        and(
+          eq(templates.id, templateId),
+          eq(templates.organizationId, organizationId),
+        ),
+      )
+      .limit(1),
   });
 
 export const desktopEditClosureColumns = () => ({
