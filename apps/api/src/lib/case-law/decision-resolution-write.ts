@@ -14,6 +14,10 @@
  *   are queued for reopening, and old and new identifiers are queued as
  *   arrivals. An arrival for a key the decision no longer holds revives the
  *   citations that key left ambiguous or unmatched.
+ * - An alias retired a copy into its canonical decision, or was undone: the
+ *   copy no longer answers, or answers again, so it changed as above. A
+ *   canonical decision that lost a copy may hold links only the copy's keys
+ *   gave it, so those are decided again too.
  * - A version of a judgment gained or lost its text, which picks the version
  *   a link opens: the links it may lose, or take from the other versions, are
  *   decided again. A decision with no other version held, or grouped with
@@ -51,7 +55,11 @@ import {
   type CaseLawDecisionResolutionColumn,
 } from "@/api/db/case-law-decision-trigger-inputs";
 import { stellaIngestion } from "@/api/db/rls";
-import { caseLawDecisionIdentifiers, caseLawDecisions } from "@/api/db/schema";
+import {
+  caseLawDecisionAliases,
+  caseLawDecisionIdentifiers,
+  caseLawDecisions,
+} from "@/api/db/schema";
 import { withTightenedSharedStatementTimeout } from "@/api/db/shared-pool-timeouts";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseNumberMatchKey } from "@/api/lib/case-law/case-number-match-key";
@@ -129,6 +137,8 @@ export type DecisionResolutionState =
       /** Whether each identifier retype reads the row. */
       retypeReads: readonly boolean[];
       identifiers: readonly DecisionIdentifierState[];
+      /** The retired copies whose identifiers the decision answers for. */
+      copies: readonly string[];
       citationKey: string | null;
       languageGroupKey: string | null;
       language: string;
@@ -222,7 +232,12 @@ export const decisionResolutionSnapshotSql = (
                     )
                FROM ${caseLawDecisionIdentifiers} i
               WHERE i.decision_id = wanted.id
-           ), '[]'::jsonb) AS identifiers
+           ), '[]'::jsonb) AS identifiers,
+           ARRAY(
+             SELECT copy.retired_decision_id::text
+               FROM ${caseLawDecisionAliases} copy
+              WHERE copy.canonical_decision_id = wanted.id
+           ) AS copies
       FROM unnest(string_to_array(${decisionIds.join(
         ",",
       )}, ',')::uuid[]) AS wanted(id)
@@ -272,6 +287,7 @@ const decodeState = (row: Record<string, unknown>): DecisionResolutionState => {
   const isResolvable = row["resolvable"];
   const decisionDate = row["decision_date"];
   const retypeReads = row["retype_reads"];
+  const copies = row["copies"];
   if (
     typeof country !== "string" ||
     typeof language !== "string" ||
@@ -280,7 +296,9 @@ const decodeState = (row: Record<string, unknown>): DecisionResolutionState => {
     !(citationKey === null || typeof citationKey === "string") ||
     !(decisionDate === null || typeof decisionDate === "string") ||
     !Array.isArray(retypeReads) ||
-    !retypeReads.every((read) => typeof read === "boolean")
+    !retypeReads.every((read) => typeof read === "boolean") ||
+    !Array.isArray(copies) ||
+    !copies.every((copy) => typeof copy === "string")
   ) {
     return panic("Invalid decision resolution snapshot row");
   }
@@ -292,6 +310,7 @@ const decodeState = (row: Record<string, unknown>): DecisionResolutionState => {
     counted: nullableStrings(row["counted"]),
     retypeReads,
     identifiers: identifierStates(row["identifiers"]),
+    copies,
     citationKey,
     languageGroupKey,
     language,
@@ -459,7 +478,10 @@ export const holderChanged = (
     after.present &&
     (!sameStrings(before.holder, after.holder) ||
       !sameStrings(before.retypeReads, after.retypeReads) ||
-      !sameIdentities(before, after)));
+      !sameIdentities(before, after) ||
+      // A gained copy answered for itself before; the copy's own change
+      // announces it.
+      before.copies.some((copy) => !after.copies.includes(copy))));
 
 /**
  * Whether the decision may take a link from another version of its judgment,

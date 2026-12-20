@@ -5,24 +5,31 @@ import { drizzle } from "drizzle-orm/pglite";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { compareCodeUnit } from "@stll/collation";
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
 import {
   CASE_LAW_DECISION_ALIAS_PAIR_KIND,
+  caseLawCitations,
   caseLawDecisionAliases,
   caseLawDecisionAliasMovedIdentities,
   type CaseLawDecisionAliasPairKind,
+  caseLawDecisionIdentifiers,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
   caseLawSources,
   corpusIndexGenerations,
   corpusIndexProjectionStates,
 } from "@/api/db/schema";
+import { drainCitationArrivals } from "@/api/handlers/case-law/citation-arrivals";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import {
   type ExclusiveCitationGraphTransaction,
   runExclusiveCitationGraphTransaction,
 } from "@/api/lib/case-law/citation-graph-transaction";
+import { resolveCitationBatch } from "@/api/lib/case-law/citation-resolution";
+import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resolution-status";
 import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
+import { writeDecisionResolution } from "@/api/lib/case-law/decision-resolution-write";
 import {
   applyRepublishedDecisionBatch,
   type DecisionAliasPair,
@@ -33,7 +40,10 @@ import {
   selectRepublishedDecisionReport,
   SOURCE_AUTHORITY,
 } from "@/api/scripts/link-republished-decisions-plan";
+import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
+import { drainTestCitationKeyReopens } from "@/api/tests/helpers/citation-key-reopen";
 import { CORPUS_PROJECTION_SEEDING_GUARD_OFF_SETTING } from "@/api/tests/helpers/corpus-projection-seeding-guard";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
@@ -308,6 +318,186 @@ test(
     expect(candidates.at(0)?.duplicate.id).toBe(eligibleDuplicateId);
     const report = await selectRepublishedDecisionReport(isolatedDb);
     expect(report.outcomes.separateAliasGroupSurvivor).toBe(1);
+    await isolatedClient.close();
+  },
+  { timeout: 120_000 },
+);
+
+// timeout: booting the full PGlite schema can exceed the default test budget.
+test(
+  "a citation of a retired copy is answered by its canonical decision, and by the copy again once unlinked",
+  async () => {
+    const isolatedClient = await createTestPglite();
+    const isolatedDb = drizzle({ client: isolatedClient });
+    const officialSource = createSafeId<"caseLawSource">();
+    const publisherSource = createSafeId<"caseLawSource">();
+    const canonical = createSafeId<"caseLawDecision">();
+    const copy = createSafeId<"caseLawDecision">();
+    const citing = createSafeId<"caseLawDecision">();
+    const newcomer = createSafeId<"caseLawDecision">();
+    const SHARED = "sk/14/2011";
+    const COPY_ONLY = "iicsk/9/2011";
+    const COPY_LEGACY = "kio/77/2011";
+    const ruling = {
+      country: "POL",
+      court: "Trybunał Konstytucyjny",
+      language: "pl",
+      caseNumber: "SK 14/11",
+      docketFamilyKey: "sk:14:11",
+      decisionDate: "2012-07-18",
+      decisionType: "wyrok",
+    };
+    const caseNumberOf = (
+      decisionId: SafeId<"caseLawDecision">,
+      normalizedValue: string,
+    ) => ({
+      decisionId,
+      type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      value: normalizedValue,
+      normalizedValue,
+    });
+    await isolatedDb.insert(caseLawSources).values([
+      { id: officialSource, adapterKey: ADAPTER_KEYS.PL_TK, name: "Official" },
+      {
+        id: publisherSource,
+        adapterKey: ADAPTER_KEYS.PL_COURTS,
+        name: "Publisher",
+      },
+    ]);
+    await isolatedDb.insert(caseLawDecisions).values([
+      {
+        ...ruling,
+        id: canonical,
+        sourceId: officialSource,
+        sourceDocumentId: "official",
+      },
+      {
+        ...ruling,
+        id: copy,
+        sourceId: publisherSource,
+        sourceDocumentId: "publisher",
+        citationKey: citationFixtureKeyOf(COPY_LEGACY),
+      },
+      {
+        ...ruling,
+        id: citing,
+        sourceId: officialSource,
+        sourceDocumentId: "citing",
+        caseNumber: "SK 1/20",
+        docketFamilyKey: "sk:1:20",
+        decisionDate: "2020-01-15",
+      },
+    ]);
+    await isolatedDb.insert(caseLawDecisionSourceIdentities).values({
+      sourceId: publisherSource,
+      sourceDocumentId: "publisher",
+      decisionId: copy,
+    });
+    await isolatedDb
+      .insert(caseLawDecisionIdentifiers)
+      .values([
+        caseNumberOf(canonical, SHARED),
+        caseNumberOf(copy, SHARED),
+        caseNumberOf(copy, COPY_ONLY),
+      ]);
+    await isolatedDb.insert(caseLawCitations).values(
+      [SHARED, COPY_ONLY, COPY_LEGACY].map((key) => ({
+        citingDecisionId: citing,
+        citationText: key,
+        citationKey: citationFixtureKeyOf(key),
+        identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+        normalizedIdentifierValue: key,
+        resolutionStatus: CITATION_RESOLUTION_STATUS.PENDING,
+      })),
+    );
+
+    /** Every queued change drained and every pending citation decided. */
+    const answers = async () => {
+      await drainCitationArrivals(isolatedDb.transaction.bind(isolatedDb));
+      await drainTestCitationKeyReopens(isolatedDb);
+      await resolveCitationBatch(transactionScopedDb(isolatedDb), {
+        limit: 50,
+        after: null,
+      });
+      const rows = await isolatedDb
+        .select({
+          key: caseLawCitations.citationText,
+          decisionId: caseLawCitations.citedDecisionId,
+          status: caseLawCitations.resolutionStatus,
+        })
+        .from(caseLawCitations);
+      return Object.fromEntries(
+        rows.map(({ key, decisionId, status }) => [key, decisionId ?? status]),
+      );
+    };
+    const AMBIGUOUS = CITATION_RESOLUTION_STATUS.AMBIGUOUS;
+    const apart = {
+      [SHARED]: AMBIGUOUS,
+      [COPY_ONLY]: copy,
+      [COPY_LEGACY]: copy,
+    };
+    expect(await answers()).toEqual(apart);
+
+    const pair = { canonical: { id: canonical }, duplicate: { id: copy } };
+    const link = async () =>
+      await inGraph(
+        isolatedDb,
+        async (tx) =>
+          await applyRepublishedDecisionBatch(
+            tx,
+            REPUBLISHED,
+            [pair],
+            async () => undefined,
+          ),
+      );
+    const unlink = async () =>
+      await inGraph(
+        isolatedDb,
+        async (tx) =>
+          await reverseRepublishedDecisionBatch(
+            tx,
+            REPUBLISHED.type,
+            { type: "page", limit: 10 },
+            async () => undefined,
+          ),
+      );
+    expect(await link()).toEqual([{ type: "linked", retiredId: copy }]);
+    const linked = {
+      [SHARED]: canonical,
+      [COPY_ONLY]: canonical,
+      [COPY_LEGACY]: canonical,
+    };
+    expect(await answers()).toEqual(linked);
+
+    expect(await unlink()).toEqual([{ type: "reversed", retiredId: copy }]);
+    expect(await answers()).toEqual(apart);
+
+    // Another decision under the keys only the copy states contests the links
+    // the canonical decision holds by them.
+    await link();
+    expect(await answers()).toEqual(linked);
+    await inGraph(isolatedDb, async (tx) => {
+      await writeDecisionResolution(tx, [newcomer], async (write) => {
+        await write.insert(caseLawDecisions).values({
+          ...ruling,
+          id: newcomer,
+          sourceId: officialSource,
+          sourceDocumentId: "newcomer",
+          caseNumber: "II CSK 9/11",
+          docketFamilyKey: "iicsk:9:11",
+          citationKey: citationFixtureKeyOf(COPY_LEGACY),
+        });
+        await write
+          .insert(caseLawDecisionIdentifiers)
+          .values(caseNumberOf(newcomer, COPY_ONLY));
+        return { value: undefined, written: new Set([newcomer]) };
+      });
+    });
+    expect(await answers()).toEqual({
+      [SHARED]: canonical,
+      [COPY_ONLY]: AMBIGUOUS,
+      [COPY_LEGACY]: AMBIGUOUS,
+    });
     await isolatedClient.close();
   },
   { timeout: 120_000 },
