@@ -187,9 +187,18 @@ const openStreamingPage = async () => {
   const server = installStream();
   const page = openPage();
   const sent = send(page);
-  await tick();
-  server.push(RUN_STARTED, ANSWER_STARTED);
-  await tick();
+  server.push(RUN_STARTED);
+  await waitFor(() => page.runtime.getSnapshot().sessionGenerating);
+  server.push(ANSWER_STARTED);
+  // Answer start publishes the streaming status immediately and schedules
+  // the message. Drain both before measuring notifications for later chunks.
+  await waitFor(() => {
+    const snapshot = page.runtime.getSnapshot();
+    return (
+      snapshot.status === "streaming" &&
+      snapshot.messages.at(-1)?.id === ANSWER_ID
+    );
+  });
   page.scheduler.run();
   return { page, server, sent };
 };
