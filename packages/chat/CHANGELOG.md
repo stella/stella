@@ -1,5 +1,11 @@
 # @stll/chat
 
+## 0.6.60
+
+### Patch Changes
+
+- [#11766](https://github.com/stella/stella/pull/11766) [`83d0310`](https://github.com/stella/stella/commit/83d0310b6b026430c8736c5ead149bf1469f2dca) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update the chat link parser to `linkify-it` 6.1.2.
+
 ## 0.6.59
 
 ### Patch Changes
