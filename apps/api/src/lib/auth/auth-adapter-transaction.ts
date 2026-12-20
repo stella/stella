@@ -3,7 +3,6 @@ import { panic } from "better-result";
 
 import { authenticationDatabaseUrl } from "@/api/db-url";
 import { databaseRelations } from "@/api/db/database-relations";
-import { rootDb } from "@/api/db/root";
 import { sharedPoolConnectionSettings } from "@/api/db/shared-pool-connection-settings";
 import { createDatabase, createSqlClient } from "@/api/db/sql-client";
 import type { RootDatabase, Transaction } from "@/api/db/types";
@@ -68,10 +67,6 @@ const authenticationDb =
         relations: databaseRelations,
       });
 
-/** SSO can create an account and open its session in the same transaction. */
-export const authenticationReader = (): Pick<Transaction, "select"> =>
-  adapterTransaction.getStore() ?? authenticationDb ?? rootDb;
-
 export const assertAuthenticationLogin = async () => {
   if (envBase.AUTH_DATABASE_LOGIN !== undefined) {
     await assertDatabaseLoginPosture(
@@ -81,8 +76,15 @@ export const assertAuthenticationLogin = async () => {
   }
 };
 
-export const createAuthenticationAdapter = (defaultDatabase: RootDatabase) =>
-  drizzleAdapter(
-    withPublishedAdapterTransactions(authenticationDb ?? defaultDatabase),
-    AUTH_DATABASE_ADAPTER_OPTIONS,
-  );
+export const createAuthenticationAdapter = (defaultDatabase: RootDatabase) => {
+  const database = authenticationDb ?? defaultDatabase;
+  return {
+    adapter: drizzleAdapter(
+      withPublishedAdapterTransactions(database),
+      AUTH_DATABASE_ADAPTER_OPTIONS,
+    ),
+    // SSO creates the account and opens its session within one transaction.
+    reader: (): Pick<Transaction, "select"> =>
+      adapterTransaction.getStore() ?? database,
+  };
+};

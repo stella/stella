@@ -150,10 +150,7 @@ import {
   createAppleProviderOptions,
 } from "@/api/lib/auth/apple-sign-in";
 import { configuredAppleSignIn } from "@/api/lib/auth/apple-sign-in-env";
-import {
-  authenticationReader,
-  createAuthenticationAdapter,
-} from "@/api/lib/auth/auth-adapter-transaction";
+import { createAuthenticationAdapter } from "@/api/lib/auth/auth-adapter-transaction";
 import { authCookiePolicy } from "@/api/lib/auth/auth-cookie-name";
 import {
   AUTH_API_PATH,
@@ -2039,12 +2036,12 @@ export const createAuth = (
     };
   };
 
-  const membershipAuthAdapter: typeof rawAuthAdapter = (options) => {
+  const membershipAuthAdapter: typeof rawAuthAdapter.adapter = (options) => {
     const adapter = withAuthRetention({
       // The provider reads OAuth resources only as this code configures
       // them, whatever a newer release has added to the stored policy.
       adapter: withConfiguredOAuthResources(
-        withBatchedOrganizationMemberships(rawAuthAdapter(options)),
+        withBatchedOrganizationMemberships(rawAuthAdapter.adapter(options)),
         oauthResources,
       ),
       ownClientResources: getOwnNativeClientResources,
@@ -2871,7 +2868,7 @@ export const createAuth = (
         create: {
           before: async (session, ctx) => {
             const access = await readAccountAccess(
-              authenticationReader(),
+              rawAuthAdapter.reader(),
               toSafeId<"user">(session.userId),
             );
             if (!access || access.pauseId !== null) {
@@ -3769,6 +3766,27 @@ export const createAuth = (
     : auth;
   return {
     ...instrumentedAuth,
+    hasLiveSession: async ({
+      sessionId,
+      userId,
+    }: {
+      sessionId: string;
+      userId: SafeId<"user">;
+    }) => {
+      const rows = await rawAuthAdapter
+        .reader()
+        .select({ id: authSession.id })
+        .from(authSession)
+        .where(
+          and(
+            eq(authSession.id, sessionId),
+            eq(authSession.userId, userId),
+            liveSessionPredicate(new Date()),
+          ),
+        )
+        .limit(1);
+      return rows.length === 1;
+    },
     organizationCreateEndpoint: organizationPlugin.endpoints.createOrganization,
     organizationUpdateEndpoint: organizationPlugin.endpoints.updateOrganization,
   };
@@ -4100,27 +4118,20 @@ export const authenticateSession = async (
     return { ok: false, answer: status(401, AUTH_REJECTION_BODY[401]) };
   }
 
+  const userId = toSafeId<"user">(user.id);
   // Session-only requests have no membership lookup. Check the same live
   // account and session as the uncached path even when a snapshot was used.
-  const liveResult = await Result.tryPromise(async () =>
-    (
-      await authenticationReader()
-        .select({ id: authSession.id })
-        .from(authSession)
-        .where(
-          and(
-            eq(authSession.id, session.id),
-            eq(authSession.userId, user.id),
-            liveSessionPredicate(new Date()),
-          ),
-        )
-        .limit(1)
-    ).at(0),
+  const liveResult = await Result.tryPromise(
+    async () =>
+      await getAuth().hasLiveSession({
+        sessionId: session.id,
+        userId,
+      }),
   );
   if (Result.isError(liveResult)) {
     return { ok: false, answer: authUnavailableAnswer(liveResult.error) };
   }
-  if (liveResult.value === undefined) {
+  if (!liveResult.value) {
     return { ok: false, answer: status(401, AUTH_REJECTION_BODY[401]) };
   }
 
@@ -4133,7 +4144,6 @@ export const authenticateSession = async (
     return { ok: false, answer: stepUp };
   }
 
-  const userId = toSafeId<"user">(user.id);
   enrichRequestContext({
     posthogDistinctId: userId,
   });
