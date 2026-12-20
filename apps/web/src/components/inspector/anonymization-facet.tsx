@@ -29,9 +29,9 @@ import {
 } from "@stll/ui/combobox";
 import {
   useExternalSyncEffect,
+  useKeyedState,
   useLatestCallback,
   useLayoutSyncEffect,
-  useMountEffect,
 } from "@stll/ui/effects";
 import { Form } from "@stll/ui/form";
 import {
@@ -298,6 +298,11 @@ const withDetectedGroupExpanded = (
   return next;
 };
 
+const emptyTermDraft = (): { value: string; label: LabelOption } => ({
+  value: "",
+  label: DEFAULT_LABEL,
+});
+
 /**
  * The term field's draft. Folio selection bridge: picks up PM selections
  * that live in the off-screen hidden PM and aren't visible to
@@ -308,8 +313,11 @@ const withDetectedGroupExpanded = (
  * it until the user types or a newer selection lands. A field without a
  * selection leaves the draft alone.
  */
-const useTermDraft = (activeFieldId: string | null) => {
-  const [draft, setDraft] = useState("");
+const useTermDraft = ({
+  workspaceId,
+  activeFieldId,
+}: Pick<AnonymizationFacetProps, "workspaceId" | "activeFieldId">) => {
+  const [draft, setDraft] = useKeyedState(workspaceId, emptyTermDraft);
   const folioSelection = useInspectorAnonymizationStore((s) =>
     activeFieldId === null
       ? undefined
@@ -321,7 +329,10 @@ const useTermDraft = (activeFieldId: string | null) => {
   if (offeredSelection !== takenSelection) {
     setTakenSelection(offeredSelection);
     if (offeredSelection !== undefined) {
-      setDraft(offeredSelection.text);
+      setDraft((current) => ({
+        value: offeredSelection.text,
+        label: current.label,
+      }));
     }
   }
   return [draft, setDraft] as const;
@@ -410,8 +421,7 @@ export const AnonymizationFacet = ({
     },
   });
 
-  const [pendingValue, setPendingValue] = useTermDraft(activeFieldId);
-  const [pendingLabel, setPendingLabel] = useState<LabelOption>(DEFAULT_LABEL);
+  const [draft, setDraft] = useTermDraft({ workspaceId, activeFieldId });
 
   // Tell the document editor to paint the in-document highlight
   // overlay while this facet is on screen; the overlay clears as
@@ -433,7 +443,7 @@ export const AnonymizationFacet = ({
   }, [isVisible]);
 
   // Only PDF selections are native. DOCX selections arrive through Folio.
-  useMountEffect(() => {
+  useExternalSyncEffect(() => {
     const PREVIEW_SURFACES = ".textLayer";
     const isInsidePreview = (node: Node | null): boolean => {
       const element =
@@ -455,13 +465,13 @@ export const AnonymizationFacet = ({
       if (single === null) {
         return;
       }
-      setPendingValue(single);
+      setDraft((current) => ({ value: single, label: current.label }));
     };
     document.addEventListener("selectionchange", handler);
     return () => document.removeEventListener("selectionchange", handler);
-  });
+  }, [setDraft]);
 
-  const addTerm = async (canonical: string, label: LabelOption) => {
+  const addTerm = async (canonical: string) => {
     const trimmed = canonical.trim();
     if (trimmed.length === 0) {
       return;
@@ -469,10 +479,13 @@ export const AnonymizationFacet = ({
     try {
       await createMutation.mutateAsync({
         workspaceId,
-        entries: [{ canonical: trimmed, label }],
+        entries: [{ canonical: trimmed, label: draft.label }],
       });
-      setPendingValue("");
-      setPendingLabel(DEFAULT_LABEL);
+      // A context menu can submit its captured selection instead of the field.
+      // Even reselecting identical text while saving starts a new draft.
+      if (trimmed === draft.value.trim()) {
+        setDraft((current) => (current === draft ? emptyTermDraft() : current));
+      }
       stellaToast.add({
         title: t("inspector.anonymization.termAddedToast", {
           value: trimmed,
@@ -491,7 +504,7 @@ export const AnonymizationFacet = ({
     }
   };
   const addSelection = useLatestCallback((selection: string) => {
-    detached(addTerm(selection, pendingLabel), "anonymization-facet.add-term");
+    detached(addTerm(selection), "anonymization-facet.add-term");
   });
   useExternalSyncEffect(() => {
     if (!isVisible || activeFieldId === null) {
@@ -502,7 +515,7 @@ export const AnonymizationFacet = ({
       .registerSelectionAction(activeFieldId, addSelection);
   }, [activeFieldId, isVisible, addSelection]);
   const submitTerm = async () => {
-    await addTerm(pendingValue, pendingLabel);
+    await addTerm(draft.value);
   };
 
   const allEntries = termsQuery.data?.entries;
@@ -826,9 +839,11 @@ export const AnonymizationFacet = ({
           <Input
             autoComplete="off"
             disabled={createMutation.isPending}
-            onChange={(event) => setPendingValue(event.target.value)}
+            onChange={(event) =>
+              setDraft({ value: event.target.value, label: draft.label })
+            }
             placeholder={t("inspector.anonymization.addPlaceholder")}
-            value={pendingValue}
+            value={draft.value}
           />
           <div className="flex items-center gap-2">
             <Combobox<LabelOption>
@@ -839,10 +854,13 @@ export const AnonymizationFacet = ({
               itemToStringLabel={formatLabel}
               onValueChange={(next) => {
                 if (next) {
-                  setPendingLabel(next);
+                  setDraft((current) => ({
+                    value: current.value,
+                    label: next,
+                  }));
                 }
               }}
-              value={pendingLabel}
+              value={draft.label}
             >
               <ComboboxInput
                 aria-label={t("inspector.anonymization.labelPickerAriaLabel")}
@@ -866,7 +884,7 @@ export const AnonymizationFacet = ({
               </ComboboxPopup>
             </Combobox>
             <AddTermSubmitButton
-              disabled={pendingValue.trim().length === 0}
+              disabled={draft.value.trim().length === 0}
               label={t("common.add")}
             />
           </div>
