@@ -12,6 +12,7 @@ import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import {
   CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawDecisionAliases,
+  caseLawDecisionAliasMovedIdentities,
   caseLawDecisionFallbackIdentities,
   caseLawDecisionJudges,
   caseLawDecisions,
@@ -993,17 +994,61 @@ export const DECISION_IDENTITY_OUTCOME = {
 
 type ObservedDocument = {
   sourceId: SafeId<"caseLawSource">;
-  sourceDocumentId: string;
+  /** Every exact publisher id the observation states. */
+  sourceDocumentIds: readonly string[];
+  /** The decision the observed document's identity resolved to. */
+  holder: {
+    id: SafeId<"caseLawDecision">;
+    sourceDocumentId: string | null;
+  };
 };
 
 /**
- * Whether the observed document's own row is retired as a twin of another
- * document of its source.
+ * Whether the observed document is a twin retired into another document of
+ * its source: one of its exact ids (its own, or an earlier one the publisher
+ * still lists beside a new one) is the retired row's own document, or an
+ * identity the twin held when it was linked, which the link moved to the
+ * decision that now holds it.
  */
 const isRetiredTwinTx = async (
   tx: Transaction,
-  { sourceId, sourceDocumentId }: ObservedDocument,
+  { sourceId, sourceDocumentIds: stated, holder }: ObservedDocument,
 ): Promise<boolean> => {
+  // The holder's own document is never its retired twin's.
+  const sourceDocumentIds = stated.filter(
+    (identity) => identity !== holder.sourceDocumentId,
+  );
+  if (sourceDocumentIds.length === 0) {
+    return false;
+  }
+  const moved = await tx
+    .select({ id: caseLawDecisionAliasMovedIdentities.retiredDecisionId })
+    .from(caseLawDecisionAliasMovedIdentities)
+    .innerJoin(
+      caseLawDecisionAliases,
+      eq(
+        caseLawDecisionAliases.retiredDecisionId,
+        caseLawDecisionAliasMovedIdentities.retiredDecisionId,
+      ),
+    )
+    .where(
+      and(
+        eq(caseLawDecisionAliases.canonicalDecisionId, holder.id),
+        eq(
+          caseLawDecisionAliases.pairKind,
+          CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin,
+        ),
+        eq(caseLawDecisionAliasMovedIdentities.sourceId, sourceId),
+        inArray(
+          caseLawDecisionAliasMovedIdentities.sourceDocumentId,
+          sourceDocumentIds,
+        ),
+      ),
+    )
+    .limit(1);
+  if (moved.length > 0) {
+    return true;
+  }
   const retired = await tx
     .select({ id: caseLawDecisions.id })
     .from(caseLawDecisions)
@@ -1014,7 +1059,7 @@ const isRetiredTwinTx = async (
     .where(
       and(
         eq(caseLawDecisions.sourceId, sourceId),
-        eq(caseLawDecisions.sourceDocumentId, sourceDocumentId),
+        inArray(caseLawDecisions.sourceDocumentId, sourceDocumentIds),
         eq(
           caseLawDecisionAliases.pairKind,
           CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin,
@@ -1199,7 +1244,8 @@ const resolveDecisionIdentityOnceTx = async (
     existing.sourceDocumentId !== observed.sourceDocumentId &&
     (await isRetiredTwinTx(tx, {
       sourceId,
-      sourceDocumentId: observed.sourceDocumentId,
+      sourceDocumentIds: exactSourceIdentityCandidates,
+      holder: existing,
     }))
   ) {
     return {

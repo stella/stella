@@ -329,7 +329,8 @@ const UNLINKED = {
 
 /**
  * Link or unlink every pair of a file, one page per transaction, each page
- * admitted and sized by the shared load governor. The aliases are the run's
+ * admitted and sized by the shared load governor, and checked by it again
+ * once the lane lets the page in. The aliases are the run's
  * only state: a pair that already stands as the action leaves it is counted
  * and passed, so a stopped run resumes by running again. A dry run surveys.
  */
@@ -375,6 +376,12 @@ export const runSourceTwins = async ({
     },
   });
   let nextPair = 0;
+  /**
+   * The size the recheck in the lane last allowed, until the run moves on: an
+   * admission that keeps allowing more cannot re-survey the same page
+   * forever, since every refusal shrinks the next page, down to one pair.
+   */
+  let sizeCap = pageSize;
   while (nextPair < pairs.length) {
     signal?.throwIfAborted();
     const admission = dryRun
@@ -383,7 +390,10 @@ export const runSourceTwins = async ({
     if (admission.type === "stopped") {
       return { type: "stopped", stop: "governor", nextPair, counts: counts() };
     }
-    const page = pairs.slice(nextPair, nextPair + admission.size);
+    const page = pairs.slice(
+      nextPair,
+      nextPair + Math.min(admission.size, sizeCap),
+    );
     // db-await-in-loop: one survey per page, read right before the page's write
     const surveyed = await read(
       async (tx) => await surveySourceTwinsTx(tx, sourceId, page),
@@ -399,17 +409,56 @@ export const runSourceTwins = async ({
         chunks.refused();
       }
       nextPair += page.length;
+      sizeCap = pageSize;
       continue;
     }
     let admittedAt: number | undefined;
     // db-await-in-loop: one page per transaction under the exclusive graph gate, as the governor admits them
     const ran = await write(async (tx) => {
+      // The lane may have kept the page waiting past the verdict that
+      // admitted it: the page is written only on the verdict of now.
+      const recheck = await chunks.recheck();
+      if (recheck.type !== "run" || recheck.size < page.length) {
+        return { type: "deferred" as const, recheck };
+      }
       admittedAt = governor.clock();
-      return await writePageTx(tx, action, twins);
+      return {
+        type: "written" as const,
+        outcomes: await writePageTx(tx, action, twins),
+        sleepMs: recheck.sleepMs,
+      };
     });
     if (ran.type === "busy") {
       return { type: "stopped", stop: "lane-busy", nextPair, counts: counts() };
     }
+    if (ran.value.type === "deferred") {
+      chunks.refused();
+      const { recheck } = ran.value;
+      switch (recheck.type) {
+        case "stopped":
+          return {
+            type: "stopped",
+            stop: "governor",
+            nextPair,
+            counts: counts(),
+          };
+        case "hold":
+          await sleepUnlessStopped(
+            governor.sleep,
+            Math.max(0, recheck.until - governor.clock()),
+            signal,
+          );
+          continue;
+        // A smaller page than the one surveyed: survey that many again.
+        case "run":
+          sizeCap = recheck.size;
+          continue;
+        default:
+          recheck satisfies never;
+          return panic("Unhandled governor recheck");
+      }
+    }
+    const { outcomes, sleepMs } = ran.value;
     chunks.committed(
       governor.clock() - (admittedAt ?? panic("A written page held the graph")),
     );
@@ -419,16 +468,17 @@ export const runSourceTwins = async ({
       }
     }
     for (const [at, { pair }] of twins.entries()) {
-      tally(pair, ran.value.at(at) ?? panic("A page answers every pair"));
+      tally(pair, outcomes.at(at) ?? panic("A page answers every pair"));
     }
     nextPair += page.length;
+    sizeCap = pageSize;
     log("case_law.source_twins.page_committed", {
       action,
       nextPair,
       ...counts(),
     });
     if (nextPair < pairs.length) {
-      await sleepUnlessStopped(governor.sleep, admission.sleepMs, signal);
+      await sleepUnlessStopped(governor.sleep, sleepMs, signal);
     }
   }
   return { type: "complete", counts: counts() };

@@ -80,6 +80,7 @@ beforeEach(async () => {
 
 const NORMAL: Verdict = { kind: "normal", signals: [] };
 const STOP: Verdict = { kind: "stop", signals: [] };
+const DEGRADED: Verdict = { kind: "degraded", signals: [] };
 
 /** A content hash per label, so a test reads by name which text a row holds. */
 const hashOf = (label: string): string => sha256Hex(label);
@@ -376,9 +377,11 @@ test("a stopped run says where, and the next one finishes the file", async () =>
     action: "link",
     pageSize: 1,
     governor: {
+      // The first page reads two verdicts: its admission and the recheck in
+      // the lane.
       readVerdict: async () => {
         verdicts += 1;
-        return await Promise.resolve(verdicts === 1 ? NORMAL : STOP);
+        return await Promise.resolve(verdicts <= 2 ? NORMAL : STOP);
       },
       config: { ...defaultConfig, busyWindows: [], maxHeldMs: 60_000 },
       clock: () => now,
@@ -409,6 +412,83 @@ test("a stopped run says where, and the next one finishes the file", async () =>
     counts: { linked: 1, written: 2 },
   });
   expect(await retiredDocuments()).toEqual(["a-2", "b-2", "c-2"]);
+});
+
+test("a verdict that turns while the page waits for the lane holds the page", async () => {
+  await storeAll("a", "a-2", "b", "b-2");
+  const pairs = [twin("a", "a-2"), twin("b", "b-2")];
+  /** A governor whose verdicts follow `script`, then the last of it. */
+  const scripted = (script: readonly Verdict[]) => {
+    let read = 0;
+    let now = 1_000_000;
+    const held: number[] = [];
+    return {
+      held,
+      governor: {
+        readVerdict: async () => {
+          read += 1;
+          return await Promise.resolve(
+            script.at(Math.min(read, script.length) - 1) ??
+              expect.unreachable(),
+          );
+        },
+        config: { ...defaultConfig, busyWindows: [], maxHeldMs: 60_000 },
+        clock: () => now,
+        sleep: async (milliseconds: number) => {
+          held.push(milliseconds);
+          now += milliseconds;
+          await Promise.resolve();
+        },
+      },
+    };
+  };
+
+  // Admitted on a healthy verdict, stopped by the one in the lane: nothing
+  // is written, and the run says it stopped before the first pair.
+  const stopped = scripted([NORMAL, STOP]);
+  expect(
+    (await run({ pairs, action: "link", governor: stopped.governor })).outcome,
+  ).toEqual({ type: "stopped", stop: "governor", nextPair: 0, counts: {} });
+  expect(await retiredDocuments()).toEqual([]);
+
+  // Held in the lane, then healthy again: the page waits out the hold and
+  // is written on the later verdict.
+  const recovered = scripted([NORMAL, STOP, NORMAL]);
+  expect(
+    (await run({ pairs, action: "link", governor: recovered.governor }))
+      .outcome,
+  ).toEqual({ type: "complete", counts: { written: 2 } });
+  expect(recovered.held.some((milliseconds) => milliseconds > 0)).toBe(true);
+  expect(await retiredDocuments()).toEqual(["a-2", "b-2"]);
+});
+
+test("an admission that keeps allowing more than the lane does still moves on", async () => {
+  await storeAll("a", "a-2", "b", "b-2");
+  const pairs = [twin("a", "a-2"), twin("b", "b-2")];
+  // Every admission reads a healthy verdict and every recheck in the lane a
+  // degraded one, which allows a smaller page: no hold ever ends retries, so
+  // only the run itself can bound the verdicts it reads.
+  let reads = 0;
+  let now = 1_000_000;
+  const { outcome } = await run({
+    pairs,
+    action: "link",
+    governor: {
+      readVerdict: async () => {
+        reads += 1;
+        expect(reads).toBeLessThanOrEqual(20);
+        return await Promise.resolve(reads % 2 === 1 ? NORMAL : DEGRADED);
+      },
+      config: { ...defaultConfig, busyWindows: [], maxHeldMs: 60_000 },
+      clock: () => now,
+      sleep: async (milliseconds) => {
+        now += milliseconds;
+        await Promise.resolve();
+      },
+    },
+  });
+  expect(outcome).toEqual({ type: "complete", counts: { written: 2 } });
+  expect(await retiredDocuments()).toEqual(["a-2", "b-2"]);
 });
 
 test("a dry run surveys the whole file and writes nothing", async () => {
