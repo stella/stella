@@ -2,4 +2,4 @@
 "@stll/ai-catalog": minor
 ---
 
-Refresh upstream model rates and request capabilities.
+Offer Gemini Helium through Google and OpenRouter. Refresh upstream model rates and request capabilities.
