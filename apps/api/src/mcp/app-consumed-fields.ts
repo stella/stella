@@ -26,6 +26,7 @@ export const MCP_APP_CONSUMED_FIELDS = {
     "facets.court[].courts[].value",
     "facets.court[].courts[].count",
     "nextCursor",
+    "paginationOutcome",
     "searches[].warnings[].message",
     "searches[].warnings[].audience",
     "message",

@@ -31,7 +31,6 @@ import {
   SEARCH_PAGE_END,
   SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
-  SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
   SEARCH_PHASE_NOT_DUE,
   SEARCH_TOTAL_NOT_COUNTED,
   SEARCH_TOTAL_TYPE,
@@ -440,6 +439,7 @@ import {
   readWordsAtCopies,
   type RelaxedExclusions,
   relaxedFetchLimit,
+  relaxedPhaseOutcome,
   type RelaxedTopUpOutcome,
   relaxedTopUpOutcome,
   shouldRelaxCaseLawSearch,
@@ -1935,16 +1935,19 @@ export const searchPostgresDecisions = async (
       facets,
       total,
       nextCursor,
-      // The partial statement pages no further than its first page, so a
-      // partial page with rows past it stopped short of its results.
       phases: {
         scan: SEARCH_PAGINATION_COMPLETE,
         partialMatches: relaxed
           ? {
               state: "finished",
-              outcome: hasMore
-                ? SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET
-                : SEARCH_PAGINATION_COMPLETE,
+              outcome: relaxedPhaseOutcome(
+                {
+                  provider: "postgres",
+                  rows: hitsResult.length,
+                  slots: limit,
+                },
+                SEARCH_PAGINATION_COMPLETE,
+              ),
             }
           : SEARCH_PHASE_NOT_DUE,
       },
@@ -5956,11 +5959,19 @@ const answerCorpusIndexSearch = async (
       scan: sumCorpusIndexScans(relaxedPage.scan, coverageScan),
       // The relaxed scan's own stop: a page cut at its exclusion budget, or
       // one that read empty, is not the end of the partial matches.
-      outcome: searchPageOutcome({
-        hitCount: relaxedHitsPage.hits.length,
-        nextCursor: null,
-        outcome: relaxedPage.paginationOutcome,
-      }),
+      outcome: relaxedPhaseOutcome(
+        {
+          provider: "index",
+          candidates: relaxedPage.pageRanked.length,
+          shown: ranked.length,
+          scanContinues: relaxedPage.nextCursor !== null,
+        },
+        searchPageOutcome({
+          hitCount: relaxedHitsPage.hits.length,
+          nextCursor: null,
+          outcome: relaxedPage.paginationOutcome,
+        }),
+      ),
     });
   };
   // Which word is the rare one, said whenever fewer decisions than the page

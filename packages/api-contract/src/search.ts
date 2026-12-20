@@ -327,10 +327,31 @@ export type SearchScanTruncation = Exclude<
   typeof SEARCH_PAGINATION_COMPLETE
 >;
 
-/** A case-law page: a scan outcome, or partial matches due and unread. */
+/**
+ * Every way a case-law page can end: a scan outcome, or partial matches due
+ * and unread. A named union, so the type keeps its name wherever it is read.
+ */
 export type CaseLawSearchPaginationOutcome =
   | SearchPaginationOutcome
   | typeof SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET;
+
+/** Every case-law outcome, so a reader that walks the list walks them all. */
+export const CASE_LAW_SEARCH_PAGINATION_OUTCOMES = [
+  SEARCH_PAGINATION_COMPLETE,
+  SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+] as const satisfies readonly CaseLawSearchPaginationOutcome[];
+
+true satisfies [
+  Exclude<
+    CaseLawSearchPaginationOutcome,
+    (typeof CASE_LAW_SEARCH_PAGINATION_OUTCOMES)[number]
+  >,
+] extends [never]
+  ? true
+  : false;
 
 /** Why any search surface may report a page that stopped early. */
 export type SearchStopReason =
@@ -368,6 +389,14 @@ export const isMomentarySearchStop = (reason: unknown): boolean =>
   MOMENTARY_STOP_REASONS.has(reason);
 
 /**
+ * Every way an agent tool's case-law answer can end: a page's outcome, or
+ * phrasings stopped on the time budget.
+ */
+export type ToolSearchPaginationOutcome =
+  | CaseLawSearchPaginationOutcome
+  | typeof SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET;
+
+/**
  * Whether an answer may be kept for the next caller: a search that read
  * everything, or one that stopped where the same search always stops. Any
  * other stop says something about the moment and must not outlive it.
@@ -377,6 +406,22 @@ export const isRepeatableSearchOutcome = (
 ): boolean =>
   outcome.type === SEARCH_PAGINATION_COMPLETE.type ||
   !isMomentarySearchStop(outcome.reason);
+
+/** A page whose partial-match phase was due and did not finish. */
+export const partialMatchesUnread = (
+  outcome: ToolSearchPaginationOutcome,
+): boolean =>
+  outcome.type === SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.type &&
+  outcome.reason === SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.reason;
+
+/** A page a phrasing's time budget or its unread partial matches cut short. */
+export const stoppedOnTimeBudget = (
+  outcome: ToolSearchPaginationOutcome | undefined,
+): boolean =>
+  outcome !== undefined &&
+  ((outcome.type === SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET.type &&
+    outcome.reason === SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET.reason) ||
+    partialMatchesUnread(outcome));
 
 /**
  * Which stop a merged answer reports when its parts stopped differently and
@@ -555,9 +600,17 @@ export const SEARCH_PAGE_END = {
 export type SearchPageEnd =
   (typeof SEARCH_PAGE_END)[keyof typeof SEARCH_PAGE_END];
 
+/**
+ * A page-end value a newer server states that an older client does not
+ * know. A shipped app outlives the server it was built against, so it reads
+ * such a value as this and the page as stopped: an incomplete answer, never
+ * a failed one and never the end of the results.
+ */
+export const SEARCH_PAGE_END_UNRECOGNIZED = { type: "unrecognized" } as const;
+
 type SearchPageAnswer = {
   nextCursor: unknown;
-  reach: SearchPageReach;
+  reach: SearchPageReach | typeof SEARCH_PAGE_END_UNRECOGNIZED;
   paginationOutcome: { readonly type: string; readonly reason?: string };
 };
 
@@ -579,6 +632,28 @@ export const searchPageEnd = ({
     ? SEARCH_PAGE_END.COMPLETE
     : SEARCH_PAGE_END.STOPPED;
 };
+
+type ToolPageAnswer = {
+  nextCursor: unknown;
+  paginationOutcome?: { readonly type: string } | undefined;
+  pageReach?: never;
+};
+
+/**
+ * What follows a page an agent tool answered. A tool states the page's
+ * reach in its outcome and answers no reach of its own; a paged answer
+ * with no outcome is a plain list, which ends at its last cursor. A page
+ * that states its reach is read by `searchPageEnd`, so it is refused here.
+ */
+export const toolPageEnd = ({
+  nextCursor,
+  paginationOutcome,
+}: ToolPageAnswer): SearchPageEnd =>
+  searchPageEnd({
+    nextCursor,
+    paginationOutcome: paginationOutcome ?? SEARCH_PAGINATION_COMPLETE,
+    reach: SEARCH_PAGE_REACH.REACHED,
+  });
 
 /**
  * Whether global search ranked all the chat text matching a query. `partial`

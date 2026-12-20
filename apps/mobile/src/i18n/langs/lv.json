@@ -808,6 +808,7 @@
     "noResultsHint": "Mēģiniet mazāk vai citus vārdus: jēdzienus, ko lietotu nolēmums, nevis teikumu, kādā tiek uzdots jautājums.",
     "openSource": "Atvērt sākotnējo avotu",
     "retry": "Mēģināt vēlreiz",
+    "searchStopped": "Meklēšana apstājās, pirms tā bija pabeigta, tāpēc var būt rezultāti, līdz kuriem tā nenonāca. Mēģiniet šaurāku meklēšanu.",
     "share": "Kopīgot",
     "textLeftCorpus": "Šis nolēmums šeit vairs nav pieejams",
     "textPending": "Nolēmuma teksts vēl tiek saņemts",

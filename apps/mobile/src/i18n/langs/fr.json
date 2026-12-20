@@ -808,6 +808,7 @@
     "noResultsHint": "Essayez moins de mots ou d’autres mots : les termes qu’emploierait une décision, et non la phrase dans laquelle une question est posée.",
     "openSource": "Ouvrir la source d’origine",
     "retry": "Réessayer",
+    "searchStopped": "La recherche s’est arrêtée avant la fin : il peut donc exister des résultats qu’elle n’a pas atteints. Essayez une recherche plus ciblée.",
     "share": "Partager",
     "textLeftCorpus": "Cette décision n'est plus disponible ici",
     "textPending": "Le texte de la décision est en cours de récupération",

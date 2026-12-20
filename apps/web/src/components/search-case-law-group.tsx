@@ -11,6 +11,7 @@ import { SEARCH_HIT_DESCENDANT_MARK_CLASS } from "@stll/ui/text-mark";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { SearchStoppedNotice } from "@/components/search-stopped-notice";
 import type { GlobalSearchHit } from "@/lib/api-contract";
 import { detached } from "@/lib/detached";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
@@ -93,6 +94,18 @@ export const SearchCaseLawResults = ({
     ready && !result.isPlaceholderData && result.data
       ? result.data.pages.flatMap((page) => page.hits)
       : [];
+  const ended =
+    ready &&
+    result.isSuccess &&
+    !result.isPlaceholderData &&
+    !result.hasNextPage;
+  // A country that stopped is not asked again, so the page that says so may
+  // come before the last one.
+  const stopped =
+    ended &&
+    result.data.pages.some(
+      ({ stoppedCountries }) => stoppedCountries.length > 0,
+    );
 
   return (
     <div className="space-y-1 px-2 pb-2">
@@ -120,15 +133,11 @@ export const SearchCaseLawResults = ({
           </Button>
         </div>
       )}
-      {ready &&
-        result.isSuccess &&
-        !result.isPlaceholderData &&
-        !result.hasNextPage &&
-        hits.length === 0 && (
-          <p className="text-muted-foreground py-2 text-sm">
-            {t("common.noResults")}
-          </p>
-        )}
+      {ended && !stopped && hits.length === 0 && (
+        <p className="text-muted-foreground py-2 text-sm">
+          {t("common.noResults")}
+        </p>
+      )}
       {hits.map((hit) => (
         <div className="flex min-w-0 items-start gap-1" key={hit.id}>
           <Button
@@ -179,6 +188,7 @@ export const SearchCaseLawResults = ({
           </Button>
         </div>
       ))}
+      {stopped && <SearchStoppedNotice />}
       {ready &&
         !result.isPlaceholderData &&
         result.hasNextPage &&

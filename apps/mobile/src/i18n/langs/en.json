@@ -808,6 +808,7 @@
     "noResultsHint": "Try fewer or different words: the terms a judgment would use, not the sentence a question is asked in.",
     "openSource": "Open original source",
     "retry": "Try again",
+    "searchStopped": "The search stopped before it finished, so there may be results it did not reach. Try a narrower search.",
     "share": "Share",
     "textLeftCorpus": "This decision is no longer available here",
     "textPending": "The decision text is still being retrieved",

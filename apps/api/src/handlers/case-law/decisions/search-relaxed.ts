@@ -1,10 +1,13 @@
 import { panic, Result } from "better-result";
 
-import type {
-  FACET_COUNT_TYPE,
-  SearchPageEnd,
+import {
+  type FACET_COUNT_TYPE,
+  mergedScanOutcome,
+  SEARCH_PAGE_END,
+  SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+  type SearchPageEnd,
+  type SearchPaginationOutcome,
 } from "@stll/api-contract/search";
-import { SEARCH_PAGE_END } from "@stll/api-contract/search";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { classifyFailure } from "@stll/errors";
@@ -114,6 +117,47 @@ const RELAXED_OVERFETCH = 3;
  */
 export const relaxedFetchLimit = (needed: number): number =>
   Math.min(needed * RELAXED_OVERFETCH, LIMITS.caseLawSearchPageSizeMax);
+
+/**
+ * What a search path read of the partial matches past the slots it filled.
+ * Postgres reads one row past the slots; the index scans past them, ranks the
+ * candidates by coverage and keeps the slots, and its scan may go on.
+ */
+export type RelaxedPhaseRead =
+  | { provider: "postgres"; rows: number; slots: number }
+  | {
+      provider: "index";
+      candidates: number;
+      shown: number;
+      scanContinues: boolean;
+    };
+
+const partialMatchesLeft = (read: RelaxedPhaseRead): boolean => {
+  switch (read.provider) {
+    case "postgres":
+      return read.rows > read.slots;
+    case "index":
+      return read.scanContinues || read.candidates > read.shown;
+    default:
+      read satisfies never;
+      return panic("Unhandled partial phase read");
+  }
+};
+
+/**
+ * How the partial phase ended. It runs on a first page only and no cursor
+ * pages into it, so a partial match it did not show is one no later call
+ * reaches: the phase stopped on its scan budget, and only a narrower search
+ * finds the rest. A stop of the phase's own scan is kept. Both search paths
+ * end the phase here, so they cannot disagree on the same set.
+ */
+export const relaxedPhaseOutcome = (
+  read: RelaxedPhaseRead,
+  scan: SearchPaginationOutcome,
+): SearchPaginationOutcome =>
+  partialMatchesLeft(read)
+    ? mergedScanOutcome([scan, SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET])
+    : scan;
 
 /**
  * The required terms, each once, in the query's order: what the partial phase

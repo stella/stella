@@ -2,7 +2,10 @@ import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
-import { SEARCH_PAGE_END } from "@stll/api-contract/search";
+import {
+  SEARCH_PAGE_END,
+  SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+} from "@stll/api-contract/search";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { classifyFailure, readFailureBrand } from "@stll/errors";
 import { assertProperty } from "@stll/property-testing";
@@ -41,6 +44,7 @@ import {
   readTermCoverage,
   readTermDecisionCounts,
   relaxedFetchLimit,
+  relaxedPhaseOutcome,
   relaxedTopUpOutcome,
   shouldRelaxCaseLawSearch,
   wordsHeldAt,
@@ -279,6 +283,15 @@ describe("relaxedTopUpOutcome", () => {
       error: failure,
     });
   });
+});
+
+test("a partial phase whose own scan stopped keeps that stop", () => {
+  expect(
+    relaxedPhaseOutcome(
+      { provider: "index", candidates: 1, shown: 1, scanContinues: false },
+      SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+    ),
+  ).toEqual(SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET);
 });
 
 test("the relaxed scan reads more than the slots to fill, within the page cap", () => {

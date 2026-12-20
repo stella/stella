@@ -808,6 +808,7 @@
     "noResultsHint": "Pruebe con menos palabras o con otras: los términos que usaría una resolución, no la frase con la que se formula una pregunta.",
     "openSource": "Abrir fuente original",
     "retry": "Reintentar",
+    "searchStopped": "La búsqueda se detuvo antes de terminar, por lo que puede haber resultados a los que no llegó. Pruebe con una búsqueda más acotada.",
     "share": "Compartir",
     "textLeftCorpus": "Esta resolución ya no está disponible aquí",
     "textPending": "El texto de la resolución aún se está obteniendo",

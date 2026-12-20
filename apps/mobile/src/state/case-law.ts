@@ -18,6 +18,16 @@ import type {
   ReadDecisionTextFields,
 } from "@stll/api-contract/case-law-text-field";
 import {
+  SEARCH_PAGE_END,
+  SEARCH_PAGE_END_UNRECOGNIZED,
+  searchPageEnd,
+} from "@stll/api-contract/search";
+import type { SearchPageEnd } from "@stll/api-contract/search";
+import {
+  CASE_LAW_SEARCH_PAGINATION_OUTCOME_SCHEMA,
+  SEARCH_PAGE_REACH_SCHEMA,
+} from "@stll/api-contract/search-schemas";
+import {
   DECISION_IDENTIFIER_TYPES,
   DECISION_PRIMARY_REFERENCE_TYPES,
 } from "@stll/legal-ast/decision-identifier";
@@ -82,6 +92,24 @@ const listResponseSchema = v.object({
   nextCursor: v.nullish(v.string()),
 });
 
+// A kind, reason or reach a newer server states and this build does not
+// know reads as an incomplete answer instead of failing the page.
+const paginationOutcomeSchema = v.union([
+  CASE_LAW_SEARCH_PAGINATION_OUTCOME_SCHEMA,
+  v.pipe(
+    v.object({ type: v.string(), reason: v.optional(v.string()) }),
+    v.transform(() => SEARCH_PAGE_END_UNRECOGNIZED),
+  ),
+]);
+
+const pageReachSchema = v.union([
+  SEARCH_PAGE_REACH_SCHEMA,
+  v.pipe(
+    v.string(),
+    v.transform(() => SEARCH_PAGE_END_UNRECOGNIZED),
+  ),
+]);
+
 const searchResponseSchema = v.object({
   hits: v.array(
     v.object({
@@ -90,6 +118,10 @@ const searchResponseSchema = v.object({
     }),
   ),
   nextCursor: v.nullish(v.string()),
+  // What follows the page: a search that stopped on a budget ends without a
+  // cursor too, and must not read as the end of the results.
+  paginationOutcome: paginationOutcomeSchema,
+  pageReach: pageReachSchema,
 });
 
 export type DecisionSummary = {
@@ -105,6 +137,8 @@ export type DecisionSummary = {
 export type DecisionsPage = {
   readonly decisions: readonly DecisionSummary[];
   readonly nextCursor: string | null;
+  /** What follows the page; `stopped` when a search ended before its results did. */
+  readonly end: SearchPageEnd;
 };
 
 /**
@@ -138,9 +172,14 @@ export const listDecisions = async ({
       schema: listResponseSchema,
       serverUrl,
     });
+    // The newest decisions page through every one: no budget stops them.
     return listed.map(({ items, nextCursor }) => ({
       decisions: items.map((item) => summarize(item.id, item)),
       nextCursor: nextCursor ?? null,
+      end:
+        nextCursor === null || nextCursor === undefined
+          ? SEARCH_PAGE_END.COMPLETE
+          : SEARCH_PAGE_END.MORE,
     }));
   }
   const found = await requestPublicApi({
@@ -150,9 +189,14 @@ export const listDecisions = async ({
     schema: searchResponseSchema,
     serverUrl,
   });
-  return found.map(({ hits, nextCursor }) => ({
+  return found.map(({ hits, nextCursor, pageReach, paginationOutcome }) => ({
     decisions: hits.map((hit) => summarize(hit.decisionId, hit)),
     nextCursor: nextCursor ?? null,
+    end: searchPageEnd({
+      nextCursor: nextCursor ?? null,
+      paginationOutcome,
+      reach: pageReach,
+    }),
   }));
 };
 

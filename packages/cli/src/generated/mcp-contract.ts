@@ -178,3 +178,21 @@ export const MCP_SCOPE_IMPLICATIONS = [
   },
 ] as const;
 export type McpCliToolScope = (typeof MCP_CLI_TOOL_SCOPES)[number];
+export const SEARCH_PAGE_END = {
+  MORE: "more",
+  COMPLETE: "complete",
+  STOPPED: "stopped",
+} as const;
+export type SearchPageEnd =
+  (typeof SEARCH_PAGE_END)[keyof typeof SEARCH_PAGE_END];
+export const SEARCH_PAGE_REACH = {
+  REACHED: "reached",
+  SCAN_BUDGET: "scan_budget",
+} as const;
+export const SEARCH_PAGINATION_COMPLETE = { type: "complete" } as const;
+export const SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE = {
+  type: "truncated",
+  reason: "empty_page",
+} as const;
+export const SEARCH_STOPPED_HINT =
+  "The search stopped before it finished, so there may be results it did not reach. Try a narrower search." as const;

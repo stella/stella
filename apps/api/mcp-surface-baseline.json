@@ -1,10 +1,10 @@
 {
   "instructions": {
-    "advanced": 1591,
-    "anonymized": 1092,
-    "default": 1514,
+    "advanced": 1585,
+    "anonymized": 1086,
+    "default": 1508,
     "documents": 1039,
-    "law": 1370
+    "law": 1427
   },
   "tools": {
     "add_matter_member": {

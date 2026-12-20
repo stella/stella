@@ -737,13 +737,52 @@ describe("list rendering and pagination (S4)", () => {
     expect(server.requests.at(0)?.params.name).toBe("list_matters");
   });
 
-  for (const [nextCursor, said] of [
-    ["cur-2", "(no results on this page)"],
-    [null, "(no results)"],
-  ] as const) {
-    test(`an empty page with cursor ${String(nextCursor)} prints ${said}`, async () => {
+  // Every way a page can end: more after it, the end of the results, or a
+  // stop that may have left results unread. Only the end says "no results".
+  const scanStop = { type: "truncated", reason: "scan_budget" } as const;
+  for (const { name, page, said, stopped } of [
+    {
+      name: "a cursor follows",
+      page: { nextCursor: "cur-2" },
+      said: "(no results on this page)",
+      stopped: false,
+    },
+    {
+      name: "a plain list ended",
+      page: { nextCursor: null },
+      said: "(no results)",
+      stopped: false,
+    },
+    {
+      name: "the search read everything",
+      page: {
+        nextCursor: null,
+        paginationOutcome: { type: "complete" },
+        pageReach: "reached",
+      },
+      said: "(no results)",
+      stopped: false,
+    },
+    {
+      name: "the search stopped on its budget",
+      page: { nextCursor: null, paginationOutcome: scanStop },
+      said: "(no results reached)",
+      stopped: true,
+    },
+    {
+      name: "the search fell short of the page",
+      page: {
+        nextCursor: null,
+        paginationOutcome: { type: "complete" },
+        pageReach: "scan_budget",
+      },
+      said: "(no results reached)",
+      stopped: true,
+    },
+  ]) {
+    test(`an empty page where ${name} prints ${said}`, async () => {
       const server = startMockServer(() => ({
-        toolPayload: { matters: [], nextCursor },
+        toolPayload: { matters: [], ...page },
       }));
       const result = await runCli({
         args: ["matter", "list", "--table"],
@@ -753,6 +792,74 @@ describe("list rendering and pagination (S4)", () => {
       await server.stop();
       expect(result.exitCode).toBe(0);
       expect(result.stdout.trim()).toBe(said);
+      expect(result.stderr.includes("stopped:")).toBe(stopped);
+    });
+  }
+
+  for (const format of [["--table"], ["--json"], ["--output", "jsonl"]]) {
+    test(`a page of results the search stopped after says so (${format.join(" ")})`, async () => {
+      const server = startMockServer(() => ({
+        toolPayload: {
+          matters: [{ id: "m1" }],
+          nextCursor: null,
+          paginationOutcome: scanStop,
+        },
+      }));
+      const result = await runCli({
+        args: ["matter", "list", ...format],
+        url: server.url,
+        token: READ,
+      });
+      await server.stop();
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain("m1");
+      expect(result.stderr).toContain("stopped:");
+    });
+  }
+
+  for (const format of [["--table"], ["--json"], ["--output", "jsonl"]]) {
+    test(`a full read the search stopped after says so (${format.join(" ")})`, async () => {
+      const server = startMockServer(() => ({
+        toolPayload: {
+          matters: [{ id: "m1", detail: { overview: {} } }],
+          nextCursor: null,
+          paginationOutcome: scanStop,
+        },
+      }));
+      const result = await runCli({
+        args: ["matter", "list", "--detail", "full", ...format],
+        url: server.url,
+        token: READ,
+      });
+      await server.stop();
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain("m1");
+      expect(result.stderr).toContain("stopped:");
+    });
+  }
+
+  for (const format of [["--table"], ["--output", "jsonl"]]) {
+    test(`--all says when its last page stopped (${format.join(" ")})`, async () => {
+      const server = startMockServer((_req, index) =>
+        index === 0
+          ? { toolPayload: { matters: [{ id: "m1" }], nextCursor: "c1" } }
+          : {
+              toolPayload: {
+                matters: [{ id: "m2" }],
+                nextCursor: null,
+                paginationOutcome: scanStop,
+              },
+            },
+      );
+      const result = await runCli({
+        args: ["matter", "list", "--all", ...format],
+        url: server.url,
+        token: READ,
+      });
+      await server.stop();
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain("m2");
+      expect(result.stderr).toContain("stopped:");
     });
   }
 

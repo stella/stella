@@ -79,7 +79,7 @@ describe("a United States provision in search_case_law", () => {
       [
         {
           type: "answered",
-          subCursor: undefined,
+          part: { type: "first" },
           result: provisionFilterUnavailable("USA"),
         },
       ],

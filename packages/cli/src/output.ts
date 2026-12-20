@@ -7,7 +7,12 @@
 
 import { panic } from "better-result";
 
+import {
+  SEARCH_PAGE_END,
+  type SearchPageEnd,
+} from "./generated/mcp-contract.js";
 import { EXIT_CODES, type ExitCode } from "./mcp-constants.js";
+import { pageEndOf, STOPPED_NOTICE } from "./page-end.js";
 import type { CompositeView } from "./route-types.js";
 
 export type OutputFormat = "json" | "table" | "jsonl";
@@ -53,10 +58,19 @@ export type RenderPlan =
       items: readonly unknown[];
       payload: unknown;
       nextCursor: string | null;
+      /** What follows the page; see `pageEndOf`. */
+      end: SearchPageEnd;
       columns: readonly string[] | undefined;
     }
-  /** `record` is the one listed record of a full read; JSON keeps `payload`. */
-  | { kind: "single"; payload: unknown; record?: Record<string, unknown> }
+  | { kind: "single"; payload: unknown }
+  /** A page of one full read: JSON keeps `payload`, the rest show `record`. */
+  | {
+      kind: "full-read";
+      payload: unknown;
+      record: Record<string, unknown>;
+      /** What follows the page; see `pageEndOf`. */
+      end: SearchPageEnd;
+    }
   /** One record holding tables; see `ToolAnnotation.composite`. */
   | { kind: "composite"; payload: unknown; view: CompositeView }
   | {
@@ -280,15 +294,22 @@ export const buildRenderPlan = ({
     const record =
       items === null ? null : fullReadRecord(items, fullRead === true);
     if (record !== null) {
-      return { kind: "single", payload, record };
+      return {
+        kind: "full-read",
+        payload,
+        record,
+        end: pageEndOf(payload, asString(fieldOf(payload, "nextCursor"))),
+      };
     }
     if (!singleReadActive && items !== null) {
+      const nextCursor = asString(fieldOf(payload, "nextCursor"));
       return {
         kind: "page",
         itemsKey,
         items,
         payload,
-        nextCursor: asString(fieldOf(payload, "nextCursor")),
+        nextCursor,
+        end: pageEndOf(payload, nextCursor),
         columns,
       };
     }
@@ -506,20 +527,26 @@ const fitWidths = (
   return fitted;
 };
 
+/** What an empty page says: only the end of the results has none. */
+const EMPTY_PAGE_TEXT = {
+  [SEARCH_PAGE_END.MORE]: "(no results on this page)",
+  [SEARCH_PAGE_END.STOPPED]: "(no results reached)",
+  [SEARCH_PAGE_END.COMPLETE]: "(no results)",
+} as const satisfies Record<SearchPageEnd, string>;
+
 const renderTable = ({
   items,
   columns,
-  hasNextPage,
+  end,
   width,
 }: {
   items: readonly unknown[];
   columns: readonly string[] | undefined;
-  /** A cursor follows, so an empty page is not an empty result. */
-  hasNextPage: boolean;
+  end: SearchPageEnd;
   width: number | undefined;
 }): string => {
   if (items.length === 0) {
-    return hasNextPage ? "(no results on this page)" : "(no results)";
+    return EMPTY_PAGE_TEXT[end];
   }
   const first = items.at(0);
   const allCols = columns ?? (isRecord(first) ? Object.keys(first) : ["value"]);
@@ -648,7 +675,7 @@ const renderComposite = (
     blocks.push(
       rows.length === 0
         ? `${section.title}: none`
-        : `${section.title}\n${renderTable({ items: rows, columns: headers, hasNextPage: false, width })}`,
+        : `${section.title}\n${renderTable({ items: rows, columns: headers, end: SEARCH_PAGE_END.COMPLETE, width })}`,
     );
   }
   return blocks.join("\n\n");
@@ -685,6 +712,17 @@ const renderSingle = (payload: unknown, width: number | undefined): string => {
 export type Writers = {
   stdout: (text: string) => void;
   stderr: (text: string) => void;
+};
+
+/** A stopped page says so on stderr; `--all` states its last page's stop once. */
+const writeStop = (
+  writers: Writers,
+  allActive: boolean,
+  end: SearchPageEnd,
+): void => {
+  if (!allActive && end === SEARCH_PAGE_END.STOPPED) {
+    writers.stderr(STOPPED_NOTICE);
+  }
 };
 
 /**
@@ -759,18 +797,23 @@ export const renderResult = ({
     if (format === "json") {
       writers.stdout(`${JSON.stringify(plan.payload, null, 2)}\n`);
     } else if (format === "jsonl") {
-      // A full read is still a page of one: the line is its record.
-      writers.stdout(jsonlLine(plan.record ?? plan.payload));
+      writers.stdout(jsonlLine(plan.payload));
     } else {
-      writers.stdout(
-        `${renderSingle(
-          plan.record === undefined
-            ? plan.payload
-            : flattenFullRead(plan.record),
-          width,
-        )}\n`,
-      );
+      writers.stdout(`${renderSingle(plan.payload, width)}\n`);
     }
+    return;
+  }
+
+  if (plan.kind === "full-read") {
+    if (format === "json") {
+      writers.stdout(`${JSON.stringify(plan.payload, null, 2)}\n`);
+    } else if (format === "jsonl") {
+      // A full read is still a page of one: the line is its record.
+      writers.stdout(jsonlLine(plan.record));
+    } else {
+      writers.stdout(`${renderSingle(flattenFullRead(plan.record), width)}\n`);
+    }
+    writeStop(writers, allActive, plan.end);
     return;
   }
 
@@ -784,12 +827,13 @@ export const renderResult = ({
     }
   } else {
     writers.stdout(
-      `${renderTable({ items: plan.items, columns: plan.columns, hasNextPage: plan.nextCursor !== null, width })}\n`,
+      `${renderTable({ items: plan.items, columns: plan.columns, end: plan.end, width })}\n`,
     );
   }
   if (!allActive && plan.nextCursor !== null) {
     writers.stderr(`more: --cursor ${plan.nextCursor}\n`);
   }
+  writeStop(writers, allActive, plan.end);
 };
 
 /** The terminal's column count when stdout is a TTY, else undefined (no fitting). */
