@@ -2316,8 +2316,13 @@ export const atRisListingItem = (
   };
 };
 
+type RisFixtureSpacing = "omitted" | "with-text";
+
 /** The document, printing a section for every content type the profile names. */
-const atRisDocumentXml = (adapter: AtRisFixtureAdapter): string => {
+const atRisDocumentXml = (
+  adapter: AtRisFixtureAdapter,
+  spacing: RisFixtureSpacing,
+): string => {
   const sections = AT_RIS_APPLICATIONS[adapter].document
     .map(
       (field) =>
@@ -2328,7 +2333,7 @@ const atRisDocumentXml = (adapter: AtRisFixtureAdapter): string => {
   return (
     `<?xml version="1.0" encoding="UTF-8"?><risdok><metadaten/><nutzdaten>` +
     `<kzinhalt><absatz>www.ris.bka.gv.at</absatz></kzinhalt>` +
-    `${sections}</nutzdaten></risdok>`
+    `${sections}${spacing === "with-text" ? "<abstand>Zusatz</abstand>" : ""}</nutzdaten></risdok>`
   );
 };
 
@@ -2387,6 +2392,7 @@ const atRisHeadnoteListing = (adapter: AtRisFixtureAdapter): string => {
 
 export const atRisFixture = (
   adapter: AtRisFixtureAdapter,
+  spacing: RisFixtureSpacing = "omitted",
 ): EnrolledAdapterFixture => ({
   rawFieldValues: {
     "Technisch/Applikation": AT_RIS_APPLICATIONS[adapter].application,
@@ -2398,7 +2404,7 @@ export const atRisFixture = (
     ...Object.fromEntries(
       AT_RIS_APPLICATIONS[adapter].document.map((field) => [
         `Dokument/${field}`,
-        atRisDocumentXml(adapter),
+        atRisDocumentXml(adapter, spacing),
       ]),
     ),
   },
@@ -2410,7 +2416,7 @@ export const atRisFixture = (
         );
         if (url.pathname.startsWith("/Dokumente/")) {
           return await Promise.resolve(
-            new Response(atRisDocumentXml(adapter), {
+            new Response(atRisDocumentXml(adapter, spacing), {
               headers: { "Content-Type": "application/xml" },
             }),
           );
