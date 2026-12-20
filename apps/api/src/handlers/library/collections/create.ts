@@ -15,6 +15,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readCapped } from "@/api/lib/db/read-bounded";
+import { lockTree } from "@/api/lib/db/tree-parent-guard";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
@@ -53,6 +54,10 @@ const createLibraryCollection = createSafeRootHandler(
     const outcome = yield* Result.await(
       safeDb(async (tx) => {
         if (parentId !== null) {
+          await lockTree(tx, {
+            tree: "libraryCollections",
+            scopeId: organizationId,
+          });
           const { rows: allCollections } = await readCapped(
             tx
               .select({
