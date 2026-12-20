@@ -1062,12 +1062,6 @@
     "holder": "owner"
   },
   {
-    "file": "apps/api/src/handlers/lists/columns/create.ts",
-    "fingerprint": "5b09d460c9371da93ebbdbbf491849a24daabd81c09203d3a2462c5fa31c9232",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/lists/columns/create.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
     "file": "apps/api/src/handlers/lists/create.ts",
     "fingerprint": "3752cb2be4510907a8e1011dd226e529ae15516186845065e7a6ab1d3fa45d8a",
     "count": 1,

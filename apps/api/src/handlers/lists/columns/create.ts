@@ -1,8 +1,7 @@
 import { Result } from "better-result";
-import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { legalListColumns, legalLists } from "@/api/db/schema";
+import { legalListColumns } from "@/api/db/schema";
 import { legalListRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
@@ -11,8 +10,8 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LEGAL_LISTS_FEATURE_ID } from "@/api/lib/feature-access/registry";
-import { LIMITS } from "@/api/lib/limits";
 import { LIST_COLUMN_LIMIT_ERROR_CODE } from "@/api/lib/lists/column-error-codes";
+import { lockListCapacity } from "@/api/lib/lists/lock-list-capacity";
 
 const bodySchema = v.object({
   listId: resourceIdSchema("legalList"),
@@ -49,18 +48,12 @@ const createColumn = createSafeHandler(
   async function* ({ safeDb, workspaceId, body, recordAuditEvent }) {
     const result = yield* Result.await(
       safeDb(async (tx) => {
-        const lists = await tx
-          .select({ id: legalLists.id })
-          .from(legalLists)
-          .where(
-            and(
-              eq(legalLists.id, body.listId),
-              eq(legalLists.workspaceId, workspaceId),
-              eq(legalLists.status, "active"),
-            ),
-          )
-          .for("update");
-        const list = lists.at(0);
+        const capacity = await lockListCapacity({
+          tx,
+          workspaceId,
+          listId: body.listId,
+          kind: "column",
+        });
         const property = await tx.query.properties.findFirst({
           where: {
             id: { eq: body.propertyId },
@@ -68,18 +61,11 @@ const createColumn = createSafeHandler(
           },
           columns: { id: true },
         });
-        if (!list || !property) {
+        if (!property) {
           return { status: "missing" as const };
         }
-        const count = await tx.$count(
-          legalListColumns,
-          and(
-            eq(legalListColumns.workspaceId, workspaceId),
-            eq(legalListColumns.listId, body.listId),
-          ),
-        );
-        if (count >= LIMITS.legalListColumnsPerList) {
-          return { status: "limit" as const };
+        if (capacity.status !== "available") {
+          return capacity;
         }
         const id = createSafeId<"legalListColumn">();
         const inserted = await tx
@@ -89,7 +75,7 @@ const createColumn = createSafeHandler(
             workspaceId,
             listId: body.listId,
             propertyId: body.propertyId,
-            position: body.position ?? count,
+            position: body.position ?? capacity.count,
             required: body.required ?? false,
           })
           .onConflictDoNothing({
