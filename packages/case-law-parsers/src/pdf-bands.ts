@@ -1,4 +1,5 @@
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
+// parser-output-unchanged: lists are appended one element at a time and minima read in a loop (from Infinity) instead of spread call arguments; same values.
 // parser-output-unchanged: parser primitives moved to @stll/legal-ast without behavior changes.
 // parser-output-unchanged: replacing static Record lookup tables with Map preserves identical parser output.
 // parser-output-unchanged: [pl-sn] the PDF reader moved here from pl-sn.ts; the Supreme Court page reading is the same code, reached the same way.
@@ -601,7 +602,9 @@ export const assemblePdfParagraphs = (
     if (current === undefined || line.indented) {
       current = [];
       paragraphs.push(current);
-      current.push(...line.runs.map(copyRun));
+      for (const run of line.runs) {
+        current.push(copyRun(run));
+      }
       continue;
     }
 
@@ -611,7 +614,9 @@ export const assemblePdfParagraphs = (
     }
     const previous = current.at(-1);
     if (previous === undefined) {
-      current.push(copyRun(head), ...tail.map(copyRun));
+      for (const run of line.runs) {
+        current.push(copyRun(run));
+      }
       continue;
     }
 
@@ -642,7 +647,9 @@ export const assemblePdfParagraphs = (
       }
       current.push(copyRun(head));
     }
-    current.push(...tail.map(copyRun));
+    for (const run of tail) {
+      current.push(copyRun(run));
+    }
   }
 
   return paragraphs.filter((runs) =>
@@ -852,7 +859,11 @@ const letterSpacingOf = (line: PdfTextLine): number[] => {
     let gaps: number[] = [];
     let last: PdfTextChar | undefined;
     const close = () => {
-      const tracking = gaps.length >= 2 ? Math.max(0, Math.min(...gaps)) : 0;
+      let narrowest = Infinity;
+      for (const gap of gaps) {
+        narrowest = Math.min(narrowest, gap);
+      }
+      const tracking = gaps.length >= 2 ? Math.max(0, narrowest) : 0;
       spacing.fill(tracking, start);
       gaps = [];
       last = undefined;
@@ -973,9 +984,11 @@ const baselineOf = (line: PdfTextLine, bodySize: number): number => {
   const body = printed.filter(
     ({ fontSize }) => fontSize > bodySize * SMALL_TYPE_RATIO,
   );
-  return Math.min(
-    ...(body.length > 0 ? body : printed).map(({ baseline }) => baseline),
-  );
+  let lowest = Infinity;
+  for (const { baseline } of body.length > 0 ? body : printed) {
+    lowest = Math.min(lowest, baseline);
+  }
+  return lowest;
 };
 
 /**
@@ -1088,7 +1101,9 @@ const liftSuperscripts = (
   for (const [index, line] of lines.entries()) {
     const marks = marksOver(line, lines[index + 1]);
     if (marks !== undefined) {
-      pending.push(...marks);
+      for (const mark of marks) {
+        pending.push(mark);
+      }
       continue;
     }
     if (inlineMarks) {
@@ -1155,7 +1170,10 @@ const withoutInlineMarks = (
   if (body.length === 0) {
     return unchanged;
   }
-  const baseline = Math.min(...body.map((character) => character.baseline));
+  let baseline = Infinity;
+  for (const character of body) {
+    baseline = Math.min(baseline, character.baseline);
+  }
   const raisedSmall = ({
     chars,
     fontSize,
@@ -1391,6 +1409,20 @@ const BARCODE_LINE = /^\*(?<payload>[\dA-Z\-. $/+%]+)\*$/iu;
 const inEdgeZone = (line: PdfTextLine, height: number): boolean =>
   line.bbox.y < height * EDGE_ZONE_RATIO ||
   line.bbox.y > height * (1 - EDGE_ZONE_RATIO);
+
+/** How far `line` sits from the nearest other line; Infinity when alone. */
+const nearestLineGap = (
+  line: PdfTextLine,
+  lines: readonly PdfTextLine[],
+): number => {
+  let nearest = Infinity;
+  for (const other of lines) {
+    if (other !== line) {
+      nearest = Math.min(nearest, Math.abs(other.bbox.y - line.bbox.y));
+    }
+  }
+  return nearest;
+};
 
 /**
  * Where each page's bands stand: its printed lines outside its notes from the
@@ -1693,11 +1725,7 @@ const withoutRepeatedFurniture = (
         ? [
             {
               line,
-              gap: Math.min(
-                ...printedLines
-                  .filter((other) => other !== line)
-                  .map((other) => Math.abs(other.bbox.y - line.bbox.y)),
-              ),
+              gap: nearestLineGap(line, printedLines),
             },
           ]
         : [];
@@ -2117,15 +2145,15 @@ const readSetPages = ({
       read = page.read;
       for (const note of page.notes) {
         const footnote = footnoteReferenceOf(note.label);
-        notes.push(
-          { type: "text", runs: note.runs, indented: true, footnote },
-          ...note.lines.map((line): PdfLine => ({
+        notes.push({ type: "text", runs: note.runs, indented: true, footnote });
+        for (const line of note.lines) {
+          notes.push({
             type: "text",
             runs: runsOfLine(line),
             indented: false,
             footnote,
-          })),
-        );
+          });
+        }
       }
     }
     const start = lines.findIndex(({ text }) => text.length > 0);
