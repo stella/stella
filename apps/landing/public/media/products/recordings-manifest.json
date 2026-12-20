@@ -29,8 +29,8 @@
       ],
       "manualVerification": {
         "artifactsHash": "8f56ab75428299e3d615a81dfba575437ca430e8ec3cd4f58aed0d04a4361923",
-        "reason": "Patch release, UX diff negligible",
-        "watchedPathsHash": "8c3e5008615f87c44b78d926cdf65b189d10df61f9d523b5f2b776195b55d6fc"
+        "reason": "Reviewed both themes against the chat update. The seeded thread shows document previews and contains no consult activity.",
+        "watchedPathsHash": "d0537965a819efff520fba52b52dfc01811a102a875e3194294ba3972886cdec"
       }
     },
     {
@@ -62,8 +62,8 @@
       ],
       "manualVerification": {
         "artifactsHash": "2bf87914a026f9902cf7bdc258f9104f65d981ac1e7874414dc0ea654e0c641c",
-        "reason": "Patch release, UX diff negligible",
-        "watchedPathsHash": "8c3e5008615f87c44b78d926cdf65b189d10df61f9d523b5f2b776195b55d6fc"
+        "reason": "Reviewed both themes against the chat update. The seeded thread shows document previews and contains no consult activity.",
+        "watchedPathsHash": "d0537965a819efff520fba52b52dfc01811a102a875e3194294ba3972886cdec"
       }
     },
     {
@@ -95,8 +95,8 @@
       ],
       "manualVerification": {
         "artifactsHash": "0003c5f95bbf6e6d5ef11366a560c78bff6677a651c7488df49de3d371839034",
-        "reason": "Patch release, UX diff negligible",
-        "watchedPathsHash": "8c3e5008615f87c44b78d926cdf65b189d10df61f9d523b5f2b776195b55d6fc"
+        "reason": "Reviewed both themes against the chat update. The seeded thread shows document previews and contains no consult activity.",
+        "watchedPathsHash": "d0537965a819efff520fba52b52dfc01811a102a875e3194294ba3972886cdec"
       }
     },
     {
@@ -128,8 +128,8 @@
       ],
       "manualVerification": {
         "artifactsHash": "27a416bccca42c3c9118daffda93942df5e7661ad8010bdb47f4e0db061e5f73",
-        "reason": "Patch release, UX diff negligible",
-        "watchedPathsHash": "8c3e5008615f87c44b78d926cdf65b189d10df61f9d523b5f2b776195b55d6fc"
+        "reason": "Reviewed both themes against the chat update. The seeded thread shows document previews and contains no consult activity.",
+        "watchedPathsHash": "d0537965a819efff520fba52b52dfc01811a102a875e3194294ba3972886cdec"
       }
     },
     {
