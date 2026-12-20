@@ -5,7 +5,8 @@ import { Result } from "better-result";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 
 import { discardShare, readShare } from "@/native/share-inbox";
-import type { PickedFile } from "@/state/chat-attachments";
+import type { ChatAttachment, PickedFile } from "@/state/chat-attachments";
+import type { ComposerDrafts } from "@/state/composer-drafts";
 import { sharedDraftText, sharedPickedFiles } from "@/state/shared-items";
 
 /**
@@ -15,16 +16,18 @@ import { sharedDraftText, sharedPickedFiles } from "@/state/shared-items";
  * them from then on.
  */
 export const useSharedDraft = ({
-  addFiles,
+  receiveShare,
+  readFiles,
   importFiles,
   onFailed,
-  onText,
   shareId,
 }: {
-  importFiles: (pick: () => Promise<void>) => Promise<void>;
-  addFiles: (files: readonly PickedFile[]) => Promise<void>;
+  receiveShare: ComposerDrafts["receiveShare"];
+  importFiles: ComposerDrafts["importFiles"];
+  readFiles: (
+    files: readonly PickedFile[],
+  ) => Promise<readonly ChatAttachment[]>;
   onFailed: () => void;
-  onText: (text: string) => void;
   shareId: string | undefined;
 }) => {
   const taken = useRef<string | undefined>(undefined);
@@ -41,13 +44,11 @@ export const useSharedDraft = ({
         return;
       }
       const text = sharedDraftText(share.value);
-      if (text !== "") {
-        onText(text);
-      }
-      await addFiles(sharedPickedFiles(share.value));
+      const attachments = await readFiles(sharedPickedFiles(share.value));
       // Best effort: what is left is deleted within the hour by the next
       // share or the next share screen.
       discardShare(shareId).unwrapOr(undefined);
+      receiveShare({ text, attachments });
     });
-  }, [addFiles, importFiles, onFailed, onText, shareId]);
+  }, [receiveShare, readFiles, importFiles, onFailed, shareId]);
 };

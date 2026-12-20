@@ -83,6 +83,16 @@ export function createComposerDrafts(text = "") {
     setFiles: (attachments: readonly ChatAttachment[]) => {
       update({ text: state.active.text, attachments });
     },
+    receiveShare: (incoming: Pick<ComposerDraft, "text" | "attachments">) => {
+      if (incoming.text === "" && incoming.attachments.length === 0) {
+        return;
+      }
+      if (state.active.text === "" && state.active.attachments.length === 0) {
+        update(incoming);
+      } else {
+        keep(incoming);
+      }
+    },
     handBack: (message: string) => {
       keep({ text: message, attachments: [] });
     },

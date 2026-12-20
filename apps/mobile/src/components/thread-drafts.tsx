@@ -34,13 +34,10 @@ export const ThreadDrafts = ({
   const [drafts] = useState(() => createComposerDrafts(dictated));
   const files = useChatAttachments(drafts);
   useSharedDraft({
-    addFiles: files.addFiles,
+    receiveShare: drafts.receiveShare,
+    readFiles: files.readShared,
     importFiles: drafts.importFiles,
     onFailed: files.shareFailed,
-    onText: (text) => {
-      const typed = drafts.read().active.text;
-      drafts.setText(typed === "" ? text : `${typed}\n\n${text}`);
-    },
     shareId,
   });
   return <Context value={{ drafts, files, refreshing }}>{children}</Context>;

@@ -24,7 +24,10 @@ import type {
   ChatAttachment,
   PickedFile,
 } from "@/state/chat-attachments";
-import type { ComposerDrafts } from "@/state/composer-drafts";
+import {
+  type ComposerDrafts,
+  createComposerDrafts,
+} from "@/state/composer-drafts";
 import { pdfName } from "@/state/scan-pages";
 
 /** What the composer says about the files when something went wrong. */
@@ -50,40 +53,40 @@ export const useChatAttachments = (drafts: ComposerDrafts) => {
   const scanT = useTranslations("scan");
   const format = useFormatter();
   const [notice, setNotice] = useState<AttachmentNotice | undefined>(undefined);
-  // Picking and reading finish after renders the closure has not seen.
-  const latest = () => drafts.read().active.attachments;
-  const update = drafts.setFiles;
+  const add = async (picked: readonly PickedFile[], target = drafts) => {
+    // Picking and reading finish after renders the closure has not seen.
+    const latest = () => target.read().active.attachments;
+    const update = target.setFiles;
 
-  const read = async (attachment: ChatAttachment) => {
-    const result = await readDataUrl(attachment.uri);
-    if (!latest().some(({ id }) => id === attachment.id)) {
-      // Removed while it was being read.
-      return;
-    }
-    const outcome = readAttachment(attachment, result);
-    if (typeof outcome === "string") {
-      update(latest().filter(({ id }) => id !== attachment.id));
-      setNotice(outcome);
-      return;
-    }
-    if (
-      outcome.state.status === "ready" &&
-      outcome.mimeType.startsWith("image/") &&
-      !(await isDecodableImage(outcome.state.dataUrl))
-    ) {
-      update(latest().filter(({ id }) => id !== attachment.id));
-      setNotice("unsupported");
-      return;
-    }
-    update(
-      latest().map((shown) => (shown.id === outcome.id ? outcome : shown)),
-    );
-    if (outcome.state.status === "failed") {
-      setNotice("read-failed");
-    }
-  };
+    const read = async (attachment: ChatAttachment) => {
+      const result = await readDataUrl(attachment.uri);
+      if (!latest().some(({ id }) => id === attachment.id)) {
+        // Removed while it was being read.
+        return;
+      }
+      const outcome = readAttachment(attachment, result);
+      if (typeof outcome === "string") {
+        update(latest().filter(({ id }) => id !== attachment.id));
+        setNotice(outcome);
+        return;
+      }
+      if (
+        outcome.state.status === "ready" &&
+        outcome.mimeType.startsWith("image/") &&
+        !(await isDecodableImage(outcome.state.dataUrl))
+      ) {
+        update(latest().filter(({ id }) => id !== attachment.id));
+        setNotice("unsupported");
+        return;
+      }
+      update(
+        latest().map((shown) => (shown.id === outcome.id ? outcome : shown)),
+      );
+      if (outcome.state.status === "failed") {
+        setNotice("read-failed");
+      }
+    };
 
-  const add = async (picked: readonly PickedFile[]) => {
     const { added, refused } = admitPickedFiles({
       current: latest(),
       newId: randomUUID,
@@ -191,15 +194,23 @@ export const useChatAttachments = (drafts: ComposerDrafts) => {
     pickDocument,
     scanDocument,
     takePhoto,
-    /** Files handed over another way, such as a share from another app; settles once each is read. */
-    addFiles: add,
+    /** Keep an incoming share independent of edits made while its files load. */
+    readShared: async (picked: readonly PickedFile[]) => {
+      const incoming = createComposerDrafts();
+      await add(picked, incoming);
+      return incoming.read().active.attachments;
+    },
     /** A share that could not be read. */
     shareFailed: () => {
       setNotice("share-failed");
     },
     remove: (id: string) => {
       setNotice(undefined);
-      update(latest().filter((attachment) => attachment.id !== id));
+      drafts.setFiles(
+        drafts
+          .read()
+          .active.attachments.filter((attachment) => attachment.id !== id),
+      );
     },
     clearNotice: () => {
       setNotice(undefined);

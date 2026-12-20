@@ -102,6 +102,28 @@ describe("thread composer handoff", () => {
     expect(sent).toEqual(["second", "as-written"]);
   });
 
+  for (const text of ["", "shared link"]) {
+    test(`an incoming share with ${text.length} characters remains separate from text typed during loading`, async () => {
+      const drafts = createComposerDrafts();
+      const load = Promise.withResolvers<ChatAttachment>();
+      const importing = drafts.importFiles(async () =>
+        drafts.receiveShare({ text, attachments: [await load.promise] }),
+      );
+      drafts.setText("independent question");
+      load.resolve(attachment("shared.pdf"));
+      await importing;
+      expect(drafts.read().active).toEqual({
+        text: "independent question",
+        attachments: [],
+      });
+      editNext(drafts);
+      expect(drafts.read().active).toEqual({
+        text,
+        attachments: [attachment("shared.pdf")],
+      });
+    });
+  }
+
   test("a pending picker keeps the incoming file with its own text", async () => {
     const drafts = createComposerDrafts("current");
     drafts.handBack("queued");
