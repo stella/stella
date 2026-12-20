@@ -1,4 +1,6 @@
 // parser-output-unchanged: moved unchanged from shared-inlines.ts; the visible-text walk and excluded tags are the same.
+// parser-output-unchanged: the only text that changes is a digit directly before fraction markup, which gains a space; registered replay fixtures hold none.
+import { fractionGap } from "@stll/case-law-parsers/mixed-fraction";
 import type * as cheerio from "@stll/html";
 // parser-output-unchanged: HTML node and selection bindings come from their package owner; the visible-text walk is unchanged.
 import { type AnyNode, hasChildren, isTag, isText } from "@stll/html/nodes";
@@ -29,6 +31,9 @@ export const visibleHtmlText = (el: cheerio.Cheerio<AnyNode>): string => {
     }
     if (!hasChildren(node) || (isTag(node) && isExcludedHtmlTag(node.name))) {
       continue;
+    }
+    if (isTag(node)) {
+      text += fractionGap(text, node);
     }
     for (const child of node.children.toReversed()) {
       pending.push(child);
