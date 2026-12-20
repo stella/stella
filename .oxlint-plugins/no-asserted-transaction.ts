@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import { eslintCompatPlugin, type ESTree } from "@oxlint/plugins";
 
 import type { AstNode } from "./utils.ts";
 import {
@@ -170,25 +170,6 @@ const isCastHelper = (callee: unknown, file: FileTypes): boolean => {
   return property !== null && CAST_HELPERS.has(property);
 };
 
-const fileTypesOf = (program: unknown): FileTypes => {
-  const file: FileTypes = { imports: new Map(), aliases: new Map() };
-  for (const node of everyNode(program)) {
-    if (node.type === "ImportSpecifier") {
-      const imported = getImportedName(node);
-      const local = getImportLocalName(node);
-      if (imported !== null && local !== null) {
-        file.imports.set(local, imported);
-      }
-    } else if (
-      node.type === "TSTypeAliasDeclaration" &&
-      isIdentifier(node.id)
-    ) {
-      file.aliases.set(node.id.name, node.typeAnnotation);
-    }
-  }
-  return file;
-};
-
 export default eslintCompatPlugin({
   meta: { name: RULE_NAME },
   rules: {
@@ -206,38 +187,71 @@ export default eslintCompatPlugin({
         schema: [],
       },
       createOnce(context) {
-        let file: FileTypes = { imports: new Map(), aliases: new Map() };
-        const check = (node: unknown) => {
-          if (!isAstNode(node)) {
-            return;
-          }
+        const file: FileTypes = { imports: new Map(), aliases: new Map() };
+        type Assertion = ESTree.TSAsExpression | ESTree.TSTypeAssertion;
+        type Candidate =
+          Assertion | ESTree.CallExpression | ESTree.TSInstantiationExpression;
+        const candidates: Candidate[] = [];
+        const collect = (node: Candidate) => {
+          candidates.push(node);
+        };
+        const check = (node: Assertion) => {
           if (namesType(node.typeAnnotation, file, TRANSACTION_TYPES)) {
             context.report({ node, messageId: "assertedTransaction" });
           } else if (namesType(node.typeAnnotation, file, SCOPED_DB_TYPES)) {
             context.report({ node, messageId: "assertedScopedDb" });
           }
         };
-        // `asTestRaw<Transaction>(value)` and `asTestRaw<Transaction>`.
-        const checkCast = (node: unknown, callee: unknown) => {
-          if (
-            isAstNode(node) &&
-            isCastHelper(callee, file) &&
-            namesType(node.typeArguments, file, CAST_TARGET_TYPES)
-          ) {
-            context.report({ node, messageId: "castTransaction" });
-          }
-        };
         return {
-          Program(program) {
-            file = fileTypesOf(program);
+          before() {
+            file.imports.clear();
+            file.aliases.clear();
+            candidates.length = 0;
           },
-          TSAsExpression: check,
-          TSTypeAssertion: check,
+          ImportSpecifier(node) {
+            const imported = getImportedName(node);
+            const local = getImportLocalName(node);
+            if (imported !== null && local !== null) {
+              file.imports.set(local, imported);
+            }
+          },
+          TSTypeAliasDeclaration(node) {
+            if (!file.aliases.has(node.id.name)) {
+              file.aliases.set(node.id.name, node.typeAnnotation);
+            }
+          },
+          TSAsExpression: collect,
+          TSTypeAssertion: collect,
           CallExpression(node) {
-            checkCast(node, node.callee);
+            if (
+              node.typeArguments !== undefined &&
+              node.typeArguments !== null
+            ) {
+              collect(node);
+            }
           },
-          TSInstantiationExpression(node) {
-            checkCast(node, node.expression);
+          TSInstantiationExpression: collect,
+          // A cast can precede both its type alias and the helper import.
+          "Program:exit"() {
+            for (const node of candidates) {
+              if (
+                node.type === "CallExpression" ||
+                node.type === "TSInstantiationExpression"
+              ) {
+                const callee =
+                  node.type === "CallExpression"
+                    ? node.callee
+                    : node.expression;
+                if (
+                  isCastHelper(callee, file) &&
+                  namesType(node.typeArguments, file, CAST_TARGET_TYPES)
+                ) {
+                  context.report({ node, messageId: "castTransaction" });
+                }
+              } else {
+                check(node);
+              }
+            }
           },
         };
       },
