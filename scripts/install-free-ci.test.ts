@@ -1615,13 +1615,26 @@ describe("install-free invocation classification", () => {
     );
     expect(check.exitCode, check.stderr.toString()).toBe(0);
     expect(importProblems({ root, entries: ["check.ts"] })).toEqual([]);
-    writeFileSync(
-      path.join(root, "check.ts"),
-      'Bun.spawnSync([process.execPath, "run", "fmt"]);',
-    );
-    expect(importProblems({ root, entries: ["check.ts"] })).toEqual([
-      "check.ts launches installed Bun CLI fmt",
-    ]);
+  });
+
+  test("explicit bun run treats built-ins, test and install commands as package scripts", () => {
+    const root = fixture({ "check.ts": "" });
+    const check = (launcher: string, args: string[]) => {
+      const flags = args.map((arg) => JSON.stringify(arg)).join(", ");
+      writeFileSync(
+        path.join(root, "check.ts"),
+        `Bun.spawnSync([${launcher}, ${flags}]);`,
+      );
+      return importProblems({ root, entries: ["check.ts"] });
+    };
+    for (const launcher of ["process.execPath", '"bun"']) {
+      for (const name of ["fmt", "test", "ci", "install", "add", "i"]) {
+        expect(check(launcher, [name])).toEqual([]);
+        expect(check(launcher, ["run", name])).toEqual([
+          `check.ts launches installed Bun CLI ${name}`,
+        ]);
+      }
+    }
   });
 
   test("installed Bun CLIs in subprocesses require the dependency install", () => {

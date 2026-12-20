@@ -191,7 +191,7 @@ test("determinism baselines only permit lower counts and deleted files", () => {
   }
 });
 
-test("pruning a stale entry leaves generated metadata formatted and a second run byte stable", () => {
+test("a failed format restores the original baseline and retry prunes to stable formatted metadata", () => {
   const cwd = mkdtempSync(nodePath.join(tmpdir(), "baseline-prune-"));
   try {
     const file = BASELINE_PATHS.mutationQueryInvalidation;
@@ -199,25 +199,21 @@ test("pruning a stale entry leaves generated metadata formatted and a second run
     mkdirSync(nodePath.dirname(target), { recursive: true });
     const metadata = { migratedMutationTargets: { save: ["list", "detail"] } };
     const after = { entries: { kept: "existing" }, ...metadata };
-    writeFileSync(
-      target,
-      JSON.stringify({
-        ...metadata,
-        entries: { ...after.entries, stale: "removed" },
-      }),
-    );
+    const before = JSON.stringify({
+      ...metadata,
+      entries: { ...after.entries, stale: "removed" },
+    });
+    writeFileSync(target, before);
     const writer = PRUNABLE_BASELINE_WRITERS.find(({ baselines }) =>
       baselines.some(({ path }) => path === file),
     );
     if (!writer) {
       throw new TypeError("Missing query invalidation writer");
     }
-    writeFileSync(
-      nodePath.join(cwd, writer.write[1]),
-      `await Bun.write(${JSON.stringify(file)}, ${JSON.stringify(JSON.stringify(after, null, 2))});`,
-    );
-    const prune = () => {
-      const result = Bun.spawnSync(
+    const writerPath = nodePath.join(cwd, writer.write[1]);
+    const rewrite = `await Bun.write(${JSON.stringify(file)}, ${JSON.stringify(JSON.stringify(after, null, 2))});`;
+    const prune = () =>
+      Bun.spawnSync(
         [
           process.execPath,
           nodePath.join(import.meta.dir, "autofix-baseline-prune.ts"),
@@ -225,16 +221,29 @@ test("pruning a stale entry leaves generated metadata formatted and a second run
         ],
         { cwd },
       );
+    // Make the configuration invalid only after the writer has finished.
+    writeFileSync(
+      writerPath,
+      `${rewrite}\nawait Bun.write("bunfig.toml", "[fmt");`,
+    );
+    const failed = prune();
+    expect(failed.exitCode).toBe(1);
+    expect(failed.stderr.toString()).toContain("bunfig.toml");
+    expect(readFileSync(target, "utf-8")).toBe(before);
+    rmSync(nodePath.join(cwd, "bunfig.toml"));
+    writeFileSync(writerPath, rewrite);
+    const successfulPrune = () => {
+      const result = prune();
       expect(result.exitCode, result.stderr.toString()).toBe(0);
       return readFileSync(target, "utf-8");
     };
-    const first = prune();
+    const first = successfulPrune();
     expect(JSON.parse(first)).toEqual(after);
     const check = Bun.spawnSync([process.execPath, "fmt", "--check", file], {
       cwd,
     });
     expect(check.exitCode, check.stderr.toString()).toBe(0);
-    expect(prune()).toBe(first);
+    expect(successfulPrune()).toBe(first);
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }

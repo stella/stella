@@ -2172,9 +2172,10 @@ const installedBunSubprocesses = (source: string): string[] => {
       !name.startsWith("-") &&
       !name.includes("/") &&
       !SOURCE_FILE.test(name) &&
-      (viaRun || !BUN_BUILTIN_SUBCOMMANDS.has(name)) &&
-      !INSTALL_SUBCOMMANDS.has(name) &&
-      name !== "test"
+      (viaRun ||
+        (!BUN_BUILTIN_SUBCOMMANDS.has(name) &&
+          !INSTALL_SUBCOMMANDS.has(name) &&
+          name !== "test"))
     ) {
       packages.push(name);
     }

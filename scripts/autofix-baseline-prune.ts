@@ -100,7 +100,7 @@ const readText = (path: string) =>
   existsSync(path) ? readFileSync(path, "utf-8") : null;
 
 const prune = () => {
-  const pruned: string[] = [];
+  const pruned = new Map<string, string>();
   for (const writer of PRUNABLE_BASELINE_WRITERS) {
     const before = new Map<string, string | null>(
       writer.baselines.map(({ path }) => [path, readText(path)]),
@@ -155,25 +155,39 @@ const prune = () => {
         restore(path);
         continue;
       }
-      pruned.push(path);
-      console.log(`Pruned stale entries from ${path}`);
+      pruned.set(path, original);
     }
   }
-  if (pruned.length === 0) {
+  if (pruned.size === 0) {
     console.log("No baseline has stale entries");
     return;
   }
   // Pruning runs after the workflow's last formatting pass. Only format
   // accepted shrinks, leaving refused and unchanged files byte-identical.
-  const formatted = Bun.spawnSync(
-    [process.execPath, "fmt", "--write", ...pruned],
-    {
-      stdout: "inherit",
-      stderr: "inherit",
-    },
-  );
-  if (formatted.exitCode !== 0) {
+  let formatted = false;
+  try {
+    const result = Bun.spawnSync(
+      [process.execPath, "fmt", "--write", ...pruned.keys()],
+      {
+        stdout: "inherit",
+        stderr: "inherit",
+      },
+    );
+    formatted = result.exitCode === 0;
+  } finally {
+    if (!formatted) {
+      // Restore the exact input so a retry still sees every stale entry.
+      for (const [path, original] of pruned) {
+        writeFileSync(path, original);
+      }
+    }
+  }
+  if (!formatted) {
     process.exitCode = 1;
+    return;
+  }
+  for (const path of pruned.keys()) {
+    console.log(`Pruned stale entries from ${path}`);
   }
 };
 
