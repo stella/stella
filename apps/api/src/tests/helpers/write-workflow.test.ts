@@ -224,11 +224,17 @@ test("an overwrite with a create event cannot masquerade as an insertion", async
 
 test("repeat requests use fresh contexts and preserve the first committed effects", async () => {
   const exercise = async (
-    mode: "success" | "missing" | "duplicate" | "wrong-status" | "lost-first",
+    mode:
+      | "success"
+      | "missing"
+      | "duplicate"
+      | "wrong-status"
+      | "lost-first"
+      | "reuse",
     replay: "same-success" | typeof refusal = "same-success",
   ) => {
     const events: string[] = [];
-    const seen = new Set<object>();
+    const cached = { allowed: true };
     let attempts = 0;
     await verifyWrite(
       {
@@ -236,10 +242,6 @@ test("repeat requests use fresh contexts and preserve the first committed effect
           if (!input.allowed) {
             return status(409, "conflict");
           }
-          if (seen.has(input)) {
-            return status(500, "reused request context");
-          }
-          seen.add(input);
           attempts++;
           if (
             (attempts === 1 && mode !== "lost-first") ||
@@ -263,7 +265,7 @@ test("repeat requests use fresh contexts and preserve the first committed effect
         await verify({
           refused: { allowed: false },
           refusal,
-          retry: () => ({ allowed: true }),
+          retry: () => (mode === "reuse" ? cached : { allowed: true }),
           replay,
           before: [],
           success: { removed: true },
@@ -276,6 +278,7 @@ test("repeat requests use fresh contexts and preserve the first committed effect
   await exercise("success");
   const missing = { code: 404, response: "missing" };
   await exercise("missing", missing);
+  await rejects(exercise("reuse"), /fresh request context/u);
   await rejects(exercise("duplicate"), /replay changed/u);
   await rejects(exercise("wrong-status", missing), /unexpected replay/u);
   await rejects(exercise("lost-first"), /retry did not persist/u);

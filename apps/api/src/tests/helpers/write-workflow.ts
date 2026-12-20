@@ -116,9 +116,8 @@ export const verifyWrite = async <Input>(
         expected.before,
         "refusal changed saved state",
       );
-      const result = unwrapStatus(
-        await run(replay === undefined ? retry : retry()),
-      );
+      const first = replay === undefined ? retry : retry();
+      const result = unwrapStatus(await run(first));
       if (created) {
         const { value } = result;
         ok(value !== null && typeof value === "object" && "id" in value);
@@ -157,8 +156,13 @@ export const verifyWrite = async <Input>(
         "retry did not persist the expected state",
       );
       if (replay !== undefined) {
+        const repeated = retry();
+        ok(
+          typeof first !== "object" || first === null || repeated !== first,
+          "replay requires a fresh request context",
+        );
         deepStrictEqual(
-          unwrapStatus(await run(retry())),
+          unwrapStatus(await run(repeated)),
           expected.replay === "same-success"
             ? expected.success
             : expected.replay,
