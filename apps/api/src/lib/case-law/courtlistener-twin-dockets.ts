@@ -12,10 +12,12 @@
  *   list       := core [, core ...] [and core]
  *   calendared := "No." or "Nos." list, "Docket" or "Dockets" list
  *   district   := [label] number district year, as in "605 EDA 2018"
+ *   bare       := a number with a thousands comma, or with a check digit
  *
  * with one closing full stop allowed, except after "_1". A core is digits and
- * letters, joined by hyphens; a thousands group counts under "No." alone. The
- * cores of a list stand between ", " or "; ", the last also after "and" or "&".
+ * letters, joined by hyphens; a thousands group counts under "No.", or where it
+ * is the whole string. The cores of a list stand between ", " or "; ", the last
+ * also after "and" or "&".
  * A label may name a series: "Civ. No. 3268" and "Crim. No. 3268" are two
  * dockets of one court.
  * A string with anything else in it is outside the grammar, and neither proves
@@ -774,6 +776,40 @@ const districtReadingOf = (
   return { calendar: [], cores: [core], series, term: null };
 };
 
+/**
+ * "63230-8": a long number and its check digit. A range cut short looks the
+ * same, and then too only a copy that prints the same digits proves it.
+ */
+const hasCheckDigit = (parts: readonly Token[]): boolean => {
+  const [number = "", digit, ...others] = digitRunsOf(parts);
+  return (
+    number.length >= BARE_DIGITS_MIN &&
+    digit?.length === 1 &&
+    others.length === 0 &&
+    !hasLetters(parts)
+  );
+};
+
+/**
+ * "28,821" or "63230-8" as the whole string: one number, where the same digits
+ * among others may be two ("28,821, 30"). Null for any other form.
+ */
+const bareReadingOf = (
+  tokens: readonly Token[],
+  lastYear: string,
+): DocketReading | null => {
+  const reader = new TokenReader(tokens);
+  const thousands = takeThousands(reader);
+  const number = thousands ?? reader.takeJoined();
+  if (!reader.isAtEnd() || (thousands === null && !hasCheckDigit(number))) {
+    return null;
+  }
+  const core = coreOf(number, { isLabelled: false, lastYear });
+  return core === null
+    ? null
+    : { calendar: [], cores: [core], series: null, term: null };
+};
+
 /** A few digits alone: where a court prints calendar numbers, it may be one. */
 const mayBeCalendarNumber = ({ groups, letters }: DocketCore): boolean =>
   groups.length === 1 &&
@@ -1070,6 +1106,7 @@ export const twinDocketOf = (
   const reading =
     calendaredReadingOf(tokens, lastYear) ??
     districtReadingOf(tokens, lastYear) ??
+    bareReadingOf(tokens, lastYear) ??
     readingOf(tokens, lastYear);
   if (reading === null) {
     const numbers = looseNumbersOf(tokens);

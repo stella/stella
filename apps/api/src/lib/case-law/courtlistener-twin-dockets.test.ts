@@ -285,7 +285,7 @@ const OUTSIDE = {
     `12 and ${docket}, 13`,
   brackets: (docket) => `[${docket}]`,
   "thousands under a plural label": () => "Nos. 45,580, 45,581",
-  "thousands without a label": () => "45,580",
+  "thousands in a list without a label": () => "45,580, 45,581",
 } as const satisfies Record<string, (docket: string) => string>;
 
 const outside = fc
@@ -500,7 +500,8 @@ describe("twinDocketOf", () => {
       "CV-13-56",
       "Civil",
       "Docket No.",
-      "28,821",
+      "4,582",
+      "28,821, 30",
       // Without a docket label.
       "CR 96-123",
       "1:96-cv-01234",
@@ -815,6 +816,54 @@ describe("twinDocketOf", () => {
     );
   });
 
+  test("a thousands comma or a check digit needs no label where it is the whole string", () => {
+    expectRelations([
+      ["28,821", "No. 28,821", "proof"],
+      ["28,821", "28821", "proof"],
+      ["28,821.", "28,821", "proof"],
+      ["4,582", "Docket No. 4,582", "proof"],
+      ["28,821", "No. 28,822", "differ"],
+      ["63230-8", "No. 63230-8", "proof"],
+      ["63230-8", "63230-8", "proof"],
+      ["63230-8", "No. 63231-6", "differ"],
+      ["63230-8", "No. 63230-6", "differ"],
+      // Too few digits alone, and a number that may be two.
+      ["4,582", "4,582", "open"],
+      ["6323-8", "No. 6323-8", "open"],
+      ["63230-63238", "No. 63230-63238", "open"],
+      // Beside anything else the digits may be read in two ways.
+      ["28,821, 30", "No. 28,821", "open"],
+      ["28,821 Term 1997", "No. 28,821", "open"],
+      ["28,821_1", "No. 28,821", "open"],
+      ["028,821", "No. 28,821", "open"],
+      ["28,82", "No. 28,82", "open"],
+    ]);
+    const number = fc.integer({ max: 999_999, min: 10_000 });
+    const print = fc.constantFrom<(number: number, digit: number) => string>(
+      (one) => `${one}`.replace(/(?=[0-9]{3}$)/u, ","),
+      (one, digit) => `${one}-${digit}`,
+    );
+    const digit = fc.integer({ max: 9, min: 0 });
+    assertProperty(
+      "a thousands comma or a check digit needs no label where it is the whole string",
+      fc.property(
+        print,
+        fc.tuple(number, digit),
+        fc.tuple(number, digit),
+        (printed, one, other) => {
+          const [left, right] = [printed(...one), printed(...other)];
+          expectRelation(left, `No. ${left}`, "proof");
+          expectRelation(
+            left,
+            `No. ${right}`,
+            left === right ? "proof" : "differ",
+          );
+          expect(twinDocketOf(left)?.numbers).toEqual(new Set([`${one[0]}`]));
+        },
+      ),
+    );
+  });
+
   test("beside a calendar number the docket number alone decides", () => {
     expectRelations([
       ["30630", "No. 160, Docket 30630", "proof"],
@@ -1048,7 +1097,7 @@ describe("twinDocketOf", () => {
       ["No. 96-5612..", "No. 96-5612", "open"],
       ["No. 18,935", "No. 18935", "proof"],
       ["No. 18,935", "No. 18,936", "differ"],
-      ["No. 18,935", "18,935", "open"],
+      ["No. 18,935", "18,935", "proof"],
       ["No. 18,935", "No. 18-935", "differ"],
       // A labelled number may look like a year; without a label it may be one.
       ["No. 1839", "Docket No. 1839", "proof"],
