@@ -122,7 +122,13 @@ export const REQUIRED_EVIDENCE = {
     "download",
     "download",
   ],
-  [CORE_WORKFLOW.upload]: ["upload", "tree", "navigation"],
+  [CORE_WORKFLOW.upload]: [
+    "upload",
+    "tree",
+    "entity",
+    "download",
+    "navigation",
+  ],
   [CORE_WORKFLOW.rename]: ["rename-file", "navigation", "entity"],
   [CORE_WORKFLOW.visibility]: [
     "update-matter",

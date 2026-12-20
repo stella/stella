@@ -234,18 +234,21 @@ export const apiDownloadFileField = async (
   workspaceId: string,
   fieldId: string,
 ): Promise<Buffer> =>
-  await readDownload(async () => {
-    const metadata = await apiGet<{ presignedUrl: string }>(
-      request,
-      `/files/${workspaceId}/url/${fieldId}?purpose=download`,
-    );
-    const response = await request.get(metadata.presignedUrl, {
-      timeout: API_REQUEST_TIMEOUT_MS,
-    });
-    if (!response.ok()) {
-      throw new Error(
-        `GET presigned file ${fieldId} -> ${String(response.status())}: ${await response.text()}`,
+  await readDownload(
+    async () => {
+      const metadata = await apiGet<{ presignedUrl: string }>(
+        request,
+        `/files/${workspaceId}/url/${fieldId}?purpose=download`,
       );
-    }
-    return response;
-  });
+      const response = await request.get(metadata.presignedUrl, {
+        timeout: API_REQUEST_TIMEOUT_MS,
+      });
+      if (!response.ok()) {
+        throw new Error(
+          `GET presigned file ${fieldId} -> ${String(response.status())}: ${await response.text()}`,
+        );
+      }
+      return response;
+    },
+    { workspaceId, fieldId },
+  );
