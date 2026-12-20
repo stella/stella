@@ -86,3 +86,22 @@ export const dashedSectionInForce = (
   }
   return sections.ranges.has(section) ? "range" : "alone";
 };
+
+export const TEMPORARY_DESIGNATION = "(T)";
+
+// Anchors and standalone references carry no title. Limit their lookups
+// to the titles that actually print this designation.
+const temporaryTitles = [...HELD].flatMap(([title, { dashed }]) =>
+  dashed.includes(TEMPORARY_DESIGNATION) ? [Number(title)] : [],
+);
+
+export const hasValidTemporaryDesignation = (
+  section: string,
+  title: number | null,
+): boolean =>
+  !section.endsWith(TEMPORARY_DESIGNATION) ||
+  (title === null
+    ? temporaryTitles.some(
+        (candidate) => dashedSectionInForce(candidate, section) !== "none",
+      )
+    : dashedSectionInForce(title, section) !== "none");

@@ -50,7 +50,12 @@ import {
   hasSectionForm,
   isPrintedSection,
 } from "./us-code-section-range";
-import { dashedSectionInForce, isRegulationPart } from "./us-regulation-dashes";
+import {
+  dashedSectionInForce,
+  hasValidTemporaryDesignation,
+  isRegulationPart,
+  TEMPORARY_DESIGNATION,
+} from "./us-regulation-dashes";
 
 /** The two codes, keyed as the corpus addresses them. */
 export const US_CODES = {
@@ -118,6 +123,7 @@ export const isUsCodeWork = (work: UsCodeWork): boolean =>
   work.title >= 1 &&
   work.title <= US_CODES[work.code].maxTitle &&
   SECTION_PATTERNS[work.code].test(work.section) &&
+  hasValidTemporaryDesignation(work.section, work.title) &&
   (work.code !== "usc" || hasSectionForm(work.section)) &&
   // Elsewhere six digits can be a section with a footnote call attached.
   (work.code !== "usc" ||
@@ -698,8 +704,28 @@ const readUscDesignator = (
 
 /** The title of the Treasury's rules. */
 const TREASURY_TITLE = 26;
-/** The temporary designation in e.g. 17 C.F.R. 240.11a1-1(T). */
-const TEMPORARY_DESIGNATION = "(T)";
+
+type RegulationNumber = {
+  title: number | null;
+  section: string;
+  text: string;
+  end: number;
+};
+
+const withTemporaryDesignation = ({
+  title,
+  section,
+  text,
+  end,
+}: RegulationNumber) => {
+  if (text.startsWith(TEMPORARY_DESIGNATION, end)) {
+    const temporary = `${section}${TEMPORARY_DESIGNATION}`;
+    if (hasValidTemporaryDesignation(temporary, title)) {
+      return { value: temporary, end: end + TEMPORARY_DESIGNATION.length };
+    }
+  }
+  return { value: section, end };
+};
 
 /**
  * Take the longest listed section before reading paragraphs. A label before
@@ -733,15 +759,13 @@ const readCfrDesignator = (
   if (matchAt(TITLE_AFTER, text, after) !== null) {
     return { type: "section", value: section, end };
   }
-  const candidate = `${section}${path}-${tail}`;
-  const temporary = `${candidate}${TEMPORARY_DESIGNATION}`;
-  const value =
-    text.startsWith(TEMPORARY_DESIGNATION, after) &&
-    dashedSectionInForce(place.title, temporary) !== "none"
-      ? temporary
-      : candidate;
+  const { value, end: numberEnd } = withTemporaryDesignation({
+    title: place.title,
+    section: `${section}${path}-${tail}`,
+    text,
+    end: after,
+  });
   const listed = dashedSectionInForce(place.title, value);
-  const numberEnd = after + value.length - candidate.length;
   if (matchAt(DECIMALS_AFTER, text, numberEnd) !== null) {
     // `404.1520-404.1530` ends on a number of its own; before a lower part
     // (`240.10b-5.1`) none does.
@@ -2018,7 +2042,10 @@ const sectionOf = (reference: ProvisionReference): string =>
 
 /** The code whose section numbering a section designator follows. */
 const codeOfSection = (section: string): UsCode | null => {
-  if (CFR_SECTION.test(section)) {
+  if (
+    CFR_SECTION.test(section) &&
+    hasValidTemporaryDesignation(section, null)
+  ) {
     return "cfr";
   }
   return USC_SECTION.test(section) ? "usc" : null;
@@ -2102,7 +2129,17 @@ export const parseUsCodeReference = (
   if (dashed === null || code === null) {
     return null;
   }
-  const section = canonicalSection(code, dashed);
+  const path = groups?.["path"] ?? "";
+  // The lexical split puts every trailing label in the paragraph path.
+  const { value: section, end } =
+    code === "cfr"
+      ? withTemporaryDesignation({
+          title: null,
+          section: dashed,
+          text: path,
+          end: 0,
+        })
+      : { value: canonicalSection(code, dashed), end: 0 };
   if (
     code === "usc" &&
     groups?.["sign"] === "§§" &&
@@ -2112,7 +2149,7 @@ export const parseUsCodeReference = (
   }
   return usCodeReference({
     work: { code, title: 1, section },
-    path: pathLabels(groups?.["path"] ?? ""),
+    path: pathLabels(path.slice(end)),
     openEnded: false,
   });
 };

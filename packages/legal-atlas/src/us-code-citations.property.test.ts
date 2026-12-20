@@ -9,11 +9,13 @@ import {
 
 import { PROVISION_CITATION_GRAMMARS } from "./provision-citation-grammars";
 import {
+  formatUsCodeReference,
   isConcurrentUsCodeSection,
   isUsCodeWork,
   locateUsCodeCitations,
   normalizeUsCodeReference,
   parseUsCodeAnchor,
+  parseUsCodeReference,
   parseUsCodeWorkIdentifier,
   readUsCodeCitations,
   US_CODE_CONCURRENT_SECTIONS,
@@ -670,6 +672,21 @@ test(
         const suffix = labels.map((label) => `(${label})`).join("");
         const text = `${usCodeWorkIdentifier(work)}${suffix}`;
         const { citations } = readUsCodeCitations(text);
+        const reference = usCodeReference({
+          work,
+          path: labels,
+          openEnded: false,
+        });
+        if (reference === null) {
+          throw new TypeError(`Missing reference for ${text}`);
+        }
+        expect(
+          parseUsCodeReference(formatUsCodeReference(reference)),
+          text,
+        ).toEqual(reference);
+        expect(parseUsCodeAnchor(usCodeAnchor(reference)), text).toEqual(
+          reference,
+        );
         expect([
           text,
           ...citations.map((citation) => [
