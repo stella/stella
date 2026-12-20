@@ -1,4 +1,5 @@
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
+// parser-output-unchanged: lists are appended one element at a time instead of spread into push; same elements, same order.
 // parser-output-unchanged: parser primitives moved to @stll/legal-ast without behavior changes.
 import { Result } from "better-result";
 
@@ -300,13 +301,19 @@ export const joinWrappedLines = (items: readonly RisItem[]): RisItem[] => {
       below !== undefined &&
       joinsLine(current, item, { below, spaced: spacing.length > 0 })
     ) {
-      current.item.inlines.push({ type: "text", text: " " }, ...item.inlines);
+      current.item.inlines.push({ type: "text", text: " " });
+      for (const inline of item.inlines) {
+        current.item.inlines.push(inline);
+      }
       current.lastLine = below;
       spacing = [];
       continue;
     }
     if (current !== undefined) {
-      joined.push(current.item, ...spacing);
+      joined.push(current.item);
+      for (const space of spacing) {
+        joined.push(space);
+      }
       current = undefined;
       spacing = [];
     }
@@ -320,7 +327,10 @@ export const joinWrappedLines = (items: readonly RisItem[]): RisItem[] => {
     joined.push(item);
   }
   if (current !== undefined) {
-    joined.push(current.item, ...spacing);
+    joined.push(current.item);
+    for (const space of spacing) {
+      joined.push(space);
+    }
   }
   return joined;
 };
