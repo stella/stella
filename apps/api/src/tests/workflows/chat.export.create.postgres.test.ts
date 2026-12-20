@@ -23,26 +23,6 @@ testPostgresWriteWorkflow(
       async ({ context, scopedDb, organizationId, workspaceId, userId }) => {
         const threadId = createSafeId<"chatThread">();
         const messageId = createSafeId<"chatMessage">();
-        await scopedDb(async (tx) => {
-          await tx.insert(chatThreads).values({
-            id: threadId,
-            organizationId,
-            workspaceId,
-            userId,
-            title: "Lease review",
-            titleSource: "ai",
-          });
-          await tx.insert(chatMessages).values({
-            id: messageId,
-            threadId,
-            workspaceId,
-            userId,
-            role: "assistant",
-            content: toPersistedChatMessageContentV3({
-              data: [{ type: "text", content: "Rent is due on Monday." }],
-            }),
-          });
-        });
         const request = (id: typeof threadId) =>
           createTestHandlerContext<Parameters<typeof create.handler>[0]>({
             ...context(
@@ -61,6 +41,26 @@ testPostgresWriteWorkflow(
           });
         const store = startFakeS3();
         try {
+          await scopedDb(async (tx) => {
+            await tx.insert(chatThreads).values({
+              id: threadId,
+              organizationId,
+              workspaceId,
+              userId,
+              title: "Lease review",
+              titleSource: "ai",
+            });
+            await tx.insert(chatMessages).values({
+              id: messageId,
+              threadId,
+              workspaceId,
+              userId,
+              role: "assistant",
+              content: toPersistedChatMessageContentV3({
+                data: [{ type: "text", content: "Rent is due on Monday." }],
+              }),
+            });
+          });
           const read = async () => {
             const events = await scopedDb(
               async (tx) =>
@@ -115,6 +115,10 @@ testPostgresWriteWorkflow(
           });
         } finally {
           store.stop();
+          // Thread deletion cascades to its messages. Both restrict matter deletion.
+          await scopedDb(async (tx) => {
+            await tx.delete(chatThreads).where(eq(chatThreads.id, threadId));
+          });
         }
       },
     );
