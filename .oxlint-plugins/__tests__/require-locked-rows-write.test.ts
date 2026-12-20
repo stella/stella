@@ -162,3 +162,19 @@ await tx.update(t).set({ status: STATUS.APPROVED }).where(open);`),
     ).toEqual([]);
   });
 });
+
+test("only recognizes mapped key predicates from the database owner", async () => {
+  const check = (source: string, value: string) =>
+    lintSingleRule(
+      RULE,
+      `import { anyOf } from "${source}";
+async function run(tx, ids) {
+const keys = anyOf(ids.map(id => eq(t.id, ${value})));
+await tx.select().from(t).where(keys).for("update");
+await tx.delete(t).where(keys);
+}`,
+    );
+  expect(await check("@/api/db/predicates", "id")).toEqual([]);
+  expect(await check("other", "id")).toEqual([5]);
+  expect(await check("@/api/db/predicates", "STATUS.OPEN")).toEqual([5]);
+});

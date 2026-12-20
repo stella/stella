@@ -1071,7 +1071,10 @@ export default {
           if (readStatementIndexes.length === 0) {
             return false;
           }
-          const lastReadIndex = Math.max(...readStatementIndexes);
+          let lastReadIndex = -Infinity;
+          for (const index of readStatementIndexes) {
+            lastReadIndex = Math.max(lastReadIndex, index);
+          }
           return methodStatementIndexes(block, "cancel", binding).some(
             (index) => index === lastReadIndex + 1,
           );
