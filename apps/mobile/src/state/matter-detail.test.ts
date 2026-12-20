@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { ok } from "node:assert";
 
 import type { Fetch } from "@/connection/http";
 import {
@@ -24,6 +25,11 @@ import {
   unarchiveMatter,
   updateMatter,
 } from "./matter-detail";
+import {
+  type MatterDrafts,
+  matterFieldValues,
+  settleMatterField,
+} from "./matter-fields";
 
 const SESSION: StoredSession = {
   serverUrl: "https://stella.example.com",
@@ -44,7 +50,7 @@ type Call = {
 };
 
 /** A server answering every API call with `respond`, recording each call. */
-const server = (respond: (call: Call) => Response) => {
+const server = (respond: (call: Call) => Response | Promise<Response>) => {
   const calls: Call[] = [];
   const fetch: Fetch = async (input, init) => {
     const headers = new Headers(init?.headers);
@@ -362,4 +368,97 @@ test("reselecting a party retains the failed attempt until the form is cancelled
     "4",
     "5",
   ]);
+});
+
+describe("matter detail drafts", () => {
+  for (const field of ["name", "reference"] as const) {
+    const sibling = field === "name" ? "reference" : "name";
+    test(`a refused ${field} survives saving and refreshing the other field until retry`, async () => {
+      const first = { text: "Revised", issue: null };
+      const second = { text: "Accepted", issue: null };
+      let stored = { ...MATTER };
+      let writes = 0;
+      const { request } = server(({ body }) => {
+        if (body === undefined) {
+          return Response.json(stored);
+        }
+        writes++;
+        if (writes === 1) {
+          expect(body).toEqual({ [field]: first.text });
+          return Response.json({ message: "Refused" }, { status: 409 });
+        }
+        if (writes === 2) {
+          expect(body).toEqual({ [sibling]: second.text });
+          stored = { ...stored, [sibling]: second.text };
+        } else {
+          expect(body).toEqual({ [field]: first.text });
+          stored = { ...stored, [field]: first.text };
+        }
+        return Response.json({});
+      });
+      const refused = await updateMatter({
+        ...request,
+        change: { type: field, value: first.text },
+      });
+      expect(refused.isErr()).toBe(true);
+      const drafts = settleMatterField(
+        { name: null, reference: null, [field]: first },
+        {
+          field,
+          submitted: first,
+          saved: refused,
+        },
+      );
+      const saved = await updateMatter({
+        ...request,
+        change: { type: sibling, value: second.text },
+      });
+      const refreshed = settleMatterField(
+        { ...drafts, [sibling]: second },
+        { field: sibling, submitted: second, saved },
+      );
+      const detail = (await readMatter(request)).unwrap();
+      expect(detail[field]).toBe(MATTER[field]);
+      expect(detail[sibling]).toBe(second.text);
+      expect(matterFieldValues(refreshed, detail)[field]).toBe(first.text);
+      expect(refreshed[field]?.issue).toMatchObject({ detail: "Refused" });
+      expect(refreshed[sibling]).toBeNull();
+      const retryDraft = refreshed[field];
+      ok(retryDraft);
+      const retry = await updateMatter({
+        ...request,
+        change: { type: field, value: retryDraft.text },
+      });
+      const clean = settleMatterField(refreshed, {
+        field,
+        submitted: retryDraft,
+        saved: retry,
+      });
+      expect(clean).toEqual({ name: null, reference: null });
+      expect((await readMatter(request)).unwrap()[field]).toBe(first.text);
+    });
+
+    test(`a late ${field} acknowledgement keeps a newer edit, including a return to the original value`, async () => {
+      const reply = Promise.withResolvers<Response>();
+      const { request } = server(async () => await reply.promise);
+      const submitted = { text: "First", issue: null };
+      const saving = updateMatter({
+        ...request,
+        change: { type: field, value: submitted.text },
+      });
+      const newer = { text: MATTER[field], issue: null };
+      const drafts: MatterDrafts = {
+        name: null,
+        reference: null,
+        [field]: newer,
+      };
+      reply.resolve(Response.json({}));
+      const saved = await saving;
+      expect(saved.isOk()).toBe(true);
+      const settled = settleMatterField(drafts, { field, submitted, saved });
+      const loaded = { ...MATTER, [field]: submitted.text };
+      expect(matterFieldValues(settled, loaded)[field]).toBe(MATTER[field]);
+      expect(settled[field]?.issue).toBe("unsaved");
+    });
+  }
 });
