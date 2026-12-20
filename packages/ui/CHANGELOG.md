@@ -1,5 +1,11 @@
 # @stll/ui
 
+## 0.124.3
+
+### Patch Changes
+
+- [#11860](https://github.com/stella/stella/pull/11860) [`157300f`](https://github.com/stella/stella/commit/157300fd7dbdbc9e89fdb454fe4d9326ab606bd0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Grouped search fields keep the search icon clear of the reset button when the query direction changes.
+
 ## 0.124.2
 
 ### Patch Changes
