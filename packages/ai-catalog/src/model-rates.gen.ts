@@ -12,6 +12,13 @@
 import type { ModelRate } from "./model-rate";
 
 export const MODEL_RATES = {
+  // models.dev: google:gemini-helium
+  "gemini-helium": {
+    kind: "flat",
+    inputPerMTok: 150_000,
+    outputPerMTok: 750_000,
+    cachedInputPerMTok: 7500,
+  },
   // models.dev: google:gemini-4-neon
   "gemini-4-neon": {
     kind: "flat",

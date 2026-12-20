@@ -162,6 +162,23 @@ describe("model catalog newer-generation guard", () => {
     ]);
   });
 
+  test("unnumbered Helium precedes numbered releases", () => {
+    const upstreamIds = emptyProviderMap();
+    upstreamIds.google.push("gemini-helium", "gemini-1-helium");
+    const offered = emptyProviderMap();
+    offered.google.push("gemini-4-neon", "gemini-helium");
+
+    expect(
+      findNewerGenerationModels({ upstreamIds, offered, asOf: "2026-12-19" }),
+    ).toEqual([
+      {
+        type: "newer-generation",
+        provider: "google",
+        modelId: "gemini-1-helium",
+      },
+    ]);
+  });
+
   test("a date suffix is not a minor version", () => {
     const upstreamIds = emptyProviderMap();
     upstreamIds.anthropic.push("claude-haiku-5-6");

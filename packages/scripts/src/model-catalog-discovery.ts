@@ -52,8 +52,12 @@ const MODEL_FAMILY_PARSERS = {
       : null;
   },
   google: (modelId) => {
+    // The initial Helium release has no version and precedes numbered releases.
+    if (modelId === "gemini-helium") {
+      return { family: "helium", generation: [0, 0] };
+    }
     const match =
-      /^gemini-(\d{1,3})(?:\.(\d{1,3}))?-(flash-lite|flash|pro|argon|carbon|hydrogen|neon)(?:-preview)?$/u.exec(
+      /^gemini-(\d{1,3})(?:\.(\d{1,3}))?-(flash-lite|flash|pro|argon|carbon|hydrogen|neon|helium)(?:-preview)?$/u.exec(
         modelId,
       );
     return match?.[3] !== undefined && match[1] !== undefined
