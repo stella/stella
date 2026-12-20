@@ -17,11 +17,14 @@
 // parser-output-unchanged: imports ingestion bindings directly from their existing owner.
 import { panic, Result, TaggedError } from "better-result";
 
+import {
+  FINDOK_MEMBER_FAILURE_PART,
+  FINDOK_SEGMENT_TEXT,
+} from "@stll/api-contract/case-law-findok-fields";
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
 import {
   checkPublisherPageRefusalHeader,
   readPublisherBytesPage,
-  readPublisherTextPage,
   settleCheckedPublisherPage,
   validatePublisherPage,
 } from "@stll/case-law-adapters/publisher-page";
@@ -74,8 +77,9 @@ import { toPlainTextMetadataObject } from "@stll/case-law-ingestion-core/plain-t
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
   listFindokDocumentFields,
-  parseFindokDecisionXml,
+  parseFindokFiscalEntry,
   parseFindokHeadnoteXml,
+  readFindokDecisionEntry,
 } from "@stll/case-law-parsers/at-findok";
 import { AST_CONTENT_LOST } from "@stll/case-law-parsers/validate-ast";
 import { sectionsFromAst } from "@stll/legal-ast/sections-from-ast";
@@ -91,6 +95,7 @@ import {
 import {
   absentDecisionTextFields,
   absentTextField,
+  checkedDecisionMetadata,
   presentTextField,
   sourceTextField,
   TEXT_ABSENCE_REASON,
@@ -100,6 +105,7 @@ import { toPlainText } from "@/api/lib/case-law/plain-text";
 import { DocxArchiveError, loadDocxArchive } from "@/api/lib/docx-archive";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
+import { OBSERVATION_DETAIL } from "@/api/lib/legal-search/partial-observation-sql";
 import { isRecord } from "@/api/lib/type-guards";
 
 import { findokAttribution } from "./at-findok-attribution";
@@ -132,7 +138,10 @@ const RECONCILIATION_PAGE_SIZE = 100;
 const MANIFEST_CACHE_MS = 15 * 60_000;
 const MAX_MANIFEST_BYTES = 64 * 1024 * 1024;
 const MAX_ARCHIVE_BYTES = 20 * 1024 * 1024;
-const MAX_XML_BYTES = 12 * 1024 * 1024;
+// Each member is attempted exactly once. Reserve both allowances even if
+// the first checksum fails after inflating its entire entry.
+const XML_MEMBER_BYTES = 12 * 1024 * 1024;
+const FISCAL_ARCHIVE_WORK_BYTES = 2 * XML_MEMBER_BYTES;
 const START_DIGEST = "start";
 const QUARANTINE_ID_PREFIX = "findok-quarantine:";
 const SOURCE_FIRST_YEAR = Number.parseInt(
@@ -551,7 +560,10 @@ const createManifestLoader = (
         ? new Uint8Array()
         : await readStreamBounded(response.body, MAX_MANIFEST_BYTES);
     const decoded = await Result.tryPromise({
-      try: async () => await decompressGzipIfNeeded(responseBytes),
+      try: async () =>
+        new TextDecoder("utf-8", { fatal: true }).decode(
+          await decompressGzipIfNeeded(responseBytes),
+        ),
       catch: (cause) => cause,
     });
     if (decoded.isErr()) {
@@ -572,8 +584,7 @@ const createManifestLoader = (
         await settleCheckedPublisherPage(checked, context, signal),
       );
     }
-    const bytes = decoded.value;
-    const text = new TextDecoder().decode(bytes);
+    const text = decoded.value;
     const pageHeaders = new Headers(response.headers);
     // Compression describes the transport, not the decoded page contract.
     const mime = pageHeaders
@@ -769,10 +780,43 @@ const listingDigest = (
 const artifactUrl = (path: string): string => `${IWG_ROOT}/${path}`;
 
 /** Every payload fetched for one decision, under the name its role has. */
-type FindokStoredParts = {
+const MEMBER_FAILURE = {
+  type: "invalid",
+  reason: "archive-read-failed",
+} as const;
+const DECODE_FAILURE = { type: "invalid", reason: "invalid-utf8" } as const;
+type FiscalMember =
+  | string
+  | (typeof MEMBER_FAILURE & { archiveHash: string })
+  | (typeof DECODE_FAILURE & { bytes: Uint8Array })
+  | undefined;
+type FindokStoredParts = AtFindokDecisionPayloads & {
   item: FindokManifestItem;
-  documentXml?: string | undefined;
-  headnoteXml?: string | undefined;
+};
+
+const storedMember = (
+  role: keyof typeof FINDOK_MEMBER_FAILURE_PART,
+  member: FiscalMember,
+) => {
+  if (member === undefined) {
+    return {};
+  }
+  if (typeof member === "string") {
+    const key =
+      role === "decision" ? FINDOK_PART.DOCUMENT_XML : FINDOK_PART.HEADNOTE_XML;
+    return { [key]: member };
+  }
+  // Invalid UTF-8 is still publisher evidence. Only raw storage carries
+  // the bytes, metadata contains the failure discriminator.
+  const failure =
+    member.reason === DECODE_FAILURE.reason
+      ? {
+          ...DECODE_FAILURE,
+          encoding: "base64",
+          bytes: Buffer.from(member.bytes).toString("base64"),
+        }
+      : member;
+  return { [FINDOK_MEMBER_FAILURE_PART[role]]: JSON.stringify(failure) };
 };
 
 const storedRaw = ({
@@ -787,12 +831,8 @@ const storedRaw = ({
     // The manifest row verbatim, not the adapter's own wrapper around it: a
     // reader of a stored row can then tell which response it is holding.
     [FINDOK_PART.LISTING]: JSON.stringify(item.raw ?? null),
-    ...(documentXml === undefined
-      ? {}
-      : { [FINDOK_PART.DOCUMENT_XML]: documentXml }),
-    ...(headnoteXml === undefined
-      ? {}
-      : { [FINDOK_PART.HEADNOTE_XML]: headnoteXml }),
+    ...storedMember("decision", documentXml),
+    ...storedMember("headnote", headnoteXml),
   }),
   sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
 });
@@ -809,14 +849,70 @@ const findokTitleField = (raw: string | undefined) => {
   return sourceTextField(ADAPTER_KEYS.AT_FINDOK, raw);
 };
 
+const DETAIL_STATUS = {
+  ITEM_BUILD_FAILED: "item_build_failed",
+  PARTIAL: "detail-partial",
+  NOT_FETCHED: "detail-not-fetched",
+  NOT_FOUND: "detail-http-404",
+  GONE: "detail-http-410",
+  NO_PUBLISHER_ID: "publisher-id-unavailable",
+} as const;
+
+const memberAbsence = (member: FiscalMember) => {
+  if (typeof member !== "object") {
+    return { type: "missing" } as const;
+  }
+  return member.reason === DECODE_FAILURE.reason ? DECODE_FAILURE : member;
+};
+
+const fiscalMetadata = (
+  decision: ReturnType<typeof parseFindokFiscalEntry> | undefined,
+  headnotes: ReturnType<typeof parseFindokHeadnoteXml> | undefined,
+  entries: AtFindokDecisionPayloads = {},
+) => ({
+  ecli: decision?.ecli,
+  validUntil: decision?.envelope?.validUntil,
+  officiallyPublished: decision?.envelope?.officiallyPublished,
+  originalCaseNumber: decision?.envelope?.originalCaseNumber,
+  versionNumber: decision?.envelope?.versionNumber,
+  findokGid: decision?.envelope?.globalId,
+  modified: decision?.envelope?.lastChangedAt,
+  published: decision?.envelope?.publishedAt,
+  keywords: decision?.keywords,
+  references: decision?.references,
+  subjectCodes: decision?.subjectCodes,
+  statutes: decision?.statutes,
+  fiscalFields: {
+    decision: decision?.fiscalFields ?? memberAbsence(entries.documentXml),
+    headnote: headnotes?.fiscalFields ?? memberAbsence(entries.headnoteXml),
+  },
+  headnoteKeywords: headnotes?.keywords,
+  headnoteReferences: headnotes?.references,
+  headnoteSubjectCodes: headnotes?.subjectCodes,
+  headnoteNumbers: headnotes?.headnoteNumbers,
+  headnoteStatutes: headnotes?.statutes,
+});
+
 const buildListingOnly = (
   payload: FindokListingPayload,
-  reason: string,
-  rawXml?: string,
+  reason: (typeof DETAIL_STATUS)[keyof typeof DETAIL_STATUS],
+  entries?: AtFindokDecisionPayloads & {
+    projection?: ReturnType<typeof parseFindokFiscalEntry>;
+  },
 ): IngestionResult => {
   const { item, collection } = payload;
+  const headnotes =
+    typeof entries?.headnoteXml !== "string"
+      ? undefined
+      : parseFindokHeadnoteXml(entries.headnoteXml);
+  const parsed =
+    typeof entries?.documentXml !== "string"
+      ? undefined
+      : (entries.projection ??
+        parseFindokFiscalEntry(entries.documentXml, "decision"));
+  const fiscal = fiscalMetadata(parsed, headnotes, entries);
   if (item.type === "quarantine") {
-    const raw = storedRaw({ item });
+    const raw = storedRaw({ item, ...entries });
     const caseNumber = isRecord(item.raw)
       ? optionalString(item.raw["gz"])
       : undefined;
@@ -833,19 +929,25 @@ const buildListingOnly = (
       language: LANGUAGE,
       sourceUrl: COLLECTIONS[collection].manifestUrl,
       textFields: absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
-      metadata: {
+      metadata: checkedDecisionMetadata({
         collection,
-        detailStatus: "item_build_failed",
+        detailStatus: DETAIL_STATUS.ITEM_BUILD_FAILED,
         listingFailure: item.reason,
-      },
+        ...fiscal,
+      }),
       rawHash: hashContent(raw.sourceRaw),
       documentAst: EMPTY_AST,
       parserVersion: PARSER_VERSIONS[ADAPTER_KEYS.AT_FINDOK],
       ...raw,
     });
   }
+  const textFailure =
+    entries?.documentXml !== undefined
+      ? TEXT_ABSENCE_REASON.PARSE_FAILED
+      : TEXT_ABSENCE_REASON.NOT_PUBLISHED;
+  const partial = reason === DETAIL_STATUS.PARTIAL;
   const decisionDate = parseDate(item.appdat);
-  const raw = storedRaw({ item, documentXml: rawXml });
+  const raw = storedRaw({ item, ...entries });
   return attributedDecision({
     sourceDocumentId: item.dokumentId,
     sourceDocumentIdRepairAliases: item.sourceDocumentIdRepairAliases,
@@ -858,20 +960,26 @@ const buildListingOnly = (
     decisionType: item.dokumenttyp.toLocaleLowerCase("de-AT"),
     sourceUrl: artifactUrl(item.pathPdf),
     documentUrl: artifactUrl(item.pathPdf),
-    // The manifest states a subject line for every row, so even a row whose
-    // archive never opened carries the publisher's own summary of it.
-    textFields: {
-      ...absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
-      summary: findokTitleField(item.titel),
-    },
-    metadata: {
+    // A rejected manifest title must still be validated on replay.
+    ...decisionFields({
+      item,
+      decision: partial ? parsed : undefined,
+      headnotes,
+      member: entries?.headnoteXml,
+    }),
+    metadata: checkedDecisionMetadata({
       collection,
       stammNr: item.stammNr,
       archivePath: item.pathZip,
       validFrom: item.gueltigAb,
       inFindokSince: item.inFindokSeitDate,
       detailStatus: reason,
-    },
+      ...fiscal,
+      fiscalFields: {
+        ...fiscal.fiscalFields,
+        textFailure: partial ? textFailure : undefined,
+      },
+    }),
     rawHash: hashContent(raw.sourceRaw),
     documentAst: EMPTY_AST,
     parserVersion: PARSER_VERSIONS[ADAPTER_KEYS.AT_FINDOK],
@@ -879,32 +987,33 @@ const buildListingOnly = (
   });
 };
 
-type FindokTextFieldsOptions = {
-  readonly betreff: string | undefined;
-  /** Whether the archive carried a headnote entry at all. */
-  readonly headnoteEntryRead: boolean;
-  readonly legalSentence: string | undefined;
+type DecisionFieldsOptions = {
+  item: FindokDocumentItem;
+  decision: ReturnType<typeof parseFindokFiscalEntry> | undefined;
+  headnotes: ReturnType<typeof parseFindokHeadnoteXml> | undefined;
+  member: FiscalMember;
 };
 
-/**
- * What this publisher itself wrote about the decision.
- *
- * Two of the four are real here: the subject line it prints over every
- * document, and the legal sentences it files as a document of their own. A
- * headnote entry that was read and could not be parsed is stated as such
- * rather than as a decision the ministry wrote no sentence for.
- */
-const decisionTextFields = ({
-  betreff,
-  headnoteEntryRead,
-  legalSentence,
-}: FindokTextFieldsOptions): DecisionTextFields => ({
-  ...absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
-  summary: findokTitleField(betreff),
-  legalSentence:
-    headnoteEntryRead && legalSentence === undefined
-      ? absentTextField(TEXT_ABSENCE_REASON.PARSE_FAILED)
-      : sourceTextField(ADAPTER_KEYS.AT_FINDOK, legalSentence),
+const decisionFields = ({
+  item,
+  decision,
+  headnotes,
+  member,
+}: DecisionFieldsOptions) => ({
+  // Keep the last complete envelope and its projections together on refresh.
+  ...(typeof member === "object" || headnotes?.fiscalFields.type === "invalid"
+    ? { observationDetail: OBSERVATION_DETAIL.SECONDARY_PENDING }
+    : {}),
+  ecli: decision?.ecli,
+  textFields: {
+    ...absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
+    summary: findokTitleField(decision?.betreff ?? item.titel),
+    legalSentence:
+      (headnotes !== undefined && headnotes.legalSentence === undefined) ||
+      typeof member === "object"
+        ? absentTextField(TEXT_ABSENCE_REASON.PARSE_FAILED)
+        : sourceTextField(ADAPTER_KEYS.AT_FINDOK, headnotes?.legalSentence),
+  } satisfies DecisionTextFields,
 });
 
 type BuildDecisionOptions = {
@@ -914,22 +1023,75 @@ type BuildDecisionOptions = {
   signal?: AbortSignal | undefined;
 };
 
+const readFiscalArchive = async (compressed: Uint8Array, stammNr: number) =>
+  await Result.tryPromise({
+    try: async () => {
+      const archive = await loadDocxArchive(compressed, {
+        entryValidation: "on-read",
+        maxEntries: 20,
+        maxEntryBytes: XML_MEMBER_BYTES,
+        maxTotalBytes: FISCAL_ARCHIVE_WORK_BYTES,
+      });
+      const member = async (path: string): Promise<FiscalMember> => {
+        const result = await Result.tryPromise(
+          async () => await archive.readEntryUint8(path),
+        );
+        if (result.isErr()) {
+          return { ...MEMBER_FAILURE, archiveHash: hashContent(compressed) };
+        }
+        const bytes = result.value;
+        if (bytes === null) {
+          return undefined;
+        }
+        const decoded = Result.try(() =>
+          new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+            bytes,
+          ),
+        );
+        return decoded.isErr() ? { ...DECODE_FAILURE, bytes } : decoded.value;
+      };
+      return {
+        documentXml: await member(`Gesamt/${stammNr}.Entscheidungstext.xml`),
+        headnoteXml: await member(`Gesamt/${stammNr}.Rechtssaetze.xml`),
+      };
+    },
+    catch: (cause) =>
+      cause instanceof DocxArchiveError
+        ? cause
+        : new DocxArchiveError({
+            message: "Findok archive could not be opened",
+            reason: "load-failed",
+            cause,
+          }),
+  });
+
+type FindokBuild =
+  | { type: "full"; decision: IngestionResult }
+  | { type: "partial"; decision: IngestionResult }
+  | { type: "listing"; decision: IngestionResult };
+
 const buildDecision = async ({
   cursor,
   dependencies,
   payload,
   signal,
-}: BuildDecisionOptions): Promise<IngestionResult> => {
+}: BuildDecisionOptions): Promise<FindokBuild> => {
   const { item } = payload;
   if (item.type === "quarantine") {
-    return buildListingOnly(payload, "item_build_failed");
+    return {
+      type: "listing",
+      decision: buildListingOnly(payload, DETAIL_STATUS.ITEM_BUILD_FAILED),
+    };
   }
   if (item.sourceDocumentIdRepairAliases === undefined) {
-    return buildListingOnly(payload, "publisher-id-unavailable");
+    return {
+      type: "listing",
+      decision: buildListingOnly(payload, DETAIL_STATUS.NO_PUBLISHER_ID),
+    };
   }
-  const listing = buildListingOnly(payload, "detail-not-fetched");
+  const listing = buildListingOnly(payload, DETAIL_STATUS.NOT_FETCHED);
   if (listing.plainTextOutcome.type === "item_build_failed") {
-    return listing;
+    return { type: "listing", decision: listing };
   }
   await dependencies.sleep(FINDOK_REQUEST_INTERVAL_MS);
   const outcome = await dependencies.request(artifactUrl(item.pathZip), {
@@ -941,8 +1103,15 @@ const buildDecision = async ({
     timeoutMs: ADAPTER_TIMEOUT.REQUEST,
   });
   if (outcome.type === "absent") {
-    const status = outcome.evidence === "http-410" ? 410 : 404;
-    return buildListingOnly(payload, `detail-http-${status}`);
+    return {
+      type: "listing",
+      decision: buildListingOnly(
+        payload,
+        outcome.evidence === "http-410"
+          ? DETAIL_STATUS.GONE
+          : DETAIL_STATUS.NOT_FOUND,
+      ),
+    };
   }
   if (outcome.type !== "present") {
     return await Promise.reject(
@@ -1010,102 +1179,44 @@ const buildDecision = async ({
   if (validatedPage.isErr()) {
     throw validatedPage.error;
   }
-  const artifact = await Result.tryPromise({
-    try: async () => {
-      const archive = await loadDocxArchive(compressed, {
-        maxEntries: 20,
-        maxEntryBytes: MAX_XML_BYTES,
-        maxTotalBytes: MAX_XML_BYTES,
-      });
-      return {
-        xml: await archive.readEntryString(
-          `Gesamt/${item.stammNr}.Entscheidungstext.xml`,
-        ),
-        headnoteXml: await archive.readEntryString(
-          `Gesamt/${item.stammNr}.Rechtssaetze.xml`,
-        ),
-      };
-    },
-    catch: (cause) => cause,
-  });
+  const artifact = await readFiscalArchive(compressed, item.stammNr);
   signal?.throwIfAborted();
-  if (artifact.isErr() && !(artifact.error instanceof DocxArchiveError)) {
-    return await Promise.reject(
-      artifact.error instanceof Error
-        ? artifact.error
-        : new Error("Findok archive could not be opened", {
-            cause: artifact.error,
-          }),
-    );
-  }
-  if (artifact.isErr() || artifact.value.xml === null) {
-    return requireCheckedPublisherPage(
-      await settleCheckedPublisherPage(
-        readPublisherBytesPage<never>({
-          body: compressed,
-          ...pageEvidence,
-          isEmpty: () => false,
-          inspect: () =>
-            Result.err({
-              type: "expected-content-invalid",
-              cause:
-                artifact.isErr() && artifact.error instanceof Error
-                  ? artifact.error
-                  : undefined,
-            }),
-        }),
-        context,
-        signal,
-      ),
-    );
-  }
-  const { xml, headnoteXml } = artifact.value;
-  const validatedXml = validatePublisherPage({
-    body: xml,
-    ...pageEvidence,
-    isEmpty: () => false,
-    expectation: {
-      kind: "xml",
-      minBytes: 3,
-      shape: (value) =>
-        typeof value === "string" && /<Segmente(?:\s|>)/u.test(value),
-    },
-  });
-  if (validatedXml.isErr()) {
-    return requireCheckedPublisherPage(
-      await settleCheckedPublisherPage(
-        Result.err(validatedXml.error),
-        context,
-        signal,
-      ),
-    );
-  }
-  const decision = assembleAtFindokDecision(payload, {
-    documentXml: xml,
-    headnoteXml: headnoteXml ?? undefined,
-  });
-  return requireCheckedPublisherPage(
+  // The HTTP headers and refusal checks belong to the ZIP. Each member
+  // has its own XML parser outcome, independent of the sibling's bytes.
+  const members = requireCheckedPublisherPage(
     await settleCheckedPublisherPage(
-      readPublisherTextPage({
-        body: xml,
+      readPublisherBytesPage({
+        body: compressed,
         ...pageEvidence,
         isEmpty: () => false,
         inspect: () =>
-          decision.metadata["detailStatus"] === "detail-xml-unparseable"
-            ? Result.err({ type: "expected-content-invalid" })
-            : Result.ok(decision),
+          artifact.isErr() ||
+          (artifact.value.documentXml === undefined &&
+            artifact.value.headnoteXml === undefined)
+            ? Result.err({
+                type: "expected-content-invalid",
+                cause: artifact.isErr() ? artifact.error : undefined,
+              })
+            : Result.ok(artifact.value),
       }),
       context,
       signal,
     ),
   );
+  const checked = assembleAtFindokDecision(payload, members);
+  if (checked.metadata["detailStatus"] === DETAIL_STATUS.PARTIAL) {
+    return { type: "partial", decision: checked };
+  }
+  return checked.isListingOnly === true
+    ? { type: "listing", decision: checked }
+    : { type: "full", decision: checked };
 };
 
 /** The archive entries this service serves for one decision. */
 export type AtFindokDecisionPayloads = {
-  readonly documentXml: string;
+  readonly documentXml?: FiscalMember;
   /** The headnote entry, where the archive carried one. */
-  readonly headnoteXml?: string | undefined;
+  readonly headnoteXml?: FiscalMember;
 };
 
 /**
@@ -1120,23 +1231,34 @@ export const assembleAtFindokDecision = (
 ): IngestionResult => {
   const { item, collection } = payload;
   if (item.type === "quarantine") {
-    return buildListingOnly(payload, "item_build_failed");
+    return buildListingOnly(payload, DETAIL_STATUS.ITEM_BUILD_FAILED, {
+      documentXml,
+      headnoteXml,
+    });
   }
   const raw = storedRaw({ item, documentXml, headnoteXml });
-  const listing = buildListingOnly(payload, "detail-not-fetched");
+  const listing = buildListingOnly(payload, DETAIL_STATUS.NOT_FETCHED);
   if (listing.plainTextOutcome.type === "item_build_failed") {
-    return attributedDecision({
-      ...listing,
-      ...raw,
-      rawHash: hashContent(raw.sourceRaw),
+    return buildListingOnly(payload, DETAIL_STATUS.ITEM_BUILD_FAILED, {
+      documentXml,
+      headnoteXml,
     });
   }
   const decisionDate = parseDate(item.appdat);
   if (decisionDate === undefined) {
     panic("validated Findok manifest date became invalid");
   }
+  if (documentXml === undefined && headnoteXml === undefined) {
+    return listing;
+  }
+  if (typeof documentXml !== "string") {
+    return buildListingOnly(payload, DETAIL_STATUS.PARTIAL, {
+      documentXml,
+      headnoteXml,
+    });
+  }
   const decisionType = item.dokumenttyp.toLocaleLowerCase("de-AT");
-  const parseResult = parseFindokDecisionXml({
+  const parseResult = readFindokDecisionEntry({
     caseNumber: item.gz,
     court: item.behoerde,
     decisionDate,
@@ -1145,8 +1267,12 @@ export const assembleAtFindokDecision = (
     sourceUrl: artifactUrl(item.pathPdf),
     xml: documentXml,
   });
-  if (Result.isError(parseResult)) {
-    return buildListingOnly(payload, "detail-xml-unparseable", documentXml);
+  if (parseResult.type === "partial") {
+    return buildListingOnly(payload, DETAIL_STATUS.PARTIAL, {
+      projection: parseResult.value,
+      documentXml,
+      headnoteXml,
+    });
   }
   const parsed = parseResult.value;
   if (parsed.textFidelity !== undefined) {
@@ -1163,12 +1289,13 @@ export const assembleAtFindokDecision = (
     });
   }
   const headnotes =
-    headnoteXml === undefined ? undefined : parseFindokHeadnoteXml(headnoteXml);
+    typeof headnoteXml === "string"
+      ? parseFindokHeadnoteXml(headnoteXml)
+      : undefined;
   return attributedDecision({
     sourceDocumentId: item.dokumentId,
     sourceDocumentIdRepairAliases: item.sourceDocumentIdRepairAliases,
     caseNumber: item.gz,
-    ecli: parsed.ecli,
     court: item.behoerde,
     country: ADAPTER_MANIFESTS[ADAPTER_KEYS.AT_FINDOK].country,
     language: LANGUAGE,
@@ -1177,35 +1304,26 @@ export const assembleAtFindokDecision = (
     fulltext: parsed.fulltext,
     sourceUrl: artifactUrl(item.pathPdf),
     documentUrl: artifactUrl(item.pathPdf),
-    textFields: decisionTextFields({
-      betreff: parsed.betreff ?? item.titel,
-      headnoteEntryRead: headnoteXml !== undefined,
-      legalSentence: headnotes?.legalSentence,
+    ...decisionFields({
+      item,
+      decision: parsed,
+      headnotes,
+      member: headnoteXml,
     }),
-    metadata: {
+    metadata: checkedDecisionMetadata({
       collection,
-      ecli: parsed.ecli,
       court: item.behoerde,
       decisionDate,
       decisionType,
       stammNr: item.stammNr,
       archivePath: item.pathZip,
       validFrom: item.gueltigAb,
-      validUntil: parsed.envelope.validUntil,
-      officiallyPublished: parsed.envelope.officiallyPublished,
-      originalCaseNumber: parsed.envelope.originalCaseNumber,
-      versionNumber: parsed.envelope.versionNumber,
-      findokGid: parsed.envelope.globalId,
-      modified: parsed.envelope.lastChangedAt,
-      published: parsed.envelope.publishedAt,
       inFindokSince: item.inFindokSeitDate,
-      statutes: parsed.statutes,
-      keywords: parsed.keywords,
-      subjectCodes: parsed.subjectCodes,
-      headnoteNumbers: headnotes?.headnoteNumbers,
-      headnoteStatutes: headnotes?.statutes,
-      textFidelity: parsed.textFidelity,
-    },
+      ...fiscalMetadata(parsed, headnotes, { documentXml, headnoteXml }),
+      ...(parsed.textFidelity === undefined
+        ? {}
+        : { textFidelity: parsed.textFidelity }),
+    }),
     rawHash: hashContent(raw.sourceRaw),
     documentAst: parsed.documentAst,
     sections: sectionsFromAst(parsed.documentAst.blocks),
@@ -1355,13 +1473,18 @@ const AT_FINDOK_SOURCE_SURFACES = {
   >,
 } as const satisfies SourceSurfaceCensus;
 
+const SEGMENT_PATHS = {
+  text: `Segk/${FINDOK_SEGMENT_TEXT.text}`,
+  sentence: `Segk/${FINDOK_SEGMENT_TEXT.sentence}`,
+  headnoteSentence: `headnote/Segk/${FINDOK_SEGMENT_TEXT.sentence}`,
+} as const;
+
 /**
  * Every field this service states for a decision, across its three payloads.
  *
  * The manifest row is spelled in this service's own JSON keys; both archive
- * entries are spelled as the element's group and name, because the decision
- * text and the headnotes share one envelope and differ only in the body
- * element each of them fills.
+ * entries can repeat a label with different values. Qualify the headnote
+ * fields so its stored payload cannot be certified by the decision XML.
  */
 const FINDOK_SOURCE_FIELDS_LIST = [
   "appdat",
@@ -1385,6 +1508,7 @@ const FINDOK_SOURCE_FIELDS_LIST = [
   "Grundk/doktyptxt",
   "Grundk/ecli",
   "Grundk/erstfass",
+  "Grundk/fachaus_erf",
   "Grundk/fsgnr",
   "Grundk/gid",
   "Grundk/gz",
@@ -1395,33 +1519,37 @@ const FINDOK_SOURCE_FIELDS_LIST = [
   "Grundk/stammnr",
   "Grundk/uebersex_net",
   "Grundk/vadat",
+  "Grundk/vgesamt_erf",
+  "Grundk/vquelle_erf",
   "Segk/dok_fassungsnr",
   "Segk/dokformat",
   "Segk/fsgnr",
   "Segk/gid",
   "Segk/id_multifassung",
+  "Segk/inkraftbis",
   "Segk/inkraftvon",
+  "Segk/keinrs",
+  "Segk/korrdat",
   "Segk/lastchangedat",
   "Segk/neuzdat",
   "Segk/ngesamt",
+  "headnote/Segk/ngesamt",
   "Segk/rsnr",
+  "headnote/Segk/rsnr",
   "Segk/segbez",
   "Segk/segnr2",
-  "Segk/txt",
-  "Segk/txtascii",
+  "Segk/stammnr",
+  SEGMENT_PATHS.text,
+  SEGMENT_PATHS.sentence,
+  "Segk/uebersex_net",
+  SEGMENT_PATHS.headnoteSentence,
 ] as const;
 
 type FindokSourceField = (typeof FINDOK_SOURCE_FIELDS_LIST)[number];
 
-const SEGMENT_BOOKKEEPING = {
+const FISCAL_METADATA = {
   disposition: "stored",
-  target: {
-    type: "raw",
-    part: FINDOK_PART.DOCUMENT_XML,
-    path: [],
-    reason:
-      "The stored XML preserves segment identifiers, version dates and their original grouping.",
-  },
+  target: { type: "metadata", key: "fiscalFields" },
 } as const satisfies SourceFieldDisposition;
 
 type FindokPublisherRecord = Readonly<Record<FindokSourceField, unknown>>;
@@ -1485,16 +1613,7 @@ const FINDOK_SOURCE_FIELDS = {
     disposition: "stored",
     target: { type: "textField", key: "summary" },
   },
-  "Grundk/appdat": {
-    disposition: "stored",
-    target: {
-      type: "raw",
-      part: FINDOK_PART.DOCUMENT_XML,
-      path: [],
-      reason:
-        "The stored source envelope retains this publisher XML field and its segment/version structure.",
-    },
-  },
+  "Grundk/appdat": FISCAL_METADATA,
   "Grundk/appdatbis": {
     disposition: "stored",
     target: { type: "metadata", key: "validUntil" },
@@ -1503,30 +1622,12 @@ const FINDOK_SOURCE_FIELDS = {
     disposition: "stored",
     target: { type: "metadata", key: "officiallyPublished" },
   },
-  "Grundk/behoerde": {
-    disposition: "stored",
-    target: {
-      type: "raw",
-      part: FINDOK_PART.DOCUMENT_XML,
-      path: [],
-      reason:
-        "The stored source envelope retains this publisher XML field and its segment/version structure.",
-    },
-  },
+  "Grundk/behoerde": FISCAL_METADATA,
   "Grundk/betreff": {
     disposition: "stored",
     target: { type: "textField", key: "summary" },
   },
-  "Grundk/doktyptxt": {
-    disposition: "stored",
-    target: {
-      type: "raw",
-      part: FINDOK_PART.DOCUMENT_XML,
-      path: [],
-      reason:
-        "The stored source envelope retains this publisher XML field and its segment/version structure.",
-    },
-  },
+  "Grundk/doktyptxt": FISCAL_METADATA,
   "Grundk/ecli": {
     disposition: "stored",
     target: { type: "result", key: "ecli" },
@@ -1534,6 +1635,10 @@ const FINDOK_SOURCE_FIELDS = {
   "Grundk/erstfass": {
     disposition: "stored",
     target: { type: "metadata", key: "originalCaseNumber" },
+  },
+  "Grundk/fachaus_erf": {
+    disposition: "stored",
+    target: { type: "metadata", key: "keywords" },
   },
   "Grundk/fsgnr": {
     disposition: "stored",
@@ -1543,16 +1648,7 @@ const FINDOK_SOURCE_FIELDS = {
     disposition: "stored",
     target: { type: "metadata", key: "findokGid" },
   },
-  "Grundk/gz": {
-    disposition: "stored",
-    target: {
-      type: "raw",
-      part: FINDOK_PART.DOCUMENT_XML,
-      path: [],
-      reason:
-        "The stored source envelope retains this publisher XML field and its segment/version structure.",
-    },
-  },
+  "Grundk/gz": FISCAL_METADATA,
   "Grundk/lastchangedat": {
     disposition: "stored",
     target: { type: "metadata", key: "modified" },
@@ -1569,53 +1665,48 @@ const FINDOK_SOURCE_FIELDS = {
     disposition: "stored",
     target: { type: "metadata", key: "statutes" },
   },
-  "Grundk/stammnr": {
-    disposition: "stored",
-    target: {
-      type: "raw",
-      part: FINDOK_PART.DOCUMENT_XML,
-      path: [],
-      reason:
-        "The stored source envelope retains this publisher XML field and its segment/version structure.",
-    },
-  },
-  "Grundk/uebersex_net": {
-    disposition: "stored",
-    target: { type: "document" },
-  },
+  "Grundk/stammnr": FISCAL_METADATA,
+  "Grundk/uebersex_net": FISCAL_METADATA,
   "Grundk/vadat": {
     disposition: "stored",
     target: { type: "metadata", key: "published" },
   },
-  "Segk/dok_fassungsnr": SEGMENT_BOOKKEEPING,
-  "Segk/dokformat": {
+  "Grundk/vgesamt_erf": {
     disposition: "stored",
-    target: {
-      type: "raw",
-      part: FINDOK_PART.DOCUMENT_XML,
-      path: [],
-      reason:
-        "The stored source envelope retains this publisher XML field and its segment/version structure.",
-    },
+    target: { type: "metadata", key: "references" },
   },
-  "Segk/fsgnr": SEGMENT_BOOKKEEPING,
-  "Segk/gid": SEGMENT_BOOKKEEPING,
-  "Segk/id_multifassung": SEGMENT_BOOKKEEPING,
-  "Segk/inkraftvon": SEGMENT_BOOKKEEPING,
-  "Segk/lastchangedat": SEGMENT_BOOKKEEPING,
-  "Segk/neuzdat": SEGMENT_BOOKKEEPING,
-  "Segk/ngesamt": {
+  "Grundk/vquelle_erf": FISCAL_METADATA,
+  "Segk/dok_fassungsnr": FISCAL_METADATA,
+  "Segk/dokformat": FISCAL_METADATA,
+  "Segk/fsgnr": FISCAL_METADATA,
+  "Segk/gid": FISCAL_METADATA,
+  "Segk/id_multifassung": FISCAL_METADATA,
+  "Segk/inkraftbis": FISCAL_METADATA,
+  "Segk/inkraftvon": FISCAL_METADATA,
+  "Segk/keinrs": FISCAL_METADATA,
+  "Segk/korrdat": FISCAL_METADATA,
+  "Segk/lastchangedat": FISCAL_METADATA,
+  "Segk/neuzdat": FISCAL_METADATA,
+  "Segk/ngesamt": FISCAL_METADATA,
+  "headnote/Segk/ngesamt": {
     disposition: "stored",
     target: { type: "metadata", key: "headnoteStatutes" },
   },
-  "Segk/rsnr": {
+  "Segk/rsnr": FISCAL_METADATA,
+  "headnote/Segk/rsnr": {
     disposition: "stored",
     target: { type: "metadata", key: "headnoteNumbers" },
   },
-  "Segk/segbez": SEGMENT_BOOKKEEPING,
-  "Segk/segnr2": SEGMENT_BOOKKEEPING,
-  "Segk/txt": { disposition: "stored", target: { type: "document" } },
-  "Segk/txtascii": {
+  "Segk/segbez": FISCAL_METADATA,
+  "Segk/segnr2": FISCAL_METADATA,
+  "Segk/stammnr": FISCAL_METADATA,
+  [SEGMENT_PATHS.sentence]: FISCAL_METADATA,
+  [SEGMENT_PATHS.text]: {
+    disposition: "stored",
+    target: { type: "document" },
+  },
+  "Segk/uebersex_net": FISCAL_METADATA,
+  [SEGMENT_PATHS.headnoteSentence]: {
     disposition: "stored",
     target: { type: "textField", key: "legalSentence" },
   },
@@ -1624,13 +1715,21 @@ const FINDOK_SOURCE_FIELDS = {
   SourceFieldDisposition
 >;
 
+const HEADNOTE_FIELDS = Object.fromEntries(
+  FINDOK_SOURCE_FIELDS_LIST.filter(
+    (field) =>
+      (field.startsWith("Grundk/") || field.startsWith("Segk/")) &&
+      !Object.hasOwn(FINDOK_SOURCE_FIELDS, `headnote/${field}`),
+  ).map((field) => [`headnote/${field}`, FISCAL_METADATA] as const),
+);
+
 /** Every field the stored envelope states, read from the payloads themselves. */
 const listFindokSourceFields = (parts: SourceRawParts): readonly string[] => {
   const names = new Set<string>();
   const row: unknown = JSON.parse(parts[FINDOK_PART.LISTING] ?? "null");
   if (isRecord(row)) {
     for (const key of Object.keys(row)) {
-      names.add(key);
+      names.add(key.includes("/") ? `listing/${key}` : key);
     }
   }
   for (const part of [FINDOK_PART.DOCUMENT_XML, FINDOK_PART.HEADNOTE_XML]) {
@@ -1638,8 +1737,15 @@ const listFindokSourceFields = (parts: SourceRawParts): readonly string[] => {
     if (xml === undefined) {
       continue;
     }
-    for (const field of listFindokDocumentFields(xml)) {
-      names.add(field);
+    const inventory = listFindokDocumentFields(xml);
+    // Failed and empty members have a typed outcome in fiscalFields.
+    if (inventory.type !== "present") {
+      continue;
+    }
+    for (const field of inventory.names) {
+      names.add(
+        part === FINDOK_PART.HEADNOTE_XML ? `headnote/${field}` : field,
+      );
     }
   }
   return [...names];
@@ -1671,7 +1777,7 @@ const buildFindokPageItems = async ({
   const out: FindokDocumentWalk = { decisions: [], failed: 0 };
   for (const item of pageItems) {
     const payload = { collection, item };
-    const listing = () => buildListingOnly(payload, "detail-not-fetched");
+    const listing = () => buildListingOnly(payload, DETAIL_STATUS.NOT_FETCHED);
     if (prior?.documentId === item.dokumentId) {
       const heldListing = listing();
       if (
@@ -1712,7 +1818,7 @@ const buildFindokPageItems = async ({
               : new Error("Findok decision build failed", { cause: error }),
           );
         }
-        const decision = attempt.value;
+        const { decision } = attempt.value;
         return Result.ok({
           decision,
           failed: item.type === "quarantine",
@@ -2007,7 +2113,7 @@ export const createAtFindokAdapter = (
     sourceSurfaces: AT_FINDOK_SOURCE_SURFACES,
     sourceFields: {
       status: "declared",
-      fields: FINDOK_SOURCE_FIELDS,
+      fields: { ...FINDOK_SOURCE_FIELDS, ...HEADNOTE_FIELDS },
       listSourceFields: listFindokSourceFields,
     },
     language: LANGUAGE,
@@ -2045,17 +2151,27 @@ export const createAtFindokAdapter = (
         ) {
           return { type: "detail-unavailable" };
         }
-        const decision = await buildDecision({
+        const result = await buildDecision({
           cursor: null,
           dependencies,
           payload,
           signal,
         });
-        if (decision.isListingOnly !== true) {
-          return { type: "built", decision };
+        switch (result.type) {
+          case "full":
+          case "partial":
+            return { type: "built", decision: result.decision };
+          case "listing":
+            break;
+          default:
+            result satisfies never;
+            return panic("Unknown fiscal build outcome");
         }
-        const status = decision.metadata["detailStatus"];
-        if (status === "detail-http-404" || status === "detail-http-410") {
+        const status = result.decision.metadata["detailStatus"];
+        if (
+          status === DETAIL_STATUS.NOT_FOUND ||
+          status === DETAIL_STATUS.GONE
+        ) {
           return { type: "detail-unavailable" };
         }
         if (typeof status !== "string") {

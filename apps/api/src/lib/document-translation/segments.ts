@@ -4,7 +4,7 @@ import * as slimdom from "slimdom";
 import { declareFingerprintFields } from "@stll/errors";
 import type { FolioReviewChangeKind } from "@stll/folio-core/server";
 
-import { loadDocxArchive } from "@/api/lib/docx-archive";
+import { type DocxArchive, loadDocxArchive } from "@/api/lib/docx-archive";
 import { replaceXmlElements } from "@/api/lib/files/xml-scan";
 
 const W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -108,11 +108,9 @@ const parseXml = (
       }),
   });
 
-type TranslationArchive = Awaited<ReturnType<typeof loadDocxArchive>>;
-
 const loadTranslationArchive = async (
   buffer: ArrayBuffer,
-): Promise<Result<TranslationArchive, DocxTranslationError>> =>
+): Promise<Result<DocxArchive, DocxTranslationError>> =>
   await Result.tryPromise({
     try: async () => await loadDocxArchive(buffer),
     catch: (error) =>
@@ -143,7 +141,7 @@ const contentPartPaths = (paths: readonly string[]): string[] =>
     .toSorted();
 
 const inspectXmlParts = async (
-  archive: TranslationArchive,
+  archive: DocxArchive,
   paths: readonly string[],
   contentPaths: readonly string[],
 ): Promise<Result<Map<string, string>, DocxTranslationError>> => {
