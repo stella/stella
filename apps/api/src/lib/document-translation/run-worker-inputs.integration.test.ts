@@ -21,7 +21,7 @@ import { eq } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
-import { member } from "@/api/db/auth-schema";
+import { member, user } from "@/api/db/auth-schema";
 import {
   documentTranslationRuns,
   documentTranslationUnits,
@@ -185,6 +185,10 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  await testDb
+    .update(user)
+    .set({ accessPauseId: null })
+    .where(eq(user.id, ids.userA1));
   mock.restore();
   await testDb
     .delete(documentTranslationUnits)
@@ -294,6 +298,22 @@ describe("document translation run", () => {
       expect(unit).toEqual({ status: "pending", targetText: null });
     }
   };
+
+  const pauseAccount = async () => {
+    await testDb
+      .update(user)
+      .set({ accessPauseId: Bun.randomUUIDv7() })
+      .where(eq(user.id, ids.userA1));
+  };
+
+  test("a paused requester stops before reading the source", async () => {
+    await pauseAccount();
+    await expectStoppedBeforeReading();
+  });
+
+  test("a late model reply is discarded after an account pause", async () => {
+    await expectLateReplyDiscarded(pauseAccount);
+  });
 
   const removeAssignment = async () => {
     await testDb

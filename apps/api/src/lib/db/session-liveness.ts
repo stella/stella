@@ -4,6 +4,7 @@ import type { AnyColumn } from "drizzle-orm";
 import { DAY_IN_MS } from "@stll/time";
 
 import { session } from "@/api/db/auth-schema";
+import { accountAllowsAccess } from "@/api/lib/db/account-access-predicate";
 
 export const SESSION_ABSOLUTE_AGE_MS = 90 * DAY_IN_MS;
 // A web-link handoff session ends after this long without a request.
@@ -23,6 +24,7 @@ export const liveSessionAdapterWhere = (now: Date) =>
 /** The session columns liveness reads, of the table or of an alias of it. */
 export type SessionLivenessColumns = Readonly<
   Record<
+    | "userId"
     | "expiresAt"
     | "createdAt"
     | "lastSeenAt"
@@ -37,6 +39,7 @@ export const liveSessionPredicate = (
   table: SessionLivenessColumns = session,
 ) =>
   and(
+    accountAllowsAccess(table),
     ...liveSessionAdapterWhere(now).map(
       ({ field, value }) => sql`${table[field]} > ${value}::timestamptz`,
     ),
