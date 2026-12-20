@@ -271,7 +271,7 @@ const packageLaunches = [
   "packages/scripts/src/dev-runner.ts:1656",
   "packages/scripts/src/dev-runner.ts:1674",
   "packages/scripts/src/dev-runner.ts:2335",
-  "packages/scripts/src/fixtures/dev-process-tree.ts:21",
+  "packages/scripts/src/fixtures/dev-process-tree.ts:24",
   "packages/scripts/src/generated-artifact-format.ts:100",
   "packages/scripts/src/generated-artifact-format.ts:29",
   "packages/scripts/src/generated-output-cache.test.ts:56",
