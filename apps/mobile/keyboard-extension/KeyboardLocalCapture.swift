@@ -6,7 +6,8 @@ import WebKit
 final class KeyboardLocalCapture: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
   enum Event {
     case level(Float)
-    case finished(String?)
+    case finished(String)
+    case silence
     case unavailable
   }
 
@@ -23,8 +24,12 @@ final class KeyboardLocalCapture: NSObject, WKScriptMessageHandler, WKNavigation
     deadline(.seconds(90))
     setup = Task { [weak self, weak host] in
       guard let self, self.callback != nil else { return }
-      let ready = await self.speech.start(language: language) { [weak self] text in
-        self?.finish(.finished(text))
+      let ready = await self.speech.start(language: language) { [weak self] outcome in
+        switch outcome {
+        case .transcription(let text): self?.finish(.finished(text))
+        case .silence: self?.finish(.silence)
+        case .failed: self?.finish(.unavailable)
+        }
       }
       guard !Task.isCancelled, self.callback != nil else { return }
       guard ready, let host, host.window != nil else {

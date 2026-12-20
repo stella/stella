@@ -500,7 +500,9 @@ final class KeyboardViewController: UIInputViewController {
         }
         return
       case .finished(let text):
-        if let text { self.insert(text) } else { self.showNotice(.silent) }
+        self.insert(text)
+      case .silence:
+        self.showNotice(.silent)
       case .unavailable:
         self.showNotice(.offerApp)
       }

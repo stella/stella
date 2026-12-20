@@ -14,6 +14,10 @@ export const TABLE_RETENTION = {
     boundedBy:
       "One receipt per authenticated account, organization and idempotency key; cascade-deleted with its account or organization.",
   },
+  time_timers: {
+    boundedBy:
+      "Member timers are removed on confirmation or discard and cascade-deleted with the account or organization.",
+  },
   time_entries: {
     boundedBy: "Matter-owned billing history, deleted with its matter.",
   },

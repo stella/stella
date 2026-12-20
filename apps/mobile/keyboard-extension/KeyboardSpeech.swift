@@ -5,13 +5,19 @@ import Speech
 /// The caller supplies mono Float32 PCM after start succeeds.
 @MainActor
 final class KeyboardSpeech {
+  enum Outcome {
+    case transcription(String)
+    case silence
+    case failed
+  }
+
   private static let finishTimeout: Duration = .seconds(3)
   private var stream: Stream?
 
   /// The result sequence can outlive a cancellation. Each callback checks
   /// ownership before touching the keyboard or a newer dictation.
   private final class Stream {
-    let onResult: (String?) -> Void
+    let onResult: (Outcome) -> Void
     let input = AsyncStream<AnalyzerInput>.makeStream(bufferingPolicy: .bufferingOldest(128))
     var installation: Progress?
     var analyzer: SpeechAnalyzer?
@@ -23,7 +29,7 @@ final class KeyboardSpeech {
     var confirmed = ""
     var pending = ""
 
-    init(onResult: @escaping (String?) -> Void) {
+    init(onResult: @escaping (Outcome) -> Void) {
       self.onResult = onResult
     }
 
@@ -44,7 +50,7 @@ final class KeyboardSpeech {
 
   /// "auto" uses the preferred system language. Neither module detects
   /// the language from audio. A failed start never invokes onResult.
-  func start(language: String, onResult: @escaping (String?) -> Void) async -> Bool {
+  func start(language: String, onResult: @escaping (Outcome) -> Void) async -> Bool {
     guard stream == nil, !Task.isCancelled else { return false }
     let current = Stream(onResult: onResult)
     stream = current
@@ -106,9 +112,8 @@ final class KeyboardSpeech {
             }
           }
         } catch {
-          // A stopped stream can still have a usable partial hypothesis.
           guard let current, self?.stream === current else { return }
-          self?.complete(current, useText: current.finalizer != nil)
+          self?.finish(current, .failed)
           return
         }
         guard let current, self?.stream === current else { return }
@@ -131,7 +136,7 @@ final class KeyboardSpeech {
       let channel = buffer.floatChannelData?[0],
       let converter = stream.converter ?? AVAudioConverter(from: source, to: format)
     else {
-      complete(stream, useText: false)
+      finish(stream, .failed)
       return
     }
     samples.withUnsafeBufferPointer { source in
@@ -139,7 +144,7 @@ final class KeyboardSpeech {
     }
     buffer.frameLength = count
     stream.converter = converter
-    if !convert(buffer, with: converter, into: stream) { complete(stream, useText: false) }
+    if !convert(buffer, with: converter, into: stream) { finish(stream, .failed) }
   }
 
   /// The analyzer often needs 16 kHz Int16. Reuse one resampler for the
@@ -184,7 +189,7 @@ final class KeyboardSpeech {
       return
     }
     if let converter = stream.converter, !convert(nil, with: converter, into: stream) {
-      complete(stream, useText: false)
+      finish(stream, .failed)
       return
     }
     stream.input.continuation.finish()
@@ -194,13 +199,13 @@ final class KeyboardSpeech {
         // The reader owns completion so the last result cannot be lost.
       } catch {
         guard let stream, self?.stream === stream else { return }
-        self?.complete(stream)
+        self?.finish(stream, .failed)
       }
     }
     stream.timeout = Task { [weak self, weak stream] in
       try? await Task.sleep(for: Self.finishTimeout)
       guard !Task.isCancelled, let stream, self?.stream === stream else { return }
-      self?.complete(stream)
+      self?.finish(stream, .failed)
     }
   }
 
@@ -209,9 +214,13 @@ final class KeyboardSpeech {
     stream = nil
   }
 
-  private func complete(_ current: Stream, useText: Bool = true) {
+  private func complete(_ current: Stream) {
     let text = (current.confirmed + current.pending).trimmingCharacters(in: .whitespacesAndNewlines)
+    finish(current, text.isEmpty ? .silence : .transcription(text))
+  }
+
+  private func finish(_ current: Stream, _ outcome: Outcome) {
     cancel()
-    current.onResult(useText && !text.isEmpty ? text : nil)
+    current.onResult(outcome)
   }
 }
