@@ -8,16 +8,40 @@ import {
 } from "@stll/api-contract/statute-work-identifier";
 
 import { locateGazetteCitations } from "./provision-citation-grammars";
+import {
+  isConcurrentUsCodeSection,
+  readUsCodeCitations,
+  usCodeWorkEli,
+} from "./us-code-citations";
+import { readUsStatuteAddress } from "./us-statute-address";
 
 // A code abbreviation passed as an identifier names the code in force now,
 // the latest reading the alias table holds.
 const LATEST_READING = "9999-12-31";
 
 /**
+ * The works US code citations name, each section being one. Null marks a
+ * citation that names no single work: a range, a list the reader could not
+ * place, or a number the Code prints on two sections.
+ */
+const usCodeWorks = (text: string): (string | null)[] => {
+  const { citations, ranges, refused, undecided, unproven } =
+    readUsCodeCitations(text);
+  const unplaced = ranges + refused + undecided + unproven > 0 ? [null] : [];
+  return [
+    ...unplaced,
+    ...citations.map(({ openEnded, work }) =>
+      openEnded || isConcurrentUsCodeSection(work) ? null : usCodeWorkEli(work),
+    ),
+  ];
+};
+
+/**
  * A citation names one work, and the grammars already know which identifier
  * it is: a gazette number ("89/2012 Sb.", "zákon č. 89/2012 Sb.") its ELI, a
- * Hungarian designation ("2013. évi V. törvény") its Magyar Közlöny URN. A
- * text naming several works, or none, is not one identifier.
+ * Hungarian designation ("2013. évi V. törvény") its Magyar Közlöny URN, a US
+ * code citation ("42 U.S.C. § 1983") its section's address. A text naming
+ * several works, or none, is not one identifier.
  */
 const workOfCitation = (text: string): string | undefined => {
   // Every grammar reads the whole text: a Czech number beside a Hungarian
@@ -27,6 +51,7 @@ const workOfCitation = (text: string): string | undefined => {
     ...readHungarianActCitations(text, LATEST_READING).map(
       hungarianDesignationWorkEli,
     ),
+    ...usCodeWorks(text),
   ];
   const [work, ...others] = works;
   return others.length > 0 || work === null ? undefined : work;
@@ -34,14 +59,15 @@ const workOfCitation = (text: string): string | undefined => {
 
 /**
  * The readers the shared agent-input kinds need from this server: which
- * publisher serves an ELI, which URNs name works of publishers without one,
- * and how a citation names a work. Every dispatch surface passes the same
+ * publisher serves an ELI, which URNs and addresses name works of publishers
+ * without one, and how a citation names a work. Every dispatch surface passes the same
  * object, so an identifier reads the same on MCP, the CLI and chat.
  */
 export const MCP_AGENT_INPUT_READERS = {
   eli: {
     hosts: STATUTE_ELI_PUBLISHER_ORIGINS,
     urnPrefixes: STATUTE_WORK_URN_PREFIXES,
+    readAddress: readUsStatuteAddress,
     readCitation: workOfCitation,
     hint: "Pass the eli a search_legislation result returned.",
   },

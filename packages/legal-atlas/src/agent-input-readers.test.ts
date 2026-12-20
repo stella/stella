@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { normalizeEli } from "@stll/agent-input";
+
 import { MCP_AGENT_INPUT_READERS } from "./agent-input-readers";
 
 const { readCitation } = MCP_AGENT_INPUT_READERS.eli;
@@ -12,6 +14,12 @@ describe("citations read as one work identifier", () => {
       "123/2020. Korm. rendelet (123/2020. (IV. 30.) Korm. rendelet)",
       "urn:hu:magyar-kozlony:123-2020-iv-30-korm-rendelet",
     ],
+    ["42 U.S.C. § 1983", "/us/usc/t42/s1983"],
+    ["42 U.S.C. § 1983(a)", "/us/usc/t42/s1983"],
+    [
+      "12 C.F.R. § 1026.18",
+      "https://www.ecfr.gov/current/title-12/section-1026.18",
+    ],
   ])("%s names %s", (text, work) => {
     expect(readCitation(text)).toBe(work);
   });
@@ -21,7 +29,47 @@ describe("citations read as one work identifier", () => {
     "2013. évi V. törvény és 2012. évi I. törvény",
     "123/2020. Korm. rendelet",
     "a polgári törvénykönyv",
+    "42 U.S.C. §§ 1981-1983",
+    "42 U.S.C. § 1983 et seq.",
+    "42 U.S.C. § 1983 and 28 U.S.C. § 1331",
+    "89/2012 Sb. and 42 U.S.C. § 1983",
+    // The Code prints two sections under this number.
+    "5 U.S.C. § 3598",
+    "42 U.S.C.",
   ])("%s names no single work", (text) => {
     expect(readCitation(text)).toBeUndefined();
+  });
+});
+
+describe("US addresses read as one work identifier", () => {
+  test.each([
+    "/us/usc/t42/s1983",
+    "/us/usc/t42/s2000e-2",
+    "/us/usc/t5/s3598/other",
+    "/us/usc/t42/s300a–1...300a–5",
+    "/us/usc/t18a/pl/96/456/s1",
+    "https://www.ecfr.gov/current/title-12/section-1026.18",
+    "https://www.ecfr.gov/current/title-26/section-1.401(a)(9)-2",
+    "https://www.ecfr.gov/current/title-41/section-101-26.506",
+    "https://www.ecfr.gov/current/title-22/section-1600.152-1600.159",
+    "https://www.ecfr.gov/current/title-7/section-1777.16%20through%201777.29",
+    "https://www.ecfr.gov/current/title-7/part-15b/appendix-Appendix%20A%20to%20Part%2015b",
+  ])("%s is read as stored", (address) => {
+    expect(normalizeEli(address, MCP_AGENT_INPUT_READERS.eli)).toEqual({
+      ok: true,
+      value: address,
+    });
+  });
+
+  test.each([
+    "/us/usc/t42",
+    "/us/usc/t42/s1983/a/1",
+    "/us/usc/t42/chapter21",
+    "https://www.ecfr.gov/current/title-12/section-1026.18#p-1026.18(c)",
+    "https://www.ecfr.gov/current/title-12/part-1026",
+    "https://www.ecfr.gov/current/title-12/section-1026.18%",
+    "https://example.org/current/title-12/section-1026.18",
+  ])("%s names no stored work", (address) => {
+    expect(normalizeEli(address, MCP_AGENT_INPUT_READERS.eli).ok).toBe(false);
   });
 });
