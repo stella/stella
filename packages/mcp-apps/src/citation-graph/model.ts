@@ -1,6 +1,8 @@
 import { forceLayout } from "@tanstack/charts/network/force";
 import { panic } from "better-result";
 
+import { maxOf } from "@stll/collections";
+
 import type { CitationPage } from "./parse";
 
 export const EXPANSION_LIMIT = 5;
@@ -152,14 +154,14 @@ export const layoutGraph = (model: GraphModel) => {
   const centre =
     layout.nodes.find(({ id }) => id === model.subjectId) ??
     panic("Citation graph has no subject");
-  const spanX = Math.max(
+  const spanX = maxOf([
     1,
     ...layout.nodes.map(({ x }) => Math.abs(x - centre.x)),
-  );
-  const spanY = Math.max(
+  ]);
+  const spanY = maxOf([
     1,
     ...layout.nodes.map(({ y }) => Math.abs(y - centre.y)),
-  );
+  ]);
   const positions = new Map(layout.nodes.map((node) => [node.id, node]));
   // Keep the subject centred and every hit area inside the fixed viewport.
   return {

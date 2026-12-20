@@ -9,6 +9,7 @@ import {
 } from "@stll/api-contract/case-law-court-tiers";
 import { parseLegalCitationHttpUrl } from "@stll/api-contract/legal-citation-links";
 import { compareCodeUnit, getCollator } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 
 import type {
   CourtCatalog,
@@ -264,7 +265,7 @@ export const appendCourtCatalogPage = (
         bucket = [];
         incomingAliasesByKey.set(key, bucket);
       }
-      bucket.push(value, ...aliases);
+      pushEach(bucket, [value, ...aliases]);
     }
   }
   const held = new Set(
