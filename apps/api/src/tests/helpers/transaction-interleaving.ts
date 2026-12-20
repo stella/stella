@@ -9,6 +9,7 @@ import { setSharedStatementTimeout } from "@/api/db/shared-pool-timeouts";
 import type { Transaction } from "@/api/db/types";
 import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
+import { isBlockedBy } from "@/api/tests/helpers/wait-for-blocked-pid";
 
 type Actor = "a" | "b";
 export type InterleavingToken = `${Actor}.${string}`;
@@ -444,10 +445,11 @@ export const withInterleaving = async <State>({
                   if (run.over || completed.has(token) || outcomes.get(actor)) {
                     return "finished" as const;
                   }
-                  const rows = await observer.sql<
-                    { blocked: boolean }[]
-                  >`SELECT cardinality(pg_blocking_pids(${sessions[actor].pid})) > 0 AS blocked`;
-                  return rows.at(0)?.blocked === true && ("blocked" as const);
+                  const blockedByPeer = await isBlockedBy(observer.sql, {
+                    waitingPid: sessions[actor].pid,
+                    holdingPid: sessions[actor === "a" ? "b" : "a"].pid,
+                  });
+                  return blockedByPeer && ("blocked" as const);
                 },
               }),
             );
