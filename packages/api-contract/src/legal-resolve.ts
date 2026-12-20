@@ -130,9 +130,7 @@ const legalResolveDocumentSchema = v.variant("kind", [
     languageAlternates: v.array(legalResolveDecisionAlternateSchema),
     identityMatch: v.pipe(
       v.picklist(DECISION_IDENTITY_MATCHES),
-      v.description(
-        "sheet_unchecked: sheet unknown; only_of_kind: others held",
-      ),
+      v.description("sheet_unchecked: unknown; only_of_kind: others held"),
     ),
     readerUrl: v.string(),
     text: legalResolveDecisionTextSchema,
@@ -254,10 +252,7 @@ export const legalResolveResponseSchema = v.variant("status", [
     candidates: v.array(legalResolveCandidateSchema),
     /** More candidates exist than this bounded response can enumerate. */
     candidateSet: v.optional(
-      v.pipe(
-        v.literal("truncated"),
-        v.description("More exist: add court or ECLI."),
-      ),
+      v.pipe(v.literal("truncated"), v.description("Add court or ECLI.")),
     ),
     otherCourtCandidates: otherCourtCandidatesSchema,
   }),
