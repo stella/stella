@@ -1,5 +1,6 @@
 import { PDF, rgb } from "@libpdf/core";
 
+import { maxOf, minOf, pushEach } from "@stll/collections";
 import { createDetached } from "@stll/errors";
 
 import { extractPdfAnonymizationText } from "../../src/lib/anonymize/pdf-anonymization-geometry";
@@ -530,13 +531,13 @@ const unionViewportRect = (
     }
     return rect;
   });
-  const left = Math.min(...rects.map((rect) => rect.left));
-  const top = Math.min(...rects.map((rect) => rect.top));
+  const left = minOf(rects.map((rect) => rect.left));
+  const top = minOf(rects.map((rect) => rect.top));
   return {
     left,
     top,
-    width: Math.max(...rects.map((rect) => rect.left + rect.width)) - left,
-    height: Math.max(...rects.map((rect) => rect.top + rect.height)) - top,
+    width: maxOf(rects.map((rect) => rect.left + rect.width)) - left,
+    height: maxOf(rects.map((rect) => rect.top + rect.height)) - top,
   };
 };
 
@@ -809,7 +810,7 @@ window.openPortfolio = async () => {
     for (const { filename, content } of files) {
       const doc = await open({ data: content }).promise;
       const lines = await (await doc.getPage(1)).lines();
-      results.push(filename, ...lines.map((line) => line.text));
+      pushEach(results, [filename, ...lines.map((line) => line.text)]);
     }
     return results;
   } finally {

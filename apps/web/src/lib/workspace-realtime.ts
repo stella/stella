@@ -26,6 +26,7 @@ import {
   type ResourceType,
   type WorkspaceRealtimeEvent,
 } from "@stll/api-contract";
+import { pushEach } from "@stll/collections";
 
 import {
   captureSessionQueryOwner,
@@ -670,9 +671,10 @@ const invalidateAfterResourceMutation = async ({
   if (scope.type === "workspace") {
     for (const resource of resources) {
       for (const policyScope of RESOURCE_REALTIME_QUERY_POLICY[resource]) {
-        invalidations.push(
-          ...(policyScope === RESOURCE_QUERY_SCOPE.ENTITIES &&
-          scope.changedEntityId !== undefined
+        pushEach(
+          invalidations,
+          policyScope === RESOURCE_QUERY_SCOPE.ENTITIES &&
+            scope.changedEntityId !== undefined
             ? getChangedEntityInvalidations(
                 scope.workspaceId,
                 scope.changedEntityId,
@@ -682,7 +684,7 @@ const invalidateAfterResourceMutation = async ({
                   queryKey,
                   match: "prefix",
                 }),
-              )),
+              ),
         );
       }
     }
@@ -1579,8 +1581,9 @@ export const getWorkspaceReconnectQueryActions = ({
       });
     }
   }
-  actions.push(
-    ...registeredResourceQueryActions({
+  pushEach(
+    actions,
+    registeredResourceQueryActions({
       queryClient,
       resources: Object.values(RESOURCE_TYPE),
       scope: { type: "workspace", workspaceId },
@@ -1654,7 +1657,10 @@ export const getWorkspaceRealtimeQueryActions = (
       resources.push(event.resource.type);
       break;
     case REALTIME_EVENT_TYPE.RESOURCES_CHANGED:
-      resources.push(...event.changes.map(({ resource }) => resource.type));
+      pushEach(
+        resources,
+        event.changes.map(({ resource }) => resource.type),
+      );
       break;
     case REALTIME_EVENT_TYPE.RESOURCE_SET_UPDATED:
       resources.push(event.resourceType);

@@ -1,6 +1,7 @@
 import type { Node as DocumentNode } from "@tiptap/pm/model";
 import { create } from "zustand";
 
+import { pushEach } from "@stll/collections";
 import type { DirectiveRange, TemplatePreviewValue } from "@stll/folio-react";
 
 import type { GroupDirectiveKind } from "@/features/knowledge/views/templates/directive-kinds";
@@ -176,7 +177,7 @@ const fieldCounts = (outline: OutlineNode[]) => {
   const pending = [...outline];
   for (const node of pending) {
     if (node.type === "group") {
-      pending.push(...node.children);
+      pushEach(pending, node.children);
     }
     if (node.type === "field") {
       counts.set(node.path, (counts.get(node.path) ?? 0) + 1);

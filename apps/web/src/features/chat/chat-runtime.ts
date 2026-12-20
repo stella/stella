@@ -68,6 +68,7 @@ import {
   chatResumeSnapshotSchema,
   chatTurnResumeProbeSchema,
 } from "@stll/chat/resume-contract";
+import { pushEach } from "@stll/collections";
 import { sleep } from "@stll/concurrency/sleep";
 import { declareFingerprintFields } from "@stll/errors/fingerprint-fields";
 import { fetchWithTimeout } from "@stll/fetch";
@@ -1621,7 +1622,7 @@ export const createChatRuntime = ({
       };
       interruptSubmissionWaiter = waiter;
     }
-    waiter.resolutions.push(...resolutions);
+    pushEach(waiter.resolutions, resolutions);
     try {
       for (const resolution of resolutions) {
         resolution.apply();

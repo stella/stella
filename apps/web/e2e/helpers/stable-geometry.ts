@@ -1,6 +1,8 @@
 import { expect, test as base } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
+import { maxOf, minOf, pushEach } from "@stll/collections";
+
 const VIEWPORT = { width: 1440, height: 900 } as const;
 const STABLE_GEOMETRY_TIMEOUT_MS = 10_000;
 const EXPECTED_FONTS = [
@@ -325,7 +327,7 @@ export const expectUniformRow = async (
         const range = document.createRange();
         range.setStart(node, text.length - text.trimStart().length);
         range.setEnd(node, text.trimEnd().length);
-        rects.push(...range.getClientRects());
+        pushEach(rects, range.getClientRects());
       }
       for (const glyph of item.querySelectorAll("svg")) {
         if (shown(glyph, item)) {
@@ -360,10 +362,10 @@ export const expectUniformRow = async (
       const rects = ink(element);
       return {
         centre: box.top + box.height / 2,
-        end: Math.max(...rects.map((rect) => rect.right)),
+        end: maxOf(rects.map((rect) => rect.right)),
         label: element.textContent.trim() || "|",
         painted: rects.length > 0,
-        start: Math.min(...rects.map((rect) => rect.left)),
+        start: minOf(rects.map((rect) => rect.left)),
       };
     });
     // A divided group draws its divider exactly when an item precedes it
@@ -476,8 +478,7 @@ export const expectUniformRow = async (
   expect(gaps.length).toBeGreaterThan(0);
   const widths = gaps.map((gap) => gap.px);
   expect(
-    Math.min(...widths) > 0 &&
-      Math.max(...widths) - Math.min(...widths) <= ROW_GAP_TOLERANCE_PX,
+    minOf(widths) > 0 && maxOf(widths) - minOf(widths) <= ROW_GAP_TOLERANCE_PX,
     `visible gaps differ: ${JSON.stringify(gaps)}`,
   ).toBe(true);
 };
