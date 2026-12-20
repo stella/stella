@@ -66,7 +66,7 @@ type StoreFindings = {
 };
 
 /** How `source` reaches the store class, and which listed stores it makes. */
-export const storeFindings = (
+const storeFindings = (
   fileName: string,
   source: string,
   origin: StoreOrigin,
