@@ -10,7 +10,11 @@ import {
   CORE_WORKFLOW,
   REQUIRED_EVIDENCE,
 } from "../apps/web/e2e/core/workflows";
-import { workflowTest, writeCapabilities } from "./workflow-evidence";
+import {
+  registeredWorkflow,
+  workflowTest,
+  writeCapabilities,
+} from "./workflow-evidence";
 
 const root = nodePath.resolve(import.meta.dir, "..");
 const read = (file: string) =>
@@ -24,6 +28,24 @@ const reference = "packages/cli/src/generated/tool-reference.json";
 const settings = "apps/desktop/src/mainview/settings-pages.ts";
 const windows = "apps/desktop/src/mainview/main.tsx";
 const coverage = "docs/capability-coverage.md";
+
+export const writeInventory = (
+  writes: readonly string[],
+  source: (file: string) => string | undefined,
+) =>
+  writes.map((id) => {
+    const paths = [workflowTest(id), workflowTest(id, true)];
+    const found: string[] = [];
+    const invalid: string[] = [];
+    for (const file of paths) {
+      const text = source(file);
+      if (text !== undefined) {
+        const group = registeredWorkflow(id, file, text) ? found : invalid;
+        group.push(file);
+      }
+    }
+    return { id, paths, found, invalid };
+  });
 
 const inventory = (details: boolean) => {
   const lines = [
@@ -159,26 +181,28 @@ const inventory = (details: boolean) => {
   );
 
   const writes = writeCapabilities(read(coverage));
-  const rows = writes.map((id) => {
-    const paths = [workflowTest(id), workflowTest(id, true)];
-    return {
-      id,
-      paths,
-      found: paths.filter((file) => existsSync(nodePath.resolve(root, file))),
-    };
-  });
+  const rows = writeInventory(writes, (file) =>
+    existsSync(nodePath.resolve(root, file)) ? read(file) : undefined,
+  );
   section(
     `API write capabilities · ${coverage}`,
-    rows.map(
-      ({ id, paths, found }) =>
-        `${id} | ${
-          found.length ? found.join(", ") : `missing ${paths.join(" or ")}`
-        }`,
+    rows.map(({ id, paths, found, invalid }) =>
+      [
+        id,
+        found.length
+          ? found.join(", ")
+          : `missing registration in ${paths.join(" or ")}`,
+        ...invalid.map((file) => `unrecognized registration in ${file}`),
+      ].join(" | "),
     ),
   );
   const missing = rows.filter(({ found }) => found.length === 0);
+  const postgres = rows.filter(({ id, found }) =>
+    found.includes(workflowTest(id, true)),
+  );
   lines.push(
-    `${String(missing.length)} writes lack a conventional workflow test file.`,
+    `${String(postgres.length)} writes have a PostgreSQL registration. ${String(rows.length - missing.length - postgres.length)} have only a standard registration.`,
+    `${String(missing.length)} writes lack a recognized workflow registration.`,
     "",
     "| Domain | Missing | Writes | Missing capability IDs |",
     "| --- | ---: | ---: | --- |",
