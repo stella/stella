@@ -393,3 +393,78 @@ test("creation binds both database timestamps to the returned ID without accepti
     await rejects(exercise(invalid, invalid), /invalid stored/u);
   }
 });
+
+test("a stored creation receipt must repeat the original status and ID without another insert", async () => {
+  const exercise = async (
+    mode:
+      | "ok"
+      | "direct"
+      | "no-header"
+      | "wrong-status"
+      | "wrong-id"
+      | "wrong-date"
+      | "duplicate",
+  ) => {
+    const rows: string[] = [];
+    const id = Bun.randomUUIDv7();
+    const createdAt = new Date("2026-03-01T10:00:00Z");
+    const updatedAt = new Date("2026-03-01T10:05:00Z");
+    await verifyWrite(
+      {
+        handler: ({ allowed }: { allowed: boolean }) => {
+          if (!allowed) {
+            return status(409, "conflict");
+          }
+          if (rows.length === 0) {
+            rows.push(id);
+            return status(201, { id, createdAt, updatedAt });
+          }
+          if (mode === "direct") {
+            return status(201, { id, createdAt, updatedAt });
+          }
+          if (mode === "duplicate") {
+            rows.push(Bun.randomUUIDv7());
+          }
+          return Response.json(
+            {
+              id: mode === "wrong-id" ? Bun.randomUUIDv7() : id,
+              createdAt: createdAt.toISOString(),
+              updatedAt: (mode === "wrong-date"
+                ? createdAt
+                : updatedAt
+              ).toISOString(),
+            },
+            {
+              status: mode === "wrong-status" ? 200 : 201,
+              headers:
+                mode === "no-header" ? {} : { "Idempotency-Replayed": "true" },
+            },
+          );
+        },
+      },
+      async (verify) =>
+        await verify({
+          refused: { allowed: false },
+          refusal,
+          retry: () => ({ allowed: true }),
+          replay: "stored-response",
+          read: async () => rows,
+          before: [],
+          seededIds: [],
+          created: (returned) => [returned],
+          createdResponse: {
+            idKey: "id",
+            expected: (returned) => ({ id: returned }),
+            readStoredTimestamps: async () => ({ createdAt, updatedAt }),
+          },
+        }),
+    );
+  };
+  await exercise("ok");
+  await rejects(exercise("direct"), /expected a stored response/u);
+  await rejects(exercise("no-header"), /missing replay header/u);
+  await rejects(exercise("wrong-status"), /unexpected replay status/u);
+  await rejects(exercise("wrong-id"), /unexpected replay body/u);
+  await rejects(exercise("wrong-date"), /unexpected replay body/u);
+  await rejects(exercise("duplicate"), /replay changed/u);
+});
