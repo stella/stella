@@ -1601,6 +1601,29 @@ describe("install-free invocation classification", () => {
       importProblems({ entries: ["scripts/check.test.ts"], root }),
     ).toEqual([]);
   });
+  test("Bun can format a bare checkout without installing a package", () => {
+    const source =
+      'Bun.spawnSync([process.execPath, "fmt", "--check", "sample.json"]);';
+    const root = fixture({
+      "check.ts": source,
+      "sample.json": "{}\n",
+      "bunfig.toml": '[install]\nauto = "disable"\n',
+    });
+    const check = Bun.spawnSync(
+      [process.execPath, "fmt", "--check", "sample.json"],
+      { cwd: root },
+    );
+    expect(check.exitCode, check.stderr.toString()).toBe(0);
+    expect(importProblems({ root, entries: ["check.ts"] })).toEqual([]);
+    writeFileSync(
+      path.join(root, "check.ts"),
+      'Bun.spawnSync([process.execPath, "run", "fmt"]);',
+    );
+    expect(importProblems({ root, entries: ["check.ts"] })).toEqual([
+      "check.ts launches installed Bun CLI fmt",
+    ]);
+  });
+
   test("installed Bun CLIs in subprocesses require the dependency install", () => {
     for (const launcher of ["process.execPath", '"bun"', "`bun`"]) {
       for (const method of ["spawn", "spawnSync"]) {

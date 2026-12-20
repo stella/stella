@@ -666,6 +666,7 @@ const BUN_BUILTIN_SUBCOMMANDS = new Set([
   "build",
   "create",
   "exec",
+  "fmt",
   "info",
   "init",
   "link",
@@ -2164,13 +2165,14 @@ const installedBunSubprocesses = (source: string): string[] => {
       cursor += 2;
     }
     const command = args.filter((arg) => arg !== "--bun");
-    const name = command.at(0) === "run" ? command.at(1) : command.at(0);
+    const viaRun = command.at(0) === "run";
+    const name = viaRun ? command.at(1) : command.at(0);
     if (
       name !== undefined &&
       !name.startsWith("-") &&
       !name.includes("/") &&
       !SOURCE_FILE.test(name) &&
-      !BUN_BUILTIN_SUBCOMMANDS.has(name) &&
+      (viaRun || !BUN_BUILTIN_SUBCOMMANDS.has(name)) &&
       !INSTALL_SUBCOMMANDS.has(name) &&
       name !== "test"
     ) {
