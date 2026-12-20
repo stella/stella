@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
@@ -10,9 +10,8 @@ import updateCollection from "./update";
 
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
-test.skipIf(!enabled)(
-  "a rename started during a collection move preserves the new parent and audits the committed path",
-  async () => {
+describe.skipIf(!enabled)("library collection updates", () => {
+  test("a rename started during a collection move preserves the new parent and audits the committed path", async () => {
     const databaseUrl =
       process.env["DATABASE_URL"] ?? panic("PostgreSQL profile required");
     await withLibraryCollections(
@@ -87,5 +86,5 @@ test.skipIf(!enabled)(
         });
       },
     );
-  },
-);
+  });
+});
