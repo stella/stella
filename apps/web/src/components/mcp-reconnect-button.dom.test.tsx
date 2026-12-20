@@ -133,6 +133,8 @@ test("composer notice reads only mounted editors across their lifecycle", async 
         connectorId,
         connectorSlug: brokenConnection.slug,
         responseDisposition: "normal",
+        writePolicy: "ask_before_writing",
+        readOnlyExposedToolNames: [],
         status: "needs_approval",
         enabled: true,
         scope: null,

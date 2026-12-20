@@ -38,7 +38,7 @@ export default defineConfig({
     { name: "webkit", grep: /@webkit/u, use: { browserName: "webkit" } },
   ],
   webServer: {
-    command: "bun --bun vite --host 127.0.0.1 --port 4174",
+    command: "bun fixtures/serve.ts",
     port: 4174,
     reuseExistingServer: !process.env["CI"],
   },

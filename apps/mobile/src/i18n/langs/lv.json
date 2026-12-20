@@ -87,6 +87,7 @@
       "passed": "Pārbaudīts pēc avotiem",
       "revised": "Pārbaudīts pēc avotiem. Tālāk seko labotā versija."
     },
+    "draftStorageFailed": "Šajā ierīcē nevar atjaunot melnrakstus.",
     "edit": {
       "action": "Rediģēt",
       "cancel": "Atcelt",
@@ -122,8 +123,9 @@
     },
     "elsewhereBrowser": "Šis solis darbojas jūsu datora pārlūkā, ar stella paplašinājumu. Lai to pabeigtu, atveriet šo sarunu tur, stella.",
     "elsewhereConnector": "Šis solis pievieno lietotni. Drošības dēļ lietotnes pievieno stella datorā, nevis lietotnē.",
-    "elsewhereOther": "Uz šo soli šajā lietotnes versijā nevar atbildēt. Pabeidziet to stella datorā.",
+    "elsewhereReview": "Pārskatiet ierosinātās izmaiņas dokumentu redaktorā. Pēc tam atgriezieties šeit un atsvaidziniet sarunu.",
     "elsewhereSecret": "Šim solim nepieciešama atslēga. Drošības dēļ atslēgas pievieno stella datorā, nevis lietotnē.",
+    "elsewhereUnreadable": "Lietotnei neizdevās ielādēt nākamo darbību. Lai turpinātu, atsvaidziniet sarunu vai atveriet to pārlūkā.",
     "emptyDescription": "Šeit tiks parādītas jaunās sarunas un nesenie pavedieni.",
     "emptyTitle": "Sarunu vēl nav",
     "failure": {
@@ -248,6 +250,7 @@
     "newChat": "Jauna saruna",
     "noMatchesDescription": "Neviens tērzēšanas nosaukums vai lieta nesatur “{search}”.",
     "noMatchesTitle": "Nav atbilstošu tērzēšanu",
+    "openChatWeb": "Atvērt sarunu pārlūkā",
     "pickDescription": "Izvēlieties pavedienu no saraksta vai sāciet jaunu ar +.",
     "pickFailed": "Neizdevās atvērt failu atlasītāju. Mēģiniet vēlreiz.",
     "pickTitle": "Izvēlieties sarunu",
@@ -302,6 +305,7 @@
       "sendNow": "Sūtīt tūlīt"
     },
     "reasoning": "Argumentācija",
+    "refreshChat": "Atsvaidzināt sarunu",
     "removeAttachment": "Noņemt {name}",
     "resend": "Nosūtīt vēlreiz",
     "retry": "Mēģināt vēlreiz",
@@ -727,10 +731,10 @@
     "newLine": "Jauna rinda",
     "nextKeyboard": "Nākamā tastatūra",
     "noEmoji": "Nav atbilstošu emocijzīmju",
-    "openToDictate": "Pieskarieties, lai diktētu. Atvērsies lietotne stella un ieslēgs mikrofonu.",
+    "openToDictate": "Diktēt lietotnē stella",
     "paste": "Ielīmēt diktēto",
     "pins": "Sinhronizētie piespraustie vienumi",
-    "pinsExpired": "Atbloķējiet piespraustos vienumus lietotnē stella. → Lietot tastatūrā 5 minūtes",
+    "pinsExpired": "stella → Vairāk → Sinhronizētie piespraustie vienumi → Lietot tastatūrā 5 minūtes",
     "ready": "Pieskarieties, lai diktētu, vai turiet un runājiet",
     "recording": "Klausos… pieskarieties, lai apturētu",
     "searchEmoji": "Meklēt emocijzīmes",
@@ -750,7 +754,7 @@
     "androidSetupEnable": "Pieskarieties Atvērt tastatūras iestatījumus un ieslēdziet stella.",
     "androidSetupMic": "Atļaujiet piekļuvi mikrofonam, lai tastatūra varētu ierakstīt tieši.",
     "androidSetupSwitch": "Pieskarieties Pārslēgt tastatūru vai tastatūras ikonai jebkurā lietotnē un izvēlieties stella.",
-    "fullAccessBody": "Tastatūra nedrīkst izmantot mikrofonu, tāpēc tās vietā ieraksta un tekstā pārvērš lietotne stella, tāpat kā sarunā. Pilna piekļuve ļauj šī iPhone tastatūrai un lietotnei nodot viena otrai diktēšanas sākumu, beigas un tās tekstu. Tastatūra nesaglabā neko no tā, ko rakstāt, un pati neveido tīkla savienojumu.",
+    "fullAccessBody": "Pilna piekļuve ļauj tastatūrai nosūtīt taimeru komandas lietotnei stella, izmantot jūsu atļautos piespraustos vienumus un sazināties ar lietotni diktēšanas laikā. Ja mikrofons ir gatavības režīmā vai diktējat lietotnē, audio tiek nosūtīts uz serveri transkripcijai. Citādi tastatūra mēģina pārvērst runu tekstā šajā iPhone tālrunī. Tastatūra nesaglabā ievadīto tekstu.",
     "fullAccessNotSeen": "Tastatūra vēl nav darbojusies ar pilnu piekļuvi.",
     "fullAccessOn": "Tastatūra darbojas ar pilnu piekļuvi.",
     "fullAccessTitle": "Kāpēc pilna piekļuve",
@@ -761,7 +765,7 @@
     "hapticsOff": "Izslēgts",
     "hapticsStrong": "Spēcīga",
     "hapticsTitle": "Haptiskā atgriezeniskā saite",
-    "layoutHint": "Burti, ko raksta stella tastatūra. Turiet burtu, lai izvēlētos tā variantu ar diakritisko zīmi: ě š č ř ž ý á í é ú ů ď ť ň un slovāku ä ô ľ ĺ ŕ. Bez pilnas piekļuves burti joprojām rakstās; tā vajadzīga tikai diktēšanai, un tastatūra tad izmanto jūsu iPhone valodas izkārtojumu.",
+    "layoutHint": "Turiet nospiestu burtu, lai izvēlētos diakritisko zīmi. Bez pilnas piekļuves varat rakstīt, izmantojot iPhone valodai atbilstošo tastatūras izkārtojumu.",
     "layoutQwerty": "Angļu (QWERTY)",
     "layoutQwertz": "Čehu (QWERTZ)",
     "layoutTitle": "Tastatūras izkārtojums",
@@ -779,7 +783,7 @@
     "switchKeyboard": "Pārslēgt tastatūru",
     "title": "stella tastatūra",
     "warmActive": "Mikrofons paliek gatavs līdz {time}.",
-    "warmHint": "Izvēlēto laiku pēc diktēšanas stella tur mikrofonu atvērtu fonā, tāpēc nākamā diktēšana sākas uzreiz no tastatūras. Tikmēr iOS rāda mikrofona indikatoru. Nekas netiek ierakstīts vai nosūtīts, kamēr nepieskaraties tastatūras mikrofonam. Ja iespēja ir izslēgta, tastatūra katrai diktēšanai atver stella.",
+    "warmHint": "Izvēlēto laiku pēc diktēšanas stella tur mikrofonu atvērtu fonā, tāpēc nākamā diktēšana sākas uzreiz no tastatūras. Tikmēr iOS rāda mikrofona indikatoru. Nekas netiek ierakstīts vai nosūtīts, kamēr nepieskaraties tastatūras mikrofonam. Ja šī iespēja ir izslēgta, tastatūra vispirms mēģina apstrādāt diktēto runu pašā iPhone tālrunī.",
     "warmHours": "{hours, plural, zero {# stundu} one {# stunda} other {# stundas}}",
     "warmMinutes": "{minutes, plural, zero {# minūšu} one {# minūte} other {# minūtes}}",
     "warmOff": "Izslēgts",
@@ -977,16 +981,12 @@
     "showList": "Rādīt sarakstu"
   },
   "pinSync": {
-    "code": "32 rakstzīmju kods",
     "disable": "Noņemt no tastatūras",
     "enable": "Lietot tastatūrā 5 minūtes",
     "enabled": "Šie piespraustie vienumi ir pieejami stella tastatūrā līdz 5 minūtēm.",
-    "failed": "Neizdevās atbloķēt piespraustos vienumus. Pārbaudiet kodu un savu kontu.",
-    "hint": "Datorā atveriet klipu grupas izvēlni, izvēlieties “Nosūtīt uz tālruni”, atlasiet grupas un apstipriniet. Ievadiet parādīto kodu.",
+    "failed": "Neizdevās ielādēt sinhronizētos piespraustos vienumus. Mēģiniet vēlreiz kopīgot grupas no datora lietotnes.",
     "keyboardFailed": "Neizdevās mainīt tastatūras piekļuvi.",
-    "lock": "Bloķēt piespraustos vienumus",
-    "unavailable": "Neviena grupa nav sinhronizēta.",
-    "unlock": "Atbloķēt piespraustos vienumus"
+    "unavailable": "Neviena grupa nav sinhronizēta."
   },
   "quickDictation": {
     "activityReady": "Diktāts ir gatavs",

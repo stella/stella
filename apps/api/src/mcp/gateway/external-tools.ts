@@ -5,6 +5,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { Temporal } from "@stll/time";
 
 import {
+  MCP_CONNECTION_WRITE_POLICY,
   MCP_RESPONSE_DISPOSITION,
   mcpConnectors,
   mcpUserConnections,
@@ -139,6 +140,16 @@ export const listGatewayExternalMcpTools = async ({
     const allowedTools = row.allowedTools ? new Set(row.allowedTools) : null;
     for (const cachedTool of readCachedMcpTools(row.cachedTools)) {
       if (allowedTools && !allowedTools.has(cachedTool.rawName)) {
+        continue;
+      }
+      // The MCP gateway enforces `read_only` directly by hiding and blocking
+      // non-read-only tools. `ask_before_writing` is enforced on chat standing
+      // grants; over the MCP gateway, external MCP clients own interactive
+      // confirmation using the `readOnlyHint` annotations exposed by list-tools.
+      if (
+        connection.writePolicy === MCP_CONNECTION_WRITE_POLICY.readOnly &&
+        cachedTool.readOnlyHint !== true
+      ) {
         continue;
       }
       tools.push({

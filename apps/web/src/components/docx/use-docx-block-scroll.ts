@@ -1,121 +1,97 @@
-import { useRef } from "react";
-import type { RefObject } from "react";
-
 import type { DocxEditorRef } from "@stll/folio-react";
-import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
+import { useExternalSyncEffect, useKeyedState } from "@stll/ui/effects";
 
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
-import { deviceStorage } from "@/lib/account/browser-storage";
 import { FOLIO_SCROLL_EVENT } from "@/lib/folio-scroll-event";
 
-// A block that is not on screen yet is retried quickly while the editor
-// settles, then slowly for as long as a large document takes to load, since
-// a tab opened onto a citation has nothing to show until then.
-const BLOCK_SCROLL_RETRY_DELAY_MS = 50;
-const BLOCK_SCROLL_FAST_RETRY_LIMIT = 20;
-const BLOCK_SCROLL_SLOW_RETRY_DELAY_MS = 250;
-const BLOCK_SCROLL_RETRY_LIMIT = 60;
-const BLOCK_SCROLL_SETTLE_DELAY_MS = 180;
-const BLOCK_SCROLL_SETTLE_ATTEMPTS = 2;
-const FOLIO_SCROLL_DEBUG_KEY = "folio:debug-scroll";
-
-type UseDocxBlockScrollProps = {
-  editorRef: RefObject<DocxEditorRef | null>;
-  fieldId: string;
+type ScrollEditor = Pick<
+  DocxEditorRef,
+  "onLayoutChange" | "ensureEditorView" | "scrollToBlock" | "highlightPassage"
+> & {
+  getEditorRef: () => {
+    getView: () => object | null;
+    getLayout: () => { pages: readonly unknown[] } | null;
+  } | null;
 };
 
-type DocxScrollTarget = { blockId: string; text?: string | undefined };
+type Target = { blockId: string; text?: string | undefined; seq?: number };
 
-type ScheduleDocxBlockScrollProps = {
-  blockId: string;
-  text?: string | undefined;
-  onSuccess?: (() => void) | undefined;
-  attemptScroll: (target: DocxScrollTarget) => boolean | undefined;
+const createBlockScroll = () => {
+  let editor: ScrollEditor | null = null;
+  let pending: Target | null = null;
+  let stopListening: (() => void) | undefined;
+
+  const unsubscribe = () => {
+    stopListening?.();
+    stopListening = undefined;
+  };
+
+  const ready = () => {
+    if (!pending || !editor) {
+      return;
+    }
+    if (
+      pending.seq !== undefined &&
+      useInspectorCommandStore.getState().pendingBlockScroll?.seq !==
+        pending.seq
+    ) {
+      pending = null;
+      unsubscribe();
+      return;
+    }
+    const paged = editor.getEditorRef();
+    if (!paged) {
+      return;
+    }
+    if ((paged.getLayout()?.pages.length ?? 0) === 0) {
+      stopListening ??= editor.onLayoutChange(ready);
+      return;
+    }
+    if (paged.getView() === null) {
+      editor.ensureEditorView({ focus: false });
+      return;
+    }
+
+    // Dispatching a selection can itself trigger layout. Consume the request
+    // first so later paints cannot drag the reader back to the citation.
+    const { blockId, text, seq } = pending;
+    pending = null;
+    unsubscribe();
+    const found = text
+      ? editor.highlightPassage({ blockId, text }) !== "none"
+      : editor.scrollToBlock(blockId);
+    if (found && seq !== undefined) {
+      useInspectorCommandStore.getState().clearPendingBlockScroll(seq);
+    }
+  };
+
+  return {
+    ready,
+    attach: (node: ScrollEditor | null) => {
+      unsubscribe();
+      editor = node;
+      ready();
+    },
+    request: (target: Target) => {
+      pending = target;
+      ready();
+    },
+  };
 };
 
-/**
- * Land the user on a citation target. With passage `text`, ask folio
- * for a persistent exact-passage highlight and treat both `"passage"`
- * (text matched) and `"block"` (text drifted, degraded to a block
- * flash) as success; only `"none"` (block didn't resolve) is a miss
- * worth retrying. Without `text`, fall back to a plain scroll. Returns
- * `undefined` while the editor ref is still unmounted so the caller
- * keeps retrying.
- */
-const attemptDocxScroll = (
-  editorRef: RefObject<DocxEditorRef | null>,
-  { blockId, text }: DocxScrollTarget,
-): boolean | undefined => {
-  const editor = editorRef.current;
-  if (!editor) {
-    return undefined;
-  }
-  if (typeof text === "string" && text.length > 0) {
-    return editor.highlightPassage({ blockId, text }) !== "none";
-  }
-  return editor.scrollToBlock(blockId);
-};
-
-const debugDocxBlockScroll = (
-  event: string,
-  details: Record<string, unknown>,
-) => {
-  if (deviceStorage("local").getItem(FOLIO_SCROLL_DEBUG_KEY) !== "1") {
-    return;
-  }
-
-  // oxlint-disable-next-line no-console -- localStorage-gated dev scroll diagnostic
-  console.info("[folio:scroll]", event, details);
-};
-
-export const useDocxBlockScroll = ({
-  editorRef,
-  fieldId,
-}: UseDocxBlockScrollProps) => {
-  const pendingBlockScroll = useInspectorCommandStore(
-    (s) => s.pendingBlockScroll,
-  );
-  const clearPendingBlockScroll = useInspectorCommandStore(
-    (s) => s.clearPendingBlockScroll,
-  );
-
-  // The request currently being served, by `seq`. A request is served exactly
-  // once — and every request is served, including a repeat of the block the
-  // reader is already parked on, because each carries a fresh `seq`.
-  const servedSeqRef = useRef<number | null>(null);
-  // The schedule is cancelled by the next request or by unmount, never by this
-  // effect's own cleanup: acknowledging a scroll clears the store, which would
-  // otherwise re-run the effect and cancel the settle passes that make the
-  // landing stick on a document still laying itself out.
-  const cancelScrollRef = useRef<(() => void) | null>(null);
-
-  useMountEffect(() => () => {
-    cancelScrollRef.current?.();
-  });
+export const useDocxBlockScroll = (fieldId: string) => {
+  const [scroll] = useKeyedState(fieldId, createBlockScroll);
+  const pending = useInspectorCommandStore((s) => s.pendingBlockScroll);
 
   useExternalSyncEffect(() => {
     if (
-      pendingBlockScroll === null ||
-      pendingBlockScroll.tabId !== fieldId ||
-      servedSeqRef.current === pendingBlockScroll.seq
+      pending?.tabId === fieldId &&
+      useInspectorCommandStore.getState().pendingBlockScroll?.seq ===
+        pending.seq
     ) {
-      return;
+      scroll.request(pending);
     }
-    const { blockId, seq, text } = pendingBlockScroll;
-    servedSeqRef.current = seq;
-
-    debugDocxBlockScroll("hook:pending", { blockId, fieldId, seq });
-
-    cancelScrollRef.current?.();
-    cancelScrollRef.current = scheduleDocxBlockScroll({
-      blockId,
-      text,
-      onSuccess: () => {
-        clearPendingBlockScroll(seq);
-      },
-      attemptScroll: (target) => attemptDocxScroll(editorRef, target),
-    });
-  }, [clearPendingBlockScroll, editorRef, fieldId, pendingBlockScroll]);
+  }, [fieldId, pending, scroll]);
 
   useExternalSyncEffect(() => {
     // `FOLIO_SCROLL_EVENT` isn't in the WindowEventMap because it's
@@ -153,106 +129,14 @@ export const useDocxBlockScroll = ({
           ? rawText
           : undefined;
 
-      debugDocxBlockScroll("hook:event", {
-        blockId,
-        fieldId,
-      });
-
-      // One scroll in flight per editor, whichever path asked for it: a
-      // broadcast and a queued command racing each other would land the
-      // reader on whichever block finished retrying last.
-      cancelScrollRef.current?.();
-      cancelScrollRef.current = scheduleDocxBlockScroll({
-        blockId,
-        text,
-        attemptScroll: (target) => attemptDocxScroll(editorRef, target),
-      });
+      scroll.request({ blockId, text });
     };
 
     window.addEventListener(FOLIO_SCROLL_EVENT, handler);
     return () => {
       window.removeEventListener(FOLIO_SCROLL_EVENT, handler);
     };
-  }, [editorRef, fieldId]);
-};
+  }, [scroll, fieldId]);
 
-const scheduleDocxBlockScroll = ({
-  blockId,
-  text,
-  onSuccess,
-  attemptScroll,
-}: ScheduleDocxBlockScrollProps) => {
-  let cancelled = false;
-  let attempts = 0;
-  let settledAttempts = 0;
-  let didNotifySuccess = false;
-  let retryTimer: ReturnType<typeof setTimeout> | null = null;
-
-  const notifySuccess = () => {
-    if (didNotifySuccess) {
-      return;
-    }
-    didNotifySuccess = true;
-    onSuccess?.();
-  };
-
-  const settleScroll = () => {
-    notifySuccess();
-    if (settledAttempts >= BLOCK_SCROLL_SETTLE_ATTEMPTS) {
-      return;
-    }
-
-    settledAttempts += 1;
-    retryTimer = setTimeout(() => {
-      if (cancelled) {
-        return;
-      }
-
-      const ok = attemptScroll({ blockId, text });
-      if (ok === true) {
-        settleScroll();
-        return;
-      }
-
-      attempts = 0;
-      tryScroll();
-    }, BLOCK_SCROLL_SETTLE_DELAY_MS);
-  };
-
-  const tryScroll = () => {
-    if (cancelled) {
-      return;
-    }
-
-    const ok = attemptScroll({ blockId, text });
-    debugDocxBlockScroll("hook:try", {
-      attempts,
-      blockId,
-      ok,
-      settledAttempts,
-    });
-    if (ok === true) {
-      settleScroll();
-      return;
-    }
-
-    attempts += 1;
-    if (attempts < BLOCK_SCROLL_RETRY_LIMIT) {
-      retryTimer = setTimeout(
-        tryScroll,
-        attempts < BLOCK_SCROLL_FAST_RETRY_LIMIT
-          ? BLOCK_SCROLL_RETRY_DELAY_MS
-          : BLOCK_SCROLL_SLOW_RETRY_DELAY_MS,
-      );
-    }
-  };
-
-  tryScroll();
-
-  return () => {
-    cancelled = true;
-    if (retryTimer !== null) {
-      clearTimeout(retryTimer);
-    }
-  };
+  return scroll;
 };

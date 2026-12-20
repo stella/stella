@@ -32,12 +32,6 @@ import type { AstNode } from "./utils.ts";
 
 const HELPER_FILE = "packages/ui/src/lib/typed-character.ts";
 
-const FUNCTION_TYPES = new Set([
-  "ArrowFunctionExpression",
-  "FunctionDeclaration",
-  "FunctionExpression",
-]);
-
 const EQUALITY_OPERATORS = new Set(["===", "!==", "==", "!="]);
 
 const COMMAND_MODIFIERS = ["ctrlKey", "metaKey"] as const;
@@ -149,22 +143,20 @@ const orOperands = (node: unknown): unknown[] => {
   return [...orOperands(expression.left), ...orOperands(expression.right)];
 };
 
-type Parents = Map<AstNode, AstNode | null>;
-
-const outerParent = (node: AstNode, parents: Parents): AstNode | null => {
-  let parent = parents.get(node);
-  while (parent?.type === "ParenthesizedExpression") {
-    parent = parents.get(parent);
+const outerParent = (node: AstNode) => {
+  let parent = node.parent;
+  while (isAstNode(parent) && parent.type === "ParenthesizedExpression") {
+    parent = parent.parent;
   }
-  return parent ?? null;
+  return isAstNode(parent) ? parent : null;
 };
 
 /** A whole `metaKey || ctrlKey` chain, negated or required by `&&`. */
-const requiresModChord = (node: AstNode, parents: Parents): boolean => {
+const requiresModChord = (node: AstNode): boolean => {
   if (!isOrChain(node)) {
     return false;
   }
-  const parent = outerParent(node, parents);
+  const parent = outerParent(node);
   if (isOrChain(parent)) {
     return false;
   }
@@ -181,51 +173,10 @@ const requiresModChord = (node: AstNode, parents: Parents): boolean => {
   );
 };
 
-/** The function's own nodes with their parents, nested functions excluded. */
-const ownNodes = (root: AstNode): Parents => {
-  const parents: Parents = new Map();
-  const pending: { node: unknown; parent: AstNode | null }[] = [
-    { node: root, parent: null },
-  ];
-  while (pending.length > 0) {
-    const entry = pending.pop();
-    if (entry === undefined) {
-      break;
-    }
-    const { node, parent } = entry;
-    if (Array.isArray(node)) {
-      for (const child of node) {
-        pending.push({ node: child, parent });
-      }
-      continue;
-    }
-    if (!isAstNode(node) || parents.has(node)) {
-      continue;
-    }
-    if (parent !== null && FUNCTION_TYPES.has(node.type)) {
-      continue;
-    }
-    parents.set(node, parent);
-    for (const [key, value] of Object.entries(node)) {
-      if (key !== "parent" && typeof value === "object") {
-        pending.push({ node: value, parent: node });
-      }
-    }
-  }
-  return parents;
-};
-
-const handRollsTypedCharacter = (fn: AstNode): boolean => {
-  const parents = ownNodes(fn);
-  const nodes = [...parents.keys()];
-  const readsAlt = nodes.some(
-    (node) => memberName(node) === "altKey" || isAltGraphQuery(node),
-  );
-  return (
-    readsAlt &&
-    nodes.some(comparesTypedCharacter) &&
-    !nodes.some((node) => requiresModChord(node, parents))
-  );
+type Handler = {
+  readsAlt: boolean;
+  checksCharacter: boolean;
+  requiresMod: boolean;
 };
 
 export default eslintCompatPlugin({
@@ -240,26 +191,67 @@ export default eslintCompatPlugin({
         },
       },
       createOnce(context) {
-        const check = (node: unknown) => {
-          if (isAstNode(node) && handRollsTypedCharacter(node)) {
+        // Use the linter's traversal. Each nested handler owns its own evidence.
+        const handlers: Handler[] = [];
+        const enter = () => {
+          handlers.push({
+            readsAlt: false,
+            checksCharacter: false,
+            requiresMod: false,
+          });
+        };
+        const exit = (node: unknown) => {
+          const handler = handlers.pop();
+          if (
+            handler?.readsAlt &&
+            handler.checksCharacter &&
+            !handler.requiresMod &&
+            isAstNode(node)
+          ) {
             context.report({ node, messageId: "handRolledTypedCharacter" });
           }
         };
+        const inspect = (node: unknown) => {
+          const handler = handlers.at(-1);
+          if (
+            handler === undefined ||
+            handler.requiresMod ||
+            !isAstNode(node)
+          ) {
+            return;
+          }
+          if (node.type === "LogicalExpression") {
+            handler.requiresMod = requiresModChord(node);
+            return;
+          }
+          handler.readsAlt ||=
+            memberName(node) === "altKey" || isAltGraphQuery(node);
+          handler.checksCharacter ||= comparesTypedCharacter(node);
+        };
         return {
           before() {
+            handlers.length = 0;
             if (filenameForContext(context).endsWith(HELPER_FILE)) {
               return false;
             }
             const text = context.sourceCode.text;
             return (
               text.includes("altKey") ||
-              text.includes("AltGraph") ||
-              text.includes("\\")
+              text.includes("getModifierState") ||
+              text.includes("\\u")
             );
           },
-          ArrowFunctionExpression: check,
-          FunctionDeclaration: check,
-          FunctionExpression: check,
+          ArrowFunctionExpression: enter,
+          "ArrowFunctionExpression:exit": exit,
+          FunctionDeclaration: enter,
+          "FunctionDeclaration:exit": exit,
+          FunctionExpression: enter,
+          "FunctionExpression:exit": exit,
+          MemberExpression: inspect,
+          CallExpression: inspect,
+          LogicalExpression: inspect,
+          BinaryExpression: inspect,
+          SwitchStatement: inspect,
         };
       },
     },

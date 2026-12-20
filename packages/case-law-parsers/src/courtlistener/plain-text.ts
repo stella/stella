@@ -23,21 +23,21 @@ import {
   visibleHtmlText,
 } from "@stll/case-law-parsers/shared-inlines";
 import { validationParagraphs } from "@stll/case-law-parsers/validate-ast";
-import { load } from "@stll/html";
 import { type AnyNode, isTag, isText } from "@stll/html/nodes";
 // parser-output-unchanged: imports the document AST from its package owner
 import type { Inline } from "@stll/legal-ast/document-ast";
 
 import { conservesText, createUnitBuilder, graphicsIn } from "./blocks";
+import { loadHtml, rootOf, spendDomNodes } from "./column-tree";
 import type { FormatInput } from "./harvard-xml";
 import { unitClass } from "./opinion-class";
 import {
   blockAllowance,
   type FormatParse,
   NO_NOTE_CALLS,
-  spendDomNodes,
   TEXT_CANDIDATE_UNUSABLE,
 } from "./outcome";
+import { escapeStrayMarks } from "./stray-marks";
 
 /**
  * Text with at least as many single blank lines between lines as lines
@@ -219,13 +219,28 @@ const textOf = (node: AnyNode): string => {
 /**
  * A body of `<pre>` runs. Citation links between the runs are unwrapped to
  * their words. `null` where other top-level markup makes the body HTML,
- * decided from the top level alone before the tree is charged to the budget.
+ * decided from the top level alone before the tree counts as displayed.
  */
 export const parsePreformatted = (input: FormatInput): FormatParse | null => {
   if (input.text.trim() === "") {
     return { status: "unusable", reason: TEXT_CANDIDATE_UNUSABLE.BLANK };
   }
-  const $ = load(input.text, null, false);
+  const escaped = escapeStrayMarks(input.text);
+  if (escaped.status === "unsettled") {
+    return {
+      status: "unusable",
+      reason: TEXT_CANDIDATE_UNUSABLE.UNSETTLED_MARKUP,
+    };
+  }
+  const tree = loadHtml({
+    budget: input.budget,
+    html: escaped.markup,
+    isDocument: false,
+  });
+  if (tree.status === "over-limit") {
+    return tree;
+  }
+  const { $ } = tree;
   const foreign = $.root()
     .children()
     .toArray()
@@ -238,13 +253,10 @@ export const parsePreformatted = (input: FormatInput): FormatParse | null => {
   if (foreign) {
     return null;
   }
-  const [root] = $.root().toArray();
-  if (root === undefined) {
-    return { status: "over-limit", limit: "DOM_NODES" };
-  }
-  const limit = spendDomNodes(input.budget, root);
-  if (limit !== null) {
-    return { status: "over-limit", limit };
+  const root = rootOf($);
+  const refused = spendDomNodes(input.budget, root);
+  if (refused !== null) {
+    return refused;
   }
   const graphics = graphicsIn(root);
   if (Object.keys(graphics).length > 0) {

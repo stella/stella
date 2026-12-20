@@ -233,7 +233,7 @@
           "name": "Anthropic <support@anthropic.com>"
         }
       ],
-      "bom-ref": "pkg:npm/@anthropic-ai/sdk@1.19.0",
+      "bom-ref": "pkg:npm/@anthropic-ai/sdk@1.20.0",
       "description": "The official TypeScript library for the Anthropic API",
       "evidence": {
         "identity": [
@@ -279,10 +279,10 @@
           "value": "apps/api/node_modules/@anthropic-ai/sdk/package.json"
         }
       ],
-      "purl": "pkg:npm/%40anthropic-ai/sdk@1.19.0",
+      "purl": "pkg:npm/%40anthropic-ai/sdk@1.20.0",
       "scope": "required",
       "type": "library",
-      "version": "1.19.0"
+      "version": "1.20.0"
     },
     {
       "authors": [
@@ -408,6 +408,9 @@
             "location": "apps/web/src/components/ai-suggestions/active-docx-store.ts#19"
           },
           {
+            "location": "apps/web/src/components/ai-suggestions/review-change-apply.logic.ts#6"
+          },
+          {
             "location": "apps/web/src/components/ai-suggestions/use-folio-document-blocks.ts#14"
           },
           {
@@ -445,6 +448,9 @@
           },
           {
             "location": "apps/web/src/components/chat/use-tool-call-timing.ts#1"
+          },
+          {
+            "location": "apps/web/src/components/docx/capture-docx-editor.ts#1"
           },
           {
             "location": "apps/web/src/components/docx/citation-check/use-automatic-citation-check.ts#12"
@@ -828,6 +834,9 @@
             "location": "apps/web/src/features/library/use-edition-upload.ts#1"
           },
           {
+            "location": "apps/web/src/features/library/use-library-selection.ts#1"
+          },
+          {
             "location": "apps/web/src/features/my-week/use-my-week-actions.ts#1"
           },
           {
@@ -1206,6 +1215,9 @@
             "location": "apps/desktop/src/clipboard/ClipboardImagePreview.tsx#1"
           },
           {
+            "location": "apps/desktop/src/clipboard/ClipboardPinDialog.tsx#1"
+          },
+          {
             "location": "apps/desktop/src/dictation/DictationFixApp.tsx#1"
           },
           {
@@ -1452,6 +1464,9 @@
             "location": "apps/mobile/src/app/part/save.tsx#1"
           },
           {
+            "location": "apps/mobile/src/app/pins.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/app/scan/index.tsx#1"
           },
           {
@@ -1590,7 +1605,10 @@
             "location": "apps/mobile/src/components/document-viewer/docx-pages.tsx#1"
           },
           {
-            "location": "apps/mobile/src/components/document-viewer/pdf-pages.tsx#7"
+            "location": "apps/mobile/src/components/document-viewer/find-bar.tsx#1"
+          },
+          {
+            "location": "apps/mobile/src/components/document-viewer/pdf-pages.tsx#1"
           },
           {
             "location": "apps/mobile/src/components/e-invoice-details.tsx#1"
@@ -1659,6 +1677,9 @@
             "location": "apps/mobile/src/components/matter-picker.tsx#1"
           },
           {
+            "location": "apps/mobile/src/components/matter-row-label.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/matter-team.tsx#1"
           },
           {
@@ -1672,6 +1693,9 @@
           },
           {
             "location": "apps/mobile/src/components/offline-pill.tsx#1"
+          },
+          {
+            "location": "apps/mobile/src/components/picker-row.tsx#1"
           },
           {
             "location": "apps/mobile/src/components/push-registration.tsx#1"
@@ -2598,9 +2622,6 @@
             "location": "apps/web/src/components/inspector/inspector-group-transfer.tsx#1"
           },
           {
-            "location": "apps/web/src/components/inspector/inspector-group-transfer.tsx#2"
-          },
-          {
             "location": "apps/web/src/components/inspector/inspector-panel.tsx#1"
           },
           {
@@ -2650,6 +2671,9 @@
           },
           {
             "location": "apps/web/src/components/inspector/playbook-query-section.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/inspector/recovery-drafts.tsx#1"
           },
           {
             "location": "apps/web/src/components/inspector/review-export-menu.tsx#1"
@@ -3703,6 +3727,15 @@
           },
           {
             "location": "apps/web/src/features/library/components/library-reader-inspector.tsx#1"
+          },
+          {
+            "location": "apps/web/src/features/library/components/library-reading-canvas.tsx#1"
+          },
+          {
+            "location": "apps/web/src/features/library/components/library-reading-paper.pending.tsx#1"
+          },
+          {
+            "location": "apps/web/src/features/library/components/library-section-text.tsx#1"
           },
           {
             "location": "apps/web/src/features/library/library-citation-anchors.tsx#1"
@@ -6231,7 +6264,7 @@
           "name": "withastro"
         }
       ],
-      "bom-ref": "pkg:npm/@astrojs/sitemap@3.7.7",
+      "bom-ref": "pkg:npm/@astrojs/sitemap@3.7.8",
       "description": "Generate a sitemap for your Astro site",
       "evidence": {
         "identity": [
@@ -6284,10 +6317,10 @@
           "value": "apps/landing/node_modules/@astrojs/sitemap/package.json"
         }
       ],
-      "purl": "pkg:npm/%40astrojs/sitemap@3.7.7",
+      "purl": "pkg:npm/%40astrojs/sitemap@3.7.8",
       "scope": "required",
       "type": "library",
-      "version": "3.7.7"
+      "version": "3.7.8"
     },
     {
       "authors": [
@@ -6295,7 +6328,7 @@
           "name": "Chris Swithinbank <swithinbank@gmail.com>"
         }
       ],
-      "bom-ref": "pkg:npm/@astrojs/starlight@0.43.2",
+      "bom-ref": "pkg:npm/@astrojs/starlight@0.43.3",
       "description": "Build beautiful, high-performance documentation websites with Astro",
       "evidence": {
         "identity": [
@@ -6348,10 +6381,10 @@
           "value": "apps/landing/node_modules/@astrojs/starlight/package.json"
         }
       ],
-      "purl": "pkg:npm/%40astrojs/starlight@0.43.2",
+      "purl": "pkg:npm/%40astrojs/starlight@0.43.3",
       "scope": "required",
       "type": "library",
-      "version": "0.43.2"
+      "version": "0.43.3"
     },
     {
       "authors": [
@@ -6611,7 +6644,7 @@
           "name": "Atlassian Pty Ltd"
         }
       ],
-      "bom-ref": "pkg:npm/@atlaskit/pragmatic-drag-and-drop@4.0.0",
+      "bom-ref": "pkg:npm/@atlaskit/pragmatic-drag-and-drop@4.0.1",
       "description": "The core package for Pragmatic drag and drop - enabling fast drag and drop for any experience on any tech stack",
       "evidence": {
         "identity": [
@@ -6798,10 +6831,10 @@
           "value": "apps/desktop/node_modules/@atlaskit/pragmatic-drag-and-drop/package.json"
         }
       ],
-      "purl": "pkg:npm/%40atlaskit/pragmatic-drag-and-drop@4.0.0",
+      "purl": "pkg:npm/%40atlaskit/pragmatic-drag-and-drop@4.0.1",
       "scope": "required",
       "type": "library",
-      "version": "4.0.0"
+      "version": "4.0.1"
     },
     {
       "authors": [
@@ -6809,7 +6842,7 @@
           "name": "AWS SDK for JavaScript Team (https://aws.amazon.com/sdk-for-javascript/)"
         }
       ],
-      "bom-ref": "pkg:npm/@aws-sdk/client-bedrock-runtime@3.1187.0",
+      "bom-ref": "pkg:npm/@aws-sdk/client-bedrock-runtime@3.1189.0",
       "description": "AWS SDK for JavaScript Bedrock Runtime Client for Node.js, Browser and React Native",
       "evidence": {
         "identity": [
@@ -6862,13 +6895,13 @@
           "value": "apps/api/node_modules/@aws-sdk/client-bedrock-runtime/package.json"
         }
       ],
-      "purl": "pkg:npm/%40aws-sdk/client-bedrock-runtime@3.1187.0",
+      "purl": "pkg:npm/%40aws-sdk/client-bedrock-runtime@3.1189.0",
       "scope": "required",
       "tags": [
         "framework"
       ],
       "type": "framework",
-      "version": "3.1187.0"
+      "version": "3.1189.0"
     },
     {
       "authors": [
@@ -6876,7 +6909,7 @@
           "name": "AWS SDK for JavaScript Team (https://aws.amazon.com/sdk-for-javascript/)"
         }
       ],
-      "bom-ref": "pkg:npm/@aws-sdk/client-s3@3.1187.0",
+      "bom-ref": "pkg:npm/@aws-sdk/client-s3@3.1189.0",
       "description": "AWS SDK for JavaScript S3 Client for Node.js, Browser and React Native",
       "evidence": {
         "identity": [
@@ -6935,13 +6968,13 @@
           "value": "apps/api/node_modules/@aws-sdk/client-s3/package.json"
         }
       ],
-      "purl": "pkg:npm/%40aws-sdk/client-s3@3.1187.0",
+      "purl": "pkg:npm/%40aws-sdk/client-s3@3.1189.0",
       "scope": "required",
       "tags": [
         "framework"
       ],
       "type": "framework",
-      "version": "3.1187.0"
+      "version": "3.1189.0"
     },
     {
       "authors": [
@@ -6949,7 +6982,7 @@
           "name": "AWS SDK for JavaScript Team (https://aws.amazon.com/sdk-for-javascript/)"
         }
       ],
-      "bom-ref": "pkg:npm/@aws-sdk/client-ssm@3.1187.0",
+      "bom-ref": "pkg:npm/@aws-sdk/client-ssm@3.1189.0",
       "description": "AWS SDK for JavaScript Ssm Client for Node.js, Browser and React Native",
       "evidence": {
         "identity": [
@@ -7002,13 +7035,13 @@
           "value": "node_modules/@aws-sdk/client-ssm/package.json"
         }
       ],
-      "purl": "pkg:npm/%40aws-sdk/client-ssm@3.1187.0",
+      "purl": "pkg:npm/%40aws-sdk/client-ssm@3.1189.0",
       "scope": "required",
       "tags": [
         "framework"
       ],
       "type": "framework",
-      "version": "3.1187.0"
+      "version": "3.1189.0"
     },
     {
       "authors": [
@@ -7016,7 +7049,7 @@
           "name": "AWS SDK for JavaScript Team (https://aws.amazon.com/sdk-for-javascript/)"
         }
       ],
-      "bom-ref": "pkg:npm/@aws-sdk/client-sts@3.1187.0",
+      "bom-ref": "pkg:npm/@aws-sdk/client-sts@3.1189.0",
       "description": "AWS SDK for JavaScript Sts Client for Node.js, Browser and React Native",
       "evidence": {
         "identity": [
@@ -7072,13 +7105,13 @@
           "value": "apps/api/node_modules/@aws-sdk/client-sts/package.json"
         }
       ],
-      "purl": "pkg:npm/%40aws-sdk/client-sts@3.1187.0",
+      "purl": "pkg:npm/%40aws-sdk/client-sts@3.1189.0",
       "scope": "required",
       "tags": [
         "framework"
       ],
       "type": "framework",
-      "version": "3.1187.0"
+      "version": "3.1189.0"
     },
     {
       "authors": [
@@ -7086,7 +7119,7 @@
           "name": "AWS SDK for JavaScript Team (https://aws.amazon.com/sdk-for-javascript/)"
         }
       ],
-      "bom-ref": "pkg:npm/@aws-sdk/s3-request-presigner@3.1187.0",
+      "bom-ref": "pkg:npm/@aws-sdk/s3-request-presigner@3.1189.0",
       "evidence": {
         "identity": [
           {
@@ -7138,13 +7171,13 @@
           "value": "apps/api/node_modules/@aws-sdk/s3-request-presigner/package.json"
         }
       ],
-      "purl": "pkg:npm/%40aws-sdk/s3-request-presigner@3.1187.0",
+      "purl": "pkg:npm/%40aws-sdk/s3-request-presigner@3.1189.0",
       "scope": "required",
       "tags": [
         "framework"
       ],
       "type": "framework",
-      "version": "3.1187.0"
+      "version": "3.1189.0"
     },
     {
       "authors": [
@@ -7270,6 +7303,9 @@
             "location": "apps/web/src/components/ai-suggestions/active-docx-store.ts#19"
           },
           {
+            "location": "apps/web/src/components/ai-suggestions/review-change-apply.logic.ts#6"
+          },
+          {
             "location": "apps/web/src/components/ai-suggestions/use-folio-document-blocks.ts#14"
           },
           {
@@ -7307,6 +7343,9 @@
           },
           {
             "location": "apps/web/src/components/chat/use-tool-call-timing.ts#1"
+          },
+          {
+            "location": "apps/web/src/components/docx/capture-docx-editor.ts#1"
           },
           {
             "location": "apps/web/src/components/docx/citation-check/use-automatic-citation-check.ts#12"
@@ -7690,6 +7729,9 @@
             "location": "apps/web/src/features/library/use-edition-upload.ts#1"
           },
           {
+            "location": "apps/web/src/features/library/use-library-selection.ts#1"
+          },
+          {
             "location": "apps/web/src/features/my-week/use-my-week-actions.ts#1"
           },
           {
@@ -8068,6 +8110,9 @@
             "location": "apps/desktop/src/clipboard/ClipboardImagePreview.tsx#1"
           },
           {
+            "location": "apps/desktop/src/clipboard/ClipboardPinDialog.tsx#1"
+          },
+          {
             "location": "apps/desktop/src/dictation/DictationFixApp.tsx#1"
           },
           {
@@ -8314,6 +8359,9 @@
             "location": "apps/mobile/src/app/part/save.tsx#1"
           },
           {
+            "location": "apps/mobile/src/app/pins.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/app/scan/index.tsx#1"
           },
           {
@@ -8452,7 +8500,10 @@
             "location": "apps/mobile/src/components/document-viewer/docx-pages.tsx#1"
           },
           {
-            "location": "apps/mobile/src/components/document-viewer/pdf-pages.tsx#7"
+            "location": "apps/mobile/src/components/document-viewer/find-bar.tsx#1"
+          },
+          {
+            "location": "apps/mobile/src/components/document-viewer/pdf-pages.tsx#1"
           },
           {
             "location": "apps/mobile/src/components/e-invoice-details.tsx#1"
@@ -8521,6 +8572,9 @@
             "location": "apps/mobile/src/components/matter-picker.tsx#1"
           },
           {
+            "location": "apps/mobile/src/components/matter-row-label.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/matter-team.tsx#1"
           },
           {
@@ -8534,6 +8588,9 @@
           },
           {
             "location": "apps/mobile/src/components/offline-pill.tsx#1"
+          },
+          {
+            "location": "apps/mobile/src/components/picker-row.tsx#1"
           },
           {
             "location": "apps/mobile/src/components/push-registration.tsx#1"
@@ -9460,9 +9517,6 @@
             "location": "apps/web/src/components/inspector/inspector-group-transfer.tsx#1"
           },
           {
-            "location": "apps/web/src/components/inspector/inspector-group-transfer.tsx#2"
-          },
-          {
             "location": "apps/web/src/components/inspector/inspector-panel.tsx#1"
           },
           {
@@ -9512,6 +9566,9 @@
           },
           {
             "location": "apps/web/src/components/inspector/playbook-query-section.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/inspector/recovery-drafts.tsx#1"
           },
           {
             "location": "apps/web/src/components/inspector/review-export-menu.tsx#1"
@@ -10565,6 +10622,15 @@
           },
           {
             "location": "apps/web/src/features/library/components/library-reader-inspector.tsx#1"
+          },
+          {
+            "location": "apps/web/src/features/library/components/library-reading-canvas.tsx#1"
+          },
+          {
+            "location": "apps/web/src/features/library/components/library-reading-paper.pending.tsx#1"
+          },
+          {
+            "location": "apps/web/src/features/library/components/library-section-text.tsx#1"
           },
           {
             "location": "apps/web/src/features/library/library-citation-anchors.tsx#1"
@@ -13780,76 +13846,6 @@
     {
       "authors": [
         {
-          "name": "Bob Singor"
-        },
-        {
-          "name": " Ji Chang"
-        }
-      ],
-      "bom-ref": "pkg:npm/@embedpdf/pdfium@2.15.1",
-      "description": "PDFium WebAssembly for the web platform. This package provides a powerful JavaScript interface to PDFium, enabling high-quality PDF rendering and manipulation directly in web applications.",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "apps/api/node_modules/@embedpdf/pdfium/package.json",
-            "confidence": 0.7,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.7,
-                "technique": "manifest-analysis",
-                "value": "apps/api/node_modules/@embedpdf/pdfium/package.json"
-              }
-            ]
-          }
-        ],
-        "occurrences": [
-          {
-            "location": "apps/api/src/lib/files/pdfium.ts#15"
-          }
-        ]
-      },
-      "externalReferences": [
-        {
-          "type": "website",
-          "url": "https://www.embedpdf.com/docs/pdfium/introduction"
-        },
-        {
-          "type": "vcs",
-          "url": "https://github.com/embedpdf/embed-pdf-viewer"
-        }
-      ],
-      "group": "@embedpdf",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT",
-            "url": "https://opensource.org/licenses/MIT"
-          }
-        }
-      ],
-      "name": "pdfium",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "node_modules/@embedpdf/pdfium/package.json"
-        },
-        {
-          "name": "SrcFile",
-          "value": "apps/api/node_modules/@embedpdf/pdfium/package.json"
-        }
-      ],
-      "purl": "pkg:npm/%40embedpdf/pdfium@2.15.1",
-      "scope": "required",
-      "tags": [
-        "web"
-      ],
-      "type": "library",
-      "version": "2.15.1"
-    },
-    {
-      "authors": [
-        {
           "name": "Expo Team <team@expo.io>"
         }
       ],
@@ -13993,7 +13989,7 @@
           "name": " Inc."
         }
       ],
-      "bom-ref": "pkg:npm/@expo/ui@58.1.1",
+      "bom-ref": "pkg:npm/@expo/ui@58.1.2",
       "description": "A collection of UI components",
       "evidence": {
         "identity": [
@@ -14070,10 +14066,10 @@
           "value": "apps/mobile/node_modules/@expo/ui/package.json"
         }
       ],
-      "purl": "pkg:npm/%40expo/ui@58.1.1",
+      "purl": "pkg:npm/%40expo/ui@58.1.2",
       "scope": "required",
       "type": "library",
-      "version": "58.1.1"
+      "version": "58.1.2"
     },
     {
       "authors": [
@@ -14757,7 +14753,7 @@
       "version": "0.1.0"
     },
     {
-      "bom-ref": "pkg:npm/@google/genai@3.8.0",
+      "bom-ref": "pkg:npm/@google/genai@3.9.0",
       "evidence": {
         "identity": [
           {
@@ -14818,10 +14814,10 @@
           "value": "apps/api/node_modules/@google/genai/package.json"
         }
       ],
-      "purl": "pkg:npm/%40google/genai@3.8.0",
+      "purl": "pkg:npm/%40google/genai@3.9.0",
       "scope": "required",
       "type": "library",
-      "version": "3.8.0"
+      "version": "3.9.0"
     },
     {
       "authors": [
@@ -15198,34 +15194,16 @@
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-isir.ts#77"
           },
           {
-            "location": "apps/api/src/lib/bbox/generate-b-boxes-shared.ts#1"
-          },
-          {
-            "location": "apps/api/src/lib/billing/invoice-pdf/typst/pdfa.ts#10"
-          },
-          {
-            "location": "apps/api/src/lib/files/document-properties.ts#12"
-          },
-          {
-            "location": "apps/api/src/lib/files/image-pdf.ts#1"
-          },
-          {
-            "location": "apps/api/src/lib/files/image-pdf.ts#10"
-          },
-          {
             "location": "apps/api/src/lib/files/marked-pdf.ts#22"
           },
           {
             "location": "apps/api/src/lib/files/marked-pdf.ts#30"
           },
           {
-            "location": "apps/api/src/lib/files/pdf-color.ts#7"
-          },
-          {
-            "location": "apps/api/src/lib/files/pdf-color.ts#8"
-          },
-          {
             "location": "apps/api/src/lib/files/pdf-page-text.ts#10"
+          },
+          {
+            "location": "apps/api/src/lib/files/pdf-pages.ts#12"
           },
           {
             "location": "apps/api/src/lib/files/pdf-signatures.ts#17"
@@ -15252,7 +15230,7 @@
             "location": "apps/api/src/lib/files/pdf-signing/stamp-glyphs.ts#8"
           },
           {
-            "location": "apps/api/src/lib/files/pdf-signing/stamp-glyphs.ts#25"
+            "location": "apps/api/src/lib/files/pdf-signing/stamp-glyphs.ts#9"
           },
           {
             "location": "apps/api/src/lib/files/pdf-signing/stamp.ts#8"
@@ -15270,37 +15248,10 @@
             "location": "apps/api/src/lib/files/pdf-signing/validation-data.ts#14"
           },
           {
-            "location": "apps/api/src/lib/files/pdf-worker.ts#23"
-          },
-          {
-            "location": "apps/api/src/lib/files/text-preview-pdf.ts#17"
-          },
-          {
-            "location": "apps/api/src/lib/files/text-preview-pdf.ts#18"
-          },
-          {
-            "location": "apps/api/src/lib/legal-search/soft-law-document-text.ts#1"
-          },
-          {
-            "location": "apps/api/src/lib/ocr-searchable-pdf-worker.ts#1"
-          },
-          {
-            "location": "apps/api/src/lib/workflow/generate-batch.ts#1"
-          },
-          {
-            "location": "apps/api/src/lib/workflow/system-one-batch.ts#18"
-          },
-          {
-            "location": "apps/api/src/scripts/image-smoke-workers.ts#11"
+            "location": "apps/api/src/lib/files/pdf-worker.ts#24"
           },
           {
             "location": "apps/web/src/lib/anonymize/pdf-anonymization-geometry.ts#1"
-          },
-          {
-            "location": "apps/web/src/lib/pdf/page-editor/page-editor-transform.ts#8"
-          },
-          {
-            "location": "apps/web/src/lib/pdf/pdf-search.ts#1"
           },
           {
             "location": "packages/case-law-parsers/src/libpdf-utils.ts#13"
@@ -15361,65 +15312,6 @@
       ],
       "type": "library",
       "version": "0.5.4"
-    },
-    {
-      "bom-ref": "pkg:npm/@litko/yara-x@0.14.0",
-      "description": "Node.js bindings for YARA-X. Compile YARA rules and scan buffers or files with prebuilt native binaries.",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "apps/api/node_modules/@litko/yara-x/package.json",
-            "confidence": 0.7,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.7,
-                "technique": "manifest-analysis",
-                "value": "apps/api/node_modules/@litko/yara-x/package.json"
-              }
-            ]
-          }
-        ],
-        "occurrences": [
-          {
-            "location": "apps/api/src/lib/file-scan/yara.ts#1"
-          },
-          {
-            "location": "apps/api/src/lib/file-scan/yara.ts#2"
-          }
-        ]
-      },
-      "externalReferences": [
-        {
-          "type": "vcs",
-          "url": "https://github.com/cawalch/node-yara-x"
-        },
-        {
-          "type": "vcs",
-          "url": "git+https://github.com/cawalch/node-yara-x.git"
-        }
-      ],
-      "group": "@litko",
-      "licenses": [
-        {
-          "expression": "(MIT AND BSD-3-Clause)"
-        }
-      ],
-      "name": "yara-x",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "node_modules/@litko/yara-x/package.json"
-        },
-        {
-          "name": "SrcFile",
-          "value": "apps/api/node_modules/@litko/yara-x/package.json"
-        }
-      ],
-      "purl": "pkg:npm/%40litko/yara-x@0.14.0",
-      "scope": "required",
-      "type": "library",
-      "version": "0.14.0"
     },
     {
       "bom-ref": "pkg:npm/@mcp-ui/client@7.1.1",
@@ -15623,7 +15515,7 @@
           "name": "Olivier Chafik"
         }
       ],
-      "bom-ref": "pkg:npm/@modelcontextprotocol/ext-apps@2.0.4",
+      "bom-ref": "pkg:npm/@modelcontextprotocol/ext-apps@2.1.0",
       "description": "MCP Apps SDK — Enable MCP servers to display interactive user interfaces in conversational clients.",
       "evidence": {
         "identity": [
@@ -15698,10 +15590,10 @@
           "value": "apps/api/node_modules/@modelcontextprotocol/ext-apps/package.json"
         }
       ],
-      "purl": "pkg:npm/%40modelcontextprotocol/ext-apps@2.0.4",
+      "purl": "pkg:npm/%40modelcontextprotocol/ext-apps@2.1.0",
       "scope": "required",
       "type": "library",
-      "version": "2.0.4"
+      "version": "2.1.0"
     },
     {
       "authors": [
@@ -16062,7 +15954,7 @@
             "location": "apps/api/src/handlers/mcp-connectors/icons.ts#2"
           },
           {
-            "location": "apps/api/src/lib/business-registries/isir-docket-page.ts#13"
+            "location": "apps/api/src/lib/business-registries/isir-docket-page.ts#14"
           },
           {
             "location": "apps/api/src/lib/markdown/sanitize-html.ts#1"
@@ -16120,7 +16012,7 @@
           "name": "OpenRouter"
         }
       ],
-      "bom-ref": "pkg:npm/@openrouter/sdk@1.5.201",
+      "bom-ref": "pkg:npm/@openrouter/sdk@1.5.221",
       "description": "The OpenRouter TypeScript SDK is a type-safe toolkit for building AI applications with access to 400+ language models through a unified API.",
       "evidence": {
         "identity": [
@@ -16172,14 +16064,14 @@
           "value": "apps/api/node_modules/@openrouter/sdk/package.json"
         }
       ],
-      "purl": "pkg:npm/%40openrouter/sdk@1.5.201",
+      "purl": "pkg:npm/%40openrouter/sdk@1.5.221",
       "scope": "required",
       "tags": [
         "ai",
         "api"
       ],
       "type": "library",
-      "version": "1.5.201"
+      "version": "1.5.221"
     },
     {
       "authors": [
@@ -16187,7 +16079,7 @@
           "name": "Microsoft Corporation"
         }
       ],
-      "bom-ref": "pkg:npm/@playwright/test@1.65.2",
+      "bom-ref": "pkg:npm/@playwright/test@1.66.0",
       "description": "A high-level API to automate web browsers",
       "evidence": {
         "identity": [
@@ -16270,7 +16162,7 @@
           "value": "apps/api/node_modules/@playwright/test/package.json"
         }
       ],
-      "purl": "pkg:npm/%40playwright/test@1.65.2",
+      "purl": "pkg:npm/%40playwright/test@1.66.0",
       "scope": "required",
       "tags": [
         "api",
@@ -16278,7 +16170,7 @@
         "web"
       ],
       "type": "framework",
-      "version": "1.65.2"
+      "version": "1.66.0"
     },
     {
       "bom-ref": "pkg:npm/@resvg/resvg-js@2.6.2",
@@ -16697,7 +16589,7 @@
           "name": "Hayden Bleasel <hayden.bleasel@vercel.com>"
         }
       ],
-      "bom-ref": "pkg:npm/@streamdown/cjk@1.0.6",
+      "bom-ref": "pkg:npm/@streamdown/cjk@1.0.7",
       "description": "CJK text handling plugin for Streamdown",
       "evidence": {
         "identity": [
@@ -16746,10 +16638,10 @@
           "value": "apps/web/node_modules/@streamdown/cjk/package.json"
         }
       ],
-      "purl": "pkg:npm/%40streamdown/cjk@1.0.6",
+      "purl": "pkg:npm/%40streamdown/cjk@1.0.7",
       "scope": "required",
       "type": "library",
-      "version": "1.0.6"
+      "version": "1.0.7"
     },
     {
       "authors": [
@@ -16952,6 +16844,9 @@
         "occurrences": [
           {
             "location": "packages/mcp-apps/scripts/build-mcp-apps.ts#5"
+          },
+          {
+            "location": "packages/ui/fixtures/serve.ts#3"
           }
         ]
       },
@@ -16976,6 +16871,10 @@
       ],
       "name": "postcss",
       "properties": [
+        {
+          "name": "SrcFile",
+          "value": "packages/ui/node_modules/@tailwindcss/postcss/package.json"
+        },
         {
           "name": "SrcFile",
           "value": "packages/mcp-apps/node_modules/@tailwindcss/postcss/package.json"
@@ -17052,19 +16951,11 @@
       "properties": [
         {
           "name": "SrcFile",
-          "value": "packages/ui/node_modules/@tailwindcss/vite/package.json"
-        },
-        {
-          "name": "SrcFile",
           "value": "node_modules/@tailwindcss/vite/package.json"
         },
         {
           "name": "SrcFile",
           "value": "apps/web/node_modules/@tailwindcss/vite/package.json"
-        },
-        {
-          "name": "SrcFile",
-          "value": "apps/playground/node_modules/@tailwindcss/vite/package.json"
         },
         {
           "name": "SrcFile",
@@ -18306,6 +18197,9 @@
             "location": "apps/api/src/handlers/chat/tools/spawn-subagents-tool.ts#1"
           },
           {
+            "location": "apps/api/src/handlers/chat/tools/subagent-ask-parent-tool.ts#1"
+          },
+          {
             "location": "apps/api/src/handlers/chat/tools/template-tools.ts#1"
           },
           {
@@ -18981,7 +18875,7 @@
           "name": "Tanner Linsley"
         }
       ],
-      "bom-ref": "pkg:npm/@tanstack/react-hotkeys@0.35.0",
+      "bom-ref": "pkg:npm/@tanstack/react-hotkeys@0.38.0",
       "description": "React adapter for TanStack Hotkeys",
       "evidence": {
         "identity": [
@@ -19109,10 +19003,10 @@
           "value": "apps/web/node_modules/@tanstack/react-hotkeys/package.json"
         }
       ],
-      "purl": "pkg:npm/%40tanstack/react-hotkeys@0.35.0",
+      "purl": "pkg:npm/%40tanstack/react-hotkeys@0.38.0",
       "scope": "required",
       "type": "library",
-      "version": "0.35.0"
+      "version": "0.38.0"
     },
     {
       "authors": [
@@ -20076,6 +19970,9 @@
             "location": "apps/web/src/lib/workspaces/queries/entities.ts#3"
           },
           {
+            "location": "apps/web/src/lib/workspaces/queries/entity-versions.ts#1"
+          },
+          {
             "location": "apps/web/src/lib/workspaces/queries/entity-views.ts#1"
           },
           {
@@ -20586,7 +20483,7 @@
             "location": "apps/web/src/components/inspector/inspector-group-controls.tsx#4"
           },
           {
-            "location": "apps/web/src/components/inspector/inspector-group-transfer.tsx#4"
+            "location": "apps/web/src/components/inspector/inspector-group-transfer.tsx#3"
           },
           {
             "location": "apps/web/src/components/inspector/inspector-panel.tsx#3"
@@ -20605,6 +20502,9 @@
           },
           {
             "location": "apps/web/src/components/inspector/playbook-facet.tsx#10"
+          },
+          {
+            "location": "apps/web/src/components/inspector/recovery-drafts.tsx#3"
           },
           {
             "location": "apps/web/src/components/inspector/signature-file-viewer.tsx#3"
@@ -21579,7 +21479,7 @@
             "location": "apps/web/src/routes/knowledge/-components/skill-availability-field.tsx#1"
           },
           {
-            "location": "apps/web/src/routes/knowledge/-components/skill-editor.tsx#4"
+            "location": "apps/web/src/routes/knowledge/-components/skill-editor.tsx#9"
           },
           {
             "location": "apps/web/src/routes/knowledge/-components/skill-monitor-panel.tsx#3"
@@ -23726,7 +23626,7 @@
           "name": "Tanner Linsley"
         }
       ],
-      "bom-ref": "pkg:npm/@tanstack/react-virtual@3.14.33",
+      "bom-ref": "pkg:npm/@tanstack/react-virtual@3.15.0",
       "description": "Headless UI for virtualizing scrollable elements in React",
       "evidence": {
         "identity": [
@@ -23801,10 +23701,10 @@
           "value": "apps/web/node_modules/@tanstack/react-virtual/package.json"
         }
       ],
-      "purl": "pkg:npm/%40tanstack/react-virtual@3.14.33",
+      "purl": "pkg:npm/%40tanstack/react-virtual@3.15.0",
       "scope": "required",
       "type": "library",
-      "version": "3.14.33"
+      "version": "3.15.0"
     },
     {
       "authors": [
@@ -23966,6 +23866,9 @@
           },
           {
             "location": "apps/desktop/src/clipboard/ClipboardImagePreview.tsx#3"
+          },
+          {
+            "location": "apps/desktop/src/clipboard/ClipboardPinDialog.tsx#3"
           },
           {
             "location": "apps/desktop/src/dictation/DictationFixApp.tsx#3"
@@ -24248,6 +24151,9 @@
             "location": "apps/web/src/components/ai-suggestions/active-docx-store.ts#19"
           },
           {
+            "location": "apps/web/src/components/ai-suggestions/review-change-apply.logic.ts#6"
+          },
+          {
             "location": "apps/web/src/components/ai-suggestions/use-folio-document-blocks.ts#14"
           },
           {
@@ -24285,6 +24191,9 @@
           },
           {
             "location": "apps/web/src/components/chat/use-tool-call-timing.ts#1"
+          },
+          {
+            "location": "apps/web/src/components/docx/capture-docx-editor.ts#1"
           },
           {
             "location": "apps/web/src/components/docx/citation-check/use-automatic-citation-check.ts#12"
@@ -24668,6 +24577,9 @@
             "location": "apps/web/src/features/library/use-edition-upload.ts#1"
           },
           {
+            "location": "apps/web/src/features/library/use-library-selection.ts#1"
+          },
+          {
             "location": "apps/web/src/features/my-week/use-my-week-actions.ts#1"
           },
           {
@@ -25046,6 +24958,9 @@
             "location": "apps/desktop/src/clipboard/ClipboardImagePreview.tsx#1"
           },
           {
+            "location": "apps/desktop/src/clipboard/ClipboardPinDialog.tsx#1"
+          },
+          {
             "location": "apps/desktop/src/dictation/DictationFixApp.tsx#1"
           },
           {
@@ -25292,6 +25207,9 @@
             "location": "apps/mobile/src/app/part/save.tsx#1"
           },
           {
+            "location": "apps/mobile/src/app/pins.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/app/scan/index.tsx#1"
           },
           {
@@ -25430,7 +25348,10 @@
             "location": "apps/mobile/src/components/document-viewer/docx-pages.tsx#1"
           },
           {
-            "location": "apps/mobile/src/components/document-viewer/pdf-pages.tsx#7"
+            "location": "apps/mobile/src/components/document-viewer/find-bar.tsx#1"
+          },
+          {
+            "location": "apps/mobile/src/components/document-viewer/pdf-pages.tsx#1"
           },
           {
             "location": "apps/mobile/src/components/e-invoice-details.tsx#1"
@@ -25499,6 +25420,9 @@
             "location": "apps/mobile/src/components/matter-picker.tsx#1"
           },
           {
+            "location": "apps/mobile/src/components/matter-row-label.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/matter-team.tsx#1"
           },
           {
@@ -25512,6 +25436,9 @@
           },
           {
             "location": "apps/mobile/src/components/offline-pill.tsx#1"
+          },
+          {
+            "location": "apps/mobile/src/components/picker-row.tsx#1"
           },
           {
             "location": "apps/mobile/src/components/push-registration.tsx#1"
@@ -26438,9 +26365,6 @@
             "location": "apps/web/src/components/inspector/inspector-group-transfer.tsx#1"
           },
           {
-            "location": "apps/web/src/components/inspector/inspector-group-transfer.tsx#2"
-          },
-          {
             "location": "apps/web/src/components/inspector/inspector-panel.tsx#1"
           },
           {
@@ -26490,6 +26414,9 @@
           },
           {
             "location": "apps/web/src/components/inspector/playbook-query-section.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/inspector/recovery-drafts.tsx#1"
           },
           {
             "location": "apps/web/src/components/inspector/review-export-menu.tsx#1"
@@ -27543,6 +27470,15 @@
           },
           {
             "location": "apps/web/src/features/library/components/library-reader-inspector.tsx#1"
+          },
+          {
+            "location": "apps/web/src/features/library/components/library-reading-canvas.tsx#1"
+          },
+          {
+            "location": "apps/web/src/features/library/components/library-reading-paper.pending.tsx#1"
+          },
+          {
+            "location": "apps/web/src/features/library/components/library-section-text.tsx#1"
           },
           {
             "location": "apps/web/src/features/library/library-citation-anchors.tsx#1"
@@ -31152,6 +31088,9 @@
             "location": "apps/web/src/components/ai-suggestions/active-docx-store.ts#19"
           },
           {
+            "location": "apps/web/src/components/ai-suggestions/review-change-apply.logic.ts#6"
+          },
+          {
             "location": "apps/web/src/components/ai-suggestions/use-folio-document-blocks.ts#14"
           },
           {
@@ -31189,6 +31128,9 @@
           },
           {
             "location": "apps/web/src/components/chat/use-tool-call-timing.ts#1"
+          },
+          {
+            "location": "apps/web/src/components/docx/capture-docx-editor.ts#1"
           },
           {
             "location": "apps/web/src/components/docx/citation-check/use-automatic-citation-check.ts#12"
@@ -31572,6 +31514,9 @@
             "location": "apps/web/src/features/library/use-edition-upload.ts#1"
           },
           {
+            "location": "apps/web/src/features/library/use-library-selection.ts#1"
+          },
+          {
             "location": "apps/web/src/features/my-week/use-my-week-actions.ts#1"
           },
           {
@@ -31950,6 +31895,9 @@
             "location": "apps/desktop/src/clipboard/ClipboardImagePreview.tsx#1"
           },
           {
+            "location": "apps/desktop/src/clipboard/ClipboardPinDialog.tsx#1"
+          },
+          {
             "location": "apps/desktop/src/dictation/DictationFixApp.tsx#1"
           },
           {
@@ -32196,6 +32144,9 @@
             "location": "apps/mobile/src/app/part/save.tsx#1"
           },
           {
+            "location": "apps/mobile/src/app/pins.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/app/scan/index.tsx#1"
           },
           {
@@ -32334,7 +32285,10 @@
             "location": "apps/mobile/src/components/document-viewer/docx-pages.tsx#1"
           },
           {
-            "location": "apps/mobile/src/components/document-viewer/pdf-pages.tsx#7"
+            "location": "apps/mobile/src/components/document-viewer/find-bar.tsx#1"
+          },
+          {
+            "location": "apps/mobile/src/components/document-viewer/pdf-pages.tsx#1"
           },
           {
             "location": "apps/mobile/src/components/e-invoice-details.tsx#1"
@@ -32403,6 +32357,9 @@
             "location": "apps/mobile/src/components/matter-picker.tsx#1"
           },
           {
+            "location": "apps/mobile/src/components/matter-row-label.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/matter-team.tsx#1"
           },
           {
@@ -32416,6 +32373,9 @@
           },
           {
             "location": "apps/mobile/src/components/offline-pill.tsx#1"
+          },
+          {
+            "location": "apps/mobile/src/components/picker-row.tsx#1"
           },
           {
             "location": "apps/mobile/src/components/push-registration.tsx#1"
@@ -33342,9 +33302,6 @@
             "location": "apps/web/src/components/inspector/inspector-group-transfer.tsx#1"
           },
           {
-            "location": "apps/web/src/components/inspector/inspector-group-transfer.tsx#2"
-          },
-          {
             "location": "apps/web/src/components/inspector/inspector-panel.tsx#1"
           },
           {
@@ -33394,6 +33351,9 @@
           },
           {
             "location": "apps/web/src/components/inspector/playbook-query-section.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/inspector/recovery-drafts.tsx#1"
           },
           {
             "location": "apps/web/src/components/inspector/review-export-menu.tsx#1"
@@ -34447,6 +34407,15 @@
           },
           {
             "location": "apps/web/src/features/library/components/library-reader-inspector.tsx#1"
+          },
+          {
+            "location": "apps/web/src/features/library/components/library-reading-canvas.tsx#1"
+          },
+          {
+            "location": "apps/web/src/features/library/components/library-reading-paper.pending.tsx#1"
+          },
+          {
+            "location": "apps/web/src/features/library/components/library-section-text.tsx#1"
           },
           {
             "location": "apps/web/src/features/library/library-citation-anchors.tsx#1"
@@ -37164,16 +37133,7 @@
         ],
         "occurrences": [
           {
-            "location": "apps/api/src/lib/text-diff.ts#13"
-          },
-          {
-            "location": "apps/api/src/mcp/verify-quote.logic.ts#2"
-          },
-          {
             "location": "apps/web/src/routes/knowledge/-components/clause-diff.ts#1"
-          },
-          {
-            "location": "packages/docx-engine/src/diff-paragraphs.ts#9"
           }
         ]
       },
@@ -37209,7 +37169,7 @@
       "version": "0.0.2-0"
     },
     {
-      "bom-ref": "pkg:npm/@vscode/markdown-editor@0.0.2-199",
+      "bom-ref": "pkg:npm/@vscode/markdown-editor@0.0.2-200",
       "evidence": {
         "identity": [
           {
@@ -37267,10 +37227,10 @@
           "value": "node_modules/@vscode/markdown-editor/package.json"
         }
       ],
-      "purl": "pkg:npm/%40vscode/markdown-editor@0.0.2-199",
+      "purl": "pkg:npm/%40vscode/markdown-editor@0.0.2-200",
       "scope": "required",
       "type": "library",
-      "version": "0.0.2-199"
+      "version": "0.0.2-200"
     },
     {
       "authors": [
@@ -37559,7 +37519,7 @@
           "name": "withastro"
         }
       ],
-      "bom-ref": "pkg:npm/astro@7.4.14",
+      "bom-ref": "pkg:npm/astro@7.5.1",
       "description": "Astro is a modern site builder with web best practices, performance, and DX front-of-mind.",
       "evidence": {
         "identity": [
@@ -37630,16 +37590,16 @@
           "value": "apps/landing/node_modules/astro/package.json"
         }
       ],
-      "purl": "pkg:npm/astro@7.4.14",
+      "purl": "pkg:npm/astro@7.5.1",
       "scope": "required",
       "tags": [
         "web"
       ],
       "type": "library",
-      "version": "7.4.14"
+      "version": "7.5.1"
     },
     {
-      "bom-ref": "pkg:npm/baseline-browser-mapping@2.11.43",
+      "bom-ref": "pkg:npm/baseline-browser-mapping@2.11.44",
       "description": "A library for obtaining browser versions with their maximum supported Baseline feature set and Widely Available status.",
       "evidence": {
         "identity": [
@@ -37688,10 +37648,10 @@
           "value": "apps/web/node_modules/baseline-browser-mapping/package.json"
         }
       ],
-      "purl": "pkg:npm/baseline-browser-mapping@2.11.43",
+      "purl": "pkg:npm/baseline-browser-mapping@2.11.44",
       "scope": "required",
       "type": "library",
-      "version": "2.11.43"
+      "version": "2.11.44"
     },
     {
       "bom-ref": "pkg:npm/better-auth@1.7.30",
@@ -38354,7 +38314,7 @@
             "location": "apps/api/scripts/build-mcp-country-filter-fixture.ts#1"
           },
           {
-            "location": "apps/api/scripts/build-server-bundle.ts#13"
+            "location": "apps/api/scripts/build-server-bundle.ts#11"
           },
           {
             "location": "apps/api/scripts/build-visual-sandbox.ts#1"
@@ -39215,6 +39175,12 @@
             "location": "apps/api/src/handlers/case-law/decisions/search-interpretation.ts#1"
           },
           {
+            "location": "apps/api/src/handlers/case-law/decisions/search-provision-key.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/decisions/search-provision-key.ts#2"
+          },
+          {
             "location": "apps/api/src/handlers/case-law/decisions/search-ranked.ts#1"
           },
           {
@@ -39266,13 +39232,13 @@
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/at-findok-throttle.ts#7"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/at-findok.ts#17"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/at-findok.ts#18"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/br-tjdft.ts#54"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/br-tjdft.ts#55"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/br-tst.ts#8"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/br-tst.ts#9"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/coe-echr-listing.ts#2"
@@ -39281,7 +39247,7 @@
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/coe-echr-record.ts#2"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/coe-echr.ts#1"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/coe-echr.ts#2"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/courtlistener/conformance-fixture.ts#1"
@@ -39317,31 +39283,34 @@
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-isir.ts#78"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-ns-sbirka.ts#52"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-ns-sbirka.ts#53"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-ns.ts#18"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-ns.ts#19"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-nss.ts#19"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-nss.ts#20"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-regional.ts#21"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-regional.ts#22"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-uohs-letterhead.ts#15"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-uohs.ts#16"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-uohs.ts#17"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-us-bench.ts#2"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-us.ts#20"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-us.ts#21"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/eu-ecj.ts#28"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/deferred-document-processors.ts#7"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/eu-ecj.ts#29"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/health-check.ts#16"
@@ -39350,25 +39319,25 @@
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/hu-bhgy-date-policy.ts#1"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/hu-bhgy.ts#19"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/hu-bhgy.ts#20"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/pl-kio.ts#20"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/pl-kio.ts#21"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/sk-collection-parser.ts#3"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/sk-collections.ts#7"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/sk-collections.ts#8"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/sk-court-directory.ts#6"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/sk-courts.ts#22"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/sk-courts.ts#23"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/sk-us.ts#25"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/sk-us.ts#26"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/source-registrations.ts#1"
@@ -39380,7 +39349,7 @@
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/uk-fcl-removal.ts#1"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/uk-fcl.ts#9"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/uk-fcl.ts#10"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/background-replay-runner.ts#1"
@@ -40328,6 +40297,9 @@
             "location": "apps/api/src/handlers/chat/subagent-runner.ts#3"
           },
           {
+            "location": "apps/api/src/handlers/chat/subagent-runs.ts#7"
+          },
+          {
             "location": "apps/api/src/handlers/chat/submit-connector.ts#1"
           },
           {
@@ -40572,6 +40544,12 @@
           },
           {
             "location": "apps/api/src/handlers/chat/tools/spawn-subagents-tool.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/tools/subagent-document-scope.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/tools/subagent-read-attribution.ts#1"
           },
           {
             "location": "apps/api/src/handlers/chat/tools/template-ai-boundary.ts#1"
@@ -41184,6 +41162,15 @@
           },
           {
             "location": "apps/api/src/handlers/entities/read-property-facets.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/entities/recovery-drafts/download.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/entities/recovery-drafts/eligible.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/entities/recovery-drafts/list.ts#1"
           },
           {
             "location": "apps/api/src/handlers/entities/release-desktop-edit-lock.ts#1"
@@ -42351,6 +42338,12 @@
           },
           {
             "location": "apps/api/src/handlers/outbound-actions/store.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/pin-sync/publish.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/pin-sync/read.ts#1"
           },
           {
             "location": "apps/api/src/handlers/playbooks/applicable/run.ts#1"
@@ -44009,7 +44002,7 @@
             "location": "apps/api/src/lib/bbox/ai-generate-b-boxes.ts#3"
           },
           {
-            "location": "apps/api/src/lib/bbox/generate-b-boxes-shared.ts#2"
+            "location": "apps/api/src/lib/bbox/generate-b-boxes-shared.ts#1"
           },
           {
             "location": "apps/api/src/lib/bbox/generate-b-boxes.ts#1"
@@ -44084,7 +44077,7 @@
             "location": "apps/api/src/lib/billing/invoice-pdf/typst/data.ts#1"
           },
           {
-            "location": "apps/api/src/lib/billing/invoice-pdf/typst/pdfa.ts#11"
+            "location": "apps/api/src/lib/billing/invoice-pdf/typst/pdfa.ts#1"
           },
           {
             "location": "apps/api/src/lib/billing/invoice-pdf/typst/render-typst.ts#1"
@@ -44225,16 +44218,22 @@
             "location": "apps/api/src/lib/business-registries/eru-request-budget.ts#1"
           },
           {
-            "location": "apps/api/src/lib/business-registries/isir-docket-page.ts#12"
+            "location": "apps/api/src/lib/business-registries/isir-docket-page.ts#13"
           },
           {
-            "location": "apps/api/src/lib/business-registries/isir-docket.ts#10"
+            "location": "apps/api/src/lib/business-registries/isir-docket.ts#9"
           },
           {
-            "location": "apps/api/src/lib/business-registries/isir-lookup-budget.ts#13"
+            "location": "apps/api/src/lib/business-registries/isir-document.ts#12"
+          },
+          {
+            "location": "apps/api/src/lib/business-registries/isir-lookup-budget.ts#14"
           },
           {
             "location": "apps/api/src/lib/business-registries/isir-proceeding.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/business-registries/isir-read.ts#7"
           },
           {
             "location": "apps/api/src/lib/business-registries/nbs-licences.ts#1"
@@ -44511,6 +44510,9 @@
           },
           {
             "location": "apps/api/src/lib/case-law/stored-listing-identities.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/case-law/us-provision-keys.ts#13"
           },
           {
             "location": "apps/api/src/lib/case-law/visibility-revision.ts#1"
@@ -44844,6 +44846,9 @@
           },
           {
             "location": "apps/api/src/lib/db/sharepoint-policy-lock.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/db/single-deletion.ts#1"
           },
           {
             "location": "apps/api/src/lib/db/sso-access.ts#1"
@@ -45416,10 +45421,10 @@
             "location": "apps/api/src/lib/file-scan/scan.ts#1"
           },
           {
-            "location": "apps/api/src/lib/file-scan/stored-object.ts#15"
+            "location": "apps/api/src/lib/file-scan/signatures.ts#1"
           },
           {
-            "location": "apps/api/src/lib/file-scan/yara.ts#3"
+            "location": "apps/api/src/lib/file-scan/stored-object.ts#15"
           },
           {
             "location": "apps/api/src/lib/files/archive-preview.ts#1"
@@ -45461,6 +45466,15 @@
             "location": "apps/api/src/lib/files/copy-organization-files.ts#1"
           },
           {
+            "location": "apps/api/src/lib/files/darkline-document.ts#2"
+          },
+          {
+            "location": "apps/api/src/lib/files/darkline-page-editor.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/files/darkline.ts#1"
+          },
+          {
             "location": "apps/api/src/lib/files/delete-organization-file.ts#1"
           },
           {
@@ -45470,7 +45484,7 @@
             "location": "apps/api/src/lib/files/document-archive.ts#1"
           },
           {
-            "location": "apps/api/src/lib/files/document-properties.ts#13"
+            "location": "apps/api/src/lib/files/document-properties.ts#12"
           },
           {
             "location": "apps/api/src/lib/files/e-akta-dossier.ts#1"
@@ -45533,7 +45547,7 @@
             "location": "apps/api/src/lib/files/image-derivative.ts#1"
           },
           {
-            "location": "apps/api/src/lib/files/image-pdf.ts#11"
+            "location": "apps/api/src/lib/files/image-pdf.ts#1"
           },
           {
             "location": "apps/api/src/lib/files/legal-file-source.ts#1"
@@ -45629,9 +45643,6 @@
             "location": "apps/api/src/lib/files/pdf-signing/stamp-font.ts#24"
           },
           {
-            "location": "apps/api/src/lib/files/pdf-signing/stamp-glyphs.ts#26"
-          },
-          {
             "location": "apps/api/src/lib/files/pdf-signing/stamp-layout.ts#10"
           },
           {
@@ -45656,16 +45667,16 @@
             "location": "apps/api/src/lib/files/pdf-text-lines.ts#1"
           },
           {
+            "location": "apps/api/src/lib/files/pdf-text-operators.ts#17"
+          },
+          {
             "location": "apps/api/src/lib/files/pdf-utils.ts#1"
           },
           {
-            "location": "apps/api/src/lib/files/pdf-worker.ts#24"
+            "location": "apps/api/src/lib/files/pdf-worker.ts#25"
           },
           {
-            "location": "apps/api/src/lib/files/pdfium.ts#16"
-          },
-          {
-            "location": "apps/api/src/lib/files/png-pixels.ts#8"
+            "location": "apps/api/src/lib/files/png-pixels.ts#2"
           },
           {
             "location": "apps/api/src/lib/files/pst-file.ts#7"
@@ -45707,6 +45718,9 @@
             "location": "apps/api/src/lib/files/read-signature-file.ts#1"
           },
           {
+            "location": "apps/api/src/lib/files/read-untrusted-file.ts#1"
+          },
+          {
             "location": "apps/api/src/lib/files/reserved-object-evidence.ts#5"
           },
           {
@@ -45746,7 +45760,7 @@
             "location": "apps/api/src/lib/files/text-preview-layout.ts#20"
           },
           {
-            "location": "apps/api/src/lib/files/text-preview-pdf.ts#19"
+            "location": "apps/api/src/lib/files/text-preview-pdf.ts#17"
           },
           {
             "location": "apps/api/src/lib/files/tiff-pages.ts#15"
@@ -46355,7 +46369,7 @@
             "location": "apps/api/src/lib/legal-search/search-index-unavailable.ts#1"
           },
           {
-            "location": "apps/api/src/lib/legal-search/sk-document-backfill.ts#29"
+            "location": "apps/api/src/lib/legal-search/sk-document-backfill.ts#31"
           },
           {
             "location": "apps/api/src/lib/legal-search/sk-document-parser.ts#2"
@@ -46380,9 +46394,6 @@
           },
           {
             "location": "apps/api/src/lib/legal-search/soft-law-authority-policy.ts#1"
-          },
-          {
-            "location": "apps/api/src/lib/legal-search/soft-law-document-text.ts#2"
           },
           {
             "location": "apps/api/src/lib/legal-search/soft-law-fingerprint.ts#1"
@@ -46427,7 +46438,13 @@
             "location": "apps/api/src/lib/library/assemble-revision.ts#1"
           },
           {
+            "location": "apps/api/src/lib/library/bind-book-sections.ts#1"
+          },
+          {
             "location": "apps/api/src/lib/library/derive-metadata.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/library/epub-navigation.ts#1"
           },
           {
             "location": "apps/api/src/lib/library/extract-citations.ts#1"
@@ -46440,6 +46457,15 @@
           },
           {
             "location": "apps/api/src/lib/library/ingest-pdf.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/library/pdf-footnotes.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/library/pdf-page-layout.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/library/pdf-recovery.ts#1"
           },
           {
             "location": "apps/api/src/lib/library/process-revision.ts#1"
@@ -46757,13 +46783,19 @@
             "location": "apps/api/src/lib/observability/request-work.ts#1"
           },
           {
-            "location": "apps/api/src/lib/ocr-local/recognize-local.ts#9"
+            "location": "apps/api/src/lib/ocr-local/local-pages.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/ocr-local/native-pages.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/ocr-local/recognize-local.ts#8"
           },
           {
             "location": "apps/api/src/lib/ocr-local/rgb-image.ts#1"
           },
           {
-            "location": "apps/api/src/lib/ocr-searchable-pdf-worker.ts#10"
+            "location": "apps/api/src/lib/ocr-searchable-pdf-worker.ts#9"
           },
           {
             "location": "apps/api/src/lib/ocr-searchable-pdf.ts#1"
@@ -47160,6 +47192,9 @@
           },
           {
             "location": "apps/api/src/lib/scheduler/tasks/legislation-facet-refresh.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/scheduler/tasks/matter-deletion-finish.ts#1"
           },
           {
             "location": "apps/api/src/lib/scheduler/tasks/memory-extractor-failure.ts#1"
@@ -47684,7 +47719,7 @@
             "location": "apps/api/src/lib/workflow/generate-batch-shared.ts#1"
           },
           {
-            "location": "apps/api/src/lib/workflow/generate-batch.ts#2"
+            "location": "apps/api/src/lib/workflow/generate-batch.ts#1"
           },
           {
             "location": "apps/api/src/lib/workflow/get-execution-plan.ts#1"
@@ -47720,7 +47755,7 @@
             "location": "apps/api/src/lib/workflow/straggler-catchup.ts#1"
           },
           {
-            "location": "apps/api/src/lib/workflow/system-one-batch.ts#19"
+            "location": "apps/api/src/lib/workflow/system-one-batch.ts#18"
           },
           {
             "location": "apps/api/src/lib/workflow/utils.ts#1"
@@ -47757,6 +47792,9 @@
           },
           {
             "location": "apps/api/src/lib/workspaces/legal-holds/lifecycle.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/workspaces/legal-holds/matter-derived-records.ts#1"
           },
           {
             "location": "apps/api/src/lib/workspaces/matter-access-proof.ts#2"
@@ -48233,7 +48271,7 @@
             "location": "apps/api/src/scripts/image-smoke-typst.ts#1"
           },
           {
-            "location": "apps/api/src/scripts/image-smoke-workers.ts#12"
+            "location": "apps/api/src/scripts/image-smoke-workers.ts#11"
           },
           {
             "location": "apps/api/src/scripts/image-smoke.ts#16"
@@ -48638,6 +48676,12 @@
             "location": "apps/mobile/src/components/dictation-transcription.ts#1"
           },
           {
+            "location": "apps/mobile/src/components/document-viewer/chunks.ts#1"
+          },
+          {
+            "location": "apps/mobile/src/components/document-viewer/edit-transfer.ts#1"
+          },
+          {
             "location": "apps/mobile/src/components/draft-check-note.logic.ts#1"
           },
           {
@@ -48737,6 +48781,9 @@
             "location": "apps/mobile/src/native/kept-dictation-files.ts#1"
           },
           {
+            "location": "apps/mobile/src/native/pdf-engine.ts#1"
+          },
+          {
             "location": "apps/mobile/src/native/share-inbox.ts#1"
           },
           {
@@ -48765,6 +48812,9 @@
           },
           {
             "location": "apps/mobile/src/state/chat-queue.ts#1"
+          },
+          {
+            "location": "apps/mobile/src/state/chat-recovery.ts#1"
           },
           {
             "location": "apps/mobile/src/state/chat-references.ts#8"
@@ -48815,6 +48865,9 @@
             "location": "apps/mobile/src/state/document-upload.ts#1"
           },
           {
+            "location": "apps/mobile/src/state/edit-lease.ts#1"
+          },
+          {
             "location": "apps/mobile/src/state/edit-session.ts#1"
           },
           {
@@ -48849,6 +48902,9 @@
           },
           {
             "location": "apps/mobile/src/state/push-devices.ts#1"
+          },
+          {
+            "location": "apps/mobile/src/state/quick-dictation.ts#1"
           },
           {
             "location": "apps/mobile/src/state/recent-searches.ts#1"
@@ -49076,7 +49132,7 @@
             "location": "apps/web/src/components/ai-suggestions/review-bar.logic.ts#1"
           },
           {
-            "location": "apps/web/src/components/ai-suggestions/review-change-apply.logic.ts#6"
+            "location": "apps/web/src/components/ai-suggestions/review-change-apply.logic.ts#8"
           },
           {
             "location": "apps/web/src/components/ai-suggestions/review-folio-decorations.ts#2"
@@ -49188,6 +49244,9 @@
           },
           {
             "location": "apps/web/src/components/chat/source-citation-navigation.ts#1"
+          },
+          {
+            "location": "apps/web/src/components/chat/spawn-subagents-card.logic.ts#1"
           },
           {
             "location": "apps/web/src/components/chat/stella-mcp-app-bridge.ts#1"
@@ -49332,6 +49391,9 @@
           },
           {
             "location": "apps/web/src/components/inspector/skill-history/skill-history.logic.ts#1"
+          },
+          {
+            "location": "apps/web/src/components/inspector/skill-history/use-skill-history-actions.ts#4"
           },
           {
             "location": "apps/web/src/components/inspector/skill-history/use-skill-writes.ts#3"
@@ -49835,6 +49897,9 @@
             "location": "apps/web/src/features/law-search-history/law-search-history-query.ts#10"
           },
           {
+            "location": "apps/web/src/features/library/use-library-section-annotations.ts#2"
+          },
+          {
             "location": "apps/web/src/features/sharepoint/sharepoint-access.logic.ts#1"
           },
           {
@@ -50105,7 +50170,7 @@
             "location": "apps/web/src/lib/files/upload-file-validation.ts#1"
           },
           {
-            "location": "apps/web/src/lib/folio-ui-components.ts#5"
+            "location": "apps/web/src/lib/folio-ui-components.ts#4"
           },
           {
             "location": "apps/web/src/lib/hotkeys.ts#7"
@@ -50198,7 +50263,7 @@
             "location": "apps/web/src/lib/pdf/page-editor/clean-scan-run.ts#1"
           },
           {
-            "location": "apps/web/src/lib/pdf/page-editor/page-editor-transform.ts#9"
+            "location": "apps/web/src/lib/pdf/page-editor/page-editor-transform.ts#1"
           },
           {
             "location": "apps/web/src/lib/pdf/pdf-color-mode.ts#1"
@@ -50583,6 +50648,9 @@
           },
           {
             "location": "apps/web/src/workers/pdf-page-text-worker.ts#3"
+          },
+          {
+            "location": "apps/web/src/workers/pdf-preview-worker.ts#3"
           },
           {
             "location": "apps/web/src/workers/pdf-search-worker.ts#3"
@@ -51026,6 +51094,9 @@
             "location": "packages/api-contract/src/pdf-mark-placement.ts#13"
           },
           {
+            "location": "packages/api-contract/src/pin-sync.ts#1"
+          },
+          {
             "location": "packages/api-contract/src/provision-version-basis.ts#1"
           },
           {
@@ -51191,7 +51262,7 @@
             "location": "packages/calculations/src/index.ts#14"
           },
           {
-            "location": "packages/case-law-adapters/src/at-courts.ts#16"
+            "location": "packages/case-law-adapters/src/at-courts.ts#18"
           },
           {
             "location": "packages/case-law-adapters/src/at-ris-fields.ts#32"
@@ -51215,7 +51286,7 @@
             "location": "packages/case-law-adapters/src/pagination.ts#6"
           },
           {
-            "location": "packages/case-law-adapters/src/pl-courts.ts#22"
+            "location": "packages/case-law-adapters/src/pl-courts.ts#23"
           },
           {
             "location": "packages/case-law-adapters/src/pl-kio-attribute-budget.ts#1"
@@ -51224,10 +51295,10 @@
             "location": "packages/case-law-adapters/src/pl-kio-response-budget.ts#4"
           },
           {
-            "location": "packages/case-law-adapters/src/pl-kis.ts#16"
+            "location": "packages/case-law-adapters/src/pl-kis.ts#17"
           },
           {
-            "location": "packages/case-law-adapters/src/pl-ncourt.ts#10"
+            "location": "packages/case-law-adapters/src/pl-ncourt.ts#11"
           },
           {
             "location": "packages/case-law-adapters/src/pl-nsa-dataset.ts#6"
@@ -51239,16 +51310,16 @@
             "location": "packages/case-law-adapters/src/pl-sn.ts#12"
           },
           {
-            "location": "packages/case-law-adapters/src/pl-tk.ts#1"
+            "location": "packages/case-law-adapters/src/pl-tk.ts#2"
           },
           {
-            "location": "packages/case-law-adapters/src/pl-uodo.ts#15"
+            "location": "packages/case-law-adapters/src/pl-uodo.ts#16"
           },
           {
-            "location": "packages/case-law-adapters/src/pl-uokik.ts#9"
+            "location": "packages/case-law-adapters/src/pl-uokik.ts#10"
           },
           {
-            "location": "packages/case-law-adapters/src/publisher-read.ts#46"
+            "location": "packages/case-law-adapters/src/publisher-read.ts#47"
           },
           {
             "location": "packages/case-law-adapters/src/read-capped-publisher-bytes.ts#4"
@@ -51257,7 +51328,7 @@
             "location": "packages/case-law-ingestion-core/src/adapter-fetch-error.ts#3"
           },
           {
-            "location": "packages/case-law-ingestion-core/src/adapter-manifest.ts#13"
+            "location": "packages/case-law-ingestion-core/src/adapter-manifest.ts#15"
           },
           {
             "location": "packages/case-law-ingestion-core/src/citation-storage-bounds-hook.ts#2"
@@ -51299,10 +51370,10 @@
             "location": "packages/case-law-ingestion-core/src/publisher-nalus.ts#8"
           },
           {
-            "location": "packages/case-law-ingestion-core/src/publisher-page.ts#16"
+            "location": "packages/case-law-ingestion-core/src/publisher-page.ts#17"
           },
           {
-            "location": "packages/case-law-ingestion-core/src/publisher-policy.ts#35"
+            "location": "packages/case-law-ingestion-core/src/publisher-policy.ts#36"
           },
           {
             "location": "packages/case-law-ingestion-core/src/publisher-refusal.test-helper.ts#1"
@@ -51311,7 +51382,7 @@
             "location": "packages/case-law-ingestion-core/src/publisher-response.ts#3"
           },
           {
-            "location": "packages/case-law-ingestion-core/src/publisher-retry.ts#39"
+            "location": "packages/case-law-ingestion-core/src/publisher-retry.ts#41"
           },
           {
             "location": "packages/case-law-ingestion-core/src/publisher-target.ts#13"
@@ -51404,10 +51475,10 @@
             "location": "packages/case-law-parsers/src/cz-ns-sbirka.ts#34"
           },
           {
-            "location": "packages/case-law-parsers/src/cz-nss.ts#33"
+            "location": "packages/case-law-parsers/src/cz-nss.ts#34"
           },
           {
-            "location": "packages/case-law-parsers/src/cz-us.ts#5"
+            "location": "packages/case-law-parsers/src/cz-us.ts#6"
           },
           {
             "location": "packages/case-law-parsers/src/document-footnotes.ts#1"
@@ -51482,7 +51553,7 @@
             "location": "packages/case-law-parsers/src/uk-fcl.ts#4"
           },
           {
-            "location": "packages/case-law-parsers/src/us-citation-scanner.ts#17"
+            "location": "packages/case-law-parsers/src/us-citation-scanner.ts#18"
           },
           {
             "location": "packages/case-law-parsers/src/validate-ast.ts#23"
@@ -51998,7 +52069,7 @@
             "location": "packages/legal-ast/src/provision-preview.ts#8"
           },
           {
-            "location": "packages/legal-ast/src/reader-text-quote.ts#20"
+            "location": "packages/legal-ast/src/reader-text-quote.ts#21"
           },
           {
             "location": "packages/legal-ast/src/stable-block-anchors.ts#25"
@@ -52020,6 +52091,12 @@
           },
           {
             "location": "packages/legal-ast/src/word-hyphens.ts#22"
+          },
+          {
+            "location": "packages/legal-atlas/scripts/us-code-sections.ts#14"
+          },
+          {
+            "location": "packages/legal-atlas/scripts/us-regulation-parts.ts#17"
           },
           {
             "location": "packages/legal-atlas/src/act-titles.ts#1"
@@ -52092,6 +52169,9 @@
           },
           {
             "location": "packages/legal-atlas/src/us-code-citations.ts#30"
+          },
+          {
+            "location": "packages/legal-atlas/src/us-code-section-codec.ts#10"
           },
           {
             "location": "packages/legal-morphology/src/corpus-language.ts#1"
@@ -52335,6 +52415,9 @@
           },
           {
             "location": "packages/sanctions/src/xml.ts#1"
+          },
+          {
+            "location": "packages/scan-engine/scripts/build.ts#1"
           },
           {
             "location": "packages/scan-engine/scripts/generate-fixtures.ts#1"
@@ -52676,6 +52759,9 @@
             "location": "scripts/audit-mutation-ledger.ts#12"
           },
           {
+            "location": "scripts/blobless-clone.test-support.ts#3"
+          },
+          {
             "location": "scripts/bundle-baseline.ts#46"
           },
           {
@@ -52719,6 +52805,9 @@
           },
           {
             "location": "scripts/check-desktop-rust-inputs.ts#45"
+          },
+          {
+            "location": "scripts/check-discarded-git-status.ts#9"
           },
           {
             "location": "scripts/check-gh-retry.ts#1"
@@ -53327,6 +53416,12 @@
             "location": "scripts/web-runtime-closure.ts#11"
           },
           {
+            "location": "scripts/workflow-evidence.ts#1"
+          },
+          {
+            "location": "scripts/workflow-inventory.ts#1"
+          },
+          {
             "location": "scripts/workflow-test-inputs.ts#1"
           },
           {
@@ -53370,6 +53465,9 @@
           },
           {
             "location": "apps/desktop/src/clipboard/ClipboardGroupFields.tsx#3"
+          },
+          {
+            "location": "apps/desktop/src/clipboard/ClipboardPinDialog.tsx#4"
           },
           {
             "location": "apps/desktop/src/dictation/DictationFixApp.tsx#4"
@@ -53636,7 +53734,10 @@
             "location": "apps/mobile/src/components/dictation-setting.tsx#3"
           },
           {
-            "location": "apps/mobile/src/components/document-viewer/pdf-pages.tsx#9"
+            "location": "apps/mobile/src/components/document-viewer/docx-pages.tsx#3"
+          },
+          {
+            "location": "apps/mobile/src/components/document-viewer/pdf-pages.tsx#3"
           },
           {
             "location": "apps/mobile/src/components/e-invoice-details.tsx#3"
@@ -54095,7 +54196,7 @@
             "location": "apps/web/src/components/inspector/inspector-group-controls.tsx#5"
           },
           {
-            "location": "apps/web/src/components/inspector/inspector-group-transfer.tsx#5"
+            "location": "apps/web/src/components/inspector/inspector-group-transfer.tsx#4"
           },
           {
             "location": "apps/web/src/components/inspector/inspector-pdf-error-fallback.tsx#1"
@@ -54117,6 +54218,9 @@
           },
           {
             "location": "apps/web/src/components/inspector/playbook-query-section.tsx#3"
+          },
+          {
+            "location": "apps/web/src/components/inspector/recovery-drafts.tsx#4"
           },
           {
             "location": "apps/web/src/components/inspector/review-export-menu.tsx#3"
@@ -54252,6 +54356,9 @@
           },
           {
             "location": "apps/web/src/components/search-miss-elsewhere.tsx#11"
+          },
+          {
+            "location": "apps/web/src/components/selection-comment.tsx#4"
           },
           {
             "location": "apps/web/src/components/selection-toolbar-marks.tsx#1"
@@ -54887,7 +54994,7 @@
             "location": "apps/web/src/routes/knowledge/-components/skill-availability-field.tsx#2"
           },
           {
-            "location": "apps/web/src/routes/knowledge/-components/skill-editor.tsx#5"
+            "location": "apps/web/src/routes/knowledge/-components/skill-editor.tsx#10"
           },
           {
             "location": "apps/web/src/routes/knowledge/-components/skill-resource-row.tsx#3"
@@ -55492,7 +55599,7 @@
           "name": "Taskforce.sh Inc."
         }
       ],
-      "bom-ref": "pkg:npm/bullmq@6.7.13",
+      "bom-ref": "pkg:npm/bullmq@6.7.14",
       "description": "Queue for messages and jobs based on Redis",
       "evidence": {
         "identity": [
@@ -55581,10 +55688,10 @@
           "value": "apps/api/node_modules/bullmq/package.json"
         }
       ],
-      "purl": "pkg:npm/bullmq@6.7.13",
+      "purl": "pkg:npm/bullmq@6.7.14",
       "scope": "required",
       "type": "library",
-      "version": "6.7.13"
+      "version": "6.7.14"
     },
     {
       "authors": [
@@ -55859,30 +55966,21 @@
       "evidence": {
         "identity": [
           {
-            "concludedValue": "apps/api/node_modules/diff/package.json",
+            "concludedValue": "apps/web/node_modules/diff/package.json",
             "confidence": 0.7,
             "field": "purl",
             "methods": [
               {
                 "confidence": 0.7,
                 "technique": "manifest-analysis",
-                "value": "apps/api/node_modules/diff/package.json"
+                "value": "apps/web/node_modules/diff/package.json"
               }
             ]
           }
         ],
         "occurrences": [
           {
-            "location": "apps/api/src/lib/text-diff.ts#13"
-          },
-          {
-            "location": "apps/api/src/mcp/verify-quote.logic.ts#2"
-          },
-          {
             "location": "apps/web/src/routes/knowledge/-components/clause-diff.ts#1"
-          },
-          {
-            "location": "packages/docx-engine/src/diff-paragraphs.ts#9"
           }
         ]
       },
@@ -55905,19 +56003,11 @@
       "properties": [
         {
           "name": "SrcFile",
-          "value": "packages/docx-engine/node_modules/diff/package.json"
-        },
-        {
-          "name": "SrcFile",
           "value": "node_modules/diff/package.json"
         },
         {
           "name": "SrcFile",
           "value": "apps/web/node_modules/diff/package.json"
-        },
-        {
-          "name": "SrcFile",
-          "value": "apps/api/node_modules/diff/package.json"
         }
       ],
       "purl": "pkg:npm/diff@9.0.0",
@@ -55931,7 +56021,7 @@
           "name": "Yuta Mizui <mziyut.dev@gmail.com>"
         }
       ],
-      "bom-ref": "pkg:npm/disposable-email-domains-js@2.6.0",
+      "bom-ref": "pkg:npm/disposable-email-domains-js@2.8.0",
       "description": "Determine whether an email address or domain is disposable.",
       "evidence": {
         "identity": [
@@ -55984,10 +56074,10 @@
           "value": "apps/api/node_modules/disposable-email-domains-js/package.json"
         }
       ],
-      "purl": "pkg:npm/disposable-email-domains-js@2.6.0",
+      "purl": "pkg:npm/disposable-email-domains-js@2.8.0",
       "scope": "required",
       "type": "library",
-      "version": "2.6.0"
+      "version": "2.8.0"
     },
     {
       "authors": [
@@ -56588,6 +56678,12 @@
             "location": "apps/api/src/db/schema/chat-secrets.ts#2"
           },
           {
+            "location": "apps/api/src/db/schema/chat-subagent-runs.ts#1"
+          },
+          {
+            "location": "apps/api/src/db/schema/chat-subagent-runs.ts#2"
+          },
+          {
             "location": "apps/api/src/db/schema/chat-thread-shares.ts#1"
           },
           {
@@ -56613,6 +56709,9 @@
           },
           {
             "location": "apps/api/src/db/schema/cleanup-ledgers.ts#2"
+          },
+          {
+            "location": "apps/api/src/db/schema/clipboard-pin-envelopes.ts#1"
           },
           {
             "location": "apps/api/src/db/schema/common.ts#1"
@@ -57161,6 +57260,9 @@
             "location": "apps/api/src/handlers/case-law/ingestion/adapter-park.ts#22"
           },
           {
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/deferred-document-processors.ts#8"
+          },
+          {
             "location": "apps/api/src/handlers/case-law/ingestion/background-replay-runner.ts#2"
           },
           {
@@ -57362,7 +57464,7 @@
             "location": "apps/api/src/handlers/case-law/ingestion/pipeline/unread-items.ts#21"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/publisher-refusal-hold.ts#1"
+            "location": "apps/api/src/handlers/case-law/ingestion/publisher-refusal-hold.ts#10"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/reconciliation-attempts.ts#1"
@@ -57377,7 +57479,7 @@
             "location": "apps/api/src/handlers/case-law/ingestion/reconciliation-walk-store.ts#2"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/removal-reconciliation.ts#11"
+            "location": "apps/api/src/handlers/case-law/ingestion/removal-reconciliation.ts#12"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/replay-citations.ts#1"
@@ -57719,6 +57821,12 @@
             "location": "apps/api/src/handlers/chat/stream-chat.ts#19"
           },
           {
+            "location": "apps/api/src/handlers/chat/subagent-runs.ts#8"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/subagent-runs.ts#9"
+          },
+          {
             "location": "apps/api/src/handlers/chat/submit-connector.ts#2"
           },
           {
@@ -57747,6 +57855,9 @@
           },
           {
             "location": "apps/api/src/handlers/chat/thread-shares/rewrites.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/thread-shares/rewrites.ts#3"
           },
           {
             "location": "apps/api/src/handlers/chat/thread-shares/share.ts#2"
@@ -58125,6 +58236,12 @@
           },
           {
             "location": "apps/api/src/handlers/entities/read-property-facets.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/entities/recovery-drafts/eligible.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/entities/recovery-drafts/eligible.ts#3"
           },
           {
             "location": "apps/api/src/handlers/entities/release-desktop-edit-lock.ts#2"
@@ -58755,6 +58872,12 @@
           },
           {
             "location": "apps/api/src/handlers/outbound-actions/read.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/pin-sync/publish.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/pin-sync/read.ts#2"
           },
           {
             "location": "apps/api/src/handlers/playbooks/approve.ts#2"
@@ -60290,6 +60413,12 @@
             "location": "apps/api/src/lib/chat/browser-site-notes/store.ts#2"
           },
           {
+            "location": "apps/api/src/lib/chat/compaction-chain.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/chat/compaction-chain.ts#2"
+          },
+          {
             "location": "apps/api/src/lib/chat/data-scope.ts#2"
           },
           {
@@ -61466,6 +61595,9 @@
             "location": "apps/api/src/lib/legal-search/pg-fts-query.ts#2"
           },
           {
+            "location": "apps/api/src/lib/legal-search/publisher-refusal-hold-read.ts#8"
+          },
+          {
             "location": "apps/api/src/lib/legal-search/reader-annotations/create.ts#3"
           },
           {
@@ -61496,13 +61628,13 @@
             "location": "apps/api/src/lib/legal-search/removal-reconciliation-store.ts#2"
           },
           {
-            "location": "apps/api/src/lib/legal-search/sk-document-backfill.ts#30"
+            "location": "apps/api/src/lib/legal-search/sk-document-backfill.ts#32"
           },
           {
-            "location": "apps/api/src/lib/legal-search/sk-document-backfill.ts#44"
+            "location": "apps/api/src/lib/legal-search/sk-document-backfill.ts#46"
           },
           {
-            "location": "apps/api/src/lib/legal-search/sk-document-backfill.ts#45"
+            "location": "apps/api/src/lib/legal-search/sk-document-backfill.ts#47"
           },
           {
             "location": "apps/api/src/lib/legal-search/sk-document-outstanding-index.ts#1"
@@ -61554,6 +61686,12 @@
           },
           {
             "location": "apps/api/src/lib/legal-search/withdrawal-hold-store.ts#13"
+          },
+          {
+            "location": "apps/api/src/lib/library/annotation-continuity.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/library/annotation-continuity.ts#2"
           },
           {
             "location": "apps/api/src/lib/library/assemble-revision.ts#2"
@@ -61802,13 +61940,13 @@
             "location": "apps/api/src/lib/ocr-derivative-pages.ts#2"
           },
           {
-            "location": "apps/api/src/lib/organization-storage-teardown.ts#2"
+            "location": "apps/api/src/lib/organization-storage-teardown.ts#12"
           },
           {
-            "location": "apps/api/src/lib/organization-storage-teardown.ts#3"
+            "location": "apps/api/src/lib/organization-storage-teardown.ts#13"
           },
           {
-            "location": "apps/api/src/lib/organization-storage-teardown.ts#4"
+            "location": "apps/api/src/lib/organization-storage-teardown.ts#14"
           },
           {
             "location": "apps/api/src/lib/organization-time-zone.ts#2"
@@ -61955,6 +62093,9 @@
             "location": "apps/api/src/lib/scheduler/tasks/chat-secret-retention.ts#1"
           },
           {
+            "location": "apps/api/src/lib/scheduler/tasks/chat-subagent-run-retention.ts#1"
+          },
+          {
             "location": "apps/api/src/lib/scheduler/tasks/chat-thread-compactor-queue.ts#12"
           },
           {
@@ -62001,6 +62142,9 @@
           },
           {
             "location": "apps/api/src/lib/scheduler/tasks/legislation-expression-id-backfill.ts#3"
+          },
+          {
+            "location": "apps/api/src/lib/scheduler/tasks/matter-deletion-finish.ts#2"
           },
           {
             "location": "apps/api/src/lib/scheduler/tasks/memory-curator.ts#1"
@@ -62450,7 +62594,16 @@
             "location": "apps/api/src/lib/workspaces/legal-holds/holds.ts#3"
           },
           {
+            "location": "apps/api/src/lib/workspaces/legal-holds/holds.ts#4"
+          },
+          {
             "location": "apps/api/src/lib/workspaces/legal-holds/lifecycle.ts#2"
+          },
+          {
+            "location": "apps/api/src/lib/workspaces/legal-holds/matter-derived-records.ts#2"
+          },
+          {
+            "location": "apps/api/src/lib/workspaces/legal-holds/matter-derived-records.ts#3"
           },
           {
             "location": "apps/api/src/lib/workspaces/legal-holds/retained-matters.ts#1"
@@ -62882,6 +63035,9 @@
             "location": "apps/api/src/db/schema/chat-secrets.ts#2"
           },
           {
+            "location": "apps/api/src/db/schema/chat-subagent-runs.ts#2"
+          },
+          {
             "location": "apps/api/src/db/schema/chat-thread-shares.ts#2"
           },
           {
@@ -62895,6 +63051,9 @@
           },
           {
             "location": "apps/api/src/db/schema/cleanup-ledgers.ts#2"
+          },
+          {
+            "location": "apps/api/src/db/schema/clipboard-pin-envelopes.ts#1"
           },
           {
             "location": "apps/api/src/db/schema/common.ts#2"
@@ -63230,6 +63389,9 @@
             "location": "apps/api/src/handlers/data-exports/record-scopes.ts#4"
           },
           {
+            "location": "apps/api/src/handlers/entities/recovery-drafts/eligible.ts#3"
+          },
+          {
             "location": "apps/api/src/handlers/invoices/list.ts#3"
           },
           {
@@ -63446,13 +63608,16 @@
             "location": "apps/api/src/lib/legal-search/pg-fts-legal-provider.ts#4"
           },
           {
-            "location": "apps/api/src/lib/legal-search/sk-document-backfill.ts#45"
+            "location": "apps/api/src/lib/legal-search/sk-document-backfill.ts#47"
           },
           {
             "location": "apps/api/src/lib/legal-search/sk-document-outstanding-index.ts#2"
           },
           {
             "location": "apps/api/src/lib/legal-search/statute-sitemap-shard-sql.ts#3"
+          },
+          {
+            "location": "apps/api/src/lib/library/annotation-continuity.ts#2"
           },
           {
             "location": "apps/api/src/lib/library/last-editor.ts#21"
@@ -63479,10 +63644,10 @@
             "location": "apps/api/src/lib/member-assignment-offboarding.ts#4"
           },
           {
-            "location": "apps/api/src/lib/organization-storage-teardown.ts#3"
+            "location": "apps/api/src/lib/organization-storage-teardown.ts#13"
           },
           {
-            "location": "apps/api/src/lib/organization-storage-teardown.ts#4"
+            "location": "apps/api/src/lib/organization-storage-teardown.ts#14"
           },
           {
             "location": "apps/api/src/lib/properties/delete-playbook-columns.ts#18"
@@ -63522,6 +63687,9 @@
           },
           {
             "location": "apps/api/src/lib/workflow/resolve-standards.ts#2"
+          },
+          {
+            "location": "apps/api/src/lib/workspaces/legal-holds/holds.ts#4"
           },
           {
             "location": "apps/api/src/lib/workspaces/legal-holds/retained-matters.ts#2"
@@ -63653,7 +63821,7 @@
             "location": "apps/api/src/handlers/mcp-connectors/icons.ts#2"
           },
           {
-            "location": "apps/api/src/lib/business-registries/isir-docket-page.ts#13"
+            "location": "apps/api/src/lib/business-registries/isir-docket-page.ts#14"
           },
           {
             "location": "apps/api/src/lib/markdown/sanitize-html.ts#1"
@@ -63718,6 +63886,73 @@
       ],
       "type": "library",
       "version": "9.0.0"
+    },
+    {
+      "authors": [
+        {
+          "name": "650 Industries"
+        },
+        {
+          "name": " Inc."
+        }
+      ],
+      "bom-ref": "pkg:npm/expo-asset@58.0.21",
+      "description": "An Expo universal module to download assets and pass them into other APIs",
+      "evidence": {
+        "identity": [
+          {
+            "concludedValue": "apps/mobile/node_modules/expo-asset/package.json",
+            "confidence": 0.7,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 0.7,
+                "technique": "manifest-analysis",
+                "value": "apps/mobile/node_modules/expo-asset/package.json"
+              }
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "location": "apps/mobile/src/native/pdf-engine.ts#2"
+          }
+        ]
+      },
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://docs.expo.dev/versions/latest/sdk/asset/"
+        },
+        {
+          "type": "vcs",
+          "url": "https://github.com/expo/expo.git"
+        }
+      ],
+      "group": "",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT",
+            "url": "https://opensource.org/licenses/MIT"
+          }
+        }
+      ],
+      "name": "expo-asset",
+      "properties": [
+        {
+          "name": "SrcFile",
+          "value": "node_modules/expo-asset/package.json"
+        },
+        {
+          "name": "SrcFile",
+          "value": "apps/mobile/node_modules/expo-asset/package.json"
+        }
+      ],
+      "purl": "pkg:npm/expo-asset@58.0.21",
+      "scope": "required",
+      "type": "library",
+      "version": "58.0.21"
     },
     {
       "authors": [
@@ -63914,6 +64149,9 @@
             "location": "apps/mobile/src/components/use-dictation.ts#18"
           },
           {
+            "location": "apps/mobile/src/components/use-document-editing.ts#4"
+          },
+          {
             "location": "apps/mobile/src/components/use-scan.ts#2"
           },
           {
@@ -64074,7 +64312,7 @@
           "name": " Inc."
         }
       ],
-      "bom-ref": "pkg:npm/expo-file-system@58.0.17",
+      "bom-ref": "pkg:npm/expo-file-system@58.0.18",
       "description": "Provides access to the local file system on the device.",
       "evidence": {
         "identity": [
@@ -64096,13 +64334,16 @@
             "location": "apps/mobile/src/components/dictation-transcription.ts#2"
           },
           {
-            "location": "apps/mobile/src/components/use-document-editing.ts#4"
+            "location": "apps/mobile/src/components/use-document-editing.ts#5"
           },
           {
             "location": "apps/mobile/src/connection/platform.ts#5"
           },
           {
             "location": "apps/mobile/src/native/kept-dictation-files.ts#2"
+          },
+          {
+            "location": "apps/mobile/src/native/pdf-engine.ts#3"
           },
           {
             "location": "apps/mobile/src/native/share-inbox.ts#2"
@@ -64145,10 +64386,10 @@
           "value": "apps/mobile/node_modules/expo-file-system/package.json"
         }
       ],
-      "purl": "pkg:npm/expo-file-system@58.0.17",
+      "purl": "pkg:npm/expo-file-system@58.0.18",
       "scope": "required",
       "type": "library",
-      "version": "58.0.17"
+      "version": "58.0.18"
     },
     {
       "authors": [
@@ -64452,77 +64693,13 @@
     {
       "authors": [
         {
-          "name": "Evan Bacon"
-        }
-      ],
-      "bom-ref": "pkg:npm/expo-quick-actions@6.0.2",
-      "description": "use native quick actions and custom app icons",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "apps/mobile/node_modules/expo-quick-actions/package.json",
-            "confidence": 0.7,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.7,
-                "technique": "manifest-analysis",
-                "value": "apps/mobile/node_modules/expo-quick-actions/package.json"
-              }
-            ]
-          }
-        ],
-        "occurrences": [
-          {
-            "location": "apps/mobile/src/components/quick-actions-host.tsx#1"
-          }
-        ]
-      },
-      "externalReferences": [
-        {
-          "type": "vcs",
-          "url": "https://github.com/evanbacon/expo-quick-actions/"
-        },
-        {
-          "type": "vcs",
-          "url": "https://github.com/evanbacon/expo-quick-actions.git"
-        }
-      ],
-      "group": "",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT",
-            "url": "https://opensource.org/licenses/MIT"
-          }
-        }
-      ],
-      "name": "expo-quick-actions",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "node_modules/expo-quick-actions/package.json"
-        },
-        {
-          "name": "SrcFile",
-          "value": "apps/mobile/node_modules/expo-quick-actions/package.json"
-        }
-      ],
-      "purl": "pkg:npm/expo-quick-actions@6.0.2",
-      "scope": "required",
-      "type": "library",
-      "version": "6.0.2"
-    },
-    {
-      "authors": [
-        {
           "name": "650 Industries"
         },
         {
           "name": " Inc."
         }
       ],
-      "bom-ref": "pkg:npm/expo-router@58.0.35",
+      "bom-ref": "pkg:npm/expo-router@58.1.0",
       "description": "Expo Router is a file-based router for React Native and web applications.",
       "evidence": {
         "identity": [
@@ -64547,7 +64724,7 @@
             "location": "apps/mobile/src/components/open-thread.ts#1"
           },
           {
-            "location": "apps/mobile/src/components/use-document-editing.ts#5"
+            "location": "apps/mobile/src/components/use-document-editing.ts#6"
           },
           {
             "location": "apps/mobile/src/components/use-open-reference.ts#2"
@@ -64631,6 +64808,9 @@
             "location": "apps/mobile/src/app/part/save.tsx#10"
           },
           {
+            "location": "apps/mobile/src/app/pins.tsx#3"
+          },
+          {
             "location": "apps/mobile/src/app/scan/index.tsx#11"
           },
           {
@@ -64688,9 +64868,6 @@
             "location": "apps/mobile/src/components/push-registration.tsx#4"
           },
           {
-            "location": "apps/mobile/src/components/quick-actions-host.tsx#2"
-          },
-          {
             "location": "apps/mobile/src/components/quick-dictation-sync.tsx#2"
           },
           {
@@ -64703,7 +64880,7 @@
             "location": "apps/mobile/src/components/ui/bar-glyph.tsx#1"
           },
           {
-            "location": "apps/mobile/src/components/use-document-editing.ts#5"
+            "location": "apps/mobile/src/components/use-document-editing.ts#6"
           },
           {
             "location": "apps/mobile/src/app/(tabs)/more.tsx#5"
@@ -64743,13 +64920,13 @@
           "value": "apps/mobile/node_modules/expo-router/package.json"
         }
       ],
-      "purl": "pkg:npm/expo-router@58.0.35",
+      "purl": "pkg:npm/expo-router@58.1.0",
       "scope": "required",
       "tags": [
         "web"
       ],
       "type": "library",
-      "version": "58.0.35"
+      "version": "58.1.0"
     },
     {
       "authors": [
@@ -65049,7 +65226,7 @@
           "name": " Inc."
         }
       ],
-      "bom-ref": "pkg:npm/expo-widgets@58.0.32",
+      "bom-ref": "pkg:npm/expo-widgets@58.0.33",
       "description": "Widgets.",
       "evidence": {
         "identity": [
@@ -65129,10 +65306,10 @@
           "value": "apps/mobile/node_modules/expo-widgets/package.json"
         }
       ],
-      "purl": "pkg:npm/expo-widgets@58.0.32",
+      "purl": "pkg:npm/expo-widgets@58.0.33",
       "scope": "required",
       "type": "library",
-      "version": "58.0.32"
+      "version": "58.0.33"
     },
     {
       "authors": [
@@ -65140,7 +65317,7 @@
           "name": "Expo"
         }
       ],
-      "bom-ref": "pkg:npm/expo@58.1.2",
+      "bom-ref": "pkg:npm/expo@58.1.3",
       "description": "The Expo SDK",
       "evidence": {
         "identity": [
@@ -65172,6 +65349,9 @@
           },
           {
             "location": "apps/mobile/src/components/use-chat-turn.ts#5"
+          },
+          {
+            "location": "apps/mobile/src/components/use-document-editing.ts#7"
           },
           {
             "location": "apps/mobile/src/native/device-privacy.ts#2"
@@ -65225,6 +65405,9 @@
             "location": "apps/mobile/src/components/use-chat-turn.ts#5"
           },
           {
+            "location": "apps/mobile/src/components/use-document-editing.ts#7"
+          },
+          {
             "location": "apps/mobile/src/components/active-chat-runs.tsx#4"
           },
           {
@@ -65265,10 +65448,10 @@
           "value": "apps/mobile/node_modules/expo/package.json"
         }
       ],
-      "purl": "pkg:npm/expo@58.1.2",
+      "purl": "pkg:npm/expo@58.1.3",
       "scope": "required",
       "type": "library",
-      "version": "58.1.2"
+      "version": "58.1.3"
     },
     {
       "authors": [
@@ -65662,7 +65845,7 @@
           "name": "Hyperparam"
         }
       ],
-      "bom-ref": "pkg:npm/hyparquet@1.35.0",
+      "bom-ref": "pkg:npm/hyparquet@1.35.1",
       "description": "Parquet file parser for JavaScript",
       "evidence": {
         "identity": [
@@ -65722,10 +65905,10 @@
           "value": "apps/api/node_modules/hyparquet/package.json"
         }
       ],
-      "purl": "pkg:npm/hyparquet@1.35.0",
+      "purl": "pkg:npm/hyparquet@1.35.1",
       "scope": "required",
       "type": "library",
-      "version": "1.35.0"
+      "version": "1.35.1"
     },
     {
       "authors": [
@@ -65825,7 +66008,7 @@
           "name": "Zihua Li <i@zihua.li> (http://zihua.li)"
         }
       ],
-      "bom-ref": "pkg:npm/ioredis@6.1.1",
+      "bom-ref": "pkg:npm/ioredis@6.2.0",
       "description": "A robust, performance-focused and full-featured Redis client for Node.js.",
       "evidence": {
         "identity": [
@@ -65883,13 +66066,13 @@
           "value": "apps/collab/node_modules/ioredis/package.json"
         }
       ],
-      "purl": "pkg:npm/ioredis@6.1.1",
+      "purl": "pkg:npm/ioredis@6.2.0",
       "scope": "required",
       "tags": [
         "redis"
       ],
       "type": "library",
-      "version": "6.1.1"
+      "version": "6.2.0"
     },
     {
       "bom-ref": "pkg:npm/isbot@5.2.5",
@@ -66253,7 +66436,7 @@
       "version": "1.33.0"
     },
     {
-      "bom-ref": "pkg:npm/linkify-it@6.1.0",
+      "bom-ref": "pkg:npm/linkify-it@6.1.1",
       "description": "Links recognition library with FULL unicode support",
       "evidence": {
         "identity": [
@@ -66302,10 +66485,10 @@
           "value": "node_modules/linkify-it/package.json"
         }
       ],
-      "purl": "pkg:npm/linkify-it@6.1.0",
+      "purl": "pkg:npm/linkify-it@6.1.1",
       "scope": "required",
       "type": "library",
-      "version": "6.1.0"
+      "version": "6.1.1"
     },
     {
       "authors": [
@@ -66313,7 +66496,7 @@
           "name": "Eric Fennis"
         }
       ],
-      "bom-ref": "pkg:npm/lucide-react-native@1.89.0",
+      "bom-ref": "pkg:npm/lucide-react-native@1.91.0",
       "description": "A Lucide icon library package for React Native applications.",
       "evidence": {
         "identity": [
@@ -66446,13 +66629,13 @@
           "value": "apps/mobile/node_modules/lucide-react-native/package.json"
         }
       ],
-      "purl": "pkg:npm/lucide-react-native@1.89.0",
+      "purl": "pkg:npm/lucide-react-native@1.91.0",
       "scope": "required",
       "tags": [
         "native"
       ],
       "type": "library",
-      "version": "1.89.0"
+      "version": "1.91.0"
     },
     {
       "authors": [
@@ -66460,7 +66643,7 @@
           "name": "Eric Fennis"
         }
       ],
-      "bom-ref": "pkg:npm/lucide-react@1.89.0",
+      "bom-ref": "pkg:npm/lucide-react@1.91.0",
       "description": "A Lucide icon library package for React applications.",
       "evidence": {
         "identity": [
@@ -66587,16 +66770,16 @@
           "value": "apps/web/node_modules/lucide-react/package.json"
         }
       ],
-      "purl": "pkg:npm/lucide-react@1.89.0",
+      "purl": "pkg:npm/lucide-react@1.91.0",
       "scope": "required",
       "tags": [
         "cloud"
       ],
       "type": "library",
-      "version": "1.89.0"
+      "version": "1.91.0"
     },
     {
-      "bom-ref": "pkg:npm/lucide-static@1.89.0",
+      "bom-ref": "pkg:npm/lucide-static@1.91.0",
       "description": "Lucide is a community-run fork of Feather Icons, open for anyone to contribute icons.",
       "evidence": {
         "identity": [
@@ -66652,10 +66835,10 @@
           "value": "apps/mobile/node_modules/lucide-static/package.json"
         }
       ],
-      "purl": "pkg:npm/lucide-static@1.89.0",
+      "purl": "pkg:npm/lucide-static@1.91.0",
       "scope": "required",
       "type": "library",
-      "version": "1.89.0"
+      "version": "1.91.0"
     },
     {
       "authors": [
@@ -67101,7 +67284,7 @@
           "name": "Andris Reinman"
         }
       ],
-      "bom-ref": "pkg:npm/nodemailer@10.6.6",
+      "bom-ref": "pkg:npm/nodemailer@10.6.7",
       "description": "Easy as cake e-mail sending from your Node.js applications",
       "evidence": {
         "identity": [
@@ -67154,10 +67337,10 @@
           "value": "apps/api/node_modules/nodemailer/package.json"
         }
       ],
-      "purl": "pkg:npm/nodemailer@10.6.6",
+      "purl": "pkg:npm/nodemailer@10.6.7",
       "scope": "required",
       "type": "library",
-      "version": "10.6.6"
+      "version": "10.6.7"
     },
     {
       "authors": [
@@ -67184,7 +67367,7 @@
         ],
         "occurrences": [
           {
-            "location": "apps/api/src/lib/ocr-local/ocr-local-worker.ts#21"
+            "location": "apps/api/src/lib/ocr-local/ocr-local-worker.ts#23"
           }
         ]
       },
@@ -67225,7 +67408,7 @@
           "name": "OpenAI <support@openai.com>"
         }
       ],
-      "bom-ref": "pkg:npm/openai@7.71.0",
+      "bom-ref": "pkg:npm/openai@7.74.0",
       "description": "The official TypeScript library for the OpenAI API",
       "evidence": {
         "identity": [
@@ -67277,13 +67460,13 @@
           "value": "apps/api/node_modules/openai/package.json"
         }
       ],
-      "purl": "pkg:npm/openai@7.71.0",
+      "purl": "pkg:npm/openai@7.74.0",
       "scope": "required",
       "tags": [
         "ml"
       ],
       "type": "library",
-      "version": "7.71.0"
+      "version": "7.74.0"
     },
     {
       "authors": [
@@ -67291,7 +67474,7 @@
           "name": "Boshen and oxc contributors"
         }
       ],
-      "bom-ref": "pkg:npm/oxc-parser@0.162.0",
+      "bom-ref": "pkg:npm/oxc-parser@0.163.0",
       "description": "Oxc Parser Node API",
       "evidence": {
         "identity": [
@@ -67382,13 +67565,13 @@
           "value": "node_modules/oxc-parser/package.json"
         }
       ],
-      "purl": "pkg:npm/oxc-parser@0.162.0",
+      "purl": "pkg:npm/oxc-parser@0.163.0",
       "scope": "required",
       "tags": [
         "parse"
       ],
       "type": "library",
-      "version": "0.162.0"
+      "version": "0.163.0"
     },
     {
       "authors": [
@@ -67396,7 +67579,7 @@
           "name": "Boshen and oxc contributors"
         }
       ],
-      "bom-ref": "pkg:npm/oxc-transform-react@0.158.0",
+      "bom-ref": "pkg:npm/oxc-transform-react@0.163.0",
       "description": "Oxc React Compiler Node API",
       "evidence": {
         "identity": [
@@ -67466,10 +67649,10 @@
           "value": "apps/desktop/node_modules/oxc-transform-react/package.json"
         }
       ],
-      "purl": "pkg:npm/oxc-transform-react@0.158.0",
+      "purl": "pkg:npm/oxc-transform-react@0.163.0",
       "scope": "required",
       "type": "library",
-      "version": "0.158.0"
+      "version": "0.163.0"
     },
     {
       "authors": [
@@ -67540,7 +67723,7 @@
           "name": "Boshen and oxc contributors"
         }
       ],
-      "bom-ref": "pkg:npm/oxlint@1.97.0",
+      "bom-ref": "pkg:npm/oxlint@1.98.0",
       "description": "Linter for the JavaScript Oxidation Compiler",
       "evidence": {
         "identity": [
@@ -67601,10 +67784,10 @@
           "value": "node_modules/oxlint/package.json"
         }
       ],
-      "purl": "pkg:npm/oxlint@1.97.0",
+      "purl": "pkg:npm/oxlint@1.98.0",
       "scope": "required",
       "type": "library",
-      "version": "1.97.0"
+      "version": "1.98.0"
     },
     {
       "authors": [
@@ -67752,14 +67935,14 @@
       "evidence": {
         "identity": [
           {
-            "concludedValue": "apps/api/node_modules/pdfjs-dist/package.json",
+            "concludedValue": "apps/web/node_modules/pdfjs-dist/package.json",
             "confidence": 0.7,
             "field": "purl",
             "methods": [
               {
                 "confidence": 0.7,
                 "technique": "manifest-analysis",
-                "value": "apps/api/node_modules/pdfjs-dist/package.json"
+                "value": "apps/web/node_modules/pdfjs-dist/package.json"
               }
             ]
           }
@@ -67784,25 +67967,7 @@
             "location": "apps/web/src/lib/pdf/pdfjs-worker.ts#1"
           },
           {
-            "location": "apps/mobile/src/components/document-viewer/pdf-pages.tsx#6"
-          },
-          {
-            "location": "apps/mobile/src/components/document-viewer/pdf-pages.tsx#10"
-          },
-          {
-            "location": "apps/mobile/src/components/document-viewer/pdf-pages.tsx#14"
-          },
-          {
             "location": "apps/web/src/lib/pdf/pdfjs-worker.ts#1"
-          },
-          {
-            "location": "apps/mobile/src/components/document-viewer/pdf-pages.tsx#6"
-          },
-          {
-            "location": "apps/mobile/src/components/document-viewer/pdf-pages.tsx#10"
-          },
-          {
-            "location": "apps/mobile/src/components/document-viewer/pdf-pages.tsx#14"
           }
         ]
       },
@@ -67838,14 +68003,6 @@
         {
           "name": "SrcFile",
           "value": "apps/web/node_modules/pdfjs-dist/package.json"
-        },
-        {
-          "name": "SrcFile",
-          "value": "apps/mobile/node_modules/pdfjs-dist/package.json"
-        },
-        {
-          "name": "SrcFile",
-          "value": "apps/api/node_modules/pdfjs-dist/package.json"
         }
       ],
       "purl": "pkg:npm/pdfjs-dist@6.5.438",
@@ -68016,7 +68173,7 @@
           "name": "Microsoft Corporation"
         }
       ],
-      "bom-ref": "pkg:npm/playwright-core@1.65.2",
+      "bom-ref": "pkg:npm/playwright-core@1.66.0",
       "description": "A high-level API to automate web browsers",
       "evidence": {
         "identity": [
@@ -68075,7 +68232,7 @@
           "value": "apps/visual-preview/node_modules/playwright-core/package.json"
         }
       ],
-      "purl": "pkg:npm/playwright-core@1.65.2",
+      "purl": "pkg:npm/playwright-core@1.66.0",
       "scope": "required",
       "tags": [
         "api",
@@ -68083,7 +68240,7 @@
         "web"
       ],
       "type": "framework",
-      "version": "1.65.2"
+      "version": "1.66.0"
     },
     {
       "authors": [
@@ -68164,7 +68321,7 @@
           "name": "Andrey Sitnik <andrey@sitnik.es>"
         }
       ],
-      "bom-ref": "pkg:npm/postcss@8.5.34",
+      "bom-ref": "pkg:npm/postcss@8.5.35",
       "description": "Tool for transforming styles with JS plugins",
       "evidence": {
         "identity": [
@@ -68184,6 +68341,9 @@
         "occurrences": [
           {
             "location": "packages/mcp-apps/scripts/build-mcp-apps.ts#5"
+          },
+          {
+            "location": "packages/ui/fixtures/serve.ts#3"
           }
         ]
       },
@@ -68206,6 +68366,10 @@
       "properties": [
         {
           "name": "SrcFile",
+          "value": "packages/ui/node_modules/postcss/package.json"
+        },
+        {
+          "name": "SrcFile",
           "value": "packages/mcp-apps/node_modules/postcss/package.json"
         },
         {
@@ -68213,10 +68377,10 @@
           "value": "node_modules/postcss/package.json"
         }
       ],
-      "purl": "pkg:npm/postcss@8.5.34",
+      "purl": "pkg:npm/postcss@8.5.35",
       "scope": "required",
       "type": "library",
-      "version": "8.5.34"
+      "version": "8.5.35"
     },
     {
       "authors": [
@@ -68224,7 +68388,7 @@
           "name": "engineering@posthog.com"
         }
       ],
-      "bom-ref": "pkg:npm/posthog-js@1.458.2",
+      "bom-ref": "pkg:npm/posthog-js@1.459.1",
       "description": "Posthog-js allows you to automatically capture usage and send events to PostHog.",
       "evidence": {
         "identity": [
@@ -68307,10 +68471,10 @@
           "value": "apps/web/node_modules/posthog-js/package.json"
         }
       ],
-      "purl": "pkg:npm/posthog-js@1.458.2",
+      "purl": "pkg:npm/posthog-js@1.459.1",
       "scope": "required",
       "type": "library",
-      "version": "1.458.2"
+      "version": "1.459.1"
     },
     {
       "bom-ref": "pkg:npm/prism-react-renderer@2.4.1",
@@ -69254,7 +69418,7 @@
             "location": "apps/mobile/src/components/use-dictation-field.ts#4"
           },
           {
-            "location": "apps/mobile/src/components/use-document-editing.ts#6"
+            "location": "apps/mobile/src/components/use-document-editing.ts#8"
           },
           {
             "location": "apps/mobile/src/components/use-keyboard-status.ts#3"
@@ -69282,6 +69446,9 @@
           },
           {
             "location": "apps/mobile/src/native/share-inbox.ts#3"
+          },
+          {
+            "location": "apps/mobile/src/state/chat-recovery.ts#2"
           },
           {
             "location": "apps/mobile/src/state/message-long-press.ts#1"
@@ -69336,6 +69503,9 @@
           },
           {
             "location": "apps/mobile/src/app/part/save.tsx#11"
+          },
+          {
+            "location": "apps/mobile/src/app/pins.tsx#4"
           },
           {
             "location": "apps/mobile/src/app/scan/index.tsx#12"
@@ -69458,6 +69628,9 @@
             "location": "apps/mobile/src/components/dictation-setting.tsx#4"
           },
           {
+            "location": "apps/mobile/src/components/document-viewer/find-bar.tsx#3"
+          },
+          {
             "location": "apps/mobile/src/components/e-invoice-details.tsx#4"
           },
           {
@@ -69486,6 +69659,9 @@
           },
           {
             "location": "apps/mobile/src/components/keyboard-avoiding-pane.tsx#11"
+          },
+          {
+            "location": "apps/mobile/src/components/keyboard-dictation-host.tsx#3"
           },
           {
             "location": "apps/mobile/src/components/loaded-chats.tsx#4"
@@ -69518,7 +69694,7 @@
             "location": "apps/mobile/src/components/matter-picker.tsx#4"
           },
           {
-            "location": "apps/mobile/src/components/matter-row.tsx#4"
+            "location": "apps/mobile/src/components/matter-row-label.tsx#3"
           },
           {
             "location": "apps/mobile/src/components/matter-team.tsx#4"
@@ -69533,10 +69709,10 @@
             "location": "apps/mobile/src/components/pane.tsx#1"
           },
           {
-            "location": "apps/mobile/src/components/protected-screens.tsx#3"
+            "location": "apps/mobile/src/components/picker-row.tsx#3"
           },
           {
-            "location": "apps/mobile/src/components/quick-actions-host.tsx#3"
+            "location": "apps/mobile/src/components/protected-screens.tsx#3"
           },
           {
             "location": "apps/mobile/src/components/quick-dictation-sync.tsx#3"
@@ -69579,6 +69755,9 @@
           },
           {
             "location": "apps/mobile/src/components/task-editor.tsx#12"
+          },
+          {
+            "location": "apps/mobile/src/components/task-field-row.tsx#1"
           },
           {
             "location": "apps/mobile/src/components/task-row.tsx#2"
@@ -69840,6 +70019,9 @@
             "location": "apps/web/src/components/ai-suggestions/active-docx-store.ts#19"
           },
           {
+            "location": "apps/web/src/components/ai-suggestions/review-change-apply.logic.ts#6"
+          },
+          {
             "location": "apps/web/src/components/ai-suggestions/use-folio-document-blocks.ts#14"
           },
           {
@@ -69877,6 +70059,9 @@
           },
           {
             "location": "apps/web/src/components/chat/use-tool-call-timing.ts#1"
+          },
+          {
+            "location": "apps/web/src/components/docx/capture-docx-editor.ts#1"
           },
           {
             "location": "apps/web/src/components/docx/citation-check/use-automatic-citation-check.ts#12"
@@ -70260,6 +70445,9 @@
             "location": "apps/web/src/features/library/use-edition-upload.ts#1"
           },
           {
+            "location": "apps/web/src/features/library/use-library-selection.ts#1"
+          },
+          {
             "location": "apps/web/src/features/my-week/use-my-week-actions.ts#1"
           },
           {
@@ -70638,6 +70826,9 @@
             "location": "apps/desktop/src/clipboard/ClipboardImagePreview.tsx#1"
           },
           {
+            "location": "apps/desktop/src/clipboard/ClipboardPinDialog.tsx#1"
+          },
+          {
             "location": "apps/desktop/src/dictation/DictationFixApp.tsx#1"
           },
           {
@@ -70884,6 +71075,9 @@
             "location": "apps/mobile/src/app/part/save.tsx#1"
           },
           {
+            "location": "apps/mobile/src/app/pins.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/app/scan/index.tsx#1"
           },
           {
@@ -71022,7 +71216,10 @@
             "location": "apps/mobile/src/components/document-viewer/docx-pages.tsx#1"
           },
           {
-            "location": "apps/mobile/src/components/document-viewer/pdf-pages.tsx#7"
+            "location": "apps/mobile/src/components/document-viewer/find-bar.tsx#1"
+          },
+          {
+            "location": "apps/mobile/src/components/document-viewer/pdf-pages.tsx#1"
           },
           {
             "location": "apps/mobile/src/components/e-invoice-details.tsx#1"
@@ -71091,6 +71288,9 @@
             "location": "apps/mobile/src/components/matter-picker.tsx#1"
           },
           {
+            "location": "apps/mobile/src/components/matter-row-label.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/matter-team.tsx#1"
           },
           {
@@ -71104,6 +71304,9 @@
           },
           {
             "location": "apps/mobile/src/components/offline-pill.tsx#1"
+          },
+          {
+            "location": "apps/mobile/src/components/picker-row.tsx#1"
           },
           {
             "location": "apps/mobile/src/components/push-registration.tsx#1"
@@ -72030,9 +72233,6 @@
             "location": "apps/web/src/components/inspector/inspector-group-transfer.tsx#1"
           },
           {
-            "location": "apps/web/src/components/inspector/inspector-group-transfer.tsx#2"
-          },
-          {
             "location": "apps/web/src/components/inspector/inspector-panel.tsx#1"
           },
           {
@@ -72082,6 +72282,9 @@
           },
           {
             "location": "apps/web/src/components/inspector/playbook-query-section.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/inspector/recovery-drafts.tsx#1"
           },
           {
             "location": "apps/web/src/components/inspector/review-export-menu.tsx#1"
@@ -73135,6 +73338,15 @@
           },
           {
             "location": "apps/web/src/features/library/components/library-reader-inspector.tsx#1"
+          },
+          {
+            "location": "apps/web/src/features/library/components/library-reading-canvas.tsx#1"
+          },
+          {
+            "location": "apps/web/src/features/library/components/library-reading-paper.pending.tsx#1"
+          },
+          {
+            "location": "apps/web/src/features/library/components/library-section-text.tsx#1"
           },
           {
             "location": "apps/web/src/features/library/library-citation-anchors.tsx#1"
@@ -76113,7 +76325,7 @@
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/uk-fcl-feed.ts#6"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/uk-fcl.ts#10"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/uk-fcl.ts#11"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/parsers/courtlistener/test-oracle.ts#12"
@@ -76170,10 +76382,10 @@
             "location": "apps/api/src/lib/files/conversion-input.ts#2"
           },
           {
-            "location": "apps/api/src/lib/files/document-properties.ts#14"
+            "location": "apps/api/src/lib/files/document-properties.ts#13"
           },
           {
-            "location": "packages/case-law-ingestion-core/src/publisher-page.ts#17"
+            "location": "packages/case-law-ingestion-core/src/publisher-page.ts#18"
           },
           {
             "location": "packages/case-law-parsers/src/coe-echr-notes.ts#1"
@@ -76351,7 +76563,7 @@
           "name": "Hayden Bleasel <hayden.bleasel@vercel.com>"
         }
       ],
-      "bom-ref": "pkg:npm/streamdown@2.8.2",
+      "bom-ref": "pkg:npm/streamdown@2.8.3",
       "description": "A drop-in replacement for react-markdown, designed for AI-powered streaming.",
       "evidence": {
         "identity": [
@@ -76428,10 +76640,10 @@
           "value": "apps/web/node_modules/streamdown/package.json"
         }
       ],
-      "purl": "pkg:npm/streamdown@2.8.2",
+      "purl": "pkg:npm/streamdown@2.8.3",
       "scope": "required",
       "type": "library",
-      "version": "2.8.2"
+      "version": "2.8.3"
     },
     {
       "authors": [
@@ -76966,7 +77178,7 @@
           "name": "Rémi Berson"
         }
       ],
-      "bom-ref": "pkg:npm/tldts@7.6.6",
+      "bom-ref": "pkg:npm/tldts@7.6.8",
       "description": "Library to work against complex domain names, subdomains and URIs.",
       "evidence": {
         "identity": [
@@ -77032,10 +77244,10 @@
           "value": "apps/api/node_modules/tldts/package.json"
         }
       ],
-      "purl": "pkg:npm/tldts@7.6.6",
+      "purl": "pkg:npm/tldts@7.6.8",
       "scope": "required",
       "type": "library",
-      "version": "7.6.6"
+      "version": "7.6.8"
     },
     {
       "bom-ref": "pkg:npm/tsrs@7.1.0-rc.4",
@@ -77186,12 +77398,6 @@
             "location": "scripts/check-test-input-coverage.ts#26"
           },
           {
-            "location": "scripts/dated-waiver-publish.ts#5"
-          },
-          {
-            "location": "scripts/dated-waiver-publish.ts#6"
-          },
-          {
             "location": "scripts/db-await-in-loop.ts#87"
           },
           {
@@ -77249,9 +77455,6 @@
             "location": "scripts/test-subject-reachability.ts#5"
           },
           {
-            "location": "scripts/typecheck-coverage.ts#29"
-          },
-          {
             "location": "apps/api/scripts/generate-web-api-types.ts#57"
           },
           {
@@ -77300,9 +77503,6 @@
             "location": "scripts/check-test-input-coverage.ts#26"
           },
           {
-            "location": "scripts/dated-waiver-publish.ts#5"
-          },
-          {
             "location": "scripts/db-await-in-loop.ts#96"
           },
           {
@@ -77327,9 +77527,6 @@
             "location": "scripts/test-subject-reachability.ts#5"
           },
           {
-            "location": "scripts/typecheck-coverage.ts#29"
-          },
-          {
             "location": "apps/api/scripts/lib/compiler-input-stamp.ts#21"
           },
           {
@@ -77340,9 +77537,6 @@
           },
           {
             "location": "packages/scripts/src/typescript-program.ts#10"
-          },
-          {
-            "location": "scripts/dated-waiver-publish.ts#6"
           },
           {
             "location": "scripts/schema-introspection.ts#12"
@@ -77375,58 +77569,6 @@
       ],
       "name": "tsrs",
       "properties": [
-        {
-          "name": "SrcFile",
-          "value": "packages/workspace-ui/node_modules/tsrs/package.json"
-        },
-        {
-          "name": "SrcFile",
-          "value": "packages/ui/node_modules/tsrs/package.json"
-        },
-        {
-          "name": "SrcFile",
-          "value": "packages/template-conditions/node_modules/tsrs/package.json"
-        },
-        {
-          "name": "SrcFile",
-          "value": "packages/start-runtime/node_modules/tsrs/package.json"
-        },
-        {
-          "name": "SrcFile",
-          "value": "packages/ssr-testkit/node_modules/tsrs/package.json"
-        },
-        {
-          "name": "SrcFile",
-          "value": "packages/docx-utils/node_modules/tsrs/package.json"
-        },
-        {
-          "name": "SrcFile",
-          "value": "packages/conditions/node_modules/tsrs/package.json"
-        },
-        {
-          "name": "SrcFile",
-          "value": "packages/chat/node_modules/tsrs/package.json"
-        },
-        {
-          "name": "SrcFile",
-          "value": "packages/calculations/node_modules/tsrs/package.json"
-        },
-        {
-          "name": "SrcFile",
-          "value": "packages/auth-model/node_modules/tsrs/package.json"
-        },
-        {
-          "name": "SrcFile",
-          "value": "packages/anonymize-chat/node_modules/tsrs/package.json"
-        },
-        {
-          "name": "SrcFile",
-          "value": "packages/ai-catalog/node_modules/tsrs/package.json"
-        },
-        {
-          "name": "SrcFile",
-          "value": "packages/agent-input/node_modules/tsrs/package.json"
-        },
         {
           "name": "SrcFile",
           "value": "node_modules/tsrs/package.json"
@@ -77798,7 +77940,7 @@
             "location": "apps/mobile/src/components/use-dictation.ts#19"
           },
           {
-            "location": "apps/mobile/src/components/use-document-editing.ts#7"
+            "location": "apps/mobile/src/components/use-document-editing.ts#9"
           },
           {
             "location": "apps/mobile/src/components/use-open-delivered-file.ts#5"
@@ -77861,7 +78003,7 @@
             "location": "apps/web/src/components/inspector/decision-chat-prompts.ts#1"
           },
           {
-            "location": "apps/web/src/components/inspector/skill-history/use-skill-history-actions.ts#4"
+            "location": "apps/web/src/components/inspector/skill-history/use-skill-history-actions.ts#5"
           },
           {
             "location": "apps/web/src/components/inspector/use-docx-tab-edit-session.ts#3"
@@ -77999,7 +78141,7 @@
             "location": "apps/web/src/lib/decision-date.ts#1"
           },
           {
-            "location": "apps/web/src/lib/folio-ui-components.ts#6"
+            "location": "apps/web/src/lib/folio-ui-components.ts#5"
           },
           {
             "location": "apps/web/src/lib/knowledge/built-in-skills.ts#2"
@@ -78147,6 +78289,9 @@
           },
           {
             "location": "apps/desktop/src/clipboard/ClipboardImagePreview.tsx#4"
+          },
+          {
+            "location": "apps/desktop/src/clipboard/ClipboardPinDialog.tsx#5"
           },
           {
             "location": "apps/desktop/src/clipboard/ClipboardRailDivider.tsx#1"
@@ -78413,6 +78558,9 @@
             "location": "apps/mobile/src/app/part/save.tsx#12"
           },
           {
+            "location": "apps/mobile/src/app/pins.tsx#5"
+          },
+          {
             "location": "apps/mobile/src/app/scan/index.tsx#14"
           },
           {
@@ -78530,10 +78678,13 @@
             "location": "apps/mobile/src/components/dictation-setting.tsx#5"
           },
           {
-            "location": "apps/mobile/src/components/document-viewer/docx-pages.tsx#3"
+            "location": "apps/mobile/src/components/document-viewer/docx-pages.tsx#4"
           },
           {
-            "location": "apps/mobile/src/components/document-viewer/docx-pages.tsx#4"
+            "location": "apps/mobile/src/components/document-viewer/docx-pages.tsx#5"
+          },
+          {
+            "location": "apps/mobile/src/components/document-viewer/find-bar.tsx#4"
           },
           {
             "location": "apps/mobile/src/components/e-invoice-details.tsx#5"
@@ -78554,7 +78705,7 @@
             "location": "apps/mobile/src/components/file-part-opener.tsx#3"
           },
           {
-            "location": "apps/mobile/src/components/keyboard-dictation-host.tsx#3"
+            "location": "apps/mobile/src/components/keyboard-dictation-host.tsx#4"
           },
           {
             "location": "apps/mobile/src/components/load-failure.tsx#4"
@@ -78584,7 +78735,10 @@
             "location": "apps/mobile/src/components/matter-picker.tsx#5"
           },
           {
-            "location": "apps/mobile/src/components/matter-row.tsx#5"
+            "location": "apps/mobile/src/components/matter-row-label.tsx#4"
+          },
+          {
+            "location": "apps/mobile/src/components/matter-row.tsx#4"
           },
           {
             "location": "apps/mobile/src/components/matter-team.tsx#5"
@@ -78603,9 +78757,6 @@
           },
           {
             "location": "apps/mobile/src/components/push-registration.tsx#5"
-          },
-          {
-            "location": "apps/mobile/src/components/quick-actions-host.tsx#4"
           },
           {
             "location": "apps/mobile/src/components/quick-dictation-sync.tsx#4"
@@ -79271,7 +79422,7 @@
             "location": "apps/web/src/components/inspector/inspector-group-rail.tsx#6"
           },
           {
-            "location": "apps/web/src/components/inspector/inspector-group-transfer.tsx#6"
+            "location": "apps/web/src/components/inspector/inspector-group-transfer.tsx#5"
           },
           {
             "location": "apps/web/src/components/inspector/inspector-panel.tsx#5"
@@ -79320,6 +79471,9 @@
           },
           {
             "location": "apps/web/src/components/inspector/playbook-query-section.tsx#4"
+          },
+          {
+            "location": "apps/web/src/components/inspector/recovery-drafts.tsx#5"
           },
           {
             "location": "apps/web/src/components/inspector/review-export-menu.tsx#4"
@@ -79619,7 +79773,7 @@
             "location": "apps/web/src/components/secret-input.tsx#1"
           },
           {
-            "location": "apps/web/src/components/selection-comment.tsx#4"
+            "location": "apps/web/src/components/selection-comment.tsx#5"
           },
           {
             "location": "apps/web/src/components/selection-toolbar-actions.tsx#5"
@@ -80289,6 +80443,9 @@
           },
           {
             "location": "apps/web/src/features/library/components/library-reader-inspector.tsx#4"
+          },
+          {
+            "location": "apps/web/src/features/library/components/library-section-text.tsx#3"
           },
           {
             "location": "apps/web/src/features/library/components/library-work-inspector.tsx#2"
@@ -81281,7 +81438,7 @@
             "location": "apps/web/src/routes/knowledge/-components/skill-availability-field.tsx#3"
           },
           {
-            "location": "apps/web/src/routes/knowledge/-components/skill-editor.tsx#6"
+            "location": "apps/web/src/routes/knowledge/-components/skill-editor.tsx#11"
           },
           {
             "location": "apps/web/src/routes/knowledge/-components/skill-export-menu.tsx#3"
@@ -82167,10 +82324,10 @@
             "location": "apps/api/src/handlers/case-law/decisions/summary-response.ts#1"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/br-tjdft.ts#55"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/br-tjdft.ts#56"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/br-tst.ts#72"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/br-tst.ts#73"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/coe-echr-listing.ts#3"
@@ -82179,7 +82336,7 @@
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/coe-echr-record.ts#3"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/coe-echr.ts#2"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/coe-echr.ts#3"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/courtlistener/plan.ts#13"
@@ -82194,19 +82351,19 @@
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-isir.ts#79"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-ns-sbirka.ts#53"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-ns-sbirka.ts#54"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-uohs.ts#17"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-uohs.ts#18"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/replay-parser-fingerprints.ts#2"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/sk-us.ts#26"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/sk-us.ts#27"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/uk-fcl.ts#11"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/uk-fcl.ts#12"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/bulk-load/chunk.ts#3"
@@ -82272,7 +82429,7 @@
             "location": "apps/api/src/handlers/case-law/ingestion/reconciliation-plan.ts#13"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/removal-reconciliation.ts#12"
+            "location": "apps/api/src/handlers/case-law/ingestion/removal-reconciliation.ts#13"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/retention/sources/cz-isir.ts#11"
@@ -82527,7 +82684,7 @@
             "location": "apps/api/src/handlers/chat/thread-shares/matter-share-set.ts#3"
           },
           {
-            "location": "apps/api/src/handlers/chat/thread-shares/rewrites.ts#3"
+            "location": "apps/api/src/handlers/chat/thread-shares/rewrites.ts#4"
           },
           {
             "location": "apps/api/src/handlers/chat/thread-shares/role.ts#2"
@@ -82654,6 +82811,9 @@
           },
           {
             "location": "apps/api/src/handlers/chat/tools/skill-package-tools.ts#3"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/tools/subagent-ask-parent-tool.ts#2"
           },
           {
             "location": "apps/api/src/handlers/chat/tools/template-tools.ts#3"
@@ -83185,6 +83345,9 @@
           },
           {
             "location": "apps/api/src/handlers/files/routes.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/flows/create.ts#3"
           },
           {
             "location": "apps/api/src/handlers/flows/schema.ts#1"
@@ -83773,6 +83936,12 @@
           },
           {
             "location": "apps/api/src/handlers/outbound-actions/store.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/pin-sync/publish.ts#3"
+          },
+          {
+            "location": "apps/api/src/handlers/pin-sync/read.ts#3"
           },
           {
             "location": "apps/api/src/handlers/playbooks/derive-ask.ts#2"
@@ -84762,7 +84931,10 @@
             "location": "apps/api/src/lib/business-registries/facility-filter.ts#1"
           },
           {
-            "location": "apps/api/src/lib/business-registries/isir-docket.ts#11"
+            "location": "apps/api/src/lib/business-registries/isir-docket.ts#10"
+          },
+          {
+            "location": "apps/api/src/lib/business-registries/isir-document.ts#13"
           },
           {
             "location": "apps/api/src/lib/business-registries/isir-proceeding.ts#2"
@@ -85152,6 +85324,9 @@
             "location": "apps/api/src/lib/files/converter-settings.ts#1"
           },
           {
+            "location": "apps/api/src/lib/files/darkline.ts#2"
+          },
+          {
             "location": "apps/api/src/lib/files/e-invoice-preview.ts#2"
           },
           {
@@ -85185,7 +85360,7 @@
             "location": "apps/api/src/lib/files/pdf-worker-protocol.ts#1"
           },
           {
-            "location": "apps/api/src/lib/files/pdf-worker.ts#26"
+            "location": "apps/api/src/lib/files/pdf-worker.ts#27"
           },
           {
             "location": "apps/api/src/lib/files/pst-file.ts#8"
@@ -85561,6 +85736,9 @@
           },
           {
             "location": "apps/api/src/lib/workspaces/deadlines/schemas.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/workspaces/legal-holds/matter-derived-records.ts#4"
           },
           {
             "location": "apps/api/src/lib/workspaces/matter-visibility.ts#3"
@@ -86874,6 +87052,9 @@
             "location": "packages/api-contract/src/outlook-ai.ts#1"
           },
           {
+            "location": "packages/api-contract/src/pin-sync.ts#2"
+          },
+          {
             "location": "packages/api-contract/src/preview-text.ts#1"
           },
           {
@@ -86904,7 +87085,7 @@
             "location": "packages/api-contract/src/resource-ref.ts#1"
           },
           {
-            "location": "packages/api-contract/src/safe-id.ts#35"
+            "location": "packages/api-contract/src/safe-id.ts#36"
           },
           {
             "location": "packages/api-contract/src/security-email-log.ts#1"
@@ -86988,7 +87169,7 @@
             "location": "packages/case-law-adapters/src/pagination.ts#16"
           },
           {
-            "location": "packages/case-law-adapters/src/pl-courts.ts#23"
+            "location": "packages/case-law-adapters/src/pl-courts.ts#24"
           },
           {
             "location": "packages/case-law-adapters/src/pl-nsa.ts#30"
@@ -86998,6 +87179,9 @@
           },
           {
             "location": "packages/case-law-ingestion-core/src/plain-text.ts#9"
+          },
+          {
+            "location": "packages/case-law-ingestion-core/src/publisher-refusal-hold.ts#1"
           },
           {
             "location": "packages/case-law-ingestion-core/src/publisher-retry-after.ts#3"
@@ -87330,7 +87514,7 @@
             "location": "scripts/dated-waiver-owners.ts#5"
           },
           {
-            "location": "scripts/dated-waiver-publish.ts#7"
+            "location": "scripts/dated-waiver-publish.ts#5"
           },
           {
             "location": "scripts/dated-waivers.ts#8"
@@ -87439,6 +87623,9 @@
           },
           {
             "location": "scripts/ui-drift-ledgers.ts#26"
+          },
+          {
+            "location": "scripts/workflow-inventory.ts#7"
           },
           {
             "location": "apps/api/src/lib/email/email.tsx#2"
@@ -87799,7 +87986,7 @@
           "name": "Evan You"
         }
       ],
-      "bom-ref": "pkg:npm/vite@8.4.2",
+      "bom-ref": "pkg:npm/vite@8.4.3",
       "description": "Native-ESM powered web dev build tool",
       "evidence": {
         "identity": [
@@ -87857,19 +88044,11 @@
       "properties": [
         {
           "name": "SrcFile",
-          "value": "packages/ui/node_modules/vite/package.json"
-        },
-        {
-          "name": "SrcFile",
           "value": "node_modules/vite/package.json"
         },
         {
           "name": "SrcFile",
           "value": "apps/web/node_modules/vite/package.json"
-        },
-        {
-          "name": "SrcFile",
-          "value": "apps/playground/node_modules/vite/package.json"
         },
         {
           "name": "SrcFile",
@@ -87880,13 +88059,13 @@
           "value": "apps/desktop/node_modules/vite/package.json"
         }
       ],
-      "purl": "pkg:npm/vite@8.4.2",
+      "purl": "pkg:npm/vite@8.4.3",
       "scope": "required",
       "tags": [
         "web"
       ],
       "type": "library",
-      "version": "8.4.2"
+      "version": "8.4.3"
     },
     {
       "authors": [
@@ -88038,18 +88217,6 @@
         },
         {
           "name": "SrcFile",
-          "value": "apps/playground/node_modules/y-protocols/package.json"
-        },
-        {
-          "name": "SrcFile",
-          "value": "apps/mobile/node_modules/y-protocols/package.json"
-        },
-        {
-          "name": "SrcFile",
-          "value": "apps/landing/node_modules/y-protocols/package.json"
-        },
-        {
-          "name": "SrcFile",
           "value": "apps/collab/node_modules/y-protocols/package.json"
         },
         {
@@ -88135,18 +88302,6 @@
         {
           "name": "SrcFile",
           "value": "apps/web/node_modules/yjs/package.json"
-        },
-        {
-          "name": "SrcFile",
-          "value": "apps/playground/node_modules/yjs/package.json"
-        },
-        {
-          "name": "SrcFile",
-          "value": "apps/mobile/node_modules/yjs/package.json"
-        },
-        {
-          "name": "SrcFile",
-          "value": "apps/landing/node_modules/yjs/package.json"
         },
         {
           "name": "SrcFile",

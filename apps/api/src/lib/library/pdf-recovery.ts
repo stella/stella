@@ -2,15 +2,14 @@ import type { Result } from "better-result";
 
 import { hasReplacementCharacter } from "@stll/legal-ast/page-furniture";
 
+import { OCR_MAX_PAGES } from "@/api/lib/document-processing-contract";
+import { OCR_TIMEOUT_MS } from "@/api/lib/document-processing-ocr-result";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
-import { hasNativePdfWorker } from "@/api/lib/files/darkline";
 import { readIsolatedPdfGlyphPages } from "@/api/lib/files/pdf-text-lines";
 import { PDF_GLYPH_PAGE_LIMIT } from "@/api/lib/files/pdf-worker-protocol";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
-import {
-  type IndexedOcrPage,
-  recognizeIndexedNativePages,
-} from "@/api/lib/ocr-local/native-pages";
+import { recognizeIndexedLocalPages } from "@/api/lib/ocr-local/local-pages";
+import type { IndexedOcrPage } from "@/api/lib/ocr-local/native-pages";
 
 import type { BookPage } from "./pdf-page-layout";
 
@@ -101,9 +100,10 @@ type Reader<T> = (
   pageNumbers: readonly number[],
   signal: AbortSignal,
 ) => Promise<T>;
+export type BookOcrReader = Reader<Result<IndexedOcrPage[], unknown> | null>;
 type RecoveryReaders = {
   readNative: Reader<Result<NativeReading[], unknown>>;
-  readOcr: Reader<Result<IndexedOcrPage[], unknown> | null>;
+  readOcr: BookOcrReader | undefined;
 };
 
 const readNativePages: RecoveryReaders["readNative"] = async (
@@ -120,21 +120,18 @@ const readNativePages: RecoveryReaders["readNative"] = async (
     },
   );
 
-const readLocalPages: RecoveryReaders["readOcr"] = async (
+export const readLocalPages: BookOcrReader = async (
   file,
   pageNumbers,
   signal,
 ) => {
-  if (!hasNativePdfWorker()) {
-    return null;
-  }
   const { envDocumentProcessingWorker } =
     await import("@/api/env-document-processing-worker");
   const modelDir = envDocumentProcessingWorker.DOCUMENT_OCR_MODEL_DIR;
   if (!modelDir) {
     return null;
   }
-  return recognizeIndexedNativePages({
+  return recognizeIndexedLocalPages({
     source: new Blob([file.bytes]),
     modelDir,
     pageNumbers,
@@ -152,10 +149,7 @@ type Recovery = {
 export const recoverPdfPages = async (
   file: ScannedFile,
   pages: readonly BookPage[],
-  {
-    readNative = readNativePages,
-    readOcr = readLocalPages,
-  }: Partial<RecoveryReaders> = {},
+  { readNative = readNativePages, readOcr }: Partial<RecoveryReaders> = {},
 ): Promise<Recovery> => {
   const result: Recovery = {
     pages,
@@ -181,17 +175,11 @@ export const recoverPdfPages = async (
     const response =
       source === "native"
         ? await readNative(file, numbers, signal)
-        : await readOcr(file, numbers, signal);
-    if (response === null) {
+        : await readOcr?.(file, numbers, signal);
+    if (response === null || response === undefined) {
       return;
     }
-    if (
-      response.isErr() ||
-      response.value.length !== numbers.length ||
-      response.value.some(
-        ({ pageNumber }, index) => pageNumber !== numbers[index],
-      )
-    ) {
+    if (response.isErr() || !matchesSelection(response.value, numbers)) {
       result.failures.push(source);
       return;
     }
@@ -249,4 +237,76 @@ export const recoverPdfPages = async (
     });
   }
   return result;
+};
+
+const matchesSelection = (
+  pages: readonly { pageNumber: number }[],
+  numbers: readonly number[],
+) =>
+  pages.length === numbers.length &&
+  pages.every(({ pageNumber }, index) => pageNumber === numbers[index]);
+
+// The recognizer returns top-left point coordinates, while PDF layout
+// consumers use the lower-left corner of every line.
+const scannedPage = ({ pageNumber, content }: IndexedOcrPage): BookPage => ({
+  pageNumber,
+  pointHeight: content.height,
+  text: content.lines.map((line) => line.text).join("\n"),
+  lineBoxes: content.lines.map(({ box: [left, top, right, bottom] }) => ({
+    x: left,
+    y: content.height - bottom,
+    width: right - left,
+    height: bottom - top,
+  })),
+});
+
+type ScanResult = {
+  pages: readonly BookPage[];
+  recognized: number[];
+  status: "complete" | "disabled" | "unavailable" | "failed" | "limit";
+};
+
+export const recognizeBookScans = async (
+  file: ScannedFile,
+  pages: readonly BookPage[],
+  readOcr: BookOcrReader | undefined,
+): Promise<ScanResult> => {
+  const numbers = pages
+    .filter((page) => !page.text.trim())
+    .map((page) => page.pageNumber);
+  if (!numbers.length || !readOcr) {
+    return {
+      pages,
+      recognized: [],
+      status: numbers.length ? "disabled" : "complete",
+    };
+  }
+  if (
+    numbers.length > OCR_MAX_PAGES ||
+    file.bytes.byteLength > LIMITS.documentOcrSourceMaxBytes
+  ) {
+    return { pages, recognized: [], status: "limit" };
+  }
+  const response = await readOcr(
+    file,
+    numbers,
+    AbortSignal.timeout(OCR_TIMEOUT_MS),
+  );
+  if (response === null) {
+    return { pages, recognized: [], status: "unavailable" };
+  }
+  if (response.isErr() || !matchesSelection(response.value, numbers)) {
+    return { pages, recognized: [], status: "failed" };
+  }
+  const recognized = new Map<number, BookPage>();
+  for (const candidate of response.value) {
+    if (candidate.content.lines.length) {
+      recognized.set(candidate.pageNumber, scannedPage(candidate));
+    }
+  }
+  return {
+    pages: pages.map((page) => recognized.get(page.pageNumber) ?? page),
+    recognized: [...recognized.keys()],
+    status: "complete",
+  };
 };

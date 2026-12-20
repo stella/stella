@@ -33,7 +33,7 @@ import {
   KEYBOARD_DICTATE_ROUTE,
   KEYBOARD_EXTENSION_FOLDER,
   KEYBOARD_SETUP_ROUTE,
-  KEYBOARD_TIMER_ROUTE,
+  KEYBOARD_SOURCES,
   keyboardStringsSwift,
   readKeyboardStrings,
   SHARE_EXTENSION_FOLDER,
@@ -351,11 +351,7 @@ describe("the app's builds", () => {
   });
 
   test("the keyboard opens routes the app has, and reads only settings the config sets", () => {
-    for (const route of [
-      KEYBOARD_DICTATE_ROUTE,
-      KEYBOARD_SETUP_ROUTE,
-      KEYBOARD_TIMER_ROUTE,
-    ]) {
+    for (const route of [KEYBOARD_DICTATE_ROUTE, KEYBOARD_SETUP_ROUTE]) {
       expect(
         [`${route}.tsx`, `${route}/index.tsx`].some((file) =>
           existsSync(path.join(SOURCE_ROOT, "app", file)),
@@ -583,15 +579,8 @@ describe("the app's builds", () => {
         ).toSorted(),
       ).toEqual(
         [
-          "KeyboardDictationBridge.swift",
+          ...KEYBOARD_SOURCES,
           "KeyboardEmoji.bundle",
-          "KeyboardEmojiPanel.swift",
-          "KeyboardHaptics.swift",
-          "KeyboardKeys.swift",
-          "KeyboardStrings.swift",
-          "KeyboardUndo.swift",
-          "KeyboardViewController.swift",
-          "KeyboardWaveformView.swift",
           "StellaKeyboard-Info.plist",
           "StellaKeyboard.entitlements",
         ].toSorted(),

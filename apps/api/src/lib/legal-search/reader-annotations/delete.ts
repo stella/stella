@@ -60,14 +60,9 @@ export const deleteReaderAnnotationRows = async ({
     .returning(ANNOTATION_TARGET_RETURNING);
   const first = mutatedRows.at(0);
   if (first !== undefined) {
-    const subject = returnedAnnotationAuditSubject(annotationId, first);
     await recordAuditEvent(tx, {
       action: AUDIT_ACTION.DELETE,
-      resourceType: subject.resourceType,
-      resourceId: subject.resourceId,
-      ...(subject.workspaceId === undefined
-        ? {}
-        : { workspaceId: subject.workspaceId, metadata: subject.metadata }),
+      ...returnedAnnotationAuditSubject(annotationId, first),
     });
   }
   return mutatedRows;

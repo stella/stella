@@ -152,6 +152,21 @@ describe("bundling-site scanner", () => {
       command: "bun build src/index.ts --compile --outfile app",
     },
     {
+      name: "a retry-wrapped multiline workflow build with dynamic flags",
+      file: {
+        path: ".github/workflows/example.yml",
+        contents: `jobs:
+  build:
+    steps:
+      - run: |
+          compile_flags=(--compile --trim)
+          bash scripts/retry.sh bun build src/index.ts "\${compile_flags[@]}" \\
+            --outfile app
+`,
+      },
+      command: `bun build src/index.ts "\${compile_flags[@]}" --outfile app`,
+    },
+    {
       name: "a composite action step",
       file: {
         path: ".github/actions/example/action.yml",

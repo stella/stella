@@ -1,8 +1,8 @@
 import Foundation
 import Security
 
-// What the stella keyboard and the app say to each other. A keyboard may not
-// record, so the app records and transcribes; the two share the App Group's
+// What the stella keyboard and the app say to each other. For server
+// transcription the app records and transcribes; the two share the App Group's
 // defaults and wake each other with Darwin notifications, which carry no
 // data. Every key has one writer: the keyboard writes commands,
 // the results it inserted, when it last ran and the handoff
@@ -28,7 +28,6 @@ enum KeyboardDictationBridge {
   static let cloudModelsKey = "keyboardDictation.cloudModels"
   /// Active cloud dictation model id (empty or absent means server default).
   static let cloudModelIdKey = "keyboardDictation.cloudModelId"
-  static let timerResultKey = "keyboard.timerResult"
 
   /// The languages the keyboard's language key offers, `auto` first: the
   /// transcription then hears which one is spoken. Pinned to the app's list
@@ -131,16 +130,6 @@ enum KeyboardCommandKind: String, Codable {
 }
 
 /// What the keyboard leaves in the App Group as it opens the app to record.
-struct KeyboardTimerRequest: Codable {
-  let id: UUID
-  let sentAt: Int64
-}
-
-struct KeyboardTimerResult: Codable {
-  let id: UUID
-  let started: Bool
-}
-
 struct KeyboardHandoff: Codable, Equatable {
   let jobId: String
   let language: String
@@ -224,7 +213,7 @@ struct KeyboardDictationStore {
   // Defaults propagate asynchronously across processes. A launch or a
   // Darwin notification must never overtake the request that caused it.
   enum Request: String {
-    case microphone, timer
+    case microphone
   }
 
   private func file(_ request: Request) -> URL? {

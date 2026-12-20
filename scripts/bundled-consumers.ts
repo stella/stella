@@ -215,8 +215,7 @@ export const BUNDLED_CONSUMERS = [
   },
   {
     file: ".github/workflows/publish-npm.yml",
-    command:
-      'bun build src/cli.ts --compile --target="$CLI_TARGET" --outfile="../../native-cli/$CLI_ASSET" --asset src/generated/registry-snapshot.json --no-compile-autoload-dotenv --no-compile-autoload-bunfig',
+    command: `bun build src/cli.ts "\${compile_flags[@]}" --target="$CLI_TARGET" --outfile="../../native-cli/$CLI_ASSET" --asset src/generated/registry-snapshot.json --no-compile-autoload-dotenv --no-compile-autoload-bunfig`,
     bootCheck: {
       type: "ci-job",
       workflow: ".github/workflows/publish-npm.yml",
@@ -394,6 +393,16 @@ export const BUNDLED_CONSUMERS = [
     },
   },
   {
+    file: "apps/playground/package.json",
+    command:
+      "bun build ./index.html --production --outdir dist --external './fonts/*'",
+    bootCheck: {
+      type: "none",
+      reason:
+        "The local editor playground is a browser fixture without a deployed server.",
+    },
+  },
+  {
     file: "packages/business-registries/scripts/build.ts",
     command: "Bun.build(entrypoints: Object.values(publicModules))",
     bootCheck: {
@@ -505,7 +514,7 @@ export const BUNDLED_CONSUMERS = [
   {
     file: "packages/html/package.json",
     command:
-      "bun build src/load.ts src/nodes.ts src/bounded.ts src/email.ts --outdir=dist --target=node --packages=external --dts --splitting",
+      "bun build src/load.ts src/nodes.ts src/bounded.ts src/email.ts src/stray-marks.ts --outdir=dist --target=node --packages=external --dts --splitting",
     bootCheck: {
       type: "ci-job",
       workflow: ".github/workflows/ci.yml",
@@ -603,11 +612,11 @@ export const BUNDLED_CONSUMERS = [
   {
     file: "packages/cli/package.json",
     command:
-      "bun build src/cli.ts --compile --aot --outfile=.cache/stella --asset src/generated/registry-snapshot.json --no-compile-autoload-dotenv --no-compile-autoload-bunfig",
+      "bun build src/cli.ts --compile --aot --trim --outfile=.cache/stella --asset src/generated/registry-snapshot.json --no-compile-autoload-dotenv --no-compile-autoload-bunfig",
     bootCheck: {
       type: "none",
       reason:
-        "The optional host-native CLI is a local build. Its release workflow cross-compiles separate platform executables.",
+        "The optional host-native CLI is a local build. Its release workflow builds and smoke-tests separate platform executables.",
     },
   },
   {

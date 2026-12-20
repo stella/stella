@@ -732,6 +732,14 @@ const withFixtureUser = async (client: SQL) => {
   await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER]);
 };
 
+const withFixtureMcpConnector = async (client: SQL) => {
+  await exec(client, [
+    FIXTURE_ORGANIZATION,
+    FIXTURE_USER,
+    `INSERT INTO mcp_connectors (id, slug, organization_id, display_name, description, url, auth_type) VALUES ('${ID_2}', 'fixture-connector', 'org', 'Fixture', 'Fixture connector', 'https://mcp.example.invalid/mcp', 'bearer')`,
+  ]);
+};
+
 const withFixtureSession = async (client: SQL) => {
   await exec(client, [FIXTURE_USER, FIXTURE_SESSION]);
 };
@@ -2519,6 +2527,12 @@ const SEEDS = {
     "sharepoint_file_links_failure_code_check",
     SHAREPOINT_FILE_LINK_INSERT,
     { parents: withFixtureEntity },
+  ),
+  mcp_user_connections_write_policy_check: noRowSeed(
+    "mcp_user_connections",
+    "mcp_user_connections_write_policy_check",
+    `INSERT INTO mcp_user_connections (id, organization_id, connector_id, user_id, status) VALUES ('${ID}', 'org', '${ID_2}', 'user', 'connected')`,
+    { parents: withFixtureMcpConnector },
   ),
   sharepoint_push_attempts_entity_workspace_fk: noRowSeed(
     "sharepoint_push_attempts",

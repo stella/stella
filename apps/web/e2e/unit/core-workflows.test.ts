@@ -579,38 +579,73 @@ test("a synthetic browser write cannot count even when the helper is bypassed", 
   expect(annotations).toContainEqual({ type: MOCK_ANNOTATION });
 });
 
-test("an upload reservation alone cannot prove that the file was saved", async () => {
+test("upload evidence follows the finalized document through the tree, stored field and download", async () => {
   const annotations: TestInfo["annotations"] = [];
   const workflow =
     startWorkflow({ tags: [CORE_WORKFLOW.upload], annotations }) ??
     panic("Missing observer");
-  const post = (path: string) =>
+  const post = (path: string, finalizedResult?: unknown) =>
     workflow.response({
       request: () => ({
         method: () => "POST",
         url: () => `http://localhost/v1/uploads/m/${path}`,
       }),
+      json: async () => ({ finalizedResult }),
       ok: () => true,
-      serverAddr: async () =>
-        await Promise.resolve({ ipAddress: "127.0.0.1", port: 3001 }),
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
     });
-  try {
-    post("entity-create/tree");
-    post("presign");
-    expect(annotations).toEqual([]);
-    post("file-id/finalize");
+  const tree = async (matter: string, entityId: string) =>
     await observeRead("POST", async () => ({
       response: {
         ok: () => true,
-        url: () => "http://localhost/v1/entities/other/filesystem-tree",
+        url: () => `http://localhost/v1/entities/${matter}/filesystem-tree`,
       },
-      value: undefined,
+      value: { items: [{ entityId }] },
     }));
+  const entity = async (id: string) =>
+    await observeRead("GET", async () => ({
+      response: {
+        ok: () => true,
+        url: () => `http://localhost/v1/entities/m/entity/${id}`,
+      },
+      value: { fields: [{ id: "stored", content: { type: "file" } }] },
+    }));
+  const download = async (workspaceId: string, fieldId: string) =>
+    await readDownload(
+      async () => ({
+        ok: () => true,
+        body: async () => Buffer.from("bytes"),
+      }),
+      { workspaceId, fieldId },
+    );
+  try {
+    post("entity-create/tree");
+    post("presign");
+    post("wrong/finalize", { type: "entity_version", entityId: "other" });
+    post("empty/finalize");
+    post("upload/finalize", { type: "entity_create", entityId: "saved" });
+    await tree("other", "saved");
+    await tree("m", "other");
+    await tree("m", "saved");
+    await entity("other");
+    await download("m", "stored");
+    await entity("saved");
+    await download("other", "stored");
+    await download("m", "wrong");
+    expect(annotations.map(({ description }) => description)).toEqual([
+      "upload",
+      "tree",
+      "entity",
+    ]);
+    await download("m", "stored");
   } finally {
     await workflow.stop();
   }
-  expect(annotations).toEqual([
-    { type: EVIDENCE_ANNOTATION, description: "upload" },
+  expect(annotations.map(({ description }) => description)).toEqual([
+    "upload",
+    "tree",
+    "entity",
+    "download",
   ]);
 });
 

@@ -17,8 +17,9 @@ import { LoadFailedCard } from "@/components/load-failure";
 import { MatterParties } from "@/components/matter-parties";
 import { MatterTeam, SectionTitle } from "@/components/matter-team";
 import { RoleFailureNotice, useCan } from "@/components/role";
+import { useMatterFields } from "@/components/use-matter-fields";
 import { useMatterWrite } from "@/components/use-matter-write";
-import { WriteFailureNotice } from "@/components/write-failure";
+import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import type { ApiError } from "@/state/api-request";
@@ -34,6 +35,7 @@ import {
   updateMatter,
 } from "@/state/matter-detail";
 import type { MatterDetail, MatterNumbering } from "@/state/matter-detail";
+import { type MatterDraft, matterFieldValues } from "@/state/matter-fields";
 import { useUiColors } from "@/theme";
 
 type DetailLoad = Promise<Result<MatterDetail, ApiError>>;
@@ -51,7 +53,11 @@ const MatterInfoScreen = () => {
     <>
       <Stack.Screen options={{ title: t("title") }} />
       {state.status === "signed-in" ? (
-        <MatterInfo matterId={workspaceId} source={state.source} />
+        <MatterInfo
+          key={JSON.stringify([state.source.session()?.signInId, workspaceId])}
+          matterId={workspaceId}
+          source={state.source}
+        />
       ) : null}
     </>
   );
@@ -65,6 +71,7 @@ const MatterInfo = ({
   source: AccessTokenSource;
 }) => {
   const load = async () => await readMatter({ fetch, matterId, source });
+  const fields = useMatterFields(source, matterId);
   const [detail, setDetail] = useState<DetailLoad>(load);
   return (
     <ScrollView
@@ -77,6 +84,7 @@ const MatterInfo = ({
       <Suspense fallback={<Loader />}>
         <LoadedMatterInfo
           detail={detail}
+          fields={fields}
           matterId={matterId}
           reload={() => {
             // Kept on screen while the fresh load arrives.
@@ -93,11 +101,13 @@ const MatterInfo = ({
 
 const LoadedMatterInfo = ({
   detail,
+  fields,
   matterId,
   reload,
   source,
 }: {
   detail: DetailLoad;
+  fields: ReturnType<typeof useMatterFields>;
   matterId: string;
   reload: () => void;
   source: AccessTokenSource;
@@ -134,8 +144,7 @@ const LoadedMatterInfo = ({
       <RoleFailureNotice />
       <MatterFields
         locked={locked}
-        // A fresh load starts the fields from what it read.
-        key={JSON.stringify([matter.name, matter.reference])}
+        fields={fields}
         matter={matter}
         reload={reload}
         source={source}
@@ -166,67 +175,87 @@ const LoadedMatterInfo = ({
   );
 };
 
+const FieldIssue = ({
+  draft,
+  disabled,
+  retry,
+}: {
+  draft: MatterDraft | null;
+  disabled: boolean;
+  retry: (text: string) => void;
+}) => {
+  const t = useTranslations("matterInfo");
+  if (!draft || draft.issue === null) {
+    return null;
+  }
+  const failure =
+    draft.issue === "unsaved"
+      ? ({ kind: "failed", detail: undefined } as const)
+      : writeFailure(draft.issue);
+  return (
+    <>
+      <WriteFailureNotice failure={failure} message={t("saveFailed")} />
+      {failure.kind === "failed" ? (
+        <Button
+          disabled={disabled}
+          onPress={() => retry(draft.text)}
+          variant="outline"
+        >
+          {t("retry")}
+        </Button>
+      ) : null}
+    </>
+  );
+};
+
 /** The matter's name and number, each saved when its field is left. */
 const MatterFields = ({
+  fields,
   locked,
   matter,
   reload,
   source,
 }: {
+  fields: ReturnType<typeof useMatterFields>;
   locked: boolean;
   matter: MatterDetail;
   reload: () => void;
   source: AccessTokenSource;
 }) => {
   const t = useTranslations("matterInfo");
-  const { failure, saving, write } = useMatterWrite(source);
-  const [name, setName] = useState(matter.name);
-  const [reference, setReference] = useState(matter.reference);
+  const { drafts, saving, edit: typeText, discard, save, busy } = fields;
+  const { name, reference } = matterFieldValues(drafts, matter);
   const disabled = locked || saving;
 
-  const saveName = () => {
-    const next = name.trim();
-    if (next === "" || next === matter.name) {
-      setName(matter.name);
+  const saveName = (text: string) => {
+    if (locked || busy()) {
+      typeText("name", text);
       return;
     }
-    write(
-      async () =>
-        await updateMatter({
-          change: { type: "name", value: next },
-          fetch,
-          matterId: matter.id,
-          source,
-        }),
-      reload,
-    );
+    const next = text.trim();
+    if (next === "" || next === matter.name) {
+      discard("name");
+      return;
+    }
+    save("name", text, reload);
   };
 
-  const saveReference = (value: string) => {
-    write(
-      async () =>
-        await updateMatter({
-          change: { type: "reference", value },
-          fetch,
-          matterId: matter.id,
-          source,
-        }),
-      reload,
-    );
-  };
-
-  const leaveReference = () => {
+  const leaveReference = (text: string) => {
+    if (locked || busy()) {
+      typeText("reference", text);
+      return;
+    }
     const edit = resolveReferenceEdit({
       currentReference: matter.reference,
-      nextReference: reference,
+      nextReference: text,
       stampedVersionCount: matter.stampedVersionCount,
     });
     switch (edit.type) {
       case "discard":
-        setReference(matter.reference);
+        discard("reference");
         return;
       case "save":
-        saveReference(edit.reference);
+        save("reference", text, reload);
         return;
       case "confirm":
         Alert.alert(
@@ -239,14 +268,14 @@ const MatterFields = ({
           [
             {
               onPress: () => {
-                setReference(matter.reference);
+                discard("reference");
               },
               style: "cancel",
               text: t("cancel"),
             },
             {
               onPress: () => {
-                saveReference(edit.reference);
+                save("reference", text, reload);
               },
               text: t("change"),
             },
@@ -265,19 +294,20 @@ const MatterFields = ({
       <Input
         accessibilityLabel={t("name")}
         disabled={disabled}
-        onChangeText={setName}
-        onEndEditing={saveName}
+        onChangeText={(text) => typeText("name", text)}
+        onEndEditing={({ nativeEvent }) => saveName(nativeEvent.text)}
         returnKeyType="done"
         value={name}
       />
+      <FieldIssue draft={drafts.name} disabled={disabled} retry={saveName} />
       <SectionTitle title={t("number")} />
       <Input
         accessibilityLabel={t("number")}
         autoCapitalize="characters"
         autoCorrect={false}
         disabled={disabled}
-        onChangeText={setReference}
-        onEndEditing={leaveReference}
+        onChangeText={(text) => typeText("reference", text)}
+        onEndEditing={({ nativeEvent }) => leaveReference(nativeEvent.text)}
         returnKeyType="done"
         value={reference}
       />
@@ -289,7 +319,11 @@ const MatterFields = ({
             : t("numberHint", { example: `${reference.trim()}/001` })}
         </Text>
       </View>
-      <WriteFailureNotice failure={failure} message={t("saveFailed")} />
+      <FieldIssue
+        draft={drafts.reference}
+        disabled={disabled}
+        retry={leaveReference}
+      />
     </View>
   );
 };

@@ -204,6 +204,7 @@ test("planFastPreflightSteps plans module-ownership check", () => {
 test("workflow evidence compares product and test changes with the selected base", () => {
   for (const file of [
     "apps/api/src/handlers/tasks/create.ts",
+    "apps/api/src/lib/tasks/update-task.ts",
     "docs/capability-coverage.md",
     "apps/api/src/tests/workflows/tasks.create.test.ts",
     "apps/web/e2e/core/workflows.ts",

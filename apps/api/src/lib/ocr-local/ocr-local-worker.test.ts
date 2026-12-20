@@ -12,6 +12,9 @@ import path from "node:path";
 
 import { OCR_LOCAL_MODEL_FILES } from "@/api/lib/document-processing-contract";
 import { parseOcrPage } from "@/api/lib/document-processing-ocr-result";
+import { ingestPdfBook } from "@/api/lib/library/ingest-pdf";
+import { recognizeIndexedLocalPages } from "@/api/lib/ocr-local/local-pages";
+import { mixedPdfBook } from "@/api/tests/helpers/mixed-pdf-book";
 
 const MODEL_DIR = path.resolve(import.meta.dir, "../../../ocr-models");
 const WORKER_PATH = path.resolve(import.meta.dir, "ocr-local-worker.ts");
@@ -48,6 +51,34 @@ const runWorker = async (pdfBytes: Uint8Array): Promise<string> => {
 };
 
 describe.skipIf(!modelsPresent)("ocr-local-worker", () => {
+  // timeout: initializes both ONNX models and rasterizes a PDF in an isolated worker.
+  test("reads only the raster page of a mixed book and keeps its physical position", async () => {
+    const result = await ingestPdfBook(await mixedPdfBook(), {
+      readOcr: async (file, pageNumbers, signal) => {
+        expect(pageNumbers).toEqual([2]);
+        return recognizeIndexedLocalPages({
+          source: new Blob([file.bytes]),
+          modelDir: MODEL_DIR,
+          signal,
+          pageNumbers,
+        });
+      },
+    });
+    const parsed = result.unwrap();
+    expect(parsed.completenessManifest.extractedUnits).toBe(3);
+    expect(
+      parsed.sections.flatMap((section) =>
+        section.pageProvenance?.map((page) => page.pdfPageIndex),
+      ),
+    ).toEqual([1, 2, 3]);
+    expect(
+      parsed.sections.flatMap((section) =>
+        section.blocks.map((block) => block.plainText),
+      ),
+    ).toEqual(["Before", "Printed notice", "After"]);
+  }, 60_000);
+
+  // timeout: runs two independent model loads and recognition passes.
   test("recognizes synthetic text and repeated runs are byte-identical", async () => {
     const pdfBytes = await buildTextPdf();
     const first = await runWorker(pdfBytes);
@@ -86,6 +117,7 @@ describe.skipIf(!modelsPresent)("ocr-local-worker", () => {
     expect(Math.min(...confidences)).toBeGreaterThan(0.5);
   }, 120_000);
 
+  // timeout: the worker initializes its ONNX sessions before opening the input.
   test("rejects a non-PDF input with a failure exit code", async () => {
     const subprocess = Bun.spawn(["bun", "run", WORKER_PATH, MODEL_DIR], {
       stdin: new Blob([new TextEncoder().encode("not a pdf")]),

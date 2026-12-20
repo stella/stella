@@ -29,6 +29,7 @@ import {
 import { assertProperty } from "@stll/property-testing";
 
 import { toSafeId } from "@/api/lib/branded-types";
+import { logger } from "@/api/lib/observability/logger";
 import * as observation from "@/api/lib/observability/observe-failure";
 
 import {
@@ -587,21 +588,28 @@ test.each([
   },
 );
 
-test("metadata projection preserves publisherBlocked even when earlier keys exceed the node cap", () => {
+test("metadata projection preserves source credits and publisherBlocked even when earlier keys exceed the node cap", () => {
   const oversizedMetadata: Record<string, unknown> = {};
   for (let index = 0; index < 40; index += 1) {
     oversizedMetadata[`extra_${index}`] = { nested: index };
   }
+  const credit = {
+    publisher: "Archiv",
+    licence: "CC-BY-4.0",
+    adaptation: { type: "adapted" },
+  } as const;
   oversizedMetadata["publisherBlocked"] = {
     blocked: true,
     dateBlocked: "2020-01-01",
   };
   const decision = {
     ...decisionWithText("text"),
+    sourceAttribution: credit,
     metadata: oversizedMetadata,
   };
   const projected = projectDecisionReader(decision);
   expect(schemaIssues(projected)).toEqual([]);
+  expect(projected.sourceAttribution).toEqual(credit);
   expect(projected.metadata["publisherBlocked"]).toEqual({
     blocked: true,
     dateBlocked: "2020-01-01",
@@ -609,6 +617,7 @@ test("metadata projection preserves publisherBlocked even when earlier keys exce
 });
 
 test("metadata projection counts skipped branches once and captures one cut per read", () => {
+  const info = spyOn(logger, "info").mockImplementation(() => undefined);
   const observed = spyOn(observation, "observeFailure").mockImplementation(
     () => undefined,
   );
@@ -619,17 +628,64 @@ test("metadata projection counts skipped branches once and captures one cut per 
     expect(whole.metadata).toEqual({ values });
     expect(whole).not.toHaveProperty("metadataOmitted");
     expect(observed).not.toHaveBeenCalled();
+    expect(info).not.toHaveBeenCalled();
     const cut = projectDecisionReader({
       ...read,
       metadata: { values: [...values, 31, 32], extra: { nested: true } },
     });
     expect(cut.metadata).toEqual({ values });
     expect(cut).toHaveProperty("metadataOmitted", 3);
+    expect(observed).not.toHaveBeenCalled();
+    expect(info.mock.calls).toEqual([
+      [
+        "case_law.decision_metadata_bounded",
+        {
+          country: read.country,
+          skippedNodes: 3,
+          nodeLimit: 32,
+        },
+      ],
+    ]);
+    const controlled = projectDecisionReader({
+      ...read,
+      metadata: { extra: true, publisherBlocked: { values } },
+    });
+    expect(controlled.metadataOmitted).toBe(2);
+    expect(info).toHaveBeenCalledTimes(1);
     expect(observed).toHaveBeenCalledTimes(1);
     expect(observed.mock.calls.at(0)?.[1].sink.event).toBe(
       "case_law.decision_metadata_omitted",
     );
   } finally {
+    info.mockRestore();
+    observed.mockRestore();
+  }
+});
+
+test("key conflicts and depth or text cuts stay visible alongside a full node budget", () => {
+  const info = spyOn(logger, "info").mockImplementation(() => undefined);
+  const observed = spyOn(observation, "observeFailure").mockImplementation(
+    () => undefined,
+  );
+  try {
+    const read = decisionWithText("text");
+    const key = "k".repeat(512);
+    for (const fields of [
+      { [key]: "first", [`${key}x`]: "second" },
+      { a: { b: { c: { d: { e: { f: 1 } } } } } },
+      { a: "a".repeat(65_537) },
+    ]) {
+      observed.mockClear();
+      const cut = projectDecisionReader({
+        ...read,
+        metadata: { ...fields, values: Array.from({ length: 40 }, () => 1) },
+      });
+      expect(cut.metadataOmitted).toBeGreaterThan(1);
+      expect(observed).toHaveBeenCalledTimes(1);
+      expect(info).not.toHaveBeenCalled();
+    }
+  } finally {
+    info.mockRestore();
     observed.mockRestore();
   }
 });
@@ -664,6 +720,7 @@ test("exact metadata keys win in either order and each clipped or skipped branch
 });
 
 test("decision metadata survives the wire whole or reports a positive omission count", () => {
+  const info = spyOn(logger, "info").mockImplementation(() => undefined);
   const observed = spyOn(observation, "observeFailure").mockImplementation(
     () => undefined,
   );
@@ -700,6 +757,7 @@ test("decision metadata survives the wire whole or reports a positive omission c
         ),
         (metadata) => {
           observed.mockClear();
+          info.mockClear();
           const response = v.parse(
             readDecisionSuccessResponseSchema,
             projectDecisionReader({ ...read, metadata }),
@@ -710,14 +768,16 @@ test("decision metadata survives the wire whole or reports a positive omission c
           if (response.metadataOmitted === undefined) {
             expect(response.metadata).toEqual(metadata);
             expect(observed).not.toHaveBeenCalled();
+            expect(info).not.toHaveBeenCalled();
           } else {
             expect(response.metadataOmitted).toBeGreaterThan(0);
-            expect(observed).toHaveBeenCalledTimes(1);
+            expect(observed.mock.calls.length + info.mock.calls.length).toBe(1);
           }
         },
       ),
     );
   } finally {
+    info.mockRestore();
     observed.mockRestore();
   }
 });

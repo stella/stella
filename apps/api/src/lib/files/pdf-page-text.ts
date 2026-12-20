@@ -90,13 +90,15 @@ const readPdfRecoveryPages = async (
   bytes: Uint8Array,
   pageNumbers: ReadonlySet<number>,
 ) => {
-  const pdf = (await openDarklineDocument(bytes)).unwrap();
+  const pdf = (await openDarklineDocument(bytes)).unwrap(
+    "Darkline must open the PDF for text recovery.",
+  );
   try {
     return Array.from(pageNumbers, (pageNumber) => ({
       pageNumber,
       text: pdf
         .lines(pageNumber - 1)
-        .unwrap()
+        .unwrap("Darkline must read lines from the recovery page.")
         .map((line) => line.text)
         .join("\n"),
     }));

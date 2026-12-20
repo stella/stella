@@ -13,6 +13,7 @@ export type ReaderMessageKey =
   | "legalReader.annotations.highlight"
   | "caseLaw.reader.headMatter"
   | "caseLaw.reader.otherEdition"
+  | "caseLaw.reader.searchAdaptation"
   | "caseLaw.notesFilter.ai"
   | "common.court"
   | "statutes.wordingVersionUnknown"

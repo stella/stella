@@ -235,12 +235,6 @@ export const REVIEWED_ALLOWLIST: readonly AllowlistEntry[] = [
       'iOS Safari defines Notification only for a web app saved to the home screen; every use sits behind `supportsChatTurnNotifications()` (`"Notification" in window`).',
   },
   {
-    apis: ["Set.prototype.union", "Set.prototype.intersection"],
-    origin: "@mcp-ui/client",
-    reason:
-      "The bundled schema library's own `union()` and `intersection()` builders (`z.union([...])`), not Set methods.",
-  },
-  {
     apis: [
       "Temporal",
       "Temporal.Duration",

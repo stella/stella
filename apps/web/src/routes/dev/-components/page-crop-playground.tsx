@@ -2,7 +2,6 @@ import { useState } from "react";
 
 import { Result } from "better-result";
 
-import { fetchWithTimeout } from "@stll/fetch";
 import { Button } from "@stll/ui/button";
 import { Dialog, DialogPopup } from "@stll/ui/dialog";
 import { useMountEffect } from "@stll/ui/effects";
@@ -17,7 +16,8 @@ import { destroyPDFDocument } from "@/lib/pdf/pdf-cleanup";
 import { loadPDF } from "@/lib/pdf/pdf-loader";
 import type { PDFDocument } from "@/lib/pdf/pdf-loader";
 
-import cropUrl from "./page-crop.pdf?url";
+import cropUrl from "./page-crop.pdf?url&inline";
+import { pdfFixtureBytes } from "./pdf-fixture";
 
 const POINTS_PER_MM = 72 / 25.4;
 const PREFILL = { top: 10, right: 15, bottom: 20, left: 25 };
@@ -41,10 +41,7 @@ export const PageCropPlayground = () => {
       (async () => {
         const result = await Result.tryPromise(async () => {
           // A4 and half A4 with inset CropBoxes. The second page turns 90 degrees.
-          const response = await fetchWithTimeout(cropUrl, {
-            timeoutMs: 10_000,
-          });
-          const bytes = await response.arrayBuffer();
+          const bytes = pdfFixtureBytes(cropUrl);
           const loaded = (
             await loadPDF({
               fileId: "page-crop-fixture",

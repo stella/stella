@@ -13,6 +13,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import type { BoundedReadResult } from "@/api/lib/db/read-bounded";
+import { singleDeletedRow } from "@/api/lib/db/single-deletion";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 
@@ -98,7 +99,7 @@ const deleteDocumentType = createSafeRootHandler(
         key: documentTypes.key,
         label: documentTypes.label,
       });
-      const removed = rows.at(0);
+      const removed = singleDeletedRow(rows, params.documentTypeId);
       if (!removed) {
         return { notFound: true } as const;
       }

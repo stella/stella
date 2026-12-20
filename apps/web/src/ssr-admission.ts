@@ -636,7 +636,7 @@ const COUNTRY_SEGMENT = /^[a-z]{3}$/u;
 
 /**
  * The family a path belongs to, for logs, from a closed set: under `/law` a
- * known section or a three-letter country with a known kind
+ * known section or the EU or a three-letter country with a known kind
  * (`/law/svk/statutes`), `/` for the home page, and `/other` for any other
  * address, so a log never carries text a caller typed into an address.
  */
@@ -656,7 +656,7 @@ export const renderFamily = (pathname: string): string => {
   if (LAW_SECTIONS.includes(second)) {
     return `/law/${second}`;
   }
-  if (!COUNTRY_SEGMENT.test(second)) {
+  if (second !== "eu" && !COUNTRY_SEGMENT.test(second)) {
     return "/law/other";
   }
   if (third === undefined) {

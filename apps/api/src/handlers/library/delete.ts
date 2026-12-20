@@ -1,7 +1,10 @@
-import { Result } from "better-result";
-import { and, eq, inArray, notExists } from "drizzle-orm";
+import { panic, Result } from "better-result";
+import { and, eq, inArray, notExists, sql } from "drizzle-orm";
 
 import { LIBRARY_WORK_NOT_FOUND_CODE } from "@stll/api-contract/library";
+import { mapWithConcurrency } from "@stll/concurrency";
+import { chunk } from "@stll/concurrency/chunk";
+import { Temporal } from "@stll/time";
 
 import {
   libraryEditions,
@@ -12,14 +15,22 @@ import {
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
-import type { SafeId } from "@/api/lib/branded-types";
-import { reserveObjectCleanupIntentsForKey } from "@/api/lib/buffer-intent-reconciliation";
+import { createSafeId } from "@/api/lib/branded-types";
+import { OBJECT_WRITE_RECOVERY_DELAY_MS } from "@/api/lib/buffer-intent-reconciliation";
+import { lockLibraryWorkForRemoval } from "@/api/lib/db/aggregate-lock";
+import {
+  consumeInBatches,
+  DESTRUCTIVE_EFFECT_CHUNK_INSERT_BATCH_SIZE,
+} from "@/api/lib/destructive-effect-chunks";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { insertWritingObjectCleanupIntents } from "@/api/lib/files/object-cleanup-intent-fence";
 import { cleanupLibrarySourceObject } from "@/api/lib/library/source-upload";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { S3_OBJECT_WRITE_CERTAINTY } from "@/api/lib/s3";
 
 import { libraryWorkParamsSchema } from "./schemas";
+
+const SOURCE_CLEANUP_CONCURRENCY = 4;
 
 const config = {
   effect: "write",
@@ -50,183 +61,143 @@ const deleteLibraryWork = createSafeRootHandler(
     const organizationId = session.activeOrganizationId;
     const { workId } = params;
 
-    // Snapshot object keys and reserve durable cleanup intents before deleting
-    // DB rows so transient S3 failures are reconciled asynchronously.
-    const existingAssets = yield* Result.await(
-      safeDb(async (tx) => {
-        const [work] = await tx
-          .select({ id: libraryWorks.id })
-          .from(libraryWorks)
-          .where(
-            and(
-              eq(libraryWorks.id, workId),
-              eq(libraryWorks.organizationId, organizationId),
-            ),
-          )
-          .limit(1);
-        if (!work) {
-          return null;
-        }
-        const editions = await tx
-          .select({
-            id: libraryEditions.id,
-            sourceObjectKey: libraryEditions.sourceObjectKey,
-          })
-          .from(libraryEditions)
-          .where(
-            and(
-              eq(libraryEditions.organizationId, organizationId),
-              eq(libraryEditions.workId, workId),
-            ),
-          );
-        const editionIds = editions.map((e) => e.id);
-        const partSources =
-          editionIds.length > 0
-            ? await tx
-                .select({
-                  sourceFileId: librarySourceFiles.id,
-                  objectKey: librarySourceFiles.objectKey,
-                })
-                .from(libraryRevisionParts)
-                .innerJoin(
-                  librarySourceFiles,
-                  and(
-                    eq(
-                      librarySourceFiles.id,
-                      libraryRevisionParts.sourceFileId,
-                    ),
-                    eq(
-                      librarySourceFiles.organizationId,
-                      libraryRevisionParts.organizationId,
-                    ),
-                  ),
-                )
-                .where(
-                  and(
-                    eq(libraryRevisionParts.organizationId, organizationId),
-                    inArray(libraryRevisionParts.editionId, editionIds),
-                  ),
-                )
-            : [];
-
-        const objectKeys = [
-          ...new Set([
-            ...editions.map((e) => e.sourceObjectKey),
-            ...partSources.map((p) => p.objectKey),
-          ]),
-        ];
-        const sourceFileIds = [
-          ...new Set(partSources.map((p) => p.sourceFileId)),
-        ];
-        return { objectKeys, sourceFileIds };
-      }),
-    );
-
-    if (existingAssets === null) {
-      return Result.err(
-        new HandlerError({
-          status: 404,
-          code: LIBRARY_WORK_NOT_FOUND_CODE,
-          message: "Library work not found",
-        }),
-      );
-    }
-
-    const reservedResults = await Promise.all(
-      existingAssets.objectKeys.map(async (objectKey) => ({
-        objectKey,
-        // db-await-in-loop: each edition S3 object reserves its own cleanup intent before cascade delete
-        result: await reserveObjectCleanupIntentsForKey({
-          safeDb,
-          organizationId,
-          objectKey,
-          workspaceIds: [],
-        }),
-      })),
-    );
-    const reservedCleanup: {
-      objectKey: string;
-      intentIds: SafeId<"pendingUpload">[];
-    }[] = [];
-    for (const { objectKey, result } of reservedResults) {
-      if (Result.isError(result)) {
-        return Result.err(result.error);
-      }
-      reservedCleanup.push({ objectKey, intentIds: result.value });
-    }
-
     const deleted = yield* Result.await(
       safeDb(async (tx) => {
-        const [existing] = await tx
-          .select({ id: libraryWorks.id, title: libraryWorks.title })
-          .from(libraryWorks)
-          .where(
-            and(
-              eq(libraryWorks.id, workId),
-              eq(libraryWorks.organizationId, organizationId),
-            ),
-          )
-          .limit(1);
-
-        if (!existing) {
+        const editions = await lockLibraryWorkForRemoval(tx, {
+          organizationId,
+          workId,
+        });
+        if (!editions) {
           return null;
         }
-
-        const editionKeys = await tx
-          .select({ sourceObjectKey: libraryEditions.sourceObjectKey })
-          .from(libraryEditions)
+        const parts = await tx
+          .selectDistinct({ id: libraryRevisionParts.sourceFileId })
+          .from(libraryRevisionParts)
+          .innerJoin(
+            libraryEditions,
+            eq(libraryEditions.id, libraryRevisionParts.editionId),
+          )
           .where(
             and(
-              eq(libraryEditions.organizationId, organizationId),
               eq(libraryEditions.workId, workId),
+              eq(libraryRevisionParts.organizationId, organizationId),
             ),
           );
-
-        await tx
+        const [work] = await tx
           .delete(libraryWorks)
           .where(
             and(
               eq(libraryWorks.id, workId),
               eq(libraryWorks.organizationId, organizationId),
             ),
-          );
-
-        if (existingAssets.sourceFileIds.length > 0) {
-          await tx.delete(librarySourceFiles).where(
-            and(
-              eq(librarySourceFiles.organizationId, organizationId),
-              inArray(librarySourceFiles.id, existingAssets.sourceFileIds),
-              notExists(
-                tx
-                  .select({ id: libraryRevisionParts.id })
-                  .from(libraryRevisionParts)
-                  .where(
-                    and(
-                      eq(libraryRevisionParts.organizationId, organizationId),
-                      eq(
-                        libraryRevisionParts.sourceFileId,
-                        librarySourceFiles.id,
-                      ),
-                    ),
-                  ),
-              ),
-            ),
-          );
+          )
+          .returning({ id: libraryWorks.id, title: libraryWorks.title });
+        if (!work) {
+          return panic("Locked library work disappeared during removal");
         }
 
+        const keys = new Set(
+          editions.map(({ sourceObjectKey }) => sourceObjectKey),
+        );
+        for (const batch of chunk(
+          parts,
+          DESTRUCTIVE_EFFECT_CHUNK_INSERT_BATCH_SIZE,
+        )) {
+          const orphans = await tx
+            .delete(librarySourceFiles)
+            .where(
+              and(
+                eq(librarySourceFiles.organizationId, organizationId),
+                inArray(
+                  librarySourceFiles.id,
+                  batch.map(({ id }) => id),
+                ),
+                notExists(
+                  tx
+                    .select({ id: libraryRevisionParts.id })
+                    .from(libraryRevisionParts)
+                    .where(
+                      and(
+                        eq(libraryRevisionParts.organizationId, organizationId),
+                        eq(
+                          libraryRevisionParts.sourceFileId,
+                          librarySourceFiles.id,
+                        ),
+                      ),
+                    ),
+                ),
+              ),
+            )
+            .returning({ key: librarySourceFiles.objectKey });
+          for (const { key } of orphans) {
+            keys.add(key);
+          }
+        }
+
+        // A multipart edition can reuse a source. Never reserve a key that
+        // still belongs to another edition or retained source record.
+        const nextAttemptAt = new Date(
+          Temporal.Now.instant().epochMilliseconds +
+            OBJECT_WRITE_RECOVERY_DELAY_MS,
+        );
+        const cleanup = [...keys].map((objectKey) => ({
+          objectKey,
+          id: createSafeId<"pendingUpload">(),
+          organizationId,
+          workspaceId: null,
+          chatThreadId: null,
+          nextAttemptAt,
+        }));
+        await consumeInBatches({
+          items: cleanup,
+          batchSize: DESTRUCTIVE_EFFECT_CHUNK_INSERT_BATCH_SIZE,
+          consume: async (batch) => {
+            const candidates = batch.map(({ objectKey }) => objectKey);
+            const storedKey = sql<string>`${librarySourceFiles.objectKey}`;
+            const retained = await tx
+              .select({ key: storedKey.as("key") })
+              .from(librarySourceFiles)
+              .where(
+                and(
+                  eq(librarySourceFiles.organizationId, organizationId),
+                  inArray(storedKey, candidates),
+                ),
+              )
+              .union(
+                tx
+                  .select({ key: libraryEditions.sourceObjectKey })
+                  .from(libraryEditions)
+                  .where(
+                    and(
+                      eq(libraryEditions.organizationId, organizationId),
+                      inArray(libraryEditions.sourceObjectKey, candidates),
+                    ),
+                  ),
+              );
+            for (const { key } of retained) {
+              keys.delete(key);
+            }
+            await insertWritingObjectCleanupIntents(
+              tx,
+              batch.filter(({ objectKey }) => keys.has(objectKey)),
+            );
+          },
+        });
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.DELETE,
           resourceType: AUDIT_RESOURCE_TYPE.LIBRARY_WORK,
-          resourceId: workId,
+          resourceId: work.id,
           changes: {
             deleted: {
-              old: { title: existing.title, editionCount: editionKeys.length },
+              old: { title: work.title, editionCount: editions.length },
               new: null,
             },
           },
         });
-
-        return { id: workId };
+        return {
+          id: work.id,
+          cleanup: cleanup.filter(({ objectKey }) => keys.has(objectKey)),
+        };
       }),
     );
 
@@ -240,19 +211,18 @@ const deleteLibraryWork = createSafeRootHandler(
       );
     }
 
-    // db-await-in-loop: each edition S3 object completes its own post-delete cleanup intent
-    await Promise.all(
-      reservedCleanup.map(
-        async (item) =>
-          await cleanupLibrarySourceObject({
-            safeDb,
-            organizationId,
-            objectKey: item.objectKey,
-            intentIds: item.intentIds,
-            writeState: S3_OBJECT_WRITE_CERTAINTY.CONFIRMED,
-          }),
-      ),
-    );
+    await mapWithConcurrency({
+      items: deleted.cleanup,
+      limit: SOURCE_CLEANUP_CONCURRENCY,
+      operation: async ({ objectKey, id }) =>
+        await cleanupLibrarySourceObject({
+          safeDb,
+          organizationId,
+          objectKey,
+          intentIds: [id],
+          writeState: S3_OBJECT_WRITE_CERTAINTY.CONFIRMED,
+        }),
+    });
 
     return Result.ok({ deleted: true, id: deleted.id });
   },

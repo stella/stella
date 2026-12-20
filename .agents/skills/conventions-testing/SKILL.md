@@ -69,13 +69,12 @@ the surface, owning operation, independent outcome, refusal and recovery,
 and the exact negative control and runner result in the change description.
 Report unrun checks and simulated boundaries explicitly. [review]
 
-For every new write in the generated capability catalog, a promotion to
-destructive access, or a change to an existing destructive handler, add or keep
+For every new write in the generated capability catalog and every existing
+write whose handler file or access classification changes, add or keep
 `apps/api/src/tests/workflows/<public-id>.test.ts` or the gated
 `<public-id>.postgres.test.ts`. Import the handler directly as the default
-from `@/api/handlers/…`. Keep Postgres coverage once enrolled. For destructive
-writes verify that an adjacent record survives and check the audit effect
-where applicable. Register one unconditional top-level
+from `@/api/handlers/…`. Keep Postgres coverage once enrolled. Register one
+unconditional top-level
 `testWriteWorkflow(handler, title, async verify => { … })` from
 `@/api/tests/helpers/write-workflow`. For Postgres use
 `testPostgresWriteWorkflow(handler, title, async (verify, databaseUrl) => { … },
@@ -83,19 +82,49 @@ where applicable. Register one unconditional top-level
 `apps/api/src/tests/workflows/contacts.update.postgres.test.ts`.
 [check: bun scripts/workflow-evidence.ts]
 
+When changing a TypeScript helper under `apps/api/src/lib` or
+`apps/api/src/handlers`, trace the changed behavior to its callers. For each
+changed helper imported directly at runtime by catalogued writes, CI requires
+a registered workflow for at least one of those writes and rechecks every
+existing caller registration. Exercise the affected branch through the write
+and verify the saved result independently. Review indirect callers and other
+branches separately. A direct import alone cannot show which branch ran.
+[test: scripts/workflow-evidence.test.ts]
+
 Pass the supplied database URL to the awaited Postgres fixture and call
 the verifier inside its callback. Seed an identified target. Set `before`
 from the seed values independently of the read under test, so a filter
 that hides the target fails before an audit event can mask it. Await
 `verify({ read, before, refused, refusal, retry, success, after })` once
-inside fixture cleanup. Supply real handler contexts
-and explicit expected responses and state. Read the stored projection afresh
-by identity, including effect counts where relevant. For external effects,
-inspect the independent receiver or durable handoff. Never return the expected
-fixture from the reader or stub the subject. Exercise partial writes and lost
-acknowledgements separately where applicable. Keep client entry-point tests
-for the user-visible journey. A handler test cannot prove a client sends
-the right input. [review]
+inside fixture cleanup. For a creation returning only `{ id }` with a
+server-generated UUID, replace `success` and `after` with `created: id => …`
+and `seededIds` derived from the initial collection.
+Build the expected state from the seed and that ID, including the new row,
+its unchanged neighbors and any audit event. The verifier calls this pure
+projection before and after the write. Keep database reads in `read`.
+See `apps/api/src/tests/workflows/billing-codes.create.postgres.test.ts`.
+When a repeat must leave the saved result unchanged, use a fresh request
+factory for `retry` and declare `replay: "same-success"` or the expected
+`replay: { code, response }` refusal. The verifier checks the first success
+before repeating the request, then checks the exact response and reads
+the same saved state again. Include audit and handoff counts in that state.
+Keep simultaneous requests in the PostgreSQL contention tests.
+Supply real handler contexts and explicit expected responses and state.
+Read the stored projection afresh by identity. For destructive writes verify
+that an adjacent record survives and check the audit effect where applicable.
+For multi-step writes, exercise failure after the first step and verify
+rollback or recovery. Never return the expected fixture from the reader or
+stub the subject. [review]
+
+When multiple clients or editors share an operation, test the common outcome
+at its owner. Exercise each distinct way a client constructs the request,
+chooses the target or decides it is safe to leave. Reopen from a fresh read
+and compare the saved content and identity. [review]
+
+For external effects, inspect the independent receiver or durable handoff.
+Distinguish queued work from delivery. Where retries are possible, have the
+receiver commit and lose the acknowledgement, then check the final effect
+count and the caller's recovery. State which boundary the test reached. [review]
 
 ## Prefer invariants over examples
 

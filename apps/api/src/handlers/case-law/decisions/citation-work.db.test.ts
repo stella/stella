@@ -11,8 +11,8 @@
  * as they always did.
  */
 import { panic } from "better-result";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { inArray } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import {
@@ -27,6 +27,7 @@ import {
   listTopCitingDecisionsHandler,
   summarizeDecisionCitationsHandler,
 } from "@/api/handlers/case-law/decisions/citation-graph";
+import { readDecisionHandler } from "@/api/handlers/case-law/decisions/get";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type {
@@ -39,10 +40,16 @@ import {
   listIncomingDecisionCitations,
   listOutgoingDecisionCitations,
 } from "@/api/lib/case-law/decision-citations";
-import { readDecisionWork } from "@/api/lib/case-law/decision-work";
+import {
+  DECISION_WORK_MANIFESTATIONS_MAX,
+  decisionWorkQuery,
+  readDecisionWork,
+} from "@/api/lib/case-law/decision-work";
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
 import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-subject";
+import { queryCountLogger } from "@/api/lib/db-query-counter";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { planLines } from "@/api/tests/helpers/explain-plan";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -153,7 +160,7 @@ const edge = ({
 beforeAll(
   async () => {
     client = await createTestPglite();
-    db = drizzle({ client });
+    db = drizzle({ client, logger: queryCountLogger });
     const readDb = async <T>(
       fn: (tx: CaseLawPublicReadTransaction) => Promise<T>,
     ) =>
@@ -369,7 +376,11 @@ const listAll = async (
   id: SafeId<"caseLawDecision">,
   direction: CitationDirection,
 ) => {
-  const rows: { id: string; related: string | null; text: string }[] = [];
+  const rows: {
+    id: SafeId<"caseLawCitation">;
+    related: string | null;
+    text: string;
+  }[] = [];
   let cursor: string | undefined;
   for (let request = 0; request < 10; request += 1) {
     const pageCursor = cursor;
@@ -567,6 +578,110 @@ describe("a judgment held in several languages", () => {
     expect(counts.get(CITED.en)?.count).toBe(2);
     expect(counts.get(CITED_BY_ENGLISH)?.count).toBe(1);
   });
+});
+
+test("citation presence uses the two endpoint indexes under the public role", async () => {
+  const plan = await withSubject(WORK.de, async ({ tx, id }) => {
+    await tx.execute(sql`SET LOCAL enable_seqscan = off`);
+    const statement = decisionWorkQuery(tx, id, "citation-pages").limit(
+      DECISION_WORK_MANIFESTATIONS_MAX + 1,
+    );
+    return planLines(
+      await tx.execute(sql`EXPLAIN (ANALYZE, TIMING OFF) ${statement}`),
+    ).join("\n");
+  });
+  for (const endpoint of ["citing", "cited"]) {
+    expect(plan).toContain(`case_law_citations_${endpoint}_page_idx`);
+    expect(plan).toContain(`Index Cond: (${endpoint}_decision_id =`);
+  }
+});
+
+test("empty language versions do not add citation ranges or change the reader page", async () => {
+  const languages =
+    "en de cs fr sk hu pl it es nl pt fi sv da ro bg el et lv lt sl hr mt ga no is uk tr sq sr".split(
+      " ",
+    );
+  for (const size of [3, 30]) {
+    const base = size * 100;
+    const id = decisionId(base);
+    // db-await-in-loop: one isolated fixture per group size.
+    await db.insert(caseLawDecisions).values(
+      languages.slice(0, size).map((language, index) =>
+        decisionRow({
+          id: decisionId(base + index),
+          caseNumber: `sparse-${size}`,
+          language,
+          languageGroupKey: `ECLI:XX:TEST:2099:SPARSE${size}`,
+        }),
+      ),
+    );
+    const citing = decisionId(base + size - 1);
+    // db-await-in-loop: the last version alone carries a reference.
+    await db
+      .insert(caseLawCitations)
+      .values(edge({ id: base, citing, cited: null, text: UNRESOLVED_TEXT }));
+    const anchors = await withSubject(id, async ({ tx }) => {
+      const work = await readDecisionWork(tx, id, "citation-pages");
+      expect(work.manifestationIds).toHaveLength(size);
+
+      const options = { tx, cursor: undefined, work, countries: ["CZE"] };
+      const all = {
+        ...options,
+        work: { subjectId: id, manifestationIds: work.manifestationIds },
+      };
+      expect(await listOutgoingDecisionCitations(options)).toEqual(
+        await listOutgoingDecisionCitations(all),
+      );
+      expect(await listIncomingDecisionCitations(options)).toEqual(
+        await listIncomingDecisionCitations(all),
+      );
+      expect(
+        await listIncomingDecisionCitations({ ...options, cursor: "invalid" }),
+      ).toEqual(
+        await listIncomingDecisionCitations({ ...all, cursor: "invalid" }),
+      );
+      return work.citationAnchors;
+    });
+    expect(anchors).toEqual({ incoming: [], outgoing: [citing] });
+  }
+});
+
+test("decision details skip ungrouped membership and empty citation pages", async () => {
+  const logged = spyOn(queryCountLogger, "logQuery");
+  try {
+    for (const id of [
+      SINGLE_PARTNER,
+      SINGLE,
+      ...WORK_VERSIONS,
+      CITER.cs,
+      CITED.en,
+    ]) {
+      logged.mockClear();
+      const detail = await withSubject(
+        id,
+        async (subject) => await readDecisionHandler({ subject }),
+      );
+      const workQueries = logged.mock.calls.filter(([query]) =>
+        query.includes("AS decision_work"),
+      );
+      expect(workQueries).toHaveLength(id === SINGLE_PARTNER ? 0 : 1);
+      const pages = logged.mock.calls.filter(([query]) =>
+        query.includes("work_citation_window"),
+      );
+      expect(pages).toHaveLength(id === CITER.cs || id === CITED.en ? 1 : 2);
+      if (!("citationsFrom" in detail)) {
+        expect.unreachable("Expected decision detail");
+      }
+      expect(detail.citationsFrom.map((row) => row.id)).toEqual(
+        (await listAll(id, "outgoing")).map((row) => row.id),
+      );
+      expect(detail.citationsTo.map((row) => row.id)).toEqual(
+        (await listAll(id, "incoming")).map((row) => row.id),
+      );
+    }
+  } finally {
+    logged.mockRestore();
+  }
 });
 
 describe("decisions that are their work's only version", () => {

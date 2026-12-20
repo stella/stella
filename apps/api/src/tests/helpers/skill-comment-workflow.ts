@@ -16,18 +16,17 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import {
-  type GatedTestClientScope,
-  withGatedTestClients,
-} from "@/api/tests/gated-test-database";
+  type ContendingWriters,
+  withContendingWriters,
+} from "@/api/tests/helpers/contending-writers";
 import {
   createTestHandlerContext,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
-import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 import { seedMemberBillingScaling } from "@/api/tests/read-scaling/member-billing-access";
 
-const seedComments = async ({ openClient }: GatedTestClientScope) => {
-  const { db, sql } = openClient();
+const seedComments = async ({ holder, waiter, race }: ContendingWriters) => {
+  const { db } = waiter;
   const {
     organizationId,
     actorUserId: ownerId,
@@ -137,42 +136,26 @@ const seedComments = async ({ openClient }: GatedTestClientScope) => {
     compete: (input: ReturnType<typeof context>) => Promise<unknown>,
   ) => {
     const before = await read();
-    const holder = openClient();
-    const observer = openClient().sql;
-    const [holding] = await holder.sql<
-      { pid: number }[]
-    >`SELECT pg_backend_pid() AS pid`;
-    const [waiting] = await sql<
-      { pid: number }[]
-    >`SELECT pg_backend_pid() AS pid`;
-    if (!holding || !waiting) {
-      panic("Missing skill comment backend");
-    }
-    const race = await createScopedDb(
-      markRlsDatabase(holder.db),
-      [],
-      organizationId,
-      memberId,
-    )(async (tx) => {
-      const result = await deleteSkillComment.handler(
-        createTestHandlerContext<
-          Parameters<typeof deleteSkillComment.handler>[0]
-        >({
-          ...context(memberId, peerId),
-          safeDb: safeDbFromScoped(async (run) => await run(tx)),
-        }),
-      );
-      expect(unwrapStatus(result).value).toEqual({ ok: true });
-      // Release the author's transaction only after the manager's write
-      // reaches the same row.
-      const pending = compete(context(ownerId, peerId));
-      await waitForBlockedPid(observer, {
-        holdingPid: holding.pid,
-        waitingPid: waiting.pid,
+    const response = await race(async ({ block }) => {
+      await createScopedDb(
+        markRlsDatabase(holder.db),
+        [],
+        organizationId,
+        memberId,
+      )(async (tx) => {
+        const result = await deleteSkillComment.handler(
+          createTestHandlerContext<
+            Parameters<typeof deleteSkillComment.handler>[0]
+          >({
+            ...context(memberId, peerId),
+            safeDb: safeDbFromScoped(async (run) => await run(tx)),
+          }),
+        );
+        expect(unwrapStatus(result).value).toEqual({ ok: true });
+        await block(async () => await compete(context(ownerId, peerId)));
       });
-      return { pending };
     });
-    expect(unwrapStatus(await race.pending)).toEqual({
+    expect(unwrapStatus(response)).toEqual({
       code: 404,
       value: { message: "Comment not found" },
     });
@@ -211,7 +194,7 @@ export const withSkillCommentWorkflow = async (
   databaseUrl: string,
   run: (fixture: Awaited<ReturnType<typeof seedComments>>) => Promise<void>,
 ) =>
-  await withGatedTestClients(databaseUrl, async (clients) => {
+  await withContendingWriters(databaseUrl, async (clients) => {
     const fixture = await seedComments(clients);
     try {
       await run(fixture);

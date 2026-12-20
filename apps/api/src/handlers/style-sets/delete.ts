@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { resultTx } from "@/api/db/safe-db";
@@ -8,6 +8,7 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { lockStyleSetForEdit } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const paramsSchema = v.object({ styleSetId: resourceIdSchema("styleSet") });
@@ -33,9 +34,7 @@ export default createSafeRootHandler(
   async function* ({ safeDb, session, params, recordAuditEvent }) {
     yield* Result.await(
       resultTx(safeDb, async (tx) => {
-        await tx.execute(
-          sql`SELECT pg_advisory_xact_lock(hashtext(${params.styleSetId}))`,
-        );
+        await lockStyleSetForEdit(tx, params.styleSetId);
         const existing = await tx.query.styleSets.findFirst({
           where: {
             id: { eq: params.styleSetId },

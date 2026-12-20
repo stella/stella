@@ -1060,22 +1060,11 @@ export const RowActions = ({
     });
   };
   const handleDelete = ({ ids, isBulk: bulk, name: label }: DeleteRequest) => {
-    deleteEntities.mutate(
-      { workspaceId, entityIds: ids },
-      {
-        onSuccess: () => {
-          stellaToast.add({
-            title: bulk
-              ? t("common.deletedCount", { count: ids.length })
-              : t("workspaces.deletedItem", { name: label }),
-            type: "success",
-          });
-        },
-        onError: (error) => {
-          notifyUserError(error, t("errors.failedToDeleteEntities"));
-        },
-      },
-    );
+    deleteEntities({
+      workspaceId,
+      entityIds: ids,
+      name: bulk ? null : label,
+    });
   };
 
   const handleUploadVersionSelect = () => {

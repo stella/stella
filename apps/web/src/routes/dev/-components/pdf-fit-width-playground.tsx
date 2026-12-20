@@ -1,10 +1,5 @@
 import { useState } from "react";
 
-import { Result } from "better-result";
-
-import { fetchWithTimeout } from "@stll/fetch";
-import { useMountEffect } from "@stll/ui/effects";
-
 import { DockedChatStackProvider } from "@/components/chat/docked-chat-stack";
 import {
   DockedComposer,
@@ -16,10 +11,9 @@ import {
   PeekPdfControls,
   PeekPdfViewport,
 } from "@/components/pdf/peek/peek-pdf-viewer";
-import { useAnalytics } from "@/lib/analytics/provider";
-import { detached } from "@/lib/detached";
 
-import landscapeUrl from "./fit-width.pdf?url";
+import landscapeUrl from "./fit-width.pdf?url&inline";
+import { pdfFixtureBytes } from "./pdf-fixture";
 
 /** The panes the fixture is drawn in: an inspector at its default and a wide one. */
 const PANES = [
@@ -31,68 +25,17 @@ type PaneName = (typeof PANES)[number]["name"];
 
 const NOOP = () => undefined;
 
-// Two landscape pages with ink at the corners expose clipped edges.
-const landscapePdf = async () =>
-  await (
-    await fetchWithTimeout(landscapeUrl, { timeoutMs: 10_000 })
-  ).arrayBuffer();
-
-type FixtureState =
-  | { status: "loading" }
-  | { status: "ready"; bytes: Record<PaneName, ArrayBuffer> }
-  | { status: "failed"; message: string };
-
 /**
  * Landscape pages fitted to a preview pane's width, with the zoom controls
  * floating over the pane's top corner as the inspector draws them. Measured by
  * `pdf-fit-width.geometry.spec.ts`.
  */
 export const PdfFitWidthPlayground = () => {
-  const analytics = useAnalytics();
-  const [fixture, setFixture] = useState<FixtureState>({ status: "loading" });
-
-  useMountEffect(() => {
-    const lifecycle = { disposed: false };
-    detached(
-      (async () => {
-        const result = await Result.tryPromise(landscapePdf);
-        if (lifecycle.disposed) {
-          return;
-        }
-        if (Result.isError(result)) {
-          analytics.captureError(result.error, {
-            fingerprintKey: "PdfFitWidthPlayground:failure",
-            scope: {
-              type: "handler",
-              handlerId: "PdfFitWidthPlayground:failure",
-            },
-          });
-          setFixture({ status: "failed", message: result.error.message });
-          return;
-        }
-        // Each pane parses its own copy: a loaded buffer goes to the PDF
-        // worker.
-        setFixture({
-          status: "ready",
-          bytes: {
-            inspector: result.value.slice(0),
-            wide: result.value,
-          },
-        });
-      })(),
-      "pdf-fit-width-fixture.load",
-    );
-    return () => {
-      lifecycle.disposed = true;
-    };
+  const [buffers] = useState<Record<PaneName, ArrayBuffer>>(() => {
+    // Each pane transfers its buffer to a separate PDF worker.
+    const bytes = pdfFixtureBytes(landscapeUrl);
+    return { inspector: bytes.slice(0), wide: bytes };
   });
-
-  if (fixture.status === "loading") {
-    return <p>Loading PDF fixture…</p>;
-  }
-  if (fixture.status === "failed") {
-    return <p role="alert">{fixture.message}</p>;
-  }
 
   return (
     <div className="flex flex-wrap items-start gap-6 p-4">
@@ -112,7 +55,7 @@ export const PdfFitWidthPlayground = () => {
               surface="inspector-pdf"
             >
               <PeekPdfViewport
-                buffer={fixture.bytes[pane.name]}
+                buffer={buffers[pane.name]}
                 colorMode="light"
                 fileId={`pdf-fit-width-${pane.name}`}
                 pageSource="portfolio"

@@ -870,7 +870,6 @@ describe("workspace hygiene", () => {
       rootPackageJson: {
         devDependencies: {
           "@stll/oxlint-config": "5.0.0",
-          "oxlint-tsgolint": "8.1.0",
           turbo: "2.10.3",
         },
       },
@@ -927,11 +926,10 @@ describe("workspace hygiene", () => {
     );
   });
 
-  test("rejects deprecated Oxc and non-Bun typecheck scripts", async () => {
+  test("rejects extra TypeScript installs and non-Bun typecheck scripts", async () => {
     const rootDir = createWorkspaceRoot({
       rootPackageJson: {
         devDependencies: {
-          "oxlint-tsgolint": "0.25.0",
           turbo: "2.10.3",
         },
       },
@@ -948,11 +946,6 @@ describe("workspace hygiene", () => {
 
     expect(await validateWorkspaceRoot(rootDir, LOCAL)).toEqual(
       expect.arrayContaining([
-        {
-          message:
-            "devDependencies.oxlint-tsgolint must be an exact version of major 7 or later; found 0.25.0",
-          path: "package.json",
-        },
         {
           message:
             "scripts.typecheck must use bun check -i --no-pretty --all --project=<tsconfig>; found tsc --noEmit",
@@ -1091,7 +1084,6 @@ const createWorkspaceRoot = ({
     devDependencies: {
       "@stll/oxlint-config":
         repositoryPackage.devDependencies["@stll/oxlint-config"],
-      "oxlint-tsgolint": repositoryPackage.devDependencies["oxlint-tsgolint"],
       tsrs: "catalog:",
       ...rootDevDependencies,
     },

@@ -36,6 +36,7 @@ import type {
 import type { readDecisionReaderSource } from "@/api/handlers/case-law/decisions/reader";
 import type {
   listCaseLawProvisionDecisions,
+  readCaseLawServingTarget,
   searchDecisionsHandler,
 } from "@/api/handlers/case-law/decisions/search";
 import type { CountedCourtVocabulary } from "@/api/handlers/case-law/decisions/shelf-courts";
@@ -125,6 +126,7 @@ import type {
   searchServedSoftLaw,
 } from "@/api/lib/legal-search/soft-law-read";
 import type { SoftLawReadSurface } from "@/api/lib/legal-search/soft-law-serving";
+import type { LegalSearchEngine } from "@/api/lib/legal-search/types";
 import { getDisabledNativeToolSlugsFromSettingsRow } from "@/api/lib/mcp-connectors/catalog-metadata";
 import { isMemberRole } from "@/api/lib/member-roles";
 import type { MemberRole } from "@/api/lib/member-roles";
@@ -251,6 +253,12 @@ export type McpRequestContext = {
         "idSetMax" | "linkScanMax"
       >,
     ) => ReturnType<typeof readCaseLawProvisionScope>;
+    /** The search provider, which decides whether a serving target is read. */
+    legalSearchProvider?: LegalSearchEngine;
+    /** The generation serving a country, as the search reads it. */
+    readCaseLawServingTarget?: (
+      country: string,
+    ) => ReturnType<typeof readCaseLawServingTarget>;
     /** Whether any recorded link names the provision's act. */
     readProvisionWorkLinked?: (
       scope: Parameters<typeof readProvisionWorkLinked>[1],

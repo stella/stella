@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.KeyEvent
@@ -20,6 +21,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import java.util.Locale
 import kotlin.math.abs
@@ -40,6 +42,8 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
   private var undoButton: Button? = null
   private var cancelButton: Button? = null
   private var pasteButton: Button? = null
+  private var pinsButton: Button? = null
+  private var pinList: ScrollView? = null
   private var statusLabel: TextView? = null
   private var keyRowsContainer: LinearLayout? = null
 
@@ -58,10 +62,15 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
     super.onCreate()
     KeyboardDictationSession.configure(this)
     KeyboardDictationSession.deliveryListener = this
+    KeyboardPins.onChange = {
+      closePins()
+      refreshControls()
+    }
   }
 
   override fun onDestroy() {
     if (KeyboardDictationSession.deliveryListener === this) {
+      KeyboardPins.onChange = null
       KeyboardDictationSession.deliveryListener = null
     }
     super.onDestroy()
@@ -69,6 +78,7 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
 
   override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
     super.onStartInputView(info, restarting)
+    closePins()
     inputSessionId += 1L
     KeyboardDictationSession.markKeyboardSeen(this)
     rebuildKeyRows()
@@ -187,6 +197,12 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
     pasteButton = pasteBtn
     bar.addView(pasteBtn, LinearLayout.LayoutParams(dp(60), dp(40)).apply { marginEnd = dp(6) })
 
+    val pins = makeBarButton("📌", surfaceColor, textColor) {
+      if (pinList?.visibility == View.VISIBLE) closePins() else showPins(surfaceColor, textColor)
+    }
+    pinsButton = pins
+    bar.addView(pins, LinearLayout.LayoutParams(dp(42), dp(40)).apply { marginEnd = dp(6) })
+
     val globeBtn = makeBarButton(
       label = "🌐",
       bg = surfaceColor,
@@ -220,10 +236,67 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
     }
     keyRowsContainer = rowsContainer
     root.addView(rowsContainer)
+    val list = ScrollView(this).apply {
+      visibility = View.GONE
+      isSaveEnabled = false
+    }
+    pinList = list
+    root.addView(list, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(200)))
 
     rebuildKeyRows()
     refreshControls()
     return root
+  }
+
+  override fun onWindowHidden() {
+    closePins()
+    super.onWindowHidden()
+  }
+
+  private fun availablePins(): KeyboardPins.Lease? {
+    val editor = currentInputEditorInfo ?: return null
+    if (currentPhase != "ready" || editor.inputType and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return null
+    when (editor.inputType and InputType.TYPE_MASK_VARIATION) {
+      InputType.TYPE_TEXT_VARIATION_PASSWORD,
+      InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+      InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD -> return null
+    }
+    return KeyboardPins.active(this)
+  }
+
+  private fun closePins() {
+    pinList?.removeAllViews()
+    pinList?.visibility = View.GONE
+    keyRowsContainer?.visibility = View.VISIBLE
+  }
+
+  private fun showPins(bg: Int, fg: Int) {
+    val grant = availablePins() ?: return
+    val session = inputSessionId
+    val list = pinList ?: return
+    val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    grant.groups.forEach { group ->
+      rows.addView(TextView(this).apply {
+        text = group.name
+        setTextColor(fg)
+        setPadding(dp(8), dp(6), dp(8), dp(6))
+      })
+      group.pins.forEach { pin ->
+        val row = makeBarButton(pin, bg, fg) {
+          if (session == inputSessionId && availablePins() === grant && isInputViewShown) {
+            currentInputConnection?.commitText(pin, 1)
+          }
+          closePins()
+        }
+        row.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        row.maxLines = 2
+        row.ellipsize = TextUtils.TruncateAt.END
+        rows.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)))
+      }
+    }
+    list.addView(rows)
+    keyRowsContainer?.visibility = View.GONE
+    list.visibility = View.VISIBLE
   }
 
   private fun rebuildKeyRows() {
@@ -453,8 +526,12 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
 
   private fun refreshControls() {
     languageButton?.text = languageDisplay(KeyboardDictationSession.getLanguage(this))
+    val grant = availablePins()
+    if (grant == null) closePins()
+    pinsButton?.visibility = if (grant == null) View.GONE else View.VISIBLE
+    pinsButton?.contentDescription = grant?.label
     val models = KeyboardDictationSession.getCloudModels(this)
-    if (models.isNotEmpty() && currentPhase == "ready") {
+    if (grant == null && models.isNotEmpty() && currentPhase == "ready") {
       modelButton?.text = cloudModelDisplay()
       modelButton?.visibility = View.VISIBLE
     } else {

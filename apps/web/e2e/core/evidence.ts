@@ -107,6 +107,7 @@ type EvidenceOwner = {
   pending: Promise<void> | undefined;
   sessions: Map<string, { workspaceId: string; entityId: string }>;
   targets: Map<string, string>;
+  uploadFields?: Set<string>;
   chatTurns: Map<string, Set<string>>;
 };
 
@@ -126,7 +127,11 @@ const matchesTarget = (
 // or navigation. Only reads wholly inside one observation interval count.
 const withinReadBoundary = async <T>(
   send: () => Promise<T>,
-  classify: (value: T, owner: EvidenceOwner) => WorkflowEvidence | undefined,
+  classify: (
+    value: T,
+    owner: EvidenceOwner,
+    stable: boolean,
+  ) => WorkflowEvidence | undefined,
 ) => {
   const owner = current;
   const boundary = owner?.boundary;
@@ -140,7 +145,7 @@ const withinReadBoundary = async <T>(
         owner.pending = undefined;
       }
     }
-    const kind = classify(value, owner);
+    const kind = classify(value, owner, completedAt === boundary);
     if (kind !== undefined) {
       owner.annotations.push({
         type:
@@ -186,6 +191,21 @@ const storedTasks = v.object({
   items: v.strictTuple([v.object({ id: v.string() })]),
 });
 
+const createdUpload = v.object({
+  finalizedResult: v.object({
+    type: v.literal("entity_create"),
+    entityId: v.pipe(v.string(), v.nonEmpty()),
+  }),
+});
+const uploadedTree = v.object({
+  items: v.array(v.object({ entityId: v.string() })),
+});
+const storedFields = v.object({
+  fields: v.array(
+    v.object({ id: v.string(), content: v.object({ type: v.string() }) }),
+  ),
+});
+
 const classifyRead = (
   method: "GET" | "POST",
   {
@@ -193,6 +213,7 @@ const classifyRead = (
     value,
   }: { response: Pick<APIResponse, "url" | "ok">; value: unknown },
   owner: EvidenceOwner,
+  stable: boolean,
 ) => {
   if (!response.ok()) {
     return undefined;
@@ -224,6 +245,31 @@ const classifyRead = (
   for (const [kind, pattern] of reads) {
     const match = pattern.exec(`${method} ${path}`);
     if (match && matchesTarget(owner, match.groups)) {
+      if (owner.uploadFields && kind === "tree") {
+        const tree = v.safeParse(uploadedTree, value);
+        if (
+          !tree.success ||
+          !tree.output.items.some(
+            ({ entityId }) => entityId === owner.targets.get("entityId"),
+          )
+        ) {
+          return undefined;
+        }
+      }
+      if (owner.uploadFields && kind === "entity" && stable) {
+        const stored = v.safeParse(storedFields, value);
+        if (!stored.success) {
+          return undefined;
+        }
+        owner.uploadFields = new Set(
+          stored.output.fields
+            .filter((field) => field.content.type === "file")
+            .map((field) => field.id),
+        );
+        if (!owner.uploadFields.size) {
+          return undefined;
+        }
+      }
       if (kind === "tasks" || kind === "list-items") {
         const page = v.safeParse(storedTasks, value);
         if (
@@ -269,13 +315,14 @@ export const observeRead = async <T>(
   send: () => Promise<{ response: Pick<APIResponse, "ok" | "url">; value: T }>,
 ) =>
   (
-    await withinReadBoundary(send, (result, owner) =>
-      classifyRead(method, result, owner),
+    await withinReadBoundary(send, (result, owner, stable) =>
+      classifyRead(method, result, owner, stable),
     )
   ).value;
 
 export const readDownload = async (
   send: () => Promise<Pick<APIResponse, "body" | "ok">>,
+  file?: { workspaceId: string; fieldId: string },
 ) =>
   (
     await withinReadBoundary(
@@ -283,7 +330,17 @@ export const readDownload = async (
         const response = await send();
         return { bytes: await response.body(), ok: response.ok() };
       },
-      ({ bytes, ok }) => (ok && bytes.length > 0 ? "download" : undefined),
+      ({ bytes, ok }, owner) => {
+        if (
+          owner.uploadFields &&
+          (!file ||
+            file.workspaceId !== owner.targets.get("workspaceId") ||
+            !owner.uploadFields.has(file.fieldId))
+        ) {
+          return undefined;
+        }
+        return ok && bytes.length > 0 ? "download" : undefined;
+      },
     )
   ).bytes;
 
@@ -417,6 +474,15 @@ const responseIdentity = async (response: BrowserResponse, key: string) => {
   return parsed.success ? parsed.output[key] : undefined;
 };
 
+const uploadIdentity = async (response: BrowserResponse) => {
+  const decoded = await Result.tryPromise(async () => await response.json?.());
+  if (Result.isError(decoded)) {
+    return undefined;
+  }
+  const parsed = v.safeParse(createdUpload, decoded.value);
+  return parsed.success ? parsed.output.finalizedResult.entityId : undefined;
+};
+
 const bindWrite = (
   owner: EvidenceOwner,
   kind: BrowserWriteKind,
@@ -437,6 +503,9 @@ const bindWrite = (
     return;
   }
   if (matchesTarget(owner, fields)) {
+    if (kind === "upload") {
+      owner.uploadFields = new Set();
+    }
     for (const [name, id] of Object.entries(fields)) {
       owner.targets.set(name, id);
     }
@@ -487,7 +556,11 @@ const observeBrowserResponse = (
       return kind;
     }
     const target = writeTarget(kind, request, match);
-    if (target && (kind === "create-task" || kind === "create-list")) {
+    if (target && kind === "upload") {
+      withIdentity(owner, uploadIdentity(response), (entityId) => {
+        bindWrite(owner, kind, { ...target, entityId });
+      });
+    } else if (target && (kind === "create-task" || kind === "create-list")) {
       withIdentity(
         owner,
         responseIdentity(response, identityKeys[kind]),

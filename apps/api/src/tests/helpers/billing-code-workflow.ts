@@ -130,3 +130,72 @@ export const withBillingCodeWorkflow = async (
   await withBillingWorkflow(databaseUrl, "billing-codes", async (fixture) => {
     await run(await seedBillingCodes(fixture));
   });
+
+const seedFirmCodes = async (
+  {
+    db,
+    context,
+    organizationId,
+    workspaceId,
+    userId,
+    readEvents,
+    scopedRead,
+  }: BillingWorkflow,
+  matterContext: BillingWorkflow["context"],
+) => {
+  const matter = {
+    id: createSafeId<"billingCode">(),
+    workspaceId,
+    type: "activity" as const,
+    code: "A1",
+    label: "Review",
+    active: true,
+    sortOrder: 0,
+  };
+  const firm = {
+    ...matter,
+    id: createSafeId<"billingCode">(),
+    workspaceId: null,
+  };
+  await db.insert(billingCodes).values([
+    { ...matter, organizationId, scope: "matter" },
+    { ...firm, organizationId, scope: "organization" },
+  ]);
+  const read = async () =>
+    await scopedRead(async (tx) => ({
+      codes: new Set(
+        await tx
+          .select({
+            id: billingCodes.id,
+            workspaceId: billingCodes.workspaceId,
+            type: billingCodes.type,
+            code: billingCodes.code,
+            label: billingCodes.label,
+            active: billingCodes.active,
+            sortOrder: billingCodes.sortOrder,
+          })
+          .from(billingCodes)
+          .where(eq(billingCodes.organizationId, organizationId)),
+      ),
+      events: await readEvents(tx),
+    }));
+  return { context, matterContext, userId, read, firm, matter };
+};
+export const withFirmCodes = async (
+  databaseUrl: string,
+  run: (fixture: Awaited<ReturnType<typeof seedFirmCodes>>) => Promise<void>,
+) =>
+  await withBillingWorkflow(
+    databaseUrl,
+    "firm-billing-codes",
+    async (fixture, contextFor) =>
+      await run(await seedFirmCodes(fixture, contextFor("billing-codes"))),
+  );
+
+export const duplicateBillingCode = {
+  code: 409,
+  response: {
+    code: "billing_code_exists",
+    message: "A billing code with this code already exists",
+  },
+};

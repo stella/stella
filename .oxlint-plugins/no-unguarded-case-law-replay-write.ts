@@ -30,12 +30,13 @@ type ReplayContext = Context & ScopeContext;
 type ReportWrite = (node: unknown) => void;
 type PlanBinding = ReturnType<typeof planBinding>;
 
+const FIXTURE =
+  ".oxlint-plugins/__fixtures__/no-unguarded-case-law-replay-write.fixture.ts";
+
 let closure: ReadonlySet<string> | undefined;
 const fileIsReplayWriter = (filename: string) => {
-  // Every closure file sits under one of its roots, so a file outside them is
-  // answered without parsing the closure.
-  if (!REPLAY_CLOSURE_ROOTS.some((root) => filename.includes(root))) {
-    return false;
+  if (filename.endsWith(FIXTURE)) {
+    return true;
   }
   closure ??= replayImportClosure(path.resolve(import.meta.dirname, ".."));
   return [...closure].some((file) => filename.endsWith(file));
@@ -428,14 +429,6 @@ const handleCall = (
   }
 };
 
-const isReplayWriterFile = (filename: string) =>
-  (filename.endsWith(
-    ".oxlint-plugins/__fixtures__/no-unguarded-case-law-replay-write.fixture.ts",
-  ) ||
-    fileIsReplayWriter(filename)) &&
-  !filename.endsWith(OWNER) &&
-  !filename.endsWith(".test.ts");
-
 export default eslintCompatPlugin({
   meta: { name: "no-unguarded-case-law-replay-write" },
   rules: {
@@ -456,9 +449,14 @@ export default eslintCompatPlugin({
       },
       createOnce(context) {
         // Registered writes reported so far in this file, per registry entry.
-        let reported = new Map<ReplayWriterOwner, number>();
+        const reported = new Map<ReplayWriterOwner, number>();
         const report: ReportWrite = (input) => {
           if (!isAstNode(input)) {
+            return;
+          }
+          // Resolve the import graph only for a potential unguarded write.
+          const filename = filenameForContext(context);
+          if (!fileIsReplayWriter(filename)) {
             return;
           }
           const node = input;
@@ -467,7 +465,6 @@ export default eslintCompatPlugin({
             typeof option === "object" && option !== null && "mode" in option
               ? option.mode
               : "enforce";
-          const filename = filenameForContext(context);
           const scope = enclosingScopePath(node);
           const owners: readonly ReplayWriterOwner[] = REPLAY_WRITER_REGISTRY;
           const registered = owners.find(
@@ -485,8 +482,14 @@ export default eslintCompatPlugin({
         };
         return {
           before() {
-            reported = new Map();
-            return isReplayWriterFile(filenameForContext(context));
+            reported.clear();
+            const filename = filenameForContext(context);
+            return (
+              filename.endsWith(FIXTURE) ||
+              (!filename.endsWith(OWNER) &&
+                !filename.endsWith(".test.ts") &&
+                REPLAY_CLOSURE_ROOTS.some((root) => filename.includes(root)))
+            );
           },
           ReturnStatement(node) {
             const value = unwrapExpression(node.argument);

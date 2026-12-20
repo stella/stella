@@ -1,5 +1,7 @@
 import { panic, Result } from "better-result";
 
+import { PIN_SALT_BYTES } from "@stll/api-contract/pin-sync";
+
 import type { SafeDb } from "@/api/db/safe-db";
 import { clipboardPinEnvelopes } from "@/api/db/schema";
 import readPins from "@/api/handlers/pin-sync/read";
@@ -58,7 +60,8 @@ export const pinSyncScalingScenario = {
         response.envelope === null ||
         response.envelope.organizationId !== organizationId ||
         response.envelope.userId !== userId ||
-        response.envelope.ciphertext !== own.toString("base64")
+        response.envelope.ciphertext !==
+          own.subarray(PIN_SALT_BYTES).toString("base64")
       ) {
         return panic("Expected the member's own clipboard pin envelope");
       }

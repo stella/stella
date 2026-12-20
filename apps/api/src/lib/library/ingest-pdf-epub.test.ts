@@ -340,3 +340,75 @@ test("uses geometry for page numbers extracted separately from a running head", 
     book.sections.at(0)?.pageProvenance?.map((page) => page.printedPage),
   ).toEqual(["61", "62", "63"]);
 });
+
+test("a scan-only upload produces readable book sections only when OCR is enabled", async () => {
+  const pdf = PDF.create();
+  pdf.addPage({ width: 600, height: 800 });
+  pdf.addPage({ width: 600, height: 800 });
+  const file = testScannedFile({
+    bytes: new Uint8Array(await pdf.save()).buffer,
+    mimeType: PDF_MIME_TYPE,
+  });
+  const disabled = await ingestPdfBook(file);
+  expect(disabled.isErr()).toBe(true);
+  const book = (
+    await ingestPdfBook(file, {
+      readOcr: async (_, numbers) =>
+        Result.ok(
+          numbers.map((pageNumber) => ({
+            pageNumber,
+            content: {
+              width: 600,
+              height: 800,
+              lines: [
+                {
+                  box: [50, 60, 220, 82] as const,
+                  confidence: 0.92,
+                  text: `Chapter ${pageNumber} Procedure`,
+                },
+                {
+                  box: [50, 100, 310, 112] as const,
+                  confidence: 0.91,
+                  text: `Printed paragraph ${pageNumber}.`,
+                },
+              ],
+            },
+          })),
+        ),
+    })
+  ).unwrap();
+  expect(book.completenessManifest).toMatchObject({
+    expectedUnits: 2,
+    extractedUnits: 2,
+    truncated: false,
+  });
+  expect(book.completenessManifest.warnings.join(" ")).toContain("Local OCR");
+  expect(book.sections.map((section) => section.plainText)).toEqual([
+    "Chapter 1 Procedure\n\nPrinted paragraph 1.",
+    "Chapter 2 Procedure\n\nPrinted paragraph 2.",
+  ]);
+});
+
+test("OCR failure on a mixed upload keeps the readable pages and reports the gap", async () => {
+  const bytes = await Bun.file(
+    new URL("../search/__fixtures__/mixed-3pages.pdf", import.meta.url),
+  ).arrayBuffer();
+  const book = (
+    await ingestPdfBook(testScannedFile({ bytes, mimeType: PDF_MIME_TYPE }), {
+      readOcr: async () => Result.err("timeout"),
+    })
+  ).unwrap();
+  expect(book.completenessManifest).toMatchObject({
+    expectedUnits: 3,
+    extractedUnits: 2,
+    truncated: true,
+  });
+  expect(book.completenessManifest.warnings.join(" ")).toContain(
+    "Local OCR could not",
+  );
+  expect(
+    book.sections.flatMap((section) =>
+      section.pageProvenance?.map((page) => page.pdfPageIndex),
+    ),
+  ).toEqual([1, 3]);
+});

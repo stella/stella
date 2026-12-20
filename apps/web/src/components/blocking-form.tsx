@@ -69,27 +69,29 @@ export const useBlockingSubmission = ({
       }
     },
   });
-  const submit = (event: SyntheticEvent<HTMLElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-    if (pending || validate?.() === false) {
-      return;
-    }
-    const owner = event.currentTarget;
-    detached(
-      flight.run(async () => {
-        const active = owner.ownerDocument.activeElement;
-        restoreFocus.current =
-          active instanceof HTMLElement && owner.contains(active)
-            ? active
-            : null;
-        setOpenPicker(null);
-        return await onSubmit();
-      }),
-      "blocking-form.submit",
-    );
-  };
-  return { pending, submit, picker };
+  const action =
+    (run: SubmissionOptions["onSubmit"]) =>
+    (event: SyntheticEvent<HTMLElement>) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (pending || validate?.() === false) {
+        return;
+      }
+      const owner = event.currentTarget;
+      detached(
+        flight.run(async () => {
+          const active = owner.ownerDocument.activeElement;
+          restoreFocus.current =
+            active instanceof HTMLElement && owner.contains(active)
+              ? active
+              : null;
+          setOpenPicker(null);
+          return await run();
+        }),
+        "blocking-form.submit",
+      );
+    };
+  return { pending, submit: action(onSubmit), action, picker };
 };
 
 type BlockingFieldsProps = Pick<

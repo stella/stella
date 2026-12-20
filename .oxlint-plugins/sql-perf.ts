@@ -7,7 +7,8 @@ import path from "node:path";
 
 import { repoRelativePath } from "@stll/portable-path";
 
-import { analyzeSqlPerf } from "../scripts/sql-perf-detector.ts";
+import { analyzeParsedSqlPerf } from "../scripts/sql-perf-detector.ts";
+import { parseLintSource } from "./lint-source.ts";
 import { filenameForContext } from "./utils.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -48,9 +49,8 @@ export default eslintCompatPlugin({
           Program() {
             const filename = filenameForContext(context);
             const relative = repoRelativePath(ROOT, path.resolve(filename));
-            const { hits, commentErrors } = analyzeSqlPerf(
-              context.sourceCode.text,
-              relative,
+            const { hits, commentErrors } = analyzeParsedSqlPerf(
+              parseLintSource(relative, context.sourceCode),
             );
             for (const error of commentErrors) {
               context.report({

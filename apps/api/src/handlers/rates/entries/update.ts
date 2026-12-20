@@ -22,7 +22,7 @@ import {
 } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { cents } from "@/api/lib/money";
-import { pickDefined } from "@/api/lib/pick-defined";
+import { diffScalarPatch, pickDefined } from "@/api/lib/pick-defined";
 
 import {
   lockLegacyRateEntryTable,
@@ -165,7 +165,11 @@ export const updateRateEntryInTx = async ({
       }
     }
 
-    await tx
+    const changes = diffScalarPatch(locked, updates);
+    if (!changes) {
+      return { status: "updated" as const };
+    }
+    const [saved] = await tx
       .update(rateEntries)
       .set(updates)
       .where(
@@ -173,26 +177,16 @@ export const updateRateEntryInTx = async ({
           eq(rateEntries.id, body.id),
           eq(rateEntries.rateTableId, params.rateTableId),
         ),
-      );
-
-    const changeEntries = new Map<string, { old: unknown; new: unknown }>();
-    for (const field of [
-      "effectiveFrom",
-      "effectiveTo",
-      "hourlyRate",
-    ] as const) {
-      const next = updates[field];
-      if (next !== undefined) {
-        changeEntries.set(field, { old: locked[field] ?? null, new: next });
-      }
+      )
+      .returning({ id: rateEntries.id });
+    if (!saved) {
+      return { status: "entry-not-found" as const };
     }
-    const changes: Record<string, { old: unknown; new: unknown }> =
-      Object.fromEntries(changeEntries);
 
     await recordAuditEvent(tx, {
       action: AUDIT_ACTION.UPDATE,
       resourceType: AUDIT_RESOURCE_TYPE.RATE_ENTRY,
-      resourceId: body.id,
+      resourceId: saved.id,
       changes,
     });
 

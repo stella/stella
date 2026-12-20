@@ -339,6 +339,7 @@ export const TAGGED_FAILURE_REASON = {
   HostedCustomerErasureTerminalError: "tagged_failure",
   // Fetched markup that builds more DOM than its reader budgets for.
   HtmlAllocationBudgetExceeded: "publisher_resource_limit",
+  HtmlNodeLimitExceeded: "publisher_resource_limit",
   HtmlParseFailed: "tagged_failure",
   HtmlReadFailed: "tagged_failure",
   HostedEventNeedsOperator: "tagged_failure",

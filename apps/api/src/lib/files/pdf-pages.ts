@@ -54,13 +54,19 @@ const holdsFilledIn = (
 
 export const readPdfPages = async (source: Uint8Array): Promise<PdfPage[]> => {
   const { pages, bytes } = await inspectPrintedPdf(source);
-  const pdf = (await openDarklineDocument(bytes)).unwrap();
+  const pdf = (await openDarklineDocument(bytes)).unwrap(
+    "Darkline must open the inspected PDF.",
+  );
   try {
     if (pdf.pageCount !== pages.length) {
       return panic("Page count changed during inspection");
     }
     return pages.map((facts, index) => {
-      const glyphs = unpackPageGlyphs(pdf.glyphs(index).unwrap());
+      const glyphs = unpackPageGlyphs(
+        pdf
+          .glyphs(index)
+          .unwrap("Darkline must read glyphs from the inspected page."),
+      );
       return {
         lines: glyphs.text.split("\n"),
         imagePixels: facts.imagePixels,

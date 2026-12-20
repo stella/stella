@@ -5,7 +5,7 @@ import type { ConversionRefusal } from "@stll/api-contract/conversion-refusal";
 import { load } from "@stll/html";
 import { isTag } from "@stll/html/nodes";
 
-import { loadDocxArchive } from "@/api/lib/docx-archive";
+import { type DocxArchive, loadDocxArchive } from "@/api/lib/docx-archive";
 import { CompoundFile } from "@/api/lib/files/compound-file";
 import { DOCUMENT_METADATA_ENTRY_MAX_BYTES } from "@/api/lib/files/document-properties";
 import type { ConvertibleMime } from "@/api/lib/files/pdf-derivative-policy";
@@ -1132,7 +1132,7 @@ type InspectedPart =
   | { kind: "source"; value: string };
 
 const readInspectedPart = async (
-  archive: Awaited<ReturnType<typeof loadDocxArchive>>,
+  archive: DocxArchive,
   path: string,
   partSize: PartSize,
 ): Promise<InspectedPart> => {

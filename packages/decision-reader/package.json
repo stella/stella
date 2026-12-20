@@ -28,6 +28,7 @@
     "./headnote-block": "./src/headnote-block.tsx",
     "./provision-anchors": "./src/provision-anchors.ts",
     "./provision-card.logic": "./src/provision-card.logic.ts",
+    "./publisher-credit": "./src/publisher-credit.tsx",
     "./query-marks": "./src/query-marks.ts",
     "./reader-adapters": "./src/reader-adapters.tsx",
     "./reader-answer-paragraph-names": "./src/reader-answer-paragraph-names.ts",

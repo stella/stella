@@ -2,9 +2,12 @@ import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 
 import { mcpConnectors, mcpUserConnections } from "@/api/db/schema";
+import type { CachedMcpToolDefinition } from "@/api/db/schema";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { LIMITS } from "@/api/lib/limits";
+import { readCachedMcpTools } from "@/api/lib/mcp-upstream/cached-tools";
+import { namespaceMcpToolName } from "@/api/lib/mcp-upstream/namespace";
 
 const config = {
   effect: "unverified",
@@ -15,10 +18,42 @@ const config = {
   access: "read",
 } satisfies HandlerConfig;
 
+/**
+ * Exposed tool names whose cached MCP annotations unambiguously declare
+ * `readOnlyHint: true`. Fails closed on collisions: if any cached tool sharing
+ * a namespaced name is not read-only, that name is excluded.
+ */
+const readOnlyExposedToolNamesForConnection = ({
+  cachedTools,
+  connectorSlug,
+}: {
+  cachedTools: CachedMcpToolDefinition[] | null;
+  connectorSlug: string;
+}): string[] => {
+  const statusByName = new Map<string, boolean>();
+  for (const cached of readCachedMcpTools(cachedTools)) {
+    const isReadOnly = cached.readOnlyHint === true;
+    const names = new Set([
+      cached.exposedName,
+      namespaceMcpToolName({ connectorSlug, toolName: cached.rawName }),
+    ]);
+    for (const name of names) {
+      const prev = statusByName.get(name);
+      statusByName.set(
+        name,
+        prev === undefined ? isReadOnly : prev && isReadOnly,
+      );
+    }
+  }
+  return Array.from(statusByName.entries())
+    .filter(([, isReadOnly]) => isReadOnly)
+    .map(([name]) => name);
+};
+
 const listMcpConnections = createSafeRootHandler(
   config,
   async function* ({ safeDb, session, user }) {
-    const connections = yield* Result.await(
+    const rows = yield* Result.await(
       safeDb((tx) =>
         tx
           .select({
@@ -26,6 +61,8 @@ const listMcpConnections = createSafeRootHandler(
             connectorId: mcpUserConnections.connectorId,
             connectorSlug: mcpConnectors.slug,
             responseDisposition: mcpUserConnections.responseDisposition,
+            writePolicy: mcpUserConnections.writePolicy,
+            cachedTools: mcpUserConnections.cachedTools,
             status: mcpUserConnections.status,
             enabled: mcpUserConnections.enabled,
             scope: mcpUserConnections.scope,
@@ -51,6 +88,14 @@ const listMcpConnections = createSafeRootHandler(
           .limit(LIMITS.mcpConnectionsPageSizeMax),
       ),
     );
+
+    const connections = rows.map(({ cachedTools, ...connection }) => ({
+      ...connection,
+      readOnlyExposedToolNames: readOnlyExposedToolNamesForConnection({
+        cachedTools,
+        connectorSlug: connection.connectorSlug,
+      }),
+    }));
 
     return Result.ok({ connections });
   },

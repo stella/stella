@@ -87,6 +87,7 @@
       "passed": "Verificato sulle fonti",
       "revised": "Verificato sulle fonti. Segue una versione corretta."
     },
+    "draftStorageFailed": "Il recupero delle bozze non è disponibile su questo dispositivo.",
     "edit": {
       "action": "Modifica",
       "cancel": "Annulla",
@@ -122,8 +123,9 @@
     },
     "elsewhereBrowser": "Questo passaggio viene eseguito nel tuo browser sul tuo computer, tramite l’estensione stella. Apri lì questa conversazione in stella per completarlo.",
     "elsewhereConnector": "Questo passaggio connette un’app. Per sicurezza, le app si connettono in stella sul tuo computer, non nell’app.",
-    "elsewhereOther": "Non è possibile rispondere a questo passaggio in questa versione dell’app. Apri questa conversazione in stella sul tuo computer per completarlo.",
+    "elsewhereReview": "Controlla le modifiche proposte nell’editor dei documenti. Poi torna qui e aggiorna la chat.",
     "elsewhereSecret": "Questo passaggio richiede una chiave. Per sicurezza, le chiavi si aggiungono in stella sul tuo computer, non nell’app.",
+    "elsewhereUnreadable": "L’app non ha potuto caricare il passaggio successivo. Aggiorna la chat o aprila sul web per continuare.",
     "emptyDescription": "Le nuove conversazioni e i thread recenti compariranno qui.",
     "emptyTitle": "Ancora nessuna conversazione",
     "failure": {
@@ -248,6 +250,7 @@
     "newChat": "Nuova conversazione",
     "noMatchesDescription": "Nessun titolo di chat o pratica contiene «{search}».",
     "noMatchesTitle": "Nessuna chat corrispondente",
+    "openChatWeb": "Apri la chat sul web",
     "pickDescription": "Scegli un thread dall’elenco oppure iniziane uno nuovo con +.",
     "pickFailed": "Non è stato possibile aprire il selettore dei file. Riprova.",
     "pickTitle": "Scegli una conversazione",
@@ -302,6 +305,7 @@
       "sendNow": "Invia ora"
     },
     "reasoning": "Traccia del ragionamento",
+    "refreshChat": "Aggiorna chat",
     "removeAttachment": "Rimuovi {name}",
     "resend": "Invia di nuovo",
     "retry": "Riprova",
@@ -727,10 +731,10 @@
     "newLine": "Invio",
     "nextKeyboard": "Tastiera successiva",
     "noEmoji": "Nessuna emoji corrispondente",
-    "openToDictate": "Tocca per dettare. stella si apre per attivare il microfono.",
+    "openToDictate": "Detta in stella",
     "paste": "Incolla dettatura",
     "pins": "Elementi fissati sincronizzati",
-    "pinsExpired": "Sblocca gli elementi fissati in stella. → Usa nella tastiera per 5 minuti",
+    "pinsExpired": "stella → Altro → Elementi fissati sincronizzati → Usa nella tastiera per 5 minuti",
     "ready": "Tocca per dettare, o tieni premuto per parlare",
     "recording": "In ascolto… tocca per fermare",
     "searchEmoji": "Cerca emoji",
@@ -750,7 +754,7 @@
     "androidSetupEnable": "Tocca Apri impostazioni tastiera e attiva stella.",
     "androidSetupMic": "Consenti l’accesso al microfono affinché la tastiera possa registrare direttamente.",
     "androidSetupSwitch": "Tocca Cambia tastiera o l’icona della tastiera in qualsiasi app e scegli stella.",
-    "fullAccessBody": "Una tastiera non può usare il microfono, quindi l’app stella registra e trascrive al suo posto, come in una chat. Accesso completo permette alla tastiera e all’app su questo iPhone di scambiarsi l’inizio e la fine di una dettatura e il suo testo. La tastiera non conserva nulla di ciò che scrivi e non effettua alcuna connessione di rete propria.",
+    "fullAccessBody": "Con Accesso completo, la tastiera può inviare comandi per i timer a stella, usare gli elementi fissati che abiliti e comunicare con l’app durante la dettatura. Quando il microfono resta attivo o detti nell’app, l’audio viene inviato al server per la trascrizione. Altrimenti la tastiera prova a trascrivere su questo iPhone. La tastiera non memorizza ciò che digiti.",
     "fullAccessNotSeen": "La tastiera non è ancora stata eseguita con Accesso completo.",
     "fullAccessOn": "La tastiera è in esecuzione con Accesso completo.",
     "fullAccessTitle": "Perché serve Accesso completo",
@@ -761,7 +765,7 @@
     "hapticsOff": "Disattivato",
     "hapticsStrong": "Forte",
     "hapticsTitle": "Feedback aptico",
-    "layoutHint": "Le lettere digitate dalla tastiera stella. Tieni premuta una lettera per i suoi accenti: ě š č ř ž ý á í é ú ů ď ť ň, e per lo slovacco ä ô ľ ĺ ŕ. Senza Accesso completo le lettere si digitano comunque; serve solo per la dettatura, e la tastiera usa allora il layout della lingua del tuo iPhone.",
+    "layoutHint": "Tieni premuta una lettera per scegliere un accento. Senza Accesso completo puoi digitare con il layout della lingua del tuo iPhone.",
     "layoutQwerty": "Inglese (QWERTY)",
     "layoutQwertz": "Ceco (QWERTZ)",
     "layoutTitle": "Layout della tastiera",
@@ -779,7 +783,7 @@
     "switchKeyboard": "Cambia tastiera",
     "title": "Tastiera stella",
     "warmActive": "Il microfono resta pronto fino alle {time}.",
-    "warmHint": "Quando è pronto, stella tiene il microfono aperto in background dopo una dettatura, così la successiva parte direttamente dalla tastiera. Nel frattempo iOS mostra l’indicatore del microfono. Nulla viene registrato o inviato finché non tocchi il microfono della tastiera. Se è disattivato, la tastiera apre stella a ogni dettatura.",
+    "warmHint": "Quando è pronto, stella tiene il microfono aperto in background dopo una dettatura, così la successiva parte direttamente dalla tastiera. Nel frattempo iOS mostra l’indicatore del microfono. Nulla viene registrato o inviato finché non tocchi il microfono della tastiera. Se disattivi questa opzione, la tastiera prova prima a elaborare la dettatura sull’iPhone.",
     "warmHours": "{hours, plural, one {# ora} many {# ore} other {# ore}}",
     "warmMinutes": "{minutes, plural, one {# minuto} many {# minuti} other {# minuti}}",
     "warmOff": "Disattivato",
@@ -977,16 +981,12 @@
     "showList": "Mostra l’elenco"
   },
   "pinSync": {
-    "code": "Codice di 32 caratteri",
     "disable": "Rimuovi dalla tastiera",
     "enable": "Usa nella tastiera per 5 minuti",
     "enabled": "Questi elementi fissati sono disponibili nella tastiera di stella per un massimo di 5 minuti.",
-    "failed": "Impossibile sbloccare gli elementi fissati. Controlla il codice e il tuo account.",
-    "hint": "In Clip sul computer, apri il menu di un gruppo, scegli «Invia al telefono», seleziona i gruppi e conferma. Inserisci il codice visualizzato.",
+    "failed": "Impossibile caricare gli elementi fissati sincronizzati. Prova a condividere di nuovo i gruppi dall’app desktop.",
     "keyboardFailed": "Impossibile modificare l’accesso della tastiera.",
-    "lock": "Blocca elementi fissati",
-    "unavailable": "Nessun gruppo sincronizzato.",
-    "unlock": "Sblocca elementi fissati"
+    "unavailable": "Nessun gruppo sincronizzato."
   },
   "quickDictation": {
     "activityReady": "Dettatura pronta",

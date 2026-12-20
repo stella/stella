@@ -1,5 +1,5 @@
 use crate::{
-  account::{AccountState, request_account},
+  account::{AccountRequest, AccountState, request_account},
   clipboard::ClipboardAppState,
   i18n::t,
   local_window::ClipboardCaller,
@@ -7,7 +7,7 @@ use crate::{
   types::DesktopAccountIdentity,
 };
 use aes_gcm::{
-  Aes128Gcm, Key, Nonce,
+  Aes256Gcm, Nonce,
   aead::{Aead, Generate, KeyInit, Payload},
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -16,7 +16,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 use zeroize::Zeroizing;
 
 const FAILED: &str = "pin sync unavailable";
-const MAX_PACKET: usize = 65_536;
+const MAX_PACKET: usize = 65_536 - 32;
 
 struct Publication {
   group_ids: Vec<String>,
@@ -70,6 +70,37 @@ pub async fn clipboard_remove_pins(
   .await
 }
 
+#[tauri::command]
+pub async fn clipboard_receive_pins(
+  _caller: ClipboardCaller,
+  accounts: State<'_, AccountState>,
+  expected_identity: DesktopAccountIdentity,
+  expected_server: String,
+) -> Result<pin_transport::Snapshot, &'static str> {
+  let account = linked_account(&accounts, &expected_identity, &expected_server).await?;
+  pin_transport::receive(&account)
+    .await
+    .map_err(|_error| FAILED)
+}
+
+async fn linked_account(
+  accounts: &AccountState,
+  expected: &DesktopAccountIdentity,
+  server: &str,
+) -> Result<AccountRequest, &'static str> {
+  let account = request_account(accounts)
+    .await
+    .map_err(|_error| FAILED)?
+    .ok_or(FAILED)?;
+  if account.identity.user_id != expected.user_id
+    || account.identity.organization_id != expected.organization_id
+    || account.web_origin != server
+  {
+    return Err(FAILED);
+  }
+  Ok(account)
+}
+
 async fn sync_pins(
   caller: &ClipboardCaller,
   app: &AppHandle,
@@ -79,19 +110,7 @@ async fn sync_pins(
   server: String,
   selection: Option<Publication>,
 ) -> Result<(), &'static str> {
-  let linked = || async {
-    let account = request_account(accounts)
-      .await
-      .map_err(|_error| FAILED)?
-      .ok_or(FAILED)?;
-    if account.identity.user_id != expected.user_id
-      || account.identity.organization_id != expected.organization_id
-      || account.web_origin != server
-    {
-      return Err(FAILED);
-    }
-    Ok(account)
-  };
+  let linked = || linked_account(accounts, &expected, &server);
   let email = linked().await?.account.email.clone();
   let prompt = if let Some(selected) = &selection {
     let names = state
@@ -131,39 +150,34 @@ async fn sync_pins(
       .await
       .map_err(|_error| FAILED);
   };
+  let publication = pin_transport::prepare(&account)
+    .await
+    .map_err(|_error| FAILED)?;
   let bytes = state
     .lock()
     .map_err(|_error| FAILED)?
     .pin_bytes(caller, &selected.group_ids, selected.revision)
     .ok_or(FAILED)?;
-  let (packet, code) = seal(&bytes, &expected)?;
+  let packet = seal(&bytes, &expected, publication)?;
   drop(bytes);
   pin_transport::submit(&account, packet)
     .await
     .map_err(|_error| FAILED)?;
   drop(account);
-  // A native sheet keeps the key out of the webview, IPC and system clipboard.
-  app
-    .dialog()
-    .message(format!(
-      "{}\n\n{}",
-      t("clipboard.pinSync.codeHelp"),
-      code.as_str()
-    ))
-    .title(t("clipboard.pinSync.codeTitle"))
-    .show(|_| {});
   Ok(())
 }
 
 fn seal(
   bytes: &[u8],
   owner: &DesktopAccountIdentity,
-) -> Result<(Change, Zeroizing<String>), &'static str> {
-  let key = Zeroizing::new(<[u8; 16]>::from(Key::<Aes128Gcm>::generate()));
-  let cipher = Aes128Gcm::new_from_slice(key.as_ref()).map_err(|_error| FAILED)?;
+  publication: pin_transport::PublicationKey,
+) -> Result<Change, &'static str> {
+  let encoded = Zeroizing::new(publication.key);
+  let key = Zeroizing::new(hex::decode(encoded.as_bytes()).map_err(|_error| FAILED)?);
+  let cipher = Aes256Gcm::new_from_slice(key.as_ref()).map_err(|_error| FAILED)?;
   let nonce = Nonce::generate();
   let aad =
-    serde_json::to_vec(&("stella-pins-v1", &owner.user_id, &owner.organization_id))
+    serde_json::to_vec(&("stella-pins-v2", &owner.user_id, &owner.organization_id))
       .map_err(|_error| FAILED)?;
   let encrypted = cipher
     .encrypt(
@@ -179,10 +193,8 @@ fn seal(
   if combined.len() > MAX_PACKET {
     return Err(FAILED);
   }
-  Ok((
-    Change::Replace {
-      ciphertext: STANDARD.encode(combined),
-    },
-    Zeroizing::new(hex::encode(&key[..])),
-  ))
+  Ok(Change::Replace {
+    ciphertext: STANDARD.encode(combined),
+    salt: publication.salt,
+  })
 }

@@ -91,6 +91,7 @@ import {
 import { useLocalRunSubtitleText } from "@/components/chat/local-run-subtitle";
 import { findMcpConnectorIconHref } from "@/components/chat/mcp-connector-icon";
 import {
+  canGrantExternalMcpTool,
   describeProposedDocxEdits,
   describeSuggestChangesApplyOutcome,
   hasAutomaticApproval,
@@ -133,7 +134,10 @@ import { DOCX_EDIT_REPRESENTATION } from "@/lib/chat-edit-mode";
 import { detached } from "@/lib/detached";
 import { sharepointRefusalMessage } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { mcpConnectorsOptions } from "@/lib/knowledge/queries";
+import {
+  mcpConnectionsOptions,
+  mcpConnectorsOptions,
+} from "@/lib/knowledge/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { subscribeQueryCacheKey } from "@/lib/react-query";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -860,6 +864,10 @@ export const ToolApprovalCard = ({
   const [unconfirmedGrantApprovalId, setUnconfirmedGrantApprovalId] = useState<
     string | null
   >(null);
+  const canGrantExternalMcp = useCanGrantExternalMcpTool({
+    activeOrganizationId,
+    name,
+  });
 
   const {
     canAllowInConversation,
@@ -876,6 +884,7 @@ export const ToolApprovalCard = ({
     showsExternalInput,
   } = getToolApprovalState({
     blockedApprovalTools,
+    canGrantExternalMcp,
     defaultLabel: t(approvalTitleKey(name, part)),
     name,
     part,
@@ -909,6 +918,7 @@ export const ToolApprovalCard = ({
     approvalId !== unconfirmedGrantApprovalId &&
     hasAutomaticApproval({
       alwaysApprovedTools,
+      canAllowInConversation,
       canAlwaysAllow,
       conversationApprovedTools,
       name,
@@ -1312,8 +1322,37 @@ const useCachedReaderAnnotationMark = (
   return findReaderAnnotationMark({ annotationId, rows });
 };
 
+const useCanGrantExternalMcpTool = ({
+  activeOrganizationId,
+  name,
+}: {
+  activeOrganizationId: string | null | undefined;
+  name: ApprovalToolName;
+}): boolean => {
+  const user = useMaybeAuthenticatedUser();
+  const userId = user?.id ?? null;
+  const isExternal = isExternalMcpToolName(name);
+  const connectionsQuery = useQuery({
+    ...mcpConnectionsOptions(
+      activeOrganizationId ?? SIGNED_OUT_QUERY_OWNER,
+      userId ?? SIGNED_OUT_QUERY_OWNER,
+    ),
+    enabled:
+      isExternal &&
+      activeOrganizationId !== null &&
+      activeOrganizationId !== undefined &&
+      userId !== null,
+  });
+  const view = queryView(connectionsQuery);
+  return canGrantExternalMcpTool({
+    connections: view.type === "items" ? view.items.connections : undefined,
+    toolName: name,
+  });
+};
+
 const getToolApprovalState = ({
   blockedApprovalTools,
+  canGrantExternalMcp,
   defaultLabel,
   name,
   isTurnActive,
@@ -1323,6 +1362,7 @@ const getToolApprovalState = ({
   blockedApprovalTools: ReturnType<
     typeof useChatApproval
   >["blockedApprovalTools"];
+  canGrantExternalMcp: boolean;
   defaultLabel: string;
   name: ApprovalToolName;
   part: ApprovalToolPart;
@@ -1359,7 +1399,8 @@ const getToolApprovalState = ({
   const canAllowInConversation =
     !requiresPerCallChatApproval(name) &&
     !isApprovalOnce &&
-    !isNonPersistentGrantChatToolName(name);
+    !isNonPersistentGrantChatToolName(name) &&
+    (!isExternalMcpApproval || canGrantExternalMcp);
   const externalMcpProviderName = getExternalMcpProviderName(name);
 
   return {

@@ -1134,18 +1134,6 @@
     "reason": "builder-for in apps/api/src/handlers/organization-settings/correspondence/allowed-senders/create.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
-    "file": "apps/api/src/handlers/organization-settings/correspondence/allowed-senders/scope/add.ts",
-    "fingerprint": "ee47ac42c533f40b322dc285742b6ae6cde50dc4bf668e4010462c4af904be03",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/organization-settings/correspondence/allowed-senders/scope/add.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/handlers/organization-settings/correspondence/allowed-senders/scope/remove.ts",
-    "fingerprint": "8225105c16c6000341a81cae4c2869da47210a2edaf847fcc4c7705875bb673b",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/organization-settings/correspondence/allowed-senders/scope/remove.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
     "file": "apps/api/src/handlers/organization-settings/update.ts",
     "fingerprint": "939a41ef5abaae42b9dc4e8a11e2cf17d26a02422209beced1d98261b2dbb789",
     "count": 1,
@@ -1204,24 +1192,6 @@
     "fingerprint": "5ffac904ba623fc6e5e375de08bef306b4e9c27b22c0de3934b7a0fd55d78c55",
     "count": 1,
     "reason": "The same row lock now also reads vat_id and vat_payer so the VAT payer rule is checked against the locked row; no new acquisition."
-  },
-  {
-    "file": "apps/api/src/handlers/skills/delete.ts",
-    "fingerprint": "be66524f1a87939c8c87b6eb92b8f9ac14258173610829e71ff9b39146132f79",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/handlers/skills/delete.ts: Legacy savepoint on tx; migrate through the aggregate savepoint owner so the parent lock history is retained."
-  },
-  {
-    "file": "apps/api/src/handlers/style-sets/delete.ts",
-    "fingerprint": "40f72130f05402fe4c92c3e8bbd413c543e4c60654220fad6f858da434d6b6b7",
-    "count": 1,
-    "reason": "pg_advisory_xact_lock( in apps/api/src/handlers/style-sets/delete.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/handlers/style-sets/storage.ts",
-    "fingerprint": "74fc6b664ad3ced12b15c390657f1d48d699a3c1cfe86188abdf453203980f7c",
-    "count": 1,
-    "reason": "pg_advisory_xact_lock( in apps/api/src/handlers/style-sets/storage.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
     "file": "apps/api/src/handlers/style-sets/storage.ts",
@@ -1318,12 +1288,6 @@
     "fingerprint": "8bb9094427bacec02060cd43ec37e477a8e74b2db34a8fb567363db73126daf0",
     "count": 1,
     "reason": "builder-for in apps/api/src/handlers/views/create.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/handlers/views/delete.ts",
-    "fingerprint": "d751eec79335db467b51d0cda24f5938e66e4fa6965852e0811d691f4f88d09a",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/views/delete.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
     "file": "apps/api/src/handlers/work-obligations/update.ts",

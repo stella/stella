@@ -124,6 +124,18 @@ export const CI_GENERATION_COMMANDS = [
   ],
 ] as const;
 
+// Handler and feature discovery skip tests. Keep setup-env, helpers, specs and
+// assets in the graph. These exclusions apply only to generation caches,
+// never to the broader CI selection and drift checks.
+export const CAPABILITY_CACHE_EXCLUSIONS = [
+  "!apps/api/scripts/**/*.test.ts",
+  "!apps/api/scripts/**/*.test.tsx",
+  "!apps/api/src/**/*.test.ts",
+  "!apps/api/src/**/*.test.tsx",
+  "!packages/*/src/**/*.test.ts",
+  "!packages/*/src/**/*.test.tsx",
+] as const;
+
 // Everything the in-memory catalog's handler graph can read keys the cache.
 export const CAPABILITY_RUNTIME_INPUTS = [
   "apps/api/scripts/**",

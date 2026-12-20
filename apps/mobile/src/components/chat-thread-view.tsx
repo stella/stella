@@ -1,5 +1,5 @@
 import { Suspense, use, useRef, useState, useTransition } from "react";
-import type { ReactNode, RefObject } from "react";
+import type { ReactNode } from "react";
 
 import { Result } from "better-result";
 import { GlassView } from "expo-glass-effect";
@@ -27,7 +27,6 @@ import { Text } from "@stll/ui/text";
 
 import { useChangeListener } from "@/components/changes";
 import { ChatComposer } from "@/components/chat-composer";
-import type { ChatComposerHandle } from "@/components/chat-composer";
 import { ChatDraftDocuments } from "@/components/chat-draft-document";
 import { ChatInputCard } from "@/components/chat-input-card";
 import type { InputNotice } from "@/components/chat-input-card";
@@ -52,6 +51,7 @@ import { ReadingAnchoredList } from "@/components/reading-anchor";
 import type { ReadingAnchoredListHandle } from "@/components/reading-anchor";
 import { PagingFooter, RetryButton } from "@/components/retry-button";
 import type { PagingState } from "@/components/retry-button";
+import { ThreadDrafts, useThreadDrafts } from "@/components/thread-drafts";
 import { ThreadMatter } from "@/components/thread-matter";
 import { ThreadSteps } from "@/components/thread-steps";
 import { useChatTurn } from "@/components/use-chat-turn";
@@ -82,6 +82,7 @@ import {
 import type { PendingAnswer, PendingInput } from "@/state/chat-pending-input";
 import { answerEntry } from "@/state/chat-stream";
 import { OWN_PRIVATE_ACCESS } from "@/state/chat-thread-shares";
+import type { ReturnDraft } from "@/state/composer-drafts";
 import { createUserFileLinks } from "@/state/user-file-image";
 import { useAppColors } from "@/theme";
 
@@ -105,15 +106,7 @@ const EMPTY_PAGE: ChatMessagesPage = {
  * `fresh` thread is one this phone just named; the server creates it with
  * its first message, so there is nothing to load yet.
  */
-export const ChatThreadView = ({
-  dictated,
-  fresh,
-  matterId,
-  shareId,
-  shareInHeader = false,
-  source,
-  threadId,
-}: {
+type ThreadProps = {
   /** Dictated text a new conversation's message starts with (`src/app/dictation.tsx`). */
   dictated: string | undefined;
   fresh: boolean;
@@ -125,7 +118,28 @@ export const ChatThreadView = ({
   shareInHeader?: boolean | undefined;
   source: AccessTokenSource;
   threadId: string;
-}) => {
+};
+export const ChatThreadView = (props: ThreadProps) => (
+  <ThreadVisit
+    key={JSON.stringify([
+      props.source.session()?.signInId,
+      props.matterId,
+      props.threadId,
+      props.fresh,
+    ])}
+    {...props}
+  />
+);
+
+const ThreadVisit = ({
+  dictated,
+  fresh,
+  matterId,
+  shareId,
+  shareInHeader = false,
+  source,
+  threadId,
+}: ThreadProps) => {
   const { end } = useSession();
   const [links] = useState(() =>
     createUserFileLinks({ fetch, now: epochMilliseconds, source }),
@@ -149,44 +163,58 @@ export const ChatThreadView = ({
     });
   };
 
+  const session = source.session();
+  if (!session) {
+    return null;
+  }
   return (
-    <ThreadMatter value={matterId}>
-      <ThreadSteps value={{ source, threadId, links }}>
-        <Suspense fallback={<Loader style={styles.fill} />}>
-          <LoadedThread
-            dictated={dictated}
-            load={load}
-            matterId={matterId}
-            onReload={reload}
-            refreshing={refreshing}
-            shareId={shareId}
-            shareInHeader={shareInHeader}
-            source={source}
-            threadId={threadId}
-          />
-        </Suspense>
-      </ThreadSteps>
-    </ThreadMatter>
+    <ThreadDrafts
+      destination={{
+        session: {
+          signInId: session.signInId,
+          userId: session.userId,
+          serverUrl: session.serverUrl,
+        },
+        matterId,
+        threadId,
+        fresh,
+      }}
+      dictated={fresh ? dictated : undefined}
+      refreshing={refreshing}
+      shareId={fresh ? shareId : undefined}
+    >
+      <ThreadMatter value={matterId}>
+        <ThreadSteps value={{ source, threadId, links, fresh }}>
+          <Suspense fallback={<Loader style={styles.fill} />}>
+            <LoadedThread
+              load={load}
+              matterId={matterId}
+              onReload={reload}
+              refreshing={refreshing}
+              shareInHeader={shareInHeader}
+              source={source}
+              threadId={threadId}
+            />
+          </Suspense>
+        </ThreadSteps>
+      </ThreadMatter>
+    </ThreadDrafts>
   );
 };
 
 const LoadedThread = ({
-  dictated,
   load,
   matterId,
   onReload,
   refreshing,
-  shareId,
   shareInHeader,
   source,
   threadId,
 }: {
-  dictated: string | undefined;
   load: Promise<Load<ChatMessagesPage>>;
   matterId: string | undefined;
   onReload: () => void;
   refreshing: boolean;
-  shareId: string | undefined;
   shareInHeader: boolean;
   source: AccessTokenSource;
   threadId: string;
@@ -207,14 +235,12 @@ const LoadedThread = ({
 
   return (
     <ThreadMessages
-      dictated={dictated}
       firstPage={result.value}
       // A refresh starts over from the thread's newest page.
       key={loadedAt}
       matterId={matterId}
       onReload={onReload}
       refreshing={refreshing}
-      shareId={shareId}
       shareInHeader={shareInHeader}
       source={source}
       threadId={threadId}
@@ -263,6 +289,7 @@ const ThreadEnd = ({
   answerable,
   inputNotice,
   onAnswer,
+  onRefresh,
   pending,
   self,
   source,
@@ -274,6 +301,7 @@ const ThreadEnd = ({
   self: ChatThreadPerson | undefined;
   inputNotice: InputNotice | undefined;
   onAnswer: (reply: PendingAnswer) => void;
+  onRefresh: () => Promise<boolean>;
   pending: PendingInput | null;
   source: AccessTokenSource;
   threadId: string;
@@ -304,6 +332,7 @@ const ThreadEnd = ({
           busy={turn.busy}
           notice={inputNotice}
           onAnswer={onAnswer}
+          onRefresh={onRefresh}
           pending={pending}
           source={source}
           threadId={threadId}
@@ -314,22 +343,18 @@ const ThreadEnd = ({
 };
 
 const ThreadMessages = ({
-  dictated,
   firstPage,
   matterId,
   onReload,
   refreshing,
-  shareId,
   shareInHeader,
   source,
   threadId,
 }: {
-  dictated: string | undefined;
   firstPage: ChatMessagesPage;
   matterId: string | undefined;
   onReload: () => void;
   refreshing: boolean;
-  shareId: string | undefined;
   shareInHeader: boolean;
   source: AccessTokenSource;
   threadId: string;
@@ -364,10 +389,11 @@ const ThreadMessages = ({
   const [retry, setRetry] = useState(firstPage.retry);
   const [inputNotice, setInputNotice] = useState<InputNotice>();
   const [awayFromLatest, setAwayFromLatest] = useState(false);
-  const composer = useRef<ChatComposerHandle>(null);
   const listHandle = useRef<ReadingAnchoredListHandle>(null);
   const startRead = useNewestRead();
+  const { accepted } = useThreadDrafts();
   const turn = useChatTurn({
+    onDraftAccepted: accepted,
     activeTurnId: firstPage.activeTurnId,
     activeTurnSteering: firstPage.activeTurnSteering,
     anonymized,
@@ -481,6 +507,20 @@ const ThreadMessages = ({
     })();
   };
 
+  // Refresh only the transcript. Reloading the whole screen would discard
+  // an unsent message when returning from the browser.
+  const refreshPending = async () => {
+    const latest = await showStoredThread();
+    if (latest === null) {
+      return false;
+    }
+    setInputNotice(undefined);
+    if (latest.pendingInput === null && latest.activeTurnId !== null) {
+      turn.follow(latest.activeTurnId, undefined);
+    }
+    return true;
+  };
+
   const answer = (reply: PendingAnswer) => {
     if (pending === null || pending.type === "elsewhere") {
       return;
@@ -502,12 +542,7 @@ const ThreadMessages = ({
    * the thread is read again and that turn followed.
    */
   const followServerTurn = () => {
-    void (async () => {
-      const activeTurnId = (await showStoredThread())?.activeTurnId ?? null;
-      if (activeTurnId !== null) {
-        turn.follow(activeTurnId, undefined);
-      }
-    })();
+    void refreshPending();
   };
 
   const { send, steerOffered } = sendRoutingOf({
@@ -538,9 +573,7 @@ const ThreadMessages = ({
     cursor === null &&
     seat.type === "owner"
   ) {
-    return (
-      <EmptyThreadLanding dictated={dictated} shareId={shareId} turn={turn} />
-    );
+    return <EmptyThreadLanding turn={turn} />;
   }
 
   return (
@@ -579,6 +612,7 @@ const ThreadMessages = ({
               answerable={actsOn(pausedEntryOf(entries, pending))}
               inputNotice={inputNotice}
               onAnswer={answer}
+              onRefresh={refreshPending}
               pending={pending}
               self={self}
               source={source}
@@ -593,7 +627,9 @@ const ThreadMessages = ({
           onEndReachedThreshold={0.5}
           refreshControl={
             <RefreshControl
-              onRefresh={onReload}
+              // Remounting the transcript aborts the request. Wait until the
+              // server has named a turn that the new view can rejoin.
+              onRefresh={turn.busy && !turn.accepted ? undefined : onReload}
               refreshing={refreshing}
               tintColor={colors.muted}
             />
@@ -619,7 +655,6 @@ const ThreadMessages = ({
         ) : null}
       </View>
       <ThreadBottom
-        composer={composer}
         editForm={edits.form}
         markFailure={markFailure}
         matterId={matterId}
@@ -647,7 +682,6 @@ const ThreadMessages = ({
  * an edit in their place.
  */
 const ThreadBottom = ({
-  composer,
   editForm,
   markFailure,
   matterId,
@@ -664,7 +698,6 @@ const ThreadBottom = ({
   turn,
   waiting,
 }: {
-  composer: RefObject<ChatComposerHandle | null>;
   editForm: ReactNode;
   markFailure: ReturnType<typeof useMarkChatReadWhileOpen>;
   matterId: string | undefined;
@@ -683,6 +716,7 @@ const ThreadBottom = ({
 }) => {
   const t = useTranslations("chat");
   const tShare = useTranslations("chat.share");
+  const { drafts } = useThreadDrafts();
   const markFailureNotice =
     markFailure === null ? null : (
       <View style={styles.markFailure}>
@@ -719,9 +753,7 @@ const ThreadBottom = ({
           />
         ) : null}
         <ChatQueueList
-          onEdit={(text) => {
-            composer.current?.handBack(text);
-          }}
+          onEdit={drafts.handBack}
           onSentByServer={onSentByServer}
           rightsOf={queuedRightsOf}
           senderOf={personOf}
@@ -733,8 +765,6 @@ const ThreadBottom = ({
         <ChatComposer
           busy={turn.busy}
           canStop={turn.canStop}
-          dictated={undefined}
-          handle={composer}
           onQueue={turn.queue}
           onSend={onSend}
           onSteer={steerOffered ? turn.steer : undefined}
@@ -744,7 +774,6 @@ const ThreadBottom = ({
             seat.type === "cowork" ? tShare("coworkPlaceholder") : undefined
           }
           sendError={turn.sendError}
-          shareId={undefined}
           steerRefusal={turn.steerRefusal}
         />
       </View>
@@ -875,7 +904,7 @@ const sendRoutingOf = ({
     !turn.busy && steers && answerable !== null && decline !== null;
   const send = (
     draft: ChatDraft,
-    onRefused: () => void,
+    onRefused: ReturnDraft,
     mode: DraftSendMode,
   ): boolean => {
     // Only text declines and steers; a draft with files goes the ordinary
@@ -1002,12 +1031,8 @@ const LiveTurnView = ({
 
 /** Centered greeting and composer for a brand-new conversation. */
 const EmptyThreadLanding = ({
-  dictated,
-  shareId,
   turn,
 }: {
-  dictated: string | undefined;
-  shareId: string | undefined;
   turn: ReturnType<typeof useChatTurn>;
 }) => {
   const t = useTranslations("chat");
@@ -1023,18 +1048,13 @@ const EmptyThreadLanding = ({
             {t("greetingSubtitle")}
           </Text>
         </View>
-        {/* The composer says why a send was refused, as in a thread. A
-            share or a dictation starts only an empty conversation, so
-            only this one takes it. */}
         <ChatComposer
           busy={turn.busy}
           canStop={turn.canStop}
-          dictated={dictated}
           onSend={turn.send}
           onSteer={undefined}
           onStop={turn.stop}
           sendError={turn.sendError}
-          shareId={shareId}
           steerRefusal={undefined}
         />
       </View>

@@ -10,6 +10,7 @@ import {
   ownerOnlyRowLockProblems,
   unorderedOwnerRowLockProblems,
 } from "./aggregate-lock-sites.ts";
+import { parseLintSource } from "./lint-source.ts";
 import { repoRelativeFilename } from "./utils.ts";
 
 const RULE_NAME = "confine-aggregate-lock";
@@ -44,7 +45,12 @@ export default eslintCompatPlugin({
           },
           Program(node) {
             const file = resolvedFile();
-            const sites = aggregateLockSites(file, context.sourceCode.text);
+            const sites = aggregateLockSites(
+              file,
+              file.endsWith(".sql")
+                ? context.sourceCode.text
+                : parseLintSource(file, context.sourceCode),
+            );
             if (AGGREGATE_LOCK_OWNER_FILES.has(file)) {
               for (const site of sites) {
                 for (const problem of unorderedOwnerRowLockProblems([site])) {

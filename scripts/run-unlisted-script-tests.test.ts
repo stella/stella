@@ -1218,6 +1218,26 @@ describe("directory scan coverage", () => {
     });
   });
 
+  test("a link read of an existing non-link path is not an input", () => {
+    withTrackedFixture(({ root, tracked }) => {
+      const trace = [
+        `1 readlink("${root}", 0x5555, 1023) = -1 EINVAL (Invalid argument)`,
+        `1 readlink("${path.join(root, "packages")}", 0x5555, 1023) = -1 EINVAL (Invalid argument)`,
+        `1 readlinkat(AT_FDCWD, "${path.join(root, "packages/x")}", 0x5555, 1023) = -1 EINVAL (Invalid argument)`,
+        `1 readlink("${path.join(root, "data/missing.txt")}", 0x5555, 1023) = -1 ENOENT (No such file or directory)`,
+      ].join("\n");
+      expect(
+        undeclaredTracedFiles({
+          trace,
+          closure: new Set(),
+          declared: [],
+          tracked,
+          root,
+        }),
+      ).toEqual(["data/missing.txt"]);
+    });
+  });
+
   test("a declared module stands for its import closure", () => {
     withTrackedFixture(({ root, tracked }) => {
       mkdirSync(path.join(root, "scripts"));

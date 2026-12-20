@@ -629,7 +629,7 @@ export const ENUM_COLUMNS = {
     "source_type",
   ],
   mcp_connectors: ["auth_type"],
-  mcp_user_connections: ["response_disposition"],
+  mcp_user_connections: ["response_disposition", "write_policy"],
   mcp_web_handoff: ["kind"],
   model_run_budgets: ["run_kind"],
   notifications: ["entity_type", "kind"],

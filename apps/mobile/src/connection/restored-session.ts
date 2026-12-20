@@ -20,12 +20,9 @@ import {
 } from "@/connection/session-end";
 import { revokeRefreshToken } from "@/connection/tokens";
 import { deviceAccountStore } from "@/native/account-store";
+import { getChatDrafts } from "@/native/chat-drafts";
 import { forgetKeptDictations } from "@/native/kept-dictation-files";
-import {
-  finishKeyboardTimer,
-  setKeyboardPins,
-  takeKeyboardTimer,
-} from "@/native/keyboard-dictation";
+import { setKeyboardPins } from "@/native/keyboard-dictation";
 import { clearQuickDictation } from "@/native/quick-dictation";
 import { clearTimerActions } from "@/native/timer-actions";
 import { forgetTimerActivityDevice } from "@/native/timer-activity-device";
@@ -39,15 +36,12 @@ import { forgetRecentSearches } from "@/state/recent-searches";
  */
 export const createDeviceSessionEnd = (): SessionEndBoundary => {
   const boundary = createSessionEndBoundary();
+  boundary.register(getChatDrafts().forget);
   boundary.register(forgetRecentSearches(deviceAccountStore));
   boundary.register(forgetDictationPreferences(deviceAccountStore));
   boundary.register(clearQuickDictation);
   boundary.register(() => {
     setKeyboardPins(null);
-    const pending = takeKeyboardTimer();
-    if (pending !== null) {
-      finishKeyboardTimer(pending, false);
-    }
   });
   boundary.register(forgetKeptDictations);
   boundary.register(forgetLearnedFixes(deviceAccountStore));

@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { use, useState, useTransition } from "react";
 
 import { Result } from "better-result";
-import { View } from "react-native";
+import * as WebBrowser from "expo-web-browser";
+import { Alert, View } from "react-native";
 import { useTranslations } from "use-intl";
 
 import { BROWSER_CONTROL_TOOL_NAME } from "@stll/api-contract/browser-control";
@@ -50,6 +51,7 @@ import { Input } from "@stll/ui/input";
 import { Text } from "@stll/ui/text";
 
 import { useLocalRunSubtitleText } from "@/components/local-run-subtitle";
+import { ThreadMatter } from "@/components/thread-matter";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import type { WriteFailure } from "@/components/write-failure";
 import type { AccessTokenSource } from "@/connection/session";
@@ -67,6 +69,7 @@ import type {
   PendingDocument,
   PendingInput,
 } from "@/state/chat-pending-input";
+import { chatWebUrl } from "@/state/chat-references";
 import { storeToolGrant } from "@/state/chat-tool-grants";
 
 /** Why the card's last answer did not continue the turn. */
@@ -84,6 +87,7 @@ export const ChatInputCard = ({
   busy,
   notice,
   onAnswer,
+  onRefresh,
   pending,
   source,
   threadId,
@@ -91,23 +95,72 @@ export const ChatInputCard = ({
   busy: boolean;
   notice: InputNotice | undefined;
   onAnswer: (answer: PendingAnswer) => void;
+  onRefresh: () => Promise<boolean>;
   pending: PendingInput | null;
   source: AccessTokenSource;
   threadId: string;
 }) => {
   const t = useTranslations("chat");
-  if (pending === null || pending.type === "elsewhere") {
-    const said = [
-      pending === null ? undefined : t(ELSEWHERE_NOTES[pending.reason]),
-      notice === "alreadyAnswered" ? t("alreadyAnswered") : undefined,
-    ].filter((line) => line !== undefined);
-    return said.length === 0 ? null : (
-      <View className="gap-1 px-4">
-        {said.map((line) => (
-          <Text key={line} variant="caption">
-            {line}
-          </Text>
-        ))}
+  const link = useTranslations("link");
+  const matterId = use(ThreadMatter);
+  const [refreshing, startRefresh] = useTransition();
+  const refresh = () => {
+    startRefresh(async () => {
+      if (!(await onRefresh())) {
+        Alert.alert(t("threadLoadFailed"));
+      }
+    });
+  };
+  if (pending === null) {
+    return notice === "alreadyAnswered" ? (
+      <Text variant="caption">{t("alreadyAnswered")}</Text>
+    ) : null;
+  }
+  if (pending.type === "elsewhere") {
+    const openChat = async () => {
+      const session = source.session();
+      if (!session) {
+        refresh();
+        return;
+      }
+      const opened = await Result.tryPromise(
+        async () =>
+          await WebBrowser.openBrowserAsync(
+            chatWebUrl({ issuer: session.issuer, matterId, threadId }),
+          ),
+      );
+      if (Result.isError(opened)) {
+        Alert.alert(link("openFailed"));
+      }
+    };
+    return (
+      <View className="border-border bg-card gap-3 rounded-xl border p-3">
+        {notice === "alreadyAnswered" ? (
+          <Text variant="caption">{t("alreadyAnswered")}</Text>
+        ) : null}
+        <Text>{t(ELSEWHERE_NOTES[pending.reason])}</Text>
+        <View className="flex-row flex-wrap gap-2">
+          {pending.reason === "review" || pending.reason === "other" ? (
+            <Button
+              disabled={busy || refreshing}
+              onPress={() => {
+                void openChat();
+              }}
+              size="sm"
+            >
+              {t("openChatWeb")}
+            </Button>
+          ) : null}
+          <Button
+            disabled={busy || refreshing}
+            loading={refreshing}
+            onPress={refresh}
+            size="sm"
+            variant="outline"
+          >
+            {t("refreshChat")}
+          </Button>
+        </View>
       </View>
     );
   }
@@ -147,7 +200,8 @@ const ELSEWHERE_NOTES = {
   browser: "elsewhereBrowser",
   secret: "elsewhereSecret",
   connector: "elsewhereConnector",
-  other: "elsewhereOther",
+  other: "elsewhereUnreadable",
+  review: "elsewhereReview",
 } as const satisfies Record<ElsewhereReason, string>;
 
 type AskDrafts = Readonly<

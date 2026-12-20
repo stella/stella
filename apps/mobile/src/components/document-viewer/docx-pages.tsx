@@ -291,17 +291,21 @@ export const DocxPages = ({
 
   useMountEffect(() => {
     declareFolioFonts();
-    // folio paints the first page once it has laid the document out.
-    const observer = new MutationObserver(() => {
-      if (document.querySelector(".layout-page") !== null) {
+    // Folio can finish layout before this effect runs. The page itself
+    // signals readiness, even when WebKit has paused animation frames.
+    let waiting = true;
+    const check = () => {
+      if (waiting && document.querySelector(".layout-page") !== null) {
+        waiting = false;
         observer.disconnect();
-        requestAnimationFrame(() => {
-          painted();
-        });
+        painted();
       }
-    });
+    };
+    const observer = new MutationObserver(check);
     observer.observe(document.body, { childList: true, subtree: true });
+    queueMicrotask(check);
     return () => {
+      waiting = false;
       observer.disconnect();
     };
   });

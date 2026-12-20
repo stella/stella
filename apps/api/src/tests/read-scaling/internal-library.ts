@@ -266,26 +266,27 @@ export const seedInternalLibraryScaling = async (
     revisionId: previousRevisionId,
     ...sampleSection("b-4"),
   });
+  const historicalAnnotation = {
+    id: createSafeId<"legalReaderAnnotation">(),
+    organizationId: targetOrgId,
+    userId,
+    targetType: "library-edition" as const,
+    targetId: targetEditionId,
+    libraryRevisionId: previousRevisionId,
+    librarySectionId: previousSectionId,
+    kind: "highlight" as const,
+    visibility: "shared" as const,
+    color: "yellow" as const,
+    style: "highlight" as const,
+    blockAnchorId: "b-4",
+    startOffset: 0,
+    endOffset: 8,
+    quote: "Komentář",
+    quotePrefix: "",
+    quoteSuffix: " k předsmluvní",
+  };
   const seededAnnotation = await safeDb(async (tx) => {
-    await tx.insert(legalReaderAnnotations).values({
-      id: createSafeId<"legalReaderAnnotation">(),
-      organizationId: targetOrgId,
-      userId,
-      targetType: "library-edition" as const,
-      targetId: targetEditionId,
-      libraryRevisionId: previousRevisionId,
-      librarySectionId: previousSectionId,
-      kind: "highlight" as const,
-      visibility: "shared" as const,
-      color: "yellow" as const,
-      style: "highlight" as const,
-      blockAnchorId: "b-4",
-      startOffset: 0,
-      endOffset: 8,
-      quote: "Komentář",
-      quotePrefix: "",
-      quoteSuffix: " k předsmluvní",
-    });
+    await tx.insert(legalReaderAnnotations).values(historicalAnnotation);
   });
   if (Result.isError(seededAnnotation)) {
     return panic(
@@ -299,6 +300,8 @@ export const seedInternalLibraryScaling = async (
     workId: workIds[0] ?? panic("target workId"),
     editionId: targetEditionId,
     sectionId: targetSectionId,
+    revisionId: revisionIds.at(0) ?? panic("target revisionId"),
+    historicalAnnotation,
     safeDb,
     cleanup: async () => {
       await db

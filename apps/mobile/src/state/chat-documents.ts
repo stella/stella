@@ -12,6 +12,8 @@ import {
 } from "@stll/api-contract/chat-draft-verification";
 import { compileLegalSourceDraft } from "@stll/docx-authoring/legal-source";
 
+import { storedToolInput } from "@/state/chat-tool-input";
+
 /** A draft the model wrote with `create-document`, as a thread shows it. */
 export type ChatDraftDocument = {
   readonly toolCallId: string;
@@ -73,7 +75,8 @@ const draftCallSchema = v.looseObject({
   type: v.literal("tool-call"),
   id: v.pipe(v.string(), v.minLength(1)),
   name: v.literal(CREATE_DOCUMENT_TOOL_NAME),
-  input: createDocumentInputSchema,
+  input: v.optional(v.unknown()),
+  arguments: v.optional(v.string()),
   output: v.looseObject({
     success: v.literal(true),
     destination: v.literal("draft"),
@@ -92,13 +95,20 @@ export const draftDocumentsOf = (
 ): ChatDraftDocument[] =>
   parts.flatMap((part) => {
     const call = v.safeParse(draftCallSchema, part);
-    return call.success
+    if (!call.success) {
+      return [];
+    }
+    const input = v.safeParse(
+      createDocumentInputSchema,
+      storedToolInput(call.output),
+    );
+    return input.success
       ? [
           {
             toolCallId: call.output.id,
             fileName: call.output.output.fileName,
-            source: call.output.input.source,
-            name: call.output.input.name,
+            source: input.output.source,
+            name: input.output.name,
             verification: call.output.output.verification ?? null,
           },
         ]

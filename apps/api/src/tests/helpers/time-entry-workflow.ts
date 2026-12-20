@@ -1,25 +1,16 @@
 import { and, eq } from "drizzle-orm";
 
-import { BILLING_STATUS, timeEntries } from "@/api/db/schema";
+import {
+  BILLING_STATUS,
+  TIME_ENTRY_SOURCE,
+  timeEntries,
+} from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
 import {
   type BillingWorkflow,
   withBillingWorkflow,
 } from "@/api/tests/helpers/billing-workflow";
-
-const draft = {
-  status: BILLING_STATUS.DRAFT,
-  approvedByUserId: null,
-  approvedAt: null,
-  billable: true,
-  durationMinutes: 60,
-  billedMinutes: 60,
-  narrative: "Review draft",
-  rateAtEntry: cents(12_000),
-  currency: "USD",
-  workItemId: null,
-};
 
 const seedTimeEntries = async ({
   db,
@@ -32,16 +23,30 @@ const seedTimeEntries = async ({
 }: BillingWorkflow) => {
   const entryId = createSafeId<"timeEntry">();
   const neighborId = createSafeId<"timeEntry">();
-  const work = {
+  const draft = {
+    status: BILLING_STATUS.DRAFT,
+    approvedByUserId: null,
+    approvedAt: null,
+    billable: true,
+    durationMinutes: 60,
+    billedMinutes: 60,
+    narrative: "Review draft",
+    rateAtEntry: cents(12_000),
+    currency: "USD",
+    workItemId: null,
     organizationId,
     workspaceId,
     userId,
     dateWorked: "2026-01-02",
     timezoneId: "UTC",
+    narrativeLanguage: null,
+    taskCode: null,
+    activityCode: null,
+    source: TIME_ENTRY_SOURCE.MANUAL,
   };
   await db
     .insert(timeEntries)
-    .values([entryId, neighborId].map((id) => ({ ...work, ...draft, id })));
+    .values([entryId, neighborId].map((id) => ({ ...draft, id })));
   const addApproved = async () => {
     const approvedId = createSafeId<"timeEntry">();
     const approved = {
@@ -50,9 +55,7 @@ const seedTimeEntries = async ({
       approvedByUserId: userId,
       approvedAt: new Date("2026-01-03T08:30:00Z"),
     };
-    await db
-      .insert(timeEntries)
-      .values({ ...work, ...approved, id: approvedId });
+    await db.insert(timeEntries).values({ ...approved, id: approvedId });
     return { approvedId, approved };
   };
   const read = async () =>
@@ -60,6 +63,15 @@ const seedTimeEntries = async ({
       const rows = await tx
         .select({
           id: timeEntries.id,
+          organizationId: timeEntries.organizationId,
+          workspaceId: timeEntries.workspaceId,
+          userId: timeEntries.userId,
+          dateWorked: timeEntries.dateWorked,
+          timezoneId: timeEntries.timezoneId,
+          narrativeLanguage: timeEntries.narrativeLanguage,
+          taskCode: timeEntries.taskCode,
+          activityCode: timeEntries.activityCode,
+          source: timeEntries.source,
           status: timeEntries.status,
           approvedByUserId: timeEntries.approvedByUserId,
           approvedAt: timeEntries.approvedAt,
@@ -85,7 +97,18 @@ const seedTimeEntries = async ({
         events: await readEvents(tx),
       };
     });
-  return { context, read, entryId, neighborId, userId, draft, addApproved };
+  return {
+    db,
+    organizationId,
+    workspaceId,
+    context,
+    read,
+    entryId,
+    neighborId,
+    userId,
+    draft,
+    addApproved,
+  };
 };
 
 export const withTimeEntryWorkflow = async (

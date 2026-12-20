@@ -87,6 +87,7 @@
       "passed": "Skontrolované podľa podkladov",
       "revised": "Skontrolované podľa podkladov. Opravená verzia nasleduje."
     },
+    "draftStorageFailed": "Obnovenie konceptu nie je v tomto zariadení dostupné.",
     "edit": {
       "action": "Upraviť",
       "cancel": "Zrušiť",
@@ -122,8 +123,9 @@
     },
     "elsewhereBrowser": "Tento krok beží vo vašom prehliadači na počítači, cez rozšírenie stella. Dokončite ho tam, v aplikácii stella otvorte túto konverzáciu.",
     "elsewhereConnector": "Tento krok pripája aplikáciu. Z bezpečnostných dôvodov sa aplikácie pripájajú v aplikácii stella na počítači, nie v mobilnej aplikácii.",
-    "elsewhereOther": "Na tento krok sa v tejto verzii aplikácie nedá odpovedať. Dokončite ho v aplikácii stella na počítači.",
+    "elsewhereReview": "Skontrolujte navrhované zmeny v editore dokumentov. Potom sa sem vráťte a obnovte chat.",
     "elsewhereSecret": "Tento krok potrebuje kľúč. Z bezpečnostných dôvodov sa kľúče pridávajú v aplikácii stella na počítači, nie v mobilnej aplikácii.",
+    "elsewhereUnreadable": "Aplikácii sa nepodarilo načítať ďalší krok. Obnovte chat alebo ho otvorte na webe.",
     "emptyDescription": "Tu sa zobrazia nové konverzácie a nedávne vlákna.",
     "emptyTitle": "Zatiaľ žiadne konverzácie",
     "failure": {
@@ -248,6 +250,7 @@
     "newChat": "Nová konverzácia",
     "noMatchesDescription": "Žiadny názov konverzácie ani spisu neobsahuje „{search}“.",
     "noMatchesTitle": "Žiadne zodpovedajúce konverzácie",
+    "openChatWeb": "Otvoriť chat na webe",
     "pickDescription": "Vyberte vlákno zo zoznamu alebo začnite nové tlačidlom +.",
     "pickFailed": "Výber súborov sa nepodarilo otvoriť. Skúste to znova.",
     "pickTitle": "Vyberte konverzáciu",
@@ -302,6 +305,7 @@
       "sendNow": "Odoslať hneď"
     },
     "reasoning": "Uvažovanie",
+    "refreshChat": "Obnoviť chat",
     "removeAttachment": "Odstrániť {name}",
     "resend": "Odoslať znova",
     "retry": "Skúsiť znova",
@@ -727,10 +731,10 @@
     "newLine": "Nový riadok",
     "nextKeyboard": "Ďalšia klávesnica",
     "noEmoji": "Žiadne zodpovedajúce emoji",
-    "openToDictate": "Ťuknutím začnete diktovať. Otvorí sa aplikácia stella a zapne mikrofón.",
+    "openToDictate": "Diktovať v aplikácii stella",
     "paste": "Vložiť diktát",
     "pins": "Synchronizované pripnuté položky",
-    "pinsExpired": "Odomknite pripnuté položky v aplikácii stella. → Sprístupniť na klávesnici na 5 minút",
+    "pinsExpired": "stella → Ďalšie → Synchronizované pripnuté položky → Sprístupniť na klávesnici na 5 minút",
     "ready": "Ťuknite a diktujte, alebo podržte a hovorte",
     "recording": "Počúvam… ťuknutím zastavíte",
     "searchEmoji": "Hľadať emoji",
@@ -750,7 +754,7 @@
     "androidSetupEnable": "Klepnite na Otvoriť nastavenia klávesnice a zapnite stella.",
     "androidSetupMic": "Povoľte prístup k mikrofónu, aby klávesnica mohla priamo nahrávať.",
     "androidSetupSwitch": "Klepnite na Prepnúť klávesnicu alebo na ikonu klávesnice v ľubovoľnej aplikácii a vyberte stella.",
-    "fullAccessBody": "Klávesnica nesmie používať mikrofón, preto za ňu nahráva a prepisuje aplikácia stella, rovnako ako v konverzácii. Úplný prístup umožní klávesnici a aplikácii v tomto iPhone odovzdávať si začiatok a koniec diktátu aj jeho text. Klávesnica si nič z toho, čo píšete, neukladá a sama sa k sieti nepripája.",
+    "fullAccessBody": "Vďaka úplnému prístupu môže klávesnica posielať aplikácii stella pokyny pre časovače, používať pripnuté položky, ktoré sprístupníte, a komunikovať s aplikáciou pri diktovaní. Ak mikrofón zostáva v pohotovosti alebo diktujete v aplikácii, zvuk sa odošle na prepis na server. Inak sa klávesnica pokúsi prepísať reč na tomto iPhone. Klávesnica neukladá, čo píšete.",
     "fullAccessNotSeen": "Klávesnica zatiaľ nebežala s úplným prístupom.",
     "fullAccessOn": "Klávesnica beží s úplným prístupom.",
     "fullAccessTitle": "Prečo úplný prístup",
@@ -761,7 +765,7 @@
     "hapticsOff": "Vypnuté",
     "hapticsStrong": "Silná",
     "hapticsTitle": "Haptická odozva",
-    "layoutHint": "Písmená, ktoré klávesnica stella píše. Podržaním písmena vyberiete diakritiku: ě š č ř ž ý á í é ú ů ď ť ň a slovenské ä ô ľ ĺ ŕ. Bez úplného prístupu písmená píšu ďalej; potrebuje ho len diktovanie a klávesnica potom použije rozloženie podľa jazyka iPhonu.",
+    "layoutHint": "Podržaním písmena vyberiete diakritiku. Aj bez úplného prístupu môžete písať s rozložením podľa jazyka iPhonu.",
     "layoutQwerty": "Anglická (QWERTY)",
     "layoutQwertz": "Česká (QWERTZ)",
     "layoutTitle": "Rozloženie klávesnice",
@@ -779,7 +783,7 @@
     "switchKeyboard": "Prepnúť klávesnicu",
     "title": "Klávesnica stella",
     "warmActive": "Mikrofón zostane zapnutý do {time}.",
-    "warmHint": "Počas zvoleného času nechá stella po diktáte mikrofón zapnutý na pozadí, takže ďalší diktát začne rovno z klávesnice. iOS medzitým ukazuje indikátor mikrofónu. Nič sa nenahráva ani neodosiela, kým neťuknete na mikrofón na klávesnici. Pri voľbe Vypnuté otvorí klávesnica pre každý diktát aplikáciu stella.",
+    "warmHint": "Počas zvoleného času nechá stella po diktáte mikrofón zapnutý na pozadí, takže ďalší diktát začne rovno z klávesnice. iOS medzitým ukazuje indikátor mikrofónu. Nič sa nenahráva ani neodosiela, kým neťuknete na mikrofón na klávesnici. Keď je táto možnosť vypnutá, klávesnica najskôr skúsi diktovanie priamo na iPhone.",
     "warmHours": "{hours, plural, one {# hodina} few {# hodiny} many {# hodiny} other {# hodín}}",
     "warmMinutes": "{minutes, plural, one {# minúta} few {# minúty} many {# minúty} other {# minút}}",
     "warmOff": "Vypnuté",
@@ -977,16 +981,12 @@
     "showList": "Zobraziť zoznam"
   },
   "pinSync": {
-    "code": "Kód s 32 znakmi",
     "disable": "Odobrať z klávesnice",
     "enable": "Sprístupniť na klávesnici na 5 minút",
     "enabled": "Tieto pripnuté položky sú na klávesnici stella dostupné až 5 minút.",
-    "failed": "Pripnuté položky sa nepodarilo odomknúť. Skontrolujte kód a svoj účet.",
-    "hint": "V klipoch na počítači otvorte ponuku skupiny, zvoľte „Odoslať do telefónu“, vyberte skupiny a potvrďte. Zadajte zobrazený kód.",
+    "failed": "Synchronizované pripnuté položky sa nepodarilo načítať. Skúste skupiny znova zdieľať z počítačovej aplikácie.",
     "keyboardFailed": "Prístup klávesnice sa nepodarilo zmeniť.",
-    "lock": "Zamknúť pripnuté položky",
-    "unavailable": "Zatiaľ sa nesynchronizovali žiadne skupiny.",
-    "unlock": "Odomknúť pripnuté položky"
+    "unavailable": "Zatiaľ sa nesynchronizovali žiadne skupiny."
   },
   "quickDictation": {
     "activityReady": "Diktát je pripravený",

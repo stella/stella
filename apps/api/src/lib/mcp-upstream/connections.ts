@@ -23,6 +23,7 @@ import { Temporal } from "@stll/time";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
+  MCP_CONNECTION_WRITE_POLICY,
   MCP_RESPONSE_DISPOSITION,
   mcpConnectorAuthorizationReviews,
   mcpConnectors,
@@ -32,6 +33,7 @@ import {
 import type {
   CachedMcpToolDefinition,
   McpConnectionStatus,
+  McpConnectionWritePolicy,
 } from "@/api/db/schema";
 import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
 import { safeOutboundFetchStream } from "@/api/lib/auth/authorized-outbound-fetch";
@@ -168,6 +170,7 @@ const DEFAULT_OUTBOUND_FETCH_DEPENDENCIES: OutboundFetchDependencies = {
 
 type RawConnectionRow = {
   responseDisposition: typeof mcpUserConnections.$inferSelect.responseDisposition;
+  writePolicy: McpConnectionWritePolicy;
   accessTokenEncrypted: Buffer | null;
   accessTokenIv: Buffer | null;
   allowedTools: string[] | null;
@@ -196,6 +199,7 @@ type RawConnectionRow = {
 
 type McpConnectionBase = {
   responseDisposition: typeof MCP_RESPONSE_DISPOSITION.normal;
+  writePolicy: McpConnectionWritePolicy;
   allowedTools: string[] | null;
   connectorId: SafeId<"mcpConnector">;
   description: string;
@@ -260,6 +264,7 @@ const bindMcpConnection = (
 
 const selectConnectionFields = {
   responseDisposition: mcpUserConnections.responseDisposition,
+  writePolicy: mcpUserConnections.writePolicy,
   userConnectionId: mcpUserConnections.id,
   connectorId: mcpConnectors.id,
   slug: mcpConnectors.slug,
@@ -299,6 +304,75 @@ type LoadMcpConnectionOutcome =
 
 type CreateMcpClientOutcome =
   { status: "connected"; client: MCPClient } | { status: "unavailable" };
+
+const persistMcpConnectionToolCacheRow = async ({
+  cachedTools,
+  connectionId,
+  organizationId,
+  safeDb,
+  server,
+  userId,
+}: {
+  cachedTools: CachedMcpToolDefinition[];
+  connectionId: SafeId<"mcpUserConnection">;
+  organizationId?: SafeId<"organization"> | undefined;
+  safeDb: SafeDb;
+  server?:
+    { instructions: string | null; version: string | null } | null | undefined;
+  userId?: SafeId<"user"> | undefined;
+}) =>
+  await safeDb((tx) => {
+    const predicate =
+      organizationId !== undefined && userId !== undefined
+        ? and(
+            eq(mcpUserConnections.id, connectionId),
+            eq(mcpUserConnections.organizationId, organizationId),
+            eq(mcpUserConnections.userId, userId),
+          )
+        : eq(mcpUserConnections.id, connectionId);
+    // audit: skip — derived MCP tool-cache metadata, not a user-facing state change
+    return tx
+      .update(mcpUserConnections)
+      .set({
+        cachedTools,
+        cachedToolsRefreshedAt: new Date(),
+        ...(server === undefined
+          ? {}
+          : {
+              // Server-reported metadata, captured with this user's
+              // credentials and kept on their own connection row.
+              serverVersion: server?.version ?? null,
+              instructions: server?.instructions ?? null,
+            }),
+        updatedAt: new Date(),
+      })
+      .where(predicate);
+  });
+
+export const persistCachedMcpToolsForConnection = async ({
+  cachedTools,
+  organizationId,
+  safeDb,
+  userConnectionId,
+  userId,
+}: {
+  cachedTools: CachedMcpToolDefinition[];
+  organizationId: SafeId<"organization">;
+  safeDb: SafeDb;
+  userConnectionId: SafeId<"mcpUserConnection">;
+  userId: SafeId<"user">;
+}): Promise<void> => {
+  const updated = await persistMcpConnectionToolCacheRow({
+    cachedTools,
+    connectionId: userConnectionId,
+    organizationId,
+    safeDb,
+    userId,
+  });
+  if (Result.isError(updated)) {
+    observeFailure(updated.error, { sink: TOOL_CACHE_REFRESH_FAILED });
+  }
+};
 
 export const loadActiveMcpConnectionsForUser = async ({
   organizationId,
@@ -615,6 +689,7 @@ export const revocableMcpConnectionFromDeleted = async ({
       ...connector,
       ...deleted,
       responseDisposition: MCP_RESPONSE_DISPOSITION.normal,
+      writePolicy: MCP_CONNECTION_WRITE_POLICY.askBeforeWriting,
     });
     return normalized.type === "loaded" ? normalized.connection : null;
   });
@@ -851,21 +926,12 @@ export const refreshCachedMcpToolsForConnection = async ({
       safeDb,
       userId,
     });
-    const updated = await safeDb((tx) =>
-      // audit: skip — derived MCP tool-cache metadata, not a user-facing state change
-      tx
-        .update(mcpUserConnections)
-        .set({
-          cachedTools,
-          cachedToolsRefreshedAt: new Date(),
-          // Server-reported metadata, captured with this user's
-          // credentials and kept on their own connection row.
-          serverVersion: server?.version ?? null,
-          instructions: server?.instructions ?? null,
-          updatedAt: new Date(),
-        })
-        .where(eq(mcpUserConnections.id, connectionId)),
-    );
+    const updated = await persistMcpConnectionToolCacheRow({
+      cachedTools,
+      connectionId,
+      safeDb,
+      server,
+    });
     if (Result.isError(updated)) {
       observeFailure(updated.error, { sink: TOOL_CACHE_REFRESH_FAILED });
     }
@@ -1802,6 +1868,7 @@ const normalizeMcpConnectionRow = (
 ): NormalizedConnectionRow => {
   const base = {
     responseDisposition: rawRow.responseDisposition,
+    writePolicy: rawRow.writePolicy,
     allowedTools: rawRow.allowedTools,
     connectorId: rawRow.connectorId,
     description: rawRow.description,

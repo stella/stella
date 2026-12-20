@@ -8,6 +8,7 @@ import {
   workflowTest,
   writeCapabilities,
 } from "./workflow-evidence";
+import { writeInventory } from "./workflow-inventory";
 
 const id = "matters.archive";
 const file = workflowTest(id);
@@ -32,26 +33,29 @@ test("the public catalog distinguishes reads, writes and destructive writes", ()
   expect(() => writeCapabilities("empty")).toThrow("No write");
 });
 
-test("destructive edits and promotions must close legacy gaps", () => {
+test("editing any write or changing its access must close its legacy gap", () => {
   const ordinary = "| `matters.archive` | write |";
   const destructive = ordinary.replace("write", "write, destructive");
-  const check = (base: string, paths: string[]) =>
+  const check = (base: string, head: string, paths: string[]) =>
     missingEvidence({
-      ...workflowScope(base, destructive, paths),
+      ...workflowScope(base, head, paths),
       previousFiles: new Set<string>(),
       enforce: () => false,
       source: () => undefined,
     });
-  expect(
-    check(destructive, [
-      "apps/api/src/handlers/workspaces/archive.test.ts",
-      "apps/api/src/handlers/contacts/archive.ts",
-    ]),
-  ).toEqual([]);
-  expect(
-    check(destructive, ["apps/api/src/handlers/workspaces/archive.ts"]),
-  ).toHaveLength(1);
-  expect(check(ordinary, [])).toHaveLength(1);
+  for (const access of [ordinary, destructive]) {
+    expect(
+      check(access, access, [
+        "apps/api/src/handlers/workspaces/archive.test.ts",
+        "apps/api/src/handlers/contacts/archive.ts",
+      ]),
+    ).toEqual([]);
+    expect(
+      check(access, access, ["apps/api/src/handlers/workspaces/archive.ts"]),
+    ).toHaveLength(1);
+  }
+  expect(check(ordinary, destructive, [])).toHaveLength(1);
+  expect(check(destructive, ordinary, [])).toHaveLength(1);
 });
 
 test("registration binds an unconditional executable call to the actual subject", () => {
@@ -66,6 +70,14 @@ test("registration binds an unconditional executable call to the actual subject"
     valid.replace("testWriteWorkflow(", "testWriteWorkflow.skip("),
     valid.replace("testWriteWorkflow(", "if (enabled) testWriteWorkflow("),
     valid.replace("async verify", "async ()"),
+    valid.replace(
+      "await verify(fixture);",
+      "if (enabled) await verify(fixture);",
+    ),
+    valid.replace(
+      "await verify(fixture);",
+      "const later = async () => { await verify(fixture); };",
+    ),
     `${valid}test.only("other", () => {});`,
   ]) {
     expect(registeredWorkflow(id, file, source)).toBe(false);
@@ -99,10 +111,34 @@ test("Postgres registrations verify inside the supplied database scope", () => {
   }
   const step = "await verify(fixture);";
   for (const body of [
+    `try { await withRows(url, async rows => { ${step} }); } finally { await cleanup(); }`,
+    `{ ${step} }`,
+    `return ${step}`,
+    `const done = ${step}`,
+    `try { await seed(); } finally { ${step} }`,
+  ]) {
+    expect(
+      registeredWorkflow(
+        id,
+        path,
+        gated.replace(step, () => body),
+      ),
+    ).toBe(true);
+  }
+  for (const body of [
     "",
     "await seedOnly(); /* await verify(fixture); */",
     "verify(fixture);",
     "await verify();",
+    `if (enabled) { ${step} }`,
+    `return; ${step}`,
+    `{ return; } ${step}`,
+    `try { return; } finally { await cleanup(); } ${step}`,
+    `try { await seed(); } finally { throw failure; } ${step}`,
+    `const later = async () => { ${step} };`,
+    `void withRows(url, async rows => { ${step} });`,
+    `try { await seed(); } catch { ${step} }`,
+    `for (const row of rows) { ${step} }`,
     step.repeat(2),
   ]) {
     expect(
@@ -192,4 +228,75 @@ test("removing an outcome together with its evidence cannot lower the browser fl
     missingBrowserOutcomes(base, ["@core-close", "@core-edit", "@core-new"]),
   ).toEqual([]);
   expect(() => missingBrowserOutcomes("", [])).toThrow("No core");
+});
+
+test("the inventory credits only the registered workflow tiers for each write", () => {
+  const postgres = workflowTest(id, true);
+  const sources = new Map([
+    [file, valid],
+    [postgres, gated],
+  ]);
+  const rows = () => writeInventory([id], (path) => sources.get(path));
+  expect(rows()).toMatchObject([{ found: [file, postgres], invalid: [] }]);
+  sources.set(postgres, gated.replace("await verify", "void verify"));
+  expect(rows()).toMatchObject([{ found: [file], invalid: [postgres] }]);
+  sources.set(file, valid.replace("workspaces/archive", "tasks/archive"));
+  expect(rows()).toMatchObject([{ found: [], invalid: [file, postgres] }]);
+  sources.clear();
+  expect(rows()).toMatchObject([{ found: [], invalid: [] }]);
+});
+
+test("delegated writes follow runtime imports across the library alias and relative paths", () => {
+  const catalog = [
+    "tasks.update",
+    "rates.update",
+    "rates.delete",
+    "rates.create",
+  ]
+    .map((name) => `| \`${name}\` | write |`)
+    .join("\n");
+  const task = "apps/api/src/lib/tasks/update-task.ts";
+  const lock = "apps/api/src/handlers/rates/rate-table-lock.ts";
+  const scope = workflowScope(catalog, catalog, [task, lock]);
+  expect(scope.consumers).toEqual(
+    new Map([
+      [task, new Set(["tasks.update"])],
+      [lock, new Set(["rates.update", "rates.delete"])],
+    ]),
+  );
+  expect(
+    missingEvidence({
+      ...scope,
+      previousFiles: new Set<string>(),
+      source: () => undefined,
+      enforce: () => false,
+    }),
+  ).toHaveLength(2);
+});
+
+test("each changed helper needs its own caller and rechecks every enrolled caller", () => {
+  const second = "tasks.update";
+  const third = "rates.create";
+  const writes = [id, second, third];
+  const shared = new Map([["shared.ts", new Set([id, second])]]);
+  const snapshot = {
+    consumers: shared,
+    writes,
+    previous: new Set(writes),
+    required: new Set<string>(),
+    previousFiles: new Set([file]),
+    source: (path: string) => (path === file ? valid : undefined),
+    enforce: () => false,
+  };
+  expect(missingEvidence(snapshot)).toEqual([]);
+  expect(
+    missingEvidence({
+      ...snapshot,
+      source: (path: string) => (path === file ? "// detached" : undefined),
+    }),
+  ).toHaveLength(1);
+  shared.set("other.ts", new Set([second, third]));
+  expect(missingEvidence(snapshot)).toEqual([
+    "other.ts: add a workflow for an importing write: rates.create, tasks.update",
+  ]);
 });

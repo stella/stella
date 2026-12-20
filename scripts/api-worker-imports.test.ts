@@ -274,7 +274,7 @@ const packageLaunches = [
   "packages/scripts/src/fixtures/dev-process-tree.ts:21",
   "packages/scripts/src/generated-artifact-format.ts:100",
   "packages/scripts/src/generated-artifact-format.ts:29",
-  "packages/scripts/src/generated-output-cache.test.ts:52",
+  "packages/scripts/src/generated-output-cache.test.ts:56",
   "packages/scripts/src/generation-lock.test.ts:38",
   "packages/scripts/src/junit-test-cases.test.ts:46",
   "packages/scripts/src/model-catalog-benchmarks-gen.test.ts:225",
@@ -294,10 +294,10 @@ const packageLaunches = [
   "packages/scripts/src/test-fixtures/signal-cleanup-child.ts:29",
   "packages/scripts/src/test-source-write-census.ts:547",
   "packages/scripts/src/tsc-native.ts:51",
-  "packages/scripts/src/web-generation-cache.test.ts:126",
-  "packages/scripts/src/web-generation-cache.test.ts:458",
-  "packages/scripts/src/web-generation-cache.test.ts:519",
-  "packages/scripts/src/workspace-hygiene.ts:169",
+  "packages/scripts/src/web-generation-cache.test.ts:133",
+  "packages/scripts/src/web-generation-cache.test.ts:506",
+  "packages/scripts/src/web-generation-cache.test.ts:567",
+  "packages/scripts/src/workspace-hygiene.ts:168",
   "packages/test-state/src/test-state.test.ts:34",
   "packages/typescript-config/bun-test-each.test.ts:80",
   "packages/ui/src/components/hex-color-picker.tsx:251",
@@ -421,7 +421,7 @@ test("every launch resolves", () => {
   // By file: the launch's line moves with every edit above it.
   const ocrLaunches = launches
     .filter(({ site }) =>
-      site.startsWith(`${api}lib/ocr-local/recognize-local.ts:`),
+      site.startsWith(`${api}lib/ocr-local/local-pages.ts:`),
     )
     .map(({ configuration, worker }) => ({ configuration, worker }));
   expect(ocrLaunches).toEqual([

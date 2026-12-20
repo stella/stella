@@ -35,6 +35,7 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
+import actOnTimer from "@/api/handlers/me/timer-activity-devices/act";
 import { archiveWorkspaceHandler } from "@/api/handlers/workspaces/archive";
 import { unarchiveWorkspaceHandler } from "@/api/handlers/workspaces/unarchive";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -166,6 +167,35 @@ const confirm = async (
   );
 
 describe("global timer lifecycle", () => {
+  test("the keyboard starts an unassigned timer and pauses the previous one", async () => {
+    const first = await start();
+    setSystemTime(new Date("2026-09-02T00:01:00.000Z"));
+    const action = checkedBody(actOnTimer.config.body, { action: "start" });
+    expect(v.is(actOnTimer.config.body, { ...action, timerId: first.id })).toBe(
+      false,
+    );
+    const result = await startTimer.handler(
+      createTestHandlerContext<Parameters<typeof startTimer.handler>[0]>({
+        ...context(),
+        body: checkedBody(startTimer.config.body, {}),
+      }),
+    );
+    if ("code" in result) {
+      expect.unreachable("The timer should start");
+    }
+    expect(await readTimer(result.id)).toMatchObject({
+      workspaceId: null,
+      description: null,
+      state: "running",
+      userId: ids.userA1,
+      organizationId: ids.orgA,
+    });
+    expect(await readTimer(first.id)).toMatchObject({
+      state: "paused",
+      accumulatedSeconds: 120,
+    });
+  });
+
   test("start and resume transfer the running state without counting paused time", async () => {
     const first = await start();
     setSystemTime(new Date("2026-09-02T00:01:00.000Z"));

@@ -30,17 +30,6 @@ import {
 
 type Expression = OxcExpression | SpreadElement;
 type SourceFile = ParsedSource & { parents: ReadonlyMap<Node, Node> };
-const parseFile = (filename: string, source: string): SourceFile => {
-  const parsed = parseSource(filename, source);
-  const parents = new Map<Node, Node>();
-  walk(parsed.program, (node, ancestors) => {
-    const parent = ancestors.at(-1);
-    if (parent !== undefined) {
-      parents.set(node, parent);
-    }
-  });
-  return { ...parsed, parents };
-};
 const textOf = (node: Node, file: Pick<ParsedSource, "sourceText">): string =>
   file.sourceText.slice(node.start, node.end);
 const isMember = (
@@ -148,7 +137,7 @@ type TemplateParts = {
   expressions: Expression[];
 };
 
-const location = (file: SourceFile, offset: number) => file.locate(offset);
+const location = (file: ParsedSource, offset: number) => file.locate(offset);
 const propertyName = (node: Node): string | undefined =>
   node.type === "Identifier" ? node.name : undefined;
 const isSqlTag = (node: TaggedTemplateExpression): boolean =>
@@ -274,13 +263,20 @@ const holdsStatements = (node: Node): boolean =>
   ].includes(node.type);
 type ConstBinding = { scope: Node; initializer: Expression };
 type ConstBindings = Map<string, ConstBinding[]> & { sourceText: string };
-const constBindings = (file: SourceFile): ConstBindings => {
+const indexFile = (parsed: ParsedSource) => {
+  const { sourceText } = parsed;
+  const parents = new Map<Node, Node>();
   const bindings: ConstBindings = Object.assign(
     new Map<string, ConstBinding[]>(),
-    { sourceText: file.sourceText },
+    { sourceText },
   );
-  walk(file.program, (node, ancestors) => {
+  // Map insertion order preserves the walk order for the analysis pass.
+  // Collect all bindings first so a query can reference a later declaration.
+  walk(parsed.program, (node, ancestors) => {
     const parent = ancestors.at(-1);
+    if (parent !== undefined) {
+      parents.set(node, parent);
+    }
     if (
       node.type !== "VariableDeclarator" ||
       node.id.type !== "Identifier" ||
@@ -298,7 +294,7 @@ const constBindings = (file: SourceFile): ConstBindings => {
     previous.push({ scope, initializer: node.init });
     bindings.set(node.id.name, previous);
   });
-  return bindings;
+  return { ...parsed, parents, bindings };
 };
 
 /**
@@ -1147,11 +1143,11 @@ export const reportSqlPerfOrColumns = (
   source: string,
   filename: string,
 ): SqlPerfReportHit[] => {
-  const file = parseFile(filename, source);
-  const bindings = constBindings(file);
+  const file = indexFile(parseSource(filename, source));
+  const { bindings } = file;
   const imports = drizzleImports(file);
   const hits: SqlPerfReportHit[] = [];
-  const visit = (node: Node) => {
+  for (const node of file.parents.keys()) {
     if (
       node.type === "CallExpression" &&
       drizzleCallName(node, imports) === "or"
@@ -1230,9 +1226,7 @@ export const reportSqlPerfOrColumns = (
         }
       }
     }
-    forEachChild(node, visit);
-  };
-  visit(file.program);
+  }
   return hits;
 };
 
@@ -1310,7 +1304,7 @@ const groupItems = (text: string) => {
   return items;
 };
 
-const allowCommentsOf = (source: string, file: SourceFile) =>
+const allowCommentsOf = (source: string, file: ParsedSource) =>
   file.comments.flatMap((range) => {
     const comment = source.slice(range.start, range.end);
     if (range.type !== "Line" || !COMMENT_START.test(comment)) {
@@ -1325,10 +1319,8 @@ const allowCommentsOf = (source: string, file: SourceFile) =>
     ];
   });
 
-export const listSqlPerfAllowComments = (source: string, filename: string) => {
-  const file = parseFile(filename, source);
-  return allowCommentsOf(source, file);
-};
+export const listSqlPerfAllowComments = (source: string, filename: string) =>
+  allowCommentsOf(source, parseSource(filename, source));
 
 const OPERAND_CHARACTER = /[\w."-]/u;
 
@@ -1726,9 +1718,12 @@ const jsonSelfRewriteOffsets = (
   return [...found].toSorted((left, right) => left - right);
 };
 
-export const analyzeSqlPerf = (source: string, filename: string) => {
-  const file = parseFile(filename, source);
-  const bindings = constBindings(file);
+export const analyzeSqlPerf = (source: string, filename: string) =>
+  analyzeParsedSqlPerf(parseSource(filename, source));
+
+export const analyzeParsedSqlPerf = (parsed: ParsedSource) => {
+  const file = indexFile(parsed);
+  const { bindings } = file;
   const imports = drizzleImports(file);
   const subqueryOperandContext = { imports, bindings, file };
   const rawHits: SqlPerfHit[] = [];
@@ -1832,7 +1827,7 @@ export const analyzeSqlPerf = (source: string, filename: string) => {
     }
   };
 
-  const visit = (node: Node) => {
+  for (const node of file.parents.keys()) {
     if (node.type === "TaggedTemplateExpression") {
       inspectSql(node);
     }
@@ -1882,15 +1877,15 @@ export const analyzeSqlPerf = (source: string, filename: string) => {
         }
       }
     }
-    forEachChild(node, visit);
-  };
-  visit(file.program);
+  }
 
-  const comments = allowCommentsOf(source, file).map(({ line, reason }) => ({
-    line,
-    reason,
-    used: false,
-  }));
+  const comments = allowCommentsOf(file.sourceText, file).map(
+    ({ line, reason }) => ({
+      line,
+      reason,
+      used: false,
+    }),
+  );
   const hits = rawHits.filter((hit) => {
     const comment = comments.find(
       (entry) =>

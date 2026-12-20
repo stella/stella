@@ -8,6 +8,22 @@ struct TimerActionsConfiguration: Codable {
   let serverUrl: String
   let deviceId: String
   let key: String
+
+  func request(action: String, timerId: String? = nil) -> URLRequest? {
+    guard let server = URL(string: serverUrl), server.scheme == "https",
+      let device = UUID(uuidString: deviceId)
+    else { return nil }
+    let url = server.appendingPathComponent("v1/me/timer-activity-devices/\(device.uuidString.lowercased())/actions")
+    var request = URLRequest(url: url, timeoutInterval: 15)
+    request.httpMethod = "POST"
+    request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    var body = ["action": action]
+    body["timerId"] = timerId
+    guard let bytes = try? JSONEncoder().encode(body) else { return nil }
+    request.httpBody = bytes
+    return request
+  }
 }
 
 /// The configuration, kept in the keychain like the session: readable once
@@ -17,8 +33,12 @@ enum TimerActionsStore {
   private static let service = "app.stll.timer-actions"
   private static let account = "configuration"
 
+  // Only the limited timer credential is shared with the keyboard.
   private static var query: [String: Any] {
-    [
+    let group = Bundle.main.object(forInfoDictionaryKey: "StellaAppGroup") as? String
+      ?? "group." + (Bundle.main.bundleIdentifier ?? "")
+    return [
+      kSecAttrAccessGroup as String: group,
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: service,
       kSecAttrAccount as String: account,
@@ -51,5 +71,18 @@ enum TimerActionsStore {
 
   static func clear() {
     SecItemDelete(query as CFDictionary)
+  }
+}
+
+
+// A timer action must never follow a redirect with the device credential.
+final class TimerActionTransport: NSObject, URLSessionTaskDelegate {
+  static let session = URLSession(configuration: .ephemeral, delegate: TimerActionTransport(), delegateQueue: nil)
+
+  func urlSession(_ session: URLSession, task: URLSessionTask,
+                  willPerformHTTPRedirection response: HTTPURLResponse,
+                  newRequest request: URLRequest,
+                  completionHandler: @escaping (URLRequest?) -> Void) {
+    completionHandler(nil)
   }
 }

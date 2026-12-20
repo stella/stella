@@ -14,7 +14,7 @@ const session = {
   userId: "member",
 };
 
-const code = "10".repeat(16);
+const code = "10".repeat(32);
 const groups = [{ name: "Čísla", pins: ["§ 12", "第二"] }];
 
 test("only an active owner can open selected groups, and the request never carries the code", async () => {
@@ -40,7 +40,6 @@ test("only an active owner can open selected groups, and the request never carri
           active = false;
         },
       },
-      code,
       fetch: async (url, init) => {
         calls.push([url, init?.method, init?.body]);
         return await Promise.resolve(
@@ -51,12 +50,14 @@ test("only an active owner can open selected groups, and the request never carri
                 : {
                     userId: scenario === "different" ? "peer" : session.userId,
                     organizationId: "firm",
+                    key: code,
                     ciphertext: "YQ==",
                   },
           }),
         );
       },
-      decrypt: async ({ additionalData }) => {
+      decrypt: async ({ code: key, additionalData }) => {
+        expect(key).toBe(code);
         calls.push(additionalData);
         active = scenario !== "changed";
         return await Promise.resolve(scenario === "failed" ? null : json);
@@ -70,7 +71,7 @@ test("only an active owner can open selected groups, and the request never carri
     if (scenario === "removed" || scenario === "different") {
       expect(calls).toEqual([requested]);
     } else {
-      expect(calls).toEqual([requested, '["stella-pins-v1","member","firm"]']);
+      expect(calls).toEqual([requested, '["stella-pins-v2","member","firm"]']);
     }
     expect(outcome).toEqual(
       scenario === "open"

@@ -1,6 +1,6 @@
 {
   "name": "@stll/chat",
-  "version": "0.6.58",
+  "version": "0.6.61",
   "description": "Typed React chat composer, message stream, model selector, and transport runtime primitives.",
   "keywords": [
     "ai",
@@ -65,7 +65,7 @@
     "@tanstack/ai-client": "catalog:",
     "@types/hast": "^3.0.5",
     "better-result": "catalog:",
-    "linkify-it": "6.1.1",
+    "linkify-it": "6.1.2",
     "tldts": "7.6.8",
     "valibot": "catalog:",
     "zod": "^4.6.6"

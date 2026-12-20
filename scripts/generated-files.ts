@@ -388,6 +388,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/src/lib/memory/*",
     "apps/api/src/lib/notifications/*",
     "apps/api/src/lib/observability/data-invariants/*",
+    "apps/api/src/lib/ocr-local/local-pages.ts",
     "apps/api/src/lib/ocr-local/native-pages.ts",
     "apps/api/src/lib/ocr-local/recognize-local.ts",
     "apps/api/src/lib/push/apns-config.ts",

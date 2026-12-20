@@ -652,6 +652,7 @@ const span = (word: string, stat: WordStat): TextSpan => ({
 });
 
 type PairEvidence = {
+  status: "matched";
   pair: DecodingPair;
   layers: MisdecodingLayers;
   fixedOccurrences: number;
@@ -714,22 +715,13 @@ type PairEvidenceOptions = {
 
 /**
  * What the words say about one pair, null when the pair explains too few
- * of them, or "exhausted" when the budget ran out before it was weighed.
+ * of them, or exhausted when the budget ran out before it was weighed.
  */
 const pairEvidence = (
   pair: DecodingPair,
   { misfits, natives, alphabet, progress }: PairEvidenceOptions,
-): PairEvidence | null | "exhausted" => {
+): PairEvidence | null | { status: "exhausted" } => {
   const { work } = progress;
-  const misfitCost = {
-    words: misfits.length,
-    codeUnits: codeUnitsOf(misfits),
-    // A read-back and a classification per layer.
-    passes: 2 * MAX_LAYERS,
-  };
-  if (!affords(progress, misfitCost)) {
-    return "exhausted";
-  }
   work.pairEvaluations += misfits.length;
   let fixedOccurrences = 0;
   /** Fixed occurrences of words that are more than attached notation. */
@@ -791,7 +783,7 @@ const pairEvidence = (
     passes: 2,
   };
   if (!affords(progress, nativeCost)) {
-    return "exhausted";
+    return { status: "exhausted" };
   }
   work.pairEvaluations += natives.length;
   let damagedOccurrences = 0;
@@ -813,6 +805,7 @@ const pairEvidence = (
     }
   }
   return {
+    status: "matched",
     pair,
     layers: doubleLayered * 2 > fixedOccurrences ? 2 : 1,
     fixedOccurrences,
@@ -859,14 +852,21 @@ const repairsDiffer = (
  * tied that would repair some word differently are reported as
  * alternatives, and the first in `DECODING_PAIRS` order is proposed.
  */
-const bestPair = (
-  options: PairEvidenceOptions,
-): BestPair | null | "exhausted" => {
+const bestPair = (options: PairEvidenceOptions): BestPair | null => {
+  const misfitCost = {
+    words: options.misfits.length,
+    codeUnits: codeUnitsOf(options.misfits),
+    // A read-back and a classification per layer.
+    passes: 2 * MAX_LAYERS,
+  };
   const accepted: PairEvidence[] = [];
   for (const pair of DECODING_PAIRS) {
+    if (!affords(options.progress, misfitCost)) {
+      return null;
+    }
     const evidence = pairEvidence(pair, options);
-    if (evidence === "exhausted") {
-      return evidence;
+    if (evidence?.status === "exhausted") {
+      return null;
     }
     if (
       evidence !== null &&
@@ -1316,7 +1316,7 @@ export const checkTextEncoding = (
             progress,
           });
     // An exhausted search has recorded the bound it stopped at.
-    if (best !== null && best !== "exhausted") {
+    if (best !== null) {
       const { evidence, alternatives } = best;
       const { pair, layers, fixedOccurrences, damagedOccurrences, samples } =
         evidence;

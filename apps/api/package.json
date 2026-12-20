@@ -119,9 +119,9 @@
   },
   "dependencies": {
     "@ag-ui/core": "1.0.5",
-    "@aws-sdk/client-s3": "^3.1189.0",
-    "@aws-sdk/client-sts": "^3.1189.0",
-    "@aws-sdk/s3-request-presigner": "^3.1189.0",
+    "@aws-sdk/client-s3": "^3.1190.0",
+    "@aws-sdk/client-sts": "^3.1190.0",
+    "@aws-sdk/s3-request-presigner": "^3.1190.0",
     "@better-auth/api-key": "catalog:",
     "@better-auth/cimd": "catalog:",
     "@better-auth/core": "catalog:",
@@ -135,7 +135,7 @@
     "@libpdf/core": "catalog:",
     "@modelcontextprotocol/server": "2.5.0",
     "@myriaddreamin/typst-ts-web-compiler": "0.7.0",
-    "@openrouter/sdk": "1.5.221",
+    "@openrouter/sdk": "1.5.229",
     "@resvg/resvg-wasm": "2.6.2",
     "@silurus/ooxml": "catalog:",
     "@smithy/fetch-http-handler": "^5.8.1",
@@ -273,8 +273,8 @@
   },
   "devDependencies": {
     "@anomaly/tear": "catalog:",
-    "@anthropic-ai/sdk": "1.20.0",
-    "@aws-sdk/client-bedrock-runtime": "^3.1189.0",
+    "@anthropic-ai/sdk": "1.21.0",
+    "@aws-sdk/client-bedrock-runtime": "^3.1190.0",
     "@electric-sql/pglite": "^0.6.3",
     "@modelcontextprotocol/client": "2.5.0",
     "@modelcontextprotocol/ext-apps": "^2.1.0",
@@ -293,7 +293,7 @@
     "bun-types": "catalog:",
     "drizzle-kit": "catalog:",
     "fast-check": "catalog:",
-    "openai": "7.74.0",
+    "openai": "7.74.1",
     "tsrs": "catalog:"
   },
   "ciGateTestRunners": {

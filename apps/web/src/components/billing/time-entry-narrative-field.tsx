@@ -20,6 +20,7 @@ import { stellaToast } from "@stll/ui/toast";
 
 import { AiRewriteControl } from "@/components/ai-rewrite-control";
 import { SavedTimeNarratives } from "@/components/billing/saved-time-narratives";
+import type { useBlockingSubmission } from "@/components/blocking-form";
 import type { LanguagePickerOption } from "@/i18n/language-picker-options.logic";
 import {
   languagePickerOptions,
@@ -35,6 +36,9 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { polishTimeEntryNarrative } from "@/lib/workspaces/time-entries-api";
 
 type TimeEntryNarrativeFieldProps = {
+  languagePicker?: ReturnType<
+    ReturnType<typeof useBlockingSubmission>["picker"]
+  >;
   id: string;
   onChange: (value: string) => void;
   onLanguageChange: (language: string | null) => void;
@@ -48,6 +52,7 @@ type TimeEntryNarrativeFieldProps = {
 /** One narrative field for every time-entry form, including its safe AI polish. */
 export const TimeEntryNarrativeField = ({
   id,
+  languagePicker,
   onChange,
   onLanguageChange,
   narrativeLanguage,
@@ -170,6 +175,7 @@ export const TimeEntryNarrativeField = ({
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={`${id}-language`}>{tCommon("language")}</Label>
         <Combobox<LanguagePickerOption>
+          {...languagePicker}
           autoHighlight
           filter={matchesLanguagePickerOption}
           isItemEqualToValue={(a, b) => a.code === b.code}

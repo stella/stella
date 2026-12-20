@@ -24,6 +24,7 @@ import {
   OUTBOUND_ACTION_TTL_MS,
   type OutboundActionPreview,
 } from "@stll/api-contract/outbound-action";
+import { PIN_SALT_BYTES } from "@stll/api-contract/pin-sync";
 import {
   SIGNAL_KIND,
   SIGNAL_KIND_ORIGIN,
@@ -4887,7 +4888,7 @@ testState.beforeAll(async () => {
   await testDb.insert(clipboardPinEnvelopes).values({
     userId: ids.userA1,
     organizationId: ids.orgB,
-    ciphertext: Buffer.alloc(64, 42),
+    ciphertext: Buffer.alloc(PIN_SALT_BYTES + 64, 42),
   });
   await testDb.insert(desktopPresence).values({
     userId: ids.userA1,

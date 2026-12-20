@@ -949,6 +949,7 @@
     "Download generated sources": ["**"],
     "Prepare environment": ["**"],
     "Install the docs MCP server": ["**"],
+    "Generate API typecheck declarations": ["**"],
     "Typecheck coverage": ["**"],
     "Run independent code-quality checks": ["**"],
     "Code quality (web)": ["**"],

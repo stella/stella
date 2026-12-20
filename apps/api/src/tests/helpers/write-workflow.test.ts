@@ -1,5 +1,5 @@
 import { test } from "bun:test";
-import { rejects } from "node:assert";
+import { deepStrictEqual, rejects } from "node:assert";
 
 import { status } from "@/api/http/status";
 
@@ -120,4 +120,276 @@ test("a fixture cannot skip the check", async () => {
     verifyWrite({ handler: () => success }, async () => undefined),
     /await exactly one/u,
   );
+});
+
+test("creation binds the response UUID to a newly persisted row", async () => {
+  const id = Bun.randomUUIDv7();
+  const exercise = async (
+    mode:
+      | "ok"
+      | "other"
+      | "drop"
+      | "ignore"
+      | "alias"
+      | "invalid"
+      | "reused"
+      | "wrapped"
+      | "failed",
+  ) => {
+    const row = { name: "New" };
+    const before = mode === "reused" ? [{ id, ...row }] : [];
+    const rows = [...before];
+    await verifyWrite(
+      {
+        handler: (retry: boolean) => {
+          if (!retry) {
+            return status(409, "conflict");
+          }
+          if (mode === "alias") {
+            row.name = "Changed";
+          }
+          if (mode !== "drop" && mode !== "reused") {
+            rows.push({ id, ...row });
+          }
+          if (mode === "invalid") {
+            return { id: "invalid" };
+          }
+          if (mode === "wrapped") {
+            return status(201, { id });
+          }
+          if (mode === "failed") {
+            return status(409, { id });
+          }
+          return { id: mode === "other" ? Bun.randomUUIDv7() : id };
+        },
+      },
+      async (verify) =>
+        await verify({
+          refused: false,
+          refusal,
+          retry: true,
+          before,
+          read: async () => rows,
+          seededIds: before.map((item) => item.id),
+          created: (returned) => [
+            { id: mode === "ignore" ? id : returned, ...row },
+          ],
+        }),
+    );
+  };
+  await exercise("ok");
+  await exercise("wrapped");
+  await rejects(exercise("failed"), /creation must succeed/u);
+  await rejects(exercise("other"), /retry did not persist/u);
+  await rejects(exercise("drop"), /retry did not persist/u);
+  await rejects(exercise("ignore"), /include the returned ID/u);
+  await rejects(exercise("alias"), /creation oracle changed/u);
+  await rejects(exercise("invalid"), /generated UUID/u);
+  await rejects(exercise("reused"), /creation reused/u);
+});
+
+test("an overwrite with a create event cannot masquerade as an insertion", async () => {
+  const id = Bun.randomUUIDv7();
+  const before = { codes: { [id]: "Original" }, events: [] };
+  const stored = () => ({ codes: { [id]: "Replacement" }, events: [id] });
+  let written = false;
+  await rejects(
+    verifyWrite(
+      {
+        handler: (retry: boolean) => {
+          if (!retry) {
+            return status(409, "conflict");
+          }
+          written = true;
+          return { id };
+        },
+      },
+      async (verify) =>
+        await verify({
+          before,
+          refused: false,
+          refusal,
+          retry: true,
+          seededIds: Object.keys(before.codes),
+          read: async () => (written ? stored() : before),
+          created: (returned) => ({
+            codes: { ...before.codes, [returned]: "Replacement" },
+            events: [returned],
+          }),
+        }),
+    ),
+    /creation reused/u,
+  );
+});
+
+test("repeat requests use fresh contexts and preserve the first committed effects", async () => {
+  const exercise = async (
+    mode:
+      | "success"
+      | "missing"
+      | "duplicate"
+      | "wrong-status"
+      | "lost-first"
+      | "reuse",
+    replay: "same-success" | typeof refusal = "same-success",
+  ) => {
+    const events: string[] = [];
+    const cached = { allowed: true };
+    let attempts = 0;
+    await verifyWrite(
+      {
+        handler: (input: { allowed: boolean }) => {
+          if (!input.allowed) {
+            return status(409, "conflict");
+          }
+          attempts++;
+          if (
+            (attempts === 1 && mode !== "lost-first") ||
+            mode === "duplicate" ||
+            (attempts === 2 && mode === "lost-first")
+          ) {
+            events.push("removed");
+          }
+          if (attempts === 2) {
+            if (mode === "missing") {
+              return status(404, "missing");
+            }
+            if (mode === "wrong-status") {
+              return status(409, "missing");
+            }
+          }
+          return { removed: true };
+        },
+      },
+      async (verify) =>
+        await verify({
+          refused: { allowed: false },
+          refusal,
+          retry: () => (mode === "reuse" ? cached : { allowed: true }),
+          replay,
+          before: [],
+          success: { removed: true },
+          after: ["removed"],
+          read: async () => events,
+        }),
+    );
+    deepStrictEqual(attempts, 2);
+  };
+  await exercise("success");
+  const missing = { code: 404, response: "missing" };
+  await exercise("missing", missing);
+  await rejects(exercise("reuse"), /fresh request context/u);
+  await rejects(exercise("duplicate"), /replay changed/u);
+  await rejects(exercise("wrong-status", missing), /unexpected replay/u);
+  await rejects(exercise("lost-first"), /retry did not persist/u);
+  await rejects(
+    exercise("success", { code: 200, response: "ok" }),
+    /expected an HTTP refusal/u,
+  );
+});
+
+test("creation checks a named ID and the entire response against persisted state", async () => {
+  const id = Bun.randomUUIDv7();
+  const other = Bun.randomUUIDv7();
+  const exercise = async (result: unknown, seededIds: string[] = []) => {
+    const rows = [...seededIds];
+    await verifyWrite(
+      {
+        handler: (retry: boolean) => {
+          if (!retry) {
+            return status(409, "conflict");
+          }
+          rows.push(id);
+          return result;
+        },
+      },
+      async (verify) =>
+        await verify({
+          refused: false,
+          refusal,
+          retry: true,
+          read: async () => rows,
+          before: seededIds,
+          seededIds,
+          created: (returned) => [...seededIds, returned],
+          createdResponse: {
+            idKey: "key",
+            expected: (key) => ({ key, keys: [key] }),
+          },
+        }),
+    );
+  };
+  const expected = { key: id, keys: [id] };
+  await exercise(expected);
+  await rejects(exercise({ id }), /missing generated ID/u);
+  await rejects(exercise({ key: "bad", keys: ["bad"] }), /generated UUID/u);
+  await rejects(exercise(expected, [id]), /creation reused/u);
+  await rejects(
+    exercise({ key: id, keys: [other] }),
+    /unexpected creation response/u,
+  );
+  await rejects(
+    exercise({ ...expected, extra: true }),
+    /unexpected creation response/u,
+  );
+  await rejects(
+    exercise({ key: other, keys: [other] }),
+    /retry did not persist/u,
+  );
+});
+
+test("creation binds both database timestamps to the returned ID without accepting other stored fields", async () => {
+  const id = Bun.randomUUIDv7();
+  const createdAt = new Date("2026-03-01T10:00:00Z");
+  const updatedAt = new Date("2026-03-01T10:05:00Z");
+  const expected = { id, label: "Created", createdAt, updatedAt };
+  const exercise = async (result: typeof expected, stored = expected) => {
+    const rows: string[] = [];
+    await verifyWrite(
+      {
+        handler: (retry: boolean) => {
+          if (!retry) {
+            return status(409, "conflict");
+          }
+          rows.push(id);
+          return result;
+        },
+      },
+      async (verify) =>
+        await verify({
+          refused: false,
+          refusal,
+          retry: true,
+          read: async () => rows,
+          before: [],
+          seededIds: [],
+          created: (returned) => [returned],
+          createdResponse: {
+            idKey: "id",
+            expected: (returned) => ({ id: returned, label: "Created" }),
+            readStoredTimestamps: async (returned) => {
+              deepStrictEqual(returned, id);
+              return { ...stored, label: "Unexpected" };
+            },
+          },
+        }),
+    );
+  };
+  await exercise(expected);
+  await rejects(
+    exercise({ ...expected, createdAt: updatedAt }),
+    /unexpected creation response/u,
+  );
+  await rejects(
+    exercise({ ...expected, updatedAt: createdAt }),
+    /unexpected creation response/u,
+  );
+  await rejects(
+    exercise({ ...expected, label: "Unexpected" }),
+    /unexpected creation response/u,
+  );
+  for (const field of ["createdAt", "updatedAt"]) {
+    const invalid = { ...expected, [field]: new Date(Number.NaN) };
+    await rejects(exercise(invalid, invalid), /invalid stored/u);
+  }
 });

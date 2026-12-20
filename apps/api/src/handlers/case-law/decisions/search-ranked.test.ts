@@ -435,21 +435,70 @@ describe("which counts the engine may take", () => {
   const body = { country: "CZE", query: "nájem kauce" } as const;
 
   test("a request filtered only by corpus fields is counted", () => {
-    expect(aggregationsApplyEveryFilter({ ...body, court: "NS" })).toBe(true);
+    expect(
+      aggregationsApplyEveryFilter({ ...body, court: "NS" }, undefined),
+    ).toBe(true);
   });
 
   test("a filter only the rows apply is not", () => {
     // Category, legal sentence, docket registers, senate: each is decided per
     // row, so an engine count under the request would count past it.
-    expect(aggregationsApplyEveryFilter({ ...body, category: "civil" })).toBe(
-      false,
-    );
     expect(
-      aggregationsApplyEveryFilter({ ...body, hasLegalSentence: true }),
+      aggregationsApplyEveryFilter({ ...body, category: "civil" }, undefined),
     ).toBe(false);
     expect(
-      aggregationsApplyEveryFilter({ ...body, docketRegisters: ["Cdo"] }),
+      aggregationsApplyEveryFilter(
+        { ...body, hasLegalSentence: true },
+        undefined,
+      ),
     ).toBe(false);
-    expect(aggregationsApplyEveryFilter({ ...body, senate: 29 })).toBe(false);
+    expect(
+      aggregationsApplyEveryFilter(
+        { ...body, docketRegisters: ["Cdo"] },
+        undefined,
+      ),
+    ).toBe(false);
+    expect(
+      aggregationsApplyEveryFilter({ ...body, senate: 29 }, undefined),
+    ).toBe(false);
+  });
+
+  test("a provision is counted only where the engine applies its whole filter", () => {
+    const provision = { work: "89/2012 Sb.", anchor: "par_2910" };
+    const keyFilter = {
+      field: "provision_keys",
+      key: "89/2012 Sb.|par_2910",
+    } as const;
+    expect(
+      aggregationsApplyEveryFilter(
+        { ...body, provision },
+        { ...keyFilter, type: "section" },
+      ),
+    ).toBe(true);
+    // A key that only narrows leaves the rest to the links.
+    expect(
+      aggregationsApplyEveryFilter(
+        { ...body, provision },
+        { ...keyFilter, type: "narrowing" },
+      ),
+    ).toBe(false);
+    // A named key with no link filter is the engine's own.
+    expect(
+      aggregationsApplyEveryFilter(
+        { country: "USA", query: "disparate treatment" },
+        { field: "provision_keys", key: "42 U.S.C. 1983|s1983", type: "named" },
+      ),
+    ).toBe(true);
+    // No key: the links check the candidates within the window.
+    expect(
+      aggregationsApplyEveryFilter({ ...body, provision }, undefined),
+    ).toBe(false);
+    // A citing set is the engine's own filter.
+    expect(
+      aggregationsApplyEveryFilter(
+        { ...body, provision, provisionDecisionIds: [] },
+        undefined,
+      ),
+    ).toBe(true);
   });
 });

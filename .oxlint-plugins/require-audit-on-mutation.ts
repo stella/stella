@@ -87,6 +87,7 @@ import {
   type AstNode,
   databaseWriteTarget,
   filenameForContext,
+  getPropertyName,
   type ImportedFromOptions,
   invokedCallee,
   isAstNode,
@@ -373,7 +374,7 @@ const targetsId = (predicate: unknown, table: string): boolean => {
 
 // A pre-read cannot prove which transaction removed the row. Only match
 // unconditional statements on the same handle, never bulk or sibling writes.
-const discardedRemoval = (statement: ESTree.Statement, handle: string) => {
+const discardedMutation = (statement: ESTree.Statement, handle: string) => {
   if (
     statement.type !== "ExpressionStatement" ||
     statement.expression.type !== "AwaitExpression"
@@ -398,21 +399,67 @@ const discardedRemoval = (statement: ESTree.Statement, handle: string) => {
   ) {
     return null;
   }
-  const removal = call.callee.object;
+  const builder = call.callee.object;
   if (
-    removal.type !== "CallExpression" ||
-    !isMemberAccess(removal.callee, handle, "delete")
+    builder.type !== "CallExpression" ||
+    builder.callee.type !== "MemberExpression"
   ) {
     return null;
   }
-  const table = removal.arguments.at(0);
-  return table?.type === "Identifier" &&
-    targetsId(call.arguments.at(0), table.name)
-    ? removal
-    : null;
+  const mutation =
+    memberPropertyName(builder.callee) === "set"
+      ? builder.callee.object
+      : builder;
+  if (mutation.type !== "CallExpression") {
+    return null;
+  }
+  const table = mutation.arguments.at(0);
+  if (
+    table?.type !== "Identifier" ||
+    !targetsId(call.arguments.at(0), table.name)
+  ) {
+    return null;
+  }
+  if (
+    mutation === builder &&
+    isMemberAccess(mutation.callee, handle, "delete")
+  ) {
+    return {
+      node: mutation,
+      guard: "audited-delete-outcome",
+      messageId: "discardedRemoval",
+    } as const;
+  }
+  if (
+    mutation !== builder &&
+    isMemberAccess(mutation.callee, handle, "update")
+  ) {
+    return {
+      node: mutation,
+      guard: "audited-update-outcome",
+      messageId: "discardedUpdate",
+    } as const;
+  }
+  return null;
 };
 
-const checkRemoval = (context: Context, audit: ESTree.CallExpression) => {
+const recordsUpdate = (audit: ESTree.CallExpression) => {
+  const event = audit.arguments.at(1);
+  return (
+    event?.type === "ObjectExpression" &&
+    event.properties.some(
+      (property) =>
+        property.type === "Property" &&
+        getPropertyName(property.key) === "action" &&
+        isMemberAccess(property.value, "AUDIT_ACTION", "UPDATE"),
+    )
+  );
+};
+
+const checkMutationOutcome = (
+  context: Context,
+  audit: ESTree.CallExpression,
+) => {
   const handle = audit.arguments.at(0);
   const statement =
     audit.parent.type === "AwaitExpression"
@@ -425,12 +472,21 @@ const checkRemoval = (context: Context, audit: ESTree.CallExpression) => {
   ) {
     return;
   }
-  for (const previous of statement.parent.body) {
+  for (const [index, previous] of statement.parent.body.entries()) {
     if (previous.range[0] >= statement.range[0]) {
       break;
     }
-    const removal = discardedRemoval(previous, handle.name);
-    if (!removal || !isDatabaseWriteCall(context, removal)) {
+    const write = discardedMutation(previous, handle.name);
+    if (!write || !isDatabaseWriteCall(context, write.node)) {
+      continue;
+    }
+    // Side effects of another operation can legitimately be optional. Only
+    // pair an UPDATE with its directly following update audit.
+    if (
+      write.messageId === "discardedUpdate" &&
+      (statement.parent.body.at(index + 1) !== statement ||
+        !recordsUpdate(audit))
+    ) {
       continue;
     }
     const file = filenameForContext(context);
@@ -440,7 +496,7 @@ const checkRemoval = (context: Context, audit: ESTree.CallExpression) => {
       for (let line = start; line <= end; line++) {
         if (
           guardEnforcesLine({
-            guard: "audited-delete-outcome",
+            guard: write.guard,
             file,
             line,
           })
@@ -452,8 +508,8 @@ const checkRemoval = (context: Context, audit: ESTree.CallExpression) => {
     });
     if (enforced) {
       context.report({
-        node: removal,
-        messageId: "discardedRemoval",
+        node: write.node,
+        messageId: write.messageId,
       });
     }
   }
@@ -728,6 +784,8 @@ const AUDIT_RULE_SCHEMA = [
 ] as const satisfies RuleOptionsSchema;
 
 const AUDIT_RULE_MESSAGES = {
+  discardedUpdate:
+    "Check the row returned by UPDATE before recording a single-row change. Handle an absent row explicitly and read prior values under a lock when needed.",
   discardedRemoval:
     "Check the row returned by DELETE before recording a single-row removal. Handle an absent row explicitly and derive the audit from the removed row.",
   missingAudit:
@@ -943,7 +1001,7 @@ export const createAuditOnMutationPlugin = (
               if (isAuditCall(context, node)) {
                 scope.hasAuditCall = true;
                 if (handlerFile && !census) {
-                  checkRemoval(context, node);
+                  checkMutationOutcome(context, node);
                 }
               } else if (
                 !systemFile &&

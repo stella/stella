@@ -1,11 +1,14 @@
 import { Result } from "better-result";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { resultTx } from "@/api/db/safe-db";
 import { agentSkillProposals } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import { loadWritableProposal } from "@/api/lib/agent-skills/proposal-access";
+import {
+  loadWritableProposal,
+  proposalNotFound,
+} from "@/api/lib/agent-skills/proposal-access";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -57,17 +60,32 @@ const deleteSkillProposal = createSafeRootHandler(
         if (loaded.isErr()) {
           return Result.err(loaded.error);
         }
-        const existing = loaded.value;
 
-        await tx
+        const [deleted] = await tx
           .delete(agentSkillProposals)
-          .where(eq(agentSkillProposals.id, existing.id));
+          .where(
+            and(
+              eq(
+                agentSkillProposals.organizationId,
+                session.activeOrganizationId,
+              ),
+              eq(agentSkillProposals.skillId, params.skillId),
+              eq(agentSkillProposals.id, loaded.value.id),
+            ),
+          )
+          .returning({
+            id: agentSkillProposals.id,
+            status: agentSkillProposals.status,
+          });
+        if (!deleted) {
+          return Result.err(proposalNotFound());
+        }
 
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.DELETE,
           resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
-          resourceId: existing.id,
-          changes: { status: { old: existing.status, new: null } },
+          resourceId: deleted.id,
+          changes: { status: { old: deleted.status, new: null } },
           metadata: { skillId: params.skillId },
         });
 

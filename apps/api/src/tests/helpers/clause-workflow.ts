@@ -1,8 +1,6 @@
-import { panic } from "better-result";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { deepStrictEqual } from "node:assert";
 
-import { member } from "@/api/db/auth-schema";
 import {
   auditLogs,
   clauseCategories,
@@ -12,69 +10,38 @@ import {
   templateClauses,
   templates,
 } from "@/api/db/schema";
-import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
-import { AUDIT_RESOURCE_TYPE, createAuditRecorder } from "@/api/lib/audit-log";
+import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
-import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
-import { withGatedTestClients } from "@/api/tests/gated-test-database";
-import { seedMemberBillingScaling } from "@/api/tests/read-scaling/member-billing-access";
+import {
+  type LibraryActors,
+  withLibraryActors,
+} from "@/api/tests/helpers/library-actors";
 
 const seedClauseLibrary = async ({
   db,
   organizationId,
   actorUserId,
-  targetMemberId,
-}: Awaited<ReturnType<typeof seedMemberBillingScaling>>) => {
-  const [intern] = await db
-    .update(member)
-    .set({ role: "intern" })
-    .where(
-      and(
-        eq(member.organizationId, organizationId),
-        eq(member.id, targetMemberId),
-      ),
-    )
-    .returning({ userId: member.userId });
-  if (!intern) {
-    return panic("Missing clause library intern");
-  }
-  const internId = brandPersistedUserId(intern.userId);
-  const database = markRlsDatabase(db);
-  const scope = createScopedDb(database, [], organizationId, actorUserId);
-  const context = (role: "intern" | "owner") => {
-    const userId = role === "owner" ? actorUserId : internId;
-    const request = new Request("https://example.test/library", {
-      method: "DELETE",
-    });
-    return {
-      memberRole: sessionMemberRole(role),
-      session: { activeOrganizationId: organizationId },
-      user: { id: userId },
-      request,
-      safeDb: createSafeDb(database, [], organizationId, userId),
-      scopedDb: createScopedDb(database, [], organizationId, userId),
-      audit: createAuditRecorder({
-        organizationId,
-        workspaceId: null,
-        userId,
-        request,
-        server: null,
-      }),
-    };
-  };
-
+  scope,
+  context,
+}: LibraryActors) => {
   const parentId = createSafeId<"clauseCategory">();
   const categoryId = createSafeId<"clauseCategory">();
   const childId = createSafeId<"clauseCategory">();
   const clauseId = createSafeId<"clause">();
+  const stamps = {
+    currentVersion: 1,
+    updatedAt: new Date("2026-01-02T09:00:00Z"),
+    updatedBy: null,
+  };
   const target = {
+    ...stamps,
     id: clauseId,
     categoryId,
     title: "Term",
     body: [{ text: "One year." }],
   };
   const sibling = {
+    ...stamps,
     id: createSafeId<"clause">(),
     categoryId: childId,
     title: "Notice",
@@ -142,6 +109,9 @@ const seedClauseLibrary = async ({
           id: clauses.id,
           categoryId: clauses.categoryId,
           title: clauses.title,
+          currentVersion: clauses.currentVersion,
+          updatedBy: clauses.updatedBy,
+          updatedAt: clauses.updatedAt,
           body: clauses.body,
         })
         .from(clauses)
@@ -168,7 +138,8 @@ const seedClauseLibrary = async ({
             body: clauseVersions.body,
           })
           .from(clauseVersions)
-          .where(eq(clauseVersions.organizationId, organizationId)),
+          .where(eq(clauseVersions.organizationId, organizationId))
+          .orderBy(asc(clauseVersions.version)),
         links: await tx
           .select({
             id: templateClauses.id,
@@ -216,6 +187,8 @@ const seedClauseLibrary = async ({
   deepStrictEqual(await read(), before);
   return {
     context,
+    db,
+    organizationId,
     actorUserId,
     read,
     before,
@@ -233,11 +206,7 @@ export const withClauseWorkflow = async (
     fixture: Awaited<ReturnType<typeof seedClauseLibrary>>,
   ) => Promise<void>,
 ) =>
-  await withGatedTestClients(databaseUrl, async ({ openClient }) => {
-    const fixture = await seedMemberBillingScaling(openClient().db, 2);
-    try {
-      await run(await seedClauseLibrary(fixture));
-    } finally {
-      await fixture.cleanup();
-    }
-  });
+  await withLibraryActors(
+    databaseUrl,
+    async (actors) => await run(await seedClauseLibrary(actors)),
+  );

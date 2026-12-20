@@ -7,15 +7,12 @@ public class KeyboardDictationModule: Module {
   public func definition() -> ModuleDefinition {
     Name("KeyboardDictation")
 
-    Events("onCapture", "onStatus", "onTimer")
+    Events("onCapture", "onStatus")
 
     OnCreate {
       let session = KeyboardDictationSession.shared
       session.onCapture = { [weak self] in
         self?.sendEvent("onCapture", [:])
-      }
-      session.onTimer = { [weak self] in
-        self?.sendEvent("onTimer", [:])
       }
       session.onStatus = { [weak self] in
         self?.sendEvent("onStatus", [:])
@@ -82,14 +79,6 @@ public class KeyboardDictationModule: Module {
 
     Function("pinsActive") { () -> Bool in
       KeyboardDictationSession.shared.pinsActive()
-    }
-
-    Function("takeTimer") { () -> String? in
-      KeyboardDictationSession.shared.takeTimer()
-    }
-
-    Function("finishTimer") { (id: String, started: Bool) in
-      KeyboardDictationSession.shared.finishTimer(id: id, started: started)
     }
 
     Function("claimHandoff") { (jobId: String, language: String) -> Bool in

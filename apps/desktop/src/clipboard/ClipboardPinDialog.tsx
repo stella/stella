@@ -1,9 +1,11 @@
 import { useRef, useState } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { openPinSnapshot } from "@stll/api-contract/pin-sync";
+import type { PinGroups } from "@stll/api-contract/pin-sync";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
@@ -24,6 +26,7 @@ import { Label } from "@stll/ui/label";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import type { DesktopAccountSnapshot } from "../shared/rpc";
 import type { ClipboardGroup } from "./clipboard-types";
+import { decryptPins } from "./open-pins";
 
 export type PinAction =
   | {
@@ -32,6 +35,7 @@ export type PinAction =
       groups: ClipboardGroup[];
       revision: number;
     }
+  | { type: "receivePins" }
   | { type: "removePins" };
 
 type ConnectedAccount = Extract<
@@ -42,10 +46,52 @@ type Phase =
   | { status: "checking" }
   | {
       status: "error";
-      message: "accountFailed" | "accountRequired" | "failed" | "removeFailed";
+      message:
+        | "accountFailed"
+        | "accountRequired"
+        | "failed"
+        | "removeFailed"
+        | "unavailable"
+        | "unlockFailed";
     }
   | { status: "ready" | "sending"; linked: ConnectedAccount }
+  | { status: "open"; groups: PinGroups }
   | { status: "removed" };
+
+const openedPhase = (
+  opened: Awaited<ReturnType<typeof openPinSnapshot>>,
+): Phase => {
+  switch (opened.type) {
+    case "open":
+      return { status: "open", groups: opened.groups };
+    case "unavailable":
+      return { status: "error", message: "unavailable" };
+    case "failed":
+      return { status: "error", message: "unlockFailed" };
+    default:
+      opened satisfies never;
+      return panic("Unknown pin unlock result");
+  }
+};
+
+const OpenedGroups = ({ groups }: { groups: PinGroups }) => (
+  <div className="space-y-4">
+    {Object.entries(groups).map(([id, group]) => (
+      <section key={id} className="space-y-2">
+        <BidiText className="font-medium wrap-anywhere">{group.name}</BidiText>
+        {Object.entries(group.pins).map(([index, pin]) => (
+          <p
+            key={index}
+            dir="auto"
+            className="bg-muted cursor-text rounded-lg p-3 wrap-anywhere whitespace-pre-wrap select-text"
+          >
+            {pin}
+          </p>
+        ))}
+      </section>
+    ))}
+  </div>
+);
 
 export const ClipboardPinDialog = ({
   action,
@@ -61,12 +107,50 @@ export const ClipboardPinDialog = ({
     action.type === "publishPins" ? [action.groupId] : [],
   );
 
+  const receive = action.type === "receivePins";
   const mounted = useRef(false);
+  const active = () =>
+    mounted.current && document.hasFocus() && !document.hidden;
+  const loadPins = async (linked: ConnectedAccount) => {
+    const response = await Result.tryPromise(async () =>
+      invoke<unknown>("clipboard_receive_pins", {
+        expectedIdentity: linked.identity,
+        expectedServer: linked.server,
+      }),
+    );
+    if (!active()) {
+      return;
+    }
+    if (response.isErr()) {
+      setPhase({ status: "error", message: "unlockFailed" });
+      return;
+    }
+    const opened = await openPinSnapshot({
+      owner: linked.identity,
+      response: response.value,
+      decrypt: decryptPins,
+    });
+    if (!active()) {
+      return;
+    }
+    setPhase(openedPhase(opened));
+  };
   useMountEffect(() => {
     mounted.current = true;
+    const lock = () => {
+      if (receive && mounted.current) {
+        mounted.current = false;
+        onClose();
+      }
+    };
+    window.addEventListener("blur", lock);
+    document.addEventListener("visibilitychange", lock);
     const stop = subscribeDesktopEvent({
       event: "desktop-account-changed",
-      handler: onClose,
+      handler: () => {
+        mounted.current = false;
+        onClose();
+      },
       onError: () => {
         if (mounted.current) {
           setPhase({ status: "error", message: "accountFailed" });
@@ -75,23 +159,35 @@ export const ClipboardPinDialog = ({
       onSubscribed: () => {
         void Result.tryPromise(async () =>
           invoke<DesktopAccountSnapshot>("account_get_state"),
-        ).then((result) => {
-          if (!mounted.current) {
+        )
+          .then(async (result) => {
+            if (!mounted.current) {
+              return undefined;
+            }
+            if (Result.isError(result)) {
+              setPhase({ status: "error", message: "accountFailed" });
+            } else if (result.value.status === "connected") {
+              if (receive) {
+                await loadPins(result.value);
+                return undefined;
+              }
+              setPhase({ status: "ready", linked: result.value });
+            } else {
+              setPhase({ status: "error", message: "accountRequired" });
+            }
             return undefined;
-          }
-          if (Result.isError(result)) {
-            setPhase({ status: "error", message: "accountFailed" });
-          } else if (result.value.status === "connected") {
-            setPhase({ status: "ready", linked: result.value });
-          } else {
-            setPhase({ status: "error", message: "accountRequired" });
-          }
-          return undefined;
-        });
+          })
+          .catch(() => {
+            if (active()) {
+              setPhase({ status: "error", message: "unlockFailed" });
+            }
+          });
       },
     });
     return () => {
       mounted.current = false;
+      window.removeEventListener("blur", lock);
+      document.removeEventListener("visibilitychange", lock);
       stop();
     };
   });
@@ -100,7 +196,7 @@ export const ClipboardPinDialog = ({
   const sending = phase.status === "sending";
   const empty = !remove && groupIds.length === 0;
   const confirm = async () => {
-    if (phase.status !== "ready" || empty) {
+    if (phase.status !== "ready" || empty || action.type === "receivePins") {
       return;
     }
     const { linked } = phase;
@@ -143,7 +239,15 @@ export const ClipboardPinDialog = ({
   };
 
   const reviewing = phase.status === "ready" || sending;
-  const label = remove ? t("pinSync.remove") : t("pinSync.publish");
+  const copy = {
+    receivePins: { label: t("pinSync.receive"), failure: "unlockFailed" },
+    removePins: { label: t("pinSync.remove"), failure: "removeFailed" },
+    publishPins: { label: t("pinSync.publish"), failure: "failed" },
+  } as const satisfies Record<
+    PinAction["type"],
+    { label: string; failure: string }
+  >;
+  const { label, failure } = copy[action.type];
   return (
     <Dialog
       open
@@ -179,6 +283,9 @@ export const ClipboardPinDialog = ({
               {t(`pinSync.${phase.message}`)}
             </p>
           ) : null}
+          {phase.status === "open" ? (
+            <OpenedGroups groups={phase.groups} />
+          ) : null}
           {phase.status === "removed" ? (
             <p role="status">{t("pinSync.removed")}</p>
           ) : null}
@@ -201,7 +308,8 @@ export const ClipboardPinDialog = ({
               </p>
               {action.type === "removePins" ? (
                 <p>{t("pinSync.removeDescription")}</p>
-              ) : (
+              ) : null}
+              {action.type === "publishPins" ? (
                 <>
                   <p>
                     {t("pinSync.scope")} {t("pinSync.snapshot")}
@@ -233,7 +341,7 @@ export const ClipboardPinDialog = ({
                     </div>
                   </fieldset>
                 </>
-              )}
+              ) : null}
             </>
           ) : null}
         </DialogPanel>
@@ -250,7 +358,7 @@ export const ClipboardPinDialog = ({
                 void confirm().catch(() => {
                   setPhase({
                     status: "error",
-                    message: remove ? "removeFailed" : "failed",
+                    message: failure,
                   });
                 });
               }}

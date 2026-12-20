@@ -113,23 +113,39 @@ and theirs must grant it.
 
 ## stella keyboard
 
-`keyboard-extension/` is a custom keyboard for dictating into any app. It
-types too, with or without Full Access: Czech QWERTZ or English QWERTY
-(Settings › Dictation › stella keyboard; before a pick, by the phone's
-language), Czech and Slovak accents under a long press, shift and caps lock,
-and two symbol planes. A keyboard may not record, so the app does: `modules/keyboard-dictation` keeps
-an audio session open for as long as Settings › Dictation › stella keyboard
-says ("Keep microphone warm"), records what the keyboard asks for in pieces
-cut at pauses, and hands them to `src/components/keyboard-dictation-host.tsx`,
-which transcribes them through stella as the composer does. The two sides
-talk through the App Group's defaults and Darwin notifications
-(`modules/keyboard-dictation/ios/KeyboardDictationBridge.swift`, copied into
-the keyboard at prebuild); the keyboard needs Full Access to reach them.
-When the microphone is not warm, the keyboard opens the app on
-`keyboard/dictate`, which starts recording, and the person goes back to
-stop it. Text that arrives after the keyboard closed waits ten minutes
-behind its Paste dictation chip. The keyboard's messages are the catalogs'
-`keyboard` section, compiled into it at prebuild.
+`keyboard-extension/` types without Full Access. Full Access enables
+dictation, timer actions and temporary access to selected pins.
+
+With a warm session, the host app records and transcribes through stella.
+The keyboard and app exchange requests through the App Group and Darwin
+notifications. Settings › Dictation › stella keyboard controls how long
+the microphone stays warm.
+
+With a cold session, the keyboard requests microphone access through a
+local WebKit page and transcribes on the device using Apple Speech. The
+first use of a language may download a model. Automatic uses the system
+locale for local transcription. If local capture is unavailable, choose
+**Dictate in stella** to start a recording in the app.
+
+### Checking native flows
+
+Use a signed iPhone build for keyboard tests. Record the OS, locale, build
+and result for each path. Use synthetic text and test documents.
+
+- With stella suspended and warming off, dictate in another app. Check
+  first permission, the waveform, stop, insertion once in the original
+  field and undo. Cancel a second recording and switch fields during a
+  third. Check for no insertion and a released microphone.
+- Repeat with a warm session, then with microphone access denied. Check
+  that opening stella requires an explicit action on the cold path.
+- Start a timer from another app while stella is suspended. Stay in the
+  field until confirmation. Reopen Timers and check that one timer runs,
+  the previous one is paused and Close works from a direct link.
+- Open a task with no due date. Tap Due once, choose today, reopen, clear
+  and reopen. Repeat offline and check that navigation stays accessible.
+- Open multi-page PDF and Word files. Verify a visible first page, scroll
+  to page two, search, and retry a failed preview. In Word, select text,
+  switch to tracked changes and verify an edit after reopening.
 
 ## Over-the-air updates
 

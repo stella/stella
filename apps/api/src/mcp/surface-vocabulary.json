@@ -37,10 +37,10 @@
       "time-entries.report.get.query.to": "the route's earlier name for dateTo, renamed with the route"
     },
     "connectBudgetCeilings": {
-      "modelVisibleTokens": 59948,
+      "modelVisibleTokens": 59947,
       "modelVisibleTools": 80,
       "perToolConnectCharacters": 8110,
-      "totalConnectCharacters": 156428
+      "totalConnectCharacters": 156426
     },
     "dateInputsThatAreNotACalendarDate": {
       "search_boe_legislation.date_from": "the publisher's YYYYMMDD, kept until this tool folds into search_legislation: a listed client already sends it",
@@ -776,6 +776,7 @@
     }
   },
   "vocabulary": {
+    "awaitingFirstUse": {},
     "capabilityNonCalendarDateInputs": {
       "audit-logs.list.query.from": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
       "audit-logs.list.query.to": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",

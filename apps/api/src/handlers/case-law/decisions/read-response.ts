@@ -14,6 +14,7 @@ import {
   TEXT_ABSENCE_REASONS,
   TEXT_FIELD_TYPE,
 } from "@stll/api-contract/case-law-text-field";
+import { sourceAttributionSchema } from "@stll/api-contract/source-attribution";
 import {
   DECISION_IDENTIFIER_MAX_LENGTH,
   DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
@@ -45,6 +46,7 @@ import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { TelemetryError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { failureSink } from "@/api/lib/observability/failure";
+import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { responseByteBound } from "@/api/lib/search/response-byte-bound";
 import {
@@ -272,6 +274,7 @@ const readableDecisionResponseSchema = v.object({
     ),
   ),
   sourceUrl: nullableBoundedString(DECISION_READER_TEXT_BYTES.sourceUrl),
+  sourceAttribution: v.exactOptional(sourceAttributionSchema),
   sourceAttributionUrl: nullableBoundedString(
     DECISION_READER_TEXT_BYTES.sourceAttributionUrl,
   ),
@@ -402,12 +405,13 @@ const projectMetadata = ({
   country,
 }: Pick<ReadableDecision, "metadata" | "id" | "country">) => {
   let remaining = METADATA_NODES;
-  let omitted = 0;
+  let exceptionalOmissions = 0;
+  let skippedNodes = 0;
   const project = (value: unknown, depth: number): unknown => {
     if (typeof value === "string") {
       const text = truncateTextBytes(value, PROSE_BYTES);
       if (text !== value) {
-        omitted += 1;
+        exceptionalOmissions += 1;
       }
       return text;
     }
@@ -425,14 +429,14 @@ const projectMetadata = ({
           remaining -= 1;
           items.push(project(value[items.length], depth - 1));
         }
-        omitted += value.length - items.length;
+        skippedNodes += value.length - items.length;
         return items;
       }
       if (isRecord(value)) {
         return record(value, depth - 1);
       }
     }
-    omitted += 1;
+    exceptionalOmissions += 1;
     return null;
   };
 
@@ -460,32 +464,47 @@ const projectMetadata = ({
         shown.has(name) ||
         (name !== key && Object.hasOwn(input, name))
       ) {
-        omitted += 1;
+        exceptionalOmissions += 1;
         continue;
       }
       if (name !== key) {
-        omitted += 1;
+        exceptionalOmissions += 1;
       }
       shown.set(name, project(input[key], depth));
+      // The indexing control is visited first. A cut inside it is always
+      // exceptional, even when it only exhausted the node budget.
+      if (depth === METADATA_DEPTH && key === INDEXING_KEY) {
+        exceptionalOmissions += skippedNodes;
+        skippedNodes = 0;
+      }
     }
-    omitted += keys.length - visited;
+    skippedNodes += keys.length - visited;
     return Object.fromEntries(shown);
   }
 
   const projected = record(metadata, METADATA_DEPTH);
-  if (omitted === 0) {
+  const metadataOmitted = exceptionalOmissions + skippedNodes;
+  if (metadataOmitted === 0) {
     return { metadata: projected };
   }
-  observeFailure(
-    new TelemetryError({
-      message: "Decision metadata exceeded its reader projection",
-    }),
-    {
-      sink: METADATA_OMISSION,
-      ctx: { decisionId: id, jurisdiction: country },
-    },
-  );
-  return { metadata: projected, metadataOmitted: omitted };
+  if (exceptionalOmissions > 0) {
+    observeFailure(
+      new TelemetryError({
+        message: "Decision metadata exceeded its reader projection",
+      }),
+      {
+        sink: METADATA_OMISSION,
+        ctx: { decisionId: id, jurisdiction: country },
+      },
+    );
+  } else {
+    logger.info("case_law.decision_metadata_bounded", {
+      country,
+      skippedNodes,
+      nodeLimit: METADATA_NODES,
+    });
+  }
+  return { metadata: projected, metadataOmitted };
 };
 
 /**
@@ -582,6 +601,9 @@ export const projectDecisionReader = (
         blockIndices: section.blockIndices,
       })) ?? null,
     sourceUrl: nullableText(decision.sourceUrl, text.sourceUrl),
+    ...(decision.sourceAttribution === undefined
+      ? {}
+      : { sourceAttribution: decision.sourceAttribution }),
     sourceAttributionUrl: nullableText(
       decision.sourceAttributionUrl,
       text.sourceAttributionUrl,

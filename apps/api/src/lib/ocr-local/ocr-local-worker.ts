@@ -14,7 +14,7 @@
  *
  * Image: bun run ocr-local-worker.ts <modelDir> png <widthPt> <heightPt>
  *   stdin  → page PNG, stdout → JSON page geometry
- * Source: bun run ocr-local-worker.ts <modelDir>
+ * Source: bun run ocr-local-worker.ts <modelDir> [one-based page numbers...]
  *   stdin  → raw PDF bytes
  *   stdout → JSON { pages: [{ width, height, lines: [...] }] }
  *   exit 0 = success, exit 1 = OCR error
@@ -22,7 +22,10 @@
 import path from "node:path";
 import * as ort from "onnxruntime-node";
 
-import { parseDecimalToken } from "@stll/agent-input/numeric-token";
+import {
+  parseDecimalToken,
+  parseIntegerToken,
+} from "@stll/agent-input/numeric-token";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
 import {
@@ -300,7 +303,21 @@ try {
       )
     : opened.value;
   const { pageCount } = document;
-  if (pageCount < 1 || pageCount > OCR_MAX_PAGES) {
+  const selected = process.argv
+    .slice(3)
+    .map((token) => parseIntegerToken(token, { sign: "unsigned" }).unwrapOr(0));
+  if (
+    selected.some(
+      (page, i) =>
+        page < 1 ||
+        page > pageCount ||
+        (i > 0 && page <= (selected.at(i - 1) ?? 0)),
+    )
+  ) {
+    die("invalid page selection");
+  }
+  const count = selected.length || pageCount;
+  if (count < 1 || count > OCR_MAX_PAGES) {
     die(`page count ${pageCount} is outside the supported range`);
   }
 
@@ -343,12 +360,13 @@ try {
     return buildOcrPage({ lines, pointHeight, pointWidth });
   };
 
-  const pages: DocumentOcrPage[] = [];
+  const pages: (DocumentOcrPage & { pageNumber: number })[] = [];
   const processPages = async (index: number): Promise<void> => {
-    if (index >= pageCount) {
+    if (index >= count) {
       return;
     }
-    pages.push(await processPage(index));
+    const pageNumber = selected.at(index) ?? index + 1;
+    pages.push({ pageNumber, ...(await processPage(pageNumber - 1)) });
     await processPages(index + 1);
   };
   await processPages(0);

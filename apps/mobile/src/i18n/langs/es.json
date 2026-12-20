@@ -87,6 +87,7 @@
       "passed": "Comprobado con las fuentes",
       "revised": "Comprobado con las fuentes. A continuación sigue una versión corregida."
     },
+    "draftStorageFailed": "No se pueden recuperar borradores en este dispositivo.",
     "edit": {
       "action": "Editar",
       "cancel": "Cancelar",
@@ -122,8 +123,9 @@
     },
     "elsewhereBrowser": "Este paso se ejecuta en tu navegador del ordenador, mediante la extensión de stella. Abre esta conversación allí en stella para terminarlo.",
     "elsewhereConnector": "Este paso conecta una app. Por seguridad, las apps se conectan en stella en tu ordenador, no en la app.",
-    "elsewhereOther": "Este paso no se puede responder en esta versión de la app. Termínalo en stella en tu ordenador.",
+    "elsewhereReview": "Revisa los cambios propuestos en el editor de documentos. Luego vuelve aquí y actualiza el chat.",
     "elsewhereSecret": "Este paso necesita una clave. Por seguridad, las claves se añaden en stella en tu ordenador, no en la app.",
+    "elsewhereUnreadable": "La aplicación no pudo cargar el siguiente paso. Actualiza el chat o ábrelo en la web para continuar.",
     "emptyDescription": "Aquí aparecerán las conversaciones nuevas y los hilos recientes.",
     "emptyTitle": "Aún no hay conversaciones",
     "failure": {
@@ -248,6 +250,7 @@
     "newChat": "Nueva conversación",
     "noMatchesDescription": "Ningún título de chat ni asunto contiene «{search}».",
     "noMatchesTitle": "No hay chats coincidentes",
+    "openChatWeb": "Abrir el chat en la web",
     "pickDescription": "Elija un hilo de la lista o empiece uno nuevo con +.",
     "pickFailed": "No se pudo abrir el selector de archivos. Inténtalo de nuevo.",
     "pickTitle": "Elija una conversación",
@@ -302,6 +305,7 @@
       "sendNow": "Enviar ahora"
     },
     "reasoning": "Razonamiento",
+    "refreshChat": "Actualizar chat",
     "removeAttachment": "Quitar {name}",
     "resend": "Reenviar",
     "retry": "Reintentar",
@@ -727,10 +731,10 @@
     "newLine": "Salto de línea",
     "nextKeyboard": "Siguiente teclado",
     "noEmoji": "No se encontraron emojis",
-    "openToDictate": "Toca para dictar. stella se abre para activar el micrófono.",
+    "openToDictate": "Dictar en stella",
     "paste": "Pegar dictado",
     "pins": "Elementos fijados sincronizados",
-    "pinsExpired": "Desbloquea los elementos fijados en stella. → Usar en el teclado durante 5 minutos",
+    "pinsExpired": "stella → Más → Elementos fijados sincronizados → Usar en el teclado durante 5 minutos",
     "ready": "Toca para dictar o mantén pulsado para hablar",
     "recording": "Escuchando… toca para detener",
     "searchEmoji": "Buscar emojis",
@@ -750,7 +754,7 @@
     "androidSetupEnable": "Pulsa Abrir ajustes del teclado y activa stella.",
     "androidSetupMic": "Permite el acceso al micrófono para que el teclado pueda grabar directamente.",
     "androidSetupSwitch": "Pulsa Cambiar teclado o el icono del teclado en cualquier app y elige stella.",
-    "fullAccessBody": "Un teclado no puede usar el micrófono, así que la app stella graba y transcribe por él, igual que en una conversación. El acceso total permite que el teclado y la app de este iPhone se pasen el inicio y el final de un dictado y el texto. El teclado no guarda nada de lo que escribes y no se conecta a la red por cuenta propia.",
+    "fullAccessBody": "El acceso total permite al teclado enviar órdenes a stella para controlar los temporizadores, usar los elementos fijados que habilites y comunicarse con la app al dictar. Al mantener el micrófono activo o dictar en la app, el audio se envía al servidor para transcribirlo. En los demás casos, el teclado intenta transcribirlo en este iPhone. El teclado no guarda lo que escribes.",
     "fullAccessNotSeen": "El teclado aún no se ha ejecutado con acceso total.",
     "fullAccessOn": "El teclado se ejecuta con acceso total.",
     "fullAccessTitle": "Por qué acceso total",
@@ -761,7 +765,7 @@
     "hapticsOff": "Desactivado",
     "hapticsStrong": "Fuerte",
     "hapticsTitle": "Respuesta háptica",
-    "layoutHint": "Las letras que escribe el teclado stella. Mantén pulsada una letra para ver sus acentos: ě š č ř ž ý á í é ú ů ď ť ň, y en eslovaco ä ô ľ ĺ ŕ. Sin acceso total, las letras siguen escribiendo; solo el dictado lo necesita, y el teclado usa entonces la distribución del idioma de tu iPhone.",
+    "layoutHint": "Mantén pulsada una letra para elegir un acento. Sin acceso total, puedes escribir con la distribución del idioma de tu iPhone.",
     "layoutQwerty": "Inglés (QWERTY)",
     "layoutQwertz": "Checo (QWERTZ)",
     "layoutTitle": "Distribución del teclado",
@@ -779,7 +783,7 @@
     "switchKeyboard": "Cambiar teclado",
     "title": "Teclado stella",
     "warmActive": "El micrófono sigue listo hasta las {time}.",
-    "warmHint": "Durante ese tiempo, stella mantiene el micrófono abierto en segundo plano después de un dictado, para que el siguiente empiece directamente desde el teclado. Mientras tanto, iOS muestra el indicador del micrófono. No se graba ni se envía nada hasta que tocas el micrófono del teclado. Con la opción desactivada, el teclado abre stella para cada dictado.",
+    "warmHint": "Durante ese tiempo, stella mantiene el micrófono abierto en segundo plano después de un dictado, para que el siguiente empiece directamente desde el teclado. Mientras tanto, iOS muestra el indicador del micrófono. No se graba ni se envía nada hasta que tocas el micrófono del teclado. Si desactivas esta opción, el teclado intenta primero procesar el dictado en el iPhone.",
     "warmHours": "{hours, plural, one {# hora} many {# horas} other {# horas}}",
     "warmMinutes": "{minutes, plural, one {# minuto} many {# minutos} other {# minutos}}",
     "warmOff": "Desactivado",
@@ -977,16 +981,12 @@
     "showList": "Mostrar la lista"
   },
   "pinSync": {
-    "code": "Código de 32 caracteres",
     "disable": "Quitar del teclado",
     "enable": "Usar en el teclado durante 5 minutos",
     "enabled": "Estos elementos fijados están disponibles en el teclado de stella durante un máximo de 5 minutos.",
-    "failed": "No se pudieron desbloquear los elementos fijados. Comprueba el código y tu cuenta.",
-    "hint": "En Clips del ordenador, abre el menú de un grupo, elige «Enviar al teléfono», selecciona los grupos y confirma. Introduce el código que aparece.",
+    "failed": "No se pudieron cargar tus elementos fijados sincronizados. Prueba a compartir de nuevo los grupos desde la aplicación de escritorio.",
     "keyboardFailed": "No se pudo cambiar el acceso del teclado.",
-    "lock": "Bloquear elementos fijados",
-    "unavailable": "No se ha sincronizado ningún grupo.",
-    "unlock": "Desbloquear elementos fijados"
+    "unavailable": "No se ha sincronizado ningún grupo."
   },
   "quickDictation": {
     "activityReady": "Dictado listo",

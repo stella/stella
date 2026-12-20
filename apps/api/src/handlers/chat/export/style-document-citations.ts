@@ -82,10 +82,11 @@ const createFootnote = (id: number, target: string): Footnote => ({
   content: [
     {
       type: "paragraph",
+      formatting: { styleId: "FootnoteText" },
       content: [
         {
           type: "run",
-          content: [{ type: "text", text: target }],
+          content: [{ type: "tab" }, { type: "text", text: target }],
         },
       ],
     },

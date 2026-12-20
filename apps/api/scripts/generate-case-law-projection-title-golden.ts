@@ -5,6 +5,7 @@
  */
 import { panic } from "better-result";
 import { realpathSync } from "node:fs";
+import nodePath from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { repoRelativePath } from "@stll/portable-path";
@@ -55,15 +56,29 @@ const loadedFromBaseline = new Set<string>();
 Bun.plugin({
   name: "case-law-title-baseline",
   setup(builder) {
+    // Moved modules have no path left for Bun to resolve before onLoad
+    // supplies their original bytes.
+    builder.onResolve(
+      { filter: /^(?:@\/api|\.{1,2})\//u },
+      ({ path, importer }) => {
+        const file = path.startsWith("@/api/")
+          ? nodePath.join(ROOT, "apps/api/src", path.slice("@/api/".length))
+          : nodePath.resolve(nodePath.dirname(importer), path);
+        const source = `${file}.ts`;
+        return overlay.has(repoRelativePath(ROOT, source))
+          ? { path: source }
+          : undefined;
+      },
+    );
     builder.onLoad(
       {
         filter: new RegExp(
-          `/(?:${[...overlay].map((file) => regExpEscape(file)).join("|")})$`,
+          `^${regExpEscape(ROOT)}/(?:${[...overlay].map((file) => regExpEscape(file)).join("|")})$`,
           "u",
         ),
       },
       ({ path }) => {
-        const file = repoRelativePath(ROOT, realpathSync(path));
+        const file = repoRelativePath(ROOT, path);
         const loader = loaderFor(file);
         if (!overlay.has(file) || loader === undefined) {
           return panic(`Unexpected module path in title baseline: ${file}`);

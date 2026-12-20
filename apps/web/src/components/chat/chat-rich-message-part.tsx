@@ -1,7 +1,6 @@
-import { createElement, lazy, Suspense, useRef, useState } from "react";
+import { createElement, lazy, Suspense, useState } from "react";
 import type { PropsWithChildren } from "react";
 
-import type { AppRendererProps } from "@mcp-ui/client";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
@@ -24,13 +23,14 @@ import {
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
-import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
+import { useMountEffect } from "@stll/ui/effects";
 import { CaseLawIcon, ChevronRightIcon } from "@stll/ui/icons";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { ChatRenderErrorBoundary } from "@/components/chat/chat-render-error-boundary";
 import type { ChatPart } from "@/components/chat/chat-ui-tools-types";
+import type { McpAppBridge } from "@/components/chat/mcp-app-renderer";
 import { stellaAppDisclosure } from "@/components/chat/stella-app-disclosure.logic";
 import type { StellaAppDisclosure } from "@/components/chat/stella-app-disclosure.logic";
 import {
@@ -71,23 +71,9 @@ type MediaChatPart = Extract<RichChatPart, { type: "audio" | "video" }>;
 type UiResourcePart = Extract<RichChatPart, { type: "ui-resource" }>;
 
 const LazyAppRenderer = lazy(async () => {
-  const { AppRenderer } = await import("@mcp-ui/client");
-  return { default: AppRenderer };
+  const { McpAppRenderer } = await import("@/components/chat/mcp-app-renderer");
+  return { default: McpAppRenderer };
 });
-
-/**
- * What a host answers an app with. Omitted, the app is display-only: a call
- * or link it asks for is refused, as for an inline MCP App resource.
- */
-type McpAppBridge = Pick<
-  AppRendererProps,
-  | "toolInput"
-  | "toolResult"
-  | "hostContext"
-  | "hostCapabilities"
-  | "onCallTool"
-  | "onOpenLink"
->;
 
 const LazyGeneratedVisual = lazy(async () => {
   const { GeneratedVisual } =
@@ -297,22 +283,12 @@ export const withMcpAppFrameTitle = (
   return titledUrl;
 };
 
-export const applyMcpAppFrameTitle = (
-  frame: { title: string } | null,
-  frameTitle: string,
-): void => {
-  if (frame) {
-    frame.title = frameTitle;
-  }
-};
-
 const McpAppFrame = ({
   bridge,
   frameTitle,
   html,
   sandboxUrl,
   toolCallId,
-  toolName,
   uri,
 }: {
   bridge?: McpAppBridge | undefined;
@@ -320,13 +296,9 @@ const McpAppFrame = ({
   html: string;
   sandboxUrl: URL;
   toolCallId: string;
-  toolName: string;
   uri: string;
 }) => {
-  const containerRef = useRef<HTMLDivElement>(null);
   const analytics = useAnalytics();
-  // The renderer shows its own error text in the frame (a sandbox that never
-  // answered, a bridge that failed); the report is what makes it visible.
   const reportFrameFailure = (error: Error) => {
     analytics.captureError(
       new ClientTelemetryError({
@@ -341,28 +313,8 @@ const McpAppFrame = ({
       },
     );
   };
-  useExternalSyncEffect(() => {
-    const container = containerRef.current;
-    if (!container) {
-      return undefined;
-    }
-
-    const titleFrames = () => {
-      applyMcpAppFrameTitle(container.querySelector("iframe"), frameTitle);
-    };
-    titleFrames();
-    const observer = new MutationObserver(titleFrames);
-    observer.observe(container, { childList: true, subtree: true });
-    return () => {
-      observer.disconnect();
-    };
-  }, [frameTitle]);
-
   return (
-    <div
-      className="min-h-32 w-full overflow-hidden rounded-md border"
-      ref={containerRef}
-    >
+    <div className="min-h-32 w-full overflow-hidden rounded-md border">
       <ChatRenderErrorBoundary
         surface="chat-rich-content"
         fallback={<RichContentStatus />}
@@ -371,11 +323,11 @@ const McpAppFrame = ({
         <Suspense fallback={<RichContentStatus loading />}>
           <LazyAppRenderer
             html={html}
-            sandbox={{ url: sandboxUrl }}
-            toolName={toolName}
-            toolResourceUri={uri}
+            sandboxUrl={sandboxUrl}
+            frameTitle={frameTitle}
+            fallback={<RichContentStatus />}
             onError={reportFrameFailure}
-            {...bridge}
+            bridge={bridge}
           />
         </Suspense>
       </ChatRenderErrorBoundary>
@@ -472,7 +424,6 @@ const UiResource = ({ part }: { part: UiResourcePart }) => {
       html={normalized.resource.text ?? ""}
       sandboxUrl={sandboxUrl}
       toolCallId={normalized.toolCallId}
-      toolName={normalized.toolName}
       uri={normalized.resource.uri}
     />
   );
@@ -553,12 +504,12 @@ const StellaAppFrame = ({
   }
   return (
     <McpAppFrame
+      key={threadRef.threadId}
       bridge={bridge}
       frameTitle={frameTitle}
       html={bundle.data.html}
       sandboxUrl={sandboxUrl}
       toolCallId={part.toolCallId}
-      toolName={part.toolName}
       uri={part.resource.uri}
     />
   );

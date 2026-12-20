@@ -14,10 +14,13 @@ import {
 } from "../packages/scripts/src/git-objects";
 import {
   type ArrowFunctionExpression,
+  type AwaitExpression,
+  type Node,
   parseSource,
   walk,
 } from "../packages/scripts/src/syntax-tree";
 import { treeBaseRevision } from "../packages/scripts/src/tree-base-revision";
+import { buildImportGraph } from "./api-test-impact";
 import { guardEnforcesFile } from "./guard-rollouts";
 
 const catalog = "docs/capability-coverage.md";
@@ -73,8 +76,51 @@ export const writeCapabilities = (markdown: string) => [
   ...catalogWrites(markdown).keys(),
 ];
 
-// Unchanged legacy operations can migrate incrementally. A change to a
-// destructive handler, or a promotion to destructive, needs evidence now.
+const handlerRoot = "apps/api/src/handlers";
+const libraryRoot = "apps/api/src/lib";
+const handlerId = (file: string) =>
+  deriveCapabilityId({ file, exportName: undefined });
+
+// A write may delegate its whole implementation to a helper. Follow direct
+// runtime edges, keeping each changed module separate so evidence for one
+// cannot satisfy another with disjoint callers.
+const helperConsumers = (
+  writes: ReadonlyMap<string, unknown>,
+  paths: readonly string[],
+) => {
+  const changed = new Set(
+    paths.filter(
+      (file) =>
+        (file.startsWith(`${handlerRoot}/`) ||
+          file.startsWith(`${libraryRoot}/`)) &&
+        file.endsWith(".ts") &&
+        !file.endsWith(".test.ts"),
+    ),
+  );
+  const consumers = new Map<string, Set<string>>();
+  if (!changed.size) {
+    return consumers;
+  }
+  const handlers = [
+    ...new Bun.Glob(`${handlerRoot}/**/*.ts`).scanSync({ onlyFiles: true }),
+  ].filter((file) => writes.has(handlerId(file)));
+  const graph = buildImportGraph(process.cwd(), handlers, "direct");
+  for (const file of handlers) {
+    if (graph.failed.has(file)) {
+      panic(`Cannot resolve write dependencies in ${file}`);
+    }
+    for (const dependency of graph.dependencies(file)) {
+      if (changed.has(dependency)) {
+        const owners = consumers.get(dependency) ?? new Set<string>();
+        owners.add(handlerId(file));
+        consumers.set(dependency, owners);
+      }
+    }
+  }
+  return consumers;
+};
+
+// Enroll legacy writes when their handler or access classification changes.
 export const workflowScope = (
   base: string,
   head: string,
@@ -88,20 +134,19 @@ export const workflowScope = (
         (file) =>
           file.startsWith("apps/api/src/handlers/") && file.endsWith(".ts"),
       )
-      .map((file) => deriveCapabilityId({ file, exportName: undefined })),
+      .map(handlerId),
   );
+  const consumers = helperConsumers(current, paths);
   const required = new Set<string>();
   for (const [id, access] of current) {
-    if (
-      access === "write, destructive" &&
-      (touched.has(id) || prior.get(id) !== access)
-    ) {
+    if (touched.has(id) || prior.get(id) !== access) {
       required.add(id);
     }
   }
   return {
     previous: new Set(prior.keys()),
     writes: [...current.keys()],
+    consumers,
     required,
   };
 };
@@ -132,6 +177,64 @@ const postgresFixture = (setup: ArrowFunctionExpression) => {
     : undefined;
 };
 
+// Recognize direct verifier steps without counting conditional branches or
+// callbacks left for later. The runtime verifier still checks completion.
+const verificationFlow = (
+  node: Node,
+  step: AwaitExpression,
+): "verified" | "exit" | "continue" => {
+  if (node === step) {
+    return "verified";
+  }
+  if (node.type === "BlockStatement") {
+    for (const statement of node.body) {
+      const flow = verificationFlow(statement, step);
+      if (flow !== "continue") {
+        return flow;
+      }
+    }
+    return "continue";
+  }
+  if (node.type === "TryStatement") {
+    const flow = verificationFlow(node.block, step);
+    if (flow === "verified" || !node.finalizer) {
+      return flow;
+    }
+    const cleanup = verificationFlow(node.finalizer, step);
+    return cleanup === "continue" ? flow : cleanup;
+  }
+  if (node.type === "ReturnStatement") {
+    return node.argument && verificationFlow(node.argument, step) === "verified"
+      ? "verified"
+      : "exit";
+  }
+  if (node.type === "ThrowStatement") {
+    return "exit";
+  }
+  if (node.type === "ExpressionStatement") {
+    return verificationFlow(node.expression, step);
+  }
+  if (node.type === "VariableDeclaration") {
+    return node.declarations.some(
+      ({ init }) => init && verificationFlow(init, step) === "verified",
+    )
+      ? "verified"
+      : "continue";
+  }
+  if (node.type === "AwaitExpression") {
+    return node.argument.type === "CallExpression" &&
+      node.argument.arguments.some(
+        (arg) =>
+          arg.type === "ArrowFunctionExpression" &&
+          arg.async &&
+          verificationFlow(arg.body, step) === "verified",
+      )
+      ? "verified"
+      : "continue";
+  }
+  return "continue";
+};
+
 const awaitsVerification = (
   setup: ArrowFunctionExpression,
   postgres: boolean,
@@ -146,7 +249,7 @@ const awaitsVerification = (
   if (!scope) {
     return false;
   }
-  let calls = 0;
+  const calls: AwaitExpression[] = [];
   let shadowed = 0;
   walk(scope, (node) => {
     if (
@@ -167,10 +270,14 @@ const awaitsVerification = (
       node.argument.callee.name === verify.name &&
       node.argument.arguments.length === 1
     ) {
-      calls++;
+      calls.push(node);
     }
   });
-  return shadowed === 0 && calls === 1;
+  return (
+    shadowed === 0 &&
+    calls.length === 1 &&
+    calls.every((step) => verificationFlow(scope.body, step) === "verified")
+  );
 };
 
 export const registeredWorkflow = (
@@ -264,6 +371,7 @@ export const registeredWorkflow = (
 };
 
 type Inventory = {
+  consumers?: ReadonlyMap<string, ReadonlySet<string>>;
   previous: ReadonlySet<string>;
   required: ReadonlySet<string>;
   previousFiles: ReadonlySet<string>;
@@ -273,6 +381,7 @@ type Inventory = {
 };
 
 export const missingEvidence = ({
+  consumers,
   previous,
   required,
   previousFiles,
@@ -281,6 +390,10 @@ export const missingEvidence = ({
   enforce,
 }: Inventory) => {
   const failures: string[] = [];
+  const affected = new Set(
+    [...(consumers?.values() ?? [])].flatMap((owners) => [...owners]),
+  );
+  const presentWrites = new Set<string>();
   for (const id of writes) {
     const files = [workflowTest(id), workflowTest(id, true)];
     const enrolled =
@@ -296,6 +409,9 @@ export const missingEvidence = ({
         `${id}: add ${workflowTest(id)} or ${workflowTest(id, true)}`,
       );
     }
+    if (present.length) {
+      presentWrites.add(id);
+    }
     const postgres = workflowTest(id, true);
     if (
       enrolled &&
@@ -306,13 +422,20 @@ export const missingEvidence = ({
     }
     for (const file of present) {
       if (
-        (!enrolled || required.has(id) || enforce(file)) &&
+        (!enrolled || required.has(id) || affected.has(id) || enforce(file)) &&
         !registeredWorkflow(id, file, source(file) ?? "")
       ) {
         failures.push(
-          `${file}: register the matching default handler with the write workflow helper and await its verifier once`,
+          `${file}: register the matching default handler and await its verifier once, directly in the setup or an awaited fixture callback`,
         );
       }
+    }
+  }
+  for (const [file, owners] of consumers ?? []) {
+    if (![...owners].some((owner) => presentWrites.has(owner))) {
+      failures.push(
+        `${file}: add a workflow for an importing write: ${[...owners].toSorted().join(", ")}`,
+      );
     }
   }
   return failures;
@@ -384,7 +507,8 @@ if (import.meta.main) {
     "-z",
     base,
     "--",
-    "apps/api/src/handlers",
+    handlerRoot,
+    libraryRoot,
     folder,
   ]);
   if (diff.type === "failed") {

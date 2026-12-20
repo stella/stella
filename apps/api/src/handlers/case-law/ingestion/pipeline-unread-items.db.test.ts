@@ -65,7 +65,9 @@ import {
 } from "@/api/db/schema";
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
 import {
+  assembleAtFindokDecision,
   atFindokAdapter,
+  type AtFindokDecisionPayloads,
   createAtFindokAdapter,
   parseFindokManifest,
 } from "@/api/handlers/case-law/ingestion/adapters/at-findok";
@@ -150,6 +152,8 @@ import { MissingCorpusObjectError } from "@/api/lib/s3";
 import { isRecord } from "@/api/lib/type-guards";
 import { readPgliteTestSnapshotPath } from "@/api/tests/env";
 import {
+  AT_FINDOK_DECISION_XML,
+  AT_FINDOK_HEADNOTE_XML,
   AT_FINDOK_MANIFEST,
   atRisListingItem,
   CZ_NS_SBIRKA_HEADING_ONLY_FIXTURE,
@@ -341,7 +345,7 @@ const storeDecision = async (
   storage: CaseLawCorpusDependencies = corpus,
 ) => {
   observationOrder += 1n;
-  await processDecision({
+  const processed = await processDecision({
     input,
     observationOrder,
     sourceId,
@@ -350,6 +354,7 @@ const storeDecision = async (
     refresh: DECISION_REFRESH.WHEN_SOURCE_CHANGED,
     corpus: storage,
   });
+  processed.unwrap("Expected the pipeline to store the fixture observation");
   return (
     (await decisionRow(
       sourceId,
@@ -2015,39 +2020,41 @@ describe("a listed item whose read stays unavailable", () => {
     expect(await decisionRow(sourceId, "first")).toBeUndefined();
   });
 
-  const findokArchiveFaults: {
-    name: string;
-    body: string | Uint8Array<ArrayBuffer>;
-    inArchive?: boolean;
-    missingEntry?: boolean;
-    unusable?: boolean;
-  }[] = [
+  const findokArchiveFaults = [
     {
       name: "HTML replacing the archive",
+      type: "archive",
       body: "<html><script></script></html>",
     },
-    { name: "empty JSON replacing the archive", body: "{}" },
-    { name: "wrong JSON replacing the archive", body: '{"data":[]}' },
-    { name: "truncated ZIP", body: new Uint8Array([0x50, 0x4b, 3, 4]) },
+    { name: "empty JSON replacing the archive", type: "archive", body: "{}" },
+    {
+      name: "wrong JSON replacing the archive",
+      type: "archive",
+      body: '{"data":[]}',
+    },
+    {
+      name: "truncated ZIP",
+      type: "archive",
+      body: new Uint8Array([0x50, 0x4b, 3, 4]),
+    },
     {
       name: "HTML replacing the decision XML",
+      type: "partial",
       body: "<html><form></form></html>",
-      inArchive: true,
+      decision: { type: "present" },
     },
     {
       name: "malformed decision XML with the expected root",
+      type: "partial",
       body: "<Segmente><Segment></Segmente>",
-      inArchive: true,
-      unusable: true,
+      decision: { type: "invalid", reason: "invalid-syntax" },
     },
     {
       name: "complete ZIP missing decision XML",
+      type: "missing",
       body: "<Segmente/>",
-      inArchive: true,
-      missingEntry: true,
-      unusable: true,
     },
-  ];
+  ] as const;
   test.each(
     findokArchiveFaults.flatMap(
       (fault) =>
@@ -2057,10 +2064,9 @@ describe("a listed item whose read stays unavailable", () => {
         ] as const,
     ),
   )(
-    "Findok $name holds the ordered row with a $canary canary",
-    async ({ body, canary, inArchive, missingEntry, unusable }) => {
-      const stopKind =
-        unusable === true ? "adapter_error" : "source_unreachable";
+    "Findok $name preserves ordered progress with a $canary canary",
+    async (fault) => {
+      const { canary } = fault;
       const base = parseFindokManifest("bfg", AT_FINDOK_MANIFEST).items.at(0);
       if (base?.type !== "document") {
         panic("Expected the fixture manifest document");
@@ -2099,12 +2105,12 @@ describe("a listed item whose read stays unavailable", () => {
         return await zip.generate({ compression: "store" });
       };
       const blockedBody =
-        inArchive && typeof body === "string"
-          ? await zipBody(
-              missingEntry === true ? suffix.stammNr : blocked.stammNr,
-              body,
-            )
-          : body;
+        fault.type === "archive"
+          ? fault.body
+          : await zipBody(
+              fault.type === "missing" ? suffix.stammNr : blocked.stammNr,
+              fault.body,
+            );
       const recoveredBody = await zipBody(blocked.stammNr, document);
       const suffixBody = await zipBody(suffix.stammNr, document);
       const manifest = Bun.gzipSync(
@@ -2161,6 +2167,38 @@ describe("a listed item whose read stays unavailable", () => {
             },
           });
         const first = await run();
+        if (fault.type === "partial") {
+          expect(first.outcome).toBe("completed");
+          expect(JSON.parse(first.nextCursor ?? "null")).toMatchObject({
+            phase: "verify",
+            collected: 3,
+          });
+          expect((await sourceState(sourceId)).cursor).toBe(first.nextCursor);
+          expect(await decisionRow(sourceId, blocked.dokumentId)).toMatchObject(
+            {
+              fulltext: null,
+              metadata: {
+                detailStatus: "detail-partial",
+                fiscalFields: {
+                  decision: fault.decision,
+                  headnote: { type: "missing" },
+                  textFailure: "parse_failed",
+                },
+              },
+            },
+          );
+          expect(
+            (await decisionRow(sourceId, prefix.dokumentId))?.fulltext,
+          ).toBeTruthy();
+          expect(
+            (await decisionRow(sourceId, suffix.dokumentId))?.fulltext,
+          ).toBeTruthy();
+          expect(prefixReads).toBe(1);
+          expect(buildSpy).not.toHaveBeenCalled();
+          return;
+        }
+        const stopKind =
+          fault.type === "missing" ? "adapter_error" : "source_unreachable";
         expect(first).toMatchObject({
           outcome: "failed",
           stopKind,
@@ -5929,6 +5967,68 @@ describe("a listed item whose read stays unavailable", () => {
         READ_OUTCOME_METADATA_KEY
       ],
     ).toMatchObject({ consecutiveCycles: 3 });
+  });
+
+  test("a failed Findok headnote read publishes the first decision and preserves recovered XML until replacement", async () => {
+    const sourceId = await crawlSource(ADAPTER_KEYS.AT_FINDOK, null);
+    const item = parseFindokManifest("bfg", AT_FINDOK_MANIFEST).items.at(0);
+    if (item?.type !== "document") {
+      panic("Expected a Findok document");
+    }
+    const write = async (
+      headnoteXml: AtFindokDecisionPayloads["headnoteXml"],
+    ) =>
+      await storeDecision(
+        sourceId,
+        assembleAtFindokDecision(
+          { collection: "bfg", item },
+          { documentXml: AT_FINDOK_DECISION_XML, headnoteXml },
+        ),
+        postgresOnly,
+      );
+    const first = await write("<Segmente>");
+    expect(first.fulltext).toBeTruthy();
+    expect(partialObservationFromMetadata(first.metadata).detail).toBe(
+      OBSERVATION_DETAIL.SECONDARY_PENDING,
+    );
+    const recovered = await write(AT_FINDOK_HEADNOTE_XML);
+    expect(recovered.metadata).toMatchObject({
+      headnoteReferences: ["RV/1000002/2025"],
+      fiscalFields: { headnote: { type: "present" } },
+    });
+    for (const failure of [
+      {
+        type: "invalid",
+        reason: "archive-read-failed",
+        archiveHash: "a".repeat(64),
+      },
+      { type: "invalid", reason: "invalid-utf8", bytes: new Uint8Array([255]) },
+      "<Segmente>",
+      `<Segmente>${"<Segk/>".repeat(100)}</Segmente>`,
+    ] as const) {
+      const retained = await write(failure);
+      expect(retained.metadata).toEqual(recovered.metadata);
+      expect(retained.sourceRawS3Key).toBe(recovered.sourceRawS3Key);
+      expect(retained.contentHash).toBe(recovered.contentHash);
+    }
+    const key =
+      recovered.sourceRawS3Key ?? panic("Expected retained Findok source");
+    const bytes =
+      (await readStoredRawFromS3(key)).unwrap(
+        "Fixture source object must be readable",
+      ) ?? panic("Expected Findok bytes");
+    expect(
+      decodeSourceRawEnvelope(new TextDecoder().decode(bytes))?.[
+        "headnote-xml"
+      ],
+    ).toBe(AT_FINDOK_HEADNOTE_XML);
+    const updated = await write(
+      AT_FINDOK_HEADNOTE_XML.replace("RV/1000002/2025", "RV/1000003/2025"),
+    );
+    expect(updated.metadata).toMatchObject({
+      headnoteReferences: ["RV/1000003/2025"],
+    });
+    expect(updated.sourceRawS3Key).not.toBe(recovered.sourceRawS3Key);
   });
 
   test("a pending secondary part can create a decision and cannot replace a stored one", async () => {

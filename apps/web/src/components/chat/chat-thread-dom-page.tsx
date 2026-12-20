@@ -28,8 +28,12 @@ import messages from "@/i18n/langs/en.json";
 import { AuthenticatedUserProvider } from "@/lib/authenticated-user-context";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { ChatThreadTestRouter } from "@/lib/chat-thread-test-router";
-import { mcpConnectorsOptions } from "@/lib/knowledge/queries";
+import {
+  mcpConnectionsOptions,
+  mcpConnectorsOptions,
+} from "@/lib/knowledge/queries";
 import { ensureRouteQueryData } from "@/lib/react-query";
+import { toSafeId } from "@/lib/safe-id";
 import { workspacesNavigationOptions } from "@/lib/workspaces/queries";
 
 // The thread page's chat, mounted in a test DOM: the page's own wiring
@@ -240,6 +244,32 @@ export const openChatThreadDomPage = async ({
     connectors: [],
     nativeTools: [],
   });
+  queryClient.setQueryData(
+    mcpConnectionsOptions(organizationId, userId).queryKey,
+    {
+      connections: [
+        {
+          id: toSafeId<"mcpUserConnection">(
+            "00000000-0000-7000-8000-00000000fffc",
+          ),
+          connectorId: toSafeId<"mcpConnector">(
+            "00000000-0000-7000-8000-00000000fffd",
+          ),
+          connectorSlug: "external",
+          responseDisposition: "normal",
+          writePolicy: "allow_writes",
+          readOnlyExposedToolNames: [],
+          status: "connected",
+          enabled: true,
+          scope: null,
+          expiresAt: null,
+          lastUsedAt: null,
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+    },
+  );
   queryClient.setQueryData(
     chatToolGrantsOptions({
       activeOrganizationId: organizationId,

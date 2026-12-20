@@ -995,18 +995,26 @@ const repositoryPaths = (): Result<string[], CommandFailedError> =>
 
 type ChangedPaths = { mergeBase: string; paths: string[] };
 
+// Keep both sides of moves. Renaming a config away invalidates its old scope.
+export const changedPathArguments = (mergeBase: string) => [
+  "diff",
+  "--no-renames",
+  "--name-only",
+  "-z",
+  mergeBase,
+  "HEAD",
+];
+
 const changedPaths = (base: string): Result<ChangedPaths, CommandFailedError> =>
   capture(["git", "merge-base", base, "HEAD"]).andThen((output) => {
     const mergeBase = output.trim();
     if (mergeBase === "") {
       panic(`Could not find merge base for ${base}`);
     }
-    return capture(["git", "diff", "--name-only", "-z", mergeBase, "HEAD"]).map(
-      (diff) => ({
-        mergeBase,
-        paths: diff.split("\0").filter(Boolean),
-      }),
-    );
+    return capture(["git", ...changedPathArguments(mergeBase)]).map((diff) => ({
+      mergeBase,
+      paths: diff.split("\0").filter(Boolean),
+    }));
   });
 
 type TurboOutput = {
@@ -1576,6 +1584,39 @@ export const planFullCheck = ({
 const presentPaths = (paths: readonly string[]): string[] =>
   paths.filter((file) => existsSync(path.join(REPO_ROOT, file)));
 
+// A config removal can affect unchanged files too, so inspect the complete
+// diff, including deletions. CI partitions share the policy job's full check.
+const FORMAT_CONFIG =
+  /^(?:\.(?:editorconfig|gitignore|gitattributes|prettierignore|oxfmtignore)|\.(?:prettier|oxfmt)rc(?:\..+)?|(?:prettier|oxfmt)\.config\..+|bunfig\.toml|package\.json)$/u;
+
+type FormatCheckOptions = {
+  changedPaths: readonly string[];
+  mergeBase: string | null;
+  leg: CodeCheckLeg | undefined;
+};
+
+export const formatCheckCommand = ({
+  changedPaths: paths,
+  mergeBase,
+  leg,
+}: FormatCheckOptions): string[] | null => {
+  if (leg !== undefined) {
+    return null;
+  }
+  const command = ["bun", "fmt", "--check"];
+  if (
+    mergeBase === null ||
+    paths.some(
+      (file) =>
+        FORMAT_CONFIG.test(path.basename(file)) ||
+        DEPENDENCY_CACHE_INPUTS.some((input) => matchesTurboInput(file, input)),
+    )
+  ) {
+    return command;
+  }
+  return [...command, `--changed=${mergeBase}`];
+};
+
 type ScopeCheck = {
   plan: CheckPlan;
   changedPaths: string[];
@@ -1762,6 +1803,15 @@ const main = async (): Promise<Result<number, CommandFailedError>> => {
         budgetDeadlineMs,
       }),
     );
+  }
+
+  const format = formatCheckCommand({
+    changedPaths: selectedChangedPaths,
+    mergeBase,
+    leg,
+  });
+  if (format !== null) {
+    commands.unshift(format);
   }
 
   const scopeLabel = (scope: TaskScope): string => {

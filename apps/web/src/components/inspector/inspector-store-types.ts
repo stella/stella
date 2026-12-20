@@ -315,6 +315,7 @@ type AnonymizationDetectionRegistration = {
 };
 
 type InspectorAnonymizationState = {
+  selectionActions: ReadonlyMap<string, (selection: string) => void>;
   anonymizationActiveMountCount: number;
   documentTextSelectionByFieldId: Record<string, DocumentTextSelection>;
   anonymizationMatchesByFieldId: Record<string, AnonymizationMatchSnapshot>;
@@ -539,6 +540,10 @@ type InspectorCommandActions = {
 };
 
 type InspectorAnonymizationActions = {
+  registerSelectionAction: (
+    fieldId: string,
+    action: (selection: string) => void,
+  ) => () => void;
   acquireAnonymizationActive: () => void;
   releaseAnonymizationActive: () => void;
   publishDocumentTextSelection: (fieldId: string, text: string) => void;

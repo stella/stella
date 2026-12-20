@@ -218,12 +218,6 @@ const finalizeRawSections = ({
   warnings: string[];
 }): { sections: IngestedLibrarySection[]; totalBlocks: number } => {
   const title = sawExplicitOrImplicitHeading ? null : openingTitle(rawSections);
-  if (title !== null) {
-    for (const section of rawSections) {
-      section.baseTitle = title;
-    }
-  }
-
   const groupCounts = new Map<number, number>();
   for (const raw of rawSections) {
     groupCounts.set(
@@ -236,12 +230,14 @@ const finalizeRawSections = ({
   const sections: IngestedLibrarySection[] = [];
   let totalBlocks = 0;
 
-  for (const [sectionIndex, raw] of rawSections.entries()) {
+  for (const raw of rawSections) {
+    const sectionIndex = sections.length;
+    const baseTitle = title ?? raw.baseTitle;
     const partCount = groupCounts.get(raw.continuationGroupId) ?? 1;
     const displayTitle =
       partCount > 1 && raw.partNumber > 1
-        ? `${raw.baseTitle} (${String(raw.partNumber)}/${String(partCount)})`
-        : raw.baseTitle;
+        ? `${baseTitle} (${String(raw.partNumber)}/${String(partCount)})`
+        : baseTitle;
     const slug = claimSectionSlug(nextSuffix, {
       title: displayTitle,
       fallback: `section-${String(sectionIndex + 1)}`,

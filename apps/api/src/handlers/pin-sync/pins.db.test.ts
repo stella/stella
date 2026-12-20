@@ -1,5 +1,8 @@
 import { Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import * as v from "valibot";
+
+import { MAX_PIN_BYTES, snapshotKey } from "@stll/api-contract/pin-sync";
 
 import { clipboardPinEnvelopes } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
@@ -84,7 +87,7 @@ test(
         middleware: [errorBoundary],
       }),
     );
-    const send = async (body: Record<string, unknown>) => {
+    const send = async (body: Record<string, unknown>, expected?: unknown) => {
       const response = await server.fetch(
         new Request("http://localhost/v1/desktop/pin-sync", {
           method: "POST",
@@ -93,9 +96,11 @@ test(
         }),
       );
       expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({
-        saved: true,
-      });
+      const value: unknown = await response.json();
+      if (body["type"] !== "prepare") {
+        expect(value).toEqual(expected ?? { saved: true });
+      }
+      return value;
     };
     await using api = serveRoutesForTest(pinSyncRoute);
     const load = async () => {
@@ -111,16 +116,36 @@ test(
       return await response.json();
     };
     expect(await load()).toEqual({ envelope: null });
-    for (const size of [29, 65_536]) {
+    await send({ type: "receive" }, { envelope: null });
+    const keys = new Set<string>();
+    for (const size of [29, MAX_PIN_BYTES]) {
+      const { salt, key } = v.parse(
+        v.strictObject({ salt: v.string(), key: snapshotKey }),
+        await send({ type: "prepare" }),
+      );
+      keys.add(key);
       const ciphertext = Buffer.alloc(size, 17).toString("base64");
-      await send({ type: "replace", ciphertext });
+      await send({ type: "replace", salt, ciphertext });
+      await send(
+        { type: "receive" },
+        { envelope: { key, ciphertext, userId, organizationId } },
+      );
       expect(await load()).toEqual({
-        envelope: { ciphertext, userId, organizationId },
+        envelope: { key, ciphertext, userId, organizationId },
       });
+      const stored = await testDb.select().from(clipboardPinEnvelopes);
+      expect(stored).toHaveLength(1);
+      expect(stored.at(0)?.ciphertext).toEqual(
+        Buffer.concat([
+          Buffer.from(salt, "hex"),
+          Buffer.from(ciphertext, "base64"),
+        ]),
+      );
     }
-    expect(await testDb.select().from(clipboardPinEnvelopes)).toHaveLength(1);
+    expect(keys.size).toBe(2);
     await send({ type: "remove" });
     expect(await load()).toEqual({ envelope: null });
+    await send({ type: "receive" }, { envelope: null });
   },
   { timeout: 120_000 },
 );

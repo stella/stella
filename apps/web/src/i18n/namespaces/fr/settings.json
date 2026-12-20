@@ -643,7 +643,12 @@
       "privateCredentialOnly": "Identifiant privé uniquement",
       "searchPlaceholder": "Rechercher des connexions",
       "title": "Connexions",
-      "turnedOff": "Désactivée"
+      "turnedOff": "Désactivée",
+      "writePolicyAllowWrites": "Autoriser l'écriture",
+      "writePolicyAskBeforeWriting": "Demander avant d'écrire",
+      "writePolicyLabel": "Accès en écriture pour {name}",
+      "writePolicyReadOnly": "Lecture seule",
+      "writePolicyUpdateError": "Impossible de mettre à jour l'accès en écriture"
     },
     "organization": {
       "activeMembers": "Membres actifs",

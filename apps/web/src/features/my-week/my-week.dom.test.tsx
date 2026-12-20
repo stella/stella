@@ -157,12 +157,12 @@ const serveWeek = ({
   failSubmitDates = [],
   failCreate = false,
   noRate = false,
-  rejectRate = false,
+  rejectRate,
 }: {
   entries: MyTimeEntry[];
   failCreate?: boolean;
   noRate?: boolean;
-  rejectRate?: boolean;
+  rejectRate?: Promise<undefined>;
   /** Drafts the fake API refuses to submit, with the reason it gives. */
   refusals?: Record<string, TimeSubmitRefusal>;
   /** Submitted entries waiting for the signed-in approver. */
@@ -408,7 +408,8 @@ const serveWeek = ({
       }
       const create = /^\/time-entries\/([^/]+)\/?$/u.exec(path);
       if (request.method === "PUT" && create?.[1] && isRecord(body)) {
-        if (rejectRate && body["billable"] === true) {
+        if (rejectRate !== undefined && body["billable"] === true) {
+          await rejectRate;
           return new Response(
             JSON.stringify({
               code: "time_entry_rate_required",
@@ -1558,11 +1559,12 @@ describe("missing effective rate", () => {
     );
   });
 
-  test("maps a typed API 400 to the same inline rate error", async () => {
+  test("keeps the submitted draft through dismissal attempts and a delayed rate refusal", async () => {
+    const refusal = Promise.withResolvers<undefined>();
     const calls = serveWeek({
       entries: [draftEntry()],
       suggestions: [],
-      rejectRate: true,
+      rejectRate: refusal.promise,
     });
     const dialog = await openCreate();
     const save = () =>
@@ -1575,6 +1577,22 @@ describe("missing effective rate", () => {
     await act(async () => {
       fireEvent.click(save());
     });
+    try {
+      await waitFor(() =>
+        expect(calls.filter(({ method }) => method === "PUT")).toHaveLength(1),
+      );
+      const close = within(dialog).getByRole("button", {
+        name: messages.common.close,
+      });
+      fireEvent.click(close);
+      fireEvent.click(close);
+      expect(screen.queryByRole("dialog") === dialog).toBe(true);
+    } finally {
+      await act(async () => {
+        refusal.resolve(undefined);
+        await refusal.promise;
+      });
+    }
     await within(dialog).findByText(
       messages.billing.rates.effectiveRateRequired,
       {
@@ -1600,6 +1618,7 @@ describe("missing effective rate", () => {
       calls.filter(({ method }) => method === "PUT").at(1)?.body,
     ).toMatchObject({
       billable: false,
+      narrative: "Príprava žaloby – skúšobný spis",
     });
   });
 

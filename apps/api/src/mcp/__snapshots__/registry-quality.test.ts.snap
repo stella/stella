@@ -577,7 +577,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "description": "matches.nextMatchesCursor of a previous query; pass the same query and section, one decision id."
+          "description": "nextMatchesCursor; reuse with the same single decision id, query, section, preferred_language."
         },
         "section": {
           "enum": [
@@ -8647,7 +8647,7 @@ exports[`MCP registry quality (advanced surface) output schema digest snapshot 1
   "lookup_business_registry": "0c0c26c865a662a5",
   "lookup_court_proceeding": "921795aa073400ee",
   "mint_web_handoff": "33a4fe7b9ececdb1",
-  "open_case_law_decision": "b98ee749e3d18b61",
+  "open_case_law_decision": "e287d42c8e15f7b7",
   "open_document_version_upload": "34ae8b20ca1b7fc3",
   "open_file_comparison": "c409fc9f2fda9718",
   "prepare_feedback": "bb57036b3ed3ee47",
@@ -9278,7 +9278,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "description": "matches.nextMatchesCursor of a previous query; pass the same query and section, one decision id."
+          "description": "nextMatchesCursor; reuse with the same single decision id, query, section, preferred_language."
         },
         "section": {
           "enum": [
@@ -17084,7 +17084,7 @@ exports[`MCP registry quality (default surface) output schema digest snapshot 1`
   "lookup_business_registry": "0c0c26c865a662a5",
   "lookup_court_proceeding": "921795aa073400ee",
   "mint_web_handoff": "33a4fe7b9ececdb1",
-  "open_case_law_decision": "b98ee749e3d18b61",
+  "open_case_law_decision": "e287d42c8e15f7b7",
   "open_document_version_upload": "34ae8b20ca1b7fc3",
   "open_file_comparison": "c409fc9f2fda9718",
   "prepare_feedback": "bb57036b3ed3ee47",
@@ -18959,7 +18959,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "description": "matches.nextMatchesCursor of a previous query; pass the same query and section, one decision id."
+          "description": "nextMatchesCursor; reuse with the same single decision id, query, section, preferred_language."
         },
         "section": {
           "enum": [
@@ -21090,7 +21090,7 @@ exports[`MCP registry quality (anonymized surface) output schema digest snapshot
   "list_templates": "1e5b1c0433b2abc8",
   "list_time_entries": "04b687d0ccecd3e9",
   "lookup_business_registry": "0c0c26c865a662a5",
-  "open_case_law_decision": "b98ee749e3d18b61",
+  "open_case_law_decision": "e287d42c8e15f7b7",
   "preview_cited_provision": "0a402bb80d5ead21",
   "preview_template_conditions": "e73e244091a1f955",
   "read_case_law_citations": "a410dcfd92f8bfc0",
@@ -21546,7 +21546,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "description": "matches.nextMatchesCursor of a previous query; pass the same query and section, one decision id."
+          "description": "nextMatchesCursor; reuse with the same single decision id, query, section, preferred_language."
         },
         "section": {
           "enum": [
@@ -22556,7 +22556,7 @@ exports[`MCP registry quality (law surface) output schema digest snapshot 1`] = 
   "case_law_coverage": "ca0a36255aa25cfc",
   "fetch": "79b2cb140cc6de0b",
   "list_case_law_courts": "152b6e8f5dd79098",
-  "open_case_law_decision": "b98ee749e3d18b61",
+  "open_case_law_decision": "e287d42c8e15f7b7",
   "preview_cited_provision": "0a402bb80d5ead21",
   "read_case_law_citations": "a410dcfd92f8bfc0",
   "read_case_law_decision": "463ecbc67b5fa716",

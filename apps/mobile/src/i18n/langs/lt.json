@@ -87,6 +87,7 @@
       "passed": "Patikrinta pagal šaltinius",
       "revised": "Patikrinta pagal šaltinius. Toliau pateikiama pataisyta versija."
     },
+    "draftStorageFailed": "Šiame įrenginyje negalima atkurti juodraščių.",
     "edit": {
       "action": "Redaguoti",
       "cancel": "Atšaukti",
@@ -122,8 +123,9 @@
     },
     "elsewhereBrowser": "Šis žingsnis vyksta jūsų kompiuterio naršyklėje, per stella plėtinį. Norėdami jį užbaigti, atidarykite šį pokalbį ten, stella.",
     "elsewhereConnector": "Šis žingsnis prijungia programą. Saugumo sumetimais programos prijungiamos stella kompiuteryje, ne programėlėje.",
-    "elsewhereOther": "Į šį žingsnį šioje programėlės versijoje atsakyti negalima. Užbaikite jį stella kompiuteryje.",
+    "elsewhereReview": "Peržiūrėkite siūlomus pakeitimus dokumentų rengyklėje. Tada grįžkite čia ir atnaujinkite pokalbį.",
     "elsewhereSecret": "Šiam žingsniui reikia rakto. Saugumo sumetimais raktai pridedami stella kompiuteryje, ne programėlėje.",
+    "elsewhereUnreadable": "Programėlei nepavyko įkelti kito veiksmo. Norėdami tęsti, atnaujinkite pokalbį arba atverkite jį naršyklėje.",
     "emptyDescription": "Čia bus rodomi nauji pokalbiai ir naujausios gijos.",
     "emptyTitle": "Pokalbių dar nėra",
     "failure": {
@@ -248,6 +250,7 @@
     "newChat": "Naujas pokalbis",
     "noMatchesDescription": "Nė vieno pokalbio pavadinime ar byloje nėra „{search}“.",
     "noMatchesTitle": "Atitinkančių pokalbių nėra",
+    "openChatWeb": "Atverti pokalbį naršyklėje",
     "pickDescription": "Pasirinkite giją iš sąrašo arba pradėkite naują mygtuku +.",
     "pickFailed": "Nepavyko atidaryti failų parinkiklio. Bandykite dar kartą.",
     "pickTitle": "Pasirinkite pokalbį",
@@ -302,6 +305,7 @@
       "sendNow": "Siųsti dabar"
     },
     "reasoning": "Mąstymas",
+    "refreshChat": "Atnaujinti pokalbį",
     "removeAttachment": "Pašalinti {name}",
     "resend": "Siųsti dar kartą",
     "retry": "Bandyti dar kartą",
@@ -727,10 +731,10 @@
     "newLine": "Nauja eilutė",
     "nextKeyboard": "Kita klaviatūra",
     "noEmoji": "Atitinkančių jaustukų nėra",
-    "openToDictate": "Bakstelėkite, kad diktuotumėte. Atsivers programa stella ir įjungs mikrofoną.",
+    "openToDictate": "Diktuoti programėlėje stella",
     "paste": "Įklijuoti diktavimą",
     "pins": "Sinchronizuoti prisegti elementai",
-    "pinsExpired": "Atrakinkite prisegtus elementus programėlėje stella. → Naudoti klaviatūroje 5 minutes",
+    "pinsExpired": "stella → Daugiau → Sinchronizuoti prisegti elementai → Naudoti klaviatūroje 5 minutes",
     "ready": "Bakstelėkite ir diktuokite arba palaikykite ir kalbėkite",
     "recording": "Klausausi… bakstelėkite, kad sustabdytumėte",
     "searchEmoji": "Ieškoti jaustukų",
@@ -750,7 +754,7 @@
     "androidSetupEnable": "Bakstelėkite Atidaryti klaviatūros nustatymus ir įjunkite stella.",
     "androidSetupMic": "Leiskite prieigą prie mikrofono, kad klaviatūra galėtų įrašyti tiesiogiai.",
     "androidSetupSwitch": "Bakstelėkite Perjungti klaviatūrą arba klaviatūros piktogramą bet kurioje programoje ir pasirinkite stella.",
-    "fullAccessBody": "Klaviatūra negali naudoti mikrofono, todėl už ją įrašo ir tekstu paverčia programa stella, kaip ir pokalbyje. Visiška prieiga leidžia šio iPhone klaviatūrai ir programai perduoti viena kitai diktavimo pradžią, pabaigą ir jo tekstą. Klaviatūra nesaugo nieko, ką rašote, ir pati neprisijungia prie tinklo.",
+    "fullAccessBody": "Visiška prieiga leidžia klaviatūrai siųsti laikmačių komandas programėlei stella, naudoti jūsų leistus prisegtus elementus ir susisiekti su programėle diktuojant. Jei mikrofonas palaikomas parengtas arba diktuojate programėlėje, garsas siunčiamas į serverį transkribuoti. Kitais atvejais klaviatūra bando paversti kalbą tekstu šiame iPhone. Klaviatūra neišsaugo to, ką įvedate.",
     "fullAccessNotSeen": "Klaviatūra dar neveikė su visiška prieiga.",
     "fullAccessOn": "Klaviatūra veikia su visiška prieiga.",
     "fullAccessTitle": "Kodėl reikia visiškos prieigos",
@@ -761,7 +765,7 @@
     "hapticsOff": "Išjungta",
     "hapticsStrong": "Stipri",
     "hapticsTitle": "Haptinis atsakas",
-    "layoutHint": "Raidės, kurias rašo stella klaviatūra. Palaikykite raidę, kad pasirinktumėte jos variantą su diakritiniu ženklu: ě š č ř ž ý á í é ú ů ď ť ň ir slovakų ä ô ľ ĺ ŕ. Be visiškos prieigos raidės vis tiek rašomos; jos reikia tik diktavimui, o klaviatūra tada naudoja jūsų iPhone kalbos išdėstymą.",
+    "layoutHint": "Palaikykite nuspaudę raidę, kad pasirinktumėte diakritinį ženklą. Be visiškos prieigos galite rašyti naudodami iPhone kalbą atitinkantį klaviatūros išdėstymą.",
     "layoutQwerty": "Anglų (QWERTY)",
     "layoutQwertz": "Čekų (QWERTZ)",
     "layoutTitle": "Klaviatūros išdėstymas",
@@ -779,7 +783,7 @@
     "switchKeyboard": "Perjungti klaviatūrą",
     "title": "stella klaviatūra",
     "warmActive": "Mikrofonas liks parengtas iki {time}.",
-    "warmHint": "Pasirinktą laiką po diktavimo stella laiko mikrofoną atidarytą fone, todėl kitas diktavimas prasideda iškart iš klaviatūros. Tuo metu iOS rodo mikrofono indikatorių. Niekas neįrašoma ir nesiunčiama, kol nebakstelėsite klaviatūros mikrofono. Kai parinktis išjungta, klaviatūra kiekvienam diktavimui atidaro stella.",
+    "warmHint": "Pasirinktą laiką po diktavimo stella laiko mikrofoną atidarytą fone, todėl kitas diktavimas prasideda iškart iš klaviatūros. Tuo metu iOS rodo mikrofono indikatorių. Niekas neįrašoma ir nesiunčiama, kol nebakstelėsite klaviatūros mikrofono. Kai ši parinktis išjungta, klaviatūra pirmiausia bando apdoroti diktuojamą kalbą pačiame iPhone.",
     "warmHours": "{hours, plural, one {# valanda} few {# valandos} many {# valandos} other {# valandų}}",
     "warmMinutes": "{minutes, plural, one {# minutė} few {# minutės} many {# minutės} other {# minučių}}",
     "warmOff": "Išjungta",
@@ -977,16 +981,12 @@
     "showList": "Rodyti sąrašą"
   },
   "pinSync": {
-    "code": "32 simbolių kodas",
     "disable": "Pašalinti iš klaviatūros",
     "enable": "Naudoti klaviatūroje 5 minutes",
     "enabled": "Šie prisegti elementai pasiekiami stella klaviatūroje iki 5 minučių.",
-    "failed": "Nepavyko atrakinti prisegtų elementų. Patikrinkite kodą ir savo paskyrą.",
-    "hint": "Kompiuteryje atverkite iškarpų grupės meniu, pasirinkite „Siųsti į telefoną“, pažymėkite grupes ir patvirtinkite. Įveskite rodomą kodą.",
+    "failed": "Nepavyko įkelti sinchronizuotų prisegtų elementų. Pabandykite dar kartą bendrinti grupes kompiuterio programoje.",
     "keyboardFailed": "Nepavyko pakeisti klaviatūros prieigos.",
-    "lock": "Užrakinti prisegtus elementus",
-    "unavailable": "Nesinchronizuota nė viena grupė.",
-    "unlock": "Atrakinti prisegtus elementus"
+    "unavailable": "Nesinchronizuota nė viena grupė."
   },
   "quickDictation": {
     "activityReady": "Diktavimas paruoštas",

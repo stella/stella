@@ -53,6 +53,10 @@ import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import {
+  BlockingFields,
+  useBlockingSubmission,
+} from "@/components/blocking-form";
 import { CollectionEmpty } from "@/components/collection-empty";
 import {
   searchQueryParam,
@@ -62,6 +66,7 @@ import { ContactReadError } from "@/components/contact-read-error";
 import { EmptyScreen } from "@/components/empty-screen";
 import { FloatingSelectionBar } from "@/components/floating-selection-bar";
 import { SearchMissElsewhere } from "@/components/search-miss-elsewhere";
+import { useAsyncOwner } from "@/hooks/use-async-owner";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -405,6 +410,7 @@ export function ContactsPage() {
                   onClick={() => setCreateContactOpen(true)}
                 />
                 <CreateContactDialog
+                  key={activeOrganizationId}
                   onOpenChange={setCreateContactOpen}
                   open={createContactOpen}
                 />
@@ -844,7 +850,7 @@ const CreateContactDialog = ({
   const activeOrganizationId = protectedRouteApi.useRouteContext({
     select: (ctx) => ctx.user.activeOrganizationId,
   });
-  const [isAresLoading, setIsAresLoading] = useState(false);
+  const dialog = useAsyncOwner(open);
   const [birthDate, setBirthDate] = useState<BirthDateDraft>(() =>
     birthDateDraft(null),
   );
@@ -855,7 +861,6 @@ const CreateContactDialog = ({
   } | null>(null);
   const aresBillingAddress = aresMatch?.address ?? null;
   const createContact = useCreateContact();
-  const submitOnce = useSingleFlight();
   const extraction = useProcuracaoExtraction();
   const schema = createContactSchema(t("common.required"));
   const mcpCatalogQuery = useQuery({
@@ -901,25 +906,35 @@ const CreateContactDialog = ({
             ? value.registrationNumber || undefined
             : undefined;
 
-        await createContact.mutateAsync({
-          type: value.type,
-          displayName: value.displayName,
-          ...(firstName && { firstName }),
-          ...(lastName && { lastName }),
-          ...(organizationName && { organizationName }),
-          ...(registrationNumber && { registrationNumber }),
-          ...(value.type === "person" && dateOfBirth && { dateOfBirth }),
-          ...(value.type === "person" &&
-            nationalityCodes.length > 0 && {
-              nationalityCodes,
+        const created = await Result.tryPromise(
+          async () =>
+            await createContact.mutateAsync({
+              type: value.type,
+              displayName: value.displayName,
+              ...(firstName && { firstName }),
+              ...(lastName && { lastName }),
+              ...(organizationName && { organizationName }),
+              ...(registrationNumber && { registrationNumber }),
+              ...(value.type === "person" && dateOfBirth && { dateOfBirth }),
+              ...(value.type === "person" &&
+                nationalityCodes.length > 0 && {
+                  nationalityCodes,
+                }),
+              ...(value.type === "organization" &&
+                aresBillingAddress && { billingAddress: aresBillingAddress }),
             }),
-          ...(value.type === "organization" &&
-            aresBillingAddress && { billingAddress: aresBillingAddress }),
-        });
+        );
+        // useCreateContact reports refusals. Keep the draft available for correction.
+        if (created.isErr()) {
+          return;
+        }
 
         await queryClient.invalidateQueries({
           queryKey: contactsKeys.all,
         });
+        if (!dialog.isCurrent()) {
+          return;
+        }
         stellaToast.add({
           title: t("success.contactCreated"),
           type: "success",
@@ -929,7 +944,6 @@ const CreateContactDialog = ({
         setBirthDate(birthDateDraft(null));
         setNationalityCodes([]);
         setAresMatch(null);
-        setIsAresLoading(false);
       },
     }),
   );
@@ -939,7 +953,28 @@ const CreateContactDialog = ({
     dirty: !s.isDefaultValue,
   }));
 
-  const contactType = useSelector(form.store, (s) => s.values.type);
+  const organizationDraft = useSelector(form.store, (s) =>
+    s.values.type === "organization" ? s.values : null,
+  );
+  const contactType = organizationDraft === null ? "person" : "organization";
+  const submission = useBlockingSubmission({
+    busy: extraction.isConfirming,
+    validate: () => extraction.stage === "idle" && !extraction.isExtracting,
+    onSubmit: async () => await form.handleSubmit(),
+  });
+  // Returning to the same registration after a manual edit or a discard starts
+  // a new visit. The previous request may neither fill it nor stop its spinner.
+  const lookupOwner = useAsyncOwner(
+    JSON.stringify([
+      open,
+      organizationDraft,
+      isAresEnabled,
+      submission.pending,
+      extraction.stage,
+      extraction.isExtracting,
+    ]),
+  );
+  const lookupFlight = useSingleFlight(lookupOwner);
 
   const handleAresLookup = async () => {
     const ico = normalizeIcoInput(form.state.values.registrationNumber);
@@ -949,7 +984,6 @@ const CreateContactDialog = ({
       return;
     }
 
-    setIsAresLoading(true);
     const lookup = await Result.tryPromise({
       try: async () =>
         unwrapApiResponse(
@@ -959,7 +993,9 @@ const CreateContactDialog = ({
         ),
       catch: (cause) => cause,
     });
-    setIsAresLoading(false);
+    if (!lookupOwner.isCurrent() || form.state.values !== organizationDraft) {
+      return;
+    }
     if (lookup.isErr()) {
       getAnalytics().captureError(lookup.error, {
         fingerprintKey: "CreateContactDialog.handleAresLookup:failure",
@@ -1013,7 +1049,6 @@ const CreateContactDialog = ({
           setBirthDate(birthDateDraft(null));
           setNationalityCodes([]);
           setAresMatch(null);
-          setIsAresLoading(false);
           extraction.reset();
         }
       }}
@@ -1032,21 +1067,14 @@ const CreateContactDialog = ({
             aresMatch !== null ||
             extraction.review.isDirty
           }
-          onDiscard={() => {
-            form.reset();
-            setBirthDate(birthDateDraft(null));
-            setNationalityCodes([]);
-            setAresMatch(null);
-            extraction.reset();
-          }}
+          aria-busy={submission.pending}
           layout="sections"
           errors={formErrors}
-          onSubmit={(e) => {
-            e.preventDefault();
-            detached(
-              submitOnce.run(async () => await form.handleSubmit()),
-              "contacts.submit",
-            );
+          onSubmit={submission.submit}
+          onChangeCapture={(event) => {
+            if (submission.pending) {
+              event.stopPropagation();
+            }
           }}
         >
           <DialogHeader>
@@ -1064,277 +1092,295 @@ const CreateContactDialog = ({
                 : null}
             </DialogDescription>
           </DialogHeader>
-          {extraction.stage === "idle" ? (
-            <DialogPanel className="flex flex-col gap-4">
-              <ProcuracaoDropZone
-                isExtracting={extraction.isExtracting}
-                onFile={(file) =>
-                  detached(
-                    extraction.extractFile(file),
-                    "contact-extract-procuracao.upload",
-                  )
-                }
-              />
-              <form.Field name="type">
-                {(field) => (
-                  <Field name={field.name}>
-                    <FieldLabel>{t("common.type")}</FieldLabel>
-                    <div className="flex gap-2">
-                      <Button
-                        onClick={() => {
-                          field.handleChange("person");
-                          form.setFieldValue("displayName", "");
-                          setAresMatch(null);
-                        }}
-                        size="sm"
-                        type="button"
-                        variant={
-                          field.state.value === "person" ? "default" : "outline"
-                        }
-                      >
-                        <UserIcon className="size-4" />
-                        {t("contacts.type.person")}
-                      </Button>
-                      <Button
-                        onClick={() => {
-                          field.handleChange("organization");
-                          form.setFieldValue("displayName", "");
-                        }}
-                        size="sm"
-                        type="button"
-                        variant={
-                          field.state.value === "organization"
-                            ? "default"
-                            : "outline"
-                        }
-                      >
-                        <BuildingIcon className="size-4" />
-                        {t("contacts.type.organization")}
-                      </Button>
-                    </div>
-                    <FieldError />
-                  </Field>
-                )}
-              </form.Field>
-
-              {contactType === "person" && (
-                <>
-                  <form.Field name="firstName">
-                    {(field) => (
-                      <Field name={field.name}>
-                        <FieldLabel>
-                          {t("contacts.fields.firstName")}
-                        </FieldLabel>
-                        <Input
-                          autoFocus
-                          onBlur={field.handleBlur}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            field.handleChange(val);
-                            const last = form.state.values.lastName;
-                            form.setFieldValue(
-                              "displayName",
-                              [val, last].filter(Boolean).join(" "),
-                            );
-                          }}
-                          value={field.state.value}
-                        />
-                        <FieldError />
-                      </Field>
-                    )}
-                  </form.Field>
-                  <form.Field name="lastName">
-                    {(field) => (
-                      <Field name={field.name}>
-                        <FieldLabel>{t("contacts.fields.lastName")}</FieldLabel>
-                        <Input
-                          onBlur={field.handleBlur}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            field.handleChange(val);
-                            const first = form.state.values.firstName;
-                            form.setFieldValue(
-                              "displayName",
-                              [first, val].filter(Boolean).join(" "),
-                            );
-                          }}
-                          value={field.state.value}
-                        />
-                        <FieldError />
-                      </Field>
-                    )}
-                  </form.Field>
-                </>
-              )}
-
-              {contactType === "organization" && (
-                <>
-                  <form.Field name="organizationName">
-                    {(field) => (
-                      <Field name={field.name}>
-                        <FieldLabel>{t("common.organizationName")}</FieldLabel>
-                        <Input
-                          autoFocus
-                          onBlur={field.handleBlur}
-                          onChange={(e) => {
-                            field.handleChange(e.target.value);
-                            form.setFieldValue("displayName", e.target.value);
-                          }}
-                          value={field.state.value}
-                        />
-                        <FieldError />
-                      </Field>
-                    )}
-                  </form.Field>
-
-                  {isAresEnabled ? (
-                    <div className="bg-muted/20 flex flex-col gap-3 rounded-md border p-3">
-                      <div>
-                        <p className="text-sm font-medium">
-                          {t("contacts.create.aresTitle")}
-                        </p>
-                        <p className="text-muted-foreground text-xs">
-                          {t("contacts.create.aresHint")}
-                        </p>
-                      </div>
-                      <form.Field name="registrationNumber">
-                        {(field) => (
-                          <Field name={field.name}>
-                            <div className="flex gap-2">
-                              <Input
-                                dir="ltr"
-                                inputMode="numeric"
-                                onBlur={field.handleBlur}
-                                onChange={(e) => {
-                                  field.handleChange(
-                                    normalizeIcoInput(e.target.value),
-                                  );
-                                  setAresMatch(null);
-                                }}
-                                placeholder={t(
-                                  "contacts.create.icoPlaceholder",
-                                )}
-                                value={field.state.value}
-                              />
-                              <Button
-                                loading={isAresLoading}
-                                onClick={() => {
-                                  detached(
-                                    handleAresLookup(),
-                                    "contacts.ares-lookup",
-                                  );
-                                }}
-                                type="button"
-                                variant="outline"
-                              >
-                                {t("contacts.create.aresLookup")}
-                              </Button>
-                            </div>
-                            <FieldError />
-                          </Field>
-                        )}
-                      </form.Field>
-                      {aresMatch ? (
+          <BlockingFields pending={submission.pending}>
+            {extraction.stage === "idle" ? (
+              <DialogPanel className="flex flex-col gap-4">
+                <ProcuracaoDropZone
+                  isExtracting={extraction.isExtracting}
+                  onFile={(file) => {
+                    if (!submission.pending && lookupOwner.isCurrent()) {
+                      detached(
+                        extraction.extractFile(file),
+                        "contact-extract-procuracao.upload",
+                      );
+                    }
+                  }}
+                />
+                <form.Field name="type">
+                  {(field) => (
+                    <Field name={field.name}>
+                      <FieldLabel>{t("common.type")}</FieldLabel>
+                      <div className="flex gap-2">
                         <Button
-                          className="self-start"
-                          render={
-                            <Link
-                              to="/knowledge/company-formats/$registry/$companyId"
-                              params={{
-                                registry: "ares",
-                                companyId: aresMatch.id,
-                              }}
-                              target="_blank"
-                              rel="noopener"
-                            />
-                          }
+                          onClick={() => {
+                            field.handleChange("person");
+                            form.setFieldValue("displayName", "");
+                            setAresMatch(null);
+                          }}
                           size="sm"
-                          variant="outline"
+                          type="button"
+                          variant={
+                            field.state.value === "person"
+                              ? "default"
+                              : "outline"
+                          }
                         >
-                          {t("common.details")}
+                          <UserIcon className="size-4" />
+                          {t("contacts.type.person")}
                         </Button>
-                      ) : null}
-                      {aresBillingAddress?.line1 && (
-                        <p className="text-muted-foreground text-xs">
-                          {[
-                            aresBillingAddress.line1,
-                            aresBillingAddress.city,
-                            aresBillingAddress.postalCode,
-                            aresBillingAddress.country,
-                          ]
-                            .filter(Boolean)
-                            .join(", ")}
-                        </p>
-                      )}
-                    </div>
-                  ) : (
-                    <form.Field name="registrationNumber">
+                        <Button
+                          onClick={() => {
+                            field.handleChange("organization");
+                            form.setFieldValue("displayName", "");
+                          }}
+                          size="sm"
+                          type="button"
+                          variant={
+                            field.state.value === "organization"
+                              ? "default"
+                              : "outline"
+                          }
+                        >
+                          <BuildingIcon className="size-4" />
+                          {t("contacts.type.organization")}
+                        </Button>
+                      </div>
+                      <FieldError />
+                    </Field>
+                  )}
+                </form.Field>
+
+                {contactType === "person" && (
+                  <>
+                    <form.Field name="firstName">
                       {(field) => (
                         <Field name={field.name}>
                           <FieldLabel>
-                            {t("contacts.fields.registrationNumber")}
+                            {t("contacts.fields.firstName")}
                           </FieldLabel>
                           <Input
+                            autoFocus
                             onBlur={field.handleBlur}
-                            onChange={(e) => field.handleChange(e.target.value)}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              field.handleChange(val);
+                              const last = form.state.values.lastName;
+                              form.setFieldValue(
+                                "displayName",
+                                [val, last].filter(Boolean).join(" "),
+                              );
+                            }}
                             value={field.state.value}
                           />
                           <FieldError />
                         </Field>
                       )}
                     </form.Field>
-                  )}
-                </>
-              )}
-
-              <form.Field name="displayName">
-                {(field) => (
-                  <Field name={field.name}>
-                    <FieldLabel>{t("common.displayName")}</FieldLabel>
-                    <Input
-                      onBlur={field.handleBlur}
-                      onChange={(e) => field.handleChange(e.target.value)}
-                      value={field.state.value}
-                    />
-                    <p className="text-muted-foreground text-xs">
-                      {t(
-                        contactType === "person"
-                          ? "contacts.create.displayNamePersonHint"
-                          : "contacts.create.displayNameOrganizationHint",
+                    <form.Field name="lastName">
+                      {(field) => (
+                        <Field name={field.name}>
+                          <FieldLabel>
+                            {t("contacts.fields.lastName")}
+                          </FieldLabel>
+                          <Input
+                            onBlur={field.handleBlur}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              field.handleChange(val);
+                              const first = form.state.values.firstName;
+                              form.setFieldValue(
+                                "displayName",
+                                [first, val].filter(Boolean).join(" "),
+                              );
+                            }}
+                            value={field.state.value}
+                          />
+                          <FieldError />
+                        </Field>
                       )}
-                    </p>
-                    <FieldError />
-                  </Field>
+                    </form.Field>
+                  </>
                 )}
-              </form.Field>
-              {contactType === "person" && (
-                <PersonDetailsFields
-                  birthDate={birthDate}
-                  nationalityCodes={nationalityCodes}
-                  onBirthDateChange={setBirthDate}
-                  onNationalityCodesChange={setNationalityCodes}
-                />
-              )}
-            </DialogPanel>
-          ) : (
-            <DialogPanel className="flex max-h-[60dvh] flex-col gap-4 overflow-y-auto">
-              <ProcuracaoReview extraction={extraction} />
-            </DialogPanel>
-          )}
+
+                {contactType === "organization" && (
+                  <>
+                    <form.Field name="organizationName">
+                      {(field) => (
+                        <Field name={field.name}>
+                          <FieldLabel>
+                            {t("common.organizationName")}
+                          </FieldLabel>
+                          <Input
+                            autoFocus
+                            onBlur={field.handleBlur}
+                            onChange={(e) => {
+                              field.handleChange(e.target.value);
+                              form.setFieldValue("displayName", e.target.value);
+                            }}
+                            value={field.state.value}
+                          />
+                          <FieldError />
+                        </Field>
+                      )}
+                    </form.Field>
+
+                    {isAresEnabled ? (
+                      <div className="bg-muted/20 flex flex-col gap-3 rounded-md border p-3">
+                        <div>
+                          <p className="text-sm font-medium">
+                            {t("contacts.create.aresTitle")}
+                          </p>
+                          <p className="text-muted-foreground text-xs">
+                            {t("contacts.create.aresHint")}
+                          </p>
+                        </div>
+                        <form.Field name="registrationNumber">
+                          {(field) => (
+                            <Field name={field.name}>
+                              <div className="flex gap-2">
+                                <Input
+                                  dir="ltr"
+                                  inputMode="numeric"
+                                  onBlur={field.handleBlur}
+                                  onChange={(e) => {
+                                    field.handleChange(
+                                      normalizeIcoInput(e.target.value),
+                                    );
+                                    setAresMatch(null);
+                                  }}
+                                  placeholder={t(
+                                    "contacts.create.icoPlaceholder",
+                                  )}
+                                  value={field.state.value}
+                                />
+                                <Button
+                                  loading={lookupFlight.pending}
+                                  onClick={() => {
+                                    detached(
+                                      lookupFlight.run(handleAresLookup),
+                                      "contacts.ares-lookup",
+                                    );
+                                  }}
+                                  type="button"
+                                  variant="outline"
+                                >
+                                  {t("contacts.create.aresLookup")}
+                                </Button>
+                              </div>
+                              <FieldError />
+                            </Field>
+                          )}
+                        </form.Field>
+                        {aresMatch ? (
+                          <Button
+                            className="self-start"
+                            render={
+                              <Link
+                                to="/knowledge/company-formats/$registry/$companyId"
+                                params={{
+                                  registry: "ares",
+                                  companyId: aresMatch.id,
+                                }}
+                                target="_blank"
+                                rel="noopener"
+                              />
+                            }
+                            size="sm"
+                            variant="outline"
+                          >
+                            {t("common.details")}
+                          </Button>
+                        ) : null}
+                        {aresBillingAddress?.line1 && (
+                          <p className="text-muted-foreground text-xs">
+                            {[
+                              aresBillingAddress.line1,
+                              aresBillingAddress.city,
+                              aresBillingAddress.postalCode,
+                              aresBillingAddress.country,
+                            ]
+                              .filter(Boolean)
+                              .join(", ")}
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <form.Field name="registrationNumber">
+                        {(field) => (
+                          <Field name={field.name}>
+                            <FieldLabel>
+                              {t("contacts.fields.registrationNumber")}
+                            </FieldLabel>
+                            <Input
+                              onBlur={field.handleBlur}
+                              onChange={(e) => {
+                                field.handleChange(e.target.value);
+                                setAresMatch(null);
+                              }}
+                              value={field.state.value}
+                            />
+                            <FieldError />
+                          </Field>
+                        )}
+                      </form.Field>
+                    )}
+                  </>
+                )}
+
+                <form.Field name="displayName">
+                  {(field) => (
+                    <Field name={field.name}>
+                      <FieldLabel>{t("common.displayName")}</FieldLabel>
+                      <Input
+                        onBlur={field.handleBlur}
+                        onChange={(e) => field.handleChange(e.target.value)}
+                        value={field.state.value}
+                      />
+                      <p className="text-muted-foreground text-xs">
+                        {t(
+                          contactType === "person"
+                            ? "contacts.create.displayNamePersonHint"
+                            : "contacts.create.displayNameOrganizationHint",
+                        )}
+                      </p>
+                      <FieldError />
+                    </Field>
+                  )}
+                </form.Field>
+                {contactType === "person" && (
+                  <PersonDetailsFields
+                    picker={submission.picker}
+                    birthDate={birthDate}
+                    nationalityCodes={nationalityCodes}
+                    onBirthDateChange={setBirthDate}
+                    onNationalityCodesChange={setNationalityCodes}
+                  />
+                )}
+              </DialogPanel>
+            ) : (
+              <DialogPanel className="flex max-h-[60dvh] flex-col gap-4 overflow-y-auto">
+                <ProcuracaoReview extraction={extraction} />
+              </DialogPanel>
+            )}
+          </BlockingFields>
           <DialogFooter>
-            <DialogClose render={<Button variant="outline" />}>
+            <DialogClose
+              disabled={submission.pending}
+              render={<Button variant="outline" />}
+            >
               {t(
                 extraction.stage === "done" ? "common.close" : "common.cancel",
               )}
             </DialogClose>
             {extraction.stage === "idle" && (
-              <form.Subscribe selector={(s) => s.isSubmitting}>
-                {(isSubmitting) => (
-                  <Button loading={isSubmitting} type="submit">
-                    {t("common.save")}
-                  </Button>
-                )}
-              </form.Subscribe>
+              <Button
+                loading={submission.pending}
+                disabled={extraction.isExtracting}
+                disabledReason={t("contacts.extractProcuracao.extracting")}
+                type="submit"
+              >
+                {t("common.save")}
+              </Button>
             )}
             {extraction.stage === "review" && (
               <Button

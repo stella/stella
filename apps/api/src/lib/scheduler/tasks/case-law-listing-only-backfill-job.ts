@@ -23,6 +23,10 @@ export const CASE_LAW_LISTING_ONLY_OWED =
 export type CaseLawListingOnlyBackfillCompletion =
   { type: "complete" } | { type: "pending"; cursor: string | null };
 
+export const listingOnlyBackfillComplete = (
+  job: { enabled: boolean; completed: boolean } | undefined,
+) => job?.enabled === false && job.completed;
+
 type Query = {
   query: (
     query: string,
@@ -64,7 +68,12 @@ export const readCaseLawListingOnlyBackfillCompletion = async (
   ) {
     return panic("Listing-only backfill job has an invalid shape");
   }
-  if (!job["enabled"] && job["completed"]) {
+  if (
+    listingOnlyBackfillComplete({
+      enabled: job["enabled"],
+      completed: job["completed"],
+    })
+  ) {
     return { type: "complete" };
   }
   return { type: "pending", cursor: job["cursor"] };

@@ -2,18 +2,68 @@ import { panic } from "better-result";
 import { test } from "bun:test";
 import { deepStrictEqual, notDeepStrictEqual, ok } from "node:assert";
 
+import { isUuid } from "@stll/uuid-codec";
+
 import { unwrapStatus } from "@/api/http/status";
+import { isRecord } from "@/api/lib/type-guards";
+
+import type { StoredDelivery } from "./verify-stored-delivery";
 
 type Subject<Input> = { handler: (input: Input) => unknown };
+type Refusal = { code: number; response: unknown };
+const expectedRefusal = ({ code, response }: Refusal) => {
+  ok(
+    Number.isInteger(code) && code >= 400 && code < 600,
+    "expected an HTTP refusal",
+  );
+  return { code, value: response };
+};
+
+type Attempt<Input> =
+  | { retry: Input; replay?: never }
+  | { retry: () => Input; replay: "same-success" | Refusal };
+
 type Scenario<Input> = {
   read: () => Promise<unknown>;
   before: unknown;
   refused: Input;
-  refusal: { code: number; response: unknown };
-  retry: Input;
-  success: unknown;
-  after: unknown;
-};
+  refusal: Refusal;
+} & (
+  | (Attempt<Input> & {
+      success: unknown;
+      delivery?: never;
+      after: unknown;
+      created?: never;
+      createdResponse?: never;
+      seededIds?: never;
+    })
+  | {
+      delivery: StoredDelivery;
+      retry: Input;
+      replay?: never;
+      success?: never;
+      after: unknown;
+      created?: never;
+      createdResponse?: never;
+      seededIds?: never;
+    }
+  | {
+      delivery?: never;
+      created: (id: string) => unknown;
+      createdResponse?: {
+        idKey: string;
+        expected: (id: string) => unknown;
+        readStoredTimestamps?: (
+          id: string,
+        ) => Promise<{ createdAt: Date; updatedAt: Date }>;
+      };
+      retry: Input;
+      replay?: never;
+      seededIds: readonly string[];
+      success?: never;
+      after?: never;
+    }
+);
 type Setup<Input> = (
   verify: (scenario: Scenario<Input>) => Promise<void>,
 ) => Promise<void>;
@@ -28,15 +78,41 @@ export const verifyWrite = async <Input>(
   let started = 0;
   let completed = 0;
   await setup(
-    async ({ read, before, refused, refusal, retry, success, after }) => {
+    async ({
+      read,
+      before,
+      refused,
+      refusal,
+      retry,
+      replay,
+      success,
+      delivery,
+      after,
+      created,
+      createdResponse,
+      seededIds,
+    }) => {
       started++;
+      // Snapshot the creation oracle with a probe ID before the handler can
+      // mutate its inputs. Database timestamps are checked separately by ID.
+      const probe = "<generated-id>";
+      const idKey = createdResponse?.idKey ?? "id";
+      const responseFor =
+        createdResponse?.expected ?? ((id: string) => ({ id }));
       // A handler can mutate a fixture by reference. Freeze the expected
       // projections before either invocation can change the oracle.
       const expected = structuredClone({
         before,
-        refusal,
+        seededIds: new Set(seededIds),
+        refusal: expectedRefusal(refusal),
+        replay:
+          replay === undefined || replay === "same-success"
+            ? replay
+            : expectedRefusal(replay),
         success: unwrapStatus(success),
-        after,
+        delivery,
+        response: created ? responseFor(probe) : undefined,
+        after: created ? created(probe) : after,
       });
       // A missing target can make a no-op delete look successful when the
       // audit event alone changes. Check the seed through the same read path.
@@ -44,11 +120,6 @@ export const verifyWrite = async <Input>(
         await read(),
         expected.before,
         "read did not match seeded state",
-      );
-      ok(
-        Number.isInteger(refusal.code) &&
-          refusal.code >= 400 &&
-          refusal.code < 600,
       );
       notDeepStrictEqual(
         expected.before,
@@ -67,7 +138,7 @@ export const verifyWrite = async <Input>(
       );
       deepStrictEqual(
         unwrapStatus(await run(refused)),
-        { code: expected.refusal.code, value: expected.refusal.response },
+        expected.refusal,
         "unexpected refusal",
       );
       deepStrictEqual(
@@ -75,12 +146,101 @@ export const verifyWrite = async <Input>(
         expected.before,
         "refusal changed saved state",
       );
-      deepStrictEqual(unwrapStatus(await run(retry)), expected.success);
+      const first = replay === undefined ? retry : retry();
+      const result = unwrapStatus(await run(first));
+      if (created) {
+        const { value } = result;
+        ok(
+          isRecord(value) && Object.hasOwn(value, idKey),
+          "missing generated ID",
+        );
+        const id = value[idKey];
+        ok(typeof id === "string" && isUuid(id), "expected a generated UUID");
+        ok(
+          result.code === undefined ||
+            (result.code >= 200 && result.code < 300),
+          "creation must succeed",
+        );
+        deepStrictEqual(
+          responseFor(probe),
+          expected.response,
+          "creation response oracle changed",
+        );
+        ok(
+          isRecord(expected.response) && expected.response[idKey] === probe,
+          "expected response must include the returned ID",
+        );
+        let response = responseFor(id);
+        if (createdResponse?.readStoredTimestamps) {
+          const { createdAt, updatedAt } =
+            await createdResponse.readStoredTimestamps(id);
+          ok(
+            createdAt instanceof Date && Number.isFinite(createdAt.getTime()),
+            "invalid stored createdAt",
+          );
+          ok(
+            updatedAt instanceof Date && Number.isFinite(updatedAt.getTime()),
+            "invalid stored updatedAt",
+          );
+          ok(
+            isRecord(response) &&
+              !("createdAt" in response) &&
+              !("updatedAt" in response),
+            "omit database timestamps from the static response",
+          );
+          response = { ...response, createdAt, updatedAt };
+        }
+        deepStrictEqual(value, response, "unexpected creation response");
+        ok(!expected.seededIds.has(id), "creation reused a seeded ID");
+        deepStrictEqual(
+          created(probe),
+          expected.after,
+          "creation oracle changed",
+        );
+        const saved = created(id);
+        notDeepStrictEqual(
+          saved,
+          expected.after,
+          "expected state must include the returned ID",
+        );
+        notDeepStrictEqual(
+          saved,
+          expected.before,
+          "creation must change observable state",
+        );
+        expected.after = structuredClone(saved);
+      } else if (expected.delivery) {
+        const { verifyStoredDelivery } =
+          await import("./verify-stored-delivery");
+        deepStrictEqual(result.code, undefined);
+        await verifyStoredDelivery(result.value, expected.delivery);
+      } else {
+        deepStrictEqual(result, expected.success);
+      }
       deepStrictEqual(
         await read(),
         expected.after,
         "retry did not persist the expected state",
       );
+      if (replay !== undefined) {
+        const repeated = retry();
+        ok(
+          typeof first !== "object" || first === null || repeated !== first,
+          "replay requires a fresh request context",
+        );
+        deepStrictEqual(
+          unwrapStatus(await run(repeated)),
+          expected.replay === "same-success"
+            ? expected.success
+            : expected.replay,
+          "unexpected replay response",
+        );
+        deepStrictEqual(
+          await read(),
+          expected.after,
+          "replay changed saved state",
+        );
+      }
       completed++;
     },
   );

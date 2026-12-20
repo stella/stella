@@ -104,6 +104,64 @@ describe("advance deduction allocation", () => {
     ]);
   });
 
+  test("every earlier deduction must belong to an issued treatment and rate", () => {
+    const advance = [bucket(0, 100, 0)];
+    for (const foreign of [
+      bucket(1200, 100, 12),
+      { ...bucket(0, 10, 0), vatTreatment: "not_vat_payer" as const },
+    ]) {
+      expect(
+        allocateAdvanceDeduction({
+          advance,
+          alreadyDeducted: [bucket(0, 10, 0), foreign],
+          amountMinor: cents(1),
+        }).isErr(),
+      ).toBe(true);
+    }
+  });
+
+  test("one issued bucket can fund several deductions but cannot be counted twice", () => {
+    const original = bucket(2100, 100, 21);
+    const earlier = bucket(2100, 25, 5);
+    expect(
+      allocateAdvanceDeduction({
+        advance: [original],
+        alreadyDeducted: [earlier, earlier],
+        amountMinor: cents(61),
+      }).unwrap(),
+    ).toEqual([bucket(2100, 50, 11)]);
+    expect(
+      allocateAdvanceDeduction({
+        advance: [original, original],
+        alreadyDeducted: [],
+        amountMinor: cents(122),
+      }).isErr(),
+    ).toBe(true);
+  });
+
+  test("inconsistent amounts cannot enter the remaining balance", () => {
+    const original = bucket(2100, 100, 21);
+    for (const invalid of [
+      bucket(2100, -1, 0),
+      { ...bucket(2100, 10, 2), grossAmountMinor: cents(11) },
+    ]) {
+      expect(
+        allocateAdvanceDeduction({
+          advance: [original],
+          alreadyDeducted: [invalid],
+          amountMinor: cents(1),
+        }).isErr(),
+      ).toBe(true);
+      expect(
+        allocateAdvanceDeduction({
+          advance: [invalid],
+          alreadyDeducted: [],
+          amountMinor: cents(1),
+        }).isErr(),
+      ).toBe(true);
+    }
+  });
+
   test("refuses a deduction above what the advance has left, or not positive", () => {
     const taken = allocateAdvanceDeduction({
       advance: ADVANCE,

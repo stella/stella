@@ -6,6 +6,7 @@ import { flowDefinitionParamsSchema } from "@/api/handlers/flows/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { singleDeletedRow } from "@/api/lib/db/single-deletion";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { syncFlowScheduleTrigger } from "@/api/lib/flows/sync-flow-schedule-trigger";
 
@@ -37,15 +38,18 @@ const deleteFlowDefinition = createSafeRootHandler(
         // Runs outlive their definition: `flow_runs.definition_id` is
         // ON DELETE SET NULL and each run keeps a self-contained snapshot, so
         // deleting the definition never destroys run history.
-        const [definition] = await tx
-          .delete(flowDefinitions)
-          .where(
-            and(
-              eq(flowDefinitions.id, params.flowId),
-              eq(flowDefinitions.organizationId, organizationId),
-            ),
-          )
-          .returning({ id: flowDefinitions.id, name: flowDefinitions.name });
+        const definition = singleDeletedRow(
+          await tx
+            .delete(flowDefinitions)
+            .where(
+              and(
+                eq(flowDefinitions.id, params.flowId),
+                eq(flowDefinitions.organizationId, organizationId),
+              ),
+            )
+            .returning({ id: flowDefinitions.id, name: flowDefinitions.name }),
+          params.flowId,
+        );
         if (!definition) {
           return null;
         }

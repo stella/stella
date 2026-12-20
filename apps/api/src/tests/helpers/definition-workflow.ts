@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { and, eq } from "drizzle-orm";
-import { deepStrictEqual, strictEqual } from "node:assert";
+import { deepStrictEqual } from "node:assert";
 
 import { member } from "@/api/db/auth-schema";
 import { auditLogs, workspaceMembers, workspaces } from "@/api/db/schema";
@@ -11,19 +11,23 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
-import { withGatedTestClients } from "@/api/tests/gated-test-database";
-import type { GatedTestClientScope } from "@/api/tests/gated-test-database";
-import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
+import {
+  type ContendingWriters,
+  withContendingWriters,
+  type WriterRace,
+} from "@/api/tests/helpers/contending-writers";
 import { seedMemberBillingScaling } from "@/api/tests/read-scaling/member-billing-access";
 
+type DefinitionScope = "organization" | "matter";
 const prepare = async (
-  { openClient }: GatedTestClientScope,
+  { holder, waiter, block, pending }: ContendingWriters & WriterRace,
   {
     db,
     organizationId,
     actorUserId,
     targetMemberId,
   }: Awaited<ReturnType<typeof seedMemberBillingScaling>>,
+  scope: DefinitionScope,
 ) => {
   const workspaceId = createSafeId<"workspace">();
   const [intern] = await db
@@ -50,38 +54,29 @@ const prepare = async (
     workspaceId,
     userId: actorUserId,
   });
-  const winner = openClient({ max: 1 });
-  const competitor = openClient({ max: 1 });
-  const observer = openClient();
-  const pid = async (client: typeof winner) =>
-    (await client.sql<{ pid: number }[]>`select pg_backend_pid() as pid`).at(0)
-      ?.pid ?? panic("Missing definition writer backend");
-  const holdingPid = await pid(winner);
-  const waitingPid = await pid(competitor);
-  const pending: Promise<unknown>[] = [];
+  if (scope === "matter") {
+    await db.insert(workspaceMembers).values({ workspaceId, userId: internId });
+  }
+  const workspaceIds = scope === "matter" ? [workspaceId] : [];
   const context = (
     role: "intern" | "owner",
     compete?: () => Promise<unknown>,
+    request = new Request("https://example.test/definition", {
+      method: "DELETE",
+    }),
   ) => {
     const userId = role === "owner" ? actorUserId : internId;
-    const client = compete ? winner : competitor;
-    const request = new Request("https://example.test/definition", {
-      method: "DELETE",
-    });
+    const client = compete ? holder : waiter;
     const record = createAuditRecorder({
       organizationId,
-      workspaceId: null,
+      workspaceId: scope === "matter" ? workspaceId : null,
       userId,
       request,
       server: null,
     });
     const audit: AuditRecorder = async (tx, event) => {
-      // The winner already deleted the row but has not committed. A plain
-      // SELECT in the second request still sees it. Wait for its DELETE to
-      // block on the winner before allowing that transaction to commit.
       if (compete) {
-        pending.push(compete());
-        await waitForBlockedPid(observer.sql, { waitingPid, holdingPid });
+        await block(compete);
       }
       await record(tx, event);
     };
@@ -91,13 +86,13 @@ const prepare = async (
       session: { activeOrganizationId: organizationId },
       user: { id: userId },
       request,
-      safeDb: createSafeDb(database, [], organizationId, userId),
-      scopedDb: createScopedDb(database, [], organizationId, userId),
+      safeDb: createSafeDb(database, workspaceIds, organizationId, userId),
+      scopedDb: createScopedDb(database, workspaceIds, organizationId, userId),
       audit,
     };
   };
   const events = async () => {
-    // Read committed history after both DELETE requests have settled.
+    // Read committed history after both requests have settled.
     await Promise.all(pending);
     return await db
       .select({
@@ -114,29 +109,55 @@ const prepare = async (
     organizationId,
     actorUserId,
     workspaceId,
+    internId,
     context,
     events,
     pending,
   };
 };
 
-export const withDefinitionWorkflow = async (
+export type DefinitionFixture = Awaited<ReturnType<typeof prepare>>;
+
+type RemovalPolicy = {
+  scope: DefinitionScope;
+  replay: "missing" | "idempotent";
+};
+const organizationRemoval = {
+  scope: "organization",
+  replay: "missing",
+} as const satisfies RemovalPolicy;
+
+export const withOverlappingWrites = async (
   databaseUrl: string,
-  run: (fixture: Awaited<ReturnType<typeof prepare>>) => Promise<void>,
+  run: (fixture: DefinitionFixture) => Promise<void>,
+  scope: DefinitionScope = "organization",
 ) =>
-  await withGatedTestClients(databaseUrl, async (clients) => {
-    const seed = await seedMemberBillingScaling(clients.openClient().db, 2);
+  await withContendingWriters(databaseUrl, async (writers) => {
+    const seed = await seedMemberBillingScaling(writers.observer.db, 2);
     try {
-      const fixture = await prepare(clients, seed);
-      try {
-        await run(fixture);
-        strictEqual(fixture.pending.length, 1);
-        const [response] = await Promise.all(fixture.pending);
-        deepStrictEqual(unwrapStatus(response).code, 404);
-      } finally {
-        await Promise.allSettled(fixture.pending);
-      }
+      await writers.race(async (race) => {
+        await run(await prepare({ ...writers, ...race }, seed, scope));
+      });
     } finally {
       await seed.cleanup();
     }
   });
+
+export const withDefinitionWorkflow = async (
+  databaseUrl: string,
+  run: (fixture: DefinitionFixture) => Promise<void>,
+  { scope, replay }: RemovalPolicy = organizationRemoval,
+) =>
+  await withOverlappingWrites(
+    databaseUrl,
+    async (fixture) => {
+      await run(fixture);
+      const [response] = await Promise.all(fixture.pending);
+      if (replay === "idempotent") {
+        deepStrictEqual(response, {});
+      } else {
+        deepStrictEqual(unwrapStatus(response).code, 404);
+      }
+    },
+    scope,
+  );

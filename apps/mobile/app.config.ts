@@ -116,7 +116,7 @@ export const SHARE_ROUTE = "share";
 
 /**
  * The stella keyboard's target, built from `keyboard-extension/`: dictation
- * into any app. A keyboard may not record, so the app records and
+ * into any app. For server transcription the app records and
  * transcribes (`modules/keyboard-dictation`), and the two talk through the
  * App Group with the bridge both compile.
  */
@@ -137,7 +137,6 @@ export const KEYBOARD_DICTATE_ROUTE = "keyboard/dictate";
 
 /** The app route that sets the keyboard up: `src/app/keyboard/setup.tsx`. */
 export const KEYBOARD_SETUP_ROUTE = "keyboard/setup";
-export const KEYBOARD_TIMER_ROUTE = "timers";
 
 /**
  * Signs the app target, and only it, with the release profile. Passed to
@@ -398,8 +397,12 @@ type KeyboardExtension = {
 /** The keyboard's own sources, the bridge copied beside them and its generated messages. */
 const KEYBOARD_EMOJI_BUNDLE = "KeyboardEmoji.bundle";
 const KEYBOARD_STRINGS_FILE = "KeyboardStrings.swift";
-const KEYBOARD_SOURCES = [
+const TIMER_STORE = "modules/timer-actions/ios/TimerActionsStore.swift";
+export const KEYBOARD_SOURCES = [
+  path.basename(TIMER_STORE),
   "KeyboardViewController.swift",
+  "KeyboardLocalCapture.swift",
+  "KeyboardSpeech.swift",
   "KeyboardKeys.swift",
   "KeyboardEmojiPanel.swift",
   "KeyboardHaptics.swift",
@@ -436,7 +439,6 @@ const withKeyboardExtension: ConfigPlugin<KeyboardExtension> = (
           STELLA_APP_SCHEME: scheme,
           STELLA_KEYBOARD_DICTATE_ROUTE: KEYBOARD_DICTATE_ROUTE,
           STELLA_KEYBOARD_SETUP_ROUTE: KEYBOARD_SETUP_ROUTE,
-          STELLA_KEYBOARD_TIMER_ROUTE: KEYBOARD_TIMER_ROUTE,
         },
       });
       return mod;
@@ -476,10 +478,12 @@ export const copyKeyboardExtension = ({
     writeFileSync(path.join(bundle, `${code}.txt`), keywords);
   }
   rmSync(archive);
-  cpSync(
-    path.join(projectRoot, KEYBOARD_BRIDGE),
-    path.join(destination, path.basename(KEYBOARD_BRIDGE)),
-  );
+  for (const shared of [KEYBOARD_BRIDGE, TIMER_STORE]) {
+    cpSync(
+      path.join(projectRoot, shared),
+      path.join(destination, path.basename(shared)),
+    );
+  }
   writeFileSync(
     path.join(destination, KEYBOARD_STRINGS_FILE),
     keyboardStringsSwift(readKeyboardStrings(projectRoot)),

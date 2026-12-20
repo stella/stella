@@ -24,6 +24,7 @@ import type {
  */
 export const MODEL_DOCUMENT_INPUT_OPTIONS = {
   google: [
+    "gemini-helium",
     "gemini-4-neon",
     "gemini-4-hydrogen",
     "gemini-4-carbon",
@@ -44,6 +45,7 @@ export const MODEL_DOCUMENT_INPUT_OPTIONS = {
     "openai/gpt-5.6-sol",
     "openai/gpt-5.6-terra",
     "openai/gpt-5.6-luna",
+    "google/gemini-helium",
     "google/gemini-4-neon",
     "google/gemini-4-hydrogen",
     "google/gemini-4-carbon",
@@ -109,6 +111,7 @@ export const MODEL_DOCUMENT_INPUT_OPTIONS = {
 /** Every offered provider/model pair has explicit image-input evidence. */
 export const MODEL_IMAGE_INPUT_CAPABILITIES = {
   google: {
+    "gemini-helium": "supported",
     "gemini-4-neon": "supported",
     "gemini-4-hydrogen": "supported",
     "gemini-4-carbon": "supported",
@@ -129,6 +132,7 @@ export const MODEL_IMAGE_INPUT_CAPABILITIES = {
     "openai/gpt-5.6-sol": "supported",
     "openai/gpt-5.6-terra": "supported",
     "openai/gpt-5.6-luna": "supported",
+    "google/gemini-helium": "supported",
     "google/gemini-4-neon": "supported",
     "google/gemini-4-hydrogen": "supported",
     "google/gemini-4-carbon": "supported",
@@ -207,6 +211,7 @@ export const MODEL_IMAGE_INPUT_CAPABILITIES = {
  * through `resolveReasoningEffort`.
  */
 export const MODEL_REASONING_EFFORTS = {
+  "gemini-helium": ["minimal", "low", "medium", "high", "xhigh"],
   "gemini-4-neon": ["low", "medium", "high", "xhigh"],
   "gemini-4-hydrogen": ["low", "medium", "high", "xhigh"],
   "gemini-4-carbon": ["low", "medium", "high"],
@@ -225,6 +230,7 @@ export const MODEL_REASONING_EFFORTS = {
   "openai/gpt-5.6-sol": ["none", "low", "medium", "high", "xhigh", "max"],
   "openai/gpt-5.6-terra": ["none", "low", "medium", "high", "xhigh", "max"],
   "openai/gpt-5.6-luna": ["none", "low", "medium", "high", "xhigh", "max"],
+  "google/gemini-helium": ["minimal", "low", "medium", "high", "xhigh"],
   "google/gemini-4-neon": ["low", "medium", "high", "xhigh"],
   "google/gemini-4-hydrogen": ["low", "medium", "high", "xhigh"],
   "google/gemini-4-carbon": ["low", "medium", "high"],
@@ -294,6 +300,7 @@ export const MODEL_REASONING_EFFORTS = {
  * a truthful named default, so clients must retain a separate Default choice.
  */
 export const MODEL_DEFAULT_REASONING_EFFORTS = {
+  "gemini-helium": null,
   "gemini-4-neon": null,
   "gemini-4-hydrogen": null,
   "gemini-4-carbon": null,
@@ -312,6 +319,7 @@ export const MODEL_DEFAULT_REASONING_EFFORTS = {
   "openai/gpt-5.6-sol": "medium",
   "openai/gpt-5.6-terra": "medium",
   "openai/gpt-5.6-luna": "medium",
+  "google/gemini-helium": "medium",
   "google/gemini-4-neon": "medium",
   "google/gemini-4-hydrogen": "medium",
   "google/gemini-4-carbon": "medium",
@@ -381,6 +389,7 @@ export const MODEL_DEFAULT_REASONING_EFFORTS = {
  * parameters. Consumers must go through `shouldEmitTemperature`.
  */
 export const MODEL_TEMPERATURE_POLICIES = {
+  "gemini-helium": "omit",
   "gemini-4-neon": "omit",
   "gemini-4-hydrogen": "omit",
   "gemini-4-carbon": "omit",
@@ -399,6 +408,7 @@ export const MODEL_TEMPERATURE_POLICIES = {
   "openai/gpt-5.6-sol": "omit",
   "openai/gpt-5.6-terra": "omit",
   "openai/gpt-5.6-luna": "omit",
+  "google/gemini-helium": "omit",
   "google/gemini-4-neon": "omit",
   "google/gemini-4-hydrogen": "omit",
   "google/gemini-4-carbon": "omit",
@@ -465,6 +475,7 @@ export const MODEL_TEMPERATURE_POLICIES = {
  * `getOutputTokenLimit`.
  */
 export const MODEL_OUTPUT_TOKEN_LIMITS = {
+  "gemini-helium": 65_536,
   "gemini-4-neon": 65_536,
   "gemini-4-hydrogen": 65_536,
   "gemini-4-carbon": 32_768,
@@ -483,6 +494,7 @@ export const MODEL_OUTPUT_TOKEN_LIMITS = {
   "openai/gpt-5.6-sol": 128_000,
   "openai/gpt-5.6-terra": 128_000,
   "openai/gpt-5.6-luna": 128_000,
+  "google/gemini-helium": 65_536,
   "google/gemini-4-neon": 65_536,
   "google/gemini-4-hydrogen": 65_536,
   "google/gemini-4-carbon": 65_536,
@@ -536,8 +548,8 @@ export const MODEL_OUTPUT_TOKEN_LIMITS = {
   "us.amazon.nova-micro-v1:0": 10_000,
   "openai.gpt-oss-120b-1:0": 128_000,
   "openai.gpt-oss-20b-1:0": 128_000,
-  "mistral-5-flash": 262_144,
-  "mistral-5-nano": 262_144,
+  "mistral-5-flash": 256_000,
+  "mistral-5-nano": 256_000,
   "mistral-large-4": 262_144,
   "mistral-large-latest": 262_144,
   "mistral-small-latest": 256_000,

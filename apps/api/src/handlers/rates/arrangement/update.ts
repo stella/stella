@@ -1,7 +1,10 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
-import { BILLING_CAP_MINUTES_MAX } from "@stll/api-contract/billing";
+import {
+  BILLING_CAP_MINUTES_MAX,
+  EMPTY_ARRANGEMENT_REVISION,
+} from "@stll/api-contract/billing";
 import { currencyCodeSchema } from "@stll/api-contract/currency-code";
 import { withBillingRead } from "@stll/permissions";
 
@@ -21,6 +24,10 @@ import { lockBillingArrangement } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { cents } from "@/api/lib/money";
 
+const expectedRevision = v.optional(
+  v.pipe(v.number(), v.integer(), v.minValue(EMPTY_ARRANGEMENT_REVISION)),
+);
+
 const updateBillingArrangement = createSafeHandler(
   {
     effect: "write",
@@ -31,7 +38,7 @@ const updateBillingArrangement = createSafeHandler(
       baselineId: "apps/api/src/handlers/rates/arrangement/update.ts",
     },
     description:
-      "Set the matter's current billing arrangement in integer minor currency units. Hourly supports optional positive amount and minute caps with an alert threshold in basis points; flat fee supplies one amount. Refused for mixed-currency existing charged work or a cap below reserved invoice time. Changes do not change invoice snapshots.",
+      "Set the matter's current billing arrangement in integer minor currency units. Hourly supports optional positive amount and minute caps with an alert threshold in basis points; flat fee supplies one amount. Refused for mixed-currency existing charged work or a cap below reserved invoice time. Pass the revision from rates.arrangement.get or 0 when arrangement is null to prevent replacing concurrent changes. Issued invoices retain their snapshots.",
     permissions: withBillingRead({ rate: ["update"] }),
     accountAccess: ACCOUNT_ACCESS.sandbox,
     featureAccess: { featureId: "time-billing", type: "required" },
@@ -45,12 +52,12 @@ const updateBillingArrangement = createSafeHandler(
       v.strictObject({
         mode: v.literal("hourly"),
         currency: currencyCodeSchema,
-        revision: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
+        revision: expectedRevision,
       }),
       v.strictObject({
         mode: v.literal("hourly"),
         currency: currencyCodeSchema,
-        revision: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
+        revision: expectedRevision,
         capAmount: minorUnitAmountSchema(1),
         alertThresholdBps: v.pipe(
           v.number(),
@@ -62,7 +69,7 @@ const updateBillingArrangement = createSafeHandler(
       v.strictObject({
         mode: v.literal("hourly"),
         currency: currencyCodeSchema,
-        revision: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
+        revision: expectedRevision,
         capAmount: v.optional(minorUnitAmountSchema(1)),
         capMinutes: v.pipe(
           v.number(),
@@ -80,7 +87,7 @@ const updateBillingArrangement = createSafeHandler(
       v.strictObject({
         mode: v.literal("flat_fee"),
         currency: currencyCodeSchema,
-        revision: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
+        revision: expectedRevision,
         flatFeeAmount: minorUnitAmountSchema(0),
       }),
     ]),
@@ -103,13 +110,13 @@ const updateBillingArrangement = createSafeHandler(
         }
         if (
           body.revision !== undefined &&
-          body.revision !== previous?.revision
+          body.revision !== (previous?.revision ?? EMPTY_ARRANGEMENT_REVISION)
         ) {
           return Result.err(
             new HandlerError({
               status: 409,
               code: "billing_arrangement_stale",
-              hint: "Call rates.arrangement.get, then retry rates.arrangement.update with the revision from the returned arrangement field.",
+              hint: "Call rates.arrangement.get, then retry rates.arrangement.update with its revision or 0 if arrangement is null.",
               message: "Billing arrangement changed; reload and try again",
             }),
           );

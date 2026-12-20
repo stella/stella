@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 
 import { Result } from "better-result";
 import { randomUUID } from "expo-crypto";
@@ -24,6 +24,10 @@ import type {
   ChatAttachment,
   PickedFile,
 } from "@/state/chat-attachments";
+import {
+  type ComposerDrafts,
+  createComposerDrafts,
+} from "@/state/composer-drafts";
 import { pdfName } from "@/state/scan-pages";
 
 /** What the composer says about the files when something went wrong. */
@@ -45,63 +49,56 @@ const READ_TIMEOUT_MS = 60_000;
  * the send waits only on the network. What went wrong is kept as `notice`
  * until the next change.
  */
-export const useChatAttachments = () => {
+export const useChatAttachments = (drafts: ComposerDrafts) => {
   const scanT = useTranslations("scan");
   const format = useFormatter();
-  const [attachments, setAttachments] = useState<readonly ChatAttachment[]>([]);
   const [notice, setNotice] = useState<AttachmentNotice | undefined>(undefined);
-  // Picking and reading finish after renders the closure has not seen.
-  const latest = useRef<readonly ChatAttachment[]>([]);
+  const add = async (picked: readonly PickedFile[], target = drafts) => {
+    // Picking and reading finish after renders the closure has not seen.
+    const latest = () => target.read().active.attachments;
+    const update = target.setFiles;
 
-  const update = (next: readonly ChatAttachment[]) => {
-    latest.current = next;
-    setAttachments(next);
-  };
+    const read = async (attachment: ChatAttachment) => {
+      const result = await readDataUrl(attachment.uri);
+      if (!latest().some(({ id }) => id === attachment.id)) {
+        // Removed while it was being read.
+        return;
+      }
+      const outcome = readAttachment(attachment, result);
+      if (typeof outcome === "string") {
+        update(latest().filter(({ id }) => id !== attachment.id));
+        setNotice(outcome);
+        return;
+      }
+      if (
+        outcome.state.status === "ready" &&
+        outcome.mimeType.startsWith("image/") &&
+        !(await isDecodableImage(outcome.state.dataUrl))
+      ) {
+        update(latest().filter(({ id }) => id !== attachment.id));
+        setNotice("unsupported");
+        return;
+      }
+      update(
+        latest().map((shown) => (shown.id === outcome.id ? outcome : shown)),
+      );
+      if (outcome.state.status === "failed") {
+        setNotice("read-failed");
+      }
+    };
 
-  const read = async (attachment: ChatAttachment) => {
-    const result = await readDataUrl(attachment.uri);
-    if (!latest.current.some(({ id }) => id === attachment.id)) {
-      // Removed while it was being read.
-      return;
-    }
-    const outcome = readAttachment(attachment, result);
-    if (typeof outcome === "string") {
-      update(latest.current.filter(({ id }) => id !== attachment.id));
-      setNotice(outcome);
-      return;
-    }
-    if (
-      outcome.state.status === "ready" &&
-      outcome.mimeType.startsWith("image/") &&
-      !(await isDecodableImage(outcome.state.dataUrl))
-    ) {
-      update(latest.current.filter(({ id }) => id !== attachment.id));
-      setNotice("unsupported");
-      return;
-    }
-    update(
-      latest.current.map((shown) =>
-        shown.id === outcome.id ? outcome : shown,
-      ),
-    );
-    if (outcome.state.status === "failed") {
-      setNotice("read-failed");
-    }
-  };
-
-  const add = async (picked: readonly PickedFile[]) => {
     const { added, refused } = admitPickedFiles({
-      current: latest.current,
+      current: latest(),
       newId: randomUUID,
       picked,
     });
     setNotice(refused);
-    update([...latest.current, ...added]);
+    update([...latest(), ...added]);
     await Promise.all(added.map(read));
   };
 
   const pickDocument = () => {
-    void (async () => {
+    void drafts.importFiles(async () => {
       const picked = await Result.tryPromise(
         async () =>
           await getDocumentAsync({
@@ -118,11 +115,11 @@ export const useChatAttachments = () => {
         return;
       }
       await add(picked.value.assets);
-    })();
+    });
   };
 
   const scanDocument = () => {
-    void (async () => {
+    void drafts.importFiles(async () => {
       // The scan's pages and PDF go into a folder of their own, removed once
       // the PDF is read into the message.
       const review = randomUUID();
@@ -163,11 +160,11 @@ export const useChatAttachments = () => {
         },
       ]);
       discardScans(review);
-    })();
+    });
   };
 
   const takePhoto = () => {
-    void (async () => {
+    void drafts.importFiles(async () => {
       const review = randomUUID();
       const captured = await capturePhoto(review);
       if (Result.isError(captured)) {
@@ -189,35 +186,34 @@ export const useChatAttachments = () => {
         },
       ]);
       discardScans(review);
-    })();
+    });
   };
 
   return {
-    attachments,
     notice,
     pickDocument,
     scanDocument,
     takePhoto,
-    /** Files handed over another way, such as a share from another app; settles once each is read. */
-    addFiles: add,
+    /** Keep an incoming share independent of edits made while its files load. */
+    readShared: async (picked: readonly PickedFile[]) => {
+      const incoming = createComposerDrafts();
+      await add(picked, incoming);
+      return incoming.read().active.attachments;
+    },
     /** A share that could not be read. */
     shareFailed: () => {
       setNotice("share-failed");
     },
     remove: (id: string) => {
       setNotice(undefined);
-      update(latest.current.filter((attachment) => attachment.id !== id));
+      drafts.setFiles(
+        drafts
+          .read()
+          .active.attachments.filter((attachment) => attachment.id !== id),
+      );
     },
-    /** Empties the composer once a message took its files. */
-    clear: () => {
+    clearNotice: () => {
       setNotice(undefined);
-      update([]);
-    },
-    /** Hands back files the server never took, unless others were added since. */
-    restore: (files: readonly ChatAttachment[]) => {
-      if (latest.current.length === 0) {
-        update(files);
-      }
     },
   };
 };

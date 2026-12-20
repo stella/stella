@@ -124,12 +124,11 @@ const BABEL_TOOLCHAINS = [
  * The toolchain's versions live in the root package.json alone, so an update
  * edits one manifest. Hygiene holds each to an exact pin and to the oldest
  * major the repository is written against: oxlint.config.ts imports the API
- * of major 4 of the shared Oxlint config, and major 7 of oxlint-tsgolint is
- * the Go port that replaced the deprecated 0.x line.
+ * of major 4 of the shared Oxlint config. The pinned tsrs package also
+ * provides the type-aware lint backend.
  */
 const TYPESCRIPT_TOOLCHAIN_PINS = [
   { field: "devDependencies", dependency: "@stll/oxlint-config", major: 4 },
-  { field: "devDependencies", dependency: "oxlint-tsgolint", major: 7 },
   { field: "catalog", dependency: "oxlint", major: 1 },
 ] as const;
 // tsrs serves the TypeScript 7 compiler API; its major and minor are the

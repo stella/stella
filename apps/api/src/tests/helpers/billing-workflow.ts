@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import {
@@ -31,8 +31,24 @@ import { deleteMatterBillingRecords } from "@/api/tests/helpers/matter-billing-c
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
 
+const organizationResources = {
+  "seller-profiles": [AUDIT_RESOURCE_TYPE.SELLER_PROFILE],
+  "firm-billing-codes": [AUDIT_RESOURCE_TYPE.BILLING_CODE],
+  "rate-cards": [
+    AUDIT_RESOURCE_TYPE.RATE_TABLE,
+    AUDIT_RESOURCE_TYPE.RATE_ENTRY,
+  ],
+  "saved-time-narratives": [AUDIT_RESOURCE_TYPE.SAVED_TIME_NARRATIVE],
+};
+
 const resources = {
+  ...organizationResources,
   "billing-codes": [AUDIT_RESOURCE_TYPE.BILLING_CODE],
+  rates: [
+    AUDIT_RESOURCE_TYPE.RATE_TABLE,
+    AUDIT_RESOURCE_TYPE.RATE_ENTRY,
+    AUDIT_RESOURCE_TYPE.WORKSPACE,
+  ],
   expenses: [AUDIT_RESOURCE_TYPE.EXPENSE],
   invoices: [
     AUDIT_RESOURCE_TYPE.INVOICE,
@@ -117,14 +133,19 @@ const workflow = (
   resource: keyof typeof resources,
 ) => {
   const database = markRlsDatabase(db);
-  const scope = [workspaceId];
+  const organizationScoped = Object.hasOwn(organizationResources, resource);
+  const scope = organizationScoped ? [] : [workspaceId];
   const context = (
-    method: "PATCH" | "DELETE" | "POST",
+    method: "GET" | "PATCH" | "DELETE" | "POST" | "PUT",
     role: keyof typeof actors,
     suffix:
       | ""
       | "/batch"
-      | { timerId: SafeId<"timeTimer"> }
+      | "/arrangement"
+      | { sellerProfileId: SafeId<"sellerProfile"> }
+      | { rateTableId: SafeId<"rateTable"> }
+      | { personalId: SafeId<"timeTimer"> | SafeId<"savedTimeNarrative"> }
+      | { confirmTimerId: SafeId<"timeTimer"> }
       | {
           invoiceId: SafeId<"invoice">;
           child?: { path: string; route: string };
@@ -132,22 +153,42 @@ const workflow = (
   ) => {
     const userId = actors[role];
     const target = () => {
+      const prefix = organizationScoped ? "" : `/${workspaceId}`;
+      const pattern = organizationScoped ? "" : "/:workspaceId";
       if (typeof suffix === "string") {
         return {
-          path: `${workspaceId}${suffix}`,
-          route: `:workspaceId${suffix}`,
+          path: `${prefix}${suffix}`,
+          route: `${pattern}${suffix}`,
         };
       }
-      if ("timerId" in suffix) {
-        return { path: suffix.timerId, route: ":id" };
+      if ("sellerProfileId" in suffix) {
+        return {
+          path: `/${suffix.sellerProfileId}/logo`,
+          route: "/:sellerProfileId/logo",
+        };
+      }
+      if ("rateTableId" in suffix) {
+        return {
+          path: `${prefix}/${suffix.rateTableId}/entries`,
+          route: `${pattern}/:rateTableId/entries`,
+        };
+      }
+      if ("confirmTimerId" in suffix) {
+        return {
+          path: `/${suffix.confirmTimerId}/confirm`,
+          route: "/:id/confirm",
+        };
+      }
+      if ("personalId" in suffix) {
+        return { path: `/${suffix.personalId}`, route: "/:id" };
       }
       return {
-        path: `${workspaceId}/${suffix.invoiceId}${suffix.child?.path ?? ""}`,
-        route: `:workspaceId/:invoiceId${suffix.child?.route ?? ""}`,
+        path: `/${workspaceId}/${suffix.invoiceId}${suffix.child?.path ?? ""}`,
+        route: `/:workspaceId/:invoiceId${suffix.child?.route ?? ""}`,
       };
     };
     const { path, route } = target();
-    const request = new Request(`https://example.test/v1/${resource}/${path}`, {
+    const request = new Request(`https://example.test/v1/${resource}${path}`, {
       method,
     });
     return {
@@ -160,12 +201,12 @@ const workflow = (
         userId,
       }),
       request,
-      route: `/v1/${resource}/${route}`,
+      route: `/v1/${resource}${route}`,
       safeDb: createSafeDb(database, scope, organizationId, userId),
       scopedDb: createScopedDb(database, scope, organizationId, userId),
       audit: createAuditRecorder({
         organizationId,
-        workspaceId,
+        workspaceId: organizationScoped ? null : workspaceId,
         userId,
         request,
         server: null,
@@ -173,11 +214,10 @@ const workflow = (
     };
   };
 
-  // Read as the owner in a fresh application-role transaction. The audit
-  // policy isolates organizations, so also restrict these events to this matter.
+  // Independent readback also covers adjacent matter rows for organization writes.
   const scopedRead = createScopedDb(
     database,
-    scope,
+    [workspaceId],
     organizationId,
     actors.owner,
   );
@@ -192,7 +232,9 @@ const workflow = (
       .where(
         and(
           eq(auditLogs.organizationId, organizationId),
-          eq(auditLogs.workspaceId, workspaceId),
+          organizationScoped
+            ? isNull(auditLogs.workspaceId)
+            : eq(auditLogs.workspaceId, workspaceId),
           inArray(auditLogs.resourceType, resources[resource]),
         ),
       );
@@ -201,6 +243,7 @@ const workflow = (
     organizationId,
     workspaceId,
     userId: actors.owner,
+    memberId: actors.member,
     context,
     scopedRead,
     readEvents,
@@ -212,14 +255,22 @@ export type BillingWorkflow = ReturnType<typeof workflow>;
 export const withBillingWorkflow = async (
   databaseUrl: string,
   resource: keyof typeof resources,
-  run: (fixture: BillingWorkflow) => Promise<void>,
+  run: (
+    fixture: BillingWorkflow,
+    contextFor: (
+      resource: keyof typeof resources,
+    ) => BillingWorkflow["context"],
+  ) => Promise<void>,
 ) =>
   await withGatedTestClients(databaseUrl, async ({ openClient }) => {
     const { db } = openClient();
     const scope = makeScope();
     try {
       await seed(db, scope);
-      await run(workflow(db, scope, resource));
+      await run(
+        workflow(db, scope, resource),
+        (target) => workflow(db, scope, target).context,
+      );
     } finally {
       await deleteMatterBillingRecords(db, {
         workspaceIds: [scope.workspaceId],

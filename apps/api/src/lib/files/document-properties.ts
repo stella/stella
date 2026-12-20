@@ -30,7 +30,11 @@ import {
   officeIdentityFields,
 } from "@stll/docx-utils/office-metadata";
 
-import { DocxArchiveError, loadDocxArchive } from "@/api/lib/docx-archive";
+import {
+  type DocxArchive,
+  DocxArchiveError,
+  loadDocxArchive,
+} from "@/api/lib/docx-archive";
 import {
   openPdfEditor,
   readDarklineProperties,
@@ -81,7 +85,7 @@ const unreadableDocument = (
 export const DOCUMENT_METADATA_ENTRY_MAX_BYTES = 2 * 1024 * 1024;
 
 const readPropertyEntry = async (
-  archive: Awaited<ReturnType<typeof loadDocxArchive>>,
+  archive: DocxArchive,
   path: string,
 ): Promise<string | null> => {
   const entry = archive.zip.entry(path);
@@ -588,9 +592,7 @@ const zeroNamespacedElement = (
 
 /** `<TotalTime>` is numeric: blanking it yields invalid OOXML, so zero it. */
 
-const isSignedZipArchive = (
-  archive: Awaited<ReturnType<typeof loadDocxArchive>>,
-): boolean =>
+const isSignedZipArchive = (archive: DocxArchive): boolean =>
   archive.zip.paths().some((path) => {
     const normalized = path.toLowerCase();
     return (
@@ -613,9 +615,7 @@ type ZipPart = {
 const scrubZipArchive = async (
   bytes: ArrayBuffer,
   parts: ZipPart[],
-  prepare?: (
-    archive: Awaited<ReturnType<typeof loadDocxArchive>>,
-  ) => Promise<void>,
+  prepare?: (archive: DocxArchive) => Promise<void>,
 ): Promise<ScrubDocumentPropertiesResult> => {
   const archive = await loadDocxArchive(bytes);
   if (isSignedZipArchive(archive)) {
@@ -992,7 +992,7 @@ type OoxmlPart = keyof typeof OOXML_PART_PATH;
  * caller must not claim the properties were written.
  */
 const declareOoxmlParts = async (
-  archive: Awaited<ReturnType<typeof loadDocxArchive>>,
+  archive: DocxArchive,
   parts: readonly OoxmlPart[],
 ): Promise<boolean> => {
   const [contentTypes, rels] = await Promise.all([

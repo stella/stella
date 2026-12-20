@@ -87,6 +87,7 @@
       "passed": "A források alapján ellenőrizve",
       "revised": "A források alapján ellenőrizve. A javított változat alább következik."
     },
+    "draftStorageFailed": "A piszkozatok visszaállítása nem érhető el ezen az eszközön.",
     "edit": {
       "action": "Szerkesztés",
       "cancel": "Mégse",
@@ -122,8 +123,9 @@
     },
     "elsewhereBrowser": "Ez a lépés a számítógépe böngészőjében fut, a stella bővítményen keresztül. A befejezéshez nyissa meg ott ezt a beszélgetést a stella alkalmazásban.",
     "elsewhereConnector": "Ez a lépés egy alkalmazást kapcsol össze. Biztonsági okból az alkalmazásokat a számítógépen, a stella alkalmazásban lehet összekapcsolni, nem a mobilalkalmazásban.",
-    "elsewhereOther": "Erre a lépésre az alkalmazás ezen verziójában nem lehet válaszolni. Fejezze be a számítógépen, a stella alkalmazásban.",
+    "elsewhereReview": "Ellenőrizze a javasolt módosításokat a dokumentumszerkesztőben. Ezután térjen vissza ide, és frissítse a beszélgetést.",
     "elsewhereSecret": "Ehhez a lépéshez kulcs kell. Biztonsági okból a kulcsokat a számítógépen, a stella alkalmazásban lehet hozzáadni, nem a mobilalkalmazásban.",
+    "elsewhereUnreadable": "Az alkalmazás nem tudta betölteni a következő lépést. A folytatáshoz frissítse a beszélgetést, vagy nyissa meg a böngészőben.",
     "emptyDescription": "Az új beszélgetések és a legutóbbi szálak itt jelennek meg.",
     "emptyTitle": "Még nincsenek beszélgetések",
     "failure": {
@@ -248,6 +250,7 @@
     "newChat": "Új beszélgetés",
     "noMatchesDescription": "Egyik csevegés címe vagy ügy sem tartalmazza ezt: „{search}”.",
     "noMatchesTitle": "Nincs egyező csevegés",
+    "openChatWeb": "Beszélgetés megnyitása böngészőben",
     "pickDescription": "Válasszon szálat a listából, vagy kezdjen újat a + gombbal.",
     "pickFailed": "A fájlválasztót nem sikerült megnyitni. Próbálja újra.",
     "pickTitle": "Válasszon beszélgetést",
@@ -302,6 +305,7 @@
       "sendNow": "Küldés most"
     },
     "reasoning": "Érvelés",
+    "refreshChat": "Beszélgetés frissítése",
     "removeAttachment": "{name} eltávolítása",
     "resend": "Újraküldés",
     "retry": "Újrapróbálás",
@@ -727,10 +731,10 @@
     "newLine": "Új sor",
     "nextKeyboard": "Következő billentyűzet",
     "noEmoji": "Nincs megfelelő emoji",
-    "openToDictate": "Koppintson a diktáláshoz. Megnyílik a stella, és bekapcsolja a mikrofont.",
+    "openToDictate": "Diktálás a stella alkalmazásban",
     "paste": "Diktálás beillesztése",
     "pins": "Szinkronizált kitűzések",
-    "pinsExpired": "Oldd fel a kitűzött elemeket a stella alkalmazásban. → Használat a billentyűzeten 5 percig",
+    "pinsExpired": "stella → Továbbiak → Szinkronizált kitűzések → Használat a billentyűzeten 5 percig",
     "ready": "Koppintson a diktáláshoz, vagy tartsa lenyomva, és beszéljen",
     "recording": "Figyelek… koppintson a leállításhoz",
     "searchEmoji": "Emojik keresése",
@@ -750,7 +754,7 @@
     "androidSetupEnable": "Koppintson a Billentyűzet beállításainak megnyitása gombra, és kapcsolja be a stella billentyűzetet.",
     "androidSetupMic": "Engedélyezze a mikrofonhoz való hozzáférést, hogy a billentyűzet közvetlenül rögzíthessen.",
     "androidSetupSwitch": "Koppintson a Billentyűzet váltása gombra vagy bármely alkalmazásban a billentyűzet ikonra, és válassza a stella lehetőséget.",
-    "fullAccessBody": "A billentyűzetek nem használhatják a mikrofont, ezért a stella alkalmazás rögzít és ír át helyettük, ugyanúgy, mint egy beszélgetésben. A teljes hozzáféréssel a billentyűzet és az alkalmazás ezen az iPhone-on átadhatja egymásnak a diktálás kezdetét, végét és szövegét. A billentyűzet semmit nem tárol abból, amit gépel, és saját maga nem kapcsolódik a hálózathoz.",
+    "fullAccessBody": "Teljes hozzáféréssel a billentyűzet időzítőparancsokat küldhet a stella alkalmazásnak, használhatja az Ön által engedélyezett kitűzött elemeket, és diktálás közben kommunikálhat az alkalmazással. Ha a mikrofont készenlétben tartja, vagy az alkalmazásban diktál, a hangfelvétel átírásra a szerverre kerül. Egyébként a billentyűzet ezen az iPhone-on próbálja szöveggé alakítani a beszédet. A billentyűzet nem tárolja a begépelt szöveget.",
     "fullAccessNotSeen": "A billentyűzet még nem futott teljes hozzáféréssel.",
     "fullAccessOn": "A billentyűzet teljes hozzáféréssel fut.",
     "fullAccessTitle": "Miért kell teljes hozzáférés",
@@ -761,7 +765,7 @@
     "hapticsOff": "Ki",
     "hapticsStrong": "Erős",
     "hapticsTitle": "Haptikus visszajelzés",
-    "layoutHint": "A stella billentyűzettel gépelt betűk. Egy betűt lenyomva tartva választhatja ki az ékezetes változatát: ě š č ř ž ý á í é ú ů ď ť ň, valamint a szlovák ä ô ľ ĺ ŕ. Teljes hozzáférés nélkül is lehet gépelni; csak a diktáláshoz kell, és a billentyűzet ekkor az iPhone nyelvének kiosztását használja.",
+    "layoutHint": "Az ékezetes változatokhoz tartsa lenyomva a betűt. Teljes hozzáférés nélkül is gépelhet az iPhone nyelvének megfelelő kiosztással.",
     "layoutQwerty": "Angol (QWERTY)",
     "layoutQwertz": "Cseh (QWERTZ)",
     "layoutTitle": "Billentyűzetkiosztás",
@@ -779,7 +783,7 @@
     "switchKeyboard": "Billentyűzet váltása",
     "title": "stella billentyűzet",
     "warmActive": "A mikrofon eddig marad készenlétben: {time}.",
-    "warmHint": "Ennyi ideig a stella diktálás után a háttérben nyitva tartja a mikrofont, így a következő diktálás közvetlenül a billentyűzetről indul. Az iOS közben mutatja a mikrofon jelzőjét. Semmit nem rögzít és nem küld el, amíg nem koppint a billentyűzet mikrofonjára. Kikapcsolva a billentyűzet minden diktáláshoz megnyitja a stella alkalmazást.",
+    "warmHint": "Ennyi ideig a stella diktálás után a háttérben nyitva tartja a mikrofont, így a következő diktálás közvetlenül a billentyűzetről indul. Az iOS közben mutatja a mikrofon jelzőjét. Semmit nem rögzít és nem küld el, amíg nem koppint a billentyűzet mikrofonjára. Ha kikapcsolja ezt a beállítást, a billentyűzet először az iPhone-on próbálja feldolgozni a diktálást.",
     "warmHours": "{hours, plural, one {# óra} other {# óra}}",
     "warmMinutes": "{minutes, plural, one {# perc} other {# perc}}",
     "warmOff": "Ki",
@@ -977,16 +981,12 @@
     "showList": "Lista megjelenítése"
   },
   "pinSync": {
-    "code": "32 karakteres kód",
     "disable": "Eltávolítás a billentyűzetről",
     "enable": "Használat a billentyűzeten 5 percig",
     "enabled": "Ezek a kitűzött elemek legfeljebb 5 percig érhetők el a stella billentyűzetén.",
-    "failed": "Nem sikerült feloldani a kitűzött elemeket. Ellenőrizd a kódot és a fiókodat.",
-    "hint": "A számítógépen a klipeknél nyissa meg a csoport menüjét, válassza a „Küldés telefonra” lehetőséget, jelölje ki a csoportokat, majd erősítse meg. Adja meg a megjelenő kódot.",
+    "failed": "Nem sikerült betölteni a szinkronizált kitűzéseket. Próbáld meg újra megosztani a csoportokat az asztali alkalmazásból.",
     "keyboardFailed": "Nem sikerült módosítani a billentyűzet hozzáférését.",
-    "lock": "Kitűzött elemek zárolása",
-    "unavailable": "Még nincs szinkronizált csoport.",
-    "unlock": "Kitűzött elemek feloldása"
+    "unavailable": "Még nincs szinkronizált csoport."
   },
   "quickDictation": {
     "activityReady": "A diktálás kész",

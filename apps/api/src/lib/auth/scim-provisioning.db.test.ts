@@ -14,6 +14,7 @@ import * as v from "valibot";
 import { createTestClock } from "@stll/test-kit";
 
 import {
+  apikey,
   member,
   organizationSsoDomain,
   scimManagedConnection,
@@ -24,13 +25,21 @@ import {
 } from "@/api/db/auth-schema";
 import {
   auditLogs,
+  billingDraftUserSettings,
+  chatBrowserSiteGrants,
+  chatThreadReaderStates,
+  chatThreads,
   clipboardPinEnvelopes,
   desktopEditSessions,
+  desktopPresence,
   entities,
   entityVersions,
+  flowRuns,
+  flowRunSteps,
   mcpConnectors,
   mcpOAuthState,
   mcpUserConnections,
+  outboundActions,
   properties,
   sharepointConnections,
   sharepointOAuthState,
@@ -43,6 +52,10 @@ import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
 import { revokeOrganizationScimToken } from "@/api/lib/auth/scim-management";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  MACHINE_API_KEY_CONFIG_ID,
+  machineApiKeyMetadataSchema,
+} from "@/api/lib/machine-api-key-config";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { subscribeUser } from "@/api/lib/sse";
 import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
@@ -175,42 +188,58 @@ const streamEnded = async (reader: {
   return done || (await streamEnded(reader));
 };
 
-/** The member's connector authorizations in one organization, per table. */
-const connectorRowsOf = async (
+const memberTables = {
+  billingDraftUserSettings,
+  desktopPresence,
+  siteGrants: chatBrowserSiteGrants,
+  readerStates: chatThreadReaderStates,
+  mcpUserConnections,
+  mcpOAuthState,
+  sharepointConnections,
+  sharepointOAuthState,
+};
+const expectedMemberCounts = (count: 0 | 1) =>
+  Object.fromEntries(Object.keys(memberTables).map((name) => [name, count]));
+
+const memberStateOf = async (
   organizationId: SafeId<"organization">,
   userId: SafeId<"user">,
-) => ({
-  mcpUserConnections: await db.$count(
-    mcpUserConnections,
-    and(
-      eq(mcpUserConnections.organizationId, organizationId),
-      eq(mcpUserConnections.userId, userId),
+) => {
+  const counts = await Promise.all(
+    Object.entries(memberTables).map(
+      async ([name, table]) =>
+        [
+          name,
+          await db.$count(
+            table,
+            and(
+              eq(table.organizationId, organizationId),
+              eq(table.userId, userId),
+            ),
+          ),
+        ] as const,
     ),
-  ),
-  mcpOAuthState: await db.$count(
-    mcpOAuthState,
-    and(
-      eq(mcpOAuthState.organizationId, organizationId),
-      eq(mcpOAuthState.userId, userId),
+  );
+  return {
+    counts: Object.fromEntries(counts),
+    sessions: await db.$count(
+      session,
+      and(
+        eq(session.userId, userId),
+        eq(session.activeOrganizationId, organizationId),
+      ),
     ),
-  ),
-  sharepointConnections: await db.$count(
-    sharepointConnections,
-    and(
-      eq(sharepointConnections.organizationId, organizationId),
-      eq(sharepointConnections.userId, userId),
-    ),
-  ),
-  sharepointOAuthState: await db.$count(
-    sharepointOAuthState,
-    and(
-      eq(sharepointOAuthState.organizationId, organizationId),
-      eq(sharepointOAuthState.userId, userId),
-    ),
-  ),
-});
+  };
+};
 
-/** What an administrator's removal ends: open desktop work, connector access, sessions, streams. */
+const retainedState = {
+  sessions: 1,
+  counts: expectedMemberCounts(1),
+  runs: [{ run: "pending" as const, step: "pending" as const }],
+  keys: [{ enabled: true }],
+  actions: [{ status: "pending" as const }],
+};
+
 /** Whether the member holds an open desktop editing session. */
 type DesktopWork = "open-session" | "none";
 
@@ -317,22 +346,120 @@ const seedMemberState = async (
     createdAt: new Date(clock.now()),
     updatedAt: new Date(clock.now()),
   });
+  const keyId = Bun.randomUUIDv7();
+  await db.insert(apikey).values({
+    id: keyId,
+    configId: MACHINE_API_KEY_CONFIG_ID,
+    referenceId: userId,
+    key: `fixture-${keyId}`,
+    metadata: JSON.stringify(
+      v.parse(machineApiKeyMetadataSchema, {
+        organizationId,
+        scopes: ["stella:read"],
+      }),
+    ),
+  });
+  const chatThreadId = createSafeId<"chatThread">();
+  const actionId = createSafeId<"outboundAction">();
+  await db.insert(chatThreads).values({
+    id: chatThreadId,
+    organizationId,
+    userId,
+    title: "Prepared message",
+  });
+  await db.insert(billingDraftUserSettings).values({ organizationId, userId });
+  await db.insert(desktopPresence).values({
+    organizationId,
+    userId,
+    desktopId: Bun.randomUUIDv7(),
+    protocol: 1,
+    version: "1.0.0",
+  });
+  await db.insert(chatBrowserSiteGrants).values({
+    id: createSafeId<"chatBrowserSiteGrant">(),
+    organizationId,
+    userId,
+    origin: "https://example.test",
+  });
+  await db.insert(chatThreadReaderStates).values({
+    threadId: chatThreadId,
+    organizationId,
+    userId,
+    pinnedAt: new Date(clock.now()),
+  });
+  await db.insert(outboundActions).values({
+    id: actionId,
+    organizationId,
+    userId,
+    chatThreadId,
+    kind: "email.send",
+    status: "pending",
+    previewEncrypted: Buffer.from("fixture"),
+    previewIv: Buffer.alloc(12),
+    previewHash: "a".repeat(64),
+    expiresAt: new Date(clock.now() + HOUR_MS),
+  });
+  const runId = createSafeId<"flowRun">();
+  const review = {
+    kind: "review-gate",
+    name: "Review",
+    instructions: "Review the draft",
+  } as const;
+  await db.insert(flowRuns).values({
+    id: runId,
+    workspaceId,
+    status: "pending",
+    definitionSnapshot: { name: "Draft review", steps: [review] },
+    triggerSource: { type: "manual", userId },
+  });
+  await db.insert(flowRunSteps).values({
+    id: createSafeId<"flowRunStep">(),
+    workspaceId,
+    runId,
+    index: 0,
+    kind: review.kind,
+    status: "pending",
+  });
+  const readState = async () => ({
+    runs: await db
+      .select({ run: flowRuns.status, step: flowRunSteps.status })
+      .from(flowRuns)
+      .innerJoin(flowRunSteps, eq(flowRunSteps.runId, flowRuns.id))
+      .where(eq(flowRuns.id, runId)),
+    ...(await memberStateOf(organizationId, userId)),
+    keys: await db
+      .select({ enabled: apikey.enabled })
+      .from(apikey)
+      .where(eq(apikey.id, keyId)),
+    actions: await db
+      .select({ status: outboundActions.status })
+      .from(outboundActions)
+      .where(eq(outboundActions.id, actionId)),
+  });
   const stream = subscribeUser({
     organizationId,
     holder: { id: `scim-${unique()}`, kind: "session" },
     signal: new AbortController().signal,
     userId,
   }).getReader();
-  expect(await connectorRowsOf(organizationId, userId)).toEqual({
-    mcpUserConnections: 1,
-    mcpOAuthState: 1,
-    sharepointConnections: 1,
-    sharepointOAuthState: 1,
-  });
+  expect(await readState()).toEqual(retainedState);
   return {
+    readState,
     desktopSession: desktopWork === "open-session" ? desktopSessionId : null,
     stream,
   };
+};
+
+const seedOtherMembership = async (userId: SafeId<"user">) => {
+  const { organizationId } = await createDirectory("scim-keeps");
+  await addMember(db, organizationId, userId);
+  const { stream, readState } = await seedMemberState(
+    organizationId,
+    userId,
+    "none",
+  );
+  await stream.cancel();
+  return { organizationId, readState };
 };
 
 /** The audit rows a member removal wrote in the organization. */
@@ -340,6 +467,7 @@ const removalAuditRows = async (organizationId: SafeId<"organization">) =>
   await db
     .select({
       resourceType: auditLogs.resourceType,
+      metadata: auditLogs.metadata,
       userId: auditLogs.userId,
       performerType: auditLogs.performerType,
       performerId: auditLogs.performerId,
@@ -399,21 +527,23 @@ const expectOffboarded = async (
         .where(eq(desktopEditSessions.id, seeded.desktopSession)),
     ).toEqual([{ status: "revoked" }]);
   }
-  expect(await connectorRowsOf(organizationId, userId)).toEqual({
-    mcpUserConnections: 0,
-    mcpOAuthState: 0,
-    sharepointConnections: 0,
-    sharepointOAuthState: 0,
+  expect(await seeded.readState()).toEqual({
+    sessions: 0,
+    counts: expectedMemberCounts(0),
+    runs: [{ run: "cancelled", step: "skipped" }],
+    keys: [{ enabled: false }],
+    actions: [],
   });
-  expect(
-    await db.$count(
-      session,
-      and(
-        eq(session.userId, userId),
-        eq(session.activeOrganizationId, organizationId),
-      ),
-    ),
-  ).toBe(0);
+  const audit = await removalAuditRows(organizationId);
+  expect(audit.map(({ metadata }) => metadata)).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        change: "member-billing-draft-settings-cleared",
+        userId,
+      }),
+      expect.objectContaining({ change: "member-presence-cleared", userId }),
+    ]),
+  );
   // Events queued before the stream closed are read first.
   expect(await streamEnded(seeded.stream)).toBe(true);
 };
@@ -594,25 +724,30 @@ describe("SCIM provisioning boundaries", () => {
 describe("SCIM deprovisioning", () => {
   test("deactivation removes the member the way an administrator does, and memberships elsewhere survive", async () => {
     const directory = await createDirectory("scim-deactivate");
-    const other = await createDirectory("scim-keeps");
     const email = `leaver-${unique()}@${directory.domain}`;
     const { scimId, userId: rawUserId } = await createScimUser(
       directory,
       email,
     );
     const userId = brandPersistedUserId(rawUserId);
-    await addMember(db, other.organizationId, userId);
     const seeded = await seedMemberState(
       directory.organizationId,
       userId,
       "open-session",
     );
 
+    const retained = await seedOtherMembership(userId);
     expect((await patchActive(directory, scimId, false)).status).toBe(200);
+    // With no remaining active directory source, Better Auth signs out all
+    // sessions, including those in independently joined organizations.
+    expect(await retained.readState()).toEqual({
+      ...retainedState,
+      sessions: 0,
+    });
 
     await expectOffboarded(directory.organizationId, userId, seeded);
     expect(await membershipsOf(userId)).toEqual([
-      { organizationId: other.organizationId, role: "member" },
+      { organizationId: retained.organizationId, role: "member" },
     ]);
     expect(await emailOf(userId)).toBe(email);
   });
@@ -672,6 +807,7 @@ describe("SCIM deprovisioning", () => {
     expect(rows.map(({ resourceType }) => resourceType)).toEqual(
       expect.arrayContaining([
         AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION,
+        AUDIT_RESOURCE_TYPE.FLOW_RUN,
         AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
       ]),
     );
@@ -805,6 +941,7 @@ describe("SCIM through the API routes", () => {
       userId,
       "open-session",
     );
+    const retained = await seedOtherMembership(userId);
     await directory.owner.setActiveOrganization(directory.organizationId);
     const [membership] = await db
       .select({ id: member.id })
@@ -831,10 +968,15 @@ describe("SCIM through the API routes", () => {
     );
     expect(removed.status).toBe(200);
     await expectOffboarded(directory.organizationId, userId, seeded);
+    expect(await retained.readState()).toEqual(retainedState);
+    expect(await membershipsOf(userId)).toEqual([
+      { organizationId: retained.organizationId, role: "member" },
+    ]);
     const rows = await removalAuditRows(directory.organizationId);
     expect(rows.map(({ resourceType }) => resourceType)).toEqual(
       expect.arrayContaining([
         AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION,
+        AUDIT_RESOURCE_TYPE.FLOW_RUN,
         AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
       ]),
     );

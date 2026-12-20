@@ -10,6 +10,7 @@ import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   chatToolGrants,
+  MCP_CONNECTION_WRITE_POLICY,
   mcpConnectors,
   mcpUserConnections,
 } from "@/api/db/schema";
@@ -23,9 +24,11 @@ import type { SafeId } from "@/api/lib/branded-types";
 import type { ChatTool, ChatToolMap } from "@/api/lib/chat/chat-tool-types";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { LIMITS } from "@/api/lib/limits";
+import { readCachedMcpTools } from "@/api/lib/mcp-upstream/cached-tools";
 import {
   dynamicToolNamespacePrefix,
   isExternalMcpToolName,
+  namespaceMcpToolName,
   sanitizeToolNamePart,
 } from "@/api/lib/mcp-upstream/namespace";
 
@@ -111,15 +114,15 @@ export type ChatToolGrantSubjectResolution =
  */
 const exposedToolConnectors = (
   externalConnectors: readonly LoadedExternalMcpConnector[],
-): Map<string, SafeId<"mcpConnector"> | null> => {
-  const owners = new Map<string, SafeId<"mcpConnector"> | null>();
+): Map<string, LoadedExternalMcpConnector | null> => {
+  const owners = new Map<string, LoadedExternalMcpConnector | null>();
   for (const connector of externalConnectors) {
     for (const exposedToolName of connector.exposedToolNames) {
       const owner = owners.get(exposedToolName);
       owners.set(
         exposedToolName,
-        owner === undefined || owner === connector.connectorId
-          ? connector.connectorId
+        owner === undefined || owner?.connectorId === connector.connectorId
+          ? connector
           : null,
       );
     }
@@ -132,7 +135,9 @@ const exposedToolConnectors = (
  * namespace that exactly one loaded connector exposes is covered through that
  * connector; such a name is never covered by name. Any other tool is covered
  * by its name, and what a connector advertises upstream never matters. Tools
- * whose grant policy is not grantable resolve to `not-grantable`.
+ * whose grant policy is not grantable — including non-read-only external tools
+ * when the connection's write policy is `ask_before_writing` or `read_only` —
+ * resolve to `not-grantable`.
  */
 export const resolveChatToolGrantSubject = ({
   externalConnectors,
@@ -147,10 +152,20 @@ export const resolveChatToolGrantSubject = ({
   if (!isExternalMcpToolName(toolName)) {
     return { type: "tool", toolName };
   }
-  const connectorId = exposedToolConnectors(externalConnectors).get(toolName);
-  return connectorId === undefined || connectorId === null
-    ? { type: "not-grantable" }
-    : { type: "mcp-connector", connectorId };
+  const owner = exposedToolConnectors(externalConnectors).get(toolName);
+  if (owner === undefined || owner === null) {
+    return { type: "not-grantable" };
+  }
+  const writePolicy =
+    owner.writePolicy ?? MCP_CONNECTION_WRITE_POLICY.askBeforeWriting;
+  if (writePolicy !== MCP_CONNECTION_WRITE_POLICY.allowWrites) {
+    const isReadOnly =
+      owner.readOnlyExposedToolNames?.includes(toolName) === true;
+    if (!isReadOnly) {
+      return { type: "not-grantable" };
+    }
+  }
+  return { type: "mcp-connector", connectorId: owner.connectorId };
 };
 
 /**
@@ -312,7 +327,12 @@ export const resolveStoredGrantSubject = async ({
   }
   const connectors = await readBounded(
     tx
-      .select({ id: mcpConnectors.id, slug: mcpConnectors.slug })
+      .select({
+        id: mcpConnectors.id,
+        slug: mcpConnectors.slug,
+        writePolicy: mcpUserConnections.writePolicy,
+        cachedTools: mcpUserConnections.cachedTools,
+      })
       .from(mcpUserConnections)
       .innerJoin(
         mcpConnectors,
@@ -335,5 +355,30 @@ export const resolveStoredGrantSubject = async ({
     connectors: connectors.rows,
     toolName,
   });
-  return connectorId === null ? null : { type: "mcp-connector", connectorId };
+  if (connectorId === null) {
+    return null;
+  }
+  const matched = connectors.rows.find((row) => row.id === connectorId);
+  if (!matched) {
+    return null;
+  }
+  if (matched.writePolicy !== MCP_CONNECTION_WRITE_POLICY.allowWrites) {
+    const cachedMatches = readCachedMcpTools(matched.cachedTools).filter(
+      (cached) =>
+        cached.exposedName === toolName ||
+        namespaceMcpToolName({
+          connectorSlug: matched.slug,
+          toolName: cached.rawName,
+        }) === toolName,
+    );
+    // Fail closed if no cached entry matches or if any colliding entry is not
+    // explicitly marked readOnlyHint: true.
+    if (
+      cachedMatches.length === 0 ||
+      cachedMatches.some((cached) => cached.readOnlyHint !== true)
+    ) {
+      return null;
+    }
+  }
+  return { type: "mcp-connector", connectorId };
 };

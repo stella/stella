@@ -482,7 +482,7 @@ const readCaseLawDecisionArgsSchema = nullAsAbsent(
     matches_cursor: cursorInput({
       maxLength: LIMITS.caseLawDecisionQueryCursorMaxLength,
       description:
-        "matches.nextMatchesCursor of a previous query; pass the same query and section, one decision id.",
+        "nextMatchesCursor; reuse with the same single decision id, query, section, preferred_language.",
     }),
     section: v.optional(
       v.pipe(
@@ -1836,8 +1836,10 @@ const searchCaseLawWork = async ({
       `Pass one of the admitted country codes: ${ADMITTED_CASE_LAW_COUNTRIES}.`,
     );
   }
+  const callScope = createCaseLawSearchCallScope();
   const provisionRead = await readSearchProvision({
     args: searchArgs,
+    callScope,
     context,
     country: publicCountry,
   });
@@ -1902,7 +1904,6 @@ const searchCaseLawWork = async ({
     searchArgs,
     subCursors: resolved.cursors,
   });
-  const callScope = createCaseLawSearchCallScope();
   const outcomes = await mapWithConcurrency({
     items: requests.map((request, lane) => ({ ...request, lane })),
     limit: LIMITS.caseLawSearchQueriesMax,
