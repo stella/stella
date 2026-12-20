@@ -19,6 +19,10 @@ test("Bun plugins keep createOnce and reset file state without runtime SDK impor
     } } } satisfies Plugin;
   `;
   expect(inspectPluginSource(source).problems).toEqual([]);
+  const factory = source
+    .replace("export default {", "export const build = () => ({")
+    .replace("} satisfies Plugin", "}) satisfies Plugin");
+  expect(inspectPluginSource(factory).problems).toEqual([]);
   for (const invalid of [
     source.replace("import type", "import"),
     source.replace("satisfies Plugin", ""),

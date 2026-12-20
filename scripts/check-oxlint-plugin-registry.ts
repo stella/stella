@@ -76,9 +76,13 @@ const readme = readFileSync(README_PATH, "utf-8");
 const errors: string[] = [];
 let ruleCount = 0;
 
+const isPluginLiteral = (node: Node): boolean =>
+  node.type === "ObjectExpression" ||
+  (node.type === "ParenthesizedExpression" && isPluginLiteral(node.expression));
+
 const isTypedPlugin = (node: Node) =>
   node.type === "TSSatisfiesExpression" &&
-  node.expression.type === "ObjectExpression" &&
+  isPluginLiteral(node.expression) &&
   node.typeAnnotation.type === "TSTypeReference" &&
   node.typeAnnotation.typeName.type === "Identifier" &&
   node.typeAnnotation.typeName.name === "Plugin";
