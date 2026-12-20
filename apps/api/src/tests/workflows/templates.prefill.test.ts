@@ -40,7 +40,7 @@ testWriteWorkflow(
         params: { templateId },
         body: { text },
       });
-    const value = "Example Firm";
+    const value = "Linden Quay Legal";
     const store = startFakeS3();
     const model = capturePrefillModel(value);
     try {

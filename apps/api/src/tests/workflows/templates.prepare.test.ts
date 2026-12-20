@@ -17,7 +17,7 @@ testWriteWorkflow(
   prepare,
   "preparation sends only linked content and ignores a suggestion matching an unused header after a format refusal",
   async (verify) => {
-    const bytes = await letterheadTemplate("Example Firm");
+    const bytes = await letterheadTemplate("Linden Quay Legal");
     const db = createScopedDbMock({
       select: () => ({
         from: () => ({ where: () => ({ limit: async () => [] }) }),
@@ -34,7 +34,7 @@ testWriteWorkflow(
       await verify({
         read: async () =>
           model.prompts.map((prompt) => ({
-            firm: prompt.includes("Example Firm"),
+            firm: prompt.includes("Linden Quay Legal"),
             obsolete: prompt.includes("obsolete"),
           })),
         before: [],

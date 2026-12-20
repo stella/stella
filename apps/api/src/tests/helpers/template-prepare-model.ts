@@ -9,7 +9,7 @@ export const capturePrepareModel = () =>
   captureTemplateModel(testState, {
     suggestions: [
       {
-        literalText: "Old Company",
+        literalText: "Cedar Dock Partners",
         fieldPath: "firm",
         inputType: null,
         label: null,

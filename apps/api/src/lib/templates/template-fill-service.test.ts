@@ -40,6 +40,7 @@ import {
 } from "@/api/tests/helpers/handler-context";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
+import { wireTemplateStories } from "@/api/tests/helpers/template-stories";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import { readTestJson } from "@/api/tests/helpers/test-tool-set";
 import { transactionDouble } from "@/api/tests/helpers/test-transaction";
@@ -3278,6 +3279,7 @@ describe("template fields are required where they render", () => {
         "word/header1.xml",
         `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${header}</w:hdr>`,
       );
+      await wireTemplateStories(zip);
       return fillTemplateDocx({
         source: {
           name: "Terms",

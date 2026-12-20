@@ -47,7 +47,7 @@ export const letterheadTemplate = async (text: string) => {
   );
   const header = (value: string) =>
     `<w:hdr xmlns:w="${OOXML_NS.w}"><w:p><w:r><w:t>${value}</w:t></w:r></w:p></w:hdr>`;
-  zip.set("word/header1.xml", header("Old Company {{obsolete}}"));
+  zip.set("word/header1.xml", header("Cedar Dock Partners {{obsolete}}"));
   zip.set("word/firm.xml", header(text));
   zip.set(
     "word/_rels/document.xml.rels",
