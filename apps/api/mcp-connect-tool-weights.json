@@ -16,8 +16,8 @@
     {
       "name": "case_law_coverage",
       "nameChars": 17,
-      "descriptionChars": 284,
-      "inputSchemaChars": 463,
+      "descriptionChars": 278,
+      "inputSchemaChars": 469,
       "totalChars": 764,
       "estimatedTokens": 294
     },

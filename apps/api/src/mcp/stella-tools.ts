@@ -645,7 +645,7 @@ export const STELLA_TOOL_DEFINITIONS = [
       openWorldHint: false,
     },
     description:
-      "Check held case-law years, sync, pending text, courts and reconciled knownGaps before claiming missing data. publisherCensus: unknown/none-recorded/known; publisher/stored/text counts (slices may overlap). Unmeasured cannot prove completeness. Unadmitted countries return unavailable.",
+      "Check held case-law years, sync, pending text, courts and reconciled knownGaps before reporting a gap. publisherCensus: unknown/none-recorded/known; publisher/stored/text counts (slices may overlap). Unmeasured cannot prove completeness. Unadmitted countries return unavailable.",
     inputSchema: caseLawCoverageArgsSchema,
     inputNormalization: {
       country: countryNormalization({
@@ -2394,6 +2394,11 @@ const decisionStaticFields = ({
       : {}),
     ...(read.source.allowsDerivedAi &&
     includedFields.has("metadata") &&
+    read.provisionQuotations !== undefined
+      ? { provisionQuotations: read.provisionQuotations }
+      : {}),
+    ...(read.source.allowsDerivedAi &&
+    includedFields.has("metadata") &&
     read.publisherMetadataConflicts !== undefined
       ? { publisherMetadataConflicts: read.publisherMetadataConflicts }
       : {}),
@@ -2988,6 +2993,9 @@ const handleReadCaseLawDecisionTool: TypedMcpToolHandler<
     await read({
       caseLawDb: caseLawPublicReadDb,
       locator: { kind: "id", id: brandPersistedCaseLawDecisionId(decisionId) },
+      ...(includedFields.has("metadata")
+        ? { provisionDemand: "mcp-metadata" as const }
+        : {}),
       citationsCursor: null,
       // An agent holding a token is a reader we can attribute, so its
       // interest counts as demand.

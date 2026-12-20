@@ -287,6 +287,7 @@ const readDecision = createSafePublicSubjectFollowUpHandler({
   locate: ({ params: { decisionId } }) => ({ kind: "id", id: decisionId }),
   read: async (subject, { query: { citationsCursor, caseFileCursor } }) =>
     await prepareDecisionDocumentRead({
+      provisionDemand: "reader",
       subject,
       citationsCursor,
       caseFileCursor,
@@ -338,6 +339,7 @@ const readDecisionBySlug = createSafePublicSubjectFollowUpHandler({
   },
   read: async (subject, { query: { citationsCursor, caseFileCursor } }) =>
     await prepareDecisionDocumentRead({
+      provisionDemand: "reader",
       subject,
       citationsCursor,
       caseFileCursor,

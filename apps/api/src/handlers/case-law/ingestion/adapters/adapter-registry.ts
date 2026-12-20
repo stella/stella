@@ -16,6 +16,7 @@ import { atUvsAdapter } from "@stll/case-law-adapters/at-uvs";
 import { atVergAdapter } from "@stll/case-law-adapters/at-verg";
 import { atVfghAdapter } from "@stll/case-law-adapters/at-vfgh";
 import { atVwghAdapter } from "@stll/case-law-adapters/at-vwgh";
+import { esTcBoeAdapter } from "@stll/case-law-adapters/es-tc-boe";
 import { plCourtsAdapter } from "@stll/case-law-adapters/pl-courts";
 import { plKisAdapter } from "@stll/case-law-adapters/pl-kis";
 import { plNcourtAdapter } from "@stll/case-law-adapters/pl-ncourt";
@@ -84,6 +85,7 @@ const ADAPTER_REGISTRY = {
   [ADAPTER_KEYS.PL_COURTS]: plCourtsAdapter,
   [ADAPTER_KEYS.PL_SN]: plSnAdapter,
   [ADAPTER_KEYS.PL_KIO]: plKioAdapter,
+  [ADAPTER_KEYS.ES_TC_BOE]: esTcBoeAdapter,
   [ADAPTER_KEYS.PL_TK]: plTkAdapter,
   [ADAPTER_KEYS.PL_NSA]: plNsaAdapter,
   [ADAPTER_KEYS.PL_NCOURT]: plNcourtAdapter,

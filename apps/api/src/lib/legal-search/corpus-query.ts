@@ -1,6 +1,9 @@
 import { panic } from "better-result";
 
-import { DECISION_TYPE_KIND_OTHER } from "@stll/api-contract/case-law-decision-types";
+import {
+  DECISION_TYPE_KIND_OTHER,
+  type DecisionTypeKind,
+} from "@stll/api-contract/case-law-decision-types";
 import type {
   JurisdictionProfile,
   WorkIdentifier,
@@ -18,8 +21,7 @@ import {
 
 import {
   decisionTypeFilter,
-  HUDOC_DECISION_TYPE_JURISDICTION,
-  HUDOC_STATED_DECISION_TYPE_KINDS,
+  JURISDICTION_DECISION_TYPE_KINDS,
   KINDED_DECISION_TYPES,
   statedDecisionTypesOf,
 } from "@/api/lib/case-law/decision-type-kind";
@@ -1095,15 +1097,22 @@ export const corpusDecisionTypeClause = (
       const base = other
         ? KINDED_DECISION_TYPES
         : statedDecisionTypesOf(filter.kind);
-      const hudoc = Object.entries(HUDOC_STATED_DECISION_TYPE_KINDS)
-        .filter(([, kind]) => other || kind === filter.kind)
-        .map(([stated]) => stated);
+      const matchesKind = (kind: DecisionTypeKind) =>
+        kind !== DECISION_TYPE_KIND_OTHER && (other || kind === filter.kind);
       let clause = spellings(base);
-      if (hudoc.length > 0) {
-        if (jurisdiction === HUDOC_DECISION_TYPE_JURISDICTION) {
-          clause = spellings([...base, ...hudoc]);
+      for (const [country, kinds] of Object.entries(
+        JURISDICTION_DECISION_TYPE_KINDS,
+      )) {
+        const scoped = Object.entries(kinds)
+          .filter(([, kind]) => matchesKind(kind))
+          .map(([stated]) => stated);
+        if (scoped.length === 0) {
+          continue;
+        }
+        if (jurisdiction === country) {
+          clause = spellings([...base, ...scoped]);
         } else if (jurisdiction === ALL_CORPUS_JURISDICTIONS) {
-          clause = `(${clause} OR (jurisdiction:${quoteCorpusValue(HUDOC_DECISION_TYPE_JURISDICTION)} AND ${spellings(hudoc)}))`;
+          clause = `(${clause} OR (jurisdiction:${quoteCorpusValue(country)} AND ${spellings(scoped)}))`;
         }
       }
       return other ? `(document_type:* AND NOT ${clause})` : clause;

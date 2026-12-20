@@ -1,3 +1,5 @@
+// parser-output-unchanged: [case-law-citations] The Spanish ECLI name map is separate from all existing court maps.
+// parser-output-unchanged: The Spanish ECLI name map is separate from all existing court maps.
 // parser-output-unchanged: The separate ECHR court table leaves the existing court code tables unchanged.
 // parser-output-unchanged: Registry-derived CZ, SK and EU court-name maps preserve all existing codes and names.
 import {
@@ -112,6 +114,10 @@ export const EU_ECLI_COURTS = {
   C: EU_ECLI_COURT_REGISTRY.C.name,
   T: EU_ECLI_COURT_REGISTRY.T.name,
 } as const satisfies Record<keyof typeof EU_ECLI_COURT_REGISTRY, string>;
+
+export const ES_ECLI_COURTS = {
+  TC: ECLI_COURT_REGISTRY.ES.TC.name,
+} as const satisfies Record<keyof typeof ECLI_COURT_REGISTRY.ES, string>;
 
 export const ECHR_ECLI_COURTS = {
   ECHR: ECLI_COURT_REGISTRY.CE.ECHR.name,

@@ -1,3 +1,5 @@
+// parser-output-unchanged: [case-law-citations] Registering the image marker check for JSON Schema export leaves citation extraction unchanged.
+// parser-output-unchanged: Only BOE emits the new image marker. Registering its runtime check for schema export does not alter existing document blocks.
 // parser-output-unchanged: [case-law-citations] the optional boundaries do not change citation extraction on existing blocks or scopes.
 // parser-output-unchanged: [case-law-reviews] review derivation reads the same sections for every existing document.
 // parser-output-unchanged: optional edition boundaries leave single-part documents unchanged.
@@ -57,6 +59,7 @@ import {
 import type { DocumentIssuer, GuidanceKind } from "./document-kind.js";
 import {
   flattenInlineText,
+  imagePlaceholderTextCheck,
   inlineSchema,
   isKnownInlineType,
   persistedInlineArraySchema,
@@ -874,11 +877,12 @@ const paragraphNumberFinite = v.finite();
 /**
  * Actions JSON Schema cannot express. A JSON number is always finite, and the
  * https rule reads the parsed URL; a converter publishes the remaining number
- * and URL string while both actions still run at runtime.
+ * and URL string. The inline image marker also requires a matching text value.
  */
 export const DOCUMENT_AST_RUNTIME_ONLY_ACTIONS = [
   paragraphNumberFinite,
   imageSrcHttpsCheck,
+  imagePlaceholderTextCheck,
 ] as const;
 
 const paragraphEntries = {

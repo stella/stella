@@ -75,6 +75,7 @@ import {
   DECISION_READ_ABSENCE_STATUSES,
   DECISION_READ_STATUS,
 } from "@/api/lib/case-law/decision-read-vocabulary";
+import { provisionQuotationsSchema } from "@/api/lib/case-law/provision-quotations";
 import {
   createPublicationProofFields,
   PUBLICATION_YEAR_DESCRIPTION,
@@ -1983,6 +1984,7 @@ const caseLawDecisionProjection = v.strictObject({
   language: v.optional(v.string()),
   // Publisher metadata less every value the fields beside it already state.
   metadata: v.optional(unenumeratedJson()),
+  provisionQuotations: v.optional(provisionQuotationsSchema),
   publisherMetadataConflicts: v.optional(
     v.pipe(
       v.array(

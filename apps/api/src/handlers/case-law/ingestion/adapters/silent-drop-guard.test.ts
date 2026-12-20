@@ -26,6 +26,8 @@ import {
   czNssFixture,
   czRegionalFixture,
   type EnrolledAdapterFixture,
+  ES_TC_BOE_HTML,
+  esTcBoeFixture,
   euEcjFixture,
   plCourtsFixture,
   plKioFixture,
@@ -118,6 +120,13 @@ rozhodnutí a dospěl k závěru, že řízení bylo vedeno v souladu se zákone
     file: "pl-kio-content-30308.html.gz",
     // Document <head> holds only the exported filename <title>; decision text is in <body>.
     textRoot: "body",
+  },
+  "es-tc-boe": {
+    driver: "html",
+    fixture: esTcBoeFixture,
+    part: "detail",
+    text: ES_TC_BOE_HTML,
+    textRoot: "#textoxslt",
   },
   "pl-tk": {
     driver: "html",

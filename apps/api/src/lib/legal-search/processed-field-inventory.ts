@@ -271,6 +271,15 @@ export const PROCESSED_FIELD_INVENTORY = {
       ),
     ),
   },
+  [ADAPTER_KEYS.ES_TC_BOE]: {
+    "court-paragraph-numbers": skippedField(
+      PROCESSED_FIELD_SKIP_REASONS.SOURCE_LACKS,
+      "The BOE numbers sections within Antecedentes and Fundamentos jurídicos separately. Each can span multiple paragraphs without individual paragraph identifiers.",
+      recordedEvidence(
+        "src/handlers/case-law/ingestion/adapters/__fixtures__/es-tc-boe.html",
+      ),
+    ),
+  },
   [ADAPTER_KEYS.PL_TK]: {
     "court-paragraph-numbers": providedField(
       "parsePlTkText takes the publisher's .wyrok_akapitNr cell as ParagraphBlock.number",
@@ -493,6 +502,7 @@ export const COURT_PARAGRAPH_NUMBERING_CONVENTIONS = {
   [ADAPTER_KEYS.PL_UOKIK]: COURT_PARAGRAPH_READERS.LEADING_MARKER,
   [ADAPTER_KEYS.EU_ECJ]: COURT_PARAGRAPH_READERS.PUBLISHER_STRUCTURE,
   [ADAPTER_KEYS.UK_FCL]: COURT_PARAGRAPH_READERS.PUBLISHER_STRUCTURE,
+  [ADAPTER_KEYS.ES_TC_BOE]: COURT_PARAGRAPH_READERS.NONE,
   [ADAPTER_KEYS.PL_TK]: COURT_PARAGRAPH_READERS.PUBLISHER_STRUCTURE,
   [ADAPTER_KEYS.PL_UODO]: COURT_PARAGRAPH_READERS.PUBLISHER_STRUCTURE,
   [ADAPTER_KEYS.HU_BHGY]: COURT_PARAGRAPH_READERS.OWN_MARKER,

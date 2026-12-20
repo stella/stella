@@ -219,6 +219,7 @@ const BASE_SOURCE_AGE_KEYS = [
   "cz-regional",
   "cz-uohs",
   "cz-us",
+  "es-tc-boe",
   "eu-ecj",
   "hu-bhgy",
   "pl-courts",

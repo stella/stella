@@ -1,0 +1,24 @@
+{
+  "source": "Current tree for jurisdictions added since the pinned title baseline",
+  "command": "bun --no-env-file --preload ./apps/api/src/tests/setup-env.ts apps/api/scripts/generate-case-law-projection-title-additions.ts --write",
+  "cases": [
+    {
+      "name": "ESP:primary-first",
+      "title": "ESP 92833/2029 · ECLI:ESP:TEST:2029:92833 · [2029] ESP 92833 — ESP Test Court",
+      "fingerprints": {
+        "case_law_v5": "878aae16b7ee9f8a25b50db28c7c9c9b906f75acfc5dff7fe07f318ad6bc8053",
+        "case_law_v7": "26b4d2f8a317b07bbc14dc4d8701792443457e988c64e3e4df8f99fe154ac402",
+        "case_law_v9": "09fc7b764747f7caf443e2b702876c045e944b853ecfb2d82b6e8adb6ffb22c7"
+      }
+    },
+    {
+      "name": "ESP:authority-first",
+      "title": "ESP-92833 · ESP 92833/2029 · ECLI:ESP:TEST:2029:92833 · [2029] ESP 92833 — ESP Test Court",
+      "fingerprints": {
+        "case_law_v5": "6b5977a29d038565ed369639ea58a8fca222a3afc44a5bde967b71f27f3cc5a2",
+        "case_law_v7": "9fb0cb0c0315d1f4788e1de858b0ab713d88df3181ab5daaa32358c04cf0f10d",
+        "case_law_v9": "0abb43b95a411a776f55a83a83c166face0c3e97b6fced5ebfeacf095f19c7fb"
+      }
+    }
+  ]
+}

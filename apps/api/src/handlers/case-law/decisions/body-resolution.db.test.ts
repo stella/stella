@@ -563,65 +563,334 @@ test("an empty stored AST retains a publisher summary without inventing a judgme
   expect(mobile.page.bodyUnavailableReason).toBe("unavailable");
 });
 
-test("a failed optional plaintext statement leaves the read transaction usable", async () => {
+const provisionTool = () => {
+  const context = asTestRaw<AuthorizedMcpRequestContext>({
+    testDependencies: {
+      readGatedDecisionWithDocument: async (
+        options: Parameters<typeof readGatedDecisionWithDocument>[0],
+      ) => await readGatedDecisionWithDocument({ ...options, caseLawDb }),
+      readsSharedPublicLawCorpus: () => false,
+    },
+  });
+  const tool = mcpToolHandler(STELLA_TOOL_SET, "read_case_law_decision");
+  return { tool, context };
+};
+const expectBothProjections = async (
+  id: SafeId<"caseLawDecision">,
+  expected: unknown,
+) => {
+  const { tool, context } = provisionTool();
+  const response = await tool({
+    args: { decision_ids: [id], include: ["metadata"] },
+    context,
+  });
+  if (!("status" in response) || response.status !== "success") {
+    return panic("Missing MCP response");
+  }
+  const item = v.parse(READ_CASE_LAW_DECISION_PROJECTION, response.data)
+    .items[0];
+  expect(item).toMatchObject({
+    decision: { provisionQuotations: expected },
+  });
+  const result = await withRedistributableSubject(
+    caseLawDb,
+    "pages",
+    { kind: "id", id },
+    async (subject) =>
+      await readDecisionHandler({ subject, provisionDemand: "reader" }),
+  );
+  if (!result || !("bodySource" in result)) {
+    return panic("Missing reader response");
+  }
+  expect(projectDecisionReader(result)).toMatchObject({
+    provisionQuotations: expected,
+  });
+  return result;
+};
+
+test("the decision handler projects only citation storage keys before reader and MCP paging", async () => {
   const id = createSafeId<"caseLawDecision">();
+  const span = { type: "unverified", leadStart: 3, clauseEnd: 9 };
+  const stored = await writeCorpusDocument({
+    documentId: id,
+    jurisdiction: "CZE",
+    text: "😀 Art. 2 written outside the AST",
+    sections: [],
+    ast: ast(true),
+    stored: null,
+  });
+  if (Result.isError(stored) || stored.value.type !== "written") {
+    panic("Expected stored decision");
+  }
+  const { written } = stored.value;
   await db.insert(caseLawDecisions).values({
     id,
     sourceId,
-    caseNumber: "1 Cdo 1/2026",
+    caseNumber: "2 Cdo 2/2026",
     court: "Nejvyšší soud",
     country: "CZE",
     language: "cs",
-    documentAst: ast(false),
-  });
-  let statementsAfterFailure = 0;
-  // The plaintext column read fails with a real statement error.
-  const failingPlaintext = (executor: CaseLawPublicReadTransaction) =>
-    new Proxy(executor, {
-      get: (target, property) => {
-        if (property === "select") {
-          return (fields: SelectedFields | undefined) => {
-            if (fields === undefined) {
-              return target.select();
-            }
-            if (Object.keys(fields).join(",") !== "fulltext") {
-              return target.select(fields);
-            }
-            return {
-              from: () => ({
-                where: () => ({
-                  limit: async () => {
-                    await target.execute(sql`select 1 / 0`);
-                    return [];
-                  },
-                }),
-              }),
-            };
-          };
-        }
-        const value: unknown = Reflect.get(target, property, target);
-        return value;
+    textS3Key: written.textKey,
+    normalizedS3Key: written.sectionsKey,
+    astS3Key: written.astKey,
+    contentHash: written.contentHash,
+    metadata: {
+      provisionCitations: [span],
+      archive: {
+        year: 2026,
+        provisionMentions: ["raw root"],
+        decision: {
+          year: 2025,
+          provisionCitations: [
+            { type: "parsed", text: "Art. 8" },
+            span,
+            span,
+            { ...span, leadStart: 10 },
+            { ...span, clauseEnd: 70_000 },
+            span,
+          ],
+          provisionMentions: ["raw mentions"],
+        },
       },
-    });
-  const failingSupplement = Object.assign(
-    async <T>(
-      fn: (tx: CaseLawPublicReadTransaction) => Promise<T>,
-    ): Promise<T> =>
-      await readPublic(async (tx) => {
-        const result = await fn(failingPlaintext(tx));
-        // An aborted outer transaction would refuse this statement.
-        await tx.execute(sql`select 1`);
-        statementsAfterFailure += 1;
-        return result;
-      }),
-    caseLawPublicReadDb,
+    },
+  });
+  const expected = {
+    metadata: {
+      archive: {
+        year: 2026,
+        provisionMentions: ["raw root"],
+        decision: { year: 2025, provisionMentions: ["raw mentions"] },
+      },
+    },
+    provisionQuotations: {
+      items: ["Art. 2", "Art. 8", "Art. 2", "Art. 2"].map((quotation) => ({
+        target: "decision",
+        quotation,
+      })),
+      quoted: 4,
+      omitted: 1,
+      unavailable: 2,
+    },
+  };
+  const { tool, context } = provisionTool();
+  const textGets = () =>
+    store.requests.filter(
+      ({ method, key }) => method === "GET" && key === written.textKey,
+    ).length;
+  const before = textGets();
+  const args = { decision_ids: [id], max_chars: 5 };
+  expect(await tool({ args: { ...args, include: [] }, context })).toMatchObject(
+    { status: "success" },
   );
-  const response = await withRedistributableSubject(
-    failingSupplement,
+  expect(await tool({ args: { ...args, page: 2 }, context })).toMatchObject({
+    status: "success",
+  });
+  expect(textGets()).toBe(before);
+  const response = await tool({
+    args: { ...args, page: 2, include: ["metadata"] },
+    context,
+  });
+  if (!("status" in response) || response.status !== "success") {
+    panic("Expected a paged MCP decision");
+  }
+  const item = v.parse(READ_CASE_LAW_DECISION_PROJECTION, response.data)
+    .items[0];
+  expect(item).toMatchObject({ decision: { page: 2, ...expected } });
+  expect(JSON.stringify(item)).not.toContain("provisionCitations");
+  expect(JSON.stringify(item)).not.toContain("leadStart");
+  expect(textGets()).toBe(before + 1);
+  const result = await withRedistributableSubject(
+    caseLawDb,
     "pages",
     { kind: "id", id },
-    async (subject) => await readDecisionHandler({ subject }),
+    async (subject) =>
+      await readDecisionHandler({ subject, provisionDemand: "reader" }),
   );
-  expect(statementsAfterFailure).toBe(1);
-  expect(response !== null && "bodySource" in response).toBe(true);
+  if (!result || !("bodySource" in result)) {
+    panic("Expected a reader decision");
+  }
+  expect(result.fulltext).toBeNull();
+  const projected = projectDecisionReader(result);
+  expect(projected).toMatchObject(expected);
+  expect(JSON.stringify(projected)).not.toContain("provisionCitations");
+});
+
+test.each([false, true])(
+  "a failed optional plaintext statement leaves the read transaction usable with AST body %s",
+  async (hasBody) => {
+    const id = createSafeId<"caseLawDecision">();
+    await db.insert(caseLawDecisions).values({
+      id,
+      sourceId,
+      caseNumber: "1 Cdo 1/2026",
+      court: "Nejvyšší soud",
+      country: "CZE",
+      language: "cs",
+      documentAst: ast(hasBody),
+      metadata: {
+        provisionCitations: [
+          { type: "unverified", leadStart: 0, clauseEnd: 4 },
+        ],
+      },
+    });
+    let textAttempts = 0;
+    let statementsAfterFailure = 0;
+    // The plaintext column read fails with a real statement error.
+    const failingPlaintext = (executor: CaseLawPublicReadTransaction) =>
+      new Proxy(executor, {
+        get: (target, property) => {
+          if (property === "select") {
+            return (fields: SelectedFields | undefined) => {
+              if (fields === undefined) {
+                return target.select();
+              }
+              if (Object.keys(fields).join(",") !== "fulltext") {
+                return target.select(fields);
+              }
+              return {
+                from: () => ({
+                  where: () => ({
+                    limit: async () => {
+                      textAttempts++;
+                      await target.execute(sql`select 1 / 0`);
+                      return [];
+                    },
+                  }),
+                }),
+              };
+            };
+          }
+          const value: unknown = Reflect.get(target, property, target);
+          return value;
+        },
+      });
+    const failingSupplement = Object.assign(
+      async <T>(
+        fn: (tx: CaseLawPublicReadTransaction) => Promise<T>,
+      ): Promise<T> =>
+        await readPublic(async (tx) => {
+          const result = await fn(failingPlaintext(tx));
+          // An aborted outer transaction would refuse this statement.
+          await tx.execute(sql`select 1`);
+          statementsAfterFailure += 1;
+          return result;
+        }),
+      caseLawPublicReadDb,
+    );
+    const response = await withRedistributableSubject(
+      failingSupplement,
+      "pages",
+      { kind: "id", id },
+      async (subject) =>
+        await readDecisionHandler({ subject, provisionDemand: "reader" }),
+    );
+    expect(textAttempts).toBe(1);
+    expect(response).toMatchObject({
+      provisionQuotations: { items: [], unavailable: 1 },
+    });
+    expect(statementsAfterFailure).toBe(1);
+    expect(response !== null && "bodySource" in response).toBe(true);
+  },
+);
+
+test("an unavailable collection clears the host before resolving decision offsets", async () => {
+  const id = createSafeId<"caseLawDecision">();
+  const collectionId = createSafeId<"caseLawSource">();
+  await db.insert(caseLawSources).values(
+    caseLawSourceRow({
+      id: collectionId,
+      adapterKey: ADAPTER_KEYS.CZ_NS_SBIRKA,
+    }),
+  );
+  await db.insert(caseLawDecisions).values({
+    id,
+    sourceId: collectionId,
+    caseNumber: "3 Cdo 3/2026",
+    court: "Nejvyšší soud",
+    country: "CZE",
+    language: "cs",
+    fulltext: "Suppressed host",
+    sourceUrl: null,
+    metadata: {
+      provisionCitations: [{ type: "unverified", leadStart: 0, clauseEnd: 10 }],
+    },
+  });
+  const result = await expectBothProjections(id, {
+    items: [],
+    quoted: 0,
+    omitted: 0,
+    unavailable: 1,
+  });
+  expect(result.fulltext).toBeNull();
+  expect(JSON.stringify(result)).not.toContain("Suppressed");
+});
+
+test("readable host plaintext owns offsets even when the AST lookup fails", async () => {
+  const id = createSafeId<"caseLawDecision">();
+  const text = "Art. 2";
+  await db.insert(caseLawDecisions).values({
+    id,
+    sourceId,
+    caseNumber: "4 Cdo 4/2026",
+    court: "Nejvyšší soud",
+    country: "CZE",
+    language: "cs",
+    astS3Key: `${id}/absent-ast.zst`,
+    contentHash: "a".repeat(64),
+    fulltext: text,
+    metadata: {
+      publisherBlocked: Object.fromEntries(
+        Array.from({ length: 32 }, (_, i) => [String(i), i]),
+      ),
+      provisionCitations: [
+        { type: "unverified", leadStart: 0, clauseEnd: text.length },
+      ],
+    },
+  });
+  const result = await expectBothProjections(id, {
+    items: [{ target: "decision", quotation: text }],
+    quoted: 1,
+    omitted: 0,
+    unavailable: 0,
+  });
+  expect(result.fulltext).toBe(text);
+  expect(
+    store.requests.some(
+      ({ key, method }) => method === "GET" && key === `${id}/absent-ast.zst`,
+    ),
+  ).toBe(true);
+});
+
+test("both projections reject split surrogate pairs before and after the quotation cap", async () => {
+  const id = createSafeId<"caseLawDecision">();
+  const whole = { type: "unverified", leadStart: 0, clauseEnd: 2 };
+  await db.insert(caseLawDecisions).values({
+    id,
+    sourceId,
+    caseNumber: "5 Cdo 5/2026",
+    court: "Nejvyšší soud",
+    country: "CZE",
+    language: "cs",
+    fulltext: "😀",
+    metadata: {
+      provisionCitations: [
+        { ...whole, clauseEnd: 1 },
+        whole,
+        whole,
+        whole,
+        whole,
+        { ...whole, leadStart: 1 },
+        whole,
+      ],
+    },
+  });
+  await expectBothProjections(id, {
+    items: Array.from({ length: 4 }, () => ({
+      target: "decision",
+      quotation: "😀",
+    })),
+    quoted: 4,
+    omitted: 1,
+    unavailable: 2,
+  });
 });

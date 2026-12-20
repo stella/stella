@@ -10489,6 +10489,7 @@ describe("OpenAI-compatible MCP tools", () => {
 
     // The raw citation pages are not read: the summary has its own read.
     expect(readGatedDecisionMock).toHaveBeenCalledWith({
+      provisionDemand: "mcp-metadata",
       locator: { kind: "id", id: DECISION_ID },
       caseLawDb: caseLawPublicReadDb,
       caller: "attributed",

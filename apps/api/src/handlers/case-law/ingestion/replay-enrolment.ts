@@ -58,6 +58,7 @@ export const REPLAY_ENROLMENT = {
   [ADAPTER_KEYS.PL_COURTS]: { mode: "off" },
   [ADAPTER_KEYS.PL_SN]: { mode: "off" },
   [ADAPTER_KEYS.PL_KIO]: { mode: "off" },
+  [ADAPTER_KEYS.ES_TC_BOE]: { mode: "off" },
   [ADAPTER_KEYS.PL_TK]: { mode: "off" },
   [ADAPTER_KEYS.PL_NSA]: { mode: "off" },
   [ADAPTER_KEYS.PL_NCOURT]: { mode: "dry-run", dailyBudget: 10_000 },

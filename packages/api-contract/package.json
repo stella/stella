@@ -283,6 +283,7 @@
     "./notification-preferences": "./src/notification-preferences.ts",
     "./notifications": "./src/notifications.ts",
     "./provision-key": "./src/provision-key.ts",
+    "./provision-citation": "./src/provision-citation.ts",
     "./provision-applied-version": "./src/provision-applied-version.ts",
     "./provision-placement": "./src/provision-placement.ts",
     "./provision-version-basis": "./src/provision-version-basis.ts",
