@@ -30,16 +30,16 @@ export const useDocxSelectionMenu = ({
     return existing;
   }
 
+  const anonymize = {
+    id: ANONYMIZE,
+    label: t("inspector.anonymization.contextMenuAddAction"),
+    requiresSelection: true,
+    allowInReadOnly: true,
+  };
   return {
-    customContextMenuItems: [
-      ...(existing?.customContextMenuItems ?? []),
-      {
-        id: ANONYMIZE,
-        label: t("inspector.anonymization.contextMenuAddAction"),
-        requiresSelection: true,
-        allowInReadOnly: true,
-      },
-    ],
+    customContextMenuItems: existing?.customContextMenuItems
+      ? [...existing.customContextMenuItems, anonymize]
+      : [anonymize],
     onCustomContextAction: (
       id: string,
       range: { from: number; to: number },
