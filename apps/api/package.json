@@ -160,6 +160,7 @@
     "@stll/chat-limits": "workspace:*",
     "@stll/cli": "workspace:*",
     "@stll/collation": "workspace:*",
+    "@stll/collections": "workspace:*",
     "@stll/concurrency": "workspace:*",
     "@stll/conditions": "workspace:*",
     "@stll/country-codes": "workspace:*",

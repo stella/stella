@@ -22,6 +22,7 @@
   "dependencies": {
     "@stll/agent-input": "workspace:*",
     "@stll/api-contract": "workspace:*",
+    "@stll/collections": "workspace:*",
     "@stll/money": "workspace:*",
     "@stll/sha256": "workspace:*",
     "@stll/text-normalize": "workspace:*",

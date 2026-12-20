@@ -24,6 +24,7 @@
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/errors"
   },
   "dependencies": {
+    "@stll/collections": "workspace:*",
     "better-result": "catalog:"
   },
   "devDependencies": {

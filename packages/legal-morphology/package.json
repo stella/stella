@@ -54,6 +54,7 @@
   },
   "dependencies": {
     "@stll/api-contract": "workspace:*",
+    "@stll/collections": "workspace:*",
     "@stll/concurrency": "workspace:*",
     "@stll/text-normalize": "workspace:*",
     "better-result": "catalog:"
