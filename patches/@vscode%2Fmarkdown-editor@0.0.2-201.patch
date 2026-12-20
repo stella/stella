@@ -1,9 +1,9 @@
 diff --git a/dist/index.js b/dist/index.js
-index 2f0887e382c81e207716f0ed27976ee06a6be21f..4338570748b9032e22786d7c7fe20204c02e6352 100644
+index ff936b6f99e28cf176549b3ad8f49c5bb0ba0a2e..57010d8fa88d3b43de8fa6717bb31f1cbcdfe25f 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -9693,12 +9693,17 @@ class yp extends ee {
-     })), this.measuredLayout = new nd();
+@@ -9748,12 +9748,17 @@
+     })), this.measuredLayout = new sd();
      let i = -1, o = -1, r = -1, c = 0;
      this._resizeObserver = new ResizeObserver(() => {
 +      // Width classes change the content inset, so they apply in the observer
