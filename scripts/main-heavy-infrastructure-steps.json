@@ -437,6 +437,7 @@
       "Checkout",
       "Download generated sources",
       "Fetch comparison blobs",
+      "Generate API typecheck declarations",
       "Install dependencies",
       "Install the docs MCP server",
       "Prepare environment",

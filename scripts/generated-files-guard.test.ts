@@ -762,7 +762,7 @@ test("Guard B delegates each check exactly in runs whose owning job runs it", ()
     panic(`Guard B step has no ${DELEGATED_CHECKS_ENV}`);
   }
   // Each family's owning job, resolved once: the job that runs its
-  // `checkedBy` step unconditionally and that ci-result gates.
+  // `checkedBy` step on every run and that ci-result gates.
   const ownerConditions = new Map(
     DELEGABLE.map((id) => {
       const { checkedBy } = generator(id);
@@ -782,7 +782,21 @@ test("Guard B delegates each check exactly in runs whose owning job runs it", ()
           `${id} needs exactly one owning job: ${owners.join(", ")}`,
         );
       }
-      expect(namedJobStep(owner, checkedBy ?? "")?.["if"], id).toBeUndefined();
+      const condition = namedJobStep(owner, checkedBy ?? "")?.["if"];
+      if (id === "api-typecheck-projects") {
+        // Both partitions are required. Exactly one checks the entire tree.
+        const job = workflowJobs()[owner];
+        expect(isRecord(job) && job["strategy"]).toEqual({
+          "fail-fast": false,
+          matrix: { partition: [1, 2] },
+        });
+        expect(condition).toBe(`\${{ success() && matrix.partition == 1 }}`);
+        expect(
+          namedJobStep(owner, "Generate API typecheck declarations")?.["if"],
+        ).toBe(`\${{ success() && matrix.partition != 1 }}`);
+      } else {
+        expect(condition, id).toBeUndefined();
+      }
       const ciResult = workflowJobs()["ci-result"];
       const gated = isRecord(ciResult) ? ciResult["needs"] : undefined;
       expect(Array.isArray(gated) && gated.includes(owner), owner).toBe(true);
