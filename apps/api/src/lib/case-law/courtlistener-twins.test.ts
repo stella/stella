@@ -914,7 +914,9 @@ describe("compareTwinCandidates", () => {
       ["No. 12, Docket 101", "No. 12, Docket 102, Calendar 101"],
       ["No. 45, Spring Term, 1997", "No. 45, Fall Term, 1997, Docket 333"],
       ["No. 123, Div. A", "No. 123, Div. B, Docket 456"],
-      ["No. 160, Docket 30630", "Docket 30630"],
+      // A calendar number is given out anew, so it proves no docket.
+      ["No. 160, Docket 30630", "No. 160"],
+      ["No. 160, Docket 30630", "160_1"],
       // A number of four digits, not the year 1996.
       ["No. 0096-1", "No. 1996-1"],
       // Separate series under one number.
@@ -952,6 +954,7 @@ describe("compareTwinCandidates", () => {
       ["Nos. 96-5612, 96-5613", "96-5613"],
       ["Nos. 96-5612 and 96-5613", "No. 96-5612"],
       ["Docket No. 96-05612", "96-5612"],
+      ["No. 160, Docket 30630", "30630"],
       ["Nos. 12 and 13 (CON)", "Nos. 12 and 13 (CON)"],
       // Number 2034 of 1996: no decision of 1997 cites the year 2034.
       ["96-2034", "96-2034"],
@@ -1030,7 +1033,7 @@ describe("compareTwinCandidates", () => {
         `No. ${s}, Fall Term, 1997, Docket ${n}`,
       ],
       (s, n) => [`No. ${s}, Div. A`, `No. ${s}, Div. B, Docket ${n}`],
-      (s, n) => [`No. ${s}, Docket ${n}`, `Docket ${n}`],
+      (s, n) => [`No. ${s}, Docket ${n}`, `No. ${s}`],
       (s) => [`No. 0096-${s}`, `No. 1996-${s}`],
       // The same numbers, and words that change places or hide each other.
       (s, n) => [`Calendar ${s}, Docket ${n}`, `Docket ${s}, Calendar ${n}`],

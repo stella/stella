@@ -10,6 +10,7 @@
  *   plural     := plural label list
  *   unlabelled := core [term]  or  core "_1"  or  list
  *   list       := core [, core ...] [and core]
+ *   calendared := "No." or "Nos." list, "Docket" or "Dockets" list
  *
  * with one closing full stop allowed, except after "_1". A core is digits and
  * letters, joined by hyphens; a thousands group counts under "No." alone. The
@@ -232,6 +233,11 @@ type DocketCore = {
 type DocketReading = {
   /** As printed: in their order, and twice where printed twice. */
   readonly cores: readonly DocketCore[];
+  /**
+   * The calendar numbers printed before the dockets (`calendaredReadingOf`);
+   * empty for any other form. A court gives them out anew, so they never prove.
+   */
+  readonly calendar: readonly DocketCore[];
   /** The term, up to punctuation and the spelling of its month (`takeTerm`). */
   readonly term: string | null;
 };
@@ -568,7 +574,7 @@ const listOf = (
     }
     cores.push(core);
     if (reader.isAtEnd()) {
-      return { cores, term: null };
+      return { calendar: [], cores, term: null };
     }
     const isSemicolon = reader.take(";");
     const hasMark = isSemicolon || reader.take(",");
@@ -650,7 +656,40 @@ const readingOf = (
     }
   }
   const core = coreOf(number, options);
-  return core === null ? null : { cores: [core], term };
+  return core === null ? null : { calendar: [], cores: [core], term };
+};
+
+/** A few digits alone: where a court prints calendar numbers, it may be one. */
+const mayBeCalendarNumber = ({ groups, letters }: DocketCore): boolean =>
+  groups.length === 1 &&
+  groups.every(({ value }) => value.length < BARE_DIGITS_MIN) &&
+  letters.every((codes) => codes.length === 0);
+
+/**
+ * "No. 707, Docket 71-1025": case 71-1025, heard as number 707 of a calendar.
+ * Null for any other form.
+ */
+const calendaredReadingOf = (
+  tokens: readonly Token[],
+  lastYear: string,
+): DocketReading | null => {
+  const at = tokens.findIndex(
+    ({ text }) => text === "docket" || text === "dockets",
+  );
+  if (
+    !NUMBER_LABELS.has(tokens[0]?.text ?? "") ||
+    tokens[at - 2]?.text !== "," ||
+    tokens[at - 1]?.text !== " "
+  ) {
+    return null;
+  }
+  const calendar = readingOf(tokens.slice(0, at - 2), lastYear);
+  const docket = readingOf(tokens.slice(at), lastYear);
+  return calendar?.term === null &&
+    docket?.term === null &&
+    calendar.cores.every(mayBeCalendarNumber)
+    ? { calendar: calendar.cores, cores: docket.cores, term: null }
+    : null;
 };
 
 /** Digits and letters that nothing separates, and what stands before them. */
@@ -912,15 +951,20 @@ export const twinDocketOf = (
   }
   const lastYear = decisionYear === null ? "2099" : `${decisionYear + 1}`;
   const sameText = sharedTextOf(tokens);
-  const reading = readingOf(tokens, lastYear);
+  const reading =
+    calendaredReadingOf(tokens, lastYear) ?? readingOf(tokens, lastYear);
   if (reading === null) {
     const numbers = looseNumbersOf(tokens);
     const key = `?${[...numbers].toSorted(compareCodeUnit).join(" ")}`;
     return { key, numbers, reading, sameText };
   }
-  const classes = reading.cores.map(classOf);
-  const key = `=${classes.toSorted(compareCodeUnit).join(" ")}`;
-  const numbers = new Set(reading.cores.map(({ number }) => number));
+  const { calendar, cores } = reading;
+  const classesOf = (printed: readonly DocketCore[]) =>
+    printed.map(classOf).toSorted(compareCodeUnit).join(" ");
+  const heard = calendar.length === 0 ? "" : `${classesOf(calendar)}, `;
+  const key = `=${heard}${classesOf(cores)}`;
+  // With the calendar's: a copy may print its calendar number alone.
+  const numbers = new Set([...calendar, ...cores].map(({ number }) => number));
   return { key, numbers, reading, sameText };
 };
 
@@ -972,6 +1016,19 @@ const mayBeOneNumber = (left: DocketCore, right: DocketCore): boolean => {
 };
 
 /**
+ * Whether one copy prints calendar numbers apart from its dockets, and the
+ * other a number that may be of either kind: "No. 707, Docket 71-1025" and
+ * "707". Which kind it is, nothing shows.
+ */
+const isKindUnclear = (left: DocketReading, right: DocketReading): boolean => {
+  const isApart = left.calendar.length > 0;
+  return (
+    isApart !== right.calendar.length > 0 &&
+    (isApart ? right : left).cores.some(mayBeCalendarNumber)
+  );
+};
+
+/**
  * Whether two dockets are certainly not one: both are inside the grammar, and
  * each prints a number that can be none of the other's. Where one copy's
  * numbers may all be among the other's, it may be a copy of a consolidated
@@ -981,7 +1038,12 @@ export const docketsDiffer = (
   left: TwinDocket | null,
   right: TwinDocket | null,
 ): boolean => {
-  if (!left?.reading || !right?.reading || left.key === right.key) {
+  if (
+    !left?.reading ||
+    !right?.reading ||
+    left.key === right.key ||
+    isKindUnclear(left.reading, right.reading)
+  ) {
     return false;
   }
   const [ours, theirs] = [left.reading.cores, right.reading.cores];
@@ -996,10 +1058,35 @@ const termsAgree = (left: string | null, right: string | null): boolean =>
   left === null || right === null || left === right;
 
 /**
- * Whether two dockets are certainly one: the same text (`sharedTextOf`), or one
- * copy's numbers all among the other's, in their order and each for one of
- * them, at least one surely a docket number in either copy
- * (`DocketCore.isNamed`).
+ * One copy's numbers all among the other's, in their order and each for one of
+ * them. "named" where at least one is surely a docket number in either copy
+ * (`DocketCore.isNamed`), null where one is missing.
+ */
+const sharedNumbersOf = (
+  ours: readonly DocketCore[],
+  theirs: readonly DocketCore[],
+): "named" | "unnamed" | null => {
+  const [few, many] =
+    ours.length <= theirs.length ? [ours, theirs] : [theirs, ours];
+  let matched = 0;
+  let isNamed = false;
+  for (const core of many) {
+    const next = few[matched];
+    if (next?.name === core.name) {
+      matched += 1;
+      isNamed ||= next.isNamed || core.isNamed;
+    }
+  }
+  if (matched < few.length) {
+    return null;
+  }
+  return isNamed ? "named" : "unnamed";
+};
+
+/**
+ * Whether two dockets are certainly one: the same text (`sharedTextOf`), or
+ * docket numbers that are shared and named (`sharedNumbersOf`). Calendar
+ * numbers never prove. Where both copies print them, they must be shared too.
  */
 export const docketsProveOne = (
   left: TwinDocket | null,
@@ -1014,31 +1101,26 @@ export const docketsProveOne = (
   if (
     left.reading === null ||
     right.reading === null ||
-    !termsAgree(left.reading.term, right.reading.term)
+    !termsAgree(left.reading.term, right.reading.term) ||
+    isKindUnclear(left.reading, right.reading)
   ) {
     return false;
   }
-  const [ours, theirs] = [left.reading.cores, right.reading.cores];
-  const [few, many] =
-    ours.length <= theirs.length ? [ours, theirs] : [theirs, ours];
-  let matched = 0;
-  let isNamed = false;
-  for (const core of many) {
-    const next = few[matched];
-    if (next?.name === core.name) {
-      matched += 1;
-      isNamed ||= next.isNamed || core.isNamed;
-    }
-  }
-  return matched === few.length && isNamed;
+  // No numbers are among any others, so one copy may leave its calendar out.
+  const { calendar, cores } = left.reading;
+  return (
+    sharedNumbersOf(calendar, right.reading.calendar) !== null &&
+    sharedNumbersOf(cores, right.reading.cores) === "named"
+  );
 };
 
 /**
  * Whether two dockets rule a merge out, whatever else the copies share: both
  * print a docket, and nothing proves them one. Companion cases share their
  * opinion, its parties and often most of the docket, so what is left unread
- * here ("No. 12, Docket 101", "No. 101, Docket 12"; "Div. A", "Div. B, No. 123")
- * may be what tells them apart. Only a copy that prints none says nothing.
+ * here ("Calendar 12, Docket 101", "Docket 12, Calendar 101"; "Div. A",
+ * "Div. B, No. 123") may be what tells them apart. Only a copy that prints
+ * none says nothing.
  */
 export const docketsForbidMerge = (
   left: TwinDocket | null,

@@ -247,7 +247,9 @@ const inside = fc
 /** What puts a docket string outside the grammar, whatever else it prints. */
 const OUTSIDE = {
   "a bare term and number": (docket) => `${docket}; September Term 1997, 13`,
-  "a calendar number": (docket) => `No. 160, Docket ${docket}`,
+  "a calendar": (docket) => `Calendar 160, Docket ${docket}`,
+  "a calendar after a docket": (docket) =>
+    `No. 160, Docket 30630, Calendar ${docket}`,
   "a comma without a space": (docket) => `${docket},21001`,
   "a counter": (docket) => `${docket}_2`,
   "a date": () => "5-12-97",
@@ -795,10 +797,10 @@ describe("twinDocketOf", () => {
       ["1234_1", "No. 1234", "proof"],
       ["1234_1", "1234", "open"],
       ["21000_1", "No. 21001", "differ"],
-      // A year, a range and the calendar form stay unread.
+      ["21000_1", "No. 160, Docket 21000", "proof"],
+      // A year and a range stay unread.
       ["1951_1", "No. 1951", "open"],
       ["21000-21002_1", "Nos. 21000-21002", "open"],
-      ["21000_1", "No. 160, Docket 21000", "open"],
     ]);
     assertProperty(
       "a bare number that closes with _1 is the number alone",
@@ -808,6 +810,61 @@ describe("twinDocketOf", () => {
         expect(alone?.reading).not.toBeNull();
         expect(twinDocketOf(`${number}_1`)).toEqual(alone);
       }),
+    );
+  });
+
+  test("beside a calendar number the docket number alone decides", () => {
+    expectRelations([
+      ["30630", "No. 160, Docket 30630", "proof"],
+      ["No. 30630", "No. 160, Docket No. 30630", "proof"],
+      ["30631", "Nos. 160, 161, Dockets 30630, 30631", "proof"],
+      ["No. 160, Docket 30630", "Nos. 160, 161, Dockets 30630, 30631", "proof"],
+      ["30632", "No. 160, Docket 30630", "differ"],
+      ["No. 160, Docket 30630", "No. 160, Docket 30631", "differ"],
+      // One docket, heard under two calendar numbers.
+      ["No. 160, Docket 30630", "No. 161, Docket 30630", "open"],
+      // A short number may be of either kind, whatever its label.
+      ["160", "No. 160, Docket 30630", "open"],
+      ["161", "Nos. 160, 161, Dockets 30630, 30631", "open"],
+      ["162", "No. 160, Docket 30630", "open"],
+      ["101", "No. 12, Docket 101", "open"],
+      ["Docket 101", "No. 12, Docket 101", "open"],
+      // Many numbers under a singular label, and a docket among calendars.
+      ["30631", "Nos. 160, 161, Docket 30630, 30631", "open"],
+      ["30630", "No. 21000, Docket 30630", "open"],
+    ]);
+    const docketNumber = fc.oneof(
+      fc.integer({ max: 99_999, min: 10_000 }).map(String),
+      fc
+        .tuple(
+          fc.integer({ max: 99, min: 60 }),
+          fc.integer({ max: 9999, min: 2100 }),
+        )
+        .map((groups) => groups.join("-")),
+    );
+    assertProperty(
+      "beside a calendar number the docket number alone decides",
+      fc.property(
+        fc.integer({ max: 1799, min: 1 }),
+        fc.uniqueArray(docketNumber, { maxLength: 2, minLength: 2 }),
+        (calendar, [docket = "", other = ""]) => {
+          const whole = `No. ${calendar}, Docket ${docket}`;
+          expectRelations([
+            [docket, whole, "proof"],
+            [`${docket}_1`, whole, "proof"],
+            [`No. ${docket}`, whole, "proof"],
+            [`Docket ${docket}`, whole, "proof"],
+            [other, whole, "differ"],
+            [`No. ${calendar}, Docket ${other}`, whole, "differ"],
+            [`${calendar}`, whole, "open"],
+            [`${calendar}_1`, whole, "open"],
+            [`No. ${calendar}`, whole, "open"],
+          ]);
+          // Unproven is not unseen: the pair is compared, and refused.
+          expect(isCandidate(`${calendar}`, whole)).toBe(true);
+          expectForbidden(`${calendar}`, whole, true);
+        },
+      ),
     );
   });
 
@@ -1364,7 +1421,7 @@ describe("twinDocketOf", () => {
       ["No. 45, Sept. Term 1997", "No. 45 September Term, 1997", false],
       ["No. 18,935", "18935", false],
       // One number more could stand in for the one that tells them apart.
-      ["No. 160, Docket 30630", "Docket 30630", true],
+      ["No. 160, Docket 30630", "No. 160", true],
       ["No. 45 (CR), September Term 1997", "CR 45", true],
       ["Nos. 45,580 and 45,581", "No. 45580", true],
       ["No. 12, Docket 101", "No. 12, Docket 102, Calendar 101", true],
@@ -1382,6 +1439,7 @@ describe("twinDocketOf", () => {
       ["Nos. 12 and 12", "Nos. 12 and 13", true],
       ["No. 45, September Term 1997", "No. 45", false],
       ["No. 160, Docket 30630", "NO. 160,  Docket 30630", false],
+      ["No. 160, Docket 30630", "Docket 30630", false],
       // Zeros are padding; the printed width tells a year from a number.
       ["No. 0096-1", "No. 96-1", false],
       ["No. 0096-1", "No. 1996-1", true],
