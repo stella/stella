@@ -3697,27 +3697,8 @@
               ]
             },
             "pendingChanges": {
-              "type": "object",
-              "properties": {
-                "items": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "additionalProperties": true
-                  }
-                },
-                "observedAt": {
-                  "type": ["string", "null"]
-                },
-                "coverage": {
-                  "type": "object",
-                  "additionalProperties": true
-                },
-                "truncated": {
-                  "type": "boolean"
-                }
-              },
-              "required": ["items", "observedAt", "coverage", "truncated"]
+              "type": ["object", "null"],
+              "additionalProperties": true
             },
             "versions": {
               "type": "array",

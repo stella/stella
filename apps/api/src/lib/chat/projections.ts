@@ -2501,7 +2501,9 @@ export const READ_STATUTE_PROJECTION = v.strictObject({
     versionValidFrom: v.nullable(v.string()),
     versionValidTo: v.nullable(v.string()),
     ...statuteExpressionLabel,
-    pendingChanges: STATUTE_AMENDMENT_PAGE_PROJECTION,
+    // Always a page; the declared type still admits the null released clients
+    // accept.
+    pendingChanges: v.nullable(STATUTE_AMENDMENT_PAGE_PROJECTION),
     versions: v.optional(v.array(STATUTE_VERSION_PROJECTION)),
   }),
 });
