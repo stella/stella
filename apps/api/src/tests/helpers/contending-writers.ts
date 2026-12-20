@@ -7,7 +7,7 @@ import {
 } from "@/api/tests/gated-test-database";
 import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 
-type WriterRace = {
+export type WriterRace = {
   block: (compete: () => Promise<unknown>) => Promise<void>;
   pending: readonly Promise<unknown>[];
 };
