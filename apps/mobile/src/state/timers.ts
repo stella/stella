@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import type { keyboardTimerActionSchemaFor } from "@stll/api-contract/timer-activity";
@@ -80,6 +80,9 @@ export const keyboardTimerFailure = (error: ApiError) => {
             ? "timerFailed"
             : "timerUnknown";
       }
+    default:
+      error satisfies never;
+      return panic("Unknown keyboard timer failure");
   }
 };
 
