@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
+import { maxOf } from "@stll/collections";
+
 import type { ParsedList, SanctionsSource } from "../src/entry";
 import {
   buildScreeningIndex,
@@ -264,7 +266,7 @@ const measure = (
     postingCount: index.names.entities.postingCount,
     entries: entryCount,
     aliases: index.names.aliases.length,
-    buildMs: Math.max(...copyBuildMs),
+    buildMs: maxOf(copyBuildMs),
     copyBuildMs,
     copies,
     rssAfterBuild,
