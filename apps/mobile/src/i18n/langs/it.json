@@ -977,16 +977,12 @@
     "showList": "Mostra l’elenco"
   },
   "pinSync": {
-    "code": "Codice di 64 caratteri",
     "disable": "Rimuovi dalla tastiera",
     "enable": "Usa nella tastiera per 5 minuti",
     "enabled": "Questi elementi fissati sono disponibili nella tastiera di stella per un massimo di 5 minuti.",
-    "failed": "Impossibile sbloccare gli elementi fissati. Controlla il codice e il tuo account.",
-    "hint": "In Clip sul computer, apri il menu di un gruppo, scegli «Condividi gruppi di elementi fissati», seleziona i gruppi e conferma. Inserisci il codice visualizzato.",
+    "failed": "Impossibile caricare gli elementi fissati sincronizzati. Prova a condividere di nuovo i gruppi dall’app desktop.",
     "keyboardFailed": "Impossibile modificare l’accesso della tastiera.",
-    "lock": "Blocca elementi fissati",
-    "unavailable": "Nessun gruppo sincronizzato.",
-    "unlock": "Sblocca elementi fissati"
+    "unavailable": "Nessun gruppo sincronizzato."
   },
   "quickDictation": {
     "activityReady": "Dettatura pronta",

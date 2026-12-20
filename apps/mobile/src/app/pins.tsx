@@ -4,11 +4,10 @@ import { Stack } from "expo-router";
 import { AppState, ScrollView, View } from "react-native";
 import { useTranslations } from "use-intl";
 
-import { pinCode } from "@stll/api-contract/pin-sync";
 import type { PinGroups } from "@stll/api-contract/pin-sync";
 import { Button } from "@stll/ui/button";
 import { useIsMounted, useMountEffect } from "@stll/ui/effects";
-import { Input } from "@stll/ui/input";
+import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
 import { screenStyles } from "@/components/empty-state-screen";
@@ -57,7 +56,6 @@ const PinSelection = ({ source }: { source: AccessTokenSource }) => {
   const { end } = useSession();
   const t = useTranslations("pinSync");
   const keyboard = useTranslations("keyboard");
-  const [code, setCode] = useState("");
   const [groups, setGroups] = useState<PinGroups>();
   const [canOffer, setCanOffer] = useState(false);
   const [busy, start] = useTransition();
@@ -71,11 +69,7 @@ const PinSelection = ({ source }: { source: AccessTokenSource }) => {
     "failed" | "unavailable" | "keyboardFailed"
   >();
   const mounted = useIsMounted();
-  const unlock = () => {
-    if (busy) {
-      return;
-    }
-    setCode("");
+  useMountEffect(() => {
     start(async () => {
       const session = source.session();
       if (session === undefined) {
@@ -88,7 +82,6 @@ const PinSelection = ({ source }: { source: AccessTokenSource }) => {
       setCanOffer(preferences.isOk() && !preferences.value.appLock);
       const outcome = await unlockPins({
         source,
-        code,
         fetch,
         decrypt: openPins,
       });
@@ -109,7 +102,7 @@ const PinSelection = ({ source }: { source: AccessTokenSource }) => {
           setGroups(outcome.groups);
       }
     });
-  };
+  });
   const publish = (next: PinGroups | null) => {
     if (
       source.session() === undefined ||
@@ -134,45 +127,12 @@ const PinSelection = ({ source }: { source: AccessTokenSource }) => {
         </View>
       ) : null}
       {error === undefined ? null : <Text variant="error">{t(error)}</Text>}
-      {groups === undefined ? (
-        <>
-          <Text>{t("hint")}</Text>
-          <Input
-            accessibilityLabel={t("code")}
-            placeholder={t("code")}
-            value={code}
-            onChangeText={setCode}
-            secureTextEntry
-            autoCapitalize="none"
-            autoCorrect={false}
-            autoComplete="off"
-            maxLength={64}
-            editable={!busy}
-          />
-          <Button
-            onPress={unlock}
-            disabled={busy || !pinCode.test(code)}
-            loading={busy}
-          >
-            {t("unlock")}
-          </Button>
-        </>
-      ) : (
+      {busy ? <Loader /> : null}
+      {groups === undefined ? null : (
         <>
           {keyboardPinsAvailable() && canOffer && !enabled ? (
             <Button onPress={() => publish(groups)}>{t("enable")}</Button>
           ) : null}
-          <Button
-            variant="outline"
-            onPress={() => {
-              setGroups(undefined);
-              if (enabled) {
-                publish(null);
-              }
-            }}
-          >
-            {t("lock")}
-          </Button>
           {Object.entries(groups).map(([groupIndex, group]) => (
             <View key={groupIndex} className="gap-2">
               <Text variant="section">{group.name}</Text>

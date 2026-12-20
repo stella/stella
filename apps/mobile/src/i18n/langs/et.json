@@ -977,16 +977,12 @@
     "showList": "Näita loendit"
   },
   "pinSync": {
-    "code": "64 märgist koosnev kood",
     "disable": "Eemalda klaviatuurilt",
     "enable": "Kasuta klaviatuuril 5 minutit",
     "enabled": "Need kinnitatud üksused on stella klaviatuuril saadaval kuni 5 minutit.",
-    "failed": "Kinnitatud üksusi ei saanud avada. Kontrolli koodi ja oma kontot.",
-    "hint": "Avage arvutis klippide rühma menüü, valige „Jaga kinnitatud üksuste rühmi“, märkige rühmad ja kinnitage. Sisestage kuvatud kood.",
+    "failed": "Sünkroonitud kinnitusi ei saanud laadida. Proovi rühmi töölauarakenduses uuesti jagada.",
     "keyboardFailed": "Klaviatuuri juurdepääsu ei saanud muuta.",
-    "lock": "Lukusta kinnitatud üksused",
-    "unavailable": "Ühtegi rühma pole sünkroonitud.",
-    "unlock": "Ava kinnitatud üksused"
+    "unavailable": "Ühtegi rühma pole sünkroonitud."
   },
   "quickDictation": {
     "activityReady": "Dikteering on valmis",

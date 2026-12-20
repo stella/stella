@@ -24,21 +24,22 @@ test("desktop opens only the selected groups sealed for the linked member", asyn
     cipher.getAuthTag(),
   ]).toString("base64");
   const code = key.toString("hex");
-  const envelope = { ...owner, ciphertext };
-  const open = async (response: unknown, candidate = code) =>
+  const envelope = { ...owner, key: code, ciphertext };
+  const open = async (response: unknown) =>
     await openPinSnapshot({
-      code: candidate,
       owner,
       response,
       decrypt: decryptPins,
     });
-  expect(await open({ envelope }, code.toUpperCase())).toEqual({
+  expect(await open({ envelope })).toEqual({
     type: "open",
     groups: pins,
   });
   expect(await open({ envelope: null })).toEqual({ type: "unavailable" });
-  expect(await open({ envelope }, "00".repeat(32))).toEqual({ type: "failed" });
+
   for (const change of [
+    { key: "00".repeat(32) },
+    { key: undefined },
     { userId: "other" },
     { organizationId: "other" },
     { ciphertext: ciphertext.slice(4) },

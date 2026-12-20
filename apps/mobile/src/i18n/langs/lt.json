@@ -977,16 +977,12 @@
     "showList": "Rodyti sąrašą"
   },
   "pinSync": {
-    "code": "64 simbolių kodas",
     "disable": "Pašalinti iš klaviatūros",
     "enable": "Naudoti klaviatūroje 5 minutes",
     "enabled": "Šie prisegti elementai pasiekiami stella klaviatūroje iki 5 minučių.",
-    "failed": "Nepavyko atrakinti prisegtų elementų. Patikrinkite kodą ir savo paskyrą.",
-    "hint": "Kompiuteryje atverkite iškarpų grupės meniu, pasirinkite „Bendrinti prisegtų elementų grupes“, pažymėkite grupes ir patvirtinkite. Įveskite rodomą kodą.",
+    "failed": "Nepavyko įkelti sinchronizuotų prisegtų elementų. Pabandykite dar kartą bendrinti grupes kompiuterio programoje.",
     "keyboardFailed": "Nepavyko pakeisti klaviatūros prieigos.",
-    "lock": "Užrakinti prisegtus elementus",
-    "unavailable": "Nesinchronizuota nė viena grupė.",
-    "unlock": "Atrakinti prisegtus elementus"
+    "unavailable": "Nesinchronizuota nė viena grupė."
   },
   "quickDictation": {
     "activityReady": "Diktavimas paruoštas",

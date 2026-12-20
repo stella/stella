@@ -1,8 +1,4 @@
-import {
-  openPinSnapshot,
-  pinCode,
-  pinResponse,
-} from "@stll/api-contract/pin-sync";
+import { openPinSnapshot, pinResponse } from "@stll/api-contract/pin-sync";
 
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
@@ -10,22 +6,15 @@ import { requestApi } from "@/state/api-request";
 
 type PinUnlock = {
   source: AccessTokenSource;
-  code: string;
   fetch: Fetch;
   decrypt: Parameters<typeof openPinSnapshot>[0]["decrypt"];
 };
 
-export const unlockPins = async ({
-  source,
-  code,
-  fetch,
-  decrypt,
-}: PinUnlock) => {
+export const unlockPins = async ({ source, fetch, decrypt }: PinUnlock) => {
   const session = source.session();
-  if (session === undefined || !pinCode.test(code)) {
+  if (session === undefined) {
     return { type: "failed" } as const;
   }
-  // The key stays on the device. Even a failed unlock sends no candidate key.
   const result = await requestApi({
     path: "/v1/desktop/pin-sync",
     schema: pinResponse,
@@ -42,7 +31,6 @@ export const unlockPins = async ({
     return { type: "unavailable" } as const;
   }
   const outcome = await openPinSnapshot({
-    code,
     owner: {
       userId: session.userId,
       organizationId: result.value.envelope.organizationId,

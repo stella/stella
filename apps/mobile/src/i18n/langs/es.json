@@ -977,16 +977,12 @@
     "showList": "Mostrar la lista"
   },
   "pinSync": {
-    "code": "Código de 64 caracteres",
     "disable": "Quitar del teclado",
     "enable": "Usar en el teclado durante 5 minutos",
     "enabled": "Estos elementos fijados están disponibles en el teclado de stella durante un máximo de 5 minutos.",
-    "failed": "No se pudieron desbloquear los elementos fijados. Comprueba el código y tu cuenta.",
-    "hint": "En Clips del ordenador, abre el menú de un grupo, elige «Compartir grupos de elementos fijados», selecciona los grupos y confirma. Introduce el código que aparece.",
+    "failed": "No se pudieron cargar tus elementos fijados sincronizados. Prueba a compartir de nuevo los grupos desde la aplicación de escritorio.",
     "keyboardFailed": "No se pudo cambiar el acceso del teclado.",
-    "lock": "Bloquear elementos fijados",
-    "unavailable": "No se ha sincronizado ningún grupo.",
-    "unlock": "Desbloquear elementos fijados"
+    "unavailable": "No se ha sincronizado ningún grupo."
   },
   "quickDictation": {
     "activityReady": "Dictado listo",

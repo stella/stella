@@ -9,9 +9,21 @@ use std::time::Duration;
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub(crate) enum Change {
-  Replace { ciphertext: String },
+  Prepare,
+  Replace { ciphertext: String, salt: String },
   Remove,
   Receive,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PublicationKey {
+  pub(crate) salt: String,
+  pub(crate) key: String,
+}
+
+pub(crate) async fn prepare(account: &AccountRequest) -> Result<PublicationKey, ()> {
+  exchange(account, Change::Prepare, 512).await
 }
 
 pub(crate) async fn submit(account: &AccountRequest, change: Change) -> Result<(), ()> {
@@ -25,6 +37,7 @@ pub struct Envelope {
   user_id: String,
   organization_id: String,
   ciphertext: String,
+  key: String,
 }
 
 #[derive(Deserialize, Serialize)]

@@ -977,16 +977,12 @@
     "showList": "Afficher la liste"
   },
   "pinSync": {
-    "code": "Code à 64 caractères",
     "disable": "Retirer du clavier",
     "enable": "Utiliser dans le clavier pendant 5 minutes",
     "enabled": "Ces épingles sont disponibles dans le clavier stella pendant 5 minutes au maximum.",
-    "failed": "Impossible de déverrouiller les épingles. Vérifiez le code et votre compte.",
-    "hint": "Dans Clips sur ordinateur, ouvrez le menu d’un groupe, choisissez « Partager des groupes d’épingles », sélectionnez les groupes et confirmez. Saisissez le code affiché.",
+    "failed": "Impossible de charger vos épingles synchronisées. Essayez de partager à nouveau les groupes depuis l’application de bureau.",
     "keyboardFailed": "Impossible de modifier l’accès du clavier.",
-    "lock": "Verrouiller les épingles",
-    "unavailable": "Aucun groupe n’a été synchronisé.",
-    "unlock": "Déverrouiller les épingles"
+    "unavailable": "Aucun groupe n’a été synchronisé."
   },
   "quickDictation": {
     "activityReady": "Dictée prête",
