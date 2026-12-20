@@ -40,7 +40,8 @@ testPostgresWriteWorkflow(
               message: "A billing code with this code already exists",
             },
           },
-          retry: input("A3"),
+          retry: () => input("A3"),
+          replay: "same-success",
           success: { id: activityId },
           after: {
             codes: {

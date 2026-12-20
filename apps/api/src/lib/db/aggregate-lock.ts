@@ -6519,7 +6519,7 @@ type LockBillingCodeOptions = {
   ownerCondition: SQL;
 };
 
-/** Fence new rate references before checking whether a code may be deleted. */
+/** Serialize edits with deletion and fence new rate references before deletion. */
 export const lockBillingCode = async (
   tx: Transaction,
   { id, ownerCondition }: LockBillingCodeOptions,
@@ -6531,6 +6531,8 @@ export const lockBillingCode = async (
         type: billingCodes.type,
         code: billingCodes.code,
         label: billingCodes.label,
+        active: billingCodes.active,
+        sortOrder: billingCodes.sortOrder,
       })
       .from(billingCodes)
       .where(and(eq(billingCodes.id, id), ownerCondition))

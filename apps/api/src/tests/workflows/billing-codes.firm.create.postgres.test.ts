@@ -33,7 +33,10 @@ testPostgresWriteWorkflow(
           retry: input(task.type),
           seededIds: Array.from(codes, (code) => code.id),
           created: (id) => ({
-            codes: new Set([...codes, { ...task, id, workspaceId: null }]),
+            codes: new Set([
+              ...codes,
+              { ...task, id, workspaceId: null, active: true, sortOrder: 0 },
+            ]),
             events: [{ action: AUDIT_ACTION.CREATE, resourceId: id, userId }],
           }),
         });
