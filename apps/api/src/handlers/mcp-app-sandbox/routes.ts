@@ -3,7 +3,10 @@ import {
   MCP_APP_FRAME_TITLE_MAX_CHARS,
   MCP_APP_SANDBOX_PATH,
 } from "@stll/api-contract";
-import { MCP_APP_SANDBOX_CONTENT_DIRECTIVES } from "@stll/api-contract/mcp-app-sandbox-policy";
+import {
+  MCP_APP_CHANNEL_HASH_PARAM,
+  MCP_APP_SANDBOX_CONTENT_DIRECTIVES,
+} from "@stll/api-contract/mcp-app-sandbox-policy";
 
 import { env } from "@/api/env";
 import { routes } from "@/api/http/route";
@@ -50,9 +53,11 @@ export const MCP_APP_SANDBOX_DOCUMENT = `<!doctype html>
       let expectedHostOrigin = referrerOrigin;
 
       const inner = document.createElement("iframe");
-      const requestedFrameTitle = new URLSearchParams(
+      const fragment = new URLSearchParams(
         window.location.hash.slice(1)
-      ).get(${frameTitleHashParamJson});
+      );
+      const channelId = fragment.get(${JSON.stringify(MCP_APP_CHANNEL_HASH_PARAM)});
+      const requestedFrameTitle = fragment.get(${frameTitleHashParamJson});
       const normalizedFrameTitle = requestedFrameTitle?.trim();
       const frameTitle = normalizedFrameTitle &&
         normalizedFrameTitle.length <= ${MCP_APP_FRAME_TITLE_MAX_CHARS}
@@ -65,22 +70,31 @@ export const MCP_APP_SANDBOX_DOCUMENT = `<!doctype html>
       const resourceReady = "ui/notifications/sandbox-resource-ready";
       const proxyReady = "ui/notifications/sandbox-proxy-ready";
 
+      let activePort;
+      function receiveHost(data) {
+        if (data?.method === resourceReady) {
+          const html = data.params?.html;
+          if (typeof html === "string") inner.srcdoc = html;
+          return;
+        }
+        inner.contentWindow?.postMessage(data, "*");
+      }
+
+      // Keep origin-bound window messaging for already-open clients until
+      // the last web release without channel support has retired.
       window.addEventListener("message", (event) => {
-        if (event.source === window.parent) {
+        if (!channelId && event.source === window.parent) {
           if (!allowedHostOrigins.includes(event.origin)) return;
           if (window.location.origin === event.origin) return;
           if (expectedHostOrigin && event.origin !== expectedHostOrigin) return;
           expectedHostOrigin ??= event.origin;
-          if (event.data?.method === resourceReady) {
-            const html = event.data.params?.html;
-            if (typeof html === "string") inner.srcdoc = html;
-            return;
-          }
-          inner.contentWindow?.postMessage(event.data, "*");
+          receiveHost(event.data);
           return;
         }
         if (event.source === inner.contentWindow) {
-          if (expectedHostOrigin) {
+          if (channelId) {
+            activePort?.postMessage(event.data);
+          } else if (expectedHostOrigin) {
             window.parent.postMessage(event.data, expectedHostOrigin);
           }
         }
@@ -94,7 +108,18 @@ export const MCP_APP_SANDBOX_DOCUMENT = `<!doctype html>
       for (const hostOrigin of allowedHostOrigins) {
         if (window.location.origin !== hostOrigin &&
             (!expectedHostOrigin || hostOrigin === expectedHostOrigin)) {
-          window.parent.postMessage(readyMessage, hostOrigin);
+          if (!channelId) {
+            window.parent.postMessage(readyMessage, hostOrigin);
+            continue;
+          }
+          const { port1, port2 } = new MessageChannel();
+          port1.onmessage = ({ data }) => {
+            if (activePort && activePort !== port1) return;
+            activePort = port1;
+            receiveHost(data);
+          };
+          window.parent.postMessage(channelId, hostOrigin, [port2]);
+          port1.postMessage(readyMessage);
         }
       }
     </script>
