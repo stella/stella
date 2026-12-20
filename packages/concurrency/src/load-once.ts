@@ -1,25 +1,19 @@
+import { createTtlFlightCache } from "./ttl-flight-cache";
+
 /**
- * Share initialization of a process-local resource. A failed attempt reaches
- * all its waiters and leaves the next caller free to retry. Never share
- * request-scoped reads or cancellation through this helper.
+ * One resource per loader, with no expiry clock. Concurrent callers share
+ * initialization. A failed or rejected result is retried on the next call.
+ * Never share request-scoped reads or cancellation through this helper.
  */
 export const loadOnce = <Value>(
   load: () => Promise<Value>,
   keep: (value: Value) => boolean = () => true,
 ) => {
-  let pending: Promise<Value> | undefined;
-  const initialize = async () => {
-    let accepted = false;
-    try {
-      // Publish the flight before invoking even a synchronously throwing loader.
-      const value = await Promise.resolve().then(load);
-      accepted = keep(value);
-      return value;
-    } finally {
-      if (!accepted) {
-        pending = undefined;
-      }
-    }
-  };
-  return async () => await (pending ??= initialize());
+  const resource = createTtlFlightCache<Value>({
+    ttlMs: Number.POSITIVE_INFINITY,
+    maxEntries: 1,
+    now: () => 0,
+    keep,
+  });
+  return async () => await resource.read("resource", load);
 };

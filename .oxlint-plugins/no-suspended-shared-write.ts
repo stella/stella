@@ -14,6 +14,25 @@ import {
 
 const RULE_NAME = "no-suspended-shared-write";
 
+// In shared = ready ? shared : await load(), the read and wait are
+// mutually exclusive. A read in the condition itself still matters.
+const onSameBranch = (read: number, suspension: ESTree.Node) => {
+  for (let node = suspension.parent; node; node = node.parent) {
+    if (
+      node.type === "ConditionalExpression" &&
+      read >= node.consequent.range[0] &&
+      read < node.consequent.range[1] &&
+      suspension.range[0] >= node.alternate.range[0]
+    ) {
+      return false;
+    }
+    if (node.range[0] <= read) {
+      break;
+    }
+  }
+  return true;
+};
+
 export default {
   meta: { name: RULE_NAME },
   rules: {
@@ -68,7 +87,8 @@ export default {
                   ref.isRead() &&
                   ref.identifier.range[0] >= start &&
                   ref.identifier.range[0] < end &&
-                  ref.from.variableScope === owner,
+                  ref.from.variableScope === owner &&
+                  onSameBranch(ref.identifier.range[0], suspension),
               )
             ) {
               continue;
