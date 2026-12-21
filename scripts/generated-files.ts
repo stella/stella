@@ -666,6 +666,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
   ],
   "published-package-list": [
     "packages/scripts/src/generated-files.ts",
+    "packages/scripts/src/git-objects.ts",
     "scripts/capability-catalog-sources.ts",
     "scripts/changeset-entry.ts",
     "scripts/changeset-guard.ts",
@@ -2523,6 +2524,7 @@ const GENERATOR_DECLARATIONS = [
       "scripts/check-published-package-lists.ts",
       "scripts/changeset-guard.ts",
       "scripts/changeset-entry.ts",
+      "packages/scripts/src/git-objects.ts",
     ],
     checkInputs: [...TRANSITIVE_GENERATOR_INPUTS["published-package-list"]],
     write: ["bun", "scripts/check-published-package-lists.ts", "--write"],

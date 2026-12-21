@@ -7,6 +7,10 @@
 
 no_auto_install: true
 
+# The repository tracks nothing with Git LFS, and its pre-push step asks the
+# server about locks before every push.
+skip_lfs: true
+
 pre-commit:
   parallel: false
   # Stop at the first failing hook: the deps check gates every other hook,

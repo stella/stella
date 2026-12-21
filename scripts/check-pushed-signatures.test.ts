@@ -131,3 +131,42 @@ test("a message cannot stand in for the signature header", () => {
 test("deleting a remote ref publishes nothing", () => {
   expect(push(ZERO_OID, published)).toMatchObject({ exitCode: 0 });
 });
+
+test("an SSH-signed push never asks GitHub for GPG keys", () => {
+  git("switch", "--quiet", "-c", "one-call", published);
+  const signed = commit({ signed: true });
+  const bin = path.join(root, "bin");
+  const calls = path.join(root, "gh-calls");
+  run(root, ["mkdir", "-p", bin]);
+  writeFileSync(
+    path.join(bin, "gh"),
+    `#!/usr/bin/env bash
+echo "$*" >> "${calls}"
+if [[ "$2" == user ]]; then echo octocat; exit 0; fi
+cat "${key}.pub"
+`,
+    { mode: 0o755 },
+  );
+  // Runs its arguments through the stub, without the real retry timers.
+  const retry = path.join(root, "retry.sh");
+  writeFileSync(retry, 'exec gh "$@"\n');
+  const { SIGNING_KEYS_DIR: _keysDir, ...environment } = process.env;
+  const result = Bun.spawnSync(["bash", SCRIPT], {
+    cwd: repository,
+    stdin: Buffer.from(
+      `refs/heads/topic ${signed} refs/heads/topic ${ZERO_OID}\n`,
+    ),
+    stderr: "pipe",
+    env: {
+      ...environment,
+      GH_RETRY_SCRIPT: retry,
+      PATH: `${bin}${path.delimiter}${process.env["PATH"] ?? ""}`,
+    },
+  });
+  expect(result.stderr.toString()).toBe("");
+  expect(result.exitCode).toBe(0);
+  expect(readFileSync(calls, "utf-8").trim().split("\n")).toEqual([
+    "api user --jq .login",
+    "api --paginate users/octocat/ssh_signing_keys --jq .[].key",
+  ]);
+});

@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import path from "node:path";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { CLASSIFICATION_INPUT_GLOBS } from "./ci-job-classification/inputs";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -117,4 +119,19 @@ test("CI retains full merge-base typecheck measurements and runs the push policy
   expect(
     commands.some((run) => run.includes("scripts/pre-push-policy.test.ts")),
   ).toBe(true);
+});
+
+test("hooks skip Git LFS only while no attribute sends files through it", () => {
+  const config = readYaml("../lefthook.yml");
+  expect(isRecord(config) ? config["skip_lfs"] : undefined).toBe(true);
+  const root = path.resolve(import.meta.dirname, "..");
+  const attributeFiles = trackedPaths(root).filter(
+    (file) => path.basename(file) === ".gitattributes",
+  );
+  expect(attributeFiles).toContain(".gitattributes");
+  for (const file of attributeFiles) {
+    expect(readFileSync(path.join(root, file), "utf-8"), file).not.toMatch(
+      /\b(?:filter|diff|merge)=lfs\b/u,
+    );
+  }
 });
