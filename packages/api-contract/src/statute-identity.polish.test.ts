@@ -297,6 +297,7 @@ describe("an act is selected only when all of the text is accounted for", () => 
           `Dz.U.${at}.${n}`,
           `(Dz. U. z ${at} r. poz. ${n} z późn. zm.)`,
           `na podstawie ustawy (t.j. Dz. U. z ${at} r. poz. ${n} ze zm.)`,
+          `ustawa z dnia 7 lipca ${at} r. - Prawo budowlane (Dz. U. z ${at} r. poz. ${n})`,
           `art. 5 ust. 2 Dz.U. ${at} poz. ${n}`,
         ],
       };
@@ -445,7 +446,27 @@ describe("an act is selected only when all of the text is accounted for", () => 
       "Konstytucja Rzeczypospolitej Polskiej z dnia 2 kwietnia 1997 r. (Dz. U. z 1997 r. Nr 78, poz. 483)",
       "DU/1997/483",
     ],
+    [
+      "art. 28 ust. 1 ustawy z dnia 7 lipca 1994 r. - Prawo budowlane (t.j. Dz. U. z 1994 r. Nr 89, poz. 414 ze zm.)",
+      "DU/1994/414",
+    ],
+    [
+      "ustawa z dnia 29 sierpnia 1997 r. o ochronie danych osobowych (Dz. U. Nr 133, poz. 883)",
+      null,
+    ],
+    [
+      "art. 5 pzp i ustawa z dnia 7 lipca 1994 r. - Prawo budowlane (Dz. U. z 1994 r. poz. 414)",
+      null,
+    ],
     // Earlier acts of the same title, and acts about a code.
+    [
+      "ustawa z dnia 19 kwietnia 1969 r. - Kodeks karny (Dz. U. z 1997 r. Nr 88, poz. 553)",
+      null,
+    ],
+    [
+      "ustawa z dnia 23 kwietnia 1964 r. - Przepisy wprowadzające Kodeks cywilny (Dz. U. z 1964 r. Nr 16, poz. 94)",
+      null,
+    ],
     ["Ustawa z dnia 19 kwietnia 1969 r. – Kodeks karny", null],
     ["Ustawa z dnia 19 kwietnia 1969 r. – Kodeks postępowania karnego", null],
     ["Kodeks karny z dnia 19 kwietnia 1969 r.", null],

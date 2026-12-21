@@ -500,12 +500,35 @@ export type PolishActReading =
   | { type: "several"; mentions: readonly PolishActMention[] }
   | { type: "unread"; mentions: readonly PolishActMention[] };
 
+/** Longer than any act's title that is cited whole. */
+const TITLE_WINDOW_CHARS = 400;
+/** `ustawa z dnia 7 lipca 1994 r. - Prawo budowlane (t.j. `, up to the end. */
+const DATED_TITLE_RE =
+  /(?<![\p{L}\p{N}])ustaw\p{L}{0,3} z(?: dnia)? \d{1,2} \p{L}{4,12} \d{4}(?: ?r\.?(?!\p{L}))?[ ,:–—-]{1,4}\p{L}[\p{L} ,–—-]{0,300}(?:\((?:t\. ?j\. ?)?)?$/iu;
+
+/**
+ * A dated title directly before a gazette position is part of that citation:
+ * the position names the act, whatever the title says. A title that names a
+ * code is left to the code's own reading, which knows the code's date.
+ */
+const withTitles = (
+  folded: string,
+  mentions: readonly LocatedMention[],
+): LocatedMention[] =>
+  mentions.map((mention) => {
+    const from = Math.max(0, mention.start - TITLE_WINDOW_CHARS);
+    const title = DATED_TITLE_RE.exec(folded.slice(from, mention.start));
+    return title === null || nameMentions(title[0]).length > 0
+      ? mention
+      : { ...mention, start: from + title.index };
+  });
+
 /** The one reading of Polish act references search and identifiers share. */
 export const readPolishActs = (raw: string): PolishActReading => {
   const text = oneSpaced(normalizeUnicode(raw, "NFKC"));
   const folded = foldInPlace(text);
   const located = [
-    ...gazetteMentions(folded),
+    ...withTitles(folded, gazetteMentions(folded)),
     ...nameMentions(folded),
     ...initialsMentions(text),
   ];
