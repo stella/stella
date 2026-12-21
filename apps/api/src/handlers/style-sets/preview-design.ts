@@ -21,6 +21,11 @@ export default createSafeRootHandler(
     effect: "write",
     contract: "patch",
     access: "read",
+    aggregateMutation: {
+      type: "independent",
+      reason:
+        "Renders a transient DOCX and records access without changing the source styles, letterhead or saved designs.",
+    },
     contentDelivery: { type: "audited" },
     description:
       "Preview a document design with the selected styles, starter and stationery without saving a document.",
