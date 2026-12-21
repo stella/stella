@@ -37,7 +37,7 @@ testPostgresWriteWorkflow(
           '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="10"><rect width="40" height="10"/></svg>',
           mimeType,
         );
-        store.failNext({
+        const fault = store.failNext({
           method: "HEAD",
           key,
           status: 403,
@@ -59,6 +59,7 @@ testPostgresWriteWorkflow(
           },
           refused: input(),
           refusal: {
+            fault,
             code: 500,
             response: {
               message: "Failed to read the logo upload",

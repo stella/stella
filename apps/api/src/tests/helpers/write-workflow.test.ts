@@ -115,6 +115,45 @@ test("an audit-only delete cannot pass when the read omits the seeded target", a
   );
 });
 
+test("a server failure must reach its injected fault during the refused attempt", async () => {
+  const exercise = async (mode: "missing" | "early" | "missed" | "hit") => {
+    const fault = { triggered: mode === "early" };
+    const saved: string[] = [];
+    await verifyWrite(
+      {
+        handler: (retry: boolean) => {
+          if (!retry) {
+            if (mode === "hit") {
+              fault.triggered = true;
+            }
+            return status(503, "unavailable");
+          }
+          saved.push("done");
+          return success;
+        },
+      },
+      async (verify) =>
+        await verify({
+          read: async () => saved,
+          before: [],
+          refused: false,
+          refusal: {
+            code: 503,
+            response: "unavailable",
+            ...(mode === "missing" ? {} : { fault }),
+          },
+          retry: true,
+          success,
+          after: ["done"],
+        }),
+    );
+  };
+  await exercise("hit");
+  await rejects(exercise("missing"), /requires an injected fault/u);
+  await rejects(exercise("early"), /already triggered/u);
+  await rejects(exercise("missed"), /did not trigger/u);
+});
+
 test("a fixture cannot skip the check", async () => {
   await rejects(
     verifyWrite({ handler: () => success }, async () => undefined),
@@ -297,6 +336,10 @@ test("repeat requests use fresh contexts and preserve the first committed effect
   await rejects(exercise("duplicate"), /replay changed/u);
   await rejects(exercise("wrong-status", missing), /unexpected replay/u);
   await rejects(exercise("lost-first"), /retry did not persist/u);
+  await rejects(
+    exercise("success", { code: 503, response: "unavailable" }),
+    /requires an injected fault/u,
+  );
   await rejects(
     exercise("success", { code: 200, response: "ok" }),
     /expected an HTTP refusal/u,

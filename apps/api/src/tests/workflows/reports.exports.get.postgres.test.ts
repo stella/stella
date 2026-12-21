@@ -56,7 +56,7 @@ testPostgresWriteWorkflow(
           });
         const store = startFakeS3();
         try {
-          store.failNext({
+          const fault = store.failNext({
             method: "HEAD",
             key,
             status: 403,
@@ -83,6 +83,7 @@ testPostgresWriteWorkflow(
             before: [{ id: exportId, status: "completed", resultS3Key: key }],
             refused: poll(),
             refusal: {
+              fault,
               code: 503,
               response: {
                 code: "upstream_unavailable",
