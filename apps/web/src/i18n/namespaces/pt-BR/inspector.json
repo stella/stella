@@ -539,6 +539,7 @@
       "labelPickerEmpty": "Nenhum rótulo correspondente.",
       "labelPickerPlaceholder": "Rótulo",
       "matchCount": "{count, plural, one {# correspondência destacada} many {# correspondências destacadas} other {# correspondências destacadas}} neste documento.",
+      "matchedOrganizationTermsHeading": "Termos da organização neste documento ({count})",
       "matchedWorkspaceTermsHeading": "Termos do espaço de trabalho correspondentes ({count})",
       "noMatchesInDocument": "Nenhum dos termos do seu espaço de trabalho aparece neste documento.",
       "noText": "Este documento não tem texto para anonimizar. Se for uma digitalização, execute primeiro o reconhecimento de texto.",

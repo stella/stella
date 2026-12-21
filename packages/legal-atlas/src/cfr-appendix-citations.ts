@@ -14,6 +14,9 @@
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 
 import {
+  CFR_DESIGNATION,
+  CFR_DESIGNATION_ITEM,
+  CFR_LEVEL,
   type CfrAppendixLabel,
   type CfrAppendixParent,
   type CfrAppendixTarget,
@@ -296,10 +299,7 @@ const readAfterTitle = (
 };
 
 /** One CFR appendix a citation names alone. */
-export const readCfrAppendixCitation = (
-  citation: string,
-): CfrAppendixCitationRead => {
-  const text = citation.trim().replaceAll(/\s+/gu, " ");
+const readCandidate = (text: string): CfrAppendixCitationRead => {
   const groups =
     LEADING_TITLE.exec(text)?.groups ?? TRAILING_TITLE.exec(text)?.groups;
   const digits = groups?.["title"];
@@ -312,3 +312,75 @@ export const readCfrAppendixCitation = (
     ? { type: "not_appendix" }
     : readAfterTitle(title.value, rest);
 };
+
+const label = Object.keys({ ...LABEL_WORDS, ...PLURAL_WORDS }).join("|");
+const level = Object.keys(LEVEL_WORDS)
+  .filter((word) => word !== "§")
+  .join("|");
+const place = String.raw`(?:(?:${level})\.? |§ ?)${CFR_LEVEL}`;
+const places = String.raw`${place}(?:(?:,? | of )${place}){0,4}`;
+const sfar = String.raw`(?:SFAR|Special Federal Aviation Regulation) No\. ?\d{1,3}(?:-\d{1,2})?`;
+const kind = String.raw`(?:${label})\b\.?`;
+const namedFirst = String.raw`(?:${kind}(?: ${CFR_DESIGNATION})?|${sfar}) to ${places}`;
+const spans = new RegExp(
+  String.raw`\b(?:[1-9]\d? ${CODE} (?:${places},? (?:${sfar}|(?<kind>${kind}))|${namedFirst})|${namedFirst},? (?:of )?Title [1-9]\d?(?: (?:of the )?${CODE})?)(?![\w-])`,
+  "giu",
+);
+
+// Only a plural label introduces a list. A singular designation ends before
+// the conjunction or comma introducing prose or the next citation.
+const single = new RegExp(
+  String.raw` (?:No\. )?${CFR_DESIGNATION_ITEM}(?: \([A-Z][a-z]{1,15}\))?(?![\w-])`,
+  "uy",
+);
+const multiple = new RegExp(String.raw` ${CFR_DESIGNATION}(?![\w-])`, "uy");
+
+function* appendixSpans(text: string) {
+  for (const match of text.matchAll(spans)) {
+    let span = match[0];
+    const labelText = match.groups?.["kind"];
+    if (labelText !== undefined) {
+      const designation = labelWord(labelText)?.plural ? multiple : single;
+      designation.lastIndex = match.index + span.length;
+      span += designation.exec(text)?.[0] ?? "";
+    }
+    let depth = 0;
+    for (const char of span) {
+      if (char === "(") {
+        depth += 1;
+      } else if (char === ")") {
+        depth -= 1;
+      }
+    }
+    // A closing parenthesis may enclose the citation or belong to A(1).
+    if (depth < 0) {
+      span = span.replace(/\.$/u, "").slice(0, depth);
+    }
+    yield span;
+  }
+}
+
+const normalized = (text: string) => text.trim().replaceAll(/\s+/gu, " ");
+
+export const readCfrAppendixCitation = (
+  citation: string,
+): CfrAppendixCitationRead => {
+  const text = normalized(citation);
+  const read = readCandidate(text);
+  if (read.type !== "appendix") {
+    return read;
+  }
+  const span = appendixSpans(text).next().value;
+  return span === text || (span !== undefined && `${span}.` === text)
+    ? read
+    : { type: "unplaced" };
+};
+
+export function* locateCfrAppendices(text: string) {
+  for (const span of appendixSpans(normalized(text))) {
+    const read = readCandidate(span);
+    if (read.type === "appendix") {
+      yield read.target;
+    }
+  }
+}

@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import {
   findFileAnonymizationMatches,
   prepareFileAnonymizationText,
-} from "./file-anonymization-matches.logic";
+} from "./normalization";
 
 test("whitespace normalization preserves source spans across Unicode and line breaks", () => {
   for (const separator of [" ", "\n", "\r\n", "\t  \n", "\u00a0"]) {

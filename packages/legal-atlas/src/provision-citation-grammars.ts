@@ -1,19 +1,3 @@
-/**
- * How each jurisdiction prints a statute citation, and where it links.
- *
- * Section syntax, the abbreviations a court uses for its own acts, the
- * gazette a work is cited by, and the anchor ids its statute AST carries are
- * all jurisdiction-bound. The map is therefore total over the corpus
- * jurisdictions: a decision whose jurisdiction has no grammar reads its
- * citations as text, and onboarding one is an entry here, never another
- * country's typography applied by default.
- *
- * What is not jurisdiction-bound is the shape of a citation: a path of
- * levels (section, subsection, letter, point), each a designator plus a
- * value, and coordination that repeats only the part that changes
- * (`odst. 1 a 2`, `§§ 60 a 120`, `ust. 1 i 2`). The parser owns that shape;
- * a grammar supplies the designators, the values, and the connectors.
- */
 import { panic } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
@@ -31,6 +15,23 @@ import {
 import type { ListedAnchorScheme } from "@stll/legal-ast/statute-anchor-scheme";
 import { normalizeUnicode, regExpEscape } from "@stll/text-normalize";
 
+/**
+ * How each jurisdiction prints a statute citation, and where it links.
+ *
+ * Section syntax, the abbreviations a court uses for its own acts, the
+ * gazette a work is cited by, and the anchor ids its statute AST carries are
+ * all jurisdiction-bound. The map is therefore total over the corpus
+ * jurisdictions: a decision whose jurisdiction has no grammar reads its
+ * citations as text, and onboarding one is an entry here, never another
+ * country's typography applied by default.
+ *
+ * What is not jurisdiction-bound is the shape of a citation: a path of
+ * levels (section, subsection, letter, point), each a designator plus a
+ * value, and coordination that repeats only the part that changes
+ * (`odst. 1 a 2`, `§§ 60 a 120`, `ust. 1 i 2`). The parser owns that shape;
+ * a grammar supplies the designators, the values, and the connectors.
+ */
+import { parseCfrAppendixWorkIdentifier } from "./cfr-appendix";
 import {
   CZ_PROFILE,
   CZ_STATUTE_COLLECTION,
@@ -1950,6 +1951,9 @@ export const PROVISION_CITATION_GRAMMARS = {
     locateGazetteCitations: () => [],
     gazette: {
       parse: (raw: string) => {
+        if (raw.startsWith("[")) {
+          return parseCfrAppendixWorkIdentifier(raw);
+        }
         const work = parseUsCodeWorkIdentifier(raw) ?? onlyCitedWork(raw);
         return work === null
           ? null

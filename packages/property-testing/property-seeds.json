@@ -8,6 +8,14 @@
       "date": "2026-10-11"
     }
   ],
+  "apps/api/src/handlers/case-law/citations/reference-resolution.property.test.ts::an unmarked citation resolves as before markers were read": [
+    {
+      "seed": -160770329,
+      "path": "291:1:2:2:4:4:4:4:4:4:4:4:4",
+      "note": "Unmarked citations across jurisdictions",
+      "date": "2026-12-21"
+    }
+  ],
   "apps/api/src/handlers/chat/live-reload-parity-properties.integration.test.ts::matches a reload and the ledger after every action the page offers": [
     {
       "seed": 20260901,
@@ -236,6 +244,14 @@
       "seed": -968854509,
       "path": "396:0:0:0:3:1:11:12:10:10:12:13:13:13:13:13:13",
       "note": "An earlier reasoning step resumes after a snapshot",
+      "date": "2026-12-21"
+    }
+  ],
+  "packages/agent-engine/src/harness/codex/turn.test.ts::an item of any kind and shape on a subagent's thread is a step of the subagent or an unsupported one, and the turn completes": [
+    {
+      "seed": 943168198,
+      "path": "956:1:6:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:5:5",
+      "note": "Subagent command results with a fractional exit status",
       "date": "2026-12-21"
     }
   ],
