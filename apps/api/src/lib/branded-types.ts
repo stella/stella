@@ -1,7 +1,10 @@
 import * as v from "valibot";
 
 import type { SafeId as PortableSafeId, SafeIdType } from "@stll/api-contract";
-import { type AUTH_PROVIDER_ID_TYPES, safeIdSchema } from "@stll/api-contract/safe-id";
+import {
+  type AUTH_PROVIDER_ID_TYPES,
+  safeIdSchema,
+} from "@stll/api-contract/safe-id";
 
 export type { SafeIdType } from "@stll/api-contract";
 
