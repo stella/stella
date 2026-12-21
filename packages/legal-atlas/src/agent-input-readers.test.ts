@@ -15,6 +15,11 @@ describe("citations read as one work identifier", () => {
       "123/2020. Korm. rendelet (123/2020. (IV. 30.) Korm. rendelet)",
       "urn:hu:magyar-kozlony:123-2020-iv-30-korm-rendelet",
     ],
+    [
+      "ustawa z dnia 23 kwietnia 1964 r. - Kodeks cywilny (Dz. U. z 1964 r. Nr 16, poz. 93)",
+      "https://eli.gov.pl/eli/DU/1964/93",
+    ],
+    ["M.P. z 2026 r. poz. 925", "https://eli.gov.pl/eli/MP/2026/925"],
     ["section 1983 of title 42, United States Code", "/us/usc/t42/s1983"],
     ["42 U.S.C. § 1983", "/us/usc/t42/s1983"],
     ["42 U.S.C. § 1983(a)", "/us/usc/t42/s1983"],
@@ -31,6 +36,8 @@ describe("citations read as one work identifier", () => {
     "2013. évi V. törvény és 2012. évi I. törvény",
     "123/2020. Korm. rendelet",
     "a polgári törvénykönyv",
+    "Dz. U. z 2024 r. poz. 1061 i 1237",
+    "89/2012 Sb. i Dz. U. z 1964 r. Nr 16, poz. 93",
     "42 U.S.C. §§ 1981-1983",
     "42 U.S.C. § 1983 et seq.",
     "section 1983 of title 42, United States Code et seq.",
@@ -43,6 +50,39 @@ describe("citations read as one work identifier", () => {
     "42 U.S.C.",
   ])("%s names no single work", (text) => {
     expect(readCitation(text)).toBeUndefined();
+  });
+});
+
+describe("Polish addresses read as one work identifier", () => {
+  test.each([
+    "https://eli.gov.pl/eli/DU/1964/93",
+    "https://eli.gov.pl/eli/MP/2005/1219",
+    // A position may itself read as a year; the year still comes first.
+    "https://eli.gov.pl/eli/DU/2024/1907",
+  ])("%s is read as stored, in every spelling", (address) => {
+    expect(normalizeEli(address, MCP_AGENT_INPUT_READERS.eli)).toEqual({
+      ok: true,
+      value: address,
+    });
+    for (const spelling of [
+      `${address}/`,
+      address.toLowerCase(),
+      address.replace("https://eli.gov.pl", ""),
+      address.replace("https://eli.gov.pl/eli/", ""),
+    ]) {
+      expect(normalizeEli(spelling, MCP_AGENT_INPUT_READERS.eli)).toMatchObject(
+        { ok: true, value: address },
+      );
+    }
+  });
+
+  test("a path past the act asks for the act", () => {
+    expect(
+      normalizeEli(
+        "https://eli.gov.pl/eli/DU/1964/93/ogl",
+        MCP_AGENT_INPUT_READERS.eli,
+      ).ok,
+    ).toBe(false);
   });
 });
 

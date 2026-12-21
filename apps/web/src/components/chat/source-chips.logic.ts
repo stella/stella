@@ -14,6 +14,11 @@ import type {
   ChatStepRef,
 } from "@stll/api-contract/chat-step-ledger";
 import { PUBLIC_SITE_ORIGIN } from "@stll/api-contract/public-site";
+import {
+  parseStatuteEliIdentity,
+  polishActCitation,
+  readPolishActAddress,
+} from "@stll/api-contract/statute-identity";
 import { parseStatutePath } from "@stll/api-contract/statute-route";
 import { unwrapUntrustedContentFence } from "@stll/api-contract/untrusted-content-fence";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
@@ -829,11 +834,8 @@ export type SourceGroup = {
   readonly entries: readonly SourceChipEntry[];
 };
 
-// A statute's public slug opens with its citation (`262-2006-sb-…`), and an
-// ELI ends with it (`/eli/cz/sb/2006/262`).
+// A statute's public slug opens with its citation (`262-2006-sb-…`).
 const STATUTE_SLUG_CITATION = /^(\d{1,6})-(\d{4})-([a-z]{1,8})(?:-|$)/u;
-const ELI_CITATION =
-  /\/eli\/[a-z]{2}\/([a-z]{1,8})\/(\d{4})\/(\d{1,6})(?:\/|$)/u;
 // How an act's collection is printed after its number and year.
 const STATUTE_COLLECTION_LABELS: ReadonlyMap<string, string> = new Map([
   ["sb", "Sb."],
@@ -857,22 +859,30 @@ const statuteAct = (
     const slug = parseStatutePath(pathname)?.slug;
     const fromSlug =
       slug === undefined ? null : STATUTE_SLUG_CITATION.exec(slug);
-    const fromEli = ELI_CITATION.exec(pathname);
-    const [number, year, collection] =
-      fromSlug === null
-        ? [fromEli?.[3], fromEli?.[2], fromEli?.[1]]
-        : [fromSlug[1], fromSlug[2], fromSlug[3]];
-    if (
-      number !== undefined &&
-      year !== undefined &&
-      collection !== undefined
-    ) {
+    const {
+      number,
+      year,
+      collection: segment,
+    } = fromSlug === null
+      ? parseStatuteEliIdentity(pathname)
+      : {
+          number: fromSlug[1] ?? null,
+          year: fromSlug[2] ?? null,
+          collection: fromSlug[3] ?? null,
+        };
+    if (number !== null && year !== null && segment !== null) {
+      // A slug spells the collection in lower case, whatever its ELI does.
+      const collection = segment.toLowerCase();
+      const polish = readPolishActAddress(`${collection}/${year}/${number}`);
       const printed =
         STATUTE_COLLECTION_LABELS.get(collection) ??
         `${collection.charAt(0).toUpperCase()}${collection.slice(1)}.`;
       return {
         key: `${number}-${year}-${collection}`,
-        citation: `${number}/${year} ${printed}`,
+        citation:
+          polish === null
+            ? `${number}/${year} ${printed}`
+            : polishActCitation(polish),
       };
     }
   }

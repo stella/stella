@@ -776,6 +776,22 @@ describe("the sources row's groups", () => {
     expect(rest).toHaveLength(1);
   });
 
+  test("names a Polish act by its gazette position", () => {
+    const { groups } = groupSourceEntries({
+      appOrigins,
+      entries: [
+        statute(
+          "https://my.stll.app/law/pol/statutes/93-1964-du-kodeks-cywilny",
+        ),
+        statute("https://eli.gov.pl/eli/DU/1964/93"),
+      ],
+      parts: [{ type: "text", content: "Odpowiedź." }],
+    });
+    expect(groups.map(({ label, entries }) => [label, entries.length])).toEqual(
+      [["Dz. U. z 1964 r. poz. 93", 2]],
+    );
+  });
+
   test("takes the act's name from how the answer cites its provisions", () => {
     const url =
       "https://my.stll.app/law/cze/statutes/262-2006-sb-zakonik-prace/v/2026-08-29#par_106";

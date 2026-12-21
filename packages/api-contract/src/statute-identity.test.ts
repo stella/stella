@@ -19,6 +19,14 @@ const STATUTE_ELI_IDENTITY_FIXTURES = [
     identity: { collection: "zz", number: "300", year: "2015" },
   },
   {
+    eli: "https://eli.gov.pl/eli/DU/1964/93",
+    identity: { collection: "DU", number: "93", year: "1964" },
+  },
+  {
+    eli: "https://eli.gov.pl/eli/MP/2012/925",
+    identity: { collection: "MP", number: "925", year: "2012" },
+  },
+  {
     eli: "CZ/2012/89",
     identity: { collection: null, number: null, year: null },
   },
@@ -40,6 +48,11 @@ describe("statute ELI identity", () => {
     { eli: undefined },
     { eli: "/eli/cz/sb/2012/123456" },
     { eli: "/eli/cz/sb/2012/89x" },
+    { eli: "/eli/reg/2016/679" },
+    { eli: "/eli/dir/2012/29" },
+    { eli: "/eli/XX/2012/89" },
+    { eli: "/eli/cz/DU/2012/89" },
+    { eli: "/eli/cz/2012/89" },
     { eli: "/eli/cz/sb/٢٠١٢/89" },
     { eli: "/eli/cz/sb/2012/٨٩" },
   ])("does not invent identity parts for $eli", ({ eli }) => {

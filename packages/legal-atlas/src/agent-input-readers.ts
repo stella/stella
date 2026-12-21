@@ -3,6 +3,11 @@ import {
   readHungarianActCitations,
 } from "@stll/api-contract/magyar-kozlony-designation";
 import {
+  polishActWorkEli,
+  readPolishActAddress,
+  readPolishGazetteCitations,
+} from "@stll/api-contract/statute-identity";
+import {
   STATUTE_ELI_PUBLISHER_ORIGINS,
   STATUTE_WORK_URN_PREFIXES,
 } from "@stll/api-contract/statute-work-identifier";
@@ -44,7 +49,8 @@ const usCodeWorks = (text: string): (string | null)[] => {
 /**
  * A citation names one work, and the grammars already know which identifier
  * it is: a gazette number ("89/2012 Sb.", "zákon č. 89/2012 Sb.") its ELI, a
- * Hungarian designation ("2013. évi V. törvény") its Magyar Közlöny URN, a US
+ * Hungarian designation ("2013. évi V. törvény") its Magyar Közlöny URN, a
+ * Polish gazette position ("Dz. U. z 1964 r. Nr 16, poz. 93") its ELI, a US
  * code citation ("42 U.S.C. § 1983") its section's address. A text naming
  * several works, or none, is not one identifier.
  */
@@ -56,10 +62,17 @@ const workOfCitation = (text: string): string | undefined => {
     ...readHungarianActCitations(text, LATEST_READING).map(
       hungarianDesignationWorkEli,
     ),
+    ...readPolishGazetteCitations(text).map(polishActWorkEli),
     ...usCodeWorks(text),
   ];
   const [work, ...others] = works;
   return others.length > 0 || work === null ? undefined : work;
+};
+
+/** A work address whose publisher does not spell it as a national ELI. */
+const readWorkAddress = (text: string): string | undefined => {
+  const act = readPolishActAddress(text);
+  return act === null ? readUsStatuteAddress(text) : polishActWorkEli(act);
 };
 
 /**
@@ -72,7 +85,7 @@ export const MCP_AGENT_INPUT_READERS = {
   eli: {
     hosts: STATUTE_ELI_PUBLISHER_ORIGINS,
     urnPrefixes: STATUTE_WORK_URN_PREFIXES,
-    readAddress: readUsStatuteAddress,
+    readAddress: readWorkAddress,
     readCitation: workOfCitation,
     hint: "Pass the eli a search_legislation result returned.",
   },
