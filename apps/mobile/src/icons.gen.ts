@@ -170,7 +170,6 @@ export {
   BellIcon,
   BlocksIcon,
   BoldIcon,
-  BookOpenCheckIcon,
   BookTextIcon,
   BookmarkIcon,
   BookmarkPlusIcon,
