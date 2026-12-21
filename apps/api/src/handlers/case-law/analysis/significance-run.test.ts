@@ -16,6 +16,7 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import type { CitationGraphFacts } from "./significance";
 import {
   graphFingerprintOf,
+  recordedDecisionsOf,
   SIGNIFICANCE_PROMPT_VERSION,
 } from "./significance";
 import {
@@ -78,6 +79,7 @@ describe("refreshing a decision's significance", () => {
   );
   // No incoming link is recorded.
   const uncited: CitationGraphFacts = {
+    recordedDecisions: recordedDecisionsOf([], false),
     decisionId,
     citedByCount: 0,
     treatmentCounts: asTestRaw({}),

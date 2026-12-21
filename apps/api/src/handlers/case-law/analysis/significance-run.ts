@@ -264,7 +264,7 @@ export const refreshSignificance = async ({
         scopeKey: decisionId,
       }),
       system: significanceSystemPrompt(language),
-      prompt: significanceUserMessage(facts),
+      prompt: significanceUserMessage(facts.recordedDecisions),
       outputSchema: significanceOutputSchema,
       deadlineMs: 60_000,
     });
