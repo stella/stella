@@ -56,7 +56,7 @@ describe("contact metadata", () => {
       legacyKey: { reference: 23 },
     };
     const expected = {
-      version: 1,
+      version: 1 as const,
       dataBoxes,
       customFields,
       custom: { ...legacy.custom, legacyKey: legacy.legacyKey },
