@@ -74,6 +74,10 @@ export const letterheadOptions = (caller: OrganizationSettingsCaller) =>
     }),
     {
       resources: [RESOURCE_TYPE.ORGANIZATION],
-      scope: { type: "organization", ...caller },
+      scope: {
+        type: "organization",
+        organizationId: caller.organizationId,
+        userId: caller.userId,
+      },
     },
   );

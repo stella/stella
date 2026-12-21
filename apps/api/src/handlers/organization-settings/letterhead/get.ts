@@ -2,10 +2,40 @@ import { Result } from "better-result";
 import { eq, isNotNull } from "drizzle-orm";
 
 import { organizationSettings } from "@/api/db/schema";
+import { OTHER_ORGANIZATION_SETTINGS_COLUMNS } from "@/api/handlers/organization-settings/other-settings-columns";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { EMPTY_LETTERHEAD_REVISION } from "@/api/lib/docx-authoring/letterhead-storage";
+import type {
+  UnbackedProjectionKeys,
+  UnprojectedColumns,
+} from "@/api/lib/projection-totality";
 
 import { requireInternalMember } from "./common";
+
+type OrganizationSettingsRow = typeof organizationSettings.$inferSelect;
+const LETTERHEAD_STATUS_COLUMNS = {
+  letterheadDocx: isNotNull(organizationSettings.letterheadDocx).mapWith(
+    Boolean,
+  ),
+  letterheadRevision: organizationSettings.letterheadRevision,
+};
+const UNPROJECTED_LETTERHEAD_STATUS_COLUMNS = [
+  ...OTHER_ORGANIZATION_SETTINGS_COLUMNS,
+  "dataBoxIds", // The data-box inventory belongs to correspondence settings.
+] as const satisfies readonly (keyof OrganizationSettingsRow)[];
+
+type MissingLetterheadStatusColumn = UnprojectedColumns<
+  OrganizationSettingsRow,
+  typeof LETTERHEAD_STATUS_COLUMNS,
+  (typeof UNPROJECTED_LETTERHEAD_STATUS_COLUMNS)[number]
+>;
+type UnexpectedLetterheadStatusColumn = UnbackedProjectionKeys<
+  OrganizationSettingsRow,
+  typeof LETTERHEAD_STATUS_COLUMNS,
+  (typeof UNPROJECTED_LETTERHEAD_STATUS_COLUMNS)[number]
+>;
+true satisfies MissingLetterheadStatusColumn extends never ? true : never;
+true satisfies UnexpectedLetterheadStatusColumn extends never ? true : never;
 
 export default createSafeRootHandler(
   {
@@ -29,12 +59,7 @@ export default createSafeRootHandler(
       safeDb(
         async (tx) =>
           await tx
-            .select({
-              configured: isNotNull(
-                organizationSettings.letterheadDocx,
-              ).mapWith(Boolean),
-              revision: organizationSettings.letterheadRevision,
-            })
+            .select(LETTERHEAD_STATUS_COLUMNS)
             .from(organizationSettings)
             .where(
               eq(
@@ -45,8 +70,10 @@ export default createSafeRootHandler(
             .limit(1),
       ),
     );
-    return Result.ok(
-      rows.at(0) ?? { configured: false, revision: EMPTY_LETTERHEAD_REVISION },
-    );
+    const status = rows.at(0);
+    return Result.ok({
+      configured: status?.letterheadDocx ?? false,
+      revision: status?.letterheadRevision ?? EMPTY_LETTERHEAD_REVISION,
+    });
   },
 );

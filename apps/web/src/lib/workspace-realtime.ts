@@ -499,6 +499,9 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   updateOrganizationSettings: {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
+  updateOrganizationLetterhead: {
+    resources: [RESOURCE_TYPE.ORGANIZATION],
+  },
   // A reviewer's decision on a claim changes the verification as reviewers
   // see it: the run read (kept current in place by the decision's own cache
   // write), its review history and the list's graph.

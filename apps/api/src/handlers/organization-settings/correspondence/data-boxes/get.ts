@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import type { OrganizationDataBoxesResponse } from "@stll/api-contract/data-box";
 
 import { organizationSettings } from "@/api/db/schema";
+import { OTHER_ORGANIZATION_SETTINGS_COLUMNS } from "@/api/handlers/organization-settings/other-settings-columns";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type {
@@ -18,54 +19,9 @@ const DATA_BOX_SETTINGS_COLUMNS = {
 };
 
 const UNPROJECTED_DATA_BOX_SETTINGS_COLUMNS = [
-  "id", // The settings row identity is not part of the data-box inventory.
-  "organizationId", // The active organization scopes this read.
-  "personalApiKeyPolicy", // API-key policy belongs to general settings.
-  "localRunMaxApprovalMode", // Local run policy belongs to general settings.
-  "localRunNetworkMode", // Local run policy belongs to general settings.
-  "localRunNetworkDomains", // Local run policy belongs to general settings.
-  "desktopAIActions", // Where AI actions run belongs to general settings.
-  "invoiceLanguage", // Invoice language belongs to invoicing settings.
-  "sanctionsMonitoringMode", // Sanctions policy belongs to general settings.
-  "matterNumberingEnabled", // Matter numbering belongs to general settings.
-  "notificationDetailsHidden", // Notification privacy belongs to general settings.
-  "matterNumberPattern", // Matter numbering belongs to general settings.
-  "matterNumberPadding", // Matter numbering belongs to general settings.
-  "timeMinimumUnitMinutes", // Timekeeping belongs to general settings.
-  "timeEditWindowDays", // Timekeeping belongs to general settings.
-  "timeLockedThroughMonth", // Timekeeping belongs to general settings.
-  "timeNarrativeRequired", // Timekeeping belongs to general settings.
-  "timeZone", // Timekeeping belongs to general settings.
-  "documentStampEnabled", // Document processing belongs to general settings.
-  "documentProcessingMode", // Document processing belongs to general settings.
-  "practiceJurisdictions", // Jurisdiction preferences belong to general settings.
-  "nativeToolOverrides", // Tool policy belongs to general settings.
-  "disabledNativeTools", // Tool policy belongs to general settings.
-  "aiConfigEncrypted", // Provider credentials must not be projected.
-  "aiConfigIv", // Provider encryption metadata must not be projected.
-  "deeplApiKeyEncrypted", // Provider credentials must not be projected.
-  "deeplApiKeyIv", // Provider encryption metadata must not be projected.
-  "webSearchApiKeyEncrypted", // Provider credentials must not be projected.
-  "webSearchApiKeyIv", // Provider encryption metadata must not be projected.
-  "urlFetchApiKeyEncrypted", // Provider credentials must not be projected.
-  "urlFetchApiKeyIv", // Provider encryption metadata must not be projected.
-  "managedAIResidency", // AI policy belongs to general settings.
-  "promptCachingEnabled", // AI policy belongs to general settings.
-  "verificationDecisionModelEnabled", // AI policy belongs to the AI settings.
-  "aiInstructions", // AI policy belongs to general settings.
-  "sharepointConnectionEnabled", // Connection policy belongs to general settings.
-  "microsoft365CalendarReadEnabled", // Connection policy belongs to SharePoint settings.
-  "sharepointFileWriteEnabled", // Connection policy belongs to SharePoint settings.
-  "sharepointAccessPolicy", // Connection policy belongs to SharePoint settings.
-  "memoryExtractionEnabled", // Memory policy belongs to general settings.
-  "templatePacksHidden", // Template preferences belong to general settings.
-  "memoryExtractionEnabledAt", // Extraction scheduling is internal state.
-  "memoryExtractionScheduledAt", // Extraction scheduling is internal state.
-  "aiBillingDraftsMode", // Billing draft policy belongs to billing draft settings.
+  ...OTHER_ORGANIZATION_SETTINGS_COLUMNS,
   "letterheadDocx", // Stationery belongs to letterhead settings.
   "letterheadRevision", // Stationery belongs to letterhead settings.
-  "documentNamePattern", // Document naming belongs to general settings.
-  "updatedAt", // Settings bookkeeping is not part of the data-box inventory.
 ] as const satisfies readonly (keyof OrganizationSettingsRow)[];
 
 type MissingDataBoxSettingsColumn = UnprojectedColumns<

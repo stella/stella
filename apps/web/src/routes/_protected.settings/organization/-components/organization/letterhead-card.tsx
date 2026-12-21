@@ -36,7 +36,7 @@ export const OrganizationLetterheadCard = () => {
       handlerId: "OrganizationLetterheadCard.save",
     },
     mutationFn: resourceMutation({
-      mutation: "updateOrganizationSettings",
+      mutation: "updateOrganizationLetterhead",
       queryClient,
       scope: { type: "organization" },
       mutationFn: async (change: ChangeLetterhead) => {
