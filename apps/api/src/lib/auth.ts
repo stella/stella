@@ -3795,7 +3795,7 @@ export const createAuth = (
 
 let _auth: ReturnType<typeof createAuth> | undefined;
 
-export const getAuth = () => {
+export const getAuth = (): ReturnType<typeof createAuth> => {
   if (_auth) {
     return _auth;
   }

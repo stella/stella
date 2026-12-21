@@ -78,11 +78,13 @@ export const legacyChannelOf = ({
 
 /** The sinks graded in shadow, one handle per existing emission site. */
 
-export const SHADOW_SINKS = {
+export const SHADOW_SINKS: Readonly<
+  Record<"capture" | "handler" | "framework", FailureSink>
+> = {
   capture: failureSink({ event: "exception.captured", expected: [] }),
   handler: failureSink({ event: "request.handler_failed", expected: [] }),
   framework: failureSink({ event: "request.framework_failed", expected: [] }),
-} as const;
+};
 
 // --- Emitter failure isolation ------------------------------------------------
 
