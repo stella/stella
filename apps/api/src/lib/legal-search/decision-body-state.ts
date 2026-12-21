@@ -80,13 +80,17 @@ const bodyTextState = (raw: string): BodyState => {
   if (!/[\p{L}\p{N}]/u.test(text)) {
     return { type: "absent", reason: "placeholder" };
   }
-  // Ordinary prose exceeds any whole-field signature. Only collapse
-  // whitespace on candidates, since fulltext can be several MB.
-  if (
-    text.length > MAX_MARKER_CHARS &&
-    !/\s{2}/u.test(text.slice(0, MAX_MARKER_CHARS + 1))
-  ) {
-    return { type: "present" };
+  // A page of repeated status lines can exceed the marker length limit.
+  // Inspect only a bounded prefix before normalizing multi-MB documents.
+  const prefix = text.slice(0, MAX_MARKER_CHARS + 1);
+  if (prefix.length > MAX_MARKER_CHARS && !/\s{2}/u.test(prefix)) {
+    const newline = prefix.indexOf("\n");
+    if (
+      newline === -1 ||
+      !ERROR_STATUS_LINE.test(absentTextComparison(prefix.slice(0, newline)))
+    ) {
+      return { type: "present" };
+    }
   }
   const compact = absentTextComparison(text);
   // A bare word (`None`, `Null`) may be printed text; `N/A` is no word, and a
