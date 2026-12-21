@@ -47,6 +47,8 @@ use crate::{
   local_window::{ClipboardCaller, ClipboardSettingsCaller},
 };
 
+#[cfg(target_os = "macos")]
+use crate::clipboard_image_export::{ExportReconcileError, stable_clipboard_file};
 #[cfg(target_os = "windows")]
 use image::{DynamicImage, ImageDecoder, codecs::bmp::BmpDecoder};
 #[cfg(target_os = "macos")]
@@ -3811,12 +3813,16 @@ impl ClipboardHandler for HistoryClipboardHandler {
     };
     #[cfg(target_os = "macos")]
     if let Err(error) = manager.reconcile_image_exports() {
+      let Some(code) = error.watcher_code() else {
+        // The formats above have already been replaced. The next tick owns them.
+        return;
+      };
       tracing::warn!(error = %error, "replaced clipboard image export cleanup will be retried");
       self.telemetry.capture_with_reason(
         DesktopErrorReport {
           window: DesktopTelemetryWindow::Clipboard,
           operation: DesktopTelemetryOperation::ClipboardWatcherRead,
-          code: DesktopTelemetryErrorCode::PersistenceFailed,
+          code,
         },
         DesktopTelemetryReason::ImageExportCleanup,
       );
@@ -4594,7 +4600,9 @@ impl ClipboardManager {
         .map_err(|error| format!("clipboard image is invalid: {error}"))?;
       #[cfg(target_os = "macos")]
       {
-        self.reconcile_image_exports()?;
+        self
+          .reconcile_image_exports()
+          .map_err(|error| error.to_string())?;
         let png = encode_png_bounded(&image, MAX_ITEM_IMAGE_BYTES)?;
         return self.image_exports.publish(&png, |url| {
           // Both representations belong to one pasteboard item. Publishing
@@ -4628,41 +4636,41 @@ impl ClipboardManager {
   }
 
   #[cfg(target_os = "macos")]
-  pub fn reconcile_image_exports(&mut self) -> Result<(), String> {
-    let current_file = current_clipboard_export_file()?;
-    self.image_exports.reconcile(current_file.as_deref())
+  pub(crate) fn reconcile_image_exports(&mut self) -> Result<(), ExportReconcileError> {
+    self.image_exports.reconcile(current_clipboard_export_file)
   }
 }
 
 #[cfg(target_os = "macos")]
-fn current_clipboard_export_file() -> Result<Option<PathBuf>, String> {
+fn current_clipboard_export_file() -> Result<Option<PathBuf>, ExportReconcileError> {
   use objc2_app_kit::NSPasteboard;
   use objc2_foundation::NSString;
 
   let pasteboard = NSPasteboard::generalPasteboard();
-  let change_count = pasteboard.changeCount();
-  let file_url_type = NSString::from_str(MACOS_FILE_URL_FORMAT);
-  let has_file_url = pasteboard
-    .types()
-    .is_some_and(|types| types.containsObject(&file_url_type));
-  let path = if has_file_url {
-    let data = pasteboard
-      .dataForType(&file_url_type)
-      .ok_or_else(|| "clipboard file URL could not be read".to_string())?;
-    if data.length() > MAX_CLIPBOARD_FILE_URL_BYTES {
-      return Err("clipboard file URL exceeds the size limit".to_string());
-    }
-    String::from_utf8(data.to_vec())
-      .ok()
-      .and_then(|value| Url::parse(&value).ok())
-      .and_then(|url| url.to_file_path().ok())
-  } else {
-    None
-  };
-  if pasteboard.changeCount() != change_count {
-    return Err("clipboard changed while reading its file URL".to_string());
-  }
-  Ok(path)
+  stable_clipboard_file(
+    || pasteboard.changeCount(),
+    || {
+      let file_url_type = NSString::from_str(MACOS_FILE_URL_FORMAT);
+      let has_file_url = pasteboard
+        .types()
+        .is_some_and(|types| types.containsObject(&file_url_type));
+      if !has_file_url {
+        return Ok(None);
+      }
+      let data = pasteboard
+        .dataForType(&file_url_type)
+        .ok_or("clipboard file URL could not be read")?;
+      if data.length() > MAX_CLIPBOARD_FILE_URL_BYTES {
+        return Err("clipboard file URL exceeds the size limit");
+      }
+      String::from_utf8(data.to_vec())
+        .ok()
+        .and_then(|value| Url::parse(&value).ok())
+        .and_then(|url| url.to_file_path().ok())
+        .map(Some)
+        .ok_or("clipboard file URL is invalid")
+    },
+  )
 }
 
 /// Whether a write carries the internal marker that makes the watcher skip it.
