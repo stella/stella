@@ -7,7 +7,6 @@ import type {
   BrowserControlElementCommand,
   ELEMENT_REFERENCE_SHADOW_SEGMENT,
 } from "@stll/api-contract/browser-control";
-import { pushEach } from "@stll/collections";
 
 import type {
   IDENTITY_PROVIDER_HOSTS,
@@ -2095,7 +2094,9 @@ export const pageScript = (pageOperation: PageOperation) => {
         // A resumed block's controls went with its first part.
         const blockControls = resumed ? [] : block.controls;
         if (text === "") {
-          pushEach(controls, blockControls);
+          for (const control of blockControls) {
+            controls.push(control);
+          }
           return true;
         }
         const level = blockLevel(block, low ?? breakBefore(block.first), high);
@@ -2109,7 +2110,9 @@ export const pageScript = (pageOperation: PageOperation) => {
         };
         if (state.used + fixed + costOf(text) <= budget) {
           blocks.push(read);
-          pushEach(controls, blockControls);
+          for (const control of blockControls) {
+            controls.push(control);
+          }
           state.used += fixed + costOf(text);
           state.first ??= { place: block.first, skip: offset };
           return true;
@@ -2126,7 +2129,9 @@ export const pageScript = (pageOperation: PageOperation) => {
           links: links.slice(0, marksIn(part)),
           text: part,
         });
-        pushEach(controls, blockControls);
+        for (const control of blockControls) {
+          controls.push(control);
+        }
         state.first = { place: block.first, skip: offset };
         state.end = { place: block.first, skip: offset + resume };
         return false;

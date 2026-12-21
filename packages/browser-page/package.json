@@ -24,7 +24,6 @@
   },
   "dependencies": {
     "@stll/api-contract": "workspace:*",
-    "@stll/collections": "workspace:*",
     "better-result": "catalog:",
     "valibot": "catalog:"
   },
