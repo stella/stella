@@ -1,5 +1,11 @@
 # @stll/cli
 
+## 9.11.10
+
+### Patch Changes
+
+- [#11920](https://github.com/stella/stella/pull/11920) [`ac5f863`](https://github.com/stella/stella/commit/ac5f86376c2ddc686076fdef39ccf2156092fd47) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Mark DOCX suggestion reverts as replayable in the capability catalog. Reusing the same idempotency key returns the recorded outcome of that undo.
+
 ## 9.11.9
 
 ### Patch Changes
