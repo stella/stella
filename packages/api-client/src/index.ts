@@ -117,11 +117,11 @@ type RequestFetchHeaders<THeaders> = THeaders extends {
   readonly "Idempotency-Key"?: infer TReplayKey;
 }
   ? string extends TReplayKey
-    ? HeadersInit
+    ? NonNullable<RequestInit["headers"]>
     : Readonly<Record<string, string>> & {
         readonly "Idempotency-Key"?: TReplayKey;
       }
-  : HeadersInit;
+  : NonNullable<RequestInit["headers"]>;
 
 // Required route headers belong to options.headers; fetch overrides retain
 // the reserved replay-key prohibition without requiring those headers twice.
@@ -396,7 +396,7 @@ const toFormData = (body: object): FormData => {
 };
 
 type EncodedBody = {
-  readonly body: BodyInit | undefined;
+  readonly body: Exclude<RequestInit["body"], null>;
   /** The content type to declare; `undefined` lets fetch derive it. */
   readonly contentType: string | undefined;
 };
