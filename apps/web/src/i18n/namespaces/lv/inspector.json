@@ -522,6 +522,8 @@
   "inspector": {
     "anonymization": {
       "addPlaceholder": "Anonimizējamais termins",
+      "blackoutAction": "Lejupielādēt PDF ar aizkrāsotām lapām",
+      "blackoutHint": "Šajās lapās ir attēli vai zīmējumi, kuros nevar pārbaudīt, vai ir sensitīvs teksts. Varat lejupielādēt kopiju, kurā visas norādītās lapas būs pilnībā aizkrāsotas melnā krāsā.",
       "contextMenuAddAction": "Anonimizēt atlasi",
       "deleteAction": "Dzēst terminu",
       "detectedHeading": "Atrasts šajā dokumentā ({count})",
@@ -542,6 +544,7 @@
       "noText": "Šajā dokumentā nav teksta, ko anonimizēt. Ja tas ir skenēts, vispirms palaidiet teksta atpazīšanu.",
       "openFullViewHint": "Atveriet failu pilnskata režīmā, lai redzētu anonimizācijas izceltos un katra dokumenta atbilstību skaitu.",
       "organizationException": "Ignorēts visā organizācijā",
+      "pagesChanged": "Attiecīgās lapas ir mainījušās. Sāciet lejupielādi vēlreiz.",
       "removeDocumentException": "Noņemt dokumenta izņēmumu",
       "removeMatterException": "Noņemt lietas izņēmumu",
       "scanFailed": "Skenēšana neizdevās. Mēģiniet vēlreiz, lai noteiktu atbilstības.",

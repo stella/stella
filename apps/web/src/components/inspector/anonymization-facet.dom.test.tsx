@@ -29,19 +29,24 @@ afterEach(() => {
   );
 });
 
-const renderNotice = (pdfTabId: string | null) =>
+const renderNotice = (pdfTabId: string | null, pageNumbers = [2, 3, 5]) =>
   render(
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
-      <AnonymizedExportNotice pageNumbers={[2, 3, 5]} pdfTabId={pdfTabId} />
+      <AnonymizedExportNotice
+        blockedPages={{ pageCount: 5, pageNumbers }}
+        pdfTabId={pdfTabId}
+        disabledReason={undefined}
+        onBlackout={() => panic("unexpected download")}
+      />
     </IntlProvider>,
   );
 
-test("blocked page ranges jump to the first affected page in the exporting PDF", () => {
-  const view = renderNotice(FIELD);
+test("blocked page ranges jump to the first affected page in the exporting PDF", async () => {
+  const view = await act(async () => renderNotice(FIELD));
   expect(view.getByRole("alert").textContent).toContain(
-    messages.inspector.anonymization.unsupportedVisualContent,
+    messages.inspector.anonymization.blackoutHint,
   );
-  expect(view.getAllByRole("button")).toHaveLength(2);
+  expect(view.getAllByRole("button")).toHaveLength(3);
   fireEvent.click(view.getByRole("button", { name: "pp. 2–3" }));
   expect(useInspectorCommandStore.getState().pendingPdfPageScroll).toEqual({
     tabId: FIELD,
@@ -54,9 +59,20 @@ test("blocked page ranges jump to the first affected page in the exporting PDF",
   });
 });
 
-test("a Word printout lists the same pages without PDF navigation", () => {
-  const view = renderNotice(null);
+test("a document with no printable pages offers no blackout download", async () => {
+  const view = await act(async () => renderNotice(null, [1, 2, 3, 4, 5]));
   expect(view.queryByRole("button")).toBeNull();
+  expect(view.getByRole("alert").textContent).toContain(
+    messages.inspector.anonymization.unsupportedVisualContent,
+  );
+});
+
+test("a Word printout lists the same pages without PDF navigation", async () => {
+  const view = await act(async () => renderNotice(null));
+  expect(view.getAllByRole("button")).toHaveLength(1);
+  expect(view.getByRole("button").textContent).toContain(
+    messages.inspector.anonymization.blackoutAction,
+  );
   expect(view.getByRole("alert").textContent).toContain("pp. 2–3");
   expect(view.getByRole("alert").textContent).toContain("p. 5");
 });
@@ -201,6 +217,7 @@ test.each(["during", "after"])(
         new UnsupportedAnonymizedExportError({
           message: "Unsupported page",
           pageNumbers: [5],
+          pageCount: 6,
         }),
       );
     });
@@ -211,19 +228,43 @@ test.each(["during", "after"])(
       const button = screen.getByRole("button", {
         name: messages.inspector.anonymization.downloadAction,
       });
-      await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
-      fireEvent.click(button);
+      await waitFor(() =>
+        expect(button.getAttribute("aria-disabled")).not.toBe("true"),
+      );
+      await act(async () => {
+        fireEvent.click(button);
+      });
       await waitFor(() => expect(attempt).toHaveBeenCalledTimes(1));
       act(() => store.markAnonymizationPipelineStarted(FIELD));
       if (timing === "after") {
         act(() => store.markAnonymizationPipelineRan(FIELD));
       }
-      finish.resolve(undefined);
+      await act(async () => {
+        finish.resolve(undefined);
+        await finish.promise;
+      });
       expect((await screen.findByRole("alert")).textContent).toContain("p. 5");
+      const confirm = screen.getByRole("button", {
+        name: messages.inspector.anonymization.blackoutAction,
+      });
+      expect(
+        attempt.mock.calls.at(0)?.at(0)?.confirmedBlackout,
+      ).toBeUndefined();
       if (timing === "during") {
+        expect(confirm.getAttribute("aria-disabled")).toBe("true");
+        fireEvent.click(confirm);
+        expect(attempt).toHaveBeenCalledTimes(1);
         act(() => store.markAnonymizationPipelineRan(FIELD));
         expect(screen.getByRole("alert").textContent).toContain("p. 5");
       }
+      await act(async () => {
+        fireEvent.click(confirm);
+      });
+      await waitFor(() => expect(attempt).toHaveBeenCalledTimes(2));
+      expect(attempt.mock.calls.at(1)?.at(0)).toMatchObject({
+        fieldId: FIELD,
+        confirmedBlackout: { pageNumbers: [5], pageCount: 6 },
+      });
     } finally {
       finish.resolve(undefined);
       attempt.mockRestore();

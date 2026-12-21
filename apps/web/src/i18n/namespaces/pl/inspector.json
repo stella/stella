@@ -522,6 +522,8 @@
   "inspector": {
     "anonymization": {
       "addPlaceholder": "Termin do anonimizacji",
+      "blackoutAction": "Pobierz PDF z zaczernionymi stronami",
+      "blackoutHint": "Nie można sprawdzić, czy obrazy lub rysunki na tych stronach zawierają poufny tekst. Możesz pobrać kopię, w której wszystkie wymienione strony będą całkowicie zaczernione.",
       "contextMenuAddAction": "Anonimizuj zaznaczenie",
       "deleteAction": "Usuń termin",
       "detectedHeading": "Wykryto w tym dokumencie ({count})",
@@ -542,6 +544,7 @@
       "noText": "W tym dokumencie nie ma tekstu do anonimizacji. Jeśli to skan, najpierw uruchom rozpoznawanie tekstu.",
       "openFullViewHint": "Otwórz plik w widoku pełnoekranowym, aby zobaczyć podświetlenia anonimizacji i liczbę dopasowań w dokumencie.",
       "organizationException": "Ignorowane w całej organizacji",
+      "pagesChanged": "Lista stron uległa zmianie. Rozpocznij pobieranie ponownie.",
       "removeDocumentException": "Usuń wyjątek dla dokumentu",
       "removeMatterException": "Usuń wyjątek dla sprawy",
       "scanFailed": "Skanowanie nie powiodło się. Spróbuj ponownie, aby wykryć dopasowania.",
