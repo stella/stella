@@ -11,9 +11,17 @@ import {
 } from "bun:test";
 import { eq } from "drizzle-orm";
 
+import { createApiClient } from "@stll/api-client";
+import {
+  API_VALIDATION_ERROR_CODE,
+  STELLA_API_VERSION_PREFIX,
+} from "@stll/api-contract";
+import type { BrowserOperations } from "@stll/api-contract/operations";
+import type { ChatTurnResumeProbe } from "@stll/chat/resume-contract";
+
 import { session } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
-import { chatMessages, chatThreads } from "@/api/db/schema";
+import { chatMessages, chatThreads, chatToolGrants } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import {
@@ -25,6 +33,7 @@ import {
 } from "@/api/handlers/chat/chat-turn-persistence";
 import { chatRoute } from "@/api/handlers/chat/routes";
 import { createHttpApp } from "@/api/http/app";
+import { mount } from "@/api/http/route";
 import { getAuth, realtimeAuthorizers } from "@/api/lib/auth";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -64,7 +73,10 @@ beforeAll(async () => {
 });
 
 const server = serveForTest(
-  createHttpApp({ routes: chatRoute, middleware: [errorBoundary] }),
+  createHttpApp({
+    routes: mount([chatRoute], { prefix: STELLA_API_VERSION_PREFIX }),
+    middleware: [errorBoundary],
+  }),
 );
 
 afterAll(async () => {
@@ -98,6 +110,25 @@ type Turn = {
   turnId: SafeId<"chatTurn">;
 };
 
+const grantConversationTool = async (
+  { organizationId, owner, threadId }: Turn,
+  toolName: string,
+) => {
+  await testDb.insert(chatToolGrants).values({
+    organizationId,
+    userId: owner,
+    scope: "conversation",
+    chatThreadId: threadId,
+    toolName,
+  });
+};
+
+const chatClient = (cookie: string) =>
+  createApiClient<BrowserOperations<ChatTurnResumeProbe>>(server.url.origin, {
+    headers: { cookie },
+    fetch: { signal: AbortSignal.timeout(10_000) },
+  }).v1.chat;
+
 const turnRequest = async (
   turn: Turn,
   action: "join" | "resume",
@@ -105,7 +136,7 @@ const turnRequest = async (
 ): Promise<Response> =>
   await server.fetch(
     new Request(
-      `${BASE}/chat/threads/${turn.threadId}/turns/${turn.turnId}/${action}?runId=${turn.runId}`,
+      `${BASE}${STELLA_API_VERSION_PREFIX}/chat/threads/${turn.threadId}/turns/${turn.turnId}/${action}?runId=${turn.runId}`,
       { headers: { cookie } },
     ),
   );
@@ -283,11 +314,10 @@ const unwrap = <T, E>(result: Result<T, E>): T =>
     : result.value;
 
 /** Read a live join stream until `text` has arrived, then let it go. */
-const readJoinUntil = async (response: Response, text: string) => {
-  const { body } = response;
-  if (!body) {
-    return panic("The join stream has no body");
-  }
+const readJoinUntil = async (
+  body: ReadableStream<Uint8Array>,
+  text: string,
+) => {
   const decoder = new TextDecoder();
   let received = "";
   const reader = body.getReader();
@@ -363,23 +393,55 @@ const endings = {
 
 describe("a running chat turn whose watching session ends", () => {
   for (const [ending, endSession] of Object.entries(endings)) {
-    test(`a ${ending} session can no longer probe or rejoin, and the turn settles for the owner`, async () => {
+    test(`a ${ending} session can no longer probe, rejoin or inspect tool grants, and the turn settles for the owner`, async () => {
       const fixture = await createRunningTurn();
       const { colleague, leaving, staying, turn } = fixture;
 
       // While signed in, the device sees its running turn and rejoins it.
-      const probe = await turnRequest(turn, "resume", leaving.cookieHeader());
+      const chat = chatClient(leaving.cookieHeader());
+      const { threadId, turnId } = turn;
+      const client = chat.threads({ threadId }).turns({ turnId });
+      const query = { runId: turn.runId };
+      const probe = await client.resume.get({ query });
       expect(probe.status).toBe(200);
-      expect(await probe.json()).toEqual({
+      expect(probe.headers.get("content-type")).toContain("application/json");
+      expect(probe.response.bodyUsed).toBe(true);
+      expect(probe.data).toEqual({
         type: "running",
         turnId: turn.turnId,
         runId: turn.runId,
       });
-      const join = await turnRequest(turn, "join", leaving.cookieHeader());
+      const join = await client.join.get({ query });
       expect(join.status).toBe(200);
-      expect(await readJoinUntil(join, "The lease runs")).toContain(
+      expect(join.headers.get("content-type")).toContain("text/event-stream");
+      if (!(join.data instanceof ReadableStream)) {
+        return panic("Expected a live join stream");
+      }
+      expect(Object.is(join.response.body, join.data)).toBe(true);
+      expect(join.response.bodyUsed).toBe(false);
+      expect(await readJoinUntil(join.data, "The lease runs")).toContain(
         "The lease runs",
       );
+      expect(join.response.bodyUsed).toBe(true);
+
+      const coverage = chat["tool-grants"].coverage;
+      const toolName = "web_search";
+      const grant = { threadId, toolName };
+      const ungranted = await coverage.get({ query: grant });
+      expect(ungranted.data).toEqual({ covered: false });
+      await grantConversationTool(turn, toolName);
+      const granted = await coverage.get({ query: grant });
+      expect(granted.status).toBe(200);
+      expect(granted.data).toEqual({ covered: true });
+      const invalid = await coverage.get({ query: { threadId, toolName: "" } });
+      expect(invalid.error).toMatchObject({
+        status: 422,
+        value: {
+          code: API_VALIDATION_ERROR_CODE,
+          issues: [{ field: "toolName", constraint: "minLength", limit: 1 }],
+        },
+      });
+      expect(invalid.data).toBeNull();
 
       await endSession(fixture);
 
@@ -393,6 +455,11 @@ describe("a running chat turn whose watching session ends", () => {
       const ended = withoutSessionSnapshot(leaving);
       await expectRefusal(await turnRequest(turn, "resume", ended), 401);
       await expectRefusal(await turnRequest(turn, "join", ended), 401);
+      const refused = await chatClient(ended)["tool-grants"].coverage.get({
+        query: grant,
+      });
+      expect(refused.error?.status).toBe(401);
+      expect(refused.data).toBeNull();
 
       // Nobody else in the organization reaches the turn either: the same
       // answer as for a turn that never existed.
@@ -414,12 +481,21 @@ describe("a running chat turn whose watching session ends", () => {
       );
       expect(await stillRunning.json()).toMatchObject({ type: "running" });
       await fixture.settle();
-      const settled = await turnRequest(turn, "resume", staying.cookieHeader());
-      expect(settled.status).toBe(200);
-      expect(await settled.json()).toEqual({
-        type: "transcript",
-        turnId: turn.turnId,
-      });
+      const liveClient = chatClient(staying.cookieHeader())
+        .threads({ threadId })
+        .turns({ turnId });
+      for (const route of [liveClient.resume, liveClient.join]) {
+        const settled = await route.get({ query });
+        expect(settled.status).toBe(200);
+        expect(settled.headers.get("content-type")).toContain(
+          "application/json",
+        );
+        expect(settled.response.bodyUsed).toBe(true);
+        expect(settled.data).toEqual({
+          type: "transcript",
+          turnId: turn.turnId,
+        });
+      }
       // And the ended session still learns nothing about how it ended.
       await expectRefusal(await turnRequest(turn, "resume", ended), 401);
     });

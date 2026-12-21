@@ -245,25 +245,63 @@ type MethodRoute<TMethods, TName extends string> = {
 
 type ClientRoute<T> = RouteIO<T, ClientResponses<ConfigOf<T>, Answers<T>>>;
 
+type RequestSlot = "params" | "query" | "headers" | "body";
+type RequestSchemas<C> = {
+  [K in keyof C & RequestSlot]: undefined extends C[K] ? never : C[K];
+}[keyof C & RequestSlot];
+
+// A contract supplies the factory defaults. Mounted handlers already have
+// their own inferred answers, which the operation proof checks separately.
+type FactoryAnswers<T, Defaults> = [Defaults] extends [never]
+  ? ClientRoute<T>["response"]
+  : WithRefusals<ClientRoute<T>["response"], Defaults>;
+
+// Schema errors are produced by the HTTP pipeline before a safe handler runs.
+type HttpRoute<T, InvalidInput, Defaults> = [InvalidInput, Defaults] extends [
+  never,
+  never,
+]
+  ? ClientRoute<T>
+  : T extends { handler: unknown }
+    ? RouteIO<
+        T,
+        [InvalidInput] extends [never]
+          ? FactoryAnswers<T, Defaults>
+          : [RequestSchemas<ConfigOf<T>>] extends [never]
+            ? FactoryAnswers<T, Defaults>
+            : WithInvalidInput<FactoryAnswers<T, Defaults>, InvalidInput>
+      >
+    : ClientRoute<T>;
+
+type WithInvalidInput<R, InvalidInput> = {
+  [Code in keyof R | 422]:
+    | (Code extends keyof R ? R[Code] : never)
+    | (Code extends 422 ? InvalidInput : never);
+};
+
 /**
  * One path segment's routes: its methods by lower-cased name, and the
  * segments below it, a path parameter keeping its `:name`.
  */
-type RouteNode<TRoutes> = {
+type RouteNode<TRoutes, InvalidInput, Defaults> = {
   [
     TKey in Children<TRoutes> | MethodName<Here<TRoutes>>
   ]: TKey extends MethodName<Here<TRoutes>>
     ? TKey extends Children<TRoutes>
       ? RouteTypeError<"a path segment has the name of a method on the same path">
-      : ClientRoute<MethodRoute<Here<TRoutes>, TKey>>
-    : RouteNode<Below<TRoutes, TKey>>;
+      : HttpRoute<MethodRoute<Here<TRoutes>, TKey>, InvalidInput, Defaults>
+    : RouteNode<Below<TRoutes, TKey>, InvalidInput, Defaults>;
 };
 
 /**
  * Full-path method routes (`RoutesOf` a group) as the segment tree a client
  * walks: `RouteTree<…>["v1"]["files"][":fileId"]["get"]`.
  */
-export type RouteTree<TRoutes> = RouteNode<Relative<TRoutes>>;
+export type RouteTree<
+  TRoutes,
+  InvalidInput = never,
+  Defaults = never,
+> = RouteNode<Relative<TRoutes>, InvalidInput, Defaults>;
 
 type Identical<A, B> =
   (<T>(value: T) => T extends A ? 1 : 2) extends <T>(
@@ -272,51 +310,108 @@ type Identical<A, B> =
     ? true
     : false;
 
-/** The shared handler factory owns refusal statuses. Check all other statuses,
- * including the raw answer before the encoder removes undeclared fields. */
-type WithoutRefusals<
-  T extends { response: unknown },
-  TRefusal extends number,
-> = {
-  [K in keyof T]: K extends "response" ? Omit<T[K], TRefusal> : T[K];
+/** An operation may define a business error at a shared status. Its schema
+ * then owns the complete answer at that status. All other refusals must
+ * match the factory, even before the response schema runs. */
+type WithRefusals<Declared, Refusals> = {
+  [Code in keyof Declared | keyof Refusals]: Code extends keyof Declared
+    ? Declared[Code]
+    : Refusals[Code & keyof Refusals];
 };
 
-type MatchesOperation<TExpected, TActual, TRefusal extends number> =
-  ConfigOf<TActual> extends Omit<ConfigOf<TExpected>, "path" | "method">
-    ? Identical<
-        RouteIO<TExpected>,
-        WithoutRefusals<InferredRouteIO<TActual>, TRefusal>
-      > extends true
-      ? Identical<
-          RouteIO<TExpected>,
-          WithoutRefusals<RouteIO<TActual>, TRefusal>
-        > extends true
-        ? Identical<
-            ClientRoute<TExpected>,
-            WithoutRefusals<ClientRoute<TActual>, TRefusal>
-          >
-        : false
-      : false
-    : false;
+type WithHandlerAnswers<IO, Refusals> = {
+  [K in keyof IO]: K extends "response" ? WithRefusals<IO[K], Refusals> : IO[K];
+};
+
+type Concrete<T> = [T] extends [never]
+  ? false
+  : unknown extends T
+    ? false
+    : true;
+
+// Inspect the schema before replay headers can turn unknown into an object.
+type ConcreteInputs<C> = {
+  [K in keyof C & RequestSlot]: Identical<C[K], undefined> extends true
+    ? true
+    : Concrete<Slot<C, K>>;
+}[keyof C & RequestSlot];
+
+type ConcreteAnswers<T> = [keyof T] extends [never]
+  ? false
+  : number extends keyof T
+    ? false
+    : string extends keyof T
+      ? false
+      : { [K in keyof T]: Concrete<T[K]> }[keyof T];
+
+// LiteralCode ignores dynamic status codes when building the client tree.
+// An operation proof cannot ignore such a branch of the handler's union.
+type KnownStatus<T> =
+  T extends HttpStatusResponse<infer Code>
+    ? number extends Code
+      ? false
+      : true
+    : true;
+
+type MatchesOperation<Expected, Actual, Refusals> = [ConfigOf<Actual>] extends [
+  Omit<ConfigOf<Expected>, "path" | "method">,
+]
+  ? [
+      Concrete<Expected>,
+      Concrete<Actual>,
+      Concrete<ConfigOf<Expected>>,
+      Concrete<ConfigOf<Actual>>,
+      ConcreteInputs<ConfigOf<Expected>>,
+      ConcreteInputs<ConfigOf<Actual>>,
+      // Schema-only declarations use never. Implementations need a real answer.
+      unknown extends AnswerOf<Expected> ? false : true,
+      Concrete<AnswerOf<Actual>>,
+      KnownStatus<AnswerOf<Actual>>,
+      ConcreteAnswers<ClientRoute<Expected>["response"]>,
+      ConcreteAnswers<
+        WithRefusals<ClientRoute<Expected>["response"], Refusals>
+      >,
+      Identical<
+        WithHandlerAnswers<RouteIO<Expected>, Refusals>,
+        InferredRouteIO<Actual>
+      >,
+      Identical<
+        WithHandlerAnswers<RouteIO<Expected>, Refusals>,
+        RouteIO<Actual>
+      >,
+      Identical<
+        WithHandlerAnswers<ClientRoute<Expected>, Refusals>,
+        ClientRoute<Actual>
+      >,
+    ][number] extends true
+    ? true
+    : false
+  : false;
+
+type LiteralKeys<T> = string extends keyof T ? never : keyof T;
+
+type MethodMismatches<Path, Contracts, Served, Refusals> = [
+  LiteralKeys<Contracts>,
+] extends [never]
+  ? [Path, "invalid methods"]
+  : {
+      [M in keyof Contracts]: M extends LiteralKeys<Served>
+        ? MatchesOperation<Contracts[M], Served[M], Refusals> extends true
+          ? never
+          : [Path, M, "incompatible"]
+        : [Path, M, "missing method"];
+    }[keyof Contracts];
 
 /** Index by the mounted path and method, so deleting or remounting an operation
  * fails the same proof as changing a handler's input or output. */
 export type OperationMismatches<
   TContracts,
   TServed,
-  TRefusal extends number,
-> = {
-  [P in keyof TContracts]: {
-    [M in keyof TContracts[P]]: P extends keyof TServed
-      ? M extends keyof TServed[P]
-        ? MatchesOperation<
-            TContracts[P][M],
-            TServed[P][M],
-            TRefusal
-          > extends true
-          ? never
-          : [P, M, "incompatible"]
-        : [P, M, "missing method"]
-      : [P, M, "missing path"];
-  }[keyof TContracts[P]];
-}[keyof TContracts];
+  TRefusals extends Record<number, unknown>,
+> = [LiteralKeys<TContracts>] extends [never]
+  ? ["invalid contracts"]
+  : {
+      [P in keyof TContracts]: P extends LiteralKeys<TServed>
+        ? MethodMismatches<P, TContracts[P], TServed[P], TRefusals>
+        : [P, "missing path"];
+    }[keyof TContracts];
