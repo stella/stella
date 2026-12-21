@@ -1041,7 +1041,8 @@
       },
       "loadFailed": "Nastavení oznámení se nepodařilo načíst.",
       "pushUnavailable": "Pro push oznámení se přihlaste do aplikace stella v telefonu.",
-      "saveFailed": "Toto nastavení se nepodařilo uložit. Zkuste to znovu."
+      "saveFailed": "Toto nastavení se nepodařilo uložit. Zkuste to znovu.",
+      "saveUnconfirmed": "Server neodpověděl, takže toto nastavení možná není uložené. Načtěte znovu a uvidíte, co se uložilo."
     },
     "title": "Oznámení"
   },

@@ -10,6 +10,7 @@ import {
   NOTIFICATION_KIND,
   NOTIFICATION_KIND_ORDER,
 } from "@stll/api-contract/notifications";
+import { TWO_FACTOR_SETUP_REQUIRED_CODE } from "@stll/api-contract/two-factor-policy";
 
 import type { Fetch } from "@/connection/http";
 import {
@@ -18,9 +19,11 @@ import {
   type StoredSession,
 } from "@/connection/session";
 import {
+  createNotificationPreferencesStore,
   readNotificationPreferences,
   writeNotificationPreference,
 } from "@/state/notification-preferences";
+import type { NotificationPreferencesView } from "@/state/notification-preferences";
 
 const SESSION: StoredSession = {
   serverUrl: "https://stella.example.com",
@@ -176,5 +179,222 @@ describe("how each notification reaches the person", () => {
     });
 
     expect(saved.isOk() && saved.value).toBe(true);
+  });
+});
+
+type Sent = { readonly route: string; readonly body: unknown };
+
+/**
+ * A signed-in phone whose server answers each request with the next reply
+ * the test scripts, so a test decides when, and whether, an answer arrives.
+ */
+const scriptedPhone = () => {
+  const sent: Sent[] = [];
+  const replies: ((request: Sent) => Promise<Response>)[] = [];
+  const fetch: Fetch = async (input, init) => {
+    const request = {
+      route: `${init?.method ?? "GET"} ${input.replace(SESSION.serverUrl, "")}`,
+      body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+    };
+    sent.push(request);
+    const reply = replies.shift();
+    if (reply === undefined) {
+      throw new Error(`No reply scripted for ${request.route}`);
+    }
+    return await reply(request);
+  };
+  const store = createSessionStore({
+    read: async () => SESSION,
+    write: async () => {},
+    prepareClear: async () => {},
+    clear: async () => {},
+  });
+  const source = createAccessTokenSource({
+    fetch,
+    initialAccess: { token: "access-0", expiresAt: Number.MAX_SAFE_INTEGER },
+    now: () => 0,
+    session: SESSION,
+    generation: store.generation(),
+    store,
+  });
+  return {
+    sent,
+    /** Answers the next request with `body`. */
+    answer: (body: unknown, status = 200) => {
+      replies.push(async () => Response.json(body, { status }));
+    },
+    /** Answers the next request when the returned function is called. */
+    hold: (body: unknown) => {
+      const { promise, resolve } = Promise.withResolvers<undefined>();
+      replies.push(async () => {
+        await promise;
+        return Response.json(body);
+      });
+      return () => {
+        resolve(undefined);
+      };
+    },
+    /** The next request gets no answer: the connection drops. */
+    drop: () => {
+      replies.push(async () => {
+        throw new TypeError("Network request failed");
+      });
+    },
+    preferences: createNotificationPreferencesStore({ fetch, source }),
+  };
+};
+
+const PATCH = "PATCH /v1/me/notification-preferences";
+const GET = "GET /v1/me/notification-preferences";
+
+const mentionEmail = (view: NotificationPreferencesView) =>
+  view.status === "ready"
+    ? view.rows.find(({ kind }) => kind === NOTIFICATION_KIND.MENTION)?.channels
+        .email
+    : undefined;
+
+const stored = (changes: Partial<NotificationPreferenceMatrix> = {}) => ({
+  preferences: matrix(changes),
+  pushDeviceRegistered: true,
+});
+
+const EMAIL_OFF = { ...ALL_ON, email: false };
+
+describe("the phone's notification switches", () => {
+  test("a refused save puts the switch back and says why", async () => {
+    const phone = scriptedPhone();
+    phone.answer(stored());
+    await phone.preferences.refresh();
+    phone.answer({ message: "Not allowed" }, 403);
+
+    await phone.preferences.toggle(NOTIFICATION_KIND.MENTION, "email", false);
+
+    const view = phone.preferences.read();
+    expect(mentionEmail(view)).toBe(true);
+    expect(view.status === "ready" && view.problem?.kind).toBe("refused");
+    expect(phone.sent.map(({ route }) => route)).toEqual([GET, PATCH]);
+  });
+
+  test("a save refused for missing two-factor setup puts the switch back and says so", async () => {
+    const phone = scriptedPhone();
+    phone.answer(stored());
+    await phone.preferences.refresh();
+    phone.answer(
+      { message: "Set up two-factor", code: TWO_FACTOR_SETUP_REQUIRED_CODE },
+      403,
+    );
+
+    await phone.preferences.toggle(NOTIFICATION_KIND.MENTION, "email", false);
+
+    const view = phone.preferences.read();
+    expect(mentionEmail(view)).toBe(true);
+    expect(
+      view.status === "ready" &&
+        view.problem?.kind === "refused" &&
+        view.problem.error._tag === "ApiRequestError" &&
+        view.problem.error.code,
+    ).toBe(TWO_FACTOR_SETUP_REQUIRED_CODE);
+  });
+
+  test("a save whose answer is lost shows what the server stored, read back", async () => {
+    const phone = scriptedPhone();
+    phone.answer(stored());
+    await phone.preferences.refresh();
+    // The server stored the change, but its answer never arrived.
+    phone.drop();
+    phone.answer(stored({ [NOTIFICATION_KIND.MENTION]: EMAIL_OFF }));
+
+    await phone.preferences.toggle(NOTIFICATION_KIND.MENTION, "email", false);
+
+    const view = phone.preferences.read();
+    expect(mentionEmail(view)).toBe(false);
+    expect(view.status === "ready" && view.problem).toBeNull();
+    expect(phone.sent.map(({ route }) => route)).toEqual([GET, PATCH, GET]);
+  });
+
+  test("a lost save that was not stored goes back, as the server reads it", async () => {
+    const phone = scriptedPhone();
+    phone.answer(stored());
+    await phone.preferences.refresh();
+    phone.drop();
+    phone.answer(stored());
+
+    await phone.preferences.toggle(NOTIFICATION_KIND.MENTION, "email", false);
+
+    const view = phone.preferences.read();
+    expect(mentionEmail(view)).toBe(true);
+    expect(view.status === "ready" && view.problem?.kind).toBe("refused");
+  });
+
+  test("a lost save that cannot be read back is marked unconfirmed, not guessed", async () => {
+    const phone = scriptedPhone();
+    phone.answer(stored());
+    await phone.preferences.refresh();
+    phone.drop();
+    phone.drop();
+
+    await phone.preferences.toggle(NOTIFICATION_KIND.MENTION, "email", false);
+
+    const view = phone.preferences.read();
+    expect(view.status === "ready" && view.problem?.kind).toBe("unconfirmed");
+    expect(view.status === "ready" && [...view.unconfirmed]).toEqual([
+      "mention:email",
+    ]);
+
+    // Reading again settles it with what the server holds.
+    phone.answer(stored({ [NOTIFICATION_KIND.MENTION]: EMAIL_OFF }));
+    await phone.preferences.refresh();
+    const settled = phone.preferences.read();
+    expect(mentionEmail(settled)).toBe(false);
+    expect(settled.status === "ready" && settled.problem).toBeNull();
+    expect(settled.status === "ready" && settled.unconfirmed.size).toBe(0);
+  });
+
+  test("closing and reopening the sheet during a save keeps the save, its lock and its value", async () => {
+    const phone = scriptedPhone();
+    phone.answer(stored());
+    await phone.preferences.refresh();
+    const answerSave = phone.hold(
+      stored({ [NOTIFICATION_KIND.MENTION]: EMAIL_OFF }),
+    );
+    const saving = phone.preferences.toggle(
+      NOTIFICATION_KIND.MENTION,
+      "email",
+      false,
+    );
+
+    // Reopened: the read answers before the save is stored.
+    phone.answer(stored());
+    await phone.preferences.refresh();
+    const reopened = phone.preferences.read();
+    expect(mentionEmail(reopened)).toBe(false);
+    expect(reopened.status === "ready" && [...reopened.saving]).toEqual([
+      "mention:email",
+    ]);
+
+    // A second tap on the same switch while it saves sends nothing.
+    await phone.preferences.toggle(NOTIFICATION_KIND.MENTION, "email", true);
+    expect(phone.sent.filter(({ route }) => route === PATCH)).toHaveLength(1);
+
+    answerSave();
+    await saving;
+    const saved = phone.preferences.read();
+    expect(mentionEmail(saved)).toBe(false);
+    expect(saved.status === "ready" && saved.saving.size).toBe(0);
+  });
+
+  test("a read sent before a save finished does not undo it", async () => {
+    const phone = scriptedPhone();
+    phone.answer(stored());
+    await phone.preferences.refresh();
+    const answerRead = phone.hold(stored());
+    const reading = phone.preferences.refresh();
+    phone.answer(stored({ [NOTIFICATION_KIND.MENTION]: EMAIL_OFF }));
+
+    await phone.preferences.toggle(NOTIFICATION_KIND.MENTION, "email", false);
+    answerRead();
+    await reading;
+
+    expect(mentionEmail(phone.preferences.read())).toBe(false);
   });
 });

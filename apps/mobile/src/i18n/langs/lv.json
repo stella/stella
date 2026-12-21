@@ -1041,7 +1041,8 @@
       },
       "loadFailed": "Jūsu paziņojumu iestatījumus neizdevās ielādēt.",
       "pushUnavailable": "Lai saņemtu push paziņojumus, pierakstieties stella lietotnē savā tālrunī.",
-      "saveFailed": "Šo iestatījumu neizdevās saglabāt. Mēģiniet vēlreiz."
+      "saveFailed": "Šo iestatījumu neizdevās saglabāt. Mēģiniet vēlreiz.",
+      "saveUnconfirmed": "Jūsu serveris neatbildēja, tāpēc šis iestatījums, iespējams, nav saglabāts. Ielādējiet no jauna, lai redzētu, kas ir saglabāts."
     },
     "title": "Paziņojumi"
   },

@@ -40,6 +40,8 @@ import {
   TIMER_ACTIVITY_PUSH,
   writeTimerActivityDetails,
 } from "@/native/timer-activity-device";
+import { notificationPreferencesFor } from "@/state/notification-preferences";
+import type { NotificationPreferencesStore } from "@/state/notification-preferences";
 import { useUiColors } from "@/theme";
 
 const serverHostOf = (serverUrl: string | null): string | null => {
@@ -113,6 +115,9 @@ const SettingsScreen = () => {
               label={t("notifications.title")}
               last={false}
               onPress={() => {
+                // Each opening reads what other devices saved; a save still
+                // on its way keeps the value it shows.
+                void notificationPreferencesFor(state.source).refresh();
                 setNotificationsOpen(true);
               }}
             />
@@ -193,10 +198,9 @@ const SettingsScreen = () => {
 
       {session !== null && state.status === "signed-in" ? (
         <NotificationsSheet
-          key={session.signInId}
           onOpenChange={setNotificationsOpen}
           open={notificationsOpen}
-          source={state.source}
+          store={notificationPreferencesFor(state.source)}
         />
       ) : null}
     </>
@@ -330,11 +334,11 @@ const DictationSheet = ({
 const NotificationsSheet = ({
   onOpenChange,
   open,
-  source,
+  store,
 }: {
   readonly onOpenChange: (open: boolean) => void;
   readonly open: boolean;
-  readonly source: AccessTokenSource;
+  readonly store: NotificationPreferencesStore;
 }) => {
   const t = useTranslations();
   return (
@@ -349,8 +353,7 @@ const NotificationsSheet = ({
           contentContainerStyle={{ paddingBottom: 24 }}
           showsVerticalScrollIndicator={false}
         >
-          {/* Mounted while open, so each opening reads what other devices saved. */}
-          {open ? <NotificationPreferencesSetting source={source} /> : null}
+          <NotificationPreferencesSetting store={store} />
         </ScrollView>
       </SheetPopup>
     </Sheet>

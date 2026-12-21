@@ -1041,7 +1041,8 @@
       },
       "loadFailed": "Non è stato possibile caricare le tue impostazioni delle notifiche.",
       "pushUnavailable": "Per le notifiche push, accedi all’app stella sul telefono.",
-      "saveFailed": "Non è stato possibile salvare questa impostazione. Riprova."
+      "saveFailed": "Non è stato possibile salvare questa impostazione. Riprova.",
+      "saveUnconfirmed": "Il server non ha risposto, quindi questa impostazione potrebbe non essere stata salvata. Ricarica per vedere cosa è stato salvato."
     },
     "title": "Notifiche"
   },

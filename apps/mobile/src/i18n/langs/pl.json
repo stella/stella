@@ -1041,7 +1041,8 @@
       },
       "loadFailed": "Nie udało się wczytać Twoich ustawień powiadomień.",
       "pushUnavailable": "Aby dostawać powiadomienia push, zaloguj się do aplikacji stella w telefonie.",
-      "saveFailed": "Nie udało się zapisać tego ustawienia. Spróbuj ponownie."
+      "saveFailed": "Nie udało się zapisać tego ustawienia. Spróbuj ponownie.",
+      "saveUnconfirmed": "Serwer nie odpowiedział, więc to ustawienie mogło nie zostać zapisane. Wczytaj ponownie, aby zobaczyć, co zostało zapisane."
     },
     "title": "Powiadomienia"
   },

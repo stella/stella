@@ -1041,7 +1041,8 @@
       },
       "loadFailed": "Não foi possível carregar suas configurações de notificações.",
       "pushUnavailable": "Para receber push, entre no app stella no seu celular.",
-      "saveFailed": "Não foi possível salvar esta configuração. Tente novamente."
+      "saveFailed": "Não foi possível salvar esta configuração. Tente novamente.",
+      "saveUnconfirmed": "Seu servidor não respondeu, então esta configuração pode não ter sido salva. Recarregue para ver o que foi salvo."
     },
     "title": "Notificações"
   },

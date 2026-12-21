@@ -1041,7 +1041,8 @@
       },
       "loadFailed": "Teie teavituste seadeid ei õnnestunud laadida.",
       "pushUnavailable": "Push-teavituste saamiseks logige oma telefonis stella rakendusse sisse.",
-      "saveFailed": "Seda seadet ei õnnestunud salvestada. Proovige uuesti."
+      "saveFailed": "Seda seadet ei õnnestunud salvestada. Proovige uuesti.",
+      "saveUnconfirmed": "Teie server ei vastanud, seega ei pruugi see seade olla salvestatud. Laadige uuesti, et näha, mis salvestati."
     },
     "title": "Teavitused"
   },
