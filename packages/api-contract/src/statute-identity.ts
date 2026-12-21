@@ -505,13 +505,16 @@ const TITLE_WINDOW_CHARS = 400;
 /** `ustawa z dnia 7 lipca 1994 r. - Prawo budowlane (t.j. `, up to the end. */
 const DATED_TITLE_RE =
   /(?<![\p{L}\p{N}])ustaw\p{L}{0,3} z(?: dnia)? \d{1,2} \p{L}{4,12} (?<enacted>\d{4})(?: ?r\.?(?!\p{L}))?[ ,:–—-]{1,4}(?<title>\p{L}[\p{L} -]{0,300})(?:\((?:t\. ?j\. ?)?)?$/iu;
+/** Polish coordinating words, folded: a closed class, so listed whole. */
+const CONJUNCTION_SOURCE =
+  "a|albo|ale|ani|badz|czy|i|jak|lecz|lub|natomiast|ni|oraz|rowniez|takze|tez|tudziez|wraz|wzglednie|zas";
 /**
  * What can join a second act to the first. Many titles hold such a word
  * themselves (`o prawie autorskim i prawach pokrewnych`); they are searched,
  * as no list of act names tells the two apart.
  */
 const TITLE_JOIN_RE = new RegExp(
-  String.raw`(?<!\p{L})(?:${NEUTRAL_SOURCE})(?!\p{L})|(?<!\p{L})-|-(?!\p{L})`,
+  String.raw`(?<!\p{L})(?:${CONJUNCTION_SOURCE}|${NEUTRAL_SOURCE})(?!\p{L})|(?<!\p{L})-|-(?!\p{L})`,
   "iu",
 );
 
