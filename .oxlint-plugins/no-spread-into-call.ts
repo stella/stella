@@ -18,6 +18,7 @@
 //   it is written.
 // We rely on the readonly tuple contract. Deliberate mutation through
 // Object.assign or another alias is outside this syntactic check.
+// Autofix assumes ordinary arrays. Accessors that observe the target during append can see interleaved reads and writes.
 // A spread into apply can shift the list slot, so report even a fixed pair.
 // Anything else fails closed: imports, plain arrays, a `const` aliasing
 // another binding, tuples typed without `as const`. The analysis is
@@ -326,6 +327,55 @@ const collectionTarget = (context: Context) => {
     : "undeclared";
 };
 
+// Playwright and injected page scripts run a copy of the function without
+// its module scope. A callback, export or other escaping function can be
+// serialized by its consumer, even when the serializer is in another file.
+const runsInModule = (context: Context, enclosing: ESTree.Node): boolean => {
+  if (
+    enclosing.type === "ClassDeclaration" ||
+    enclosing.type === "ClassExpression"
+  ) {
+    return false;
+  }
+  if (
+    enclosing.type !== "FunctionDeclaration" &&
+    enclosing.type !== "ArrowFunctionExpression" &&
+    enclosing.type !== "FunctionExpression"
+  ) {
+    return true;
+  }
+  const binding =
+    enclosing.type === "FunctionDeclaration" ? enclosing : enclosing.parent;
+  if (
+    binding.type !== "FunctionDeclaration" &&
+    binding.type !== "VariableDeclarator"
+  ) {
+    return false;
+  }
+  const declaration =
+    binding.type === "VariableDeclarator" ? binding.parent : binding;
+  if (
+    declaration.parent?.type === "ExportNamedDeclaration" ||
+    declaration.parent?.type === "ExportDefaultDeclaration" ||
+    binding.id?.type !== "Identifier"
+  ) {
+    return false;
+  }
+  const id = binding.id;
+  const variable = context.sourceCode
+    .getDeclaredVariables(binding)
+    .find((candidate) => candidate.identifiers.includes(id));
+  return (
+    variable !== undefined &&
+    variable.references.every(
+      ({ identifier, init }) =>
+        init ||
+        (identifier.parent?.type === "CallExpression" &&
+          identifier.parent.callee === identifier),
+    )
+  );
+};
+
 const collectionOperation = (context: Context, node: ESTree.CallExpression) => {
   const { callee, arguments: args } = node;
   const spread = args.at(0);
@@ -353,6 +403,13 @@ const collectionOperation = (context: Context, node: ESTree.CallExpression) => {
   if (method !== "push" && method !== "min" && method !== "max") {
     return undefined;
   }
+  if (
+    !sourceCode
+      .getAncestors(node)
+      .every((parent) => runsInModule(context, parent))
+  ) {
+    return undefined;
+  }
   return { receiver, method, list };
 };
 
@@ -372,7 +429,13 @@ const collectionFix = (
   if (method === "push" && node.parent.type === "ExpressionStatement") {
     const variable = resolveVariable(context, receiver);
     const array = variable && stableInitializer(variable);
-    if (!variable || array?.type !== "ArrayExpression") {
+    const declaration = variable?.defs.at(0)?.node;
+    if (
+      array?.type !== "ArrayExpression" ||
+      declaration?.type !== "VariableDeclarator" ||
+      declaration.id.type !== "Identifier" ||
+      declaration.id.name !== receiver.name
+    ) {
       return undefined;
     }
     if (target === "standalone") {
@@ -388,15 +451,10 @@ const collectionFix = (
     }
     // TypeScript infers the element type of an unannotated [] from push
     // calls. A helper call would leave such an array implicitly any[].
-    const declaration = variable.defs.at(0)?.node;
     if (
       Array.isArray(array.elements) &&
       array.elements.length === 0 &&
-      !(
-        isAstNode(declaration) &&
-        isIdentifier(declaration.id) &&
-        declaration.id.typeAnnotation
-      )
+      !declaration.id.typeAnnotation
     ) {
       return undefined;
     }

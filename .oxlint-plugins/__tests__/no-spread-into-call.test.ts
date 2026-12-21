@@ -175,6 +175,11 @@ test("private workspaces use the shared operations and reach a fixed point", asy
       "pushEach",
       "const target: number[] = []; pushEach(target, values);",
     ],
+    [
+      "const render = () => Math.min(...values); render();",
+      "minOf",
+      "const render = () => minOf(values); render();",
+    ],
     ["Math.min(...values);", "minOf", "minOf(values);"],
     ["Math.max(...values);", "maxOf", "maxOf(values);"],
   ] as const) {
@@ -243,4 +248,37 @@ test("mapped forwarding loses its bound when the source has writes", async () =>
       "f.apply(null, values, extra);",
     ]),
   ).toEqual([[5], [5], [5]]);
+});
+
+test("the automatic append requires the variable itself to hold the literal", async () => {
+  for (const file of ["apps/api/src/example.ts", "scripts/example.ts"]) {
+    for (const binding of [
+      "const [sink] = [{ push(...args) { observe(args); } }];",
+      "const [{ sink }] = [{ sink: custom }];",
+      "const [sink = custom] = [];",
+    ]) {
+      const source = `import { values } from "./source";\n${binding} sink.push(...values);`;
+      expect(await fixSource(source, file)).toEqual({ lines: [2], source });
+    }
+  }
+});
+
+test("serialized callbacks keep their diagnostic without acquiring module imports", async () => {
+  for (const call of [
+    "row.evaluate(() => { const rects = [0]; rects.push(...values); });",
+    "page.evaluateHandle(() => Math.max(...values));",
+    "page.addInitScript(() => Math.min(...values));",
+    "locator.evaluateAll(xs => xs.map(x => Math.max(...x)));",
+    "page.waitForFunction(() => Math.max(...values));",
+    "const render = () => Math.min(...values); page.evaluate(render);",
+    "function worker() { return Math.min(...values); } new Blob([worker.toString()]);",
+    "export const pageScript = () => { const out = [0]; out.push(...values); };",
+    "chrome.scripting.executeScript({ func: () => Math.max(...values) });",
+  ]) {
+    const source = `import { values } from "./source";\n${call}`;
+    expect(await fixSource(source, "apps/web/src/example.ts")).toEqual({
+      lines: [2],
+      source,
+    });
+  }
 });
