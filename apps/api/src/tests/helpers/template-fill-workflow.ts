@@ -1,12 +1,17 @@
 import { afterAll, beforeAll } from "bun:test";
 import { eq, sql } from "drizzle-orm";
-import { deepStrictEqual, ok } from "node:assert";
+import { deepStrictEqual, strictEqual } from "node:assert";
 import path from "node:path";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { validateLetterhead } from "@stll/docx-authoring/letterhead";
-import { ZipArchive } from "@stll/docx-core/zip";
-import { OOXML_NS } from "@stll/docx-utils";
+import {
+  createDocx,
+  createEmptyDocument,
+  extractDocxText,
+  paragraph,
+  parseDocx,
+} from "@stll/folio-core/server";
 
 import { safeDbFromScoped, type ScopedDb } from "@/api/db/safe-db";
 import {
@@ -21,12 +26,8 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { withDeferredCommitEffects } from "@/api/lib/idempotency/commit-effects";
 import { buildTemplateS3Key } from "@/api/lib/templates/storage-keys";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
-import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 import { executeRowsTransaction } from "@/api/tests/helpers/pglite-rows-scoped-db";
-import {
-  letterheadTemplate,
-  wireTemplateStories,
-} from "@/api/tests/helpers/template-stories";
+import { letterheadTemplate } from "@/api/tests/helpers/template-stories";
 import { installPgliteMigration } from "@/api/tests/pglite-schema";
 import {
   getRlsFixture,
@@ -46,42 +47,77 @@ export const refusal = {
   code: 404,
   response: { message: "Template not found" },
 };
-const paragraph = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
+export const noticeBody = [
+  { text: "Notice to June Fenwick", style: "Recipient" },
+  { text: "Respond within 10 days." },
+];
 
 export const notice = async (authored?: "header" | "footer") => {
-  const zip = await ZipArchive.read(
-    await minimalDocx(`${paragraph("Notice to {{client}}")}<w:sectPr/>`),
-  );
+  const doc = createEmptyDocument();
+  doc.package.styles = {
+    styles: [
+      {
+        type: "paragraph",
+        styleId: "Recipient",
+        name: "Recipient",
+        rPr: { fontSize: 31 },
+      },
+    ],
+  };
+  doc.package.document.content = [
+    paragraph("Notice to {{client}}", { styleId: "Recipient" }),
+    paragraph("Respond within 10 days."),
+  ];
   if (authored) {
-    const tag = authored === "header" ? "hdr" : "ftr";
-    zip.set(
-      `word/${authored}1.xml`,
-      `<w:${tag} xmlns:w="${OOXML_NS.w}">${paragraph("County Court")}</w:${tag}>`,
-    );
-    await wireTemplateStories(zip);
+    const rId = "rIdBand";
+    const parts = new Map([
+      [
+        rId,
+        {
+          type: authored,
+          hdrFtrType: "default" as const,
+          content: [paragraph("County Court")],
+        },
+      ],
+    ]);
+    const ref = [{ type: "default" as const, rId }];
+    if (authored === "header") {
+      doc.package.headers = parts;
+      doc.package.document.finalSectionProperties = { headerReferences: ref };
+    } else {
+      doc.package.footers = parts;
+      doc.package.document.finalSectionProperties = { footerReferences: ref };
+    }
   }
-  return await zip.generate({ compression: "store" });
+  return new Uint8Array(await createDocx(doc));
 };
 
 export const readNotice = async (bytes: Uint8Array) => {
-  const zip = await ZipArchive.read(bytes);
-  const xml = await zip.entry("word/document.xml")?.text();
-  ok(xml);
-  ok(xml.includes("June Fenwick") && !xml.includes("{{client}}"));
+  const { paragraphs } = await extractDocxText(bytes);
+  deepStrictEqual(
+    paragraphs
+      .filter(({ source }) => source === "body")
+      .map(({ index: _index, source: _source, ...body }) => body),
+    noticeBody,
+  );
+  const doc = await parseDocx(bytes, { preloadFonts: false });
+  const recipient = doc.package.styles?.styles.find(
+    ({ styleId }) => styleId === "Recipient",
+  );
+  strictEqual(recipient?.rPr?.fontSize, 31);
+  const section = doc.package.document.finalSectionProperties;
   const stories = [];
   for (const kind of ["header", "footer"]) {
-    const entry = zip.entry(`word/${kind}1.xml`);
+    const refs =
+      kind === "header" ? section?.headerReferences : section?.footerReferences;
+    const linked = paragraphs.filter(({ source }) => source === kind);
     deepStrictEqual(
-      Array.from(xml.matchAll(new RegExp(`<w:${kind}Reference\\b`, "gu")))
-        .length,
-      entry ? 1 : 0,
+      refs?.map(({ type }) => type) ?? [],
+      linked.map(() => "default"),
     );
-    if (!entry) {
-      continue;
+    for (const { text } of linked) {
+      stories.push({ kind, label: text });
     }
-    const story = await entry.text();
-    const label = /<w:t(?: [^>]*)?>([^<]+)<\/w:t>/u.exec(story)?.at(1);
-    stories.push({ kind, label });
   }
   return stories;
 };
