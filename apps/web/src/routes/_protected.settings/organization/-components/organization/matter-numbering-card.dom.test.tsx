@@ -62,6 +62,12 @@ globalThis.fetch = Object.assign(
       server.writes += 1;
       const update = await request.json();
       server.sent.push(update);
+      if ("matterNumberPattern" in update !== "matterNumberPadding" in update) {
+        return Response.json(
+          { message: "Pattern and padding go together" },
+          { status: 400 },
+        );
+      }
       if (server.reply !== "lost before applying") {
         server.settings = { ...server.settings, ...update };
       }
@@ -192,7 +198,12 @@ test.each([
   },
 );
 
-test("a save sends only the edited field", async () => {
+test("a save sends the whole number format and no unedited name", async () => {
   await mountAndSave("confirmed");
-  expect(server.sent).toEqual([{ matterNumberPattern: "B/{SEQ}" }]);
+  expect(server.sent).toEqual([
+    {
+      matterNumberPattern: "B/{SEQ}",
+      matterNumberPadding: STORED.matterNumberPadding,
+    },
+  ]);
 });

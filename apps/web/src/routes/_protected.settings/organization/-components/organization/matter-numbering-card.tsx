@@ -95,8 +95,15 @@ type MatterNumberingSettings = {
 };
 
 type MatterNumberingUpdate = Partial<
-  Omit<MatterNumberingSettings, "matterNumberingEnabled">
->;
+  Pick<MatterNumberingSettings, "documentNamePattern">
+> &
+  (
+    | Pick<
+        MatterNumberingSettings,
+        "matterNumberPattern" | "matterNumberPadding"
+      >
+    | { matterNumberPattern?: never; matterNumberPadding?: never }
+  );
 
 /**
  * A field that shows the stored value until it is edited. The edit outlives
@@ -221,13 +228,13 @@ const MatterNumberingCardBody = ({
   const selectedPreset = isCustom ? "custom" : pattern;
   const saving = updateMutation.isPending;
   const storedNamePattern = namePattern === "" ? null : namePattern;
-  // Only edited fields are sent, so a save never writes back an older read of
-  // a field that someone else changed.
+  // The number format is one value to the server, so its pattern and padding go
+  // together. An unedited part is left out, so a save never writes back an
+  // older read of it.
   const update: MatterNumberingUpdate = {
-    ...(pattern !== settings.matterNumberPattern && {
+    ...((pattern !== settings.matterNumberPattern ||
+      padding !== settings.matterNumberPadding) && {
       matterNumberPattern: pattern,
-    }),
-    ...(padding !== settings.matterNumberPadding && {
       matterNumberPadding: padding,
     }),
     ...(storedNamePattern !== settings.documentNamePattern && {
