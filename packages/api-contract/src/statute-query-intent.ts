@@ -19,6 +19,11 @@ import {
   statuteGazetteAbbreviation,
 } from "./statute-gazette";
 import {
+  type PolishActMention,
+  readPolishActMentions,
+  readPolishArticle,
+} from "./statute-identity";
+import {
   isStatuteGazetteCountry,
   STATUTE_QUERY_CAPABILITIES,
   type StatuteGazetteCountry,
@@ -235,6 +240,68 @@ const hungarianIntent = (text: string): StatuteQueryIntent | null => {
   };
 };
 
+const polishTarget = ({ act, label }: PolishActMention) => ({
+  collection: act.gazette,
+  number: String(act.position),
+  year: String(act.year),
+  label,
+});
+
+/**
+ * A Polish entry naming exactly one act by its gazette position, a code's
+ * title or its initials, with the article it names ahead of the act.
+ */
+const polishIntent = (text: string): StatuteQueryIntent | null => {
+  const [mention, ...others] = readPolishActMentions(text);
+  return mention === undefined || others.length > 0
+    ? null
+    : {
+        type: "act",
+        ...polishTarget(mention),
+        provision: readPolishArticle(text),
+      };
+};
+
+/** A country whose acts are read by its gazette's own designations. */
+type DesignationCountry = Exclude<StatuteQueryCountry, StatuteGazetteCountry>;
+
+const designationIntent = (
+  country: DesignationCountry,
+  text: string,
+): StatuteQueryIntent | null => {
+  switch (country) {
+    case "hun":
+      return hungarianIntent(text);
+    case "pol":
+      return polishIntent(text);
+    default:
+      country satisfies never;
+      return panic("Unhandled statute designation grammar");
+  }
+};
+
+const designationReferences = (
+  country: DesignationCountry,
+  text: string,
+): StatuteQueryReference[] => {
+  switch (country) {
+    case "hun":
+      return readHungarianActCitations(text, LATEST_READING).map((act) => ({
+        country,
+        ...hungarianTarget(act),
+        label: null,
+      }));
+    case "pol":
+      return readPolishActMentions(text).map((mention) => ({
+        country,
+        ...polishTarget(mention),
+      }));
+    default:
+      country satisfies never;
+      return panic("Unhandled statute designation grammar");
+  }
+};
+
 /**
  * Read an entry as an act reference where it is one. Number grammar is lenient
  * about spacing and about the words around the number; aliases are matched
@@ -250,7 +317,7 @@ export const parseStatuteQuery = (
     return { type: "empty" };
   }
   if (!isStatuteGazetteCountry(country)) {
-    return hungarianIntent(text) ?? { type: "text", text };
+    return designationIntent(country, text) ?? { type: "text", text };
   }
   const folded = foldStatuteQuery(text);
 
@@ -357,11 +424,7 @@ export const readStatuteQueryReferences = (
   raw: string,
 ): StatuteQueryReference[] => {
   if (!isStatuteGazetteCountry(country)) {
-    return readHungarianActCitations(raw, LATEST_READING).map((act) => ({
-      country,
-      ...hungarianTarget(act),
-      label: null,
-    }));
+    return designationReferences(country, raw);
   }
   const folded = foldStatuteQuery(raw);
   const casePreserved = foldToAscii(normalizeUnicode(raw, "NFKC"))

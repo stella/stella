@@ -8,12 +8,23 @@ import {
   isStatuteGazetteCountry,
   readStatuteQueryScope,
   STATUTE_QUERY_CAPABILITIES,
+  type StatuteGazetteCountry,
+  type StatuteQueryCountry,
 } from "./statute-query-capability";
 import { parseStatuteQuery } from "./statute-query-intent";
 
 const publicCountries = PUBLIC_COUNTRIES.map((country) =>
   country.toLowerCase(),
 );
+
+/** The first act of 2000 as each designation grammar's gazette names it. */
+const DESIGNATIONS = {
+  hun: "2000. évi I. törvény",
+  pol: "Dz. U. z 2000 r. Nr 1, poz. 1",
+} as const satisfies Record<
+  Exclude<StatuteQueryCountry, StatuteGazetteCountry>,
+  string
+>;
 
 describe("statute query capability", () => {
   test("classifies exactly the public countries", () => {
@@ -30,9 +41,9 @@ describe("statute query capability", () => {
         case "supported": {
           const { country } = scope;
           if (!isStatuteGazetteCountry(country)) {
-            // The Magyar Közlöny grammar reads designations, not numbers.
+            // These grammars read the gazette's designations, not numbers.
             expect(
-              parseStatuteQuery(country, "2000. évi I. törvény"),
+              parseStatuteQuery(country, DESIGNATIONS[country]),
             ).toMatchObject({ type: "act", number: "1", year: "2000" });
             break;
           }

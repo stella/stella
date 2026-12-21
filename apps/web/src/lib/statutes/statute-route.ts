@@ -17,6 +17,7 @@ export const STATUTE_COUNTRIES = {
   cze: { region: "CZ" },
   svk: { region: "SK" },
   hun: { region: "HU" },
+  pol: { region: "PL" },
 } as const satisfies Record<StatuteQueryCountry, { region: string }>;
 
 export type StatuteCountry = keyof typeof STATUTE_COUNTRIES;

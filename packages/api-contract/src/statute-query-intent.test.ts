@@ -679,3 +679,58 @@ describe("reading a Hungarian entry", () => {
     );
   });
 });
+
+describe("reading a Polish entry", () => {
+  const civilCode = { collection: "DU", number: "93", year: "1964" };
+
+  test.each([
+    ["Dz. U. z 1964 r. Nr 16, poz. 93", { ...civilCode, provision: null }],
+    ["Dz.U.1964.16.93", { ...civilCode, provision: null }],
+    [
+      "M.P. 2026 poz. 925",
+      { collection: "MP", number: "925", year: "2026", provision: null },
+    ],
+    ["k.c.", { ...civilCode, label: "Kodeks cywilny", provision: null }],
+    ["art. 415 kc", { ...civilCode, provision: "Art. 415" }],
+    // The raised index is another article: never 3854, never 385.
+    ["art. 385⁴ § 1 k.c.", { ...civilCode, provision: "Art. 385⁴" }],
+    ["art. 385^4 k.c.", { ...civilCode, provision: "Art. 385⁴" }],
+    ["art. 385[4] k.c.", { ...civilCode, provision: "Art. 385⁴" }],
+    ["art. 3854 k.c.", { ...civilCode, provision: "Art. 3854" }],
+    [
+      "art. 5a ust. 2 Dz. U. z 2024 r. poz. 1907",
+      { collection: "DU", number: "1907", year: "2024", provision: "Art. 5a" },
+    ],
+  ])("%s names one act", (entry, act) => {
+    expect(parseStatuteQuery("pol", entry)).toMatchObject({
+      type: "act",
+      ...act,
+    });
+  });
+
+  test.each([
+    "prawo budowlane",
+    "93/1964",
+    "89/2012 Sb.",
+    "Kodeks karny skarbowy",
+    "Dz. U. z 2024 r. poz. 1061 i 1237",
+    "k.c. i k.p.c.",
+  ])("%s searches titles", (entry) => {
+    expect(parseStatuteQuery("pol", entry)).toEqual({
+      type: "text",
+      text: entry,
+    });
+  });
+
+  test("references inside prose name each act once, in mention order", () => {
+    expect(
+      readStatuteQueryReferences(
+        "pol",
+        "roszczenie z art. 415 k.c. oraz k.p.c. (Dz. U. z 1964 r. Nr 16, poz. 93)",
+      ).map((act) => [act.collection, act.year, act.number]),
+    ).toEqual([
+      ["DU", "1964", "93"],
+      ["DU", "1964", "296"],
+    ]);
+  });
+});
