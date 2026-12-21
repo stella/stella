@@ -2,6 +2,20 @@
   "$comment": "Each entry is one behaviour of the chat pipeline, stated as the mutation that removes it from the current tree, the scenario that exercises it, and the oracle (apps/api/src/tests/helpers/chat-oracles.ts) that must fail when it is gone. Run: bun apps/api/scripts/chat-mutation-matrix.ts. An entry whose mutation no longer applies fails until it is replaced or retired with a reason.",
   "entries": [
     {
+      "id": "projected-write-reference-inputs",
+      "fix": "#11940",
+      "behaviour": "Chat advertises minted references for mediated arguments while direct library handles keep their UUID schema.",
+      "status": "active",
+      "file": "src/handlers/chat/tools/registry-write-tools.ts",
+      "search": "toToolInputSchema(definition.inputSchema, entry)",
+      "replace": "toToolInputSchema(definition.inputSchema, { ...entry, inputRefs: [] })",
+      "scenario": {
+        "file": "src/handlers/chat/tools/tool-schema.test.ts",
+        "test": "provider write schemas accept minted refs at every mediated input"
+      },
+      "oracle": "chat.provider.reference-inputs"
+    },
+    {
       "id": "continued-card-replaces-loaded-wait",
       "fix": "#11230",
       "behaviour": "Answering a loaded question completes its card and shows the next question once.",

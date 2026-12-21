@@ -115,6 +115,7 @@ import type { UrlFetcher, WebSearchProvider } from "@/api/lib/web-search/types";
 import { MODEL_VISIBLE_MCP_TOOL_DEFINITIONS } from "@/api/mcp/static-tool-definitions";
 import { TEMPLATE_FIELD_REFERENCE_URI } from "@/api/mcp/template-field-reference";
 import { TEMPLATE_MARKER_REFERENCE_URI } from "@/api/mcp/template-marker-reference";
+import { CHAT_ORACLE } from "@/api/tests/helpers/chat-oracles";
 import { offeredSkillCatalog } from "@/api/tests/helpers/offered-skills";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { transactionDouble } from "@/api/tests/helpers/test-transaction";
@@ -2824,16 +2825,20 @@ describe("registry write tool approval policy", () => {
         }
       };
       visit(parameters, "");
-      expect(handles, name).toEqual(
-        new Set("directIds" in entry ? entry.directIds : []),
-      );
+      expect(
+        handles,
+        JSON.stringify({ oracle: CHAT_ORACLE.providerReferenceInputs, name }),
+      ).toEqual(new Set("directIds" in entry ? entry.directIds : []));
       for (const { param } of entry.inputRefs) {
         if (!seen.has(param)) {
           failures.push(`${name}.${param} missing`);
         }
       }
     }
-    expect(failures).toEqual([]);
+    expect(
+      failures,
+      JSON.stringify({ oracle: CHAT_ORACLE.providerReferenceInputs }),
+    ).toEqual([]);
   });
 
   test("every projected write tool needs approval and is classified mutation", () => {
