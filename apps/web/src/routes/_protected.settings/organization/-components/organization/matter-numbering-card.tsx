@@ -196,18 +196,19 @@ const MatterNumberingCardBody = ({
     errorToast: { title: t("errors.actionFailed") },
   });
 
+  const saveNumbering = resourceMutation({
+    mutation: "updateOrganizationSettings",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (next: MatterNumberingUpdate) =>
+      unwrapApiResponse(await api["organization-settings"].post(next)),
+  });
   const updateMutation = useSettingsMutation({
     exceptionScope: {
       type: "handler",
       handlerId: "MatterNumberingCardBody.updateMutation.useSettingsMutation",
     },
-    mutationFn: resourceMutation({
-      mutation: "updateOrganizationSettings",
-      queryClient,
-      scope: { type: "organization" },
-      mutationFn: async (next: MatterNumberingUpdate) =>
-        unwrapApiResponse(await api["organization-settings"].post(next)),
-    }),
+    mutationFn: saveNumbering,
     // The saved values are stored before the fields unlock, so an edit made
     // while they are read back is compared with them.
     onSuccess: (_, next) => {
