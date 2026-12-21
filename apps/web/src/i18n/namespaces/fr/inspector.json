@@ -522,6 +522,8 @@
   "inspector": {
     "anonymization": {
       "addPlaceholder": "Terme à anonymiser",
+      "blackoutAction": "Télécharger le PDF avec ces pages masquées",
+      "blackoutHint": "Impossible de vérifier si les images ou dessins de ces pages contiennent du texte confidentiel. Vous pouvez télécharger une copie dans laquelle chaque page indiquée est entièrement noircie.",
       "contextMenuAddAction": "Anonymiser la sélection",
       "deleteAction": "Supprimer le terme",
       "detectedHeading": "Détecté dans ce document ({count})",
@@ -542,6 +544,7 @@
       "noText": "Ce document ne contient aucun texte à anonymiser. S’il s’agit d’un scan, lancez d’abord la reconnaissance de texte.",
       "openFullViewHint": "Ouvrez le fichier en plein écran pour voir les surlignages d’anonymisation et les compteurs par document.",
       "organizationException": "Ignoré dans toute l’organisation",
+      "pagesChanged": "Les pages concernées ont changé. Relancez le téléchargement.",
       "removeDocumentException": "Retirer l’exception du document",
       "removeMatterException": "Retirer l’exception du dossier",
       "scanFailed": "L’analyse a échoué. Réessayez pour détecter les correspondances.",

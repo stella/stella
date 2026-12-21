@@ -522,6 +522,8 @@
   "inspector": {
     "anonymization": {
       "addPlaceholder": "Anonüümitav termin",
+      "blackoutAction": "Laadi alla mustaks kaetud lehtedega PDF",
+      "blackoutHint": "Nendel lehtedel on pilte või jooniseid, millelt ei saa tundlikku teksti tuvastada. Saad alla laadida koopia, kus kõik loetletud lehed on üleni mustaks kaetud.",
       "contextMenuAddAction": "Anonüümi valik",
       "deleteAction": "Kustuta termin",
       "detectedHeading": "Tuvastatud selles dokumendis ({count})",
@@ -542,6 +544,7 @@
       "noText": "Selles dokumendis pole anonüümitavat teksti. Kui see on skannitud, käivitage esmalt teksti tuvastamine.",
       "openFullViewHint": "Avage fail täisvaates, et näha anonüümimise esiletõstmisi ja iga dokumendi vastete arvu.",
       "organizationException": "Eiratakse kogu organisatsioonis",
+      "pagesChanged": "Mõjutatud lehed on muutunud. Alusta allalaadimist uuesti.",
       "removeDocumentException": "Eemalda dokumendi erand",
       "removeMatterException": "Eemalda toimiku erand",
       "scanFailed": "Skannimine ebaõnnestus. Proovi vastete tuvastamiseks uuesti.",

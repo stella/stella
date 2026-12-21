@@ -522,6 +522,8 @@
   "inspector": {
     "anonymization": {
       "addPlaceholder": "Výraz k anonymizaci",
+      "blackoutAction": "Stáhnout PDF se začerněnými stránkami",
+      "blackoutHint": "Tyto stránky obsahují obrázky nebo kresby, u kterých nelze ověřit, zda neobsahují citlivý text. Můžete si stáhnout kopii, ve které budou všechny uvedené stránky celé začerněné.",
       "contextMenuAddAction": "Anonymizovat výběr",
       "deleteAction": "Smazat výraz",
       "detectedHeading": "Nalezeno v dokumentu ({count})",
@@ -542,6 +544,7 @@
       "noText": "V tomto dokumentu není text k anonymizaci. Pokud jde o sken, nejprve na něm spusťte rozpoznávání textu.",
       "openFullViewHint": "Otevřete soubor v plném zobrazení – uvidíte všechny nálezy zvýrazněné v textu a jejich počty.",
       "organizationException": "Ignorováno v celé organizaci",
+      "pagesChanged": "Seznam dotčených stránek se změnil. Spusťte stahování znovu.",
       "removeDocumentException": "Odebrat výjimku pro dokument",
       "removeMatterException": "Odebrat výjimku pro spis",
       "scanFailed": "Kontrola selhala. Opakujte ji a vyhledejte shody.",

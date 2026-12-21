@@ -522,6 +522,8 @@
   "inspector": {
     "anonymization": {
       "addPlaceholder": "Termine da anonimizzare",
+      "blackoutAction": "Scarica il PDF con queste pagine oscurate",
+      "blackoutHint": "Non è possibile verificare se le immagini o i disegni di queste pagine contengono testo sensibile. Puoi scaricare una copia in cui ogni pagina elencata è completamente oscurata.",
       "contextMenuAddAction": "Anonimizza selezione",
       "deleteAction": "Elimina termine",
       "detectedHeading": "Rilevati in questo documento ({count})",
@@ -542,6 +544,7 @@
       "noText": "Questo documento non ha testo da anonimizzare. Se è una scansione, esegui prima il riconoscimento del testo.",
       "openFullViewHint": "Apri il file nella vista completa per vedere le evidenziazioni di anonimizzazione e il numero di corrispondenze per documento.",
       "organizationException": "Ignorato in tutta l’organizzazione",
+      "pagesChanged": "Le pagine interessate sono cambiate. Riavvia il download.",
       "removeDocumentException": "Rimuovi eccezione del documento",
       "removeMatterException": "Rimuovi eccezione della pratica",
       "scanFailed": "La scansione non è riuscita. Riprova per rilevare le corrispondenze.",

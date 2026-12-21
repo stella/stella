@@ -8,13 +8,17 @@ import { detectFileAnonymizationTerms } from "@/lib/anonymize/file-anonymization
 import { extractPdfAnonymizationText } from "@/lib/anonymize/pdf-anonymization-geometry";
 import { ClientOperationError } from "@/lib/errors/client";
 import { rasterizeAnonymizedPdf } from "@/lib/pdf/anonymized-export";
-import { AnonymizedExportNoTextError } from "@/lib/pdf/anonymized-export-errors";
+import {
+  AnonymizedExportNoTextError,
+  type BlockedExportPages,
+} from "@/lib/pdf/anonymized-export-errors";
 import { buildAnonymizedExportMasks } from "@/lib/pdf/anonymized-export.logic";
 import type { ManualRedactionExport } from "@/lib/pdf/manual-redaction.logic";
 import { downloadFile } from "@/lib/utils";
 
 type DownloadAnonymizedFileOptions = {
   workspaceId: string;
+  confirmedBlackout?: BlockedExportPages | undefined;
   fieldId: string;
   entityId: string | null;
   queryClient: QueryClient;
@@ -24,6 +28,7 @@ type DownloadAnonymizedFileOptions = {
 
 export const downloadAnonymizedFile = async ({
   workspaceId,
+  confirmedBlackout,
   fieldId,
   entityId,
   queryClient,
@@ -54,6 +59,7 @@ export const downloadAnonymizedFile = async ({
       const exported = await rasterizeAnonymizedPdf({
         buffer,
         masks: masks.value,
+        confirmedBlackout,
         manualRedaction,
       });
       if (exported.isErr()) {
@@ -61,7 +67,9 @@ export const downloadAnonymizedFile = async ({
       }
       downloadFile(
         new Blob([Uint8Array.from(exported.value)], { type: PDF_MIME_TYPE }),
-        "anonymized.pdf",
+        confirmedBlackout
+          ? "anonymized-pages-blacked-out.pdf"
+          : "anonymized.pdf",
       );
       return Result.ok();
     },
