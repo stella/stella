@@ -1,11 +1,18 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
+import {
+  AUDIT_ACTION,
+  AUDIT_RESOURCE_TYPE,
+} from "@stll/api-contract/audit-log";
+
 import { session } from "@/api/db/auth-schema";
 import { accountAuditLogs } from "@/api/db/schema";
+import { createAuditRecorder } from "@/api/lib/audit-log";
 import { resolveMemberAuthorization } from "@/api/lib/auth";
 import { createDatabaseSessionLifetimeStore } from "@/api/lib/auth/session-lifetime-store";
 import { readLiveSseSessions } from "@/api/lib/auth/sse-session-liveness";
+import { readAccessReview } from "@/api/lib/db/account-access-review";
 import {
   changeAccountAccess,
   readAccountAccess,
@@ -152,4 +159,56 @@ test("account access follows the current pause across member reads and deferred 
       },
     ]),
   );
+});
+
+test("operator history samples only earlier entries for the observed membership", async () => {
+  const { testDb, ids } = fixture;
+  const userId = ids.userA1;
+  const organizationId = ids.orgA;
+  const review = {
+    userId,
+    organizationId,
+    observedAt: Date.UTC(2099, 0, 1),
+    priorTo: new Date("2098-12-31T23:55:00Z"),
+  };
+  for (const [org, actor, workspaceId] of [
+    [ids.orgA, userId, ids.wsA1],
+    [ids.orgB, userId, ids.wsB1],
+    [ids.orgA, ids.userAdmin, ids.wsA1],
+  ] as const) {
+    const record = createAuditRecorder({
+      organizationId: org,
+      userId: actor,
+      workspaceId,
+      request: new Request("https://example.test/"),
+      server: null,
+    });
+    await fixture.scopedQuery(
+      [workspaceId],
+      org,
+      async (tx) => {
+        await record(tx, {
+          action: AUDIT_ACTION.CREATE,
+          resourceType: AUDIT_RESOURCE_TYPE.WORKSPACE,
+          resourceId: workspaceId,
+        });
+      },
+      actor,
+    );
+  }
+  expect(
+    await readAccessReview(testDb, { ...review, priorTo: new Date(0) }),
+  ).toMatchObject({ priorEntriesSampled: 0 });
+  const result = await readAccessReview(testDb, review);
+  expect(result).toMatchObject({
+    status: "active",
+    userId,
+    organizationId,
+    priorEntriesSampled: 1,
+    priorUserEntriesInSample: 1,
+  });
+  expect(result).not.toHaveProperty("resourceId");
+  expect(
+    await readAccessReview(testDb, { ...review, userId: ids.userB1 }),
+  ).toEqual({ status: "missing" });
 });

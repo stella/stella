@@ -354,6 +354,31 @@ describe("workflow run state during a Valkey outage", () => {
 });
 
 describe("security alerting during a Valkey outage", () => {
+  test("matter observations report lost coverage without changing admission", async () => {
+    const { createAccessObservations } =
+      await import("@/api/lib/auth/access-observation");
+    const observations = createAccessObservations();
+    try {
+      const result = await settle(
+        observations.record(
+          {
+            userId: toSafeId<"user">("test-user"),
+            organizationId: toSafeId<"organization">("test-org"),
+            workspaceId: toSafeId<"workspace">(Bun.randomUUIDv7()),
+            surface: "http",
+          },
+          0,
+        ),
+      );
+      expect(result).toMatchObject({
+        status: "ok",
+        value: { status: "unavailable" },
+      });
+    } finally {
+      observations.close();
+    }
+  });
+
   test("a canary hit is emitted rather than suppressed", async () => {
     const claimAlert = createSecurityCanaryAlertDeduplicator();
     const decision = await settle(claimAlert());
