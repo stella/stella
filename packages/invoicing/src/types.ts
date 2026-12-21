@@ -34,7 +34,7 @@ export type BankPaymentDetails = {
   message?: string;
 };
 
-export type InvoiceLineMeasurement = {
+type InvoiceLineMeasurement = {
   /** Unsigned decimal quantity, including on credit notes. */
   quantity: string;
   unit: string;
