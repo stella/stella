@@ -55,6 +55,11 @@ import type { CitationGraphFacts } from "./significance";
  */
 const inFlight = new Set<string>();
 
+const SIGNIFICANCE_READ_FAILED_SINK = failureSink({
+  event: "case_law.analysis.significance_read_failed",
+  expected: [],
+});
+
 const SIGNIFICANCE_CLEAR_FAILED_SINK = failureSink({
   event: "case_law.analysis.significance_clear_failed",
   expected: [],
@@ -109,7 +114,18 @@ export const readAnalysisSignificance = async (
   if (significance.kind === "none") {
     return { analysis: layers, readGraphFacts };
   }
-  const facts = await readGraphFacts(decisionId);
+  const graph = await Result.tryPromise(
+    async () => await readGraphFacts(decisionId),
+  );
+  if (Result.isError(graph)) {
+    observeFailure(graph.error, {
+      sink: SIGNIFICANCE_READ_FAILED_SINK,
+      ctx: { decisionId },
+    });
+    // The failed observation cannot authorize a refresh or clear a stored layer.
+    return { analysis: layers, readGraphFacts: async () => null };
+  }
+  const facts = graph.value;
   const current =
     facts !== null &&
     facts.citedByCount > 0 &&

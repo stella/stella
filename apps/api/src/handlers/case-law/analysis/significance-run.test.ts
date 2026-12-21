@@ -122,6 +122,32 @@ describe("refreshing a decision's significance", () => {
     expect(await refreshUncited(analysis)).toEqual([]);
   });
 
+  test("a graph timeout preserves the document without serving or clearing the statement", async () => {
+    const stored = {
+      ...analysis,
+      significance: {
+        text: "Later courts followed this ruling.",
+        language: "en",
+        graphFingerprint: "old",
+        generatedAt: analysis.generatedAt,
+        model: analysis.model,
+        promptVersion: SIGNIFICANCE_PROMPT_VERSION,
+      },
+    } satisfies DecisionAnalysisV4;
+    let reads = 0;
+    const result = await readAnalysisSignificance(
+      stored,
+      decisionId,
+      async () => {
+        reads += 1;
+        throw new DOMException("Graph read timed out", "TimeoutError");
+      },
+    );
+    expect(result.analysis).toEqual(analysis);
+    expect(await result.readGraphFacts(decisionId)).toBeNull();
+    expect(reads).toBe(1);
+  });
+
   test("clears a stale statement when the graph becomes empty", async () => {
     const filler = {
       ...analysis,
