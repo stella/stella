@@ -43,6 +43,12 @@ export const CORE_WORKFLOW = {
 type WorkflowTag = (typeof CORE_WORKFLOW)[keyof typeof CORE_WORKFLOW];
 
 const published = ["finalize", "versions", "download", "navigation"] as const;
+const savedTemplate = [
+  "save-template",
+  "template",
+  "download",
+  "navigation",
+] as const;
 const display = [...published, "versions"] as const;
 const acceptedDecision = [
   "send",
@@ -141,14 +147,8 @@ export const REQUIRED_EVIDENCE = {
     "matter",
     "navigation",
   ],
-  [CORE_WORKFLOW.template]: ["save-template", "template", "navigation"],
-  [CORE_WORKFLOW.templateAiEdit]: [
-    "send",
-    "save-template",
-    "template",
-    "download",
-    "navigation",
-  ],
+  [CORE_WORKFLOW.template]: savedTemplate,
+  [CORE_WORKFLOW.templateAiEdit]: ["send", ...savedTemplate],
   [CORE_WORKFLOW.teamSkill]: [
     "update-skill",
     "update-skill",
