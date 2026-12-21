@@ -205,7 +205,12 @@ const readInvoices = async ({
 type Draft = Awaited<ReturnType<typeof seedDraft>>;
 type InvoiceFixture = Pick<
   BillingWorkflow,
-  "workspaceId" | "userId" | "context" | "scopedRead"
+  | "organizationId"
+  | "workspaceId"
+  | "userId"
+  | "memberId"
+  | "context"
+  | "scopedRead"
 > & {
   read: () => ReturnType<typeof readInvoices>;
   before: Awaited<ReturnType<typeof readInvoices>>;
@@ -221,8 +226,10 @@ export const withInvoiceWorkflow = async (
     const target = await seedDraft(fixture);
     const sibling = await seedDraft(fixture);
     await run({
+      organizationId: fixture.organizationId,
       workspaceId: fixture.workspaceId,
       userId: fixture.userId,
+      memberId: fixture.memberId,
       context: fixture.context,
       scopedRead: fixture.scopedRead,
       read: async () => await readInvoices(fixture),
