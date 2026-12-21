@@ -963,6 +963,79 @@ describe("list rendering and pagination (S4)", () => {
     });
   });
 
+  test.each([
+    { code: "phrasing_timed_out", reason: "time_budget" },
+    { code: "partial_matches_unread", reason: "partial_matches_budget" },
+  ])(
+    "--all clears $code after that phrasing answers",
+    async ({ code, reason }) => {
+      const complete = { type: "complete" };
+      const retry = { type: "truncated", reason };
+      const durable = { code: "filter_read", message: "Court filter applied" };
+      const counts = {
+        allTerms: 1,
+        terms: [{ term: "contract", count: 1 }],
+        countType: "estimate",
+      };
+      const contract = {
+        query: "contract",
+        paginationOutcome: complete,
+        warnings: [],
+      };
+      const server = startMockServer((_req, index) => ({
+        toolPayload: {
+          searches: [
+            index === 0
+              ? { ...contract, termDecisionCounts: counts }
+              : contract,
+            {
+              query: "damages",
+              paginationOutcome: index === 0 ? retry : complete,
+              warnings:
+                index === 0
+                  ? [durable, { code, hint: "Follow nextCursor" }]
+                  : [],
+            },
+          ],
+          results: [{ decisionId: index === 0 ? "lease" : "award" }],
+          nextCursor: index === 0 ? "retry" : null,
+          paginationOutcome: index === 0 ? retry : complete,
+        },
+      }));
+      const result = await runCli({
+        args: [
+          "case-law",
+          "search",
+          "--country",
+          "CZE",
+          "--queries",
+          "contract",
+          "--queries",
+          "damages",
+          "--all",
+          "--json",
+        ],
+        url: server.url,
+        token: makeToken(["search"]),
+      });
+      await server.stop();
+      expect(result.exitCode).toBe(0);
+      expect(JSON.parse(result.stdout)).toEqual({
+        searches: [
+          { ...contract, termDecisionCounts: counts },
+          {
+            query: "damages",
+            paginationOutcome: complete,
+            warnings: [durable],
+          },
+        ],
+        results: [{ decisionId: "lease" }, { decisionId: "award" }],
+        nextCursor: null,
+        paginationOutcome: complete,
+      });
+    },
+  );
+
   test("--all stops at the page ceiling and prints a resume line, exit 0", async () => {
     const server = startMockServer(() => ({
       toolPayload: { matters: [{ id: "m" }], nextCursor: "always" },
@@ -1010,8 +1083,18 @@ describe("list rendering and pagination (S4)", () => {
 
   test("--all bounds repeated partial-match stops at the page ceiling and preserves the retry cursor", async () => {
     const stopped = { type: "truncated", reason: "partial_matches_budget" };
+    const searches = [
+      {
+        query: "contract damages",
+        paginationOutcome: stopped,
+        warnings: [
+          { code: "partial_matches_unread", hint: "Follow nextCursor" },
+        ],
+      },
+    ];
     const server = startMockServer(() => ({
       toolPayload: {
+        searches,
         results: [],
         paginationOutcome: stopped,
         nextCursor: "partial-retry",
@@ -1037,6 +1120,7 @@ describe("list rendering and pagination (S4)", () => {
     expect(result.stderr).toContain("stopped:");
     expect(result.stderr).toContain("resume with --cursor partial-retry");
     expect(JSON.parse(result.stdout)).toEqual({
+      searches,
       results: [],
       paginationOutcome: stopped,
       nextCursor: "partial-retry",

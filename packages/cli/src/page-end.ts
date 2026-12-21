@@ -62,6 +62,10 @@ const mergeEndFields = (
 });
 
 const phrasings = v.array(v.looseObject({ query: v.string() }));
+const retryWarning = v.object({
+  code: v.picklist(["phrasing_timed_out", "partial_matches_unread"]),
+});
+const warnings = v.array(v.unknown());
 
 export const withLastPageEnd = (
   first: Record<string, unknown>,
@@ -79,9 +83,25 @@ export const withLastPageEnd = (
     ...page,
     searches: final.map((search, index) => {
       const prior = initial.at(index);
-      return prior?.query === search.query
-        ? mergeEndFields(prior, search)
-        : search;
+      if (prior?.query !== search.query) {
+        return search;
+      }
+      const merged = mergeEndFields({ ...search, ...prior }, search);
+      const earlier = prior["warnings"];
+      const latest = search["warnings"];
+      if (!v.is(warnings, earlier) || !v.is(warnings, latest)) {
+        return merged;
+      }
+      // Only the last page knows which retries are still outstanding.
+      const durable = earlier.filter((note) => !v.is(retryWarning, note));
+      const seen = new Set(durable.map((note) => JSON.stringify(note)));
+      return {
+        ...merged,
+        warnings: [
+          ...durable,
+          ...latest.filter((note) => !seen.has(JSON.stringify(note))),
+        ],
+      };
     }),
   };
 };
