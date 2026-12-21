@@ -1,37 +1,37 @@
 import type { QueryClient } from "@tanstack/react-query";
 
 import { collectFileAnonymizationTerms } from "@/lib/anonymize/file-anonymization-policy.logic";
-import { anonymizationAllowlistOptions } from "@/lib/workspaces/queries/anonymization-allowlist";
-import { anonymizationTermsOptions } from "@/lib/workspaces/queries/anonymization-terms";
+import {
+  anonymizationAllowlistOptions,
+  fetchAnonymizationAllowlist,
+} from "@/lib/workspaces/queries/anonymization-allowlist";
+import {
+  anonymizationTermsOptions,
+  fetchAnonymizationTerms,
+} from "@/lib/workspaces/queries/anonymization-terms";
 
 type DetectFileAnonymizationTermsOptions = {
   text: string;
   workspaceId: string;
   entityId: string | null;
-  queryClient: QueryClient;
-  purpose: "preview" | "export";
-};
+} & ({ purpose: "preview"; queryClient: QueryClient } | { purpose: "export" });
 
-export const detectFileAnonymizationTerms = async ({
-  text,
-  workspaceId,
-  entityId,
-  queryClient,
-  purpose,
-}: DetectFileAnonymizationTermsOptions) => {
-  // An export (including a confirmed retry) needs the current policy even
-  // when the inspector has a fresh-looking preview from before a policy edit.
-  const freshness = purpose === "export" ? { staleTime: 0 } : {};
+export const detectFileAnonymizationTerms = async (
+  options: DetectFileAnonymizationTermsOptions,
+) => {
+  const { workspaceId, entityId, text } = options;
+  // A staleTime of zero still joins a pending preview. Each export needs
+  // both reads to start after the user requested or confirmed it.
   const [vocabulary, allowlist, { anonymizeChatTextInWorker }] =
     await Promise.all([
-      queryClient.query({
-        ...anonymizationTermsOptions(workspaceId),
-        ...freshness,
-      }),
-      queryClient.query({
-        ...anonymizationAllowlistOptions({ workspaceId, entityId }),
-        ...freshness,
-      }),
+      options.purpose === "export"
+        ? fetchAnonymizationTerms(workspaceId)
+        : options.queryClient.query(anonymizationTermsOptions(workspaceId)),
+      options.purpose === "export"
+        ? fetchAnonymizationAllowlist({ workspaceId, entityId })
+        : options.queryClient.query(
+            anonymizationAllowlistOptions({ workspaceId, entityId }),
+          ),
       import("@/lib/anonymize/anonymize-chat-worker-client"),
     ]);
   const excludedCanonicals = allowlist.entries.map(

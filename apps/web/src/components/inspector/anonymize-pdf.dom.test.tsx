@@ -223,7 +223,6 @@ test("the anonymized copy of a PDF without text is refused as that", async () =>
       workspaceId: WORKSPACE_ID,
       fieldId: "scan",
       entityId: null,
-      queryClient: new QueryClient(),
       manualRedaction: null,
     });
     expect(
@@ -257,7 +256,9 @@ test("export rechecks the masking policy after preview and refuses a failed refr
     anonymizationAllowlistOptions({ workspaceId, entityId }).queryKey,
     { entries: [] },
   );
-  let available = true;
+  const preview = Promise.withResolvers<Response>();
+  const previewStarted = Promise.withResolvers<undefined>();
+  let vocabularyRead = 0;
   spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
       async (input: Parameters<typeof fetch>[0]) => {
@@ -266,10 +267,18 @@ test("export rechecks the masking policy after preview and refuses a failed refr
           return new Response(Uint8Array.from(bytes));
         }
         if (path.endsWith("/anonymization-allowlist")) {
+          if (vocabularyRead >= 2) {
+            preview.resolve(Response.json({ entries: [] }));
+          }
           return Response.json({ entries: [{ canonical: "Harbor" }] });
         }
         if (path.endsWith("/anonymization-terms")) {
-          return available
+          vocabularyRead += 1;
+          if (vocabularyRead === 2) {
+            previewStarted.resolve(undefined);
+            return await preview.promise;
+          }
+          return vocabularyRead === 1
             ? Response.json({
                 entries: [
                   {
@@ -305,7 +314,6 @@ test("export rechecks the masking policy after preview and refuses a failed refr
     workspaceId,
     entityId,
     fieldId: "policy",
-    queryClient: client,
     manualRedaction: null,
   };
   try {
@@ -314,11 +322,19 @@ test("export rechecks the masking policy after preview and refuses a failed refr
     expect(masks?.get(0)?.length ?? 0).toBeGreaterThan(0);
     expect(masks?.has(1)).toBe(false);
     expect(masks?.get(2)?.length ?? 0).toBeGreaterThan(0);
-    available = false;
+    // A background preview started before confirmation has an older policy.
+    // Release it only once the export requests the other half of the policy.
+    const pending = client.query({
+      ...anonymizationTermsOptions(workspaceId),
+      staleTime: 0,
+    });
+    await previewStarted.promise;
     const retry = await downloadAnonymizedFile({
       ...options,
       confirmedBlackout: blocked,
     });
+    await pending;
+    expect(vocabularyRead).toBe(3);
     expect(retry.isErr() && retry.error).toBeInstanceOf(ClientOperationError);
     expect(raster).toHaveBeenCalledTimes(1);
   } finally {
