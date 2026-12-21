@@ -26,6 +26,7 @@ import {
 import { REVIEW_FIX_STAGING } from "@/api/lib/document-review/review-suggestion-staging";
 import { DOCUMENT_REVIEW_RUN_EXECUTOR } from "@/api/lib/document-review/run-contract";
 import { finalizeReviewRun } from "@/api/lib/document-review/run-finalize";
+import { buildGroundedReviewFix } from "@/api/lib/grounded-review-fix";
 import {
   PLAYBOOK_VERSION_SOURCE,
   type PositionSeverity,
@@ -356,12 +357,27 @@ export const exerciseDocumentReviewTools = async (
       completed: 0,
       findings: [],
     });
-    const fix = {
+    const citations = [
+      { blockId: "para-4", text: "4.1 Give notice within ten days." },
+      { blockId: "para-5", text: "4.2 Deliver by post." },
+    ];
+    const grouped = buildGroundedReviewFix({
+      delta: { kind: "language" },
+      proposedText:
+        "4.1 Give notice within thirty days.\n4.2 Deliver by email.",
+      supportingEvidenceVerified: true,
+      targetAnchors: citations,
+      targetLanguage: "EN-GB",
+    });
+    expect(grouped?.kind).toBe("replaceParagraphs");
+    const single = {
       kind: "replaceInBlock",
       blockId: "para-4",
       find: "ten days",
       replace: "thirty days",
     } as const;
+    const fixFor = (item: GradedPosition) =>
+      item.sourceId === high.sourceId ? grouped : single;
     const write = memberScopedDb(db, scope);
     await write(async (tx) => {
       await tx
@@ -396,8 +412,8 @@ export const exerciseDocumentReviewTools = async (
             extracted: { value: "10", text: "ten days" },
             rationale: "Only ten days are allowed.",
             recommendation: "Extend notice.",
-            fix,
-            citations: [],
+            fix: fixFor(item),
+            citations,
           },
         },
       });
@@ -459,7 +475,7 @@ export const exerciseDocumentReviewTools = async (
         extracted: { value: "10", text: "ten days" },
         rationale: "Only ten days are allowed.",
         recommendation: "Extend notice.",
-        fix,
+        fix: fixFor(item),
       })),
     });
 

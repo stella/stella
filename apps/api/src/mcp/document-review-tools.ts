@@ -266,7 +266,13 @@ export const handleReadDocumentReviewTool: TypedMcpToolHandler<
               ? finding.explanation.text
               : null),
           recommendation: finding.recommendation ?? null,
-          fix: finding.fix,
+          fix:
+            finding.fix?.kind === "replaceParagraphs"
+              ? {
+                  kind: finding.fix.kind,
+                  replacements: [...finding.fix.replacements],
+                }
+              : finding.fix,
         })),
     }),
   );

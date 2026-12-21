@@ -27,13 +27,23 @@ export const START_DOCUMENT_REVIEW_PROJECTION = v.strictObject({
   playbookId: passthroughId(),
 });
 
+const paragraphChange = {
+  blockId: passthroughId(),
+  find: contentText(),
+  replace: contentText(),
+};
+
 const fix = v.variant("kind", [
   projectionBranch(
     v.strictObject({
       kind: v.literal("replaceInBlock"),
-      blockId: passthroughId(),
-      find: contentText(),
-      replace: contentText(),
+      ...paragraphChange,
+    }),
+  ),
+  projectionBranch(
+    v.strictObject({
+      kind: v.literal("replaceParagraphs"),
+      replacements: v.array(v.strictObject(paragraphChange)),
     }),
   ),
   projectionBranch(
