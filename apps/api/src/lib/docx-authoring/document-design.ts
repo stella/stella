@@ -2,6 +2,7 @@ import { Result } from "better-result";
 
 import type { DocumentStarter } from "@stll/api-contract/document-design";
 import { documentToDocx } from "@stll/docx-authoring/document";
+import { classifyFailure } from "@stll/errors";
 import { createStellaStyleDocumentPreset } from "@stll/folio-core/server";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
@@ -9,8 +10,15 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { createTemplateBuffer } from "@/api/lib/docx-authoring/create-template-buffer";
 import { createDocumentStarter } from "@/api/lib/docx-authoring/starter";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { failureSink, gradeFailure } from "@/api/lib/observability/failure";
+import { readEvidence } from "@/api/lib/observability/failure-evidence";
 import { readStyleSetEditorPreset } from "@/api/lib/style-set-editor";
 import { readStyleSetPackage } from "@/api/lib/style-sets";
+
+const DESIGN_RENDER_FAILURE = failureSink({
+  event: "documents.design_render_failed",
+  expected: [],
+});
 
 type DocumentDesignOptions = {
   safeDb: SafeDb;
@@ -48,10 +56,13 @@ export const renderDocumentDesign = async ({
       return await documentToDocx(createDocumentStarter({ preset, starter }));
     },
     catch: (cause) =>
-      new HandlerError({
-        status: 500,
-        message: "Could not create the document.",
-        cause,
-      }),
+      classifyFailure(
+        new HandlerError({
+          status: 500,
+          message: "Could not create the document.",
+          cause,
+        }),
+        gradeFailure(readEvidence(cause), DESIGN_RENDER_FAILURE).reason,
+      ),
   });
 };

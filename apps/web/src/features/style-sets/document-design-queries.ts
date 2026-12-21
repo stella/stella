@@ -18,10 +18,11 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { api } from "@/lib/api";
 import { roleOptions } from "@/lib/auth-queries";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { APIError, toAPIError, unwrapApiResponse } from "@/lib/errors/api";
+import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
+import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { readQueryResult } from "@/lib/errors/query-result";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
-import { checkSettingsOrganization } from "@/lib/organization-settings-write";
+import { checkSettingsOrganization } from "@/lib/organization/settings-write";
 import { queryView, queryViewError } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -63,19 +64,24 @@ export const designPreviewOptions = ({
         ...(starter ? { starter } : {}),
       }),
       queryFn: async ({ signal }) => {
-        const response = await api["style-sets"]["preview-design"].post(
-          {
-            styleSetId:
-              styleSetId === null ? null : toSafeId<"styleSet">(styleSetId),
-            stationery,
-            ...(starter ? { starter } : {}),
-          },
-          { fetch: { signal } },
+        const response = await invokeAppOnlyWrite(
+          "style-sets.preview-design",
+          async () =>
+            unwrapApiResponse(
+              await api["style-sets"]["preview-design"].post(
+                {
+                  styleSetId:
+                    styleSetId === null
+                      ? null
+                      : toSafeId<"styleSet">(styleSetId),
+                  stationery,
+                  ...(starter ? { starter } : {}),
+                },
+                { fetch: { signal } },
+              ),
+            ),
         );
-        if (response.error) {
-          throw toAPIError(response.error);
-        }
-        return requirePreviewBuffer(response.data);
+        return requirePreviewBuffer(response);
       },
       gcTime: 0,
       retry: false,
@@ -131,8 +137,8 @@ export const useDocumentDesigns = () => {
   useQueryViewError(view, "useDocumentDesigns:catalog");
   const catalog = canRead && view.type === "items" ? view.items : null;
   return {
-    designs: catalog?.designs ?? [],
-    letterheads: catalog?.letterheads ?? [],
+    designs: catalog ? catalog.designs : [],
+    letterheads: catalog ? catalog.letterheads : [],
     configured: catalog?.configured ?? false,
     canRead,
     roleFailed,
@@ -176,24 +182,36 @@ export const useDocumentDesignWrites = () => {
       readQueryResult(await checkSettingsOrganization(organizationId));
       switch (change.type) {
         case "upload":
-          return unwrapApiResponse(
-            await api["organization-settings"][
-              "document-designs"
-            ].letterheads.post({ file: change.file, name: change.name }),
+          return await invokeAppOnlyWrite(
+            "organization-settings.document-designs.upload",
+            async () =>
+              unwrapApiResponse(
+                await api["organization-settings"][
+                  "document-designs"
+                ].letterheads.post({ file: change.file, name: change.name }),
+              ),
           );
         case "remove":
-          return unwrapApiResponse(
-            await api["organization-settings"]["document-designs"].delete(
-              change.item,
-            ),
+          return await invokeAppOnlyWrite(
+            "organization-settings.document-designs.remove",
+            async () =>
+              unwrapApiResponse(
+                await api["organization-settings"]["document-designs"].delete(
+                  change.item,
+                ),
+              ),
           );
         case "save":
-          return unwrapApiResponse(
-            await api["organization-settings"]["document-designs"].post({
-              name: change.name,
-              options: change.options,
-              isDefault: change.isDefault,
-            }),
+          return await invokeAppOnlyWrite(
+            "organization-settings.document-designs.save",
+            async () =>
+              unwrapApiResponse(
+                await api["organization-settings"]["document-designs"].post({
+                  name: change.name,
+                  options: change.options,
+                  isDefault: change.isDefault,
+                }),
+              ),
           );
         default:
           change satisfies never;

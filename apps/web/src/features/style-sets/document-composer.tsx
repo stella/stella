@@ -124,7 +124,7 @@ const OrganizationComposer = ({
     <CompositionForm
       {...props}
       organizationId={organizationId}
-      styles={styles.data?.items ?? []}
+      styles={styles.isSuccess ? styles.data.items : []}
       catalog={catalog}
       withoutDesign={withoutDesign}
     />

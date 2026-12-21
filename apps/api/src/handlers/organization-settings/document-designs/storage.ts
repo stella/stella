@@ -6,6 +6,7 @@ import {
   type SavedDesign,
   savedDesignSchema,
 } from "@stll/api-contract/document-design";
+import { classifyFailure } from "@stll/errors";
 
 import {
   organizationLetterheads,
@@ -54,10 +55,13 @@ const parseDesigns = (rows: unknown) => {
   const parsed = v.safeParse(designList, rows);
   if (!parsed.success) {
     return Result.err(
-      new HandlerError({
-        status: 500,
-        message: "Could not read the saved designs.",
-      }),
+      classifyFailure(
+        new HandlerError({
+          status: 500,
+          message: "Could not read the saved designs.",
+        }),
+        "response_invalid",
+      ),
     );
   }
   return Result.ok(parsed.output);

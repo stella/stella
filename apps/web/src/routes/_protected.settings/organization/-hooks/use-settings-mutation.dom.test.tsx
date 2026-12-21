@@ -39,7 +39,7 @@ const testing = await import("@testing-library/react");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { SettingsOrganizationChangedError } =
-  await import("@/lib/organization-settings-write");
+  await import("@/lib/organization/settings-write");
 const { useSettingsMutation } = await import("./use-settings-mutation");
 
 afterEach(() => {

@@ -11,7 +11,7 @@ import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
-import { checkSettingsOrganization } from "@/lib/organization-settings-write";
+import { checkSettingsOrganization } from "@/lib/organization/settings-write";
 
 type SuccessToast = { title: string; description?: string };
 
