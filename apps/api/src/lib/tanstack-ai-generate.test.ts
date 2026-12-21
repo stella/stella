@@ -33,6 +33,7 @@ import {
   getOutputTokenLimit,
   MODEL_TASKS,
   REASONING_EFFORTS,
+  type ReasoningEffort,
   TANSTACK_AI_PROVIDERS,
 } from "@stll/ai-catalog";
 import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
@@ -1104,6 +1105,7 @@ describe("TanStack AI structured output generation", () => {
     const ceilingFor = (
       provider: "google" | "openai" | "openrouter",
       modelId: string,
+      reasoningEffort?: ReasoningEffort,
     ) => {
       const common = {
         modelId,
@@ -1117,6 +1119,7 @@ describe("TanStack AI structured output generation", () => {
                 modelId,
                 organizationId: null,
                 provider,
+                reasoningEffort,
                 task: "short-text",
               }),
               provider,
@@ -1128,6 +1131,7 @@ describe("TanStack AI structured output generation", () => {
                 modelId,
                 organizationId: null,
                 provider,
+                reasoningEffort,
                 task: "short-text",
               }),
               provider,
@@ -1139,6 +1143,7 @@ describe("TanStack AI structured output generation", () => {
                 modelId,
                 organizationId: null,
                 provider,
+                reasoningEffort,
                 task: "short-text",
               }),
               provider,
@@ -1168,6 +1173,17 @@ describe("TanStack AI structured output generation", () => {
 
     test("Gemini reserves its thinking level on top of the reply", () => {
       expect(ceilingFor("google", "gemini-3.8-flash")).toBe(SHORT_REPLY + 4096);
+    });
+
+    test("Gemini reserves the model-clamped effort for an XHIGH request", () => {
+      for (const modelId of ["gemini-4-neon", "gemini-4-hydrogen"]) {
+        expect(ceilingFor("google", modelId, "xhigh")).toBe(
+          SHORT_REPLY + 32_768,
+        );
+      }
+      expect(ceilingFor("google", "gemini-4-carbon", "xhigh")).toBe(
+        SHORT_REPLY + 16_384,
+      );
     });
 
     test("OpenRouter reserves the reasoning effort it sends", () => {
