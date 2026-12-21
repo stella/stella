@@ -140,6 +140,8 @@ test.each(["valid", "empty"])(
       await rm(directory, { recursive: true, force: true });
     }
   },
+  // Each case builds the fixture, then type-checks and runs every typed entry.
+  20_000,
 );
 
 test.each([
