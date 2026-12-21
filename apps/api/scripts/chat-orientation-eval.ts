@@ -858,6 +858,50 @@ const toolCallPartName = (
   return undefined;
 };
 
+type ToolEvidenceArgs = {
+  turn: ParsedAssistantTurn;
+  failed: Set<string>;
+  part: Record<string, unknown>;
+  type: string;
+};
+
+const recordToolEvidence = ({ turn, failed, part, type }: ToolEvidenceArgs) => {
+  turn.toolCalls += 1;
+  const id = getString(part, "id") ?? "";
+  if (part["state"] !== "complete") {
+    failed.add(id);
+  }
+  const name = toolCallPartName(part, type);
+  if (!name?.trim()) {
+    turn.incompleteEvidence = true;
+    return;
+  }
+  turn.toolNames.add(name);
+  if (isCodeToolName(name)) {
+    const ledger = readChatStepLedger(part["output"]);
+    if (!ledger || ledger.callsOmitted > 0) {
+      turn.incompleteEvidence = true;
+    }
+    for (const call of ledger?.calls ?? []) {
+      turn.toolNames.add(call.tool);
+      if (!CHAT_STEP_CALL_ANSWERED[call.outcome]) {
+        failed.add(id);
+      }
+      if (
+        call.outcome === "ok" &&
+        stellaToolReadArea(call.tool) === "documents"
+      ) {
+        turn.documentRead = true;
+      }
+    }
+  } else if (
+    stellaToolReadArea(name) === "documents" &&
+    part["output"] !== undefined
+  ) {
+    turn.documentRead = true;
+  }
+};
+
 const parseAssistantTurn = (messagesPayload: unknown): ParsedAssistantTurn => {
   const turn: ParsedAssistantTurn = {
     text: "",
@@ -922,40 +966,7 @@ const parseAssistantTurn = (messagesPayload: unknown): ParsedAssistantTurn => {
       }
       if (isToolCallPartType(type)) {
         answerStart = textChunks.length;
-        turn.toolCalls += 1;
-        const id = getString(part, "id") ?? "";
-        if (part["state"] !== "complete") {
-          failed.add(id);
-        }
-        const name = toolCallPartName(part, type);
-        if (!name?.trim()) {
-          turn.incompleteEvidence = true;
-          continue;
-        }
-        turn.toolNames.add(name);
-        if (isCodeToolName(name)) {
-          const ledger = readChatStepLedger(part["output"]);
-          if (!ledger || ledger.callsOmitted > 0) {
-            turn.incompleteEvidence = true;
-          }
-          for (const call of ledger?.calls ?? []) {
-            turn.toolNames.add(call.tool);
-            if (!CHAT_STEP_CALL_ANSWERED[call.outcome]) {
-              failed.add(id);
-            }
-            if (
-              call.outcome === "ok" &&
-              stellaToolReadArea(call.tool) === "documents"
-            ) {
-              turn.documentRead = true;
-            }
-          }
-        } else if (
-          stellaToolReadArea(name) === "documents" &&
-          part["output"] !== undefined
-        ) {
-          turn.documentRead = true;
-        }
+        recordToolEvidence({ turn, failed, part, type });
       }
     }
   }
@@ -1138,27 +1149,13 @@ export const runBenchTask = async ({
     notes.push(`used forbidden tool(s): ${score.forbiddenToolUses.join(", ")}`);
   }
 
-  const pass =
-    streamResponse.ok &&
-    turn.completed &&
-    !turn.incompleteEvidence &&
-    !incorrectCitation &&
-    !missingRead &&
-    missingExpected.length === 0 &&
-    score.toolErrors === 0 &&
-    score.toolCalls <= task.maxToolCalls &&
-    score.forbiddenToolUses.length === 0 &&
-    // A redaction marker or unresolved ref sentinel reaching the persisted
-    // assistant text is always a production defect (leaked placeholder or a
-    // hallucinated ref), never a legitimate answer, so either fails the task.
-    score.unresolvedRefSentinels === 0 &&
-    score.redactionMarkers === 0;
-
+  // Every note records a failed criterion. Derive the verdict from that
+  // same list so a new check cannot report a problem and still pass.
   const executedOutcome = (): ExecutedOutcome => {
     if (noResponse) {
       return "no-response";
     }
-    return pass ? "pass" : "fail";
+    return notes.length === 0 ? "pass" : "fail";
   };
 
   return {
