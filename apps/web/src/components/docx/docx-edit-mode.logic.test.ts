@@ -262,7 +262,7 @@ describe("merged anonymization terms", () => {
   });
 
   test("each exception removes exactly its own spelling, including pending worker matches", () => {
-    const names = ["Acme Group", "Acme Italia", "Acme Milano"];
+    const names = ["Meridian Group", "Meridian Italia", "Meridian Milano"];
     const label = "organization";
     for (const canonical of names) {
       const variants = names.filter((name) => name !== canonical);
@@ -295,9 +295,9 @@ describe("merged anonymization terms", () => {
 
   test("retains distinct literal aliases under an active catalog term", () => {
     const term = {
-      canonical: "Example",
+      canonical: "Ponte",
       label: "organization",
-      variants: ["Example Ltd", "Ｅｘａｍｐｌｅ Ｌｔｄ"],
+      variants: ["Ponte Srl", "Ｐｏｎｔｅ Ｓｒｌ"],
     };
     expect(
       mergeAnonymizationTerms({
