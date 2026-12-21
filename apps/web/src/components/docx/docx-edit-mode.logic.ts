@@ -141,7 +141,9 @@ export const buildAnonymizationDetectionKey = ({
   text,
   excludedCanonicals,
 }: BuildAnonymizationDetectionKeyOptions): string =>
-  `${[...excludedCanonicals].toSorted().join("|")}~${text}`;
+  // Encode only the list so punctuation cannot change its boundaries,
+  // without escaping a potentially large document on every check.
+  `${JSON.stringify([...excludedCanonicals].toSorted())}${text}`;
 
 type DecideAnonymizationDetectionRunOptions = {
   text: string;
