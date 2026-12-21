@@ -52,7 +52,7 @@ export type TwoFactorAccessStatus =
  */
 export const TWO_FACTOR_SETTINGS_REFUSAL_CODE = {
   /**
-   * Requiring two-factor while the administrator's own session is neither
+   * Changing policy or resetting a member while the administrator is neither
    * protected by two-factor nor signed in through the organization's SSO.
    */
   enablerNotCovered: "two_factor_enabler_not_covered",

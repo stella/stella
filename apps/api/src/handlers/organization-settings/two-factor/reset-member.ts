@@ -32,7 +32,11 @@ const resetMemberTwoFactorHandler = createSafeRootHandler(
       resetOrgMemberTwoFactor({
         organizationId: session.activeOrganizationId,
         memberId: params.memberId,
-        actor: { userId: user.id, memberRole },
+        actor: {
+          userId: user.id,
+          sessionId: session.grantedScopes === undefined ? session.id : null,
+          memberRole,
+        },
         revokeCredentials: revokeAllUserDurableCredentials,
         recordAuditEvent,
       }).then((result) => Result.mapError(result, mapTwoFactorPolicyError)),
