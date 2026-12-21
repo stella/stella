@@ -75,7 +75,7 @@ describe("the stored Work identifier", () => {
         ` ${gazette}/${String(year)}/${String(position)} `,
     ] as const;
     assertProperty(
-      "polish act address round trip",
+      "every spelling of an act's address reads back to it",
       fc.property(actArb, fc.constantFrom(...spellings), (act, spell) => {
         expect(readPolishActAddress(spell(act))).toEqual(act);
         expect(isPolishActWorkEli(polishActWorkEli(act))).toBe(true);
@@ -115,7 +115,7 @@ describe("gazette citations", () => {
         `${gazette === "DU" ? "Dz.U." : "M.P."}${String(year)}.16.${String(position)}`,
     ] as const;
     assertProperty(
-      "polish gazette citation round trip",
+      "every printed form of a position reads back to its act",
       fc.property(actArb, fc.constantFrom(...forms), (act, print) => {
         expect(readPolishActs(`ustawa (${print(act)})`)).toEqual({
           type: "one",
@@ -142,7 +142,7 @@ describe("gazette citations", () => {
     const heads = ["Dz.U. z 2024 r. poz. ", "Dz. U. 2024 poz. ", "Dz.U.2024."];
     const closings = ["", ".", ",", ";", ")", ").", "?", ". Dalej", " ze zm."];
     assertProperty(
-      "polish gazette position list",
+      "a list names every position, whatever separates or closes it",
       fc.property(
         fc.constantFrom(...heads),
         fc.uniqueArray(fc.integer({ min: 1, max: 99_999 }), {
@@ -348,7 +348,7 @@ describe("an act is selected only when all of the text is accounted for", () => 
 
   test("one well-formed reference selects its act", () => {
     assertProperty(
-      "polish single reference selects",
+      "one well-formed reference selects its act",
       fc.property(
         referenceArb,
         fc.constantFrom("", ".", ","),
@@ -394,7 +394,7 @@ describe("an act is selected only when all of the text is accounted for", () => 
       )
       .filter((word) => !READ_WORDS.has(word));
     assertProperty(
-      "polish unlisted word never selects",
+      "a word beside a reference never leaves an act selected",
       fc.property(
         referenceArb,
         wordArb,
@@ -495,7 +495,7 @@ describe("an act is selected only when all of the text is accounted for", () => 
 
   test("a dated title never hides a second act", () => {
     assertProperty(
-      "polish dated title hides no second act",
+      "a dated title never hides a second act",
       fc.property(
         fc.constantFrom(
           " i ",
@@ -539,7 +539,7 @@ describe("an act is selected only when all of the text is accounted for", () => 
 
   test("references to different acts never select one", () => {
     assertProperty(
-      "polish several references never select",
+      "references to different acts never select one",
       fc.property(
         fc.uniqueArray(referenceArb, {
           minLength: 2,
@@ -594,7 +594,7 @@ describe("the article an entry names", () => {
   test("a raised index never joins the number it is raised over", () => {
     const PRINTED = { 1: "¹", 2: "²", 3: "³", 4: "⁴", 10: "¹⁰", 27: "²⁷" };
     assertProperty(
-      "polish raised article index",
+      "a raised index never joins the number it is raised over",
       fc.property(
         fc.integer({ min: 1, max: 1999 }),
         fc.constantFrom(...Object.entries(PRINTED)),
