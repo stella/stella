@@ -1,5 +1,11 @@
 # @stll/cli
 
+## 9.11.13
+
+### Patch Changes
+
+- [#11954](https://github.com/stella/stella/pull/11954) [`a167627`](https://github.com/stella/stella/commit/a167627dbd29e8505f2e3bea8406aba7d45adc70) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow document creation to select stationery and editable starter sections.
+
 ## 9.11.12
 
 ### Patch Changes
