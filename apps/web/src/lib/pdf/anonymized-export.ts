@@ -66,6 +66,7 @@ export const rasterizeAnonymizedPdf = async ({
         ) {
           return Result.err(manualRedactionMismatch());
         }
+        const unsupportedPages: number[] = [];
         let documentPixels = 0;
         // Check the complete document before allocating any raster canvases.
         for (
@@ -108,6 +109,18 @@ export const rasterizeAnonymizedPdf = async ({
               }),
             );
           }
+          if (!(await page.canMask())) {
+            unsupportedPages.push(pageNumber);
+          }
+        }
+        if (unsupportedPages.length > 0) {
+          return Result.err(
+            new UnsupportedAnonymizedExportError({
+              message:
+                "The file contains visual content that cannot be checked for sensitive text",
+              pageNumbers: unsupportedPages,
+            }),
+          );
         }
         output = createRasterWriter();
         // Rebuild from masked pixels only: copying source pages would preserve
@@ -118,14 +131,6 @@ export const rasterizeAnonymizedPdf = async ({
           pageNumber += 1
         ) {
           const page = await pdfDocument.getPage(pageNumber);
-          if (!(await page.canMask())) {
-            return Result.err(
-              new UnsupportedAnonymizedExportError({
-                message:
-                  "The file contains visual content that cannot be checked for sensitive text",
-              }),
-            );
-          }
           const viewport = page.getViewport({ scale: EXPORT_SCALE });
           const canvas = document.createElement("canvas");
           canvas.width = Math.ceil(viewport.width);

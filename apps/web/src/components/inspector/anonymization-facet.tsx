@@ -55,6 +55,7 @@ import { matchesComboboxItem } from "@/components/combobox-filter.logic";
 import { confirmAnonymizationDetectionCurrent } from "@/components/docx/docx-anonymization-detection";
 import { AnonymizationMatchStatus } from "@/components/inspector/anonymization-match-status";
 import { normalizeAnonymizationSelection } from "@/components/inspector/anonymization-selection";
+import { AnonymizedExportNotice } from "@/components/inspector/anonymized-export-notice";
 import {
   useAnonymizationMatches,
   useAnonymizationPipelineStatus,
@@ -240,6 +241,8 @@ const isLabelOption = (label: string): label is LabelOption =>
   Object.hasOwn(LABEL_TRANSLATION_KEYS, label);
 
 type AnonymizationFacetProps = {
+  /** A Word document exports through a print PDF but has no PDF viewer to scroll. */
+  pdfTabId?: string | null;
   workspaceId: string;
   /**
    * The currently-open document's field id. Used to look up the
@@ -434,6 +437,7 @@ const useTermDraft = ({
 };
 
 export const AnonymizationFacet = ({
+  pdfTabId,
   workspaceId,
   activeFieldId,
   entityId,
@@ -707,6 +711,10 @@ export const AnonymizationFacet = ({
   const [downloadStatus, setDownloadStatus] = useState<"idle" | "running">(
     "idle",
   );
+  const [blockedPages, setBlockedPages] = useKeyedState<readonly number[]>(
+    activeFieldId,
+    [],
+  );
   const canDownloadAnonymized =
     activeFieldId !== null && matchesReady && downloadStatus === "idle";
 
@@ -729,6 +737,7 @@ export const AnonymizationFacet = ({
     if (!confirmAnonymizationDetectionCurrent(activeFieldId)) {
       return;
     }
+    setBlockedPages([]);
     setDownloadStatus("running");
     const download = await Result.tryPromise(async () => {
       const [{ downloadAnonymizedFile }, manualRedaction] = await Promise.all([
@@ -745,6 +754,13 @@ export const AnonymizationFacet = ({
     }).then((result) => (result.isErr() ? result : result.value));
     setDownloadStatus("idle");
     // Anticipated answers, not failures: say what to do, report nothing.
+    if (
+      download.isErr() &&
+      UnsupportedAnonymizedExportError.is(download.error)
+    ) {
+      setBlockedPages(download.error.pageNumbers);
+      return;
+    }
     if (download.isErr() && AnonymizedExportNoTextError.is(download.error)) {
       notifyUserProblem("expected", t("inspector.anonymization.noText"));
       return;
@@ -765,9 +781,7 @@ export const AnonymizationFacet = ({
       });
       notifyUserError(
         download.error,
-        UnsupportedAnonymizedExportError.is(download.error)
-          ? t("inspector.anonymization.unsupportedVisualContent")
-          : userErrorFromThrown(download.error, t("errors.actionFailed")),
+        userErrorFromThrown(download.error, t("errors.actionFailed")),
       );
     }
   };
@@ -896,9 +910,10 @@ export const AnonymizationFacet = ({
               ? t("common.preparing")
               : t("inspector.anonymization.downloadAction")}
           </Button>
-          <p className="text-muted-foreground text-xs leading-relaxed text-pretty">
-            {t("inspector.anonymization.downloadHint")}
-          </p>
+          <AnonymizedExportNotice
+            pageNumbers={blockedPages}
+            pdfTabId={pdfTabId}
+          />
         </div>
       )}
       {env.VITE_FEATURE_PDF_AREA_REDACTION && activeFieldId !== null && (

@@ -4,6 +4,7 @@ import { createDetached } from "@stll/errors";
 
 import { extractPdfAnonymizationText } from "../../src/lib/anonymize/pdf-anonymization-geometry";
 import { rasterizeAnonymizedPdf } from "../../src/lib/pdf/anonymized-export";
+import { UnsupportedAnonymizedExportError } from "../../src/lib/pdf/anonymized-export-errors";
 import { buildAnonymizedExportMasks } from "../../src/lib/pdf/anonymized-export.logic";
 import {
   manualRedactionFromDrag,
@@ -87,7 +88,7 @@ declare global {
     openPortfolio: () => Promise<string[]>;
     showViewerText: (rotation: 0 | 90 | 180 | 270) => Promise<ScreenRect>;
     runAnonymizedExportCheck: () => Promise<AnonymizedExportCheck>;
-    runUnsupportedExportCheck: () => Promise<boolean[]>;
+    runUnsupportedExportCheck: () => Promise<readonly number[]>;
     runExportLimitCheck: (options: {
       pageCount: number;
       pageSize: number;
@@ -293,11 +294,13 @@ window.runAnonymizedExportCheck = async () => {
 };
 
 window.runUnsupportedExportCheck = async () => {
-  const results: boolean[] = [];
-  for (const content of ["image", "path"] as const) {
-    const pdf = PDF.create();
+  const pdf = PDF.create();
+  for (const content of ["text", "image", "path", "text", "path"] as const) {
     const page = pdf.addPage({ width: PAGE_WIDTH, height: PAGE_HEIGHT });
     page.drawText("Extractable public text", { x: 20, y: 100, size: 14 });
+    if (content === "text") {
+      continue;
+    }
     if (content === "path") {
       page.drawRectangle({
         x: 20,
@@ -323,15 +326,17 @@ window.runUnsupportedExportCheck = async () => {
       const image = pdf.embedPng(new Uint8Array(png));
       page.drawImage(image, { x: 20, y: 20, width: 160, height: 40 });
     }
-    const bytes = await pdf.save();
-    const result = await rasterizeAnonymizedPdf({
-      buffer: Uint8Array.from(bytes).buffer,
-      masks: new Map(),
-      manualRedaction: null,
-    });
-    results.push(result.isErr());
   }
-  return results;
+  const bytes = await pdf.save();
+  const result = await rasterizeAnonymizedPdf({
+    buffer: Uint8Array.from(bytes).buffer,
+    masks: new Map(),
+    manualRedaction: null,
+  });
+  if (result.isOk() || !UnsupportedAnonymizedExportError.is(result.error)) {
+    throw new TypeError("Expected the export to refuse unsupported pages");
+  }
+  return result.error.pageNumbers;
 };
 
 window.runExportLimitCheck = async ({ pageCount, pageSize }) => {

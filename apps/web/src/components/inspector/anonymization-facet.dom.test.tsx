@@ -1,6 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { panic } from "better-result";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { panic, Result } from "better-result";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -8,7 +8,7 @@ import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/document" });
 const originalFetch = globalThis.fetch;
-const { act, cleanup, fireEvent, render, waitFor } =
+const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -16,14 +16,49 @@ const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { useInspectorAnonymizationStore } =
   await import("./inspector-anonymization-store");
+const { AnonymizedExportNotice } = await import("./anonymized-export-notice");
+const { useInspectorCommandStore } = await import("./inspector-command-store");
 const { AnonymizationFacet } = await import("./anonymization-facet");
 
 afterEach(() => {
   cleanup();
+  useInspectorCommandStore.getState().clearPendingPdfPageScroll();
   globalThis.fetch = originalFetch;
   useInspectorAnonymizationStore.setState(
     useInspectorAnonymizationStore.getInitialState(),
   );
+});
+
+const renderNotice = (pdfTabId: string | null) =>
+  render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <AnonymizedExportNotice pageNumbers={[2, 3, 5]} pdfTabId={pdfTabId} />
+    </IntlProvider>,
+  );
+
+test("blocked page ranges jump to the first affected page in the exporting PDF", () => {
+  const view = renderNotice(FIELD);
+  expect(view.getByRole("alert").textContent).toContain(
+    messages.inspector.anonymization.unsupportedVisualContent,
+  );
+  expect(view.getAllByRole("button")).toHaveLength(2);
+  fireEvent.click(view.getByRole("button", { name: "pp. 2–3" }));
+  expect(useInspectorCommandStore.getState().pendingPdfPageScroll).toEqual({
+    tabId: FIELD,
+    pageNumber: 2,
+  });
+  fireEvent.click(view.getByRole("button", { name: "p. 5" }));
+  expect(useInspectorCommandStore.getState().pendingPdfPageScroll).toEqual({
+    tabId: FIELD,
+    pageNumber: 5,
+  });
+});
+
+test("a Word printout lists the same pages without PDF navigation", () => {
+  const view = renderNotice(null);
+  expect(view.queryByRole("button")).toBeNull();
+  expect(view.getByRole("alert").textContent).toContain("pp. 2–3");
+  expect(view.getByRole("alert").textContent).toContain("p. 5");
 });
 
 afterAll(async () => {
@@ -149,6 +184,52 @@ const mountTerms = (
     removed,
   };
 };
+
+test.each(["during", "after"])(
+  "an export refused %s a rescan identifies the blocked pages",
+  async (timing) => {
+    const download = await import("./anonymized-file-download");
+    const { UnsupportedAnonymizedExportError } =
+      await import("@/lib/pdf/anonymized-export-errors");
+    const finish = Promise.withResolvers<undefined>();
+    const attempt = spyOn(
+      download,
+      "downloadAnonymizedFile",
+    ).mockImplementation(async () => {
+      await finish.promise;
+      return Result.err(
+        new UnsupportedAnonymizedExportError({
+          message: "Unsupported page",
+          pageNumbers: [5],
+        }),
+      );
+    });
+    try {
+      mountTerms();
+      const store = useInspectorAnonymizationStore.getState();
+      act(() => store.markAnonymizationPipelineRan(FIELD));
+      const button = screen.getByRole("button", {
+        name: messages.inspector.anonymization.downloadAction,
+      });
+      await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+      fireEvent.click(button);
+      await waitFor(() => expect(attempt).toHaveBeenCalledTimes(1));
+      act(() => store.markAnonymizationPipelineStarted(FIELD));
+      if (timing === "after") {
+        act(() => store.markAnonymizationPipelineRan(FIELD));
+      }
+      finish.resolve(undefined);
+      expect((await screen.findByRole("alert")).textContent).toContain("p. 5");
+      if (timing === "during") {
+        act(() => store.markAnonymizationPipelineRan(FIELD));
+        expect(screen.getByRole("alert").textContent).toContain("p. 5");
+      }
+    } finally {
+      finish.resolve(undefined);
+      attempt.mockRestore();
+    }
+  },
+);
 
 test("a term saved from the document menu keeps the next selection available for submission", async () => {
   const { input, select, submit, settle, writes, addFromMenu } = mountTerms();
