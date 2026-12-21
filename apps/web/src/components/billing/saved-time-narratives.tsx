@@ -30,6 +30,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -140,7 +141,11 @@ export const SavedTimeNarratives = ({
       scope: { type: "organization" },
     },
     mutationFn: async (id: SavedNarrative["id"]) =>
-      unwrapApiResponse(await api["saved-time-narratives"]({ id }).delete()),
+      await invokeCapability("saved-time-narratives.delete", async (request) =>
+        unwrapApiResponse(
+          await api["saved-time-narratives"]({ id }).delete(undefined, request),
+        ),
+      ),
     onSuccess: () => setDeleting(null),
     onError: reportError,
   });
@@ -325,10 +330,20 @@ const SaveNarrativePopover = ({
       scope: { type: "organization" },
       mutationFn: async (
         saved: SavedNarrativeInput,
-        request: IdempotentRequest,
+        replay: IdempotentRequest,
       ) =>
-        unwrapApiResponse(
-          await api["saved-time-narratives"].post(saved, request),
+        await invokeCapability(
+          "saved-time-narratives.create",
+          async (request) =>
+            unwrapApiResponse(
+              await api["saved-time-narratives"].post(saved, {
+                ...request,
+                headers: {
+                  "Idempotency-Key": replay.headers["Idempotency-Key"],
+                  ...request.headers,
+                },
+              }),
+            ),
         ),
     }),
     onSuccess: () => setIsSaveOpen(false),
