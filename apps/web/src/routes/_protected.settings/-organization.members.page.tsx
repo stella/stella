@@ -8,6 +8,7 @@ import { ORGANIZATION_ROLE_NAMES } from "@stll/auth-model";
 import { compareByLocale } from "@stll/collation";
 import { assignableRoles } from "@stll/permissions";
 import { Button } from "@stll/ui/button";
+import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
 import type { EntityAction } from "@stll/ui/entity-actions";
 import { CircleHelpIcon } from "@stll/ui/icons";
@@ -126,6 +127,12 @@ export const MembersPage = () => {
 
   const manageableRoles = assignableRoles(currentUserRole);
   const removeMember = useRemoveMember();
+  const canManage = (member: (typeof filteredMembers)[number]) =>
+    member.userId !== userId && manageableRoles.includes(member.role);
+  const [removalId, setRemovalId] = useState<string | null>(null);
+  const removal = filteredMembers.find(
+    (member) => member.id === removalId && canManage(member),
+  );
   const [twoFactorReset, setTwoFactorReset] = useState<{
     memberId: string;
     memberName: string;
@@ -247,29 +254,28 @@ export const MembersPage = () => {
     >
       {filteredMembers.map((member) => {
         const isSelf = member.userId === userId;
-        const rowActions: readonly EntityAction[] =
-          isSelf || !manageableRoles.includes(member.role)
-            ? []
-            : [
-                ...(canResetTwoFactor
-                  ? [
-                      {
-                        label: t("settings.organization.twoFactor.resetAction"),
-                        onClick: () =>
-                          setTwoFactorReset({
-                            memberId: member.id,
-                            memberName: member.user.name,
-                          }),
-                      },
-                    ]
-                  : []),
-                {
-                  label: t("common.removeMember"),
-                  variant: "destructive",
-                  disabled: removeMember.isPending,
-                  onClick: () => removeMember.mutate(member.id),
-                },
-              ];
+        const rowActions: readonly EntityAction[] = !canManage(member)
+          ? []
+          : [
+              ...(canResetTwoFactor
+                ? [
+                    {
+                      label: t("settings.organization.twoFactor.resetAction"),
+                      onClick: () =>
+                        setTwoFactorReset({
+                          memberId: member.id,
+                          memberName: member.user.name,
+                        }),
+                    },
+                  ]
+                : []),
+              {
+                label: t("common.removeMember"),
+                variant: "destructive",
+                disabled: removeMember.isPending,
+                onClick: () => setRemovalId(member.id),
+              },
+            ];
         return (
           <EntityActions
             actions={rowActions}
@@ -336,6 +342,14 @@ export const MembersPage = () => {
           </TableCell>
         </TableRow>
       )}
+      {removal && (
+        <MemberRemovalDialog
+          key={removal.id}
+          member={removal}
+          mutation={removeMember}
+          onClose={() => setRemovalId(null)}
+        />
+      )}
       {twoFactorReset !== null && (
         <ResetMemberTwoFactorDialog
           memberId={twoFactorReset.memberId}
@@ -349,5 +363,42 @@ export const MembersPage = () => {
         />
       )}
     </MembersShell>
+  );
+};
+
+type MemberRemovalDialogProps = {
+  member: { id: string; user: { name: string; email: string } };
+  mutation: ReturnType<typeof useRemoveMember>;
+  onClose: () => void;
+};
+
+const MemberRemovalDialog = ({
+  member: {
+    id,
+    user: { email, name },
+  },
+  mutation,
+  onClose,
+}: MemberRemovalDialogProps) => {
+  const t = useTranslations();
+  return (
+    <DestructiveConfirmDialog
+      cancelLabel={t("common.cancel")}
+      confirmation={email}
+      confirmLabel={t("common.removeMember")}
+      description={name}
+      inputLabel={t("organization.members.typeEmailToConfirm", {
+        email,
+      })}
+      loading={mutation.isPending}
+      onConfirm={async () => await mutation.mutateAsync(id)}
+      onOpenChange={(open) => {
+        if (!open) {
+          onClose();
+        }
+      }}
+      open
+      title={t("common.removeMember")}
+    />
   );
 };

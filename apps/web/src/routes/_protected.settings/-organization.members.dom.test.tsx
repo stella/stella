@@ -7,7 +7,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 GlobalRegistrator.register({
   url: "http://localhost:3000/settings/organization/members",
 });
-const { render, cleanup, screen, within } =
+const { act, render, cleanup, screen, within, fireEvent, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -35,119 +35,175 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
+const withDirectory = async (
+  actor: (typeof ORGANIZATION_ROLE_NAMES)[number],
+  exercise: (requests: readonly unknown[]) => Promise<void>,
+) => {
+  const user = {
+    activeOrganizationId: "00000000-0000-7000-8000-00000000ffff",
+    id: "00000000-0000-7000-8000-00000000fffe",
+    email: "reader@example.test",
+    image: null,
+    name: "Directory Reader",
+    preferredName: null,
+    timezoneId: "UTC",
+    wordEditShortcut: null,
+  };
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  const viewer = {
+    organizationId: user.activeOrganizationId,
+    userId: user.id,
+  };
+  client.setQueryData(roleOptions.queryKey, actor);
+  client.setQueryData([...organizationAiClientAccessOptions(viewer).queryKey], {
+    mode: "all_members",
+    membersToDisconnect: 0,
+    allowedMemberIds: [],
+  });
+  client.setQueryData([...workspacesNavigationOptions(viewer).queryKey], {
+    features: { timeBilling: false },
+  });
+  const directory = {
+    members: [
+      {
+        id: "reader",
+        userId: user.id,
+        user,
+        role: actor,
+        billingAccess: false,
+        createdAt: new Date("2026-01-01"),
+      },
+      ...ORGANIZATION_ROLE_NAMES.map((role) => ({
+        id: `membership-${role}`,
+        userId: role,
+        user: {
+          ...user,
+          id: role,
+          email: `${role}@example.test`,
+          name: `Directory ${role}`,
+        },
+        role,
+        billingAccess: false,
+        createdAt: new Date("2026-01-01"),
+      })),
+    ],
+    invitations: [],
+  };
+  client.setQueryData(
+    [...organizationOptions(viewer.organizationId).queryKey],
+    structuredClone(directory),
+  );
+  const originalFetch = globalThis.fetch;
+  const requests: unknown[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const path = new URL(request.url).pathname;
+      if (
+        request.method === "GET" &&
+        path === "/api/auth/organization/get-full-organization"
+      ) {
+        requests.push("read");
+        return Response.json(directory);
+      }
+      if (
+        request.method === "POST" &&
+        path === "/api/auth/organization/remove-member"
+      ) {
+        const body: unknown = await request.json();
+        requests.push(body);
+        if (requests.length === 1) {
+          return Response.json(
+            { code: "MEMBER_NOT_FOUND", message: "Member unavailable" },
+            { status: 400 },
+          );
+        }
+        const memberIdOrEmail =
+          body && typeof body === "object" && "memberIdOrEmail" in body
+            ? body.memberIdOrEmail
+            : undefined;
+        directory.members = directory.members.filter(
+          ({ id }) => id !== memberIdOrEmail,
+        );
+        return Response.json({ member: null });
+      }
+      return Response.json(null, { status: 404 });
+    },
+    { preconnect: () => undefined },
+  );
+
+  const groups = Promise.withResolvers<{ groups: [] }>();
+  const options = organizationGroupsOptions(viewer);
+  const request = client.query({
+    ...options,
+    queryFn: async () => await groups.promise,
+  });
+  try {
+    const root = router.createRootRoute({ component: router.Outlet });
+    const layout = router.createRoute({
+      getParentRoute: () => root,
+      id: "_protected",
+      beforeLoad: () => ({ user }),
+      component: router.Outlet,
+    });
+    const organization = router.createRoute({
+      getParentRoute: () => layout,
+      path: "/settings/organization",
+      component: router.Outlet,
+    });
+    const members = router.createRoute({
+      getParentRoute: () => organization,
+      path: "members",
+      loader: async () => await loadOrganizationMembers(client, user),
+      component: MembersPage,
+    });
+    const app = router.createRouter({
+      routeTree: root.addChildren([
+        layout.addChildren([organization.addChildren([members])]),
+      ]),
+      history: router.createMemoryHistory({
+        initialEntries: ["/settings/organization/members"],
+      }),
+      isServer: false,
+    });
+    await app.load();
+    render(
+      <AnalyticsContext value={noopAnalytics}>
+        <QueryClientProvider client={client}>
+          <IntlProvider locale="en" messages={messages} timeZone="UTC">
+            <FormattingProvider locale="en" timeZone="UTC">
+              <AuthenticatedUserProvider user={user}>
+                <TooltipProvider>
+                  <router.RouterProvider router={app} />
+                </TooltipProvider>
+              </AuthenticatedUserProvider>
+            </FormattingProvider>
+          </IntlProvider>
+        </QueryClientProvider>
+      </AnalyticsContext>,
+    );
+    await screen.findByText(user.name);
+    await exercise(requests);
+    expect(client.getQueryState(options.queryKey)?.fetchStatus).toBe(
+      "fetching",
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    cleanup();
+    groups.resolve({ groups: [] });
+    await request;
+    client.clear();
+  }
+};
+
 test.each(ORGANIZATION_ROLE_NAMES)(
   "the member directory shows only permitted actions for %s while the group request is pending",
-  async (actor) => {
-    const user = {
-      activeOrganizationId: "00000000-0000-7000-8000-00000000ffff",
-      id: "00000000-0000-7000-8000-00000000fffe",
-      email: "reader@example.test",
-      image: null,
-      name: "Directory Reader",
-      preferredName: null,
-      timezoneId: "UTC",
-      wordEditShortcut: null,
-    };
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false, staleTime: Infinity } },
-    });
-    const viewer = {
-      organizationId: user.activeOrganizationId,
-      userId: user.id,
-    };
-    client.setQueryData(roleOptions.queryKey, actor);
-    client.setQueryData(
-      [...organizationAiClientAccessOptions(viewer).queryKey],
-      {
-        mode: "all_members",
-        membersToDisconnect: 0,
-        allowedMemberIds: [],
-      },
-    );
-    client.setQueryData([...workspacesNavigationOptions(viewer).queryKey], {
-      features: { timeBilling: false },
-    });
-    client.setQueryData(
-      [...organizationOptions(viewer.organizationId).queryKey],
-      {
-        members: [
-          {
-            id: "reader",
-            userId: user.id,
-            user,
-            role: actor,
-            billingAccess: false,
-            createdAt: new Date("2026-01-01"),
-          },
-          ...ORGANIZATION_ROLE_NAMES.map((role) => ({
-            id: role,
-            userId: role,
-            user: {
-              ...user,
-              id: role,
-              email: `${role}@example.test`,
-              name: `Directory ${role}`,
-            },
-            role,
-            billingAccess: false,
-            createdAt: new Date("2026-01-01"),
-          })),
-        ],
-        invitations: [],
-      },
-    );
-    const groups = Promise.withResolvers<{ groups: [] }>();
-    const options = organizationGroupsOptions(viewer);
-    const request = client.query({
-      ...options,
-      queryFn: async () => await groups.promise,
-    });
-    try {
-      const root = router.createRootRoute({ component: router.Outlet });
-      const layout = router.createRoute({
-        getParentRoute: () => root,
-        id: "_protected",
-        beforeLoad: () => ({ user }),
-        component: router.Outlet,
-      });
-      const organization = router.createRoute({
-        getParentRoute: () => layout,
-        path: "/settings/organization",
-        component: router.Outlet,
-      });
-      const members = router.createRoute({
-        getParentRoute: () => organization,
-        path: "members",
-        loader: async () => await loadOrganizationMembers(client, user),
-        component: MembersPage,
-      });
-      const app = router.createRouter({
-        routeTree: root.addChildren([
-          layout.addChildren([organization.addChildren([members])]),
-        ]),
-        history: router.createMemoryHistory({
-          initialEntries: ["/settings/organization/members"],
-        }),
-        isServer: false,
-      });
-      await app.load();
-      render(
-        <AnalyticsContext value={noopAnalytics}>
-          <QueryClientProvider client={client}>
-            <IntlProvider locale="en" messages={messages} timeZone="UTC">
-              <FormattingProvider locale="en" timeZone="UTC">
-                <AuthenticatedUserProvider user={user}>
-                  <TooltipProvider>
-                    <router.RouterProvider router={app} />
-                  </TooltipProvider>
-                </AuthenticatedUserProvider>
-              </FormattingProvider>
-            </IntlProvider>
-          </QueryClientProvider>
-        </AnalyticsContext>,
-      );
+  async (actor) =>
+    await withDirectory(actor, async () => {
       for (const [name, canManage] of [
-        [user.name, false],
+        ["Directory Reader", false],
         ...ORGANIZATION_ROLE_NAMES.map(
           (role) =>
             [
@@ -165,14 +221,69 @@ test.each(ORGANIZATION_ROLE_NAMES)(
         });
         expect(actions !== null).toBe(canManage);
       }
-      expect(client.getQueryState(options.queryKey)?.fetchStatus).toBe(
-        "fetching",
-      );
-    } finally {
-      cleanup();
-      groups.resolve({ groups: [] });
-      await request;
-      client.clear();
-    }
-  },
+    }),
 );
+
+test("only typed confirmation removes the selected member and preserves other rows", async () => {
+  await withDirectory("owner", async (requests) => {
+    const memberRow = screen.getByText("Directory member").closest("tr");
+    if (!memberRow) {
+      throw new TypeError("Expected a member row");
+    }
+    const openRemoval = async () => {
+      fireEvent.click(
+        within(memberRow).getByRole("button", {
+          name: messages.common.actions,
+        }),
+      );
+      const item = await screen.findByRole("menuitem", {
+        name: messages.common.removeMember,
+      });
+      await act(async () => {
+        fireEvent.click(item);
+      });
+      return await screen.findByRole("alertdialog");
+    };
+    const dialog = within(await openRemoval());
+    expect(requests).toEqual([]);
+    const submit = dialog.getByRole("button", {
+      name: messages.common.removeMember,
+    });
+    fireEvent.change(dialog.getByRole("textbox"), {
+      target: { value: "intern@example.test" },
+    });
+    expect(submit.matches(":disabled, [aria-disabled=true]")).toBe(true);
+    await act(async () => {
+      fireEvent.click(
+        dialog.getByRole("button", { name: messages.common.cancel }),
+      );
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole("alertdialog") === null).toBe(true),
+    );
+    expect(requests).toEqual([]);
+    const retry = within(await openRemoval());
+    fireEvent.change(retry.getByRole("textbox"), {
+      target: { value: "member@example.test" },
+    });
+    const confirm = retry.getByRole("button", {
+      name: messages.common.removeMember,
+    });
+    const target = { memberIdOrEmail: "membership-member" };
+    await act(async () => {
+      fireEvent.click(confirm);
+    });
+    expect(requests).toEqual([target]);
+    expect(screen.getByRole("alertdialog").contains(confirm)).toBe(true);
+    expect(memberRow.isConnected).toBe(true);
+    await act(async () => {
+      fireEvent.click(confirm);
+    });
+    await waitFor(() =>
+      expect(screen.queryByText("Directory member") === null).toBe(true),
+    );
+    expect(requests).toEqual([target, target, "read"]);
+    expect(screen.getByText("Directory intern")).toBeTruthy();
+    expect(screen.getByText("Directory Reader")).toBeTruthy();
+  });
+});
