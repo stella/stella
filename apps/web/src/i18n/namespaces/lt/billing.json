@@ -1,5 +1,19 @@
 {
   "billing": {
+    "accountant": {
+      "advances": "Išankstinės sąskaitos",
+      "changed": "Sumos pasikeitė. Prieš atsisiųsdami patikrinkite atnaujintą ataskaitą.",
+      "download": "Atsisiųsti ZIP",
+      "fallback": "Jei tiekimo data nenurodyta, naudojama sąskaitos data.",
+      "large": "Ataskaita per didelė. Eksportuokite kiekvieną bylą atskirai.",
+      "noImport": "Be apskaitos importo",
+      "outstanding": "Šių dokumentų likutis",
+      "received": "Gauti mokėjimai",
+      "refunded": "Grąžinta",
+      "scope": "Visos prieinamos bylos. Mokėjimams ir grąžinimams taikomos jų atlikimo datos.",
+      "title": "Mėnesio eksportas apskaitai",
+      "unsupported": "Kai kurių dokumentų negalima importuoti šiuo formatu. Atsisiųskite failą be apskaitos importo."
+    },
     "addEntry": "Pridėti įrašą",
     "amount": "Suma",
     "amountMustBePositive": "Suma turi būti didesnė už nulį",
@@ -464,6 +478,18 @@
         "organization": "Iš komandos įkainių sąrašo"
       },
       "tableNamePlaceholder": "pvz. Standartinis 2025"
+    },
+    "refunds": {
+      "confirmVoid": "Anuliuoti grąžinimo įrašą? Sumą vėl reikės grąžinti.",
+      "date": "Grąžinimo data",
+      "empty": "Nėra registruotų grąžinimų",
+      "record": "Registruoti grąžinimą",
+      "summary": "Grąžinta {amount}",
+      "title": "Grąžinimai",
+      "unavailable": "Patikrinkite, ar grąžinimo data nėra ankstesnė už kreditinės sąskaitos išrašymo datą ir ar suma neviršija grąžintino likučio.",
+      "unconfirmed": "Prieš bandydami dar kartą patikrinkite istoriją. Grąžinimas jau gali būti užregistruotas.",
+      "void": "Anuliuoti grąžinimą",
+      "voidFirst": "Prieš anuliuodami šį mokėjimą anuliuokite susijusius grąžinimo įrašus."
     },
     "revertToDraft": "Grąžinti į juodraštį",
     "savedNarratives": {

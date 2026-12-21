@@ -241,6 +241,7 @@ import updateCellMetadata from "@/api/handlers/fields/cell-metadata/update";
 import { readEmailHtmlPreviewHandler } from "@/api/handlers/files/get";
 import getFlowDefinition from "@/api/handlers/flows/get";
 import listFlowDefinitions from "@/api/handlers/flows/list";
+import monthlyInvoiceReport from "@/api/handlers/invoice-reports/monthly/get";
 import createInvoice from "@/api/handlers/invoices/create";
 import readInvoiceById from "@/api/handlers/invoices/get";
 import createInvoiceLine from "@/api/handlers/invoices/lines/create";
@@ -2008,6 +2009,24 @@ const isolationCases: IsolationCase[] = [
         workspaceId: testIds.wsB1,
         entryCount: 1,
         totalAmount: 200,
+      }),
+  },
+  {
+    name: "monthly invoice report",
+    runAAgainstB: async ({ workspaceA }) =>
+      await runHandler(monthlyInvoiceReport, workspaceA, {
+        query: { month: "2026-09", basis: "issue" },
+      }),
+    runBPositive: async ({ workspaceB }) =>
+      await runHandler(monthlyInvoiceReport, workspaceB, {
+        query: { month: "2026-09", basis: "issue" },
+      }),
+    expectDenied: (result) => expect(result).toMatchObject({ groups: [] }),
+    expectPositive: (result) =>
+      expect(result).toMatchObject({
+        groups: [
+          { sellerId: sellerProfileB, documents: [{ id: creditOriginalB }] },
+        ],
       }),
   },
   {
@@ -4918,8 +4937,15 @@ testState.beforeAll(async () => {
     billable: true,
     status: "approved",
   });
+  await testDb.insert(sellerProfiles).values({
+    id: sellerProfileB,
+    organizationId: ids.orgB,
+    legalName: "Seller profile B",
+    defaultCurrency: "CZK",
+  });
   await testDb.insert(invoices).values({
     id: creditOriginalB,
+    sellerProfileId: sellerProfileB,
     organizationId: ids.orgB,
     workspaceId: ids.wsB1,
     invoiceNumber: "CREDIT-ORIGINAL-B",
@@ -4928,12 +4954,6 @@ testState.beforeAll(async () => {
     status: "finalized",
   });
 
-  await testDb.insert(sellerProfiles).values({
-    id: sellerProfileB,
-    organizationId: ids.orgB,
-    legalName: "Seller profile B",
-    defaultCurrency: "CZK",
-  });
   await testDb.insert(invoiceLines).values({
     id: invoiceLineB,
     organizationId: ids.orgB,

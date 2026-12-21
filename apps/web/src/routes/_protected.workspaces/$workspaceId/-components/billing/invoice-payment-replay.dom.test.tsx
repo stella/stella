@@ -37,7 +37,7 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-const openDialog = () => {
+const openDialog = (kind: "payment" | "refund") => {
   const changes: boolean[] = [];
   const client = new QueryClient({
     defaultOptions: { mutations: { retry: false } },
@@ -70,6 +70,7 @@ const openDialog = () => {
             }}
           >
             <RecordPaymentDialog
+              kind={kind}
               {...props}
               open={open}
               invoiceId={invoiceId}
@@ -95,6 +96,7 @@ const openDialog = () => {
 
 test.each([
   { scenario: "same" },
+  { scenario: "refund" },
   { scenario: "reopen" },
   { scenario: "changed" },
   { scenario: "invoice" },
@@ -127,7 +129,13 @@ test.each([
     );
     const toast = spyOn(stellaToast, "add").mockReturnValue("failure");
     try {
-      const { changes, replaceInvoice, replaceTenant, reopen } = openDialog();
+      const { changes, replaceInvoice, replaceTenant, reopen } = openDialog(
+        scenario === "refund" ? "refund" : "payment",
+      );
+      const labels =
+        scenario === "refund"
+          ? messages.billing.refunds
+          : messages.billing.invoices.payments;
       const reference = () =>
         screen.getByRole("textbox", { name: messages.common.reference });
       const submit = () => {
@@ -139,7 +147,7 @@ test.each([
         );
         fireEvent.click(
           screen.getByRole("button", {
-            name: messages.billing.invoices.payments.record,
+            name: labels.record,
           }),
         );
       };
@@ -151,13 +159,13 @@ test.each([
       await waitFor(() => {
         expect(toast).toHaveBeenCalledWith(
           expect.objectContaining({
-            title: messages.billing.invoices.payments.unconfirmed,
+            title: labels.unconfirmed,
           }),
         );
         expect(
           screen
             .getByRole("button", {
-              name: messages.billing.invoices.payments.record,
+              name: labels.record,
             })
             .hasAttribute("disabled"),
         ).toBe(false);
@@ -195,7 +203,11 @@ test.each([
       }
       const first = calls.at(0);
       const second = calls.at(1);
-      if (scenario === "same" || scenario === "reopen") {
+      if (
+        scenario === "same" ||
+        scenario === "refund" ||
+        scenario === "reopen"
+      ) {
         expect(second).toEqual(first);
       } else {
         expect(second?.key).not.toBe(first?.key);

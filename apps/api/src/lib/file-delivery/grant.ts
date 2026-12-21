@@ -42,6 +42,7 @@ const ownedFileSchema = v.strictObject({
     v.strictObject({
       type: v.literal("stored"),
       workspaceId: v.nullable(v.string()),
+      requiredWorkspaceIds: v.optional(v.array(v.pipe(v.string(), v.uuid()))),
       key: v.string(),
       keyspace: v.picklist(["tenant", "exports"]),
     }),

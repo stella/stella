@@ -1,5 +1,19 @@
 {
   "billing": {
+    "accountant": {
+      "advances": "Zálohové faktury",
+      "changed": "Částky se změnily. Před stažením zkontrolujte aktualizovaný přehled.",
+      "download": "Stáhnout ZIP",
+      "fallback": "U dokladů bez data plnění se použije datum vystavení.",
+      "large": "Přehled je příliš velký. Exportujte jednotlivé spisy zvlášť.",
+      "noImport": "Bez importu do účetnictví",
+      "outstanding": "Zbývá uhradit za tyto doklady",
+      "received": "Přijaté platby",
+      "refunded": "Vráceno",
+      "scope": "Všechny dostupné spisy. Platby a vratky se řídí vlastním datem.",
+      "title": "Měsíční podklady pro účetní",
+      "unsupported": "Některé doklady nelze v tomto formátu importovat. Stáhněte podklady bez importu do účetnictví."
+    },
     "addEntry": "Přidat záznam",
     "amount": "Částka",
     "amountMustBePositive": "Částka musí být vyšší než nula",
@@ -464,6 +478,18 @@
         "organization": "Ze sazebníku týmu"
       },
       "tableNamePlaceholder": "např. Standard 2025"
+    },
+    "refunds": {
+      "confirmVoid": "Stornovat záznam o vratce? Částku bude nutné znovu vrátit.",
+      "date": "Datum vrácení",
+      "empty": "Zatím žádné vratky",
+      "record": "Zaznamenat vratku",
+      "summary": "Vráceno {amount}",
+      "title": "Vratky",
+      "unavailable": "Zkontrolujte, že datum vratky nepředchází vystavení dobropisu a částka nepřesahuje zůstatek k vrácení.",
+      "unconfirmed": "Před dalším pokusem zkontrolujte historii vratek. Vratka už může být zaznamenaná.",
+      "void": "Stornovat vratku",
+      "voidFirst": "Před stornováním platby stornujte související záznamy o vratkách."
     },
     "revertToDraft": "Vrátit do konceptu",
     "savedNarratives": {

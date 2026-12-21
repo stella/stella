@@ -31,6 +31,18 @@ test("letterhead refusals give a recovery action without exposing server wording
   expect(error.message).toBe(messages.errors.apiCodes.letterheadNotApplied);
 });
 
+test.each([
+  ["invoice_receipt_refunded", messages.billing.refunds.voidFirst],
+  ["invoice_refund_unavailable", messages.billing.refunds.unavailable],
+])("a refund refusal gives the recovery action for %s", (code, message) => {
+  const error = toAPIError({
+    status: 409,
+    value: { code, message: "Server wording" },
+  });
+  expect(isDisplayableAPIError(error)).toBe(true);
+  expect(error.message).toBe(message);
+});
+
 describe("files with no preview", () => {
   test("the wire code reads back as that state, with its own message", () => {
     const error = toAPIError({

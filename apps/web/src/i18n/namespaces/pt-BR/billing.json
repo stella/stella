@@ -1,5 +1,19 @@
 {
   "billing": {
+    "accountant": {
+      "advances": "Faturas de adiantamento",
+      "changed": "Os valores mudaram. Confira o relatório atualizado antes de baixar.",
+      "download": "Baixar ZIP",
+      "fallback": "Se a data da prestação estiver ausente, será usada a data da fatura.",
+      "large": "O relatório é muito grande. Exporte cada caso separadamente.",
+      "noImport": "Sem importação contábil",
+      "outstanding": "Saldo devedor destes documentos",
+      "received": "Pagamentos recebidos",
+      "refunded": "Reembolsado",
+      "scope": "Todos os casos acessíveis. Pagamentos e reembolsos são contabilizados nas respectivas datas.",
+      "title": "Exportação contábil mensal",
+      "unsupported": "Alguns documentos não podem ser importados neste formato. Baixe o arquivo sem importação contábil."
+    },
     "addEntry": "Adicionar entrada",
     "amount": "Valor",
     "amountMustBePositive": "O valor deve ser maior que zero",
@@ -464,6 +478,18 @@
         "organization": "Do tarifário da equipe"
       },
       "tableNamePlaceholder": "por exemplo Padrão 2025"
+    },
+    "refunds": {
+      "confirmVoid": "Anular este registro de reembolso? O valor voltará a ser devido.",
+      "date": "Data do reembolso",
+      "empty": "Nenhum reembolso registrado",
+      "record": "Registrar reembolso",
+      "summary": "Reembolsado {amount}",
+      "title": "Reembolsos",
+      "unavailable": "Confira se a data do reembolso não é anterior à emissão da nota de crédito e se o valor não excede o saldo reembolsável.",
+      "unconfirmed": "Confira o histórico antes de tentar novamente. O reembolso já pode ter sido registrado.",
+      "void": "Anular reembolso",
+      "voidFirst": "Anule os registros de reembolso associados antes de anular este pagamento."
     },
     "revertToDraft": "Reverter para rascunho",
     "savedNarratives": {

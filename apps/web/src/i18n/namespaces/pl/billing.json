@@ -1,5 +1,19 @@
 {
   "billing": {
+    "accountant": {
+      "advances": "Faktury zaliczkowe",
+      "changed": "Kwoty uległy zmianie. Sprawdź zaktualizowany raport przed pobraniem.",
+      "download": "Pobierz ZIP",
+      "fallback": "W razie braku daty sprzedaży stosowana jest data faktury.",
+      "large": "Raport jest za duży. Wyeksportuj każdą sprawę osobno.",
+      "noImport": "Bez importu księgowego",
+      "outstanding": "Pozostało do zapłaty za te dokumenty",
+      "received": "Otrzymane płatności",
+      "refunded": "Zwrócono",
+      "scope": "Wszystkie dostępne sprawy. Płatności i zwroty są rozliczane według własnych dat.",
+      "title": "Miesięczny eksport dla księgowości",
+      "unsupported": "Niektórych dokumentów nie można zaimportować w tym formacie. Pobierz plik bez importu księgowego."
+    },
     "addEntry": "Dodaj wpis",
     "amount": "Kwota",
     "amountMustBePositive": "Kwota musi być większa od zera",
@@ -464,6 +478,18 @@
         "organization": "Z cennika zespołu"
       },
       "tableNamePlaceholder": "np. Standard 2025"
+    },
+    "refunds": {
+      "confirmVoid": "Anulować zapis zwrotu? Kwota będzie ponownie należna.",
+      "date": "Data zwrotu",
+      "empty": "Nie zarejestrowano zwrotów",
+      "record": "Zarejestruj zwrot",
+      "summary": "Zwrócono {amount}",
+      "title": "Zwroty",
+      "unavailable": "Sprawdź, czy data zwrotu nie jest wcześniejsza niż data wystawienia faktury korygującej, a kwota nie przekracza salda do zwrotu.",
+      "unconfirmed": "Sprawdź historię przed ponowną próbą. Zwrot mógł już zostać zarejestrowany.",
+      "void": "Anuluj zwrot",
+      "voidFirst": "Przed anulowaniem tej płatności anuluj powiązane zapisy zwrotów."
     },
     "revertToDraft": "Przywróć do wersji roboczej",
     "savedNarratives": {

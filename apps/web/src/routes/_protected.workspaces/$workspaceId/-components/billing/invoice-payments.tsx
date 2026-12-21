@@ -76,7 +76,13 @@ const DEFAULT_PAYMENT_METHOD: InvoicePaymentMethod = "bank_transfer";
 const canRecordInvoicePayment = (invoice: {
   status: InvoiceDetail["status"];
   outstandingAmount: number;
-}) => invoiceTakesPayments(invoice.status) && invoice.outstandingAmount > 0;
+  refundLimit: number | null;
+  documentType: InvoiceDetail["documentType"];
+}) =>
+  invoiceTakesPayments(invoice.status) &&
+  (invoice.documentType === "credit_note"
+    ? (invoice.refundLimit ?? 0) > 0
+    : invoice.outstandingAmount > 0);
 
 const useInvalidateInvoices = () => {
   const queryClient = useQueryClient();
@@ -92,7 +98,13 @@ type InvoicePaymentsSectionProps = {
   invoiceId: string;
   invoice: Pick<
     InvoiceDetail,
-    "currency" | "payments" | "paidAmount" | "outstandingAmount" | "status"
+    | "currency"
+    | "payments"
+    | "paidAmount"
+    | "outstandingAmount"
+    | "status"
+    | "documentType"
+    | "refundLimit"
   >;
   canUpdate: boolean;
   onRecord: () => void;
@@ -109,6 +121,7 @@ export const InvoicePaymentsSection = ({
   const t = useTranslations();
   const format = useFormatter();
   const invalidate = useInvalidateInvoices();
+  const refund = invoice.documentType === "credit_note";
   const voidMutation = useMutation({
     mutationFn: async (paymentId: string) =>
       unwrapApiResponse(
@@ -129,36 +142,64 @@ export const InvoicePaymentsSection = ({
     <section className="rounded-lg border">
       <div className="flex items-center justify-between gap-3 border-b px-4 py-3">
         <h3 className="text-sm font-medium">
-          {t("billing.invoices.payments.title")}
+          {t(
+            refund
+              ? "billing.refunds.title"
+              : "billing.invoices.payments.title",
+          )}
         </h3>
         <div className="flex items-center gap-3">
           <span className="text-muted-foreground text-xs tabular-nums">
-            {t("billing.invoices.payments.summary", {
-              paid: formatCurrencyAmount(invoice.paidAmount, invoice.currency),
-              outstanding: formatCurrencyAmount(
-                invoice.outstandingAmount,
-                invoice.currency,
-              ),
-            })}
+            {refund
+              ? t("billing.refunds.summary", {
+                  amount: formatCurrencyAmount(
+                    invoice.paidAmount,
+                    invoice.currency,
+                  ),
+                })
+              : t("billing.invoices.payments.summary", {
+                  paid: formatCurrencyAmount(
+                    invoice.paidAmount,
+                    invoice.currency,
+                  ),
+                  outstanding: formatCurrencyAmount(
+                    invoice.outstandingAmount,
+                    invoice.currency,
+                  ),
+                })}
           </span>
           {canUpdate && canRecordInvoicePayment(invoice) && (
             <Button onClick={onRecord} size="sm" variant="outline">
               <PlusIcon className="size-3.5" />
-              {t("billing.invoices.payments.record")}
+              {t(
+                refund
+                  ? "billing.refunds.record"
+                  : "billing.invoices.payments.record",
+              )}
             </Button>
           )}
         </div>
       </div>
       {invoice.payments.length === 0 ? (
         <p className="text-muted-foreground py-6 text-center text-sm">
-          {t("billing.invoices.payments.empty")}
+          {t(
+            refund
+              ? "billing.refunds.empty"
+              : "billing.invoices.payments.empty",
+          )}
         </p>
       ) : (
         <ScrollArea>
           <Table inset="card" scroll="parent">
             <TableHeader>
               <TableRow>
-                <TableHead>{t("billing.invoices.payments.paidOn")}</TableHead>
+                <TableHead>
+                  {t(
+                    refund
+                      ? "billing.refunds.date"
+                      : "billing.invoices.payments.paidOn",
+                  )}
+                </TableHead>
                 <TableHead>{t("billing.invoices.payments.method")}</TableHead>
                 <TableHead>{t("common.reference")}</TableHead>
                 <TableHead align="end">{t("billing.amount")}</TableHead>
@@ -207,12 +248,18 @@ export const InvoicePaymentsSection = ({
                         {!voided && (
                           <ConfirmAction
                             description={t(
-                              "billing.invoices.payments.confirmVoid",
+                              refund
+                                ? "billing.refunds.confirmVoid"
+                                : "billing.invoices.payments.confirmVoid",
                             )}
                             onConfirm={() => voidMutation.mutate(payment.id)}
                           >
                             <Button
-                              aria-label={t("billing.invoices.payments.void")}
+                              aria-label={t(
+                                refund
+                                  ? "billing.refunds.void"
+                                  : "billing.invoices.payments.void",
+                              )}
                               className="size-6"
                               size="icon"
                               variant="ghost"
@@ -238,6 +285,7 @@ type RecordPaymentDialogProps = {
   workspaceId: string;
   invoiceId: string;
   currency: string;
+  kind: "payment" | "refund";
   outstandingAmount: number;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -272,7 +320,7 @@ export const RecordPaymentDialog = ({
 };
 
 const RecordPaymentForm = ({
-  invoice: { workspaceId, invoiceId, currency, outstandingAmount },
+  invoice: { workspaceId, invoiceId, currency, outstandingAmount, kind },
   submit,
   onClose,
 }: {
@@ -283,6 +331,7 @@ const RecordPaymentForm = ({
   const t = useTranslations();
   const locale = useFormattingLocale();
   const invalidate = useInvalidateInvoices();
+  const refund = kind === "refund";
   const paidOnLabelId = useId();
   const isMounted = useIsMounted();
 
@@ -311,7 +360,9 @@ const RecordPaymentForm = ({
           message: {
             invalid_format: t("billing.invalidNumberFormat"),
             more_than_outstanding: t(
-              "billing.invoices.payments.amountTooHigh",
+              refund
+                ? "billing.invoices.credit.amountTooHigh"
+                : "billing.invoices.payments.amountTooHigh",
               {
                 amount: formatCurrencyAmount(outstandingAmount, currency),
               },
@@ -374,7 +425,9 @@ const RecordPaymentForm = ({
             t("billing.failedToSave"),
             {
               unconfirmedWriteMessage: t(
-                "billing.invoices.payments.unconfirmed",
+                refund
+                  ? "billing.refunds.unconfirmed"
+                  : "billing.invoices.payments.unconfirmed",
               ),
             },
           );
@@ -417,7 +470,11 @@ const RecordPaymentForm = ({
         onSubmit={submission.submit}
       >
         <h2 className="text-sm font-semibold">
-          {t("billing.invoices.payments.record")}
+          {t(
+            refund
+              ? "billing.refunds.record"
+              : "billing.invoices.payments.record",
+          )}
         </h2>
         <BlockingFields pending={submission.pending}>
           <div className="flex gap-3">
@@ -456,7 +513,11 @@ const RecordPaymentForm = ({
               {(field) => (
                 <Field className="flex-1" name={field.name}>
                   <FieldLabel id={paidOnLabelId}>
-                    {t("billing.invoices.payments.paidOn")}
+                    {t(
+                      refund
+                        ? "billing.refunds.date"
+                        : "billing.invoices.payments.paidOn",
+                    )}
                   </FieldLabel>
                   <DatePickerPopover
                     {...submission.picker(field.name)}
@@ -527,7 +588,11 @@ const RecordPaymentForm = ({
             {t("common.cancel")}
           </Button>
           <Button loading={submission.pending} type="submit">
-            {t("billing.invoices.payments.record")}
+            {t(
+              refund
+                ? "billing.refunds.record"
+                : "billing.invoices.payments.record",
+            )}
           </Button>
         </DialogFooter>
       </Form>

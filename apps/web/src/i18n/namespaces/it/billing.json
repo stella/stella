@@ -1,5 +1,19 @@
 {
   "billing": {
+    "accountant": {
+      "advances": "Fatture di acconto",
+      "changed": "Gli importi sono cambiati. Controlla il riepilogo aggiornato prima di scaricarlo.",
+      "download": "Scarica ZIP",
+      "fallback": "Se manca la data della prestazione, si usa la data della fattura.",
+      "large": "Il riepilogo è troppo grande. Esporta le pratiche singolarmente.",
+      "noImport": "Senza importazione contabile",
+      "outstanding": "Residuo per questi documenti",
+      "received": "Pagamenti ricevuti",
+      "refunded": "Rimborsato",
+      "scope": "Tutte le pratiche accessibili. Pagamenti e rimborsi seguono le rispettive date.",
+      "title": "Esportazione contabile mensile",
+      "unsupported": "Alcuni documenti non sono compatibili con questo formato. Scarica il file senza importazione contabile."
+    },
     "addEntry": "Aggiungi voce",
     "amount": "Importo",
     "amountMustBePositive": "L’importo deve essere maggiore di zero",
@@ -464,6 +478,18 @@
         "organization": "Dal listino tariffe del team"
       },
       "tableNamePlaceholder": "es. Standard 2025"
+    },
+    "refunds": {
+      "confirmVoid": "Annullare questa registrazione? Il rimborso sarà nuovamente dovuto.",
+      "date": "Data del rimborso",
+      "empty": "Nessun rimborso registrato",
+      "record": "Registra rimborso",
+      "summary": "Rimborsato {amount}",
+      "title": "Rimborsi",
+      "unavailable": "Verifica che la data del rimborso non preceda quella di emissione della nota di credito e che l’importo non superi il saldo rimborsabile.",
+      "unconfirmed": "Controlla la cronologia prima di riprovare. Il rimborso potrebbe essere già registrato.",
+      "void": "Annulla rimborso",
+      "voidFirst": "Annulla le registrazioni dei rimborsi collegati prima di annullare questo pagamento."
     },
     "revertToDraft": "Riporta in bozza",
     "savedNarratives": {

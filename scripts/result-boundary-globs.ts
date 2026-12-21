@@ -117,6 +117,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/api/src/handlers/library/**/*.ts",
   "apps/web/src/features/library/**/*.{ts,tsx}",
   "apps/api/src/handlers/invoice-links/**/*.ts",
+  "apps/api/src/handlers/invoice-reports/**/*.ts",
   "apps/api/src/handlers/mcp/**/*.ts",
   "apps/api/src/handlers/me/**/*.ts",
   "apps/api/src/handlers/memories/**/*.ts",

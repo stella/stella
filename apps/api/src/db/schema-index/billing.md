@@ -295,138 +295,138 @@ invoices.created_at                      timestamptz         default,not null  b
 invoices.updated_at                      timestamptz         default,not null  billing.ts:1208
 ```
 
-## invoice_lines · `invoiceLines` · billing.ts:1338
+## invoice_lines · `invoiceLines` · billing.ts:1347
 
 One line of an invoice.
 
 ```text
-invoice_lines.id                       pUuid               pk,not null       billing.ts:1341
-invoice_lines.organization_id          safeOrganizationId  fk,not null       billing.ts:1342
-invoice_lines.workspace_id             safeWorkspaceId     fk,not null       billing.ts:1345
-invoice_lines.invoice_id               safeUuid            fk,not null       billing.ts:1348
-invoice_lines.billing_purpose          text                default,not null  billing.ts:1351
-invoice_lines.position                 integer             not null          billing.ts:1357
-invoice_lines.description              text                not null          billing.ts:1358
-invoice_lines.recorded_description     text                null              billing.ts:1359
-invoice_lines.recorded_quantity        numeric             null              billing.ts:1360
-invoice_lines.recorded_unit            varchar             null              billing.ts:1364
-invoice_lines.recorded_unit_price      centsColumn         null              billing.ts:1367
-invoice_lines.recorded_net_amount      centsColumn         null              billing.ts:1368
-invoice_lines.quantity                 numeric             not null          billing.ts:1369
-invoice_lines.unit                     varchar             null              billing.ts:1375
-invoice_lines.unit_price               centsColumn         not null          billing.ts:1376
-invoice_lines.vat_rate_bps             integer             not null          billing.ts:1377
-invoice_lines.vat_treatment            text                not null          billing.ts:1378
-invoice_lines.exemption_reason         text                null              billing.ts:1380  The statutory basis printed for exempt and non-VAT-payer invoice lines.
-invoice_lines.net_amount               centsColumn         not null          billing.ts:1381
-invoice_lines.vat_amount               centsColumn         not null          billing.ts:1382
-invoice_lines.gross_amount             centsColumn         not null          billing.ts:1383
-invoice_lines.source                   text                not null          billing.ts:1384
-invoice_lines.time_entry_id            safeUuid            fk,null           billing.ts:1387  A released line outlives its source: once the entry is back in the ledger it may be deleted, and the voided document keeps the line.
-invoice_lines.expense_id               safeUuid            fk,null           billing.ts:1391
-invoice_lines.released_at              timestamptz         null              billing.ts:1394
-invoice_lines.credited_line_id         safeUuid            fk,null           billing.ts:1396  The original invoice line a credit-note line credits in full.
-invoice_lines.amount_credited_line_id  safeUuid            fk,null           billing.ts:1398  An amount credit reserves value on this line without releasing its work.
-invoice_lines.created_at               timestamptz         default,not null  billing.ts:1399
-invoice_lines.updated_at               timestamptz         default,not null  billing.ts:1400
+invoice_lines.id                       pUuid               pk,not null       billing.ts:1350
+invoice_lines.organization_id          safeOrganizationId  fk,not null       billing.ts:1351
+invoice_lines.workspace_id             safeWorkspaceId     fk,not null       billing.ts:1354
+invoice_lines.invoice_id               safeUuid            fk,not null       billing.ts:1357
+invoice_lines.billing_purpose          text                default,not null  billing.ts:1360
+invoice_lines.position                 integer             not null          billing.ts:1366
+invoice_lines.description              text                not null          billing.ts:1367
+invoice_lines.recorded_description     text                null              billing.ts:1368
+invoice_lines.recorded_quantity        numeric             null              billing.ts:1369
+invoice_lines.recorded_unit            varchar             null              billing.ts:1373
+invoice_lines.recorded_unit_price      centsColumn         null              billing.ts:1376
+invoice_lines.recorded_net_amount      centsColumn         null              billing.ts:1377
+invoice_lines.quantity                 numeric             not null          billing.ts:1378
+invoice_lines.unit                     varchar             null              billing.ts:1384
+invoice_lines.unit_price               centsColumn         not null          billing.ts:1385
+invoice_lines.vat_rate_bps             integer             not null          billing.ts:1386
+invoice_lines.vat_treatment            text                not null          billing.ts:1387
+invoice_lines.exemption_reason         text                null              billing.ts:1389  The statutory basis printed for exempt and non-VAT-payer invoice lines.
+invoice_lines.net_amount               centsColumn         not null          billing.ts:1390
+invoice_lines.vat_amount               centsColumn         not null          billing.ts:1391
+invoice_lines.gross_amount             centsColumn         not null          billing.ts:1392
+invoice_lines.source                   text                not null          billing.ts:1393
+invoice_lines.time_entry_id            safeUuid            fk,null           billing.ts:1396  A released line outlives its source: once the entry is back in the ledger it may be deleted, and the voided document keeps the line.
+invoice_lines.expense_id               safeUuid            fk,null           billing.ts:1400
+invoice_lines.released_at              timestamptz         null              billing.ts:1403
+invoice_lines.credited_line_id         safeUuid            fk,null           billing.ts:1405  The original invoice line a credit-note line credits in full.
+invoice_lines.amount_credited_line_id  safeUuid            fk,null           billing.ts:1407  An amount credit reserves value on this line without releasing its work.
+invoice_lines.created_at               timestamptz         default,not null  billing.ts:1408
+invoice_lines.updated_at               timestamptz         default,not null  billing.ts:1409
 ```
 
-## invoice_sends · `invoiceSends` · billing.ts:1532 · rls
+## invoice_sends · `invoiceSends` · billing.ts:1541 · rls
 
 One delivery of an issued invoice by email: who sent it to whom, and the link the email carried.
 
 ```text
-invoice_sends.id                  pUuid               pk,not null             billing.ts:1535
-invoice_sends.organization_id     safeOrganizationId  fk,not null             billing.ts:1536
-invoice_sends.invoice_id          safeUuid            fk,not null             billing.ts:1540  The tenant key is installed after migrations; row security checks the invoice organization.
-invoice_sends.sent_by_user_id     text                fk,null                 billing.ts:1544  Historical attribution; links remain valid after the sender is deleted.
-invoice_sends.recipients          text                array,not null          billing.ts:1547
-invoice_sends.failed_recipients   text                array,default,not null  billing.ts:1549  The recipients whose email the provider refused.
-invoice_sends.message             text                null                    billing.ts:1554
-invoice_sends.language            text                not null                billing.ts:1555
-invoice_sends.reply_to            varchar             not null                billing.ts:1556
-invoice_sends.token_hash          varchar             not null                billing.ts:1557
-invoice_sends.expires_at          timestamptz         default,not null        billing.ts:1558
-invoice_sends.delivery_status     text                default,not null        billing.ts:1561
-invoice_sends.revoked_at          timestamptz         null                    billing.ts:1565
-invoice_sends.revoked_by_user_id  text                null                    billing.ts:1567  Immutable revocation attribution survives account and membership removal.
-invoice_sends.first_viewed_at     timestamptz         null                    billing.ts:1568
-invoice_sends.created_at          timestamptz         default,not null        billing.ts:1569
+invoice_sends.id                  pUuid               pk,not null             billing.ts:1544
+invoice_sends.organization_id     safeOrganizationId  fk,not null             billing.ts:1545
+invoice_sends.invoice_id          safeUuid            fk,not null             billing.ts:1549  The tenant key is installed after migrations; row security checks the invoice organization.
+invoice_sends.sent_by_user_id     text                fk,null                 billing.ts:1553  Historical attribution; links remain valid after the sender is deleted.
+invoice_sends.recipients          text                array,not null          billing.ts:1556
+invoice_sends.failed_recipients   text                array,default,not null  billing.ts:1558  The recipients whose email the provider refused.
+invoice_sends.message             text                null                    billing.ts:1563
+invoice_sends.language            text                not null                billing.ts:1564
+invoice_sends.reply_to            varchar             not null                billing.ts:1565
+invoice_sends.token_hash          varchar             not null                billing.ts:1566
+invoice_sends.expires_at          timestamptz         default,not null        billing.ts:1567
+invoice_sends.delivery_status     text                default,not null        billing.ts:1570
+invoice_sends.revoked_at          timestamptz         null                    billing.ts:1574
+invoice_sends.revoked_by_user_id  text                null                    billing.ts:1576  Immutable revocation attribution survives account and membership removal.
+invoice_sends.first_viewed_at     timestamptz         null                    billing.ts:1577
+invoice_sends.created_at          timestamptz         default,not null        billing.ts:1578
 ```
 
-## invoice_payments · `invoicePayments` · billing.ts:1696 · rls
+## invoice_payments · `invoicePayments` · billing.ts:1705 · rls
 
 One payment a client made towards an issued invoice, in the invoice's currency.
 
 ```text
-invoice_payments.id               pUuid               pk,not null       billing.ts:1699
-invoice_payments.organization_id  safeOrganizationId  fk,not null       billing.ts:1700
-invoice_payments.invoice_id       safeUuid            fk,not null       billing.ts:1706  Payments exist only on issued invoices, which the application never deletes; the cascade serves the deliberate removals (organization deletion, the review rese…
-invoice_payments.amount           centsColumn         not null          billing.ts:1709
-invoice_payments.paid_on          date                not null          billing.ts:1710
-invoice_payments.method           text                not null          billing.ts:1711
-invoice_payments.origin           text                not null          billing.ts:1713  Server-set provenance distinguishes a repaired settlement from a payment entered through the payment owner.
-invoice_payments.reference        varchar             null              billing.ts:1714
-invoice_payments.note             varchar             null              billing.ts:1717
-invoice_payments.recorded_by      text                null              billing.ts:1722  Null only on a settlement recorded for an invoice marked paid before payment records existed (`lib/billing/invoice-payment-backfill`): nobody entered it.
-invoice_payments.created_at       timestamptz         default,not null  billing.ts:1723
-invoice_payments.voided_at        timestamptz         null              billing.ts:1724
-invoice_payments.voided_by        text                null              billing.ts:1725
+invoice_payments.id               pUuid               pk,not null       billing.ts:1708
+invoice_payments.organization_id  safeOrganizationId  fk,not null       billing.ts:1709
+invoice_payments.invoice_id       safeUuid            fk,not null       billing.ts:1715  Payments exist only on issued invoices, which the application never deletes; the cascade serves the deliberate removals (organization deletion, the review rese…
+invoice_payments.amount           centsColumn         not null          billing.ts:1718
+invoice_payments.paid_on          date                not null          billing.ts:1719
+invoice_payments.method           text                not null          billing.ts:1720
+invoice_payments.origin           text                not null          billing.ts:1722  Server-set provenance distinguishes a repaired settlement from a payment entered through the payment owner.
+invoice_payments.reference        varchar             null              billing.ts:1723
+invoice_payments.note             varchar             null              billing.ts:1726
+invoice_payments.recorded_by      text                null              billing.ts:1731  Null only on a settlement recorded for an invoice marked paid before payment records existed (`lib/billing/invoice-payment-backfill`): nobody entered it.
+invoice_payments.created_at       timestamptz         default,not null  billing.ts:1732
+invoice_payments.voided_at        timestamptz         null              billing.ts:1733
+invoice_payments.voided_by        text                null              billing.ts:1734
 ```
 
-## invoice_advance_deductions · `invoiceAdvanceDeductions` · billing.ts:1779 · rls
+## invoice_advance_deductions · `invoiceAdvanceDeductions` · billing.ts:1792 · rls
 
 One VAT bucket of a paid advance that a final invoice deducts: the share of the advance's own net, VAT and gross in that treatment and rate, from `allocateAdva…
 
 ```text
-invoice_advance_deductions.id                  pUuid               pk,not null       billing.ts:1782
-invoice_advance_deductions.organization_id     safeOrganizationId  fk,not null       billing.ts:1783
-invoice_advance_deductions.invoice_id          safeUuid            fk,not null       billing.ts:1787  The final invoice; deleting its draft takes the deduction with it.
-invoice_advance_deductions.advance_invoice_id  safeUuid            fk,not null       billing.ts:1791  The deducted advance.
-invoice_advance_deductions.advance_number      varchar             not null          billing.ts:1796  The advance's issued number and date, copied so the final invoice reads whole through its own row security; the guard checks they match.
-invoice_advance_deductions.advance_issue_date  date                not null          billing.ts:1797
-invoice_advance_deductions.vat_rate_bps        integer             not null          billing.ts:1798
-invoice_advance_deductions.vat_treatment       text                not null          billing.ts:1799
-invoice_advance_deductions.net_amount          centsColumn         not null          billing.ts:1800
-invoice_advance_deductions.vat_amount          centsColumn         not null          billing.ts:1801
-invoice_advance_deductions.gross_amount        centsColumn         not null          billing.ts:1802
-invoice_advance_deductions.created_at          timestamptz         default,not null  billing.ts:1803
+invoice_advance_deductions.id                  pUuid               pk,not null       billing.ts:1795
+invoice_advance_deductions.organization_id     safeOrganizationId  fk,not null       billing.ts:1796
+invoice_advance_deductions.invoice_id          safeUuid            fk,not null       billing.ts:1800  The final invoice; deleting its draft takes the deduction with it.
+invoice_advance_deductions.advance_invoice_id  safeUuid            fk,not null       billing.ts:1804  The deducted advance.
+invoice_advance_deductions.advance_number      varchar             not null          billing.ts:1809  The advance's issued number and date, copied so the final invoice reads whole through its own row security; the guard checks they match.
+invoice_advance_deductions.advance_issue_date  date                not null          billing.ts:1810
+invoice_advance_deductions.vat_rate_bps        integer             not null          billing.ts:1811
+invoice_advance_deductions.vat_treatment       text                not null          billing.ts:1812
+invoice_advance_deductions.net_amount          centsColumn         not null          billing.ts:1813
+invoice_advance_deductions.vat_amount          centsColumn         not null          billing.ts:1814
+invoice_advance_deductions.gross_amount        centsColumn         not null          billing.ts:1815
+invoice_advance_deductions.created_at          timestamptz         default,not null  billing.ts:1816
 ```
 
-## vat_rates · `vatRates` · billing.ts:1844 · rls
+## vat_rates · `vatRates` · billing.ts:1857 · rls
 
 ```text
-vat_rates.id               pUuid               pk,not null       billing.ts:1847
-vat_rates.organization_id  safeOrganizationId  fk,not null       billing.ts:1848
-vat_rates.code             varchar             not null          billing.ts:1851
-vat_rates.name             varchar             not null          billing.ts:1852
-vat_rates.rate_bps         integer             not null          billing.ts:1853
-vat_rates.valid_from       date                not null          billing.ts:1854
-vat_rates.valid_to         date                null              billing.ts:1855
-vat_rates.archived_at      timestamptz         null              billing.ts:1856
-vat_rates.created_at       timestamptz         default,not null  billing.ts:1857
-vat_rates.updated_at       timestamptz         default,not null  billing.ts:1858
+vat_rates.id               pUuid               pk,not null       billing.ts:1860
+vat_rates.organization_id  safeOrganizationId  fk,not null       billing.ts:1861
+vat_rates.code             varchar             not null          billing.ts:1864
+vat_rates.name             varchar             not null          billing.ts:1865
+vat_rates.rate_bps         integer             not null          billing.ts:1866
+vat_rates.valid_from       date                not null          billing.ts:1867
+vat_rates.valid_to         date                null              billing.ts:1868
+vat_rates.archived_at      timestamptz         null              billing.ts:1869
+vat_rates.created_at       timestamptz         default,not null  billing.ts:1870
+vat_rates.updated_at       timestamptz         default,not null  billing.ts:1871
 ```
 
-## time_entry_timer_states · `timeEntryTimerStates` · billing.ts:1922 · rls
+## time_entry_timer_states · `timeEntryTimerStates` · billing.ts:1935 · rls
 
 ```text
-time_entry_timer_states.entry_id         safeUuid            pk,fk,not null  billing.ts:1925
-time_entry_timer_states.organization_id  safeOrganizationId  fk,not null     billing.ts:1928
-time_entry_timer_states.user_id          text                fk,not null     billing.ts:1931
-time_entry_timer_states.state            text                not null        billing.ts:1935
+time_entry_timer_states.entry_id         safeUuid            pk,fk,not null  billing.ts:1938
+time_entry_timer_states.organization_id  safeOrganizationId  fk,not null     billing.ts:1941
+time_entry_timer_states.user_id          text                fk,not null     billing.ts:1944
+time_entry_timer_states.state            text                not null        billing.ts:1948
 ```
 
-## desktop_time_entry_batches · `desktopTimeEntryBatches` · billing.ts:1967 · rls
+## desktop_time_entry_batches · `desktopTimeEntryBatches` · billing.ts:1980 · rls
 
 Receipts survive edits or deletion of individual drafts so a network retry cannot recreate a reviewed batch.
 
 ```text
-desktop_time_entry_batches.organization_id      safeOrganizationId  fk,not null       billing.ts:1970
-desktop_time_entry_batches.user_id              text                fk,not null       billing.ts:1973
-desktop_time_entry_batches.idempotency_key      varchar             not null          billing.ts:1977
-desktop_time_entry_batches.request_fingerprint  varchar             null              billing.ts:1978
-desktop_time_entry_batches.status               text                default,not null  billing.ts:1979
-desktop_time_entry_batches.result               jsonb               null              billing.ts:1983
-desktop_time_entry_batches.created_at           timestamptz         default,not null  billing.ts:1984
+desktop_time_entry_batches.organization_id      safeOrganizationId  fk,not null       billing.ts:1983
+desktop_time_entry_batches.user_id              text                fk,not null       billing.ts:1986
+desktop_time_entry_batches.idempotency_key      varchar             not null          billing.ts:1990
+desktop_time_entry_batches.request_fingerprint  varchar             null              billing.ts:1991
+desktop_time_entry_batches.status               text                default,not null  billing.ts:1992
+desktop_time_entry_batches.result               jsonb               null              billing.ts:1996
+desktop_time_entry_batches.created_at           timestamptz         default,not null  billing.ts:1997
 ```

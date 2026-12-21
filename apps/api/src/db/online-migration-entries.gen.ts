@@ -213,6 +213,7 @@ export { default as indexes_legislation_documents_work_version_lang_idx } from "
 export { default as indexes_legislation_unique_indexes } from "./online-migration-entries/indexes-legislation-unique-indexes";
 export { default as indexes_library_item_organization_keys } from "./online-migration-entries/indexes-library-item-organization-keys";
 export { default as indexes_monitoring_session_indexes } from "./online-migration-entries/indexes-monitoring-session-indexes";
+export { default as indexes_monthly_invoice_reports } from "./online-migration-entries/indexes-monthly-invoice-reports";
 export { default as indexes_number_series_allocations_invoice_idx } from "./online-migration-entries/indexes-number-series-allocations-invoice-idx";
 export { default as indexes_organization_file_objects_active_reconcile_idx } from "./online-migration-entries/indexes-organization-file-objects-active-reconcile-idx";
 export { default as indexes_organization_file_objects_org_active_reconcile_idx } from "./online-migration-entries/indexes-organization-file-objects-org-active-reconcile-idx";

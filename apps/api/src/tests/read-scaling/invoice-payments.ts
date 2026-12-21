@@ -7,10 +7,12 @@ import {
   INVOICE_STATUS,
   invoicePayments,
   invoices,
+  sellerProfiles,
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
 import { createMembershipSafeDb, markRlsDatabase } from "@/api/db/scoped";
+import monthlyInvoiceReport from "@/api/handlers/invoice-reports/monthly/get";
 import recordInvoicePayment from "@/api/handlers/invoices/payments/create";
 import listInvoicePayments from "@/api/handlers/invoices/payments/list";
 import voidInvoicePayment from "@/api/handlers/invoices/payments/void";
@@ -72,6 +74,13 @@ export const seedInvoicePaymentScaling = async (
     reference: workspaceId,
   });
   await db.insert(workspaceMembers).values({ workspaceId, userId });
+  const sellerProfileId = createSafeId<"sellerProfile">();
+  await db.insert(sellerProfiles).values({
+    id: sellerProfileId,
+    organizationId,
+    legalName: "Dvořáková Legal",
+    defaultCurrency: "USD",
+  });
   const invoiceIds = Array.from({ length: size }, () =>
     createSafeId<"invoice">(),
   );
@@ -82,11 +91,14 @@ export const seedInvoicePaymentScaling = async (
       id,
       organizationId,
       workspaceId,
+      sellerProfileId,
       invoiceNumber: `PAY-SCALE-${id}`,
-      invoiceDate: "2020-01-01",
+      invoiceDate: id === invoiceId ? "2020-01-01" : "2019-12-01",
       currency: "USD",
       status: INVOICE_STATUS.SENT,
-      sentAt: new Date("2020-01-01T12:00:00Z"),
+      sentAt: new Date(
+        id === invoiceId ? "2020-01-01T12:00:00Z" : "2019-12-01T12:00:00Z",
+      ),
       totalAmount: cents(TOTAL),
     })),
   );
@@ -106,7 +118,7 @@ export const seedInvoicePaymentScaling = async (
       organizationId,
       invoiceId: id,
       amount: cents(1),
-      paidOn: PAID_ON,
+      paidOn: id === invoiceId ? PAID_ON : "2019-12-02",
       method: "bank_transfer" as const,
       origin: INVOICE_PAYMENT_ORIGIN.RECORDED,
       recordedBy: userId,
@@ -152,6 +164,41 @@ type InvoicePaymentScalingFixture = Awaited<
 
 /** List first, then settle the invoice and reverse one of its payments. */
 export const invoicePaymentScalingScenarios = [
+  {
+    name: "monthly invoice report",
+    type: "read",
+    expectedRows: PAYMENTS_PER_INVOICE,
+    definition: monthlyInvoiceReport,
+    measure: async (fixture: InvoicePaymentScalingFixture) =>
+      await runWithMeasuredQueryCounter(async (counter) => {
+        const response = await monthlyInvoiceReport.handler(
+          createTestHandlerContext<
+            Parameters<typeof monthlyInvoiceReport.handler>[0]
+          >({
+            ...fixture.context,
+            getActiveWorkspaceIds: async () =>
+              await Promise.resolve([fixture.context.workspaceId]),
+            route: "/v1/invoice-reports/monthly",
+            query: { month: "2020-01", basis: "issue" },
+          }),
+        );
+        const group =
+          "groups" in response && response.groups.length === 1
+            ? response.groups.at(0)
+            : undefined;
+        if (group?.documents.length !== 1) {
+          return panic(
+            "Monthly invoice report must cover exactly the selected month",
+          );
+        }
+        return {
+          statements: counter.count,
+          transactionRoundTrips: counter.transactions,
+          responseBytes: Buffer.byteLength(JSON.stringify(response)),
+          rows: group.payments.length,
+        };
+      }),
+  },
   {
     name: "invoice payment list",
     type: "read",

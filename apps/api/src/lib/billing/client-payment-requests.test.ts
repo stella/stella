@@ -36,6 +36,8 @@ const CLIENT_PAYMENT_RENDERERS = {
     "renders the link's PDF download",
   "src/handlers/invoice-links/view.ts":
     "renders the link page's payment details and QR code",
+  "src/handlers/invoice-reports/monthly/export.ts":
+    "renders the accountant copies of the invoice PDFs",
   "src/handlers/invoices/pdf/export.ts": "renders the member's PDF export",
   "src/handlers/invoices/sends/create.ts":
     "states the amount due in the invoice email",
@@ -62,8 +64,12 @@ const REVIEWED_EXEMPTIONS = {
   // later corrections).
   "src/handlers/invoice-links/e-invoice.ts":
     "builds the link's e-invoice file, the issued document as issued",
+  "src/handlers/invoices/get.ts":
+    "caps a member’s refund entry by the credit note balance",
   "src/handlers/invoices/export.ts":
     "builds member export files; their paid date comes from the settlement",
+  "src/lib/billing/accountant-archive.ts":
+    "packages issued accounting documents alongside the month summary",
   "src/lib/billing/invoice-payments.ts":
     "owns the amount due; its refusal hint states it to the member recording a payment",
   "src/scripts/image-smoke-typst.ts":

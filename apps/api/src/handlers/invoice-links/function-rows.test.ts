@@ -157,6 +157,7 @@ const settlementRow = {
   latestPaidOn: invoiceDate,
   paidAmount: 12_345,
   creditedAmount: 2000,
+  refundedAmount: 500,
 };
 
 const parsedRows: {

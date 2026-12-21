@@ -2349,6 +2349,8 @@
         "function:public.file_comparison_outstanding_capacity():EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
         "function:public.invoice_link_advance_deductions(p_token_hash text):EXECUTE:EFFECTIVE",
         "function:public.invoice_link_advance_deductions(p_token_hash text):EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
+        "function:public.invoice_link_balance(p_token_hash text):EXECUTE:EFFECTIVE",
+        "function:public.invoice_link_balance(p_token_hash text):EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
         "function:public.invoice_link_expenses(p_token_hash text):EXECUTE:EFFECTIVE",
         "function:public.invoice_link_expenses(p_token_hash text):EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
         "function:public.invoice_link_invoice(p_token_hash text):EXECUTE:EFFECTIVE",

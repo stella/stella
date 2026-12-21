@@ -1,0 +1,260 @@
+import { panic, Result } from "better-result";
+import * as v from "valibot";
+
+import { moneyExportSchema } from "@stll/api-contract/billing-money";
+import {
+  INVOICE_REPORT_FORMATS,
+  INVOICE_REPORT_QUERY,
+} from "@stll/api-contract/invoice-report";
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
+import { Temporal } from "@stll/time";
+
+import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
+import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { auditedPresignDownload } from "@/api/lib/audited-download";
+import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
+import { buildAccountantArchive } from "@/api/lib/billing/accountant-archive";
+import { invoiceAccountingRecords } from "@/api/lib/billing/invoice-export-records";
+import { paidAmountOf } from "@/api/lib/billing/invoice-payments";
+import {
+  invoiceDocumentError,
+  renderInvoiceDocumentPdf,
+  UNREADABLE_LOGO,
+} from "@/api/lib/billing/invoice-pdf/document";
+import { loadInvoiceReport } from "@/api/lib/billing/invoice-report";
+import { holdMemberAccessOnTx } from "@/api/lib/db/member-access-hold";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { deliverFile } from "@/api/lib/file-delivery/delivery";
+import { extractLangFromRequest } from "@/api/lib/locale";
+import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
+import { writeS3ObjectWithRetry } from "@/api/lib/s3";
+import { callerDownloadSource } from "@/api/lib/s3-presign";
+
+const TTL_SECONDS = 300;
+
+// permissions-exempt: creates an audited temporary copy of visible billing data only.
+const exportMonthlyInvoiceReport = createSafeRootHandler(
+  {
+    effect: "write",
+    moneyResponse: moneyExportSchema,
+    contract: "patch",
+    contentDelivery: { type: "audited" },
+    description:
+      "Download a monthly ZIP of accessible invoice PDFs, document, payment and VAT tables, and optional accounting XML by seller and currency. Use the same month, basis and revision as invoice-reports.monthly.get. Choose none for no XML.",
+    permissions: BILLING_MATTER_READ_PERMISSION,
+    accountAccess: ACCOUNT_ACCESS.sandbox,
+    featureAccess: { featureId: "time-billing", type: "required" },
+    access: "write",
+    mcp: {
+      type: "capability",
+      reason: "billing_admin",
+      consumesServices: false,
+    },
+    body: v.strictObject({
+      ...INVOICE_REPORT_QUERY.entries,
+      format: v.picklist(INVOICE_REPORT_FORMATS),
+      revision: v.pipe(v.string(), v.maxLength(64), v.regex(/^[a-f0-9]{64}$/u)),
+    }),
+    realtime: noResourceSetUpdates(
+      "Temporary download with no change to the invoice list.",
+    ),
+    aggregateMutation: {
+      type: "independent",
+      reason:
+        "Creates a temporary export and its download audit event without changing the invoices.",
+    },
+  },
+  async function* ({
+    safeDb,
+    body,
+    getActiveWorkspaceIds,
+    session,
+    user,
+    request,
+    recordAuditEvent,
+    memberRole,
+  }) {
+    const organizationId = session.activeOrganizationId;
+    const workspaceIds = await getActiveWorkspaceIds();
+    const result = yield* Result.await(
+      safeDb(
+        async (tx) =>
+          await loadInvoiceReport(tx, {
+            organizationId,
+            workspaceIds,
+            query: body,
+          }),
+      ),
+    );
+    const { report, loaded, documents } = yield* result;
+    if (report.revision !== body.revision) {
+      return Result.err(
+        new HandlerError({
+          status: 409,
+          code: "invoice_total_changed",
+          message: "The monthly report has changed.",
+          hint: "Refresh the monthly preview and use its new revision.",
+        }),
+      );
+    }
+    if (report.groups.length === 0) {
+      return Result.err(
+        new HandlerError({
+          status: 409,
+          code: "invoice_export_empty",
+          message: "No documents or payments for this month.",
+        }),
+      );
+    }
+    const records =
+      body.format === "none"
+        ? []
+        : yield* invoiceAccountingRecords({
+            ...loaded,
+            invoices: [...documents.values()],
+          });
+    const file = yield* Result.await(
+      buildAccountantArchive({
+        report,
+        records,
+        format: body.format,
+        lang: extractLangFromRequest(request) === "cs" ? "cs" : "en",
+        renderPdf: async (id) => {
+          const invoice = documents.get(id) ?? panic("Report document missing");
+          const workspaceId =
+            invoice.workspaceId ?? invoice.lines.at(0)?.workspaceId;
+          const matter = workspaceId && loaded.matters.get(workspaceId);
+          if (workspaceId === undefined || !matter) {
+            return Result.err(
+              new HandlerError({
+                status: 404,
+                code: "not_found",
+                message: "Invoice matter not found",
+              }),
+            );
+          }
+          const source = {
+            workspaceId,
+            matterName: matter.name,
+            invoice,
+            seller:
+              invoice.sellerProfileId === null
+                ? null
+                : (loaded.sellers.get(invoice.sellerProfileId) ?? null),
+            originalNumber:
+              invoice.originalInvoiceId === null
+                ? null
+                : (loaded.originals.get(invoice.originalInvoiceId)?.number ??
+                  null),
+          };
+          const error = invoiceDocumentError(source);
+          if (error) {
+            return Result.err(error);
+          }
+          const { payments, creditedAmount } =
+            loaded.ledger.get(invoice.id) ?? panic("Report ledger missing");
+          return await renderInvoiceDocumentPdf({
+            loaded: source,
+            ledger: { paidAmount: paidAmountOf(payments), creditedAmount },
+            unreadableLogo: UNREADABLE_LOGO.refuse,
+          });
+        },
+      }),
+    );
+    const exportId = Bun.randomUUIDv7();
+    const key = `exports/${organizationId}/invoice-reports/${exportId}.zip`;
+    const fileName = `invoices-${report.month}-${report.basis}.zip`;
+    yield* Result.await(
+      Result.tryPromise({
+        try: async () =>
+          await writeS3ObjectWithRetry(
+            { key, contentType: file.contentType, data: file.body },
+            { type: "lifecycle-prefix", prefix: "exports/" },
+          ),
+        catch: (cause) =>
+          new HandlerError({
+            status: 502,
+            code: "internal_error",
+            message: "The monthly archive could not be stored.",
+            cause,
+          }),
+      }),
+    );
+    const matters = [...loaded.matters.keys()];
+    const downloadUrl = yield* Result.await(
+      safeDb(async (tx) => {
+        const access = await holdMemberAccessOnTx(tx, {
+          organizationId,
+          userId: user.id,
+          workspaceIds: matters,
+          permission: {
+            authority: memberRole,
+            required: BILLING_MATTER_READ_PERMISSION,
+          },
+        });
+        if (
+          !matters.length ||
+          access.type !== "held" ||
+          access.workspaceIds.length !== matters.length
+        ) {
+          return null;
+        }
+        return await auditedPresignDownload({
+          readSessionAuthority: ownerSyntheticSessionAuthorityReader,
+          tx,
+          recordAuditEvent,
+          resourceType: AUDIT_RESOURCE_TYPE.REPORT_EXPORT,
+          resourceId: exportId,
+          userId: user.id,
+          source: callerDownloadSource(session),
+          s3Key: key,
+          s3Keyspace: "exports",
+          expiresInSeconds: TTL_SECONDS,
+          fileName,
+          organizationId,
+          workspaceId: null,
+          metadata: {
+            month: body.month,
+            basis: body.basis,
+            format: body.format,
+            invoiceCount: documents.size,
+          },
+        });
+      }),
+    );
+    if (downloadUrl === null) {
+      return Result.err(
+        new HandlerError({
+          status: 404,
+          code: "not_found",
+          message: "Report unavailable",
+        }),
+      );
+    }
+    return Result.ok(
+      yield* Result.await(
+        deliverFile({
+          downloadUrl,
+          fileName,
+          contentType: file.contentType,
+          bytes: file.body,
+          owner: {
+            organizationId,
+            userId: user.id,
+            source: {
+              type: "stored",
+              workspaceId: null,
+              requiredWorkspaceIds: matters,
+              key,
+              keyspace: "exports",
+            },
+          },
+          expiresAt: Temporal.Now.instant()
+            .add({ seconds: TTL_SECONDS })
+            .toString(),
+        }),
+      ),
+    );
+  },
+);
+export default exportMonthlyInvoiceReport;
