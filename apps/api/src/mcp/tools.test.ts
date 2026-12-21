@@ -131,7 +131,10 @@ import { readDecisionTextMetadata } from "@/api/lib/case-law/decision-text";
 import { functionWordsWarning } from "@/api/lib/case-law/search-warnings";
 import { SEARCH_CASE_LAW_PROJECTION } from "@/api/lib/chat/case-law-result-projections";
 import { deriveRefMediationEntry } from "@/api/lib/chat/projection-schema";
-import { READ_STATUTE_PROJECTION } from "@/api/lib/chat/projections";
+import {
+  READ_STATUTE_PROJECTION,
+  RELEASED_DECISION_PROJECTION,
+} from "@/api/lib/chat/projections";
 import { encryptContent } from "@/api/lib/content-encryption";
 import type { EncryptedContent } from "@/api/lib/content-encryption";
 import { runWithQueryCounter } from "@/api/lib/db-query-counter";
@@ -10861,6 +10864,7 @@ describe("OpenAI-compatible MCP tools", () => {
       caseNumber: string;
       charCount?: number;
       citations?: unknown;
+      citationBasis?: unknown;
       matches?: {
         hitCount: number;
         numbering: "court" | "none";
@@ -10976,6 +10980,61 @@ describe("OpenAI-compatible MCP tools", () => {
     });
   });
 
+  test("v0.9.136 accepts recorded citations and the decision without its additive basis", async () => {
+    const empty = { distinguishes: 0, limits: 0, not_stated: 0, unread: 0 };
+    for (const count of [0, 1]) {
+      readDecisionHandlerMock.mockResolvedValue(createReadDecisionResult());
+      const digest = createCitationDigest();
+      readGatedDecisionCitationDigestMock.mockResolvedValue({
+        ...digest,
+        summary: {
+          ...digest.summary,
+          incoming: { ...noCitations(), positive: count },
+          outgoing: noCitations(),
+        },
+        topCiting: { precision: "exact", items: [] },
+        cites: [],
+        doctrineSummary: {
+          status: "available",
+          counts: {
+            incoming: { ...empty, distinguishes: count },
+            outgoing: empty,
+          },
+          capped: { incoming: false, outgoing: false },
+          candidateWindow: CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT,
+        },
+      });
+      const { decision } = await readOne({});
+      const { citationBasis, ...released } =
+        decision ?? panic("Missing decision");
+      const citations = v.parse(
+        RELEASED_DECISION_PROJECTION.entries.citations,
+        released.citations,
+      );
+      expect(citations).toMatchObject({
+        citedBy: {
+          count,
+          doctrineCounts: {
+            status: "available",
+            counts: { ...empty, distinguishes: count },
+          },
+        },
+        cites: {
+          count: 0,
+          doctrineCounts: { status: "available", counts: empty },
+        },
+      });
+      expect(v.parse(RELEASED_DECISION_PROJECTION, released)).toEqual(released);
+      expect(citationBasis).toMatchObject({
+        citedBy: {
+          count: count === 0 ? null : count,
+          doctrineCounts: { status: count === 0 ? "not_read" : "available" },
+        },
+        cites: { count: null, doctrineCounts: { status: "not_read" } },
+      });
+    }
+  });
+
   test("read_case_law_decision answers one compact decision", async () => {
     readDecisionHandlerMock.mockResolvedValue(createReadDecisionResult());
 
@@ -11020,6 +11079,18 @@ describe("OpenAI-compatible MCP tools", () => {
             // `source` would restate it.
             metadata: { panel: "29 Cdo" },
             appealReviews: noDecisionReviewFound(),
+            citationBasis: {
+              citedBy: {
+                tracking: "partly_tracked",
+                count: 1,
+                doctrineCounts: { status: "unavailable" },
+              },
+              cites: {
+                tracking: "partly_tracked",
+                count: 1,
+                doctrineCounts: { status: "unavailable" },
+              },
+            },
             citations: {
               citedBy: {
                 doctrineCounts: { status: "unavailable" },

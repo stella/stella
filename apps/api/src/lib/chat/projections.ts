@@ -22,6 +22,7 @@ import {
   DECISION_TEXT_WITHHELD_REASON,
   type DecisionTextFieldKey,
 } from "@stll/api-contract/case-law-text-field";
+import { CITATION_TRACKINGS } from "@stll/api-contract/citation-tracking";
 import {
   READER_ANNOTATION_COLORS,
   READER_ANNOTATION_KINDS,
@@ -1876,25 +1877,14 @@ const topCitingItemsProjection = v.array(
 
 // A citing or cited decision as the summary names it: no row ids, and an id
 // only where another tool can act on it.
-// Null: none read, where some decisions that could hold one are not read.
 const doctrineCountsProjection = v.strictObject({
-  distinguishes: v.nullable(v.number()),
-  limits: v.nullable(v.number()),
-  not_stated: v.nullable(v.number()),
-  unread: v.nullable(v.number()),
+  distinguishes: v.number(),
+  limits: v.number(),
+  not_stated: v.number(),
+  unread: v.number(),
 } satisfies Record<DoctrineTreatment | "unread", v.GenericSchema>);
 const doctrineSummaryProjection = v.variant("status", [
   projectionBranch(v.strictObject({ status: v.literal("unavailable") })),
-  // No citation was read for how it treats the decision, so a zero per
-  // treatment would claim a reading that did not run.
-  projectionBranch(
-    v.strictObject({
-      status: v.literal("not_read"),
-      unread: v.nullable(v.number()),
-      capped: v.boolean(),
-      candidateWindow: v.literal(CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT),
-    }),
-  ),
   projectionBranch(
     v.strictObject({
       status: v.literal("available"),
@@ -1908,9 +1898,8 @@ const doctrineSummaryProjection = v.variant("status", [
 const caseLawCitationSummaryProjection = v.strictObject({
   citedBy: v.strictObject({
     doctrineCounts: doctrineSummaryProjection,
-    // Citing references: a decision citing this one twice counts twice. Null
-    // where the decisions that could cite it are not read.
-    count: v.nullable(v.number()),
+    // Citing references: a decision citing this one twice counts twice.
+    count: v.number(),
     // A lower-bound count. Ranking precision is carried independently by top.
     capped: v.optional(v.literal(true)),
     polarity: v.optional(citationTreatmentCountsProjection),
@@ -1932,7 +1921,7 @@ const caseLawCitationSummaryProjection = v.strictObject({
   }),
   cites: v.strictObject({
     doctrineCounts: doctrineSummaryProjection,
-    count: v.nullable(v.number()),
+    count: v.number(),
     capped: v.optional(v.literal(true)),
     decisions: v.optional(
       v.array(
@@ -1961,7 +1950,8 @@ const caseLawCitationSummaryProjection = v.strictObject({
   }),
 });
 
-const caseLawDecisionProjection = v.strictObject({
+/** v0.9.136 decision shape. Keep additions alongside these released fields. */
+export const RELEASED_DECISION_PROJECTION = v.strictObject({
   appealReviews: v.optional(DECISION_REVIEWS_PROJECTION),
   extractionWarnings: extractionWarningsSchema,
   // The shared link contract: `url` is the reader's page (the publisher's
@@ -2166,6 +2156,51 @@ const caseLawDecisionProjection = v.strictObject({
   textWithheldReason: v.optional(v.string()),
   textUnavailableReason: v.optional(v.string()),
   bodyUnavailableReason: v.optional(v.enum(DECISION_BODY_UNAVAILABLE_REASON)),
+});
+
+// Null: none read, where some decisions that could hold one are not read.
+const doctrineBasisCountsProjection = v.strictObject({
+  distinguishes: v.nullable(v.number()),
+  limits: v.nullable(v.number()),
+  not_stated: v.nullable(v.number()),
+  unread: v.nullable(v.number()),
+} satisfies Record<DoctrineTreatment | "unread", v.GenericSchema>);
+const doctrineBasisProjection = v.variant("status", [
+  projectionBranch(v.strictObject({ status: v.literal("unavailable") })),
+  // No citation was read for how it treats the decision, so a zero per
+  // treatment would claim a reading that did not run.
+  projectionBranch(
+    v.strictObject({
+      status: v.literal("not_read"),
+      unread: v.nullable(v.number()),
+      capped: v.boolean(),
+      candidateWindow: v.literal(CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT),
+    }),
+  ),
+  projectionBranch(
+    v.strictObject({
+      status: v.literal("available"),
+      counts: doctrineBasisCountsProjection,
+      capped: v.boolean(),
+      candidateWindow: v.literal(CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT),
+    }),
+  ),
+]);
+
+const directionBasisProjection = v.strictObject({
+  tracking: v.picklist(CITATION_TRACKINGS),
+  count: v.nullable(v.number()),
+  doctrineCounts: doctrineBasisProjection,
+});
+
+const caseLawDecisionProjection = v.strictObject({
+  ...RELEASED_DECISION_PROJECTION.entries,
+  citationBasis: v.optional(
+    v.strictObject({
+      citedBy: directionBasisProjection,
+      cites: directionBasisProjection,
+    }),
+  ),
 });
 
 /**

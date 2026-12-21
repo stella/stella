@@ -304,6 +304,19 @@ const doctrineCountsOutput = (
   };
 };
 
+export const citationBasisOutput = (digest: DecisionCitationDigest) => ({
+  citedBy: {
+    tracking: digest.summary.incomingTracking,
+    count: trackedCitationCount(totalOf(digest.summary.incoming)),
+    doctrineCounts: doctrineCountsOutput(digest, "incoming"),
+  },
+  cites: {
+    tracking: digest.summary.outgoingTracking,
+    count: trackedCitationCount(totalOf(digest.summary.outgoing)),
+    doctrineCounts: doctrineCountsOutput(digest, "outgoing"),
+  },
+});
+
 export const citationSummaryOutput = (
   digest: DecisionCitationDigest,
   appUrlOf: AppUrlOf,
@@ -386,8 +399,16 @@ export const citationSummaryOutput = (
 
   return {
     citedBy: {
-      doctrineCounts: doctrineCountsOutput(digest, "incoming"),
-      count: trackedCitationCount(citedByCount),
+      doctrineCounts:
+        digest.doctrineSummary.status === "unavailable"
+          ? { status: "unavailable" as const }
+          : {
+              status: "available" as const,
+              counts: digest.doctrineSummary.counts.incoming,
+              capped: digest.doctrineSummary.capped.incoming,
+              candidateWindow: digest.doctrineSummary.candidateWindow,
+            },
+      count: citedByCount,
       ...(digest.summary.precision.status === "bounded" &&
       digest.summary.precision.capped.incoming
         ? { capped: true as const }
@@ -398,8 +419,16 @@ export const citationSummaryOutput = (
       top: topResult,
     },
     cites: {
-      doctrineCounts: doctrineCountsOutput(digest, "outgoing"),
-      count: trackedCitationCount(totalOf(digest.summary.outgoing)),
+      doctrineCounts:
+        digest.doctrineSummary.status === "unavailable"
+          ? { status: "unavailable" as const }
+          : {
+              status: "available" as const,
+              counts: digest.doctrineSummary.counts.outgoing,
+              capped: digest.doctrineSummary.capped.outgoing,
+              candidateWindow: digest.doctrineSummary.candidateWindow,
+            },
+      count: totalOf(digest.summary.outgoing),
       ...(digest.summary.precision.status === "bounded" &&
       digest.summary.precision.capped.outgoing
         ? { capped: true as const }

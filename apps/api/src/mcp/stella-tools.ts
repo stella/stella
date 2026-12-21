@@ -158,6 +158,7 @@ import {
   locateDecisionBlocks,
 } from "@/api/mcp/case-law-decision-outline";
 import {
+  citationBasisOutput,
   citationSummaryOutput,
   compactDecisionMetadata,
   DECISION_QUERY_SECTIONS,
@@ -757,7 +758,7 @@ export const STELLA_TOOL_DEFINITIONS = [
       "`query`: matches/neighbours/deep links, matches.nextMatchesCursor. Page 1: " +
       "reader/publisher URLs, metadata, textFields, recorded citations (top " +
       `citers of ${CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT} edges). ` +
-      "appealReviews not_read: check court records. doctrineCounts null: not read. " +
+      "appealReviews not_read: check court records. citationBasis: positive lower bounds, null if unstated. " +
       "More: read_case_law_citations. One id adds outline. " +
       "`include`: fields; []: text/identity.",
     inputSchema: readCaseLawDecisionArgsSchema,
@@ -2480,7 +2481,7 @@ const decisionStaticFields = ({
     read.source.name.trim().toLowerCase() === read.court.trim().toLowerCase()
       ? null
       : read.source.name;
-  const citationFields: Pick<FoundDecision, "citations"> = {};
+  const citationFields: Pick<FoundDecision, "citations" | "citationBasis"> = {};
   if (includedFields.has("citations")) {
     if (publicCountryUnavailable(read.country, SEARCH_ADMISSION) !== null) {
       citationFields.citations = {
@@ -2489,6 +2490,7 @@ const decisionStaticFields = ({
         country: read.country,
       };
     } else if (digest !== undefined && digest !== null) {
+      citationFields.citationBasis = citationBasisOutput(digest);
       citationFields.citations = citationSummaryOutput(digest, (cited) =>
         caseLawDecisionAppUrlOf(cited),
       );

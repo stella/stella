@@ -23,6 +23,7 @@ import {
 } from "@/api/lib/safe-id-boundaries";
 import { locateDecisionBlocks } from "@/api/mcp/case-law-decision-outline";
 import {
+  citationBasisOutput,
   citationSummaryOutput,
   compactDecisionMetadata,
   DECISION_QUERY_SECTIONS,
@@ -304,7 +305,7 @@ describe("citation summary", () => {
 
   test("neither direction claims absence", () => {
     const { summary } = digestOf();
-    const output = citationSummaryOutput(
+    const output = citationBasisOutput(
       digestOf({
         summary: {
           ...summary,
@@ -312,12 +313,11 @@ describe("citation summary", () => {
           outgoingTracking: "partly_tracked",
         },
       }),
-      appUrlOf,
     );
     expect(output.citedBy.count).toBeNull();
     expect(output.cites.count).toBeNull();
 
-    const tracked = citationSummaryOutput(digestOf(), appUrlOf);
+    const tracked = citationBasisOutput(digestOf());
     expect(tracked.citedBy.count).toBeNull();
     expect(tracked.cites.count).toBeNull();
   });
@@ -328,7 +328,7 @@ describe("citation summary", () => {
       incoming: typeof none,
       incomingTracking: CitationTracking = "partly_tracked",
     ) =>
-      citationSummaryOutput(
+      citationBasisOutput(
         digestOf({
           doctrineSummary: {
             status: "available",
@@ -338,7 +338,6 @@ describe("citation summary", () => {
           },
           summary: { ...digestOf().summary, incomingTracking },
         }),
-        appUrlOf,
       ).citedBy.doctrineCounts;
 
     test("where some citers are not read, a zero per treatment is not stated", () => {
@@ -355,7 +354,7 @@ describe("citation summary", () => {
     });
 
     test("an empty doctrine sample makes no claim in either direction", () => {
-      const output = citationSummaryOutput(
+      const output = citationBasisOutput(
         digestOf({
           doctrineSummary: {
             status: "available",
@@ -369,7 +368,6 @@ describe("citation summary", () => {
             outgoingTracking: "not_tracked",
           },
         }),
-        appUrlOf,
       );
       expect(output.citedBy.doctrineCounts.status).toBe("not_read");
       expect(output.cites.doctrineCounts.status).toBe("not_read");
@@ -423,14 +421,14 @@ describe("citation summary", () => {
     });
   });
 
-  test("an empty graph states no directional count", () => {
+  test("the released summary counts recorded links", () => {
     expect(citationSummaryOutput(digestOf(), appUrlOf)).toEqual({
       citedBy: {
         doctrineCounts: { status: "unavailable" },
-        count: null,
+        count: 0,
         top: { precision: "exact", items: [] },
       },
-      cites: { doctrineCounts: { status: "unavailable" }, count: null },
+      cites: { doctrineCounts: { status: "unavailable" }, count: 0 },
     });
   });
 
