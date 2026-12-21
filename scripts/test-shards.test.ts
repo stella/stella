@@ -128,7 +128,7 @@ test("job shards run every suite exactly once and preserve the package partition
 });
 
 test("shard steps report a verdict after an earlier failure", () => {
-  for (const name of ["Test API or rest", "Test .claude/mcp"]) {
+  for (const name of ["Test API or rest", "Install the docs MCP server"]) {
     const step = workflowStepByName(ciTestsSteps, name);
     expect(step["if"]).toContain("!cancelled()");
     expect(step["if"]).toContain(
@@ -151,8 +151,20 @@ test("exactly one shard runs the .claude/mcp suite", () => {
   expect(invocations).toHaveLength(1);
   const step = workflowStepByName(ciTestsSteps, "Test .claude/mcp");
   expect(step["run"]).toContain("bun --cwd .claude/mcp test");
+  const install = workflowStepByName(
+    ciTestsSteps,
+    "Install the docs MCP server",
+  );
+  expect(install["run"]).toContain("bun run setup:mcp");
+  expect(ciTestsSteps.indexOf(install)).toBeLessThan(
+    ciTestsSteps.indexOf(step),
+  );
+  expect(install["id"]).toBe("docs_mcp");
+  expect(step["if"]).toBe(
+    `\${{ !cancelled() && steps.docs_mcp.outcome == 'success' }}`,
+  );
   const gate = /matrix\.shard == '(?<shard>[a-z-]+)'/u.exec(
-    typeof step["if"] === "string" ? step["if"] : "",
+    typeof install["if"] === "string" ? install["if"] : "",
   )?.groups?.["shard"];
   if (gate === undefined) {
     throw new Error("the .claude/mcp step is not gated on a shard");
