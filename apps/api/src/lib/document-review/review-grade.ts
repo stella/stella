@@ -40,7 +40,11 @@ import type {
   PositionStandardSource,
   ResolvedTiers,
 } from "@/api/lib/workflow/playbook-positions";
-import { answerShapeForPosition } from "@/api/lib/workflow/position-runtime";
+import {
+  answerShapeForPosition,
+  type GradingContext,
+  gradingGuidance,
+} from "@/api/lib/workflow/position-runtime";
 import {
   askPresence,
   askText,
@@ -355,7 +359,7 @@ const REFERENCE_UNGRADED: ReferenceOutcome = { status: "ungraded" };
  *  finished batch can be projected into findings without a second lookup. */
 type ReferencePair = {
   position: Position;
-  reference: ReferenceStandardPosition;
+  reference: ReferenceStandardPosition & GradingContext;
 };
 
 /** A reference-standard position, as the reference grader reads it: its
@@ -381,7 +385,7 @@ const referencePair = (
       sourceId: position.sourceId,
       issue: position.issue,
       termKind: position.standard.termKind,
-      guidance: position.guidance,
+      guidance: gradingGuidance(position),
       passages,
     },
   };
