@@ -9,6 +9,7 @@ import { createTemplateBuffer } from "@/api/lib/docx-authoring/create-template-b
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const bodySchema = v.object({
+  applyLetterhead: v.exactOptional(v.boolean()),
   name: v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
   parentId: v.optional(v.nullable(resourceIdSchema("entity"))),
 });
@@ -66,6 +67,7 @@ export default createSafeHandler(
         userId: user.id,
         recordAuditEvent,
         buffer,
+        applyLetterhead: body.applyLetterhead,
         name: body.name,
         parentId: body.parentId ?? null,
         style: { kind: "built_in_style" },

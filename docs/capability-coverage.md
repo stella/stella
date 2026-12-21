@@ -510,6 +510,9 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `organization-settings.groups.members.add` | write | stella:admin_write | — | generic invoke → `stella capability organization-settings groups-members-add` |
 | `organization-settings.groups.members.remove` | write, destructive | stella:admin_write | — | generic invoke → `stella capability organization-settings groups-members-remove` |
 | `organization-settings.groups.update` | write | stella:admin_write | — | generic invoke → `stella capability organization-settings groups-update` |
+| `organization-settings.letterhead.delete` | write, destructive | stella:admin_write | — | generic invoke → `stella capability organization-settings letterhead-delete` |
+| `organization-settings.letterhead.get` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings letterhead-get` |
+| `organization-settings.letterhead.update` | write | stella:admin_write | — | not runnable over the generic transport: requires a file in `file`, which JSON cannot carry. No JSON-transport alternative: Letterhead setup requires the source DOCX with its embedded images and page settings. |
 | `organization-settings.members.billing-access.update` | write | stella:admin_write | FEATURE_TIME_BILLING | generic invoke → `stella capability organization-settings members-billing-access-update` |
 | `organization-settings.practice-jurisdictions.update` | write | stella:admin_write | — | curated tool `set_practice_jurisdictions` |
 | `organization-settings.preview` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings preview` |
@@ -921,7 +924,7 @@ mechanics, and similar), not gaps in coverage.
 | chat_thread_ui | 43 |
 | compound_consent | 1 |
 | deploy_mechanics | 1 |
-| document_processing | 29 |
+| document_processing | 30 |
 | health_infra | 2 |
 | hosted_billing | 7 |
 | human_confirmation | 5 |

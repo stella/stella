@@ -9,6 +9,7 @@ import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { readStyleSetFile } from "@/api/lib/style-sets";
 
 const bodySchema = v.object({
+  applyLetterhead: v.exactOptional(v.boolean()),
   name: v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
   parentId: v.optional(v.nullable(resourceIdSchema("entity"))),
   styleSetId: resourceIdSchema("styleSet"),
@@ -57,6 +58,7 @@ export default createSafeHandler(
         userId: user.id,
         recordAuditEvent,
         buffer: styleSet.bytes,
+        applyLetterhead: body.applyLetterhead,
         name: body.name,
         parentId: body.parentId ?? null,
         style: { kind: "style_set", id: body.styleSetId },

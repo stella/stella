@@ -354,6 +354,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/src/lib/docx-authoring/check-edit-revisions.ts",
     "apps/api/src/lib/docx-authoring/create-template-buffer.ts",
     "apps/api/src/lib/docx-authoring/from-legal-source.ts",
+    "apps/api/src/lib/docx-authoring/organization-letterhead.ts",
     "apps/api/src/lib/email/correspondence/access.ts",
     "apps/api/src/lib/email/correspondence/create.ts",
     "apps/api/src/lib/email/correspondence/uploaded-content.ts",

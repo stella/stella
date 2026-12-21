@@ -115,6 +115,7 @@ import type { ModelRunCapCode } from "./model-run-caps";
 import type { OAuthCallbackErrorCode } from "./oauth-callback-error";
 import type { ORGANIZATION_EVALUATION_LIMIT_REACHED_CODE } from "./organization-create";
 import type { ORGANIZATION_GROUP_ERROR } from "./organization-groups";
+import type { LETTERHEAD_NOT_APPLIED_CODE } from "./organization-letterhead";
 import type { OUTBOUND_ACTION_REFUSAL_CODE } from "./outbound-action";
 import type { PROFESSIONAL_USE_REQUIRED_CODE } from "./professional-use";
 import type {
@@ -254,6 +255,7 @@ export type DomainApiRefusalCode =
   | typeof LIBRARY_WORK_NOT_FOUND_CODE
   | typeof LEGAL_HOLD_REASON_ISSUE_CODE
   | typeof LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_CODE
+  | typeof LETTERHEAD_NOT_APPLIED_CODE
   | typeof MATTER_REFERENCE_RETIRED_CODE
   | typeof MATTER_STEWARD_HANDOVER_REQUIRED_CODE
   | typeof MATTER_VISIBILITY_WIDENING_UNCONFIRMED_CODE

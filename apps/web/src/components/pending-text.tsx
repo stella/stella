@@ -240,6 +240,8 @@ type PendingTextMessageKey =
   | "common.kind"
   | "common.language"
   | "common.lastUpdated"
+  | "common.letterhead.description"
+  | "common.letterhead.title"
   | "common.loading"
   | "common.logTime"
   | "common.matter"

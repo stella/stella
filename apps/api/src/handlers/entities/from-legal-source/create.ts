@@ -11,6 +11,7 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { entityFileRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { legalSourceToDocx } from "@/api/lib/docx-authoring/from-legal-source";
+import { prepareAuthoredDocument } from "@/api/lib/docx-authoring/organization-letterhead";
 import {
   documentWriteRefusalHandlerError,
   DocumentWriteRefusedError,
@@ -26,6 +27,7 @@ import {
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 
 const createFromLegalSourceBodySchema = v.object({
+  applyLetterhead: v.exactOptional(v.boolean()),
   name: v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
   source: v.pipe(v.string(), v.minLength(1), v.maxLength(1_000_000)),
 });
@@ -67,7 +69,7 @@ export default createSafeHandler(
       user,
       workspaceId,
       recordAuditEvent,
-      body: { name, source },
+      body: { name, source, applyLetterhead },
     } = ctx;
 
     const compiled = await legalSourceToDocx(source, { titleFallback: name });
@@ -81,6 +83,15 @@ export default createSafeHandler(
       );
     }
 
+    const buffer = yield* Result.await(
+      prepareAuthoredDocument({
+        scopedDb,
+        organizationId: session.activeOrganizationId,
+        document: compiled.value,
+        kind: "generated",
+        applyLetterhead,
+      }),
+    );
     const fileName = sanitizeFilenamePreservingExtension(`${name}.docx`);
 
     const created = yield* Result.await(
@@ -91,7 +102,7 @@ export default createSafeHandler(
         workspaceId,
         userId: user.id,
         recordAuditEvent,
-        buffer: compiled.value,
+        buffer,
         fileName,
         mimeType: DOCX_MIME_TYPE,
         encryption: serverBuiltFileEncryption(),

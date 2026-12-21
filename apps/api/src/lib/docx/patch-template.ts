@@ -52,6 +52,7 @@ import type { NamedCondition } from "@stll/template-conditions";
 import { scanMarkers, substitutionKey } from "@stll/template-conditions";
 
 import { loadDocx } from "@/api/lib/docx-archive";
+import { prepareAuthoredDocument } from "@/api/lib/docx-authoring/organization-letterhead";
 import type { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { derivedScannedFile } from "@/api/lib/file-scan/document-parsers";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
@@ -598,4 +599,30 @@ const isPatchableValue = (value: TemplateDataValue | undefined): boolean => {
     return true;
   }
   return false;
+};
+
+type FilledDocumentOptions = Omit<
+  Parameters<typeof prepareAuthoredDocument>[0],
+  "document" | "kind"
+> & {
+  file: ScannedFile;
+};
+
+export const prepareFilledDocument = async ({
+  file,
+  ...options
+}: FilledDocumentOptions) => {
+  const authored = await prepareAuthoredDocument({
+    ...options,
+    kind: "template",
+    document: file.bytes,
+  });
+  if (Result.isError(authored)) {
+    return Result.err(authored.error);
+  }
+  return Result.ok(
+    authored.value === file.bytes
+      ? file
+      : derivedScannedFile(file, authored.value),
+  );
 };

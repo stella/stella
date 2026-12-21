@@ -222,6 +222,10 @@ export const organizationSettings = p.pgTable(
       .notNull()
       .unique()
       .references(() => organization.id, { onDelete: "cascade" }),
+    /** A normalized, body-free DOCX for new documents, never the administrator's original file. */
+    letterheadDocx: bytea("letterhead_docx"),
+    /** Changes on removal too, so clearing and uploading again invalidates earlier edits. */
+    letterheadRevision: p.text("letterhead_revision").notNull().default("none"),
     aiBillingDraftsMode: p
       .text("ai_billing_drafts_mode", { enum: AI_BILLING_DRAFTS_MODES })
       .notNull()

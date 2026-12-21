@@ -105,6 +105,7 @@ import type {
   UserMessageEditOutcome,
 } from "@/components/chat/user-message-edit.logic";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
+import type { DraftLetterhead } from "@/components/letterhead/draft-letterhead";
 import { queryView } from "@/lib/query-view.logic";
 import "@/components/chat/create-document-draft-inspector";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -320,6 +321,7 @@ type FollowPlaybookSaveOptions = {
 const prepareCreateDocumentDraft = async (
   toolCallId: string,
   input: CreateDocumentInput,
+  letterhead: DraftLetterhead,
 ): Promise<PreparedCreateDocumentDraft | null> => {
   const fileName = buildCreateDocumentDownloadFileName(input.name);
   const prepared = await prepareCreateDocumentDraftBuffer({
@@ -344,7 +346,13 @@ const prepareCreateDocumentDraft = async (
       });
       return null;
     case "ready":
-      return { buffer: prepared.buffer, fileName };
+      return {
+        buffer:
+          letterhead === null
+            ? prepared.buffer
+            : await letterhead(prepared.buffer),
+        fileName,
+      };
     case "unavailable":
       return null;
     default:
@@ -356,9 +364,14 @@ const prepareCreateDocumentDraft = async (
 const downloadCreateDocumentDraft = async (
   toolCallId: string,
   input: CreateDocumentInput,
+  letterhead: DraftLetterhead,
 ) =>
   Result.tryPromise(async () => {
-    const draft = await prepareCreateDocumentDraft(toolCallId, input);
+    const draft = await prepareCreateDocumentDraft(
+      toolCallId,
+      input,
+      letterhead,
+    );
     if (draft === null) {
       return { status: "invalid-source" } as const;
     }
@@ -2256,6 +2269,7 @@ export const useChatSession = ({
         const downloadResult = await downloadCreateDocumentDraft(
           toolCallId,
           input,
+          destination.letterhead,
         );
         if (Result.isError(downloadResult)) {
           getAnalytics().captureError(downloadResult.error, {
@@ -2321,7 +2335,11 @@ export const useChatSession = ({
       });
       const draftChatThreadId = persistence.boundChatThreadId;
       const createResult = await Result.tryPromise(async () => {
-        const draft = await prepareCreateDocumentDraft(toolCallId, input);
+        const draft = await prepareCreateDocumentDraft(
+          toolCallId,
+          input,
+          destination.letterhead,
+        );
         if (draft === null) {
           throw new ClientOperationError({
             action: "prepare-create-document-draft",
