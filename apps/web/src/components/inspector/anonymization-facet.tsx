@@ -67,7 +67,7 @@ import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
-import { keysOf } from "@/lib/arrays";
+import { keysOf, normalizeOptionalArray } from "@/lib/arrays";
 import { minimumVersions } from "@/lib/browser-support/browser-update";
 import { BrowserFeatureUnsupportedError } from "@/lib/browser-support/gated-feature-loader";
 import { detached } from "@/lib/detached";
@@ -186,7 +186,6 @@ const ExceptionActions = ({
             disabled={pending}
             disabledReason={t("common.deleting")}
             layout="wrap"
-            className="h-auto max-w-full py-1 text-start text-xs"
             size="sm"
             variant="outline"
             onClick={() => onRemove(entry.id)}
@@ -816,7 +815,7 @@ export const AnonymizationFacet = ({
     const seen = new Set<string>();
     const push = (label: string, canonical: string, count: number) => {
       const key = normalizeForExclusion(canonical);
-      const exceptions = allowlistByCanonical.get(key) ?? [];
+      const exceptions = normalizeOptionalArray(allowlistByCanonical.get(key));
       // A term added to the vocabulary later must still have a way to remove its exceptions.
       if (
         (!exceptions.length && workspaceCanonicals.has(canonical)) ||
@@ -1166,7 +1165,7 @@ export const AnonymizationFacet = ({
                         key={row.canonical}
                       >
                         <Button
-                          className="max-w-full min-w-0 flex-1"
+                          className="min-w-0 flex-1"
                           onClick={() =>
                             selectFromSidebar(row.canonical, label)
                           }
