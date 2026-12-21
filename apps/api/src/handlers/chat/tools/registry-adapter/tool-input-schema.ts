@@ -84,12 +84,15 @@ const projectRef = (schema: unknown, { kind, param }: InputRefParam) => {
     delete node["maxLength"];
     delete node["format"];
     node["pattern"] = toJsonSchema(chatRefTokenSchema(kind)).pattern;
-    const hint = `Use a returned ${kind} ref (${CHAT_REF_TOKEN_PREFIX[kind]}_N).`;
+    const token = `${CHAT_REF_TOKEN_PREFIX[kind]}_N`;
     const detail = node["description"];
+    if (typeof detail !== "string") {
+      node["description"] = token;
+      return;
+    }
+    const projected = detail.replace(/\b(?:uuid|id)\b/giu, () => token);
     node["description"] =
-      typeof detail === "string"
-        ? `${hint} ${detail.replace(/\b(?:uuid|id)\b/giu, "ref")}`
-        : hint;
+      projected === detail ? `${token} — ${detail}` : projected;
   };
   visit(schema, 0);
   if (matches === 0) {

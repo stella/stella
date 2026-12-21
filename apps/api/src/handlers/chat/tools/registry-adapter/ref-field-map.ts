@@ -141,7 +141,7 @@ export const callInputRefs = (
 type ChatInputProjection =
   | {
       unavailableInputParams?: undefined;
-      chatDescription?: undefined;
+      chatDescription?: string;
     }
   | {
       unavailableInputParams: readonly [string, ...string[]];
@@ -716,6 +716,9 @@ export const WRITE_TOOL_REF_FIELD_MAP = {
     directIds: ["version_id", "template_id"],
     inputRefs: [{ kind: "entity", param: "document_id" }],
     projection: REFORMAT_INTO_TEMPLATE_PROJECTION,
+    // Chat has no download-and-upload replacement for this MCP operation.
+    chatDescription:
+      "Apply a house style to a stored DOCX. Save a new document beside the original, preserving its text or refusing without saving. Omit template_id for automatic matching. Ask the user how to handle tracked changes. Returns the new document and a formatting report.",
   },
   create_template: {
     chatProjectable: true,
