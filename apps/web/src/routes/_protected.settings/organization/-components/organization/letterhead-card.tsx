@@ -5,17 +5,14 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { MAX_ORGANIZATION_LETTERHEAD_BYTES } from "@stll/api-contract/organization-letterhead";
-import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
-import { openFilePicker } from "@stll/ui/file-picker";
-import { SettingsRow, SettingsSection } from "@stll/ui/settings";
 
+import { LetterheadSettingsSection } from "@/components/letterhead/letterhead-settings-section";
 import { useLetterheadStatus } from "@/components/letterhead/use-letterhead-status";
 import { usePermissions } from "@/hooks/use-permissions";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { isDocxFile } from "@/lib/consts";
-import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
 import { uploadFileTooLargeMessage } from "@/lib/files/upload-file-validation";
@@ -104,71 +101,15 @@ export const OrganizationLetterheadCard = () => {
 
   return (
     <>
-      <SettingsSection
-        title={title}
-        description={t("common.letterhead.description")}
-      >
-        {failed && (
-          <SettingsRow
-            title={<span role="alert">{t("common.somethingWentWrong")}</span>}
-          >
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => detached(retry(), "letterhead.refetch")}
-            >
-              {t("common.retry")}
-            </Button>
-          </SettingsRow>
-        )}
-        {!failed && status === null && (
-          <SettingsRow title={t("common.loading")} />
-        )}
-        {!failed && status !== null && (
-          <SettingsRow
-            title={
-              <span role="status">
-                {status.configured ? t("common.active") : t("common.none")}
-              </span>
-            }
-          >
-            {canEdit && (
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  disabled={busy}
-                  disabledReason={t("common.loading")}
-                  onClick={() =>
-                    openFilePicker({
-                      accept: ".docx",
-                      onPick: ([file]) => upload(file, status.revision),
-                    })
-                  }
-                  size="sm"
-                  type="button"
-                  variant="outline"
-                >
-                  {status.configured
-                    ? t("common.letterhead.replace")
-                    : t("common.chooseFile")}
-                </Button>
-                {status.configured && (
-                  <Button
-                    disabled={busy}
-                    disabledReason={t("common.loading")}
-                    onClick={() => setRemoveRevision(status.revision)}
-                    size="sm"
-                    type="button"
-                    variant="destructive"
-                  >
-                    {t("common.remove")}
-                  </Button>
-                )}
-              </div>
-            )}
-          </SettingsRow>
-        )}
-      </SettingsSection>
+      <LetterheadSettingsSection
+        status={status}
+        failed={failed}
+        canEdit={canEdit}
+        busy={busy}
+        retry={retry}
+        onUpload={upload}
+        onRemove={setRemoveRevision}
+      />
       <DestructiveConfirmDialog
         cancelLabel={t("common.cancel")}
         confirmation={title}
