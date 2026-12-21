@@ -1,9 +1,9 @@
 import { panic } from "better-result";
 
-import type { InvoiceDocumentType } from "@stll/invoicing";
+import { INVOICE_STATUS, type InvoiceStatus } from "@stll/api-contract/billing";
 import { cents, type CentsAmount } from "@stll/money";
 
-import { INVOICE_STATUS, type InvoiceStatus } from "@/api/db/schema";
+import type { InvoiceDocumentType } from "./types";
 
 /**
  * What a document settles: the amount owed on an invoice, the refund owed on

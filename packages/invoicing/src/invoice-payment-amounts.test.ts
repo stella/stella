@@ -1,8 +1,7 @@
 import { expect, test } from "bun:test";
 
+import { INVOICE_STATUSES } from "@stll/api-contract/billing";
 import { cents } from "@stll/money";
-
-import { INVOICE_STATUSES } from "@/api/db/schema";
 
 import {
   invoicePaymentState,
