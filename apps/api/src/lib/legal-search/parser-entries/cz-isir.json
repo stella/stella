@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "CZ_ISIR",
   "key": "cz-isir",
-  "parserVersion": 7,
+  "parserVersion": 8,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Darkline reads positioned PDF glyphs and font changes for paragraph boundaries, emphasis and footnote references. These text layout changes have no separate feature index."
+    "reason": "Darkline 1.4 changes positioned text and glyph metrics on some PDF pages. Stored decisions do not index which pages use the affected fonts."
   }
 }
