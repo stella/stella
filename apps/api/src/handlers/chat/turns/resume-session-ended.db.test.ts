@@ -10,6 +10,7 @@ import {
   test,
 } from "bun:test";
 import { eq } from "drizzle-orm";
+import { ok } from "node:assert/strict";
 
 import { createApiClient } from "@stll/api-client";
 import {
@@ -414,9 +415,7 @@ describe("a running chat turn whose watching session ends", () => {
       const join = await client.join.get({ query });
       expect(join.status).toBe(200);
       expect(join.headers.get("content-type")).toContain("text/event-stream");
-      if (!(join.data instanceof ReadableStream)) {
-        return panic("Expected a live join stream");
-      }
+      ok(join.data instanceof ReadableStream, "Expected a live join stream");
       expect(Object.is(join.response.body, join.data)).toBe(true);
       expect(join.response.bodyUsed).toBe(false);
       expect(await readJoinUntil(join.data, "The lease runs")).toContain(

@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { eq } from "drizzle-orm";
+import { ok } from "node:assert/strict";
 import * as v from "valibot";
 
 import { createApiClient } from "@stll/api-client";
@@ -128,9 +129,10 @@ test("a contact created under a replay key is searchable without the drain and e
     "contacts-export.json",
   );
   expect(json.response.bodyUsed).toBe(true);
-  if (!json.data || typeof json.data === "string") {
-    return panic("The JSON export did not decode to a contact directory");
-  }
+  ok(
+    json.data && typeof json.data !== "string",
+    "Expected a contact directory",
+  );
   expect(json.data).toMatchObject({
     version: CONTACT_IMPORT_SCHEMA_VERSION,
     contacts: [{ type: "person", display_name: "Edda Vintner" }],

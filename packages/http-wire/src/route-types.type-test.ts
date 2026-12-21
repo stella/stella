@@ -97,7 +97,7 @@ expectTypeOf<
 expectTypeOf<Drift<Record<string, Served<Detail>["/detail"]>>>().toEqualTypeOf<
   ["/detail", "missing path"]
 >();
-type OpaqueSchema = { response: { 200: StandardSchemaV1<unknown> } };
+type OpaqueSchema = { response: { 200: StandardSchemaV1 } };
 expectTypeOf<
   OperationMismatches<
     Route<never, OpaqueSchema>,
@@ -136,17 +136,17 @@ type InputDrift<Input> = OperationMismatches<
   Refusals
 >;
 expectTypeOf<
-  InputDrift<{ query: StandardSchemaV1<unknown> }>
+  InputDrift<{ query: StandardSchemaV1 }>
 >().toEqualTypeOf<Incompatible>();
 expectTypeOf<
   InputDrift<{ params: StandardSchemaV1<Untyped> }>
 >().toEqualTypeOf<Incompatible>();
 expectTypeOf<
-  InputDrift<{ headers: StandardSchemaV1<unknown> }>
+  InputDrift<{ headers: StandardSchemaV1 }>
 >().toEqualTypeOf<Incompatible>();
 expectTypeOf<InputDrift<{ body: Untyped }>>().toEqualTypeOf<Incompatible>();
 expectTypeOf<
-  Drift<Served<Detail, Config & { query: StandardSchemaV1<unknown> }>>
+  Drift<Served<Detail, Config & { query: StandardSchemaV1 }>>
 >().toEqualTypeOf<Incompatible>();
 expectTypeOf<
   InputDrift<{ query: StandardSchemaV1<Detail> }>
