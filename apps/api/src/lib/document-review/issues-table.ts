@@ -241,6 +241,10 @@ const proposedWording = (finding: ReviewFinding): string => {
     return NO_VALUE;
   }
   switch (fix.kind) {
+    case "replaceParagraphs":
+      return fix.replacements
+        .map(({ find, replace }) => `${find} → ${replace}`)
+        .join("\n");
     case "replaceInBlock":
       return `${fix.find} → ${fix.replace}`;
     case "replaceBlock":

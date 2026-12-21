@@ -10,6 +10,8 @@ import type { InferDataFromTag, QueryClient } from "@tanstack/react-query";
  */
 import { panic } from "better-result";
 
+import { REVIEW_REPLACEMENTS } from "@stll/api-contract/review-replacements";
+
 import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store";
 import type { ExceptionFingerprintKey } from "@/lib/analytics/exception-fingerprint";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -156,7 +158,11 @@ const pendingDocxSuggestionRow = (
   suggestion: ReviewSuggestion,
   server: ServerSuggestionIdentity,
 ): DocxSuggestionRow | null => {
-  if (suggestion.pendingOperation === null) {
+  const opPayload =
+    suggestion.reviewBatch === undefined
+      ? suggestion.pendingOperation
+      : { type: REVIEW_REPLACEMENTS, operations: suggestion.reviewBatch };
+  if (opPayload === null) {
     reportMissingRowField(
       "A pending DOCX suggestion row was built without an operation.",
       "pendingDocxSuggestionRow:missing-operation",
@@ -165,7 +171,7 @@ const pendingDocxSuggestionRow = (
   }
   return {
     id: server.id,
-    opPayload: suggestion.pendingOperation,
+    opPayload,
     comment: suggestion.comment ?? null,
     severity: suggestion.severity,
     area: suggestion.area,

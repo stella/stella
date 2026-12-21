@@ -1,3 +1,5 @@
+import type { ReviewReplacement } from "@stll/api-contract/review-replacements";
+
 // Plain vocabulary shared by the document-review engine and the surfaces that
 // read a run. Plain types, not route schemas: the engine runs from handlers
 // and from a background worker, and lib may not import a handler slice. The
@@ -109,6 +111,7 @@ export type DocxFolioCitation = {
  * Matches the folio editor's AI-edit op vocabulary (`packages/folio` ai-edits/types.ts).
  */
 export type GroundedReviewFix =
-  | { kind: "replaceInBlock"; blockId: string; find: string; replace: string }
+  | ({ kind: "replaceInBlock" } & ReviewReplacement)
+  | { kind: "replaceParagraphs"; replacements: readonly ReviewReplacement[] }
   | { kind: "replaceBlock"; blockId: string; text: string }
   | { kind: "insertAfterBlock"; blockId: string; text: string };

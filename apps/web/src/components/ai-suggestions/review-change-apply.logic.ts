@@ -7,6 +7,10 @@ import type { RefObject } from "react";
 
 import { panic } from "better-result";
 
+import {
+  readReviewReplacements,
+  REVIEW_REPLACEMENTS,
+} from "@stll/api-contract/review-replacements";
 import type {
   DocxEditorRef,
   FolioAIEditApplyMode,
@@ -205,6 +209,33 @@ type ApplyReviewChangeOptions = {
   author: string;
 };
 
+// A finding identifies whole paragraphs by both id and original text. A freshly
+// created snapshot alone would allow an old clause to match inside newer text.
+const validateReviewBatch = (
+  operations: readonly FolioAIEditOperation[],
+  snapshot: NonNullable<
+    ReturnType<ReviewChangeApplyEditor["createAIEditSnapshot"]>
+  >,
+): FolioAIEditSkipReason | undefined => {
+  const replacements = readReviewReplacements({
+    type: REVIEW_REPLACEMENTS,
+    operations,
+  });
+  if (!replacements) {
+    return "atomicBatchRejected";
+  }
+  for (const operation of replacements) {
+    const block = snapshot.blocks.find(({ id }) => id === operation.blockId);
+    if (!block) {
+      return "missingBlock";
+    }
+    if (block.kind === "diagnostic" || block.text.trim() !== operation.find) {
+      return "changedBlock";
+    }
+  }
+  return undefined;
+};
+
 /**
  * Apply a change's member operations as one batch.
  *
@@ -213,12 +244,12 @@ type ApplyReviewChangeOptions = {
  * distinct operation applies, whatever landed is undone and every member is
  * skipped. Only a member whose own operation is outdated can be retired.
  *
- * Resolved against the snapshot the AI saw, NOT a fresh one off the live
+ * Chat edits resolve against the snapshot the AI saw, not a fresh one off the live
  * editor: resolving a queued op against a recomputed snapshot can map its
  * block id to a different block than the AI intended. Grouping only puts
  * suggestions that share one snapshot into a change, so the first member's is
- * every member's. A live snapshot stands in only for a suggestion that
- * shipped without one, which is always a change of its own.
+ * every member's. Grouped review replacements instead verify the full live
+ * text at every target before they share one application and undo.
  */
 export const applyReviewChange = ({
   editor,
@@ -226,27 +257,47 @@ export const applyReviewChange = ({
   mode,
   author,
 }: ApplyReviewChangeOptions): MemberApplyOutcomes => {
-  const snapshot = members[0].snapshot ?? editor.createAIEditSnapshot();
+  const [first] = members;
+  const { reviewBatch } = first;
+  if (
+    members.some((member) => member.reviewBatch !== undefined) &&
+    (members.length !== 1 ||
+      first.origin !== "review" ||
+      first.pendingOperation !== null)
+  ) {
+    return skipEveryMember(members, mode, "atomicBatchRejected");
+  }
+  const snapshot =
+    reviewBatch === undefined
+      ? (first.snapshot ?? editor.createAIEditSnapshot())
+      : editor.createAIEditSnapshot();
   if (!snapshot) {
     return skipEveryMember(members, mode, "documentNotEditable");
   }
 
   const operationByBlock = new Map<string, FolioAIEditOperation>();
-  for (const member of members) {
-    const operation = member.pendingOperation;
-    if (operation === null) {
-      return skipEveryMember(members, mode, "documentNotEditable");
+  if (reviewBatch !== undefined) {
+    const reason = validateReviewBatch(reviewBatch, snapshot);
+    if (reason !== undefined) {
+      return skipEveryMember(members, mode, reason);
     }
-    const blockId = folioOperationBlockId(operation);
-    if (!operationByBlock.has(blockId)) {
-      operationByBlock.set(blockId, operation);
+  } else {
+    for (const member of members) {
+      const operation = member.pendingOperation;
+      if (operation === null) {
+        return skipEveryMember(members, mode, "documentNotEditable");
+      }
+      const blockId = folioOperationBlockId(operation);
+      if (!operationByBlock.has(blockId)) {
+        operationByBlock.set(blockId, operation);
+      }
     }
   }
   const memberOperation = (member: ReviewSuggestion) =>
     member.pendingOperation === null
       ? undefined
       : operationByBlock.get(folioOperationBlockId(member.pendingOperation));
-  const operations = [...operationByBlock.values()];
+  const operations = [...(reviewBatch ?? operationByBlock.values())];
 
   const result = editor.applyDocumentOperations({
     undefinedReferences: "refuse",
@@ -262,8 +313,22 @@ export const applyReviewChange = ({
   const appliedById = new Map(
     result.applied.map((applied) => [applied.id, applied]),
   );
-  if (operations.some((operation) => !appliedById.has(operation.id))) {
+  if (
+    result.skipped.length > 0 ||
+    result.applied.length !== operations.length ||
+    operations.some((operation) => !appliedById.has(operation.id))
+  ) {
     undoLandedOperations(editor, result);
+    if (reviewBatch !== undefined) {
+      const failure = result.skipped.find(
+        ({ reason }) => reason !== "atomicBatchRejected",
+      );
+      return skipEveryMember(
+        members,
+        mode,
+        failure?.reason ?? "atomicBatchRejected",
+      );
+    }
     const reasons = new Map(
       result.skipped.map(({ id, reason }) => [id, reason]),
     );
@@ -273,6 +338,32 @@ export const applyReviewChange = ({
         ? "atomicBatchRejected"
         : (reasons.get(operation.id) ?? "atomicBatchRejected");
     });
+  }
+
+  if (reviewBatch !== undefined) {
+    const revisions = result.applied.map(revisionIdsOf);
+    const revisionIds = revisions.filter((ids) => ids !== null).flat();
+    // A single undo path must cover the whole finding. Never keep a tracked
+    // subset while leaving a direct edit behind on revert.
+    if (
+      revisionIds.length > 0
+        ? revisions.some((ids) => ids === null || ids.length === 0)
+        : result.undoHandle === null
+    ) {
+      undoLandedOperations(editor, result);
+      return skipEveryMember(members, mode, "atomicBatchRejected");
+    }
+    return [
+      {
+        member: first,
+        outcome: {
+          status: "accepted",
+          revisionIds: revisionIds.length > 0 ? revisionIds : null,
+          undoHandle: result.undoHandle,
+          appliedMode: revisionIds.length > 0 ? mode : "direct",
+        },
+      },
+    ];
   }
 
   return mapReviewChangeMembers(members, (member) => {
