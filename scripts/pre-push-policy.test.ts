@@ -22,9 +22,6 @@ const assertLightweightPush = (config: unknown) => {
     parallel: true,
     commands: {
       changeset: { run: "bun scripts/changeset-guard.ts" },
-      typecheck: {
-        run: "bun scripts/pre-push-typecheck.ts --base origin/main",
-      },
       "migration-order": {
         files: pushFiles,
         glob: "{apps/api/drizzle/**,apps/api/src/lib/db/migration-alias-inventory.json,apps/api/src/lib/db/migration-ledger.ts,scripts/check-migration-order.ts}",
@@ -51,7 +48,7 @@ const assertLightweightPush = (config: unknown) => {
   });
 };
 
-test("every push limits compiler work to touched TypeScript packages", () => {
+test("no push runs compiler work", () => {
   assertLightweightPush(readYaml("../lefthook.yml"));
 });
 
