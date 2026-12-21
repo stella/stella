@@ -112,6 +112,10 @@ import {
   tryCaseLawPublicRead,
 } from "@/api/lib/case-law-public-read-db";
 import { readCourtRegistry } from "@/api/lib/case-law/court-presentation";
+import {
+  finishDecisionReadTiming,
+  startDecisionReadTiming,
+} from "@/api/lib/case-law/decision-read-timing";
 import { loadPublicCourtWeights } from "@/api/lib/case-law/public-case-law-config";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import {
@@ -120,6 +124,7 @@ import {
   withPublicCountryUnavailable,
 } from "@/api/lib/legal-search/public-law-country";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
+import { getRequestId } from "@/api/lib/observability/request-context";
 import { liveReadAdmissionOf } from "@/api/lib/rate-limit/public-corpus-live-read";
 import { projectResponseText } from "@/api/lib/search/project-response-text";
 import { caseLawSearchFailureOutcome } from "@/api/mcp/tool-utils";
@@ -337,20 +342,27 @@ const readDecisionBySlug = createSafePublicSubjectFollowUpHandler({
       ? countryRead
       : { kind: "slug", country: countryRead.country, slug, language };
   },
-  read: async (subject, { query: { citationsCursor, caseFileCursor } }) =>
-    await prepareDecisionDocumentRead({
+  read: async (subject, { query: { citationsCursor, caseFileCursor } }) => {
+    // The last hex digit of the server-generated UUIDv7 samples one read in 16.
+    if (getRequestId()?.endsWith("0")) {
+      startDecisionReadTiming();
+    }
+    return await prepareDecisionDocumentRead({
       provisionDemand: "reader",
       subject,
       citationsCursor,
       caseFileCursor,
-    }),
+    });
+  },
   followUp: async (read, { query: { window } }) => {
+    const started = performance.now();
     const completed = await completeDecisionDocumentRead({
       prepared: read,
       caseLawDb: caseLawPublicReadDb,
       caller: "anonymous",
       replaceDocument: reparsedDecisionForDev,
     });
+    finishDecisionReadTiming(started);
     return "documentPending" in completed
       ? projectDecisionReader(completed, window)
       : completed;
