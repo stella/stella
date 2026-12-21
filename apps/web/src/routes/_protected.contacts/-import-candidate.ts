@@ -24,11 +24,7 @@ export type ImportCandidate = ValidateData["rows"][number]["contact"];
 export type ImportIssue = ValidateData["rows"][number]["issues"][number];
 export type ImportWarning = ValidateData["rows"][number]["warnings"][number];
 
-/**
- * The same contact as a request body accepts it. It differs from
- * {@link ImportCandidate} only in that an absent field must be absent rather
- * than present-and-undefined, which is what `toWireCandidate` settles.
- */
+/** One contact accepted by the validation request. */
 type WireImportCandidate = Parameters<
   typeof api.contacts.import.validate.post
 >[0]["rows"][number];
@@ -128,44 +124,42 @@ const withAddressLine1 = (
     first.country,
   ].some(Boolean);
   if (!value && !carriesOtherParts) {
-    return { ...candidate, addresses: rest.length > 0 ? rest : undefined };
+    const { addresses: _addresses, ...other } = candidate;
+    return rest.length > 0 ? { ...other, addresses: rest } : other;
   }
   return { ...candidate, addresses: [{ ...first, line1: value }, ...rest] };
 };
 
 const CANDIDATE_TEXT_WRITER = {
   display_name: (candidate, value) => ({ ...candidate, displayName: value }),
-  first_name: (candidate, value) => ({
-    ...candidate,
-    firstName: value || undefined,
-  }),
-  last_name: (candidate, value) => ({
-    ...candidate,
-    lastName: value || undefined,
-  }),
-  organization_name: (candidate, value) => ({
-    ...candidate,
-    organizationName: value || undefined,
-  }),
-  primary_email: (candidate, value) => ({
-    ...candidate,
-    emails: value
-      ? [{ type: "work", address: value, isPrimary: true }]
-      : undefined,
-  }),
-  primary_phone: (candidate, value) => ({
-    ...candidate,
-    phones: value
-      ? [{ type: "mobile", number: value, isPrimary: true }]
-      : undefined,
-  }),
+  first_name: ({ firstName: _firstName, ...rest }, value) =>
+    value ? { ...rest, firstName: value } : rest,
+  last_name: ({ lastName: _lastName, ...rest }, value) =>
+    value ? { ...rest, lastName: value } : rest,
+  organization_name: (
+    { organizationName: _organizationName, ...rest },
+    value,
+  ) => (value ? { ...rest, organizationName: value } : rest),
+  primary_email: ({ emails: _emails, ...rest }, value) =>
+    value
+      ? { ...rest, emails: [{ type: "work", address: value, isPrimary: true }] }
+      : rest,
+  primary_phone: ({ phones: _phones, ...rest }, value) =>
+    value
+      ? {
+          ...rest,
+          phones: [{ type: "mobile", number: value, isPrimary: true }],
+        }
+      : rest,
   address_line_1: withAddressLine1,
-  tax_id: (candidate, value) => ({ ...candidate, taxId: value || undefined }),
-  registration_number: (candidate, value) => ({
-    ...candidate,
-    registrationNumber: value || undefined,
-  }),
-  notes: (candidate, value) => ({ ...candidate, notes: value || undefined }),
+  tax_id: ({ taxId: _taxId, ...rest }, value) =>
+    value ? { ...rest, taxId: value } : rest,
+  registration_number: (
+    { registrationNumber: _registrationNumber, ...rest },
+    value,
+  ) => (value ? { ...rest, registrationNumber: value } : rest),
+  notes: ({ notes: _notes, ...rest }, value) =>
+    value ? { ...rest, notes: value } : rest,
 } as const satisfies Record<
   ImportEditableTextField,
   (candidate: ImportCandidate, value: string) => ImportCandidate
@@ -180,15 +174,17 @@ export const writeCandidateField = (
 export const withCandidateType = (
   candidate: ImportCandidate,
   type: ContactType,
-): ImportCandidate =>
-  type === "person"
-    ? { ...candidate, type }
-    : {
-        ...candidate,
-        type,
-        dateOfBirth: undefined,
-        nationalityCodes: undefined,
-      };
+): ImportCandidate => {
+  if (type === "person") {
+    return { ...candidate, type };
+  }
+  const {
+    dateOfBirth: _dateOfBirth,
+    nationalityCodes: _nationalityCodes,
+    ...rest
+  } = candidate;
+  return { ...rest, type };
+};
 
 const CUSTOM_FIELD_ID_MAX_LENGTH = 64;
 const CUSTOM_FIELD_ID_SUFFIX_BUDGET = 8;
@@ -215,12 +211,13 @@ export const withCustomFields = (
   candidate: ImportCandidate,
   customFields: ImportCustomField[],
 ): ImportCandidate => {
-  const { dataBoxes } = candidate.metadata ?? {};
+  const { metadata, ...rest } = candidate;
+  const { dataBoxes } = metadata ?? {};
   if (customFields.length === 0 && !dataBoxes) {
-    return { ...candidate, metadata: undefined };
+    return rest;
   }
   return {
-    ...candidate,
+    ...rest,
     metadata: {
       ...(dataBoxes && { dataBoxes }),
       customFields,

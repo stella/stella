@@ -7,16 +7,21 @@ import {
   BlockRenderer,
   ReaderNoteTargets,
 } from "@stll/decision-reader/document-ast-text";
+import type { Block } from "@stll/legal-ast/document-ast";
 
 import { useFormatter } from "@/i18n/formatting-context";
 
 import type { LibrarySection } from "../library-queries";
 
-type LibrarySectionTextProps = Pick<LibrarySection, "blocks" | "notes"> &
-  Pick<
-    ComponentProps<typeof BlockRenderer>,
-    "activeMatchIndex" | "anchorsByPieceId" | "rangesByPieceId"
-  >;
+type LibrarySectionTextProps = {
+  blocks: readonly Block[];
+  notes: readonly (Pick<LibrarySection["notes"][number], "label" | "noteId"> & {
+    blocks: readonly Block[];
+  })[];
+} & Pick<
+  ComponentProps<typeof BlockRenderer>,
+  "activeMatchIndex" | "anchorsByPieceId" | "rangesByPieceId"
+>;
 
 export const LibrarySectionText = ({
   blocks,
@@ -41,7 +46,7 @@ export const LibrarySectionText = ({
     ...blocks,
     ...notes.flatMap((note) => note.blocks),
   ]);
-  const renderBlock = (block: LibrarySection["blocks"][number]) => (
+  const renderBlock = (block: Block) => (
     <BlockRenderer
       key={block.id}
       {...marks}
