@@ -73,7 +73,7 @@ const savedTimeNarrativesOptions = ({
     }),
     {
       resources: [RESOURCE_TYPE.SAVED_TIME_NARRATIVE],
-      scope: { type: "organization", organizationId },
+      scope: { type: "organization", organizationId, userId },
     },
   );
 
