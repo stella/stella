@@ -36,6 +36,7 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { env } from "@/api/env";
+import resetMemberTwoFactor from "@/api/handlers/organization-settings/two-factor/reset-member";
 import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
 import { createAuditRecorder } from "@/api/lib/audit-log";
@@ -740,6 +741,9 @@ describe("an organization's two-factor requirement", () => {
         middleware: [errorBoundary],
         routes: [
           ...routes({
+            "/organization-settings/two-factor/members/:memberId/reset": {
+              POST: resetMemberTwoFactor,
+            },
             "/product": {
               GET: defineEndpoint.member({ effect: "read" }, () => ({
                 served: true,
@@ -838,6 +842,25 @@ describe("an organization's two-factor requirement", () => {
           (await settingAudits(organization.id)).slice(beforeRelaxing),
         ).toHaveLength(covered ? 1 : 0);
       }
+
+      // With enrollment optional, the handler itself must carry the
+      // administrator's current organization sign-in into the transaction.
+      const id = await memberIdOf(organization.id, enrolledAdmin.userId);
+      const reset = async (browser: HumanBrowser) =>
+        await server.fetch(
+          `http://localhost/organization-settings/two-factor/members/${id}/reset`,
+          { method: "POST", headers: browser.headers() },
+        );
+      const refusedReset = await reset(owner);
+      expect(refusedReset.status).toBe(400);
+      expect(await refusedReset.json()).toMatchObject({
+        code: TWO_FACTOR_SETTINGS_REFUSAL_CODE.enablerNotCovered,
+      });
+      expect(await sessionIdOf(enrolledAdmin)).not.toBeNull();
+      const recovered = await reset(ssoAdmin);
+      expect(recovered.status).toBe(200);
+      expect(await recovered.json()).toMatchObject({ memberId: id });
+      expect(await sessionIdOf(enrolledAdmin)).toBeNull();
     } finally {
       await server.stop();
     }
