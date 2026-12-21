@@ -91,11 +91,15 @@ afterEach(async () => {
   }
 });
 
-const programOf = async (source: string): Promise<ContractProgram> => {
+const programOf = async (
+  source: string,
+  exactOptionalPropertyTypes = false,
+): Promise<ContractProgram> => {
   const program = await openContractProgram({
     contractPath: CONTRACT_FILE,
     compilerOptions: {
       strict: true,
+      exactOptionalPropertyTypes,
       noEmit: true,
       target: "esnext",
       module: "esnext",
@@ -127,7 +131,7 @@ test("projects undefined at the JSON boundary without changing requests or statu
       readonly audience: string | null | undefined;
       nested: { only: undefined; when: Date };
       list: Array<number | undefined>;
-      tuple: readonly [undefined, number];
+      tuple: readonly [undefined, number, string?];
     };
     export type WebApiContract = {
       keys: { post: {
@@ -144,7 +148,7 @@ test("projects undefined at the JSON boundary without changing requests or statu
   expect(text).toContain("readonly audience?: string | null;");
   expect(text).toContain("nested: { only?: never; when: string }");
   expect(text).toContain("list: Array<number | null>");
-  expect(text).toContain("tuple: readonly [null, number]");
+  expect(text).toContain("tuple: (readonly [null, number, (string | null)?])");
   expect(text).toContain("204: undefined");
   const declared = await printContract({
     program,
@@ -181,6 +185,34 @@ test("prints only the selected browser contract and refuses a missing export", a
   );
   expect(failure).toBeInstanceOf(Error);
   expect(String(failure)).toContain("Missing is not exported");
+});
+
+test("keeps the public numbering brand when projecting a changed response", async () => {
+  const program = await programOf(
+    `
+    import type { ParagraphNumberingReference } from "@stll/docx-core/model";
+    export type WebApiContract = {
+      changes: { get: {
+        body: unknown; params: unknown; query: unknown; headers: unknown;
+        response: { 200: { numbering: ParagraphNumberingReference; when: Date } }
+      } }
+    };
+  `,
+    true,
+  );
+  for (const responseMode of ["declared", "wire"] as const) {
+    const result = await printContract({
+      program,
+      webDependencies: new Set(["@stll/docx-core"]),
+      responseMode,
+    });
+    expect(result.symbolImports).toEqual([]);
+    expect(result.typeImports).toContainEqual({
+      local: "stll_docx_core_model_ParagraphNumberingReference",
+      name: "ParagraphNumberingReference",
+      specifier: "@stll/docx-core/model",
+    });
+  }
 });
 
 test("preserves an imported generic interface behind a local alias", async () => {

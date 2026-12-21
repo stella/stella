@@ -487,6 +487,7 @@ type PrinterOptions = {
   };
   program: ContractProgram;
   webDependencies: ReadonlySet<string>;
+  readFile?: CompilerInputRecorder["readFile"];
   responseMode: ResponseMode;
 };
 
@@ -497,6 +498,7 @@ export const printContract = async ({
   },
   program,
   webDependencies,
+  readFile = (fileName) => readFileSync(fileName, "utf-8"),
   responseMode,
 }: PrinterOptions): Promise<PrintResult> => {
   const { checker, contractSource, fileNameOf, moduleOfPackage } = program;
@@ -541,6 +543,32 @@ export const printContract = async ({
     }
     moduleExports.set(specifier, exports);
     return exports;
+  };
+
+  // A package can expose a branded type only at a subpath. Resolve its
+  // public alias by symbol identity before expanding its private key.
+  const subpaths = new Map<string, string[]>();
+  const exportedSubpaths = (name: string) => {
+    const cached = subpaths.get(name);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const file = path.join(WEB_DIR, "node_modules", name, "package.json");
+    const manifest: unknown = JSON.parse(
+      readFile(file) ?? panic(`generate-web-api-types: cannot read ${file}`),
+    );
+    const entries =
+      typeof manifest === "object" && manifest !== null && "exports" in manifest
+        ? manifest.exports
+        : undefined;
+    const paths =
+      typeof entries === "object" && entries !== null
+        ? Object.keys(entries)
+            .filter((key) => key.startsWith("./") && !key.includes("*"))
+            .map((key) => name + key.slice(1))
+        : [];
+    subpaths.set(name, paths);
+    return paths;
   };
 
   // Unique symbols key type literals, so they are imported as values. A
@@ -680,16 +708,32 @@ export const printContract = async ({
     if (packageName === undefined || !webDependencies.has(packageName)) {
       return undefined;
     }
-    const exportedName = (await exportsOfModule(packageName))?.get(symbol.id);
+    let specifier = packageName;
+    let exportedName = (await exportsOfModule(specifier))?.get(symbol.id);
+    if (
+      exportedName === undefined &&
+      type.isObjectType() &&
+      (await compiler.properties(type)).some(({ name }) =>
+        name.startsWith(LATE_BOUND_NAME),
+      )
+    ) {
+      for (const subpath of exportedSubpaths(packageName)) {
+        exportedName = (await exportsOfModule(subpath))?.get(symbol.id);
+        if (exportedName !== undefined) {
+          specifier = subpath;
+          break;
+        }
+      }
+    }
     if (exportedName === undefined) {
       return undefined;
     }
-    count(packageReferences, `${packageName}#${exportedName}`);
-    const local = `${packageName.replaceAll(/^@|[^\w$]+/gu, (match) => (match === "@" ? "" : "_"))}_${exportedName}`;
+    count(packageReferences, `${specifier}#${exportedName}`);
+    const local = `${specifier.replaceAll(/^@|[^\w$]+/gu, (match) => (match === "@" ? "" : "_"))}_${exportedName}`;
     typeImports.set(local, {
       local,
       name: exportedName,
-      specifier: packageName,
+      specifier,
     });
     if (typeArguments.length === 0) {
       return local;
@@ -1691,9 +1735,10 @@ const printWithProgram = async ({
           [OUTPUT_PATH, declared],
           [WIRE_CHECK_PATH, wire],
         ]);
-  const webDependencies = readWebDependencies(
-    recorder?.readFile ?? ((fileName) => readFileSync(fileName, "utf-8")),
-  );
+  const readFile =
+    recorder?.readFile ??
+    ((fileName: string) => readFileSync(fileName, "utf-8"));
+  const webDependencies = readWebDependencies(readFile);
   const programStarted = performance.now();
   const program = await openContractProgram({
     contractPath: CONTRACT_PATH,
@@ -1707,6 +1752,7 @@ const printWithProgram = async ({
     const result = await printContract({
       program,
       webDependencies,
+      readFile,
       responseMode: RESPONSE_MODE.wire,
     });
     const output = renderOutput(result);
@@ -1744,6 +1790,7 @@ const printWithProgram = async ({
               await printContract({
                 program,
                 webDependencies,
+                readFile,
                 responseMode: RESPONSE_MODE.declared,
               }),
             ),
