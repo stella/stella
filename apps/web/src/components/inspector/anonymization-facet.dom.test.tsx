@@ -1,6 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { panic } from "better-result";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { panic, Result } from "better-result";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -8,7 +8,7 @@ import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/document" });
 const originalFetch = globalThis.fetch;
-const { act, cleanup, fireEvent, render, waitFor } =
+const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -141,6 +141,42 @@ const mountTerms = () => {
   };
   return { input, select, submit, settle, writes, addFromMenu };
 };
+
+test("a rescan during export still tells the user which pages prevented the download", async () => {
+  const download = await import("./anonymized-file-download");
+  const { UnsupportedAnonymizedExportError } =
+    await import("@/lib/pdf/anonymized-export-errors");
+  const finish = Promise.withResolvers<undefined>();
+  const attempt = spyOn(download, "downloadAnonymizedFile").mockImplementation(
+    async () => {
+      await finish.promise;
+      return Result.err(
+        new UnsupportedAnonymizedExportError({
+          message: "Unsupported page",
+          pageNumbers: [5],
+        }),
+      );
+    },
+  );
+  try {
+    mountTerms();
+    const store = useInspectorAnonymizationStore.getState();
+    act(() => store.markAnonymizationPipelineRan(FIELD));
+    const button = screen.getByRole("button", {
+      name: messages.inspector.anonymization.downloadAction,
+    });
+    await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(button);
+    await waitFor(() => expect(attempt).toHaveBeenCalledTimes(1));
+    act(() => store.markAnonymizationPipelineStarted(FIELD));
+    act(() => store.markAnonymizationPipelineRan(FIELD));
+    finish.resolve(undefined);
+    expect((await screen.findByRole("alert")).textContent).toContain("p. 5");
+  } finally {
+    finish.resolve(undefined);
+    attempt.mockRestore();
+  }
+});
 
 test("a term saved from the document menu keeps the next selection available for submission", async () => {
   const { input, select, submit, settle, writes, addFromMenu } = mountTerms();

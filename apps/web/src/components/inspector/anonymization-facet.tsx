@@ -615,7 +615,7 @@ export const AnonymizationFacet = ({
     "idle",
   );
   const [blockedPages, setBlockedPages] = useKeyedState<readonly number[]>(
-    matchesReady ? activeFieldId : null,
+    activeFieldId,
     [],
   );
   const canDownloadAnonymized =
