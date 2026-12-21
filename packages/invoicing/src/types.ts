@@ -34,7 +34,16 @@ export type BankPaymentDetails = {
   message?: string;
 };
 
+export type InvoiceLineMeasurement = {
+  /** Unsigned decimal quantity, including on credit notes. */
+  quantity: string;
+  unit: string;
+  unitPriceMinor: CentsAmount;
+};
+
 export type InvoiceLineInput = {
+  /** Omitted for a lump sum. When supplied, must explain the unsigned net. */
+  measurement?: InvoiceLineMeasurement;
   description: string;
   netAmountMinor: CentsAmount;
   vatRateBps: number;
