@@ -4622,13 +4622,21 @@ test("with every row skipped, the review is not caught up and its totals count w
     windowView: "review",
   });
   const editor = page.locator("[data-activity-entry-editor]");
+  const rowOf = (title: string) =>
+    page.getByRole("listitem").filter({ hasText: title });
+  // Rows come in day order, and skipping one opens the next.
+  await rowOf("Lease review.docx")
+    .getByRole("button", { name: review.makeEntry })
+    .click();
   for (const title of ["Lease review.docx", "Client correspondence"]) {
-    const row = page.getByRole("listitem").filter({ hasText: title });
-    await row.getByRole("button", { name: review.makeEntry }).click();
+    // Open: the row offers no Make time entry while its editor shows.
+    await expect(
+      rowOf(title).getByRole("button", { name: review.makeEntry }),
+    ).toHaveCount(0);
     await editor
       .getByRole("button", { name: enMessages.onboarding.skip })
       .click();
-    await expect(row).toHaveCount(0);
+    await expect(rowOf(title)).toHaveCount(0);
   }
   await expect(page.getByText(review.caughtUpTitle)).toHaveCount(0);
   await expect(page.getByText(review.allSkippedTitle)).toBeVisible();
