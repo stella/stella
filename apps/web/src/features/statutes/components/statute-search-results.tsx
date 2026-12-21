@@ -110,13 +110,15 @@ export const StatuteSearchResults = ({
       {isFetchingNextPage ? t("common.loading") : t("common.loadMore")}
     </Button>
   );
+  const trailing = (
+    <>
+      {stopped && <SearchStoppedNotice />}
+      {loadMore}
+    </>
+  );
   if (hits.length === 0) {
-    // An empty page with another behind it has not answered the search yet.
-    if (hasNextPage) {
-      return loadMore;
-    }
-    if (stopped) {
-      return <SearchStoppedNotice />;
+    if (hasNextPage || stopped) {
+      return trailing;
     }
     return (
       <p role="status" className="text-muted-foreground p-4 text-sm">
@@ -141,7 +143,7 @@ export const StatuteSearchResults = ({
           )}
         </li>
       ))}
-      trailing={stopped ? <SearchStoppedNotice /> : loadMore}
+      trailing={trailing}
     />
   );
 };

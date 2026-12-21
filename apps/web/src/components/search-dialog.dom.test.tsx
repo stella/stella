@@ -170,6 +170,7 @@ const supplementalHit = {
   updatedAt: "2026-10-22T00:00:00.000Z",
 } as const satisfies GlobalSearchHit;
 let caseLawSectionHits: readonly GlobalSearchHit[] = [supplementalHit];
+let caseLawSectionNextCursor: string | null = null;
 let caseLawSectionStoppedCountries: readonly string[] = [];
 globalThis.fetch = Object.assign(
   async (input: string | URL | Request, init?: RequestInit) => {
@@ -189,7 +190,7 @@ globalThis.fetch = Object.assign(
       caseLawSectionRequestBodies.push(await request.json());
       return Response.json({
         hits: caseLawSectionHits,
-        nextCursor: null,
+        nextCursor: caseLawSectionNextCursor,
         stoppedCountries: caseLawSectionStoppedCountries,
       });
     }
@@ -267,6 +268,7 @@ afterEach(() => {
   caseLawSectionRequestBodies.length = 0;
   caseLawSectionHits = [supplementalHit];
   caseLawSectionStoppedCountries = [];
+  caseLawSectionNextCursor = null;
   searchHits = [hit];
   searchNextCursor = null;
   searchResponseGate = null;
@@ -556,7 +558,7 @@ test("an empty page with another behind it does not say the search found nothing
   expect(testing.screen.queryByText(nothingFound)).toBeNull();
 });
 
-test("Case law scope asks only the case-law search and drops matter recents and actions", async () => {
+const mountCaseLawScope = async () => {
   await mount();
   await testing.act(async () => {
     testing.fireEvent.click(
@@ -570,7 +572,10 @@ test("Case law scope asks only the case-law search and drops matter recents and 
       }),
     );
   });
+};
 
+test("Case law scope asks only the case-law search and drops matter recents and actions", async () => {
+  await mountCaseLawScope();
   expect(
     testing.screen.getByText(messages.search.caseLawEmptyState),
   ).toBeTruthy();
@@ -587,6 +592,33 @@ test("Case law scope asks only the case-law search and drops matter recents and 
   ).toBeTruthy();
 });
 
+test("the case-law section can resume a stopped search and clear its notice after recovery", async () => {
+  caseLawSectionHits = [];
+  caseLawSectionNextCursor = "resume-cze";
+  caseLawSectionStoppedCountries = ["CZE"];
+  await mountCaseLawScope();
+  await typeQuery(messages.common.loadMore);
+  expect(testing.screen.getByText(messages.caseLaw.searchStopped)).toBeTruthy();
+  expect(testing.screen.queryByText(messages.common.noResults)).toBeNull();
+
+  caseLawSectionHits = [supplementalHit];
+  caseLawSectionNextCursor = null;
+  caseLawSectionStoppedCountries = [];
+  await testing.act(async () => {
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", { name: messages.common.loadMore }),
+    );
+  });
+  expect(
+    await testing.screen.findByRole("button", { name: supplementalHit.title }),
+  ).toBeTruthy();
+  expect(caseLawSectionRequestBodies.at(-1)).toMatchObject({
+    cursor: "resume-cze",
+  });
+  expect(testing.screen.queryByText(messages.caseLaw.searchStopped)).toBeNull();
+  expect(testing.screen.queryByText(messages.common.loadMore)).toBeNull();
+});
+
 test.each([
   { hits: [], stopped: ["CZE"], says: "stopped" },
   { hits: [supplementalHit], stopped: ["CZE"], says: "stopped" },
@@ -597,21 +629,7 @@ test.each([
   async ({ hits, stopped, says }) => {
     caseLawSectionHits = hits;
     caseLawSectionStoppedCountries = stopped;
-    await mount();
-    await testing.act(async () => {
-      testing.fireEvent.click(
-        testing.screen.getByRole("button", {
-          name: messages.search.scopeFilter,
-        }),
-      );
-    });
-    await testing.act(async () => {
-      testing.fireEvent.click(
-        await testing.screen.findByRole("button", {
-          name: messages.common.caseLaw,
-        }),
-      );
-    });
+    await mountCaseLawScope();
     // No title to wait for when the section has no hits: the assertion below
     // waits for the section's answer itself.
     const input = testing.screen.getByRole("combobox", {

@@ -94,18 +94,14 @@ export const SearchCaseLawResults = ({
     ready && !result.isPlaceholderData && result.data
       ? result.data.pages.flatMap((page) => page.hits)
       : [];
-  const ended =
-    ready &&
-    result.isSuccess &&
-    !result.isPlaceholderData &&
-    !result.hasNextPage;
-  // A country that stopped is not asked again, so the page that says so may
-  // come before the last one.
+  // The latest page carries settled stops and drops countries that recovered.
+  const lastPage =
+    ready && result.isSuccess && !result.isPlaceholderData
+      ? result.data.pages.at(-1)
+      : undefined;
   const stopped =
-    ended &&
-    result.data.pages.some(
-      ({ stoppedCountries }) => stoppedCountries.length > 0,
-    );
+    lastPage !== undefined && lastPage.stoppedCountries.length > 0;
+  const ended = lastPage !== undefined && !result.hasNextPage;
 
   return (
     <div className="space-y-1 px-2 pb-2">
