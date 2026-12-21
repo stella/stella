@@ -25,7 +25,11 @@ whole workflow even when one handler needs no isolated unit test.
 1. **Name the owner.** Trace entry points to the code that owns the operation,
    its target and its completion. Test tenant isolation and ownership at the
    highest meaningful layer. Define when leaving is safe and which session
-   may acknowledge a write. A late reply must never clear a newer draft or
+   may acknowledge a write. Exercise discovery and execution with the
+   actual permissions. When a requested scope is unavailable, verify an
+   explicit refusal or handoff and zero broader effects. Start with a
+   user intent independent of the registry to catch missing capabilities.
+   A late reply must never clear a newer draft or
    update another target. [review]
 2. **Verify the outcome independently.** Drive the real entry point. Assert
    observable behavior without copying the implementation. A toast, a
@@ -42,12 +46,16 @@ whole workflow even when one handler needs no isolated unit test.
 4. **Enforce the invariant.** Every fix needs a durable guard. Search sibling
    surfaces for the same assumption. Prefer a shared owner, types, derivation
    or schemas that exclude the invalid state. Enforce bypassable boundaries
-   with lint or CI. Test remaining behavior across relevant entry points.
+   with lint or CI. Derive field eligibility and schemas from one owner.
+   Require new translations to account for each decision-bearing input,
+   including intentional absence. Confine compatibility defaults to the
+   external or persisted boundary. Test remaining behavior across relevant entry points.
    Skip dedicated examples for typos or stale literals when structural
    coupling already excludes them. [review]
 5. **Prove detection.** Follow the mutation check below. Observe failure at
    the intended assertion against the known-bad behavior and success after
-   restoring the fix. Verify the runner selects the test. A skip, zero
+   restoring the fix. Try preserving shape while breaking meaning. Swap
+   valid IDs, drop an instruction or widen scope. Verify the runner selects the test. A skip, zero
    matches or a retry that hides the first failure gives no evidence of
    reliability. [review]
 
@@ -59,6 +67,29 @@ containing the change.
 - The core suite requires a single first-attempt pass with ordered evidence
   for each registered workflow. Each journey supplies its own assertions
   about the business outcome. [test: apps/web/e2e/unit/core-workflows.test.ts]
+
+### Preserve intent across boundaries
+
+Two valid objects can describe different work. Trace the same operation,
+target, scope and instructions through the workflow checks above. Use these
+existing mechanisms where applicable. Each proves only the boundary it
+observes.
+
+- **Discovery.** Give each supported intent a realistic request without the
+  tool name and a competing operation. For example, distinguish a review of
+  one document from a matter-wide run. Check the registry for ambiguous
+  intents and that the competing tools actually appear together.
+  [test: apps/api/src/mcp/tool-routes.test.ts]
+- **Reuse.** Vary one decision-bearing input at a time. An earlier review
+  decision must stop applying when its instructions change, even if the
+  new verdict and evidence look identical.
+  [test: apps/api/src/lib/document-review/decision-carry-over.test.ts]
+- **Dispatch.** Give two positions distinct instructions. Inspect the final
+  request to ensure each set of instructions reached only its own target
+  in both single and batch grading. Simulate the provider after request
+  construction. Measure live model choices separately in evals.
+  [test: apps/api/src/lib/document-review/review-grade.test.ts,
+  apps/api/src/lib/workflow/verdict-engine.test.ts]
 
 ### Workflow evidence
 
