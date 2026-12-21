@@ -70,7 +70,10 @@ testPostgresWriteWorkflow(
             }),
             before: { ...state, files: 0 },
             refused: request(createSafeId<"invoice">()),
-            refusal: { code: 404, response: { message: "Invoice not found" } },
+            refusal: {
+              code: 404,
+              response: { code: "not_found", message: "Invoice not found" },
+            },
             retry: request(invoiceId),
             delivery: {
               readContents: async (bytes) => {
