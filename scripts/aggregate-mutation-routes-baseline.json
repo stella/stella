@@ -1785,11 +1785,6 @@
     "reason": "Existing POST route awaits ownership declaration at its route definition."
   },
   {
-    "key": "POST /v1/workspaces/:workspaceId/document-translations/runs",
-    "count": 1,
-    "reason": "Existing POST route awaits ownership declaration at its route definition."
-  },
-  {
     "key": "POST /v1/workspaces/:workspaceId/duplicate",
     "count": 1,
     "reason": "Existing POST route awaits ownership declaration at its route definition."

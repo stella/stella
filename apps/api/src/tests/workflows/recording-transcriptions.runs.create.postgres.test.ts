@@ -1,0 +1,193 @@
+import { spyOn } from "bun:test";
+import { and, eq, inArray } from "drizzle-orm";
+import { ok } from "node:assert";
+import * as v from "valibot";
+
+import {
+  auditLogs,
+  recordingTranscriptionRuns as runs,
+  requestIdempotencyReceipts as receipts,
+} from "@/api/db/schema";
+import start from "@/api/handlers/recording-transcriptions/runs/create";
+import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { hasUncommittedWrites } from "@/api/lib/idempotency/commit-effects";
+import * as queue from "@/api/lib/recording-transcription/run-queue";
+import { verifyCompletedRunReplay } from "@/api/tests/helpers/completed-run-replay";
+import { withEntityWorkflow } from "@/api/tests/helpers/entity-workflow";
+import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { seedWorkflowSourceFile } from "@/api/tests/helpers/workflow-source-file";
+import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
+
+testPostgresWriteWorkflow(
+  start,
+  "replaying a transcription after completion preserves its source and sends exactly one job",
+  async (verify, databaseUrl) => {
+    await withEntityWorkflow(
+      databaseUrl,
+      async ({
+        workspaceId,
+        organizationId,
+        userId,
+        target,
+        sibling,
+        context,
+        scopedDb,
+      }) => {
+        const entityId = target.id;
+        const entityVersionId = target.currentVersionId;
+        const sourceFileName = "hearing.mp3";
+        const sourceMimeType = "audio/mpeg";
+        const { fieldId, sourceFileId } = await seedWorkflowSourceFile({
+          workspaceId,
+          scopedDb,
+          entityVersionId,
+          sourceFileName,
+          sourceMimeType,
+        });
+        const key = `transcribe-${fieldId}`;
+        const input = (intent: string) =>
+          createTestHandlerContext<Parameters<typeof start.handler>[0]>({
+            ...context(
+              new Request(
+                `https://example.test/v1/workspaces/${workspaceId}/recording-transcriptions/runs`,
+                { method: "POST", headers: { "Idempotency-Key": intent } },
+              ),
+              "/v1/workspaces/:workspaceId/recording-transcriptions/runs",
+            ),
+            params: v.parse(start.config.params, { workspaceId }),
+            body: v.parse(start.config.body, { entityId, fieldId }),
+          });
+        const committedAtEnqueue: boolean[] = [];
+        const enqueue = spyOn(
+          queue,
+          "enqueueRecordingTranscriptionRun",
+        ).mockImplementation(async () => {
+          committedAtEnqueue.push(!hasUncommittedWrites());
+        });
+        const read = async () =>
+          await scopedDb(async (tx) => ({
+            rows: await tx
+              .select({
+                id: runs.id,
+                entityId: runs.entityId,
+                fileFieldId: runs.fileFieldId,
+                entityVersionId: runs.entityVersionId,
+                sourceFileId: runs.sourceFileId,
+                sourceFileName: runs.sourceFileName,
+                sourceMimeType: runs.sourceMimeType,
+                outputEntityId: runs.outputEntityId,
+                status: runs.status,
+                requestedBy: runs.requestedBy,
+              })
+              .from(runs)
+              .where(eq(runs.workspaceId, workspaceId)),
+            audits: await tx
+              .select({
+                resourceId: auditLogs.resourceId,
+                userId: auditLogs.userId,
+                action: auditLogs.action,
+                metadata: auditLogs.metadata,
+              })
+              .from(auditLogs)
+              .where(
+                and(
+                  eq(auditLogs.workspaceId, workspaceId),
+                  eq(auditLogs.resourceType, AUDIT_RESOURCE_TYPE.ENTITY),
+                ),
+              ),
+            receipts: await tx
+              .select({
+                key: receipts.idempotencyKey,
+                state: receipts.state,
+                body: receipts.responseBody,
+              })
+              .from(receipts)
+              .where(inArray(receipts.idempotencyKey, [key, `new-${key}`])),
+            jobs: enqueue.mock.calls.map(([job]) => job),
+          }));
+        const response = (runId: string) => ({ runId });
+        const saved = (
+          runId: string,
+          status: "queued" | "completed",
+          intent: string,
+        ) => ({
+          rows: [
+            {
+              entityId,
+              id: runId,
+              fileFieldId: fieldId,
+              entityVersionId,
+              sourceFileId,
+              sourceFileName,
+              sourceMimeType,
+              outputEntityId: status === "completed" ? sibling.id : null,
+              status,
+              requestedBy: userId,
+            },
+          ],
+          audits: [
+            {
+              action: AUDIT_ACTION.EXECUTE,
+              resourceId: entityId,
+              userId,
+              metadata: {
+                operation: "recording.transcribe",
+                runId,
+                forwardedFor: null,
+                ipAddress: null,
+                userAgent: null,
+              },
+            },
+          ],
+          receipts: [
+            { key: intent, state: "completed", body: response(runId) },
+          ],
+          jobs: [{ organizationId, workspaceId, userId, runId }],
+        });
+        try {
+          await verify({
+            read,
+            before: { rows: [], audits: [], receipts: [], jobs: [] },
+            refused: input("x".repeat(129)),
+            refusal: {
+              code: 400,
+              response: {
+                message: "Idempotency-Key must contain 1 to 128 characters.",
+              },
+            },
+            retry: () => input(key),
+            replay: "stored-response",
+            seededIds: [],
+            createdResponse: { idKey: "runId", expected: response },
+            created: (id) => saved(id, "queued", key),
+          });
+          const job = enqueue.mock.calls.at(0)?.at(0);
+          ok(job);
+          const { runId } = job;
+          await scopedDb(async (tx) => {
+            await tx
+              .update(runs)
+              .set({
+                status: "completed",
+                finishedAt: runs.createdAt,
+                outputEntityId: sibling.id,
+              })
+              .where(eq(runs.id, runId));
+          });
+          await verifyCompletedRunReplay({
+            runId,
+            key,
+            committedAtEnqueue,
+            read,
+            saved,
+            response,
+            submit: async (intent) => await start.handler(input(intent)),
+          });
+        } finally {
+          enqueue.mockRestore();
+        }
+      },
+    );
+  },
+  "STELLA_RUN_POSTGRES_TESTS",
+);
