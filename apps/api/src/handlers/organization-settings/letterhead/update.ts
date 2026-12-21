@@ -10,15 +10,12 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { fileSchema } from "@/api/lib/custom-schema";
+import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
 import { EMPTY_LETTERHEAD_REVISION } from "@/api/lib/docx-authoring/letterhead-storage";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
 
-import {
-  letterheadUpdates,
-  lockDesignSettings,
-  revisionSchema,
-} from "./common";
+import { letterheadUpdates, revisionSchema } from "./common";
 import { prepareLetterheadUpload } from "./prepare-upload";
 
 export default createSafeRootHandler(
@@ -89,10 +86,20 @@ export default createSafeRootHandler(
     }
     const outcome = yield* Result.await(
       safeDb(async (tx) => {
-        const existing = await lockDesignSettings(
+        const acquisition = await withAggregateRowQuery({
+          aggregate: "organizationSettings",
+          id: session.activeOrganizationId,
           tx,
-          session.activeOrganizationId,
-        );
+          mode: "update",
+          select: (lockTx) =>
+            lockTx
+              .select({
+                organizationId: organizationSettings.organizationId,
+                letterheadRevision: organizationSettings.letterheadRevision,
+              })
+              .from(organizationSettings),
+        });
+        const existing = acquisition.rows.at(0);
         if (!existing) {
           return Result.err(
             new HandlerError({
