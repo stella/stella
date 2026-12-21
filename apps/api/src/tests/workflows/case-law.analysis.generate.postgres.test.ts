@@ -19,10 +19,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 import { caseLawDecisions } from "@/api/db/schema";
 import generate from "@/api/handlers/case-law/analysis/generate";
 import { getSystemPrompt } from "@/api/handlers/case-law/analysis/prompts/prompt-registry";
-import {
-  ORG_AI_CONFIG_STATUS,
-  type OrgAIConfigStatus,
-} from "@/api/lib/ai-config-loader-core";
+import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import type { SafeId } from "@/api/lib/branded-types";
 import * as store from "@/api/lib/case-law/analysis-store";
@@ -31,6 +28,7 @@ import * as admission from "@/api/lib/rate-limit/model-action-admission";
 import { withAnalysisWorkflow } from "@/api/tests/helpers/analysis-workflow";
 import {
   createTestHandlerContext,
+  createTestOrgAISettingsGetter,
   NO_AUDIT,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
@@ -243,13 +241,13 @@ testPostgresWriteWorkflow(
         untracked,
         unanalysed,
       }) => {
-        const open = (
-          decisionId: SafeId<"caseLawDecision">,
-          orgAIConfigStatus: OrgAIConfigStatus = ORG_AI_CONFIG_STATUS.ok,
-        ) =>
+        const fault = { triggered: false };
+        const unreadable = createTestOrgAISettingsGetter({
+          orgAIConfigStatus: ORG_AI_CONFIG_STATUS.unreadable,
+        });
+        const open = (decisionId: SafeId<"caseLawDecision">) =>
           createTestHandlerContext<Parameters<typeof generate.handler>[0]>({
             ...context(decisionId),
-            orgAIConfigStatus,
           });
         const read = async () => ({
           refreshes: await settledRefreshes(),
@@ -275,8 +273,14 @@ testPostgresWriteWorkflow(
               ...unread,
             ]),
           },
-          refused: open(unanalysed, ORG_AI_CONFIG_STATUS.unreadable),
-          refusal: { code: 503, response: { code, message } },
+          refused: {
+            ...open(unanalysed),
+            getOrgAISettings: async () => {
+              fault.triggered = true;
+              return await unreadable();
+            },
+          },
+          refusal: { code: 503, response: { code, message }, fault },
           retry: open(tracked.id),
           success: {
             status: "done",
