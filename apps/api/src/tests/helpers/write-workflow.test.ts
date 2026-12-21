@@ -168,6 +168,18 @@ test("each server failure must trigger its own fault during the expected attempt
   }
 });
 
+test("a handler that promises stored receipts cannot use a single successful write as evidence", async () => {
+  const { subject, input } = scenario("persist");
+  const handler = {
+    ...subject,
+    config: { effect: "write", idempotency: { type: "replay" } },
+  } as const;
+  await rejects(
+    verifyWrite(handler, async (verify) => await verify(input)),
+    /requires stored-response/u,
+  );
+});
+
 test("a fixture cannot skip the check", async () => {
   await rejects(
     verifyWrite({ handler: () => success }, async () => undefined),
@@ -477,6 +489,8 @@ test("a stored creation receipt must repeat the original status and ID without a
     mode:
       | "ok"
       | "direct"
+      | "same-request"
+      | "changed-key"
       | "no-header"
       | "wrong-status"
       | "wrong-id"
@@ -487,12 +501,24 @@ test("a stored creation receipt must repeat the original status and ID without a
     const id = Bun.randomUUIDv7();
     const createdAt = new Date("2026-03-01T10:00:00Z");
     const updatedAt = new Date("2026-03-01T10:05:00Z");
+    const makeRequest = () =>
+      new Request("https://example.test/items", { method: "PUT" });
+    const first = makeRequest();
+    const seen: (string | null)[] = [];
     await verifyWrite(
       {
-        handler: ({ allowed }: { allowed: boolean }) => {
+        config: { effect: "write", idempotency: { type: "replay" } },
+        handler: ({
+          allowed,
+          request,
+        }: {
+          allowed: boolean;
+          request: Request;
+        }) => {
           if (!allowed) {
             return status(409, "conflict");
           }
+          seen.push(request.headers.get("Idempotency-Key"));
           if (rows.length === 0) {
             rows.push(id);
             return status(201, { id, createdAt, updatedAt });
@@ -522,9 +548,18 @@ test("a stored creation receipt must repeat the original status and ID without a
       },
       async (verify) =>
         await verify({
-          refused: { allowed: false },
+          refused: { allowed: false, request: makeRequest() },
           refusal,
-          retry: () => ({ allowed: true }),
+          retry: () => {
+            const request =
+              seen.length === 0 || mode === "same-request"
+                ? first
+                : makeRequest();
+            if (mode === "changed-key" && seen.length > 0) {
+              request.headers.set("Idempotency-Key", "different");
+            }
+            return { allowed: true, request };
+          },
           replay: "stored-response",
           read: async () => rows,
           before: [],
@@ -537,8 +572,13 @@ test("a stored creation receipt must repeat the original status and ID without a
           },
         }),
     );
+    const key = first.headers.get("Idempotency-Key");
+    deepStrictEqual(typeof key, "string");
+    deepStrictEqual(seen, [key, key]);
   };
   await exercise("ok");
+  await rejects(exercise("same-request"), /fresh Request/u);
+  await rejects(exercise("changed-key"), /changed the idempotency key/u);
   await rejects(exercise("direct"), /expected a stored response/u);
   await rejects(exercise("no-header"), /missing replay header/u);
   await rejects(exercise("wrong-status"), /unexpected replay status/u);

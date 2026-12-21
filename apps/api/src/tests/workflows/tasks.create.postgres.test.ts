@@ -1,4 +1,5 @@
 import { ok } from "node:assert";
+import * as v from "valibot";
 
 import {
   ENTITY_PRIORITY,
@@ -40,7 +41,13 @@ testPostgresWriteWorkflow(
               "/v1/tasks/:workspaceId",
             ),
             params: { workspaceId },
-            body: { name, priority, parentId, assigneeIds: [userId] },
+            query: {},
+            body: v.parse(createTask.config.body, {
+              name,
+              priority,
+              parentId,
+              assigneeIds: [userId],
+            }),
           });
         await verify({
           read: async () => {
@@ -99,7 +106,8 @@ testPostgresWriteWorkflow(
               message: "Subtasks must belong to a task, not a document",
             },
           },
-          retry: input(taskId),
+          retry: () => input(taskId),
+          replay: "stored-response",
           seededIds: Array.from(before.entities, ({ id }) => id),
           createdResponse: {
             idKey: "entityId",

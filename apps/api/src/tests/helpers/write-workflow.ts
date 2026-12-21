@@ -4,12 +4,16 @@ import { deepStrictEqual, notDeepStrictEqual, ok } from "node:assert";
 
 import { isUuid } from "@stll/uuid-codec";
 
+import type { HandlerConfig } from "@/api/http/handler-config-types";
 import { unwrapStatus } from "@/api/http/status";
 import { isRecord } from "@/api/lib/type-guards";
 
 import type { StoredDelivery } from "./verify-stored-delivery";
 
-type Subject<Input> = { handler: (input: Input) => unknown };
+type Subject<Input> = {
+  handler: (input: Input) => unknown;
+  config?: Pick<HandlerConfig, "effect" | "idempotency">;
+};
 type Refusal = {
   code: number;
   response: unknown;
@@ -118,6 +122,27 @@ const observeAttempt = async <Input>(
   return answer;
 };
 
+const receiptHeader = "Idempotency-Key";
+
+const prepareReceipt = (
+  input: unknown,
+  first?: { request: Request; key: string },
+) => {
+  ok(
+    isRecord(input) && input.request instanceof Request,
+    "expected a request for receipt replay",
+  );
+  const { request } = input;
+  const supplied = request.headers.get(receiptHeader);
+  const key = supplied ?? first?.key ?? Bun.randomUUIDv7();
+  if (first) {
+    ok(request !== first.request, "replay requires a fresh Request");
+    deepStrictEqual(key, first.key, "replay changed the idempotency key");
+  }
+  request.headers.set(receiptHeader, key);
+  return { request, key };
+};
+
 // Keep the oracle outside fixture code. A fixture owns setup and cleanup, but
 // cannot substitute a successful response for an actual call to the handler.
 export const verifyWrite = async <Input>(
@@ -125,6 +150,7 @@ export const verifyWrite = async <Input>(
   setup: Setup<Input>,
 ) => {
   const run = subject.handler.bind(subject);
+  const receipts = subject.config?.idempotency?.type === "replay";
   let started = 0;
   let completed = 0;
   await setup(
@@ -143,6 +169,13 @@ export const verifyWrite = async <Input>(
       seededIds,
     }) => {
       started++;
+      if (receipts) {
+        deepStrictEqual(
+          replay,
+          "stored-response",
+          "receipt-enabled handler requires stored-response replay",
+        );
+      }
       // Snapshot the creation oracle with a probe ID before the handler can
       // mutate its inputs. Database timestamps are checked separately by ID.
       const probe = "<generated-id>";
@@ -197,6 +230,7 @@ export const verifyWrite = async <Input>(
         "refusal changed saved state",
       );
       const first = replay === undefined ? retry : retry();
+      const receipt = receipts ? prepareReceipt(first) : undefined;
       const result = unwrapStatus(await run(first));
       if (created) {
         const { value } = result;
@@ -302,6 +336,9 @@ export const verifyWrite = async <Input>(
           typeof first !== "object" || first === null || repeated !== first,
           "replay requires a fresh request context",
         );
+        if (receipt) {
+          prepareReceipt(repeated, receipt);
+        }
         const answer = await observeAttempt(
           run,
           repeated,

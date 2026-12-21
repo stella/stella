@@ -22,7 +22,7 @@ testPostgresWriteWorkflow(
         };
         const input = (code: string) =>
           createTestHandlerContext<Parameters<typeof createCode.handler>[0]>({
-            ...context("POST", "owner"),
+            ...context("PUT", "owner"),
             body: { ...next, code },
           });
         await verify({
@@ -30,7 +30,8 @@ testPostgresWriteWorkflow(
           before,
           refused: input(activity.code),
           refusal: duplicateBillingCode,
-          retry: input(next.code),
+          retry: () => input(next.code),
+          replay: "stored-response",
           seededIds: Object.keys(before.codes),
           created: (id) => ({
             ...before,
