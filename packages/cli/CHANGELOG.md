@@ -1,5 +1,15 @@
 # @stll/cli
 
+## 9.11.12
+
+### Patch Changes
+
+- [#11960](https://github.com/stella/stella/pull/11960) [`c5a1835`](https://github.com/stella/stella/commit/c5a183520789cbd46638f8ef62de89155bc9244b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Mark document translation starts as replayable in the capability catalog. Retrying the same request with the same idempotency key returns its original run ID.
+
+- [#11926](https://github.com/stella/stella/pull/11926) [`060ed04`](https://github.com/stella/stella/commit/060ed046437cdba2cba97c757d20eeec3c821e13) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow a complete US law citation without a separate section in `stella legislation resolve`.
+
+- [#11956](https://github.com/stella/stella/pull/11956) [`970a63a`](https://github.com/stella/stella/commit/970a63abb3063a0c3018abf9d68c9116cd48162d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Accept provider-issued user identifiers in capability inputs such as task assignees and owners while keeping application resource IDs in UUID format.
+
 ## 9.11.11
 
 ### Patch Changes
