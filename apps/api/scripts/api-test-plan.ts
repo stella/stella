@@ -9,7 +9,7 @@ import {
   type ModuleMockTest,
   readModuleMockMetadata,
 } from "../src/tests/module-mock-batching";
-import { PGLITE_TEST_DATABASE_MODULES } from "./postgres-test-plan";
+import { PGLITE_TEST_DATABASE_MODULES } from "./pglite-test-modules";
 import {
   classifyTestBatch,
   composeTestBatches,
