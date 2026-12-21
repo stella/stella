@@ -7,9 +7,11 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
+import { eq } from "drizzle-orm";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db";
+import { timeEntries, workspaces } from "@/api/db/schema";
 import {
   createMembershipSafeDb,
   createMembershipScopedDb,
@@ -18,8 +20,10 @@ import { resolveToolWorkspaceIds } from "@/api/handlers/chat/tools/authorized-wo
 import { buildMcpContextFromChat } from "@/api/handlers/chat/tools/registry-adapter/mcp-chat-context";
 import { runRegistryWriteTool } from "@/api/handlers/chat/tools/registry-adapter/run-registry-write-tool";
 import type { SafeId } from "@/api/lib/branded-types";
+import { toSafeId } from "@/api/lib/branded-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
+import { cents } from "@/api/lib/money";
 import {
   authorizedMemberRole,
   SESSION_CREDENTIAL,
@@ -122,6 +126,85 @@ const payloadOf = (
   return JSON.parse(item.text);
 };
 
+const createFirstMatter = async (caller: Caller) => {
+  const created = await handleMcpToolCall({
+    args: { name: "Acme acquisition" },
+    context: await mcpRequestContext(caller),
+    toolName: "save_matter",
+  });
+  expect(created.isError).toBeUndefined();
+  const payload = payloadOf(created);
+  if (
+    typeof payload !== "object" ||
+    payload === null ||
+    !("matterId" in payload) ||
+    typeof payload.matterId !== "string"
+  ) {
+    throw new Error("save_matter returned no matter id");
+  }
+  return toSafeId<"workspace">(payload.matterId);
+};
+
+test("a refused archive keeps the original matter name until both changes can commit", async () => {
+  const caller = await createEmptyOrganization();
+  const workspaceId = await createFirstMatter(caller);
+  const started = new Date("2026-09-01T10:00:00Z");
+  const timer = toSafeId<"timeEntry">(Bun.randomUUIDv7());
+  await testDb.insert(timeEntries).values({
+    id: timer,
+    ...caller,
+    workspaceId,
+    dateWorked: "2026-09-01",
+    timezoneId: "UTC",
+    durationMinutes: 1,
+    billedMinutes: 1,
+    narrative: "Recorded work",
+    rateAtEntry: cents(0),
+    currency: "USD",
+    billable: false,
+    source: "timer",
+    timerStartedAt: started,
+  });
+  const archive = async () =>
+    await handleMcpToolCall({
+      args: {
+        matter_id: workspaceId,
+        name: "Completed acquisition",
+        status: "archived",
+      },
+      context: await mcpRequestContext(caller),
+      toolName: "save_matter",
+    });
+  const readMatter = async () =>
+    await testDb
+      .select({ name: workspaces.name, status: workspaces.status })
+      .from(workspaces)
+      .where(eq(workspaces.id, workspaceId));
+
+  const refused = await archive();
+  expect(refused.isError).toBe(true);
+  expect(await readMatter()).toEqual([
+    { name: "Acme acquisition", status: "active" },
+  ]);
+  expect(payloadOf(refused)).toMatchObject({
+    error: { message: "Stop active timers before archiving this matter" },
+  });
+
+  await testDb
+    .update(timeEntries)
+    .set({
+      timerStartedAt: null,
+      timerStoppedAt: new Date("2026-09-01T10:01:00Z"),
+    })
+    .where(eq(timeEntries.id, timer));
+  const saved = await archive();
+  expect(saved.isError).toBeUndefined();
+  expect(payloadOf(saved)).toEqual({ matterId: workspaceId, updated: true });
+  expect(await readMatter()).toEqual([
+    { name: "Completed acquisition", status: "archived" },
+  ]);
+});
+
 describe("a write that needs a matter in an organization without one", () => {
   test("answers over MCP with the offer to create a matter", async () => {
     const context = await mcpRequestContext(await createEmptyOrganization());
@@ -197,22 +280,7 @@ describe("a write that needs a matter in an organization without one", () => {
 
   test("creates the first matter, then runs the retried write in it", async () => {
     const caller = await createEmptyOrganization();
-    const created = await handleMcpToolCall({
-      args: { name: "Acme acquisition" },
-      context: await mcpRequestContext(caller),
-      toolName: "save_matter",
-    });
-    expect(created.isError).toBeUndefined();
-    const payload = payloadOf(created);
-    if (
-      typeof payload !== "object" ||
-      payload === null ||
-      !("matterId" in payload) ||
-      typeof payload.matterId !== "string"
-    ) {
-      throw new Error("save_matter returned no matter id");
-    }
-    const matterId = asTestRaw<SafeId<"workspace">>(payload.matterId);
+    const matterId = await createFirstMatter(caller);
 
     // The retry is a later request, as an approved chat call or the next MCP
     // call is, so it resolves the matters the caller can reach afresh.
