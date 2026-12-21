@@ -1209,6 +1209,7 @@
       "redLinePlaceholder": "Sõnastus, mis pole kunagi vastuvõetav",
       "referenceStandard": "Võrdlusdokumendist",
       "removeCheck": "Eemalda kontroll",
+      "removeGuidance": "Eemalda läbivaatamise juhised",
       "removeIdeal": "Eemalda ideaalne sõnastus",
       "removeSource": "Eemalda allikas {documentName}",
       "reorderPosition": "Sorteeri seisukoht ümber",

@@ -5105,6 +5105,7 @@
   "knowledge.playbooks.redLinePlaceholder": "Wording that is never acceptable",
   "knowledge.playbooks.referenceStandard": "From the reference",
   "knowledge.playbooks.removeCheck": "Remove check",
+  "knowledge.playbooks.removeGuidance": "Remove review instructions",
   "knowledge.playbooks.removeIdeal": "Remove ideal language",
   "knowledge.playbooks.removeSource": "Remove source {documentName}",
   "knowledge.playbooks.reorderPosition": "Reorder position",

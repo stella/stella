@@ -461,7 +461,7 @@ export const PositionEditor = ({
               showErrors={showErrors}
             />
           ) : (
-            <ExtractBody
+            <PositionSettings
               onChange={onChange}
               onConvertMode={onConvertMode}
               position={position}
@@ -626,7 +626,7 @@ const GradedBody = ({
 
       <NegotiationSection onChange={onChange} position={position} />
 
-      <GradedFooter
+      <PositionSettings
         onChange={onChange}
         onConvertMode={onConvertMode}
         position={position}
@@ -1391,131 +1391,175 @@ const NegotiationSection = ({
   );
 };
 
-// ── Graded footer: optional setup changes ─────────────
-
-const POSITION_SETTINGS_VIEW = {
-  check: "check",
-  extraction: "extraction",
-  guidance: "guidance",
-} as const;
-
-type PositionSettingsView =
-  (typeof POSITION_SETTINGS_VIEW)[keyof typeof POSITION_SETTINGS_VIEW];
-type GradedSettingsView = PositionSettingsView | null;
-type ExtractSettingsView = Exclude<
-  PositionSettingsView,
-  typeof POSITION_SETTINGS_VIEW.check
-> | null;
-
-const initialGradedSettingsView = (
-  position: GradedPosition,
-): GradedSettingsView => {
-  if (position.check !== undefined) {
-    return POSITION_SETTINGS_VIEW.check;
-  }
-  if ((position.guidance?.trim() ?? "") !== "") {
-    return POSITION_SETTINGS_VIEW.guidance;
-  }
-  if (position.ask.mode === "manual") {
-    return POSITION_SETTINGS_VIEW.extraction;
-  }
-  return null;
-};
-
-const GradedFooter = ({
+export const PositionSettings = ({
   position,
   onChange,
   onConvertMode,
-}: {
-  position: GradedPosition;
-  onChange: (position: Position) => void;
-  onConvertMode: () => void;
-}) => {
+}: Pick<PositionEditorProps, "position" | "onChange" | "onConvertMode">) => {
   const t = useTranslations();
-  const [settingsView, setSettingsView] = useState<GradedSettingsView>(() =>
-    initialGradedSettingsView(position),
-  );
-
-  const openExactRule = () => {
-    if (position.check === undefined) {
-      onChange({
-        ...position,
-        check: { kind: "presence", expectation: "required" },
-      });
-    }
-    setSettingsView(POSITION_SETTINGS_VIEW.check);
-  };
-
+  const [inspectAuto, setInspectAuto] = useState(false);
+  const hasAnswer =
+    position.mode === "extract" || position.ask.mode === "manual";
+  const [editingGuidance, setEditingGuidance] = useState(false);
+  const hasGuidance = Boolean(position.guidance?.trim());
+  const showGuidance = hasGuidance || editingGuidance;
   return (
-    <div className="border-border/70 border-t border-dashed pt-3">
-      <Menu>
-        <MenuTrigger
-          render={<Button size="xs" type="button" variant="ghost" />}
-        >
-          {t("common.settings")}
-        </MenuTrigger>
-        <MenuPopup align="start" className="w-72">
-          <MenuItem
-            onClick={() => setSettingsView(POSITION_SETTINGS_VIEW.extraction)}
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        {position.mode === "extract" && (
+          <span className="text-muted-foreground text-xs">
+            {t("knowledge.playbooks.extractOnlyDescription")}
+          </span>
+        )}
+        <Menu>
+          <MenuTrigger
+            render={<Button size="xs" type="button" variant="ghost" />}
           >
-            <div className="flex flex-col">
-              <span>{t("knowledge.playbooks.customizeAnswer")}</span>
-              <span className="text-muted-foreground text-xs">
-                {t("knowledge.playbooks.customizeAnswerHint")}
-              </span>
-            </div>
-          </MenuItem>
-          <MenuItem
-            onClick={() => setSettingsView(POSITION_SETTINGS_VIEW.guidance)}
-          >
-            <div className="flex flex-col">
-              <span>{t("knowledge.playbooks.guidanceLabel")}</span>
-              <span className="text-muted-foreground text-xs text-pretty">
-                {t("knowledge.playbooks.guidancePlaceholder")}
-              </span>
-            </div>
-          </MenuItem>
-          <MenuItem onClick={openExactRule}>
-            <div className="flex flex-col">
-              <span>{t("knowledge.playbooks.check")}</span>
-              <span className="text-muted-foreground text-xs text-pretty">
-                {t("knowledge.playbooks.checkHint")}
-              </span>
-            </div>
-          </MenuItem>
-          <MenuSeparator />
-          <MenuItem onClick={onConvertMode}>
-            <div className="flex flex-col">
-              <span>{t("knowledge.playbooks.convertToExtract")}</span>
-              <span className="text-muted-foreground text-xs">
-                {t("knowledge.playbooks.addExtractPositionHint")}
-              </span>
-            </div>
-          </MenuItem>
-        </MenuPopup>
-      </Menu>
-
-      {settingsView !== null && (
-        <div className="bg-muted/50 relative mt-3 rounded-md p-3 pe-10">
+            {t("common.settings")}
+          </MenuTrigger>
+          <MenuPopup align="start" className="w-72">
+            <MenuItem disabled={hasAnswer} onClick={() => setInspectAuto(true)}>
+              <div className="flex flex-col">
+                <span className="flex items-center gap-2">
+                  {t("knowledge.playbooks.customizeAnswer")}
+                  {hasAnswer && <CheckMark />}
+                </span>
+                <span className="text-muted-foreground text-xs">
+                  {t("knowledge.playbooks.customizeAnswerHint")}
+                </span>
+              </div>
+            </MenuItem>
+            <MenuItem
+              disabled={showGuidance}
+              onClick={() => setEditingGuidance(true)}
+            >
+              <div className="flex flex-col">
+                <span className="flex items-center gap-2">
+                  {t("knowledge.playbooks.guidanceLabel")}
+                  {hasGuidance && <CheckMark />}
+                </span>
+                <span className="text-muted-foreground text-xs text-pretty">
+                  {t("knowledge.playbooks.guidancePlaceholder")}
+                </span>
+              </div>
+            </MenuItem>
+            {position.mode === "graded" && (
+              <MenuItem
+                disabled={position.check !== undefined}
+                onClick={() =>
+                  onChange({
+                    ...position,
+                    check: { kind: "presence", expectation: "required" },
+                  })
+                }
+              >
+                <div className="flex flex-col">
+                  <span className="flex items-center gap-2">
+                    {position.check
+                      ? t("knowledge.playbooks.check")
+                      : t("knowledge.playbooks.addCheck")}
+                    {position.check !== undefined && <CheckMark />}
+                  </span>
+                  <span className="text-muted-foreground text-xs text-pretty">
+                    {t("knowledge.playbooks.checkHint")}
+                  </span>
+                </div>
+              </MenuItem>
+            )}
+            <MenuSeparator />
+            <MenuItem onClick={onConvertMode}>
+              <div className="flex flex-col">
+                <span>
+                  {position.mode === "graded"
+                    ? t("knowledge.playbooks.convertToExtract")
+                    : t("knowledge.playbooks.convertToGraded")}
+                </span>
+                <span className="text-muted-foreground text-xs">
+                  {position.mode === "graded"
+                    ? t("knowledge.playbooks.addExtractPositionHint")
+                    : t("knowledge.playbooks.addGradedPositionHint")}
+                </span>
+              </div>
+            </MenuItem>
+          </MenuPopup>
+        </Menu>
+      </div>
+      {position.mode === "graded" && position.check !== undefined && (
+        <div className="bg-muted/50 rounded-md p-3">
+          <CheckEditor
+            check={position.check}
+            position={position}
+            onChange={onChange}
+          />
+        </div>
+      )}
+      {(hasAnswer || inspectAuto) && (
+        <div className="bg-muted/50 relative rounded-md p-3">
+          {position.mode === "extract" ? (
+            <AskContentEditor
+              content={position.ask.content}
+              onChangeContent={(content) =>
+                onChange({ ...position, ask: { ...position.ask, content } })
+              }
+              onChangeQuestion={(question) =>
+                onChange({ ...position, ask: { ...position.ask, question } })
+              }
+              question={position.ask.question}
+            />
+          ) : (
+            <>
+              {!hasAnswer && (
+                <Button
+                  aria-label={t("common.close")}
+                  className="absolute end-2 top-2"
+                  onClick={() => setInspectAuto(false)}
+                  size="icon-xs"
+                  type="button"
+                  variant="ghost"
+                >
+                  <XIcon />
+                </Button>
+              )}
+              <ExtractionAdvanced
+                position={position}
+                onChange={(next) => {
+                  setInspectAuto(false);
+                  onChange(next);
+                }}
+              />
+            </>
+          )}
+        </div>
+      )}
+      {showGuidance && (
+        <div className="bg-muted/50 relative rounded-md p-3 pe-10">
+          <GuidanceField
+            position={position}
+            onChange={(next) => {
+              setEditingGuidance(true);
+              onChange(next);
+            }}
+          />
           <Button
-            aria-label={t("common.close")}
+            aria-label={
+              hasGuidance
+                ? t("knowledge.playbooks.removeGuidance")
+                : t("common.close")
+            }
             className="absolute end-2 top-2"
-            onClick={() => setSettingsView(null)}
+            onClick={() => {
+              setEditingGuidance(false);
+              if (hasGuidance) {
+                const { guidance: _guidance, ...next } = position;
+                onChange(next);
+              }
+            }}
             size="icon-xs"
             type="button"
             variant="ghost"
           >
             <XIcon />
           </Button>
-          {settingsView === POSITION_SETTINGS_VIEW.extraction && (
-            <ExtractionAdvanced onChange={onChange} position={position} />
-          )}
-          {settingsView === POSITION_SETTINGS_VIEW.check && (
-            <CheckEditor onChange={onChange} position={position} />
-          )}
-          {settingsView === POSITION_SETTINGS_VIEW.guidance && (
-            <GuidanceField onChange={onChange} position={position} />
-          )}
         </div>
       )}
     </div>
@@ -1619,45 +1663,20 @@ const toAskContentType = (content: PositionAskContent): AskContentType => {
 // ── Deterministic check editor ────────────────────────
 
 const CheckEditor = ({
+  check,
   position,
   onChange,
 }: {
+  check: DeterministicCheck;
   position: GradedPosition;
   onChange: (position: Position) => void;
 }) => {
   const t = useTranslations();
-  const { check } = position;
 
   const setCheck = (next: DeterministicCheck | undefined) =>
     onChange(
       next === undefined ? removeCheck(position) : { ...position, check: next },
     );
-
-  if (check === undefined) {
-    return (
-      <div className="border-border/60 space-y-2 border-t pt-4">
-        <div className="space-y-0.5">
-          <p className="text-foreground text-xs font-medium">
-            {t("knowledge.playbooks.check")}
-          </p>
-          <p className="text-muted-foreground text-2xs text-pretty">
-            {t("knowledge.playbooks.checkHint")}
-          </p>
-        </div>
-        <Button
-          onClick={() =>
-            setCheck({ kind: "presence", expectation: "required" })
-          }
-          size="xs"
-          type="button"
-          variant="outline"
-        >
-          <PlusIcon />
-          {t("knowledge.playbooks.addCheck")}
-        </Button>
-      </div>
-    );
-  }
 
   return (
     <div className="border-border space-y-2 rounded-md border border-dashed p-2.5">
@@ -1802,103 +1821,6 @@ const checkFieldOption = (
     return { operand, label, valueType: content.type, type: content.type };
   }
   return { operand, label, valueType: "text", type: "text" };
-};
-
-// ── Extract body ──────────────────────────────────────
-
-const ExtractBody = ({
-  position,
-  onChange,
-  onConvertMode,
-}: {
-  position: Extract<Position, { mode: "extract" }>;
-  onChange: (position: Position) => void;
-  onConvertMode: () => void;
-}) => {
-  const t = useTranslations();
-  const [settingsView, setSettingsView] = useState<ExtractSettingsView>(() =>
-    (position.guidance?.trim() ?? "") !== ""
-      ? POSITION_SETTINGS_VIEW.guidance
-      : null,
-  );
-
-  return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <span className="text-muted-foreground text-xs">
-          {t("knowledge.playbooks.extractOnlyDescription")}
-        </span>
-        <Menu>
-          <MenuTrigger
-            render={<Button size="xs" type="button" variant="ghost" />}
-          >
-            {t("common.settings")}
-          </MenuTrigger>
-          <MenuPopup align="start" className="w-72">
-            <MenuItem
-              onClick={() => setSettingsView(POSITION_SETTINGS_VIEW.extraction)}
-            >
-              <div className="flex flex-col">
-                <span>{t("knowledge.playbooks.customizeAnswer")}</span>
-                <span className="text-muted-foreground text-xs">
-                  {t("knowledge.playbooks.customizeAnswerHint")}
-                </span>
-              </div>
-            </MenuItem>
-            <MenuItem
-              onClick={() => setSettingsView(POSITION_SETTINGS_VIEW.guidance)}
-            >
-              <div className="flex flex-col">
-                <span>{t("knowledge.playbooks.guidanceLabel")}</span>
-                <span className="text-muted-foreground text-xs text-pretty">
-                  {t("knowledge.playbooks.guidancePlaceholder")}
-                </span>
-              </div>
-            </MenuItem>
-            <MenuSeparator />
-            <MenuItem onClick={onConvertMode}>
-              <div className="flex flex-col">
-                <span>{t("knowledge.playbooks.convertToGraded")}</span>
-                <span className="text-muted-foreground text-xs">
-                  {t("knowledge.playbooks.addGradedPositionHint")}
-                </span>
-              </div>
-            </MenuItem>
-          </MenuPopup>
-        </Menu>
-      </div>
-
-      {settingsView !== null && (
-        <div className="bg-muted/50 relative rounded-md p-3 pe-10">
-          <Button
-            aria-label={t("common.close")}
-            className="absolute end-2 top-2"
-            onClick={() => setSettingsView(null)}
-            size="icon-xs"
-            type="button"
-            variant="ghost"
-          >
-            <XIcon />
-          </Button>
-          {settingsView === POSITION_SETTINGS_VIEW.extraction && (
-            <AskContentEditor
-              content={position.ask.content}
-              onChangeContent={(content) =>
-                onChange({ ...position, ask: { ...position.ask, content } })
-              }
-              onChangeQuestion={(question) =>
-                onChange({ ...position, ask: { ...position.ask, question } })
-              }
-              question={position.ask.question}
-            />
-          )}
-          {settingsView === POSITION_SETTINGS_VIEW.guidance && (
-            <GuidanceField onChange={onChange} position={position} />
-          )}
-        </div>
-      )}
-    </div>
-  );
 };
 
 // ── Shared: ask content editor (question + type + options) ──
