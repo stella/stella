@@ -3,6 +3,8 @@ import { expect, test } from "bun:test";
 
 import {
   CASE_LAW_SEARCH_PAGINATION_OUTCOMES,
+  caseLawPageOutcome,
+  isRepeatableSearchOutcome,
   SEARCH_PAGE_END,
   SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
@@ -10,28 +12,55 @@ import {
   SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
   searchPageEnd,
+  searchPageOutcome,
 } from "@stll/api-contract/search";
+
+import { relaxedPhaseOutcome } from "@/api/handlers/case-law/decisions/search-relaxed";
 
 import { answeredPageOutcome, answeredSearchPart } from "./merged-search-part";
 
-// An empty page always carries a cursor; no page reports one without.
-const PAGES = CASE_LAW_SEARCH_PAGINATION_OUTCOMES.flatMap((paginationOutcome) =>
+const PAGES = CASE_LAW_SEARCH_PAGINATION_OUTCOMES.flatMap((scan) =>
   Object.values(SEARCH_PAGE_REACH).flatMap((pageReach) =>
-    (paginationOutcome === SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE
-      ? ["next"]
-      : [null, "next"]
-    ).map((nextCursor) => ({
-      nextCursor,
-      paginationOutcome,
-      pageReach,
-    })),
+    [null, "next"].map((nextCursor) => ({ nextCursor, scan, pageReach })),
   ),
 );
 
 test.each(PAGES)(
-  "a page ending $paginationOutcome.type ($paginationOutcome.reason) at reach $pageReach with cursor $nextCursor never reads complete when it stopped",
-  (page) => {
+  "a page ending $scan.type ($scan.reason) at reach $pageReach with cursor $nextCursor never reads complete when it stopped",
+  ({ scan, nextCursor, pageReach }) => {
+    // A strict hit can leave room for an empty partial scan. Only the
+    // partial scan has a cursor, and the next request cannot use it.
+    const internalCursor =
+      scan === SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE && nextCursor === null;
+    const paginationOutcome = internalCursor
+      ? searchPageOutcome({
+          hitCount: 1,
+          nextCursor,
+          outcome: caseLawPageOutcome({
+            scan: SEARCH_PAGINATION_COMPLETE,
+            partialMatches: relaxedPhaseOutcome(
+              {
+                provider: "index",
+                candidates: 0,
+                shown: 0,
+                nextCursor: {
+                  score: 0,
+                  id: "boundary",
+                  sort: "relevance",
+                  windowStart: 100,
+                },
+              },
+              scan,
+            ),
+          }),
+        })
+      : scan;
+    const page = { nextCursor, paginationOutcome, pageReach };
     const { outcome, next } = answeredSearchPart(page);
+    if (internalCursor) {
+      expect(next).toEqual({ type: "first" });
+      expect(isRepeatableSearchOutcome(outcome)).toBe(false);
+    }
     const end = searchPageEnd({
       nextCursor: page.nextCursor,
       paginationOutcome: page.paginationOutcome,

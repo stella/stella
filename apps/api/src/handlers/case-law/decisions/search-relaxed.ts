@@ -4,6 +4,7 @@ import {
   type FACET_COUNT_TYPE,
   mergedScanOutcome,
   SEARCH_PAGE_END,
+  SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
   SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
   type SearchPageEnd,
   type SearchPaginationOutcome,
@@ -18,6 +19,7 @@ import type {
   CorpusIndexClient,
 } from "@/api/lib/legal-search/corpus-index-client";
 import { CorpusIndexError } from "@/api/lib/legal-search/corpus-index-client";
+import type { SearchCursor } from "@/api/lib/legal-search/corpus-index-pagination";
 import {
   type CorpusProjectionRevision,
   type CorpusProjectionRevisionField,
@@ -129,7 +131,7 @@ export type RelaxedPhaseRead =
       provider: "index";
       candidates: number;
       shown: number;
-      scanContinues: boolean;
+      nextCursor: SearchCursor | null;
     };
 
 const partialMatchesLeft = (read: RelaxedPhaseRead): boolean => {
@@ -137,27 +139,47 @@ const partialMatchesLeft = (read: RelaxedPhaseRead): boolean => {
     case "postgres":
       return read.rows > read.slots;
     case "index":
-      return read.scanContinues || read.candidates > read.shown;
+      return read.nextCursor !== null || read.candidates > read.shown;
     default:
       read satisfies never;
       return panic("Unhandled partial phase read");
   }
 };
 
+type RelaxedPhaseCompletion =
+  | { state: "skipped" }
+  | {
+      state: "finished";
+      outcome: Exclude<
+        SearchPaginationOutcome,
+        typeof SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE
+      >;
+    };
+
 /**
- * How the partial phase ended. It runs on a first page only and no cursor
- * pages into it, so a partial match it did not show is one no later call
- * reaches: the phase stopped on its scan budget, and only a narrower search
- * finds the rest. A stop of the phase's own scan is kept. Both search paths
- * end the phase here, so they cannot disagree on the same set.
+ * Only the strict cursor leaves the first page. An empty partial scan can
+ * run out of time before its next window, so retry the phase and never
+ * cache that answer. Extra candidates beyond the slots are a fixed cut.
  */
 export const relaxedPhaseOutcome = (
   read: RelaxedPhaseRead,
   scan: SearchPaginationOutcome,
-): SearchPaginationOutcome =>
-  partialMatchesLeft(read)
-    ? mergedScanOutcome([scan, SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET])
-    : scan;
+): RelaxedPhaseCompletion => {
+  if (
+    scan.type === "truncated" &&
+    scan.reason === SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE.reason
+  ) {
+    return read.provider === "index" && read.shown === 0
+      ? { state: "skipped" }
+      : { state: "finished", outcome: SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET };
+  }
+  return {
+    state: "finished",
+    outcome: partialMatchesLeft(read)
+      ? mergedScanOutcome([scan, SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET])
+      : scan,
+  };
+};
 
 /**
  * The required terms, each once, in the query's order: what the partial phase
