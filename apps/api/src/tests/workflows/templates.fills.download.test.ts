@@ -1,6 +1,4 @@
-import { deepStrictEqual, ok } from "node:assert";
-
-import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { deepStrictEqual } from "node:assert";
 
 import { envBase } from "@/api/env-base";
 import download from "@/api/handlers/templates/fills/download";
@@ -8,14 +6,15 @@ import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import {
-  cleanFill,
   firm,
   notice,
+  noticeDelivery,
   readNotice,
   refusal,
   templateFillFixture,
   values,
 } from "@/api/tests/helpers/template-fill-workflow";
+import { verifyStoredDelivery } from "@/api/tests/helpers/verify-stored-delivery";
 import { testWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
 testWriteWorkflow(
@@ -53,6 +52,7 @@ testWriteWorkflow(
           }
           return documents;
         };
+        const owner = { organizationId, userId };
         const branded = [{ kind: "header", label: firm }];
         await verify({
           read: async () => ({
@@ -64,17 +64,7 @@ testWriteWorkflow(
           refused: request(createSafeId<"template">()),
           refusal,
           retry: request(templateId),
-          delivery: {
-            userId,
-            organizationId,
-            fileName: "filled-notice.docx",
-            contentType: DOCX_MIME_TYPE,
-            diagnostics: {
-              ...cleanFill,
-              undecidedConditions: [],
-              unrestoredFields: [],
-            },
-          },
+          delivery: noticeDelivery(owner, branded),
           after: {
             fills: [{ status: "success", format: "docx" }],
             documents: [branded],
@@ -84,17 +74,16 @@ testWriteWorkflow(
         const plain = await download.handler(
           request(templateId, { applyLetterhead: false }),
         );
-        ok("download" in plain);
+        await verifyStoredDelivery(plain, noticeDelivery(owner, []));
         deepStrictEqual(await files(), [branded, []]);
         for (const kind of ["header", "footer"] as const) {
           put(await notice(kind));
           const result = await download.handler(
             request(templateId, { applyLetterhead: true }),
           );
-          ok("download" in result);
-          deepStrictEqual((await files()).at(-1), [
-            { kind, label: "County Court" },
-          ]);
+          const stationery = [{ kind, label: "County Court" }];
+          await verifyStoredDelivery(result, noticeDelivery(owner, stationery));
+          deepStrictEqual((await files()).at(-1), stationery);
         }
       },
     );

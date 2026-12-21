@@ -1,5 +1,4 @@
 import { eq } from "drizzle-orm";
-import { match, ok } from "node:assert";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -73,12 +72,6 @@ testPostgresWriteWorkflow(
                   .from(auditLogs)
                   .where(eq(auditLogs.resourceId, messageId)),
             );
-            for (const { bytes } of store.objects.values()) {
-              const zip = await ZipArchive.read(bytes);
-              const xml = await zip.entry("word/document.xml")?.text();
-              ok(xml);
-              match(xml, /Rent is due on Monday\./u);
-            }
             return { events, files: store.objects.size };
           };
           await verify({
@@ -91,15 +84,23 @@ testPostgresWriteWorkflow(
             },
             retry: request(threadId),
             delivery: {
-              userId,
-              organizationId,
-              fileName: "Lease review.docx",
-              contentType: DOCX_MIME_TYPE,
-              source: {
-                type: "stored",
-                workspaceId,
-                keyspace: "exports",
-                keyPrefix: `exports/${organizationId}/${workspaceId}/chat/${threadId}/${messageId}-`,
+              readContents: async (bytes) => {
+                const zip = await ZipArchive.read(bytes);
+                const xml = await zip.entry("word/document.xml")?.text();
+                return xml?.match(/Rent is due on Monday\./u)?.at(0);
+              },
+              expectedContents: "Rent is due on Monday.",
+              metadata: {
+                userId,
+                organizationId,
+                fileName: "Lease review.docx",
+                contentType: DOCX_MIME_TYPE,
+                source: {
+                  type: "stored",
+                  workspaceId,
+                  keyspace: "exports",
+                  keyPrefix: `exports/${organizationId}/${workspaceId}/chat/${threadId}/${messageId}-`,
+                },
               },
             },
             after: {

@@ -86,6 +86,25 @@ export const readNotice = async (bytes: Uint8Array) => {
   return stories;
 };
 
+export const noticeDelivery = (
+  owner: { organizationId: string; userId: string },
+  expectedContents: Awaited<ReturnType<typeof readNotice>>,
+) => ({
+  metadata: {
+    userId: owner.userId,
+    organizationId: owner.organizationId,
+    fileName: "filled-notice.docx",
+    contentType: DOCX_MIME_TYPE,
+    diagnostics: {
+      ...cleanFill,
+      undecidedConditions: [],
+      unrestoredFields: [],
+    },
+  },
+  readContents: readNotice,
+  expectedContents,
+});
+
 type Fixture = Awaited<ReturnType<typeof getRlsFixture>>;
 const seed = async (
   fixture: Fixture,
