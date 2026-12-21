@@ -314,7 +314,7 @@ export const parseInstallCommands = (
   return commands;
 };
 
-export const isInstallSource = (file: string): boolean =>
+const isInstallSource = (file: string): boolean =>
   file === "package.json" ||
   file === "lefthook.yml" ||
   file.endsWith(".sh") ||

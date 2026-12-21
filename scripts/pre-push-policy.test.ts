@@ -3,10 +3,6 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
-import {
-  isInstallSource,
-  isTrackedLockfile,
-} from "./check-standalone-lockfiles";
 import { CLASSIFICATION_INPUT_GLOBS } from "./ci-job-classification/inputs";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -44,11 +40,7 @@ const assertLightweightPush = (config: unknown) => {
         glob: "{.ai/**,.agents/skills/**,.claude/skills/**,.claude/commands/**,.gitmodules,.coderabbit.yaml,scripts/check-ai-skill-sync.sh,scripts/check-ai-skill-sources.sh,AGENTS.md,GEMINI.md,**/AGENTS.md,**/GEMINI.md}",
         run: "bash scripts/check-ai-skill-sources.sh",
       },
-      lockfiles: {
-        files: pushFiles,
-        glob: "{bun.lock,bun.lockb,bunfig.toml,npm-shrinkwrap.json,package-lock.json,pnpm-lock.yaml,yarn.lock,**/bun.lock,**/bun.lockb,**/bunfig.toml,**/npm-shrinkwrap.json,**/package-lock.json,**/pnpm-lock.yaml,**/yarn.lock,package.json,lefthook.yml,*.sh,**/*.sh,.github/**,scripts/check-standalone-lockfiles.ts,scripts/check-stll-quarantine-excludes.ts,packages/scripts/src/**}",
-        run: "bun run check:standalone-lockfiles",
-      },
+      lockfiles: { run: "bun run check:standalone-lockfiles" },
       "job-classification": {
         files: pushFiles,
         glob: `{${CLASSIFICATION_INPUT_GLOBS.join(",")}}`,
@@ -127,42 +119,6 @@ test("CI retains full merge-base typecheck measurements and runs the push policy
   expect(
     commands.some((run) => run.includes("scripts/pre-push-policy.test.ts")),
   ).toBe(true);
-});
-
-test("the lockfile hook runs for every kind of file its check reads", () => {
-  const config = readYaml("../lefthook.yml");
-  const push = isRecord(config) ? config["pre-push"] : undefined;
-  const commands = isRecord(push) ? push["commands"] : undefined;
-  const lockfiles = isRecord(commands) ? commands["lockfiles"] : undefined;
-  const pattern = isRecord(lockfiles) ? lockfiles["glob"] : undefined;
-  if (typeof pattern !== "string") {
-    throw new TypeError("The lockfiles hook has no glob");
-  }
-  const glob = new Bun.Glob(pattern);
-  const names = [
-    "bun.lock",
-    "bun.lockb",
-    "npm-shrinkwrap.json",
-    "package-lock.json",
-    "pnpm-lock.yaml",
-    "yarn.lock",
-    "setup.sh",
-  ];
-  const read = [
-    ...names.flatMap((name) => [name, `tools/nested/${name}`]),
-    "package.json",
-    "lefthook.yml",
-    ".github/dependabot.yml",
-    ".github/workflows/ci.yml",
-  ];
-  for (const file of read) {
-    expect(isTrackedLockfile(file) || isInstallSource(file), file).toBe(true);
-    expect(glob.match(file), file).toBe(true);
-  }
-  for (const file of ["bunfig.toml", "tools/nested/bunfig.toml"]) {
-    expect(glob.match(file), file).toBe(true);
-  }
-  expect(glob.match("docs/note.md")).toBe(false);
 });
 
 test("hooks skip Git LFS only while no attribute sends files through it", () => {

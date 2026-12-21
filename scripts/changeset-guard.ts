@@ -1004,7 +1004,8 @@ const main = async (args: readonly string[]): Promise<number> => {
   const base = named ?? DEFAULT_BASE;
   const policy = loadChangesetPolicy();
   // Most pushes touch nothing released, which one local diff shows. A stale
-  // base only widens that diff, so refreshing it first would not help.
+  // base can hide only a branch that undoes a newer release change; CI compares
+  // with the current base, so that case does not cost every push a fetch.
   const local = named === undefined ? changedSinceLocal(base) : null;
   if (local !== null && hasNoReleaseInput(local, policy)) {
     return check === "packages" ? 0 : report({ status: "not-required" });
