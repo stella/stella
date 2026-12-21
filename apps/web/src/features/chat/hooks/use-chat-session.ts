@@ -345,14 +345,17 @@ const prepareCreateDocumentDraft = async (
         },
       });
       return null;
-    case "ready":
-      return {
-        buffer:
-          letterhead === null
-            ? prepared.buffer
-            : await letterhead(prepared.buffer),
-        fileName,
-      };
+    case "ready": {
+      if (letterhead === null) {
+        return { buffer: prepared.buffer, fileName };
+      }
+      const authored = await letterhead(prepared.buffer);
+      if (Result.isError(authored)) {
+        const { error } = authored;
+        throw error;
+      }
+      return { buffer: authored.value, fileName };
+    }
     case "unavailable":
       return null;
     default:

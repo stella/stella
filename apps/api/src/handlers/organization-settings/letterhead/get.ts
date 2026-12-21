@@ -3,7 +3,7 @@ import { eq, isNotNull } from "drizzle-orm";
 
 import { organizationSettings } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
-import { EMPTY_LETTERHEAD_REVISION } from "@/api/lib/organization-letterhead";
+import { EMPTY_LETTERHEAD_REVISION } from "@/api/lib/docx-authoring/letterhead-storage";
 
 import { requireInternalMember } from "./common";
 

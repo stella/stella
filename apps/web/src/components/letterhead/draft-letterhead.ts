@@ -20,7 +20,10 @@ type DraftLetterheadOptions = {
 };
 
 export type DraftLetterhead =
-  ((buffer: ArrayBuffer) => Promise<ArrayBuffer>) | null;
+  | ((
+      buffer: ArrayBuffer,
+    ) => Promise<Result<ArrayBuffer, ClientOperationError>>)
+  | null;
 
 /** One draft card, caller and donor revision. Never rewrite the editable draft
  * or run a second packaging pass on an unchanged download or upload retry. */
@@ -37,7 +40,7 @@ export const createDraftLetterhead = ({
   return async (buffer) => {
     const hash = await sha256Hex(buffer);
     if (previous?.hash === hash) {
-      return previous.buffer;
+      return Result.ok(previous.buffer);
     }
     const response = await api["organization-settings"].letterhead.content.get({
       query: { revision },
@@ -49,10 +52,12 @@ export const createDraftLetterhead = ({
     }
     const { docxBase64 } = unwrapApiResponse(response);
     if (docxBase64 === null) {
-      throw new ClientOperationError({
-        action: USER_SAFE_CLIENT_OPERATIONS.applyDraftLetterhead,
-        message: getCoreTranslator()("errors.apiCodes.versionConflict"),
-      });
+      return Result.err(
+        new ClientOperationError({
+          action: USER_SAFE_CLIENT_OPERATIONS.applyDraftLetterhead,
+          message: getCoreTranslator()("errors.apiCodes.versionConflict"),
+        }),
+      );
     }
     const { applyDocumentLetterhead } =
       await import("@stll/docx-authoring/letterhead");
@@ -65,13 +70,15 @@ export const createDraftLetterhead = ({
       kind: "generated",
     });
     if (Result.isError(result)) {
-      throw new ClientOperationError({
-        action: USER_SAFE_CLIENT_OPERATIONS.applyDraftLetterhead,
-        message: getCoreTranslator()("errors.apiCodes.letterheadNotApplied"),
-        cause: result.error,
-      });
+      return Result.err(
+        new ClientOperationError({
+          action: USER_SAFE_CLIENT_OPERATIONS.applyDraftLetterhead,
+          message: getCoreTranslator()("errors.apiCodes.letterheadNotApplied"),
+          cause: result.error,
+        }),
+      );
     }
     previous = { hash, buffer: new Uint8Array(result.value).buffer };
-    return previous.buffer;
+    return Result.ok(previous.buffer);
   };
 };

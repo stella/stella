@@ -6,8 +6,8 @@ import { applyDocumentLetterhead } from "@stll/docx-authoring/letterhead";
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { loadOrganizationLetterhead } from "@/api/lib/docx-authoring/letterhead-storage";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { loadOrganizationLetterhead } from "@/api/lib/organization-letterhead";
 
 type AuthoredDocumentOptions = {
   scopedDb: ScopedDb;

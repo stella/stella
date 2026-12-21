@@ -15,8 +15,8 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { fileSchema } from "@/api/lib/custom-schema";
 import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
+import { EMPTY_LETTERHEAD_REVISION } from "@/api/lib/docx-authoring/letterhead-storage";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { EMPTY_LETTERHEAD_REVISION } from "@/api/lib/organization-letterhead";
 import { scanTemplateUpload } from "@/api/lib/templates/scan-template-upload";
 import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
 

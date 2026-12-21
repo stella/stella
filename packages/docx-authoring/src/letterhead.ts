@@ -95,7 +95,7 @@ async function unsupportedLayout(docx: Uint8Array) {
         name === "numId" &&
         Object.entries(element.attributes ?? {}).some(
           ([key, value]) =>
-            key.split(":").at(-1) === "val" && Number(value) !== 0,
+            key.split(":").at(-1) === "val" && !/^0+$/u.test(String(value)),
         )
       ) {
         message =

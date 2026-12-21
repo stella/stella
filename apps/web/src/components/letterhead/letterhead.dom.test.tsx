@@ -306,12 +306,16 @@ test("chat reopens the same output on retry, re-applies on edit and refuses an o
   const draft = await createDocx(
     createEmptyDocument({ initialText: "First paragraph" }),
   );
-  const first = await prepare(draft);
-  expect(await prepare(draft.slice(0))).toEqual(first);
+  const first = (await prepare(draft)).unwrap();
+  expect((await prepare(draft.slice(0))).unwrap()).toEqual(first);
   expect(requests).toEqual(["/v1/organization-settings/letterhead/content"]);
-  const edited = await prepare(
-    await createDocx(createEmptyDocument({ initialText: "Revised paragraph" })),
-  );
+  const edited = (
+    await prepare(
+      await createDocx(
+        createEmptyDocument({ initialText: "Revised paragraph" }),
+      ),
+    )
+  ).unwrap();
   const reopened = await ZipArchive.read(first);
   expect(await reopened.entry("word/header1.xml")?.text()).toContain("Office");
   expect(await reopened.entry("word/document.xml")?.text()).toContain(

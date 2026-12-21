@@ -3,8 +3,8 @@ import * as v from "valibot";
 
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { readOrganizationLetterhead } from "@/api/lib/docx-authoring/letterhead-storage";
 import { markContentDeliveryIntent } from "@/api/lib/files/content-delivery";
-import { readOrganizationLetterhead } from "@/api/lib/organization-letterhead";
 import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
 
 import { requireInternalMember, revisionSchema } from "../common";
