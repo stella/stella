@@ -16,7 +16,6 @@ import { panic, Result } from "better-result";
 
 import { compareDocx } from "@stll/folio-core";
 import {
-  applyFolioAIEditsToBuffer,
   compareDocxVersions,
   createBilingualDocx,
   docxToMarkdown,
@@ -98,12 +97,6 @@ export const extractScannedDocumentStyleSet = async (
   file: ScannedFile,
   options: Parameters<typeof extractDocumentStyleSetFromDocx>[1],
 ) => await extractDocumentStyleSetFromDocx(file.bytes, options);
-
-export const applyFolioAIEditsToScannedDocx = async (
-  file: ScannedFile,
-  operations: Parameters<typeof applyFolioAIEditsToBuffer>[1],
-  options?: Parameters<typeof applyFolioAIEditsToBuffer>[2],
-) => await applyFolioAIEditsToBuffer(file.bytes, operations, options);
 
 /**
  * A collaboration room's journal replayed over the scanned document the room

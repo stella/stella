@@ -38,7 +38,6 @@ apps/api/src/lib/desktop-runner/states.ts
 apps/api/src/lib/desktop-runner/step-contents.ts
 apps/api/src/lib/desktop-runner/store.ts
 apps/api/src/lib/document-types/defaults.ts
-apps/api/src/lib/docx-authoring/apply-ai-edits.ts
 apps/api/src/lib/docx-authoring/check-edit-revisions.ts
 apps/api/src/lib/docx-authoring/create-template-buffer.ts
 apps/api/src/lib/docx-authoring/document-design.ts
