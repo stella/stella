@@ -1,5 +1,3 @@
-import { extractDocxText } from "@stll/folio-core/server";
-
 import create from "@/api/handlers/entities/from-legal-source/create";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { withAuthoredDocument } from "@/api/tests/helpers/authored-document-workflow";
@@ -13,14 +11,7 @@ testPostgresWriteWorkflow(
   async (verify, databaseUrl) => {
     await withAuthoredDocument(
       databaseUrl,
-      async ({
-        context,
-        workspaceId,
-        read,
-        readBytes,
-        readStoredFieldId,
-        seededIds,
-      }) => {
+      async ({ context, workspaceId, read, readStoredFieldId, seededIds }) => {
         const request = (role: "external" | "owner") => {
           const base = context(
             new Request(
@@ -48,21 +39,7 @@ testPostgresWriteWorkflow(
         };
         const fileName = "Notice.docx";
         await verify({
-          read: async () => {
-            const saved = [];
-            for (const document of await read()) {
-              const { paragraphs } = await extractDocxText(
-                await readBytes(document.entityId),
-              );
-              saved.push({
-                ...document,
-                body: paragraphs
-                  .filter(({ source }) => source === "body")
-                  .map(({ text }) => text),
-              });
-            }
-            return saved;
-          },
+          read,
           before: [],
           seededIds,
           refused: request("external"),

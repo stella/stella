@@ -10,7 +10,10 @@ import blank from "@/api/handlers/entities/blank-document/create";
 import previewDesign from "@/api/handlers/style-sets/preview-design";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import { withAuthoredDocument } from "@/api/tests/helpers/authored-document-workflow";
+import {
+  readAuthoredBody,
+  withAuthoredDocument,
+} from "@/api/tests/helpers/authored-document-workflow";
 import { verifyCreatedDocument } from "@/api/tests/helpers/created-document";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import {
@@ -78,7 +81,12 @@ testPostgresWriteWorkflow(
             readStoredFieldId,
           },
           created: (entityId) => [
-            { entityId, storedName: fileName, headers: [initialHeader] },
+            {
+              entityId,
+              storedName: fileName,
+              headers: [initialHeader],
+              body: [""],
+            },
           ],
         });
         const [original] = await readDocuments();
@@ -116,6 +124,13 @@ testPostgresWriteWorkflow(
         ok(preview instanceof Response);
         const rendered = new Uint8Array(await preview.arrayBuffer());
         deepStrictEqual(await readHeaders(rendered), [nextHeader]);
+        const expectedBody = [
+          design.starter.cover.title,
+          design.starter.body.heading,
+          design.starter.body.subheading,
+          design.starter.body.paragraph,
+        ];
+        deepStrictEqual(await readAuthoredBody(rendered), expectedBody);
         const branded = await blank.handler(
           request({ name: "New notice", ...design }),
         );
@@ -126,8 +141,6 @@ testPostgresWriteWorkflow(
           )
             .entry("word/document.xml")
             ?.text();
-          ok(xml?.includes(design.starter.cover.title));
-          ok(xml?.includes(design.starter.body.paragraph));
           ok(xml?.includes("<w:numPr>"));
         }
         const saved = await readDocuments();
@@ -139,10 +152,12 @@ testPostgresWriteWorkflow(
         verifyCreatedDocument(saved, plain, {
           storedName: "Plain notice.docx",
           headers: [],
+          body: [""],
         });
         const expected = {
           storedName: "New notice.docx",
           headers: [nextHeader],
+          body: expectedBody,
         };
         verifyCreatedDocument(saved, branded, expected);
         throws(
