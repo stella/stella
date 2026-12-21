@@ -54,6 +54,7 @@ import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { toSafeId } from "@/lib/safe-id";
 import { KnowledgeMemberOnly } from "@/routes/knowledge/-knowledge-member-only";
+import { DocumentDesignLibrary } from "@/routes/knowledge/-member/document-design-library";
 import {
   StyleSetDefaultBadge,
   StyleSetList,
@@ -72,6 +73,28 @@ type StyleSetListData = Exclude<
   Response
 >;
 type StyleSetItem = StyleSetListData["items"][number];
+
+const StyleActions = ({
+  onImport,
+  onCreate,
+}: {
+  onImport: () => void;
+  onCreate: () => void;
+}) => {
+  const t = useTranslations();
+  return (
+    <div className="flex items-center gap-2">
+      <Button onClick={onImport} size="sm" variant="outline">
+        <UploadIcon />
+        {t("styleSets.import")}
+      </Button>
+      <Button onClick={onCreate} size="sm">
+        <PlusIcon />
+        {t("styleSets.editor.createTitle")}
+      </Button>
+    </div>
+  );
+};
 
 const MemberStyleSetsPage = () => {
   const t = useTranslations();
@@ -182,6 +205,10 @@ const MemberStyleSetsPage = () => {
     );
     setPendingAction(null);
     if (response.error) {
+      if (response.error.status === 409) {
+        notifyUserProblem("expected", t("styleSets.compose.inUse"));
+        return "keep-open";
+      }
       showError(
         t("styleSets.deleteFailed"),
         response.error,
@@ -206,29 +233,19 @@ const MemberStyleSetsPage = () => {
     <StyleSetsShell
       actions={
         canCreate && (
-          <div className="flex items-center gap-2">
-            <Button
-              onClick={() => setImportOpen(true)}
-              size="sm"
-              variant="outline"
-            >
-              <UploadIcon />
-              {t("styleSets.import")}
-            </Button>
-            <Button
-              onClick={() => setEditorTarget({ type: "stella" })}
-              size="sm"
-            >
-              <PlusIcon />
-              {t("styleSets.create")}
-            </Button>
-          </div>
+          <StyleActions
+            onImport={() => setImportOpen(true)}
+            onCreate={() => setEditorTarget({ type: "stella" })}
+          />
         )
       }
-      description={t("styleSets.description")}
-      title={t("styleSets.title")}
+      description={t("styleSets.compose.description")}
+      title={t("styleSets.compose.library")}
     >
       <ScrollArea axis="vertical" className="min-h-0 flex-1">
+        <h2 className="px-6 pt-5 text-sm font-medium">
+          {t("styleSets.title")}
+        </h2>
         <StyleSetList>
           <StyleSetRow
             description={
@@ -333,6 +350,7 @@ const MemberStyleSetsPage = () => {
             />
           ))}
         </StyleSetList>
+        <DocumentDesignLibrary key={organizationId} styles={data.items} />
       </ScrollArea>
       {importOpen && (
         <ImportStyleSetDialog

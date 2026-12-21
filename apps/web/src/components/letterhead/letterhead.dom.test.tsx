@@ -6,6 +6,7 @@ import { ok } from "node:assert";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import type { DocumentDesign } from "@/features/style-sets/style-set-picker-dialog";
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 
 GlobalRegistrator.register({
@@ -50,7 +51,7 @@ const mount = (role: "owner" | "member" | "external") => {
     defaultOptions: { queries: { retry: false } },
   });
   client.setQueryData(roleOptions.queryKey, role);
-  const creations: boolean[] = [];
+  const creations: DocumentDesign[] = [];
   const renderPage = (
     picker: boolean,
     kind: "document" | "template" = "document",
@@ -76,8 +77,8 @@ const mount = (role: "owner" | "member" | "external") => {
                 onOpenChange={() => {}}
                 title={messages.styleSets.newDocument}
                 initialName={messages.styleSets.untitledDocument}
-                onCreate={async (_, __, applyLetterhead) => {
-                  creations.push(applyLetterhead);
+                onCreate={async (_, __, design) => {
+                  creations.push(design);
                   return true;
                 }}
               />
@@ -125,6 +126,12 @@ test("a stale replacement reloads the setting; each new blank starts opted in un
       }
       if (path === "/v1/style-sets") {
         return Response.json({ items: [] });
+      }
+      if (path === "/v1/organization-settings/document-designs") {
+        return Response.json({ configured, designs: [], letterheads: [] });
+      }
+      if (path === "/v1/style-sets/preview-design") {
+        return Response.json({ message: "Unavailable" }, { status: 503 });
       }
       if (path !== "/v1/organization-settings/letterhead") {
         throw new TypeError("Unexpected settings request");
@@ -189,10 +196,17 @@ test("a stale replacement reloads the setting; each new blank starts opted in un
       );
     }
     fireEvent.click(fileButton(messages.styleSets.create));
-    await waitFor(() => expect(creations.at(-1)).toBe(!optOut));
+    await waitFor(() =>
+      expect(creations.at(-1)?.stationery.type).toBe(
+        optOut ? "none" : "organization",
+      ),
+    );
     picker(false);
   }
-  expect(creations).toEqual([false, true]);
+  expect(creations).toEqual([
+    { stationery: { type: "none" } },
+    { stationery: { type: "organization" } },
+  ]);
   await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
   await waitFor(() =>
     expect(fileButton(remove).hasAttribute("disabled")).toBe(false),
@@ -346,22 +360,140 @@ test("failed status reads block implicit application and let the author explicit
   );
   const { client, picker, creations } = mount("member");
   picker(true);
-  const dialog = within(await screen.findByRole("dialog"));
-  await dialog.findByRole("alert");
-  const create = dialog.getByRole("button", {
-    name: messages.styleSets.create,
+  const withoutDesign = await screen.findByRole("button", {
+    name: messages.styleSets.compose.withoutDesign,
   });
-  fireEvent.click(create);
+  expect(
+    screen.queryByRole("button", { name: messages.styleSets.create }),
+  ).toBeNull();
   expect(creations).toEqual([]);
-  const control = dialog.getByRole("switch", {
-    name: messages.common.letterhead.use,
-  });
-  fireEvent.click(control);
-  await waitFor(() =>
-    expect(control.getAttribute("aria-checked")).toBe("false"),
+  fireEvent.click(withoutDesign);
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.styleSets.create }),
   );
-  fireEvent.click(create);
-  await waitFor(() => expect(creations).toEqual([false]));
+  await waitFor(() =>
+    expect(creations).toEqual([{ stationery: { type: "none" } }]),
+  );
   cleanup();
   client.clear();
+});
+
+test("preview examples never become document text and a saved design contains only choices", async () => {
+  const { compose } = messages.styleSets;
+  const previews: unknown[] = [];
+  const saved: unknown[] = [];
+  const id = "8f61449c-0995-4290-9c2c-dd01dfe1c59f";
+  const name = "External exhibits";
+  const options = {
+    styleSetId: null,
+    stationery: { type: "none" },
+    body: "blank",
+    cover: false,
+    contents: true,
+    annex: true,
+  };
+  globalThis.fetch = Object.assign(
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const path = new URL(request.url).pathname;
+      switch (path) {
+        case "/api/auth/get-session":
+          return Response.json({
+            session: {
+              userId: user.id,
+              activeOrganizationId: user.activeOrganizationId,
+            },
+            user,
+          });
+        case "/v1/organization-settings/letterhead":
+          return Response.json({ configured: false, revision: "initial" });
+        case "/v1/style-sets":
+          return Response.json({ items: [] });
+        case "/v1/organization-settings/document-designs":
+          if (request.method === "POST") {
+            saved.push(await request.json());
+            return Response.json({ id });
+          }
+          return Response.json({
+            configured: false,
+            letterheads: [],
+            designs:
+              saved.length === 0
+                ? []
+                : [{ id, name, options, isDefault: true }],
+          });
+        case "/v1/style-sets/preview-design":
+          previews.push(await request.json());
+          return Response.json({ message: "Unavailable" }, { status: 503 });
+        default:
+          throw new TypeError("Unexpected design request");
+      }
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const first = mount("owner");
+  first.picker(true);
+  const example = await screen.findByRole("checkbox", {
+    name: compose.example,
+  });
+  await waitFor(() => expect(previews.length).toBeGreaterThan(0));
+  expect(previews.at(-1)).not.toHaveProperty("starter");
+  fireEvent.click(example);
+  await waitFor(() =>
+    expect(previews.at(-1)).toMatchObject({
+      starter: { body: { paragraph: messages.styleSets.editor.previewBody } },
+    }),
+  );
+  fireEvent.click(fileButton(messages.styleSets.create));
+  await waitFor(() =>
+    expect(first.creations).toEqual([{ stationery: { type: "none" } }]),
+  );
+  first.picker(false);
+  first.picker(true);
+  const annex = await screen.findByRole("checkbox", { name: compose.annex });
+  fireEvent.click(annex);
+  fireEvent.click(screen.getByRole("checkbox", { name: compose.contents }));
+  await waitFor(() =>
+    expect(previews.at(-1)).toMatchObject({
+      starter: {
+        annex: { label: compose.annex },
+        contents: { heading: compose.contents },
+      },
+    }),
+  );
+  fireEvent.click(fileButton(compose.saveDesign));
+  fireEvent.change(
+    await screen.findByRole("textbox", { name: compose.designName }),
+    {
+      target: { value: name },
+    },
+  );
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: compose.organizationDefault }),
+  );
+  fireEvent.click(fileButton(messages.common.save));
+  await waitFor(() =>
+    expect(saved).toEqual([{ name, options, isDefault: true }]),
+  );
+  await screen.findByRole("button", { name: compose.saveDesign });
+  cleanup();
+  first.client.clear();
+
+  const second = mount("member");
+  second.picker(true);
+  const restored = await screen.findByRole("checkbox", { name: compose.annex });
+  expect(restored.getAttribute("aria-checked")).toBe("true");
+  expect(screen.queryByRole("button", { name: compose.saveDesign })).toBeNull();
+  fireEvent.click(fileButton(messages.styleSets.create));
+  await waitFor(() => expect(second.creations).toHaveLength(1));
+  expect(second.creations[0]).toMatchObject({
+    stationery: options.stationery,
+    starter: {
+      annex: { label: compose.annex },
+      contents: { heading: compose.contents },
+    },
+  });
+  expect(second.creations[0]?.starter?.body).toBeUndefined();
+  cleanup();
+  second.client.clear();
 });

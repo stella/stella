@@ -292,6 +292,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "DELETE /v1/organization-settings/document-designs": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "DELETE /v1/organization-settings/letterhead": {
     type: "non-replay",
     reason: "current-state",
@@ -967,6 +971,14 @@ const ROOT_MUTATION_DISPOSITIONS = {
     reason: "current-state",
   },
   "POST /v1/organization-settings/dictation-vocabulary/check": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "POST /v1/organization-settings/document-designs": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "POST /v1/organization-settings/document-designs/letterheads": {
     type: "non-replay",
     reason: "current-state",
   },

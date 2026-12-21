@@ -38,8 +38,9 @@ const { QueryClient, QueryClientProvider } =
 const testing = await import("@testing-library/react");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
-const { SettingsOrganizationChangedError, useSettingsMutation } =
-  await import("./use-settings-mutation");
+const { SettingsOrganizationChangedError } =
+  await import("@/lib/organization-settings-write");
+const { useSettingsMutation } = await import("./use-settings-mutation");
 
 afterEach(() => {
   testing.cleanup();

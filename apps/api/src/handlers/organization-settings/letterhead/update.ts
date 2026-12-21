@@ -3,11 +3,7 @@ import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
-import {
-  LETTERHEAD_NOT_APPLIED_CODE,
-  MAX_ORGANIZATION_LETTERHEAD_BYTES,
-} from "@stll/api-contract/organization-letterhead";
-import { validateLetterhead } from "@stll/docx-authoring/letterhead";
+import { MAX_ORGANIZATION_LETTERHEAD_BYTES } from "@stll/api-contract/organization-letterhead";
 
 import { organizationSettings } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -17,10 +13,10 @@ import { fileSchema } from "@/api/lib/custom-schema";
 import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
 import { EMPTY_LETTERHEAD_REVISION } from "@/api/lib/docx-authoring/letterhead-storage";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { scanTemplateUpload } from "@/api/lib/templates/scan-template-upload";
 import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
 
 import { letterheadUpdates, revisionSchema } from "./common";
+import { prepareLetterheadUpload } from "./prepare-upload";
 
 export default createSafeRootHandler(
   {
@@ -61,39 +57,7 @@ export default createSafeRootHandler(
     }),
   },
   async function* ({ body, safeDb, session, recordAuditEvent }) {
-    if (
-      body.file.type !== DOCX_MIME_TYPE &&
-      !body.file.name.toLowerCase().endsWith(".docx")
-    ) {
-      return Result.err(
-        new HandlerError({
-          status: 400,
-          code: "document_format_unsupported",
-          message: "Upload a DOCX file for the organization letterhead.",
-        }),
-      );
-    }
-    const scanned = yield* Result.await(scanTemplateUpload(body.file));
-    const prepared = await validateLetterhead(new Uint8Array(scanned.bytes));
-    if (Result.isError(prepared)) {
-      return Result.err(
-        new HandlerError({
-          status: 422,
-          code: LETTERHEAD_NOT_APPLIED_CODE,
-          message: prepared.error.message,
-        }),
-      );
-    }
-    if (prepared.value.byteLength > MAX_ORGANIZATION_LETTERHEAD_BYTES) {
-      return Result.err(
-        new HandlerError({
-          status: 413,
-          code: LETTERHEAD_NOT_APPLIED_CODE,
-          message:
-            "The prepared letterhead is too large. Reduce the size of its images and upload it again.",
-        }),
-      );
-    }
+    const prepared = yield* Result.await(prepareLetterheadUpload(body.file));
 
     // Older organizations need not have settings yet. Establish the lock target
     // only after the upload has passed validation. A concurrent insert wins.
@@ -153,7 +117,7 @@ export default createSafeRootHandler(
         await tx
           .update(organizationSettings)
           .set({
-            letterheadDocx: Buffer.from(prepared.value),
+            letterheadDocx: Buffer.from(prepared),
             letterheadRevision: revision,
             updatedAt: new Date(),
           })

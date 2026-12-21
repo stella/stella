@@ -63,7 +63,7 @@ export const optionalOrganizationSettingsOptions = ({
 export const letterheadOptions = (caller: OrganizationSettingsCaller) =>
   resourceQueryOptions(
     queryOptions({
-      queryKey: [...organizationSettingsKeys.byCaller(caller), "letterhead"],
+      queryKey: organizationSettingsKeys.letterhead(caller),
       queryFn: async ({ signal }) =>
         unwrapApiResponse(
           await api["organization-settings"].letterhead.get({

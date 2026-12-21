@@ -103,7 +103,7 @@ export const StyleSetsPending = framePendingView(() => {
             />
             <ActionFace
               icon={<PlusIcon />}
-              label="styleSets.create"
+              label="styleSets.editor.createTitle"
               variant="default"
               width="w-16"
             />
@@ -111,9 +111,9 @@ export const StyleSetsPending = framePendingView(() => {
         )
       }
       description={
-        <PendingText barClassName="w-72" id="styleSets.description" />
+        <PendingText barClassName="w-72" id="styleSets.compose.description" />
       }
-      title={<PendingText barClassName="w-28" id="styleSets.title" />}
+      title={<PendingText barClassName="w-28" id="styleSets.compose.library" />}
     >
       <div className="min-h-0 flex-1 overflow-hidden">
         <StyleSetList>

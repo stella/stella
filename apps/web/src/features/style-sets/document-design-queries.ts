@@ -1,0 +1,238 @@
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import { panic, Result } from "better-result";
+import { useTranslations } from "use-intl";
+
+import type {
+  DesignOptions,
+  DocumentStarter,
+  Stationery,
+} from "@stll/api-contract/document-design";
+import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
+import { isInternalMemberRole } from "@stll/permissions";
+
+import {
+  requirePreviewBuffer,
+  styleSetsKeys,
+} from "@/features/style-sets/style-set-queries";
+import { usePermissions } from "@/hooks/use-permissions";
+import { api } from "@/lib/api";
+import { roleOptions } from "@/lib/auth-queries";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { APIError, toAPIError, unwrapApiResponse } from "@/lib/errors/api";
+import { readQueryResult } from "@/lib/errors/query-result";
+import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import { checkSettingsOrganization } from "@/lib/organization-settings-write";
+import { queryView, queryViewError } from "@/lib/query-view.logic";
+import { toSafeId } from "@/lib/safe-id";
+import { useQueryViewError } from "@/lib/use-query-view";
+import { useResourceMutation } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
+import { organizationSettingsKeys } from "@/queries/organization-settings-keys.logic";
+
+type Preview = {
+  organizationId: string;
+  styleSetId: string | null;
+  stationery: Stationery;
+  starter?: DocumentStarter;
+};
+const previewKey = ({
+  organizationId,
+  styleSetId,
+  stationery,
+  starter,
+}: Preview) => [
+  ...styleSetsKeys.all(organizationId),
+  "design",
+  styleSetId,
+  stationery,
+  starter,
+];
+
+export const designPreviewOptions = ({
+  organizationId,
+  styleSetId,
+  stationery,
+  starter,
+}: Preview) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: previewKey({
+        organizationId,
+        styleSetId,
+        stationery,
+        ...(starter ? { starter } : {}),
+      }),
+      queryFn: async ({ signal }) => {
+        const response = await api["style-sets"]["preview-design"].post(
+          {
+            styleSetId:
+              styleSetId === null ? null : toSafeId<"styleSet">(styleSetId),
+            stationery,
+            ...(starter ? { starter } : {}),
+          },
+          { fetch: { signal } },
+        );
+        if (response.error) {
+          throw toAPIError(response.error);
+        }
+        return requirePreviewBuffer(response.data);
+      },
+      gcTime: 0,
+      retry: false,
+    }),
+    {
+      resources: [RESOURCE_TYPE.STYLE_SET, RESOURCE_TYPE.ORGANIZATION],
+      scope: { type: "organization", organizationId },
+    },
+  );
+
+type Removal = { type: "design" | "letterhead"; id: string };
+type Change =
+  | { type: "save"; name: string; options: DesignOptions; isDefault: boolean }
+  | { type: "upload"; file: File; name: string }
+  | { type: "remove"; item: Removal };
+
+export const useDocumentDesigns = () => {
+  const { activeOrganizationId: organizationId, id: userId } =
+    useAuthenticatedUser();
+  const role = useQuery(roleOptions);
+  const roleView = queryView(role);
+  useQueryViewError(roleView, "useDocumentDesigns:role");
+  const roleFailed = queryViewError(roleView) !== undefined;
+  const canRead =
+    !roleFailed &&
+    roleView.type === "items" &&
+    isInternalMemberRole(roleView.items);
+  const canEdit = usePermissions({ organizationSettings: ["update"] });
+  const queryKey = organizationSettingsKeys.documentDesigns({
+    organizationId,
+    userId,
+  });
+  const query = useQuery(
+    resourceQueryOptions(
+      queryOptions({
+        queryKey,
+        queryFn: async ({ signal }) =>
+          unwrapApiResponse(
+            await api["organization-settings"]["document-designs"].get({
+              fetch: { signal },
+            }),
+          ),
+        enabled: canRead,
+        refetchOnMount: "always",
+      }),
+      {
+        resources: [RESOURCE_TYPE.ORGANIZATION],
+        scope: { type: "organization", organizationId, userId },
+      },
+    ),
+  );
+  const view = queryView(query);
+  useQueryViewError(view, "useDocumentDesigns:catalog");
+  const catalog = canRead && view.type === "items" ? view.items : null;
+  return {
+    designs: catalog?.designs ?? [],
+    letterheads: catalog?.letterheads ?? [],
+    configured: catalog?.configured ?? false,
+    canRead,
+    roleFailed,
+    roleView,
+    view,
+    canManage: canRead && canEdit,
+    pending:
+      roleView.type === "pending" ||
+      (canRead &&
+        (view.type === "pending" ||
+          (!query.isFetchedAfterMount && query.isFetching))),
+    failed: roleFailed || (canRead && queryViewError(view) !== undefined),
+    retry: async () => {
+      if (roleFailed) {
+        await role.refetch();
+      } else if (canRead) {
+        await query.refetch();
+      }
+    },
+  };
+};
+
+export const useDocumentDesignWrites = () => {
+  const { activeOrganizationId: organizationId, id: userId } =
+    useAuthenticatedUser();
+  const t = useTranslations();
+  const queryClient = useQueryClient();
+  const queryKey = organizationSettingsKeys.documentDesigns({
+    organizationId,
+    userId,
+  });
+  const mutation = useResourceMutation({
+    resource: {
+      mutation: "updateDocumentDesigns",
+      scope: { type: "organization" },
+    },
+    // These are PATCH-contract settings writes. They reject receipt headers.
+    scope: { id: JSON.stringify(queryKey) },
+    retry: false,
+    mutationFn: async (change: Change) => {
+      readQueryResult(await checkSettingsOrganization(organizationId));
+      switch (change.type) {
+        case "upload":
+          return unwrapApiResponse(
+            await api["organization-settings"][
+              "document-designs"
+            ].letterheads.post({ file: change.file, name: change.name }),
+          );
+        case "remove":
+          return unwrapApiResponse(
+            await api["organization-settings"]["document-designs"].delete(
+              change.item,
+            ),
+          );
+        case "save":
+          return unwrapApiResponse(
+            await api["organization-settings"]["document-designs"].post({
+              name: change.name,
+              options: change.options,
+              isDefault: change.isDefault,
+            }),
+          );
+        default:
+          change satisfies never;
+          return panic("Unhandled design change");
+      }
+    },
+    onSettled: async () => {
+      await queryClient.invalidateQueries({ queryKey });
+    },
+  });
+  const save = async (change: Change) => {
+    const result = await Result.tryPromise(
+      async () => await mutation.mutateAsync(change),
+    );
+    if (Result.isOk(result)) {
+      return true;
+    }
+    const error = result.error.cause;
+    if (APIError.is(error) && error.status === 409) {
+      notifyUserProblem(
+        "expected",
+        change.type === "remove"
+          ? t("styleSets.compose.inUse")
+          : t("styleSets.compose.duplicate"),
+      );
+    } else {
+      notifyUserError(error, t("errors.actionFailed"));
+    }
+    return false;
+  };
+  return {
+    saving: mutation.isPending,
+    saveDesign: async (
+      name: string,
+      options: DesignOptions,
+      isDefault: boolean,
+    ) => await save({ type: "save", name, options, isDefault }),
+    uploadLetterhead: async (name: string, file: File) =>
+      await save({ type: "upload", name, file }),
+    remove: async (item: Removal) => await save({ type: "remove", item }),
+  };
+};

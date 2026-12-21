@@ -1,18 +1,17 @@
 import { hashKey, useQueryClient } from "@tanstack/react-query";
 import type { QueryKey } from "@tanstack/react-query";
-import { Result, TaggedError } from "better-result";
 
 import type { HandlerExceptionScope } from "@stll/errors";
 import { stellaToast } from "@stll/ui/toast";
 
 import { useAnalytics } from "@/lib/analytics/provider";
-import { fetchSession } from "@/lib/auth-queries";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { readQueryResult } from "@/lib/errors/query-result";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
+import { checkSettingsOrganization } from "@/lib/organization-settings-write";
 
 type SuccessToast = { title: string; description?: string };
 
@@ -41,38 +40,6 @@ type UseSettingsMutationOptions<TVariables, TData> = {
   onSuccess?: (data: TData, variables: TVariables) => void;
   /** Extra error side effect, e.g. reverting an optimistic draft. */
   onError?: (error: unknown, variables: TVariables) => void;
-};
-
-/**
- * A settings write is bound to the organization whose settings page it was
- * submitted from. When the session's active organization is a different one
- * by the time the write would be sent (an organization switch in this or
- * another tab), the write is not sent and fails with this error.
- */
-export class SettingsOrganizationChangedError extends TaggedError(
-  "SettingsOrganizationChangedError",
-)<{
-  message: string;
-  submittedOrganizationId: string;
-}> {}
-
-/**
- * Re-reads the organization the server resolves for this session right
- * before a write is sent, past the session cookie cache.
- */
-const checkSettingsOrganization = async (
-  submittedOrganizationId: string,
-): Promise<Result<void, SettingsOrganizationChangedError>> => {
-  const session = await fetchSession({ bypassCookieCache: true });
-  return session?.session.activeOrganizationId === submittedOrganizationId
-    ? Result.ok()
-    : Result.err(
-        new SettingsOrganizationChangedError({
-          message:
-            "The active organization changed before this settings write was sent.",
-          submittedOrganizationId,
-        }),
-      );
 };
 
 /** Scope id shared by every settings write that invalidates `key`. */

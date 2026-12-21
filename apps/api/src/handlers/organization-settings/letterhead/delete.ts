@@ -5,6 +5,7 @@ import * as v from "valibot";
 import { organizationSettings } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { VERSION_CONFLICT_ERROR_CODE } from "@/api/lib/optimistic-concurrency";
 
@@ -19,9 +20,8 @@ export default createSafeRootHandler(
     permissions: { organizationSettings: ["update"] },
     accountAccess: ACCOUNT_ACCESS.standard,
     aggregateMutation: {
-      type: "independent",
-      reason:
-        "One conditional update clears only the active organization's matching letterhead revision and records its audit event in the same transaction.",
+      type: "aggregate",
+      aggregates: ["organizationSettings"],
     },
     realtime: letterheadUpdates,
     mcp: {
@@ -35,6 +35,28 @@ export default createSafeRootHandler(
     const organizationId = session.activeOrganizationId;
     const cleared = yield* Result.await(
       safeDb(async (tx) => {
+        const locked = await withAggregateRowQuery({
+          aggregate: "organizationSettings",
+          id: organizationId,
+          tx,
+          mode: "update",
+          select: (lockTx) =>
+            lockTx
+              .select({
+                revision: organizationSettings.letterheadRevision,
+                designs: organizationSettings.savedDesigns,
+              })
+              .from(organizationSettings),
+        });
+        const current = locked.rows.at(0);
+        if (
+          current?.revision === body.revision &&
+          current.designs.some(
+            ({ options }) => options.stationery.type === "organization",
+          )
+        ) {
+          return "in-use";
+        }
         const [row] = await tx
           .update(organizationSettings)
           .set({
@@ -51,7 +73,7 @@ export default createSafeRootHandler(
           )
           .returning({ organizationId: organizationSettings.organizationId });
         if (!row) {
-          return false;
+          return "stale";
         }
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.UPDATE,
@@ -63,10 +85,19 @@ export default createSafeRootHandler(
             revision: body.revision,
           },
         });
-        return true;
+        return "cleared";
       }),
     );
-    if (!cleared) {
+    if (cleared === "in-use") {
+      return Result.err(
+        new HandlerError({
+          status: 409,
+          code: "conflict",
+          message: "A saved design still uses this letterhead.",
+        }),
+      );
+    }
+    if (cleared === "stale") {
       return Result.err(
         new HandlerError({
           status: 409,
