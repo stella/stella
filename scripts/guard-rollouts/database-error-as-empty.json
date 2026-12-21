@@ -1,8 +1,7 @@
 {
   "id": "database-error-as-empty",
   "rules": ["no-failure-as-empty/no-failure-as-empty"],
-  "type": "changed-lines",
-  "expiresAt": "2026-12-25T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "lint",
