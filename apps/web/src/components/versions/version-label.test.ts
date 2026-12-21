@@ -28,6 +28,8 @@ test("only complete labels naming earlier versions are translated", () => {
     "Restored from v02",
     "Restored from v3",
     "Restored from v4",
+    "Restored from v9007199254740992",
+    `Restored from v${"9".repeat(400)}`,
   ]) {
     expect(versionDisplayLabel({ label, versionNumber: 3 }, italian)).toBe(
       label,
