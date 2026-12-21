@@ -24,6 +24,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { FieldDiffs } from "@/api/lib/audit-log";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { readFindingDecisionHistory } from "@/api/lib/document-review/finding-decision-history";
+import { executableReviewFix } from "@/api/lib/document-review/review-fix-target";
 import {
   DOCUMENT_REVIEW_APPLICATION_STATUS,
   DOCUMENT_REVIEW_DECISION,
@@ -142,7 +143,10 @@ const decideDocumentReviewFinding = createSafeHandler(
         if (finding === undefined) {
           return { type: "not-found" } as const;
         }
-        if (recordsApplication && finding.payload.finding.fix === null) {
+        if (
+          recordsApplication &&
+          executableReviewFix(finding.payload.finding) === null
+        ) {
           return { type: "no-fix" } as const;
         }
 

@@ -41,6 +41,7 @@ type StoredFinding = {
   positionId: string;
   payload: {
     finding: {
+      citations: { blockId: string; text: string }[];
       fix: { kind: "replaceBlock"; blockId: string; text: string } | null;
     };
   };
@@ -61,6 +62,7 @@ const storedFinding = (
     positionId: POSITION_ID,
     payload: {
       finding: {
+        citations: [{ blockId: "p-1", text: "Original" }],
         fix: { kind: "replaceBlock", blockId: "p-1", text: "Updated" },
       },
     },
@@ -301,6 +303,25 @@ describe("decideDocumentReviewFinding", () => {
       applicationStatus: "applied",
       appliedAt: "2026-08-25T08:01:00.000Z",
     });
+    expect(updates).toEqual([]);
+    expect(auditEvents).toEqual([]);
+  });
+
+  test("a stored whole-block edit spanning multiple cited blocks cannot be marked applied", async () => {
+    const rows = storedFinding("open");
+    for (const row of rows) {
+      row.payload.finding.citations.push({
+        blockId: "p-2",
+        text: "Another term",
+      });
+    }
+    const { auditEvents, context, updates } = createHarness(rows);
+    expect(
+      await decideDocumentReviewFinding.handler({
+        ...context,
+        body: { decision: "accepted", applicationStatus: "applied" },
+      }),
+    ).toMatchObject({ code: 422 });
     expect(updates).toEqual([]);
     expect(auditEvents).toEqual([]);
   });

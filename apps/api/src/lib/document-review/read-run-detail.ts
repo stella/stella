@@ -34,6 +34,7 @@ import {
   findingForReader,
   readableReferenceWorkspaces,
 } from "@/api/lib/document-review/reference-visibility";
+import { executableReviewFix } from "@/api/lib/document-review/review-fix-target";
 import { DOCUMENT_REVIEW_FINDINGS_PER_RUN_MAX } from "@/api/lib/document-review/run-contract";
 import { PLAYBOOK_VERSION_SOURCE } from "@/api/lib/workflow/playbook-positions";
 
@@ -117,6 +118,7 @@ export const readDocumentReviewRunDetail = async function* ({
           // The staged redline, when the run produced one. At most one row
           // can match: `origin_review_finding_id` is uniquely indexed.
           suggestionId: docxSuggestions.id,
+          suggestionStatus: docxSuggestions.status,
         })
         .from(documentReviewFindings)
         .leftJoin(
@@ -198,27 +200,34 @@ export const readDocumentReviewRunDetail = async function* ({
       }),
       decisionCounts: tallyDecisions(findings.map(({ decision }) => decision)),
     },
-    findings: findings.map((finding) => ({
-      id: finding.id,
-      positionId: finding.positionId,
-      positionTitle: finding.positionTitle,
-      outcome: finding.outcome,
-      payload: {
-        finding: findingForReader(finding.payload.finding, {
-          runSources,
-          readable,
-        }),
-      },
-      decision: finding.decision,
-      flags: finding.flags,
-      decidedBy: finding.decidedBy,
-      decidedAt:
-        finding.decidedAt === null ? null : finding.decidedAt.toISOString(),
-      applicationStatus: finding.applicationStatus,
-      appliedBy: finding.appliedBy,
-      appliedAt:
-        finding.appliedAt === null ? null : finding.appliedAt.toISOString(),
-      suggestionId: finding.suggestionId,
-    })),
+    findings: findings.map((finding) => {
+      const shown = findingForReader(finding.payload.finding, {
+        runSources,
+        readable,
+      });
+      const fix = executableReviewFix(shown);
+      return {
+        id: finding.id,
+        positionId: finding.positionId,
+        positionTitle: finding.positionTitle,
+        outcome: finding.outcome,
+        payload: {
+          finding: { ...shown, fix },
+        },
+        decision: finding.decision,
+        flags: finding.flags,
+        decidedBy: finding.decidedBy,
+        decidedAt:
+          finding.decidedAt === null ? null : finding.decidedAt.toISOString(),
+        applicationStatus: finding.applicationStatus,
+        appliedBy: finding.appliedBy,
+        appliedAt:
+          finding.appliedAt === null ? null : finding.appliedAt.toISOString(),
+        suggestionId:
+          fix === null && finding.suggestionStatus === "pending"
+            ? null
+            : finding.suggestionId,
+      };
+    }),
   };
 };

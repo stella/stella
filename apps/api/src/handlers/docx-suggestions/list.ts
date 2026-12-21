@@ -12,6 +12,7 @@ import {
   resourceIdSchema,
   workspaceParams,
 } from "@/api/lib/custom-schema";
+import { executableReviewFindingIds } from "@/api/lib/document-review/executable-review-suggestions";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { createCursorPage } from "@/api/lib/pagination";
 import type {
@@ -194,9 +195,9 @@ const listDocxSuggestions = createSafeHandler(
       }
     }
 
-    const rows = yield* Result.await(
-      safeDb((tx) =>
-        tx
+    const { page: visiblePage, valid: executableIds } = yield* Result.await(
+      safeDb(async (tx) => {
+        const rows = await tx
           .select({
             ...DOCX_SUGGESTION_LIST_COLUMNS,
             createdAtCursor:
@@ -205,32 +206,52 @@ const listDocxSuggestions = createSafeHandler(
           .from(docxSuggestions)
           .where(and(...conditions))
           .orderBy(asc(docxSuggestions.createdAt), asc(docxSuggestions.id))
-          .limit(limit + 1),
-      ),
-    );
+          .limit(limit + 1);
 
-    const page = createCursorPage({
-      rows,
-      limit,
-      cursorForItem: (item) =>
-        docxSuggestionCursor.encode(item.createdAtCursor, item.id),
-    });
+        const page = createCursorPage({
+          rows,
+          limit,
+          cursorForItem: (item) =>
+            docxSuggestionCursor.encode(item.createdAtCursor, item.id),
+        });
+
+        // Cut the page first so a withheld item still advances the cursor.
+        const valid = await executableReviewFindingIds({
+          tx,
+          workspaceId,
+          entityId: params.entityId,
+          findingIds: page.items.flatMap((item) =>
+            item.status === "pending" && item.originReviewFindingId !== null
+              ? [item.originReviewFindingId]
+              : [],
+          ),
+        });
+        return { page, valid };
+      }),
+    );
 
     // `createdAtCursor` is the serialization projection, not part of the
     // response contract; drop it after the page is cut.
     return Result.ok({
-      ...page,
-      items: page.items.map((item) => ({
-        id: item.id,
-        opPayload: item.opPayload,
-        comment: item.comment,
-        severity: item.severity,
-        area: item.area,
-        status: item.status,
-        appliedMode: item.appliedMode,
-        createdAt: item.createdAt,
-        origin: suggestionOrigin(item.originReviewFindingId),
-      })),
+      ...visiblePage,
+      items: visiblePage.items
+        .filter(
+          (item) =>
+            item.status !== "pending" ||
+            item.originReviewFindingId === null ||
+            executableIds.has(item.originReviewFindingId),
+        )
+        .map((item) => ({
+          id: item.id,
+          opPayload: item.opPayload,
+          comment: item.comment,
+          severity: item.severity,
+          area: item.area,
+          status: item.status,
+          appliedMode: item.appliedMode,
+          createdAt: item.createdAt,
+          origin: suggestionOrigin(item.originReviewFindingId),
+        })),
     });
   },
 );

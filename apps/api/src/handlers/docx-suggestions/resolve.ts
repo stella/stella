@@ -1,10 +1,15 @@
 import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 
+import { API_VALIDATION_ERROR_CODE } from "@stll/api-contract";
+
+import { resultTx } from "@/api/db/safe-db";
 import { docxSuggestions } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
+import { executableReviewFindingIds } from "@/api/lib/document-review/executable-review-suggestions";
 import { syncReviewFindingsForSuggestions } from "@/api/lib/document-review/suggestion-finding-sync";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 import { tResolveDocxSuggestionBody } from "./schemas";
@@ -64,7 +69,7 @@ const resolveDocxSuggestion = createSafeHandler(
     const appliedMode = body.status === "accepted" ? body.appliedMode : null;
 
     const updated = yield* Result.await(
-      safeDb(async (tx) => {
+      resultTx(safeDb, async (tx) => {
         // audit: skip — the audit trail is the row itself: this write records
         // resolvedByUserId + resolvedAt (who resolved it, when). A separate
         // audit_log row would duplicate that with no added accountability. The
@@ -91,19 +96,35 @@ const resolveDocxSuggestion = createSafeHandler(
             originReviewFindingId: docxSuggestions.originReviewFindingId,
           });
 
+        const findingIds = rows.flatMap((row) =>
+          row.originReviewFindingId === null ? [] : [row.originReviewFindingId],
+        );
+        if (body.status === "accepted" && findingIds.length > 0) {
+          const valid = await executableReviewFindingIds({
+            tx,
+            workspaceId,
+            entityId: params.entityId,
+            findingIds,
+          });
+          if (valid.size !== findingIds.length) {
+            return Result.err(
+              new HandlerError({
+                status: 422,
+                code: API_VALIDATION_ERROR_CODE,
+                message: "This review finding has no proposed edit to apply.",
+              }),
+            );
+          }
+        }
         await syncReviewFindingsForSuggestions({
           tx,
           workspaceId,
-          findingIds: rows.flatMap((row) =>
-            row.originReviewFindingId === null
-              ? []
-              : [row.originReviewFindingId],
-          ),
+          findingIds,
           status: body.status,
           userId: user.id,
           recordAuditEvent,
         });
-        return rows;
+        return Result.ok(rows);
       }),
     );
 

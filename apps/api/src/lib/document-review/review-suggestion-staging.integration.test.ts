@@ -19,8 +19,12 @@ import {
   test,
 } from "bun:test";
 import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
+import * as v from "valibot";
 
-import { DOCX_SUGGESTIONS_PENDING_MAX } from "@stll/api-contract";
+import {
+  DOCX_SUGGESTIONS_PAGE_SIZE_MAX,
+  DOCX_SUGGESTIONS_PENDING_MAX,
+} from "@stll/api-contract";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 
 import {
@@ -34,6 +38,8 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
+import readDocumentReviewRun from "@/api/handlers/document-reviews/read-run";
+import listDocxSuggestions from "@/api/handlers/docx-suggestions/list";
 import resolveDocxSuggestion from "@/api/handlers/docx-suggestions/resolve";
 import revertDocxSuggestion from "@/api/handlers/docx-suggestions/revert";
 import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
@@ -456,10 +462,141 @@ describe("review fixes staged as folio suggestions", () => {
     expect(await suggestionsFor(fixedFindingId)).toHaveLength(1);
   });
 
-  test("resolving the staged suggestion resolves the finding it came from", async () => {
+  test("a legacy whole-clause proposal with several anchors cannot be hydrated or accepted, but can be dismissed", async () => {
     const target = reviewTarget();
     const runId = await seedRunningRun(target, 1);
-    const findingId = await seedFinding(runId, target, payloadWithFix);
+    const blockId = "para-4";
+    const text = "Notice is due in six months.";
+    const payload: DocumentReviewFindingPayload = {
+      finding: {
+        ...payloadWithoutFix.finding,
+        verdict: "deviation",
+        citations: [
+          { blockId, text: "Claims lapse after one year." },
+          { blockId: "para-7", text: "Notice is required." },
+        ],
+        fix: { kind: "replaceBlock", blockId, text },
+      },
+    };
+    const findingId = await seedFinding(runId, target, payload);
+    // Seed an existing queued row directly, independently of today's staging rules.
+    const suggestionId = toSafeId<"docxSuggestion">(Bun.randomUUIDv7());
+    const params = { workspaceId: ids.wsA1, entityId: target.entityId };
+    await testDb.insert(docxSuggestions).values({
+      ...params,
+      id: suggestionId,
+      createdAt: new Date("2000-01-01T00:00:00Z"),
+      originReviewFindingId: findingId,
+      opPayload: { id: findingId, type: "replaceBlock", blockId, text },
+      severity: "high",
+      area: "Notice",
+      status: "pending",
+    });
+    expect(
+      await runHandler(readDocumentReviewRun, {
+        params: { workspaceId: ids.wsA1, runId },
+      }),
+    ).toMatchObject({
+      findings: [
+        {
+          id: findingId,
+          payload: {
+            finding: { fix: null, citations: payload.finding.citations },
+          },
+          suggestionId: null,
+        },
+      ],
+    });
+    const validTarget = reviewTarget();
+    const validRunId = await seedRunningRun(validTarget, 1);
+    const validFindingId = await seedFinding(
+      validRunId,
+      validTarget,
+      payloadWithFix,
+    );
+    await finalize(validRunId, validTarget, 1);
+    const validSuggestionId =
+      (await suggestionsFor(validFindingId)).at(0)?.id ??
+      panic("Expected a second actionable suggestion");
+    const stored = await testDb
+      .select({ id: docxSuggestions.id })
+      .from(docxSuggestions)
+      .where(
+        and(
+          eq(docxSuggestions.workspaceId, ids.wsA1),
+          eq(docxSuggestions.entityId, target.entityId),
+          eq(docxSuggestions.status, "pending"),
+        ),
+      )
+      .orderBy(asc(docxSuggestions.createdAt), asc(docxSuggestions.id));
+    expect(stored.at(0)).toEqual({ id: suggestionId });
+    expect(stored).toContainEqual({ id: validSuggestionId });
+    const first = v.parse(
+      v.object({ items: v.array(v.unknown()), nextCursor: v.string() }),
+      await runHandler(listDocxSuggestions, {
+        params,
+        query: { status: "pending", limit: 1 },
+      }),
+    );
+    expect(first.items).toEqual([]);
+    const page = await runHandler(listDocxSuggestions, {
+      params,
+      query: {
+        status: "pending",
+        limit: DOCX_SUGGESTIONS_PAGE_SIZE_MAX,
+        cursor: first.nextCursor,
+      },
+    });
+    expect(page).toMatchObject({
+      items: stored.filter(({ id }) => id !== suggestionId),
+      nextCursor: null,
+    });
+    expect(
+      await runHandler(resolveDocxSuggestion, {
+        params: { ...params, suggestionId },
+        body: { status: "accepted", appliedMode: "suggested" },
+      }),
+    ).toMatchObject({ code: 422 });
+    expect(await findingState(findingId)).toMatchObject({
+      decision: "open",
+      applicationStatus: "pending",
+    });
+    expect(await suggestionsFor(findingId)).toMatchObject([
+      { status: "pending" },
+    ]);
+    expect(
+      await runHandler(resolveDocxSuggestion, {
+        params: { ...params, suggestionId },
+        body: { status: "rejected" },
+      }),
+    ).toEqual({ updated: true });
+    expect(await findingState(findingId)).toMatchObject({
+      decision: "dismissed",
+      applicationStatus: "pending",
+    });
+    expect(
+      await runHandler(readDocumentReviewRun, {
+        params: { workspaceId: ids.wsA1, runId },
+      }),
+    ).toMatchObject({
+      findings: [
+        { id: findingId, suggestionId, payload: { finding: { fix: null } } },
+      ],
+    });
+  });
+
+  test("an exact term edit with additional context can still resolve the finding it came from", async () => {
+    const target = reviewTarget();
+    const runId = await seedRunningRun(target, 1);
+    const findingId = await seedFinding(runId, target, {
+      finding: {
+        ...payloadWithFix.finding,
+        citations: [
+          { blockId: "para-1", text: "The notices below apply." },
+          ...payloadWithFix.finding.citations,
+        ],
+      },
+    });
     await finalize(runId, target, 1);
     const suggestionId = (await suggestionsFor(findingId)).at(0)?.id;
     expect(suggestionId).toBeDefined();
