@@ -31,6 +31,27 @@ const extracted: ExtractedDocument = {
 };
 
 describe("diffParagraphs", () => {
+  test("counts inserted and removed words across replacements and skipped paragraphs", () => {
+    const { stats, skippedRewrites } = diffParagraphs(
+      {
+        ...extracted,
+        paragraphs: [
+          { index: 1, text: "Cena 10 Kč" },
+          { index: 2, text: "" },
+          { index: 3, text: "Druhá věta." },
+        ],
+      },
+      [
+        { paragraphIndex: 1, newText: "Cena 20 Kč" },
+        { paragraphIndex: 2, newText: "Nový dodatek." },
+        { paragraphIndex: 3, newText: "" },
+        { paragraphIndex: 99, newText: "Missing paragraph" },
+      ],
+    );
+    expect(stats).toEqual({ wordsAdded: 3, wordsRemoved: 3 });
+    expect(skippedRewrites).toEqual([99]);
+  });
+
   test("word replacement produces replace edits", () => {
     const rewrites: ParagraphRewrite[] = [
       {
