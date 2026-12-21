@@ -590,6 +590,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/src/env-base-schema.ts",
     "apps/api/src/env-provider-key.ts",
     "apps/api/src/env-schema.ts",
+    "apps/api/src/env-session.ts",
     "apps/api/src/env-soft-law.ts",
     "apps/api/src/db/role-names.ts",
     "apps/api/src/lib/*",

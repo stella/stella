@@ -1,9 +1,8 @@
 import { and, isNull, or, sql } from "drizzle-orm";
 import type { AnyColumn } from "drizzle-orm";
 
-import { DAY_IN_MS } from "@stll/time";
-
 import { session } from "@/api/db/auth-schema";
+import { SESSION_ABSOLUTE_AGE_SECONDS } from "@/api/env-session";
 import { accountAllowsAccess } from "@/api/lib/db/account-access-predicate";
 import { SYNTHETIC_SESSION_PREFIX } from "@/api/lib/synthetic-principal/constants";
 
@@ -29,7 +28,7 @@ export const hasRecentAdministratorSignIn = (
   );
 };
 
-export const SESSION_ABSOLUTE_AGE_MS = 90 * DAY_IN_MS;
+export const SESSION_ABSOLUTE_AGE_MS = SESSION_ABSOLUTE_AGE_SECONDS * 1000;
 // A web-link handoff session ends after this long without a request.
 const SESSION_IDLE_AGE_MS = 60 * 60 * 1000;
 
