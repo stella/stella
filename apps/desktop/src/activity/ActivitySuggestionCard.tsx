@@ -426,9 +426,16 @@ export const ActivitySuggestionCard = ({
       card.current ?? panic("Suggestion card mounted without its element");
     element.focus({ preventScroll: true });
     element.scrollIntoView({ block: "nearest" });
+    // On screen means inside the page's scroll viewport, which starts below
+    // the title bar strip, not inside the window.
+    const viewport = element.closest("[data-slot=scroll-area-viewport]");
     const observer = new ResizeObserver(() => {
       const { bottom, top } = element.getBoundingClientRect();
-      if (bottom > 0 && top < window.innerHeight) {
+      const shown = viewport?.getBoundingClientRect() ?? {
+        bottom: window.innerHeight,
+        top: 0,
+      };
+      if (bottom > shown.top && top < shown.bottom) {
         element.scrollIntoView({ block: "nearest" });
       }
     });

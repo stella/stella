@@ -5211,12 +5211,15 @@ for (const platform of ["mac", "windows"] as const) {
     // under the macOS window buttons, scrolled to the end or not.
     const heading = page.getByRole("heading", { level: 1 });
     for (const end of [false, true]) {
-      await page
+      const scrolledBy = await page
         .locator("[data-slot=scroll-area-viewport]")
         .first()
         .evaluate((viewport, toEnd) => {
           viewport.scrollTop = toEnd ? viewport.scrollHeight : 0;
+          return viewport.scrollTop;
         }, end);
+      // The day is longer than the window, so the end is really scrolled to.
+      expect(scrolledBy > 0).toBe(end);
       expect(
         await page.evaluate(
           () =>
