@@ -10,11 +10,20 @@ import { isRecord } from "@/api/lib/type-guards";
 import type { StoredDelivery } from "./verify-stored-delivery";
 
 type Subject<Input> = { handler: (input: Input) => unknown };
-type Refusal = { code: number; response: unknown };
-const expectedRefusal = ({ code, response }: Refusal) => {
+type Refusal = {
+  code: number;
+  response: unknown;
+  /** Live receipt from the dependency that injects the failure. */
+  fault?: { readonly triggered: boolean };
+};
+const expectedRefusal = ({ code, response, fault }: Refusal) => {
   ok(
     Number.isInteger(code) && code >= 400 && code < 600,
     "expected an HTTP refusal",
+  );
+  ok(
+    code < 500 || fault !== undefined,
+    "server failure requires an injected fault",
   );
   return { code, value: response };
 };
@@ -85,6 +94,29 @@ type Setup<Input> = (
   verify: (scenario: Scenario<Input>) => Promise<void>,
 ) => Promise<void>;
 
+const observeAttempt = async <Input>(
+  run: Subject<Input>["handler"],
+  input: Input,
+  fault: Refusal["fault"],
+) => {
+  if (fault) {
+    deepStrictEqual(
+      fault.triggered,
+      false,
+      "fault already triggered before attempt",
+    );
+  }
+  const answer = await run(input);
+  if (fault) {
+    deepStrictEqual(
+      fault.triggered,
+      true,
+      "attempt did not trigger the injected fault",
+    );
+  }
+  return answer;
+};
+
 // Keep the oracle outside fixture code. A fixture owns setup and cleanup, but
 // cannot substitute a successful response for an actual call to the handler.
 export const verifyWrite = async <Input>(
@@ -151,7 +183,7 @@ export const verifyWrite = async <Input>(
         "retry must succeed",
       );
       deepStrictEqual(
-        unwrapStatus(await run(refused)),
+        unwrapStatus(await observeAttempt(run, refused, refusal.fault)),
         expected.refusal,
         "unexpected refusal",
       );
@@ -260,7 +292,11 @@ export const verifyWrite = async <Input>(
           typeof first !== "object" || first === null || repeated !== first,
           "replay requires a fresh request context",
         );
-        const answer = await run(repeated);
+        const answer = await observeAttempt(
+          run,
+          repeated,
+          typeof replay === "object" ? replay.fault : undefined,
+        );
         if (expected.replay === "stored-response") {
           await verifyStoredResponse(answer, expected.success);
         } else {

@@ -115,6 +115,59 @@ test("an audit-only delete cannot pass when the read omits the seeded target", a
   );
 });
 
+test("each server failure must trigger its own fault during the expected attempt", async () => {
+  const exercise = async (
+    phase: "refusal" | "replay",
+    mode: "missing" | "early" | "missed" | "hit",
+  ) => {
+    const fault = { triggered: phase === "refusal" && mode === "early" };
+    const unavailable = {
+      code: 503,
+      response: "unavailable",
+      ...(mode === "missing" ? {} : { fault }),
+    };
+    const saved: string[] = [];
+    await verifyWrite(
+      {
+        handler: ({ retry }: { retry: boolean }) => {
+          if (retry && saved.length === 0) {
+            saved.push("done");
+            if (phase === "replay" && mode === "early") {
+              fault.triggered = true;
+            }
+            return success;
+          }
+          const attempt = retry ? "replay" : "refusal";
+          if (attempt === phase) {
+            if (mode === "hit") {
+              fault.triggered = true;
+            }
+            return status(503, "unavailable");
+          }
+          return status(409, "conflict");
+        },
+      },
+      async (verify) =>
+        await verify({
+          read: async () => saved,
+          before: [],
+          refused: { retry: false },
+          refusal: phase === "refusal" ? unavailable : refusal,
+          retry: () => ({ retry: true }),
+          replay: phase === "replay" ? unavailable : refusal,
+          success,
+          after: ["done"],
+        }),
+    );
+  };
+  for (const phase of ["refusal", "replay"] as const) {
+    await exercise(phase, "hit");
+    await rejects(exercise(phase, "missing"), /requires an injected fault/u);
+    await rejects(exercise(phase, "early"), /already triggered/u);
+    await rejects(exercise(phase, "missed"), /did not trigger/u);
+  }
+});
+
 test("a fixture cannot skip the check", async () => {
   await rejects(
     verifyWrite({ handler: () => success }, async () => undefined),
