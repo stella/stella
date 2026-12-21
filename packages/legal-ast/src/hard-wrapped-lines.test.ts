@@ -484,4 +484,45 @@ describe("positioned lines", () => {
       ),
     ).toBe(true);
   });
+
+  test("a full line listing cited points runs on into the next label", () => {
+    const full = (above: string, line: string) => ({
+      previous: at(above),
+      line: at(line, 72, 300),
+      indented: false,
+      rightEdge: RIGHT_EDGE,
+    });
+    expect(
+      opensBlockParagraph(
+        full(
+          "povolil provozování sázkových her vymezených v § 2 písm. e), i), l),",
+          "m) a n) a loterií a jiných podobných her",
+        ),
+      ),
+    ).toBe(false);
+    expect(
+      opensBlockParagraph(
+        full("podle § 2 písm. a), c) a", "g) přestupkového zákona"),
+      ),
+    ).toBe(false);
+  });
+
+  test("a list point closing on a cited label still ends its point", () => {
+    expect(
+      opensBlockParagraph({
+        previous: at("a) podle § 2 písm. b),", 72, 200),
+        line: at("c) pro elektronickou aukci,", 72, 300),
+        indented: false,
+        rightEdge: RIGHT_EDGE,
+      }),
+    ).toBe(true);
+    expect(
+      opensBlockParagraph({
+        previous: at("je-li to vzhledem k jejich povaze vhodné, a"),
+        line: at("f) informace týkající se použitého nástroje", 72, 300),
+        indented: false,
+        rightEdge: RIGHT_EDGE,
+      }),
+    ).toBe(true);
+  });
 });

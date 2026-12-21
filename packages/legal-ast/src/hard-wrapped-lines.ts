@@ -919,6 +919,41 @@ export const continuesSentence = (
   /^[\p{Ll}\d]/u.test(line.text.trimStart());
 
 /**
+ * A line ending inside a sentence that lists points by their labels: on a
+ * label followed by a comma or a joining word (`písm. e), i), l),`,
+ * `písm. a), c) a`).
+ */
+const ENDS_ON_POINT_REFERENCE =
+  /(?:^|[\s(,])(?:\d{1,3}|\p{Ll})\)(?:,|\s+(?:a|i|aj|nebo|anebo|či|až|alebo|lub|albo|oraz|and|or))$/u;
+/** A line opening on a point label of the kind such a list cites: `m)`, `3)`. */
+const OPENS_ON_POINT_REFERENCE = /^(?:\d{1,3}|\p{Ll})\)\s/u;
+
+/**
+ * Whether `line` goes on with a list of point labels the full line above
+ * broke off (`… písm. e), i), l),` / `m) a n) a loterií …`), so its label is
+ * a cited point and not a point of its own.
+ *
+ * The line above has to have run out of room. A point of a printed list ends
+ * its paragraph on a ragged last line even where that point itself closes
+ * on a cited label (`a) podle písm. b),` / `c) …`), so a short line above
+ * still lets the label open the next point.
+ */
+const continuesPointEnumeration = ({
+  previous,
+  line,
+  rightEdge,
+  markers,
+}: {
+  previous: PositionedLine;
+  line: PositionedLine;
+  rightEdge: number;
+  markers: PointMarkers;
+}): boolean =>
+  ENDS_ON_POINT_REFERENCE.test(previous.text.trimEnd()) &&
+  OPENS_ON_POINT_REFERENCE.test(line.text.trimStart()) &&
+  ranOutOfRoom({ previous, line, rightEdge, markers });
+
+/**
  * Whether `line` opens a paragraph, where the indent alone misreads blocks
  * and lists.
  *
@@ -954,7 +989,8 @@ export const opensBlockParagraph = ({
   // sentences, so only the full-line test reads those.
   if (
     (markers.numbered.test(line.text.trimStart()) &&
-      !runsIntoNumber(previous, line)) ||
+      !runsIntoNumber(previous, line) &&
+      !continuesPointEnumeration({ previous, line, rightEdge, markers })) ||
     (markers.paragraphNumber?.test(line.text.trimStart()) === true &&
       next !== undefined &&
       next.text.length > 0 &&

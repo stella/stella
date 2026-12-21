@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "PL_SN",
   "key": "pl-sn",
-  "parserVersion": 40,
+  "parserVersion": 41,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Darkline reads positioned PDF glyphs and font changes for paragraph boundaries, emphasis and footnote references. These text layout changes have no separate feature index."
+    "reason": "A printed line that breaks a sentence listing cited points (\"písm. e), i), l),\" / \"m) a n)\") no longer opens a paragraph at the next line's label when the line above ran to the margin; only block boundaries in block text change and they have no feature storage of their own."
   }
 }
