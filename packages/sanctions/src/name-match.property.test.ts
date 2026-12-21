@@ -325,18 +325,22 @@ describe("name matching (properties)", () => {
           const prefix = syllables.join("");
           const listed = prefix + suffix.charAt(0);
           const query = prefix + suffix;
-          const entries = [entry(listed)];
-          const index = buildNameIndex(entries);
-          expect(index.sharedVocabulary).toBe(true);
-          const expected =
-            bruteForceNameMatches(
-              runSteps(nameIndexSteps(entries)),
-              nameReading(query, "person"),
-            ).get(0) ?? panic("Expected one raw edit");
-          expect(
-            matchesFor(index, query, expected.score).get(0)?.score,
-          ).toBeCloseTo(expected.score, 12);
-          expect(score(query, listed)).toBeCloseTo(expected.score, 12);
+          for (const [name, search] of [
+            [listed, query],
+            [query, listed],
+          ] as const) {
+            const entries = [entry(name)];
+            const index = buildNameIndex(entries);
+            expect(index.sharedVocabulary).toBe(name === listed);
+            const expected =
+              bruteForceNameMatches(
+                runSteps(nameIndexSteps(entries)),
+                nameReading(search, "person"),
+              ).get(0) ?? panic("Expected one raw edit");
+            expect(
+              matchesFor(index, search, expected.score).get(0)?.score,
+            ).toBeCloseTo(expected.score, 12);
+          }
         },
       ),
       { seed: propertySeed() },

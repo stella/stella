@@ -322,6 +322,22 @@
       "date": "2026-12-15"
     }
   ],
+  "packages/sanctions/src/name-match.property.test.ts::a shared vocabulary retains both query spellings at the exhaustive score cutoff": [
+    {
+      "seed": 20260901,
+      "path": "0:0:0:0",
+      "note": "Shared vocabulary comparison against exhaustive scoring",
+      "date": "2026-12-21"
+    }
+  ],
+  "packages/sanctions/src/name-match.property.test.ts::single-word strong-name scores are symmetric": [
+    {
+      "seed": 201524218,
+      "path": "542",
+      "note": "Distinct raw and folded spellings in a shared vocabulary",
+      "date": "2026-12-21"
+    }
+  ],
   "packages/ui/src/calendar/day-calendar.logic.test.ts::day calendar snapping is idempotent and stays inside the day": [
     {
       "seed": -710056336,
