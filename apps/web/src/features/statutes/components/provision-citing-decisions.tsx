@@ -41,6 +41,7 @@ import type { api } from "@/lib/api";
 import { optionalArray } from "@/lib/arrays";
 import { detached } from "@/lib/detached";
 import type { PublicLawData } from "@/lib/public-law-api";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 import { ProvisionSection } from "./provision-section";
 
@@ -218,11 +219,20 @@ export const useProvisionCitations = ({
   eli,
   jurisdiction,
 }: ProvisionCitationTarget) => {
-  const counts = useQuery(statuteCitationCountsOptions({ eli, jurisdiction }));
+  // Both reads use published case law, which workspace writes cannot change.
+  const counts = useQuery(
+    resourceQueryOptions(statuteCitationCountsOptions({ eli, jurisdiction }), {
+      type: "independent",
+    }),
+  );
   const ready = counts.data?.status === "ready" ? counts.data : null;
   const row = ready?.provisions.find((item) => item.anchor === anchorId);
   const key = { anchor: anchorId, eli, jurisdiction };
-  const leadingQuery = useQuery(topCitingDecisionsOptions(key));
+  const leadingQuery = useQuery(
+    resourceQueryOptions(topCitingDecisionsOptions(key), {
+      type: "independent",
+    }),
+  );
   return {
     counts,
     key,
