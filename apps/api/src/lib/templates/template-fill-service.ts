@@ -13,6 +13,7 @@ import { panic, Result } from "better-result";
 
 import { isFillableTemplateInputField } from "@stll/api-contract/template-recipe";
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 import { loopContext } from "@stll/docx-engine/block-directives";
 import { manifestNamedConditions } from "@stll/docx-engine/manifest-conditions";
 import {
@@ -1250,13 +1251,13 @@ const prepareClauseOccurrences = async ({
       documentText,
       generate: generateAiValue,
     });
-    aiFieldErrors.push(...scopedDrafted.errors);
+    pushEach(aiFieldErrors, scopedDrafted.errors);
     const scopedDecided = await resolveAiConditions({
       values: scopedDrafted.values,
       fields,
       decide: decideAiCondition,
     });
-    conditionDecisions.push(...scopedDecided.conditions);
+    pushEach(conditionDecisions, scopedDecided.conditions);
     if (!isTemplateData(scopedDecided.values)) {
       return panic(
         "Prepared clause scope holds values outside the template data model",
@@ -1930,8 +1931,8 @@ const fillTemplateDocxWithPolicy = async <TRejection = never>(
     if (prepared.type === "refused") {
       return prepared.rejection;
     }
-    aiFieldErrors.push(...prepared.aiFieldErrors);
-    conditionDecisions.push(...prepared.conditionDecisions);
+    pushEach(aiFieldErrors, prepared.aiFieldErrors);
+    pushEach(conditionDecisions, prepared.conditionDecisions);
 
     const settled = await settleRenderedFill({
       file: fillSource,
