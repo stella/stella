@@ -172,6 +172,32 @@ const overlayCapabilities: ReadonlySet<string> = new Set(
 const DRAG_STRIP_PATTERN =
   /<WindowDragRegion \/>|\sdata-tauri-drag-region(?=[\s=>])/u;
 
+/** A React page's `<main>` and the first class string it carries. */
+const MAIN_CLASS_PATTERN =
+  /<main\b(?:\s+(?!className)[\w-]+(?:=\S+)?)*\s+className=\{?(?:cn\(\s*)?"([^"]*)"/gu;
+const MAIN_PATTERN = /<main\b/gu;
+
+/**
+ * The window buttons sit over the top of a page that covers its title bar,
+ * so a page whose document scrolls slides its content, sticky headers
+ * included, under them. Each `<main>` of such a page is a frame of the
+ * window's height that never grows; what is long scrolls inside it, below
+ * the strip.
+ */
+const fixedFrameViolations = (source: string) => {
+  const classes = [...source.matchAll(MAIN_CLASS_PATTERN)].map(
+    (match) => match.at(1) ?? "",
+  );
+  const unread = (source.match(MAIN_PATTERN)?.length ?? 0) - classes.length;
+  return [
+    ...(unread > 0 ? [`${unread} <main> without a readable class`] : []),
+    ...classes.filter(
+      (names) =>
+        !names.split(/\s+/u).includes("h-dvh") || /\bmin-h-/u.test(names),
+    ),
+  ];
+};
+
 const readSource = async (sourcePath: string) =>
   readFile(path.join(DESKTOP_ROOT, sourcePath), "utf-8");
 
@@ -401,6 +427,36 @@ describe("window Tauri capabilities", () => {
       expect(permissions.has(DRAG_PERMISSION)).toBe(true);
     },
   );
+
+  test.each(
+    Object.values(OVERLAY_TITLE_BAR_WINDOWS)
+      .map(({ page }) => page)
+      .filter((page) => page.endsWith(".tsx")),
+  )("%s never scrolls under the window buttons", async (page) => {
+    const source = await readSource(page);
+    expect(source).toMatch(MAIN_PATTERN);
+    expect(fixedFrameViolations(source)).toEqual([]);
+  });
+
+  test("a page whose document can scroll is caught", () => {
+    expect(
+      fixedFrameViolations('<main className="bg-background flex h-dvh">'),
+    ).toEqual([]);
+    expect(
+      fixedFrameViolations(
+        '<main\n  className={cn(\n    "flex h-dvh flex-col",\n    mac ? "pt-10" : "pt-6",\n  )}\n>',
+      ),
+    ).toEqual([]);
+    expect(
+      fixedFrameViolations('<main className="bg-background min-h-dvh">'),
+    ).toEqual(["bg-background min-h-dvh"]);
+    expect(
+      fixedFrameViolations('<main className="flex h-dvh min-h-dvh">'),
+    ).toEqual(["flex h-dvh min-h-dvh"]);
+    expect(fixedFrameViolations("<main className={shell}>")).toEqual([
+      "1 <main> without a readable class",
+    ]);
+  });
 
   test("a page without its drag strip or permission is caught", () => {
     expect(DRAG_STRIP_PATTERN.test('<main className="pt-10">')).toBe(false);
