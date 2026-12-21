@@ -55,12 +55,54 @@ const bunPinExtraction = (script: string): string => {
 };
 
 describe("WebAssembly container builds", () => {
-  test("every container script reads the Bun pin the same way", () => {
-    const extractions = new Set(
-      containerScripts.map((relative) => bunPinExtraction(read(relative))),
-    );
-    expect(extractions.size).toBe(1);
-  });
+  const builder = read("scripts/build-wasm-container.sh");
+
+  test.each(containerScripts)(
+    "%s uses the shared toolchain",
+    async (relative) => {
+      const pkg = path.basename(path.dirname(path.dirname(relative)));
+      const mock = [
+        "set -eu",
+        "docker() {",
+        '  case "$1" in',
+        '    build) cat >&2; printf "sha256:%064d\\n" 0 ;;',
+        '    run) printf "%s\\n" "$@" ;;',
+        "    *) return 1 ;;",
+        "  esac",
+        "}",
+        "export -f docker",
+        'bash "$1"',
+      ].join("\n");
+      const result = Bun.spawn(["bash", "-c", mock, "test", relative], {
+        cwd: repositoryRoot,
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const [args, recipe, status] = await Promise.all([
+        new Response(result.stdout).text(),
+        new Response(result.stderr).text(),
+        result.exited,
+      ]);
+      expect(status).toBe(0);
+      expect(recipe).toContain(
+        "COPY --from=bun /usr/local/bin/bun /opt/bun/bun",
+      );
+      expect(recipe).toContain("RUN rustup target add wasm32-unknown-unknown");
+      expect(recipe).not.toContain(pkg);
+      expect(args).toContain(`/stella/packages/${pkg}\n`);
+      expect(args).toContain(`sha256:${"0".repeat(64)}\n`);
+      const prefix = `stella-${pkg.replace(/-wasm$/u, "")}-wasm-rust-`;
+      const lines = args.split("\n");
+      const volumes = lines.filter(
+        (_, index) => lines[index - 1] === "--volume",
+      );
+      expect(volumes).toHaveLength(3);
+      expect(volumes[1]).toStartWith(prefix);
+      expect(volumes[1]).toEndWith("-cargo:/cache/cargo");
+      expect(volumes[2]).toStartWith(prefix);
+      expect(volumes[2]).toEndWith("-target:/cache/target");
+    },
+  );
 
   test.each([
     [
@@ -76,7 +118,7 @@ describe("WebAssembly container builds", () => {
       '{\n\t"packageManager" : "bun@9.8.7" ,\n\t"x": 1\n}\n',
     ],
   ])("the Bun pin is read %s", async (_position, manifest) => {
-    const extraction = bunPinExtraction(read(containerScripts[0] ?? ""));
+    const extraction = bunPinExtraction(builder);
     const sed = Bun.spawn(["sed", "-n", extraction], {
       stdin: new TextEncoder().encode(manifest),
       stdout: "pipe",
@@ -92,7 +134,7 @@ describe("WebAssembly container builds", () => {
   test.each(containerScripts)(
     "%s pins the repository's Bun and Rust toolchains",
     (relative) => {
-      const script = read(relative);
+      const script = builder;
       expect(imageTag(script, "BUN_IMAGE")).toBe(`${bunVersion()}-slim`);
       const channel = /^channel = "([^"]+)"$/mu.exec(
         read(
