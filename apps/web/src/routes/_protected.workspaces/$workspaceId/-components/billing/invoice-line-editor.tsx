@@ -1,6 +1,5 @@
 import { useForm, useSelector } from "@tanstack/react-form";
 import { useQueryClient } from "@tanstack/react-query";
-import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
@@ -197,25 +196,21 @@ export const InvoiceLineEditor = ({
       },
       submitValues: "schema-output",
       onSubmit: async ({ value }) => {
-        // The mutation reports its own failure; the draft stays for a retry.
-        await Result.tryPromise(
-          async () =>
-            await update.mutateAsync({
-              workspaceId,
-              body: {
-                description: value.description,
-                ...(!isFlatFeeLine &&
-                quantityText(value.quantity) !== quantityText(line.quantity)
-                  ? { quantity: value.quantity }
-                  : {}),
-                ...(!isFlatFeeLine && value.unitPrice !== line.unitPrice
-                  ? {
-                      unitPriceMinor: value.unitPrice,
-                    }
-                  : {}),
-              },
-            }),
-        );
+        await update.mutateAsync({
+          workspaceId,
+          body: {
+            description: value.description,
+            ...(!isFlatFeeLine &&
+            quantityText(value.quantity) !== quantityText(line.quantity)
+              ? { quantity: value.quantity }
+              : {}),
+            ...(!isFlatFeeLine && value.unitPrice !== line.unitPrice
+              ? {
+                  unitPriceMinor: value.unitPrice,
+                }
+              : {}),
+          },
+        });
       },
     }),
   );
