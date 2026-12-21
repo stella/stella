@@ -160,7 +160,7 @@ export const DecisionCitationBox = ({
             >
               <CountLabel
                 capped={provisionCount !== null && provisionCapped}
-                count={provisionCount}
+                count={provisionCount === 0 ? "unstated" : provisionCount}
                 format={format.number}
                 label={t("caseLaw.viewer.provisionsCited")}
               />

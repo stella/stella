@@ -337,7 +337,7 @@ test("collapses treatment groups with more than 5 rows behind a localized show m
   });
 });
 
-test("both citation tabs retain their labels without a zero or note", async () => {
+test("all citation tabs retain their labels without a zero or note", async () => {
   const none = {
     mixed: 0,
     negative: 0,
@@ -346,13 +346,27 @@ test("both citation tabs retain their labels without a zero or note", async () =
     supportive: 0,
     unclassified: 0,
   };
-  mount([], [], {
+  const { client } = mount([], [], {
     ...summary,
     incoming: none,
     incomingByYear: [],
     outgoing: none,
   });
 
+  const options = decisionProvisionsInfiniteOptions(decisionId);
+  client.setQueryData(
+    options.queryKey,
+    (data) =>
+      data && {
+        ...data,
+        pages: data.pages.map((page) => ({ ...page, items: [] })),
+      },
+  );
+  expect(
+    await screen.findByRole("tab", {
+      name: messages.caseLaw.viewer.provisionsCited,
+    }),
+  ).toBeTruthy();
   expect(
     await screen.findByRole("tab", { name: messages.caseLaw.viewer.citedBy }),
   ).toBeTruthy();
