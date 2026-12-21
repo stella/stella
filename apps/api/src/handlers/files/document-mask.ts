@@ -9,8 +9,8 @@ import { loadAnonymizationGazetteerEntries } from "@/api/lib/anonymization-black
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
-import { documentMaskMatches } from "@/api/lib/document-mask-matches";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { documentMaskMatches } from "@/api/lib/files/document-mask-matches";
 import { fileFieldQuery } from "@/api/lib/files/live-version-field";
 import { readPdfPages } from "@/api/lib/files/pdf-text-lines";
 import { readUntrustedFile } from "@/api/lib/files/read-untrusted-file";

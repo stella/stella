@@ -3802,7 +3802,7 @@ test("document masking exposes only the live rendition alias and follows policy 
   await testDb.insert(anonymizationBlacklistEntries).values({
     id,
     organizationId: ids.orgA,
-    canonical: "Example Holdings",
+    canonical: "North Pier Holdings",
     variants: ["ROZSUDEK", "Other subsidiary"],
     label: "organization",
     createdBy: ids.userA1,

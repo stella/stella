@@ -2296,6 +2296,13 @@
       }
     },
     {
+      "id": "GET /v1/files/:workspaceId/document-mask/:fieldId",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "The saved rendition read records a delivery audit. Measure it with the print PDF fixture and a populated organization vocabulary."
+      }
+    },
+    {
       "id": "GET /v1/files/:workspaceId/print-pdf/:fieldId",
       "reason": {
         "type": "awaits-write-harness",

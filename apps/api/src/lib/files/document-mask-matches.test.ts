@@ -4,22 +4,22 @@ import { documentMaskMatches } from "./document-mask-matches";
 
 const terms = [
   {
-    canonical: "Example Holdings",
-    variants: ["Example Ltd", "Example Group"],
+    canonical: "North Pier Holdings",
+    variants: ["North Pier Ltd", "North Pier Group"],
     label: "organization",
   },
-  { canonical: "Other Company", variants: [], label: "organization" },
+  { canonical: "South Quay", variants: [], label: "organization" },
 ];
 
 test("alias matches return only the spellings present in the document", () => {
   expect(
     documentMaskMatches(
-      "😀 EXAMPLE\nLtd and Example Ltd and Example Ltd",
+      "😀 NORTH PIER\nLtd and North Pier Ltd and North Pier Ltd",
       terms,
     ),
   ).toEqual([
-    { surface: "EXAMPLE\nLtd", label: "organization" },
-    { surface: "Example Ltd", label: "organization" },
+    { surface: "NORTH PIER\nLtd", label: "organization" },
+    { surface: "North Pier Ltd", label: "organization" },
   ]);
   expect(documentMaskMatches("Unrelated text", terms)).toEqual([]);
 });
