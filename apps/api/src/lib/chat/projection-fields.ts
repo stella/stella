@@ -51,11 +51,12 @@ export const getSelectedProjectionBranch = (value: Record<string, unknown>) =>
  * A non-tenant handle (user/version/link/library id, opaque cursor) the model
  * may pass back verbatim; licensed to survive the runtime UUID backstop.
  */
+export const PASSTHROUGH_ID_METADATA = {
+  [CHAT_PROJECTION_METADATA_KEY]: { role: "passthroughId" },
+} as const;
+
 export const passthroughId = () =>
-  v.pipe(
-    v.string(),
-    v.metadata({ [CHAT_PROJECTION_METADATA_KEY]: { role: "passthroughId" } }),
-  );
+  v.pipe(v.string(), v.metadata(PASSTHROUGH_ID_METADATA));
 
 /**
  * A public URL assigned by an external publisher (a court's decision portal,
