@@ -1,3 +1,5 @@
+import { extractDocxText } from "@stll/folio-core/server";
+
 import create from "@/api/handlers/entities/from-legal-source/create";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { withAuthoredDocument } from "@/api/tests/helpers/authored-document-workflow";
@@ -11,7 +13,14 @@ testPostgresWriteWorkflow(
   async (verify, databaseUrl) => {
     await withAuthoredDocument(
       databaseUrl,
-      async ({ context, workspaceId, read, readStoredFieldId, seededIds }) => {
+      async ({
+        context,
+        workspaceId,
+        read,
+        readBytes,
+        readStoredFieldId,
+        seededIds,
+      }) => {
         const request = (role: "external" | "owner") => {
           const base = context(
             new Request(
@@ -32,14 +41,28 @@ testPostgresWriteWorkflow(
               body: {
                 name: "Notice",
                 source:
-                  "@title Notice\n\n@clause Delivery\nSend written notice by post.",
+                  "@title Delivery notice\n\n@clause Delivery\nSend written notice by post.\n\n@clause Receipt\nConfirm receipt within 10 days.",
               },
             },
           );
         };
         const fileName = "Notice.docx";
         await verify({
-          read,
+          read: async () => {
+            const saved = [];
+            for (const document of await read()) {
+              const { paragraphs } = await extractDocxText(
+                await readBytes(document.entityId),
+              );
+              saved.push({
+                ...document,
+                body: paragraphs
+                  .filter(({ source }) => source === "body")
+                  .map(({ text }) => text),
+              });
+            }
+            return saved;
+          },
           before: [],
           seededIds,
           refused: request("external"),
@@ -64,7 +87,18 @@ testPostgresWriteWorkflow(
             readStoredFieldId,
           },
           created: (entityId) => [
-            { entityId, storedName: fileName, headers: [initialHeader] },
+            {
+              entityId,
+              storedName: fileName,
+              headers: [initialHeader],
+              body: [
+                "Delivery notice",
+                "Delivery",
+                "Send written notice by post.",
+                "Receipt",
+                "Confirm receipt within 10 days.",
+              ],
+            },
           ],
         });
       },
