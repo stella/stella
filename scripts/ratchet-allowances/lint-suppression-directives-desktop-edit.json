@@ -1,5 +1,0 @@
-{
-  "metric": "lint-suppression-directives",
-  "delta": 3,
-  "reason": "Full transaction lint covers three existing desktop storage operations. The session lock prevents stale writers replacing the checkpoint and keeps its read consistent with the recorded hash. Finalization holds the entity and cleanup locks across the source write to preserve concurrent edits and serialize publication."
-}

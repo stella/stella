@@ -1,6 +1,0 @@
-{
-  "metric": "no-db-await-in-loop-suppressions",
-  "file": "apps/api/src/scripts/aliased-decision-projection.ts",
-  "delta": 1,
-  "reason": "The projection owner locks and derives one decision at a time. The decisions are those of one page of linked pairs, at most two per pair, each derived once. The code moved here from the script that links republished decisions, so that both link commands share it."
-}

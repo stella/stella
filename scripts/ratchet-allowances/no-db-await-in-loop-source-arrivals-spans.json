@@ -1,6 +1,0 @@
-{
-  "metric": "no-db-await-in-loop-suppressions",
-  "file": "apps/api/src/lib/case-law/source-arrivals-refresh.ts",
-  "delta": 1,
-  "reason": "The weekly arrivals count runs one short statement per one-hour span of the seven-day window: 168 spans, fixed by the window and independent of the data. The spans run in sequence so that no statement or snapshot covers the whole week of freshly written decisions."
-}

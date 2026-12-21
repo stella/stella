@@ -1,5 +1,0 @@
-{
-  "metric": "audit-skip-directives",
-  "delta": 3,
-  "reason": "Two writes replace derived public headnotes under the owning decision transaction. Their deletion on redaction belongs to the existing decision erasure audit. None is a separate user action."
-}
