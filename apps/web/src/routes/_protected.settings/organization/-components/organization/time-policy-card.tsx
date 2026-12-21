@@ -28,8 +28,13 @@ import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { APIError, unwrapApiResponse } from "@/lib/errors/api";
+import {
+  APIError,
+  isUnconfirmedWriteError,
+  unwrapApiResponse,
+} from "@/lib/errors/api";
 import { schemaFormOptions } from "@/lib/schema";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import { myTimeEntriesKeys } from "@/lib/workspaces/queries/my-time-entries";
 import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
 import {
@@ -130,6 +135,19 @@ export const TimePolicySession = ({
   // original policy until acknowledged or explicitly discarded.
   const [base, setBase] = useState<TimePolicySettings | null>(null);
   const original = base ?? latest;
+  // A save whose reply was lost can still have applied. Reading back exactly
+  // what was submitted settles that draft instead of reporting a conflict.
+  const [unconfirmed, setUnconfirmed] = useState<TimePolicySettings | null>(
+    null,
+  );
+  const openBase =
+    unconfirmed !== null && policyKey(unconfirmed) === policyKey(latest)
+      ? null
+      : base;
+  if (base !== openBase) {
+    setBase(openBase);
+    setUnconfirmed(null);
+  }
   return (
     <TimePolicyForm
       key={policyKey(original)}
@@ -143,9 +161,19 @@ export const TimePolicySession = ({
           policy: { ...value, timeZone: original.timeZone },
         });
         setBase(null);
+        setUnconfirmed(null);
       }}
-      onEdit={() => setBase(original)}
-      release={() => setBase(null)}
+      onUnconfirmed={(value) =>
+        setUnconfirmed({ ...value, timeZone: original.timeZone })
+      }
+      onEdit={() => {
+        setBase(original);
+        setUnconfirmed(null);
+      }}
+      release={() => {
+        setBase(null);
+        setUnconfirmed(null);
+      }}
     />
   );
 };
@@ -153,6 +181,8 @@ export const TimePolicySession = ({
 type TimePolicyFormProps = TimePolicySessionProps & {
   conflict: boolean;
   onEdit: () => void;
+  /** The reply to a save was lost; it may have applied. */
+  onUnconfirmed: (value: TimePolicy) => void;
   onSaved: (value: TimePolicy) => void;
   release: () => void;
 };
@@ -172,34 +202,40 @@ const TimePolicyConflict = ({ onReload }: { onReload: () => void }) => {
   );
 };
 
-const TimePolicyForm = ({
+type TimePolicySaveOptions = Pick<
+  TimePolicyFormProps,
+  "settings" | "onUnconfirmed"
+>;
+
+const useTimePolicySave = ({
   settings,
-  canEdit,
-  conflict,
-  onEdit,
-  onSaved,
-  release,
-}: TimePolicyFormProps) => {
+  onUnconfirmed,
+}: TimePolicySaveOptions) => {
   const t = useTranslations();
-  const format = useFormatter();
-  const id = useId();
   const user = useAuthenticatedUser();
   const queryClient = useQueryClient();
-  // The server judges a lock month on the organization's day; so do the
-  // picker and the form, at one instant.
-  const at = Temporal.Now.instant();
-  const today = todayFor(settings.timeZone, at);
-  const mutation = useSettingsMutation({
-    exceptionScope: {
-      type: "handler",
-      handlerId: "TimePolicyForm.mutation.useSettingsMutation",
-    },
+  const savePolicy = resourceMutation({
+    mutation: "updateOrganizationSettings",
+    queryClient,
+    scope: { type: "organization" },
     mutationFn: async (next: TimePolicy) =>
       unwrapApiResponse(
         await api["organization-settings"].post(
           timePolicyPatch({ original: settings, next }),
         ),
       ),
+  });
+  return useSettingsMutation({
+    exceptionScope: {
+      type: "handler",
+      handlerId: "TimePolicyForm.mutation.useSettingsMutation",
+    },
+    mutationFn: savePolicy,
+    onError: (error, next) => {
+      if (isUnconfirmedWriteError(error)) {
+        onUnconfirmed(next);
+      }
+    },
     invalidate: organizationSettingsKeys.byOrganization(
       user.activeOrganizationId,
     ),
@@ -216,6 +252,25 @@ const TimePolicyForm = ({
       );
     },
   });
+};
+
+const TimePolicyForm = ({
+  settings,
+  canEdit,
+  conflict,
+  onEdit,
+  onUnconfirmed,
+  onSaved,
+  release,
+}: TimePolicyFormProps) => {
+  const t = useTranslations();
+  const format = useFormatter();
+  const id = useId();
+  // The server judges a lock month on the organization's day; so do the
+  // picker and the form, at one instant.
+  const at = Temporal.Now.instant();
+  const today = todayFor(settings.timeZone, at);
+  const mutation = useTimePolicySave({ settings, onUnconfirmed });
   const form = useForm(
     schemaFormOptions({
       defaultValues: {
