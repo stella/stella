@@ -6,7 +6,7 @@ import {
   releaseRlsFixture,
 } from "@/api/tests/security/rls-fixture";
 
-type Workflow<Input> = Parameters<typeof testWriteWorkflow<Input>>;
+type Workflow<Input> = Parameters<typeof testWriteWorkflow<Input, []>>;
 type Fixture = Awaited<ReturnType<typeof getRlsFixture>>;
 
 // Register per suite. Module-level hooks would only run for the first importer.

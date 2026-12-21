@@ -90,9 +90,7 @@ testWriteWorkflow(
             });
           }
 
-          return await context.scopedDb(async (tx) => ({
-            saved,
-            objects: store.objects.size,
+          const recorded = await context.scopedDb(async (tx) => ({
             fills: await tx
               .select({
                 status: templateFills.status,
@@ -115,6 +113,7 @@ testWriteWorkflow(
               entityId: metadata?.["entityId"],
             })),
           }));
+          return { ...recorded, saved, objects: store.objects.size };
         };
         await verify({
           read,
@@ -142,7 +141,6 @@ testWriteWorkflow(
               entityId,
               fileName,
               completionStatus: "complete",
-
               ...cleanFill,
               undecidedConditions: [],
             }),
