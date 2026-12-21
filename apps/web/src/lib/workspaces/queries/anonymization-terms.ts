@@ -1,9 +1,12 @@
 import { queryOptions } from "@tanstack/react-query";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
+
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { workspaceAnonymizationTermsQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 const anonymizationTermsKeys = {
   all: workspaceAnonymizationTermsQueryRoot,
@@ -25,8 +28,14 @@ export const fetchAnonymizationTerms = async (
 };
 
 export const anonymizationTermsOptions = (workspaceId: string) =>
-  queryOptions({
-    queryKey: anonymizationTermsKeys.all(workspaceId),
-    queryFn: async ({ signal }) =>
-      await fetchAnonymizationTerms(workspaceId, signal),
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: anonymizationTermsKeys.all(workspaceId),
+      queryFn: async ({ signal }) =>
+        await fetchAnonymizationTerms(workspaceId, signal),
+    }),
+    {
+      resources: [RESOURCE_TYPE.WORKSPACE],
+      scope: { type: "workspace", workspaceId },
+    },
+  );
