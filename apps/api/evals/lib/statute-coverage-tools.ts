@@ -44,7 +44,7 @@ const STATUTE_DOCUMENT = {
   citedBy: {
     status: "counted" as const,
     count: 0,
-    tracking: "tracked" as const,
+    tracking: "partly_tracked" as const,
   },
   country: "CZE",
   createdAt: new Date("2024-07-19T00:00:00.000Z"),

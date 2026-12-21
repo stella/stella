@@ -361,7 +361,7 @@ export const publicFixtureResponse = (
     case "/v1/case/provisions/citation-counts":
       return Response.json({
         status: "ready",
-        tracking: "tracked",
+        tracking: "partly_tracked",
         provisions: [],
       } satisfies NonNullable<
         Awaited<

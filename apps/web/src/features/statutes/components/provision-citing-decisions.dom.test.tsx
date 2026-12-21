@@ -30,8 +30,11 @@ const { createTranslator, IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { buildFormattingLocale, buildMessageLocale } =
   await import("@/i18n/i18n-store");
-const { citingDecisionsInfiniteOptions, topCitingDecisionsOptions } =
-  await import("@/features/statutes/queries/citing-decisions");
+const {
+  citingDecisionsInfiniteOptions,
+  topCitingDecisionsOptions,
+  statuteCitationCountsOptions,
+} = await import("@/features/statutes/queries/citing-decisions");
 const { ProvisionCitingDecisions } =
   await import("./provision-citing-decisions");
 const en = (await import("@/i18n/langs/en.json")).default;
@@ -112,7 +115,7 @@ const page = (
     limit,
     nextCursor,
     snapshot,
-    tracking: "tracked",
+    tracking: "partly_tracked",
   }) satisfies CitingPage;
 
 const createClient = (leading: CitingDecisionRow[] = []) => {
@@ -124,6 +127,11 @@ const createClient = (leading: CitingDecisionRow[] = []) => {
     topCitingDecisionsOptions(citingDecisionKey).queryKey,
     leading,
   );
+  client.setQueryData(statuteCitationCountsOptions(provision).queryKey, {
+    status: "ready",
+    tracking: "partly_tracked",
+    provisions: [{ anchor: provision.anchorId, decisionCount: 1 }],
+  });
   clients.push(client);
   return client;
 };
@@ -222,15 +230,13 @@ const seed = (
     filters,
   );
 
-for (const tracking of PROVISION_LINK_TRACKINGS.filter(
-  (state) => state !== "tracked",
-)) {
+for (const tracking of PROVISION_LINK_TRACKINGS) {
   test(`an empty list that is ${tracking} does not say that nothing cites the provision`, async () => {
     const client = createClient();
     seedPages(client, [{ ...page([]), tracking }], [null]);
     const ui = await mount({ client });
 
-    expect(ui.queryByText(en.statutes.citingDecisionsNone)).toBeNull();
+    expect(ui.container.textContent).toBe("");
   });
 }
 
@@ -239,7 +245,7 @@ test("an empty first page with another behind it does not say that nothing cites
   seed(client, [], "page-2");
   const ui = await mount({ client });
 
-  expect(ui.queryByText(en.statutes.citingDecisionsNone)).toBeNull();
+  expect(ui.getByRole("heading")).toBeTruthy();
   expect(ui.getByRole("button", { name: en.common.loadMore })).toBeTruthy();
 });
 
@@ -247,7 +253,41 @@ for (const [locale, messages] of [
   ["en", en],
   ["ar", ar],
 ] as const) {
-  test(`${locale}: citing decisions move from pending through retry to empty`, async () => {
+  test(`${locale}: an unread anchor still offers retry when refreshing the cached counts fails`, async () => {
+    const client = createClient();
+    seed(client, [firstDecision]);
+    client.setQueryData(
+      statuteCitationCountsOptions(provision).queryKey,
+      {
+        status: "ready",
+        tracking: "partly_tracked",
+        provisions: [],
+      },
+      { updatedAt: 1 },
+    );
+    let attempts = 0;
+    globalThis.fetch = Object.assign(
+      async () =>
+        ++attempts === 1
+          ? Response.json({ message: "Read unavailable" }, { status: 503 })
+          : Response.json({
+              status: "ready",
+              tracking: "partly_tracked",
+              provisions: [{ anchor: provision.anchorId, decisionCount: 1 }],
+            }),
+      { preconnect: originalFetch.preconnect },
+    );
+    const ui = await mount({ client, locale, messages });
+    await ui.findByRole("alert");
+    expect(ui.queryByRole("heading")).toBeNull();
+    expect(ui.queryByText(firstDecision.caseNumber)).toBeNull();
+    fireEvent.click(ui.getByRole("button", { name: messages.common.retry }));
+    await ui.findByText(firstDecision.caseNumber);
+    expect(ui.queryByRole("alert")).toBeNull();
+    expect(attempts).toBe(2);
+  });
+
+  test(`${locale}: retrying an empty live read never asserts absence`, async () => {
     const firstRead = Promise.withResolvers<Response>();
     let attempts = 0;
     globalThis.fetch = Object.assign(
@@ -267,11 +307,7 @@ for (const [locale, messages] of [
     });
     await waitFor(() => expect(ui.queryByRole("alert") === null).toBe(false));
     fireEvent.click(ui.getByRole("button", { name: messages.common.retry }));
-    await waitFor(() =>
-      expect(
-        ui.queryByText(messages.statutes.citingDecisionsNone) === null,
-      ).toBe(false),
-    );
+    await waitFor(() => expect(ui.container.textContent).toBe(""));
     expect(attempts).toBe(2);
   });
 
@@ -324,11 +360,15 @@ for (const [locale, messages] of [
     });
   });
 
-  test(`${locale}: cached empty citing decisions show the empty state`, async () => {
+  test(`${locale}: an explicit zero hides the citing section without a note`, async () => {
     const client = createClient();
-    seed(client, []);
+    client.setQueryData(statuteCitationCountsOptions(provision).queryKey, {
+      status: "ready",
+      tracking: "partly_tracked",
+      provisions: [{ anchor: provision.anchorId, decisionCount: 0 }],
+    });
     const ui = await mount({ client, locale, messages });
-    expect(ui.getByText(messages.statutes.citingDecisionsNone)).toBeTruthy();
+    expect(ui.container.textContent).toBe("");
     expect(ui.container.querySelector('[aria-busy="true"]')).toBeNull();
   });
 
@@ -430,6 +470,17 @@ for (const [locale, messages] of [
     ).toEqual([false, true]);
   });
 }
+
+test("a court with no matches cannot imply a filter miss without unfiltered links", async () => {
+  const client = createClient();
+  client.setQueryData(statuteCitationCountsOptions(provision).queryKey, {
+    status: "building",
+  });
+  const filters = readProvisionCitingSearch({ citingCourt: "Supreme Court" });
+  seed(client, [], null, filters);
+  const ui = await mount({ client, filters });
+  expect(ui.container.textContent).toBe("");
+});
 
 test("submitting the court keeps focus in its field, and Clear search hands it back", async () => {
   const client = createClient();

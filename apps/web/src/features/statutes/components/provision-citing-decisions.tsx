@@ -28,6 +28,7 @@ import { CitingDecisionItem } from "@/features/statutes/components/citing-decisi
 import { orderCitingDecisions } from "@/features/statutes/components/provision-citing-decisions.logic";
 import {
   citingDecisionsInfiniteOptions,
+  statuteCitationCountsOptions,
   topCitingDecisionsOptions,
 } from "@/features/statutes/queries/citing-decisions";
 import { readProvisionCitingSearch } from "@/features/statutes/statute-page-search";
@@ -37,6 +38,9 @@ import type { api } from "@/lib/api";
 import { optionalArray } from "@/lib/arrays";
 import { detached } from "@/lib/detached";
 import type { PublicLawData } from "@/lib/public-law-api";
+import { queryView } from "@/lib/query-view.logic";
+
+import { ProvisionSection } from "./provision-section";
 
 export type CitingDecisionRow = PublicLawData<
   (typeof api.case.provisions)["citing-decisions"]["post"]
@@ -203,20 +207,47 @@ const CitingDecisionsFilters = ({
   );
 };
 
-/**
- * Every decision citing the provision, as one list: the leading decisions
- * first and marked as leading, then the rest in the order the reader picked.
- * The two reads settle together, so a leading decision never jumps from the
- * list's body to its head under the reader's eyes.
- */
-export const ProvisionCitingDecisions = ({
+export const ProvisionCitingDecisions = (
+  props: ProvisionCitingDecisionsProps,
+) => {
+  const { eli, jurisdiction, anchorId } = props;
+  const counts = queryView(
+    useQuery(statuteCitationCountsOptions({ eli, jurisdiction })),
+  );
+  const ready =
+    counts.type === "items" && counts.items.status === "ready"
+      ? counts.items
+      : null;
+  const count = ready?.provisions.find(
+    (row) => row.anchor === anchorId,
+  )?.decisionCount;
+  return (
+    <>
+      {(counts.type === "error" ||
+        (counts.type === "items" && counts.refetchError !== undefined)) && (
+        <ReadRetry
+          onRetry={() =>
+            detached(counts.retry(), "statutes.citation-counts-retry")
+          }
+        />
+      )}
+      {(ready === null || (count !== undefined && count > 0)) && (
+        <CitingDecisionsList {...props} count={count ?? null} />
+      )}
+    </>
+  );
+};
+
+/** Wait for the leading decisions before settling the order of the list. */
+const CitingDecisionsList = ({
+  count,
   anchorId,
   eli,
   jurisdiction,
   currentVersionValidFrom,
   filters,
   onFiltersChange,
-}: ProvisionCitingDecisionsProps) => {
+}: ProvisionCitingDecisionsProps & { count: number | null }) => {
   const t = useTranslations();
   const format = useFormatter();
   const courtFieldRef = useRef<HTMLInputElement>(null);
@@ -257,14 +288,16 @@ export const ProvisionCitingDecisions = ({
   const listPending = isPending || (pinLeading && leadingQuery.isPending);
   const firstPage = data?.pages.at(0);
   const snapshot = firstPage?.snapshot;
-  // An empty list says that nothing cites the provision only where the
-  // decisions that could are read for it; a filter that matches none may
-  // always be cleared. An empty page with a next one is not an empty list
-  // either: the last page has to be read first.
-  const sayEmpty =
-    !hasNextPage && (firstPage?.tracking === "tracked" || !pinLeading);
+  // A filter miss is meaningful only if we have seen links for the provision.
+  const empty =
+    !listPending && !isError && !hasNextPage && decisions.length === 0;
+  const hasLinks =
+    count !== null || optionalArray(leadingQuery.data).length > 0;
+  if (empty && !leadingQuery.isError && (pinLeading || !hasLinks)) {
+    return null;
+  }
   return (
-    <div className="flex flex-col gap-2">
+    <ProvisionSection count={count} title={t("caseLaw.viewer.citedBy")}>
       <CitingDecisionsFilters
         courtFieldRef={courtFieldRef}
         filters={filters}
@@ -293,7 +326,7 @@ export const ProvisionCitingDecisions = ({
           }
         />
       )}
-      {!listPending && !isError && sayEmpty && decisions.length === 0 && (
+      {empty && !pinLeading && hasLinks && (
         <CollectionEmpty
           filters={{
             active: filters.citingYear !== undefined,
@@ -307,7 +340,7 @@ export const ProvisionCitingDecisions = ({
           }}
           elsewhere={null}
           layout="inline"
-          noRecords={t("statutes.citingDecisionsNone")}
+          noRecords=""
           search={{
             // The court field: the text filter the list was read with.
             query: court,
@@ -349,7 +382,7 @@ export const ProvisionCitingDecisions = ({
           {t("common.loadMore")}
         </Button>
       )}
-    </div>
+    </ProvisionSection>
   );
 };
 

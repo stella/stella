@@ -386,7 +386,7 @@ describe("ordering the statute list by a column", () => {
     expect(czech.items.map((row) => row.citedBy)).toContainEqual({
       status: "counted",
       count: 0,
-      tracking: "tracked",
+      tracking: "partly_tracked",
     });
   });
 

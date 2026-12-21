@@ -106,7 +106,7 @@ test("reader metadata is byte bounded while complete official text survives", ()
         citedBy: {
           status: "counted" as const,
           count: 0,
-          tracking: "tracked" as const,
+          tracking: "partly_tracked" as const,
         },
         allowsDerivedAi: true,
         sections: [{ index: 0, type: "unknown" as const, title: text, text }],
@@ -394,7 +394,7 @@ test("reader response serialization preserves the complete official AST and text
     createdAt: new Date(0),
     pendingChanges: AMENDMENTS_NOT_TRACKED,
     updatedAt: new Date(0),
-    citedBy: { status: "counted", count: 0, tracking: "tracked" },
+    citedBy: { status: "counted", count: 0, tracking: "partly_tracked" },
     allowsDerivedAi: true,
     documentAst,
     fulltext: officialText,

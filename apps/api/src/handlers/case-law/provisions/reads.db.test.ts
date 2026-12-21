@@ -567,7 +567,7 @@ test("citation counts deduplicate repeated mentions by decision", async () => {
 
   expect(result).toEqual({
     status: "ready",
-    tracking: "tracked",
+    tracking: "partly_tracked",
     provisions: [
       { anchor: ANCHOR_A, decisionCount: 2 },
       { anchor: ANCHOR_B, decisionCount: 1 },
@@ -1136,10 +1136,10 @@ test("EU cited-by lists and counts share decision admission and publication gate
   });
 });
 
-test("an act of a country whose decisions are not read for citations says so", async () => {
+test("empty counts and citing pages never certify absence, even with a supported parser", async () => {
   const eli = "https://publisher.test/eli/uncited";
   for (const [jurisdiction, tracking] of [
-    ["CZE", "tracked"],
+    ["CZE", "partly_tracked"],
     ["POL", "not_tracked"],
     ["EU", "partly_tracked"],
   ] as const) {

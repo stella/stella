@@ -892,7 +892,7 @@ describe("public statute list", () => {
       page.items.map(() => ({
         status: "counted",
         count: 0,
-        tracking: "tracked",
+        tracking: "partly_tracked",
       })),
     );
     expect(
@@ -1655,7 +1655,7 @@ describe("public statute read", () => {
     expect(publicRead).toHaveProperty("citedBy", {
       status: "counted",
       count: 0,
-      tracking: "tracked",
+      tracking: "partly_tracked",
     });
   });
 

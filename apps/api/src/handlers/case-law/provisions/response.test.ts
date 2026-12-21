@@ -159,7 +159,7 @@ test("public provision citing decisions bound serialized Unicode and retain with
       const input = {
         items: [citingItem(text), { ...citingItem(text), sentenceText: null }],
         snapshot: null,
-        tracking: "tracked",
+        tracking: "partly_tracked",
         nextCursor: null,
         limit: 2,
       };
@@ -183,7 +183,7 @@ test("public provision citation counts bound serialized Unicode anchors", () => 
     fc.property(unicode, (part) => {
       const input = {
         status: "ready",
-        tracking: "tracked",
+        tracking: "partly_tracked",
         provisions: [{ anchor: part.repeat(1025), decisionCount: 1 }],
       };
       const output = projectResponseText(
@@ -215,7 +215,7 @@ test("provision reads require an explicit version basis", () => {
   const citingPage = {
     items: [citingItem("text")],
     snapshot: null,
-    tracking: "tracked",
+    tracking: "partly_tracked",
     limit: 1,
     nextCursor: null,
   };

@@ -937,7 +937,7 @@ const createStatuteReadResult = ({
   citedBy: {
     status: "counted" as const,
     count: 0,
-    tracking: "tracked" as const,
+    tracking: "partly_tracked" as const,
   },
   country: "CZE",
   createdAt: new Date("2026-01-01T00:00:00.000Z"),
@@ -1764,7 +1764,7 @@ describe("OpenAI-compatible MCP tools", () => {
         queries: {
           type: "array",
           description:
-            "Several phrasings of ONE question, at most 5. Their pages are merged and deduplicated within the page, so a reformulation costs no extra round trip; one phrasing is a valid call. Omit queries and pass provision to list every decision citing it, by authority or date, paged without a total.",
+            "Several phrasings of ONE question, at most 5. One phrasing is valid. Results merge and deduplicate within each page. Omit queries and pass provision to list decisions with a recorded link to the provision, by authority or date, paged without a total.",
           items: { type: "string", minLength: 1, maxLength: 500 },
           minItems: 1,
           maxItems: 5,

@@ -1,5 +1,4 @@
 import { useRef } from "react";
-import type { ReactNode } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
@@ -42,10 +41,7 @@ import { ProvisionVersionMenu } from "@/features/statutes/components/provision-v
 import { ProvisionWording } from "@/features/statutes/components/provision-wording";
 import { StatuteStatusDot } from "@/features/statutes/components/statute-validity-indicator";
 import type { ProvisionViewPayload } from "@/features/statutes/provision-inspector.logic";
-import {
-  statuteCitationCountsOptions,
-  topCitingDecisionsOptions,
-} from "@/features/statutes/queries/citing-decisions";
+import { topCitingDecisionsOptions } from "@/features/statutes/queries/citing-decisions";
 import type { PublicStatuteVersion } from "@/features/statutes/queries/statutes";
 import {
   statuteOptions,
@@ -61,11 +57,9 @@ import {
   STATUTE_STATUS_LABEL_KEYS,
 } from "@/features/statutes/statute-status";
 import { useFormatter } from "@/i18n/formatting-context";
-import type { api } from "@/lib/api";
 import { optionalArray } from "@/lib/arrays";
 import { detached } from "@/lib/detached";
 import { AVAILABLE_EVERYWHERE } from "@/lib/platform/requirements.logic";
-import type { PublicLawData } from "@/lib/public-law-api";
 import { queryView } from "@/lib/query-view.logic";
 import {
   formatValidityDate,
@@ -74,34 +68,13 @@ import {
 import { createStatuteLinkTarget } from "@/lib/statutes/statute-route";
 import { useQueryViewError } from "@/lib/use-query-view";
 
+import { ProvisionSection } from "./provision-section";
+
 const SUMMARIZE_PRESET_ID = "provision-summarize-case-law";
-
-type StatuteCitationCounts = PublicLawData<
-  (typeof api.case.provisions)["citation-counts"]["get"]
->;
-
-/**
- * How many decisions cite the provision: null while the counts are not known,
- * and "unread" where none is held and the decisions that could cite the act
- * are not all read for it. Zero is a count only where they are.
- */
-const provisionCitingCount = (
-  counts: StatuteCitationCounts | undefined,
-  anchorId: string,
-): number | "unread" | null => {
-  if (counts?.status !== "ready") {
-    return null;
-  }
-  const held = counts.provisions.find((row) => row.anchor === anchorId);
-  if (held !== undefined) {
-    return held.decisionCount;
-  }
-  return counts.tracking === "tracked" ? 0 : "unread";
-};
 
 /**
  * One provision of a statute, in the inspector: its wording first, landed on
- * the cited subdivision; every decision citing it, the leading ones first;
+ * the cited subdivision; recorded citations, the leading ones first;
  * and the wordings it has had. Questions go to the chat docked at the foot of
  * the pane, which offers a start from the leading decisions' passages.
  */
@@ -114,18 +87,6 @@ export const ProvisionInspectorView = ({
   const navigate = useNavigate();
   const search = useRouterState({ select: (state) => state.location.search });
   const citingFilters = readProvisionCitingSearch(search);
-  const countsView = queryView(
-    useQuery(
-      statuteCitationCountsOptions({
-        eli: payload.eli,
-        jurisdiction: payload.jurisdiction,
-      }),
-    ),
-  );
-  const citingCount = provisionCitingCount(
-    countsView.type === "items" ? countsView.items : undefined,
-    payload.anchorId,
-  );
   const textScale = useReaderTextScale();
   const updateView = useInspectorTabsStore((state) => state.updateView);
   const versionsQuery = useQuery(statuteVersionsOptions(payload.documentId));
@@ -337,56 +298,26 @@ export const ProvisionInspectorView = ({
                 highlightAnchorId={payload.highlightAnchorId}
               />
 
-              {citingCount !== "unread" && (
-                <ProvisionSection
-                  count={citingCount}
-                  title={t("caseLaw.viewer.citedBy")}
-                >
-                  {(countsView.type === "error" ||
-                    (countsView.type === "items" &&
-                      countsView.refetchError !== undefined)) && (
-                    <div
-                      role="alert"
-                      className="text-muted-foreground flex items-center gap-2 text-xs"
-                    >
-                      {t("errors.actionFailed")}
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() =>
-                          detached(
-                            countsView.retry(),
-                            "statutes.citation-counts-retry",
-                          )
-                        }
-                      >
-                        {t("common.retry")}
-                      </Button>
-                    </div>
-                  )}
-                  <ProvisionCitingDecisions
-                    anchorId={payload.anchorId}
-                    currentVersionValidFrom={
-                      selectedVersion?.versionValidFrom ??
-                      payload.versionValidFrom
-                    }
-                    filters={citingFilters}
-                    onFiltersChange={(filters) => {
-                      detached(
-                        navigate({
-                          to: ".",
-                          search: (previous) =>
-                            updateProvisionCitingSearch(previous, filters),
-                          replace: true,
-                        }),
-                        "statutes.citing-decisions-filters",
-                      );
-                    }}
-                    eli={payload.eli}
-                    jurisdiction={payload.jurisdiction}
-                  />
-                </ProvisionSection>
-              )}
+              <ProvisionCitingDecisions
+                anchorId={payload.anchorId}
+                currentVersionValidFrom={
+                  selectedVersion?.versionValidFrom ?? payload.versionValidFrom
+                }
+                filters={citingFilters}
+                onFiltersChange={(filters) => {
+                  detached(
+                    navigate({
+                      to: ".",
+                      search: (previous) =>
+                        updateProvisionCitingSearch(previous, filters),
+                      replace: true,
+                    }),
+                    "statutes.citing-decisions-filters",
+                  );
+                }}
+                eli={payload.eli}
+                jurisdiction={payload.jurisdiction}
+              />
 
               <LibraryProvisionBacklinksSection
                 anchor={payload.anchorId}
@@ -590,27 +521,4 @@ const useProvisionSummaryPreset = ({
     label: t("statutes.provisionAskSummarize"),
     prompt: `${t("statutes.provisionAskSummarizePrompt", { subject })}${context}`,
   };
-};
-
-const ProvisionSection = ({
-  children,
-  title,
-  count = null,
-}: {
-  children: ReactNode;
-  title: string;
-  count?: number | null;
-}) => {
-  const format = useFormatter();
-  return (
-    <section className="flex flex-col gap-2">
-      <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
-        {title}
-        {count === null ? null : (
-          <span className="ms-2 tabular-nums">{format.number(count)}</span>
-        )}
-      </h3>
-      {children}
-    </section>
-  );
 };

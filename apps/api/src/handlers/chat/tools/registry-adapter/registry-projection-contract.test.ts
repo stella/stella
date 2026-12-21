@@ -438,7 +438,7 @@ const statuteDocumentFixture = (documentId: string) => ({
   citedBy: {
     status: "counted" as const,
     count: 0,
-    tracking: "tracked" as const,
+    tracking: "partly_tracked" as const,
   },
   allowsDerivedAi: true,
   documentAst: {

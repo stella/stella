@@ -11,11 +11,13 @@ import {
   statuteCitedBy,
 } from "./statute-citation-tracking";
 
-test("only a wholly read scope is tracked", () => {
+test("parser support alone never establishes absence", () => {
   const unread = CASE_LAW_JURISDICTIONS.filter(
     (country) => PROVISION_LINK_CAPABILITIES[country].type !== "supported",
   );
-  expect(provisionLinkTracking(PROVISION_LINK_COUNTRIES)).toBe("tracked");
+  expect(provisionLinkTracking(PROVISION_LINK_COUNTRIES)).toBe(
+    "partly_tracked",
+  );
   expect(provisionLinkTracking(CASE_LAW_JURISDICTIONS)).toBe("partly_tracked");
   expect(provisionLinkTracking(unread)).toBe("not_tracked");
   expect(provisionLinkTracking([])).toBe("not_tracked");
@@ -42,17 +44,21 @@ test("a statute's citation count stands only where decisions that may cite it ar
       ),
     ).toBe(tracking !== "not_tracked");
   }
-  expect(statuteCitationTracking("CZE")).toBe("tracked");
+  expect(statuteCitationTracking("CZE")).toBe("partly_tracked");
   expect(statuteCitationTracking("POL")).toBe("not_tracked");
   expect(statuteCitationTracking("EU")).toBe("partly_tracked");
 });
 
-test("a zero is shown as no citation only where every citing decision is read", () => {
-  expect(shownStatuteCitationCount(statuteCitedBy("CZE", 0))).toBe(0);
-  expect(shownStatuteCitationCount(statuteCitedBy("CZE", 4))).toBe(4);
-  // Some citing countries are not read: a zero says nothing, a count is a floor.
-  expect(shownStatuteCitationCount(statuteCitedBy("EU", 0))).toBeNull();
-  expect(shownStatuteCitationCount(statuteCitedBy("EU", 4))).toBe(4);
-  expect(shownStatuteCitationCount(statuteCitedBy("CZE", null))).toBeNull();
-  expect(shownStatuteCitationCount(statuteCitedBy("POL", 4))).toBeNull();
+test("live counts show only positive lower bounds across all jurisdictions", () => {
+  for (const jurisdiction of [...CASE_LAW_JURISDICTIONS, "ZZZ"]) {
+    expect(
+      shownStatuteCitationCount(statuteCitedBy(jurisdiction, 0)),
+    ).toBeNull();
+    expect(
+      shownStatuteCitationCount(statuteCitedBy(jurisdiction, null)),
+    ).toBeNull();
+    expect(shownStatuteCitationCount(statuteCitedBy(jurisdiction, 4))).toBe(
+      statuteCitationTracking(jurisdiction) === "not_tracked" ? null : 4,
+    );
+  }
 });

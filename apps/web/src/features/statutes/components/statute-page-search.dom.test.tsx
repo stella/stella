@@ -43,7 +43,7 @@ const responsePage = {
   limit: 10,
   nextCursor: null,
   snapshot: null,
-  tracking: "tracked",
+  tracking: "partly_tracked",
 } satisfies PublicLawData<
   (typeof api.case.provisions)["citing-decisions"]["post"]
 >;
@@ -52,6 +52,17 @@ test("citing filters update route search and the next API request, then clear bo
   const requests: URLSearchParams[] = [];
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (
+        String(input instanceof Request ? input.url : input).includes(
+          "citation-counts",
+        )
+      ) {
+        return Response.json({
+          status: "ready",
+          tracking: "partly_tracked",
+          provisions: [{ anchor: "s13", decisionCount: 1 }],
+        });
+      }
       const raw = input instanceof Request ? await input.text() : init?.body;
       const body: unknown = typeof raw === "string" ? JSON.parse(raw) : {};
       const sent = new URLSearchParams(
