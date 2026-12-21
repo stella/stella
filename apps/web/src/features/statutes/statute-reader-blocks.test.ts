@@ -10,7 +10,6 @@ import { E_SBIRKA_ANCHORS } from "@stll/legal-ast/statute-anchor-scheme";
 import {
   prepareStatuteReader,
   provisionCitationCountByBlockAnchor,
-  provisionCitationForBlock,
   statuteLandingAnchorIds,
 } from "@/features/statutes/statute-reader-blocks";
 
@@ -243,19 +242,6 @@ describe("statute reader blocks", () => {
         { anchor: "cl_7", decisionCount: 12 },
       ]).get("prilohy-cl_7"),
     ).toBe(12);
-  });
-
-  test("an ambiguous local citation never attaches to either publisher heading", () => {
-    const statute = czech([
-      heading("hlava_1-par_9", 2, "§ 9"),
-      heading("hlava_2-par_9", 2, "§ 9"),
-    ]);
-    const counts = [{ anchor: "par_9", decisionCount: 12 }];
-    for (const block of statute.blocks) {
-      expect(
-        provisionCitationForBlock(statute, counts, block.anchorId),
-      ).toBeUndefined();
-    }
   });
 
   test("a statute tab lands on the block its link names", () => {

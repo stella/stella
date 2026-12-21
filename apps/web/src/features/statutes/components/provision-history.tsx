@@ -266,5 +266,5 @@ export const useProvisionHistoryAnchor = ({
   } else if (statuteView.type !== "pending") {
     anchor = { type: "unavailable" };
   }
-  return { anchor, statute, blocks: ast?.blocks };
+  return { anchor, statute };
 };

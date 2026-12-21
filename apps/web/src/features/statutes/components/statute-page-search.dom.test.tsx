@@ -107,7 +107,6 @@ test("citing filters update route search and the next API request, then clear bo
       anchorId: "s13",
       eli: "/eli/cz/sb/1993/1",
       jurisdiction: "CZE",
-      blocks: undefined,
     });
     return (
       <ProvisionCitingDecisions

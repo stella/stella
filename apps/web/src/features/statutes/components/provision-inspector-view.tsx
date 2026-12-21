@@ -153,16 +153,11 @@ export const ProvisionInspectorView = ({
     );
   };
   const openWordingComparison = useOpenWordingComparison(payload.anchorId);
-  const { anchor: historyAnchor, blocks } = useProvisionHistoryAnchor({
+  const { anchor: historyAnchor } = useProvisionHistoryAnchor({
     anchorId: payload.anchorId,
     documentId: payload.documentId,
   });
-  const citations = useProvisionCitations({
-    anchorId: payload.anchorId,
-    eli: payload.eli,
-    jurisdiction: payload.jurisdiction,
-    blocks,
-  });
+  const citations = useProvisionCitations(payload);
   // The list owns retry. Ask can start without passages until that read succeeds.
   const summarizePreset = useProvisionSummaryPreset({
     passages: optionalArray(citations.leadingQuery.data),

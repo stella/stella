@@ -5,8 +5,6 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { PROVISION_CITING_FILTER_LIMITS } from "@stll/api-contract/provision-citing-decisions";
-import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
-import type { Block } from "@stll/legal-ast/document-ast";
 import { Button } from "@stll/ui/button";
 import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
@@ -35,7 +33,6 @@ import {
 } from "@/features/statutes/queries/citing-decisions";
 import { readProvisionCitingSearch } from "@/features/statutes/statute-page-search";
 import type { ProvisionCitingSearch } from "@/features/statutes/statute-page-search";
-import { provisionCitationForBlock } from "@/features/statutes/statute-reader-blocks";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { api } from "@/lib/api";
 import { optionalArray } from "@/lib/arrays";
@@ -212,14 +209,12 @@ type ProvisionCitationTarget = {
   anchorId: string;
   eli: string;
   jurisdiction: string;
-  blocks: readonly Block[] | undefined;
 };
 
 export const useProvisionCitations = ({
   anchorId,
   eli,
   jurisdiction,
-  blocks,
 }: ProvisionCitationTarget) => {
   const counts = queryView(
     useQuery(statuteCitationCountsOptions({ eli, jurisdiction })),
@@ -228,17 +223,8 @@ export const useProvisionCitations = ({
     counts.type === "items" && counts.items.status === "ready"
       ? counts.items
       : null;
-  const row =
-    ready === null
-      ? undefined
-      : provisionCitationForBlock(
-          blocks === undefined
-            ? null
-            : { blocks, scheme: statuteAnchorSchemeFor(jurisdiction) },
-          ready.provisions,
-          anchorId,
-        );
-  const key = { anchor: row?.anchor ?? anchorId, eli, jurisdiction };
+  const row = ready?.provisions.find((item) => item.anchor === anchorId);
+  const key = { anchor: anchorId, eli, jurisdiction };
   const leadingQuery = useQuery(topCitingDecisionsOptions(key));
   const count =
     row !== undefined && row.decisionCount > 0 ? row.decisionCount : null;
@@ -254,7 +240,7 @@ export const useProvisionCitations = ({
 export const ProvisionCitingDecisions = (
   props: ProvisionCitingDecisionsProps,
 ) => {
-  const { counts, unread } = props.citations;
+  const { counts, unread, leadingQuery } = props.citations;
   const court = toSearchQuery(props.filters.citingCourt ?? "");
   const filters = readProvisionCitingSearch({
     ...props.filters,
@@ -262,6 +248,12 @@ export const ProvisionCitingDecisions = (
   });
   const filtered =
     filters.citingCourt !== undefined || filters.citingYear !== undefined;
+  // The leading read can fail or return rows even when the projection has no count.
+  const showList =
+    !unread ||
+    filtered ||
+    leadingQuery.isError ||
+    optionalArray(leadingQuery.data).length > 0;
   return (
     <>
       {(counts.type === "error" ||
@@ -272,7 +264,7 @@ export const ProvisionCitingDecisions = (
           }
         />
       )}
-      {(!unread || filtered) && (
+      {showList && (
         <CitingDecisionsList {...props} filters={filters} filtered={filtered} />
       )}
     </>

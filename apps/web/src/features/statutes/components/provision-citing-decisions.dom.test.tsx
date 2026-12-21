@@ -7,7 +7,6 @@ import {
 } from "@stll/api-contract/provision-citing-decisions";
 import { DECISION_DATE_VERSION_BASIS } from "@stll/api-contract/provision-version-basis";
 import { PROVISION_LINK_TRACKINGS } from "@stll/api-contract/statute-citation-tracking";
-import type { Block } from "@stll/legal-ast/document-ast";
 import type { UiLocale } from "@stll/locales";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -144,8 +143,6 @@ const mount = async ({
   filters = initialFilters,
   onFiltersChange = () => undefined,
   holdsFilters = false,
-  anchorId = provision.anchorId,
-  blocks = [],
 }: {
   client: InstanceType<typeof QueryClient>;
   locale?: UiLocale;
@@ -154,8 +151,6 @@ const mount = async ({
   onFiltersChange?: (filters: ProvisionCitingSearch) => void;
   /** Feed each change back as the new filters, as the page's address does. */
   holdsFilters?: boolean;
-  anchorId?: string;
-  blocks?: readonly Block[];
 }) => {
   const formattingLocale = buildFormattingLocale({
     lang: locale,
@@ -173,7 +168,7 @@ const mount = async ({
   });
   const Host = () => {
     const [held, setHeld] = useState(filters);
-    const citations = useProvisionCitations({ ...provision, anchorId, blocks });
+    const citations = useProvisionCitations(provision);
     return (
       <ProvisionCitingDecisions
         citations={citations}
@@ -514,42 +509,35 @@ test("a year in the address can be cleared even when ready counts omit the ancho
   await waitFor(() => expect(ui.container.textContent).toBe(""));
 });
 
-test("a namespaced heading uses the local anchor for its count, list and leading decisions", async () => {
+test("a failed leading read stays retryable when ready counts omit the anchor", async () => {
   const client = createClient();
-  const anchorId = "prilohy-cl_7";
-  const key = { ...citingDecisionKey, anchor: "cl_7" };
   client.setQueryData(statuteCitationCountsOptions(provision).queryKey, {
     status: "ready",
     tracking: "partly_tracked",
-    provisions: [{ anchor: key.anchor, decisionCount: 12 }],
+    provisions: [],
   });
-  client.setQueryData(topCitingDecisionsOptions(key).queryKey, [
-    leadingDecision,
-  ]);
-  client.setQueryData(
-    citingDecisionsInfiniteOptions(key, initialFilters).queryKey,
-    {
-      pageParams: [null],
-      pages: [page([firstDecision])],
-    },
+  client.removeQueries({
+    queryKey: topCitingDecisionsOptions(citingDecisionKey).queryKey,
+  });
+  seed(client, []);
+  let attempts = 0;
+  globalThis.fetch = Object.assign(
+    async () =>
+      ++attempts === 1
+        ? Response.json({ message: "Read unavailable" }, { status: 503 })
+        : Response.json(page([leadingDecision])),
+    { preconnect: originalFetch.preconnect },
   );
-  const ui = await mount({
-    client,
-    anchorId,
-    blocks: [
-      {
-        type: "heading",
-        anchorId,
-        id: anchorId,
-        level: 2,
-        plainText: "Čl. 7",
-        inlines: [{ type: "text", text: "Čl. 7" }],
-      },
-    ],
-  });
-  expect(ui.queryByRole("heading")?.textContent).toContain("12");
-  expect(ui.getByText(leadingDecision.caseNumber)).toBeTruthy();
-  expect(ui.getByText(firstDecision.caseNumber)).toBeTruthy();
+  const ui = await mount({ client });
+  await ui.findByRole("alert");
+  expect(ui.queryByRole("status")).toBeNull();
+  expect(ui.container.textContent).not.toContain(
+    "No decision cites this provision yet.",
+  );
+  fireEvent.click(ui.getByRole("button", { name: en.common.retry }));
+  await ui.findByText(leadingDecision.caseNumber);
+  expect(ui.queryByRole("alert")).toBeNull();
+  expect(attempts).toBe(2);
 });
 
 test("submitting the court keeps focus in its field, and Clear search hands it back", async () => {
