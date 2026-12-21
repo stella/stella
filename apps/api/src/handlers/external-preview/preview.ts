@@ -50,10 +50,6 @@ type ExternalPreviewResponse = {
 const config = {
   effect: "unverified",
   contract: "patch",
-  contentDelivery: {
-    type: "public",
-    reason: "Returns previews of public external sources.",
-  },
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: { type: "internal", reason: "url_preview" },
@@ -70,7 +66,13 @@ const config = {
 } satisfies HandlerConfig;
 
 const previewExternalSource = createSafeRootHandler(
-  config,
+  {
+    ...config,
+    contentDelivery: {
+      type: "public",
+      reason: "Returns text extracted from a public external source.",
+    },
+  },
   async function* ({ body: { url: sourceUrl } }) {
     const target = yield* Result.await(validatePreviewUrl(sourceUrl));
     const previewFetch = yield* Result.await(
@@ -153,6 +155,10 @@ export default previewExternalSource;
 export const previewExternalFile = createSafeRootHandler(
   {
     ...config,
+    contentDelivery: {
+      type: "public",
+      reason: "Serves a PDF from a public external source.",
+    },
     transport: {
       type: "file-response",
       response: { mediaTypes: [PDF_MIME_TYPE] as const },

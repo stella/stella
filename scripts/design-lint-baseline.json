@@ -529,7 +529,6 @@
     ".oxlint-plugins/require-search-scope.ts": 4,
     "apps/api/scripts/chat-orientation-eval.ts": 1,
     "apps/api/scripts/export-capability-catalog.ts": 1,
-    "apps/api/scripts/generate-web-api-types.ts": 1,
     "apps/api/scripts/seed-dev.ts": 1,
     "apps/api/src/handlers/case-law/ingestion/adapters/cz-regional.ts": 1,
     "apps/api/src/handlers/case-law/ingestion/adapters/cz-us.ts": 2,

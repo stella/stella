@@ -458,101 +458,109 @@ describe.skipIf(!enabled)("user file key lifecycle census", () => {
         sql`ALTER TABLE public.user_files ENABLE TRIGGER user_files_organization_key_guard`,
       );
     });
-    const auditedKeys: string[] = [];
-    const audit: AuditRecorder = async (_tx, event) => {
-      const events = Array.isArray(event) ? event : [event];
-      for (const item of events) {
-        const key = item.metadata?.["s3Key"];
-        if (typeof key === "string") {
-          auditedKeys.push(key);
+    try {
+      const auditedKeys: string[] = [];
+      const audit: AuditRecorder = async (_tx, event) => {
+        const events = Array.isArray(event) ? event : [event];
+        for (const item of events) {
+          const key = item.metadata?.["s3Key"];
+          if (typeof key === "string") {
+            auditedKeys.push(key);
+          }
         }
-      }
-    };
-    const visualKeys: string[] = [];
-    const visualReader = createReadUserFileVisual(async ({ key }) => {
-      visualKeys.push(key);
-      recordContentDeliveryReceipt();
-      return testScannedFile({
-        bytes: new TextEncoder().encode(
-          JSON.stringify({
-            title: "Census",
-            html: "<p>Census</p>",
-            data: {},
-            links: [],
-          }),
-        ).buffer,
-        mimeType: "text/plain",
+      };
+      const visualKeys: string[] = [];
+      const visualReader = createReadUserFileVisual(async ({ key }) => {
+        visualKeys.push(key);
+        recordContentDeliveryReceipt();
+        return testScannedFile({
+          bytes: new TextEncoder().encode(
+            JSON.stringify({
+              title: "Census",
+              html: "<p>Census</p>",
+              data: {},
+              links: [],
+            }),
+          ).buffer,
+          mimeType: "text/plain",
+        });
       });
-    });
 
-    for (const fileId of fixture.fileIds) {
-      expectResponse(
-        await runWithContentDeliveryScope(
-          { type: "audited" },
-          async () =>
-            await readUserFileContent.handler(
-              contextFor(
-                readUserFileContent,
-                { params: { fileId }, query: REDIRECT_QUERY },
-                audit,
-              ),
-            ),
-        ),
-      );
-      expectResponse(
-        await runWithContentDeliveryScope(
-          { type: "audited" },
-          async () =>
-            await readUserFileThumbnail.handler(
-              contextFor(
-                readUserFileThumbnail,
-                { params: { fileId }, query: REDIRECT_QUERY },
-                audit,
-              ),
-            ),
-        ),
-      );
-      expectResponse(
-        await visualReader.handler(
-          contextFor(visualReader, {
-            params: { fileId },
-            request: new Request("https://example.test/visual"),
-          }),
-        ),
-      );
-    }
-    expect(auditedKeys.toSorted()).toEqual(fixture.expectedKeys);
-    expect(visualKeys.toSorted()).toEqual(fixture.fileKeys.toSorted());
-
-    for (const fileId of fixture.invalidFileIds) {
-      for (const endpoint of [readUserFileContent, readUserFileThumbnail]) {
-        expect(
+      for (const fileId of fixture.fileIds) {
+        expectResponse(
           await runWithContentDeliveryScope(
             { type: "audited" },
             async () =>
-              await endpoint.handler(
+              await readUserFileContent.handler(
                 contextFor(
-                  endpoint,
+                  readUserFileContent,
                   { params: { fileId }, query: REDIRECT_QUERY },
                   audit,
                 ),
               ),
           ),
-        ).toMatchObject({ code: 404 });
-      }
-      expect(
-        await visualReader.handler(
+        );
+        expectResponse(
+          await runWithContentDeliveryScope(
+            { type: "audited" },
+            async () =>
+              await readUserFileThumbnail.handler(
+                contextFor(
+                  readUserFileThumbnail,
+                  { params: { fileId }, query: REDIRECT_QUERY },
+                  audit,
+                ),
+              ),
+          ),
+        );
+        const visual = await visualReader.handler(
           contextFor(visualReader, {
             params: { fileId },
             request: new Request("https://example.test/visual"),
           }),
-        ),
-      ).toMatchObject({ code: 404 });
+        );
+        expect(visual).toMatchObject({
+          title: "Census",
+          html: "<p>Census</p>",
+          data: {},
+          links: [],
+          literalLinks: [],
+        });
+      }
+      expect(auditedKeys.toSorted()).toEqual(fixture.expectedKeys);
+      expect(visualKeys.toSorted()).toEqual(fixture.fileKeys.toSorted());
+
+      for (const fileId of fixture.invalidFileIds) {
+        for (const endpoint of [readUserFileContent, readUserFileThumbnail]) {
+          expect(
+            await runWithContentDeliveryScope(
+              { type: "audited" },
+              async () =>
+                await endpoint.handler(
+                  contextFor(
+                    endpoint,
+                    { params: { fileId }, query: REDIRECT_QUERY },
+                    audit,
+                  ),
+                ),
+            ),
+          ).toMatchObject({ code: 404 });
+        }
+        expect(
+          await visualReader.handler(
+            contextFor(visualReader, {
+              params: { fileId },
+              request: new Request("https://example.test/visual"),
+            }),
+          ),
+        ).toMatchObject({ code: 404 });
+      }
+      expect(visualKeys).toHaveLength(2);
+    } finally {
+      await database
+        .delete(userFiles)
+        .where(inArray(userFiles.id, fixture.invalidFileIds));
     }
-    expect(visualKeys).toHaveLength(2);
-    await database
-      .delete(userFiles)
-      .where(inArray(userFiles.id, fixture.invalidFileIds));
   });
 
   test("thread deletion queues both stored key forms and thumbnails for the cleanup worker", async () => {
