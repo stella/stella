@@ -31,8 +31,8 @@ import {
 } from "@/lib/workspaces/time-entries-api";
 
 /** The selection determines both the write and the readers affected by it. */
-export type ReviewTarget = { id: string; workspaceId: string | null };
-type ReviewSelection = { targets: readonly ReviewTarget[] };
+export type TimeEntryReviewTarget = { id: string; workspaceId: string | null };
+type ReviewSelection = { targets: readonly TimeEntryReviewTarget[] };
 type ReviewBatch = Awaited<
   ReturnType<typeof approveTimeEntries | typeof returnTimeEntries>
 >;

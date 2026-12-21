@@ -13,7 +13,7 @@ import { detached } from "@/lib/detached";
 import { APIError } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import {
-  type ReviewTarget,
+  type TimeEntryReviewTarget,
   useApproveTimeEntries,
   useReturnTimeEntries,
 } from "@/lib/workspaces/mutations/time-entries";
@@ -152,8 +152,10 @@ export const useTimeReview = () => {
   // The API takes a bounded batch; a larger selection goes out in batches,
   // each settling its own entries. One request per batch.
   const inBatches = <TRefusal extends string>(
-    targets: readonly ReviewTarget[],
-    send: (batch: readonly ReviewTarget[]) => Promise<ReviewBatch<TRefusal>>,
+    targets: readonly TimeEntryReviewTarget[],
+    send: (
+      batch: readonly TimeEntryReviewTarget[],
+    ) => Promise<ReviewBatch<TRefusal>>,
     refusalText: (reason: TRefusal) => string,
   ) => {
     const requests: Promise<void>[] = [];
@@ -186,9 +188,9 @@ export const useTimeReview = () => {
         return next;
       }),
     /** The checked entries still on screen, in the order given. */
-    selectedOf: <T extends ReviewTarget>(rows: readonly T[]) =>
+    selectedOf: <T extends TimeEntryReviewTarget>(rows: readonly T[]) =>
       rows.filter(({ id }) => checked.has(id)),
-    approve: (targets: readonly ReviewTarget[]) => {
+    approve: (targets: readonly TimeEntryReviewTarget[]) => {
       const requests = inBatches(
         targets,
         async (batch) =>
@@ -202,7 +204,10 @@ export const useTimeReview = () => {
       }
     },
     /** Returns the entries to their owners with one reason. */
-    returnToDraft: (targets: readonly ReviewTarget[], comment: string) => {
+    returnToDraft: (
+      targets: readonly TimeEntryReviewTarget[],
+      comment: string,
+    ) => {
       const requests = inBatches(
         targets,
         async (batch) =>
