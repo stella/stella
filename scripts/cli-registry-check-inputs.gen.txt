@@ -200,6 +200,10 @@ packages/redis-config/src/keys.ts
 packages/redis-config/src/store-policy.ts
 packages/runtime-mode/src/index.ts
 packages/runtime-mode/src/secret-examples.generated.ts
+packages/skills/skills/skill-builder/SKILL.md
+packages/skills/skills/skill-builder/references/skill-sources.md
+packages/skills/skills/skill-builder/references/skill-structure.md
+packages/skills/skills/skill-builder/references/skill-verification.md
 packages/stable-stringify/src/index.ts
 packages/stable-stringify/src/stable-stringify.ts
 packages/test-state/src/env-write-guard.ts

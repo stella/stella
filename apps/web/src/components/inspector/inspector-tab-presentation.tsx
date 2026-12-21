@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { FileTextIcon, MessageSquareIcon } from "@stll/ui/icons";
+import { FileTextIcon, MessageSquareIcon, SkillIcon } from "@stll/ui/icons";
 import { entityTabGlyph } from "@stll/ui/inspector";
 import { MatterIcon } from "@stll/ui/matter-icon";
 import { TaskName, useTaskDisplayName } from "@stll/ui/task-name";
@@ -114,7 +114,11 @@ export const InspectorTabIcon = ({ tab }: { tab: InspectorTab }) => {
         <EntityKindIcon className="size-3.5" kind="task" status={tab.status} />
       );
     case "chat":
-      return <MessageSquareIcon className="size-3.5" />;
+      return tab.activeSkill === undefined ? (
+        <MessageSquareIcon className="size-3.5" />
+      ) : (
+        <SkillIcon className="size-3.5" />
+      );
     case "matter":
       return (
         <MatterIcon

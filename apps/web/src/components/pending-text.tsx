@@ -341,6 +341,7 @@ type PendingTextMessageKey =
   | "knowledge.agentSkills.availabilityFixedHelp"
   | "knowledge.agentSkills.availabilityLabel"
   | "knowledge.agentSkills.howItRuns"
+  | "knowledge.agentSkills.newSkill"
   | "knowledge.catalogue.addToLibrary"
   | "knowledge.library.kinds.clauses.description"
   | "knowledge.library.kinds.playbooks.description"

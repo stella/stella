@@ -99,6 +99,7 @@ import {
 } from "@/components/require-ai-key";
 import { StellaMark } from "@/components/stella-mark";
 import Tooltip from "@/components/tooltip";
+import { ChatActiveSkillIntro } from "@/features/chat/components/chat-active-skill-intro";
 import { ChatTitleSuggestButton } from "@/features/chat/components/chat-title-rename";
 import { useChatSession } from "@/features/chat/hooks/use-chat-session";
 import { useChatThreadRuntime } from "@/features/chat/hooks/use-chat-thread-runtime";
@@ -200,7 +201,6 @@ export const ChatTabPanel = ({
           readDocumentKey: getTabLegalKey,
         });
   const tabActiveSkill = tab.activeSkill;
-  const skillLabel = useSkillLabel();
   const getActiveSkill = useLatestCallback(() => tabActiveSkill);
   const t = useTranslations();
   const capturePromptSubmitError = useCallback(
@@ -834,11 +834,7 @@ export const ChatTabPanel = ({
             <ConversationContent className="gap-3 pb-32">
               {messages.length === 0 && !isGenerating && !error ? (
                 <ChatEmptyState
-                  activeSkillName={
-                    tabActiveSkill === undefined
-                      ? undefined
-                      : skillLabel(tabActiveSkill)
-                  }
+                  activeSkill={tabActiveSkill}
                   onSelectPrompt={handleSelectPrompt}
                   prompts={emptyStatePrompts}
                 />
@@ -1028,24 +1024,30 @@ const useChatComposerPlaceholder = (
 };
 
 type ChatEmptyStateProps = {
-  activeSkillName?: string | undefined;
+  activeSkill: ChatTab["activeSkill"];
   prompts: readonly PromptSuggestion[];
   onSelectPrompt: (prompt: PromptSuggestion) => void;
 };
 
 const ChatEmptyState = ({
-  activeSkillName,
+  activeSkill,
   prompts,
   onSelectPrompt,
 }: ChatEmptyStateProps) => (
   <div className="m-auto flex flex-col items-center gap-4 px-6 py-12 text-center">
-    <StellaMark className="text-foreground size-10" />
-    {activeSkillName !== undefined ? (
-      <p className="text-foreground text-base font-medium">{activeSkillName}</p>
-    ) : null}
-    {prompts.length > 0 ? (
-      <PromptSuggestions onSelect={onSelectPrompt} prompts={prompts} />
-    ) : null}
+    {activeSkill === undefined ? (
+      <>
+        <StellaMark className="text-foreground size-10" />
+        {prompts.length > 0 ? (
+          <PromptSuggestions onSelect={onSelectPrompt} prompts={prompts} />
+        ) : null}
+      </>
+    ) : (
+      <ChatActiveSkillIntro
+        onSelectPrompt={onSelectPrompt}
+        skill={activeSkill}
+      />
+    )}
   </div>
 );
 
@@ -1188,7 +1190,6 @@ const PromptBarPlaceholder = ({ tab }: { tab: ChatTab }) => {
  * spinner flash, no layout shift.
  */
 export const ChatTabPanelShell = ({ tab }: { tab: ChatTab }) => {
-  const skillLabel = useSkillLabel();
   const suggestedSkills = offeredSuggestedSkills(useSuggestedSkills());
   const decisionPrompts = useDecisionChatPrompts(tab.activeLegalKey);
   const threadRef = chatTabThreadRef(tab);
@@ -1210,11 +1211,7 @@ export const ChatTabPanelShell = ({ tab }: { tab: ChatTab }) => {
       <Conversation className="min-h-0 flex-1">
         <ConversationContent className="gap-3 pb-32">
           <ChatEmptyState
-            activeSkillName={
-              tab.activeSkill === undefined
-                ? undefined
-                : skillLabel(tab.activeSkill)
-            }
+            activeSkill={tab.activeSkill}
             onSelectPrompt={noop}
             prompts={
               tab.activeSkill !== undefined

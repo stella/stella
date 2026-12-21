@@ -849,10 +849,22 @@
               "name": "Sākt ar tirgus standartiem"
             }
           }
+        },
+        "skillBuilder": {
+          "description": "Aprakstiet darbu tā, kā to skaidrotu kolēģim. stella vispirms pārbauda tiesību aktus, judikatūru un jūsu komentārus. Savus kontrolsarakstus vai veidnes varat pievienot ar pluszīmes pogu.",
+          "name": "Izveidot prasmi",
+          "openingTitle": "Kas šai prasmei jādara?"
         }
       },
       "builtInSection": "Iebūvētās prasmes",
       "contextEmpty": "Pievienojiet atsauces dokumentus, kontrolsarakstus vai veidnes, kuras asistents var izmantot.",
+      "create": {
+        "emptyFile": "Tukšs",
+        "foldersHint": "Mapes parādīsies šeit, kad stella veidos prasmi.",
+        "fromTemplate": "Sākt no veidnes",
+        "haveFiles": "Man jau ir faili",
+        "privateDraft": "Privāts melnraksts"
+      },
       "deleteFile": "Dzēst failu",
       "deleteFileConfirm": "Dzēst failu? Šo darbību nevar atsaukt.",
       "disableSkill": "Atspējot prasmi",
@@ -914,6 +926,7 @@
       "newFileFilenamePlaceholder": "notes.md",
       "newFilePathPlaceholder": "folder/notes.md",
       "newFolder": "Jauna mape",
+      "newSkill": "Jauna prasme",
       "packageUnavailable": "Prasmes failu izmaiņas vēl nevar nosūtīt kā priekšlikumu.",
       "pdfPreviewSoon": "PDF priekšskatījums būs pieejams, tiklīdz tiks atbalstīti binārie prasmju resursi.",
       "renameFile": "Pārdēvēt",

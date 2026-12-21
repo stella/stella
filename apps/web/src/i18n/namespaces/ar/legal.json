@@ -849,10 +849,22 @@
               "name": "البدء من معايير السوق"
             }
           }
+        },
+        "skillBuilder": {
+          "description": "صِف العمل كما تشرحه لزميل. تراجع stella التشريعات والأحكام القضائية وشروحك القانونية أولًا. أضف قوائم المراجعة أو النماذج الخاصة بك بزر الإضافة إن وُجدت.",
+          "name": "إنشاء مهارة",
+          "openingTitle": "ما الذي ينبغي أن تفعله هذه المهارة؟"
         }
       },
       "builtInSection": "المهارات المُدمَجة",
       "contextEmpty": "أرفق مستندات مرجعية أو قوائم تحقق أو قوالب يمكن للمساعد الرجوع إليها.",
+      "create": {
+        "emptyFile": "فارغ",
+        "foldersHint": "تظهر المجلدات هنا أثناء إنشاء stella للمهارة.",
+        "fromTemplate": "البدء من قالب",
+        "haveFiles": "لديّ الملفات بالفعل",
+        "privateDraft": "مسودة خاصة"
+      },
       "deleteFile": "حذف الملف",
       "deleteFileConfirm": "حذف الملف؟ لا يمكن التراجع عن هذا الإجراء.",
       "disableSkill": "تعطيل المهارة",
@@ -914,6 +926,7 @@
       "newFileFilenamePlaceholder": "notes.md",
       "newFilePathPlaceholder": "folder/notes.md",
       "newFolder": "مجلد جديد",
+      "newSkill": "مهارة جديدة",
       "packageUnavailable": "لا يمكن حاليًا اقتراح تغييرات على ملفات المهارة.",
       "pdfPreviewSoon": "ستتوفر معاينة PDF بمجرد دعم موارد المهارات الثنائية.",
       "renameFile": "إعادة تسمية",

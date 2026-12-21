@@ -849,10 +849,22 @@
               "name": "Partir des usages du marché"
             }
           }
+        },
+        "skillBuilder": {
+          "description": "Décrivez le travail comme vous le feriez à un collègue. stella consulte d’abord les textes, la jurisprudence et vos commentaires. Ajoutez vos propres listes de contrôle ou modèles avec le bouton plus, si vous en avez.",
+          "name": "Créer une compétence",
+          "openingTitle": "Que doit faire cette compétence ?"
         }
       },
       "builtInSection": "Compétences intégrées",
       "contextEmpty": "Joignez des documents de référence, listes de contrôle ou modèles que l'assistant peut consulter.",
+      "create": {
+        "emptyFile": "Vide",
+        "foldersHint": "Les dossiers apparaissent ici à mesure que stella crée la compétence.",
+        "fromTemplate": "Partir d’un modèle",
+        "haveFiles": "J’ai déjà les fichiers",
+        "privateDraft": "Brouillon privé"
+      },
       "deleteFile": "Supprimer le fichier",
       "deleteFileConfirm": "Supprimer le fichier ? Cette action est irréversible.",
       "disableSkill": "Désactiver la compétence",
@@ -914,6 +926,7 @@
       "newFileFilenamePlaceholder": "notes.md",
       "newFilePathPlaceholder": "dossier/notes.md",
       "newFolder": "Nouveau dossier",
+      "newSkill": "Nouvelle compétence",
       "packageUnavailable": "Les propositions de modification des fichiers de compétence ne sont pas encore disponibles.",
       "pdfPreviewSoon": "L'aperçu PDF sera disponible une fois les ressources de compétence binaires prises en charge.",
       "renameFile": "Renommer",

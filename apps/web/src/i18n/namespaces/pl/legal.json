@@ -849,10 +849,22 @@
               "name": "Zacznij od standardów rynkowych"
             }
           }
+        },
+        "skillBuilder": {
+          "description": "Opisz zadanie tak, jak przedstawisz je współpracownikowi. stella najpierw sprawdzi przepisy, orzecznictwo i Twoje komentarze. Własne listy kontrolne lub wzory możesz dodać przyciskiem plus.",
+          "name": "Utwórz umiejętność",
+          "openingTitle": "Co ma robić ta umiejętność?"
         }
       },
       "builtInSection": "Wbudowane umiejętności",
       "contextEmpty": "Dołącz dokumenty referencyjne, listy kontrolne lub szablony, z których asystent może korzystać.",
+      "create": {
+        "emptyFile": "Pusty",
+        "foldersHint": "Foldery pojawią się tutaj, gdy stella będzie tworzyć umiejętność.",
+        "fromTemplate": "Zacznij od szablonu",
+        "haveFiles": "Mam już pliki",
+        "privateDraft": "Prywatna wersja robocza"
+      },
       "deleteFile": "Usuń plik",
       "deleteFileConfirm": "Usunąć plik? Tej operacji nie można cofnąć.",
       "disableSkill": "Wyłącz umiejętność",
@@ -914,6 +926,7 @@
       "newFileFilenamePlaceholder": "notes.md",
       "newFilePathPlaceholder": "folder/notes.md",
       "newFolder": "Nowy folder",
+      "newSkill": "Nowa umiejętność",
       "packageUnavailable": "Nie można jeszcze proponować zmian w plikach umiejętności.",
       "pdfPreviewSoon": "Podgląd PDF będzie dostępny po wprowadzeniu obsługi binarnych zasobów umiejętności.",
       "renameFile": "Zmień nazwę",

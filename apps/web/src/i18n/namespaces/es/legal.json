@@ -849,10 +849,22 @@
               "name": "Partir de los estándares del mercado"
             }
           }
+        },
+        "skillBuilder": {
+          "description": "Describe el trabajo como se lo explicarías a un colega. stella consulta primero la legislación, la jurisprudencia y tus comentarios doctrinales. Añade tus listas de comprobación o plantillas con el botón más, si las tienes.",
+          "name": "Crear habilidad",
+          "openingTitle": "¿Qué debe hacer esta habilidad?"
         }
       },
       "builtInSection": "Habilidades integradas",
       "contextEmpty": "Adjunta documentos de referencia, listas de verificación o plantillas que el asistente pueda consultar.",
+      "create": {
+        "emptyFile": "Vacío",
+        "foldersHint": "Las carpetas aparecen aquí a medida que stella crea la habilidad.",
+        "fromTemplate": "Empezar desde una plantilla",
+        "haveFiles": "Ya tengo los archivos",
+        "privateDraft": "Borrador privado"
+      },
       "deleteFile": "Eliminar archivo",
       "deleteFileConfirm": "¿Eliminar el archivo? No se puede deshacer.",
       "disableSkill": "Desactivar habilidad",
@@ -914,6 +926,7 @@
       "newFileFilenamePlaceholder": "notas.md",
       "newFilePathPlaceholder": "carpeta/notas.md",
       "newFolder": "Nueva carpeta",
+      "newSkill": "Nueva habilidad",
       "packageUnavailable": "Aún no se pueden proponer cambios en los archivos de la habilidad.",
       "pdfPreviewSoon": "La vista previa de PDF estará disponible cuando se admitan recursos binarios en las habilidades.",
       "renameFile": "Cambiar nombre",

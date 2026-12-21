@@ -56,6 +56,7 @@ import type {
 } from "@/components/chat/chat-ui-tools";
 import {
   consumePlaybookSaveToolCalls,
+  consumeSkillSaveToolCalls,
   getAwaitedAssistantMessageId,
   getChatAssistantTurnError,
   getChatWorkAwaitedAtOpen,
@@ -200,6 +201,7 @@ import {
   invalidateChatThreadAcrossScopes,
   nextChatThreadTick,
 } from "@/features/chat/queries";
+import { useThreadSavedSkillStore } from "@/features/chat/thread-saved-skill-store";
 import { getChatTurnPhase } from "@/features/chat/turn-notifications.logic";
 import { useChatTurnNotifications } from "@/features/chat/use-chat-turn-notifications";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -228,6 +230,7 @@ import {
   playbookDraftTabId,
 } from "@/lib/knowledge/playbook-draft-view";
 import { knowledgeKeys, playbookDetailOptions } from "@/lib/knowledge/queries";
+import { catalogueKeys } from "@/lib/knowledge/queries/catalogue";
 import { toSafeId } from "@/lib/safe-id";
 import type { PropertyId } from "@/lib/types";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -2115,6 +2118,7 @@ export const useChatSession = ({
   const handledDocumentDeletionToolCallIdsRef = useRef(new Set<string>());
   const handledDocxReplacementToolCallIdsRef = useRef(new Set<string>());
   const handledPlaybookSaveToolCallIdsRef = useRef(new Set<string>());
+  const handledSkillSaveToolCallIdsRef = useRef(new Set<string>());
   const handledReaderAnnotationWriteToolCallIdsRef = useRef(new Set<string>());
 
   // Chat registry writes run outside the workspace route's HTTP mutation, so
@@ -2273,6 +2277,33 @@ export const useChatSession = ({
     playbookPaneTabId,
     queryClient,
   ]);
+
+  // A chat `save_skill_package` writes outside the skill page's own mutations,
+  // so the skills and the catalogue refetch once per completed save, and the
+  // page that opened this chat learns which skill it is building.
+  useExternalSyncEffect(() => {
+    const skillId = consumeSkillSaveToolCalls({
+      handledToolCallIds: handledSkillSaveToolCallIdsRef.current,
+      messages,
+    });
+    if (skillId === null) {
+      return;
+    }
+    useThreadSavedSkillStore
+      .getState()
+      .recordSavedSkill(threadRef.threadId, skillId);
+    detached(
+      Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: knowledgeKeys.skills.all(organizationId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: catalogueKeys.all(organizationId),
+        }),
+      ]),
+      "use-chat-session.reconcile-skill-save-tool-calls",
+    );
+  }, [messages, organizationId, queryClient, threadRef.threadId]);
 
   // A chat highlight or comment on the open decision or statute writes outside
   // the reader's own mutations, so its margin refetches once per completed write.

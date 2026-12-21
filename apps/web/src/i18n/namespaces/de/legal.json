@@ -849,10 +849,22 @@
               "name": "Mit Marktstandards beginnen"
             }
           }
+        },
+        "skillBuilder": {
+          "description": "Beschreiben Sie die Aufgabe so, wie Sie sie im Kollegenkreis erklären würden. stella prüft zuerst Gesetze, Rechtsprechung und Ihre Kommentare. Eigene Checklisten oder Vorlagen fügen Sie bei Bedarf über das Plus hinzu.",
+          "name": "Skill erstellen",
+          "openingTitle": "Was soll dieser Skill können?"
         }
       },
       "builtInSection": "Integrierte Skills",
       "contextEmpty": "Fügen Sie Referenzdokumente, Checklisten oder Vorlagen hinzu, auf die der Assistent zugreifen kann.",
+      "create": {
+        "emptyFile": "Leer",
+        "foldersHint": "Die Ordner erscheinen hier, während stella den Skill erstellt.",
+        "fromTemplate": "Mit einer Vorlage beginnen",
+        "haveFiles": "Ich habe die Dateien schon",
+        "privateDraft": "Privater Entwurf"
+      },
       "deleteFile": "Datei löschen",
       "deleteFileConfirm": "Datei löschen? Dies kann nicht rückgängig gemacht werden.",
       "disableSkill": "Skill deaktivieren",
@@ -914,6 +926,7 @@
       "newFileFilenamePlaceholder": "notes.md",
       "newFilePathPlaceholder": "ordner/notizen.md",
       "newFolder": "Neuer Ordner",
+      "newSkill": "Neuer Skill",
       "packageUnavailable": "Änderungen an Skill-Dateien lassen sich noch nicht als Vorschlag senden.",
       "pdfPreviewSoon": "Die PDF-Vorschau wird verfügbar sein, sobald binäre Skill-Ressourcen unterstützt werden.",
       "renameFile": "Umbenennen",

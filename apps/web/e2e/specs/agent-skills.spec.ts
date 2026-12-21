@@ -44,7 +44,7 @@ type CreateFromBlueprintOptions = {
   scope: "team" | "private";
 };
 
-// Opens the blueprint gallery from the Tools catalogue and lands in the new
+// Opens the blueprint gallery from the new-skill page and lands in the new
 // draft's editor. Team scope is picked in the gallery; private is its default.
 const createSkillFromBlueprint = async ({
   blueprint,
@@ -58,6 +58,7 @@ const createSkillFromBlueprint = async ({
   });
   await addCustom.click();
   await page.getByRole("menuitem", { name: "Add skill" }).click();
+  await page.getByRole("button", { name: "Start from a template" }).click();
 
   const gallery = page.getByRole("dialog", {
     name: "How should your skill work?",

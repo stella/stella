@@ -849,10 +849,22 @@
               "name": "Alusta turustandarditest"
             }
           }
+        },
+        "skillBuilder": {
+          "description": "Kirjeldage tööd nii, nagu selgitaksite seda kolleegile. stella vaatab esmalt läbi õigusaktid, kohtupraktika ja teie kommenteeritud väljaanded. Oma kontroll-loendid või mallid saate lisada plussnupuga.",
+          "name": "Loo oskus",
+          "openingTitle": "Mida see oskus tegema peaks?"
         }
       },
       "builtInSection": "Sisseehitatud oskused",
       "contextEmpty": "Lisage viitedokumendid, kontrollnimekirjad või mallid, mida assistent saab kasutada.",
+      "create": {
+        "emptyFile": "Tühi",
+        "foldersHint": "Kaustad ilmuvad siia, kui stella oskust loob.",
+        "fromTemplate": "Alusta mallist",
+        "haveFiles": "Mul on failid juba olemas",
+        "privateDraft": "Privaatne mustand"
+      },
       "deleteFile": "Kustuta fail",
       "deleteFileConfirm": "Kas kustutada fail? Seda ei saa tagasi võtta.",
       "disableSkill": "Keela oskus",
@@ -914,6 +926,7 @@
       "newFileFilenamePlaceholder": "notes.md",
       "newFilePathPlaceholder": "folder/notes.md",
       "newFolder": "Uus kaust",
+      "newSkill": "Uus oskus",
       "packageUnavailable": "Oskuse failide muudatusi ei saa veel ettepanekuna saata.",
       "pdfPreviewSoon": "PDF eelvaade muutub saadavaks, kui binaarseid oskuseressursse hakatakse toetama.",
       "renameFile": "Nimeta ümber",

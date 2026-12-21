@@ -849,10 +849,22 @@
               "name": "Pradėti nuo rinkos standartų"
             }
           }
+        },
+        "skillBuilder": {
+          "description": "Aprašykite darbą taip, kaip jį paaiškintumėte kolegai. stella pirmiausia peržiūri teisės aktus, teismų praktiką ir jūsų komentarus. Savo kontrolinius sąrašus ar šablonus galite pridėti pliuso mygtuku.",
+          "name": "Kurti įgūdį",
+          "openingTitle": "Ką turėtų daryti šis įgūdis?"
         }
       },
       "builtInSection": "Integruoti įgūdžiai",
       "contextEmpty": "Pridėkite žinynus, kontrolinius sąrašus ar šablonus, kuriais asistentas galėtų remtis.",
+      "create": {
+        "emptyFile": "Tuščias",
+        "foldersHint": "Aplankai čia atsiras, kai stella kurs įgūdį.",
+        "fromTemplate": "Pradėti nuo šablono",
+        "haveFiles": "Failus jau turiu",
+        "privateDraft": "Privatus juodraštis"
+      },
       "deleteFile": "Ištrinti failą",
       "deleteFileConfirm": "Ištrinti failą? Šio veiksmo negalima atšaukti.",
       "disableSkill": "Išjungti įgūdį",
@@ -914,6 +926,7 @@
       "newFileFilenamePlaceholder": "notes.md",
       "newFilePathPlaceholder": "aplankas/notes.md",
       "newFolder": "Naujas aplankas",
+      "newSkill": "Naujas įgūdis",
       "packageUnavailable": "Įgūdžio failų pakeitimų dar negalima teikti kaip pasiūlymo.",
       "pdfPreviewSoon": "PDF peržiūra bus galima, kai bus palaikomi dvejetainiai įgūdžių ištekliai.",
       "renameFile": "Pervadinti",

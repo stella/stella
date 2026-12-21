@@ -849,10 +849,22 @@
               "name": "Start from market standards"
             }
           }
+        },
+        "skillBuilder": {
+          "description": "Describe the work as you would to a colleague. stella checks the statutes, case law and your commentaries first. Add your own checklists or templates with the plus, if you have any.",
+          "name": "Build skill",
+          "openingTitle": "What should this skill do?"
         }
       },
       "builtInSection": "Built-in skills",
       "contextEmpty": "Attach reference documents, checklists, or templates the assistant can consult.",
+      "create": {
+        "emptyFile": "Empty",
+        "foldersHint": "The folders appear here as stella builds the skill.",
+        "fromTemplate": "Start from a template",
+        "haveFiles": "I already have the files",
+        "privateDraft": "Private draft"
+      },
       "deleteFile": "Delete file",
       "deleteFileConfirm": "Delete file? This cannot be undone.",
       "disableSkill": "Disable skill",
@@ -914,6 +926,7 @@
       "newFileFilenamePlaceholder": "notes.md",
       "newFilePathPlaceholder": "folder/notes.md",
       "newFolder": "New folder",
+      "newSkill": "New skill",
       "packageUnavailable": "Proposals for skill file changes are not available yet.",
       "pdfPreviewSoon": "PDF preview will be available once binary skill resources are supported.",
       "renameFile": "Rename",

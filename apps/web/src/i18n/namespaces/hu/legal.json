@@ -849,10 +849,22 @@
               "name": "Kiindulás a piaci standardokból"
             }
           }
+        },
+        "skillBuilder": {
+          "description": "Írja le a munkát úgy, ahogy egy kollégának magyarázná el. A stella először a jogszabályokat, az ítélkezési gyakorlatot és az Ön kommentárjait nézi át. Saját ellenőrzőlistáit vagy sablonjait a plusz gombbal adhatja hozzá.",
+          "name": "Készség létrehozása",
+          "openingTitle": "Mit tudjon ez a készség?"
         }
       },
       "builtInSection": "Beépített készségek",
       "contextEmpty": "Csatoljon hivatkozási dokumentumokat, ellenőrzőlistákat vagy sablonokat, amelyeket az asszisztens felhasználhat.",
+      "create": {
+        "emptyFile": "Üres",
+        "foldersHint": "A mappák itt jelennek meg, ahogy a stella létrehozza a készséget.",
+        "fromTemplate": "Kezdés sablonból",
+        "haveFiles": "Már megvannak a fájljaim",
+        "privateDraft": "Privát piszkozat"
+      },
       "deleteFile": "Fájl törlése",
       "deleteFileConfirm": "Törli a fájlt? Ez nem vonható vissza.",
       "disableSkill": "Készség kikapcsolása",
@@ -914,6 +926,7 @@
       "newFileFilenamePlaceholder": "notes.md",
       "newFilePathPlaceholder": "folder/notes.md",
       "newFolder": "Új mappa",
+      "newSkill": "Új készség",
       "packageUnavailable": "A készség fájljainak módosításai még nem küldhetők el javaslatként.",
       "pdfPreviewSoon": "A PDF-előnézet a bináris készségerőforrások támogatásával válik elérhetővé.",
       "renameFile": "Átnevezés",

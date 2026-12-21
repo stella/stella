@@ -849,10 +849,22 @@
               "name": "Parti dagli standard di mercato"
             }
           }
+        },
+        "skillBuilder": {
+          "description": "Descrivi il lavoro come lo spiegheresti a un collega. stella consulta prima la normativa, la giurisprudenza e i tuoi commentari. Se ne hai, aggiungi le tue checklist o i tuoi modelli con il pulsante più.",
+          "name": "Crea skill",
+          "openingTitle": "Che cosa deve fare questa skill?"
         }
       },
       "builtInSection": "Skill integrate",
       "contextEmpty": "Allega documenti di riferimento, checklist o modelli che l’assistente può consultare.",
+      "create": {
+        "emptyFile": "Vuoto",
+        "foldersHint": "Le cartelle compaiono qui man mano che stella crea la skill.",
+        "fromTemplate": "Parti da un modello",
+        "haveFiles": "Ho già i file",
+        "privateDraft": "Bozza privata"
+      },
       "deleteFile": "Elimina file",
       "deleteFileConfirm": "Eliminare il file? L’operazione non può essere annullata.",
       "disableSkill": "Disattiva skill",
@@ -914,6 +926,7 @@
       "newFileFilenamePlaceholder": "note.md",
       "newFilePathPlaceholder": "cartella/note.md",
       "newFolder": "Nuova cartella",
+      "newSkill": "Nuova skill",
       "packageUnavailable": "Non è ancora possibile proporre modifiche ai file della competenza.",
       "pdfPreviewSoon": "L’anteprima PDF sarà disponibile quando le risorse binarie delle skill saranno supportate.",
       "renameFile": "Rinomina",
