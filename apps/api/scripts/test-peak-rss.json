@@ -23088,14 +23088,6 @@
         "job": "measure-2"
       }
     },
-    "src/lib/files/pdf-attachment-mime.test.ts": {
-      "peakMb": 225,
-      "baselineMb": 225,
-      "source": {
-        "runId": "50570429548",
-        "job": "measure-3"
-      }
-    },
     "src/lib/files/pdf-page-text.test.ts": {
       "peakMb": 238,
       "baselineMb": 238,

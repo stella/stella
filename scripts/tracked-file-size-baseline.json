@@ -31,13 +31,13 @@
   },
   {
     "path": "packages/pdf-engine/editor/generated/editor_bg.wasm",
-    "maxBytes": 2486000,
-    "reason": "Darkline 1.2.0 editor with Brotli stream support and printed form inspection. The 2,485,432-byte module is shared by web editing and API workers."
+    "maxBytes": 2523000,
+    "reason": "Darkline 1.4.0 editor with Brotli stream support and printed form inspection. The 2,522,433-byte module is shared by web editing and API workers."
   },
   {
     "path": "packages/pdf-engine/generated/darkline_bg.wasm",
-    "maxBytes": 7716000,
-    "reason": "Darkline 1.2.0 reader with Brotli stream support, offline fonts, CMaps and styled glyphs. The 7,715,411-byte module is shared by web, mobile and Bun."
+    "maxBytes": 7756000,
+    "reason": "Darkline 1.4.0 reader with Brotli stream support, offline fonts, CMaps and styled glyphs. The 7,755,364-byte module is shared by web, mobile and Bun."
   },
   {
     "path": "packages/recording-wasm/generated/recording_bg.wasm",
