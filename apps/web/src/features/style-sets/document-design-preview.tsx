@@ -8,8 +8,10 @@ import type {
   DocumentStarter,
 } from "@stll/api-contract/document-design";
 
+import { useDocxPreviewZoom } from "@/components/docx-preview-zoom";
 import { DocxLoadingShell } from "@/components/docx/docx-loading-shell";
-import { ReadOnlyDocxDocument } from "@/components/docx/read-only-docx-document";
+import { ReadOnlyDocxViewport } from "@/components/docx/read-only-docx-document";
+import { FloatingZoomControls } from "@/components/inspector/zoom-controls";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { designPreviewOptions } from "@/features/style-sets/document-design-queries";
 import { queryView } from "@/lib/query-view.logic";
@@ -29,6 +31,8 @@ export const DocumentDesignPreview = ({
   starter,
 }: PreviewProps) => {
   const t = useTranslations();
+  const { containerRef, targetZoom, onWheelZoom, controls } =
+    useDocxPreviewZoom();
   const [example, setExample] = useState(false);
   // Only the preview may substitute sample text. No document name or user text
   // is needed in the query key, saved design, or preview request.
@@ -65,17 +69,21 @@ export const DocumentDesignPreview = ({
       </div>
     );
   } else if (preview.data === undefined || preview.isPlaceholderData) {
-    page = <DocxLoadingShell />;
+    page = <DocxLoadingShell zoom={targetZoom} />;
   } else {
     page = (
-      <Suspense fallback={<DocxLoadingShell />}>
-        <ReadOnlyDocxDocument
-          key={preview.dataUpdatedAt}
-          documentBuffer={preview.data}
-          fileName={t("styleSets.editor.previewDocument")}
-          scaleOffset={0}
-        />
-      </Suspense>
+      <>
+        <Suspense fallback={<DocxLoadingShell zoom={targetZoom} />}>
+          <ReadOnlyDocxViewport
+            key={preview.dataUpdatedAt}
+            documentBuffer={preview.data}
+            fileName={t("styleSets.editor.previewDocument")}
+            targetZoom={targetZoom}
+            onWheelZoom={onWheelZoom}
+          />
+        </Suspense>
+        <FloatingZoomControls {...controls} />
+      </>
     );
   }
   return (
@@ -94,7 +102,8 @@ export const DocumentDesignPreview = ({
         )}
       </div>
       <div
-        className="min-h-0 flex-1 overflow-hidden"
+        ref={containerRef}
+        className="relative min-h-0 flex-1 overflow-hidden"
         aria-busy={preview.isFetching}
       >
         {page}

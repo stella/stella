@@ -1533,7 +1533,6 @@
       "reportExport": {
         "aiSummaries": "Includi i riepiloghi AI",
         "completed": "Report pronto",
-        "customize": "Personalizza",
         "customized": "Copiato nei tuoi modelli",
         "deliveryLabel": "Consegna",
         "description": "Genera un documento di report da questa vista usando un modello di report.",

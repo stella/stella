@@ -526,6 +526,8 @@
       "contentsHint": "Tartalomjegyzékhez adjon hozzá vázlatot, szerződést vagy mellékletet.",
       "contentsPlaceholder": "A címsorok listázásához frissítse ezt a mezőt a Wordben.",
       "cover": "Fedőlap",
+      "defaultDesign": "Alapértelmezett kialakítás",
+      "defaultStyle": "Alapértelmezett stílus",
       "description": "Válasszon stílusokat, fejléces papírokat és kezdőszöveget az új dokumentumokhoz.",
       "designName": "Elrendezés neve",
       "duplicate": "Ez a név már használatban van. Válasszon másik nevet.",

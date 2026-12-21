@@ -24,10 +24,8 @@ import {
   CogIcon,
   DownloadIcon,
   PencilIcon,
-  PlusIcon,
   RefreshCwIcon,
   Trash2Icon,
-  UploadIcon,
 } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
@@ -56,8 +54,6 @@ import { toSafeId } from "@/lib/safe-id";
 import { KnowledgeMemberOnly } from "@/routes/knowledge/-knowledge-member-only";
 import { DocumentDesignLibrary } from "@/routes/knowledge/-member/document-design-library";
 import {
-  StyleSetDefaultBadge,
-  StyleSetList,
   StyleSetRow,
   StyleSetsPending,
   StyleSetsShell,
@@ -73,28 +69,6 @@ type StyleSetListData = Exclude<
   Response
 >;
 type StyleSetItem = StyleSetListData["items"][number];
-
-const StyleActions = ({
-  onImport,
-  onCreate,
-}: {
-  onImport: () => void;
-  onCreate: () => void;
-}) => {
-  const t = useTranslations();
-  return (
-    <div className="flex items-center gap-2">
-      <Button onClick={onImport} size="sm" variant="outline">
-        <UploadIcon />
-        {t("styleSets.import")}
-      </Button>
-      <Button onClick={onCreate} size="sm">
-        <PlusIcon />
-        {t("styleSets.editor.createTitle")}
-      </Button>
-    </div>
-  );
-};
 
 const MemberStyleSetsPage = () => {
   const t = useTranslations();
@@ -231,45 +205,22 @@ const MemberStyleSetsPage = () => {
 
   return (
     <StyleSetsShell
-      actions={
-        canCreate && (
-          <StyleActions
-            onImport={() => setImportOpen(true)}
-            onCreate={() => setEditorTarget({ type: "stella" })}
-          />
-        )
-      }
       description={t("styleSets.compose.description")}
       title={t("styleSets.compose.library")}
     >
       <ScrollArea axis="vertical" className="min-h-0 flex-1">
-        <h2 className="px-6 pt-5 text-sm font-medium">
-          {t("styleSets.title")}
-        </h2>
-        <StyleSetList>
-          <StyleSetRow
-            description={
-              <RowDescription text={t("styleSets.stellaDescription")} />
-            }
-            name={<RowName text={t("styleSets.stellaStyle")} />}
-            trailing={
-              <div className="flex items-center gap-2">
-                <StyleSetDefaultBadge>
-                  {t("styleSets.defaultBadge")}
-                </StyleSetDefaultBadge>
-                {canCreate && (
-                  <Button
-                    aria-label={t("styleSets.editor.createFromStella")}
-                    onClick={() => setEditorTarget({ type: "stella" })}
-                    size="icon-xs"
-                    variant="ghost"
-                  >
-                    <CogIcon />
-                  </Button>
-                )}
-              </div>
-            }
-          />
+        <DocumentDesignLibrary
+          key={organizationId}
+          styles={data.items}
+          styleActions={
+            canCreate
+              ? {
+                  onImport: () => setImportOpen(true),
+                  onCreate: () => setEditorTarget({ type: "stella" }),
+                }
+              : undefined
+          }
+        >
           {data.items.map((styleSet) => (
             <StyleSetRow
               description={
@@ -349,8 +300,7 @@ const MemberStyleSetsPage = () => {
               }
             />
           ))}
-        </StyleSetList>
-        <DocumentDesignLibrary key={organizationId} styles={data.items} />
+        </DocumentDesignLibrary>
       </ScrollArea>
       {importOpen && (
         <ImportStyleSetDialog

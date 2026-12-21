@@ -526,6 +526,8 @@
       "contentsHint": "Adicione um esboço, contrato ou anexo para incluir um sumário.",
       "contentsPlaceholder": "Atualize este campo no Word para listar os títulos.",
       "cover": "Capa",
+      "defaultDesign": "Design padrão",
+      "defaultStyle": "Estilo padrão",
       "description": "Escolha estilos, papéis timbrados e texto inicial para novos documentos.",
       "designName": "Nome do layout",
       "duplicate": "Este nome já está em uso. Escolha outro nome.",

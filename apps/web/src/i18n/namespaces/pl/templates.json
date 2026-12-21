@@ -526,6 +526,8 @@
       "contentsHint": "Dodaj konspekt, umowę lub załącznik, aby uwzględnić spis treści.",
       "contentsPlaceholder": "Zaktualizuj to pole w programie Word, aby wyświetlić nagłówki.",
       "cover": "Strona tytułowa",
+      "defaultDesign": "Domyślny projekt",
+      "defaultStyle": "Domyślny styl",
       "description": "Wybierz style, papiery firmowe i tekst początkowy dla nowych dokumentów.",
       "designName": "Nazwa układu",
       "duplicate": "Ta nazwa jest już używana. Wybierz inną nazwę.",

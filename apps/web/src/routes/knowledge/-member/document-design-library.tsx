@@ -1,13 +1,9 @@
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 
 import { Link } from "@tanstack/react-router";
-import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import {
-  type DesignOptions,
-  MAX_DESIGN_NAME_LENGTH,
-} from "@stll/api-contract/document-design";
+import { MAX_DESIGN_NAME_LENGTH } from "@stll/api-contract/document-design";
 import { MAX_ORGANIZATION_LETTERHEAD_BYTES } from "@stll/api-contract/organization-letterhead";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
@@ -23,7 +19,7 @@ import {
 } from "@stll/ui/dialog";
 import { Field, FieldLabel } from "@stll/ui/field";
 import { FileInput } from "@stll/ui/file-input";
-import { PlusIcon, Trash2Icon } from "@stll/ui/icons";
+import { CogIcon, PlusIcon, Trash2Icon, UploadIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
@@ -32,6 +28,7 @@ import {
   useBlockingSubmission,
 } from "@/components/blocking-form";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { DesignDescription } from "@/features/style-sets/design-description";
 import {
   useDocumentDesigns,
   useDocumentDesignWrites,
@@ -43,10 +40,10 @@ import {
   StyleSetDefaultBadge,
   StyleSetList,
   StyleSetRow,
+  StyleSetSection,
 } from "@/routes/knowledge/-member/styles.pending";
 
 type NamedItem = { id: string; name: string };
-type Catalog = ReturnType<typeof useDocumentDesigns>;
 type Removal = NamedItem & { type: "letterhead" | "design" };
 
 const UploadLetterhead = ({
@@ -150,61 +147,13 @@ const UploadLetterhead = ({
   );
 };
 
-const DesignDescription = ({
-  options,
-  styles,
-  catalog,
-}: {
-  options: DesignOptions;
-  styles: readonly NamedItem[];
-  catalog: Catalog;
-}) => {
-  const t = useTranslations();
-  const { stationery } = options;
-  const style =
-    options.styleSetId === null
-      ? t("styleSets.stellaStyle")
-      : styles.find(({ id }) => id === options.styleSetId)?.name;
-  const letterhead = () => {
-    switch (stationery.type) {
-      case "organization":
-        return catalog.configured ? t("common.letterhead.title") : undefined;
-      case "none":
-        return t("styleSets.compose.none");
-      case "named":
-        return catalog.letterheads.find(({ id }) => id === stationery.id)?.name;
-      default:
-        stationery satisfies never;
-        return panic("Unknown stationery");
-    }
-  };
-  const paper = letterhead();
-  const parts = [style, paper];
-  if (options.cover) {
-    parts.push(t("styleSets.compose.cover"));
-  }
-  if (options.contents) {
-    parts.push(t("styleSets.compose.contents"));
-  }
-  if (options.body === "outline") {
-    parts.push(t("styleSets.compose.outline"));
-  }
-  if (options.body === "agreement") {
-    parts.push(t("styleSets.compose.agreement"));
-  }
-  if (options.annex) {
-    parts.push(t("styleSets.compose.annex"));
-  }
-  return (
-    <TruncatedText className="text-muted-foreground text-xs">
-      {style && paper ? parts.join(" · ") : t("styleSets.compose.missing")}
-    </TruncatedText>
-  );
-};
-
 export const DocumentDesignLibrary = ({
   styles,
+  children,
+  styleActions,
 }: {
+  children?: ReactNode;
+  styleActions?: { onCreate: () => void; onImport: () => void } | undefined;
   styles: readonly NamedItem[];
 }) => {
   const t = useTranslations();
@@ -233,23 +182,75 @@ export const DocumentDesignLibrary = ({
         <Trash2Icon />
       </Button>
     );
+  const styleSets = (
+    <StyleSetSection
+      title={t("styleSets.title")}
+      actions={
+        styleActions && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button onClick={styleActions.onImport} size="sm" variant="outline">
+              <UploadIcon />
+              {t("styleSets.import")}
+            </Button>
+            <Button onClick={styleActions.onCreate} size="sm">
+              <PlusIcon />
+              {t("styleSets.editor.createTitle")}
+            </Button>
+          </div>
+        )
+      }
+    >
+      <StyleSetList>
+        <StyleSetRow
+          description={
+            <TruncatedText className="text-muted-foreground text-xs">
+              {t("styleSets.stellaDescription")}
+            </TruncatedText>
+          }
+          name={
+            <TruncatedText className="text-sm font-medium">
+              {t("styleSets.stellaStyle")}
+            </TruncatedText>
+          }
+          trailing={
+            <div className="flex items-center gap-2">
+              <StyleSetDefaultBadge>
+                {t("styleSets.compose.defaultStyle")}
+              </StyleSetDefaultBadge>
+              {styleActions && (
+                <Button
+                  aria-label={t("styleSets.editor.createFromStella")}
+                  onClick={styleActions.onCreate}
+                  size="icon-xs"
+                  variant="ghost"
+                >
+                  <CogIcon />
+                </Button>
+              )}
+            </div>
+          }
+        />
+        {children}
+      </StyleSetList>
+    </StyleSetSection>
+  );
   if (catalog.failed || catalog.pending) {
     return (
-      <div className="p-6">
-        {catalog.roleFailed ? (
-          <QueryViewFeedback view={catalog.roleView} />
-        ) : (
-          <QueryViewFeedback view={catalog.view} />
-        )}
-      </div>
+      <>
+        <div className="p-6">
+          {catalog.roleFailed ? (
+            <QueryViewFeedback view={catalog.roleView} />
+          ) : (
+            <QueryViewFeedback view={catalog.view} />
+          )}
+        </div>
+        {styleSets}
+      </>
     );
   }
   return (
     <>
-      <section className="border-t py-4">
-        <h2 className="px-6 text-sm font-medium">
-          {t("styleSets.compose.saved")}
-        </h2>
+      <StyleSetSection title={t("styleSets.compose.saved")}>
         {catalog.designs.length === 0 && (
           <p className="text-muted-foreground px-6 pt-2 text-sm">
             {t("styleSets.compose.empty")}
@@ -266,6 +267,7 @@ export const DocumentDesignLibrary = ({
               }
               description={
                 <DesignDescription
+                  compact
                   options={design.options}
                   styles={styles}
                   catalog={catalog}
@@ -275,7 +277,7 @@ export const DocumentDesignLibrary = ({
                 <div className="flex items-center gap-2">
                   {design.isDefault && (
                     <StyleSetDefaultBadge>
-                      {t("styleSets.defaultBadge")}
+                      {t("styleSets.compose.defaultDesign")}
                     </StyleSetDefaultBadge>
                   )}
                   {removeButton({
@@ -288,16 +290,15 @@ export const DocumentDesignLibrary = ({
             />
           ))}
         </StyleSetList>
-      </section>
+      </StyleSetSection>
+      {styleSets}
       {(catalog.canManage ||
         catalog.configured ||
         catalog.letterheads.length > 0) && (
-        <section className="border-t py-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 px-6">
-            <h2 className="text-sm font-medium">
-              {t("styleSets.compose.letterheads")}
-            </h2>
-            {catalog.canManage && (
+        <StyleSetSection
+          title={t("styleSets.compose.letterheads")}
+          actions={
+            catalog.canManage && (
               <Button
                 variant="outline"
                 size="sm"
@@ -306,8 +307,9 @@ export const DocumentDesignLibrary = ({
                 <PlusIcon />
                 {t("styleSets.compose.addLetterhead")}
               </Button>
-            )}
-          </div>
+            )
+          }
+        >
           <StyleSetList>
             {(catalog.canManage || catalog.configured) && (
               <StyleSetRow
@@ -350,7 +352,7 @@ export const DocumentDesignLibrary = ({
               />
             ))}
           </StyleSetList>
-        </section>
+        </StyleSetSection>
       )}
       {catalog.canManage && adding && (
         <UploadLetterhead

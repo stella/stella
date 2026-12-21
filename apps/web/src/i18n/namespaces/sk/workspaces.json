@@ -1533,7 +1533,6 @@
       "reportExport": {
         "aiSummaries": "Zahrnúť zhrnutia od AI",
         "completed": "Správa je pripravená",
-        "customize": "Prispôsobiť",
         "customized": "Skopírované do vašich vzorov",
         "deliveryLabel": "Doručenie",
         "description": "Vytvorte dokument so správou z tohto zobrazenia pomocou vzoru správy.",

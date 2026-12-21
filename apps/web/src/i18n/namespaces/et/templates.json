@@ -526,6 +526,8 @@
       "contentsHint": "Sisukorra lisamiseks lisa kavand, leping või lisa.",
       "contentsPlaceholder": "Pealkirjade kuvamiseks värskenda seda välja Wordis.",
       "cover": "Tiitelleht",
+      "defaultDesign": "Vaikekujundus",
+      "defaultStyle": "Vaikelaad",
       "description": "Vali uute dokumentide stiilid, kirjaplangid ja alustekst.",
       "designName": "Kujunduse nimi",
       "duplicate": "See nimi on juba kasutusel. Vali teine nimi.",

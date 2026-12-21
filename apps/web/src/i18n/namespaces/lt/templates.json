@@ -526,6 +526,8 @@
       "contentsHint": "Pridėkite planą, sutartį arba priedą, kad būtų įtrauktas turinys.",
       "contentsPlaceholder": "Atnaujinkite šį lauką programoje „Word“, kad būtų parodytos antraštės.",
       "cover": "Titulinis puslapis",
+      "defaultDesign": "Numatytasis dizainas",
+      "defaultStyle": "Numatytasis stilius",
       "description": "Pasirinkite naujų dokumentų stilius, firminius blankus ir pradinį tekstą.",
       "designName": "Maketo pavadinimas",
       "duplicate": "Šis pavadinimas jau naudojamas. Pasirinkite kitą pavadinimą.",

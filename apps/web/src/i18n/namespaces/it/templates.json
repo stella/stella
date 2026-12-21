@@ -526,6 +526,8 @@
       "contentsHint": "Aggiungi uno schema, un contratto o un allegato per includere un sommario.",
       "contentsPlaceholder": "Aggiorna questo campo in Word per elencare i titoli.",
       "cover": "Copertina",
+      "defaultDesign": "Design predefinito",
+      "defaultStyle": "Stile predefinito",
       "description": "Scegli stili, carte intestate e testo iniziale per i nuovi documenti.",
       "designName": "Nome del layout",
       "duplicate": "Questo nome è già in uso. Scegli un altro nome.",

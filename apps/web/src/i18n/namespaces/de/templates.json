@@ -526,6 +526,8 @@
       "contentsHint": "Fügen Sie eine Gliederung, einen Vertrag oder eine Anlage hinzu, um ein Inhaltsverzeichnis einzufügen.",
       "contentsPlaceholder": "Aktualisieren Sie dieses Feld in Word, um die Überschriften anzuzeigen.",
       "cover": "Deckblatt",
+      "defaultDesign": "Standarddesign",
+      "defaultStyle": "Standardstil",
       "description": "Wählen Sie Stile, Briefpapiere und Starttext für neue Dokumente.",
       "designName": "Designname",
       "duplicate": "Dieser Name wird bereits verwendet. Wählen Sie einen anderen Namen.",

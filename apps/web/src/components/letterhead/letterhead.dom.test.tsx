@@ -98,6 +98,14 @@ const mount = (role: "owner" | "member" | "external") => {
 };
 
 const fileButton = (name: string) => screen.getByRole("button", { name });
+const customize = async () => {
+  const button = await screen.findByRole("button", {
+    name: messages.common.customize,
+  });
+  expect(button.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(button);
+};
+
 const selectFile = (name: string) => {
   const input = document.querySelector('input[type="file"]');
   ok(input instanceof HTMLInputElement);
@@ -187,6 +195,7 @@ test("a stale replacement reloads the setting; each new blank starts opted in un
 
   for (const optOut of [true, false]) {
     picker(true);
+    await customize();
     const control = await screen.findByRole("switch", { name: letterhead.use });
     expect(control.getAttribute("aria-checked")).toBe("true");
     if (optOut) {
@@ -231,6 +240,7 @@ test("a stale replacement reloads the setting; each new blank starts opted in un
   await screen.findByRole("button", { name: chooseFile });
   picker(true);
   await screen.findByRole("button", { name: messages.styleSets.create });
+  await customize();
   expect(screen.queryByRole("switch", { name: letterhead.use })).toBeNull();
   cleanup();
   client.clear();
@@ -450,6 +460,7 @@ test("preview examples never become document text and a saved design contains on
   );
   first.picker(false);
   first.picker(true);
+  await customize();
   const annex = await screen.findByRole("checkbox", { name: compose.annex });
   fireEvent.click(annex);
   fireEvent.click(screen.getByRole("checkbox", { name: compose.contents }));
@@ -475,14 +486,17 @@ test("preview examples never become document text and a saved design contains on
   await waitFor(() =>
     expect(saved).toEqual([{ name, options, isDefault: true }]),
   );
-  await screen.findByRole("button", { name: compose.saveDesign });
+  await screen.findByRole("button", { name: messages.common.customize });
   cleanup();
   first.client.clear();
 
   const second = mount("member");
   second.picker(true);
-  const restored = await screen.findByRole("checkbox", { name: compose.annex });
-  expect(restored.getAttribute("aria-checked")).toBe("true");
+  await screen.findByRole("button", { name: messages.common.customize });
+  expect(screen.queryByRole("checkbox", { name: compose.annex })).toBeNull();
+  expect(
+    screen.getByRole("combobox", { name: compose.combination }).textContent,
+  ).toContain(name);
   expect(screen.queryByRole("button", { name: compose.saveDesign })).toBeNull();
   fireEvent.click(fileButton(messages.styleSets.create));
   await waitFor(() => expect(second.creations).toHaveLength(1));

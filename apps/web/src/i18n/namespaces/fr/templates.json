@@ -526,6 +526,8 @@
       "contentsHint": "Ajoutez un plan, un contrat ou une annexe pour inclure une table des matières.",
       "contentsPlaceholder": "Mettez à jour ce champ dans Word pour afficher les titres.",
       "cover": "Page de garde",
+      "defaultDesign": "Mise en page par défaut",
+      "defaultStyle": "Style par défaut",
       "description": "Choisissez les styles, papiers à en-tête et textes initiaux pour les nouveaux documents.",
       "designName": "Nom de la mise en page",
       "duplicate": "Ce nom est déjà utilisé. Choisissez un autre nom.",

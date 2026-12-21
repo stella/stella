@@ -1533,7 +1533,6 @@
       "reportExport": {
         "aiSummaries": "KI-Zusammenfassungen einschließen",
         "completed": "Bericht bereit",
-        "customize": "Anpassen",
         "customized": "In Ihre Vorlagen kopiert",
         "deliveryLabel": "Zustellung",
         "description": "Erstellen Sie aus dieser Ansicht ein Berichtsdokument mithilfe einer Berichtsvorlage.",

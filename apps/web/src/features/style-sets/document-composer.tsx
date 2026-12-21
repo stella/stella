@@ -12,6 +12,11 @@ import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
 import { Button } from "@stll/ui/button";
 import {
+  Collapsible,
+  CollapsiblePanel,
+  CollapsibleTrigger,
+} from "@stll/ui/collapsible";
+import {
   DialogClose,
   DialogDescription,
   DialogFooter,
@@ -21,6 +26,7 @@ import {
   DialogTitle,
 } from "@stll/ui/dialog";
 import { Field, FieldLabel } from "@stll/ui/field";
+import { ChevronDownIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
@@ -33,6 +39,7 @@ import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
+import { DesignDescription } from "./design-description";
 import {
   DesignCheck,
   DesignChoice,
@@ -213,33 +220,35 @@ const CompositionForm = ({
     ? t("styleSets.compose.missing")
     : t("knowledge.playbooks.nameRequired");
   return (
-    <DialogPopup size="xl">
+    <DialogPopup className="sm:max-w-5xl">
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription className="sr-only">
           {t("styleSets.compose.description")}
         </DialogDescription>
       </DialogHeader>
-      <DialogPanel className="grid grid-cols-1 gap-5 sm:h-[65dvh] sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+      <DialogPanel className="grid grid-cols-1 gap-5 sm:h-[72dvh] sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
         <BlockingFields
           pending={submission.pending}
           dirty={name !== initialName || choice.edited || designName !== ""}
         >
           <ScrollArea axis="vertical" className="min-w-0 sm:min-h-0">
             <div className="space-y-4 sm:pe-3">
-              <Field>
-                <FieldLabel htmlFor={nameId}>{t("common.name")}</FieldLabel>
-                <Input
-                  autoFocus
-                  id={nameId}
-                  maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
-                  onChange={(event) => setName(event.currentTarget.value)}
-                  value={name}
-                />
-              </Field>
+              {!savingDesign && (
+                <Field>
+                  <FieldLabel htmlFor={nameId}>{t("common.name")}</FieldLabel>
+                  <Input
+                    autoFocus
+                    id={nameId}
+                    maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
+                    onChange={(event) => setName(event.currentTarget.value)}
+                    value={name}
+                  />
+                </Field>
+              )}
               {!withoutDesign && (
                 <>
-                  {catalog.designs.length > 0 && (
+                  {!savingDesign && catalog.designs.length > 0 && (
                     <DesignChoice
                       label={t("styleSets.compose.combination")}
                       value={choice.id}
@@ -269,25 +278,50 @@ const CompositionForm = ({
                       }}
                     />
                   )}
-                  <DocumentDesignControls
-                    configured={catalog.configured}
-                    letterheads={catalog.letterheads}
-                    styles={styles}
-                    options={options}
-                    change={change}
-                  />
-                  {missing && (
+                  {missing ? (
                     <p role="alert" className="text-destructive text-sm">
                       {t("styleSets.compose.missing")}
                     </p>
+                  ) : (
+                    <DesignDescription
+                      options={options}
+                      styles={styles}
+                      catalog={catalog}
+                    />
                   )}
-                  {catalog.canManage && !savingDesign && (
-                    <Button
-                      variant="outline"
-                      onClick={() => setSavingDesign(true)}
-                    >
-                      {t("styleSets.compose.saveDesign")}
-                    </Button>
+                  {!savingDesign && (
+                    <Collapsible defaultOpen={missing}>
+                      <CollapsibleTrigger
+                        render={
+                          <Button
+                            variant="outline"
+                            className="group w-full justify-between"
+                          />
+                        }
+                      >
+                        {t("common.customize")}
+                        <ChevronDownIcon className="group-aria-expanded:rotate-180" />
+                      </CollapsibleTrigger>
+                      <CollapsiblePanel>
+                        <div className="space-y-4 pt-4">
+                          <DocumentDesignControls
+                            configured={catalog.configured}
+                            letterheads={catalog.letterheads}
+                            styles={styles}
+                            options={options}
+                            change={change}
+                          />
+                          {catalog.canManage && (
+                            <Button
+                              variant="outline"
+                              onClick={() => setSavingDesign(true)}
+                            >
+                              {t("styleSets.compose.saveDesign")}
+                            </Button>
+                          )}
+                        </div>
+                      </CollapsiblePanel>
+                    </Collapsible>
                   )}
                   {savingDesign && (
                     <>

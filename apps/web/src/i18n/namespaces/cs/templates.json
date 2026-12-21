@@ -526,6 +526,8 @@
       "contentsHint": "Pro vložení obsahu přidejte osnovu, smlouvu nebo přílohu.",
       "contentsPlaceholder": "Pro zobrazení nadpisů aktualizujte toto pole ve Wordu.",
       "cover": "Titulní strana",
+      "defaultDesign": "Výchozí vzhled",
+      "defaultStyle": "Výchozí styl",
       "description": "Zvolte styly, hlavičkové papíry a výchozí text pro nové dokumenty.",
       "designName": "Název návrhu",
       "duplicate": "Tento název se již používá. Zvolte jiný název.",

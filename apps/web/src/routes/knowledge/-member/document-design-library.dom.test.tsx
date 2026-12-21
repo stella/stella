@@ -68,6 +68,59 @@ const mount = async (role: "owner" | "member") => {
   return client;
 };
 
+test("saved designs lead the library and their default is distinct from the default style", async () => {
+  const { compose } = messages.styleSets;
+  const name = "Commercial lease";
+  globalThis.fetch = Object.assign(
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const path = new URL(request.url).pathname;
+      if (path === "/api/auth/get-session") {
+        return Response.json({
+          session: {
+            userId: user.id,
+            activeOrganizationId: user.activeOrganizationId,
+          },
+          user,
+        });
+      }
+      expect(path).toBe("/v1/organization-settings/document-designs");
+      return Response.json({
+        configured: true,
+        letterheads: [],
+        designs: [
+          {
+            id: "f8016926-e953-4539-a3a1-206b954a942e",
+            name,
+            isDefault: true,
+            options: {
+              styleSetId: null,
+              stationery: { type: "none" },
+              body: "agreement",
+              cover: false,
+              contents: false,
+              annex: false,
+            },
+          },
+        ],
+      });
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const client = await mount("member");
+  await screen.findByText(name);
+  expect(
+    screen
+      .getAllByRole("heading", { level: 2 })
+      .map((heading) => heading.textContent),
+  ).toEqual([compose.saved, messages.styleSets.title, compose.letterheads]);
+  const [design, style] = screen.getAllByRole("listitem");
+  ok(design && style);
+  expect(within(design).getByText(compose.defaultDesign)).toBeTruthy();
+  expect(within(style).getByText(compose.defaultStyle)).toBeTruthy();
+  client.clear();
+});
+
 test("a named letterhead is read back by a member and can only be removed when no design uses it", async () => {
   const { compose } = messages.styleSets;
   const name = "Proceedings";

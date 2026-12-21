@@ -526,6 +526,8 @@
       "contentsHint": "Add an outline, agreement or annex to include a table of contents.",
       "contentsPlaceholder": "Update this field in Word to list the headings.",
       "cover": "Cover page",
+      "defaultDesign": "Default design",
+      "defaultStyle": "Default style",
       "description": "Choose styles, letterheads and starting text for new documents.",
       "designName": "Design name",
       "duplicate": "This name is already in use. Choose another name.",
