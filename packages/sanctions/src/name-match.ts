@@ -812,7 +812,35 @@ type QuerySource = {
   positions: readonly number[];
   token: NameToken;
 };
+// Sharing listed spellings says nothing about whether a query folds.
+// Keep the spelling used for each native lookup beside its source.
+const queryLookups = (sources: readonly QuerySource[], index: NameIndex) =>
+  sources.flatMap(({ positions, token }, sourceId) => {
+    const uniquePositions = [...new Set(positions)];
+    const folded = {
+      sourceId,
+      spelling: "folded" as const,
+      form: 0,
+      text: token.folded,
+      positions: uniquePositions,
+    };
+    if (index.sharedVocabulary && token.raw === token.folded) {
+      return [folded];
+    }
+    return [
+      folded,
+      {
+        sourceId,
+        spelling: "raw" as const,
+        form: index.sharedVocabulary ? 0 : 1,
+        text: token.raw,
+        positions: uniquePositions,
+      },
+    ];
+  });
+
 type PopulateQueryUnitsOptions = {
+  lookups: ReturnType<typeof queryLookups>;
   index: NameIndex;
   sources: readonly QuerySource[];
   result: EntitySearchResult;
@@ -821,6 +849,7 @@ type PopulateQueryUnitsOptions = {
 const populateQueryUnits = ({
   index,
   sources,
+  lookups,
   result,
   work,
 }: PopulateQueryUnitsOptions): QueryUnit[] | undefined => {
@@ -833,11 +862,13 @@ const populateQueryUnits = ({
     const unitId = result.matchKeys[hit * 3] ?? panic("Missing match unit");
     const form = result.matchKeys[hit * 3 + 1] ?? panic("Missing match form");
     const id = result.matchKeys[hit * 3 + 2] ?? panic("Missing match token");
-    const sourceId = index.sharedVocabulary ? unitId : Math.floor(unitId / 2);
-    const unit = units[sourceId] ?? panic("Invalid match unit");
-    const source = sources[sourceId] ?? panic("Missing query source");
-    const vocabulary = form === 0 ? index.folded : index.raw;
-    const text = form === 0 ? source.token.folded : source.token.raw;
+    const lookup = lookups[unitId] ?? panic("Invalid match lookup");
+    if (lookup.form !== form) {
+      panic("Entity match form disagrees with its query lookup");
+    }
+    const unit = units[lookup.sourceId] ?? panic("Invalid match unit");
+    const vocabulary = index[lookup.spelling];
+    const text = lookup.text;
     const listed = vocabulary.strings.get(id);
     if (
       !spendScreeningWork(
@@ -869,7 +900,7 @@ const populateQueryUnits = ({
     if (Math.abs(similarity - verified) > Number.EPSILON) {
       panic("Entity token similarity disagrees with the sanctions metric");
     }
-    (form === 0 ? unit.folded : unit.raw).set(id, similarity);
+    unit[lookup.spelling].set(id, similarity);
   }
   return units;
 };
@@ -924,17 +955,7 @@ export const matchNames = ({
       text: initials[position] ? token.raw : token.folded,
       weight: queryWeights[position] ?? panic("Missing query weight"),
     })),
-    units: sources.flatMap(({ positions, token }) => {
-      const uniquePositions = [...new Set(positions)];
-      const folded = {
-        form: 0,
-        text: token.folded,
-        positions: uniquePositions,
-      };
-      return index.sharedVocabulary
-        ? [folded]
-        : [folded, { form: 1, text: token.raw, positions: uniquePositions }];
-    }),
+    units: queryLookups(sources, index),
   };
   const needsWeights = reading.tokens.some((token, position) => {
     if (initials[position]) {
@@ -967,8 +988,8 @@ export const matchNames = ({
       (total, value) => total + value,
       0,
     );
-    // The native index reports the exact work performed, including a shared
-    // vocabulary's single search, so charge that cost without a multiplier.
+    // The native index reports the exact work performed, so charge
+    // that cost without a multiplier for the number of spellings.
     if (!spendScreeningWork(work, cost) || result.exhausted) {
       work.exhausted = true;
       return false;
@@ -978,7 +999,13 @@ export const matchNames = ({
   if (!chargeSearch()) {
     return undefined;
   }
-  const units = populateQueryUnits({ index, sources, result, work });
+  const units = populateQueryUnits({
+    index,
+    sources,
+    lookups: lookupQuery.units,
+    result,
+    work,
+  });
   if (units === undefined) {
     return undefined;
   }
