@@ -2764,6 +2764,12 @@ describe("model output that fails its schema", () => {
   }
 });
 
+const fallbackOrgAIConfig = {
+  providers: [{ provider: "openai", apiKey: "fixture-key" }],
+  overrideModels: null,
+  decision: null,
+} satisfies OrgAIConfig;
+
 describe("a structured answer its schema rejects gets one repair turn", () => {
   const objectOptions = {
     admission: NO_ORGANIZATION_MODEL_DISPATCH,
@@ -2869,7 +2875,12 @@ describe("a structured answer its schema rejects gets one repair turn", () => {
     queueRun(objectRun({ answer: "ok", page: "three" }));
     queueRun(objectRun({ answer: "ok", page: "3" }));
 
-    const caught = await rejectionOf(generateObjectForTestModel(objectOptions));
+    const caught = await rejectionOf(
+      generateObjectForTestModel({
+        ...objectOptions,
+        orgAIConfig: fallbackOrgAIConfig,
+      }),
+    );
 
     // "3" is not converted to 3: the answer passes the schema or fails.
     expect(caught).toBeInstanceOf(ModelOutputInvalidError);
@@ -2981,16 +2992,11 @@ describe("a chat run a caller consumes itself", () => {
 
 describe("an unrepaired structured answer falls back once within the approved set", () => {
   const primaryModelId = BYOK_MODEL_OPTIONS.openai[0];
-  const orgAIConfig = {
-    providers: [{ provider: "openai", apiKey: "fixture-key" }],
-    overrideModels: null,
-    decision: null,
-  } satisfies OrgAIConfig;
   const options = {
     admission: NO_ORGANIZATION_MODEL_DISPATCH,
     organizationId: null,
     userId: null,
-    orgAIConfig,
+    orgAIConfig: fallbackOrgAIConfig,
     caching: noCaching,
     dataClass: "customer",
     managedAIResidency: "us",
@@ -3068,9 +3074,9 @@ describe("an unrepaired structured answer falls back once within the approved se
           organizationId,
           admission,
           orgAIConfig: {
-            ...orgAIConfig,
+            ...fallbackOrgAIConfig,
             providers: [
-              ...orgAIConfig.providers,
+              ...fallbackOrgAIConfig.providers,
               { provider: "google", apiKey: "fixture-google-key" },
             ],
           },
