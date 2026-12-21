@@ -8,7 +8,7 @@ import {
   workflowTest,
   writeCapabilities,
 } from "./workflow-evidence";
-import { writeInventory } from "./workflow-inventory";
+import { modelActionInventory, writeInventory } from "./workflow-inventory";
 
 const id = "matters.archive";
 const file = workflowTest(id);
@@ -230,6 +230,38 @@ test("removing an outcome together with its evidence cannot lower the browser fl
     missingBrowserOutcomes(base, ["@core-close", "@core-edit", "@core-new"]),
   ).toEqual([]);
   expect(() => missingBrowserOutcomes("", [])).toThrow("No core");
+});
+
+test("model inventory retains indirect work, links background actions and ignores test fixtures", () => {
+  const { actions: rows, unresolved } = modelActionInventory(
+    ["worker.ts", "panel.ts", "chat.ts", "fake.test.ts"],
+    (path) =>
+      path === "worker.ts"
+        ? 'const job = {actionKind: "document-reviews.background", label:"templates.prefill"}; const queued = { actionKind: QUEUED_ACTION_KIND.flow };\nconst dynamic = { actionKind };\nconst delegated = {actionKind: opts.actionKind};'
+        : 'const start = {actionKind: "document-reviews.start"}; // "templates.prefill"',
+  );
+  expect(
+    rows.filter(({ parent }) => parent === "document-reviews.start"),
+  ).toEqual([
+    {
+      kind: "document-reviews.start",
+      parent: "document-reviews.start",
+      references: ["chat.ts", "panel.ts"],
+    },
+    {
+      kind: "document-reviews.background",
+      parent: "document-reviews.start",
+      references: ["worker.ts"],
+    },
+  ]);
+  expect(
+    rows.find(({ kind }) => kind === "templates.prefill")?.references,
+  ).toEqual([]);
+  expect(rows.find(({ kind }) => kind === "flow.start")?.references).toEqual([
+    "worker.ts",
+  ]);
+  expect(unresolved).toEqual(["worker.ts:2", "worker.ts:3"]);
+  expect(rows.some(({ kind }) => kind === "mcp.data/call")).toBe(false);
 });
 
 test("the inventory credits only the registered workflow tiers for each write", () => {
