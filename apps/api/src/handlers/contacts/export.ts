@@ -1,11 +1,15 @@
 import { Result } from "better-result";
 import { and, asc, eq, inArray } from "drizzle-orm";
-import * as v from "valibot";
 
 import {
   CONTACT_IMPORT_FIELDS,
   CONTACT_IMPORT_SCHEMA_VERSION,
 } from "@stll/api-contract";
+import {
+  CONTACT_EXPORT_MEDIA_TYPES,
+  contactExport,
+  type ContactExportFormat,
+} from "@stll/api-contract/contact-export";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import { contacts } from "@/api/db/schema";
@@ -25,13 +29,7 @@ import { LIMITS } from "@/api/lib/limits";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import { secureDocumentResponse } from "@/api/lib/secure-document-response";
 
-const exportQuerySchema = v.object({
-  format: v.optional(v.picklist(["csv", "json"])),
-});
-
 const CONTACT_EXPORT_BYTE_LIMIT = 25 * 1024 * 1024;
-const CONTACT_EXPORT_CSV_MEDIA_TYPE = "text/csv; charset=utf-8";
-const CONTACT_EXPORT_JSON_MEDIA_TYPE = "application/json";
 
 const config = {
   effect: "write",
@@ -49,13 +47,7 @@ const config = {
   },
   access: "read",
   transport: {
-    type: "file-response",
-    response: {
-      mediaTypes: [
-        CONTACT_EXPORT_CSV_MEDIA_TYPE,
-        CONTACT_EXPORT_JSON_MEDIA_TYPE,
-      ],
-    },
+    ...contactExport.transport,
     alternative: {
       type: "partial",
       via: ["contacts.list"],
@@ -63,10 +55,9 @@ const config = {
         "paginates the directory as JSON records without the portable import field set",
     },
   },
-  query: exportQuerySchema,
+  query: contactExport.query,
+  encodeJsonFile: contactExport.encodeJsonFile,
 } satisfies HandlerConfig;
-
-type ContactExportFormat = "csv" | "json";
 
 const serializeContactExport = (
   portable: ReturnType<typeof contactToPortableImport>[],
@@ -74,11 +65,11 @@ const serializeContactExport = (
 ) => {
   if (format === "json") {
     return {
-      body: JSON.stringify({
+      body: config.encodeJsonFile({
         version: CONTACT_IMPORT_SCHEMA_VERSION,
         contacts: portable,
       }),
-      contentType: CONTACT_EXPORT_JSON_MEDIA_TYPE,
+      contentType: CONTACT_EXPORT_MEDIA_TYPES.json,
       fileName: "contacts-export.json",
     };
   }
@@ -91,7 +82,7 @@ const serializeContactExport = (
   }
   return {
     body: csvRows.join("\n"),
-    contentType: CONTACT_EXPORT_CSV_MEDIA_TYPE,
+    contentType: CONTACT_EXPORT_MEDIA_TYPES.csv,
     fileName: "contacts-export.csv",
   };
 };

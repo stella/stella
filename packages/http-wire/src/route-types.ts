@@ -1,8 +1,8 @@
 /**
  * The browser's view of the routes, computed from their definitions: what a
- * client sends to each path and method, and what it gets back by status. Only
- * the web contract printer (`scripts/generate-web-api-types.ts`) evaluates
- * these types; apps/web reads the printed result.
+ * client sends to each path and method, and what it gets back by status. The
+ * API printer uses the mounted table. The client can project a feature
+ * independently from a contract with no server imports.
  */
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 
@@ -142,18 +142,63 @@ type ReplayHeaders<TConfig> = TConfig extends {
   ? { readonly "Idempotency-Key"?: string }
   : { readonly "Idempotency-Key"?: never };
 
+// Only raw bodies bypass response schemas. Preserve the handler type for
+// OperationMismatches, and project the decoded value at the browser boundary.
+type ResponseMedia<T> = T extends { responseMediaType: infer M }
+  ? M
+  : T extends { transport: { response: { mediaTypes: readonly (infer M)[] } } }
+    ? M
+    : string;
+
+type DecodedMedia<T, M> = string extends M
+  ? unknown
+  : M extends `${infer Mime};${string}`
+    ? DecodedMedia<T, Mime>
+    : M extends "text/event-stream"
+      ? ReadableStream<Uint8Array>
+      : M extends `text/${string}` | ""
+        ? string
+        : M extends "application/octet-stream"
+          ? ArrayBuffer
+          : M extends "application/json" | `${string}+json`
+            ? T extends { encodeJsonFile: (payload: infer P) => string }
+              ? P
+              : unknown
+            : Blob;
+
+type DecodedBody<T, A> = A extends Response & { readonly ok: false }
+  ? never
+  : A extends Response
+    ? DecodedMedia<T, ResponseMedia<T>>
+    : A extends Uint8Array | ArrayBuffer
+      ? T extends { responseMediaType: infer M }
+        ? DecodedMedia<T, M>
+        : ArrayBuffer
+      : A extends number | boolean
+        ? string
+        : A;
+
+type ClientResponses<T, R> = {
+  [K in keyof R]: DecodedBody<T, R[K]>;
+};
+
+type Answers<T> = RouteResponses<DeclaredResponses<ConfigOf<T>>, AnswerOf<T>>;
+
 /** What one route takes and answers, as the browser client is typed from it. */
-type RouteIO<TDefinition> = {
+type RouteIO<TDefinition, TResponses = Answers<TDefinition>> = {
   body: Slot<ConfigOf<TDefinition>, "body">;
   params: Slot<ConfigOf<TDefinition>, "params">;
   query: Slot<ConfigOf<TDefinition>, "query">;
   headers: Slot<ConfigOf<TDefinition>, "headers"> &
     ReplayHeaders<ConfigOf<TDefinition>>;
-  response: RouteResponses<
-    DeclaredResponses<ConfigOf<TDefinition>>,
-    AnswerOf<TDefinition>
-  >;
+  response: TResponses;
 };
+
+/** Check the implementation before a declared schema can mask a changed answer. */
+type InferredRouteIO<TDefinition> = RouteIO<
+  TDefinition,
+  RouteResponses<Record<never, never>, AnswerOf<TDefinition>>
+>;
 
 type RelativePath<TPath extends string> = TPath extends `/${infer TRest}`
   ? TRest
@@ -198,6 +243,8 @@ type MethodRoute<TMethods, TName extends string> = {
     : never;
 }[keyof TMethods & HttpMethod];
 
+type ClientRoute<T> = RouteIO<T, ClientResponses<ConfigOf<T>, Answers<T>>>;
+
 /**
  * One path segment's routes: its methods by lower-cased name, and the
  * segments below it, a path parameter keeping its `:name`.
@@ -208,7 +255,7 @@ type RouteNode<TRoutes> = {
   ]: TKey extends MethodName<Here<TRoutes>>
     ? TKey extends Children<TRoutes>
       ? RouteTypeError<"a path segment has the name of a method on the same path">
-      : RouteIO<MethodRoute<Here<TRoutes>, TKey>>
+      : ClientRoute<MethodRoute<Here<TRoutes>, TKey>>
     : RouteNode<Below<TRoutes, TKey>>;
 };
 
@@ -217,3 +264,59 @@ type RouteNode<TRoutes> = {
  * walks: `RouteTree<…>["v1"]["files"][":fileId"]["get"]`.
  */
 export type RouteTree<TRoutes> = RouteNode<Relative<TRoutes>>;
+
+type Identical<A, B> =
+  (<T>(value: T) => T extends A ? 1 : 2) extends <T>(
+    value: T,
+  ) => T extends B ? 1 : 2
+    ? true
+    : false;
+
+/** The shared handler factory owns refusal statuses. Check all other statuses,
+ * including the raw answer before the encoder removes undeclared fields. */
+type WithoutRefusals<
+  T extends { response: unknown },
+  TRefusal extends number,
+> = {
+  [K in keyof T]: K extends "response" ? Omit<T[K], TRefusal> : T[K];
+};
+
+type MatchesOperation<TExpected, TActual, TRefusal extends number> =
+  ConfigOf<TActual> extends Omit<ConfigOf<TExpected>, "path" | "method">
+    ? Identical<
+        RouteIO<TExpected>,
+        WithoutRefusals<InferredRouteIO<TActual>, TRefusal>
+      > extends true
+      ? Identical<
+          RouteIO<TExpected>,
+          WithoutRefusals<RouteIO<TActual>, TRefusal>
+        > extends true
+        ? Identical<
+            ClientRoute<TExpected>,
+            WithoutRefusals<ClientRoute<TActual>, TRefusal>
+          >
+        : false
+      : false
+    : false;
+
+/** Index by the mounted path and method, so deleting or remounting an operation
+ * fails the same proof as changing a handler's input or output. */
+export type OperationMismatches<
+  TContracts,
+  TServed,
+  TRefusal extends number,
+> = {
+  [P in keyof TContracts]: {
+    [M in keyof TContracts[P]]: P extends keyof TServed
+      ? M extends keyof TServed[P]
+        ? MatchesOperation<
+            TContracts[P][M],
+            TServed[P][M],
+            TRefusal
+          > extends true
+          ? never
+          : [P, M, "incompatible"]
+        : [P, M, "missing method"]
+      : [P, M, "missing path"];
+  }[keyof TContracts[P]];
+}[keyof TContracts];

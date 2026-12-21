@@ -210,7 +210,7 @@ export const exportHandler = async function* ({
 
   return Result.ok(
     secureDocumentResponse({
-      body: JSON.stringify(payload, null, 2),
+      body: config.encodeJsonFile(payload),
       contentType: "application/json",
       disposition: "attachment",
       fileName: sanitizeFilename("clauses-export.json"),
@@ -237,9 +237,11 @@ const config = {
     consumesServices: false,
   },
   access: "read",
+  encodeJsonFile: (payload: ClauseExportPayload) =>
+    JSON.stringify(payload, null, 2),
   transport: {
     type: "file-response",
-    response: { mediaTypes: ["text/csv", "application/json"] },
+    response: { mediaTypes: ["text/csv", "application/json"] as const },
     alternative: {
       type: "partial",
       via: ["clauses.list", "clauses.get"],

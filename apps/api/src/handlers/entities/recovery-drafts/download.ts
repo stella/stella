@@ -44,7 +44,9 @@ const config = {
   mcp: { type: "internal", reason: "document_processing" },
   transport: {
     type: "file-response",
-    response: { mediaTypes: [DOCX_MIME_TYPE, XLSX_MIME_TYPE, PPTX_MIME_TYPE] },
+    response: {
+      mediaTypes: [DOCX_MIME_TYPE, XLSX_MIME_TYPE, PPTX_MIME_TYPE] as const,
+    },
     alternative: {
       type: "none",
       reason:

@@ -1,10 +1,11 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { panic } from "better-result";
 
+import type { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { HttpStringInput } from "@stll/http-wire";
 import { HTTP_METHODS, type HttpMethod } from "@stll/http-wire/routes";
 
-import type { RouteCachePolicy } from "@/api/http/cache";
+import type { RouteCachePolicy, SSE_MEDIA_TYPE } from "@/api/http/cache";
 import type { RequestContext } from "@/api/http/context";
 import type { AggregateMutationDisposition } from "@/api/http/handler-config-types";
 import type { BodyMode } from "@/api/http/input";
@@ -61,6 +62,9 @@ export type RouteConfig = {
   /** Request headers the route requires, keyed by lower-cased name. */
   readonly headers?: AnySchema;
   readonly response?: ResponseSchemas;
+  /** Raw responses bypass the JSON encoder. File transports own their media list. */
+  readonly responseMediaType?: typeof SSE_MEDIA_TYPE | typeof PDF_MIME_TYPE;
+  readonly encodeJsonFile?: (payload: never) => string;
   /** How the body is read; by content type unless the route says otherwise. */
   readonly bodyMode?: BodyMode;
   /** Tightens global multipart admission before the request body is buffered. */

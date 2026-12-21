@@ -29,11 +29,14 @@ const publicFeedback = defineEndpoint.public(
     body: v.pipe(v.string(), v.maxLength(MAX_RAW_FEEDBACK_BODY_CHARS)),
     bodyMode: "text",
   },
-  async ({ body, request, server }) =>
-    await receivePublicFeedback({
+  async ({ body, request, server, set }) => {
+    const answer = await receivePublicFeedback({
       rawBody: body,
       clientIp: resolveRateLimitClientAddress({ request, server }),
-    }),
+    });
+    set.headers["content-type"] = "application/json";
+    return answer;
+  },
 );
 
 export const feedbackPublicRoute = routes(

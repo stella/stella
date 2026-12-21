@@ -19,6 +19,7 @@ import { markRlsDatabase } from "@/api/db/scoped";
 import type { TransactionOf } from "@/api/db/scoped";
 import { sharedPoolConnectionSettings } from "@/api/db/shared-pool-connection-settings";
 import { createDatabase, createSqlClient } from "@/api/db/sql-client";
+import type { RootDatabase } from "@/api/db/types";
 import { envBase } from "@/api/env-base";
 import { AUTH_DATABASE_ADAPTER_OPTIONS } from "@/api/lib/auth-adapter-options";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -223,13 +224,13 @@ const rlsClient = runTransactionsInCallerContext(
  * for internal infrastructure such as workspace resolution and
  * Better Auth.
  */
-export const rootDb = createDatabase({
+export const rootDb: RootDatabase = createDatabase({
   client: rootClient,
   relations: databaseRelations,
   logger: queryLogger,
 });
 
-const rawRlsDb = createDatabase({
+const rawRlsDb: RootDatabase = createDatabase({
   client: rlsClient,
   relations: databaseRelations,
   logger: queryLogger,
@@ -306,7 +307,6 @@ export const bindOwnerSyntheticSessionAuthorizer =
   async (current: Parameters<typeof authorizeSyntheticSession>[1]) =>
     await authorize(rootDb, current);
 
-type RootDatabase = typeof rootDb;
 export type Transaction = TransactionOf<RootDatabase>;
 
 /** The deployment operator receives only audited activity aggregates. */

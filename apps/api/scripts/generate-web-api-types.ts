@@ -36,10 +36,9 @@ import { panic, Result } from "better-result";
 //   object properties keep declaration order, which the compiler preserves.
 // - Anything the printer cannot express structurally falls back to
 //   `typeToString` and is reported; the identity check then decides.
-// - A route's `response` prints as the client reads it: JSON carries a `Date`
-//   as its ISO string and the client never revives it, so every `Date` reached
-//   from a response prints as `string` (a package type carrying one is
-//   expanded). The identity check runs on the same printout with `Date` kept.
+// - Responses reflect JSON serialization. Dates become strings, undefined
+//   object properties disappear and undefined array entries become null.
+//   The identity check prints the original types before these conversions.
 import {
   mkdirSync,
   readFileSync,
@@ -280,8 +279,8 @@ const LATE_BOUND_NAME = "__@";
 
 // Whether route responses print as JSON delivers them or as the API declares
 // them; the latter exists only for the identity check.
-const RESPONSE_DATES = { wire: "wire", declared: "declared" } as const;
-type ResponseDates = (typeof RESPONSE_DATES)[keyof typeof RESPONSE_DATES];
+const RESPONSE_MODE = { wire: "wire", declared: "declared" } as const;
+type ResponseMode = (typeof RESPONSE_MODE)[keyof typeof RESPONSE_MODE];
 
 // The members every route carries in the web route tree (`RouteIO`).
 const ROUTE_MEMBERS = ["body", "params", "query", "headers", "response"];
@@ -488,7 +487,8 @@ type PrinterOptions = {
   };
   program: ContractProgram;
   webDependencies: ReadonlySet<string>;
-  responseDates: ResponseDates;
+  readFile?: CompilerInputRecorder["readFile"];
+  responseMode: ResponseMode;
 };
 
 export const printContract = async ({
@@ -498,7 +498,8 @@ export const printContract = async ({
   },
   program,
   webDependencies,
-  responseDates,
+  readFile = (fileName) => readFileSync(fileName, "utf-8"),
+  responseMode,
 }: PrinterOptions): Promise<PrintResult> => {
   const { checker, contractSource, fileNameOf, moduleOfPackage } = program;
   const compiler = cachedCompiler(program);
@@ -542,6 +543,37 @@ export const printContract = async ({
     }
     moduleExports.set(specifier, exports);
     return exports;
+  };
+
+  // A package can expose a branded type only at a subpath. Resolve its
+  // public alias by symbol identity before expanding its private key.
+  const subpaths = new Map<string, string[]>();
+  const exportedSubpaths = (name: string, declaration: string) => {
+    const cached = subpaths.get(name);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const boundary = declaration.lastIndexOf("/node_modules/");
+    const directory =
+      boundary === -1
+        ? path.join(REPO_ROOT, "packages", name.slice("@stll/".length))
+        : path.join(declaration.slice(0, boundary), "node_modules", name);
+    const file = path.join(directory, "package.json");
+    const manifest: unknown = JSON.parse(
+      readFile(file) ?? panic(`generate-web-api-types: cannot read ${file}`),
+    );
+    const entries =
+      typeof manifest === "object" && manifest !== null && "exports" in manifest
+        ? manifest.exports
+        : undefined;
+    const paths =
+      typeof entries === "object" && entries !== null
+        ? Object.keys(entries)
+            .filter((key) => key.startsWith("./") && !key.includes("*"))
+            .map((key) => name + key.slice(1))
+        : [];
+    subpaths.set(name, paths);
+    return paths;
   };
 
   // Unique symbols key type literals, so they are imported as values. A
@@ -648,17 +680,9 @@ export const printContract = async ({
     const aliasPackage =
       aliasFile === undefined ? undefined : packageOfFile(aliasFile);
     if (
-      symbol !== undefined &&
-      (aliasPackage === undefined || !webDependencies.has(aliasPackage)) &&
-      type.isTypeReference()
+      type.isTypeReference() &&
+      (aliasPackage === undefined || !webDependencies.has(aliasPackage))
     ) {
-      const target = await compiler.target(type);
-      if (target.isObjectType() && isInterfaceOrClass(target.objectFlags)) {
-        symbol = await compiler.symbol(target);
-        typeArguments = await referenceArguments(type, target);
-      }
-    }
-    if (symbol === undefined && type.isTypeReference()) {
       const target = await compiler.target(type);
       if (target.isObjectType() && isInterfaceOrClass(target.objectFlags)) {
         symbol = await compiler.symbol(target);
@@ -676,21 +700,39 @@ export const printContract = async ({
       return undefined;
     }
     const fileName = declarationFile(symbol);
-    const packageName =
-      fileName === undefined ? undefined : packageOfFile(fileName);
+    if (fileName === undefined) {
+      return undefined;
+    }
+    const packageName = packageOfFile(fileName);
     if (packageName === undefined || !webDependencies.has(packageName)) {
       return undefined;
     }
-    const exportedName = (await exportsOfModule(packageName))?.get(symbol.id);
+    let specifier = packageName;
+    let exportedName = (await exportsOfModule(specifier))?.get(symbol.id);
+    if (
+      exportedName === undefined &&
+      type.isObjectType() &&
+      (await compiler.properties(type)).some(({ name }) =>
+        name.startsWith(LATE_BOUND_NAME),
+      )
+    ) {
+      for (const subpath of exportedSubpaths(packageName, fileName)) {
+        exportedName = (await exportsOfModule(subpath))?.get(symbol.id);
+        if (exportedName !== undefined) {
+          specifier = subpath;
+          break;
+        }
+      }
+    }
     if (exportedName === undefined) {
       return undefined;
     }
-    count(packageReferences, `${packageName}#${exportedName}`);
-    const local = `${packageName.replaceAll(/^@|[^\w$]+/gu, (match) => (match === "@" ? "" : "_"))}_${exportedName}`;
+    count(packageReferences, `${specifier}#${exportedName}`);
+    const local = `${specifier.replaceAll(/^@|[^\w$]+/gu, (match) => (match === "@" ? "" : "_"))}_${exportedName}`;
     typeImports.set(local, {
       local,
       name: exportedName,
-      specifier: packageName,
+      specifier,
     });
     if (typeArguments.length === 0) {
       return local;
@@ -710,6 +752,11 @@ export const printContract = async ({
   // A type printed inside a response, where its dates are strings, is a
   // different node from the same type printed as declared.
   const wireNodeIds = new Map<number, number>();
+  // A status map keeps its keys and projects only its values. Optional
+  // properties lose missing members, unlike the same union in an array.
+  const statusNodeIds = new Map<number, number>();
+  const optionalNodeIds = new Map<number, number>();
+  const wireOptionalNodeIds = new Map<number, number>();
   const onStack = new Set<number>();
   const pathStack: string[] = [];
   // Every reach of a node, relative to the node whose body is printing, so
@@ -752,8 +799,8 @@ export const printContract = async ({
   const memo = async (
     type: Type,
     body: () => Promise<string>,
+    ids = wire ? wireNodeIds : nodeIds,
   ): Promise<string> => {
-    const ids = wire ? wireNodeIds : nodeIds;
     const existing = ids.get(type.id);
     if (existing !== undefined) {
       const node = nodes[existing] ?? panic(`missing node ${existing}`);
@@ -814,13 +861,13 @@ export const printContract = async ({
     return members;
   };
 
-  // Whether a `Date` is reachable from `type`. A `true` holds for every type
+  // Whether any JSON value in `type` changes on the wire. A `true` holds for every type
   // on the search path; a `false` for the root holds for everything visited.
-  const reachesDateCache = new Map<number, boolean>();
-  const reachesDate = async (root: Type): Promise<boolean> => {
+  const needsWireProjectionCache = new Map<number, boolean>();
+  const needsWireProjection = async (root: Type): Promise<boolean> => {
     const visited = new Set<number>();
     const visit = async (type: Type): Promise<boolean> => {
-      const known = reachesDateCache.get(type.id);
+      const known = needsWireProjectionCache.get(type.id);
       if (known !== undefined) {
         return known;
       }
@@ -828,7 +875,7 @@ export const printContract = async ({
         return false;
       }
       visited.add(type.id);
-      let found = await isDate(type);
+      let found = type.id === undefinedType.id || (await isDate(type));
       for (const member of found ? [] : await jsonMembers(type)) {
         if (await visit(member)) {
           found = true;
@@ -836,14 +883,14 @@ export const printContract = async ({
         }
       }
       if (found) {
-        reachesDateCache.set(type.id, true);
+        needsWireProjectionCache.set(type.id, true);
       }
       return found;
     };
     const found = await visit(root);
     if (!found) {
       for (const id of visited) {
-        reachesDateCache.set(id, false);
+        needsWireProjectionCache.set(id, false);
       }
     }
     return found;
@@ -1016,10 +1063,25 @@ export const printContract = async ({
     return `${generics}(${parameters.join(", ")})${arrow ? " => " : ": "}${returned}`;
   };
 
-  const objectBody = async (type: Type): Promise<string> => {
+  // Only an explicit undefined changes JSON. The checker also uses a
+  // separate missing type to represent an already optional property.
+  const definedMembers = async (type: Type) => {
+    if (!wire) {
+      return undefined;
+    }
+    const members = type.isUnionType() ? await compiler.members(type) : [type];
+    return members.some((member) => member.id === undefinedType.id)
+      ? members.filter((member) => !hasFlag(member.flags, TypeFlags.Undefined))
+      : undefined;
+  };
+
+  const objectBody = async (
+    type: Type,
+    position: "value" | "statuses" = "value",
+  ): Promise<string> => {
     const members: string[] = [];
     const wireResponse =
-      responseDates === RESPONSE_DATES.wire && (await isRouteType(type));
+      responseMode === RESPONSE_MODE.wire && (await isRouteType(type));
     for (const [index, sig] of (
       await compiler.callSignatures(type)
     ).entries()) {
@@ -1038,10 +1100,13 @@ export const printContract = async ({
         `${info.isReadonly ? "readonly " : ""}[key: ${key}]: ${await at(`[${key}]`, async () => print(info.valueType))}`,
       );
     }
+    const optionalIds = wire ? wireOptionalNodeIds : optionalNodeIds;
     for (const property of await compiler.properties(type)) {
-      const optional = hasFlag(property.flags, SymbolFlags.Optional);
       const key = await propertyKey(property);
       const propertyType = await compiler.typeOfSymbol(property);
+      const defined = await definedMembers(propertyType);
+      const optional =
+        defined !== undefined || hasFlag(property.flags, SymbolFlags.Optional);
       if (hasFlag(property.flags, SymbolFlags.Method) && !optional) {
         const signatures = await compiler.callSignatures(propertyType);
         if (
@@ -1057,14 +1122,29 @@ export const printContract = async ({
         }
       }
       const printed = await at(key, async () => {
+        // The status map itself is metadata. Only its values are serialized.
         if (wireResponse && key === "response") {
+          return await memo(
+            propertyType,
+            async () => objectBody(propertyType, "statuses"),
+            statusNodeIds,
+          );
+        }
+        if (position === "statuses") {
           return await withWire(true, async () => print(propertyType));
         }
         if (!optional) {
           return await print(propertyType);
         }
-        const kept = await withoutMissing(propertyType);
-        return kept.length === 0 ? "never" : await unionBody(kept);
+        const kept = defined ?? (await withoutMissing(propertyType));
+        if (kept.length < 2) {
+          return kept.length === 0 ? "never" : await unionBody(kept);
+        }
+        return await memo(
+          propertyType,
+          async () => unionBody(kept),
+          optionalIds,
+        );
       });
       members.push(
         `${(await isReadonlyProperty(property)) ? "readonly " : ""}${key}${optional ? "?" : ""}: ${printed}`,
@@ -1093,6 +1173,19 @@ export const printContract = async ({
     return orderUnionMembers(printed).join(" | ");
   };
 
+  const nullType = await checker.getNullType();
+  const printElement = async (type: Type) => {
+    const defined = await definedMembers(type);
+    if (defined === undefined) {
+      return await print(type);
+    }
+    return await unionBody(
+      defined.some((member) => hasFlag(member.flags, TypeFlags.Null))
+        ? defined
+        : [...defined, nullType],
+    );
+  };
+
   // Element labels are documentation the compiler's API does not expose;
   // they take no part in a tuple's identity.
   const tuple = async (
@@ -1104,7 +1197,7 @@ export const printContract = async ({
       await compiler.typeArguments(reference)
     ).entries()) {
       const flags = target.elementFlags[index] ?? ElementFlags.Required;
-      const printed = await at(`[${index}]`, async () => print(element));
+      const printed = await at(`[${index}]`, async () => printElement(element));
       const wrapped = /[|&]|=>/u.test(printed) ? `(${printed})` : printed;
       if (hasFlag(flags, ElementFlags.Rest)) {
         elements.push(`...${wrapped}[]`);
@@ -1119,28 +1212,8 @@ export const printContract = async ({
     return `${target.readonly ? "readonly " : ""}[${elements.join(", ")}]`;
   };
 
-  const print = async (type: Type): Promise<string> => {
-    if (wire && !(await reachesDate(type))) {
-      return await withWire(false, async () => print(type));
-    }
-    if (wire && (await isDate(type))) {
-      return "string";
-    }
+  const printPrimitive = (type: Type) => {
     const { flags } = type;
-    if (
-      !wire &&
-      (hasFlag(flags, TypeFlags.Object) ||
-        hasFlag(flags, TypeFlags.Union) ||
-        hasFlag(flags, TypeFlags.Intersection)) &&
-      (await globalNameOf(await compiler.aliasSymbol(type))) === undefined &&
-      !(await compiler.isArray(type)) &&
-      !compiler.isTuple(type)
-    ) {
-      const reference = await packageReference(type);
-      if (reference !== undefined) {
-        return reference;
-      }
-    }
     if (hasFlag(flags, TypeFlags.Any)) {
       return "any";
     }
@@ -1174,9 +1247,6 @@ export const printContract = async ({
     if (hasFlag(flags, TypeFlags.NonPrimitive)) {
       return "object";
     }
-    if (hasFlag(flags, TypeFlags.EnumLiteral)) {
-      return await fallback("enum literal", type);
-    }
     if (type.isStringLiteralType()) {
       return JSON.stringify(type.value);
     }
@@ -1188,6 +1258,38 @@ export const printContract = async ({
     }
     if (type.isBooleanLiteralType()) {
       return String(type.value);
+    }
+    return undefined;
+  };
+
+  const print = async (type: Type): Promise<string> => {
+    if (wire && !(await needsWireProjection(type))) {
+      return await withWire(false, async () => print(type));
+    }
+    if (wire && (await isDate(type))) {
+      return "string";
+    }
+    const { flags } = type;
+    if (
+      !wire &&
+      (hasFlag(flags, TypeFlags.Object) ||
+        hasFlag(flags, TypeFlags.Union) ||
+        hasFlag(flags, TypeFlags.Intersection)) &&
+      (await globalNameOf(await compiler.aliasSymbol(type))) === undefined &&
+      !(await compiler.isArray(type)) &&
+      !compiler.isTuple(type)
+    ) {
+      const reference = await packageReference(type);
+      if (reference !== undefined) {
+        return reference;
+      }
+    }
+    if (hasFlag(flags, TypeFlags.EnumLiteral)) {
+      return await fallback("enum literal", type);
+    }
+    const primitive = printPrimitive(type);
+    if (primitive !== undefined) {
+      return primitive;
     }
     if (hasFlag(flags, TypeFlags.UniqueESSymbol)) {
       return `typeof ${await uniqueSymbolLocal(type)}`;
@@ -1256,7 +1358,7 @@ export const printContract = async ({
           (await compiler.symbol(target))?.name === "ReadonlyArray"
             ? "ReadonlyArray"
             : "Array";
-        return `${name}<${element === undefined ? "unknown" : await at("[]", async () => print(element))}>`;
+        return `${name}<${element === undefined ? "unknown" : await at("[]", async () => printElement(element))}>`;
       }
       const name = await globalNameOf(await compiler.symbol(target));
       if (name !== undefined) {
@@ -1658,9 +1760,10 @@ const printWithProgram = async ({
           [OUTPUT_PATH, declared],
           [WIRE_CHECK_PATH, wire],
         ]);
-  const webDependencies = readWebDependencies(
-    recorder?.readFile ?? ((fileName) => readFileSync(fileName, "utf-8")),
-  );
+  const readFile =
+    recorder?.readFile ??
+    ((fileName: string) => readFileSync(fileName, "utf-8"));
+  const webDependencies = readWebDependencies(readFile);
   const programStarted = performance.now();
   const program = await openContractProgram({
     contractPath: CONTRACT_PATH,
@@ -1671,10 +1774,19 @@ const printWithProgram = async ({
   });
   const printed = await Result.tryPromise(async () => {
     const programCreated = performance.now();
+    // A missing dispatch import can widen keyof to every property key.
+    // Comparing two printouts of the same broken source cannot detect that.
+    if (validation.type === "print") {
+      const diagnostics = await program.diagnosticsOf([CONTRACT_PATH]);
+      if (diagnostics.length > 0) {
+        panic(formatDiagnostics(diagnostics, readFile));
+      }
+    }
     const result = await printContract({
       program,
       webDependencies,
-      responseDates: RESPONSE_DATES.wire,
+      readFile,
+      responseMode: RESPONSE_MODE.wire,
     });
     const output = renderOutput(result);
     assertEveryRouteTyped(output);
@@ -1711,7 +1823,8 @@ const printWithProgram = async ({
               await printContract({
                 program,
                 webDependencies,
-                responseDates: RESPONSE_DATES.declared,
+                readFile,
+                responseMode: RESPONSE_MODE.declared,
               }),
             ),
           }

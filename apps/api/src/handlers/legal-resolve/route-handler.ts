@@ -1,7 +1,10 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
-import type { LegalResolveResponse } from "@stll/api-contract/legal-resolve";
+import {
+  type LegalResolveResponse,
+  legalResolveResponseSchema,
+} from "@stll/api-contract/legal-resolve";
 
 import type { TokenHandlerConfig, VerifyCaller } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS } from "@/api/lib/api-handlers";
@@ -35,8 +38,8 @@ export type LegalResolveCaller = Pick<
   "admission" | "session"
 >;
 
-const legalResolveResponseSchema = {
-  200: v.unknown(),
+const legalResolveResponses = {
+  200: legalResolveResponseSchema,
   401: v.object({ error: v.literal("unauthorized") }),
   403: v.object({ error: v.literal("missing_scope") }),
   429: v.string(),
@@ -53,7 +56,7 @@ export const legalResolveBaseConfig = {
   },
   mcp: { type: "internal", reason: "auth_plumbing" },
   params: v.object({ country: tPublicLawCountry }),
-  response: legalResolveResponseSchema,
+  response: legalResolveResponses,
 } satisfies TokenHandlerConfig;
 
 /**

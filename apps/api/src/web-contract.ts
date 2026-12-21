@@ -1,3 +1,7 @@
+import type { OperationRoutes } from "@stll/api-contract/operations";
+import type { ChatTurnResumeProbe } from "@stll/chat/resume-contract";
+import type { OperationMismatches } from "@stll/http-wire/route-types";
+
 import type { apiRoutes } from "@/api/api-routes";
 import type {
   ChatAnonRestoration,
@@ -10,6 +14,7 @@ import type {
 import type { RoutesOf } from "@/api/http/route";
 import type { RouteTree } from "@/api/http/route-types";
 import type { PositionDecisionSummary } from "@/api/lib/document-review/position-decisions";
+import type { HandlerErrorStatusCode } from "@/api/lib/errors/tagged-errors";
 import type { LegalListSourceLocator } from "@/api/lib/lists/types";
 import type { GlobalSearchHit } from "@/api/lib/search/types";
 import type {
@@ -42,6 +47,13 @@ import type { CAPABILITY_DISPATCH } from "@/api/mcp/generated/capability-dispatc
  * open runtime.
  */
 type WebRoutes = RouteTree<RoutesOf<typeof apiRoutes>>;
+
+type Drift = OperationMismatches<
+  OperationRoutes<ChatTurnResumeProbe>,
+  RoutesOf<typeof apiRoutes>,
+  HandlerErrorStatusCode
+>;
+true satisfies [Drift] extends [never] ? true : Drift;
 
 /**
  * Every served route keeps its type: a group the compiler cannot read (a path

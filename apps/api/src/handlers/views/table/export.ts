@@ -88,7 +88,11 @@ const config = {
   transport: {
     type: "file-response",
     response: {
-      mediaTypes: ["text/csv; charset=utf-8", XLSX_MIME_TYPE, DOCX_MIME_TYPE],
+      mediaTypes: [
+        "text/csv; charset=utf-8",
+        XLSX_MIME_TYPE,
+        DOCX_MIME_TYPE,
+      ] as const,
     },
     alternative: {
       type: "none",

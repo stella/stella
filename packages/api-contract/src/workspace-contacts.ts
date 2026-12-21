@@ -1,3 +1,6 @@
+export const TIME_BILLING_FORMATS = ["categories", "ledes"] as const;
+export const SANCTIONS_CONTACT_MODES = ["included", "excluded"] as const;
+
 export const CONTACT_TYPES = ["person", "organization"] as const;
 
 export type ContactType = (typeof CONTACT_TYPES)[number];

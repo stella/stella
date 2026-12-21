@@ -6,6 +6,7 @@ import {
   answerParamsSchema,
   followUpBodySchema,
 } from "@/api/handlers/legal-reader/answers/schema";
+import { SSE_MEDIA_TYPE } from "@/api/http/cache";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 
@@ -15,6 +16,7 @@ const config = {
   permissions: { legalReaderAnnotation: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   description: "Ask a follow-up in your reader answer thread.",
+  responseMediaType: SSE_MEDIA_TYPE,
   mcp: { type: "internal", reason: "realtime_stream" },
   requiresUsage: { actionType: "chat", laneRouting: true },
   params: answerParamsSchema,
