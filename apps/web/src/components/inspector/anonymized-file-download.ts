@@ -46,6 +46,7 @@ export const downloadAnonymizedFile = async ({
         );
       }
       const detectedTerms = await detectFileAnonymizationTerms({
+        purpose: "export",
         text: extraction.text,
         workspaceId,
         entityId,

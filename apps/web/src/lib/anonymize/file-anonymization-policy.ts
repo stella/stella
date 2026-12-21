@@ -9,6 +9,7 @@ type DetectFileAnonymizationTermsOptions = {
   workspaceId: string;
   entityId: string | null;
   queryClient: QueryClient;
+  purpose: "preview" | "export";
 };
 
 export const detectFileAnonymizationTerms = async ({
@@ -16,13 +17,21 @@ export const detectFileAnonymizationTerms = async ({
   workspaceId,
   entityId,
   queryClient,
+  purpose,
 }: DetectFileAnonymizationTermsOptions) => {
+  // An export (including a confirmed retry) needs the current policy even
+  // when the inspector has a fresh-looking preview from before a policy edit.
+  const freshness = purpose === "export" ? { staleTime: 0 } : {};
   const [vocabulary, allowlist, { anonymizeChatTextInWorker }] =
     await Promise.all([
-      queryClient.query(anonymizationTermsOptions(workspaceId)),
-      queryClient.query(
-        anonymizationAllowlistOptions({ workspaceId, entityId }),
-      ),
+      queryClient.query({
+        ...anonymizationTermsOptions(workspaceId),
+        ...freshness,
+      }),
+      queryClient.query({
+        ...anonymizationAllowlistOptions({ workspaceId, entityId }),
+        ...freshness,
+      }),
       import("@/lib/anonymize/anonymize-chat-worker-client"),
     ]);
   const excludedCanonicals = allowlist.entries.map(
