@@ -509,7 +509,8 @@ describe("review instructions from a playbook position", () => {
     );
 
   test("a verdict column retains the instructions through JSON storage and validation", async () => {
-    const guidance = "Consider the jurisdiction of each guarantor.";
+    const guidance =
+      "Verificare che il contratto preveda la competenza esclusiva del tribunale concordato tra le parti e che la scelta della legge applicabile sia espressamente indicata.";
     const tool = v.parse(
       v.pipe(v.string(), v.parseJson(), playbookVerdictToolSchema),
       JSON.stringify({
@@ -546,7 +547,11 @@ describe("review instructions from a playbook position", () => {
       });
       expect(result.unwrap()).toEqual(verdict);
       expect(model).toHaveBeenCalledTimes(1);
-      expect(model.mock.calls.at(0)?.at(0)?.prompt).toContain(guidance);
+      const call = model.mock.calls.at(0)?.at(0);
+      expect(call?.prompt).toContain(guidance);
+      expect(call?.prompt).toContain("Reviewer language: Italian");
+      expect(call?.system).toContain("ranks, item numbers or passage labels");
+      expect(call?.system).toContain("ranks only in matched");
     } finally {
       model.mockRestore();
     }
@@ -559,6 +564,29 @@ describe("buildTierMatchPrompt — shared passages", () => {
     acceptableRules: [{ id: "a", text: "A rule." }],
     notAcceptableRules: [],
   };
+
+  test("without guidance the rules set the language, independently of the contract", () => {
+    const prompt = buildTierMatchPrompt(
+      [
+        {
+          askValue:
+            "The parties agree that this agreement is governed by the laws of England and Wales.",
+          tiers: {
+            ...ruleTiers,
+            acceptableRules: [
+              {
+                id: "a",
+                text: "Il contratto deve indicare espressamente la legge applicabile e il tribunale competente per le controversie tra le parti.",
+              },
+            ],
+          },
+          passages: [],
+        },
+      ],
+      "unnumbered",
+    );
+    expect(prompt).toContain("Reviewer language: Italian");
+  });
 
   test("a block cited by two items is sent once and named by both", () => {
     const prompt = buildTierMatchPrompt(

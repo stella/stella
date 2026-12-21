@@ -60,7 +60,10 @@ import {
   reviewDocumentsScopeKey,
 } from "@/api/lib/document-review/review-document-messages";
 import type { DocxFolioCitation } from "@/api/lib/document-review/review-extract";
-import { languageDisplayName } from "@/api/lib/document-review/target-language";
+import {
+  languageDisplayName,
+  reviewerLanguageLine,
+} from "@/api/lib/document-review/target-language";
 import type { ReviewTargetLanguage } from "@/api/lib/document-review/target-language";
 import { WorkflowIntegrationError } from "@/api/lib/errors/tagged-errors";
 import { buildGroundedReviewFix } from "@/api/lib/grounded-review-fix";
@@ -643,7 +646,7 @@ Each position names one term, says what KIND of term it is, and gives the passag
 
 Answer every supplied position exactly once, preserving its positionId. Classify the target as aligned, different, missing-from-target, additional-in-target, deal-specific, or not-comparable. Prefer deal-specific or not-comparable over a strained comparison: when the target's clause serves a different function from the standard's, say so in rationale rather than treating it as a deviation. Set consensus to mixed when the standard's own passages materially disagree.
 
-Cite only exact block IDs supplied in the input; target citations must be blocks of the target document, and any standard block ID must be one of that position's passages. Block IDs belong in targetCitations and delta fields only; never write one inside rationale or recommendation, which a person reads. In rationale and recommendation write "the target" and "the standard", never source keys. rationale states what each side does with the term and how they differ. recommendation is one imperative sentence, or empty when nothing should change.
+Cite only exact block IDs supplied in the input; target citations must be blocks of the target document, and any standard block ID must be one of that position's passages. Block IDs belong in targetCitations and delta fields only; never write one inside rationale or recommendation, which a person reads. Write rationale and recommendation in each position's reviewer language. Refer to the target and the standard in that language, never by source keys or position IDs. rationale states what each side does with the term and how they differ. recommendation is one imperative sentence, or empty when nothing should change.
 
 Fill only the delta fields the position's termKind needs; leave the rest null, empty or false:
 - parameter: targetValue and standardValue. text is the term exactly as that side's block writes it, character for character, including any words in brackets ("12 (twelve) months", "EUR 1,000,000"); value is its number, unit its unit ("months", "EUR", "%"); blockId is the block stating it. Null on a side that states no such term. Do not paraphrase text — it is matched against the block.
@@ -699,7 +702,11 @@ const buildPositionsPart = ({
         position.guidance === undefined || position.guidance.length === 0
           ? ""
           : `\n  reviewer guidance=${position.guidance}`;
-      return `- positionId=${position.sourceId}\n  termKind=${position.termKind}\n  issue=${position.issue}${guidance}\n  standard passages:\n${passages}`;
+      const language = reviewerLanguageLine({
+        guidance: position.guidance,
+        standard: position.issue,
+      });
+      return `- positionId=${position.sourceId}\n  ${language}\n  termKind=${position.termKind}\n  issue=${position.issue}${guidance}\n  standard passages:\n${passages}`;
     })
     .join("\n");
   return `${perspectiveLine(perspective)}\n${targetLanguageLine(targetLanguage)}\n\nPositions:\n${guide}`;
