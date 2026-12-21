@@ -76,12 +76,13 @@ test("approval updates the tool owner after a snapshot and later assistant activ
           });
           break;
         case EventType.REASONING_MESSAGE_CONTENT:
-          // Mid-run snapshots keep the tool owner active until a new message starts.
-          processor.processChunk({
-            type: EventType.TEXT_MESSAGE_START,
-            messageId: "later-answer",
-            role: "assistant",
-          });
+          if (!snapshot) {
+            processor.processChunk({
+              type: EventType.TEXT_MESSAGE_START,
+              messageId: "later-answer",
+              role: "assistant",
+            });
+          }
           processor.processChunk({
             type: EventType.REASONING_MESSAGE_CONTENT,
             messageId: "later-step",

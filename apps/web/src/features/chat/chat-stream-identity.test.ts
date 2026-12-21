@@ -101,7 +101,6 @@ const createChangeWatch = () => {
 
 type ToolCallOp = { args: string[] };
 type AnswerOp =
-  | { kind: "next-assistant"; messageId: string }
   | { kind: "reasoning"; delta: string }
   | { kind: "status" }
   | { kind: "snapshot" }
@@ -117,22 +116,15 @@ type RunSpec = { end: RunEnd; ops: AnswerOp[] };
 /** The chunks an answer streams for `ops`, in protocol order, and its tool
  *  calls. Parallel calls start together, interleave their arguments, then
  *  end and report. */
-const answerBody = (ops: readonly AnswerOp[], initialId: string) => {
-  let answerId = initialId;
+const answerBody = (
+  ops: readonly AnswerOp[],
+  answerId: string,
+): { calls: string[]; chunks: StreamChunk[] } => {
   const chunks: StreamChunk[] = [];
   const calls: string[] = [];
   let steps = 0;
   for (const op of ops) {
     switch (op.kind) {
-      case "next-assistant":
-        chunks.push({ type: EventType.TEXT_MESSAGE_END, messageId: answerId });
-        answerId = op.messageId;
-        chunks.push({
-          type: EventType.TEXT_MESSAGE_START,
-          messageId: answerId,
-          role: "assistant",
-        });
-        break;
       case "text":
         chunks.push({
           type: EventType.TEXT_MESSAGE_CONTENT,
@@ -173,7 +165,7 @@ const answerBody = (ops: readonly AnswerOp[], initialId: string) => {
         const first = calls.length;
         const started = op.calls.map((call, index) => ({
           ...call,
-          id: `${initialId}-call-${String(first + index + 1)}`,
+          id: `${answerId}-call-${String(first + index + 1)}`,
         }));
         for (const { id } of started) {
           calls.push(id);
@@ -214,7 +206,7 @@ const answerBody = (ops: readonly AnswerOp[], initialId: string) => {
         op satisfies never;
     }
   }
-  return { calls, chunks, lastMessageId: answerId };
+  return { calls, chunks };
 };
 
 // Arbitrary sizes: small transcripts and answers keep each run fast while
@@ -490,7 +482,7 @@ const streamSession = async ({
       stop();
       return;
     }
-    yield { type: EventType.TEXT_MESSAGE_END, messageId: body.lastMessageId };
+    yield { type: EventType.TEXT_MESSAGE_END, messageId: answerId };
     if (spec.end === "snapshot") {
       // The server's history equals what the page holds.
       yield await pageSnapshot();
@@ -1193,7 +1185,6 @@ describe("streamed chunks keep what they do not change", () => {
             { kind: "text", delta: "After tool" },
             { kind: "text", delta: " and more" },
             { kind: "snapshot" },
-            { kind: "next-assistant", messageId: "later-assistant" },
             { kind: "reasoning", delta: "Later assistant activity" },
           ],
         },
@@ -1343,10 +1334,6 @@ describe("streamed chunks keep what they do not change", () => {
       regenerate: {
         end: "snapshot",
         ops: [
-          // An empty assistant drops out of the snapshot. Its next reasoning
-          // chunk needs an SDK-created owner, unlike the populated first run.
-          { kind: "snapshot" },
-          { kind: "reasoning", delta: "Before the first answer text" },
           { kind: "text", delta: "\n\n" },
           { kind: "text", delta: "" },
           { kind: "reasoning", delta: "Continued reasoning" },
@@ -1360,23 +1347,6 @@ describe("streamed chunks keep what they do not change", () => {
     const observed = await streamSession({ session });
     expectStableStreamIdentity({ ...observed, history });
     const historyIds = new Set(history.map(({ id }) => id));
-    expect(
-      observed.emits.some(
-        ({ cause, shown }) =>
-          typeof cause === "object" &&
-          cause.type === EventType.REASONING_MESSAGE_CONTENT &&
-          cause.delta === "Reasoning after tool results" &&
-          shown.some(
-            (message) =>
-              message.id === ANSWER_ID &&
-              message.parts.some(
-                (part) =>
-                  part.type === "thinking" &&
-                  part.content.endsWith(cause.delta),
-              ),
-          ),
-      ),
-    ).toBe(true);
     const reachedFallbackReasoning = observed.emits.some(({ cause, shown }) => {
       if (typeof cause !== "object") {
         return false;

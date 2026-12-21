@@ -1,6 +1,8 @@
 Approval interrupts update the actual tool owner without rebuilding unrelated messages.
 Canonical TOOL_CALL_END input updates completed calls without resetting their state.
 Snapshot sibling results do not enrich terminal calls with absent output.
+Snapshots replace transient delta buffers before the next chunk.
+Client requests and approvals share a batch. Server input pauses before later approvals.
 Sequential calls wait behind the first pending approval; plain client requests proceed.
 RUN_ERROR raw evidence retains HTTP status and AWS exception identity.
 Reasoning provenance survives UI/model conversions and AG-UI snapshots.
@@ -64,7 +66,7 @@ diff --git a/dist/esm/activities/chat/stream/processor.js b/dist/esm/activities/
 index fd5fdd7..9ebf742 100644
 --- a/dist/esm/activities/chat/stream/processor.js
 +++ b/dist/esm/activities/chat/stream/processor.js
-@@ -787,6 +787,7 @@ var StreamProcessor = class StreamProcessor {
+@@ -790,6 +790,7 @@
  			...incomingRecord,
  			tanstack: Object.fromEntries(Object.entries(incomingTanstack).filter(([key]) => key !== "content" && key !== "args"))
  		} : incomingRecord;
@@ -72,7 +74,44 @@ index fd5fdd7..9ebf742 100644
  		const metadata = mergeMetadata(message.metadata, toMerge);
  		const createdAt = coerceCreatedAt(tanstackMetadata(incomingRecord)?.createdAt);
  		const createdAtValid = createdAt !== void 0;
-@@ -1344,7 +1345,7 @@ var StreamProcessor = class StreamProcessor {
+@@ -1088,8 +1089,7 @@
+ 	* Handle MESSAGES_SNAPSHOT event
+ 	*/
+ 	handleMessagesSnapshotEvent(chunk) {
+-		const duringRun = this.activeRuns.size > 0;
+-		if (!duringRun) this.resetStreamState();
++		this.resetStreamState();
+ 		const prevMessages = this.messages;
+ 		const prevById = new Map(prevMessages.map((msg) => [msg.id, msg]));
+ 		const { top, groups } = splitSubagentWire(chunk.messages);
+@@ -1104,26 +1104,7 @@
+ 			};
+ 		});
+ 		this.messages = this.mergeOmittedActivity(prevMessages, this.attachSnapshotSubagents(reconciled, top, groups, prevMessages));
+-		if (duringRun) this.retainRunStateForSnapshot(this.messages);
+ 		this.emitMessagesChange();
+-	}
+-	/**
+-	* Drop per-message stream state for rows the snapshot removed.
+-	* Keep `activeRuns` and the message ids that are still present.
+-	*/
+-	retainRunStateForSnapshot(messages) {
+-		const kept = new Set(messages.map((message) => message.id));
+-		for (const id of this.messageStates.keys()) if (!kept.has(id)) this.messageStates.delete(id);
+-		for (const [toolCallId, messageId] of this.toolCallToMessage) if (!kept.has(messageId)) this.toolCallToMessage.delete(toolCallId);
+-		for (const id of this.activeMessageIds) if (!kept.has(id)) this.activeMessageIds.delete(id);
+-		for (const id of this.structuredMessageIds) if (!kept.has(id)) this.structuredMessageIds.delete(id);
+-		for (const id of this.structuredOutputUpdateBatches.keys()) if (!kept.has(id)) this.structuredOutputUpdateBatches.delete(id);
+-		for (const ids of this.callMessageIds.values()) for (const id of ids) if (!kept.has(id)) ids.delete(id);
+-		for (const id of this.unassignedCallMessageIds) if (!kept.has(id)) this.unassignedCallMessageIds.delete(id);
+-		for (const id of this.sealedMessageIds) if (!kept.has(id)) this.sealedMessageIds.delete(id);
+-		if (this.pendingManualMessageId && !kept.has(this.pendingManualMessageId)) this.pendingManualMessageId = null;
+-		for (const [key, owner] of this.thinkingOwners) if (!kept.has(owner.messageId)) this.thinkingOwners.delete(key);
+-		for (const [id, start] of this.reasoningStarts) if (start.messageId && !kept.has(start.messageId)) this.reasoningStarts.delete(id);
+ 	}
+ 	/**
+ 	* Snapshot is authoritative for user/assistant/system. Activity omitted
+@@ -1367,7 +1348,7 @@
  						resultMetadata
  					};
  				}
@@ -81,7 +120,7 @@ index fd5fdd7..9ebf742 100644
  					const output = Array.isArray(result.content) ? result.content : parseToolOutput(result.content, result.metadata);
  					const errorText = result.state === "error" ? toolResultErrorText(output) : void 0;
  					next = {
-@@ -1527,10 +1528,25 @@ var StreamProcessor = class StreamProcessor {
+@@ -1564,10 +1545,25 @@
  		const msgState = this.getMessageState(messageId);
  		if (!msgState) return;
  		const existingToolCall = msgState.toolCalls.get(chunk.toolCallId);
@@ -111,7 +150,7 @@ index fd5fdd7..9ebf742 100644
  		}
  	}
  	/**
-@@ -1660,7 +1676,7 @@ var StreamProcessor = class StreamProcessor {
+@@ -1697,7 +1693,7 @@
  					});
  					continue;
  				}
@@ -120,7 +159,7 @@ index fd5fdd7..9ebf742 100644
  				if (resolvedMessageId) {
  					this.messages = updateToolCallApproval(this.messages, resolvedMessageId, toolCallId, interrupt.id);
  					this.emitMessagesChange();
-@@ -1701,7 +1717,8 @@ var StreamProcessor = class StreamProcessor {
+@@ -1738,7 +1734,8 @@
  		const currentIds = runId !== void 0 ? this.callMessageIds.get(runId) ?? this.unassignedCallMessageIds : this.unassignedCallMessageIds;
  		if (runId) this.activeRuns.delete(runId);
  		else this.activeRuns.clear();
@@ -134,7 +173,42 @@ diff --git a/dist/esm/activities/chat/tools/tool-calls.js b/dist/esm/activities/
 index 6e03690..9cf8b71 100644
 --- a/dist/esm/activities/chat/tools/tool-calls.js
 +++ b/dist/esm/activities/chat/tools/tool-calls.js
-@@ -674,11 +674,12 @@ async function* executeToolCalls(toolCalls, tools, threadId, approvals = /* @__P
+@@ -562,10 +562,8 @@
+ 	for (const entry of resume ?? []) if (entry.interruptId.startsWith("client_tool_")) clientResumeIds.add(entry.interruptId.slice(12));
+ 	const approvalMap = approvals ?? /* @__PURE__ */ new Map();
+ 	const hasDecision = (toolCallId) => approvalResolution(approvalMap, toolCallId) !== void 0;
+-	const hasPendingApprovals = toolCalls.some((tc) => {
+-		if (isProviderExecutedToolCall(tc)) return false;
+-		return !!toolMap.get(tc.function.name)?.needsApproval && !clientResumeIds.has(tc.id) && !hasDecision(tc.id);
+-	});
++	const approvalResumeIds = new Set((resume ?? []).map((entry) => entry.interruptId));
++	let waitingForApproval = false;
+ 	const issued = [];
+ 	for (const toolCall of toolCalls) {
+ 		if (isProviderExecutedToolCall(toolCall)) continue;
+@@ -575,17 +573,11 @@
+ 			continue;
+ 		}
+ 		const resumingClient = clientResumeIds.has(toolCall.id);
+-		const isPendingApproval = !!tool.needsApproval && !resumingClient && !hasDecision(toolCall.id);
+-		if (hasPendingApprovals) {
+-			const isClientRequest = !tool.execute && (!tool.needsApproval || resumingClient);
+-			if (!isPendingApproval && !isClientRequest) continue;
+-		}
+-		if (isPendingApproval) {
+-			issued.push(toolCall);
+-			continue;
+-		}
++		const isPendingApproval = !!tool.needsApproval && !resumingClient && (!hasDecision(toolCall.id) || approvalResumeIds.has(`approval_${toolCall.id}`));
++		if (isPendingApproval) waitingForApproval = true;
++		else if (tool.execute && waitingForApproval) continue;
+ 		issued.push(toolCall);
+-		break;
++		if (!isPendingApproval && tool.execute) break;
+ 	}
+ 	return issued;
+ }
+@@ -674,11 +666,12 @@
  			});
  			continue;
  		}
@@ -149,6 +223,14 @@ index 6e03690..9cf8b71 100644
  				held.push(toolCall);
  				continue;
  			}
+@@ -819,7 +812,6 @@
+ 				toolName,
+ 				input
+ 			});
+-			if (runsInOrder) break;
+ 			continue;
+ 		}
+ 		const run = runServerTool(toolCall, tool, toolName, input, context, pendingEvents, resultMetadata.get);
 diff --git a/dist/esm/activities/error-payload.js b/dist/esm/activities/error-payload.js
 index fdc53d9..2810ebc 100644
 --- a/dist/esm/activities/error-payload.js
