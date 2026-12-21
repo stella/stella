@@ -168,9 +168,7 @@ const DesignDescription = ({
   const letterhead = () => {
     switch (stationery.type) {
       case "organization":
-        return catalog.configured
-          ? t("styleSets.compose.defaultLetterhead")
-          : undefined;
+        return catalog.configured ? t("common.letterhead.title") : undefined;
       case "none":
         return t("styleSets.compose.none");
       case "named":
@@ -315,7 +313,7 @@ export const DocumentDesignLibrary = ({
               <StyleSetRow
                 name={
                   <span className="text-sm font-medium">
-                    {t("styleSets.compose.defaultLetterhead")}
+                    {t("common.letterhead.title")}
                   </span>
                 }
                 description={

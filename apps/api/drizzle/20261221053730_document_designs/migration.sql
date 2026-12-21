@@ -11,6 +11,7 @@ CREATE TABLE "organization_letterheads" (
 );--> statement-breakpoint
 CREATE UNIQUE INDEX "organization_letterheads_name_idx" ON "organization_letterheads" ("organization_id", lower("name"));--> statement-breakpoint
 ALTER TABLE "organization_letterheads" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "organization_letterheads" FORCE ROW LEVEL SECURITY;--> statement-breakpoint
 GRANT SELECT, INSERT, DELETE ON TABLE "organization_letterheads" TO stella;--> statement-breakpoint
 CREATE POLICY "organization_select" ON "organization_letterheads" AS PERMISSIVE FOR SELECT TO "stella" USING (organization_id = (SELECT current_setting('app.organization_id', true)));--> statement-breakpoint
 CREATE POLICY "organization_insert" ON "organization_letterheads" AS PERMISSIVE FOR INSERT TO "stella" WITH CHECK (organization_id = (SELECT current_setting('app.organization_id', true)));--> statement-breakpoint

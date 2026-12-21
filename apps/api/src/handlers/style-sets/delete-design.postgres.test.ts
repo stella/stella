@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { test } from "bun:test";
+import { describe, test } from "bun:test";
 import { eq, isNotNull } from "drizzle-orm";
 import { deepStrictEqual, ok } from "node:assert";
 
@@ -16,9 +16,8 @@ import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgres = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
-test.if(runPostgres)(
-  "saving a document design blocks concurrent style deletion until the design is removed",
-  async () => {
+describe.skipIf(!runPostgres)("document design references", () => {
+  test("saving a document design blocks concurrent style deletion until the design is removed", async () => {
     await withOverlappingWrites(
       databaseUrl ?? panic("DATABASE_URL required"),
       async ({ db, organizationId, actorUserId, context, pending }) => {
@@ -94,5 +93,5 @@ test.if(runPostgres)(
         deepStrictEqual(await read(), [{ deleted: true }]);
       },
     );
-  },
-);
+  });
+});

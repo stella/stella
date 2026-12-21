@@ -1339,6 +1339,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "read",
   },
+  "POST /v1/style-sets/preview-design": {
+    type: "non-replay",
+    reason: "read",
+  },
   "POST /v1/template-categories/:categoryId": {
     type: "non-replay",
     reason: "current-state",

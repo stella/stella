@@ -21,11 +21,11 @@ import {
 } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
-import {
-  lockStyleSetForEdit,
-  withAggregateRowQuery,
-} from "@/api/lib/db/aggregate-lock";
+import { lockStyleSetForEdit } from "@/api/lib/db/aggregate-lock";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+
+import { lockDesignSettings } from "../letterhead/common";
 
 const MAX_ENTRIES = 50;
 const designList = v.pipe(
@@ -41,15 +41,17 @@ const namedLetters = async (
   tx: Transaction,
   organizationId: SafeId<"organization">,
 ) =>
-  await tx
-    .select({
-      id: organizationLetterheads.id,
-      name: organizationLetterheads.name,
-    })
-    .from(organizationLetterheads)
-    .where(eq(organizationLetterheads.organizationId, organizationId))
-    .orderBy(organizationLetterheads.name)
-    .limit(MAX_ENTRIES);
+  await readBounded(
+    tx
+      .select({
+        id: organizationLetterheads.id,
+        name: organizationLetterheads.name,
+      })
+      .from(organizationLetterheads)
+      .where(eq(organizationLetterheads.organizationId, organizationId))
+      .orderBy(organizationLetterheads.name),
+    MAX_ENTRIES,
+  );
 
 const parseDesigns = (rows: unknown) => {
   const parsed = v.safeParse(designList, rows);
@@ -79,10 +81,14 @@ export const readDesigns = async (
   if (Result.isError(designs)) {
     return Result.err(designs.error);
   }
+  const letterheads = await namedLetters(tx, organizationId);
+  if (letterheads.type === "overflow") {
+    return Result.err(full());
+  }
   return Result.ok({
     configured: row?.configured ?? false,
     designs: designs.value,
-    letterheads: await namedLetters(tx, organizationId),
+    letterheads: letterheads.rows,
   });
 };
 
@@ -133,14 +139,7 @@ export const changeDesigns = async ({
       resourceId: organizationId,
     });
   }
-  const lock = await withAggregateRowQuery({
-    aggregate: "organizationSettings",
-    id: organizationId,
-    tx,
-    mode: "update",
-    select: (lockTx) => lockTx.select(columns).from(organizationSettings),
-  });
-  const settings = lock.rows.at(0);
+  const settings = await lockDesignSettings(tx, organizationId);
   if (!settings) {
     return Result.err(missing());
   }
@@ -167,13 +166,20 @@ export const changeDesigns = async ({
       if (stationery.type === "organization" && !settings.configured) {
         return Result.err(missing());
       }
-      if (
-        stationery.type === "named" &&
-        !(await namedLetters(tx, organizationId)).some(
-          (row) => row.id === stationery.id,
-        )
-      ) {
-        return Result.err(missing());
+      if (stationery.type === "named") {
+        const [letterhead] = await tx
+          .select({ id: organizationLetterheads.id })
+          .from(organizationLetterheads)
+          .where(
+            and(
+              eq(organizationLetterheads.organizationId, organizationId),
+              eq(organizationLetterheads.id, stationery.id),
+            ),
+          )
+          .limit(1);
+        if (!letterhead) {
+          return Result.err(missing());
+        }
       }
       if (styleSetId !== null) {
         const parsedId = v.safeParse(resourceIdSchema("styleSet"), styleSetId);
@@ -208,7 +214,8 @@ export const changeDesigns = async ({
       break;
     }
     case "upload": {
-      if ((await namedLetters(tx, organizationId)).length >= MAX_ENTRIES) {
+      const letters = await namedLetters(tx, organizationId);
+      if (letters.type === "overflow" || letters.rows.length >= MAX_ENTRIES) {
         return Result.err(full());
       }
       const [inserted] = await tx

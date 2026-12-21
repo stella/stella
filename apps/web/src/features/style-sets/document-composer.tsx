@@ -243,7 +243,7 @@ const CompositionForm = ({
                     <DesignChoice
                       label={t("styleSets.compose.combination")}
                       value={choice.id}
-                      placeholder={t("styleSets.compose.custom")}
+                      placeholder={t("common.custom")}
                       items={[
                         {
                           id: "blank",

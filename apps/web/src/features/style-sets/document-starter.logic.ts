@@ -6,7 +6,10 @@ import type {
 import type { TranslationKey } from "@/i18n/types";
 
 type Translate = (
-  key: Extract<TranslationKey, `styleSets.compose.${string}`>,
+  key: Extract<
+    TranslationKey,
+    `styleSets.compose.${string}` | "common.documentTitle"
+  >,
 ) => string;
 
 export const canIncludeContents = ({ body, annex }: DesignOptions) =>
@@ -24,7 +27,7 @@ export const documentStarter = (
   }
   const starter: DocumentStarter = {};
   if (cover) {
-    starter.cover = { title: t("styleSets.compose.coverTitle") };
+    starter.cover = { title: t("common.documentTitle") };
   }
   if (contents) {
     starter.contents = {

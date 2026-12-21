@@ -5,11 +5,14 @@ import * as v from "valibot";
 import { organizationSettings } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
-import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { VERSION_CONFLICT_ERROR_CODE } from "@/api/lib/optimistic-concurrency";
 
-import { letterheadUpdates, revisionSchema } from "./common";
+import {
+  letterheadUpdates,
+  lockDesignSettings,
+  revisionSchema,
+} from "./common";
 
 export default createSafeRootHandler(
   {
@@ -35,23 +38,10 @@ export default createSafeRootHandler(
     const organizationId = session.activeOrganizationId;
     const cleared = yield* Result.await(
       safeDb(async (tx) => {
-        const locked = await withAggregateRowQuery({
-          aggregate: "organizationSettings",
-          id: organizationId,
-          tx,
-          mode: "update",
-          select: (lockTx) =>
-            lockTx
-              .select({
-                revision: organizationSettings.letterheadRevision,
-                designs: organizationSettings.savedDesigns,
-              })
-              .from(organizationSettings),
-        });
-        const current = locked.rows.at(0);
+        const current = await lockDesignSettings(tx, organizationId);
         if (
-          current?.revision === body.revision &&
-          current.designs.some(
+          current?.letterheadRevision === body.revision &&
+          current.savedDesigns.some(
             ({ options }) => options.stationery.type === "organization",
           )
         ) {
