@@ -147,6 +147,48 @@ const createFirstMatter = async (caller: Caller) => {
   return toSafeId<"workspace">(payload.matterId);
 };
 
+test("save_matter returns the same duplicate reference refusal with and without archiving", async () => {
+  const caller = await createEmptyOrganization();
+  const workspaceId = await createFirstMatter(caller);
+  const reference = "HELD-1";
+  const other = await handleMcpToolCall({
+    toolName: "save_matter",
+    context: await mcpRequestContext(caller),
+    args: { name: "Separate matter", reference },
+  });
+  expect(other.isError).toBeUndefined();
+  const readMatter = async () =>
+    await testDb
+      .select({
+        name: workspaces.name,
+        status: workspaces.status,
+        reference: workspaces.reference,
+      })
+      .from(workspaces)
+      .where(eq(workspaces.id, workspaceId));
+  const before = await readMatter();
+  expect(before).toMatchObject([
+    { name: INITIAL_MATTER_NAME, status: "active" },
+  ]);
+  for (const change of [{}, { status: "archived" as const }]) {
+    const refused = await handleMcpToolCall({
+      toolName: "save_matter",
+      context: await mcpRequestContext(caller),
+      args: {
+        matter_id: workspaceId,
+        name: "Updated acquisition",
+        reference,
+        ...change,
+      },
+    });
+    expect(refused.isError).toBe(true);
+    expect(await readMatter()).toEqual(before);
+    expect(payloadOf(refused)).toMatchObject({
+      error: { message: "Duplicate value" },
+    });
+  }
+});
+
 test("a refused archive keeps the original matter name until both changes can commit", async () => {
   const caller = await createEmptyOrganization();
   const workspaceId = await createFirstMatter(caller);
