@@ -30,8 +30,8 @@ type BuildGroundedReviewFixArgs = {
    *  verified passage, resolved ideal language). An ungrounded conclusion
    *  never becomes an executable edit. */
   supportingEvidenceVerified: boolean;
-  /** Verified target citations, in the order the engine cited them. The first
-   *  is the semantic anchor; this boundary never invents one from position. */
+  /** Verified target citations, in the order the engine cited them. Only
+   *  insertions use the first citation as their semantic anchor. */
   targetAnchors: readonly DocxFolioCitation[];
   /** The language the document is written in, resolved once per review. An
    *  edit in another language is a translation, not an edit, and this
@@ -93,6 +93,74 @@ const buildParameterFix = ({
   };
 };
 
+const paragraphLabel = (text: string) =>
+  /^(?:\p{Nd}+(?:\.\p{Nd}+)+\.?|\p{Nd}+[.)]|\([\p{L}\p{Nd}]+\))(?=\s)/u
+    .exec(text)
+    ?.at(0);
+
+/**
+ * Citation order is not document order. Account for unchanged paragraphs
+ * verbatim, then require the remaining pair to share a unique clause label.
+ * A finding carries one operation, so a second difference needs review.
+ */
+const buildLanguageFix = (
+  anchors: readonly DocxFolioCitation[],
+  text: string,
+  targetLanguage: ReviewTargetLanguage,
+): GroundedReviewFix | null => {
+  const blocks = new Map<string, string>();
+  for (const { blockId, text: original } of anchors) {
+    if (blocks.has(blockId) && blocks.get(blockId) !== original) {
+      return null;
+    }
+    blocks.set(blockId, original);
+  }
+  const first = anchors.at(0);
+  if (!first) {
+    return null;
+  }
+  if (blocks.size === 1) {
+    return { kind: "replaceBlock", blockId: first.blockId, text };
+  }
+
+  const paragraphs = text.split(/[\r\n]+/u).map((line) => line.trim());
+  const unmatched = new Set(paragraphs);
+  if (
+    paragraphs.length !== blocks.size ||
+    unmatched.size !== blocks.size ||
+    unmatched.has("")
+  ) {
+    return null;
+  }
+  let target: DocxFolioCitation | undefined;
+  for (const [blockId, original] of blocks) {
+    if (unmatched.delete(original.trim())) {
+      continue;
+    }
+    if (target !== undefined) {
+      return null;
+    }
+    target = { blockId, text: original };
+  }
+  const replace = unmatched.values().next().value;
+  if (!target || !replace) {
+    return null;
+  }
+  const find = target.text.trim();
+  const label = paragraphLabel(find);
+  if (
+    !label ||
+    paragraphLabel(replace) !== label ||
+    paragraphs.some(
+      (line) => line !== replace && paragraphLabel(line) === label,
+    ) ||
+    foreignLanguageOf(replace, targetLanguage) !== null
+  ) {
+    return null;
+  }
+  return { kind: "replaceInBlock", blockId: target.blockId, find, replace };
+};
+
 /**
  * Build an executable document edit from verified evidence and a verified
  * target anchor, with the operation fixed by the delta's kind.
@@ -127,7 +195,7 @@ export const buildGroundedReviewFix = ({
     case "presence":
       return { kind: "insertAfterBlock", blockId, text };
     case "language":
-      return { kind: "replaceBlock", blockId, text };
+      return buildLanguageFix(targetAnchors, text, targetLanguage);
     default:
       delta satisfies never;
       return panic(`Unhandled delta: ${String(delta)}`);
