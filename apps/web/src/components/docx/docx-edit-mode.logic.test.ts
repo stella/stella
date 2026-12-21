@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { collectFileAnonymizationTerms } from "@/lib/anonymize/file-anonymization-policy.logic";
+
 import {
   aggregateAnonymizationMatches,
   buildAnonymizationDetectionKey,
@@ -254,36 +256,93 @@ describe("merged anonymization terms", () => {
     expect(
       mergeAnonymizationTerms({
         isAnonymizationActive: false,
-        workspaceTerms: [{ canonical: "Acme", label: "organization" }],
+        workspaceTerms: [
+          {
+            canonical: "Acme",
+            label: "organization",
+            variants: [],
+            enabled: true,
+          },
+        ],
         detectedTerms: [{ canonical: "Bob", label: "person" }],
         excludedCanonicals: new Set(),
       }),
     ).toEqual([]);
   });
 
-  test("returns the workspace list unfiltered when nothing is excluded", () => {
-    const workspaceTerms = [{ canonical: "Acme", label: "organization" }];
-    const merged = mergeAnonymizationTerms({
-      isAnonymizationActive: true,
-      workspaceTerms,
-      detectedTerms: [],
-      excludedCanonicals: new Set(),
-    });
-    expect(merged).toEqual(workspaceTerms);
+  test("each exception removes exactly its own spelling, including pending worker matches", () => {
+    const names = ["Meridian Group", "Meridian Italia", "Meridian Milano"];
+    const label = "organization";
+    for (const canonical of names) {
+      const variants = names.filter((name) => name !== canonical);
+      for (const ignored of names) {
+        const vocabulary = [{ canonical, label, variants, enabled: true }];
+        const exception = ignored.toUpperCase().replace(" ", "   ");
+        const terms = mergeAnonymizationTerms({
+          isAnonymizationActive: true,
+          workspaceTerms: vocabulary,
+          detectedTerms: [{ canonical: ignored, label }],
+          excludedCanonicals: buildExcludedCanonicalsSet([
+            { canonical: exception },
+          ]),
+        });
+        const pdf = collectFileAnonymizationTerms({
+          vocabulary,
+          detected: [{ original: ignored, label }],
+          excludedCanonicals: [exception],
+        });
+        const expected = names.filter((name) => name !== ignored).toSorted();
+        expect(
+          terms
+            .flatMap((term) => [term.canonical, ...(term.variants ?? [])])
+            .toSorted(),
+        ).toEqual(expected);
+        expect(pdf.map(({ text }) => text).toSorted()).toEqual(expected);
+      }
+    }
+  });
+
+  test("retains distinct literal aliases under an active catalog term", () => {
+    const term = {
+      canonical: "Ponte",
+      label: "organization",
+      variants: ["Ponte Srl", "Ｐｏｎｔｅ Ｓｒｌ"],
+    };
+    expect(
+      mergeAnonymizationTerms({
+        isAnonymizationActive: true,
+        workspaceTerms: [
+          { ...term, enabled: true },
+          { ...term, canonical: "Disabled", enabled: false },
+        ],
+        detectedTerms: [],
+        excludedCanonicals: new Set(),
+      }),
+    ).toEqual([term]);
   });
 
   test("strips allowlisted catalog terms case-insensitively, keeps detected", () => {
     const merged = mergeAnonymizationTerms({
       isAnonymizationActive: true,
       workspaceTerms: [
-        { canonical: "Acme", label: "organization" },
-        { canonical: "Beta", label: "organization" },
+        {
+          canonical: "Acme",
+          label: "organization",
+          variants: [],
+          enabled: true,
+        },
+        {
+          canonical: "Beta",
+          label: "organization",
+          variants: [],
+          enabled: true,
+        },
       ],
       detectedTerms: [{ canonical: "Bob", label: "person" }],
       excludedCanonicals: new Set(["acme"]),
     });
     expect(merged).toEqual([
-      { canonical: "Beta", label: "organization" },
+      { canonical: "Beta", label: "organization", variants: [] },
       { canonical: "Bob", label: "person" },
     ]);
   });
