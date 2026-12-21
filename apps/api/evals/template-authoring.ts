@@ -112,7 +112,6 @@ import { mergeManifestWithDiscovery } from "@stll/docx-engine/template-manifest"
 import type { FieldMeta, TemplateManifest } from "@stll/docx-engine/types";
 import { filtersFromFieldConfig, formatDate } from "@stll/template-conditions";
 
-import type { ScopedDb } from "@/api/db/safe-db";
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
 import { resolveCaching } from "@/api/lib/ai-config";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -178,6 +177,7 @@ import {
   scoreSyntaxQuiz,
   summarizeSyntaxQuizzes,
 } from "./lib/template-authoring-score";
+import { templateFixtureDb } from "./lib/template-fixture-db";
 
 // A bare id resolves through whichever configured provider rates it (GPT
 // models may come from OpenAI or OpenRouter); Claude ids are pinned to
@@ -461,21 +461,6 @@ const productionToolSchema = (definition: {
 
 // ── In-memory template store ─────────────────────────────
 
-/**
- * `fillTemplateDocx` resolves organization registry credentials, so
- * every fill needs a working `scopedDb`, not a throwing stub.
- */
-const buildStubScopedDb = (): ScopedDb => {
-  const run = (fn: (tx: unknown) => unknown) =>
-    fn({
-      query: { businessRegistryCredentials: { findMany: () => [] } },
-    });
-  // SAFETY: the fill's registry dispatch only reads
-  // `businessRegistryCredentials.findMany`; the fixture has no stored keys.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- narrows a stub to the real ScopedDb signature
-  return run as unknown as ScopedDb;
-};
-
 type SaveOutcome =
   | { status: "invalid-docx"; reason: string }
   | { status: "rejected"; issues: string[] }
@@ -691,7 +676,7 @@ const runRoundTrip = async ({
     // The engine formats in place (a loop row's date is written back into
     // the row object), so the shared task fixture must not reach it.
     values: structuredClone(task.fillValues),
-    scopedDb: buildStubScopedDb(),
+    scopedDb: templateFixtureDb,
     organizationId,
     requiredFields: "allow-partial",
     // Fixture fills never reach a third-party lookup.
