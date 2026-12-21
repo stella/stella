@@ -2,6 +2,7 @@ import * as v from "valibot";
 
 import type { AgentInputRefusalReason } from "@stll/agent-input";
 
+import type { ACTION_ADMISSION_CODES } from "./action-admission";
 import type { API_VALIDATION_ERROR_CODE, ApiValidationIssue } from "./error";
 import type { ProviderDiagnostic } from "./provider-setup";
 import type { ApiRefusalCode } from "./refusal-codes";
@@ -40,11 +41,12 @@ export type InvalidRequestBody = {
 
 export type GatewayErrorCode =
   | "PUBLIC_READ_TIMEOUT"
-  | "action_admission_configuration_incomplete"
-  | "action_admission_lease_lost"
-  | "action_admission_org_state_unreadable"
+  | (typeof ACTION_ADMISSION_CODES)[
+      | "configurationIncomplete"
+      | "leaseLost"
+      | "organizationStateUnreadable"
+      | "storeUnavailable"]
   | "configuration_unavailable"
-  | "limiter_store_unavailable"
   | "mcp_oauth_refresh_refused"
   | "upstream_unavailable";
 
