@@ -216,6 +216,7 @@
       "apps/api/drizzle/*/migration.sql"
     ],
     "Oxlint override union guard": [
+      ".gitmodules",
       "apps/api/src/lib/db/status-tables.gen.ts",
       "apps/api/src/lib/lists/sanctions/monitoring-transition-identities.ts",
       "apps/api/src/lib/safe-handler-factories.ts",
@@ -235,6 +236,7 @@
       ".oxlint-plugins/**"
     ],
     "Oxlint effective config": [
+      ".gitmodules",
       "apps/api/src/lib/db/status-tables.gen.ts",
       "apps/api/src/lib/lists/sanctions/monitoring-transition-identities.ts",
       "apps/api/src/lib/safe-handler-factories.ts",
@@ -288,6 +290,7 @@
       "@stll/errors"
     ],
     "Desktop Rust inputs": [
+      ".gitmodules",
       "apps/desktop/src-tauri/**/*.rs",
       "apps/desktop/rust-toolchain.toml",
       "turbo.json"
@@ -399,6 +402,7 @@
       "bunfig.toml"
     ],
     "Suppression waiver ledger": [
+      ".gitmodules",
       "apps/*/src/**",
       "apps/*/scripts/**",
       "packages/*/src/**",
