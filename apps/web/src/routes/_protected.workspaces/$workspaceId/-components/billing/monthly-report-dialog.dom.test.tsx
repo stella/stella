@@ -1,6 +1,8 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
+import { ok } from "node:assert";
 
+import { CAPABILITY_REQUEST_HEADER } from "@stll/api-contract/capability-request";
 import type { InvoiceReport } from "@stll/api-contract/invoice-report";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -46,6 +48,9 @@ test("month navigation downloads the selected preview revision across matters", 
         input instanceof Request ? input : new Request(input, init);
       const url = new URL(request.url);
       if (url.pathname.endsWith("/monthly/export")) {
+        expect(request.headers.get(CAPABILITY_REQUEST_HEADER)).toBe(
+          "invoice-reports.monthly.export",
+        );
         exports.push(await request.json());
         return Response.json({
           downloadUrl: "https://download.example.test/report.zip",
@@ -122,8 +127,10 @@ test("month navigation downloads the selected preview revision across matters", 
       }),
     );
     await waitFor(() => expect(months).toHaveLength(2));
-    expect(months[0]).not.toBe(months[1]);
-    await screen.findByText(`Černá & Suchý ${months[1]}`);
+    const selected = months.at(1);
+    ok(selected);
+    expect(months[0]).not.toBe(selected);
+    await screen.findByText(`Černá & Suchý ${selected}`);
     fireEvent.click(
       screen.getByRole("button", {
         name: messages.billing.accountant.download,
@@ -131,7 +138,7 @@ test("month navigation downloads the selected preview revision across matters", 
     );
     await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
     expect(exports).toEqual([
-      { month: months[1], revision: months[1], basis: "issue", format: "none" },
+      { month: selected, revision: selected, basis: "issue", format: "none" },
     ]);
   } finally {
     click.mockRestore();

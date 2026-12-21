@@ -6,6 +6,7 @@ import {
   INVOICE_REPORT_FORMATS,
   INVOICE_REPORT_QUERY,
 } from "@stll/api-contract/invoice-report";
+import { classifyFailure } from "@stll/errors";
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { Temporal } from "@stll/time";
 
@@ -172,12 +173,15 @@ const exportMonthlyInvoiceReport = createSafeRootHandler(
             { type: "lifecycle-prefix", prefix: "exports/" },
           ),
         catch: (cause) =>
-          new HandlerError({
-            status: 502,
-            code: "internal_error",
-            message: "The monthly archive could not be stored.",
-            cause,
-          }),
+          classifyFailure(
+            new HandlerError({
+              status: 502,
+              code: "internal_error",
+              message: "The monthly archive could not be stored.",
+              cause,
+            }),
+            "tagged_failure",
+          ),
       }),
     );
     const matters = [...loaded.matters.keys()];

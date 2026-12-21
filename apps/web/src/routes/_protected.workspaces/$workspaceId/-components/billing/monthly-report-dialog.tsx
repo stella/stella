@@ -60,6 +60,7 @@ import { useFormatter } from "@/i18n/formatting-context";
 import { useMessageLocale } from "@/i18n/message-locale";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -142,16 +143,21 @@ const MonthlyReport = ({
       request: Pick<InvoiceReport, "month" | "basis" | "revision"> & {
         format: InvoiceReportFormat;
       },
-    ) => {
-      const response = await api["invoice-reports"].monthly.export.post(
-        request,
-        {
-          headers: { "Accept-Language": locale },
-          fetch: { timeoutMs: ARCHIVE_TIMEOUT_MS },
+    ) =>
+      await invokeCapability(
+        "invoice-reports.monthly.export",
+        async (options) => {
+          const response = await api["invoice-reports"].monthly.export.post(
+            request,
+            {
+              ...options,
+              headers: { "Accept-Language": locale, ...options.headers },
+              fetch: { timeoutMs: ARCHIVE_TIMEOUT_MS },
+            },
+          );
+          return unwrapApiResponse(response).downloadUrl;
         },
-      );
-      return unwrapApiResponse(response).downloadUrl;
-    },
+      ),
     onError: (error) => {
       if (APIError.is(error) && error.code === "invoice_total_changed") {
         notifyUserError(error, t("billing.accountant.changed"));
