@@ -733,6 +733,26 @@ const parsedBody = (request: ReplayedRequest): Record<string, unknown> => {
 const chatRequestsOf = (sent: readonly ReplayedRequest[]) =>
   sent.filter(({ exchange }) => typeof exchange === "number");
 
+// The pinned conversation uses one model throughout. Its approval continues
+// the tool turn, while the target request starts a new user turn.
+const signedReplayPaths = async (provider: TanStackAIProvider) => {
+  const { sent, targetRequests } = await conversationOf(
+    reasoningContinuationOf(provider),
+  );
+  const calls = chatRequestsOf(sent);
+  expect(calls.map(requestSchemaIdOf)).toEqual(
+    Array.from({ length: 3 }, () => PROVIDER_CHAT_SCHEMA[provider]),
+  );
+  const approval = calls.at(1) ?? panic("Missing tool approval request");
+  const paths = (request: ReplayedRequest) => [
+    ...requestPathsOf(parsedBody(request), OPAQUE_REQUEST_PATHS[provider]),
+  ];
+  return {
+    approval: new Set(paths(approval)),
+    nextTurn: new Set(targetRequests.flatMap(paths)),
+  };
+};
+
 /** Every rule a combination's requests break. */
 const findingsOf = async (combination: ChatCombination): Promise<string[]> => {
   const { sent, targetRequests } = await conversationOf(combination);
@@ -1358,20 +1378,17 @@ export const registerProviderRequestSchemaShard = ({
         continue;
       }
       test(
-        `${provider}: continuing its own reasoning sends the signed reasoning back`,
+        `${provider}: signed reasoning follows the approval and new-turn replay policy`,
         async () => {
-          const { targetRequests } = await conversationOf(
-            reasoningContinuationOf(provider),
-          );
-          const paths = new Set(
-            targetRequests.flatMap((request) => [
-              ...requestPathsOf(
-                parsedBody(request),
-                OPAQUE_REQUEST_PATHS[provider],
-              ),
-            ]),
-          );
-          expect(replayPaths.filter((entry) => !paths.has(entry))).toEqual([]);
+          const { approval, nextTurn } = await signedReplayPaths(provider);
+          for (const entry of replayPaths) {
+            // Anthropic signs the open tool turn. Gemini binds the signature
+            // to the call. Responses stores encrypted items separately.
+            if (provider === "anthropic" || provider === "google") {
+              expect(approval.has(entry), entry).toBe(true);
+            }
+            expect(nextTurn.has(entry), entry).toBe(provider !== "anthropic");
+          }
         },
         propertyTestTimeout(CONVERSATION_TIMEOUT_MS),
       );
@@ -1384,7 +1401,8 @@ export const registerProviderRequestSchemaShard = ({
         test(
           `${provider}: the request paths the conversations send are the committed inventory`,
           async () => {
-            const paths = new Set<string>();
+            const { approval } = await signedReplayPaths(provider);
+            const paths = new Set(approval);
             for (const combination of selectedCombinations) {
               if (
                 combination.target.provider !== provider ||
