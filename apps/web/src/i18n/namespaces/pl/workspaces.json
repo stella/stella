@@ -227,6 +227,7 @@
     "recoveryDraftsFailed": "Nie udało się wczytać zapisanych wersji roboczych.",
     "redlinePreview": "Śledzone zmiany",
     "removeLabel": "Usuń oznaczenie",
+    "restoredFromVersion": "Przywrócono z wersji {version}",
     "saveComparison": "Zapisz porównanie",
     "savingComparison": "Zapisywanie porównania…",
     "selectVersion": "Wybierz wersję",

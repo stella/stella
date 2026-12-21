@@ -227,6 +227,7 @@
     "recoveryDraftsFailed": "Neizdevās ielādēt saglabātos melnrakstus.",
     "redlinePreview": "Izsekotās izmaiņas",
     "removeLabel": "Noņemt apzīmējumu",
+    "restoredFromVersion": "Atjaunota no {version}. versijas",
     "saveComparison": "Saglabāt salīdzinājumu",
     "savingComparison": "Salīdzinājuma saglabāšana…",
     "selectVersion": "Atlasiet versiju",

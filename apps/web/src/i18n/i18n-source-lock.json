@@ -3895,6 +3895,7 @@
   "fileDetail.recoveryDraftsFailed": "Could not load saved drafts.",
   "fileDetail.redlinePreview": "Tracked changes",
   "fileDetail.removeLabel": "Remove label",
+  "fileDetail.restoredFromVersion": "Restored from v{version}",
   "fileDetail.saveComparison": "Save comparison",
   "fileDetail.savingComparison": "Saving comparison…",
   "fileDetail.selectVersion": "Select a version",

@@ -227,6 +227,7 @@
     "recoveryDraftsFailed": "Gespeicherte Entwürfe konnten nicht geladen werden.",
     "redlinePreview": "Nachverfolgte Änderungen",
     "removeLabel": "Bezeichnung entfernen",
+    "restoredFromVersion": "Aus Version {version} wiederhergestellt",
     "saveComparison": "Vergleich speichern",
     "savingComparison": "Vergleich wird gespeichert…",
     "selectVersion": "Version auswählen",

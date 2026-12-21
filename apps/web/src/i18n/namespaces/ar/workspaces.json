@@ -227,6 +227,7 @@
     "recoveryDraftsFailed": "تعذّر تحميل المسودات المحفوظة.",
     "redlinePreview": "التغييرات المتعقَّبة",
     "removeLabel": "إزالة التسمية",
+    "restoredFromVersion": "استُعيدت من الإصدار {version}",
     "saveComparison": "حفظ المقارنة",
     "savingComparison": "جارٍ حفظ المقارنة…",
     "selectVersion": "اختر إصداراً",

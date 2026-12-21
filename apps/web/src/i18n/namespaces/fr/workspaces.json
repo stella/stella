@@ -227,6 +227,7 @@
     "recoveryDraftsFailed": "Impossible de charger les brouillons enregistrés.",
     "redlinePreview": "Modifications suivies",
     "removeLabel": "Supprimer le libellé",
+    "restoredFromVersion": "Restaurée à partir de la version {version}",
     "saveComparison": "Enregistrer la comparaison",
     "savingComparison": "Enregistrement de la comparaison…",
     "selectVersion": "Sélectionner une version",

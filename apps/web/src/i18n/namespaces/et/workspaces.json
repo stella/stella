@@ -227,6 +227,7 @@
     "recoveryDraftsFailed": "Salvestatud mustandeid ei saanud laadida.",
     "redlinePreview": "Jälitatud muudatused",
     "removeLabel": "Eemalda silt",
+    "restoredFromVersion": "Taastatud versioonist {version}",
     "saveComparison": "Salvesta võrdlus",
     "savingComparison": "Võrdluse salvestamine…",
     "selectVersion": "Vali versioon",

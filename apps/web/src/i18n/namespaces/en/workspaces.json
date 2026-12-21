@@ -227,6 +227,7 @@
     "recoveryDraftsFailed": "Could not load saved drafts.",
     "redlinePreview": "Tracked changes",
     "removeLabel": "Remove label",
+    "restoredFromVersion": "Restored from v{version}",
     "saveComparison": "Save comparison",
     "savingComparison": "Saving comparison…",
     "selectVersion": "Select a version",

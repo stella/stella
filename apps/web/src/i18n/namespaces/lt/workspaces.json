@@ -227,6 +227,7 @@
     "recoveryDraftsFailed": "Nepavyko įkelti įrašytų juodraščių.",
     "redlinePreview": "Sekami pakeitimai",
     "removeLabel": "Pašalinti žymę",
+    "restoredFromVersion": "Atkurta iš {version} versijos",
     "saveComparison": "Išsaugoti palyginimą",
     "savingComparison": "Palyginimas išsaugomas…",
     "selectVersion": "Pasirinkite versiją",
