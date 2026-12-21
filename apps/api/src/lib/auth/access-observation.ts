@@ -25,6 +25,7 @@ const WINDOW_MS = 5 * 60_000;
 const REVIEW_MS = 24 * 60 * 60_000;
 const DISTINCT_MATTERS = 5;
 const COMMAND_MS = 200;
+const RETRY_DELAY_MS = 30_000;
 const SCOPE = "access-observation";
 const slotSchema = v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/u));
 const storedReview = v.pipe(
@@ -65,6 +66,9 @@ const reviewKey = (slot: string, id: string) =>
   coordinationKey({ scope: SCOPE, slot, suffix: id });
 
 export const createAccessObservations = () => {
+  // Share an outage delay across requests on this replica. A failed
+  // observation must not make every refusal wait for the command timeout.
+  let retryAt = 0;
   const client = createLazyRedisClient(() =>
     createRedisClient({
       storeClass: "cache",
@@ -85,6 +89,9 @@ export const createAccessObservations = () => {
       { userId, organizationId, workspaceId, surface }: Miss,
       observedAt: number,
     ) => {
+      if (observedAt < retryAt) {
+        return { status: "backoff" } as const;
+      }
       const slot = membershipSlot(userId, organizationId);
       const id = Bun.randomUUIDv7();
       const result = await Result.tryPromise({
@@ -106,6 +113,12 @@ export const createAccessObservations = () => {
         catch: (error: unknown) => error,
       });
       if (result.isErr()) {
+        // Another in-flight command may already have reported this outage.
+        if (observedAt < retryAt) {
+          return { status: "backoff" } as const;
+        }
+        retryAt = observedAt + RETRY_DELAY_MS;
+        client.close();
         return { status: "unavailable", error: result.error } as const;
       }
       if (result.value === 0) {
@@ -158,6 +171,7 @@ export const observeMatterMiss = async (miss: Miss) => {
     Temporal.Now.instant().epochMilliseconds,
   );
   switch (outcome.status) {
+    case "backoff":
     case "quiet":
       return;
     case "review":

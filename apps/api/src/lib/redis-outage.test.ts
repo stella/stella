@@ -359,21 +359,23 @@ describe("security alerting during a Valkey outage", () => {
       await import("@/api/lib/auth/access-observation");
     const observations = createAccessObservations();
     try {
-      const result = await settle(
-        observations.record(
-          {
-            userId: toSafeId<"user">("test-user"),
-            organizationId: toSafeId<"organization">("test-org"),
-            workspaceId: toSafeId<"workspace">(Bun.randomUUIDv7()),
-            surface: "http",
-          },
-          0,
-        ),
-      );
-      expect(result).toMatchObject({
-        status: "ok",
-        value: { status: "unavailable" },
-      });
+      const miss = {
+        userId: toSafeId<"user">("test-user"),
+        organizationId: toSafeId<"organization">("test-org"),
+        workspaceId: toSafeId<"workspace">(Bun.randomUUIDv7()),
+        surface: "http",
+      } as const;
+      for (const [at, status] of [
+        [0, "unavailable"],
+        [1, "backoff"],
+        [29_999, "backoff"],
+        [30_000, "unavailable"],
+      ] as const) {
+        expect(await settle(observations.record(miss, at))).toMatchObject({
+          status: "ok",
+          value: { status },
+        });
+      }
     } finally {
       observations.close();
     }
