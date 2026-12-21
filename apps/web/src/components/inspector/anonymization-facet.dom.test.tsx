@@ -32,7 +32,11 @@ afterAll(async () => {
 
 const FIELD = "active";
 
-const mountTerms = () => {
+const mountTerms = (
+  exceptions: readonly unknown[] = [],
+  entityId: string | null = "document",
+) => {
+  const removed: string[] = [];
   const client = new QueryClient({
     defaultOptions: {
       queries: { retry: false, gcTime: 0 },
@@ -57,6 +61,18 @@ const mountTerms = () => {
         }
         return Response.json({ inserted: 1 });
       }
+      const path = new URL(request.url).pathname;
+      if (path.endsWith("/anonymization-allowlist")) {
+        if (request.method === "PUT") {
+          writes.push(await request.json());
+          return Response.json({ inserted: 1 });
+        }
+        return Response.json({ entries: exceptions });
+      }
+      if (request.method === "DELETE") {
+        removed.push(path);
+        return Response.json({ deleted: 1 });
+      }
       return Response.json({ entries: [] });
     },
     { preconnect: originalFetch.preconnect },
@@ -68,7 +84,7 @@ const mountTerms = () => {
           <AnonymizationFacet
             activeFieldId={FIELD}
             workspaceId="workspace"
-            entityId="document"
+            entityId={entityId}
           />
         </FormattingProvider>
       </IntlProvider>
@@ -104,7 +120,34 @@ const mountTerms = () => {
       panic("Expected the active document menu to be registered");
     act(() => add(text));
   };
-  return { input, select, submit, settle, writes, addFromMenu };
+  const openPeople = async (detected = true) => {
+    act(() => {
+      const store = useInspectorAnonymizationStore.getState();
+      if (detected) {
+        store.publishAnonymizationMatches(FIELD, {
+          totalMatches: 1,
+          countByCanonical: new Map([["Maya Ellis", 1]]),
+          labelByCanonical: new Map([["Maya Ellis", "person"]]),
+        });
+      }
+      store.markAnonymizationPipelineRan(FIELD);
+    });
+    const group = await view.findByRole("button", { name: /Person/u });
+    if (group.getAttribute("aria-expanded") === "false") {
+      fireEvent.click(group);
+    }
+  };
+  return {
+    input,
+    select,
+    submit,
+    settle,
+    writes,
+    addFromMenu,
+    view,
+    openPeople,
+    removed,
+  };
 };
 
 test("a term saved from the document menu keeps the next selection available for submission", async () => {
@@ -163,3 +206,67 @@ test("a refused save retains the term until a corrected retry succeeds", async (
     { entries: [{ canonical: "Corrected term", label: "misc" }] },
   ]);
 });
+
+const term = { canonical: "Maya Ellis", label: "person" };
+const doc = { ...term, scope: "document", entityId: "document" };
+const matter = { ...term, scope: "workspace" };
+for (const [action, expected] of [
+  ["Ignore in this document", doc],
+  ["Ignore in this matter", matter],
+] as const) {
+  test(`the menu writes the scope promised by ${action}`, async () => {
+    const { view, openPeople, writes } = mountTerms();
+    await openPeople();
+    fireEvent.click(view.getByRole("button", { name: "Ignore scope" }));
+    fireEvent.click(await view.findByRole("menuitem", { name: action }));
+    await waitFor(() => expect(writes).toEqual([expected]));
+  });
+}
+
+test("the shortcut only ignores the name in the open document", async () => {
+  const { view, openPeople, writes } = mountTerms();
+  await openPeople();
+  fireEvent.click(
+    view.getByRole("button", { name: "Ignore in this document" }),
+  );
+  await waitFor(() => expect(writes).toEqual([doc]));
+});
+
+test("without a document the only available action explicitly names the matter", async () => {
+  const { view, openPeople, writes } = mountTerms([], null);
+  await openPeople();
+  expect(
+    view.queryByRole("button", { name: "Ignore in this document" }),
+  ).toBeNull();
+  fireEvent.click(view.getByRole("button", { name: "Ignore in this matter" }));
+  await waitFor(() => expect(writes).toEqual([matter]));
+});
+
+for (const [action, id] of [
+  ["Remove document exception", "local"],
+  ["Remove matter exception", "shared"],
+] as const) {
+  test(`${action} leaves overlapping exceptions alone`, async () => {
+    const { view, openPeople, removed } = mountTerms([
+      { ...term, id: "shared", workspaceId: "workspace", entityId: null },
+      {
+        ...term,
+        id: "local",
+        workspaceId: "workspace",
+        entityId: "document",
+        canonical: "MAYA  ELLIS",
+      },
+      { ...term, id: "firm", workspaceId: null, entityId: null },
+    ]);
+    await openPeople(false);
+    expect(
+      view.getByText("Ignored across the organization").closest("button"),
+    ).toBeNull();
+    fireEvent.click(view.getByRole("button", { name: action }));
+    await waitFor(() =>
+      expect(removed).toEqual([
+        `/v1/workspaces/workspace/anonymization-allowlist/${id}`,
+      ]),
+    );
+  });
+}
