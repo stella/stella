@@ -2200,6 +2200,7 @@
       "inputs": [
         "$TURBO_ROOT$/packages/agent-input/**",
         "$TURBO_ROOT$/packages/api-contract/**",
+        "$TURBO_ROOT$/packages/collections/**",
         "$TURBO_ROOT$/packages/conditions/**",
         "$TURBO_ROOT$/packages/country-codes/**",
         "$TURBO_ROOT$/packages/errors/**",
@@ -2577,7 +2578,6 @@
         "$TURBO_ROOT$/scripts/oxlint-disable-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
         "$TURBO_ROOT$/scripts/submodule-paths.ts",
-        "$TURBO_ROOT$/.gitmodules",
         "$TURBO_ROOT$/scripts/oxlint-presets/**",
         "$TURBO_ROOT$/scripts/oxlint-rule-ids.ts",
         "$TURBO_ROOT$/scripts/provider-client-modules.ts",
