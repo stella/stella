@@ -796,7 +796,7 @@
     },
     "packages/agent-input": {
       "name": "@stll/agent-input",
-      "version": "0.7.3",
+      "version": "0.7.4",
       "dependencies": {
         "@stll/country-codes": "workspace:^",
         "@stll/fuzzy-search": "catalog:",
@@ -814,7 +814,7 @@
     },
     "packages/ai-catalog": {
       "name": "@stll/ai-catalog",
-      "version": "0.28.0",
+      "version": "0.29.0",
       "dependencies": {
         "valibot": "catalog:",
       },
@@ -942,7 +942,7 @@
     },
     "packages/business-registries": {
       "name": "@stll/business-registries",
-      "version": "0.17.4",
+      "version": "0.17.5",
       "dependencies": {
         "@stll/agent-input": "workspace:*",
         "@stll/country-codes": "workspace:*",
@@ -1080,7 +1080,7 @@
     },
     "packages/chat": {
       "name": "@stll/chat",
-      "version": "0.6.61",
+      "version": "0.6.62",
       "dependencies": {
         "@ag-ui/core": "1.0.5",
         "@stll/ai-catalog": "workspace:^",
@@ -1128,7 +1128,7 @@
     },
     "packages/cli": {
       "name": "@stll/cli",
-      "version": "9.11.10",
+      "version": "9.11.11",
       "bin": {
         "stella": "./dist/cli.js",
       },
@@ -1326,7 +1326,7 @@
     },
     "packages/docx-utils": {
       "name": "@stll/docx-utils",
-      "version": "0.4.4",
+      "version": "0.4.5",
       "dependencies": {
         "@stll/docx-core": "catalog:",
         "better-result": "catalog:",
