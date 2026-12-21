@@ -128,7 +128,11 @@ test("job shards run every suite exactly once and preserve the package partition
 });
 
 test("shard steps report a verdict after an earlier failure", () => {
-  for (const name of ["Test API or rest", "Install the docs MCP server"]) {
+  for (const name of [
+    "Test API or rest",
+    "Install the docs MCP server",
+    "Test .claude/mcp",
+  ]) {
     const step = workflowStepByName(ciTestsSteps, name);
     expect(step["if"]).toContain("!cancelled()");
     expect(step["if"]).toContain(
@@ -160,9 +164,8 @@ test("exactly one shard runs the .claude/mcp suite", () => {
     ciTestsSteps.indexOf(step),
   );
   expect(install["id"]).toBe("docs_mcp");
-  expect(step["if"]).toBe(
-    `\${{ !cancelled() && steps.docs_mcp.outcome == 'success' }}`,
-  );
+  expect(step["if"]).toContain("steps.docs_mcp.outcome == 'success'");
+  expect(step["if"]).toContain("matrix.shard == 'rest'");
   const gate = /matrix\.shard == '(?<shard>[a-z-]+)'/u.exec(
     typeof install["if"] === "string" ? install["if"] : "",
   )?.groups?.["shard"];

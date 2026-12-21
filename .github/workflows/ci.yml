@@ -3276,7 +3276,7 @@ jobs:
           NPM_TOKEN: ""
 
       - name: Test .claude/mcp
-        if: ${{ !cancelled() && steps.docs_mcp.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true' && matrix.shard == 'rest') && steps.docs_mcp.outcome == 'success' }}
         run: bun --cwd .claude/mcp test
 
       # The agent engine's installed-CLI suites run against the CLIs the
