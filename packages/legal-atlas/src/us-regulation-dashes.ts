@@ -3,6 +3,8 @@
  * number (`31.205-41`), from the publisher's list of the sections in force.
  */
 
+import { panic } from "better-result";
+
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 
 import { decodeSections } from "./us-code-section-codec";
@@ -11,7 +13,7 @@ import { US_REGULATION_PARTS } from "./us-regulation-parts";
 type TitleSections = {
   /** The parts with a section in force. */
   parts: ReadonlySet<string>;
-  /** The sections in force with a dash, in the form `isPlainDashed` takes. */
+  /** The sections in force with a dash, including any parenthesized labels. */
   dashed: ReadonlySet<string>;
   /** The ones among them that print like a range to another section in force. */
   ranges: ReadonlySet<string>;
@@ -86,3 +88,24 @@ export const dashedSectionInForce = (
   }
   return sections.ranges.has(section) ? "range" : "alone";
 };
+
+export const TEMPORARY_DESIGNATION = "(T)";
+
+// Anchors and standalone references carry no title. Limit their lookups
+// to the titles that actually print this designation.
+const temporaryTitles = [...HELD].flatMap(([title, { dashed }]) =>
+  dashed.includes(TEMPORARY_DESIGNATION)
+    ? [wholeNumber(title) ?? panic(`Invalid CFR title ${title}`)]
+    : [],
+);
+
+export const hasValidTemporaryDesignation = (
+  section: string,
+  title: number | null,
+): boolean =>
+  !section.endsWith(TEMPORARY_DESIGNATION) ||
+  (title === null
+    ? temporaryTitles.some(
+        (candidate) => dashedSectionInForce(candidate, section) !== "none",
+      )
+    : dashedSectionInForce(title, section) !== "none");

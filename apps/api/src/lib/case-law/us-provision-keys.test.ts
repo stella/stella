@@ -16,6 +16,7 @@ import {
 const OPINION = [
   "Plaintiff sued under 42 U.S.C. § 1983 and 42 U.S.C. §§ 2000e-2(a)(1), 2000e-5(b).",
   "The rule, 12 C.F.R. § 1026.18(c), and Treas. Reg. § 1.61-2(a)(4)(iii) do not apply.",
+  "Treas. Reg. § 1.401(k)-1(a)(1).",
   "Section 1915A of title 28, United States Code, and 28 U.S.C. § 1915A(b) do.",
   "See 42 U.S.C. §§ 1981-1983; 12 C.F.R. pt. 1026; 36 U.S.C. § 100101.",
   "Jurisdiction rests on 28 U.S.C. §§ 1331–32.",
@@ -23,10 +24,13 @@ const OPINION = [
 
 /** What each reader revision makes of the same opinion. */
 const READ_AT_REVISION = {
-  6: {
+  7: {
     keys: [
       "12 C.F.R. 1026.18|s1026.18",
       "12 C.F.R. 1026.18|s1026.18/c",
+      "26 C.F.R. 1.401(k)-1|s1.401(k)-1",
+      "26 C.F.R. 1.401(k)-1|s1.401(k)-1/a",
+      "26 C.F.R. 1.401(k)-1|s1.401(k)-1/a/1",
       "26 C.F.R. 1.61-2|s1.61-2",
       "26 C.F.R. 1.61-2|s1.61-2/a",
       "26 C.F.R. 1.61-2|s1.61-2/a/4",
