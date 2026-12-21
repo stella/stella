@@ -13,7 +13,10 @@ import { panic, Result } from "better-result";
 import { and, arrayContains, desc, eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
+import {
+  AGENT_INPUT_ABSENCE,
+  AGENT_INPUT_REFUSAL_REASON,
+} from "@stll/agent-input";
 import { TRACKED_CHANGE_DISPOSITIONS } from "@stll/api-contract/document-review";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
@@ -239,6 +242,10 @@ export const REFORMAT_INTO_TEMPLATE_DOWNLOAD_TOOL_DEFINITION =
     description:
       "Apply the house style, numbering, headers and footers to a stored DOCX. Preserve text, link definite cross-references and refuse text changes. Ask about tracked_changes. Returns a DOCX download and formatting notes. Use read_file_delivery_text for more pages. To file in a matter pass download.downloadUrl as download_url to save_document. Use fill_template for field values.",
     inputSchema: reformatIntoTemplateDownloadArgsSchema,
+    inputAbsence: {
+      version_id: AGENT_INPUT_ABSENCE.derived,
+      template_id: AGENT_INPUT_ABSENCE.derived,
+    },
     annotations: {
       title: "Download reformatted document",
       destructiveHint: false,
