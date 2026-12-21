@@ -3,7 +3,7 @@ import { panic, Result } from "better-result";
 
 import type { ModelTask } from "@stll/ai-catalog";
 import type { ChatContextNotice } from "@stll/api-contract/chat-context-notice";
-import type { ChatHarnessContextUsage } from "@stll/api-contract/chat-run-target";
+import type { ChatContextEstimate } from "@stll/api-contract/chat-run-target";
 import { classifyFailure, readFailureBrand } from "@stll/errors";
 
 import {
@@ -140,33 +140,6 @@ export const chatThreadNeedsCompaction = ({
   messages.length >= LIMITS.chatSendHistoryWindowMax ||
   shouldCompactChatMessages(messages, triggerTokens);
 
-export type ThreadContextUsage = {
-  /** Stella's own estimate of the context its next cloud send carries. */
-  source: "estimate";
-  estimatedTokens: number;
-  triggerTokens: number;
-  /** Prompt-cache-stable prefix (instructions + tool catalog). Equal to
-   *  `breakdown.promptTokens + breakdown.toolTokens`. */
-  cacheStableTokens: number;
-  /** Messages folded into the active checkpoint summary; 0 when none. */
-  summarizedMessageCount: number;
-  /** Five parts in legend/render order. They sum to `estimatedTokens`
-   *  exactly, so the segmented bar needs no reconciliation. */
-  breakdown: {
-    promptTokens: number;
-    toolTokens: number;
-    summaryTokens: number;
-    attachmentTokens: number;
-    conversationTokens: number;
-  };
-};
-
-/**
- * What a thread's context meter shows: stella's estimate for a thread on its
- * own models, the harness's report for one on the member's computer.
- */
-export type ThreadContextMeter = ThreadContextUsage | ChatHarnessContextUsage;
-
 type ComputeThreadContextUsageOptions = {
   messages: readonly ChatMessage[];
   /** Active compaction checkpoint carried into the next send, or null when the
@@ -204,7 +177,7 @@ export const computeThreadContextUsage = ({
   toolTokens = 0,
   conversationContextTokens = 0,
   triggerTokens = DEFAULT_TRIGGER_TOKENS,
-}: ComputeThreadContextUsageOptions): ThreadContextUsage => {
+}: ComputeThreadContextUsageOptions): ChatContextEstimate => {
   const summaryTokens = summary
     ? estimateMessageTokens(
         createCompactionSummaryMessage({
