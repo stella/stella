@@ -130,7 +130,22 @@ const WORKSPACE_ID = "019e7000-0000-7000-8000-000000000002";
 
 const servePrintPdf = (respond: () => Promise<Response>) =>
   spyOn(globalThis, "fetch").mockImplementation(
-    Object.assign(respond, { preconnect: () => undefined }),
+    Object.assign(
+      async (input: Parameters<typeof fetch>[0]) => {
+        const path = new URL(new Request(input).url).pathname;
+        if (path.includes("/print-pdf/")) {
+          return await respond();
+        }
+        if (
+          path.endsWith("/anonymization-terms") ||
+          path.endsWith("/anonymization-allowlist")
+        ) {
+          return Response.json({ entries: [] });
+        }
+        return panic("Unexpected preview request");
+      },
+      { preconnect: () => undefined },
+    ),
   );
 
 const serveScan = async () => {
@@ -142,15 +157,9 @@ const serveScan = async () => {
 };
 
 const renderPipeline = (fieldId: string) => {
-  const client = new QueryClient();
-  client.setQueryData(anonymizationTermsOptions(WORKSPACE_ID).queryKey, {
-    entries: [],
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
   });
-  client.setQueryData(
-    anonymizationAllowlistOptions({ workspaceId: WORKSPACE_ID, entityId: null })
-      .queryKey,
-    { entries: [] },
-  );
   const hook = renderHook(
     () =>
       useFileAnonymizationPipeline({
@@ -166,6 +175,16 @@ const renderPipeline = (fieldId: string) => {
     },
   );
   return {
+    refreshExceptions: async () => {
+      await act(async () => {
+        await client.invalidateQueries({
+          queryKey: anonymizationAllowlistOptions({
+            workspaceId: WORKSPACE_ID,
+            entityId: null,
+          }).queryKey,
+        });
+      });
+    },
     status: () =>
       useInspectorAnonymizationStore.getState()
         .anonymizationPipelineStatusByFieldId[fieldId],
@@ -223,7 +242,6 @@ test("the anonymized copy of a PDF without text is refused as that", async () =>
       workspaceId: WORKSPACE_ID,
       fieldId: "scan",
       entityId: null,
-      queryClient: new QueryClient(),
       manualRedaction: null,
     });
     expect(
@@ -233,6 +251,113 @@ test("the anonymized copy of a PDF without text is refused as that", async () =>
     fetched.mockRestore();
   }
 });
+
+test.each(["completed", "pending"])(
+  "the PDF preview restores a policy after its first scan was %s",
+  async (phase) => {
+    const fieldId = `snapshot-${phase}`;
+    const { getCachedAnonymization } =
+      await import("@/lib/pdf/anonymization-cache");
+    const { clearAnonymization } = await import("./anonymize-pdf");
+    const release = Promise.withResolvers<undefined>();
+    const { PDF } = await import("@libpdf/core");
+    const scanner =
+      await import("@/lib/anonymize/anonymize-chat-worker-client");
+    const pdf = PDF.create();
+    pdf
+      .addPage({ size: "letter" })
+      .drawText("Meridian and Harbor", { x: 50, y: 680, size: 18 });
+    const bytes = await pdf.save();
+    const reads: string[] = [];
+    let ignoreAlias = true;
+    spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async (input: Parameters<typeof fetch>[0]) => {
+          const path = new URL(new Request(input).url).pathname;
+          if (path.includes("/print-pdf/")) {
+            return new Response(Uint8Array.from(bytes));
+          }
+          if (path.endsWith("/anonymization-terms")) {
+            reads.push("terms");
+            return Response.json({
+              entries: [
+                {
+                  canonical: "Meridian",
+                  variants: ["Harbor"],
+                  label: "organization",
+                  enabled: true,
+                },
+              ],
+            });
+          }
+          if (path.endsWith("/anonymization-allowlist")) {
+            reads.push("exceptions");
+            return Response.json({
+              entries: ignoreAlias ? [{ canonical: "Harbor" }] : [],
+            });
+          }
+          return panic("Unexpected preview request");
+        },
+        { preconnect: () => undefined },
+      ),
+    );
+    const empty = {
+      pairs: [],
+      redactedText: "",
+      entityCount: 0,
+      redactionMap: new Map<string, string>(),
+    };
+    const scan = spyOn(scanner, "anonymizeChatTextInWorker").mockResolvedValue(
+      empty,
+    );
+    if (phase === "pending") {
+      scan.mockImplementationOnce(async () => {
+        await release.promise;
+        return empty;
+      });
+    }
+    const pipeline = renderPipeline(fieldId);
+    const counts = () =>
+      useInspectorAnonymizationStore.getState().anonymizationMatchesByFieldId[
+        fieldId
+      ]?.countByCanonical;
+    const original = new Map([["Meridian", 1]]);
+    try {
+      if (phase === "pending") {
+        await waitFor(() => expect(scan).toHaveBeenCalledTimes(1));
+      } else {
+        await waitFor(() => expect(counts()).toEqual(original));
+      }
+      expect(reads.toSorted()).toEqual(["exceptions", "terms"]);
+      ignoreAlias = false;
+      await pipeline.refreshExceptions();
+      await waitFor(() =>
+        expect(counts()).toEqual(
+          new Map([
+            ["Meridian", 1],
+            ["Harbor", 1],
+          ]),
+        ),
+      );
+      ignoreAlias = true;
+      await pipeline.refreshExceptions();
+      await waitFor(() => expect(counts()).toEqual(original));
+      await act(async () => {
+        release.resolve(undefined);
+        await release.promise;
+      });
+      expect(counts()).toEqual(original);
+      expect(
+        getCachedAnonymization(fieldId)?.entities.map(({ text }) => text),
+      ).toEqual(["Meridian"]);
+      expect(scan).toHaveBeenCalledTimes(3);
+    } finally {
+      release.resolve(undefined);
+      pipeline.close();
+      clearAnonymization(fieldId);
+    }
+  },
+);
 
 test("export rechecks the masking policy after preview and refuses a failed refresh", async () => {
   const { PDF } = await import("@libpdf/core");
@@ -257,7 +382,9 @@ test("export rechecks the masking policy after preview and refuses a failed refr
     anonymizationAllowlistOptions({ workspaceId, entityId }).queryKey,
     { entries: [] },
   );
-  let available = true;
+  const preview = Promise.withResolvers<Response>();
+  const previewStarted = Promise.withResolvers<undefined>();
+  let vocabularyRead = 0;
   spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
       async (input: Parameters<typeof fetch>[0]) => {
@@ -266,10 +393,18 @@ test("export rechecks the masking policy after preview and refuses a failed refr
           return new Response(Uint8Array.from(bytes));
         }
         if (path.endsWith("/anonymization-allowlist")) {
+          if (vocabularyRead >= 2) {
+            preview.resolve(Response.json({ entries: [] }));
+          }
           return Response.json({ entries: [{ canonical: "Harbor" }] });
         }
         if (path.endsWith("/anonymization-terms")) {
-          return available
+          vocabularyRead += 1;
+          if (vocabularyRead === 2) {
+            previewStarted.resolve(undefined);
+            return await preview.promise;
+          }
+          return vocabularyRead === 1
             ? Response.json({
                 entries: [
                   {
@@ -305,7 +440,6 @@ test("export rechecks the masking policy after preview and refuses a failed refr
     workspaceId,
     entityId,
     fieldId: "policy",
-    queryClient: client,
     manualRedaction: null,
   };
   try {
@@ -314,11 +448,19 @@ test("export rechecks the masking policy after preview and refuses a failed refr
     expect(masks?.get(0)?.length ?? 0).toBeGreaterThan(0);
     expect(masks?.has(1)).toBe(false);
     expect(masks?.get(2)?.length ?? 0).toBeGreaterThan(0);
-    available = false;
+    // A background preview started before confirmation has an older policy.
+    // Release it only once the export requests the other half of the policy.
+    const pending = client.query({
+      ...anonymizationTermsOptions(workspaceId),
+      staleTime: 0,
+    });
+    await previewStarted.promise;
     const retry = await downloadAnonymizedFile({
       ...options,
       confirmedBlackout: blocked,
     });
+    await pending;
+    expect(vocabularyRead).toBe(3);
     expect(retry.isErr() && retry.error).toBeInstanceOf(ClientOperationError);
     expect(raster).toHaveBeenCalledTimes(1);
   } finally {

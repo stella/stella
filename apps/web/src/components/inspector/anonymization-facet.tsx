@@ -13,7 +13,7 @@ import { lazy, Suspense, useRef, useState } from "react";
  */
 import { useFormStatus } from "react-dom";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -447,7 +447,6 @@ export const AnonymizationFacet = ({
   onOpenFullView,
 }: AnonymizationFacetProps) => {
   const t = useTranslations();
-  const queryClient = useQueryClient();
   const format = useFormatter();
   const locale = useFormattingLocale();
   const analytics = useAnalytics();
@@ -751,7 +750,6 @@ export const AnonymizationFacet = ({
         entityId,
         fieldId: activeFieldId,
         manualRedaction,
-        queryClient,
         workspaceId,
       });
     }).then((result) => (result.isErr() ? result : result.value));

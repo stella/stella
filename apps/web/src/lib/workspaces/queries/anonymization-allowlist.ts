@@ -30,24 +30,28 @@ const anonymizationAllowlistKeys = {
   workspace: workspaceAnonymizationAllowlistQueryRoot,
 };
 
+export const fetchAnonymizationAllowlist = async (
+  { workspaceId, entityId }: AnonymizationAllowlistKey,
+  signal?: AbortSignal,
+) => {
+  const workspaceApi = api.workspaces({
+    workspaceId: toSafeId<"workspace">(workspaceId),
+  });
+
+  const response = await workspaceApi["anonymization-allowlist"].get({
+    fetch: { signal: signal ?? null },
+    ...(entityId ? { query: { entityId: toSafeId<"entity">(entityId) } } : {}),
+  });
+
+  return unwrapApiResponse(response);
+};
+
 export const anonymizationAllowlistOptions = ({
   workspaceId,
   entityId,
 }: AnonymizationAllowlistKey) =>
   queryOptions({
     queryKey: anonymizationAllowlistKeys.all({ workspaceId, entityId }),
-    queryFn: async ({ signal }) => {
-      const workspaceApi = api.workspaces({
-        workspaceId: toSafeId<"workspace">(workspaceId),
-      });
-
-      const response = await workspaceApi["anonymization-allowlist"].get({
-        fetch: { signal },
-        ...(entityId
-          ? { query: { entityId: toSafeId<"entity">(entityId) } }
-          : {}),
-      });
-
-      return unwrapApiResponse(response);
-    },
+    queryFn: async ({ signal }) =>
+      await fetchAnonymizationAllowlist({ workspaceId, entityId }, signal),
   });
