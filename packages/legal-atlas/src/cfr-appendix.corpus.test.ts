@@ -74,17 +74,15 @@ describe("CFR appendix identifiers as the eCFR lists them", () => {
         expect(ref).toBeNull();
         continue;
       }
-      expect(ref?.workEli).toBe(cfrAppendixEli(target));
+      expect(ref).not.toBeNull();
       if (ref === null) {
         continue;
       }
+      const { workEli, ...key } = ref;
+      expect(workEli).toBe(cfrAppendixEli(target));
       const frame = JSON.stringify(["USA", work]);
       expect(formatProvisionKey(ref)).toBe(frame);
-      expect(parseProvisionKey(frame)).toEqual({
-        type: "whole-work",
-        jurisdiction: "USA",
-        workIdentifier: work,
-      });
+      expect(parseProvisionKey(frame)).toEqual(key);
     }
   });
 

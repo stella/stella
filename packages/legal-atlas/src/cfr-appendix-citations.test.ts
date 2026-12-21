@@ -132,6 +132,9 @@ test("the standalone reader requires the entire appendix span", () => {
   const citation = "12 CFR §1026, Supp. I";
   const expected = readCfrAppendixCitation(citation);
   expect(expected.type).toBe("appendix");
+  if (expected.type !== "appendix") {
+    return;
+  }
   for (const suffix of [
     " and the",
     " and the commentary",
@@ -140,8 +143,6 @@ test("the standalone reader requires the entire appendix span", () => {
   ]) {
     const text = citation + suffix;
     expect(readCfrAppendixCitation(text).type).toBe("unplaced");
-    expect([...locateCfrAppendices(text)].at(0)).toEqual(
-      expected.type === "appendix" ? expected.target : null,
-    );
+    expect([...locateCfrAppendices(text)].at(0)).toEqual(expected.target);
   }
 });
