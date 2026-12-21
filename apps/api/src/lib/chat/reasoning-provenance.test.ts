@@ -264,7 +264,7 @@ describe("reasoning provenance survives transcript boundaries", () => {
 });
 
 describe("historical reasoning identity never crosses messages without a signature", () => {
-  test("a new turn reusing a historical step id under another model keeps its own provenance and is replayed", () => {
+  test("a reused step id keeps its own provenance and replays only until the next user message", () => {
     const historicalProvenance = knownProvenance({
       ...model,
       signature,
@@ -298,20 +298,22 @@ describe("historical reasoning identity never crosses messages without a signatu
       ...current,
       provenance: currentProvenance,
     });
-    const replayed = buildClosedTranscript({
-      messages: convertMessagesToModelMessages([
-        ...initialMessages,
-        stamped,
-        userMessage("019eb9fa-c91f-7000-9b9c-9365977dda72", "Third"),
-      ]),
-      target: { provider: "anthropic", modelId: anthropicModel.modelId },
-      onReasoningDropped: () => {},
-    });
-    expect(
-      replayed.flatMap((entry) =>
-        (entry.thinking ?? []).map(({ content }) => content),
-      ),
-    ).toEqual([current.content]);
+    const replay = (messages: ChatMessage[]) =>
+      buildClosedTranscript({
+        messages: convertMessagesToModelMessages(messages),
+        target: { provider: "anthropic", modelId: anthropicModel.modelId },
+        onReasoningDropped: () => {},
+      });
+    const turn = [...initialMessages, stamped];
+    expect(replay(turn).flatMap((entry) => entry.thinking ?? [])).toMatchObject(
+      [{ content: current.content, signature: current.signature }],
+    );
+    const next = replay([
+      ...turn,
+      userMessage("019eb9fa-c91f-7000-9b9c-9365977dda72", "Third"),
+    ]);
+    expect(next.flatMap((entry) => entry.thinking ?? [])).toEqual([]);
+    expect(next.map(({ content }) => content)).toContain("Answer");
   });
 
   test("unsigned reasoning never adopts provenance by step id from another message", () => {
