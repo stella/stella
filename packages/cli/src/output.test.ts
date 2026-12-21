@@ -63,6 +63,32 @@ test("case-law body absence remains explicit in CLI JSON and readable output", (
   }
 });
 
+test("a stopped phrasing and another phrasing's cursor both reach the reader", () => {
+  const stopped = { type: "truncated", reason: "scan_budget" };
+  const plan = buildRenderPlan({
+    payload: {
+      searches: [
+        { query: "contract", paginationOutcome: stopped },
+        { query: "damages", paginationOutcome: { type: "complete" } },
+      ],
+      results: [{ decisionId: "award" }],
+      paginationOutcome: stopped,
+      nextCursor: "damages-2",
+    },
+    itemsKey: TOOL_ANNOTATIONS["search_case_law"]?.itemsKey,
+    textPath: undefined,
+    singleReadActive: false,
+    columns: undefined,
+  });
+  for (const format of ["table", "jsonl", "json"] as const) {
+    const { out, err, writers } = capture();
+    renderResult({ plan, format, writers, allActive: false });
+    expect(out.join("")).toContain("award");
+    expect(err.join("")).toContain("more: --cursor damages-2");
+    expect(err.join("")).toContain("stopped:");
+  }
+});
+
 describe("selectFormat (S4)", () => {
   test("table on a TTY, JSON off a TTY by default", () => {
     expect(selectFormat({ flags: {}, isTTY: true })).toBe("table");
