@@ -60,6 +60,34 @@ containing the change.
   for each registered workflow. Each journey supplies its own assertions
   about the business outcome. [test: apps/web/e2e/unit/core-workflows.test.ts]
 
+### Preserve intent across boundaries
+
+For a workflow that translates a request between representations, prove that
+the same **operation, target, scope and instructions** reach the consumer.
+Two valid objects can describe different work. [review]
+
+- **Start from the user request.** For each supported surface, exercise
+  discovery and execution with the caller's actual permissions. Include the
+  nearest wrong operation (one document vs the whole matter, preview vs
+  commit). If the requested scope is unavailable, verify an explicit refusal
+  or handoff and zero broader effects. A registry census cannot detect a
+  missing capability unless the expected intent comes from outside it.
+- **Make omissions visible.** Derive selection, field eligibility and schemas
+  from one owner. Require each new internal translation to account for every
+  decision-bearing input. Represent intentional absence explicitly. Keep
+  compatibility defaults at the persisted or external boundary. Verify that
+  changing an instruction invalidates any result that depends on it.
+- **Use distinguishable inputs.** Seed two plausible targets and different
+  instructions. Inspect the final serialized request or durable handoff,
+  then read the result independently. Assert the intended values arrived
+  together and the neighbor stayed unchanged. Cover single and batch paths
+  where they assemble requests separately. For AI, simulate the provider
+  after request construction. Measure live model choice separately in evals.
+- **Break meaning while preserving shape.** Swap two valid IDs, drop an
+  instruction or widen the scope. Follow the mutation check below. A mock
+  returning the expected result regardless of its input proves nothing
+  about the request. Record the last boundary actually observed.
+
 ### Workflow evidence
 
 Use `bun scripts/workflow-inventory.ts --report --details` to locate owners
