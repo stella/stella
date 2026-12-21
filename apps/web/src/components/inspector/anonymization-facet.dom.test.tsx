@@ -29,12 +29,6 @@ afterEach(() => {
   );
 });
 
-afterAll(async () => {
-  await unregisterDomEnvironment();
-});
-
-const FIELD = "active";
-
 const renderNotice = (pdfTabId: string | null) =>
   render(
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
@@ -66,6 +60,12 @@ test("a Word printout lists the same pages without PDF navigation", () => {
   expect(view.getByRole("alert").textContent).toContain("pp. 2–3");
   expect(view.getByRole("alert").textContent).toContain("p. 5");
 });
+
+afterAll(async () => {
+  await unregisterDomEnvironment();
+});
+
+const FIELD = "active";
 
 const mountTerms = () => {
   const client = new QueryClient({
@@ -142,13 +142,17 @@ const mountTerms = () => {
   return { input, select, submit, settle, writes, addFromMenu };
 };
 
-test("a rescan during export still tells the user which pages prevented the download", async () => {
-  const download = await import("./anonymized-file-download");
-  const { UnsupportedAnonymizedExportError } =
-    await import("@/lib/pdf/anonymized-export-errors");
-  const finish = Promise.withResolvers<undefined>();
-  const attempt = spyOn(download, "downloadAnonymizedFile").mockImplementation(
-    async () => {
+test.each(["during", "after"])(
+  "an export refused %s a rescan identifies the blocked pages",
+  async (timing) => {
+    const download = await import("./anonymized-file-download");
+    const { UnsupportedAnonymizedExportError } =
+      await import("@/lib/pdf/anonymized-export-errors");
+    const finish = Promise.withResolvers<undefined>();
+    const attempt = spyOn(
+      download,
+      "downloadAnonymizedFile",
+    ).mockImplementation(async () => {
       await finish.promise;
       return Result.err(
         new UnsupportedAnonymizedExportError({
@@ -156,28 +160,33 @@ test("a rescan during export still tells the user which pages prevented the down
           pageNumbers: [5],
         }),
       );
-    },
-  );
-  try {
-    mountTerms();
-    const store = useInspectorAnonymizationStore.getState();
-    act(() => store.markAnonymizationPipelineRan(FIELD));
-    const button = screen.getByRole("button", {
-      name: messages.inspector.anonymization.downloadAction,
     });
-    await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
-    fireEvent.click(button);
-    await waitFor(() => expect(attempt).toHaveBeenCalledTimes(1));
-    act(() => store.markAnonymizationPipelineStarted(FIELD));
-    finish.resolve(undefined);
-    expect((await screen.findByRole("alert")).textContent).toContain("p. 5");
-    act(() => store.markAnonymizationPipelineRan(FIELD));
-    expect(screen.getByRole("alert").textContent).toContain("p. 5");
-  } finally {
-    finish.resolve(undefined);
-    attempt.mockRestore();
-  }
-});
+    try {
+      mountTerms();
+      const store = useInspectorAnonymizationStore.getState();
+      act(() => store.markAnonymizationPipelineRan(FIELD));
+      const button = screen.getByRole("button", {
+        name: messages.inspector.anonymization.downloadAction,
+      });
+      await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+      fireEvent.click(button);
+      await waitFor(() => expect(attempt).toHaveBeenCalledTimes(1));
+      act(() => store.markAnonymizationPipelineStarted(FIELD));
+      if (timing === "after") {
+        act(() => store.markAnonymizationPipelineRan(FIELD));
+      }
+      finish.resolve(undefined);
+      expect((await screen.findByRole("alert")).textContent).toContain("p. 5");
+      if (timing === "during") {
+        act(() => store.markAnonymizationPipelineRan(FIELD));
+        expect(screen.getByRole("alert").textContent).toContain("p. 5");
+      }
+    } finally {
+      finish.resolve(undefined);
+      attempt.mockRestore();
+    }
+  },
+);
 
 test("a term saved from the document menu keeps the next selection available for submission", async () => {
   const { input, select, submit, settle, writes, addFromMenu } = mountTerms();
