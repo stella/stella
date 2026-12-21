@@ -899,6 +899,70 @@ describe("list rendering and pagination (S4)", () => {
     expect(server.requests.at(1)?.params.arguments?.["cursor"]).toBe("c1");
   });
 
+  test("--all keeps each phrasing's final outcome alongside first-page context", async () => {
+    const complete = { type: "complete" };
+    const contract = {
+      query: "contract",
+      queryUsed: "contract",
+      paginationOutcome: complete,
+      warnings: [],
+    };
+    const counts = {
+      allTerms: 1,
+      terms: [{ term: "contract", count: 1 }],
+      countType: "estimate",
+    };
+    const damages = {
+      query: "damages",
+      queryUsed: "damages",
+      paginationOutcome: complete,
+      warnings: [],
+    };
+    const server = startMockServer((_req, index) => ({
+      toolPayload: {
+        searches: [
+          index === 0 ? { ...contract, termDecisionCounts: counts } : contract,
+          { ...damages, paginationOutcome: index === 0 ? complete : scanStop },
+        ],
+        facets: index === 0 ? { year: [{ value: "2024", count: 2 }] } : null,
+        results: [{ decisionId: index === 0 ? "lease" : "award" }],
+        nextCursor: index === 0 ? "damages-2" : null,
+        paginationOutcome: index === 0 ? complete : scanStop,
+      },
+    }));
+    const result = await runCli({
+      args: [
+        "case-law",
+        "search",
+        "--country",
+        "CZE",
+        "--queries",
+        "contract",
+        "--queries",
+        "damages",
+        "--all",
+        "--json",
+      ],
+      url: server.url,
+      token: makeToken(["search"]),
+    });
+    await server.stop();
+    expect(result.exitCode).toBe(0);
+    expect(server.requests.at(1)?.params.arguments?.["cursor"]).toBe(
+      "damages-2",
+    );
+    expect(JSON.parse(result.stdout)).toEqual({
+      searches: [
+        { ...contract, termDecisionCounts: counts },
+        { ...damages, paginationOutcome: scanStop },
+      ],
+      facets: { year: [{ value: "2024", count: 2 }] },
+      results: [{ decisionId: "lease" }, { decisionId: "award" }],
+      nextCursor: null,
+      paginationOutcome: scanStop,
+    });
+  });
+
   test("--all stops at the page ceiling and prints a resume line, exit 0", async () => {
     const server = startMockServer(() => ({
       toolPayload: { matters: [{ id: "m" }], nextCursor: "always" },

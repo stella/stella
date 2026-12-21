@@ -47,7 +47,7 @@ const PAGE_END_KEYS = ["paginationOutcome", "pageReach"] as const;
  * last page's end fields exactly as answered, so the merged page reads the
  * same end the last page did.
  */
-export const withLastPageEnd = (
+const mergeEndFields = (
   first: Record<string, unknown>,
   last: Record<string, unknown>,
 ): Record<string, unknown> => ({
@@ -60,6 +60,31 @@ export const withLastPageEnd = (
     PAGE_END_KEYS.flatMap((key) => (key in last ? [[key, last[key]]] : [])),
   ),
 });
+
+const phrasings = v.array(v.looseObject({ query: v.string() }));
+
+export const withLastPageEnd = (
+  first: Record<string, unknown>,
+  last: Record<string, unknown>,
+): Record<string, unknown> => {
+  const page = mergeEndFields(first, last);
+  const initial = first["searches"];
+  const final = last["searches"];
+  if (!v.is(phrasings, initial) || !v.is(phrasings, final)) {
+    return page;
+  }
+  // The tool keeps settled phrasings in input order. Preserve their first-page
+  // notes and counts without assigning them to a different query.
+  return {
+    ...page,
+    searches: final.map((search, index) => {
+      const prior = initial.at(index);
+      return prior?.query === search.query
+        ? mergeEndFields(prior, search)
+        : search;
+    }),
+  };
+};
 
 /** The stderr line for a page that stopped with results possibly unread. */
 export const STOPPED_NOTICE: string = `stopped: ${SEARCH_STOPPED_HINT}\n`;
