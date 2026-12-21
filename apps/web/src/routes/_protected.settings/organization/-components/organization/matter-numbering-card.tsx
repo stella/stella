@@ -1,6 +1,10 @@
 import { useState } from "react";
 
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
@@ -32,7 +36,7 @@ import {
   organizationSettingsOptions,
 } from "@/lib/organization/settings-queries";
 import { queryView } from "@/lib/query-view.logic";
-import { useResourceQuery } from "@/lib/workspace-realtime";
+import { resourceMutation, useResourceQuery } from "@/lib/workspace-realtime";
 import {
   MatterNumberingCardFrame,
   MatterNumberingCardPending,
@@ -76,7 +80,7 @@ export const MatterNumberingCard = () => {
       <MatterNumberingCardBody
         // A new organization mounts a new body, so its preview never starts
         // from the last organization's number.
-        key={`${activeOrganizationId}|${settings.matterNumberPattern}|${settings.matterNumberPadding}|${settings.documentNamePattern ?? ""}`}
+        key={activeOrganizationId}
         settings={settings}
       />
     </>
@@ -90,28 +94,51 @@ type MatterNumberingSettings = {
   matterNumberingEnabled: boolean;
 };
 
+type MatterNumberingUpdate = Partial<
+  Pick<MatterNumberingSettings, "documentNamePattern">
+> &
+  (
+    | Pick<
+        MatterNumberingSettings,
+        "matterNumberPattern" | "matterNumberPadding"
+      >
+    | { matterNumberPattern?: never; matterNumberPadding?: never }
+  );
+
+/**
+ * A field that shows the stored value until it is edited. The edit outlives
+ * reads of other values and ends once the stored value catches up with it.
+ */
+const useStoredDraft = <TValue extends string | number>(stored: TValue) => {
+  const [draft, setDraft] = useState<{ value: TValue } | null>(null);
+  const openDraft = draft?.value === stored ? null : draft;
+  if (draft !== openDraft) {
+    setDraft(openDraft);
+  }
+  const edit = (value: TValue) => setDraft({ value });
+  return [draft === null ? stored : draft.value, edit] as const;
+};
+
 const MatterNumberingCardBody = ({
   settings,
 }: {
   settings: MatterNumberingSettings;
 }) => {
   const t = useTranslations();
-  const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
+  const { activeOrganizationId, id: userId } = useAuthenticatedUser();
+  const queryClient = useQueryClient();
 
-  const [pattern, setPattern] = useState(settings.matterNumberPattern);
-  const [padding, setPadding] = useState(settings.matterNumberPadding);
+  const [pattern, setPattern] = useStoredDraft(settings.matterNumberPattern);
+  const [padding, setPadding] = useStoredDraft(settings.matterNumberPadding);
   // Empty leaves uploaded names alone.
-  const [namePattern, setNamePattern] = useState(
+  const [namePattern, setNamePattern] = useStoredDraft(
     settings.documentNamePattern ?? "",
   );
   const namePatternProblem =
     namePattern === "" ? null : documentNamePatternProblem(namePattern);
-  const [isCustom, setIsCustom] = useState(
-    () =>
-      !PATTERN_PRESETS.some(
-        (preset) => preset.value === settings.matterNumberPattern,
-      ),
-  );
+  const [customChosen, setCustomChosen] = useState(false);
+  const isCustom =
+    customChosen || !PATTERN_PRESETS.some((preset) => preset.value === pattern);
   const debouncedPattern = useDebouncedValue(pattern, 300);
   const debouncedPadding = useDebouncedValue(padding, 300);
   const previewQuery = useResourceQuery({
@@ -153,37 +180,77 @@ const MatterNumberingCardBody = ({
       type: "handler",
       handlerId: "MatterNumberingCardBody.numberingToggle.useSettingsMutation",
     },
-    mutationFn: async (enabled: boolean) =>
-      unwrapApiResponse(
-        await api["organization-settings"].post({
-          matterNumberingEnabled: enabled,
-        }),
-      ),
+    mutationFn: resourceMutation({
+      mutation: "updateOrganizationSettings",
+      queryClient,
+      scope: { type: "organization" },
+      mutationFn: async (enabled: boolean) =>
+        unwrapApiResponse(
+          await api["organization-settings"].post({
+            matterNumberingEnabled: enabled,
+          }),
+        ),
+    }),
     invalidate: organizationSettingsKeys.all,
     successToast: { title: t("success.matterNumberingUpdated") },
     errorToast: { title: t("errors.actionFailed") },
   });
 
+  const saveNumbering = resourceMutation({
+    mutation: "updateOrganizationSettings",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (next: MatterNumberingUpdate) =>
+      unwrapApiResponse(await api["organization-settings"].post(next)),
+  });
   const updateMutation = useSettingsMutation({
     exceptionScope: {
       type: "handler",
       handlerId: "MatterNumberingCardBody.updateMutation.useSettingsMutation",
     },
-    mutationFn: async () =>
-      unwrapApiResponse(
-        await api["organization-settings"].post({
-          matterNumberPattern: pattern,
-          matterNumberPadding: padding,
-          documentNamePattern: namePattern === "" ? null : namePattern,
-        }),
-      ),
+    mutationFn: saveNumbering,
+    // The saved values are stored before the fields unlock, so an edit made
+    // while they are read back is compared with them.
+    onSuccess: (_, next) => {
+      queryClient.setQueryData(
+        organizationSettingsOptions({
+          organizationId: activeOrganizationId,
+          userId,
+        }).queryKey,
+        (current) =>
+          current === undefined ? current : { ...current, ...next },
+      );
+    },
     invalidate: organizationSettingsKeys.all,
     successToast: { title: t("success.matterNumberingUpdated") },
     errorToast: { title: t("errors.actionFailed") },
   });
 
-  const selectedPreset =
-    PATTERN_PRESETS.find((p) => p.value === pattern)?.value ?? "custom";
+  const selectedPreset = isCustom ? "custom" : pattern;
+  const saving = updateMutation.isPending;
+  const storedNamePattern = namePattern === "" ? null : namePattern;
+  // The number format is one value to the server, so its pattern and padding go
+  // together. An unedited part is left out, so a save never writes back an
+  // older read of it.
+  const update: MatterNumberingUpdate = {
+    ...((pattern !== settings.matterNumberPattern ||
+      padding !== settings.matterNumberPadding) && {
+      matterNumberPattern: pattern,
+      matterNumberPadding: padding,
+    }),
+    ...(storedNamePattern !== settings.documentNamePattern && {
+      documentNamePattern: storedNamePattern,
+    }),
+  };
+  const unchanged = Object.keys(update).length === 0;
+  const saveDisabledReason = () => {
+    if (saving) {
+      return t("common.saving");
+    }
+    return namePatternProblem === null
+      ? t("common.noChangesToSave")
+      : t("organization.documentNaming.invalid");
+  };
 
   return (
     <MatterNumberingCardFrame
@@ -203,17 +270,18 @@ const MatterNumberingCardBody = ({
         <Field>
           <FieldLabel>{t("organization.matterNumber.pattern")}</FieldLabel>
           <Select
+            disabled={saving}
             onValueChange={(val) => {
               if (!val) {
                 return;
               }
 
               if (val === "custom") {
-                setIsCustom(true);
+                setCustomChosen(true);
                 return;
               }
 
-              setIsCustom(false);
+              setCustomChosen(false);
               setPattern(val);
             }}
             value={selectedPreset}
@@ -240,7 +308,12 @@ const MatterNumberingCardBody = ({
         isCustom && (
           <Field>
             <Input
-              onChange={(e) => setPattern(e.target.value)}
+              disabled={saving}
+              onChange={(e) => {
+                // Typing a preset's own pattern keeps the field open.
+                setCustomChosen(true);
+                setPattern(e.target.value);
+              }}
               placeholder="{YYYY}/{SEQ}"
               value={pattern}
             />
@@ -254,6 +327,7 @@ const MatterNumberingCardBody = ({
         <Field>
           <FieldLabel>{t("organization.matterNumber.padding")}</FieldLabel>
           <Select
+            disabled={saving}
             onValueChange={(val) => {
               if (val) {
                 setPadding(Number(val));
@@ -295,6 +369,7 @@ const MatterNumberingCardBody = ({
       }
       documentNaming={
         <DocumentNamePatternField
+          disabled={saving}
           onChange={setNamePattern}
           problem={namePatternProblem}
           value={namePattern}
@@ -303,14 +378,10 @@ const MatterNumberingCardBody = ({
       save={
         <Button
           className="self-start"
-          disabled={updateMutation.isPending || namePatternProblem !== null}
-          disabledReason={
-            updateMutation.isPending
-              ? t("common.saving")
-              : t("organization.documentNaming.invalid")
-          }
-          loading={updateMutation.isPending}
-          onClick={() => updateMutation.mutate()}
+          disabled={saving || unchanged || namePatternProblem !== null}
+          disabledReason={saveDisabledReason()}
+          loading={saving}
+          onClick={() => updateMutation.mutate(update)}
           size="sm"
         >
           {t("common.saveChanges")}
