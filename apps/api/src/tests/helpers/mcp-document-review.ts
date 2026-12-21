@@ -513,7 +513,9 @@ export const exerciseDocumentReviewTools = async (
       context,
       refRegistry,
     });
-    expect(chat.unwrap()).toEqual({ ...expectedReview, matterId, documentId });
+    expect(chat).toEqual(
+      Result.ok({ ...expectedReview, matterId, documentId }),
+    );
 
     const draftId = createSafeId<"playbookDefinition">();
     const draftPosition = position("Early renewal", "low");
