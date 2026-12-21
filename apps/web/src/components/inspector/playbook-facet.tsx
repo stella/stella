@@ -181,6 +181,7 @@ import type {
   ReviewSeverityKey,
   ReviewSuggestion,
 } from "@/components/ai-suggestions/review-store";
+import { summarizeOperation } from "@/components/ai-suggestions/review-suggestion-builder";
 import {
   isDealBreakingSeverity,
   isNegotiableVerdict,
@@ -4406,6 +4407,29 @@ const WhyDisclosure = ({
   );
 };
 
+const ReviewRedlines = ({
+  suggestion,
+  rejected,
+}: {
+  suggestion: ReviewSuggestion;
+  rejected: boolean;
+}) =>
+  (suggestion.reviewPreviews ?? [suggestion.preview]).map((preview, index) => {
+    const operation = suggestion.reviewBatch?.at(index);
+    return (
+      <RedlinePreview
+        key={operation?.id ?? suggestion.id}
+        preview={preview}
+        rejected={rejected}
+        srSummary={
+          operation === undefined
+            ? suggestion.summary
+            : summarizeOperation(operation)
+        }
+      />
+    );
+  });
+
 type ReviewCardActionsProps = {
   item: ReviewResultItem;
   suggestion: ReviewSuggestion | undefined;
@@ -4473,10 +4497,9 @@ const ReviewCardActions = ({
               </Button>
             )}
           </div>
-          <RedlinePreview
-            preview={suggestion.preview}
+          <ReviewRedlines
+            suggestion={suggestion}
             rejected={suggestion.status === "rejected"}
-            srSummary={suggestion.summary}
           />
         </div>
       )}
@@ -5290,11 +5313,10 @@ const ChatSuggestionCard = ({
           </p>
         ))}
         {members.map((member) => (
-          <RedlinePreview
+          <ReviewRedlines
             key={member.id}
-            preview={member.preview}
+            suggestion={member}
             rejected={status === "rejected"}
-            srSummary={member.summary}
           />
         ))}
         {status === "skipped" && first.skipReason !== undefined && (

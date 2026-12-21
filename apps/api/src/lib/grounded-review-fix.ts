@@ -11,6 +11,8 @@
 
 import { panic } from "better-result";
 
+import type { ReviewReplacement } from "@stll/api-contract/review-replacements";
+
 import type {
   DocxFolioCitation,
   GroundedReviewFix,
@@ -98,11 +100,48 @@ const paragraphLabel = (text: string) =>
     .exec(text)
     ?.at(0);
 
-/**
- * Citation order is not document order. Account for unchanged paragraphs
- * verbatim, then require the remaining pair to share a unique clause label.
- * A finding carries one operation, so a second difference needs review.
- */
+/** Citation order is not document order. Only a unique shared label
+ * identifies a changed paragraph. Unnumbered context must match verbatim. */
+const paragraphReplacements = (
+  blocks: ReadonlyMap<string, string>,
+  paragraphs: readonly string[],
+  targetLanguage: ReviewTargetLanguage,
+) => {
+  const unmatched = new Set(paragraphs);
+  if (unmatched.size !== blocks.size) {
+    return null;
+  }
+  // An unchanged paragraph still reserves its label. Two local "(a)"
+  // paragraphs must never make either one a candidate for the other's edit.
+  const sources = new Map<string, { blockId: string; find: string } | null>();
+  for (const [blockId, find] of blocks) {
+    const label = paragraphLabel(find);
+    const unchanged = unmatched.delete(find);
+    if (label) {
+      sources.set(
+        label,
+        unchanged || sources.has(label) ? null : { blockId, find },
+      );
+    } else if (!unchanged) {
+      return null;
+    }
+  }
+  const replacements: ReviewReplacement[] = [];
+  for (const replace of unmatched) {
+    const label = paragraphLabel(replace);
+    if (!label) {
+      return null;
+    }
+    const source = sources.get(label);
+    if (!source || foreignLanguageOf(replace, targetLanguage) !== null) {
+      return null;
+    }
+    sources.delete(label);
+    replacements.push({ blockId: source.blockId, find: source.find, replace });
+  }
+  return replacements;
+};
+
 const buildLanguageFix = (
   anchors: readonly DocxFolioCitation[],
   text: string,
@@ -110,55 +149,34 @@ const buildLanguageFix = (
 ): GroundedReviewFix | null => {
   const blocks = new Map<string, string>();
   for (const { blockId, text: original } of anchors) {
-    if (blocks.has(blockId) && blocks.get(blockId) !== original) {
+    const find = original.trim();
+    if (blocks.has(blockId) && blocks.get(blockId) !== find) {
       return null;
     }
-    blocks.set(blockId, original);
+    blocks.set(blockId, find);
+  }
+  const paragraphs = text
+    .split(/[\r\n\u2028\u2029]+/u)
+    .map((line) => line.trim());
+  if (paragraphs.length !== blocks.size) {
+    return null;
   }
   const first = anchors.at(0);
-  if (!first) {
-    return null;
-  }
-  if (blocks.size === 1) {
+  if (blocks.size === 1 && first) {
     return { kind: "replaceBlock", blockId: first.blockId, text };
   }
-
-  const paragraphs = text.split(/[\r\n]+/u).map((line) => line.trim());
-  const unmatched = new Set(paragraphs);
-  if (
-    paragraphs.length !== blocks.size ||
-    unmatched.size !== blocks.size ||
-    unmatched.has("")
-  ) {
+  const replacements = paragraphReplacements(
+    blocks,
+    paragraphs,
+    targetLanguage,
+  );
+  const only = replacements?.at(0);
+  if (!replacements || !only) {
     return null;
   }
-  let target: DocxFolioCitation | undefined;
-  for (const [blockId, original] of blocks) {
-    if (unmatched.delete(original.trim())) {
-      continue;
-    }
-    if (target !== undefined) {
-      return null;
-    }
-    target = { blockId, text: original };
-  }
-  const replace = unmatched.values().next().value;
-  if (!target || !replace) {
-    return null;
-  }
-  const find = target.text.trim();
-  const label = paragraphLabel(find);
-  if (
-    !label ||
-    paragraphLabel(replace) !== label ||
-    paragraphs.some(
-      (line) => line !== replace && paragraphLabel(line) === label,
-    ) ||
-    foreignLanguageOf(replace, targetLanguage) !== null
-  ) {
-    return null;
-  }
-  return { kind: "replaceInBlock", blockId: target.blockId, find, replace };
+  return replacements.length === 1
+    ? { kind: "replaceInBlock", ...only }
+    : { kind: "replaceParagraphs", replacements };
 };
 
 /**

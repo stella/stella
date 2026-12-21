@@ -380,6 +380,58 @@ describe("review fixes staged as folio suggestions", () => {
     });
   });
 
+  test("a multi-paragraph change persists as one replayable decision", async () => {
+    const target = reviewTarget();
+    const runId = await seedRunningRun(target, 1);
+    const invoices = "4.1 Send invoices by email.";
+    const payment = "4.2 Payment is due in 60 days.";
+    const updatedInvoices = "4.1 Send invoices by post.";
+    const updatedPayment = "4.2 Payment is due in 30 days.";
+    const citations = [
+      { blockId: "para-2", text: payment },
+      { blockId: "para-1", text: invoices },
+    ];
+    const delta = { kind: "language" } as const;
+    const findingId = await seedFinding(runId, target, {
+      finding: {
+        ...payloadWithoutFix.finding,
+        verdict: "deviation",
+        citations,
+        delta,
+        fix: buildGroundedReviewFix({
+          delta,
+          targetAnchors: citations,
+          proposedText: `${updatedInvoices}\n${updatedPayment}`,
+          supportingEvidenceVerified: true,
+          targetLanguage: "EN-GB",
+        }),
+      },
+    });
+    expect(await finalize(runId, target, 1)).toMatchObject({ staged: 1 });
+    expect(await finalize(runId, target, 1)).toMatchObject({ staged: 0 });
+    const staged = await suggestionsFor(findingId);
+    expect(staged).toHaveLength(1);
+    expect(staged.at(0)?.opPayload).toEqual({
+      type: "reviewReplacements",
+      operations: [
+        {
+          id: `${findingId}:0`,
+          type: "replaceInBlock",
+          blockId: "para-1",
+          find: invoices,
+          replace: updatedInvoices,
+        },
+        {
+          id: `${findingId}:1`,
+          type: "replaceInBlock",
+          blockId: "para-2",
+          find: payment,
+          replace: updatedPayment,
+        },
+      ],
+    });
+  });
+
   test("does not stage an older whole clause fix over the first of several cited blocks", async () => {
     const target = reviewTarget();
     const runId = await seedRunningRun(target, 1);

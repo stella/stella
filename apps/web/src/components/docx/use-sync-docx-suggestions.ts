@@ -28,7 +28,7 @@ import {
 } from "@/components/ai-suggestions/review-suggestion-builder";
 import type { SnapshotBlock } from "@/components/ai-suggestions/review-suggestion-builder";
 import { withBlockTextHashes } from "@/components/ai-suggestions/snapshot-blocks";
-import { parsePersistedDocxOperation } from "@/components/docx/operation-payload";
+import { parsePersistedDocxEdit } from "@/components/docx/operation-payload";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { ClientTelemetryError } from "@/lib/errors/telemetry";
 import { queryView } from "@/lib/query-view.logic";
@@ -62,8 +62,7 @@ export const useSyncDocxSuggestions = ({
   const [snapshotReadyTick, setSnapshotReadyTick] = useState(0);
 
   // Poll for editor readiness. If the query resolves first, the initial
-  // hydration runs with a null snapshot: every op's block lookup misses, so
-  // buildPreview returns null and nothing hydrates. Once
+  // hydration waits for a snapshot. Once
   // `createAIEditSnapshot()` returns non-null, bump the tick so hydration
   // re-runs against the ready editor. The store dedups by id, so the re-run
   // can't duplicate rows.
@@ -99,14 +98,11 @@ export const useSyncDocxSuggestions = ({
       return;
     }
 
-    // Rebuild each preview against the live editor snapshot (the same
-    // source the queue path uses). If the editor isn't ready yet the
-    // snapshot is null and buildPreview returns null for every
-    // block-anchored op, so those rows are skipped; the readiness poll
-    // above bumps `snapshotReadyTick` once a snapshot appears, re-running
-    // this effect so the skipped rows hydrate against the ready editor.
     const snapshot = editorRef.current?.createAIEditSnapshot() ?? null;
-    const snapshotBlocks = snapshot ? withBlockTextHashes(snapshot) : [];
+    if (snapshot === null) {
+      return;
+    }
+    const snapshotBlocks = withBlockTextHashes(snapshot);
     const blocksById = new Map<string, SnapshotBlock>(
       snapshotBlocks.map((block) => [block.id, block]),
     );
@@ -116,8 +112,8 @@ export const useSyncDocxSuggestions = ({
       // it again at this hydration boundary: rows can predate the server
       // validator, and a malformed operation must not crash every document
       // reader that opens the entity.
-      const op = parsePersistedDocxOperation(row.opPayload);
-      if (op === null) {
+      const edit = parsePersistedDocxEdit(row.opPayload, row.origin);
+      if (edit === null) {
         getAnalytics().captureError(
           new ClientTelemetryError({
             area: "docx-suggestion-hydration",
@@ -133,8 +129,15 @@ export const useSyncDocxSuggestions = ({
         );
         return [];
       }
-      const preview = buildPreview(op, blocksById);
-      if (preview === null) {
+      const op = edit.pendingOperation ?? edit.reviewBatch.at(0);
+      if (op === undefined) {
+        return [];
+      }
+      const preview =
+        edit.pendingOperation === null
+          ? edit.reviewPreviews.at(0)
+          : buildPreview(op, blocksById);
+      if (!preview) {
         return [];
       }
 
@@ -158,7 +161,7 @@ export const useSyncDocxSuggestions = ({
         applyMode: row.appliedMode,
         revisionIds: null,
         undoHandle: null,
-        pendingOperation: op,
+        ...edit,
         snapshot,
         persisted: true,
         createdAt: row.createdAt,
