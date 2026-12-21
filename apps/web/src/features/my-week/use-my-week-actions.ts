@@ -11,7 +11,11 @@ import type {
 } from "@/features/my-week/my-week-day";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
-import { unwrapApiResponse } from "@/lib/errors/api";
+import { isUnconfirmedWriteError, unwrapApiResponse } from "@/lib/errors/api";
+import {
+  queryResultWithExpectedRefusal,
+  readQueryResult,
+} from "@/lib/errors/query-result";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { allInvoicesQueryRoot } from "@/lib/resource-query-roots.logic";
 import {
@@ -146,27 +150,32 @@ export const useMyWeekActions = ({
       return;
     }
     const to = moveTo === undefined || moveTo === from ? null : moveTo;
-    await updateEntry.mutateAsync({
-      workspaceId: from,
-      id: entry.id,
-      timezoneId,
-      ...values,
-      ...(to === null ? {} : { moveTo: to }),
+    const outcome = await queryResultWithExpectedRefusal({
+      run: async () =>
+        await updateEntry.mutateAsync({
+          workspaceId: from,
+          id: entry.id,
+          timezoneId,
+          ...values,
+          ...(to === null ? {} : { moveTo: to }),
+        }),
+      isExpectedRefusal: isUnconfirmedWriteError,
     });
     await Promise.all([
       refreshWeek(),
-      // A move changes both matters' time and what they can invoice.
+      // updateTimeEntry already refreshes the source time entries. A move
+      // also changes destination time and what each matter can invoice.
       ...(to === null
         ? []
-        : [from, to].flatMap((workspaceId) => [
+        : [
             queryClient.invalidateQueries({
-              queryKey: timeEntriesKeys.all(workspaceId),
+              queryKey: timeEntriesKeys.all(to),
             }),
-            queryClient.invalidateQueries({
-              queryKey: invoicesKeys.all(workspaceId),
-            }),
-          ])),
+            queryClient.invalidateQueries({ queryKey: invoicesKeys.all(from) }),
+            queryClient.invalidateQueries({ queryKey: invoicesKeys.all(to) }),
+          ]),
     ]);
+    readQueryResult(outcome);
   };
 
   const createEntry = async (
