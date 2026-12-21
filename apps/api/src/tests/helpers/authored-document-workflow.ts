@@ -76,11 +76,16 @@ const authoredDocument = async (
     ok(row);
     return storedFile(row.file).bytes;
   };
-  const read = async () => {
+  const readDocuments = async () => {
     const result = [];
-    for (const { entityId, file } of await documents()) {
+    for (const { entityId, fieldId, file } of await documents()) {
       const { bytes, storedName } = storedFile(file);
-      result.push({ entityId, storedName, headers: await readHeaders(bytes) });
+      result.push({
+        entityId,
+        fieldId,
+        storedName,
+        headers: await readHeaders(bytes),
+      });
     }
     return result;
   };
@@ -99,7 +104,13 @@ const authoredDocument = async (
   return {
     context,
     workspaceId,
-    read,
+    readDocuments,
+    read: async () =>
+      (await readDocuments()).map(({ entityId, storedName, headers }) => ({
+        entityId,
+        storedName,
+        headers,
+      })),
     readStoredFieldId,
     readBytes,
     replace,

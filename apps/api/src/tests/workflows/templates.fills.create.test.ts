@@ -7,6 +7,7 @@ import create from "@/api/handlers/templates/fills/create";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { createFileKey } from "@/api/lib/file-key";
+import { verifyCreatedDocument } from "@/api/tests/helpers/created-document";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import {
   cleanFill,
@@ -77,6 +78,7 @@ testWriteWorkflow(
             saved.push({
               entityId: row.id,
               fieldId: row.fieldId,
+              storedName: row.file.fileName,
               stories: await readNotice(object.bytes),
             });
           }
@@ -86,10 +88,13 @@ testWriteWorkflow(
         await verify({
           read: async () => ({
             fills: await fills(),
-            documents: (await documents()).map(({ entityId, stories }) => ({
-              entityId,
-              stories,
-            })),
+            documents: (await documents()).map(
+              ({ entityId, storedName, stories }) => ({
+                entityId,
+                storedName,
+                stories,
+              }),
+            ),
             auditActions: await auditActions(),
           }),
           before: { fills: [], documents: [], auditActions: [] },
@@ -116,7 +121,9 @@ testWriteWorkflow(
           seededIds: [...seededIds],
           created: (entityId) => ({
             fills: [{ status: "success", format: "docx" }],
-            documents: [{ entityId, stories: branded }],
+            documents: [
+              { entityId, storedName: "notice.docx", stories: branded },
+            ],
             auditActions: [AUDIT_ACTION.EXECUTE],
           }),
         });
@@ -130,14 +137,14 @@ testWriteWorkflow(
         );
         ok("fieldId" in court);
         const saved = await documents();
-        deepStrictEqual(
-          saved.find((doc) => doc.fieldId === plain.fieldId)?.stories,
-          [],
-        );
-        deepStrictEqual(
-          saved.find((doc) => doc.fieldId === court.fieldId)?.stories,
-          [{ kind: "footer", label: "County Court" }],
-        );
+        verifyCreatedDocument(saved, plain, {
+          storedName: "Plain notice.docx",
+          stories: [],
+        });
+        verifyCreatedDocument(saved, court, {
+          storedName: "Court notice.docx",
+          stories: [{ kind: "footer", label: "County Court" }],
+        });
         deepStrictEqual(saved.length, 3);
       },
     );
