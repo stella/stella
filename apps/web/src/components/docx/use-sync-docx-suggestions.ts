@@ -27,7 +27,7 @@ import {
   summarizeOperation,
 } from "@/components/ai-suggestions/review-suggestion-builder";
 import type { SnapshotBlock } from "@/components/ai-suggestions/review-suggestion-builder";
-import { withBlockTextHashes } from "@/components/ai-suggestions/snapshot-blocks";
+import { withBlockContentHashes } from "@/components/ai-suggestions/snapshot-blocks";
 import { parsePersistedDocxEdit } from "@/components/docx/operation-payload";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { ClientTelemetryError } from "@/lib/errors/telemetry";
@@ -102,7 +102,7 @@ export const useSyncDocxSuggestions = ({
     if (snapshot === null) {
       return;
     }
-    const snapshotBlocks = withBlockTextHashes(snapshot);
+    const snapshotBlocks = withBlockContentHashes(snapshot);
     const blocksById = new Map<string, SnapshotBlock>(
       snapshotBlocks.map((block) => [block.id, block]),
     );

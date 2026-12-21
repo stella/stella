@@ -208,7 +208,7 @@ export const createSuggestChangesTools = (surface: DocxSuggestionSurface) => {
   return {
     [SUGGEST_CHANGES_TOOL_NAME]: toolDefinition({
       name: SUGGEST_CHANGES_TOOL_NAME,
-      description: `Propose edits to the document body only for human review. Copy block ids and precondition.blockTextHash from the latest document snapshot. Nothing is applied until accepted.
+      description: `Propose edits to the document body only for human review. Copy block ids and precondition.blockContentHash from the latest document snapshot. Nothing is applied until accepted.
 ${describeSuggestChangesCapabilities(DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE[surface])}`,
       inputSchema: {
         ...inputSchema,

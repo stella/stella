@@ -408,7 +408,7 @@ export const buildOperationSpecs = ({
       skipped.push({ id, reason: "preconditionFailed" });
       continue;
     }
-    if (original.textHash !== anchor.textHash) {
+    if (original.contentHash !== anchor.contentHash) {
       skipped.push({ id, reason: "changedBlock" });
       continue;
     }
@@ -664,7 +664,7 @@ const isStreamedOperation = (value: unknown): value is DocxEditOperation => {
     precondition !== undefined &&
     (typeof precondition !== "object" ||
       precondition === null ||
-      !isNonEmptyString(Reflect.get(precondition, "blockTextHash")))
+      !isNonEmptyString(Reflect.get(precondition, "blockContentHash")))
   ) {
     return false;
   }
