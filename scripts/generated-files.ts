@@ -439,6 +439,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/package.json",
     "apps/api/src/*",
     "apps/api/src/db/*",
+    "apps/api/src/db/online-migration-entries/maintenance-space-reclaim.ts",
     "apps/api/src/db/schema/*",
     "apps/api/src/http/*",
     "apps/api/src/lib/*",
@@ -1789,6 +1790,7 @@ const GENERATOR_DECLARATIONS = [
     outputs: [
       "apps/api/src/db/online-migration-entries.gen.ts",
       "apps/api/src/db/online-migration-entries.gen.json",
+      "apps/api/src/db/online-maintenance-entries.gen.ts",
     ],
     inputs: [
       "scripts/generate-online-migration-entries.ts",

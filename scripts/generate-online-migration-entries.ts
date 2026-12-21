@@ -22,6 +22,12 @@ const output = fileURLToPath(
     import.meta.url,
   ),
 );
+const maintenanceOutput = fileURLToPath(
+  new URL(
+    "../apps/api/src/db/online-maintenance-entries.gen.ts",
+    import.meta.url,
+  ),
+);
 const registryOutput = fileURLToPath(
   new URL(`../${ENTRY_REGISTRY_FILE}`, import.meta.url),
 );
@@ -114,15 +120,23 @@ if (problems.length > 0) {
   process.exit(1);
 }
 
-const lines = stems.map(
-  (stem) =>
-    `export { default as ${stem.replaceAll("-", "_")} } from "./online-migration-entries/${stem}";`,
+const exportLine = (stem: string) =>
+  `export { default as ${stem.replaceAll("-", "_")} } from "./online-migration-entries/${stem}";`;
+// A reader of the maintenance units imports these alone: the full index
+// reaches every feature's entries.
+const maintenanceStems = evaluated.flatMap(({ stem, entry }) =>
+  fieldOf(entry, "type") === "maintenance" ? [stem] : [],
 );
 const outputs = [
   {
     file: output,
-    expected: `${lines.join("\n")}\n`,
+    expected: `${stems.map(exportLine).join("\n")}\n`,
     stale: "Online migration entry index is stale",
+  },
+  {
+    file: maintenanceOutput,
+    expected: `${maintenanceStems.map(exportLine).join("\n")}\n`,
+    stale: "Online maintenance entry index is stale",
   },
   {
     file: registryOutput,
