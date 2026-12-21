@@ -56,7 +56,12 @@ import {
 } from "@stll/auth-model";
 import { errorOutputLogger } from "@stll/errors";
 import { isUiLocale, type UiLocale } from "@stll/locales";
-import { ac, assignableRoles, roles } from "@stll/permissions";
+import {
+  ac,
+  assignableRoles,
+  isOrganizationManagementRole,
+  roles,
+} from "@stll/permissions";
 import { RUNTIME_MODE, type RuntimeMode } from "@stll/runtime-mode";
 import { isUuid } from "@stll/uuid-codec";
 
@@ -400,7 +405,10 @@ import {
 } from "@/api/lib/db/member-authority";
 import type { OrganizationRefusal } from "@/api/lib/db/organization-refusal-audit";
 import { readBounded } from "@/api/lib/db/read-bounded";
-import { liveSessionPredicate } from "@/api/lib/db/session-liveness";
+import {
+  hasRecentAdministratorSignIn,
+  liveSessionPredicate,
+} from "@/api/lib/db/session-liveness";
 import {
   SSO_ACCESS_STATUS,
   ssoAccessColumn,
@@ -1778,6 +1786,13 @@ export const mintWebHandoff = async (
   return null;
 };
 
+const refuseUntilSignIn = (): never => {
+  throw new APIError("FORBIDDEN", {
+    code: MCP_HANDOFF_STEP_UP_REQUIRED,
+    message: "Sign in again to continue.",
+  });
+};
+
 /** The answer an organization deletion gives when its storage teardown fails. */
 const organizationTeardownRefusal = (error: unknown): APIError => {
   if (LegalHoldActiveError.is(error)) {
@@ -1982,6 +1997,12 @@ export const createAuth = (
         code: "member_role_not_assignable",
         message: "You cannot assign this membership role.",
       });
+    }
+    if (
+      isOrganizationManagementRole(role) &&
+      !hasRecentAdministratorSignIn(session.session, new Date())
+    ) {
+      refuseUntilSignIn();
     }
   };
 
@@ -3569,10 +3590,7 @@ export const createAuth = (
         if (ctx.path !== "/" && requiresHandoffStepUpForAuthPath(ctx.path)) {
           const current = await getAuthoritativeSessionFromCtx(ctx);
           if (typeof current?.session["originConsentId"] === "string") {
-            throw new APIError("FORBIDDEN", {
-              code: MCP_HANDOFF_STEP_UP_REQUIRED,
-              message: "Sign in again to continue.",
-            });
+            refuseUntilSignIn();
           }
         }
         await assertSelfhostEmailOtpAllowed(ctx.path);

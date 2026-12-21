@@ -773,10 +773,10 @@ describe("an organization's two-factor requirement", () => {
       { browser: owner, appToken: false, covered: false },
       { browser: owner, appToken: true, covered: false },
       { browser: ssoAdmin, appToken: false, covered: true },
-      // An app's token carries no SSO session of its own.
+      // A token cannot establish a recent interactive sign-in.
       { browser: ssoAdmin, appToken: true, covered: false },
       { browser: enrolledAdmin, appToken: false, covered: true },
-      { browser: enrolledAdmin, appToken: true, covered: true },
+      { browser: enrolledAdmin, appToken: true, covered: false },
     ] as const;
     try {
       for (const { browser, appToken, covered } of actors) {
@@ -785,6 +785,9 @@ describe("an organization's two-factor requirement", () => {
             await requireAs(organization.id, enrolledAdmin, "optional"),
           ),
         ).toBe(true);
+        const refusal = appToken
+          ? TWO_FACTOR_SETTINGS_REFUSAL_CODE.signInRequired
+          : TWO_FACTOR_SETTINGS_REFUSAL_CODE.enablerNotCovered;
         const loggedBefore = (await settingAudits(organization.id)).length;
         const required = await requireAs(organization.id, browser, "required", {
           appToken,
@@ -814,9 +817,7 @@ describe("an organization's two-factor requirement", () => {
         } else {
           expect(covered).toBe(false);
           expect(logged).toEqual([]);
-          expect(required.error.reason).toBe(
-            TWO_FACTOR_SETTINGS_REFUSAL_CODE.enablerNotCovered,
-          );
+          expect(required.error.reason).toBe(refusal);
           expect(await requirement()).toBe("optional");
           expect(await memberRoute(browser)).toBe(200);
         }
@@ -833,9 +834,7 @@ describe("an organization's two-factor requirement", () => {
         });
         expect(Result.isOk(relaxed)).toBe(covered);
         if (Result.isError(relaxed)) {
-          expect(relaxed.error.reason).toBe(
-            TWO_FACTOR_SETTINGS_REFUSAL_CODE.enablerNotCovered,
-          );
+          expect(relaxed.error.reason).toBe(refusal);
         }
         expect(await requirement()).toBe(covered ? "optional" : "required");
         expect(
@@ -845,6 +844,11 @@ describe("an organization's two-factor requirement", () => {
 
       // With enrollment optional, the handler itself must carry the
       // administrator's current organization sign-in into the transaction.
+      expect(
+        Result.isOk(
+          await requireAs(organization.id, enrolledAdmin, "optional"),
+        ),
+      ).toBe(true);
       const id = await memberIdOf(organization.id, enrolledAdmin.userId);
       const reset = async (browser: HumanBrowser) =>
         await server.fetch(
@@ -856,7 +860,32 @@ describe("an organization's two-factor requirement", () => {
       expect(await refusedReset.json()).toMatchObject({
         code: TWO_FACTOR_SETTINGS_REFUSAL_CODE.enablerNotCovered,
       });
-      expect(await sessionIdOf(enrolledAdmin)).not.toBeNull();
+      const ownerSession =
+        (await sessionIdOf(owner)) ?? panic("Expected a signed-in owner");
+      await testDb
+        .update(session)
+        .set({ createdAt: sql`${session.createdAt} - interval '10 minutes'` })
+        .where(eq(session.id, ownerSession));
+      const staleReset = await reset(owner);
+      expect(staleReset.status).toBe(403);
+      expect(await staleReset.json()).toMatchObject({
+        code: TWO_FACTOR_SETTINGS_REFUSAL_CODE.signInRequired,
+      });
+      const idOfSession =
+        (await sessionIdOf(enrolledAdmin)) ??
+        panic("Expected a signed-in administrator");
+      await testDb
+        .update(session)
+        .set({ createdAt: sql`${session.createdAt} - interval '10 minutes'` })
+        .where(eq(session.id, idOfSession));
+      const previousAudits = await settingAudits(organization.id);
+      const older = await requireAs(organization.id, enrolledAdmin, "required");
+      expect(Result.isError(older) && older.error.reason).toBe(
+        TWO_FACTOR_SETTINGS_REFUSAL_CODE.signInRequired,
+      );
+      expect(await requirement()).toBe("optional");
+      expect(await memberRoute(enrolledAdmin)).toBe(200);
+      expect(await settingAudits(organization.id)).toEqual(previousAudits);
       const recovered = await reset(ssoAdmin);
       expect(recovered.status).toBe(200);
       expect(await recovered.json()).toMatchObject({ memberId: id });
@@ -896,6 +925,10 @@ describe("an organization's two-factor requirement", () => {
     await enroll(shared.browser.userId);
     await addMember(testDb, elsewhere.id, shared.browser.userId);
     const notSetUp = await people("not-set-up");
+    const sessions = new Map([
+      [owner.userId, await sessionIdOf(owner)],
+      [admin.browser.userId, await sessionIdOf(admin.browser)],
+    ]);
     const reset = async (
       actorUserId: SafeId<"user">,
       memberId: string,
@@ -906,7 +939,7 @@ describe("an organization's two-factor requirement", () => {
         memberId,
         actor: {
           userId: actorUserId,
-          sessionId: null,
+          sessionId: sessions.get(actorUserId) ?? null,
           memberRole:
             memberRole ??
             (await admittedAuthority(organization.id, actorUserId)),
