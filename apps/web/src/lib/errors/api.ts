@@ -110,6 +110,11 @@ export class APIError extends TaggedError(API_ERROR_TAG)<{
   cause?: unknown;
 }> {}
 
+/** The server may have applied the write before its reply was lost. */
+export const isUnconfirmedWriteError = (error: unknown): boolean =>
+  APIError.is(error) &&
+  (error.transportKind === "network" || error.transportKind === "timeout");
+
 export const isCancellation = (error: unknown): boolean =>
   (APIError.is(error) && error.transportKind === "aborted") ||
   (typeof DOMException !== "undefined" &&

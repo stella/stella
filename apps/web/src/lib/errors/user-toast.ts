@@ -23,6 +23,7 @@ import {
   APIError,
   apiFieldIssueMessage,
   isCancellation,
+  isUnconfirmedWriteError,
 } from "@/lib/errors/api";
 import { toAuthClientError } from "@/lib/errors/auth";
 import { providerDiagnosticFromThrown } from "@/lib/errors/provider-diagnostic";
@@ -210,9 +211,7 @@ export const notifyUserError = <Cause>(
   // handlers; raw fetch and SDK errors also need to emit the same notice here.
   const refusal = actionAdmissionOutcome(error);
   const title =
-    unconfirmedWriteMessage !== undefined &&
-    APIError.is(error) &&
-    (error.transportKind === "network" || error.transportKind === "timeout")
+    unconfirmedWriteMessage !== undefined && isUnconfirmedWriteError(error)
       ? unconfirmedWriteMessage
       : userErrorFromThrown(error, fallback);
   reportUserVisibleError(error, feature, routeTemplate, {
