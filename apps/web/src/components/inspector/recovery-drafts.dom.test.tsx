@@ -9,6 +9,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 import arabic from "@/i18n/langs/ar.json";
 import messages from "@/i18n/langs/en.json";
 import type { RecoveryDraft } from "@/lib/workspaces/queries/entity-versions";
+import { observeDownloads } from "@/testing/browser-download.test-fixtures";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
 Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
@@ -130,20 +131,7 @@ test.each(["clean", "hidden text"])(
       expiresAt: "2026-05-04T13:15:00Z",
     } satisfies RecoveryDraft;
     const name = `draft-${draft.id}-${draft.fileName}`;
-    const downloads: Blob[] = [];
-    const names: string[] = [];
-    spyOn(URL, "createObjectURL").mockImplementation((blob) => {
-      if (blob instanceof Blob) {
-        downloads.push(blob);
-      }
-      return "blob:draft";
-    });
-    spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
-    spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
-      this: HTMLAnchorElement,
-    ) {
-      names.push(this.download);
-    });
+    using downloads = observeDownloads();
     const toast = spyOn(stellaToast, "add").mockReturnValue("failure");
     const warning = spyOn(stellaToast, "warning").mockReturnValue("inspection");
     const close = spyOn(stellaToast, "close").mockImplementation(
@@ -174,17 +162,15 @@ test.each(["clean", "hidden text"])(
       expect(button.getAttribute("aria-disabled")).not.toBe("true");
       expect(button.hasAttribute("disabled")).toBe(false);
     });
-    expect(names).toEqual([]);
-    expect(downloads).toEqual([]);
+    expect(downloads.clicks).toEqual([]);
     refused = false;
     fireEvent.click(button);
     if (content === "clean") {
-      await waitFor(() => expect(names).toEqual([name]));
-      expect(downloads).toHaveLength(1);
-      expect(await downloads.at(0)?.arrayBuffer()).toEqual(bytes.buffer);
+      const file = await waitFor(() => downloads.singleBlob(name));
+      expect(await file.arrayBuffer()).toEqual(bytes.buffer);
     } else {
       await waitFor(() => expect(warning).toHaveBeenCalledTimes(1));
-      expect(downloads).toEqual([]);
+      expect(downloads.clicks).toEqual([]);
     }
     expect(calls).toEqual([
       `GET ${path}`,
@@ -210,7 +196,7 @@ test.each(["clean", "hidden text"])(
         </button>,
       );
       fireEvent.click(confirmation.getByRole("button"));
-      expect(downloads).toEqual([]);
+      expect(downloads.clicks).toEqual([]);
     }
   },
 );

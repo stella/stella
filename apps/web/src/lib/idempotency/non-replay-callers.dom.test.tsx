@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
-import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { CAPABILITY_REQUEST_HEADER } from "@stll/api-contract/capability-request";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -16,6 +16,11 @@ import { toSafeId } from "@/lib/safe-id";
 import type { InvoiceSends } from "@/lib/workspaces/queries/invoices";
 import type { AvtWorkspaceView } from "@/lib/workspaces/view-layout";
 import type { OrganizationSettings } from "@/queries/organization-settings";
+import { observeDownloads } from "@/testing/browser-download.test-fixtures";
+import {
+  downloadDocxFixture,
+  downloadedDocumentXml,
+} from "@/testing/download-docx.test-fixtures";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
 const { cleanup, fireEvent, render, renderHook, waitFor } =
@@ -131,13 +136,16 @@ test("memory creation omits the replay key", async () => {
 test.each([false, true])(
   "message export asks only for citation choices and downloads once without a replay key (citations=%s)",
   async (cited) => {
+    using downloads = observeDownloads();
+    const text = cited ? "Agreement [1]" : "Reviewed agreement.";
+    const bytes = await downloadDocxFixture(text);
     const requests: Request[] = [];
     globalThis.fetch = Object.assign(
       async (input: string | URL | Request, init?: RequestInit) => {
         const request = new Request(input, init);
         requests.push(request);
         return new URL(request.url).pathname === "/export.docx"
-          ? new Response("exported document")
+          ? new Response(bytes)
           : Response.json({
               downloadUrl: "https://download.example.test/export.docx",
               fileName: "answer.docx",
@@ -145,16 +153,6 @@ test.each([false, true])(
       },
       { preconnect: originalFetch.preconnect },
     );
-    const objectUrl = spyOn(URL, "createObjectURL").mockReturnValue(
-      "blob:export",
-    );
-    const revoke = spyOn(URL, "revokeObjectURL").mockImplementation(
-      () => undefined,
-    );
-    const click = spyOn(
-      HTMLAnchorElement.prototype,
-      "click",
-    ).mockImplementation(() => undefined);
     const message = {
       id: "00000000-0000-4000-8000-000000000001",
       role: "assistant",
@@ -201,7 +199,8 @@ test.each([false, true])(
       } else {
         expect(view.queryByRole("dialog")).toBeNull();
       }
-      await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+      const file = await waitFor(() => downloads.singleBlob("answer.docx"));
+      expect(await downloadedDocumentXml(file)).toContain(text);
       expect(requests.map((request) => new URL(request.url).pathname)).toEqual([
         "/v1/chat/threads/00000000-0000-4000-8000-000000000002/export",
         "/export.docx",
@@ -212,11 +211,7 @@ test.each([false, true])(
         format: "docx",
         citationStyle: cited ? "footnotes" : "none",
       });
-      expect(click).toHaveBeenCalledTimes(1);
     } finally {
-      objectUrl.mockRestore();
-      revoke.mockRestore();
-      click.mockRestore();
       anchor.remove();
     }
   },
