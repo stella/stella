@@ -296,7 +296,7 @@ describe("an act is selected only when all of the text is accounted for", () => 
           `Dz. U. z ${at} r. Nr 16, poz. ${n}`,
           `Dz.U.${at}.${n}`,
           `(Dz. U. z ${at} r. poz. ${n} z późn. zm.)`,
-          `ustawa z dnia 7 lipca ${at} r. - Prawo budowlane (Dz. U. z ${at} r. poz. ${n})`,
+          `na podstawie ustawy (t.j. Dz. U. z ${at} r. poz. ${n} ze zm.)`,
           `art. 5 ust. 2 Dz.U. ${at} poz. ${n}`,
         ],
       };
@@ -363,6 +363,101 @@ describe("an act is selected only when all of the text is accounted for", () => 
         },
       ),
     );
+  });
+
+  test("a word beside a reference never leaves an act selected", () => {
+    // The neutral words, and the initials that name an act themselves.
+    const READ_WORDS = new Set(
+      "i oraz lub albo ustawa ustawy kc kpc kk kpk kp ksh kpa kro".split(" "),
+    );
+    const wordArb = fc
+      .oneof(
+        fc.constantFrom(
+          "nie",
+          "projekt",
+          "zmiana",
+          "uchylony",
+          "dawny",
+          "wprowadzające",
+          "wykonawczy",
+          "skarbowy",
+          "ustawie",
+          "rozporządzenie",
+        ),
+        fc
+          .array(fc.constantFrom(..."aąbcćdeęfghijklłmnńoóprsśtuwyzźż"), {
+            minLength: 1,
+            maxLength: 12,
+          })
+          .map((letters) => letters.join("")),
+      )
+      .filter((word) => !READ_WORDS.has(word));
+    assertProperty(
+      "polish unlisted word never selects",
+      fc.property(
+        referenceArb,
+        wordArb,
+        fc.constantFrom(" ", ", ", " - ", " ("),
+        fc.boolean(),
+        ({ text }, word, gap, isBefore) => {
+          const entry = isBefore
+            ? `${word}${gap}${text}`
+            : `${text}${gap}${word}`;
+          expect({ entry, type: readPolishActs(entry).type }).not.toEqual({
+            entry,
+            type: "one",
+          });
+        },
+      ),
+    );
+  });
+
+  // Dates and positions written out from the acts' gazette entries.
+  test.each([
+    ["Ustawa z dnia 23 kwietnia 1964 r. – Kodeks cywilny", "DU/1964/93"],
+    [
+      "art. 367 ustawy z dnia 17 listopada 1964 r. - Kodeks postępowania cywilnego",
+      "DU/1964/296",
+    ],
+    ["Ustawa z dnia 6 czerwca 1997 r. – Kodeks karny", "DU/1997/553"],
+    [
+      "ustawy z dnia 6 czerwca 1997 r. Kodeks postępowania karnego",
+      "DU/1997/555",
+    ],
+    ["Ustawa z dnia 26 czerwca 1974 r. Kodeks pracy", "DU/1974/141"],
+    [
+      "ustawa z dnia 15 września 2000 r. - Kodeks spółek handlowych",
+      "DU/2000/1037",
+    ],
+    [
+      "ustawa z 14 czerwca 1960 r. - Kodeks postępowania administracyjnego",
+      "DU/1960/168",
+    ],
+    [
+      "ustawa z dnia 25 lutego 1964 r. - Kodeks rodzinny i opiekuńczy (Dz. U. Nr 9, poz. 59)",
+      null,
+    ],
+    [
+      "ustawa z dnia 25 lutego 1964 r. - Kodeks rodzinny i opiekuńczy",
+      "DU/1964/59",
+    ],
+    [
+      "Konstytucja Rzeczypospolitej Polskiej z dnia 2 kwietnia 1997 r. (Dz. U. z 1997 r. Nr 78, poz. 483)",
+      "DU/1997/483",
+    ],
+    // Earlier acts of the same title, and acts about a code.
+    ["Ustawa z dnia 19 kwietnia 1969 r. – Kodeks karny", null],
+    ["Ustawa z dnia 19 kwietnia 1969 r. – Kodeks postępowania karnego", null],
+    ["Kodeks karny z dnia 19 kwietnia 1969 r.", null],
+    ["Kodeks karny z 1969 r.", null],
+    ["Konstytucja RP z dnia 17 marca 1921 r.", null],
+    ["Przepisy wprowadzające Kodeks cywilny", null],
+    ["ustawa o zmianie ustawy - Kodeks cywilny", null],
+  ])("%s selects %p", (text, path) => {
+    const reading = readPolishActs(text);
+    expect(
+      reading.type === "one" ? polishActWorkEli(reading.mention.act) : null,
+    ).toBe(path === null ? null : `https://eli.gov.pl/eli/${path}`);
   });
 
   test("references to different acts never select one", () => {

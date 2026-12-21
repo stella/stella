@@ -42,6 +42,8 @@ describe("citations read as one work identifier", () => {
     "Dz.U. 2023 poz. 1610 oraz z 2024 poz. 5",
     "Dz.U. 1964 poz. 93 oraz art. 5 k.p.c.",
     "Dz.U. 1964 poz. 93 oraz art. 3 pzp",
+    "Przepisy wprowadzające Kodeks cywilny (Dz. U. z 1964 r. Nr 16, poz. 93)",
+    "ustawa z dnia 19 kwietnia 1969 r. - Kodeks karny (Dz. U. z 1997 r. Nr 88, poz. 553)",
     "art. 415 k.c.",
     "89/2012 Sb. i Dz. U. z 1964 r. Nr 16, poz. 93",
     "42 U.S.C. §§ 1981-1983",

@@ -728,6 +728,9 @@ describe("reading a Polish entry", () => {
     "100 KČ",
     "500 kpa",
     "k. k. c.",
+    "art. 415 k.c. przedawnienie",
+    "Ustawa z dnia 19 kwietnia 1969 r. – Kodeks karny",
+    "Przepisy wprowadzające Kodeks cywilny",
   ])("%s searches titles", (entry) => {
     expect(parseStatuteQuery("pol", entry)).toEqual({
       type: "text",
@@ -735,15 +738,18 @@ describe("reading a Polish entry", () => {
     });
   });
 
-  test("references inside prose name each act once, in mention order", () => {
+  test("references beside neutral words name each act once, in mention order", () => {
     expect(
       readStatuteQueryReferences(
         "pol",
-        "roszczenie z art. 415 k.c. oraz k.p.c. (Dz. U. z 1964 r. Nr 16, poz. 93)",
+        "na podstawie art. 415 k.c. oraz k.p.c. (Dz. U. z 1964 r. Nr 16, poz. 93)",
       ).map((act) => [act.collection, act.year, act.number]),
     ).toEqual([
       ["DU", "1964", "93"],
       ["DU", "1964", "296"],
     ]);
+    expect(
+      readStatuteQueryReferences("pol", "roszczenie z art. 415 k.c."),
+    ).toEqual([]);
   });
 });

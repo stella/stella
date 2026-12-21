@@ -128,6 +128,8 @@ export const polishActCitation = ({
 type PolishCode = {
   label: string;
   act: PolishAct;
+  /** The day of the act, as its title prints it, folded to ASCII. */
+  enacted: string;
   /** The initials courts cite the code by: `kpc` for `k.p.c.`. */
   initials: string | null;
   /** The title in the cases a citation puts it in, folded to ASCII. */
@@ -151,6 +153,7 @@ const code = (
 export const POLISH_CODES = {
   constitution: code(483, 1997, {
     label: "Konstytucja RP",
+    enacted: "2 kwietnia 1997",
     initials: null,
     names: [
       "konstytucja rp",
@@ -161,37 +164,44 @@ export const POLISH_CODES = {
   }),
   civilCode: code(93, 1964, {
     label: "Kodeks cywilny",
+    enacted: "23 kwietnia 1964",
     initials: "kc",
     names: ["kodeks cywilny", "kodeksu cywilnego"],
   }),
   civilProcedure: code(296, 1964, {
     label: "Kodeks postępowania cywilnego",
+    enacted: "17 listopada 1964",
     initials: "kpc",
     names: ["kodeks postepowania cywilnego", "kodeksu postepowania cywilnego"],
   }),
   criminalCode: code(553, 1997, {
     label: "Kodeks karny",
+    enacted: "6 czerwca 1997",
     initials: "kk",
     names: ["kodeks karny", "kodeksu karnego"],
     otherActWords: ["skarbow", "wykonawcz"],
   }),
   criminalProcedure: code(555, 1997, {
     label: "Kodeks postępowania karnego",
+    enacted: "6 czerwca 1997",
     initials: "kpk",
     names: ["kodeks postepowania karnego", "kodeksu postepowania karnego"],
   }),
   labourCode: code(141, 1974, {
     label: "Kodeks pracy",
+    enacted: "26 czerwca 1974",
     initials: "kp",
     names: ["kodeks pracy", "kodeksu pracy"],
   }),
   commercialCompanies: code(1037, 2000, {
     label: "Kodeks spółek handlowych",
+    enacted: "15 wrzesnia 2000",
     initials: "ksh",
     names: ["kodeks spolek handlowych", "kodeksu spolek handlowych"],
   }),
   administrativeProcedure: code(168, 1960, {
     label: "Kodeks postępowania administracyjnego",
+    enacted: "14 czerwca 1960",
     initials: "kpa",
     names: [
       "kodeks postepowania administracyjnego",
@@ -200,6 +210,7 @@ export const POLISH_CODES = {
   }),
   familyCode: code(59, 1964, {
     label: "Kodeks rodzinny i opiekuńczy",
+    enacted: "25 lutego 1964",
     initials: "kro",
     names: [
       "kodeks rodzinny i opiekunczy",
@@ -298,10 +309,16 @@ const gazetteMentions = (folded: string): LocatedMention[] =>
     ),
   );
 
-const nameSource = ({ names, otherActWords }: PolishCode): string => {
+/**
+ * A code's title, with the code's own date where one is printed: `z dnia 23
+ * kwietnia 1964 r. - Kodeks cywilny`, `Konstytucja RP z dnia 2 kwietnia 1997
+ * r.`. Another date is an earlier or an amending act's, so it is not read.
+ */
+const nameSource = ({ enacted, names, otherActWords }: PolishCode): string => {
   const otherAct =
     otherActWords.length === 0 ? "" : `(?! (?:${otherActWords.join("|")}))`;
-  return String.raw`(?<![\p{L}\p{N}])(?:${names.join("|")})(?![\p{L}\p{N}])${otherAct}`;
+  const dated = String.raw`z(?: dnia)? ${enacted}(?!\d)(?: ?r\.?(?!\p{L}))?`;
+  return String.raw`(?<![\p{L}\p{N}])(?:${dated}[ ,:–—-]{1,4})?(?:${names.join("|")})(?![\p{L}\p{N}])${otherAct}(?: ${dated})?`;
 };
 
 const CODES = Object.values<PolishCode>(POLISH_CODES);
@@ -386,23 +403,32 @@ const initialsMentions = (text: string): LocatedMention[] =>
     }),
   );
 
-const TITLE_HEAD_SOURCE = String.raw`(?:ustaw|rozporzadz|obwieszcz|uchwal|kodeks)\p{L}*`;
-const DATED_SOURCE = String.raw`(?: z(?: dnia)? \d{1,2} \p{L}{3,12} \d{4}(?: ?r\.?)?)`;
-
 /**
- * The official title standing before the reference it belongs to, which
- * names no further act: `ustawa z dnia 23 kwietnia 1964 r. - Kodeks cywilny`,
- * `Kodeks karny skarbowy (Dz. U. …`. A title joined to the reference, or to
- * another title, is an act of its own.
+ * All that may stand beside the references read, folded: what joins or
+ * introduces a citation, and the notes that close one. Any other word may
+ * make the act a different one (`Przepisy wprowadzające Kodeks cywilny`), so
+ * the list stays short: a text outside it is searched, not resolved.
  */
-const TITLE_RE = new RegExp(
-  String.raw`(?<![\p{L}\p{N}])${TITLE_HEAD_SOURCE}(?:${DATED_SOURCE}[ ,:–—-]{0,4}(?=${CODES.map(nameSource).join("|")})|${DATED_SOURCE}?(?:(?!(?:,| i| oraz| lub| albo) ${TITLE_HEAD_SOURCE})[\p{L} ,:"–—-]){0,200}(?<! (?:i|oraz|lub|albo|takze) )\(?(?:t\. ?j\.:? ?)?(?=${GAZETTE_SOURCE}))`,
-  "giu",
-);
-
-/** What still names an act once every reading is taken out of the text. */
-const UNREAD_RE = new RegExp(
-  String.raw`\d|(?<![\p{L}\p{N}])(?:dz\. ?u|dzu|poz(?!\p{L})|kodeks|(?!t\. ?j\.|j\. ?t\.)\p{L}\. ?\p{L}\.|(?:${[...CODE_BY_INITIALS.keys(), "kks", "kkw"].join("|")})(?![\p{L}\p{N}]))`,
+const NEUTRAL_SOURCE = [
+  "i",
+  "oraz",
+  "lub",
+  "albo",
+  "a takze",
+  "ustawa",
+  "ustawy",
+  "zgodnie z",
+  "na podstawie",
+  "w zwiazku z",
+  String.raw`w zw\. z`,
+  String.raw`t\. ?j\.`,
+  String.raw`ze zm\.`,
+  String.raw`z pozn\. zm\.`,
+].join("|");
+/** What `without` leaves where a reference was read. */
+const READ_MARK = "|";
+const ACCOUNTED_RE = new RegExp(
+  String.raw`^(?:[${READ_MARK} .,;:?!()"„”–—-]|(?<![\p{L}\p{N}])(?:${NEUTRAL_SOURCE})(?![\p{L}\p{N}]))*$`,
   "iu",
 );
 
@@ -437,7 +463,7 @@ const provisionsOfActs = ({ folded, acts }: ReadProvisionsOptions): Span[] =>
 const without = (text: string, spans: readonly Span[]): string => {
   let rest = text;
   for (const { start, end } of spans) {
-    rest = rest.slice(0, start).padEnd(end, "|") + rest.slice(end);
+    rest = rest.slice(0, start).padEnd(end, READ_MARK) + rest.slice(end);
   }
   return rest;
 };
@@ -462,11 +488,11 @@ const eachActOnce = (mentions: readonly LocatedMention[]) => {
  * What a text names, every reference in it accounted for.
  *
  * - `none`: no act is named.
- * - `one`: a single act, and nothing else in the text could name another.
- *   Only this selects an act.
+ * - `one`: a single act, with only neutral citation words beside it. Only
+ *   this selects an act.
  * - `several`: different acts, in the order the text names them.
- * - `unread`: acts are named, but a number, a gazette mark or initials beside
- *   them were not read, so another act may be meant.
+ * - `unread`: acts are named beside words or numbers that were not read, so
+ *   another act may be meant.
  */
 export type PolishActReading =
   | { type: "none" }
@@ -488,13 +514,8 @@ export const readPolishActs = (raw: string): PolishActReading => {
   if (mention === undefined) {
     return { type: "none" };
   }
-  const titles = [...folded.matchAll(TITLE_RE)].map((match) => ({
-    start: match.index,
-    end: match.index + match[0].length,
-  }));
-  const acts = [...located, ...titles];
-  const read = [...acts, ...provisionsOfActs({ folded, acts })];
-  if (UNREAD_RE.test(without(text, read))) {
+  const read = [...located, ...provisionsOfActs({ folded, acts: located })];
+  if (!ACCOUNTED_RE.test(without(folded, read))) {
     return { type: "unread", mentions };
   }
   return others.length > 0
