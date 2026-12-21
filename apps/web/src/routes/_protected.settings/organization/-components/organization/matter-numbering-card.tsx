@@ -94,6 +94,11 @@ type MatterNumberingSettings = {
   matterNumberingEnabled: boolean;
 };
 
+type MatterNumberingUpdate = Omit<
+  MatterNumberingSettings,
+  "matterNumberingEnabled"
+>;
+
 /**
  * A field that shows the stored value until it is edited. The edit outlives
  * reads of other values and ends once the stored value catches up with it.
@@ -114,7 +119,7 @@ const MatterNumberingCardBody = ({
   settings: MatterNumberingSettings;
 }) => {
   const t = useTranslations();
-  const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
+  const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const queryClient = useQueryClient();
 
   const [pattern, setPattern] = useStoredDraft(settings.matterNumberPattern);
@@ -194,22 +199,28 @@ const MatterNumberingCardBody = ({
       mutation: "updateOrganizationSettings",
       queryClient,
       scope: { type: "organization" },
-      mutationFn: async () =>
-        unwrapApiResponse(
-          await api["organization-settings"].post({
-            matterNumberPattern: pattern,
-            matterNumberPadding: padding,
-            documentNamePattern: namePattern === "" ? null : namePattern,
-          }),
-        ),
+      mutationFn: async (next: MatterNumberingUpdate) =>
+        unwrapApiResponse(await api["organization-settings"].post(next)),
     }),
+    // The saved values are stored before the fields unlock, so an edit made
+    // while they are read back is compared with them.
+    onSuccess: (_, next) => {
+      queryClient.setQueryData(
+        organizationSettingsOptions({
+          organizationId: activeOrganizationId,
+          userId,
+        }).queryKey,
+        (current) =>
+          current === undefined ? current : { ...current, ...next },
+      );
+    },
     invalidate: organizationSettingsKeys.all,
     successToast: { title: t("success.matterNumberingUpdated") },
     errorToast: { title: t("errors.actionFailed") },
   });
 
-  const selectedPreset =
-    PATTERN_PRESETS.find((p) => p.value === pattern)?.value ?? "custom";
+  const selectedPreset = isCustom ? "custom" : pattern;
+  const saving = updateMutation.isPending;
 
   return (
     <MatterNumberingCardFrame
@@ -229,6 +240,7 @@ const MatterNumberingCardBody = ({
         <Field>
           <FieldLabel>{t("organization.matterNumber.pattern")}</FieldLabel>
           <Select
+            disabled={saving}
             onValueChange={(val) => {
               if (!val) {
                 return;
@@ -266,6 +278,7 @@ const MatterNumberingCardBody = ({
         isCustom && (
           <Field>
             <Input
+              disabled={saving}
               onChange={(e) => {
                 // Typing a preset's own pattern keeps the field open.
                 setCustomChosen(true);
@@ -284,6 +297,7 @@ const MatterNumberingCardBody = ({
         <Field>
           <FieldLabel>{t("organization.matterNumber.padding")}</FieldLabel>
           <Select
+            disabled={saving}
             onValueChange={(val) => {
               if (val) {
                 setPadding(Number(val));
@@ -325,6 +339,7 @@ const MatterNumberingCardBody = ({
       }
       documentNaming={
         <DocumentNamePatternField
+          disabled={saving}
           onChange={setNamePattern}
           problem={namePatternProblem}
           value={namePattern}
@@ -333,14 +348,20 @@ const MatterNumberingCardBody = ({
       save={
         <Button
           className="self-start"
-          disabled={updateMutation.isPending || namePatternProblem !== null}
+          disabled={saving || namePatternProblem !== null}
           disabledReason={
-            updateMutation.isPending
+            saving
               ? t("common.saving")
               : t("organization.documentNaming.invalid")
           }
-          loading={updateMutation.isPending}
-          onClick={() => updateMutation.mutate()}
+          loading={saving}
+          onClick={() =>
+            updateMutation.mutate({
+              matterNumberPattern: pattern,
+              matterNumberPadding: padding,
+              documentNamePattern: namePattern === "" ? null : namePattern,
+            })
+          }
           size="sm"
         >
           {t("common.saveChanges")}

@@ -1,4 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -26,7 +27,12 @@ const STORED = {
   matterNumberingEnabled: true,
   documentNamePattern: null,
 };
-const server = { settings: STORED, writes: 0, loseReply: false };
+type Reply = "confirmed" | "lost after applying" | "lost before applying";
+const server: { settings: typeof STORED; writes: number; reply: Reply } = {
+  settings: STORED,
+  writes: 0,
+  reply: "confirmed",
+};
 let readback = Promise.withResolvers<null>();
 
 const originalFetch = globalThis.fetch;
@@ -48,8 +54,11 @@ globalThis.fetch = Object.assign(
     }
     if (path === "/v1/organization-settings" && request.method === "POST") {
       server.writes += 1;
-      server.settings = { ...server.settings, ...(await request.json()) };
-      if (server.loseReply) {
+      const update = await request.json();
+      if (server.reply !== "lost before applying") {
+        server.settings = { ...server.settings, ...update };
+      }
+      if (server.reply !== "confirmed") {
         throw new TypeError("Settings response lost");
       }
       return Response.json(server.settings);
@@ -79,7 +88,7 @@ afterEach(() => {
   readback.resolve(null);
   cleanup();
   readback = Promise.withResolvers<null>();
-  Object.assign(server, { settings: STORED, writes: 0, loseReply: false });
+  Object.assign(server, { settings: STORED, writes: 0, reply: "confirmed" });
 });
 
 afterAll(async () => {
@@ -87,44 +96,85 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-test.each([{ loseReply: false }, { loseReply: true }])(
-  "an edit made while a save is read back is kept, reply lost $loseReply",
-  async ({ loseReply }) => {
-    server.loseReply = loseReply;
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
+const mountAndSave = async (reply: Reply) => {
+  server.reply = reply;
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale="en" timeZone="UTC">
+          <AuthenticatedUserProvider user={USER}>
+            <MatterNumberingCard />
+          </AuthenticatedUserProvider>
+        </FormattingProvider>
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+  await view.findByPlaceholderText("{YYYY}/{SEQ}");
+  const pattern = () => {
+    const input = view.getByPlaceholderText("{YYYY}/{SEQ}");
+    return input instanceof HTMLInputElement
+      ? { value: input.value, disabled: input.disabled }
+      : panic("Expected the pattern input");
+  };
+  const edit = (value: string) =>
+    fireEvent.change(view.getByPlaceholderText("{YYYY}/{SEQ}"), {
+      target: { value },
     });
-    const view = render(
-      <QueryClientProvider client={client}>
-        <IntlProvider locale="en" messages={messages} timeZone="UTC">
-          <FormattingProvider locale="en" timeZone="UTC">
-            <AuthenticatedUserProvider user={USER}>
-              <MatterNumberingCard />
-            </AuthenticatedUserProvider>
-          </FormattingProvider>
-        </IntlProvider>
-      </QueryClientProvider>,
-    );
-    const pattern = await view.findByPlaceholderText("{YYYY}/{SEQ}");
-    fireEvent.change(pattern, { target: { value: "B/{SEQ}" } });
-    fireEvent.click(
-      view.getByRole("button", { name: messages.common.saveChanges }),
-    );
-    await waitFor(() => expect(server.writes).toBe(1));
-    await waitFor(() => expect(client.isMutating()).toBe(0));
-
-    fireEvent.change(pattern, { target: { value: "C/{SEQ}" } });
+  const readBack = async () => {
     await act(async () => {
       readback.resolve(null);
       await readback.promise;
     });
-    await waitFor(() => expect(client.isFetching()).toBe(0));
+    await waitFor(() => {
+      expect(client.isFetching()).toBe(0);
+      expect(client.isMutating()).toBe(0);
+    });
+  };
+  edit("B/{SEQ}");
+  fireEvent.click(
+    view.getByRole("button", { name: messages.common.saveChanges }),
+  );
+  await waitFor(() => expect(server.writes).toBe(1));
+  return { client, pattern, edit, readBack };
+};
 
-    expect(server.settings.matterNumberPattern).toBe("B/{SEQ}");
-    expect(view.getByPlaceholderText("{YYYY}/{SEQ}")).toHaveProperty(
-      "value",
-      "C/{SEQ}",
+test.each(["C/{SEQ}", STORED.matterNumberPattern])(
+  "editing to %s while a save is read back is kept",
+  async (next) => {
+    const form = await mountAndSave("confirmed");
+    await waitFor(() =>
+      expect(form.pattern()).toEqual({ value: "B/{SEQ}", disabled: false }),
     );
+    form.edit(next);
+    await form.readBack();
+    expect(form.pattern()).toEqual({ value: next, disabled: false });
+    expect(server.writes).toBe(1);
+  },
+);
+
+test("a saved field follows a later remote change", async () => {
+  const form = await mountAndSave("confirmed");
+  await waitFor(() => expect(form.pattern().disabled).toBe(false));
+  server.settings = { ...server.settings, matterNumberPattern: "D/{SEQ}" };
+  await form.readBack();
+  expect(form.pattern()).toEqual({ value: "D/{SEQ}", disabled: false });
+});
+
+test.each([
+  { reply: "lost after applying" },
+  { reply: "lost before applying" },
+] as const)(
+  "a reply $reply keeps the fields locked until the read-back",
+  async ({ reply }) => {
+    const form = await mountAndSave(reply);
+    await waitFor(() => expect(form.client.isFetching()).toBeGreaterThan(0));
+    expect(form.pattern()).toEqual({ value: "B/{SEQ}", disabled: true });
+    await form.readBack();
+    // An unapplied save leaves the draft open for another attempt.
+    expect(form.pattern()).toEqual({ value: "B/{SEQ}", disabled: false });
     expect(server.writes).toBe(1);
   },
 );

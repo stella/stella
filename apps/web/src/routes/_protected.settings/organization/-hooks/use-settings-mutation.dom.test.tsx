@@ -33,7 +33,7 @@ globalThis.fetch = Object.assign(
   { preconnect: () => undefined },
 );
 
-const { QueryClient, QueryClientProvider } =
+const { QueryClient, QueryClientProvider, QueryObserver } =
   await import("@tanstack/react-query");
 const testing = await import("@testing-library/react");
 const { AuthenticatedUserProvider } =
@@ -273,6 +273,39 @@ test.each([
     harness.client.clear();
   },
 );
+
+test("a lost reply stays pending until the settings are read back", async () => {
+  const harness = mountSettingsMutation();
+  harness.client.setQueryData(SETTINGS_KEY, 0);
+  const readback = Promise.withResolvers<number>();
+  harness.client.setQueryDefaults(SETTINGS_KEY, {
+    queryFn: async () => await readback.promise,
+  });
+  const observer = new QueryObserver(harness.client, {
+    queryKey: SETTINGS_KEY,
+    staleTime: Infinity,
+  });
+  const unsubscribe = observer.subscribe(() => undefined);
+  await harness.submit(1);
+  await testing.act(async () => {
+    harness.inFlight[0]?.settle.reject(
+      new APIError({
+        message: "Write failed",
+        status: 0,
+        transportKind: "network",
+      }),
+    );
+  });
+  await testing.waitFor(() => expect(harness.errors).toHaveLength(1));
+  await drain();
+  expect(harness.client.isMutating()).toBe(1);
+  await testing.act(async () => readback.resolve(1));
+  await testing.waitFor(() => expect(harness.client.isMutating()).toBe(0));
+  expect(harness.client.getQueryData<number>(SETTINGS_KEY)).toBe(1);
+  unsubscribe();
+  harness.unmount();
+  harness.client.clear();
+});
 
 test("a queued write is not sent once the active organization has changed", async () => {
   const harness = mountSettingsMutation();
