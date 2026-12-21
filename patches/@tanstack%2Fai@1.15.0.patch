@@ -134,7 +134,7 @@ diff --git a/dist/esm/activities/chat/tools/tool-calls.js b/dist/esm/activities/
 index 6e03690..9cf8b71 100644
 --- a/dist/esm/activities/chat/tools/tool-calls.js
 +++ b/dist/esm/activities/chat/tools/tool-calls.js
-@@ -621,11 +621,12 @@ async function* executeToolCalls(toolCalls, tools, threadId, approvals = /* @__P
+@@ -674,11 +674,12 @@ async function* executeToolCalls(toolCalls, tools, threadId, approvals = /* @__P
  			});
  			continue;
  		}
@@ -143,7 +143,7 @@ index 6e03690..9cf8b71 100644
  			const resolution = approvalResolution(approvals, toolCall.id);
  			const isPendingApproval = tool.needsApproval && resolution === void 0;
  			const isClientRequest = !tool.execute && (!tool.needsApproval || resolution !== void 0 && isApproved(resolution));
--			if (!isPendingApproval && !isClientRequest) {
+-			if (!isPendingApproval && !isClientRequest && !(runsInOrder && tool.needsApproval && resolution !== void 0)) {
 +			const isNoApprovalCall = !tool.needsApproval && !runsInOrder;
 +			if (!isPendingApproval && !isClientRequest && !isNoApprovalCall) {
  				held.push(toolCall);
