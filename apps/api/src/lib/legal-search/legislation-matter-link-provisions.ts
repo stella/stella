@@ -1,11 +1,12 @@
 import { panic } from "better-result";
-import { and, eq, inArray, lte, or, sql } from "drizzle-orm";
+import { and, eq, inArray, lte, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { agentInputNormalization, normalizeCountry } from "@stll/agent-input";
 import { apiDateSchema } from "@stll/api-contract/api-date";
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
 
+import { anyOf } from "@/api/db/predicates";
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readBounded } from "@/api/lib/db/read-bounded";
@@ -140,8 +141,8 @@ export const resolveMatterLinkProvisions = async ({
       .where(
         and(
           publishedLegislationDocumentFor("search"),
-          or(
-            ...versions.map((item) =>
+          anyOf(
+            versions.map((item) =>
               and(
                 eq(legislationDocuments.eli, item.statuteId),
                 eq(legislationDocuments.country, item.jurisdiction),
@@ -204,8 +205,8 @@ export const resolveMatterLinkProvisions = async ({
                   uniqueDocuments.map(({ id }) => id),
                 ),
                 redistributableLegislationVersionFor("search"),
-                or(
-                  ...uniqueDocuments.map((row) =>
+                anyOf(
+                  uniqueDocuments.map((row) =>
                     and(
                       eq(legislationDocuments.id, row.id),
                       opensOn(
