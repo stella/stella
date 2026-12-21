@@ -22,6 +22,7 @@ import { detached } from "@/lib/detached";
 import { toAPIError } from "@/lib/errors/api";
 import { userErrorMessage } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { exportBlob } from "@/lib/export-blob";
 import { downloadFile } from "@/lib/utils";
 import {
   CategoryFormDialog,
@@ -120,24 +121,10 @@ export const ClauseList = ({
         return;
       }
 
-      const { data } = response;
-      const fileName =
-        format === "csv" ? "clauses-export.csv" : "clauses-export.json";
-      if (data instanceof Response) {
-        const blob = await data.blob();
-        downloadFile(blob, fileName);
-        return;
-      }
-
-      // The API client returns parsed JSON or CSV text; wrap in Blob
-      const blob =
-        format === "csv"
-          ? new Blob([String(data)], { type: "text/csv" })
-          : new Blob([JSON.stringify(data, null, 2)], {
-              type: "application/json",
-            });
-
-      downloadFile(blob, fileName);
+      downloadFile(
+        exportBlob(format, response.data, 2),
+        `clauses-export.${format}`,
+      );
     });
 
   return (
