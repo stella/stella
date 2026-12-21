@@ -381,6 +381,9 @@ const MemberRemovalDialog = ({
   onClose,
 }: MemberRemovalDialogProps) => {
   const t = useTranslations();
+  const handleConfirm = async () => {
+    await mutation.mutateAsync(id);
+  };
   return (
     <DestructiveConfirmDialog
       cancelLabel={t("common.cancel")}
@@ -391,7 +394,7 @@ const MemberRemovalDialog = ({
         email,
       })}
       loading={mutation.isPending}
-      onConfirm={async () => await mutation.mutateAsync(id)}
+      onConfirm={handleConfirm}
       onOpenChange={(open) => {
         if (!open) {
           onClose();
