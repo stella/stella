@@ -475,14 +475,13 @@ export const mergedScanOutcome = <
 >(
   outcomes: readonly TOutcome[],
 ): TOutcome | typeof SEARCH_PAGINATION_COMPLETE => {
-  let merged: TOutcome | typeof SEARCH_PAGINATION_COMPLETE =
-    SEARCH_PAGINATION_COMPLETE;
+  let merged: TOutcome | undefined;
   for (const outcome of outcomes) {
-    if (outranksInMerge(outcome, merged)) {
+    if (merged === undefined || outranksInMerge(outcome, merged)) {
       merged = outcome;
     }
   }
-  return merged;
+  return merged ?? SEARCH_PAGINATION_COMPLETE;
 };
 
 /**
