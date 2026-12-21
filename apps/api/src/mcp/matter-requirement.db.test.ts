@@ -126,9 +126,11 @@ const payloadOf = (
   return JSON.parse(item.text);
 };
 
+const INITIAL_MATTER_NAME = "Pending acquisition";
+
 const createFirstMatter = async (caller: Caller) => {
   const created = await handleMcpToolCall({
-    args: { name: "Acme acquisition" },
+    args: { name: INITIAL_MATTER_NAME },
     context: await mcpRequestContext(caller),
     toolName: "save_matter",
   });
@@ -184,7 +186,7 @@ test("a refused archive keeps the original matter name until both changes can co
   const refused = await archive();
   expect(refused.isError).toBe(true);
   expect(await readMatter()).toEqual([
-    { name: "Acme acquisition", status: "active" },
+    { name: INITIAL_MATTER_NAME, status: "active" },
   ]);
   expect(payloadOf(refused)).toMatchObject({
     error: { message: "Stop active timers before archiving this matter" },
