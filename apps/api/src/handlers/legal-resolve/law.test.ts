@@ -31,7 +31,10 @@ import {
 } from "@/api/handlers/legal-resolve/law";
 import type { resolveStatuteExpression } from "@/api/handlers/legislation/by-eli";
 import type { readPublicLegislationHandler } from "@/api/handlers/legislation/get";
-import type { readProvisionPreviewHandler } from "@/api/handlers/legislation/provision-preview";
+import type {
+  readDocumentRootPreviewHandler,
+  readProvisionPreviewHandler,
+} from "@/api/handlers/legislation/provision-preview";
 import {
   projectProvisionPreview,
   projectStatuteReader,
@@ -1150,11 +1153,130 @@ const readUs = async (
             url: `https://example.test/${citedAnchor ?? anchor}`,
           });
     }) satisfies typeof readProvisionPreviewHandler,
+    readRootPreview: (async ({ documentId: id }) => {
+      const { blocks } = stored(id);
+      const anchor = blocks.at(0)?.anchorId ?? panic(`${id} has no blocks`);
+      const built = buildProvisionPreview({
+        version: { id, country: "USA", language: "en" },
+        blocks,
+        anchor,
+        citedAnchor: undefined,
+      });
+      return projectProvisionPreview({
+        ...built,
+        country: "USA",
+        url: `https://example.test/${anchor}`,
+      });
+    }) satisfies typeof readDocumentRootPreviewHandler,
     reportUnresolvedAct: (name) => panic(`${name} was reported as a miss`),
     today: () => "2026-12-20",
   });
   return { asked, response };
 };
+
+/** A CFR appendix, anchored by the publisher's page id as stored. */
+const SUPPLEMENT: UsDocument = {
+  id: createSafeId<"legislationDocument">(),
+  eli: "https://www.ecfr.gov/current/title-12/part-1026/appendix-Supplement%20I%20to%20Part%201026",
+  title: "Supplement I to Part 1026 - Official Interpretations",
+  blocks: [
+    usHeading(
+      "Supplement-I-to-Part-1026",
+      "Supplement I to Part 1026 - Official Interpretations",
+    ),
+    usParagraph("Supplement-I-to-Part-1026-p_1", "Introduction"),
+  ],
+};
+
+const CHAPTER_APPENDIX: UsDocument = {
+  id: createSafeId<"legislationDocument">(),
+  eli: "https://www.ecfr.gov/current/title-31/appendix-Appendix%20A%20to%20Chapter%20V",
+  title:
+    "Appendix A to Chapter V - Information Pertaining to the Sanctions Lists",
+  blocks: [
+    usHeading("Appendix-A-to-Chapter-V", "Appendix A to Chapter V"),
+    usParagraph("Appendix-A-to-Chapter-V-p_1", "Note"),
+  ],
+};
+
+describe("United States regulation appendices", () => {
+  test.each([
+    [{ citation: "12 C.F.R. pt. 1026, Supp. I" }, SUPPLEMENT],
+    [{ citation: "12 C.F.R. pt. 1026", section: "Supp. I" }, SUPPLEMENT],
+    [
+      {
+        citation: "12 C.F.R. pt. 1026, Supp. I",
+        section: "Supplement I to Part 1026",
+      },
+      SUPPLEMENT,
+    ],
+    [
+      {
+        citation: "12 CFR Supplement I to Part 1026",
+        section: "12 C.F.R. pt. 1026, Supp. I",
+      },
+      SUPPLEMENT,
+    ],
+    [{ citation: "12 CFR", section: "Supplement I to Part 1026" }, SUPPLEMENT],
+    [{ citation: "12 CFR Supplement I to Part 1026" }, SUPPLEMENT],
+    [{ citation: "31 C.F.R. ch. V, app. A" }, CHAPTER_APPENDIX],
+    [{ citation: "Appendix A to Chapter V, Title 31" }, CHAPTER_APPENDIX],
+  ])("%o opens the appendix whole", async (input, stored) => {
+    const { asked, response } = await readUs(input, [
+      SUPPLEMENT,
+      CHAPTER_APPENDIX,
+    ]);
+    const [root, first] = stored.blocks;
+    expect(asked).toEqual([stored.eli]);
+    expect(response).toMatchObject({
+      status: "resolved",
+      document: {
+        kind: "provision",
+        eli: stored.eli,
+        title: stored.title,
+        section: decodeURIComponent(
+          stored.eli.slice(stored.eli.indexOf("/appendix-") + 10),
+        ),
+        readerUrl: `https://example.test/${root?.anchorId ?? "none"}`,
+        blocks: [{ anchorId: first?.anchorId }],
+      },
+    });
+  });
+
+  test.each([
+    "12 C.F.R. Supp. I",
+    "14 C.F.R. SFAR No. 108",
+    "12 C.F.R. pt. 1026, Supp. I, cmt. 18(c)-1",
+  ])("%s names an appendix it cannot place", async (citation) => {
+    const { asked, response } = await readUs({ citation });
+    expect(asked).toEqual([]);
+    expect(response).toMatchObject({
+      status: "not_found",
+      reason: "unknown_document",
+      hint: expect.stringContaining("Cite one CFR appendix"),
+    });
+  });
+
+  test("the returned appendix identifier can be repeated verbatim", async () => {
+    const citation = "10 CFR pt. 2, app. B";
+    const section = "Appendix B to 10 CFR Part 2";
+    const { asked } = await readUs({ citation, section });
+    expect(asked).toEqual([
+      "https://www.ecfr.gov/current/title-10/part-2/appendix-Appendix%20B%20to%2010%20CFR%20Part%202",
+    ]);
+  });
+
+  test("an appendix not on file is an unknown Work", async () => {
+    const { asked, response } = await readUs(
+      { citation: "14 C.F.R. pt. 25, app. C" },
+      [SUPPLEMENT],
+    );
+    expect(asked).toEqual([
+      "https://www.ecfr.gov/current/title-14/part-25/appendix-Appendix%20C%20to%20Part%2025",
+    ]);
+    expect(response).toMatchObject({ status: "not_found" });
+  });
+});
 
 describe("United States law citations", () => {
   test.each([
@@ -1251,6 +1373,17 @@ describe("United States law citations", () => {
     // Two provisions, never a pick between them.
     ["42 U.S.C. § 1983", "1985", "different provisions"],
     ["42 U.S.C. § 1983(a)", "1983(b)", "different provisions"],
+    [
+      "12 C.F.R. pt. 1026, Supp. I",
+      "Appendix A to Part 1026",
+      "different provisions",
+    ],
+    [
+      "12 C.F.R. pt. 1026, Supp. I",
+      "13 CFR Supplement I to Part 1026",
+      "different provisions",
+    ],
+    ["12 C.F.R. pt. 1026, Supp. I", "1026.18", "different provisions"],
     ["42 U.S.C. §§ 1981-1983", undefined, "range"],
     ["42 U.S.C. § 1983 et seq.", "1983", "range"],
     ["42 U.S.C.", "1981-1983", "range"],
