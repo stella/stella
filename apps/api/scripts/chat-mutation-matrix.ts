@@ -66,6 +66,7 @@ const ORACLE_IDS = new Set<string>([
   ...Object.values(CHAT_ORACLE),
   "sharepoint.push.claim-owner",
   "docx.release.leave",
+  "document.download.live-blob",
   "draft.submitted-revision",
 ]);
 

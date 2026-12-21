@@ -6,10 +6,12 @@ import {
   PDF_MIME_TYPE,
 } from "@stll/api-contract/mime-types";
 import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
+import { ZipArchive } from "@stll/docx-core/zip";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
 import type { WebApiRoutes } from "@/lib/api-contract";
+import { observeDownloads } from "@/testing/browser-download.test-fixtures";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
 Object.defineProperties(document, {
@@ -313,17 +315,27 @@ const mount = ({
         if (pathname === `/v1/skills/${SKILL_ID}/resources/archive`) {
           const body: unknown = await request.json();
           requests.push({ method: request.method, pathname, body });
-          return new Response("PK", {
-            headers: {
-              "content-type": "application/zip",
-              "content-disposition": "attachment; filename=metody.zip",
+          const archive = new ZipArchive();
+          archive.set(resource.path, resource.content);
+          if (body && typeof body === "object" && "resourceIds" in body) {
+            archive.set(second.path, "Článek 2");
+          }
+          return new Response(
+            await archive.generate({ compression: "store" }),
+            {
+              headers: {
+                "content-type": "application/zip",
+                "content-disposition": "attachment; filename=metody.zip",
+              },
             },
-          });
+          );
         }
         if (pathname === `/v1/skills/${SKILL_ID}/export`) {
           downloads.push(new URL(request.url).searchParams.get("format") ?? "");
           return Response.json({
-            download: { downloadUrl: "/v1/exports/package.zip" },
+            download: {
+              downloadUrl: "http://localhost:3001/v1/exports/package.zip",
+            },
           });
         }
         if (pathname === `/v1/skills/${SKILL_ID}/resources/download`) {
@@ -767,17 +779,22 @@ const openFileMenu = async () => {
   return await screen.findByRole("menuitem", { name: uploadLabel });
 };
 
-const watchDownloads = () => {
-  const click = spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
-    () => undefined,
+const archiveContents = async (blob: Blob) => {
+  const zip = await ZipArchive.read(await blob.arrayBuffer());
+  return await Promise.all(
+    zip
+      .paths()
+      .toSorted()
+      .map(async (path) => ({
+        path,
+        content: await zip.entry(path)?.text(),
+      })),
   );
-  spies.push(click);
-  return click;
 };
 
 test("readers download a folder from its keyboard menu", async () => {
   const { requests } = mount({ withPair: true, ownerUserId: "other" });
-  const click = watchDownloads();
+  using saved = observeDownloads();
   fireEvent.keyDown(screen.getByRole("button", { name: "metody" }), {
     key: "F10",
     shiftKey: true,
@@ -785,7 +802,10 @@ test("readers download a folder from its keyboard menu", async () => {
   fireEvent.click(
     await screen.findByRole("menuitem", { name: messages.common.download }),
   );
-  await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+  const file = await waitFor(() => saved.singleBlob("metody.zip"));
+  expect(await archiveContents(file)).toEqual([
+    { path: resource.path, content: resource.content },
+  ]);
   expect(requests).toEqual([
     {
       method: "POST",
@@ -797,7 +817,7 @@ test("readers download a folder from its keyboard menu", async () => {
 
 test("readers select files across folders and download a single archive", async () => {
   const { requests } = mount({ withPair: true, ownerUserId: "other" });
-  const click = watchDownloads();
+  using saved = observeDownloads();
   fireEvent.click(
     screen.getByRole("button", { name: messages.common.download }),
   );
@@ -814,7 +834,11 @@ test("readers select files across folders and download a single archive", async 
       name: `${messages.knowledge.agentSkills.downloadSelected} (2)`,
     }),
   );
-  await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+  const file = await waitFor(() => saved.singleBlob("metody.zip"));
+  expect(await archiveContents(file)).toEqual([
+    { path: resource.path, content: resource.content },
+    { path: second.path, content: "Článek 2" },
+  ]);
   expect(requests).toEqual([
     {
       method: "POST",
@@ -826,33 +850,35 @@ test("readers select files across folders and download a single archive", async 
 
 test("the Context menu exports the entire skill using the package endpoint", async () => {
   const { downloads } = mount({ withFile: true });
-  const click = watchDownloads();
-  fireEvent.click(
-    screen.getByRole("button", { name: messages.common.download }),
+  using saved = observeDownloads();
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.common.download }),
+    );
+  });
+  const action = await screen.findByRole("menuitem", {
+    name: messages.knowledge.agentSkills.downloadWholeSkill,
+  });
+  await act(async () => {
+    fireEvent.click(action);
+  });
+  await waitFor(() =>
+    expect(saved.clicks.map(({ href }) => href)).toEqual([
+      "http://localhost:3001/v1/exports/package.zip",
+    ]),
   );
-  fireEvent.click(
-    await screen.findByRole("menuitem", {
-      name: messages.knowledge.agentSkills.downloadWholeSkill,
-    }),
-  );
-  await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
   expect(downloads).toEqual(["zip"]);
 });
 
 test("right-click downloads the addressed resource under its UTF-8 name", async () => {
   const { downloads } = mount({ withFile: true });
-  const names: string[] = [];
-  const click = spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
-    function (this: HTMLAnchorElement) {
-      names.push(this.download);
-    },
-  );
-  spies.push(click);
+  using saved = observeDownloads();
   await openFileMenu();
   fireEvent.click(
     screen.getByRole("menuitem", { name: messages.common.download }),
   );
-  await waitFor(() => expect(names).toEqual(["příloha.md"]));
+  const file = await waitFor(() => saved.singleBlob("příloha.md"));
+  expect(await file.text()).toBe(resource.content);
   expect(downloads).toEqual([resource.id]);
 });
 
