@@ -90,6 +90,7 @@ import {
 import type { TransactionOf } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import type { AppleSignIn } from "@/api/env-apple-sign-in";
+import { webSessionPolicy } from "@/api/env-session";
 import { appendSetCookieHeaders } from "@/api/http/context";
 import type { RequestContext, ResponseHeaders } from "@/api/http/context";
 import { status } from "@/api/http/status";
@@ -1295,14 +1296,10 @@ const SIGN_IN_METHOD_CONFIRMATION_FAILED = failureSink({
   expected: [],
 });
 
-/** Session lifetime in seconds (7 days). */
-const SESSION_LIFETIME_SECONDS = 60 * 60 * 24 * 7;
-
-/** How often the session expiry is refreshed, in seconds (1 day). */
-const SESSION_UPDATE_AGE_SECONDS = 60 * 60 * 24;
+const sessionPolicy = webSessionPolicy(env);
 
 /** Signed session snapshots bound credential acceptance without storage reads. */
-export const SESSION_COOKIE_CACHE_MAX_AGE_SECONDS = 60;
+export const SESSION_COOKIE_CACHE_MAX_AGE_SECONDS = sessionPolicy.cacheMaxAge;
 
 const { cookiePrefix, useSecureCookies } = authCookiePolicy();
 
@@ -1829,10 +1826,7 @@ export const createAuth = (
     frameworkApi: requestBudgetFrameworkApi,
   });
   const sessionLifetime = createSessionLifetime({
-    store: createDatabaseSessionLifetimeStore(rootDb, {
-      expiresIn: SESSION_LIFETIME_SECONDS,
-      updateAge: SESSION_UPDATE_AGE_SECONDS,
-    }),
+    store: createDatabaseSessionLifetimeStore(rootDb, sessionPolicy.timing),
   });
   const syntheticAuthHooks = createSyntheticPrincipalAuthHooks();
   const demoConfig = getDemoAccountConfig();
@@ -2711,8 +2705,7 @@ export const createAuth = (
         ...SESSION_LIFETIME_FIELDS,
         ...SSO_SESSION_FIELDS,
       },
-      expiresIn: SESSION_LIFETIME_SECONDS,
-      updateAge: SESSION_UPDATE_AGE_SECONDS,
+      ...sessionPolicy.timing,
       ...AUTH_SESSION_STORAGE_OPTIONS,
       // Cached snapshots perform no database work. Their lifetime bounds
       // prior-credential acceptance; startup reads bypass this snapshot.
