@@ -42,6 +42,7 @@ const RELEASE_PUBLICATION_EVENTS = new Set([
 ]);
 
 class ReleaseCatchUpError extends Error {
+  /** @override */
   name = "ReleaseCatchUpError";
 }
 

@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 
 class MergeGroupParserSyncError extends Error {
+  /** @override */
   name = "MergeGroupParserSyncError";
 }
 

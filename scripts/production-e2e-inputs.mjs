@@ -13,6 +13,7 @@ const SOURCE_EXTENSION = /\.[cm]?[jt]sx?$/u;
 // ci-plan imports this before dependency installation, so configuration
 // failures throw without importing packages; the CLI entry reports and exits.
 class ProductionE2eInputError extends Error {
+  /** @override */
   name = "ProductionE2eInputError";
 }
 
