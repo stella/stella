@@ -1,0 +1,135 @@
+import { useState } from "react";
+
+import { useQueryClient } from "@tanstack/react-query";
+import { panic } from "better-result";
+import { useTranslations } from "use-intl";
+
+import { MAX_ORGANIZATION_LETTERHEAD_BYTES } from "@stll/api-contract/organization-letterhead";
+import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+
+import { LetterheadSettingsSection } from "@/components/letterhead/letterhead-settings-section";
+import { useLetterheadStatus } from "@/components/letterhead/use-letterhead-status";
+import { usePermissions } from "@/hooks/use-permissions";
+import { api } from "@/lib/api";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
+import { isDocxFile } from "@/lib/consts";
+import { unwrapApiResponse } from "@/lib/errors/api";
+import { notifyUserProblem } from "@/lib/errors/user-toast";
+import { uploadFileTooLargeMessage } from "@/lib/files/upload-file-validation";
+import { resourceMutation } from "@/lib/workspace-realtime";
+import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
+
+type ChangeLetterhead =
+  | { type: "upload"; file: File; revision: string }
+  | { type: "remove"; revision: string };
+
+export const OrganizationLetterheadCard = () => {
+  const t = useTranslations();
+  const { canRead, failed, pending, fetching, retry, status, queryKey } =
+    useLetterheadStatus();
+  const canEdit = usePermissions({ organizationSettings: ["update"] });
+  const queryClient = useQueryClient();
+  const [removeRevision, setRemoveRevision] = useState<string | null>(null);
+  const mutation = useSettingsMutation({
+    exceptionScope: {
+      type: "handler",
+      handlerId: "OrganizationLetterheadCard.save",
+    },
+    mutationFn: resourceMutation({
+      mutation: "updateOrganizationLetterhead",
+      queryClient,
+      scope: { type: "organization" },
+      mutationFn: async (change: ChangeLetterhead) => {
+        const { revision } = change;
+        switch (change.type) {
+          case "upload":
+            return invokeCapability(
+              "organization-settings.letterhead.update",
+              async (request) =>
+                unwrapApiResponse(
+                  await api["organization-settings"].letterhead.post(
+                    { file: change.file, revision },
+                    request,
+                  ),
+                ),
+            );
+          case "remove":
+            return invokeCapability(
+              "organization-settings.letterhead.delete",
+              async (request) =>
+                unwrapApiResponse(
+                  await api["organization-settings"].letterhead.delete(
+                    { revision },
+                    request,
+                  ),
+                ),
+            );
+          default:
+            change satisfies never;
+            return panic("Unhandled letterhead action");
+        }
+      },
+    }),
+    invalidate: queryKey,
+    invalidateOn: "settled",
+    errorToast: {
+      title: t("errors.actionFailed"),
+      description: t("common.letterhead.description"),
+    },
+  });
+
+  if (!canRead && !failed && !pending) {
+    return null;
+  }
+
+  const busy = mutation.isPending || fetching;
+  const title = t("common.letterhead.title");
+  const upload = (file: File, revision: string) => {
+    if (!isDocxFile(file)) {
+      notifyUserProblem("expected", t("templates.invalidFileType"));
+      return;
+    }
+    if (file.size > MAX_ORGANIZATION_LETTERHEAD_BYTES) {
+      notifyUserProblem(
+        "expected",
+        uploadFileTooLargeMessage(MAX_ORGANIZATION_LETTERHEAD_BYTES),
+      );
+      return;
+    }
+    mutation.mutate({ type: "upload", file, revision });
+  };
+
+  return (
+    <>
+      <LetterheadSettingsSection
+        status={status}
+        failed={failed}
+        canEdit={canEdit}
+        busy={busy}
+        retry={retry}
+        onUpload={upload}
+        onRemove={setRemoveRevision}
+      />
+      <DestructiveConfirmDialog
+        cancelLabel={t("common.cancel")}
+        confirmation={title}
+        confirmLabel={t("common.remove")}
+        description={t("common.letterhead.remove")}
+        inputLabel={t("admin.deleteTypeToConfirm", { name: title })}
+        loading={mutation.isPending}
+        onConfirm={() => {
+          if (removeRevision !== null) {
+            mutation.mutate({ type: "remove", revision: removeRevision });
+          }
+        }}
+        onOpenChange={(open) => {
+          if (!open) {
+            setRemoveRevision(null);
+          }
+        }}
+        open={removeRevision !== null && canEdit}
+        title={t("common.confirmAction")}
+      />
+    </>
+  );
+};

@@ -127,6 +127,8 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { roleOptions } = await import("@/lib/auth-queries");
+const { letterheadOptions } = await import("@/queries/organization-settings");
 const { TemplateForm } = await import("./template-form");
 const { ClauseDriftPopover } =
   await import("@/routes/knowledge/-components/template-studio-inspector");
@@ -142,6 +144,11 @@ const renderFillPage = (children: ReactElement) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  queryClient.setQueryData(roleOptions.queryKey, "member");
+  queryClient.setQueryData(
+    letterheadOptions({ organizationId: "org-1", userId: "user-1" }).queryKey,
+    { configured: true, revision: "a".repeat(64) },
+  );
   const rootRoute = router.createRootRoute({ component: () => children });
   const appRouter = router.createRouter({
     routeTree: rootRoute,
@@ -433,6 +440,7 @@ test("template generation holds the submitted fields through refusal and downloa
     );
     await waitFor(() => expect(submittedFills).toHaveLength(1));
     expect(submittedFills.at(0)).toMatchObject({
+      applyLetterhead: true,
       values: { party: "First party" },
     });
     await waitFor(() => expect(view.queryByRole("menu") === null).toBe(true));
@@ -454,6 +462,13 @@ test("template generation holds the submitted fields through refusal and downloa
     expect(view.getByDisplayValue("First party")).toBe(field());
     expect(completed).toEqual([]);
     expect(names).toEqual([]);
+    const letterhead = view.getByRole("switch", {
+      name: messages.common.letterhead.template,
+    });
+    fireEvent.click(letterhead);
+    await waitFor(() =>
+      expect(letterhead.getAttribute("aria-checked")).toBe("false"),
+    );
     fillGate = retry.promise;
     fireEvent.change(field(), { target: { value: "Corrected party" } });
     act(() => {
@@ -462,6 +477,7 @@ test("template generation holds the submitted fields through refusal and downloa
     });
     await waitFor(() => expect(submittedFills).toHaveLength(2));
     expect(submittedFills.at(1)).toMatchObject({
+      applyLetterhead: false,
       values: { party: "Corrected party" },
     });
     expect(input.closest("fieldset[disabled][inert]")).not.toBeNull();

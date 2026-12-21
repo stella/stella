@@ -304,6 +304,14 @@
     "lastUpdated": "Ostatnia aktualizacja",
     "layoutResetAfterProblem": "Po wystąpieniu problemu przywrócono domyślny układ.",
     "legalDatabase": "Baza danych prawnych",
+    "letterhead": {
+      "description": "Wybierz plik DOCX z nagłówkami lub stopkami, w tym dla pierwszej strony. Istniejące dokumenty pozostaną bez zmian.",
+      "remove": "Usunąć papier firmowy dla nowych dokumentów i szablonów?",
+      "replace": "Zastąp plik DOCX",
+      "template": "Dodaj papier firmowy, jeśli szablon nie ma nagłówków ani stopek",
+      "title": "Papier firmowy organizacji",
+      "use": "Użyj papieru firmowego organizacji"
+    },
     "loadFailed": "Nie udało się wczytać.",
     "loadMore": "Załaduj więcej",
     "loading": "Ładowanie",
@@ -601,6 +609,7 @@
       "legalHoldActive": "Usunięcie jest zablokowane, ponieważ te dane muszą zostać zachowane.",
       "legalSourceEntityLimitReached": "Ta sprawa osiągnęła limit elementów, dlatego nie można było utworzyć dokumentu.",
       "legalSourceFilePropertyMissing": "W tej sprawie brakuje właściwości pliku, dlatego nie można było utworzyć dokumentu.",
+      "letterheadNotApplied": "Nie udało się dodać papieru firmowego. Sprawdź nagłówki i stopki lub wyłącz papier firmowy i spróbuj ponownie.",
       "localRunAnonymizedRefusal": "Agent programistyczny na Twoim komputerze odczytuje Twoje dokumenty w oryginalnej postaci, więc wiadomości do niego nie można zanonimizować. Wyślij ją bez anonimizacji.",
       "matterContactCapacityExceeded": "Ta sprawa zawiera więcej kontaktów, niż można wyświetlić. Usuń widoczne powiązania z kontaktami, aby wyświetlić pozostałe kontakty.",
       "matterContactCapacityReached": "Ta sprawa osiągnęła limit kontaktów. Usuń jedno powiązanie z kontaktem przed dodaniem kolejnego.",

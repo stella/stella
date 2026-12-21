@@ -2930,6 +2930,20 @@
     "title": "organization-settings.groups.update"
   },
   {
+    "access": "destructive",
+    "command": ["capability", "organization-settings", "letterhead-delete"],
+    "description": "Remove the default letterhead from future documents. Existing documents stay unchanged. Pass revision from organization-settings.letterhead.get. On version_conflict reload and check the current setting.",
+    "name": "capability:organization-settings.letterhead.delete",
+    "title": "organization-settings.letterhead.delete"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "organization-settings", "letterhead-get"],
+    "description": "Check whether this organization has a letterhead. Pass revision to organization-settings.letterhead.delete to remove it. To replace it, upload a DOCX in organization settings.",
+    "name": "capability:organization-settings.letterhead.get",
+    "title": "organization-settings.letterhead.get"
+  },
+  {
     "access": "write",
     "command": [
       "capability",

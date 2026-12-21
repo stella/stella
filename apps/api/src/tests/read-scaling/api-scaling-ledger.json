@@ -1974,6 +1974,13 @@
       }
     },
     {
+      "id": "DELETE /v1/organization-settings/letterhead",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Clear one matching revision and record the setting change."
+      }
+    },
+    {
       "id": "DELETE /v1/organization-settings/sso/domains/:domainId",
       "reason": {
         "type": "awaits-write-harness",
@@ -2328,6 +2335,13 @@
       "reason": {
         "type": "awaits-write-harness",
         "note": "Reads stored content; its one write is the delivery audit row. Still a read surface to measure."
+      }
+    },
+    {
+      "id": "GET /v1/organization-settings/letterhead/content",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Deliver one normalized DOCX and record the access audit row."
       }
     },
     {
@@ -3926,6 +3940,13 @@
       "id": "POST /v1/organization-settings/desktop-ai-actions",
       "reason": {
         "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/organization-settings/letterhead",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Replace one bounded DOCX after the upload scan and a revision check."
       }
     },
     {

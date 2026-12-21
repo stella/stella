@@ -31,6 +31,13 @@ const visualLoaders = {
       return { default: McpReconnectPlayground };
     },
   },
+  "organization-letterhead": {
+    load: async () => {
+      const { OrganizationLetterheadPlayground } =
+        await import("./-components/organization-letterhead-playground");
+      return { default: OrganizationLetterheadPlayground };
+    },
+  },
   "notification-panel": {
     load: async () => {
       const { NotificationPanelPlayground } =

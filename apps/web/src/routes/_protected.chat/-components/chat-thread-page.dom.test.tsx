@@ -353,6 +353,12 @@ const serveSavedBuilder = ({
           prompts: [],
         } satisfies WebApiRoutes["chat"]["threads"][":threadId"]["suggested-prompts"]["post"]["response"][200]);
       }
+      if (pathname.endsWith("/organization-settings/letterhead")) {
+        return Response.json({
+          configured: false,
+          revision: "none",
+        } satisfies WebApiRoutes["organization-settings"]["letterhead"]["get"]["response"][200]);
+      }
       if (pathname.endsWith("/organization-settings/ai-availability")) {
         return Response.json(
           aiAvailable ? aiAvailableResponse() : aiUnavailableResponse(),

@@ -746,6 +746,18 @@ export const RESOURCE_MUTATION_WRITES = {
   updateOrganizationSettings: [
     { type: "handler-route", method: "POST", route: "/organization-settings" },
   ],
+  updateOrganizationLetterhead: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/letterhead",
+    },
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/organization-settings/letterhead",
+    },
+  ],
   recordClaimReview: [
     {
       type: "handler-route",

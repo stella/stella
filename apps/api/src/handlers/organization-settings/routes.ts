@@ -43,6 +43,10 @@ import listGroups from "@/api/handlers/organization-settings/groups/list";
 import addGroupMember from "@/api/handlers/organization-settings/groups/members/add";
 import removeGroupMember from "@/api/handlers/organization-settings/groups/members/remove";
 import updateGroup from "@/api/handlers/organization-settings/groups/update";
+import getLetterheadContent from "@/api/handlers/organization-settings/letterhead/content/get";
+import deleteLetterhead from "@/api/handlers/organization-settings/letterhead/delete";
+import getLetterhead from "@/api/handlers/organization-settings/letterhead/get";
+import updateLetterhead from "@/api/handlers/organization-settings/letterhead/update";
 import updateLocalRunNetworkPolicy from "@/api/handlers/organization-settings/local-runs/network/update";
 import updateLocalRunApprovalCeiling from "@/api/handlers/organization-settings/local-runs/update";
 import updateMemberBillingAccess from "@/api/handlers/organization-settings/members/billing-access/update";
@@ -217,6 +221,12 @@ export const organizationSettingsRoute = mount(
         GET: readAnonymizationBlacklist,
         PUT: updateAnonymizationBlacklist,
       },
+      "/letterhead": {
+        GET: getLetterhead,
+        POST: updateLetterhead,
+        DELETE: deleteLetterhead,
+      },
+      "/letterhead/content": { GET: getLetterheadContent },
       "/groups": { GET: listGroups, POST: createGroup },
       "/groups/:groupId": { PATCH: updateGroup, DELETE: deleteGroup },
       "/groups/:groupId/members/:userId": {

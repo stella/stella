@@ -5,6 +5,7 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
+import { prepareAuthoredDocument } from "@/api/lib/docx-authoring/organization-letterhead";
 import {
   documentWriteRefusalHandlerError,
   DocumentWriteRefusedError,
@@ -30,6 +31,7 @@ type CreateBlankDocumentOptions = {
   workspaceId: SafeId<"workspace">;
   userId: SafeId<"user">;
   recordAuditEvent: AuditRecorder;
+  applyLetterhead?: boolean | undefined;
   buffer: Uint8Array | ArrayBuffer;
   name: string;
   parentId: SafeId<"entity"> | null;
@@ -44,6 +46,7 @@ export const createBlankDocument = async ({
   userId,
   recordAuditEvent,
   buffer,
+  applyLetterhead,
   name,
   parentId,
   style,
@@ -59,6 +62,16 @@ export const createBlankDocument = async ({
     }
   }
 
+  const authored = await prepareAuthoredDocument({
+    scopedDb,
+    organizationId,
+    document: buffer,
+    kind: "generated",
+    applyLetterhead,
+  });
+  if (Result.isError(authored)) {
+    return Result.err(authored.error);
+  }
   return await createEntityFromBuffer({
     authority: CALLER_AUTHORIZED,
     scopedDb,
@@ -66,7 +79,7 @@ export const createBlankDocument = async ({
     workspaceId,
     userId,
     recordAuditEvent,
-    buffer,
+    buffer: authored.value,
     fileName: `${name}.docx`,
     mimeType: DOCX_MIME_TYPE,
     encryption: serverBuiltFileEncryption(),

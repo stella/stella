@@ -396,6 +396,7 @@ export const TAGGED_FAILURE_REASON = {
   LegalHoldActiveError: "conflict",
   LegalSearchUnavailableError: "tagged_failure",
   LegalSourceCompileError: "tagged_failure",
+  LetterheadApplicationError: "tagged_failure",
   LegislationAmendmentObservationError: "tagged_failure",
   LegislationCorpusReadError: "tagged_failure",
   LegislationCountryChangeRefused: "tagged_failure",

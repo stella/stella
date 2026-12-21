@@ -196,8 +196,10 @@ export const AddEntityMenu = ({
   const handleCreateDocument = async (
     name: string,
     style: StyleSelection,
+    applyLetterhead: boolean,
   ): Promise<boolean> => {
     const input = {
+      applyLetterhead,
       name,
       parentId: parentId ? toSafeId<"entity">(parentId) : null,
     };
@@ -386,6 +388,7 @@ export const AddEntityMenu = ({
       {canCreateStyledDocument && (
         <StyleSetPickerDialog
           initialName={t("styleSets.untitledDocument")}
+          kind="document"
           onCreate={handleCreateDocument}
           onOpenChange={setStyleDialogOpen}
           open={styleDialogOpen}

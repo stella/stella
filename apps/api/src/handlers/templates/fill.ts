@@ -51,6 +51,7 @@ const fillBodySchema = v.object({
 });
 
 const fillQuerySchema = v.object({
+  applyLetterhead: v.exactOptional(v.picklist(["true", "false"])),
   format: v.exactOptional(v.picklist(["docx", "pdf"])),
   ...fileDeliveryRestTextQuery,
 });
@@ -61,7 +62,7 @@ type FillProps = {
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
   body: { file: File; values: string };
-  query: { format?: "docx" | "pdf" };
+  query: { format?: "docx" | "pdf"; applyLetterhead?: "true" | "false" };
 };
 
 const TEMPLATE_FILL_FAILED = failureSink({
@@ -98,7 +99,7 @@ export const fillHandler = async ({
   organizationId,
   userId,
   body: { file, values: valuesJson },
-  query: { format = "docx" },
+  query: { format = "docx", applyLetterhead },
 }: FillProps): Promise<Response | RenderedTemplateFill> => {
   if (file.type !== DOCX_MIME_TYPE) {
     return new Response(
@@ -159,6 +160,7 @@ export const fillHandler = async ({
   const result = await fillTemplateDocx({
     source: { name: sourceName, fileName: sourceName, file: scanned.value },
     values: parsed,
+    applyLetterhead: applyLetterhead !== "false",
     scopedDb,
     organizationId,
     thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
@@ -187,6 +189,9 @@ export const fillHandler = async ({
     return handlerRejectionResponse(result.usageRejection);
   }
   if ("error" in result) {
+    if (result.storedTemplateError) {
+      return handlerRejectionResponse(result.storedTemplateError);
+    }
     return new Response(JSON.stringify({ error: result.error }), {
       status: 400,
       headers: { "Content-Type": "application/json" },

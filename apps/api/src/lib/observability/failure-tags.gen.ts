@@ -382,6 +382,7 @@ export const FAILURE_TAGS = [
   "LegislationCountryChangeRefused",
   "LegislationFacetsError",
   "LegislationShelfError",
+  "LetterheadApplicationError",
   "LimiterStoreUnavailableError",
   "LinkRecallPayloadError",
   "LinkedWriteRefusedError",

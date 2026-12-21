@@ -11,6 +11,7 @@ import {
   CLAUSE_LIMIT_ERROR_CODE,
 } from "@stll/api-contract/error";
 import { MODEL_RUN_CAP_CODES } from "@stll/api-contract/model-run-caps";
+import { LETTERHEAD_NOT_APPLIED_CODE } from "@stll/api-contract/organization-letterhead";
 
 import messages from "@/i18n/langs/en.json";
 import { userErrorFromThrown, userErrorMessage } from "@/lib/errors/user-safe";
@@ -20,6 +21,15 @@ import {
   isPreviewUnavailableError,
   toAPIError,
 } from "./api";
+
+test("letterhead refusals give a recovery action without exposing server wording", () => {
+  const error = toAPIError({
+    status: 422,
+    value: { code: LETTERHEAD_NOT_APPLIED_CODE, message: "Server wording" },
+  });
+  expect(isDisplayableAPIError(error)).toBe(true);
+  expect(error.message).toBe(messages.errors.apiCodes.letterheadNotApplied);
+});
 
 describe("files with no preview", () => {
   test("the wire code reads back as that state, with its own message", () => {

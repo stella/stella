@@ -89,6 +89,7 @@
     "@stll/conditions": "workspace:*",
     "@stll/country-codes": "workspace:*",
     "@stll/decision-reader": "workspace:*",
+    "@stll/docx-authoring": "workspace:*",
     "@stll/docx-core": "catalog:",
     "@stll/docx-utils": "workspace:*",
     "@stll/env": "workspace:*",

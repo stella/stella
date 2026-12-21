@@ -304,6 +304,14 @@
     "lastUpdated": "Viimati uuendatud",
     "layoutResetAfterProblem": "Pärast tõrget taastati vaikimisi paigutus.",
     "legalDatabase": "Õigusandmebaas",
+    "letterhead": {
+      "description": "Valige päiste või jalustega DOCX-fail, mis sisaldab ka esimese lehe päist või jalust, kui see on erinev. Olemasolevad dokumendid ei muutu.",
+      "remove": "Kas eemaldada kirjaplank tulevastelt dokumentidelt ja mallidelt?",
+      "replace": "Asenda DOCX-fail",
+      "template": "Lisa kirjaplank, kui mallil pole päiseid ega jaluseid",
+      "title": "Organisatsiooni kirjaplank",
+      "use": "Kasuta organisatsiooni kirjaplanki"
+    },
     "loadFailed": "Laadimine ebaõnnestus.",
     "loadMore": "Laadi rohkem",
     "loading": "Laadimine",
@@ -601,6 +609,7 @@
       "legalHoldActive": "Kustutamine on blokeeritud, sest need andmed tuleb säilitada.",
       "legalSourceEntityLimitReached": "See toimik on jõudnud üksuste piirini, mistõttu dokumenti ei saanud luua.",
       "legalSourceFilePropertyMissing": "Sellel toimikul puudub faili atribuut, mistõttu dokumenti ei saanud luua.",
+      "letterheadNotApplied": "Kirjaplanki ei saanud lisada. Kontrollige päiseid ja jaluseid või lülitage kirjaplank välja ja proovige uuesti.",
       "localRunAnonymizedRefusal": "Teie arvutis töötav programmeerimisagent loeb teie dokumente sellisena, nagu need on, seega ei saa talle saadetavat sõnumit anonüümida. Saatke see anonüümimiseta.",
       "matterContactCapacityExceeded": "Selles toimikus on rohkem kontakte, kui saab kuvada. Ülejäänud kontaktide kuvamiseks eemaldage nähtavaid kontaktiseoseid.",
       "matterContactCapacityReached": "See toimik on saavutanud kontaktide arvu ülempiiri. Enne uue kontakti lisamist eemaldage üks kontaktiseos.",

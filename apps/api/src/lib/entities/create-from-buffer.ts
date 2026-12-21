@@ -694,19 +694,21 @@ const createDocument = async ({
   // must NOT invoke `maybeStartUploadTriggeredFlows` — only genuine USER uploads
   // fire the file-upload trigger, so a flow-created document can never spawn
   // another flow run. Keep the upload trigger out of this call site.
-  detached(
-    async () =>
-      dependencies
-        .processExtraction(entityId)
-        .catch(
-          createErrorCapture(
-            handlerErrorContext(
-              "createEntityFromBuffer.dependencies_processExtraction",
+  afterCommit(() => {
+    detached(
+      async () =>
+        dependencies
+          .processExtraction(entityId)
+          .catch(
+            createErrorCapture(
+              handlerErrorContext(
+                "createEntityFromBuffer.dependencies_processExtraction",
+              ),
             ),
           ),
-        ),
-    "create-from-buffer.process-extraction",
-  );
+      "create-from-buffer.process-extraction",
+    );
+  });
   afterCommit(() => {
     detached(
       async () =>

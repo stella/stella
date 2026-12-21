@@ -81,6 +81,7 @@ type Scenario<Input> = {
         idKey: string;
         expected: (id: string) => unknown;
         timestampFormat?: "date" | "iso";
+        readStoredFieldId?: (id: string) => Promise<string>;
         readStoredTimestamps?: (
           id: string,
         ) => Promise<{ createdAt: Date; updatedAt?: Date }>;
@@ -182,8 +183,11 @@ export const verifyWrite = async <Input>(
             success.code < 400),
         "retry must succeed",
       );
+      const rejected = await observeAttempt(run, refused, refusal.fault);
       deepStrictEqual(
-        unwrapStatus(await observeAttempt(run, refused, refusal.fault)),
+        rejected instanceof Response
+          ? { code: rejected.status, value: await rejected.json() }
+          : unwrapStatus(rejected),
         expected.refusal,
         "unexpected refusal",
       );
@@ -217,6 +221,12 @@ export const verifyWrite = async <Input>(
           "expected response must include the returned ID",
         );
         let response = responseFor(id);
+        if (createdResponse?.readStoredFieldId) {
+          const fieldId = await createdResponse.readStoredFieldId(id);
+          ok(isUuid(fieldId), "expected a saved field ID");
+          ok(isRecord(response) && !("fieldId" in response));
+          response = { ...response, fieldId };
+        }
         if (createdResponse?.readStoredTimestamps) {
           const stored = await createdResponse.readStoredTimestamps(id);
           const { createdAt, updatedAt } = stored;
@@ -323,11 +333,23 @@ export const verifyWrite = async <Input>(
   );
 };
 
-export const testWriteWorkflow = <Input>(
+export const testWriteWorkflow = <Input, Fixtures extends unknown[]>(
   subject: Subject<Input>,
   title: string,
-  setup: Setup<Input>,
-) => test(title, async () => await verifyWrite(subject, setup));
+  setup: (
+    verify: Parameters<Setup<Input>>[0],
+    ...fixtures: Fixtures
+  ) => Promise<void>,
+  ...fixtures: Fixtures
+) =>
+  test(
+    title,
+    async () =>
+      await verifyWrite(
+        subject,
+        async (verify) => await setup(verify, ...fixtures),
+      ),
+  );
 
 export const testPostgresWriteWorkflow = <Input>(
   subject: Subject<Input>,

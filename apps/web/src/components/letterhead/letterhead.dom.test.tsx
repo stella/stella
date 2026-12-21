@@ -1,0 +1,367 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { Result } from "better-result";
+import { afterAll, afterEach, expect, test } from "bun:test";
+import { ok } from "node:assert";
+
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+import messages from "@/i18n/langs/en.json" with { type: "json" };
+
+GlobalRegistrator.register({
+  url: "http://localhost:3000/settings/organization",
+});
+const originalFetch = globalThis.fetch;
+const { act, cleanup, fireEvent, render, screen, waitFor, within } =
+  await import("@testing-library/react");
+const { QueryClient, QueryClientProvider } =
+  await import("@tanstack/react-query");
+const { IntlProvider } = await import("use-intl");
+const { TooltipProvider } = await import("@stll/ui/tooltip");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
+const { roleOptions } = await import("@/lib/auth-queries");
+const { OrganizationLetterheadCard } =
+  await import("@/routes/_protected.settings/organization/-components/organization/letterhead-card");
+const { StyleSetPickerDialog } =
+  await import("@/features/style-sets/style-set-picker-dialog");
+
+afterEach(async () => {
+  await act(async () => cleanup());
+  globalThis.fetch = originalFetch;
+});
+afterAll(async () => {
+  await unregisterDomEnvironment();
+});
+
+const user = {
+  activeOrganizationId: "org-1",
+  email: "member@example.test",
+  id: "member-1",
+  image: null,
+  name: "Member",
+  preferredName: null,
+  timezoneId: "UTC",
+  wordEditShortcut: null,
+};
+
+const mount = (role: "owner" | "member" | "external") => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  client.setQueryData(roleOptions.queryKey, role);
+  const creations: boolean[] = [];
+  const renderPage = (
+    picker: boolean,
+    kind: "document" | "template" = "document",
+  ) => (
+    <QueryClientProvider client={client}>
+      <AuthenticatedUserProvider user={user}>
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          <TooltipProvider>
+            <OrganizationLetterheadCard />
+            {kind === "template" ? (
+              <StyleSetPickerDialog
+                kind="template"
+                open={picker}
+                onOpenChange={() => {}}
+                title={messages.templates.newTemplate}
+                initialName={messages.templates.untitledTemplate}
+                onCreate={async () => true}
+              />
+            ) : (
+              <StyleSetPickerDialog
+                kind="document"
+                open={picker}
+                onOpenChange={() => {}}
+                title={messages.styleSets.newDocument}
+                initialName={messages.styleSets.untitledDocument}
+                onCreate={async (_, __, applyLetterhead) => {
+                  creations.push(applyLetterhead);
+                  return true;
+                }}
+              />
+            )}
+          </TooltipProvider>
+        </IntlProvider>
+      </AuthenticatedUserProvider>
+    </QueryClientProvider>
+  );
+  const view = render(renderPage(false));
+  return {
+    client,
+    creations,
+    picker: (open: boolean) => view.rerender(renderPage(open)),
+    templatePicker: () => view.rerender(renderPage(true, "template")),
+  };
+};
+
+const fileButton = (name: string) => screen.getByRole("button", { name });
+const selectFile = (name: string) => {
+  const input = document.querySelector('input[type="file"]');
+  ok(input instanceof HTMLInputElement);
+  fireEvent.change(input, {
+    target: { files: [new File(["fixture"], name, { type: DOCX_MIME_TYPE })] },
+  });
+};
+
+test("a stale replacement reloads the setting; each new blank starts opted in until removal", async () => {
+  let configured = false;
+  let revision = "initial";
+  const saved: string[] = [];
+  const reads: string[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const path = new URL(request.url).pathname;
+      if (path === "/api/auth/get-session") {
+        return Response.json({
+          session: {
+            userId: user.id,
+            activeOrganizationId: user.activeOrganizationId,
+          },
+          user,
+        });
+      }
+      if (path === "/v1/style-sets") {
+        return Response.json({ items: [] });
+      }
+      if (path !== "/v1/organization-settings/letterhead") {
+        throw new TypeError("Unexpected settings request");
+      }
+      if (request.method === "GET") {
+        reads.push(revision);
+        return Response.json({ configured, revision });
+      }
+      if (request.method === "POST") {
+        const body = init?.body;
+        ok(body instanceof FormData);
+        if (body.get("revision") !== revision) {
+          return Response.json(
+            { code: "version_conflict", message: "Setting changed" },
+            { status: 409 },
+          );
+        }
+        const file = body.get("file");
+        ok(file instanceof File);
+        saved.push(file.name);
+        revision = file.name;
+        configured = true;
+      } else {
+        expect(request.method).toBe("DELETE");
+        expect(await request.json()).toEqual({ revision });
+        configured = false;
+        revision = "removed";
+      }
+      return Response.json({ configured });
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const { client, picker, templatePicker, creations } = mount("owner");
+  const { chooseFile, letterhead, remove } = messages.common;
+  fireEvent.click(await screen.findByRole("button", { name: chooseFile }));
+  selectFile("first.docx");
+  await waitFor(() => expect(reads).toContain("first.docx"));
+  await waitFor(() =>
+    expect(fileButton(letterhead.replace).hasAttribute("disabled")).toBe(false),
+  );
+  fireEvent.click(fileButton(letterhead.replace));
+  revision = "other-admin";
+  selectFile("stale.docx");
+  await waitFor(() => expect(reads).toContain("other-admin"));
+  expect(saved).toEqual(["first.docx"]);
+  await waitFor(() =>
+    expect(fileButton(letterhead.replace).hasAttribute("disabled")).toBe(false),
+  );
+  fireEvent.click(fileButton(letterhead.replace));
+  selectFile("replacement.docx");
+  await waitFor(() => expect(reads).toContain("replacement.docx"));
+  expect(saved).toEqual(["first.docx", "replacement.docx"]);
+
+  for (const optOut of [true, false]) {
+    picker(true);
+    const control = await screen.findByRole("switch", { name: letterhead.use });
+    expect(control.getAttribute("aria-checked")).toBe("true");
+    if (optOut) {
+      fireEvent.click(control);
+      await waitFor(() =>
+        expect(control.getAttribute("aria-checked")).toBe("false"),
+      );
+    }
+    fireEvent.click(fileButton(messages.styleSets.create));
+    await waitFor(() => expect(creations.at(-1)).toBe(!optOut));
+    picker(false);
+  }
+  expect(creations).toEqual([false, true]);
+  await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
+  await waitFor(() =>
+    expect(fileButton(remove).hasAttribute("disabled")).toBe(false),
+  );
+  templatePicker();
+  const template = within(await screen.findByRole("dialog"));
+  expect(template.queryByRole("switch", { name: letterhead.use })).toBeNull();
+  expect(
+    template
+      .getByRole("button", { name: messages.styleSets.create })
+      .hasAttribute("disabled"),
+  ).toBe(false);
+  picker(false);
+  await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
+  fireEvent.click(fileButton(remove));
+  const dialog = within(await screen.findByRole("alertdialog"));
+  fireEvent.change(dialog.getByRole("textbox"), {
+    target: { value: letterhead.title },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: remove }));
+  await waitFor(() => expect(reads).toContain("removed"));
+  await screen.findByRole("button", { name: chooseFile });
+  picker(true);
+  await screen.findByRole("button", { name: messages.styleSets.create });
+  expect(screen.queryByRole("switch", { name: letterhead.use })).toBeNull();
+  cleanup();
+  client.clear();
+});
+
+test("members see status without administration and external collaborators never fetch it", async () => {
+  let reads = 0;
+  globalThis.fetch = Object.assign(
+    async () => {
+      reads += 1;
+      return Response.json({ configured: true, revision: "member" });
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const { client } = mount("member");
+  await screen.findByText(messages.common.active);
+  expect(
+    screen.queryByRole("button", { name: messages.common.remove }),
+  ).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: messages.common.letterhead.replace }),
+  ).toBeNull();
+  cleanup();
+  client.clear();
+  const external = mount("external");
+  expect(screen.queryByText(messages.common.letterhead.title)).toBeNull();
+  expect(reads).toBe(1);
+  cleanup();
+  external.client.clear();
+});
+
+test("chat reopens the same output on retry, re-applies on edit and refuses an outdated stamp", async () => {
+  const { createDraftLetterhead } = await import("./draft-letterhead");
+  const { ZipArchive } = await import("@stll/docx-core/zip");
+  const { createDocx, createEmptyDocument } = await import("@stll/folio-core");
+  const donor = new ZipArchive();
+  const word = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+  const rel =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  const relationships =
+    "http://schemas.openxmlformats.org/package/2006/relationships";
+  donor.set(
+    "[Content_Types].xml",
+    '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/></Types>',
+  );
+  donor.set(
+    "_rels/.rels",
+    `<Relationships xmlns="${relationships}"><Relationship Id="root" Type="${rel}/officeDocument" Target="word/document.xml"/></Relationships>`,
+  );
+  donor.set(
+    "word/document.xml",
+    `<w:document xmlns:w="${word}" xmlns:r="${rel}"><w:body><w:p/><w:sectPr><w:headerReference w:type="default" r:id="header"/></w:sectPr></w:body></w:document>`,
+  );
+  donor.set(
+    "word/_rels/document.xml.rels",
+    `<Relationships xmlns="${relationships}"><Relationship Id="header" Type="${rel}/header" Target="header1.xml"/></Relationships>`,
+  );
+  donor.set(
+    "word/header1.xml",
+    `<w:hdr xmlns:w="${word}"><w:p><w:r><w:t>Office</w:t></w:r></w:p></w:hdr>`,
+  );
+  const docxBase64 = Buffer.from(await donor.generate()).toString("base64");
+  const requests: string[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: string | URL | Request) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      requests.push(url.pathname);
+      if (url.searchParams.get("revision") !== "current") {
+        return Response.json(
+          { code: "version_conflict", message: "Setting changed" },
+          { status: 409 },
+        );
+      }
+      return Response.json({ docxBase64 });
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const queryClient = new QueryClient();
+  const caller = {
+    queryClient,
+    organizationId: user.activeOrganizationId,
+    userId: user.id,
+  };
+  expect(createDraftLetterhead({ ...caller, revision: null })).toBeNull();
+  const prepare = createDraftLetterhead({ ...caller, revision: "current" });
+  ok(prepare);
+  const draft = await createDocx(
+    createEmptyDocument({ initialText: "First paragraph" }),
+  );
+  const first = (await prepare(draft)).unwrap();
+  expect((await prepare(draft.slice(0))).unwrap()).toEqual(first);
+  expect(requests).toEqual(["/v1/organization-settings/letterhead/content"]);
+  const edited = (
+    await prepare(
+      await createDocx(
+        createEmptyDocument({ initialText: "Revised paragraph" }),
+      ),
+    )
+  ).unwrap();
+  const reopened = await ZipArchive.read(first);
+  expect(await reopened.entry("word/header1.xml")?.text()).toContain("Office");
+  expect(await reopened.entry("word/document.xml")?.text()).toContain(
+    "First paragraph",
+  );
+  expect(
+    await (await ZipArchive.read(edited)).entry("word/document.xml")?.text(),
+  ).toContain("Revised paragraph");
+  expect(requests).toHaveLength(2);
+  const stale = createDraftLetterhead({ ...caller, revision: "stale" });
+  ok(stale);
+  const refusal = await Result.tryPromise(async () => await stale(draft));
+  ok(Result.isError(refusal));
+  expect(refusal.error.cause).toMatchObject({ status: 409 });
+  queryClient.clear();
+});
+
+test("failed status reads block implicit application and let the author explicitly opt out", async () => {
+  globalThis.fetch = Object.assign(
+    async (input: string | URL | Request) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      if (url.pathname === "/v1/style-sets") {
+        return Response.json({ items: [] });
+      }
+      return Response.json({ message: "Unavailable" }, { status: 503 });
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const { client, picker, creations } = mount("member");
+  picker(true);
+  const dialog = within(await screen.findByRole("dialog"));
+  await dialog.findByRole("alert");
+  const create = dialog.getByRole("button", {
+    name: messages.styleSets.create,
+  });
+  fireEvent.click(create);
+  expect(creations).toEqual([]);
+  const control = dialog.getByRole("switch", {
+    name: messages.common.letterhead.use,
+  });
+  fireEvent.click(control);
+  await waitFor(() =>
+    expect(control.getAttribute("aria-checked")).toBe("false"),
+  );
+  fireEvent.click(create);
+  await waitFor(() => expect(creations).toEqual([false]));
+  cleanup();
+  client.clear();
+});

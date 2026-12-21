@@ -304,6 +304,14 @@
     "lastUpdated": "Pēdējoreiz atjaunināts",
     "layoutResetAfterProblem": "Pēc kļūmes tika atjaunots noklusējuma izkārtojums.",
     "legalDatabase": "Juridiskā datubāze",
+    "letterhead": {
+      "description": "Izvēlieties DOCX failu ar galvenēm vai kājenēm, tostarp pirmajai lappusei. Esošie dokumenti nemainīsies.",
+      "remove": "Vai noņemt veidlapu turpmākajiem dokumentiem un veidnēm?",
+      "replace": "Aizstāt DOCX failu",
+      "template": "Pievienot veidlapu, ja veidnē nav galveņu un kājeņu",
+      "title": "Organizācijas veidlapa",
+      "use": "Izmantot organizācijas veidlapu"
+    },
     "loadFailed": "Neizdevās ielādēt.",
     "loadMore": "Ielādēt vairāk",
     "loading": "Ielādē",
@@ -601,6 +609,7 @@
       "legalHoldActive": "Dzēšana ir bloķēta, jo šie ieraksti ir jāsaglabā.",
       "legalSourceEntityLimitReached": "Šajā lietā ir sasniegts vienumu ierobežojums, tāpēc dokumentu nevarēja izveidot.",
       "legalSourceFilePropertyMissing": "Šajā lietā trūkst faila rekvizīta, tāpēc dokumentu nevarēja izveidot.",
+      "letterheadNotApplied": "Neizdevās pievienot veidlapu. Pārbaudiet galvenes un kājenes vai izslēdziet veidlapu un mēģiniet vēlreiz.",
       "localRunAnonymizedRefusal": "Programmēšanas aģents jūsu datorā lasa jūsu dokumentus tādus, kādi tie ir, tāpēc tam adresētu ziņu nevar anonimizēt. Nosūtiet to bez anonimizācijas.",
       "matterContactCapacityExceeded": "Šajā lietā ir vairāk kontaktu, nekā iespējams parādīt. Noņemiet redzamās kontaktu piesaistes, lai parādītu pārējos kontaktus.",
       "matterContactCapacityReached": "Šī lieta ir sasniegusi kontaktu skaita ierobežojumu. Pirms pievienojat vēl vienu kontaktu, noņemiet vienu kontakta piesaisti.",

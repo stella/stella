@@ -1,4 +1,5 @@
 import { panic } from "better-result";
+import { eq } from "drizzle-orm";
 
 import { MAX_AUTO_CONNECT_ISSUERS_PER_ORGANIZATION } from "@stll/api-contract/auto-connect";
 
@@ -7,6 +8,7 @@ import {
   listRecentSecurityEmailsForUser,
   readUserSsoSignIn,
 } from "@/api/db/root";
+import { organizationSettings } from "@/api/db/schema";
 import { readMemberOrganizationSsoProviders } from "@/api/handlers/auth/routes";
 import { readBillingDraftSettings } from "@/api/handlers/desktop-time-entries/billing-draft-settings";
 import resolveDesktopMatters from "@/api/handlers/desktop-time-entries/resolve";
@@ -25,6 +27,7 @@ import {
   readBillingKnowledgeFile,
 } from "@/api/handlers/organization-settings/billing-drafts";
 import readBillingDraftConfiguration from "@/api/handlers/organization-settings/billing-drafts/get";
+import getLetterhead from "@/api/handlers/organization-settings/letterhead/get";
 import readOrganizationSsoHandler from "@/api/handlers/organization-settings/sso/get";
 import { ssoProviderUrls } from "@/api/handlers/organization-settings/sso/sso-urls";
 import readOrganizationTwoFactorHandler from "@/api/handlers/organization-settings/two-factor/get";
@@ -33,6 +36,7 @@ import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { HttpStatusResponse } from "@/api/http/status";
 import { resolveMemberAuthorization } from "@/api/lib/auth";
 import { listOrganizationScimTokens } from "@/api/lib/auth/scim-management";
+import { createSafeId } from "@/api/lib/branded-types";
 import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
 import { readOrganizationAiClientSettings } from "@/api/lib/db/ai-client-policy";
 import type { AiClientPolicyDb } from "@/api/lib/db/ai-client-policy";
@@ -43,6 +47,7 @@ import type { TrustedIssuerDb } from "@/api/lib/db/trusted-issuers";
 import { readOrganizationTwoFactorSettings } from "@/api/lib/db/two-factor-policy";
 import type { TwoFactorPolicyDb } from "@/api/lib/db/two-factor-policy";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { letterheadTemplate } from "@/api/tests/helpers/template-stories";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { measureDesktopBillingDraftSettings } from "@/api/tests/read-scaling/desktop-billing-drafts";
 import { measureDesktopMatterResolve } from "@/api/tests/read-scaling/desktop-matter-resolve";
@@ -172,6 +177,57 @@ export const readScalingScenarios = [
     expectedRows: 10,
     definition: resolveDesktopMatters,
     measure: measureDesktopMatterResolve,
+  },
+  {
+    name: "organization letterhead status",
+    expectedRows: 1,
+    definition: getLetterhead,
+    measure: async (fixture: ReadFixture) => {
+      const id = createSafeId<"organizationSettings">();
+      const revision = Bun.randomUUIDv7();
+      await fixture.db.insert(organizationSettings).values({
+        id,
+        organizationId: fixture.organizationId,
+        letterheadRevision: revision,
+        letterheadDocx: Buffer.from(await letterheadTemplate("Stationery")),
+      });
+      try {
+        return await runWithMeasuredQueryCounter(async (counter) => {
+          const response = await getLetterhead.handler(
+            asTestRaw<Parameters<typeof getLetterhead.handler>[0]>({
+              safeDb: fixture.safeDb,
+              user: { id: fixture.userId },
+              session: { activeOrganizationId: fixture.organizationId },
+              memberRole: sessionMemberRole("member"),
+              request: new Request(
+                "https://example.test/v1/organization-settings/letterhead",
+              ),
+              route:
+                "/v1/organization-settings/letterhead" satisfies ApiRoutePath,
+            }),
+          );
+          if (
+            response instanceof HttpStatusResponse ||
+            !response.configured ||
+            response.revision !== revision
+          ) {
+            return panic(
+              "Letterhead status must reflect the active organization",
+            );
+          }
+          return {
+            statements: counter.count,
+            transactionRoundTrips: counter.transactions,
+            responseBytes: Buffer.byteLength(JSON.stringify(response)),
+            rows: 1,
+          };
+        });
+      } finally {
+        await fixture.db
+          .delete(organizationSettings)
+          .where(eq(organizationSettings.id, id));
+      }
+    },
   },
   {
     name: "organization billing draft configuration",

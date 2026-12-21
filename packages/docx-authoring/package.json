@@ -9,6 +9,7 @@
   "exports": {
     "./document": "./src/document.ts",
     "./legal-source": "./src/legal-source.ts",
+    "./letterhead": "./src/letterhead.ts",
     "./markdown": "./src/markdown.ts",
     "./transcript": "./src/transcript.ts"
   },

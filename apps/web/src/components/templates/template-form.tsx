@@ -61,6 +61,7 @@ import {
   useBlockingSubmission,
 } from "@/components/blocking-form";
 import { DatePickerPopover } from "@/components/date-picker-popover";
+import { useDocumentLetterhead } from "@/components/letterhead/use-document-letterhead";
 import {
   MatterTargetPicker,
   useResolveMatterTarget,
@@ -1421,8 +1422,10 @@ const StructureWarnings = ({ errors }: { errors: StructureError[] }) => {
   );
 };
 
-type TemplateDisabledReasonsOptions = {
+type TemplateSubmissionOptions = {
   loading: boolean;
+  hasErrors: boolean;
+  letterheadDisabledReason: string | null;
   t: (
     key:
       | "templates.generating"
@@ -1431,20 +1434,24 @@ type TemplateDisabledReasonsOptions = {
   ) => string;
 };
 
-const templateDisabledReasons = ({
+const templateSubmissionState = ({
   loading,
+  hasErrors,
+  letterheadDisabledReason,
   t,
-}: TemplateDisabledReasonsOptions) => {
-  if (loading) {
-    const reason = t("templates.generating");
-    return {
-      generationDisabledReason: reason,
-      chooseMatterDisabledReason: reason,
-    };
-  }
+}: TemplateSubmissionOptions) => {
+  const waiting = loading || letterheadDisabledReason !== null;
+  const waitingReason = letterheadDisabledReason ?? t("templates.generating");
   return {
-    generationDisabledReason: t("templates.correctFormErrors"),
-    chooseMatterDisabledReason: t("common.selectAMatter"),
+    waiting,
+    waitingReason,
+    generationDisabled: waiting || hasErrors,
+    generationDisabledReason: waiting
+      ? waitingReason
+      : t("templates.correctFormErrors"),
+    chooseMatterDisabledReason: waiting
+      ? waitingReason
+      : t("common.selectAMatter"),
   };
 };
 
@@ -1926,6 +1933,11 @@ export const TemplateForm = ({
     return true;
   });
 
+  const {
+    applyLetterhead,
+    control: letterheadControl,
+    disabledReason: letterheadDisabledReason,
+  } = useDocumentLetterhead(false, "template");
   const handleDownload = useCallback(
     async (format: FillFormat, { skipEmptyGate = false } = {}) => {
       if (!validateAll(values)) {
@@ -1967,7 +1979,7 @@ export const TemplateForm = ({
           return api
             .templates({ templateId })
             .fill.post(
-              { values: submitValues, clauseOverrides },
+              { values: submitValues, clauseOverrides, applyLetterhead },
               { query: { format } },
             );
         }
@@ -1979,7 +1991,12 @@ export const TemplateForm = ({
         return api.templates.fill.post(
           // The upload route is multipart, so its values stay JSON-encoded.
           { file, values: JSON.stringify(submitValues) },
-          { query: { format } },
+          {
+            query: {
+              format,
+              applyLetterhead: applyLetterhead ? "true" : "false",
+            },
+          },
         );
       };
       const response = await fillResponse();
@@ -2038,6 +2055,7 @@ export const TemplateForm = ({
     },
     [
       values,
+      applyLetterhead,
       clauseOverrides,
       fields,
       aiConditionFields,
@@ -2108,6 +2126,7 @@ export const TemplateForm = ({
       operation: `templates.${templateId}.fill-to.${workspaceId}`,
       body: {
         values: submitValues,
+        applyLetterhead,
         clauseOverrides,
         ...(parentId !== null && { parentId: toSafeId<"entity">(parentId) }),
       },
@@ -2287,14 +2306,25 @@ export const TemplateForm = ({
   };
 
   const submission = useBlockingSubmission({
-    onSubmit: async () => await createDocument(),
+    onSubmit: async () => {
+      if (letterheadDisabledReason === null) {
+        await createDocument();
+      }
+    },
   });
   const loading = submission.pending;
-  const { generationDisabledReason, chooseMatterDisabledReason } =
-    templateDisabledReasons({
-      loading,
-      t,
-    });
+  const {
+    waiting,
+    waitingReason,
+    generationDisabled,
+    generationDisabledReason,
+    chooseMatterDisabledReason,
+  } = templateSubmissionState({
+    loading,
+    hasErrors,
+    letterheadDisabledReason,
+    t,
+  });
 
   const confirmEmptyWarning = async () => {
     if (emptyWarning === null) {
@@ -2520,8 +2550,8 @@ export const TemplateForm = ({
                 {t("common.goBack")}
               </Button>
               <Button
-                disabled={loading}
-                disabledReason={t("templates.generating")}
+                disabled={waiting}
+                disabledReason={waitingReason}
                 onClick={submission.action(confirmEmptyWarning)}
                 size="xs"
                 type="button"
@@ -2532,6 +2562,7 @@ export const TemplateForm = ({
           </div>
         )}
 
+        {letterheadControl}
         {/* Pinned action row, styled like the Studio's other chrome rows.
           Destination is the axis: download (format is a sub-choice in the
           menu) vs. file the document in a matter (the primary when a matter
@@ -2546,7 +2577,7 @@ export const TemplateForm = ({
             <DropdownMenuTrigger
               render={
                 <Button
-                  disabled={loading || hasErrors}
+                  disabled={generationDisabled}
                   disabledReason={generationDisabledReason}
                   type="button"
                   variant={saveTarget === undefined ? "default" : "outline"}
@@ -2558,7 +2589,7 @@ export const TemplateForm = ({
             </DropdownMenuTrigger>
             <DropdownMenuContent>
               <DropdownMenuItem
-                disabled={loading || hasErrors}
+                disabled={generationDisabled}
                 onClick={submission.action(
                   async () => await runDownload("docx"),
                 )}
@@ -2566,7 +2597,7 @@ export const TemplateForm = ({
                 {t("templates.downloadDocx")}
               </DropdownMenuItem>
               <DropdownMenuItem
-                disabled={loading || hasErrors}
+                disabled={generationDisabled}
                 onClick={submission.action(
                   async () => await runDownload("pdf"),
                 )}
@@ -2578,7 +2609,7 @@ export const TemplateForm = ({
 
           {saveTarget?.kind === "chooseMatter" && (
             <Button
-              disabled={loading || hasErrors}
+              disabled={generationDisabled}
               disabledReason={generationDisabledReason}
               onClick={handleChooseMatter}
               type="button"
@@ -2588,7 +2619,7 @@ export const TemplateForm = ({
           )}
           {saveTarget?.kind === "matter" && (
             <Button
-              disabled={loading || hasErrors}
+              disabled={generationDisabled}
               disabledReason={generationDisabledReason}
               type="submit"
             >
@@ -2623,7 +2654,7 @@ export const TemplateForm = ({
                 {t("common.cancel")}
               </Button>
               <Button
-                disabled={matterTarget === null || loading}
+                disabled={matterTarget === null || waiting}
                 disabledReason={chooseMatterDisabledReason}
                 onClick={submission.action(async () => {
                   if (matterTarget !== null) {
