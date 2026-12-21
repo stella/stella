@@ -4362,6 +4362,7 @@
   "inspector.anonymization.labelPickerEmpty": "No matching label.",
   "inspector.anonymization.labelPickerPlaceholder": "Label",
   "inspector.anonymization.matchCount": "{count, plural, one {# match} other {# matches}} highlighted in this document.",
+  "inspector.anonymization.matchedOrganizationTermsHeading": "Organization terms in this document ({count})",
   "inspector.anonymization.matchedWorkspaceTermsHeading": "Matching workspace terms ({count})",
   "inspector.anonymization.noMatchesInDocument": "None of your workspace terms appear in this document.",
   "inspector.anonymization.noText": "This document has no text to anonymize. If it is a scan, run text recognition on it first.",

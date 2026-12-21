@@ -539,6 +539,7 @@
       "labelPickerEmpty": "Žádný odpovídající štítek.",
       "labelPickerPlaceholder": "Štítek",
       "matchCount": "{count, plural, one {V tomto dokumentu je zvýrazněn # údaj.} few {V tomto dokumentu jsou zvýrazněny # údaje.} many {V tomto dokumentu je zvýrazněno # údajů.} other {V tomto dokumentu je zvýrazněno # údajů.}}",
+      "matchedOrganizationTermsHeading": "Výrazy organizace nalezené v dokumentu ({count})",
       "matchedWorkspaceTermsHeading": "Výrazy ze slovníčku nalezené v dokumentu ({count})",
       "noMatchesInDocument": "Žádný výraz ze slovníčku se v tomto dokumentu nevyskytuje.",
       "noText": "V tomto dokumentu není text k anonymizaci. Pokud jde o sken, nejprve na něm spusťte rozpoznávání textu.",

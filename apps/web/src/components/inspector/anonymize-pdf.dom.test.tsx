@@ -32,6 +32,8 @@ const { getAnalytics } = await import("@/lib/analytics/provider");
 const { ClientOperationError } = await import("@/lib/errors/client");
 const { AnonymizedExportNoTextError } =
   await import("@/lib/pdf/anonymized-export-errors");
+const { documentMaskOptions } =
+  await import("@/lib/workspaces/queries/document-mask");
 const { anonymizationTermsOptions } =
   await import("@/lib/workspaces/queries/anonymization-terms");
 const { anonymizationAllowlistOptions } =
@@ -63,6 +65,10 @@ for (const failedRead of ["terms", "allowlist", "both"]) {
         queries: { retry: false, retryOnMount: false, refetchOnMount: false },
       },
     });
+    client.setQueryData(
+      documentMaskOptions({ workspaceId, fieldId }).queryKey,
+      { matches: [], textSha256: null },
+    );
     const terms = anonymizationTermsOptions(workspaceId);
     const allowlist = anonymizationAllowlistOptions({
       workspaceId,
@@ -133,6 +139,9 @@ const servePrintPdf = (respond: () => Promise<Response>) =>
     Object.assign(
       async (input: Parameters<typeof fetch>[0]) => {
         const path = new URL(new Request(input).url).pathname;
+        if (path.includes("/document-mask/")) {
+          return Response.json({ matches: [], textSha256: null });
+        }
         if (path.includes("/print-pdf/")) {
           return await respond();
         }
@@ -274,6 +283,9 @@ test.each(["completed", "pending"])(
       Object.assign(
         async (input: Parameters<typeof fetch>[0]) => {
           const path = new URL(new Request(input).url).pathname;
+          if (path.includes("/document-mask/")) {
+            return Response.json({ matches: [], textSha256: null });
+          }
           if (path.includes("/print-pdf/")) {
             return new Response(Uint8Array.from(bytes));
           }
@@ -389,6 +401,9 @@ test("export rechecks the masking policy after preview and refuses a failed refr
     Object.assign(
       async (input: Parameters<typeof fetch>[0]) => {
         const path = new URL(new Request(input).url).pathname;
+        if (path.includes("/document-mask/")) {
+          return Response.json({ matches: [], textSha256: null });
+        }
         if (path.includes("/print-pdf/")) {
           return new Response(Uint8Array.from(bytes));
         }
@@ -465,5 +480,86 @@ test("export rechecks the masking policy after preview and refuses a failed refr
     expect(raster).toHaveBeenCalledTimes(1);
   } finally {
     client.clear();
+  }
+});
+
+test("organization matches override local ignores and a changed rendition blocks confirmation", async () => {
+  const { PDF } = await import("@libpdf/core");
+  const { sha256Hex } = await import("@stll/sha256/browser");
+  const scanner = await import("@/lib/anonymize/anonymize-chat-worker-client");
+  const renderer = await import("@/lib/pdf/anonymized-export");
+  const { UnsupportedAnonymizedExportError } =
+    await import("@/lib/pdf/anonymized-export-errors");
+  const pdf = PDF.create();
+  pdf
+    .addPage({ size: "letter" })
+    .drawText("Harbor", { x: 50, y: 680, size: 18 });
+  pdf
+    .addPage({ size: "letter" })
+    .drawText("Unrelated", { x: 50, y: 680, size: 18 });
+  const bytes = await pdf.save();
+  const extraction = await extractFixtureBytes(bytes);
+  const original = await sha256Hex(extraction.text);
+  const options = {
+    workspaceId: WORKSPACE_ID,
+    fieldId: "019e7000-0000-7000-8000-000000000005",
+    entityId: null,
+    manualRedaction: null,
+  };
+  let policy = () =>
+    Response.json({
+      matches: [{ surface: "Harbor", label: "organization" }],
+      textSha256: original,
+    });
+  spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (input: Parameters<typeof fetch>[0]) => {
+        const path = new URL(new Request(input).url).pathname;
+        if (path.endsWith(`/document-mask/${options.fieldId}`)) {
+          return policy();
+        }
+        if (path.includes("/print-pdf/")) {
+          return new Response(Uint8Array.from(bytes));
+        }
+        if (path.endsWith("/anonymization-allowlist")) {
+          return Response.json({ entries: [{ canonical: "Harbor" }] });
+        }
+        if (path.endsWith("/anonymization-terms")) {
+          return Response.json({ entries: [] });
+        }
+        return panic("Unexpected organization policy request");
+      },
+      { preconnect: () => undefined },
+    ),
+  );
+  spyOn(scanner, "anonymizeChatTextInWorker").mockResolvedValue({
+    pairs: [],
+    redactedText: "",
+    entityCount: 0,
+    redactionMap: new Map(),
+  });
+  const blocked = new UnsupportedAnonymizedExportError({
+    message: "Illustration",
+    pageCount: 2,
+    pageNumbers: [2],
+  });
+  const raster = spyOn(renderer, "rasterizeAnonymizedPdf").mockResolvedValue(
+    Result.err(blocked),
+  );
+  expect(await downloadAnonymizedFile(options)).toEqual(Result.err(blocked));
+  const masks = raster.mock.calls.at(0)?.[0].masks;
+  expect(masks?.get(0)?.length ?? 0).toBeGreaterThan(0);
+  expect(masks?.has(1)).toBe(false);
+  for (const response of [
+    () => Response.json({ matches: [], textSha256: "different" }),
+    () => Response.json({ message: "Unavailable" }, { status: 503 }),
+  ]) {
+    policy = response;
+    const retry = await downloadAnonymizedFile({
+      ...options,
+      confirmedBlackout: blocked,
+    });
+    expect(retry.isErr() && retry.error).toBeInstanceOf(ClientOperationError);
+    expect(raster).toHaveBeenCalledTimes(1);
   }
 });

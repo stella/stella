@@ -539,6 +539,7 @@
       "labelPickerEmpty": "Nincs egyező címke.",
       "labelPickerPlaceholder": "Címke",
       "matchCount": "{count, plural, one {# találat} other {# találat}} kiemelve ebben a dokumentumban.",
+      "matchedOrganizationTermsHeading": "A szervezet kifejezései ebben a dokumentumban ({count})",
       "matchedWorkspaceTermsHeading": "Egyező munkaterületi kifejezések ({count})",
       "noMatchesInDocument": "A munkaterületi kifejezések egyike sem szerepel ebben a dokumentumban.",
       "noText": "Ebben az iratban nincs anonimizálható szöveg. Ha szkennelt irat, először futtassa rajta a szövegfelismerést.",

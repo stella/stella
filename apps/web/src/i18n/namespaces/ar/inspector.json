@@ -539,6 +539,7 @@
       "labelPickerEmpty": "لا توجد تسمية مطابقة.",
       "labelPickerPlaceholder": "التسمية",
       "matchCount": "تم إبراز {count, plural, zero {# تطابق} one {تطابق واحد (#)} two {تطابقين (#)} few {# تطابقات} many {# تطابقًا} other {# تطابق}} في هذا المستند.",
+      "matchedOrganizationTermsHeading": "مصطلحات المؤسسة في هذا المستند ({count})",
       "matchedWorkspaceTermsHeading": "مصطلحات مساحة العمل المطابِقة ({count})",
       "noMatchesInDocument": "لا يظهر أي من مصطلحات مساحة العمل لديك في هذا المستند.",
       "noText": "لا يوجد في هذا المستند نص يمكن تجهيله. إن كان ممسوحًا ضوئيًا، فشغّل التعرّف على النص فيه أولًا.",
