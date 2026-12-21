@@ -60,17 +60,16 @@ export default {
         schema: [],
       },
       createOnce(context) {
+        let restrictEditor = false;
         return {
           before() {
             const filename = filenameForContext(context);
-            if (filename.endsWith(FIXTURE_FILE_SUFFIX)) {
-              return true;
-            }
-            return (
-              filename.includes("apps/api/src/") &&
-              !filename.endsWith(OWNER_PATH) &&
-              !isTestFile(filename)
-            );
+            restrictEditor =
+              filename.endsWith(FIXTURE_FILE_SUFFIX) ||
+              (filename.includes("apps/api/src/") &&
+                !filename.endsWith(OWNER_PATH) &&
+                !isTestFile(filename));
+            return true;
           },
           ImportDeclaration(node) {
             if (!isStringLiteral(node.source)) {
@@ -84,7 +83,11 @@ export default {
             const helper = node.source.value.endsWith(
               "/files/darkline-page-editor",
             );
-            if ((!editor && !helper) || node.importKind === "type") {
+            if (
+              !restrictEditor ||
+              (!editor && !helper) ||
+              node.importKind === "type"
+            ) {
               return;
             }
             const filename = filenameForContext(context);
@@ -123,8 +126,9 @@ export default {
               context.report({ node, messageId: "otherWriter" });
             }
             if (
-              node.source.value === "@stll/pdf-engine/editor" ||
-              node.source.value.endsWith("/files/darkline-page-editor")
+              restrictEditor &&
+              (node.source.value === "@stll/pdf-engine/editor" ||
+                node.source.value.endsWith("/files/darkline-page-editor"))
             ) {
               context.report({ node, messageId: "restrictedHelper" });
             }

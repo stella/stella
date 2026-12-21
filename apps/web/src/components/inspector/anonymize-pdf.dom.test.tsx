@@ -482,20 +482,19 @@ test("export rechecks the masking policy after preview and refuses a failed refr
 });
 
 test("organization matches override local ignores and a changed rendition blocks confirmation", async () => {
-  const { PDF } = await import("@libpdf/core");
   const { sha256Hex } = await import("@stll/sha256/browser");
   const scanner = await import("@/lib/anonymize/anonymize-chat-worker-client");
   const renderer = await import("@/lib/pdf/anonymized-export");
   const { UnsupportedAnonymizedExportError } =
     await import("@/lib/pdf/anonymized-export-errors");
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   pdf
     .addPage({ size: "letter" })
     .drawText("Harbor", { x: 50, y: 680, size: 18 });
   pdf
     .addPage({ size: "letter" })
     .drawText("Unrelated", { x: 50, y: 680, size: 18 });
-  const bytes = await pdf.save();
+  const bytes = pdf.bytes();
   const extraction = await extractFixtureBytes(bytes);
   const original = await sha256Hex(extraction.text);
   const options = {

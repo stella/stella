@@ -7417,6 +7417,11 @@ const config = {
           },
         ],
         "security-guards/no-raw-filename-write": "error",
+      },
+    },
+    {
+      files: ["apps/**/*.{ts,tsx}", "packages/**/*.{ts,tsx}"],
+      rules: {
         "no-direct-pdf-save/no-direct-pdf-save": "error",
       },
     },

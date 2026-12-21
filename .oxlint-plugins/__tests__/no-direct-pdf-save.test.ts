@@ -36,6 +36,23 @@ describe.serial("no-direct-pdf-save", () => {
     expect(await lint(['import { PDF } from "@libpdf/core";'])).toEqual([1]);
   });
 
+  test.each([
+    "apps/web/src/components/preview.dom.test.tsx",
+    "apps/api/src/lib/files/derive.test.ts",
+    "packages/example/src/fixture.ts",
+  ])("excludes other PDF writers from %s", async (file) => {
+    expect(
+      await lint(
+        [
+          'import { PDF } from "@libpdf/core";',
+          'const lib = await import("@libpdf/core");',
+          'const editor = await import("@stll/pdf-engine/editor");',
+        ],
+        file,
+      ),
+    ).toEqual([1, 2]);
+  });
+
   test("reports other PDF writers and rewriting command lines", async () => {
     expect(
       await lint([
