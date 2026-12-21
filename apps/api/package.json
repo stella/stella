@@ -281,6 +281,7 @@
     "@myriaddreamin/typst-ts-renderer": "0.7.0",
     "@playwright/test": "^1.66.0",
     "@standard-schema/spec": "^1.1.0",
+    "@stll/api-client": "workspace:*",
     "@stll/playwright-tools": "workspace:*",
     "@stll/property-testing": "workspace:*",
     "@stll/test-kit": "0.8.0",

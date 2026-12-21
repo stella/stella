@@ -28,6 +28,7 @@
     "./chat-tool-grant-coverage": "./src/chat-tool-grant-coverage.ts",
     "./read-contact": "./src/read-contact.ts",
     "./json-value": "./src/json-value.ts",
+    "./handler-refusal": "./src/handler-refusal.ts",
     "./operations": "./src/operations.ts",
     "./contact-export": "./src/contact-export.ts",
     "./resource-id": "./src/resource-id.ts",
