@@ -111,7 +111,7 @@ const printSource = async (program: ContractProgram) =>
   await printContract({
     program,
     webDependencies: new Set(),
-    responseDates: "wire",
+    responseMode: "wire",
   });
 
 const aliasesOf = async (source: string): Promise<Map<string, string>> =>
@@ -121,6 +121,41 @@ const aliasesOf = async (source: string): Promise<Map<string, string>> =>
     ),
   );
 
+test("projects undefined at the JSON boundary without changing requests or status keys", async () => {
+  const program = await programOf(`
+    type Payload = {
+      readonly audience: string | null | undefined;
+      nested: { only: undefined; when: Date };
+      list: Array<number | undefined>;
+      tuple: readonly [undefined, number];
+    };
+    export type WebApiContract = {
+      keys: { post: {
+        body: Payload; params: unknown; query: unknown; headers: unknown;
+        response: { 200: Payload; 204: undefined }
+      } }
+    };
+  `);
+  const result = await printSource(program);
+  const text = result.declarations.at(0)?.text;
+  expect(text).toContain(
+    "body: { readonly audience: (string | null | undefined)",
+  );
+  expect(text).toContain("readonly audience?: string | null;");
+  expect(text).toContain("nested: { only?: never; when: string }");
+  expect(text).toContain("list: Array<number | null>");
+  expect(text).toContain("tuple: readonly [null, number]");
+  expect(text).toContain("204: undefined");
+  const declared = await printContract({
+    program,
+    webDependencies: new Set(),
+    responseMode: "declared",
+  });
+  expect(declared.aliases.map(({ text: alias }) => alias).join(" ")).toContain(
+    "readonly audience: (string | null | undefined)",
+  );
+});
+
 test("prints only the selected browser contract and refuses a missing export", async () => {
   const program = await programOf(`
     type Routes = { publicRead: { GET: { value: number } }; internalWrite: { POST: { secretField: string } } };
@@ -129,7 +164,7 @@ test("prints only the selected browser contract and refuses a missing export", a
   `);
   const options = {
     program,
-    responseDates: "wire",
+    responseMode: "wire",
     webDependencies: new Set<string>(),
     target: { exportName: "BrowserOnly", outputPath: CONTRACT_FILE },
   } as const;
@@ -174,7 +209,7 @@ export type WebApiContract = { Tool: Local<number> };
   const result = await printContract({
     program,
     webDependencies,
-    responseDates: "wire",
+    responseMode: "wire",
   });
   expect(result.declarations.at(0)?.text).toBe(
     "standard_schema_spec_StandardTypedV1<number, string>",
@@ -195,7 +230,7 @@ export type WebApiContract = { Tool: LocalTool };
   const result = await printContract({
     program,
     webDependencies,
-    responseDates: "wire",
+    responseMode: "wire",
   });
   expect(result.packageReferences.get("@tanstack/ai#ClientTool")).toBe(1);
   // Once in the input schema argument, once in the default of ClientTool's
