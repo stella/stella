@@ -1124,6 +1124,7 @@
       "show_app": "عرض طريقة عرض تفاعلية",
       "show_in_document": "العرض في المستند",
       "spawn_subagents": "تفويض المهام إلى وكلاء فرعيين",
+      "run_document_review": "بدء مراجعة المستند",
       "suggestChangesApplied": "{applied, plural, zero {لم يتم تطبيق أي تعديلات} one {تم تطبيق تعديل واحد} two {تم تطبيق تعديلين} few {تم تطبيق # تعديلات} many {تم تطبيق # تعديلًا} other {تم تطبيق # تعديل}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, zero {لم يتم تطبيق أي تعديلات} one {تم تطبيق تعديل واحد} two {تم تطبيق تعديلين} few {تم تطبيق # تعديلات} many {تم تطبيق # تعديلًا} other {تم تطبيق # تعديل}} ({skipped, plural, zero {لم يتم تخطي أي تعديل} one {تم تخطي تعديل واحد} two {تم تخطي تعديلين} few {تم تخطي # تعديلات} many {تم تخطي # تعديلًا} other {تم تخطي # تعديل}})",
       "suggestChangesAuthorNameDialogDescription": "تُنسب تعديلات المستند التلقائية إليك بصفتك مؤلف التغييرات المتعقبة. عيّن اسمًا مفضّلًا للمتابعة.",

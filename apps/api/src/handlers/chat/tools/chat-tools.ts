@@ -180,7 +180,7 @@ import {
 } from "@/api/lib/usage/action-costs/context";
 import type { ResolvedWebSearchProviders } from "@/api/lib/web-search/select-provider";
 import { isMcpDescriptorFeatureEnabled } from "@/api/mcp/feature-access";
-import { getStaticMcpToolDefinition } from "@/api/mcp/static-tool-definitions";
+import { getChatRegistryToolDefinition } from "@/api/mcp/static-tool-definitions";
 import { isMcpToolFeatureEnabled } from "@/api/mcp/tool-feature";
 import { isAccountAuthorizedForMcpTool } from "@/api/mcp/write-tool-authority";
 
@@ -419,7 +419,7 @@ const withAccountAuthorizedTemplateFill = (
 ) => {
   const { [FILL_TEMPLATE_TOOL_NAME]: fillTemplate, ...readTools } = tools;
   const definition =
-    getStaticMcpToolDefinition(FILL_TEMPLATE_TOOL_NAME) ??
+    getChatRegistryToolDefinition(FILL_TEMPLATE_TOOL_NAME) ??
     panic(`${FILL_TEMPLATE_TOOL_NAME} is missing from the static registry`);
   return {
     ...readTools,
@@ -1851,7 +1851,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
   const toolFeatureId = (name: string) =>
     CHAT_ONLY_FEATURE_TOOL_DEFINITIONS.find(
       (definition) => definition.name === name,
-    )?.featureId ?? getStaticMcpToolDefinition(name)?.featureId;
+    )?.featureId ?? getChatRegistryToolDefinition(name)?.featureId;
   const sourceScope = {
     scopes: sourceScopes,
     externalToolNames: Object.keys(externalTools),

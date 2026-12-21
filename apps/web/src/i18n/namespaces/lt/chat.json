@@ -1124,6 +1124,7 @@
       "show_app": "Rodomas interaktyvus vaizdas",
       "show_in_document": "Rodoma dokumente",
       "spawn_subagents": "Deleguojama subagentams",
+      "run_document_review": "Pradėti dokumento peržiūrą",
       "suggestChangesApplied": "Pritaikyta {applied, plural, one {# pakeitimas} few {# pakeitimai} other {# pakeitimų} many {# pakeitimų}}",
       "suggestChangesAppliedWithSkipped": "Pritaikyta {applied, plural, one {# pakeitimas} few {# pakeitimai} other {# pakeitimų} many {# pakeitimų}} (praleista {skipped, plural, one {#} few {#} other {#} many {#}})",
       "suggestChangesAuthorNameDialogDescription": "Automatiniai dokumento pakeitimai priskiriami jums kaip sekamų keitimų autoriui. Norėdami tęsti, nustatykite pageidaujamą vardą.",

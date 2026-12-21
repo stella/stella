@@ -1124,6 +1124,7 @@
       "show_app": "Interaktive Ansicht wird angezeigt",
       "show_in_document": "Im Dokument anzeigen",
       "spawn_subagents": "Delegation an Subagenten",
+      "run_document_review": "Dokumentprüfung starten",
       "suggestChangesApplied": "{applied, plural, one {# Änderung angewendet} other {# Änderungen angewendet}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {# Änderung angewendet} other {# Änderungen angewendet}} ({skipped, plural, one {# übersprungen} other {# übersprungen}})",
       "suggestChangesAuthorNameDialogDescription": "Automatische Dokumentänderungen werden Ihnen als Autor der nachverfolgten Änderungen zugeordnet. Legen Sie einen bevorzugten Namen fest, um fortzufahren.",

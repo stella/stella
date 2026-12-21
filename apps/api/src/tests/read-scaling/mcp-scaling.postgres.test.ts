@@ -23,14 +23,32 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         const large = await seedEntityReadScaling(db, 200);
         try {
           for (const scenario of mcpScalingScenarios) {
-            const at10 =
-              scenario.kind === "credential-mint"
-                ? await scenario.measure(small, createWebHandoffToolSet)
-                : await scenario.measure(small);
-            const at200 =
-              scenario.kind === "credential-mint"
-                ? await scenario.measure(large, createWebHandoffToolSet)
-                : await scenario.measure(large);
+            const measure = async (fixture: typeof small) => {
+              switch (scenario.kind) {
+                case "credential-mint":
+                  return await scenario.measure(
+                    fixture,
+                    createWebHandoffToolSet,
+                  );
+                case "document-review":
+                  return await scenario.measure(
+                    scenario.name,
+                    fixture.size,
+                    databaseUrl,
+                  );
+                case "account-create":
+                case "database-page":
+                case "database-read":
+                case "external-read":
+                case "stored-decision":
+                  return await scenario.measure(fixture);
+                default:
+                  scenario satisfies never;
+                  return panic("Unhandled MCP scaling scenario");
+              }
+            };
+            const at10 = await measure(small);
+            const at200 = await measure(large);
             console.info(
               "mcp-scaling",
               JSON.stringify({ name: scenario.name, at10, at200 }),
@@ -68,7 +86,11 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
               expect(at10.transactionRoundTrips).toBeGreaterThan(0);
             }
             expect(
-              readScalingViolations({ small: at10, large: at200 }),
+              readScalingViolations({
+                small: at10,
+                large: at200,
+                budget: "budget" in scenario ? scenario.budget : undefined,
+              }),
             ).toEqual([]);
           }
         } finally {

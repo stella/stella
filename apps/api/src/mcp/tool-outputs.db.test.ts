@@ -144,6 +144,8 @@ const TOOL_COVERAGE = {
   delete_clause: RUN,
   list_playbooks: RUN,
   save_playbook: RUN,
+  run_document_review: excluded("starts a model-provider workflow"),
+  read_document_review: excluded("requires a document review run"),
   run_playbook: excluded("starts a model-provider workflow"),
   list_reader_annotations: excluded(PUBLIC_CORPUS),
   create_reader_annotation: excluded(PUBLIC_CORPUS),

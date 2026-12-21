@@ -328,6 +328,7 @@ const REGISTRY_WRITE_SUMMARY_TOOL_NAMES = {
   remember: true,
   reply_comment: false,
   resolve_comment: false,
+  run_document_review: true,
   run_playbook: true,
   save_clause: true,
   save_playbook: true,
