@@ -21,7 +21,7 @@ type RecordedRequest = { method: string; path: string; body: unknown };
 // assertions see exactly the save traffic.
 const requests: RecordedRequest[] = [];
 const unexpectedRequests: string[] = [];
-const LOST_REPLY = "lost reply";
+const LOST_REPLY = "lost reply" as const;
 const answers: (Response | typeof LOST_REPLY)[] = [];
 beforeEach(() => {
   spyOn(globalThis, "fetch").mockImplementation(
@@ -62,6 +62,9 @@ const { QueryClient, QueryClientProvider } =
 const { IntlProvider } = await import("use-intl");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { MEMBER_SESSION } =
+  await import("@/lib/account/auth-session.test-fixtures");
+const { sessionOptions } = await import("@/lib/auth-queries");
 const { SavedTimeNarratives, savedTimeNarrativesKeys } =
   await import("./saved-time-narratives");
 const messages = (await import("@/i18n/langs/en.json")).default;
@@ -106,6 +109,16 @@ const mount = (narrative: string) => {
     },
   });
   clients.push(client);
+  // Organization reads refresh only for the signed-in owner.
+  client.setQueryData(sessionOptions.queryKey, {
+    ...MEMBER_SESSION,
+    user: { ...MEMBER_SESSION.user, id: me.id },
+    session: {
+      ...MEMBER_SESSION.session,
+      userId: me.id,
+      activeOrganizationId: me.activeOrganizationId,
+    },
+  });
   let outerSubmits = 0;
   // The field sits inside the time entry's own form, as it does in the app.
   render(
