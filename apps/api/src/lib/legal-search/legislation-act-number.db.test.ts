@@ -58,6 +58,8 @@ beforeAll(async () => {
         language: "hu",
       })),
       ...CZECH_WORKS.map((eli) => ({ eli, country: "CZE", language: "cs" })),
+      // A section whose address ends like an act number would.
+      { eli: "/us/usc/1996/456", country: "USA", language: "en" },
     ].map(({ eli, country, language }) => ({
       id: createSafeId<"legislationDocument">(),
       sourceId,
@@ -136,6 +138,16 @@ describe("act numbers of Magyar Közlöny Works", () => {
         country: "CZE",
       }),
     ).toBeNull();
+  });
+
+  test("a section of a code answers to no act number or year", async () => {
+    expect(
+      await worksWhere(
+        "USA",
+        actNumberCondition({ number: "456/1996", country: "USA" }),
+      ),
+    ).toEqual([]);
+    expect(await worksWhere("USA", actYearCondition(1996, "USA"))).toEqual([]);
   });
 
   test("the year filter reads a law's year and a numbered act's year", async () => {

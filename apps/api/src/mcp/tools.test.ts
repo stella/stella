@@ -41,7 +41,10 @@ import {
   PPTX_MIME_TYPE,
   XLSX_MIME_TYPE,
 } from "@stll/api-contract/mime-types";
-import { PUBLIC_COUNTRY_CAPABILITIES } from "@stll/api-contract/public-country-capability";
+import {
+  PUBLIC_COUNTRY_CAPABILITIES,
+  publicCountryUnavailable,
+} from "@stll/api-contract/public-country-capability";
 import {
   CASE_LAW_SEARCH_FACET_NAMES,
   countedSearchTotal,
@@ -8083,6 +8086,41 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(readVersionBlocksMock).not.toHaveBeenCalled();
   });
 
+  test("read_statute_provisions reads a work under another identifier the publisher gives it", async () => {
+    const alias = "https://www.e-sbirka.cz/eli/cz/sb/2012/8900";
+    resolveStatuteExpressionMock.mockResolvedValue({
+      type: "expression",
+      asOf: "2020-01-01",
+      id: STATUTE_ID,
+    });
+    readLegislationProvisionVersionsMock.mockResolvedValue([
+      createProvisionVersionRow(),
+    ]);
+    readVersionBlocksMock.mockResolvedValue(structureOf(createStatuteBlocks()));
+
+    const read = async (eli: string) =>
+      asTestRaw<{ items: { eli: string; nextTextCursor: string }[] }>(
+        parseToolPayload(
+          await handleMcpToolCall({
+            args: { items: [{ anchor: PROVISION_ANCHOR, eli }] },
+            context: createContext(),
+            toolName: "read_statute_provisions",
+          }),
+        ),
+      ).items;
+    const named = await read(STATUTE_ELI);
+
+    expect(named).toMatchObject([{ status: "found" }]);
+    // A cursor continues the identifier it was issued for.
+    expect(await read(alias)).toEqual(
+      named.map((item) => ({
+        ...item,
+        eli: alias,
+        nextTextCursor: expect.any(String),
+      })),
+    );
+  });
+
   test("read_statute_provisions refuses a document handle with as_of", async () => {
     const payload = parseToolPayload(
       await handleMcpToolCall({
@@ -9913,6 +9951,12 @@ describe("OpenAI-compatible MCP tools", () => {
       "123/2020. (IV. 30.) Korm. rendelet",
       "urn:hu:magyar-kozlony:123-2020-iv-30-korm-rendelet",
     ],
+    ["/us/usc/t42/s1983", "/us/usc/t42/s1983"],
+    ["42 U.S.C. § 1983", "/us/usc/t42/s1983"],
+    [
+      "ecfr.gov/current/title-41/section-101-26.506/",
+      "https://www.ecfr.gov/current/title-41/section-101-26.506",
+    ],
   ])(
     "read_statute reads the work identifier %p in its publisher's form",
     async (eli, canonical) => {
@@ -9931,6 +9975,90 @@ describe("OpenAI-compatible MCP tools", () => {
         resolveStatuteExpressionMock.mock.calls.at(0)?.at(0),
       ).toMatchObject({
         eli: canonical,
+      });
+    },
+  );
+
+  test.each([
+    ["CZE", "https://www.e-sbirka.cz/eli/cz/sb/9999/1"],
+    ["HUN", "urn:hu:magyar-kozlony:2013-evi-v-torveny"],
+    ["USA", "/us/usc/t42/s1983"],
+    ["USA", "https://www.ecfr.gov/current/title-12/section-1026.18"],
+  ])(
+    "statute tools answer an unresolved %s identifier %p with the country's admission",
+    async (country, eli) => {
+      const basis = { ...missingBasis, scope: eli };
+      resolveStatuteExpressionMock.mockResolvedValue({
+        type: "unknown-work",
+        basis,
+      });
+      resolveStatuteWorkVersionMock.mockResolvedValue({
+        type: "unknown-work",
+        basis,
+      });
+      readLegislationProvisionVersionsMock.mockResolvedValue([]);
+      const closed = publicCountryUnavailable(country, {
+        domain: "legislation",
+        surface: "search",
+      });
+      const requested = {
+        read: "request",
+        scope: eli,
+        asOf: null,
+        completeness: "unchecked",
+      } as const;
+
+      const unresolved = [
+        await handleMcpToolCall({
+          args: { eli },
+          context: createContext(),
+          toolName: "read_statute",
+        }),
+        await handleMcpToolCall({
+          args: { anchor: PROVISION_ANCHOR, eli },
+          context: createContext(),
+          toolName: "read_provision_history",
+        }),
+      ];
+      for (const result of unresolved) {
+        expectErrorEnvelope(
+          result,
+          closed === null
+            ? {
+                code: "not_found",
+                message: "Legislation document not found",
+                legalAnswer: { reason: "unknown_document", basis },
+                hint: "Find the ELI with search_legislation and pass it as eli.",
+              }
+            : {
+                code: "not_found",
+                message: closed.message,
+                legalAnswer: { reason: closed.code, basis: requested },
+                hint: closed.hint,
+              },
+        );
+      }
+
+      expect(
+        parseToolPayload(
+          await handleMcpToolCall({
+            args: { items: [{ anchor: PROVISION_ANCHOR, eli }] },
+            context: createContext(),
+            toolName: "read_statute_provisions",
+          }),
+        ),
+      ).toMatchObject({
+        items: [
+          {
+            basis: closed === null ? basis : requested,
+            ...(closed === null ? {} : { reason: closed.code }),
+            message:
+              closed === null
+                ? "No stored work matched this ELI. Find the ELI with search_legislation and pass it as eli."
+                : `${closed.message} ${closed.hint}`,
+            status: "not_found",
+          },
+        ],
       });
     },
   );
