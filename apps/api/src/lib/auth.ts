@@ -119,6 +119,7 @@ import {
   CredentialIssuanceFence,
   isPendingTwoFactorSignIn,
 } from "@/api/lib/auth-artifacts";
+import { observeMatterMiss } from "@/api/lib/auth/access-observation";
 import { revokeCredentialsForAccessReset } from "@/api/lib/auth/access-reset-revocation";
 import { ACCESS_TOKEN_EXPIRES_IN_SECONDS } from "@/api/lib/auth/access-token-lifetime";
 import {
@@ -5523,6 +5524,14 @@ export const authorizeWorkspace = async (
   admitted: WorkspaceStatusAccess,
 ): Promise<CallerOutcome<WorkspaceCaller>> => {
   const workspace = await memberCaller.getWorkspaceAccess(workspaceId);
+  if (!workspace) {
+    await observeMatterMiss({
+      userId: memberCaller.user.id,
+      organizationId: memberCaller.session.activeOrganizationId,
+      workspaceId,
+      surface: "http",
+    });
+  }
   if (!admitsWorkspaceStatus(workspace?.status, admitted)) {
     return { ok: false, answer: status(404, AUTH_REJECTION_BODY[404]) };
   }
