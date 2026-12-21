@@ -266,6 +266,17 @@ so a fixture that is already normalized cannot make the test vacuous.
 Tests that bypass the real HTTP, proxy, or plugin boundary can stay green while
 production fails at that boundary.
 
+- **Identifier round trips.** Mint IDs with the same generator as the
+  issuer. Pass raw request data through the production schema before
+  invoking a handler directly. Verify the stored reference still names
+  the seeded object. A branded fixture alone can bypass wire validation.
+  [test: apps/api/src/lib/safe-id-boundaries.test.ts,
+  apps/api/src/tests/workflows/tasks.create.postgres.test.ts]
+- **Stored receipts.** When a handler declares replay, provide a fresh
+  request factory and `replay: "stored-response"`. The verifier supplies
+  a stable idempotency key unless the fixture sets one. Check the original
+  receipt and independently count persisted effects after both calls.
+  [test: apps/api/src/tests/helpers/write-workflow.test.ts]
 - **Proxy and origin parity:** Do not add dev-only or E2E-only reverse-proxy
   routes that production edges do not serve. Assert that redirects and browser
   navigations stay on paths the production origin actually routes.
