@@ -1,5 +1,11 @@
 # @stll/anonymize-chat
 
+## 0.6.0
+
+### Minor Changes
+
+- [#12079](https://github.com/stella/stella/pull/12079) [`463768b`](https://github.com/stella/stella/commit/463768b2d237ad75ebc660adac80b3c89f7c5fcf) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Expose document text preparation and matching with original character offsets across whitespace and Unicode differences.
+
 ## 0.5.1
 
 ### Patch Changes
