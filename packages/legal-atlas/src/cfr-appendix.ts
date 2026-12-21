@@ -19,9 +19,11 @@
  * corpus test holds every listed identifier to one or the other.
  */
 
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
+import * as v from "valibot";
 
 import { CFR_APPENDIX_ALIASES } from "./cfr-appendix-aliases";
+import { keyPartSchema } from "./provision-key-part";
 
 /** The kinds of appendix the eCFR lists, by the words it files them under. */
 const LABELS = [
@@ -68,19 +70,20 @@ export type CfrAppendixTarget =
     };
 
 /** A designation of a level of the code: `1026`, `V`, `UUU`, `101-21`, `60.1`. */
-const LEVEL = String.raw`[0-9A-Za-z][0-9A-Za-z.\-]{0,31}`;
-const LEVEL_ID = new RegExp(`^${LEVEL}$`, "u");
+export const CFR_LEVEL = String.raw`[0-9A-Za-z][0-9A-Za-z.\-]{0,31}`;
+const LEVEL_ID = new RegExp(`^${CFR_LEVEL}$`, "u");
 /**
  * An appendix's own designation: `A`, `I`, `1a`, `A-4`, `A(1)`, `No. 1`,
  * `Nos. 1-3`, `1 and 2`, `I through VIII`, `1 (North)`.
  */
-const DESIGNATION = String.raw`(?:Nos?\. )?[0-9A-Z][0-9A-Za-z().\-]{0,15}(?:(?:, | and | through )[0-9A-Za-z().\-]{1,16}){0,4}(?: \([A-Z][a-z]{1,15}\))?`;
-const DESIGNATION_ID = new RegExp(`^${DESIGNATION}$`, "u");
+export const CFR_DESIGNATION_ITEM = String.raw`[0-9A-Z][0-9A-Za-z().\-]{0,15}`;
+export const CFR_DESIGNATION = String.raw`(?:Nos?\. )?${CFR_DESIGNATION_ITEM}(?:(?:, | and | through )${CFR_DESIGNATION_ITEM}){0,4}(?: \([A-Z][a-z]{1,15}\))?`;
+const DESIGNATION_ID = new RegExp(`^${CFR_DESIGNATION}$`, "u");
 
 const LABEL_WORD = LABELS.flatMap(({ one, many }) => [many, one]).join("|");
 
 const IDENTIFIER = new RegExp(
-  String.raw`^(?<word>${LABEL_WORD})(?: (?<designation>${DESIGNATION}))? to (?:Part (?<part>${LEVEL})|Subpart (?<subpart>${LEVEL}) of Part (?<subpartOf>${LEVEL})|Chapter (?<chapter>${LEVEL})|Subchapter (?<subchapter>${LEVEL})(?: of Chapter (?<subchapterOf>${LEVEL}))?|Subtitle (?<subtitle>${LEVEL}))$`,
+  String.raw`^(?<word>${LABEL_WORD})(?: (?<designation>${CFR_DESIGNATION}))? to (?:Part (?<part>${CFR_LEVEL})|Subpart (?<subpart>${CFR_LEVEL}) of Part (?<subpartOf>${CFR_LEVEL})|Chapter (?<chapter>${CFR_LEVEL})|Subchapter (?<subchapter>${CFR_LEVEL})(?: of Chapter (?<subchapterOf>${CFR_LEVEL}))?|Subtitle (?<subtitle>${CFR_LEVEL}))$`,
   "u",
 );
 
@@ -335,3 +338,44 @@ export const parseCfrAppendixIdentifier = (
     ? target
     : null;
 };
+
+/** A listed spelling can recur under several parts of one title. */
+export const cfrAppendixWorkIdentifier = (
+  target: CfrAppendixTarget,
+): string => {
+  const { part, identifier } = cfrAppendixListing(target);
+  return JSON.stringify([target.title, part, identifier]);
+};
+
+const listingTuple = v.strictTuple([
+  v.number(),
+  v.nullable(keyPartSchema),
+  keyPartSchema,
+]);
+
+export const parseCfrAppendixWorkIdentifier = (raw: string) => {
+  const parsed = Result.try(() => v.safeParse(listingTuple, JSON.parse(raw)));
+  if (parsed.isErr() || !parsed.value.success) {
+    return null;
+  }
+  const [title, part, identifier] = parsed.value.output;
+  const target = parseCfrAppendixIdentifier(title, part, identifier);
+  return target !== null &&
+    isCfrAppendixTarget(target) &&
+    cfrAppendixWorkIdentifier(target) === raw
+    ? {
+        type: "whole-work" as const,
+        identifier: raw,
+        eli: cfrAppendixEli(target),
+      }
+    : null;
+};
+
+/** Exclude editorial reasons from the index contract. */
+export const cfrAppendixAliasIdentities = () =>
+  CFR_APPENDIX_ALIASES.map(({ title, part, identifier, canonical }) => [
+    title,
+    part,
+    identifier,
+    canonical,
+  ]);
