@@ -760,6 +760,27 @@ export const RESOURCE_MUTATION_WRITES = {
   updateOrganizationSettings: [
     { type: "handler-route", method: "POST", route: "/organization-settings" },
   ],
+  updatePracticeJurisdictions: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/practice-jurisdictions",
+    },
+  ],
+  updateLocalRunApprovalCeiling: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/local-runs",
+    },
+  ],
+  updateBillingDraftSettings: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/billing-drafts",
+    },
+  ],
   updateDocumentDesigns: [
     {
       type: "handler-route",
