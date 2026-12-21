@@ -139,6 +139,8 @@ export const REQUIRED_EVIDENCE = {
     "matter",
     "update-matter",
     "matter",
+    "update-matter",
+    "matter",
     "navigation",
   ],
   [CORE_WORKFLOW.template]: ["save-template", "template", "navigation"],
