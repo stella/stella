@@ -1,5 +1,7 @@
 import * as v from "valibot";
 
+import { MCP_HANDOFF_STEP_UP_REQUIRED } from "./mcp-web-handoff";
+
 /**
  * The error code a request answers with when its organization requires
  * two-factor authentication and the member has not set it up. Only that
@@ -51,6 +53,7 @@ export type TwoFactorAccessStatus =
  * case so the page can say what happened and what to do next.
  */
 export const TWO_FACTOR_SETTINGS_REFUSAL_CODE = {
+  signInRequired: MCP_HANDOFF_STEP_UP_REQUIRED,
   /**
    * Changing policy or resetting a member while the administrator is neither
    * protected by two-factor nor signed in through the organization's SSO.

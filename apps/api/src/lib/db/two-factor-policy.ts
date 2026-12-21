@@ -36,7 +36,7 @@ import {
 } from "@/api/lib/db/aggregate-lock";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { providerOfOrganization } from "@/api/lib/db/sso-access";
-import { readSessionTwoFactorCoverage } from "@/api/lib/db/two-factor-access";
+import { readTwoFactorAdministration } from "@/api/lib/db/two-factor-access";
 import { isMemberRole } from "@/api/lib/member-roles";
 import {
   hasMemberPermission,
@@ -254,6 +254,7 @@ type TwoFactorAdministrator = {
 };
 
 type TwoFactorAdministrationOptions = {
+  clock: () => Date;
   organizationId: SafeId<"organization">;
   actor: TwoFactorAdministrator;
   permissions: Parameters<typeof hasMemberPermission>[1];
@@ -263,7 +264,7 @@ type TwoFactorAdministrationOptions = {
 // where enrollment is optional. Decide coverage independently of that policy.
 const authorizeTwoFactorAdministration = async (
   tx: Transaction,
-  { organizationId, actor, permissions }: TwoFactorAdministrationOptions,
+  { organizationId, actor, permissions, clock }: TwoFactorAdministrationOptions,
 ) => {
   const role = await lockPermittedActorRole(tx, {
     organizationId,
@@ -274,12 +275,24 @@ const authorizeTwoFactorAdministration = async (
   if (role === null) {
     return actorNotPermitted();
   }
-  const covered = await readSessionTwoFactorCoverage(tx, {
-    organizationId,
-    userId: actor.userId,
-    sessionId: actor.sessionId,
-  });
-  if (!covered) {
+  const decision = await readTwoFactorAdministration(
+    tx,
+    {
+      organizationId,
+      userId: actor.userId,
+      sessionId: actor.sessionId,
+    },
+    clock(),
+  );
+  if (decision === "sign_in_required") {
+    return Result.err(
+      new TwoFactorPolicyError({
+        message: "Sign in again to continue.",
+        reason: TWO_FACTOR_SETTINGS_REFUSAL_CODE.signInRequired,
+      }),
+    );
+  }
+  if (decision !== "covered") {
     return Result.err(
       new TwoFactorPolicyError({
         message:
@@ -312,6 +325,7 @@ export const updateOrganizationTwoFactorRequirement = async (
     actor,
     recordAuditEvent,
   }: UpdateRequirementParams,
+  clock: () => Date,
 ): Promise<Result<TwoFactorRequirementChange, TwoFactorPolicyError>> =>
   await withAggregateTransaction(db, async (tx) => {
     await withAggregateLock({
@@ -324,6 +338,7 @@ export const updateOrganizationTwoFactorRequirement = async (
       mode: "no key update",
     });
     const authorization = await authorizeTwoFactorAdministration(tx, {
+      clock,
       organizationId,
       actor,
       permissions: { organizationSettings: ["update"] },
@@ -428,6 +443,7 @@ export const resetMemberTwoFactor = async (
     revokeCredentials,
     recordAuditEvent,
   }: ResetMemberTwoFactorParams,
+  clock: () => Date,
 ): Promise<Result<ResetMemberTwoFactorOutcome, TwoFactorPolicyError>> =>
   await withAggregateTransaction(db, async (tx) => {
     const memberNotFound = () =>
@@ -505,6 +521,7 @@ export const resetMemberTwoFactor = async (
       );
     }
     const authorization = await authorizeTwoFactorAdministration(tx, {
+      clock,
       organizationId,
       actor,
       permissions: { member: ["update"] },

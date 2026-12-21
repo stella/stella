@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
@@ -22,7 +22,10 @@ import type { Transaction } from "@/api/db/types";
 import type { MemberAuthentication } from "@/api/lib/auth/member-authorization";
 import type { SafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
-import { liveSessionPredicate } from "@/api/lib/db/session-liveness";
+import {
+  hasRecentAdministratorSignIn,
+  liveSessionPredicate,
+} from "@/api/lib/db/session-liveness";
 import { providerOfOrganization } from "@/api/lib/db/sso-access";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 import { typedPgArray } from "@/api/lib/search/sql";
@@ -402,32 +405,40 @@ export const readCredentialTwoFactorAccess = async (
   return decidedStatus(rows);
 };
 
-/**
- * The same decision as if the organization already required two-factor:
- * whether the session would keep the organization once it does. Requiring
- * two-factor asks it of the administrator's own session first.
- */
-export const readSessionTwoFactorCoverage = async (
-  db: TwoFactorDecisionDb,
+/** Read sign-in time and factor coverage from the same live session snapshot. */
+export const readTwoFactorAdministration = async (
+  db: Pick<Transaction, "select">,
   {
     organizationId,
     userId,
     sessionId,
   }: Omit<SessionTwoFactorLookup, "session">,
-): Promise<boolean> => {
-  const rows = await db.execute(sql`
-    select (${memberHasVerifiedTwoFactor({ userId, organizationId })}
-      or ${sessionCreatedByOrganizationProvider({
-        sessionId,
-        userId,
-        organizationId,
-        liveness: "live",
-      })}) as covered
-  `);
-  const covered = firstColumn(rows, "covered");
-  return typeof covered === "boolean"
-    ? covered
-    : panic("The two-factor coverage returned no row");
+  now: Date,
+) => {
+  if (sessionId === null) {
+    return "sign_in_required";
+  }
+  const [current] = await db
+    .select({
+      id: session.id,
+      createdAt: session.createdAt,
+      originConsentId: session.originConsentId,
+      covered: sql<boolean>`(${memberHasVerifiedTwoFactor({ userId, organizationId })}
+      or ${providerOfOrganization(session.ssoProviderId, organizationId)})`,
+    })
+    .from(session)
+    .where(
+      and(
+        eq(session.id, sessionId),
+        eq(session.userId, userId),
+        liveSessionPredicate(now),
+      ),
+    )
+    .limit(1);
+  if (!current || !hasRecentAdministratorSignIn(current, now)) {
+    return "sign_in_required";
+  }
+  return current.covered ? "covered" : "not_covered";
 };
 
 /** The organizations one request names, see `SsoRequestLookup`. */

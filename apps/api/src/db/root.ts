@@ -484,11 +484,16 @@ export const readOrgTwoFactorSettings = async (
 
 export const updateOrgTwoFactorRequirement = async (
   params: Parameters<typeof updateOrganizationTwoFactorRequirement>[1],
-) => await updateOrganizationTwoFactorRequirement(rootDb, params);
+) =>
+  await updateOrganizationTwoFactorRequirement(
+    rootDb,
+    params,
+    () => new Date(),
+  );
 
 export const resetOrgMemberTwoFactor = async (
   params: Parameters<typeof resetMemberTwoFactor>[1],
-) => await resetMemberTwoFactor(rootDb, params);
+) => await resetMemberTwoFactor(rootDb, params, () => new Date());
 
 export const recordOrgAccessRefusal = async (
   audit: Parameters<typeof recordOrganizationRefusalAudit>[1],

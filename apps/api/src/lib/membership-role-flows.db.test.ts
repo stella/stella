@@ -7,15 +7,18 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
-import { roles } from "@stll/permissions";
+import { MCP_HANDOFF_STEP_UP_REQUIRED } from "@stll/api-contract/mcp-web-handoff";
+import { ORGANIZATION_MANAGEMENT_ROLES, roles } from "@stll/permissions";
 import { systemClock } from "@stll/test-kit";
 
 import {
+  invitation as invitations,
   member,
   organization as organizationTable,
+  session,
   user,
 } from "@/api/db/auth-schema";
 import { timeEntries, timeTimers } from "@/api/db/schema";
@@ -66,6 +69,86 @@ const createOrganization = async () => {
 const productRoles = Object.keys(roles).filter(isMemberRole);
 
 describe("live organization ownership", () => {
+  test("management grants need a recent sign-in while ordinary membership stays available", async () => {
+    const { auth, owner, organization } = await createOrganization();
+    const organizationId = organization.id;
+    const target = await signInHuman(
+      `role-change-${Bun.randomUUIDv7()}@stella.dev`,
+    );
+    const invitee = await signInHuman(
+      `role-invite-${Bun.randomUUIDv7()}@stella.dev`,
+    );
+    await testDb
+      .update(session)
+      .set({ createdAt: sql`${session.createdAt} - interval '10 minutes'` })
+      .where(eq(session.userId, owner.userId));
+    const added = await auth.api.addMember({
+      body: { organizationId, userId: target.userId, role: "member" },
+      headers: owner.headers(),
+    });
+    for (const role of ORGANIZATION_MANAGEMENT_ROLES) {
+      const headers = owner.headers();
+      const update = await auth.api.updateMemberRole({
+        body: { organizationId, memberId: added.id, role },
+        headers,
+        asResponse: true,
+      });
+      const invite = await auth.api.createInvitation({
+        body: { organizationId, email: invitee.email, role },
+        headers,
+        asResponse: true,
+      });
+      const add = await auth.api.addMember({
+        body: { organizationId, userId: invitee.userId, role },
+        headers,
+        asResponse: true,
+      });
+      for (const response of [update, invite, add]) {
+        expect(response.status).toBe(403);
+        expect(await response.json()).toMatchObject({
+          code: MCP_HANDOFF_STEP_UP_REQUIRED,
+        });
+      }
+    }
+    expect(
+      await testDb
+        .select({ id: invitations.id })
+        .from(invitations)
+        .where(eq(invitations.organizationId, organizationId)),
+    ).toEqual([]);
+    const currentRoles = async () =>
+      await testDb
+        .select({ role: member.role })
+        .from(member)
+        .where(
+          and(
+            eq(member.organizationId, organizationId),
+            eq(member.userId, target.userId),
+          ),
+        );
+    expect(await currentRoles()).toEqual([{ role: "member" }]);
+    expect(
+      await testDb
+        .select({ id: member.id })
+        .from(member)
+        .where(
+          and(
+            eq(member.organizationId, organizationId),
+            eq(member.userId, invitee.userId),
+          ),
+        ),
+    ).toEqual([]);
+    const signedIn = await signInHuman(owner.email);
+    await signedIn.setActiveOrganization(organizationId);
+    const approved = await auth.api.updateMemberRole({
+      body: { organizationId, memberId: added.id, role: "admin" },
+      headers: signedIn.headers(),
+      asResponse: true,
+    });
+    expect(approved.status).toBe(200);
+    expect(await currentRoles()).toEqual([{ role: "admin" }]);
+  });
+
   test("ownership transfer promotes the successor before demoting the previous owner", async () => {
     const { auth, owner, organization } = await createOrganization();
     const successor = await signInHuman(
