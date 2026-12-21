@@ -1,6 +1,10 @@
 import { useId, useState } from "react";
 
-import { infiniteQueryOptions, useInfiniteQuery } from "@tanstack/react-query";
+import {
+  infiniteQueryOptions,
+  useInfiniteQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
@@ -29,9 +33,13 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
+import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
+import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { stringCursorSeed } from "@/lib/infinite-query";
-import { useResourceMutation } from "@/lib/workspace-realtime";
+import {
+  resourceMutation,
+  useResourceMutation,
+} from "@/lib/workspace-realtime";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 import {
@@ -285,6 +293,12 @@ export const SavedTimeNarratives = ({
   );
 };
 
+type SavedNarrativeInput = {
+  name: string;
+  narrative: string;
+  narrativeLanguage: string | null;
+};
+
 type SaveNarrativePopoverProps = {
   narrative: string;
   narrativeLanguage: string | null;
@@ -299,28 +313,24 @@ const SaveNarrativePopover = ({
   onError,
 }: SaveNarrativePopoverProps) => {
   const t = useTranslations();
+  const queryClient = useQueryClient();
   const [isSaveOpen, setIsSaveOpen] = useState(false);
   const [name, setName] = useState("");
   const nameInputId = useId();
   const previewId = useId();
-  const submitIntent = useIdempotentSubmit();
-  const create = useResourceMutation({
-    resource: {
+  const create = useIdempotentMutation({
+    mutationFn: resourceMutation({
       mutation: "createSavedTimeNarrative",
+      queryClient,
       scope: { type: "organization" },
-    },
-    mutationFn: async (savedName: string) =>
-      unwrapApiResponse(
-        await submitIntent.run({
-          operation: "saved-time-narratives.create",
-          body: {
-            name: savedName,
-            narrative,
-            narrativeLanguage,
-          },
-          send: api["saved-time-narratives"].post,
-        }),
-      ),
+      mutationFn: async (
+        saved: SavedNarrativeInput,
+        request: IdempotentRequest,
+      ) =>
+        unwrapApiResponse(
+          await api["saved-time-narratives"].post(saved, request),
+        ),
+    }),
     onSuccess: () => setIsSaveOpen(false),
     onError,
   });
@@ -382,7 +392,11 @@ const SaveNarrativePopover = ({
             event.stopPropagation();
             const trimmedName = name.trim();
             if (trimmedName !== "" && !create.isPending) {
-              create.mutate(trimmedName);
+              create.mutate({
+                name: trimmedName,
+                narrative,
+                narrativeLanguage,
+              });
             }
           }}
         >
