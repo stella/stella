@@ -351,13 +351,17 @@ export const leadingCitationsResponseSchema = v.object({
   keyof Success<typeof listLeadingCitationsHandler>,
   v.GenericSchema
 >);
+// Omission means no treatment was recorded in the read window.
+const recordedCount = v.optional(
+  v.pipe(v.number(), v.integer(), v.minValue(1)),
+);
 const treatmentCounts = {
-  negative: v.number(),
-  neutral: v.number(),
-  positive: v.number(),
-  supportive: v.number(),
-  mixed: v.number(),
-  unclassified: v.number(),
+  negative: recordedCount,
+  neutral: recordedCount,
+  positive: recordedCount,
+  supportive: recordedCount,
+  mixed: recordedCount,
+  unclassified: recordedCount,
 };
 export const citationSummaryResponseSchema = v.object({
   incoming: v.object(treatmentCounts),

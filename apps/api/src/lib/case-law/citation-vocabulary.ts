@@ -52,6 +52,16 @@ export const CITATION_TREATMENTS = [
 ] as const;
 export type CitationTreatment = (typeof CITATION_TREATMENTS)[number];
 
+/** Only the treatments that occur, in the vocabulary's order. */
+export const occurringTreatments = (
+  counts: Readonly<Record<CitationTreatment, number>>,
+): Partial<Record<CitationTreatment, number>> =>
+  Object.fromEntries(
+    CITATION_TREATMENTS.flatMap((treatment) =>
+      counts[treatment] > 0 ? [[treatment, counts[treatment]] as const] : [],
+    ),
+  );
+
 /** The classifier tier or review that owns the stored polarity. */
 export const CITATION_POLARITY_SOURCES = [
   "rule",

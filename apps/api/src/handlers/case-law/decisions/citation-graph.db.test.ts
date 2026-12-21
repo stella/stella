@@ -29,6 +29,7 @@ import {
 } from "@/api/handlers/case-law/decisions/citation-graph";
 import type { DecisionCitationRow } from "@/api/handlers/case-law/decisions/citation-graph";
 import { readGatedDecisionCitations } from "@/api/handlers/case-law/decisions/citation-passages";
+import { citationSummaryResponse } from "@/api/handlers/case-law/decisions/summarize-citations";
 import { citationSummaryResponseSchema } from "@/api/handlers/case-law/public-response-schemas";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -48,7 +49,6 @@ import {
 } from "@/api/lib/case-law/polarity/consts";
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
 import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-subject";
-import { projectResponseText } from "@/api/lib/search/project-response-text";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import {
@@ -106,9 +106,9 @@ const summaryOf = async (
   if (!("incoming" in result)) {
     throw new Error("expected a citation summary, got a status response");
   }
-  const projected = projectResponseText(result, citationSummaryResponseSchema);
+  const projected = citationSummaryResponse(result);
   expect(v.is(citationSummaryResponseSchema, projected)).toBe(true);
-  return projected;
+  return result;
 };
 
 const citationId = (value: number): SafeId<"caseLawCitation"> =>
@@ -435,6 +435,22 @@ test("treatment folds both unclassified spellings and passes the rest by name", 
   expect([...reachable].toSorted()).toEqual(
     [...CITATION_TREATMENTS].toSorted(),
   );
+});
+
+test("the HTTP summary omits zero treatments and keeps recorded counts", async () => {
+  const summary = await withSubject(
+    subjectId,
+    async (subject) => await summaryOf({ subject }),
+  );
+  const wire = citationSummaryResponse(summary);
+  const sparse = (counts: Record<string, number>) =>
+    Object.fromEntries(Object.entries(counts).filter(([, count]) => count > 0));
+  expect(wire.incoming).toEqual(sparse(summary.incoming));
+  expect(wire.outgoing).toEqual(sparse(summary.outgoing));
+  expect(wire.incomingByYear).toEqual(summary.incomingByYear.map(sparse));
+  expect(
+    v.is(citationSummaryResponseSchema, { ...wire, incoming: { negative: 0 } }),
+  ).toBe(false);
 });
 
 test("incoming pages carry treatment and the citing decision, and the rollup matches them", async () => {
