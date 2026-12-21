@@ -132,6 +132,15 @@ type Setup<Input> = (
   verify: (scenario: Scenario<Input>) => Promise<void>,
 ) => Promise<void>;
 
+// Only the byte reader is executable. Snapshot all expected values before the write.
+const snapshotDelivery = (delivery: StoredDelivery | undefined) => {
+  if (delivery === undefined) {
+    return undefined;
+  }
+  const { readContents, ...expectation } = delivery;
+  return { ...structuredClone(expectation), readContents };
+};
+
 const observeAttempt = async <Input>(
   run: Subject<Input>["handler"],
   input: Input,
@@ -211,13 +220,13 @@ export const verifyWrite = async <Input>(
       };
       // A handler can mutate a fixture by reference. Freeze the expected
       // projections before either invocation can change the oracle.
+      const expectedDelivery = snapshotDelivery(delivery);
       const expected = structuredClone({
         before,
         seededIds: new Set(seededIds),
         refusal: expectedRefusal(refusal),
         replay: typeof replay === "object" ? expectedRefusal(replay) : replay,
         success: unwrapStatus(success),
-        delivery,
         response:
           created || createdPair ? responseFor(probe, secondProbe) : undefined,
         after: stateFor(probe, secondProbe),
@@ -374,11 +383,11 @@ export const verifyWrite = async <Input>(
             value: response,
           };
         }
-      } else if (expected.delivery) {
+      } else if (expectedDelivery) {
         const { verifyStoredDelivery } =
           await import("./verify-stored-delivery");
         deepStrictEqual(result.code, undefined);
-        await verifyStoredDelivery(result.value, expected.delivery);
+        await verifyStoredDelivery(result.value, expectedDelivery);
       } else {
         deepStrictEqual(result, expected.success);
       }

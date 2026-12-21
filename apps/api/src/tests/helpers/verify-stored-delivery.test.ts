@@ -37,9 +37,10 @@ test("a valid delivery link cannot hide replacement of the stored bytes", async 
       })
     ).unwrap();
     const expected = {
-      ...owner,
-      ...metadata,
-      source: { ...source, keyPrefix },
+      metadata: { ...owner, ...metadata, source: { ...source, keyPrefix } },
+      readContents: async (contents: Uint8Array) =>
+        new TextDecoder().decode(contents),
+      expectedContents: "A",
     };
     await verifyStoredDelivery(response, expected);
     store.put(envBase.S3_BUCKET, key, new Uint8Array([66]));
