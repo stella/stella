@@ -1,3 +1,4 @@
+import { isFillableTemplateInputField } from "@stll/api-contract/template-recipe";
 import {
   findRepeatableContainer,
   readRowSubPath,
@@ -6,11 +7,9 @@ import { resolvePath } from "@stll/template-conditions";
 
 import { isRecord } from "@/api/lib/type-guards";
 
-type TemplateFieldRequiredness = {
-  aiPrompt?: string | undefined;
-  condition?: unknown;
-  conditionAst?: unknown;
-  formula?: unknown;
+type TemplateFieldRequiredness = Parameters<
+  typeof isFillableTemplateInputField
+>[0] & {
   path: string;
   required?: boolean | undefined;
   source?: unknown;
@@ -60,10 +59,7 @@ export const isTemplateFieldRequired = (
 ): boolean => field.required ?? field.validation?.required ?? false;
 
 const isUserEnteredField = (field: TemplateFieldRequiredness): boolean =>
-  field.formula === undefined &&
-  field.condition === undefined &&
-  field.conditionAst === undefined &&
-  field.source === undefined;
+  isFillableTemplateInputField(field) && field.source === undefined;
 
 const isAiFillableField = (field: TemplateFieldRequiredness): boolean =>
   field.aiPrompt !== undefined && field.aiPrompt !== "";

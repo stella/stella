@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
+import type { ConditionNode } from "@stll/template-conditions";
 
 import {
   applyOmittedOptionalPlaceholderDefaults,
@@ -11,6 +12,11 @@ import {
 } from "./template-optional-defaults";
 
 const fieldPath = fc.stringMatching(/^[a-z][a-z0-9_]{0,15}$/u);
+const paymentCondition = {
+  type: "predicate",
+  operand: { type: "path", path: "paid_on" },
+  op: "is_truthy",
+} as const satisfies ConditionNode;
 
 describe("optional template placeholder defaults", () => {
   test("defaults exactly omitted optional placeholders and is idempotent", () => {
@@ -94,7 +100,7 @@ describe("optional template placeholder defaults", () => {
     const derivedFields = [
       { path: "formula", formula: "subtotal * tax" },
       { path: "condition", condition: "amount > 0" },
-      { path: "conditionAst", conditionAst: { type: "literal" } },
+      { path: "conditionAst", conditionAst: paymentCondition },
       { path: "source", source: { type: "matter" } },
     ];
 
@@ -150,7 +156,7 @@ describe("isMissingRequiredFieldValue", () => {
       {
         path: "conditionAst",
         required: true,
-        conditionAst: { type: "literal" },
+        conditionAst: paymentCondition,
       },
       {
         path: "source",
