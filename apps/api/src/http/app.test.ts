@@ -78,6 +78,12 @@ const app = createHttpApp({
   routes: [
     ...routes({
       "/bytes": { GET: definition(() => new Uint8Array([0, 255])) },
+      "/refused-stream": {
+        GET: definition(() => status(404, new Response(null)), {
+          effect: "read",
+          responseMediaType: "text/event-stream",
+        }),
+      },
       "/misdeclared": {
         GET: definition(() => new Response("wrong media"), {
           effect: "read",
@@ -253,6 +259,8 @@ describe("answers", () => {
     expect(new Uint8Array(await bytes.arrayBuffer())).toEqual(
       new Uint8Array([0, 255]),
     );
+    const refusal = await server.fetch("http://localhost/refused-stream");
+    expect(refusal.status).toBe(404);
     const mismatch = await server.fetch("http://localhost/misdeclared");
     expect(mismatch.status).toBe(500);
     expect(await mismatch.json()).toEqual({ kind: "invalid_response" });

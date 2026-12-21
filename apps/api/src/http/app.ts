@@ -47,33 +47,36 @@ const encodeAnswer = async (
   entry: RouteEntry,
   answer: unknown,
   ctx: RequestContext,
-): Promise<unknown> => {
+): Promise<Response> => {
   const { value, code } = unwrapStatus(answer);
-  if (value instanceof Response && value.ok) {
+  if (isRawAnswer(value)) {
+    const response = toResponse(answer, ctx.set);
     const expected = entry.definition.config.responseMediaType;
     if (
       expected !== undefined &&
-      value.headers
+      response.ok &&
+      response.headers
         .get("content-type")
         ?.split(";", 1)
         .at(0)
         ?.trim()
         .toLowerCase() !== expected
     ) {
-      await value.body?.cancel();
+      await response.body?.cancel();
       throw new HttpFailureError(HTTP_FAILURE.invalidResponse);
     }
-  }
-  if (isRawAnswer(value)) {
-    return answer;
+    return response;
   }
   const schema: AnySchema | undefined =
     entry.definition.config.response?.[code ?? ctx.set.status ?? 200];
   if (schema === undefined) {
-    return answer;
+    return toResponse(answer, ctx.set);
   }
   const encoded = await encodeResponseOutput(schema, value);
-  return code === undefined ? encoded : new HttpStatusResponse(code, encoded);
+  return toResponse(
+    code === undefined ? encoded : new HttpStatusResponse(code, encoded),
+    ctx.set,
+  );
 };
 
 const withoutBody = (response: Response): Response =>
@@ -141,10 +144,7 @@ export const createHttpApp = ({
                     entry.definition.config.bodyMode ?? "auto",
                   ),
               });
-              return toResponse(
-                await encodeAnswer(entry, answer, inner),
-                inner.set,
-              );
+              return await encodeAnswer(entry, answer, inner);
             },
           ),
       ),
