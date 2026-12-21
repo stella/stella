@@ -229,6 +229,12 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   revokeInvoiceSend: {
     resources: [RESOURCE_TYPE.INVOICE],
   },
+  updateInvoiceLine: {
+    resources: [RESOURCE_TYPE.INVOICE],
+  },
+  deleteInvoiceLine: {
+    resources: [RESOURCE_TYPE.INVOICE],
+  },
   // A public invoice link's file: the server records the access and the
   // first view on the invoice's send, which no member session caches.
   openInvoiceLinkFile: {
