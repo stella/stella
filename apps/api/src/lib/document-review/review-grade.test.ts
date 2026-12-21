@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import * as v from "valibot";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -14,6 +15,7 @@ import {
 import type { AskOutcome } from "@/api/lib/document-review/review-extract";
 import { buildFindings } from "@/api/lib/document-review/review-grade";
 import { WorkflowIntegrationError } from "@/api/lib/errors/tagged-errors";
+import * as modelTransport from "@/api/lib/tanstack-ai-generate";
 import type { PreparedDocxFile } from "@/api/lib/workflow/generate-batch";
 import type {
   DeterministicCheck,
@@ -22,10 +24,10 @@ import type {
 import { isTierStandard } from "@/api/lib/workflow/position-runtime";
 import { resolveTiers } from "@/api/lib/workflow/resolve-standards";
 import {
-  buildTierMatchPrompt,
   CUT_DOCUMENT_RATIONALE,
-  type gradeTierMatches,
+  gradeTierMatches,
   TIER_MATCH_BATCH_SIZE,
+  tierMatchBatchSchema,
 } from "@/api/lib/workflow/verdict-engine";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 
@@ -157,8 +159,7 @@ const extraction = (): AskOutcome => ({
   ],
 });
 
-// Grading a tier standard never meters: `gradeTierMatches` is mocked and no
-// reference standard is in play, so this handle is never called.
+// Even tests running the real grader stop at the model transport.
 const unreachableSafeDb: SafeDb = () =>
   panic("review grading metered a call the test did not expect");
 
@@ -351,17 +352,34 @@ describe("document review grading", () => {
       ...position(i + 1),
       guidance,
     }));
-    await buildFindings(buildArgs(positions, new AbortController().signal));
-    const batch =
-      gradeTierMatchesMock.mock.calls.at(0)?.at(0) ??
-      panic("Expected a grading batch");
-    const prompt = buildTierMatchPrompt(batch.items, "numbered");
-    const [, one, two, three] = prompt.split(/Item [0-9]+:/u);
-    expect(one).toContain(first);
-    expect(three).toContain(last);
-    expect(two).not.toContain("Reviewer guidance");
-    expect(prompt.split(first)).toHaveLength(2);
-    expect(prompt.split(last)).toHaveLength(2);
+    const model = spyOn(modelTransport, "generateTanStackObjectForTask");
+    try {
+      const verdicts = positions.map(({ issue }, index) => ({
+        item: index + 1,
+        tier: "deviation",
+        rationale: issue,
+      }));
+      model.mockResolvedValue(v.parse(tierMatchBatchSchema, { verdicts }));
+      const findings = await buildFindings({
+        ...buildArgs(positions, new AbortController().signal),
+        gradeTierMatches,
+      });
+      expect(findings.map(({ rationale }) => rationale)).toEqual(
+        positions.map(({ issue }) => issue),
+      );
+      expect(model).toHaveBeenCalledTimes(1);
+      const prompt =
+        model.mock.calls.at(0)?.at(0)?.prompt ??
+        panic("Expected a grading prompt");
+      const [, one, two, three] = prompt.split(/Item [0-9]+:/u);
+      expect(one).toContain(first);
+      expect(three).toContain(last);
+      expect(two).not.toContain("Reviewer guidance");
+      expect(prompt.split(first)).toHaveLength(2);
+      expect(prompt.split(last)).toHaveLength(2);
+    } finally {
+      model.mockRestore();
+    }
   });
 
   test("hands the grader the exact wording of the citations the answer verified", async () => {

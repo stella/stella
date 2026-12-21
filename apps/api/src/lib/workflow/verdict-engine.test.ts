@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import * as v from "valibot";
 
 import type { AiCellSettlement } from "@stll/api-contract";
@@ -18,6 +18,7 @@ import { playbookVerdictToolSchema } from "@/api/db/schema-validators";
 import type { FieldContent } from "@/api/db/schema-validators";
 import { toSafeId } from "@/api/lib/branded-types";
 import { WorkflowIntegrationError } from "@/api/lib/errors/tagged-errors";
+import * as modelTransport from "@/api/lib/tanstack-ai-generate";
 import type { VerdictBatchProperty } from "@/api/lib/workflow/get-execution-plan";
 import type {
   PositionRule,
@@ -32,6 +33,7 @@ import {
   gradeTierMatch,
   gradeTierMatches,
   resolveMatchedRef,
+  tierMatchSchema,
 } from "@/api/lib/workflow/verdict-engine";
 import type { GradeTierMatchArgs } from "@/api/lib/workflow/verdict-engine";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
@@ -506,7 +508,7 @@ describe("review instructions from a playbook position", () => {
       new Map(),
     );
 
-  test("a verdict column retains the instructions through JSON storage and validation", () => {
+  test("a verdict column retains the instructions through JSON storage and validation", async () => {
     const guidance = "Consider the jurisdiction of each guarantor.";
     const tool = v.parse(
       v.pipe(v.string(), v.parseJson(), playbookVerdictToolSchema),
@@ -519,11 +521,35 @@ describe("review instructions from a playbook position", () => {
         tiers: resolved(guidance),
       }),
     );
-    const prompt = buildTierMatchPrompt(
-      [{ tiers: tool.tiers, askValue: "Delaware.", passages: [] }],
-      "unnumbered",
-    );
-    expect(prompt).toContain(guidance);
+    const model = spyOn(modelTransport, "generateTanStackObjectForTask");
+    try {
+      const verdict = v.parse(tierMatchSchema, {
+        tier: "deviation",
+        rationale: "Different jurisdiction.",
+      });
+      model.mockResolvedValue(verdict);
+      const organizationId = toSafeId<"organization">("org_1");
+      const result = await gradeTierMatch({
+        tiers: tool.tiers,
+        askValue: "Delaware.",
+        passages: [],
+        abortSignal: new AbortController().signal,
+        organizationId,
+        admission: testModelAdmission(organizationId),
+        workspaceId: toSafeId<"workspace">("ws_1"),
+        entityVersionId: toSafeId<"entityVersion">("ev_1"),
+        propertyId: toSafeId<"property">("prop_1"),
+        orgAIConfig: null,
+        managedAIResidency: "eu",
+        promptCachingEnabled: false,
+        serviceTier: "standard",
+      });
+      expect(result.unwrap()).toEqual(verdict);
+      expect(model).toHaveBeenCalledTimes(1);
+      expect(model.mock.calls.at(0)?.at(0)?.prompt).toContain(guidance);
+    } finally {
+      model.mockRestore();
+    }
   });
 });
 
