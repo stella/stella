@@ -170,8 +170,10 @@ type DecodedBody<T, A> = A extends Response & { readonly ok: false }
   ? never
   : A extends Response
     ? DecodedMedia<T, ResponseMedia<T>>
-    : A extends Uint8Array
-      ? ArrayBuffer
+    : A extends Uint8Array | ArrayBuffer
+      ? T extends { responseMediaType: infer M }
+        ? DecodedMedia<T, M>
+        : ArrayBuffer
       : A extends number | boolean
         ? string
         : A;

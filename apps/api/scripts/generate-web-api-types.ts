@@ -548,12 +548,17 @@ export const printContract = async ({
   // A package can expose a branded type only at a subpath. Resolve its
   // public alias by symbol identity before expanding its private key.
   const subpaths = new Map<string, string[]>();
-  const exportedSubpaths = (name: string) => {
+  const exportedSubpaths = (name: string, declaration: string) => {
     const cached = subpaths.get(name);
     if (cached !== undefined) {
       return cached;
     }
-    const file = path.join(WEB_DIR, "node_modules", name, "package.json");
+    const boundary = declaration.lastIndexOf("/node_modules/");
+    const directory =
+      boundary === -1
+        ? path.join(REPO_ROOT, "packages", name.slice("@stll/".length))
+        : path.join(declaration.slice(0, boundary), "node_modules", name);
+    const file = path.join(directory, "package.json");
     const manifest: unknown = JSON.parse(
       readFile(file) ?? panic(`generate-web-api-types: cannot read ${file}`),
     );
@@ -703,8 +708,10 @@ export const printContract = async ({
       return undefined;
     }
     const fileName = declarationFile(symbol);
-    const packageName =
-      fileName === undefined ? undefined : packageOfFile(fileName);
+    if (fileName === undefined) {
+      return undefined;
+    }
+    const packageName = packageOfFile(fileName);
     if (packageName === undefined || !webDependencies.has(packageName)) {
       return undefined;
     }
@@ -717,7 +724,7 @@ export const printContract = async ({
         name.startsWith(LATE_BOUND_NAME),
       )
     ) {
-      for (const subpath of exportedSubpaths(packageName)) {
+      for (const subpath of exportedSubpaths(packageName, fileName)) {
         exportedName = (await exportsOfModule(subpath))?.get(symbol.id);
         if (exportedName !== undefined) {
           specifier = subpath;
