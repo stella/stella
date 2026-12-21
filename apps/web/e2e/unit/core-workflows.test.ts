@@ -204,6 +204,7 @@ test("a second matter's write cannot finish the first matter's visibility round 
       "matter",
     ]);
     await change("one");
+    await change("one");
     workflow.navigation({ ok, url: () => "http://localhost/app" });
   } finally {
     await workflow.stop();
