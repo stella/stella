@@ -1,4 +1,3 @@
-import { isNotNull } from "drizzle-orm";
 import * as v from "valibot";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
@@ -35,9 +34,6 @@ export const lockDesignSettings = async (
           organizationId: organizationSettings.organizationId,
           letterheadRevision: organizationSettings.letterheadRevision,
           savedDesigns: organizationSettings.savedDesigns,
-          configured: isNotNull(organizationSettings.letterheadDocx).mapWith(
-            Boolean,
-          ),
         })
         .from(organizationSettings),
   });

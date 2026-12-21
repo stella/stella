@@ -21,11 +21,12 @@ import {
 } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
-import { lockStyleSetForEdit } from "@/api/lib/db/aggregate-lock";
+import {
+  lockStyleSetForEdit,
+  withAggregateRowQuery,
+} from "@/api/lib/db/aggregate-lock";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-
-import { lockDesignSettings } from "../letterhead/common";
 
 const MAX_ENTRIES = 50;
 const designList = v.pipe(
@@ -139,7 +140,20 @@ export const changeDesigns = async ({
       resourceId: organizationId,
     });
   }
-  const settings = await lockDesignSettings(tx, organizationId);
+  const lock = await withAggregateRowQuery({
+    aggregate: "organizationSettings",
+    id: organizationId,
+    tx,
+    mode: "update",
+    select: (lockTx) =>
+      lockTx
+        .select({
+          organizationId: organizationSettings.organizationId,
+          ...columns,
+        })
+        .from(organizationSettings),
+  });
+  const settings = lock.rows.at(0);
   if (!settings) {
     return Result.err(missing());
   }
