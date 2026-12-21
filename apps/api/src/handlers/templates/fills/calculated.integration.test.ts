@@ -1,3 +1,4 @@
+import { test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 import { ok } from "node:assert";
 import * as v from "valibot";
@@ -16,12 +17,12 @@ import {
   cleanFill,
   templateFillFixture,
 } from "@/api/tests/helpers/template-fill-workflow";
-import { testWriteWorkflow } from "@/api/tests/helpers/write-workflow";
+import { verifyWrite } from "@/api/tests/helpers/write-workflow";
 
-testWriteWorkflow(
-  create,
-  "saving a lease asks only for the rent and stores the computed annual amount",
-  async (verify, withTemplate) => {
+const withTemplate = templateFillFixture("matter");
+
+test("saving a lease asks only for the rent and stores the computed annual amount", async () => {
+  await verifyWrite(create, async (verify) => {
     await withTemplate(
       async ({
         context,
@@ -174,6 +175,5 @@ testWriteWorkflow(
         });
       },
     );
-  },
-  templateFillFixture("matter"),
-);
+  });
+});
