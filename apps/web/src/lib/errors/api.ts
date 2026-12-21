@@ -111,7 +111,9 @@ export class APIError extends TaggedError(API_ERROR_TAG)<{
 }> {}
 
 /** The server may have applied the write before its reply was lost. */
-export const isUnconfirmedWriteError = (error: unknown): boolean =>
+export const isUnconfirmedWriteError = (
+  error: unknown,
+): error is APIError & { transportKind: "network" | "timeout" } =>
   APIError.is(error) &&
   (error.transportKind === "network" || error.transportKind === "timeout");
 

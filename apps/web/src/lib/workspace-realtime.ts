@@ -36,6 +36,10 @@ import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
 import { isUnconfirmedWriteError } from "@/lib/errors/api";
 import {
+  queryResultWithExpectedRefusal,
+  readQueryResult,
+} from "@/lib/errors/query-result";
+import {
   fileContentByFieldQueryRoot,
   fileMetadataByFieldQueryRoot,
   filesQueryRoot,
@@ -742,13 +746,10 @@ const wrapResourceMutation =
       return await mutationFn(variables, ...rest);
     }
     const owner = captureSessionQueryOwner(queryClient);
-    const outcome = await Result.tryPromise({
-      try: async () => await mutationFn(variables, ...rest),
-      catch: (cause) => cause,
+    const outcome = await queryResultWithExpectedRefusal({
+      run: async () => await mutationFn(variables, ...rest),
+      isExpectedRefusal: isUnconfirmedWriteError,
     });
-    if (outcome.isErr() && !isUnconfirmedWriteError(outcome.error)) {
-      throw outcome.error;
-    }
     if (scope?.type === "organization-projection") {
       if (
         scope.organizationId !== null &&
@@ -777,10 +778,7 @@ const wrapResourceMutation =
         owner,
       });
     }
-    if (outcome.isErr()) {
-      throw outcome.error;
-    }
-    return outcome.value;
+    return readQueryResult(outcome);
   };
 
 export function resourceMutation<
