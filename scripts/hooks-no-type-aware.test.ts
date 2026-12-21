@@ -16,6 +16,8 @@ const SCRIPT_REFERENCE =
   /(?:^|[\s"'`(])((?:\.\/)?scripts\/[\w./-]+\.(?:[cm]?[jt]s|sh))\b/gu;
 const BUN_ARGUMENT_SEPARATOR = String.raw`["']?(?:\s*,\s*|\s+)["']?`;
 const BUN_COMMAND_PREFIX = String.raw`\bbun${BUN_ARGUMENT_SEPARATOR}(?:--[\w-]+${BUN_ARGUMENT_SEPARATOR})*`;
+// An option and, when it takes one, its value: `--silent`, `--cwd apps/web`.
+const BUN_OPTIONS = String.raw`(?:--[\w-]+(?:=[^\s"',]+)?${BUN_ARGUMENT_SEPARATOR}(?:[^\s"',-][^\s"',]*${BUN_ARGUMENT_SEPARATOR})?)*`;
 const PACKAGE_SCRIPT = new RegExp(
   String.raw`${BUN_COMMAND_PREFIX}run${BUN_ARGUMENT_SEPARATOR}(?:--[\w-]+${BUN_ARGUMENT_SEPARATOR})*([\w:.-]+)`,
   "gu",
@@ -39,7 +41,7 @@ const FORBIDDEN = [
     // Matches an argument array too: a script can run another package's
     // typecheck by working directory, which no script name here leads to.
     pattern: new RegExp(
-      String.raw`${BUN_COMMAND_PREFIX}run${BUN_ARGUMENT_SEPARATOR}(?:--[\w-]+${BUN_ARGUMENT_SEPARATOR})*[\w:.-]*typecheck[\w:.-]*`,
+      String.raw`\bbun${BUN_ARGUMENT_SEPARATOR}${BUN_OPTIONS}(?:run${BUN_ARGUMENT_SEPARATOR})?${BUN_OPTIONS}[\w:.-]*typecheck[\w:.-]*`,
       "u",
     ),
     reason: "typecheck package script",
@@ -192,14 +194,20 @@ test("catches a direct type-aware hook command", () => {
   );
 });
 
-test("catches another package's typecheck run from a hook script", () => {
+test.each([
+  'Bun.spawnSync(["bun", "run", "typecheck"], { cwd: "packages/a" });',
+  'Bun.spawnSync(["bun", "run", "--cwd", directory, "typecheck"]);',
+  "await Bun.$`bun run --cwd apps/web typecheck`;",
+  "await Bun.$`bun run --cwd=apps/web typecheck`;",
+  "await Bun.$`bun --cwd apps/web run typecheck`;",
+  "await Bun.$`bun --filter @stll/web typecheck`;",
+])("catches another package's typecheck run by %s", (source) => {
   withFixture(
     {
       "package.json": "{}",
       "lefthook.yml":
         "pre-push:\n  commands:\n    guard:\n      run: bun scripts/guard.ts\n",
-      "scripts/guard.ts":
-        'Bun.spawnSync(["bun", "run", "typecheck"], { cwd: "packages/a" });\n',
+      "scripts/guard.ts": source,
     },
     (root) =>
       expect(hookTypecheckViolations(root)).toEqual([

@@ -67,12 +67,11 @@ pre-commit:
 
 # Pre-push keeps only focused checks whose failure would cost a full CI round
 # trip. Lint, format, i18n, cli-contract (which derives both revisions'
-# capability catalogs without CI's cache), and the
-# query-cache type check run in CI only (pre-commit already formats staged
-# files and syncs i18n); run `bun run verify` locally when you want them
-# earlier. Typecheck runs only for touched TypeScript packages, sequentially;
-# documentation-only pushes skip compiler work. scripts/pre-push-policy.test.ts
-# guards this boundary.
+# capability catalogs without CI's cache), and every type check run in CI only
+# (pre-commit already formats staged files and syncs i18n); run
+# `bun run verify:fast` or `bun run verify` locally when you want them earlier.
+# scripts/pre-push-policy.test.ts and scripts/hooks-no-type-aware.test.ts guard
+# this boundary.
 pre-push:
   parallel: true
   commands:
