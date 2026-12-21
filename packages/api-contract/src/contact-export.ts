@@ -1,8 +1,8 @@
 import * as v from "valibot";
 
-import type {
+import {
   CONTACT_IMPORT_SCHEMA_VERSION,
-  ContactImportField,
+  type ContactImportField,
 } from "./contact-import";
 
 const CONTACT_EXPORT_FORMATS = ["csv", "json"] as const;
@@ -35,6 +35,15 @@ export const resolveContactExportVariant = (
   const format = query.format ?? "csv";
   return { format, mediaType: CONTACT_EXPORT_MEDIA_TYPES[format] };
 };
+
+// Verify the envelope without copying a potentially large export.
+export const matchesContactExportEnvelope = (value: unknown) =>
+  typeof value === "object" &&
+  value !== null &&
+  "version" in value &&
+  value.version === CONTACT_IMPORT_SCHEMA_VERSION &&
+  "contacts" in value &&
+  Array.isArray(value.contacts);
 
 const mediaTypeEssence = (value: string) =>
   value.split(";", 1).at(0)?.trim().toLowerCase();
