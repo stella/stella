@@ -7,10 +7,7 @@ export const submodulePaths = (root: string): readonly string[] => {
   if (!existsSync(config)) {
     return [];
   }
-  return parseSubmodulePaths(readFileSync(config, "utf-8"));
-};
-
-export const parseSubmodulePaths = (source: string) => {
+  const source = readFileSync(config, "utf-8");
   const paths: string[] = [];
   for (const rawLine of source.split("\n")) {
     const line = rawLine.trim();

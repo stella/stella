@@ -1,16 +1,14 @@
 // Paths oxlint skips: the library defaults plus this repository's
 // generated and vendored files. Shared with scripts/source-globs.ts, so the
 // suppression budgets scan exactly what the linter checks.
-import { readFileSync } from "node:fs";
+import path from "node:path";
 
 import { libraryIgnorePatterns } from "@stll/oxlint-config";
 
-import { parseSubmodulePaths } from "./submodule-paths.ts";
+import { submodulePaths } from "./submodule-paths.ts";
 
 // Gitlinks have the same lint boundary whether their checkout exists or not.
-const gitlinks = parseSubmodulePaths(
-  readFileSync(new URL("../.gitmodules", import.meta.url), "utf-8"),
-);
+const gitlinks = submodulePaths(path.resolve(import.meta.dirname, ".."));
 
 export const OXLINT_IGNORE_PATTERNS = [
   ...libraryIgnorePatterns,

@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { copyFile, mkdtemp, rm, symlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { stagedEntries } from "../packages/scripts/src/git-tracked-paths.ts";
@@ -41,5 +43,29 @@ test("every Git submodule is outside the lint surface", () => {
       isIgnoredByLint(`${directory}-sibling/src/example.ts`),
       directory,
     ).toBe(false);
+  }
+});
+
+test("the shared lint config loads in an exported tree without .gitmodules", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "lint-export-"));
+  try {
+    const scripts = await mkdtemp(path.join(root, "scripts-"));
+    await symlink(
+      path.resolve(import.meta.dirname, "../node_modules"),
+      path.join(root, "node_modules"),
+      "dir",
+    );
+    for (const file of ["oxlint-ignore-patterns.ts", "submodule-paths.ts"]) {
+      await copyFile(
+        path.join(import.meta.dirname, file),
+        path.join(scripts, file),
+      );
+    }
+    const config = await import(
+      path.join(scripts, "oxlint-ignore-patterns.ts")
+    );
+    expect(config.OXLINT_IGNORE_PATTERNS).toContain("**/*.d.ts");
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });
