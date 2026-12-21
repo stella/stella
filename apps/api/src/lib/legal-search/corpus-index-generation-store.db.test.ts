@@ -1,6 +1,6 @@
 import { Result } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
-import { and, eq, sql } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -66,6 +66,12 @@ const readServing = async (family: CorpusIndexGenerationTarget["family"]) =>
 beforeAll(async () => {
   client = await createTestPglite();
   db = drizzle({ client });
+});
+
+beforeEach(async () => {
+  await db
+    .delete(corpusIndexGenerations)
+    .where(inArray(corpusIndexGenerations.family, [...CORPUS_FAMILIES]));
 });
 
 afterAll(async () => {
@@ -137,17 +143,6 @@ test("generation registration fails closed on a drifted binding", async () => {
   expect(rejection).toMatchObject({
     message: "Corpus generation contract mismatch: legislation/legislation_v2",
   });
-
-  // The drifted row is the whole subject of this test; leaving it registered
-  // would fail every later registration of the same generation.
-  await db
-    .delete(corpusIndexGenerations)
-    .where(
-      and(
-        eq(corpusIndexGenerations.family, LEGISLATION_TARGET.family),
-        eq(corpusIndexGenerations.generation, LEGISLATION_TARGET.generation),
-      ),
-    );
 });
 
 test("a family nothing has been promoted in reads as absent, not as a defect", async () => {
