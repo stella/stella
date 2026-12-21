@@ -2,7 +2,7 @@ import type {
   BetaOutputConfig,
   BetaThinkingConfigParam,
 } from "@anthropic-ai/sdk/resources/beta/messages/messages";
-import type { ThinkingConfig } from "@google/genai";
+import type { ThinkingConfig, ThinkingLevel } from "@google/genai";
 import { HarmBlockThreshold, HarmCategory } from "@google/genai";
 import { FetchHttpHandler } from "@smithy/fetch-http-handler";
 import { createModel, EventType, extendAdapter } from "@tanstack/ai";
@@ -98,7 +98,10 @@ import type {
   OpenAICompatibleDeploymentModel,
   RuntimeCapability,
 } from "@stll/ai-catalog/deployment-capabilities";
-import { MODEL_DEFAULTS_LEDGER } from "@stll/ai-catalog/model-defaults-ledger";
+import {
+  GOOGLE_THINKING_LEVEL_BY_EFFORT,
+  MODEL_DEFAULTS_LEDGER,
+} from "@stll/ai-catalog/model-defaults-ledger";
 import type { ModelDefaultCandidate } from "@stll/ai-catalog/model-defaults-ledger";
 import { AI_FAILURE_CODES } from "@stll/api-contract";
 import { createSha256 } from "@stll/sha256/bun";
@@ -267,9 +270,9 @@ const isAnthropicReasoningEffort = (
 ): effort is ResolvedReasoningEffort & AnthropicReasoningEffort =>
   effort !== "none" && effort !== "minimal";
 
-const GOOGLE_THINKING_LEVELS = ["MINIMAL", "LOW", "MEDIUM", "HIGH"] as const;
-
-type GoogleThinkingLevel = (typeof GOOGLE_THINKING_LEVELS)[number];
+const GOOGLE_THINKING_LEVELS = Object.values(
+  GOOGLE_THINKING_LEVEL_BY_EFFORT,
+) satisfies `${ThinkingLevel}`[];
 
 const resolvedGoogleThinkingLevelSchema = v.pipe(
   v.picklist(GOOGLE_THINKING_LEVELS),
@@ -3194,16 +3197,6 @@ type TanStackModelOptionsForTaskInput<TProvider extends TanStackTextProvider> =
     reasoningEffort?: ReasoningEffort | undefined;
     useTaskReasoningDefault?: boolean | undefined;
   };
-
-const GOOGLE_THINKING_LEVEL_BY_EFFORT = {
-  none: "MINIMAL",
-  minimal: "MINIMAL",
-  low: "LOW",
-  medium: "MEDIUM",
-  high: "HIGH",
-  xhigh: "HIGH",
-  max: "HIGH",
-} as const satisfies Record<ReasoningEffort, GoogleThinkingLevel>;
 
 // Capability-based constructor of the ResolvedGoogleThinkingLevel brand; the
 // input effort is already capability-checked, the mapping is

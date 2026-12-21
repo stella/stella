@@ -11,6 +11,7 @@ import {
   type TanStackDeploymentAIProvider,
 } from "./index";
 import {
+  GOOGLE_THINKING_LEVEL_BY_EFFORT,
   inheritedOverrideGroup,
   MODEL_DEFAULTS_LEDGER,
   MODEL_OVERRIDE_GROUP_TASK,
@@ -105,18 +106,6 @@ const GOOGLE_HIGH_HIGH = {
   thinkingLevel: "HIGH",
   temperaturePolicy: "omit",
 } as const;
-const GOOGLE_THINKING_LEVEL_BY_EFFORT = {
-  none: "MINIMAL",
-  minimal: "MINIMAL",
-  low: "LOW",
-  medium: "MEDIUM",
-  high: "HIGH",
-  xhigh: "HIGH",
-  max: "HIGH",
-} as const satisfies Record<
-  ReasoningEffort,
-  Extract<ModelMode, { type: "google-thinking" }>["thinkingLevel"]
->;
 const LEGACY_MODES = {
   google: {
     fast: GOOGLE_NONE_LOW,

@@ -77,12 +77,22 @@ export const inheritedOverrideGroup = (
   return owner === group ? null : owner;
 };
 
+export const GOOGLE_THINKING_LEVEL_BY_EFFORT = {
+  none: "MINIMAL",
+  minimal: "MINIMAL",
+  low: "LOW",
+  medium: "MEDIUM",
+  high: "HIGH",
+  xhigh: "XHIGH",
+  max: "HIGH",
+} as const satisfies Record<ReasoningEffort, Uppercase<ReasoningEffort>>;
+
 /** A reasoning request is capability-clamped before it reaches the provider. */
 export type ModelMode =
   | {
       type: "google-thinking";
       requestedEffort: ReasoningEffort;
-      thinkingLevel: "MINIMAL" | "LOW" | "MEDIUM" | "HIGH";
+      thinkingLevel: (typeof GOOGLE_THINKING_LEVEL_BY_EFFORT)[ReasoningEffort];
       temperaturePolicy: TemperaturePolicy;
     }
   | { type: "provider-default"; temperaturePolicy: TemperaturePolicy }

@@ -16,6 +16,8 @@ import {
   MODEL_TASK_OVERRIDE_GROUP,
   MODEL_TASKS,
   PROVIDER_SAMPLING_FIELDS,
+  REASONING_EFFORTS,
+  resolveReasoningEffort,
   shouldEmitTemperature,
   TANSTACK_AI_PROVIDERS,
 } from "@stll/ai-catalog";
@@ -1187,6 +1189,25 @@ describe("tanStackModelOptionsForTask", () => {
       reasoning: { effort: "high" },
       temperature: 0,
     });
+  });
+
+  test("Gemini sends the resolved effort for every offered model and request", () => {
+    for (const modelId of BYOK_MODEL_OPTIONS.google) {
+      for (const requested of REASONING_EFFORTS) {
+        const resolved = resolveReasoningEffort({ modelId, requested });
+        const options = tanStackModelOptionsForTask({
+          task: "chat",
+          provider: "google",
+          modelId,
+          organizationId: null,
+          reasoningEffort: requested,
+        });
+        expect(
+          options.thinkingConfig?.thinkingLevel.toLowerCase() ?? null,
+          `${modelId} / ${requested}`,
+        ).toBe(resolved);
+      }
+    }
   });
 
   test("manual chat effort reaches each supported provider adapter", () => {
