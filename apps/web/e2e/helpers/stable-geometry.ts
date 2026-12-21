@@ -1,7 +1,7 @@
 import { expect, test as base } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
-import { maxOf, minOf, pushEach } from "@stll/collections";
+import { maxOf, minOf } from "@stll/collections";
 
 const VIEWPORT = { width: 1440, height: 900 } as const;
 const STABLE_GEOMETRY_TIMEOUT_MS = 10_000;
@@ -327,7 +327,9 @@ export const expectUniformRow = async (
         const range = document.createRange();
         range.setStart(node, text.length - text.trimStart().length);
         range.setEnd(node, text.trimEnd().length);
-        pushEach(rects, range.getClientRects());
+        for (const rect of range.getClientRects()) {
+          rects.push(rect);
+        }
       }
       for (const glyph of item.querySelectorAll("svg")) {
         if (shown(glyph, item)) {
@@ -360,12 +362,18 @@ export const expectUniformRow = async (
     const spaced = own("[data-ui-row-item]").map((element) => {
       const box = element.getBoundingClientRect();
       const rects = ink(element);
+      let start = Infinity;
+      let end = -Infinity;
+      for (const rect of rects) {
+        start = Math.min(start, rect.left);
+        end = Math.max(end, rect.right);
+      }
       return {
         centre: box.top + box.height / 2,
-        end: maxOf(rects.map((rect) => rect.right)),
+        end,
         label: element.textContent.trim() || "|",
         painted: rects.length > 0,
-        start: minOf(rects.map((rect) => rect.left)),
+        start,
       };
     });
     // A divided group draws its divider exactly when an item precedes it
