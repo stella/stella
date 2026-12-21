@@ -83,3 +83,18 @@ test("selected workflow plans follow runtime fixture imports to the shared test 
     rmSync(apiRoot, { force: true, recursive: true });
   }
 });
+
+test("only fixtures that boot PGlite pass a database requirement to workflow tests", async () => {
+  const mockContext = "src/handlers/legal-list-feature-access.test.ts";
+  const fill = "src/tests/workflows/templates.fill.test.ts";
+  const corpus =
+    "src/lib/legal-search/corpus-index-projection-late-publication-ranked.contract.test.ts";
+  const { tests } = await readApiTestSourceIndex(
+    path.resolve(import.meta.dir, ".."),
+    [mockContext, fill, corpus],
+    { discovery: "additional-only" },
+  );
+  expect(tests[fill]?.dbBacked).toBe(true);
+  expect(tests[corpus]?.dbBacked).toBe(true);
+  expect(tests[mockContext]?.dbBacked).toBe(false);
+});

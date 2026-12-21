@@ -2,6 +2,8 @@ import { panic } from "better-result";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { PGLITE_TEST_DATABASE_MODULES } from "./pglite-test-modules";
+
 /**
  * These suites change committed tables in the common PostgreSQL test database.
  * They run after every ordinary suite, each in its own test process, so no CRUD
@@ -270,15 +272,6 @@ export const classifyPostgresTestIsolation = async (
     clusterExclusivePaths: clusterExclusivePostgresTests(sources),
   };
 };
-
-// Importing one of these boots the shared PGlite test database. Without a
-// snapshot, each boot builds the whole schema in-process (drizzle-kit push and
-// every PGlite install) inside the suite's setup hook.
-const PGLITE_TEST_DATABASE_MODULES = [
-  "tests/pglite-test-db",
-  "tests/security/rls-fixture",
-  "tests/security/test-utils",
-] as const;
 
 /** Whether a test file boots the shared PGlite test database. */
 export const bootsPgliteTestDatabase = (source: string): boolean =>

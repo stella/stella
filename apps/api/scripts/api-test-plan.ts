@@ -9,6 +9,7 @@ import {
   type ModuleMockTest,
   readModuleMockMetadata,
 } from "../src/tests/module-mock-batching";
+import { PGLITE_TEST_DATABASE_MODULES } from "./pglite-test-modules";
 import {
   classifyTestBatch,
   composeTestBatches,
@@ -123,16 +124,15 @@ const readTestHelpers = (apiRoot: string) => {
       const id = helperPath.replace(/\.tsx?$/u, "");
       return {
         id,
-        dbBacked: isDbTest(helperPath, source),
         installsModuleMock: MODULE_MOCK_PATTERN.test(source),
         metadata: readModuleMockMetadata(source, helperPath),
       };
     });
 
-  // Propagate the snapshot requirement through fixture wrappers. The set
-  // only grows, so cycles and the directory scan order cannot change it.
+  // Only propagate PGlite bootstrap imports. Shared handler doubles use
+  // scoped database adapters without opening a database.
   const dbHelpers = new Set(
-    helpers.filter(({ dbBacked }) => dbBacked).map(({ id }) => id),
+    PGLITE_TEST_DATABASE_MODULES.map((module) => `src/${module}`),
   );
   let previousSize: number;
   do {
