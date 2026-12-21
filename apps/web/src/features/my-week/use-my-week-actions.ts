@@ -1,6 +1,10 @@
 import { useState } from "react";
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  type QueryKey,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import type { ManualTimeEntryValues } from "@/components/billing/manual-time-entry-form";
@@ -68,36 +72,44 @@ export const useMyWeekActions = ({
     () => new Set(),
   );
 
-  const refreshWeek = async () => {
-    await Promise.all([
-      queryClient.invalidateQueries({
-        queryKey: myTimeEntriesKeys.all(organizationId),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: myTimeSuggestionsKeys.all(organizationId),
-      }),
-    ]);
+  // Registered time writes refresh the source matter and the signed-in
+  // person's week. Reconcile only the additional readers owned by this action.
+  const reconcileWrite = async <T>(
+    run: () => Promise<T>,
+    readers: readonly QueryKey[],
+  ) => {
+    const outcome = await queryResultWithExpectedRefusal({
+      run,
+      isExpectedRefusal: isUnconfirmedWriteError,
+    });
+    await Promise.all(
+      readers.map(
+        async (queryKey) => await queryClient.invalidateQueries({ queryKey }),
+      ),
+    );
+    return readQueryResult(outcome);
   };
 
   const submitWeek = useMutation({
+    // Submission spans matters and has no single source matter mutation.
     mutationFn: async (body: SubmitWeekRequest) =>
-      await invokeCapability(
-        "time-entries.me.submissions.create",
-        async (request) =>
-          unwrapApiResponse(
-            await api["time-entries"].me.submissions.post(body, request),
+      await reconcileWrite(
+        async () =>
+          await invokeCapability(
+            "time-entries.me.submissions.create",
+            async (request) =>
+              unwrapApiResponse(
+                await api["time-entries"].me.submissions.post(body, request),
+              ),
           ),
+        [
+          myTimeEntriesKeys.all(organizationId),
+          myTimeSuggestionsKeys.all(organizationId),
+          timeApprovalsKeys.root,
+          timeEntriesKeys.root(),
+          allInvoicesQueryRoot(),
+        ],
       ),
-    // A submission spans matters: their time lists change, and with approval
-    // so does what they can invoice.
-    onSuccess: async () => {
-      await Promise.all([
-        refreshWeek(),
-        queryClient.invalidateQueries({ queryKey: timeApprovalsKeys.root }),
-        queryClient.invalidateQueries({ queryKey: timeEntriesKeys.root() }),
-        queryClient.invalidateQueries({ queryKey: allInvoicesQueryRoot() }),
-      ]);
-    },
   });
 
   const decide = async (
@@ -121,7 +133,6 @@ export const useMyWeekActions = ({
         timezoneId,
         decision,
       })
-      .then(async () => await refreshWeek())
       .finally(settle);
   };
 
@@ -150,8 +161,8 @@ export const useMyWeekActions = ({
       return;
     }
     const to = moveTo === undefined || moveTo === from ? null : moveTo;
-    const outcome = await queryResultWithExpectedRefusal({
-      run: async () =>
+    await reconcileWrite(
+      async () =>
         await updateEntry.mutateAsync({
           workspaceId: from,
           id: entry.id,
@@ -159,39 +170,29 @@ export const useMyWeekActions = ({
           ...values,
           ...(to === null ? {} : { moveTo: to }),
         }),
-      isExpectedRefusal: isUnconfirmedWriteError,
-    });
-    await Promise.all([
-      refreshWeek(),
-      // updateTimeEntry already refreshes the source time entries. A move
-      // also changes destination time and what each matter can invoice.
-      ...(to === null
+      to === null
         ? []
         : [
-            queryClient.invalidateQueries({
-              queryKey: timeEntriesKeys.all(to),
-            }),
-            queryClient.invalidateQueries({ queryKey: invoicesKeys.all(from) }),
-            queryClient.invalidateQueries({ queryKey: invoicesKeys.all(to) }),
-          ]),
-    ]);
-    readQueryResult(outcome);
+            timeEntriesKeys.all(to),
+            invoicesKeys.all(from),
+            invoicesKeys.all(to),
+          ],
+    );
   };
 
   const createEntry = async (
     workspaceId: string,
     values: ManualTimeEntryValues,
   ) => {
-    await createMutation.mutateAsync({ workspaceId, timezoneId, ...values });
-    await Promise.all([
-      refreshWeek(),
-      queryClient.invalidateQueries({
-        queryKey: timeEntriesKeys.all(workspaceId),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: invoicesKeys.all(workspaceId),
-      }),
-    ]);
+    await reconcileWrite(
+      async () =>
+        await createMutation.mutateAsync({
+          workspaceId,
+          timezoneId,
+          ...values,
+        }),
+      [invoicesKeys.all(workspaceId)],
+    );
   };
 
   const reportFailure = (error: unknown) => {
