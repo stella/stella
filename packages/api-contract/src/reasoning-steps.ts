@@ -37,7 +37,9 @@ export const keyReasoningSteps = (
     }
     const replay = new StreamProcessor();
     for (const [index, part] of stored.entries()) {
-      const messageId = `${message.id}-reasoning-${index}`;
+      // Live recovery streams number steps as <answer>-reasoning-<n>.
+      // Reusing a live key would overwrite the stored part on continuation.
+      const messageId = `stll:stored-reasoning:${message.id}:${index}`;
       replay.processChunk({
         type: EventType.REASONING_MESSAGE_START,
         messageId,
