@@ -12,6 +12,7 @@ import {
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { aiAvailableResponse } from "@/__fixtures__/ai-availability";
+import { EMPTY_CHAT_CONTEXT } from "@/__fixtures__/chat-context";
 import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import type { WebApiRoutes } from "@/lib/api-contract";
 
@@ -136,20 +137,7 @@ const draftThread = ({
   activeTurnId: null,
   activeTurnSteering: "not_steerable",
   attachedFiles: { fileCount: 0, files: [] },
-  context: {
-    source: "estimate",
-    estimatedTokens: 0,
-    triggerTokens: 0,
-    cacheStableTokens: 0,
-    summarizedMessageCount: 0,
-    breakdown: {
-      promptTokens: 0,
-      toolTokens: 0,
-      summaryTokens: 0,
-      attachmentTokens: 0,
-      conversationTokens: 0,
-    },
-  },
+  context: EMPTY_CHAT_CONTEXT,
   contextMatterIds: [],
   forkProvenance: { type: "none" },
   lastActivityAt: null,

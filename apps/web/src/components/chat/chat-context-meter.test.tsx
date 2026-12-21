@@ -3,10 +3,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "bun:test";
 import { IntlProvider } from "use-intl";
 
-import {
-  ChatContextMeter,
-  type ChatContextUsage,
-} from "@/components/chat/chat-context-meter";
+import type { ChatContextUsage } from "@stll/api-contract/chat-run-target";
+
+import { ChatContextMeter } from "@/components/chat/chat-context-meter";
 import { FormattingProvider } from "@/i18n/formatting-context";
 import messages from "@/i18n/langs/en.json";
 

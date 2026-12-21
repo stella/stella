@@ -507,10 +507,42 @@ export type ChatLocalRunContext = v.InferOutput<
  * own estimate measures a different context, its cloud prompt and tools
  * against a cloud model's window, so it never stands in for this.
  */
-export type ChatHarnessContextUsage = {
-  source: "harness";
-  reported: ChatLocalRunContext | null;
-};
+const chatHarnessContextUsageSchema = v.object({
+  source: v.literal("harness"),
+  reported: v.nullable(v.object(chatLocalRunContextSchema.entries)),
+});
+export type ChatHarnessContextUsage = v.InferOutput<
+  typeof chatHarnessContextUsageSchema
+>;
+
+const contextCount = v.pipe(v.number(), v.safeInteger(), v.minValue(0));
+
+/** The five parts sum to the next-send estimate. The cache-stable prefix
+ * contains the prompt and tools. Extra response fields may arrive first on
+ * a newer server, so the reader picks only the fields it understands. */
+const chatContextEstimateSchema = v.object({
+  source: v.literal("estimate"),
+  estimatedTokens: contextCount,
+  triggerTokens: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
+  cacheStableTokens: contextCount,
+  summarizedMessageCount: contextCount,
+  breakdown: v.object({
+    promptTokens: contextCount,
+    toolTokens: contextCount,
+    summaryTokens: contextCount,
+    attachmentTokens: contextCount,
+    conversationTokens: contextCount,
+  }),
+});
+export type ChatContextEstimate = v.InferOutput<
+  typeof chatContextEstimateSchema
+>;
+
+export const chatContextUsageSchema = v.variant("source", [
+  chatContextEstimateSchema,
+  chatHarnessContextUsageSchema,
+]);
+export type ChatContextUsage = v.InferOutput<typeof chatContextUsageSchema>;
 
 /**
  * The run-finished metadata key under which a turn that ran on the member's

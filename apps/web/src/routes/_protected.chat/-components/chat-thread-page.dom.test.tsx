@@ -2,7 +2,8 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { EventType } from "@tanstack/ai";
 import { normalizeApprovalSchema } from "@tanstack/ai/client";
 import { plugin } from "bun";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
+import { deepStrictEqual } from "node:assert";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -10,6 +11,7 @@ import {
   aiAvailableResponse,
   aiUnavailableResponse,
 } from "@/__fixtures__/ai-availability";
+import { EMPTY_CHAT_CONTEXT } from "@/__fixtures__/chat-context";
 import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import type { WebApiRoutes } from "@/lib/api-contract";
 
@@ -51,7 +53,8 @@ const { detached } = await import("@/lib/detached");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
-const { AnalyticsContext } = await import("@/lib/analytics/provider");
+const { AnalyticsContext, getAnalytics } =
+  await import("@/lib/analytics/provider");
 const { noopAnalytics } = await import("@/lib/analytics/noop");
 const { ChatEditorProvider } =
   await import("@/components/chat-editor-provider");
@@ -103,20 +106,7 @@ const savedThread = {
   activeTurnId: null,
   activeTurnSteering: "not_steerable",
   attachedFiles: { fileCount: 0, files: [] },
-  context: {
-    source: "estimate",
-    estimatedTokens: 0,
-    triggerTokens: 0,
-    cacheStableTokens: 0,
-    summarizedMessageCount: 0,
-    breakdown: {
-      promptTokens: 0,
-      toolTokens: 0,
-      summaryTokens: 0,
-      attachmentTokens: 0,
-      conversationTokens: 0,
-    },
-  },
+  context: EMPTY_CHAT_CONTEXT,
   contextMatterIds: [],
   forkProvenance: { type: "none" },
   lastActivityAt: null,
@@ -203,6 +193,8 @@ const installedSkill = {
 type ServeOptions = {
   aiAvailable?: boolean;
   thread?: ThreadResponse;
+  /** A different release may answer with a meter outside the installed contract. */
+  meterResponse?: { context: unknown };
   installed?: SkillsResponse["installed"];
   /** Whether the reader has lost the thread: its read then answers 404. */
   threadGone?: () => boolean;
@@ -226,6 +218,7 @@ let openedRouter: { state: { location: { pathname: string } } } | null = null;
 const serveSavedBuilder = ({
   aiAvailable = true,
   thread = savedThread,
+  meterResponse,
   installed = [],
   threadGone = () => false,
   queuedBy = [],
@@ -243,7 +236,7 @@ const serveSavedBuilder = ({
               { code: "not_found", message: "Chat thread not found" },
               { status: 404 },
             )
-          : Response.json(thread);
+          : Response.json({ ...thread, ...meterResponse });
       }
       if (
         pathname.endsWith(`/chat/threads/${threadRef.threadId}/fork`) &&
@@ -854,6 +847,104 @@ const sharedThread = (via: "member" | "matter") =>
       },
     ],
   }) satisfies ThreadResponse;
+
+const { source: _estimate, ...legacyContext } = savedThread.context;
+for (const [scenario, context] of Object.entries({
+  "a missing source": legacyContext,
+  "an unfamiliar source": { ...legacyContext, source: "future-meter" },
+  "a zero trigger": { ...savedThread.context, triggerTokens: 0 },
+  "an incomplete estimate": { ...savedThread.context, breakdown: null },
+  "an incomplete harness report": {
+    source: "harness",
+    reported: { usedTokens: 25 },
+  },
+})) {
+  test(`context meter keeps the conversation usable with ${scenario}`, async () => {
+    const capture = spyOn(getAnalytics(), "captureError").mockImplementation(
+      () => undefined,
+    );
+    try {
+      serveSavedBuilder({
+        thread: {
+          ...savedThread,
+          activeSkill: null,
+          messages: sharedThread("member").messages,
+        },
+        meterResponse: { context },
+      });
+      const client = createClient();
+      const ui = await openThreadPage(client);
+      await ui.findByText(ANSWER);
+      expect(client.getQueryData(pageThreadKey)?.context).toBeNull();
+      expect(
+        ui.getByRole("status", {
+          name: messages.chat.contextMeter.triggerLabel.replace(
+            "{percent}",
+            "0",
+          ),
+        }).dataset["source"],
+      ).toBeUndefined();
+      const prompt = "Which obligations survive termination?";
+      draftPrompt(prompt);
+      await send(ui, 1);
+      expect(sends.at(0)).toMatchObject({
+        messages: [{ content: `<p>${prompt}</p>`, role: "user" }],
+      });
+      expect(
+        capture.mock.calls.some(
+          ([, options]) =>
+            options.fingerprintKey === "chat-context-meter:invalid-response",
+        ),
+      ).toBe(true);
+      expect(JSON.stringify(capture.mock.calls)).not.toContain("future-meter");
+    } finally {
+      capture.mockRestore();
+    }
+  });
+}
+
+for (const { context, display, percent } of [
+  {
+    context: {
+      ...savedThread.context,
+      estimatedTokens: 16_000,
+      breakdown: {
+        ...savedThread.context.breakdown,
+        conversationTokens: 16_000,
+      },
+    },
+    display: "estimate",
+    percent: 25,
+  },
+  {
+    context: {
+      source: "harness",
+      reported: { usedTokens: 6000, windowTokens: 10_000 },
+    },
+    display: "reported",
+    percent: 60,
+  },
+] as const satisfies readonly {
+  context: ThreadResponse["context"];
+  display: string;
+  percent: number;
+}[]) {
+  test(`context meter renders the ${display} usage with additive fields`, async () => {
+    serveSavedBuilder({
+      thread: { ...savedThread, activeSkill: null, context },
+      meterResponse: { context: { ...context, additionalInfo: "newer API" } },
+    });
+    const client = createClient();
+    const ui = await openThreadPage(client);
+    const meter = await ui.findByRole("button", {
+      name: messages.chat.contextMeter.triggerLabel.replace("{percent}", () =>
+        String(percent),
+      ),
+    });
+    expect(meter.dataset["source"]).toBe(display);
+    deepStrictEqual(client.getQueryData(pageThreadKey)?.context, context);
+  });
+}
 
 /** Every control on the page that would change the chat, by its name. */
 const OWNER_ONLY_CONTROLS = [
