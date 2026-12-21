@@ -82,7 +82,8 @@ pre-push:
     # without origin/main), and the guard then says it skipped.
     changeset:
       run: bun scripts/changeset-guard.ts
-    # Checks each touched TypeScript package once, sequentially.
+    # Checks the changed source files of each touched package, sequentially,
+    # within one shared time budget. CI checks the full packages.
     typecheck:
       run: bun scripts/pre-push-typecheck.ts --base origin/main
     # Same check as merge-queue admission: a branch that merged main must stamp

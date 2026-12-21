@@ -5,17 +5,33 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
+import { selectTypecheckFiles } from "./typecheck-changed";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 const DEFAULT_BASE = "origin/main";
 const TYPESCRIPT_SOURCE = /\.(?:ts|tsx|mts|cts)$/u;
+/** Shared by every package in one push; CI checks whatever does not fit. */
+export const TYPECHECK_BUDGET_MS = 60_000;
+const KILL_GRACE_MS = 5000;
+/** How a stopped check ends: killed directly, or 128 + signal from a wrapper. */
+const STOP_SIGNALS = new Set<string | null>(["SIGTERM", "SIGKILL"]);
+const STOP_EXIT_CODES = new Set<number | null>([137, 143]);
+const TEST_SOURCE = /\.(?:test|spec)\.(?:ts|tsx|mts|cts)$/u;
 const WORKSPACE_SOURCE = /^(apps|packages)\/([^/]+)\//u;
 
 type PackageSelection = {
   directory: string;
+  /**
+   * Changed files that still exist, relative to `directory`. Tests are left to
+   * CI: some packages check them under a separate tsconfig.
+   */
+  files: readonly string[];
   name: string;
   typecheck: string | undefined;
 };
+
+export type TypecheckOutcome =
+  { status: "completed"; exitCode: number } | { status: "over-budget" };
 
 type TypecheckBudgetExclusion = {
   measuredMemory: string;
@@ -82,7 +98,7 @@ export const workspacePackageNames = (repoRoot: string): ReadonlySet<string> =>
 
 export const runSelectedPackages = async (
   packages: readonly PackageSelection[],
-  runTypecheck: (workspace: PackageSelection) => Promise<number>,
+  runTypecheck: (workspace: PackageSelection) => Promise<TypecheckOutcome>,
   report: (message: string) => void,
 ): Promise<number> => {
   for (const workspace of packages) {
@@ -101,13 +117,74 @@ export const runSelectedPackages = async (
       );
       continue;
     }
+    if (workspace.files.length === 0) {
+      report(
+        `pre-push typecheck: skipping ${workspace.name} (no changed source files)`,
+      );
+      continue;
+    }
     report(`pre-push typecheck: checking ${workspace.name}`);
-    const status = await runTypecheck(workspace);
-    if (status !== 0) {
-      return status;
+    const outcome = await runTypecheck(workspace);
+    if (outcome.status === "over-budget") {
+      report(
+        `pre-push typecheck: ${workspace.name} did not finish within the pre-push budget; CI checks the remaining packages`,
+      );
+      return 0;
+    }
+    if (outcome.exitCode !== 0) {
+      return outcome.exitCode;
     }
   }
   return 0;
+};
+
+type RunWithinOptions = {
+  command: string[];
+  cwd: string;
+  /** What is left of the push's budget; at zero the check never starts. */
+  remainingMs: number;
+};
+
+type EndedCheck = {
+  exitCode: number | null;
+  signalCode: string | null;
+};
+
+/** A check that failed on its own as the budget ran out still counts. */
+export const typecheckOutcome = (
+  child: EndedCheck,
+  expired: boolean,
+): TypecheckOutcome =>
+  expired &&
+  (STOP_SIGNALS.has(child.signalCode) || STOP_EXIT_CODES.has(child.exitCode))
+    ? { status: "over-budget" }
+    : { status: "completed", exitCode: childExitStatus(child) };
+
+export const runWithin = async ({
+  command,
+  cwd,
+  remainingMs,
+}: RunWithinOptions): Promise<TypecheckOutcome> => {
+  if (remainingMs <= 0) {
+    return { status: "over-budget" };
+  }
+  const child = Bun.spawn(command, {
+    cwd,
+    stdin: "inherit",
+    stdout: "inherit",
+    stderr: "inherit",
+  });
+  let expired = false;
+  let forceKill: ReturnType<typeof setTimeout> | undefined;
+  const stop = setTimeout(() => {
+    expired = true;
+    child.kill("SIGTERM");
+    forceKill = setTimeout(() => child.kill("SIGKILL"), KILL_GRACE_MS);
+  }, remainingMs);
+  await child.exited;
+  clearTimeout(stop);
+  clearTimeout(forceKill);
+  return typecheckOutcome(child, expired);
 };
 
 type PackageManifest = {
@@ -123,7 +200,11 @@ export const selectTouchedPackages = (
   changedFiles: readonly string[],
   manifestExists: (directory: string) => boolean,
   readManifest: (directory: string) => PackageManifest,
+  fileExists: (file: string) => boolean,
 ): PackageSelection[] => {
+  const checkable = selectTypecheckFiles(changedFiles, { fileExists }).filter(
+    (file) => !TEST_SOURCE.test(file),
+  );
   const directories = new Set<string>();
   for (const file of changedFiles) {
     if (!TYPESCRIPT_SOURCE.test(file)) {
@@ -150,6 +231,9 @@ export const selectTouchedPackages = (
       const typecheck = manifest.scripts?.typecheck;
       return {
         directory,
+        files: checkable
+          .filter((file) => file.startsWith(`${directory}/`))
+          .map((file) => file.slice(directory.length + 1)),
         name,
         typecheck: typeof typecheck === "string" ? typecheck : undefined,
       };
@@ -220,6 +304,7 @@ const main = async () => {
         JSON.parse(
           readFileSync(path.join(repoRoot, directory, "package.json"), "utf-8"),
         ),
+      (file) => existsSync(path.join(repoRoot, file)),
     );
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -235,17 +320,23 @@ const main = async () => {
     return 0;
   }
 
+  const deadline = Date.now() + TYPECHECK_BUDGET_MS;
   return runSelectedPackages(
     packages,
-    async (workspace) => {
-      const child = Bun.spawn(["bun", "run", "typecheck"], {
+    async (workspace) =>
+      await runWithin({
+        command: [
+          "bun",
+          "check",
+          "--no-pretty",
+          "--no-script",
+          // The prefix keeps a file name that starts with a dash from being
+          // read as an option.
+          ...workspace.files.map((file) => `./${file}`),
+        ],
         cwd: path.join(repoRoot, workspace.directory),
-        stdin: "inherit",
-        stdout: "inherit",
-        stderr: "inherit",
-      });
-      return childExitStatus(await child.exited);
-    },
+        remainingMs: deadline - Date.now(),
+      }),
     console.log,
   );
 };
