@@ -9954,6 +9954,10 @@ describe("OpenAI-compatible MCP tools", () => {
     ["/us/usc/t42/s1983", "/us/usc/t42/s1983"],
     ["42 U.S.C. § 1983", "/us/usc/t42/s1983"],
     [
+      "ecfr.gov/current/title-31/appendix-Appendix A to Chapter V/",
+      "https://www.ecfr.gov/current/title-31/appendix-Appendix%20A%20to%20Chapter%20V",
+    ],
+    [
       "ecfr.gov/current/title-41/section-101-26.506/",
       "https://www.ecfr.gov/current/title-41/section-101-26.506",
     ],
@@ -9984,6 +9988,10 @@ describe("OpenAI-compatible MCP tools", () => {
     ["HUN", "urn:hu:magyar-kozlony:2013-evi-v-torveny"],
     ["USA", "/us/usc/t42/s1983"],
     ["USA", "https://www.ecfr.gov/current/title-12/section-1026.18"],
+    [
+      "USA",
+      "https://www.ecfr.gov/current/title-48/appendix-List%20of%20IAAR%20Forms",
+    ],
   ])(
     "statute tools answer an unresolved %s identifier %p with the country's admission",
     async (country, eli) => {
