@@ -13,13 +13,15 @@ import type {
   ChatStepLedger,
   ChatStepRef,
 } from "@stll/api-contract/chat-step-ledger";
+import { isPublicLegislationCountry } from "@stll/api-contract/legislation-publication";
 import { PUBLIC_SITE_ORIGIN } from "@stll/api-contract/public-site";
 import {
-  parseStatuteEliIdentity,
   polishActCitation,
+  polishActWorkEli,
   readPolishActAddress,
 } from "@stll/api-contract/statute-identity";
 import { parseStatutePath } from "@stll/api-contract/statute-route";
+import { statuteIdentifierCountry } from "@stll/api-contract/statute-work-identifier";
 import { unwrapUntrustedContentFence } from "@stll/api-contract/untrusted-content-fence";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Temporal } from "@stll/time";
@@ -834,8 +836,11 @@ export type SourceGroup = {
   readonly entries: readonly SourceChipEntry[];
 };
 
-// A statute's public slug opens with its citation (`262-2006-sb-…`).
+// A statute's public slug opens with its citation (`262-2006-sb-…`), and an
+// ELI ends with it (`/eli/cz/sb/2006/262`).
 const STATUTE_SLUG_CITATION = /^(\d{1,6})-(\d{4})-([a-z]{1,8})(?:-|$)/u;
+const ELI_CITATION =
+  /\/eli\/[a-z]{2}\/([a-z]{1,8})\/(\d{4})\/(\d{1,6})(?:\/|$)/u;
 // How an act's collection is printed after its number and year.
 const STATUTE_COLLECTION_LABELS: ReadonlyMap<string, string> = new Map([
   ["sb", "Sb."],
@@ -848,41 +853,72 @@ const PROVISION_PREFIX =
 const MARKDOWN_LINK = /\[([^[\]\n]{1,160})\]\(([^()\s]{1,2048})\)/gu;
 const ACT_NAME_MAX_LENGTH = 24;
 
+type StatuteAct = { key: string; citation: string };
+
+/**
+ * An act of a Polish gazette, from the publisher's address or from the
+ * citation a public slug opens with. Null for every other address.
+ */
+const gazettePositionAct = (
+  address: string,
+  isPublished: (country: string) => boolean,
+): StatuteAct | null => {
+  const act = readPolishActAddress(address);
+  if (act === null) {
+    return null;
+  }
+  const eli = polishActWorkEli(act);
+  const country =
+    statuteIdentifierCountry(eli) ?? panic("A minted act has no country");
+  return isPublished(country)
+    ? { key: eli, citation: polishActCitation(act) }
+    : null;
+};
+
 const statuteAct = (
   source: ExternalSourceEntry,
-): { key: string; citation: string } | null => {
+  isPublished: (country: string) => boolean,
+): StatuteAct | null => {
   for (const url of [source.url, source.sourceUrl]) {
     if (url === undefined || !URL.canParse(url, PUBLIC_SITE_ORIGIN)) {
       continue;
     }
-    const { pathname } = new URL(url, PUBLIC_SITE_ORIGIN);
-    const slug = parseStatutePath(pathname)?.slug;
+    const { host, pathname } = new URL(url, PUBLIC_SITE_ORIGIN);
+    const route = parseStatutePath(pathname);
+    // An act of a country whose statutes are not public is an ordinary link.
+    if (route !== null && !isPublished(route.country.toUpperCase())) {
+      continue;
+    }
+    const published = gazettePositionAct(`${host}${pathname}`, isPublished);
+    if (published !== null) {
+      return published;
+    }
+    const slug = route?.slug;
     const fromSlug =
       slug === undefined ? null : STATUTE_SLUG_CITATION.exec(slug);
-    const {
-      number,
-      year,
-      collection: segment,
-    } = fromSlug === null
-      ? parseStatuteEliIdentity(pathname)
-      : {
-          number: fromSlug[1] ?? null,
-          year: fromSlug[2] ?? null,
-          collection: fromSlug[3] ?? null,
-        };
-    if (number !== null && year !== null && segment !== null) {
-      // A slug spells the collection in lower case, whatever its ELI does.
-      const collection = segment.toLowerCase();
-      const polish = readPolishActAddress(`${collection}/${year}/${number}`);
+    const fromEli = ELI_CITATION.exec(pathname);
+    const [number, year, collection] =
+      fromSlug === null
+        ? [fromEli?.[3], fromEli?.[2], fromEli?.[1]]
+        : [fromSlug[1], fromSlug[2], fromSlug[3]];
+    if (
+      number !== undefined &&
+      year !== undefined &&
+      collection !== undefined
+    ) {
+      const position = gazettePositionAct(
+        `${collection}/${year}/${number}`,
+        isPublished,
+      );
+      if (position !== null) {
+        return position;
+      }
       const printed =
         STATUTE_COLLECTION_LABELS.get(collection) ??
         `${collection.charAt(0).toUpperCase()}${collection.slice(1)}.`;
       return {
         key: `${number}-${year}-${collection}`,
-        citation:
-          polish === null
-            ? `${number}/${year} ${printed}`
-            : polishActCitation(polish),
+        citation: `${number}/${year} ${printed}`,
       };
     }
   }
@@ -969,10 +1005,13 @@ const actNameInAnswer = (
 export const groupSourceEntries = ({
   appOrigins,
   entries,
+  isPublished = isPublicLegislationCountry,
   parts,
 }: {
   appOrigins: ReadonlySet<string>;
   entries: readonly SourceChipEntry[];
+  /** Whether a country's statutes are public; the publication policy. */
+  isPublished?: (country: string) => boolean;
   parts: ChatMessage["parts"];
 }): { groups: SourceGroup[]; rest: SourceChipEntry[] } => {
   const courts = new Map<
@@ -997,7 +1036,8 @@ export const groupSourceEntries = ({
       courts.set(key, group);
       continue;
     }
-    const act = entry.type === "external" ? statuteAct(entry.source) : null;
+    const act =
+      entry.type === "external" ? statuteAct(entry.source, isPublished) : null;
     if (act === null) {
       rest.push(entry);
       continue;
