@@ -12,7 +12,7 @@ import { usSectionIdentity } from "./us-code-citations";
 const USLM_ADDRESS =
   /^\/?us\/usc\/t(?<title>[1-9]\d?a?)\/(?<law>pl\/\d+\/\d+\/)?s(?<section>\d[\da-z\p{Pd}\u2212.]*)(?<other>\/other)?\/?$/iu;
 const ECFR_ADDRESS =
-  /^(?:https?:\/\/)?(?:www\.)?ecfr\.gov\/current\/title-(?<title>[1-9]\d?)\/(?:section-(?<section>\d[^/?#]*)|part-(?<part>\d[\da-z.-]*)\/appendix-(?<appendix>[^/?#]+))\/?$/iu;
+  /^(?:https?:\/\/)?(?:www\.)?ecfr\.gov\/current\/title-(?<title>[1-9]\d?)\/(?:section-(?<section>\d[^/?#]*)|(?:part-(?<part>\d[\da-z.-]*)\/)?appendix-(?<appendix>[^/?#]+))\/?$/iu;
 
 // A single stored heading can include dashed parts or a span of sections.
 const ECFR_SECTION_HEADING =
@@ -32,7 +32,7 @@ const ecfrSpelling = (text: string): string | undefined => {
   if (groups === undefined) {
     return undefined;
   }
-  const { title = "", section, part = "", appendix = "" } = groups;
+  const { title = "", section, part, appendix = "" } = groups;
   const tail = Result.try(() => {
     const decoded = decodeURIComponent(section ?? appendix);
     if (section !== undefined && !ECFR_SECTION_HEADING.test(decoded)) {
@@ -43,8 +43,9 @@ const ecfrSpelling = (text: string): string | undefined => {
   if (tail === undefined) {
     return undefined;
   }
+  const parent = part === undefined ? "" : `part-${part}/`;
   const path =
-    section === undefined ? `part-${part}/appendix-${tail}` : `section-${tail}`;
+    section === undefined ? `${parent}appendix-${tail}` : `section-${tail}`;
   return `https://www.ecfr.gov/current/title-${title}/${path}`;
 };
 

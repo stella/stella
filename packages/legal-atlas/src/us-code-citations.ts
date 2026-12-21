@@ -217,7 +217,8 @@ const USLM_ADDRESS = /^\/us\/usc\/t(?<title>[1-9]\d?)(?<tail>.+)$/u;
 const ECFR_ADDRESS =
   /^https:\/\/www\.ecfr\.gov\/current\/title-(?<title>[1-9]\d?)(?<tail>\/.+)$/u;
 const USLM_APPENDIX = /^a\/pl\/[1-9]\d*\/[1-9]\d*\/s(?<section>[^/]+)$/u;
-const ECFR_APPENDIX = /^\/part-\d+\/appendix-(?:[\w.!'()*~-]|%[\dA-F]{2})+$/u;
+const ECFR_APPENDIX =
+  /^\/(?:part-\d[\dA-Za-z.-]*\/)?appendix-(?:[\w.!'()*~-]|%[\dA-F]{2})+$/u;
 const USLM_SECTION = /^\/s(?<section>[^/]+)(?<other>\/other)?$/u;
 const ECFR_SECTION = /^\/section-(?<section>[^/]+)$/u;
 
