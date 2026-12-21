@@ -91,6 +91,15 @@ describe("anonymization detection cache key", () => {
     expect(a).toBe(b);
   });
 
+  test("literal punctuation cannot move a boundary between exceptions or document text", () => {
+    const keys = [
+      { excludedCanonicals: ["alpha|beta"], text: "prefix~body" },
+      { excludedCanonicals: ["alpha", "beta"], text: "prefix~body" },
+      { excludedCanonicals: ["alpha", "beta~prefix"], text: "body" },
+    ].map(buildAnonymizationDetectionKey);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
   test("changes when the exclusion set changes", () => {
     const without = buildAnonymizationDetectionKey({
       text: "Acme Corp",
