@@ -71,6 +71,7 @@ export const CatalogueDetailPreview = ({
           <CatalogueEntryIcon
             icon={entry.icon}
             iconUrl={entry.iconUrl ?? null}
+            kind={entry.kind}
             size={40}
             slug={entry.slug}
           />

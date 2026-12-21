@@ -110,6 +110,7 @@ export const CatalogueRow = ({
           className="mt-0.5 shrink-0"
           icon={display.icon}
           iconUrl={display.iconUrl ?? null}
+          kind={display.kind}
           size={24}
           slug={display.slug}
           tone="muted"

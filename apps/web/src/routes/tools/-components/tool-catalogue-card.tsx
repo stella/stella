@@ -3,7 +3,7 @@ import { useTranslations } from "use-intl";
 
 import type { LoadedCatalogueEntry } from "@stll/catalogue";
 import { BidiText } from "@stll/ui/bidi-text";
-import { BookOpenCheckIcon, DatabaseIcon, PlugIcon } from "@stll/ui/icons";
+import { DatabaseIcon, PlugIcon, SkillIcon } from "@stll/ui/icons";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
@@ -113,6 +113,7 @@ function PublicToolIcon({ entry }: { entry: LoadedCatalogueEntry }) {
         <CatalogueEntryIcon
           icon={entry.icon}
           iconUrl={entry.iconUrl ?? null}
+          kind={entry.kind}
           size={24}
           slug={entry.slug}
           tone="muted"
@@ -123,7 +124,7 @@ function PublicToolIcon({ entry }: { entry: LoadedCatalogueEntry }) {
 
   let Icon = DatabaseIcon;
   if (entry.kind === "skill") {
-    Icon = BookOpenCheckIcon;
+    Icon = SkillIcon;
   } else if (entry.kind === "mcp") {
     Icon = PlugIcon;
   }
