@@ -6,5 +6,5 @@
     "module": "ESNext",
     "types": []
   },
-  "include": ["lines.ts", "generated", "editor/generated"]
+  "include": ["lines.ts", "test-fixture.ts", "generated", "editor/generated"]
 }

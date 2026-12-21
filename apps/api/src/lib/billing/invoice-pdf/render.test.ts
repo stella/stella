@@ -1,9 +1,10 @@
-import { PDF } from "@libpdf/core";
 import { afterAll, describe, expect, test } from "bun:test";
 
 import { DEFAULT_INVOICE_LAYOUT, INVOICE_LAYOUTS } from "@stll/api-contract";
 import type { InvoiceLayout } from "@stll/api-contract";
 import { cents, formatMoneyCents } from "@stll/money";
+
+import { inspectPdfPages } from "@/api/tests/helpers/pdf-pages";
 
 import { rasterizeSvgLogo } from "../seller-logo/rasterize-svg";
 import { buildInvoicePaymentPayload } from "./render-helpers";
@@ -97,11 +98,10 @@ const renderText = async (value: RenderInvoicePdfOptions) => {
   if (outcome.status !== "rendered") {
     throw new Error(outcome.diagnostics.join("\n"));
   }
-  const pdf = await PDF.load(outcome.pdf);
+  const pages = await inspectPdfPages(outcome.pdf);
   return {
-    pdf,
-    text: pdf
-      .extractText()
+    pages,
+    text: pages
       .map(({ text }) => text)
       .join("\n")
       .replace(/[  ]/gu, " "),
@@ -364,7 +364,7 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
     test("wraps and paginates long descriptions and notes without losing their ending", async () => {
       const description = `${"Právní zastoupení a příprava podání. ".repeat(200)}KONEC POPISU`;
       const notes = `${"Doplňující smluvní podmínky. ".repeat(200)}KONEC POZNÁMEK`;
-      const { pdf, text } = await textOf({
+      const { pages, text } = await textOf({
         ...options,
         invoice: {
           ...options.invoice,
@@ -372,7 +372,7 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
           lines: [{ ...sampleLine, description }],
         },
       });
-      expect(pdf.getPages().length).toBeGreaterThan(1);
+      expect(pages.length).toBeGreaterThan(1);
       // A wrapped cell breaks lines anywhere; the ending must survive, not its line breaks.
       const flowing = text.replace(/\s+/gu, " ");
       expect(flowing).toContain("KONEC POPISU");

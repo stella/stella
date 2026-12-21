@@ -12,6 +12,7 @@ import {
   test,
 } from "bun:test";
 
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 GlobalRegistrator.register();
@@ -157,11 +158,10 @@ const servePrintPdf = (respond: () => Promise<Response>) =>
     ),
   );
 
-const serveScan = async () => {
-  const { PDF } = await import("@libpdf/core");
-  const pdf = PDF.create();
+const serveScan = () => {
+  const pdf = new PdfFixture();
   pdf.addPage({ size: "letter" });
-  const bytes = await pdf.save();
+  const bytes = pdf.bytes();
   return servePrintPdf(async () => new Response(Uint8Array.from(bytes)));
 };
 
@@ -205,7 +205,7 @@ const renderPipeline = (fieldId: string) => {
 };
 
 test("a PDF without text is a status of its own and is not reported", async () => {
-  const fetched = await serveScan();
+  const fetched = serveScan();
   const captureError = spyOn(getAnalytics(), "captureError");
   useInspectorAnonymizationStore
     .getState()
@@ -245,7 +245,7 @@ test("a PDF that cannot be read stays a reported failure", async () => {
 });
 
 test("the anonymized copy of a PDF without text is refused as that", async () => {
-  const fetched = await serveScan();
+  const fetched = serveScan();
   try {
     const download = await downloadAnonymizedFile({
       workspaceId: WORKSPACE_ID,
@@ -269,14 +269,13 @@ test.each(["completed", "pending"])(
       await import("@/lib/pdf/anonymization-cache");
     const { clearAnonymization } = await import("./anonymize-pdf");
     const release = Promise.withResolvers<undefined>();
-    const { PDF } = await import("@libpdf/core");
     const scanner =
       await import("@/lib/anonymize/anonymize-chat-worker-client");
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     pdf
       .addPage({ size: "letter" })
       .drawText("Meridian and Harbor", { x: 50, y: 680, size: 18 });
-    const bytes = await pdf.save();
+    const bytes = pdf.bytes();
     const reads: string[] = [];
     let ignoreAlias = true;
     spyOn(globalThis, "fetch").mockImplementation(
@@ -372,16 +371,15 @@ test.each(["completed", "pending"])(
 );
 
 test("export rechecks the masking policy after preview and refuses a failed refresh", async () => {
-  const { PDF } = await import("@libpdf/core");
   const scanner = await import("@/lib/anonymize/anonymize-chat-worker-client");
   const renderer = await import("@/lib/pdf/anonymized-export");
   const { UnsupportedAnonymizedExportError } =
     await import("@/lib/pdf/anonymized-export-errors");
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   for (const text of ["Meridian", "Harbor", "Northwind"]) {
     pdf.addPage({ size: "letter" }).drawText(text, { x: 50, y: 680, size: 18 });
   }
-  const bytes = await pdf.save();
+  const bytes = pdf.bytes();
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });

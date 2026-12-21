@@ -4,13 +4,13 @@
  * the benign fixtures. Rule names are read from the signature registry, so a new
  * rule fails this test until a fixture is written for it.
  */
-import { PDF } from "@libpdf/core";
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { compileLegalSourceToDocx } from "@stll/docx-core";
 import { ZipArchive } from "@stll/docx-core/zip";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import { scanFile } from "@/api/lib/file-scan/scan";
 import { signatureNames } from "@/api/lib/file-scan/signatures";
@@ -25,9 +25,9 @@ type Fixture = {
 };
 
 const pdf = async (payload = ""): Promise<Fixture> => {
-  const doc = PDF.create();
+  const doc = new PdfFixture();
   doc.addPage();
-  const base = await doc.save();
+  const base = doc.bytes();
   const extra = encoder.encode(payload);
   const buffer = new Uint8Array(base.length + extra.length);
   buffer.set(base);

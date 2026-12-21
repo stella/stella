@@ -79,11 +79,11 @@ describe("file-derivative worker environment", () => {
         `
           import ${JSON.stringify(queueUrl)};
           import { generateFileThumbnail } from ${JSON.stringify(thumbnailUrl)};
-          import { PDF } from "@libpdf/core";
-          const pdf = PDF.create();
+          import { PdfFixture } from "@stll/pdf-engine/test-fixture";
+          const pdf = new PdfFixture();
           pdf.addPage({ width: 600, height: 800 });
           const result = await generateFileThumbnail({
-            bytes: await pdf.save(), mimeType: "application/pdf",
+            bytes: pdf.bytes(), mimeType: "application/pdf",
           });
           const thumbnail = result.unwrap();
           const { width, height, format } = await new Bun.Image(thumbnail.webp).metadata();

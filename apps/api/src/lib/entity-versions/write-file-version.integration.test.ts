@@ -1,4 +1,3 @@
-import { PDF } from "@libpdf/core";
 import { Result } from "better-result";
 import {
   afterAll,
@@ -12,6 +11,7 @@ import { eq, inArray } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import {
@@ -201,9 +201,9 @@ const currentFileContent = async (entityId: SafeId<"entity">) => {
 describe("file encryption across versions", () => {
   test("each version records the encryption of its own bytes", async () => {
     const entityId = await createEmptyEntity("document");
-    const plain = PDF.create();
+    const plain = new PdfFixture();
     plain.addPage();
-    const plainEncryption = await detectedPdfEncryption(await plain.save());
+    const plainEncryption = await detectedPdfEncryption(plain.bytes());
     const encryptedEncryption = await detectedPdfEncryption(
       await createEncryptedPdf(),
     );

@@ -11,8 +11,6 @@
  * of the whole AST so no change to it passes unseen. Regenerate it with
  * `bun test --update-snapshots` after an intended builder change.
  */
-
-import { PDF } from "@libpdf/core";
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import path from "node:path";
@@ -31,6 +29,8 @@ import type {
   Inline,
 } from "@stll/legal-ast/document-ast";
 import { sha256Hex } from "@stll/sha256/node";
+
+import { inspectPdfPages } from "@/api/tests/helpers/pdf-pages";
 
 import { guidanceMetadataOf } from "./guidance-metadata";
 import { buildHtmlDocumentAst } from "./html-document-ast";
@@ -132,8 +132,7 @@ const readCapture = async (fixture: string) => {
 };
 
 const pdfTextLayer = async (bytes: Uint8Array): Promise<string> =>
-  (await PDF.load(bytes))
-    .extractText()
+  (await inspectPdfPages(bytes))
     .map((page) => page.text)
     .join(PDF_PAGE_SEPARATOR)
     .trim();

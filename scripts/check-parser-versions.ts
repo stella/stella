@@ -493,7 +493,7 @@ type DependencyPatch = {
 };
 
 type DependencyPatchesResult = {
-  /** By patched package name (`@libpdf/core`). */
+  /** By patched package name. */
   patches: ReadonlyMap<string, DependencyPatch>;
   errors: readonly string[];
 };

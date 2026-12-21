@@ -8,7 +8,6 @@
  * Each mode runs in a fresh process so cold timings and peak RSS are not
  * shared. PDFs are written to <out-dir> for external validation (veraPDF).
  */
-import { PDF } from "@libpdf/core";
 import { panic } from "better-result";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
@@ -31,6 +30,7 @@ import {
   renderInvoiceWithTypst,
 } from "@/api/lib/billing/invoice-pdf/typst/render-typst";
 import { openTypstSession } from "@/api/lib/billing/invoice-pdf/typst/session";
+import { openDarklineDocument } from "@/api/lib/files/darkline-document";
 
 const MODES = ["wasm", "browser"] as const;
 type Mode = (typeof MODES)[number];
@@ -72,15 +72,15 @@ const timed = async <T>(work: () => Promise<T> | T) => {
 };
 
 const pdfFacts = async (bytes: Uint8Array) => {
-  const pdf = await PDF.load(bytes);
-  const text = pdf
-    .extractText()
-    .map(({ text: pageText }) => pageText)
-    .join("\n");
-  return {
-    pages: pdf.getPageCount(),
-    diacritics: text.includes(CEE_DIACRITICS),
-  };
+  const pdf = (await openDarklineDocument(bytes)).unwrap();
+  try {
+    const text = Array.from({ length: pdf.pageCount }, (_, index) =>
+      pdf.text(index).unwrap(),
+    ).join("\n");
+    return { pages: pdf.pageCount, diacritics: text.includes(CEE_DIACRITICS) };
+  } finally {
+    pdf.close();
+  }
 };
 
 type Row = Record<string, string | number | boolean>;

@@ -77,8 +77,12 @@ export const __wbg_set_properties_title: (
   b: number,
   c: number,
 ) => void;
+export const __wbg_signaturefield_free: (a: number, b: number) => void;
 export const __wbg_textpdf_free: (a: number, b: number) => void;
+export const documenteditor_annotationsAllowed: (a: number) => number;
 export const documenteditor_append: (a: number, b: number) => void;
+export const documenteditor_appendEvidence: (a: number, b: number) => void;
+export const documenteditor_appendMarks: (a: number, b: number) => void;
 export const documenteditor_attach: (
   a: number,
   b: number,
@@ -94,6 +98,16 @@ export const documenteditor_attach: (
   l: number,
   m: number,
   n: number,
+) => void;
+export const documenteditor_canAppend: (a: number) => number;
+export const documenteditor_certification: (a: number) => number;
+export const documenteditor_evidence: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number,
 ) => void;
 export const documenteditor_invoice: (
   a: number,
@@ -137,12 +151,14 @@ export const documenteditor_mark: (
   l: number,
   m: number,
 ) => void;
+export const documenteditor_needsAppearances: (a: number) => number;
 export const documenteditor_new: (
   a: number,
   b: number,
   c: number,
   d: number,
 ) => void;
+export const documenteditor_prepareForm: (a: number, b: number) => void;
 export const documenteditor_protected: (a: number) => number;
 export const documenteditor_save: (a: number, b: number) => void;
 export const documenteditor_scrub: (
@@ -150,6 +166,17 @@ export const documenteditor_scrub: (
   b: number,
   c: number,
   d: number,
+) => void;
+export const documenteditor_signingId: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+) => void;
+export const documenteditor_stampPage: (
+  a: number,
+  b: number,
+  c: number,
 ) => void;
 export const encodedCopy: (
   a: number,
@@ -238,6 +265,51 @@ export const rasterpdf_append: (
 ) => void;
 export const rasterpdf_finish: (a: number, b: number) => void;
 export const rasterpdf_new: (a: number) => void;
+export const signaturefield_font: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number,
+  g: number,
+  h: number,
+  i: number,
+  j: number,
+  k: number,
+  l: number,
+  m: number,
+  n: number,
+  o: number,
+) => void;
+export const signaturefield_new: () => number;
+export const signaturefield_offset: (a: number) => number;
+export const signaturefield_reserve: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number,
+  g: number,
+  h: number,
+  i: number,
+  j: number,
+) => void;
+export const signaturefield_stamp: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number,
+  g: number,
+  h: number,
+  i: number,
+  j: number,
+  k: number,
+  l: number,
+) => void;
 export const textpdf_beginRun: (a: number) => void;
 export const textpdf_font: (
   a: number,

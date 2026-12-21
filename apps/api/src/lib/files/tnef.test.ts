@@ -16,7 +16,7 @@ const {
   message: WENDLER_MESSAGE,
   draft: DRAFT,
   exhibits: EXHIBITS,
-} = await wendlerMessage();
+} = wendlerMessage();
 
 describe("a TNEF stream", () => {
   test("carries its message: subject, sender, recipients, date, bodies", () => {

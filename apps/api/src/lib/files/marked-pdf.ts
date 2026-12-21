@@ -19,7 +19,7 @@
  * read or can only be rewritten. The download never fails over its marks.
  */
 
-import { panic, Result, TaggedError } from "better-result";
+import { Result, TaggedError } from "better-result";
 
 import type {
   ReaderAnnotationColor,
@@ -38,15 +38,11 @@ import type {
 } from "@stll/api-contract/pdf-mark-placement";
 import { DARKLINE_OFFSET_VERSION } from "@stll/api-contract/pdf-page-lines";
 
-import { openPdfEditor } from "@/api/lib/files/darkline-page-editor";
+import { openSigningEditor } from "@/api/lib/files/darkline-page-editor";
 import {
   pdfPageTextSha256,
   readIsolatedMarkPages,
 } from "@/api/lib/files/pdf-page-text";
-import {
-  appendAnnotationRevision,
-  PdfRevisionAppendError,
-} from "@/api/lib/files/pdf-signatures";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
@@ -161,16 +157,7 @@ type WriteMarksOptions = {
 const readExportPages = async (
   source: Uint8Array,
   current: ReadonlySet<number>,
-  signed: boolean,
 ) => {
-  const revision = signed
-    ? await (
-        await import("@/api/lib/files/pdf-signing/signed-marks")
-      ).openSignedMarks(source)
-    : null;
-  if (revision === "cannotAppend" || revision === "certified") {
-    return Result.err(MARKED_PDF_UNCHANGED[revision]);
-  }
   const currentPages = new Map<number, MarkPageText>();
   if (current.size > 0) {
     const extracted = await readIsolatedMarkPages(source, current);
@@ -186,7 +173,7 @@ const readExportPages = async (
       });
     }
   }
-  return Result.ok({ revision, currentPages });
+  return Result.ok(currentPages);
 };
 
 /**
@@ -199,36 +186,45 @@ export const writeMarksIntoPdf = async ({
   source,
   viewedFieldId,
 }: WriteMarksOptions): Promise<MarkedPdf> => {
-  const marked = await Result.tryPromise({
-    try: async (): Promise<Result<MarkedPdf, PdfRevisionAppendError>> => {
+  const result = await Result.tryPromise({
+    try: async (): Promise<MarkedPdf> => {
       const annotationFor = MARK_ANNOTATION_BY_MODE[mode];
       const written = marks.flatMap((mark) => {
         const annotation = annotationFor(mark);
         return annotation === null ? [] : [{ mark, annotation }];
       });
       if (written.length === 0) {
-        return Result.ok({
+        return {
           status: "unchanged",
           reason: MARKED_PDF_UNCHANGED.noMarks,
-        });
+        };
       }
       const current = new Set(written.map(({ mark }) => mark.pageNumber));
-      // Keep signed revisions on the same incremental path as signing.
-      const writable = await openPdfEditor(source);
-      if (writable.isErr() && writable.error !== "signed") {
-        return Result.ok({
+      const writable = await Result.tryPromise(() => openSigningEditor(source));
+      if (writable.isErr()) {
+        return {
           status: "unchanged",
           reason: MARKED_PDF_UNCHANGED.cannotAppend,
-        });
+        };
       }
-      using editor = writable.isOk() ? writable.value : null;
-      // Darkline checks encryption and signatures when opening the editor.
-      // Only a signed revision needs a second parser.
-      const pages = await readExportPages(source, current, editor === null);
+      using editor = writable.value;
+      if (!editor.annotationsAllowed()) {
+        return {
+          status: "unchanged",
+          reason: MARKED_PDF_UNCHANGED.certified,
+        };
+      }
+      if (!editor.canAppend()) {
+        return {
+          status: "unchanged",
+          reason: MARKED_PDF_UNCHANGED.cannotAppend,
+        };
+      }
+      const pages = await readExportPages(source, current);
       if (pages.isErr()) {
-        return Result.ok({ status: "unchanged", reason: pages.error });
+        return { status: "unchanged", reason: pages.error };
       }
-      const { revision, currentPages } = pages.value;
+      const currentPages = pages.value;
       let annotationCount = 0;
       for (const { mark, annotation } of written) {
         const read = currentPages.get(mark.pageNumber);
@@ -242,64 +238,44 @@ export const writeMarksIntoPdf = async ({
           continue;
         }
         const { color, contents, subtype, title } = annotation;
-        if (editor) {
-          editor.mark(
-            mark.pageNumber - 1,
-            subtype,
-            new Float64Array(
-              placement.boxes.flatMap(({ x, y, width, height }) => [
-                x,
-                y,
-                width,
-                height,
-              ]),
-            ),
-            new Float64Array(MARK_SRGB[color]),
-            contents || undefined,
-            title || undefined,
-          );
-        } else if (
-          !revision?.mark(mark.pageNumber, subtype, MARK_SRGB[color], {
-            rects: placement.boxes,
-            ...(contents.length > 0 && { contents }),
-            ...(title.length > 0 && { title }),
-          })
-        ) {
-          continue;
-        }
+
+        editor.mark(
+          mark.pageNumber - 1,
+          subtype,
+          new Float64Array(
+            placement.boxes.flatMap(({ x, y, width, height }) => [
+              x,
+              y,
+              width,
+              height,
+            ]),
+          ),
+          new Float64Array(MARK_SRGB[color]),
+          contents || undefined,
+          title || undefined,
+        );
         annotationCount += 1;
       }
       if (annotationCount === 0) {
-        return Result.ok({
+        return {
           status: "unchanged",
           reason: MARKED_PDF_UNCHANGED.noMarks,
-        });
+        };
       }
 
-      if (editor) {
-        const bytes = editor.append();
-        if (
-          bytes.length <= source.length ||
-          !Buffer.from(bytes.buffer, bytes.byteOffset, source.length).equals(
-            source,
-          )
-        ) {
-          return Result.ok({
-            status: "unchanged",
-            reason: MARKED_PDF_UNCHANGED.cannotAppend,
-          });
-        }
-        return Result.ok({ status: "marked", bytes, annotationCount });
+      const bytes = editor.protected ? editor.appendMarks() : editor.append();
+      if (
+        bytes.length <= source.length ||
+        !Buffer.from(bytes.buffer, bytes.byteOffset, source.length).equals(
+          source,
+        )
+      ) {
+        return {
+          status: "unchanged",
+          reason: MARKED_PDF_UNCHANGED.cannotAppend,
+        };
       }
-      if (!revision) {
-        return panic("Missing signed revision");
-      }
-      const appended = await appendAnnotationRevision(revision.pdf);
-      return appended.map((bytes) => ({
-        status: "marked",
-        bytes,
-        annotationCount,
-      }));
+      return { status: "marked", bytes, annotationCount };
     },
     catch: (cause) =>
       new MarkedPdfWriteError({
@@ -307,7 +283,6 @@ export const writeMarksIntoPdf = async ({
         cause,
       }),
   });
-  const result = marked.andThen((value) => value);
   if (result.isOk()) {
     return result.value;
   }
@@ -317,8 +292,6 @@ export const writeMarksIntoPdf = async ({
   });
   return {
     status: "unchanged",
-    reason: PdfRevisionAppendError.is(result.error)
-      ? MARKED_PDF_UNCHANGED.cannotAppend
-      : MARKED_PDF_UNCHANGED.unreadable,
+    reason: MARKED_PDF_UNCHANGED.unreadable,
   };
 };

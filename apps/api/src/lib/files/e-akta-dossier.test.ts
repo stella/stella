@@ -1,5 +1,6 @@
-import { PDF, StandardFonts } from "@libpdf/core";
 import { describe, expect, test } from "bun:test";
+
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import { readEAktaDossier } from "@/api/lib/files/e-akta-dossier";
 import {
@@ -8,14 +9,14 @@ import {
 } from "@/api/tests/fixtures/signed-dossier";
 
 const pdfBytes = async (text: string) => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   pdf.addPage({ width: 300, height: 200 }).drawText(text, {
     x: 20,
     y: 60,
     size: 14,
-    font: StandardFonts.Helvetica,
+    font: "Helvetica",
   });
-  return await pdf.save();
+  return pdf.bytes();
 };
 
 const read = async (bytes: Uint8Array) =>

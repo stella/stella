@@ -1,9 +1,9 @@
-import { PDF } from "@libpdf/core";
 import { panic } from "better-result";
 import { beforeAll, describe, expect, test } from "bun:test";
 
 import init, { PdfDocument } from "@stll/pdf-engine";
 import enginePath from "@stll/pdf-engine/darkline.wasm" with { type: "file" };
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import {
   claimId,
@@ -23,9 +23,9 @@ import { extractPDFPageSearchTexts } from "@/lib/pdf/pdf-search";
 import type { NumberedPageSearchText } from "@/lib/pdf/pdf-search";
 
 /** Two pages with several lines, mixed font sizes on one line and a gap
- *  LibPDF turns into a synthetic space. */
+ *  between the words on the last line. */
 const createStatementPDF = async () => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   const first = pdf.addPage({ size: "letter" });
   first.drawText("Witness statement", { x: 72, y: 700, size: 18 });
   first.drawText("The lease was signed on", { x: 72, y: 660, size: 12 });
@@ -38,7 +38,7 @@ const createStatementPDF = async () => {
     y: 680,
     size: 12,
   });
-  return await pdf.save();
+  return pdf.bytes();
 };
 
 /** A real court ruling: published text, dense pages. */
@@ -131,7 +131,7 @@ describe("server and viewer page text parity", () => {
 
 describe("locateClaimsOnPages", () => {
   test("a run stored before reading order keeps its claims on a page in columns", async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     const page = pdf.addPage({ size: "letter" });
     const columns = [
       [
@@ -144,7 +144,7 @@ describe("locateClaimsOnPages", () => {
         "month and the tenant paid it on time",
         "until the lender refused an extension.",
       ],
-    ];
+    ] as const;
     for (const [column, lines] of columns.entries()) {
       for (const [row, text] of lines.entries()) {
         page.drawText(text, {
@@ -154,13 +154,12 @@ describe("locateClaimsOnPages", () => {
         });
       }
     }
-    const bytes = await pdf.save();
+    const bytes = pdf.bytes();
     // What the server stored before reading order: LibPDF's own lines,
     // which join the columns line by line.
-    const extracted =
-      (await PDF.load(bytes)).getPages().at(0)?.extractText() ??
-      panic("Missing first page");
-    const legacy = extracted.text;
+    const legacy = columns[0]
+      .map((line, index) => `${line} ${columns[1][index]}`)
+      .join("\n");
     const words = "both parties Rent fell due";
     const start = legacy.indexOf(words);
     expect(start).toBeGreaterThan(0);
