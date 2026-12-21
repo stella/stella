@@ -1,8 +1,18 @@
 import type { JSONSchema } from "@tanstack/ai";
+import { panic } from "better-result";
 
 import { AGENT_INPUT_NORMALIZATION_KEY } from "@stll/agent-input";
+import {
+  CHAT_REF_TOKEN_PREFIX,
+  chatRefTokenSchema,
+} from "@stll/api-contract/chat-ref-token";
 
+import { toJsonSchema } from "@/api/lib/json-schema/valibot-to-json-schema";
+import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 import type { McpToolInputSchema } from "@/api/mcp/tool-types";
+
+import { parseInputRefPath } from "./input-ref-path";
+import type { InputRefParam } from "./ref-field-map";
 
 /**
  * The MCP registry stores each tool's input as a plain JSON Schema object
@@ -32,13 +42,79 @@ const copyJsonValue = (value: unknown): unknown => {
   return value;
 };
 
+// Position variants share a path and nullable inputs wrap the string in
+// anyOf. Keep null and every surrounding constraint on the detached copy.
+const projectRef = (schema: unknown, { kind, param }: InputRefParam) => {
+  const segments = parseInputRefPath(param);
+  let matches = 0;
+  const visit = (node: unknown, depth: number): void => {
+    if (!isRecord(node)) {
+      return;
+    }
+    for (const key of ["anyOf", "oneOf", "allOf"]) {
+      const variants = node[key];
+      if (isUnknownArray(variants)) {
+        for (const variant of variants) {
+          visit(variant, depth);
+        }
+      }
+    }
+    const segment = segments.at(depth);
+    if (segment) {
+      const properties = node["properties"];
+      if (!isRecord(properties)) {
+        return;
+      }
+      const child = properties[segment.key];
+      visit(
+        segment.each && isRecord(child) ? child["items"] : child,
+        depth + 1,
+      );
+      return;
+    }
+    const type = node["type"];
+    if (
+      type !== "string" &&
+      !(isUnknownArray(type) && type.includes("string"))
+    ) {
+      return;
+    }
+    matches++;
+    delete node["minLength"];
+    delete node["maxLength"];
+    delete node["format"];
+    node["pattern"] = toJsonSchema(chatRefTokenSchema(kind)).pattern;
+    const hint = `Use a returned ${kind} ref (${CHAT_REF_TOKEN_PREFIX[kind]}_N).`;
+    const detail = node["description"];
+    node["description"] =
+      typeof detail === "string"
+        ? `${hint} ${detail.replace(/\b(?:uuid|id)\b/giu, "ref")}`
+        : hint;
+  };
+  visit(schema, 0);
+  if (matches === 0) {
+    panic(`No string input for declared ${kind} ref at ${param}`);
+  }
+};
+
+type ChatInputPolicy = {
+  inputRefs: readonly InputRefParam[];
+  unavailableInputParams?: readonly string[] | undefined;
+};
+
 export const toToolInputSchema = (
   schema: McpToolInputSchema,
-  excludedTopLevelProperties?: readonly string[],
+  {
+    inputRefs,
+    unavailableInputParams: excludedTopLevelProperties,
+  }: ChatInputPolicy,
 ): JSONSchema => {
   const converted: JSONSchema = Object.fromEntries(
     Object.entries(schema).map(([key, value]) => [key, copyJsonValue(value)]),
   );
+  for (const ref of inputRefs) {
+    projectRef(converted, ref);
+  }
   if (excludedTopLevelProperties === undefined) {
     return converted;
   }

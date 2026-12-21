@@ -249,7 +249,7 @@ const buildChatReadTools = ({
         chatReadToolDescription(toolName),
         hidden,
       ),
-      inputSchema: toToolInputSchema(definition.inputSchema),
+      inputSchema: toToolInputSchema(definition.inputSchema, entry),
       // Code Mode's latest tool type requires an output schema. The concrete
       // projection is rendered in the description above; exposing the raw
       // Valibot schema here would reintroduce fields that projection strips.

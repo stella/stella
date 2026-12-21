@@ -70,6 +70,7 @@ import {
 import type {
   DEFAULT_MCP_TOOL_DEFINITIONS,
   MODEL_VISIBLE_MCP_TOOL_DEFINITIONS,
+  RegisteredMcpToolInput,
 } from "@/api/mcp/static-tool-definitions";
 import { TEMPLATE_MARKER_REFERENCE_URI } from "@/api/mcp/template-marker-reference";
 
@@ -148,6 +149,8 @@ type ChatInputProjection =
     };
 
 export type RefMediationEntry = {
+  /** UUID inputs that are direct handles on both MCP and chat. */
+  directIds?: readonly string[];
   inputRefs: readonly InputRefParam[];
   projection: ChatProjectionSchema;
 } & ChatInputProjection;
@@ -161,6 +164,43 @@ export type RefMediationEntry = {
  */
 export type RegistryRefFieldMapEntry =
   { chatProjectable: false } | ({ chatProjectable: true } & RefMediationEntry);
+
+// Follow only declared paths through the advertised input, including
+// optional fields, variant objects and arrays such as positions[].sources[].
+type FieldAt<T, Key extends string> = T extends unknown
+  ? Key extends keyof T
+    ? NonNullable<T[Key]>
+    : never
+  : never;
+
+type ArrayItem<T> = T extends readonly (infer Item)[] ? Item : never;
+type RefSegment<T, Key extends string> = Key extends `${infer Name}[]`
+  ? ArrayItem<FieldAt<T, Name>>
+  : FieldAt<T, Key>;
+
+type RefLeaf<T, Path extends string> = Path extends `${infer Key}.${infer Rest}`
+  ? RefLeaf<RefSegment<T, Key>, Rest>
+  : RefSegment<T, Path>;
+
+type ValidRefPath<T, Path extends string> = Path extends unknown
+  ? [Extract<RefLeaf<T, Path>, string>] extends [never]
+    ? never
+    : Path
+  : never;
+
+type CheckedRefs<Map> = {
+  [Name in keyof Map]: Name extends RegistryReadToolName | RegistryWriteToolName
+    ? Map[Name] extends {
+        inputRefs: readonly (infer Ref extends InputRefParam)[];
+      }
+      ? {
+          inputRefs: readonly {
+            param: ValidRefPath<RegisteredMcpToolInput<Name>, Ref["param"]>;
+          }[];
+        }
+      : unknown
+    : never;
+};
 
 export type ChatProjectableToolName<TMap> = {
   [TName in keyof TMap]: TMap[TName] extends { chatProjectable: true }
@@ -449,6 +489,7 @@ export const READ_TOOL_REF_FIELD_MAP = {
   describe_capability: { chatProjectable: false },
   [MCP_CAPABILITY_EXECUTORS.read]: { chatProjectable: false },
 } as const satisfies Record<RegistryReadToolName, RegistryRefFieldMapEntry>;
+READ_TOOL_REF_FIELD_MAP satisfies CheckedRefs<typeof READ_TOOL_REF_FIELD_MAP>;
 
 /**
  * Per-tool ref decision for every write tool in the MCP registry. Keyed by the
@@ -489,6 +530,7 @@ export const WRITE_TOOL_REF_FIELD_MAP = {
     // `assignee`/`remove_assignee_user_id` are user handles and
     // `unlink_link_id` is an entity-link handle: none carry a chat ref kind, so
     // they pass through as-is.
+    directIds: ["unlink_link_id"],
     inputRefs: [
       { kind: "entity", param: "task_id" },
       { kind: "matter", param: "matter_id" },
@@ -500,6 +542,7 @@ export const WRITE_TOOL_REF_FIELD_MAP = {
     chatProjectable: true,
     // `workspace_contact_id` is the matter-contact join-row handle, not a chat
     // ref, so it passes through as-is.
+    directIds: ["matter_contact_id"],
     inputRefs: [
       { kind: "matter", param: "matter_id" },
       { kind: "contact", param: "contact_id" },
@@ -512,6 +555,7 @@ export const WRITE_TOOL_REF_FIELD_MAP = {
     chatProjectable: true,
     // `document_id` and `parent_id` are entity refs; `matter_id` a matter ref.
     // `version_id` is an entity-version handle, not a chat ref: passes through.
+    directIds: ["version_id"],
     inputRefs: [
       { kind: "entity", param: "document_id" },
       { kind: "matter", param: "matter_id" },
@@ -538,6 +582,7 @@ export const WRITE_TOOL_REF_FIELD_MAP = {
   delete_document: {
     chatProjectable: true,
     // `version_id` is an entity-version handle: passes through.
+    directIds: ["version_id"],
     inputRefs: [{ kind: "entity", param: "document_id" }],
     projection: DELETED_TRUE_PROJECTION,
   },
@@ -562,6 +607,7 @@ export const WRITE_TOOL_REF_FIELD_MAP = {
     chatProjectable: true,
     // `time_entry_id` is a billing handle (passes through); `timezone_id` is an
     // IANA tz string, not an id.
+    directIds: ["time_entry_id"],
     inputRefs: [
       { kind: "matter", param: "matter_id" },
       { kind: "entity", param: "document_id" },
@@ -570,6 +616,7 @@ export const WRITE_TOOL_REF_FIELD_MAP = {
   },
   delete_time_entry: {
     chatProjectable: true,
+    directIds: ["time_entry_id"],
     inputRefs: [],
     projection: DELETE_TIME_ENTRY_PROJECTION,
   },
@@ -579,6 +626,7 @@ export const WRITE_TOOL_REF_FIELD_MAP = {
     chatProjectable: true,
     // `clause_id` and `category_id` are org-scoped library handles, not chat
     // refs: they pass through as-is.
+    directIds: ["clause_id", "category_id"],
     inputRefs: [],
     projection: SAVE_CLAUSE_PROJECTION,
   },
@@ -587,17 +635,20 @@ export const WRITE_TOOL_REF_FIELD_MAP = {
     // `playbook_id` and each position's `source_id` are org-scoped ids, not
     // chat refs, so they are passed through unchanged. A position's `sources`
     // are documents, given as the entity refs a listing or search returned.
+    directIds: ["playbook_id", "positions[].source_id", "remove_source_ids[]"],
     inputRefs: [{ kind: "entity", param: "positions[].sources[]" }],
     projection: SAVE_PLAYBOOK_PROJECTION,
   },
   delete_clause: {
     chatProjectable: true,
+    directIds: ["clause_id"],
     inputRefs: [],
     projection: DELETED_TRUE_PROJECTION,
   },
   run_playbook: {
     chatProjectable: true,
     // `playbook_id` is an org-scoped library handle: passes through.
+    directIds: ["playbook_id"],
     inputRefs: [{ kind: "matter", param: "matter_id" }],
     projection: RUN_PLAYBOOK_PROJECTION,
   },
@@ -607,16 +658,19 @@ export const WRITE_TOOL_REF_FIELD_MAP = {
   // org-scoped mark: neither is a tenant ref, both pass through.
   create_reader_annotation: {
     chatProjectable: true,
+    directIds: ["target_id"],
     inputRefs: [],
     projection: CREATE_READER_ANNOTATION_PROJECTION,
   },
   update_reader_annotation: {
     chatProjectable: true,
+    directIds: ["annotation_id"],
     inputRefs: [],
     projection: UPDATE_READER_ANNOTATION_PROJECTION,
   },
   delete_reader_annotation: {
     chatProjectable: true,
+    directIds: ["annotation_id"],
     inputRefs: [],
     projection: DELETED_TRUE_PROJECTION,
   },
@@ -659,12 +713,14 @@ export const WRITE_TOOL_REF_FIELD_MAP = {
     chatProjectable: true,
     // `document_id` is the source document's ref; the template and version ids
     // are handles that pass through.
+    directIds: ["version_id", "template_id"],
     inputRefs: [{ kind: "entity", param: "document_id" }],
     projection: REFORMAT_INTO_TEMPLATE_PROJECTION,
   },
   create_template: {
     chatProjectable: true,
     // The returned `templateId` is an org template handle, not a chat ref.
+    directIds: ["template_id"],
     inputRefs: [],
     projection: CREATE_TEMPLATE_PROJECTION,
     // Chat can create from inline bytes, but it has no adapter for an MCP
@@ -681,6 +737,7 @@ export const WRITE_TOOL_REF_FIELD_MAP = {
   configure_template_fields: {
     chatProjectable: true,
     // `template_id` is an org template handle, not a chat ref: passes through.
+    directIds: ["template_id"],
     inputRefs: [],
     projection: CONFIGURE_TEMPLATE_FIELDS_PROJECTION,
   },
@@ -700,3 +757,4 @@ export const WRITE_TOOL_REF_FIELD_MAP = {
   // Organization creation authority is independent of the current chat matter.
   create_organization: { chatProjectable: false },
 } as const satisfies Record<RegistryWriteToolName, RegistryRefFieldMapEntry>;
+WRITE_TOOL_REF_FIELD_MAP satisfies CheckedRefs<typeof WRITE_TOOL_REF_FIELD_MAP>;
