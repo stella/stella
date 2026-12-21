@@ -26,7 +26,18 @@ export const SIGNED_FILE_BINDINGS = [
 
 export type SignedFileBinding = (typeof SIGNED_FILE_BINDINGS)[number];
 
+/** Claims in ETSI EN 319 522-3 XML, independent of any signature verdict. */
+export const deliveryEvidenceSchema = v.object({
+  evidenceId: v.string(),
+  eventId: v.string(),
+  eventTime: v.string(),
+  messageId: v.nullable(v.string()),
+});
+
+export type DeliveryEvidence = v.InferOutput<typeof deliveryEvidenceSchema>;
+
 const signaturePreview = v.object({
+  deliveryEvidence: v.optional(deliveryEvidenceSchema),
   type: v.literal("signature"),
   standard: v.picklist(["cades", "xades"]),
   packaging: v.picklist(SIGNATURE_PACKAGINGS),

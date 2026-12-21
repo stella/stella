@@ -34,6 +34,9 @@ import {
 } from "@/components/workspaces/matter-combobox";
 import type { MatterOption } from "@/components/workspaces/matter-combobox";
 import { WorkflowQueryFeedback } from "@/components/workspaces/workflow-query-feedback";
+import { CourtPortalDelivery } from "@/features/correspondence/court-portal/delivery";
+import type { DeliveryUploadProps } from "@/features/correspondence/delivery-upload";
+import { EDoreczenia } from "@/features/correspondence/edoreczenia";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -385,6 +388,15 @@ const UploadDocumentForMatter = ({
     );
   }
 
+  const deliveryUpload = {
+    disabled,
+    disabledReason: uploadDisabledReason,
+    onUpload: (tree) => {
+      createFileEntities({ tree, parentId: null });
+      onClose();
+    },
+  } satisfies DeliveryUploadProps;
+
   return (
     <div className="flex flex-col gap-2">
       <WorkflowQueryFeedback view={workflowView} />
@@ -407,6 +419,8 @@ const UploadDocumentForMatter = ({
         <UploadIcon className="size-4" />
         {t("common.uploadFiles")}
       </Button>
+      <CourtPortalDelivery {...deliveryUpload} />
+      <EDoreczenia {...deliveryUpload} />
     </div>
   );
 };

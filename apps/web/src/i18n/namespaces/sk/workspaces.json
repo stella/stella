@@ -9,6 +9,12 @@
       "unknown": "Neurčené"
     },
     "backToList": "Späť na korešpondenciu",
+    "courtPortal": {
+      "details": "Vložte údaje o jednom doručení. Uložia sa ako textový súbor spolu s vybraným potvrdením EPOK a prílohami.",
+      "invalid": "Uveďte jeden údaj Identyfikator a jeden údaj Sygnatura v samostatných riadkoch, spolu najviac {limit} znakov.",
+      "name": "Portal Informacyjny Sądów",
+      "upload": "Vybrať súbory a nahrať"
+    },
     "createAddress": "Vytvoriť adresu",
     "dataBox": {
       "acceptedAt": "Doručené",
@@ -55,6 +61,9 @@
     "forwardedBy": "Preposlal <address>{sender}</address>",
     "forwardedByAuthenticated": "Preposlal <address>{sender}</address> · overené",
     "inboundNotConfigured": "Prichádzajúci e-mail nie je nastavený. Požiadajte správcu o nastavenie domény pre prichádzajúcu poštu.",
+    "eDelivery": "e-Doręczenia",
+    "eDeliveryArchive": "e-Doręczenia · ZIP",
+    "invalidDeliveryArchive": "Vyberte čitateľný ZIP z e-Doręczenia s jednou správou PPSA-E vo formáte PDF, najviac {size, number} MB a {entries, number} položiek.",
     "markHandled": "Označiť ako vybavené",
     "markNew": "Označiť ako nové",
     "noAddress": "Nie je aktívna žiadna e-mailová adresa.",

@@ -9,6 +9,12 @@
       "unknown": "Sin determinar"
     },
     "backToList": "Volver a correspondencia",
+    "courtPortal": {
+      "details": "Pega los datos de una notificación. Se guardarán en un archivo de texto junto con el acuse EPOK y los adjuntos que elijas.",
+      "invalid": "Incluye un solo Identyfikator y una sola Sygnatura en líneas separadas, con un máximo de {limit} caracteres en total.",
+      "name": "Portal Informacyjny Sądów",
+      "upload": "Elegir archivos y subirlos"
+    },
     "createAddress": "Crear dirección",
     "dataBox": {
       "acceptedAt": "Notificado",
@@ -55,6 +61,9 @@
     "forwardedBy": "Reenviado por <address>{sender}</address>",
     "forwardedByAuthenticated": "Reenviado por <address>{sender}</address> · autenticado",
     "inboundNotConfigured": "El correo entrante no está configurado. Pida al administrador que configure el dominio de correo entrante.",
+    "eDelivery": "e-Doręczenia",
+    "eDeliveryArchive": "e-Doręczenia · ZIP",
+    "invalidDeliveryArchive": "Elige un ZIP legible de e-Doręczenia con un mensaje PPSA-E en PDF, de hasta {size, number} MB y {entries, number} elementos.",
     "markHandled": "Marcar como tramitado",
     "markNew": "Marcar como nuevo",
     "noAddress": "No hay ninguna dirección de correo activa.",

@@ -1,6 +1,9 @@
 import { Result } from "better-result";
 
+import type { DeliveryEvidence } from "@stll/api-contract/signature";
+
 import { DOCUMENT_ARCHIVE_MAX_BYTES } from "@/api/lib/files/archive-preview-protocol";
+import { deliveryEvidenceFields } from "@/api/lib/files/delivery-evidence";
 import type { DocumentPackageError } from "@/api/lib/files/document-archive";
 import {
   createDocumentText,
@@ -101,7 +104,9 @@ const formatNode = (
 const formatXmlDocument = (root: DocumentXmlNode, maxChars: number) => {
   const document = createDocumentText(maxChars);
   formatNode(root, 0, false, document.append);
-  return document.finish();
+  return document
+    .finish()
+    .map((preview) => ({ ...preview, ...deliveryEvidenceFields(root) }));
 };
 
 /**
@@ -112,7 +117,10 @@ const formatXmlDocument = (root: DocumentXmlNode, maxChars: number) => {
 export const readXmlDocumentText = (
   bytes: Uint8Array,
   maxChars: number,
-): Result<{ text: string; truncated: boolean }, DocumentPackageError> => {
+): Result<
+  { text: string; truncated: boolean; deliveryEvidence?: DeliveryEvidence },
+  DocumentPackageError
+> => {
   const root = parseStandaloneXml(bytes, DOCUMENT_ARCHIVE_MAX_BYTES);
   if (root.isOk()) {
     return formatXmlDocument(root.value, maxChars);

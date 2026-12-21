@@ -9,6 +9,12 @@
       "unknown": "Nenustatyta"
     },
     "backToList": "Grįžti į korespondenciją",
+    "courtPortal": {
+      "details": "Įklijuokite vieno įteikimo duomenis. Jie bus įrašyti kaip teksto failas kartu su pasirinktu EPOK patvirtinimu ir priedais.",
+      "invalid": "Atskirose eilutėse pateikite po vieną Identyfikator ir Sygnatura, iš viso iki {limit} ženklų.",
+      "name": "Portal Informacyjny Sądów",
+      "upload": "Pasirinkti ir įkelti failus"
+    },
     "createAddress": "Sukurti adresą",
     "dataBox": {
       "acceptedAt": "Įteikta",
@@ -55,6 +61,9 @@
     "forwardedBy": "Persiuntė <address>{sender}</address>",
     "forwardedByAuthenticated": "Persiuntė <address>{sender}</address> · autentiškumas patvirtintas",
     "inboundNotConfigured": "Gaunamas el. paštas nesukonfigūruotas. Paprašykite administratoriaus sukonfigūruoti gaunamo pašto domeną.",
+    "eDelivery": "e-Doręczenia",
+    "eDeliveryArchive": "e-Doręczenia · ZIP",
+    "invalidDeliveryArchive": "Pasirinkite įskaitomą „e-Doręczenia“ ZIP archyvą su vienu PPSA-E pranešimu PDF formatu, iki {size, number} MB ir {entries, number} įrašų.",
     "markHandled": "Pažymėti kaip sutvarkytą",
     "markNew": "Pažymėti kaip naują",
     "noAddress": "Aktyvaus el. pašto adreso nėra.",
