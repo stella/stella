@@ -1671,8 +1671,6 @@ const IDEMPOTENCY_EXCEPTIONS = {
     "Copies S3 objects and retains its native fork deduplication and cleanup lifecycle.",
   "src/handlers/chat/tool-grants/create.ts":
     "Retains native grant deduplication by subject and scope.",
-  "src/handlers/document-translations/runs/create.ts":
-    "Retains durable run admission and worker handoff outside the request transaction.",
   "src/handlers/entities/bilingual/create.ts":
     "Creates stored document bytes through the durable upload lifecycle.",
   "src/handlers/entities/blank-document/create.ts":
