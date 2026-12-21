@@ -9,7 +9,12 @@ import type { JsonObject } from "@/api/lib/json-value";
 import { isRecord } from "@/api/lib/type-guards";
 
 const CONTACT_METADATA_VERSION = 1;
-const CONTACT_METADATA_KEYS = new Set(["version", "dataBoxes", "customFields"]);
+const CONTACT_METADATA_KEYS = new Set([
+  "version",
+  "dataBoxes",
+  "customFields",
+  "custom",
+]);
 
 type ContactMetadataLegacyInput =
   | ContactPersistedMetadata
@@ -57,7 +62,7 @@ const extractLegacyCustom = (
     ...(isRecord(current.custom) ? toJsonObject(current.custom) : {}),
     ...Object.fromEntries(
       Object.entries(current).flatMap(([key, value]) =>
-        !CONTACT_METADATA_KEYS.has(key) && key !== "custom"
+        !CONTACT_METADATA_KEYS.has(key)
           ? [[key, toJsonValue(value)] as const]
           : [],
       ),
@@ -67,12 +72,17 @@ const extractLegacyCustom = (
   return Object.keys(custom).length > 0 ? custom : undefined;
 };
 
-// Older JSONB rows predate the version field. Leave every explicit version
-// to the response schema so a newer format cannot be downgraded on read.
+// Re-import can stamp version 1 while retaining top-level legacy fields.
+// Leave unknown versions to response validation.
 export const contactMetadataForRead = <T extends ContactMetadataLegacyInput>(
   current: T,
 ) => {
-  if (!isRecord(current) || "version" in current) {
+  if (
+    !isRecord(current) ||
+    ("version" in current &&
+      (current.version !== CONTACT_METADATA_VERSION ||
+        Object.keys(current).every((key) => CONTACT_METADATA_KEYS.has(key))))
+  ) {
     return current;
   }
 

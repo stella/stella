@@ -50,8 +50,8 @@ const encodeAnswer = async (
 ): Promise<Response> => {
   const { value, code } = unwrapStatus(answer);
   if (isRawAnswer(value)) {
-    const response = toResponse(answer, ctx.set);
     const expected = entry.definition.config.responseMediaType;
+    const response = toResponse(answer, ctx.set, expected);
     if (
       expected !== undefined &&
       response.ok &&

@@ -94,7 +94,7 @@ expectTypeOf<Pick<CreatedKey, "audience">>().toExtend<{
 expectTypeOf<Record<never, never>>().toExtend<Pick<CreatedKey, "audience">>();
 expectTypeOf<
   V1["time-entries"][":workspaceId"]["export"]["pdf"]["get"]["response"][200]
->().toEqualTypeOf<ArrayBuffer>();
+>().toEqualTypeOf<Blob>();
 type Turn = V1["chat"]["threads"][":threadId"]["turns"][":turnId"];
 expectTypeOf<
   Turn["resume"]["get"]["response"][200]

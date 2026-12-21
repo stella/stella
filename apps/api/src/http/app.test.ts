@@ -1,6 +1,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { createHttpApp } from "@/api/http/app";
 import { isHttpFailure } from "@/api/http/errors";
 import type { HttpFailureKind } from "@/api/http/errors";
@@ -78,6 +80,12 @@ const app = createHttpApp({
   routes: [
     ...routes({
       "/bytes": { GET: definition(() => new Uint8Array([0, 255])) },
+      "/pdf": {
+        GET: definition(() => new Uint8Array([0, 255]), {
+          effect: "read",
+          responseMediaType: PDF_MIME_TYPE,
+        }),
+      },
       "/refused-stream": {
         GET: definition(() => status(404, new Response(null)), {
           effect: "read",
@@ -257,6 +265,11 @@ describe("answers", () => {
     const bytes = await server.fetch("http://localhost/bytes");
     expect(bytes.headers.get("content-type")).toBe("application/octet-stream");
     expect(new Uint8Array(await bytes.arrayBuffer())).toEqual(
+      new Uint8Array([0, 255]),
+    );
+    const pdf = await server.fetch("http://localhost/pdf");
+    expect(pdf.headers.get("content-type")).toBe(PDF_MIME_TYPE);
+    expect(new Uint8Array(await pdf.arrayBuffer())).toEqual(
       new Uint8Array([0, 255]),
     );
     const refusal = await server.fetch("http://localhost/refused-stream");

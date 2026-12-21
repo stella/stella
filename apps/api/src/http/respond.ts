@@ -10,7 +10,11 @@ const DEFAULT_STATUS = 200;
 
 type ResponseBody = ConstructorParameters<typeof Response>[0];
 
-const bodyFor = (value: unknown, headers: Headers): ResponseBody => {
+const bodyFor = (
+  value: unknown,
+  headers: Headers,
+  byteMediaType: string,
+): ResponseBody => {
   if (value === undefined) {
     return null;
   }
@@ -42,7 +46,7 @@ const bodyFor = (value: unknown, headers: Headers): ResponseBody => {
     (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) &&
     !headers.has("content-type")
   ) {
-    headers.set("content-type", OCTET_STREAM_MIME_TYPE);
+    headers.set("content-type", byteMediaType);
   }
   if (
     value instanceof ReadableStream ||
@@ -76,7 +80,11 @@ const bodyFor = (value: unknown, headers: Headers): ResponseBody => {
  * the accumulated status overrides, and keeps every header it set; the
  * accumulated headers fill the rest and every `set-cookie` is kept.
  */
-export const toResponse = (answer: unknown, set: ResponseSet): Response => {
+export const toResponse = (
+  answer: unknown,
+  set: ResponseSet,
+  byteMediaType: string = OCTET_STREAM_MIME_TYPE,
+): Response => {
   const { value, code } = unwrapStatus(answer);
   const accumulatedStatus = code ?? set.status ?? DEFAULT_STATUS;
 
@@ -93,8 +101,17 @@ export const toResponse = (answer: unknown, set: ResponseSet): Response => {
 
   const headers = new Headers();
   applyResponseHeaders(headers, set.headers, { overwrite: true });
-  return new Response(bodyFor(value, headers), {
-    status: accumulatedStatus,
-    headers: [...headers],
-  });
+  return new Response(
+    bodyFor(
+      value,
+      headers,
+      accumulatedStatus >= 200 && accumulatedStatus < 300
+        ? byteMediaType
+        : OCTET_STREAM_MIME_TYPE,
+    ),
+    {
+      status: accumulatedStatus,
+      headers: [...headers],
+    },
+  );
 };

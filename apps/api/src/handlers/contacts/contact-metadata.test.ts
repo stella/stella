@@ -46,7 +46,7 @@ describe("contact metadata", () => {
 
   const responseMetadata = readContact.response[200].entries.metadata;
 
-  test("projects unversioned metadata through the contact detail response without rewriting stored values", () => {
+  test("preserves legacy metadata before and after a versioned re-import", () => {
     const dataBoxes = [{ id: "ABC1234", isPrimary: true }];
     const customFields = [{ id: "field-1", label: "Reference", value: "A1" }];
     const legacy = {
@@ -55,12 +55,20 @@ describe("contact metadata", () => {
       custom: { constructor: [true, null] },
       legacyKey: { reference: 23 },
     };
-    expect(v.parse(responseMetadata, contactMetadataForRead(legacy))).toEqual({
+    const expected = {
       version: 1,
       dataBoxes,
       customFields,
       custom: { ...legacy.custom, legacyKey: legacy.legacyKey },
-    });
+    };
+    for (const stored of [legacy, { ...legacy, version: 1 }]) {
+      const projected = v.parse(
+        responseMetadata,
+        contactMetadataForRead(stored),
+      );
+      expect(projected).toEqual(expected);
+      expect(contactMetadataForRead(projected)).toEqual(projected);
+    }
     expect(legacy).not.toHaveProperty("version");
     expect(contactMetadataForRead({})).toEqual({ version: 1 });
   });
