@@ -4,8 +4,8 @@ import {
   defectiveJunctions,
   settleWindows,
   storedWindow,
-} from "../version-windows";
-import { getLegislationAdapter } from "./adapter-registry";
+} from "../../version-windows";
+import { getLegislationAdapter } from "../adapter-registry";
 import { createPolishEliAdapter } from "./pl-eli";
 
 const work = "DU/1964/93";

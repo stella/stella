@@ -73,7 +73,7 @@ const fetchBytes = async (
     pathPrefixes: ["/eli/acts/"],
   });
   if (!target) {
-    throw new AdapterFetchError({
+    return new AdapterFetchError({
       adapterKey: PL_ELI,
       cursor,
       message: "Unexpected Sejm ELI URL",
@@ -89,7 +89,7 @@ const fetchBytes = async (
   );
   if (response.status !== 200) {
     await response.body?.cancel();
-    throw new AdapterFetchError({
+    return new AdapterFetchError({
       adapterKey: PL_ELI,
       cursor,
       httpStatus: response.status,
@@ -138,23 +138,27 @@ export const createPolishEliAdapter = (
     fetchPage: async (cursor, config, signal?: AbortSignal) => {
       const failure = (message: string, cause?: unknown) =>
         new AdapterFetchError({ adapterKey: PL_ELI, cursor, message, cause });
-      return await Result.tryPromise({
-        try: async (): Promise<LegislationSyncPage> => {
+      const page = await Result.tryPromise({
+        try: async (): Promise<
+          Result<LegislationSyncPage, AdapterFetchError>
+        > => {
           const { works } = v.parse(polishEliConfig, config);
           const resume =
             cursor === null ? null : v.parse(cursorSchema, JSON.parse(cursor));
           const workId = resume?.work ?? works.at(0);
           if (!workId || !works.includes(workId)) {
-            throw failure("Unknown ELI work");
+            return Result.err(failure("Unknown ELI work"));
           }
           const deadline = signal ?? AbortSignal.timeout(120_000);
           const base = `${ORIGIN}/eli/acts`;
-          const rawWork = json(
-            await read(`${base}/${workId}`, deadline, cursor),
-          );
+          const workBytes = await read(`${base}/${workId}`, deadline, cursor);
+          if (AdapterFetchError.is(workBytes)) {
+            return Result.err(workBytes);
+          }
+          const rawWork = json(workBytes);
           const work = v.parse(workSchema, rawWork);
           if (work.ELI !== workId) {
-            throw failure("ELI work mismatch");
+            return Result.err(failure("ELI work mismatch"));
           }
           // The journal and four-digit year form a fixed-width prefix.
           const notices = [
@@ -164,15 +168,20 @@ export const createPolishEliAdapter = (
           ].toSorted(
             (left, right) =>
               compareCodeUnit(left.slice(0, 7), right.slice(0, 7)) ||
-              Number(left.slice(8)) - Number(right.slice(8)),
+              left.length - right.length ||
+              compareCodeUnit(left, right),
           );
           const noticeId = resume?.notice ?? notices.at(0);
           if (!noticeId || !notices.includes(noticeId)) {
-            throw failure("Missing ELI consolidation");
+            return Result.err(failure("Missing ELI consolidation"));
           }
           const sourceUrl = `${base}/${noticeId}`;
           await wait(deadline);
-          const rawNotice = json(await read(sourceUrl, deadline, cursor));
+          const noticeBytes = await read(sourceUrl, deadline, cursor);
+          if (AdapterFetchError.is(noticeBytes)) {
+            return Result.err(noticeBytes);
+          }
+          const rawNotice = json(noticeBytes);
           const notice = v.parse(noticeSchema, rawNotice);
           if (
             notice.ELI !== noticeId ||
@@ -180,7 +189,7 @@ export const createPolishEliAdapter = (
               (ref) => ref.id === workId,
             )
           ) {
-            throw failure("ELI notice mismatch");
+            return Result.err(failure("ELI notice mismatch"));
           }
           const files = notice.texts.filter((file) => file.type === "T");
           const fileName = files.at(0)?.fileName;
@@ -189,14 +198,17 @@ export const createPolishEliAdapter = (
             !fileName ||
             !/^[A-Za-z0-9_-]+\.pdf$/u.test(fileName)
           ) {
-            throw failure("Expected one consolidated ELI PDF");
+            return Result.err(failure("Expected one consolidated ELI PDF"));
           }
           const documentUrl = `${sourceUrl}/text/T/${fileName}`;
           await wait(deadline);
           const bytes = await read(documentUrl, deadline, cursor);
+          if (AdapterFetchError.is(bytes)) {
+            return Result.err(bytes);
+          }
           const fulltext = await extract(bytes);
           if (!fulltext.trim()) {
-            throw failure("Empty ELI PDF");
+            return Result.err(failure("Empty ELI PDF"));
           }
           const sourceRaw = JSON.stringify({
             work: rawWork,
@@ -216,7 +228,7 @@ export const createPolishEliAdapter = (
           } else if (following) {
             nextCursor = JSON.stringify({ work: following });
           }
-          return {
+          return Result.ok({
             publisherRequest: PUBLISHER_REQUEST.ANSWERED,
             nextCursor,
             documents: [
@@ -250,13 +262,14 @@ export const createPolishEliAdapter = (
                 rawHash: sha256Hex(sourceRaw),
               },
             ],
-          };
+          } as const satisfies LegislationSyncPage);
         },
         catch: (cause) =>
           AdapterFetchError.is(cause)
             ? cause
             : failure("Could not read Sejm ELI consolidation", cause),
       });
+      return page.isErr() ? Result.err(page.error) : page.value;
     },
   }) as const satisfies LegislationSourceAdapter;
 

@@ -9,7 +9,7 @@ import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
 import { runLegislationIngestion } from "@/api/handlers/legislation/ingestion";
 import { getLegislationAdapter } from "@/api/handlers/legislation/ingestion/adapter-registry";
-import { polishEliId } from "@/api/handlers/legislation/ingestion/pl-eli";
+import { polishEliId } from "@/api/handlers/legislation/ingestion/adapters/pl-eli";
 import { createSafeId } from "@/api/lib/branded-types";
 import { getCaseLawIngestionDb } from "@/api/lib/case-law-ingestion-db";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
@@ -25,6 +25,7 @@ import {
   readVersionText,
   versionTextColumns,
 } from "@/api/lib/legal-search/legislation-version-blocks";
+import { writeWorkerStdout } from "@/api/lib/subprocess";
 
 const starterWorks = ["DU/1964/93", "DU/1964/296"];
 
@@ -117,8 +118,7 @@ await runScriptWithErrorOutput(async () => {
       if (history.type === "overflow") {
         return panic("ELI history exceeds 500 entries");
       }
-      await Bun.write(
-        Bun.stdout,
+      await writeWorkerStdout(
         `${JSON.stringify({ work, snapshots: history.rows })}\n`,
       );
       return;
@@ -144,21 +144,21 @@ await runScriptWithErrorOutput(async () => {
           )
           .limit(2),
     );
-    if (rows.length !== 1) {
+    const row = rows.at(0);
+    if (!row || rows.length !== 1) {
       return panic("No unique Sejm snapshot attested on that day");
     }
-    const row = rows[0];
     const text = await readVersionText({
       row,
       legislationDb: scopedDb,
       step: "pl-eli.read",
       surface: "identity",
+      readFallback: () => row.fulltext,
     });
     if (!text) {
       return panic("Sejm snapshot text unavailable");
     }
-    await Bun.write(
-      Bun.stdout,
+    await writeWorkerStdout(
       `${JSON.stringify({ work, day, title: row.title, documentUrl: row.documentUrl, text })}\n`,
     );
     return;
@@ -173,7 +173,7 @@ await runScriptWithErrorOutput(async () => {
     },
     signal: AbortSignal.timeout(600_000),
   });
-  await Bun.write(Bun.stdout, `${JSON.stringify(result)}\n`);
+  await writeWorkerStdout(`${JSON.stringify(result)}\n`);
   if (
     result.pageFailure !== null ||
     result.inserted + result.skipped === 0 ||

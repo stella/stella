@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { PUBLISHER_REQUEST } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -631,7 +631,12 @@ test("a document URL off the adapter's declared origins is nulled, not dropped",
       documentUrl: legislationDocuments.documentUrl,
     })
     .from(legislationDocuments)
-    .where(eq(legislationDocuments.sourceId, runnerSourceId))
+    .where(
+      and(
+        eq(legislationDocuments.sourceId, runnerSourceId),
+        inArray(legislationDocuments.eli, ["SVK/act/1", "SVK/act/2"]),
+      ),
+    )
     .orderBy(legislationDocuments.eli);
   expect(rows).toEqual([
     { eli: "SVK/act/1", documentUrl: `${PUBLISHER_ORIGIN}/act/1` },

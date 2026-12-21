@@ -170,6 +170,8 @@ const DEFINERS = [
  * read a list without naming it.
  */
 const SQL_HELPER_CALLERS = {
+  // Operator readback of a selected source, outside public search and pages.
+  "apps/api/src/scripts/ingest-polish-eli.ts": "identity",
   // Page reads and the SQL behind sitemaps.
   "apps/api/src/handlers/legislation/by-slug.ts": "pages",
   "apps/api/src/handlers/legislation/amendment-addresses.ts": "pages",
@@ -191,7 +193,7 @@ const SQL_HELPER_CALLERS = {
   "apps/api/src/lib/legal-search/legislation-work-names.ts": "search",
   "apps/api/src/lib/legal-search/legislation-facet-refresh.ts": "search",
   "apps/api/src/mcp/legislation-tools.ts": "search",
-} as const satisfies Record<string, "pages" | "search">;
+} as const satisfies Record<string, "identity" | "pages" | "search">;
 
 /**
  * Files that define the helpers, or reads built on them that page routes and
@@ -476,7 +478,7 @@ describe("public law surface consumers", () => {
       const calls = helperCalls(await readSource(path));
       expect(calls.length).toBeGreaterThan(0);
       for (const call of calls) {
-        const literals = [...call.matchAll(/"(pages|search)"/gu)].map(
+        const literals = [...call.matchAll(/"(identity|pages|search)"/gu)].map(
           (literal) => literal[1],
         );
         expect({ call: call.slice(0, 80), literals }).toEqual({

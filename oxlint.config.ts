@@ -6295,6 +6295,7 @@ const config = {
     {
       files: [
         "apps/api/src/handlers/case-law/ingestion/parsers/**/*.ts",
+        "apps/api/src/handlers/legislation/ingestion/adapters/**/*.ts",
         "apps/api/src/handlers/case-law/ingestion/adapters/**/*.ts",
         "packages/case-law-adapters/src/**/*.ts",
         "packages/case-law-parsers/src/**/*.ts",

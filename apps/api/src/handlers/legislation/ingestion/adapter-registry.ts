@@ -4,7 +4,7 @@ import type {
   LegislationSourceAdapter,
 } from "@/api/lib/legal-search/legislation-ingestion-types";
 
-import { polishEliAdapter } from "./pl-eli";
+import { polishEliAdapter } from "./adapters/pl-eli";
 
 /**
  * Which legislation adapter serves which source row's `adapter_key`.
