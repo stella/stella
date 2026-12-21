@@ -26,6 +26,7 @@ import { getAuth } from "@/api/lib/auth";
 import { UNPRICED_TIME_ENTRY_CURRENCY } from "@/api/lib/billing-constants";
 import { createSafeId } from "@/api/lib/branded-types";
 import { createConfirmationOtp } from "@/api/lib/confirmation-otp";
+import { hasRecentAdministratorSignIn } from "@/api/lib/db/session-liveness";
 import {
   ACCOUNT_DELETION_ERROR_CODE,
   verifyAndDeleteUser,
@@ -69,6 +70,28 @@ const createOrganization = async () => {
 const productRoles = Object.keys(roles).filter(isMemberRole);
 
 describe("live organization ownership", () => {
+  test("a direct sign-in covers only the first five minutes", () => {
+    const now = new Date("2026-01-01T10:05:00Z");
+    for (const [age, allowed] of [
+      [-1, false],
+      [0, true],
+      [299_999, true],
+      [300_000, false],
+    ] as const) {
+      const current = {
+        id: "session",
+        createdAt: new Date(now.getTime() - age),
+      };
+      expect(hasRecentAdministratorSignIn(current, now)).toBe(allowed);
+      expect(
+        hasRecentAdministratorSignIn(
+          { ...current, originConsentId: "consent" },
+          now,
+        ),
+      ).toBe(false);
+    }
+  });
+
   test("management grants need a recent sign-in while ordinary membership stays available", async () => {
     const { auth, owner, organization } = await createOrganization();
     const organizationId = organization.id;

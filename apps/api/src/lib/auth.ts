@@ -1786,6 +1786,13 @@ export const mintWebHandoff = async (
   return null;
 };
 
+const refuseUntilSignIn = (): never => {
+  throw new APIError("FORBIDDEN", {
+    code: MCP_HANDOFF_STEP_UP_REQUIRED,
+    message: "Sign in again to continue.",
+  });
+};
+
 /** The answer an organization deletion gives when its storage teardown fails. */
 const organizationTeardownRefusal = (error: unknown): APIError => {
   if (LegalHoldActiveError.is(error)) {
@@ -1995,10 +2002,7 @@ export const createAuth = (
       isOrganizationManagementRole(role) &&
       !hasRecentAdministratorSignIn(session.session, new Date())
     ) {
-      throw new APIError("FORBIDDEN", {
-        code: MCP_HANDOFF_STEP_UP_REQUIRED,
-        message: "Sign in again to continue.",
-      });
+      refuseUntilSignIn();
     }
   };
 
@@ -3586,10 +3590,7 @@ export const createAuth = (
         if (ctx.path !== "/" && requiresHandoffStepUpForAuthPath(ctx.path)) {
           const current = await getAuthoritativeSessionFromCtx(ctx);
           if (typeof current?.session["originConsentId"] === "string") {
-            throw new APIError("FORBIDDEN", {
-              code: MCP_HANDOFF_STEP_UP_REQUIRED,
-              message: "Sign in again to continue.",
-            });
+            refuseUntilSignIn();
           }
         }
         await assertSelfhostEmailOtpAllowed(ctx.path);
