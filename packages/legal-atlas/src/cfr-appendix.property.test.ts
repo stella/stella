@@ -88,7 +88,7 @@ describe("CFR appendix identifier properties", () => {
     "a target composes an identifier that reads back to it",
     () => {
       assertProperty(
-        "cfr-appendix-target-reads-back",
+        "a target composes an identifier that reads back to it",
         fc.property(target, (cited) => {
           expect(isCfrAppendixTarget(cited)).toBe(true);
           const { identifier, part } = cfrAppendixListing(cited);
@@ -113,7 +113,7 @@ describe("CFR appendix identifier properties", () => {
     "any identifier reads to nothing or to a target that composes it",
     () => {
       assertProperty(
-        "cfr-appendix-identifier-reads-or-refuses",
+        "any identifier reads to nothing or to a target that composes it",
         fc.property(
           title,
           fc.option(level),

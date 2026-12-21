@@ -521,9 +521,9 @@
       "name": "resolve_law_citation",
       "nameChars": 20,
       "descriptionChars": 673,
-      "inputSchemaChars": 1844,
-      "totalChars": 2537,
-      "estimatedTokens": 1000
+      "inputSchemaChars": 1797,
+      "totalChars": 2490,
+      "estimatedTokens": 980
     },
     {
       "name": "resolve_rate",
@@ -727,7 +727,7 @@
     }
   ],
   "totals": {
-    "characters": 156281,
-    "estimatedTokens": 62206
+    "characters": 156234,
+    "estimatedTokens": 62186
   }
 }

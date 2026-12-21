@@ -11,6 +11,8 @@
  * can be built from is refused, never guessed.
  */
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+
 import {
   type CfrAppendixLabel,
   type CfrAppendixParent,
@@ -97,7 +99,7 @@ const LEADING_TITLE = new RegExp(
   "u",
 );
 const TRAILING_TITLE =
-  /^(?<rest>\S.*?),?\s+(?:of\s+)?Title\s+(?<title>[1-9]\d?)(?:\s+(?:of\s+the\s+)?(?:C\.\s?F\.\s?R\.|CFR|Code\s+of\s+Federal\s+Regulations))?\.?$/iu;
+  /^(?<rest>\S.*?),? (?:of )?Title (?<title>[1-9]\d?)(?:\s+(?:of\s+the\s+)?(?:C\.\s?F\.\s?R\.|CFR|Code\s+of\s+Federal\s+Regulations))?\.?$/iu;
 const SFAR =
   /^(?:SFAR|Special\s+Federal\s+Aviation\s+Regulation)\s+No\.\s?(?<number>\d{1,3}(?:-\d{1,2})?)$/iu;
 
@@ -239,7 +241,7 @@ const sfarTarget = (
 const tokensOf = (text: string): string[] => {
   const tokens = text
     .replaceAll(/§(?=\S)/gu, "§ ")
-    .split(/\s*,\s*|\s+/u)
+    .split(/[,\s]+/u)
     .filter((token) => token !== "");
   const last = tokens.at(-1);
   if (
@@ -300,9 +302,13 @@ export const readCfrAppendixCitation = (
   const text = citation.trim().replaceAll(/\s+/gu, " ");
   const groups =
     LEADING_TITLE.exec(text)?.groups ?? TRAILING_TITLE.exec(text)?.groups;
-  const title = Number(groups?.["title"]);
+  const digits = groups?.["title"];
   const rest = groups?.["rest"];
-  return rest === undefined || !Number.isSafeInteger(title)
+  if (digits === undefined || rest === undefined) {
+    return { type: "not_appendix" };
+  }
+  const title = parseIntegerToken(digits, { sign: "unsigned" });
+  return title.isErr()
     ? { type: "not_appendix" }
-    : readAfterTitle(title, rest);
+    : readAfterTitle(title.value, rest);
 };

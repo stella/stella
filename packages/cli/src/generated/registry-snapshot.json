@@ -5127,7 +5127,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "Section or article, e.g. 1729, § 5a or čl. 38. Omit for a complete US section or CFR appendix citation."
+          "description": "Section or article. Omit for a complete US law citation."
         },
         "as_of": {
           "type": "string",

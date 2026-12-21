@@ -1882,8 +1882,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "type": "object",
       "required": [
         "country",
-        "source",
-        "section"
+        "source"
       ],
       "additionalProperties": false,
       "properties": {
@@ -1968,7 +1967,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "Section or article, e.g. 1729, § 5a or čl. 38."
+          "description": "Section or article. Omit for a complete US law citation."
         },
         "as_of": {
           "type": "string",
@@ -10646,8 +10645,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "type": "object",
       "required": [
         "country",
-        "source",
-        "section"
+        "source"
       ],
       "additionalProperties": false,
       "properties": {
@@ -10732,7 +10730,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "Section or article, e.g. 1729, § 5a or čl. 38."
+          "description": "Section or article. Omit for a complete US law citation."
         },
         "as_of": {
           "type": "string",
@@ -20080,8 +20078,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "type": "object",
       "required": [
         "country",
-        "source",
-        "section"
+        "source"
       ],
       "additionalProperties": false,
       "properties": {
@@ -20166,7 +20163,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "Section or article, e.g. 1729, § 5a or čl. 38."
+          "description": "Section or article. Omit for a complete US law citation."
         },
         "as_of": {
           "type": "string",
@@ -22699,8 +22696,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
       "type": "object",
       "required": [
         "country",
-        "source",
-        "section"
+        "source"
       ],
       "additionalProperties": false,
       "properties": {
@@ -22785,7 +22781,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "Section or article, e.g. 1729, § 5a or čl. 38."
+          "description": "Section or article. Omit for a complete US law citation."
         },
         "as_of": {
           "type": "string",

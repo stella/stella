@@ -73,7 +73,7 @@ export const resolveLawArgsSchema = nullAsAbsent(
       v.pipe(
         citationText,
         v.description(
-          "Section or article, e.g. 1729, § 5a or čl. 38. Omit for a complete US section or CFR appendix citation.",
+          "Section or article. Omit for a complete US law citation.",
         ),
       ),
     ),
