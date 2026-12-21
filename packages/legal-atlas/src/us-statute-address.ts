@@ -70,8 +70,9 @@ export const readUsStatuteAddress = (text: string): string | undefined => {
       return `${identity.eli}/other`;
     case "range":
     case "appendix":
-    case "refused":
       return address;
+    case "refused":
+      return address.includes("/appendix-") ? undefined : address;
     default:
       identity satisfies never;
       return panic("Unhandled US section identity");
