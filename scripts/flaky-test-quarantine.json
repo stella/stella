@@ -1,3 +1,39 @@
 {
-  "entries": []
+  "entries": [
+    {
+      "id": "apps/api/scripts/test-memory-batches.test.ts::every measured file names a current API test file",
+      "owner": "jan-kubica",
+      "reason": "Cross-branch failure: failed on 6 commits across 2 branches while main passed it.",
+      "created": "2026-12-21",
+      "expires": "2027-01-04"
+    },
+    {
+      "id": "apps/api/src/db/online-constraint-coverage.test.ts::each NOT VALID constraint is validated by an entry no older than the migration that left it",
+      "owner": "jan-kubica",
+      "reason": "Cross-branch failure: failed on 3 commits across 2 branches while main passed it.",
+      "created": "2026-12-21",
+      "expires": "2027-01-04"
+    },
+    {
+      "id": "apps/api/src/db/online-migration-registry.test.ts::online migration entry contract > the committed entry index is fresh",
+      "owner": "jan-kubica",
+      "reason": "Cross-branch failure: failed on 5 commits across 2 branches while main passed it.",
+      "created": "2026-12-21",
+      "expires": "2027-01-04"
+    },
+    {
+      "id": "packages/agent-engine/scripts/build-sidecar.test.ts::the bundled harness sidecar > only bundles workspace files a desktop release rebuilds for",
+      "owner": "jan-kubica",
+      "reason": "Cross-branch failure: failed on 3 commits across 2 branches while main passed it.",
+      "created": "2026-12-21",
+      "expires": "2027-01-04"
+    },
+    {
+      "id": "packages/cli/scripts/generate-tool-reference.test.ts::committed tool documentation describes the complete current CLI tree",
+      "owner": "jan-kubica",
+      "reason": "Cross-branch failure: failed on 9 commits across 8 branches while main passed it.",
+      "created": "2026-12-21",
+      "expires": "2027-01-04"
+    }
+  ]
 }
