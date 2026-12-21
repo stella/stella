@@ -4,7 +4,6 @@ import pathUtils from "node:path";
 import * as v from "valibot";
 
 import { SKILL_RESOURCE_REFUSAL_CODE } from "@stll/api-contract";
-import { pushEach } from "@stll/collections";
 import {
   isKnownBinaryResourcePath,
   SKILL_FILE_NAME,
@@ -191,7 +190,7 @@ const updateLinks = (
   const edits: { start: number; end: number; text: string }[] = [];
   for (let node = nodes.pop(); node !== undefined; node = nodes.pop()) {
     if ("children" in node) {
-      pushEach(nodes, node.children.toReversed());
+      nodes.push(...node.children.toReversed());
     }
     const start = node.position?.start.offset;
     const end = node.position?.end.offset;

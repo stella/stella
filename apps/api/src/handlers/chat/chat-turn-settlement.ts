@@ -10,7 +10,6 @@ import {
   isApprovedClientCallAwaitingResult,
   memberWaitsOf,
 } from "@stll/api-contract/chat-member-wait";
-import { pushEach } from "@stll/collections";
 
 import {
   cancelPendingChatToolCalls,
@@ -329,7 +328,7 @@ const closeUnresolvedCallsForHistory = (
   let stepResults: ChatPart[] = [];
   for (const part of parts) {
     if (part.type === "tool-result") {
-      pushEach(closed, stepResults);
+      closed.push(...stepResults);
       stepResults = [];
     }
     closed.push(part);
@@ -342,7 +341,7 @@ const closeUnresolvedCallsForHistory = (
     }
     stepResults.push(errorToolResult(part.id, UNRESOLVED_CALL_ERROR));
   }
-  pushEach(closed, stepResults);
+  closed.push(...stepResults);
   return closed;
 };
 

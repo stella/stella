@@ -13,7 +13,6 @@ import type {
   NotificationKind,
   NotificationMetadataByKind,
 } from "@stll/api-contract/notifications";
-import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { isNotificationEmailKind } from "@stll/transactional/emails/notification";
 
@@ -260,7 +259,7 @@ const insertNotifications = async (
           inInbox: notifications.inInbox,
         });
     });
-    pushEach(inserted, batchRows);
+    inserted.push(...batchRows);
   }
 
   // One ping per recipient stream. Collapsed per (user, organization) so an

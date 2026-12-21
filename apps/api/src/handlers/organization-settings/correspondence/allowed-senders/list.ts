@@ -4,7 +4,6 @@ import * as v from "valibot";
 
 import { numberFromString } from "@stll/api-contract/http-input";
 
-import { allOf } from "@/api/db/predicates";
 import {
   correspondenceAllowedSenderMatters,
   correspondenceAllowedSenders,
@@ -150,7 +149,7 @@ const listAllowedSenders = createSafeRootHandler(
         const rows = await tx
           .select(ALLOWED_SENDER_COLUMNS)
           .from(correspondenceAllowedSenders)
-          .where(allOf(conditions))
+          .where(and(...conditions))
           .orderBy(asc(correspondenceAllowedSenders.id))
           .limit(limit + 1);
 

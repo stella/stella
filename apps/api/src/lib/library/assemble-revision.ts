@@ -1,8 +1,6 @@
 import { Result } from "better-result";
 import { sql } from "drizzle-orm";
 
-import { pushEach } from "@stll/collections";
-
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
   type DocumentProcessingMode,
@@ -235,7 +233,7 @@ export const assembleMultiPartLibraryRevision = async ({
         });
       }
     } else {
-      pushEach(combinedToc, partTocNodes);
+      combinedToc.push(...partTocNodes);
     }
 
     totalExpectedUnits += ingested.completenessManifest.expectedUnits;

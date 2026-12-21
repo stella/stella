@@ -1,7 +1,5 @@
 import { panic, Result } from "better-result";
 
-import { pushEach } from "@stll/collections";
-
 import { playbookRunRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
@@ -177,7 +175,7 @@ export const createAutoRunPlaybooks = (
             if (opened.materializedPropertyIds.length === 0) {
               continue;
             }
-            pushEach(materializedPropertyIds, opened.materializedPropertyIds);
+            materializedPropertyIds.push(...opened.materializedPropertyIds);
             documentRunCount += opened.tableRuns.runs.length;
             playbooksRun += 1;
             const use = playbookRunUse(definition.id, opened.tableRuns);

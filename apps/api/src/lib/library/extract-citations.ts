@@ -15,7 +15,6 @@ import type {
   LibraryTemporalBasis,
   LibraryWorkKind,
 } from "@stll/api-contract/library";
-import { pushEach } from "@stll/collections";
 import { readerAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
 import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
 import type { Block } from "@stll/legal-ast/document-ast";
@@ -543,7 +542,7 @@ export const extractLibraryRevisionCitations = async ({
       workKind,
       fallbackJurisdiction: jurisdiction,
     });
-    pushEach(occurrences, statuteHits);
+    occurrences.push(...statuteHits);
 
     if (caseLawExtractor !== undefined) {
       const caseHits = extractCaseLawPendingFromPiece({
@@ -552,7 +551,7 @@ export const extractLibraryRevisionCitations = async ({
         jurisdiction,
         caseLawExtractor,
       });
-      pushEach(pendingCaseLaw, caseHits);
+      pendingCaseLaw.push(...caseHits);
     }
   }
 

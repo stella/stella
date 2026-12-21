@@ -24,7 +24,6 @@ import { PROPERTY_SORT_KINDS } from "@stll/api-contract";
 import type { EntityContextReference } from "@stll/api-contract/entity-reference";
 import { ENTITY_VIEW_ROW_KIND } from "@stll/api-contract/entity-views";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
-import { pushEach } from "@stll/collections";
 import type { ConditionNode } from "@stll/conditions";
 
 import { member, user } from "@/api/db/auth-schema";
@@ -32,7 +31,6 @@ import {
   entityContextId,
   entityContextReference,
 } from "@/api/db/entity-feature-policies";
-import { allOf, anyOf } from "@/api/db/predicates";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
   cellMetadata,
@@ -654,9 +652,8 @@ const buildViewSortKeys = (
       continue;
     }
 
-    pushEach(
-      keys,
-      propertySortKeys({
+    keys.push(
+      ...propertySortKeys({
         desc: sort.desc,
         kind: propertySortKinds.get(sort.propertyId) ?? "text",
         propertyId: sort.propertyId,
@@ -870,10 +867,10 @@ const buildCursorCondition = ({
       key.direction === "asc"
         ? sql`${key.expr} > ${cursorValueSql(key, value)}`
         : sql`${key.expr} < ${cursorValueSql(key, value)}`;
-    branches.push(allOf([...prefix, comparison]) ?? comparison);
+    branches.push(and(...prefix, comparison) ?? comparison);
   }
 
-  return Result.ok(anyOf(branches) ?? null);
+  return Result.ok(or(...branches) ?? null);
 };
 
 type SelectWindowRowsOptions = {
@@ -909,8 +906,8 @@ const selectWindowRows = async ({
         tx
           .select({ cursorValues: cursorValuesExpr, id: entities.id })
           .from(entities)
-          .where(allOf([entityAccess, ...rowConditions]))
-          .orderBy(() => [...sortExpressions])
+          .where(and(entityAccess, ...rowConditions))
+          .orderBy(...sortExpressions)
           .limit(limit),
       );
       return Result.isError(rows)
@@ -941,8 +938,8 @@ const selectWindowRows = async ({
               signalConditions: source.signalConditions,
             }),
           )
-          .where(allOf(rowConditions))
-          .orderBy(() => [...sortExpressions])
+          .where(and(...rowConditions))
+          .orderBy(...sortExpressions)
           .limit(limit),
       );
       if (Result.isError(rows)) {
@@ -1020,7 +1017,7 @@ const queryEntitiesGenerator = async function* ({
     ...previewableConditions,
     ...extraConditions,
   ];
-  const entityAccess = allOf([workspaceCondition, ...entityConditions]);
+  const entityAccess = and(workspaceCondition, ...entityConditions);
   const propertySortKinds = yield* Result.await(
     readPropertySortKinds({
       organizationId: currentOrganizationId,
@@ -1244,7 +1241,7 @@ const queryEntitiesGenerator = async function* ({
           END`,
         })
         .from(fields)
-        .innerJoin(entities, allOf(fieldPredicates))
+        .innerJoin(entities, and(...fieldPredicates))
         .leftJoin(
           extractedContent,
           and(
@@ -1271,7 +1268,7 @@ const queryEntitiesGenerator = async function* ({
           metadata: cellMetadata.metadata,
         })
         .from(cellMetadata)
-        .innerJoin(entities, allOf(cellMetadataPredicates)),
+        .innerJoin(entities, and(...cellMetadataPredicates)),
     ),
     safeDb((tx) => {
       const sessionEditorMembers = organizationMemberIdsSubquery(
@@ -1298,14 +1295,14 @@ const queryEntitiesGenerator = async function* ({
             eq(sessionEditorMembers.userId, sessionEditor.id),
           )
           .where(
-            allOf([
+            and(
               // Keep the tenant boundary in this read even though pageIds
               // originate from a workspace-scoped entity query and SafeDb
               // enforces RLS. It also makes the matching index usable.
               entityQueryScopeCondition(scope, desktopEditSessions.workspaceId),
               inArray(desktopEditSessions.entityId, pageIds),
               ...liveDesktopEditSessionPredicates(new Date()),
-            ]),
+            ),
           )
           // DISTINCT ON selects the oldest live session per entity, matching
           // the prior globally-createdAt-ordered Map behavior. `id` settles

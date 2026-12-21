@@ -1,6 +1,5 @@
-import { and, count, eq, inArray, sql } from "drizzle-orm";
+import { and, count, eq, inArray, or, sql } from "drizzle-orm";
 
-import { anyOf } from "@/api/db/predicates";
 import {
   legislationDocuments,
   legislationMatterLinks,
@@ -105,8 +104,8 @@ export const linkProvisionsToMatter = async ({
           )
           .where(
             and(
-              anyOf(
-                provisions.flatMap((provision) =>
+              or(
+                ...provisions.flatMap((provision) =>
                   provision.status === "available"
                     ? [
                         and(

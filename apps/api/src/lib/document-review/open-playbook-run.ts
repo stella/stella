@@ -11,7 +11,6 @@
  */
 
 import type { PlaybookRunProjection } from "@stll/api-contract";
-import { pushEach } from "@stll/collections";
 
 import type { Transaction } from "@/api/db/types";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -112,7 +111,7 @@ export const openPlaybookRun = async ({
     if (!materialized.ok) {
       return materialized;
     }
-    pushEach(materializedPropertyIds, materialized.materializedPropertyIds);
+    materializedPropertyIds.push(...materialized.materializedPropertyIds);
   }
 
   const tableRuns = await (

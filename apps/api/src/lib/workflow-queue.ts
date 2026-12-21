@@ -5,13 +5,11 @@ import { sleep } from "bun";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import { type AiCellSettlement, RESOURCE_TYPE } from "@stll/api-contract";
-import { pushEach } from "@stll/collections";
 import { drainFanOut } from "@stll/concurrency";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { Temporal } from "@stll/time";
 
 import { jsonField } from "@/api/db/json-utils";
-import { allOf } from "@/api/db/predicates";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   cellMetadata,
@@ -690,7 +688,7 @@ const planAndEnqueueWorkflow = async (
         const chunkJobIds = chunk.map((entityId) =>
           workflowEntityJobId({ entityId, requestId }),
         );
-        pushEach(queuedJobIds, chunkJobIds);
+        queuedJobIds.push(...chunkJobIds);
         signal?.throwIfAborted();
         await enqueueEntityJobs({
           entityIds: chunk,
@@ -1805,7 +1803,7 @@ const processOneBatch = async ({
             requestId,
           }),
         );
-        pushEach(erroredProperties, aiModelProperties);
+        erroredProperties.push(...aiModelProperties);
         if (DocumentTooLargeError.is(batchResult.error)) {
           await recordTableRunDocumentRead({
             scopedDb: actor.writeDb,
@@ -1827,12 +1825,11 @@ const processOneBatch = async ({
             read: { type: "cut", withheld: batchResult.value.withheld },
           });
         }
-        pushEach(aiResults, batchResult.value.aiResults);
-        pushEach(aiJustifications, batchResult.value.aiJustifications);
-        pushEach(skippedPropertyIds, batchResult.value.skippedPropertyIds);
-        pushEach(
-          unsupportedPropertyIds,
-          batchResult.value.unsupportedPropertyIds,
+        aiResults.push(...batchResult.value.aiResults);
+        aiJustifications.push(...batchResult.value.aiJustifications);
+        skippedPropertyIds.push(...batchResult.value.skippedPropertyIds);
+        unsupportedPropertyIds.push(
+          ...batchResult.value.unsupportedPropertyIds,
         );
         for (const { id: propertyId } of aiModelProperties) {
           const outcome = batchResult.value.settlements.get(propertyId);
@@ -1906,8 +1903,8 @@ const processOneBatch = async ({
         serviceTier,
         usageMetering,
       });
-      pushEach(aiResults, verdictOutput.aiResults);
-      pushEach(aiJustifications, verdictOutput.aiJustifications);
+      aiResults.push(...verdictOutput.aiResults);
+      aiJustifications.push(...verdictOutput.aiJustifications);
       for (const property of verdictProperties) {
         const settlement =
           verdictOutput.settlements.get(property.id) ??
@@ -2509,13 +2506,13 @@ const setFieldsStatus = async ({
     const deleted = await tx
       .delete(fields)
       .where(
-        allOf([
+        and(
           eq(fields.entityVersionId, entityVersionId),
           inArray(fields.propertyId, writablePropertyIds),
           ...(contentType === "pending"
             ? []
             : [eq(fields.ownerRunId, ownerRunId)]),
-        ]),
+        ),
       )
       .returning({ propertyId: fields.propertyId });
 

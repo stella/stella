@@ -1,8 +1,6 @@
 import { panic } from "better-result";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
-import { pushEach } from "@stll/collections";
-
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   documentTypes,
@@ -408,7 +406,7 @@ export const routeClassifiedDocuments = async ({
       if (result.materializedPropertyIds.length === 0) {
         continue;
       }
-      pushEach(ids, result.materializedPropertyIds);
+      ids.push(...result.materializedPropertyIds);
     }
     return ids;
   });

@@ -16,7 +16,6 @@ import { REVIEW_FLAG } from "@stll/api-contract";
 import type { ConditionNode } from "@stll/conditions";
 import { Temporal } from "@stll/time";
 
-import { allOf } from "@/api/db/predicates";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { cellMetadata, entities, properties } from "@/api/db/schema";
 import type { EntityKind } from "@/api/db/schema-validators";
@@ -156,14 +155,14 @@ const processColumnFlagBatch = async ({
     }
 
     const cursorCondition = cursor ? gt(entities.id, cursor) : undefined;
-    const eligibility = allOf([
+    const eligibility = and(
       eq(entities.workspaceId, workspaceId),
       eq(entities.readOnly, false),
       isNotNull(entities.currentVersionId),
       notInArray(entities.kind, TABLE_COLUMN_FLAG_EXCLUDED_ENTITY_KINDS),
       ...buildFilterConditions(filters),
       groupCondition ?? undefined,
-    ]);
+    );
     const candidates = await tx
       .select({ id: entities.id })
       .from(entities)

@@ -15,7 +15,6 @@
 import { Result, TaggedError } from "better-result";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 
-import { pushEach } from "@stll/collections";
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import {
@@ -805,9 +804,8 @@ const executeRun = async ({
       }
       return code;
     }
-    pushEach(
-      candidates,
-      extracted.value.map((fact) => candidateOf(source, fact)),
+    candidates.push(
+      ...extracted.value.map((fact) => candidateOf(source, fact)),
     );
   }
 

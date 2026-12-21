@@ -27,6 +27,7 @@ import type { Context, ESTree, FixFn, Plugin } from "@oxlint/plugins";
 import { existsSync, readFileSync } from "node:fs";
 import { isBuiltin } from "node:module";
 
+import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import { isPublishedPackageFile } from "../scripts/published-packages.ts";
 import {
   type AstNode,
@@ -510,12 +511,19 @@ export default {
         },
       },
       createOnce(context) {
+        const enforced = (start: number) =>
+          guardEnforcesLine({
+            guard: RULE_NAME,
+            file: filenameForContext(context),
+            line: context.sourceCode.getLocFromIndex(start).line,
+          });
         const check = (node: ESTree.CallExpression | ESTree.NewExpression) => {
           for (const argument of node.arguments) {
             if (
               argument.type !== "SpreadElement" ||
               (!isApply(node.callee) &&
-                isBoundedList(context, argument.argument))
+                isBoundedList(context, argument.argument)) ||
+              !enforced(argument.range[0])
             ) {
               continue;
             }
@@ -530,7 +538,11 @@ export default {
             });
           }
           const list = appliedList(context, node);
-          if (isAstNode(list) && !isBoundedList(context, list)) {
+          if (
+            isAstNode(list) &&
+            !isBoundedList(context, list) &&
+            enforced(list.range[0])
+          ) {
             context.report({ node: list, messageId: "applied" });
           }
         };

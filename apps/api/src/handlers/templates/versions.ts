@@ -5,7 +5,6 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { Temporal } from "@stll/time";
 
 import { member, user } from "@/api/db/auth-schema";
-import { allOf } from "@/api/db/predicates";
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import type { ScopedDb } from "@/api/db/safe-db";
 import { templateVersions } from "@/api/db/schema";
@@ -133,7 +132,7 @@ export const listTemplateVersionsHandler = async ({
         ),
       )
       .leftJoin(user, eq(user.id, member.userId))
-      .where(allOf(conditions))
+      .where(and(...conditions))
       .orderBy(desc(templateVersions.version))
       .limit(limit + 1),
   );
