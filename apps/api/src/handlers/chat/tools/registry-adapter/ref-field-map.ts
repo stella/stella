@@ -644,10 +644,13 @@ export const WRITE_TOOL_REF_FIELD_MAP = {
   },
   save_playbook: {
     chatProjectable: true,
-    // `playbook_id` and each position's `source_id` are org-scoped ids, not
-    // chat refs, so they are passed through unchanged. A position's `sources`
-    // are documents, given as the entity refs a listing or search returned.
-    directIds: ["playbook_id", "positions[].source_id", "remove_source_ids[]"],
+    // Only document sources use chat refs. Library and position ids pass through.
+    directIds: [
+      "playbook_id",
+      "positions[].source_id",
+      "positions[].tiers.ideal.clause_id",
+      "remove_source_ids[]",
+    ],
     inputRefs: [{ kind: "entity", param: "positions[].sources[]" }],
     projection: SAVE_PLAYBOOK_PROJECTION,
   },

@@ -600,10 +600,10 @@
     {
       "name": "save_playbook",
       "nameChars": 13,
-      "descriptionChars": 396,
-      "inputSchemaChars": 6303,
-      "totalChars": 6712,
-      "estimatedTokens": 2763
+      "descriptionChars": 411,
+      "inputSchemaChars": 5767,
+      "totalChars": 6191,
+      "estimatedTokens": 2545
     },
     {
       "name": "save_site_notes",
@@ -743,7 +743,7 @@
     }
   ],
   "totals": {
-    "characters": 156150,
-    "estimatedTokens": 62166
+    "characters": 155629,
+    "estimatedTokens": 61948
   }
 }

@@ -97,6 +97,10 @@ import type {
   Position,
   PositionSource,
 } from "@/api/lib/workflow/playbook-positions";
+import {
+  REFERENCED_CLAUSE_NOT_FOUND,
+  REFERENCED_CLAUSE_VERSION_NOT_FOUND,
+} from "@/api/lib/workflow/playbook-positions-validation";
 import { PLAYBOOK_RUN_PROJECTION } from "@/api/lib/workflow/playbook-run-projection";
 import {
   handleReadDocumentReviewTool,
@@ -120,6 +124,7 @@ import {
 } from "@/api/mcp/list-selection";
 import {
   mergePlaybookPositions,
+  PLAYBOOK_EDITOR_FIELDS,
   playbookPositionInputSchema,
 } from "@/api/mcp/playbook-position-input";
 import type {
@@ -1158,8 +1163,7 @@ const savePlaybookArgsSchema = nullAsAbsent(
         v.pipe(
           v.string(),
           v.description(
-            "The playbook's updatedAt, copied from the last list_playbooks " +
-              "read or save_playbook result; required when updating",
+            "On update copy updatedAt from list_playbooks or save_playbook",
           ),
         ),
       ),
@@ -1181,26 +1185,19 @@ const savePlaybookArgsSchema = nullAsAbsent(
             document_type_key: v.optional(
               v.pipe(
                 documentTypeKeySchema,
-                v.description(
-                  "Key read from the document-types.list capability; omit it " +
-                    "otherwise, a guessed key is refused",
-                ),
+                v.description("Only from document-types.list; never guess"),
               ),
             ),
             perspective: v.optional(
               v.pipe(
                 v.picklist(PLAYBOOK_PERSPECTIVES),
                 v.description(
-                  "Side the review takes. Set only for a buyer, seller, or " +
-                    "neutral side; a recipient, controller, or customer has " +
-                    "none, so omit it",
+                  "Omit for other roles such as recipient, controller or customer",
                 ),
               ),
             ),
           }),
-          v.description(
-            "What the playbook targets; a field left out keeps its stored value",
-          ),
+          v.description("Omit fields to retain"),
         ),
       ),
       positions: v.optional(
@@ -1208,9 +1205,7 @@ const savePlaybookArgsSchema = nullAsAbsent(
           v.array(playbookPositionInputSchema),
           v.maxLength(POSITION_LIMITS.positionsMaxItems),
           v.description(
-            "Only the positions to add or change. One with source_id " +
-              "replaces that stored position whole; one without is added. " +
-              "Stored positions not listed are untouched.",
+            "Each source_id replaces one whole position. Unlisted positions stay",
           ),
         ),
       ),
@@ -1327,8 +1322,7 @@ const PLAYBOOK_MERGE_ISSUE_HINTS = {
   reference_standard:
     "Tell the user to edit this position in the playbook editor.",
   mode_change:
-    "A stored position keeps its mode. Remove it with remove_source_ids and " +
-    "add the new one without source_id.",
+    "Change mode in the playbook editor to keep this position's sourceId.",
   too_many_positions:
     "Remove positions with remove_source_ids before adding more.",
   empty_tiers:
@@ -1387,6 +1381,30 @@ const savePlaybookConflictResult = (currentUpdatedAt: string) =>
  * The two refusals of the shared create and update paths an agent can act on,
  * given the step that acts on them; anything else takes the common sink.
  */
+const playbookInputRefusals = new Map([
+  [
+    DOCUMENT_TYPE_NOT_FOUND_MESSAGE,
+    {
+      path: "scope.document_type_key",
+      hint: "Leave scope.document_type_key out and save again. Valid keys come from the document-types.list capability.",
+    },
+  ],
+  [
+    REFERENCED_CLAUSE_NOT_FOUND,
+    {
+      path: "positions[].tiers.ideal.clause_id",
+      hint: "Nothing was saved. Use list_clauses to choose a clause in this organization, or replace the link with inline wording.",
+    },
+  ],
+  [
+    REFERENCED_CLAUSE_VERSION_NOT_FOUND,
+    {
+      path: "positions[].tiers.ideal.clause_version",
+      hint: 'Nothing was saved. Read the clause with list_clauses and detail "full" for valid version numbers, or omit clause_version to follow the latest.',
+    },
+  ],
+]);
+
 const savePlaybookFailureResult = (error: unknown) => {
   if (HandlerError.is(error) && error.status === 409) {
     return structuredErrorResult({
@@ -1395,24 +1413,22 @@ const savePlaybookFailureResult = (error: unknown) => {
       hint: SAVE_PLAYBOOK_REREAD_HINT,
     });
   }
-  if (
-    HandlerError.is(error) &&
-    error.message === DOCUMENT_TYPE_NOT_FOUND_MESSAGE
-  ) {
-    return structuredErrorResult({
-      code: "validation_error",
-      message: error.message,
-      issues: [
-        {
-          path: "scope.document_type_key",
-          message: error.message,
-          reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
-        },
-      ],
-      hint:
-        "Leave scope.document_type_key out and save again. Valid keys come " +
-        "from the document-types.list capability.",
-    });
+  if (HandlerError.is(error)) {
+    const refusal = playbookInputRefusals.get(error.message);
+    if (refusal !== undefined) {
+      return structuredErrorResult({
+        code: "validation_error",
+        message: error.message,
+        issues: [
+          {
+            path: refusal.path,
+            message: error.message,
+            reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+          },
+        ],
+        hint: refusal.hint,
+      });
+    }
   }
   return internalFailureResult(error, "mcp.savePlaybookFailureResult.error");
 };
@@ -2004,12 +2020,15 @@ export const KNOWLEDGE_TOOL_DEFINITIONS = [
   defineValibotMcpTool({
     consumesServices: false,
     description:
-      "Create a review playbook or change its positions. Omit playbook_id to " +
-      "create (name required); to update, pass it with expected_updated_at. " +
-      "positions is a patch: source_id replaces one position, while no source_id " +
-      "adds one. Invalid entries return in issues; valid entries are saved. The " +
-      "result is a draft for human approval and returns the id, updatedAt for the " +
-      "next update, and written sourceIds.",
+      "Draft a playbook for approval. Create with name; update with playbook_id and " +
+      "expected_updated_at. Entry issues allow partial saves; invalid links block all. " +
+      `Returns id, updatedAt and sourceIds. Use the editor for ${Object.values(
+        PLAYBOOK_EDITOR_FIELDS,
+      )
+        .flatMap((fields) => Object.values(fields))
+        .join(
+          ", ",
+        )}, single-select options, mode changes, reference standards or conversion to rules, reordering and clearing document type or perspective.`,
     inputSchema: savePlaybookArgsSchema,
     inputNormalization: {
       "scope.perspective": { kind: AGENT_INPUT_NORMALIZATION_KIND.enum },

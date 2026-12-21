@@ -6472,7 +6472,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Save playbook can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Save playbook is confined to the private workspace or a bounded computation."
     },
-    "description": "Create a review playbook or change its positions. Omit playbook_id to create (name required); to update, pass it with expected_updated_at. positions is a patch: source_id replaces one position, while no source_id adds one. Invalid entries return in issues; valid entries are saved. The result is a draft for human approval and returns the id, updatedAt for the next update, and written sourceIds.",
+    "description": "Draft a playbook for approval. Create with name; update with playbook_id and expected_updated_at. Entry issues allow partial saves; invalid links block all. Returns id, updatedAt and sourceIds. Use the editor for deterministic checks, manual graded questions and answer types, single-select options, mode changes, reference standards or conversion to rules, reordering and clearing document type or perspective.",
     "annotations": {
       "title": "Save playbook",
       "destructiveHint": true,
@@ -6492,7 +6492,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
         },
         "expected_updated_at": {
           "type": "string",
-          "description": "The playbook's updatedAt, copied from the last list_playbooks read or save_playbook result; required when updating"
+          "description": "On update copy updatedAt from list_playbooks or save_playbook"
         },
         "name": {
           "type": "string",
@@ -6512,7 +6512,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
               "type": "string",
               "minLength": 1,
               "maxLength": 128,
-              "description": "Key read from the document-types.list capability; omit it otherwise, a guessed key is refused"
+              "description": "Only from document-types.list; never guess"
             },
             "perspective": {
               "enum": [
@@ -6521,7 +6521,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                 "neutral"
               ],
               "type": "string",
-              "description": "Side the review takes. Set only for a buyer, seller, or neutral side; a recipient, controller, or customer has none, so omit it. Use an advertised value; case and surrounding whitespace are normalized.",
+              "description": "Omit for other roles such as recipient, controller or customer. Use an advertised value; case and surrounding whitespace are normalized.",
               "x-stella-agent-input": {
                 "kind": "enum"
               }
@@ -6529,7 +6529,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           },
           "required": [],
           "additionalProperties": false,
-          "description": "What the playbook targets; a field left out keeps its stored value"
+          "description": "Omit fields to retain"
         },
         "positions": {
           "type": "array",
@@ -6542,38 +6542,38 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                     "enum": [
                       "extract"
                     ],
-                    "description": "Captures a value from each document; no grading",
+                    "description": "Extract only",
                     "type": "string"
                   },
                   "source_id": {
                     "type": "string",
                     "format": "uuid",
-                    "description": "sourceId of the stored position to replace; omit to add a position"
+                    "description": "Replace this sourceId; omit to append"
                   },
                   "issue": {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 256,
-                    "description": "Short name of the term under review; unique within the playbook"
+                    "description": "Unique term name"
                   },
                   "guidance": {
                     "type": "string",
                     "maxLength": 2000,
-                    "description": "What a reviewer examines in the clause"
+                    "description": "Review focus"
                   },
                   "sources": {
                     "type": "array",
                     "items": {
                       "type": "string",
                       "format": "uuid",
-                      "description": "Document id from list_documents or a search"
+                      "description": "Id from list_documents or search"
                     },
                     "maxItems": 20,
-                    "description": "Documents this position was taken or revised from; never name a document, matter, or counterparty in a text field. Omit on a replace to keep the stored sources"
+                    "description": "Source documents; omit to retain. Never name documents, matters or parties in text"
                   },
                   "enabled": {
                     "type": "boolean",
-                    "description": "false skips the position in runs. Defaults to true; omit on a replace to keep the stored value"
+                    "description": "False skips runs; omit to retain (new: true)"
                   },
                   "ask": {
                     "type": "object",
@@ -6582,7 +6582,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 1000,
-                        "description": "Question answered from each document"
+                        "description": "Question per document"
                       },
                       "answer_type": {
                         "enum": [
@@ -6591,7 +6591,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                           "int"
                         ],
                         "type": "string",
-                        "description": "Defaults to text; omit on a replace to keep the stored type. Use an advertised value; case and surrounding whitespace are normalized.",
+                        "description": "Omit to retain (new: text). Use an advertised value; case and surrounding whitespace are normalized.",
                         "x-stella-agent-input": {
                           "kind": "enum"
                         }
@@ -6617,38 +6617,38 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                     "enum": [
                       "graded"
                     ],
-                    "description": "Grades each document's clause against tiers. Its question is derived from them, so it takes no ask",
+                    "description": "Grade tiers; retain manual questions and checks",
                     "type": "string"
                   },
                   "source_id": {
                     "type": "string",
                     "format": "uuid",
-                    "description": "sourceId of the stored position to replace; omit to add a position"
+                    "description": "Replace this sourceId; omit to append"
                   },
                   "issue": {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 256,
-                    "description": "Short name of the term under review; unique within the playbook"
+                    "description": "Unique term name"
                   },
                   "guidance": {
                     "type": "string",
                     "maxLength": 2000,
-                    "description": "What a reviewer examines in the clause"
+                    "description": "Review focus"
                   },
                   "sources": {
                     "type": "array",
                     "items": {
                       "type": "string",
                       "format": "uuid",
-                      "description": "Document id from list_documents or a search"
+                      "description": "Id from list_documents or search"
                     },
                     "maxItems": 20,
-                    "description": "Documents this position was taken or revised from; never name a document, matter, or counterparty in a text field. Omit on a replace to keep the stored sources"
+                    "description": "Source documents; omit to retain. Never name documents, matters or parties in text"
                   },
                   "enabled": {
                     "type": "boolean",
-                    "description": "false skips the position in runs. Defaults to true; omit on a replace to keep the stored value"
+                    "description": "False skips runs; omit to retain (new: true)"
                   },
                   "severity": {
                     "enum": [
@@ -6658,7 +6658,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                       "low"
                     ],
                     "type": "string",
-                    "description": "Weight of a deviation; blocker is a walk-away term. Use an advertised value; case and surrounding whitespace are normalized.",
+                    "description": "Blocker means walk away. Use an advertised value; case and surrounding whitespace are normalized.",
                     "x-stella-agent-input": {
                       "kind": "enum"
                     }
@@ -6666,7 +6666,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                   "purpose": {
                     "type": "string",
                     "maxLength": 240,
-                    "description": "One sentence on what the term is for, from the reviewing side"
+                    "description": "Reviewing side’s goal"
                   },
                   "tiers": {
                     "type": "object",
@@ -6689,12 +6689,60 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                           "additionalProperties": false
                         },
                         "maxItems": 50,
-                        "description": "What an acceptable clause provides"
+                        "description": "Acceptable terms"
                       },
                       "ideal": {
-                        "type": "string",
-                        "maxLength": 10000,
-                        "description": "Preferred wording, inserted when a document deviates"
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 10000
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "source": {
+                                "enum": [
+                                  "clause"
+                                ],
+                                "description": "Library link",
+                                "type": "string"
+                              },
+                              "clause_id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "description": "Clause id from list_clauses"
+                              },
+                              "clause_version": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 2147483647,
+                                "description": "Pin number; omit for latest"
+                              }
+                            },
+                            "required": [
+                              "source",
+                              "clause_id"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "source": {
+                                "enum": [
+                                  "clear"
+                                ],
+                                "description": "Remove ideal",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "source"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ],
+                        "description": "Wording, link or clear. Omission keeps links only"
                       },
                       "fallback": {
                         "type": "array",
@@ -6744,7 +6792,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                     },
                     "required": [],
                     "additionalProperties": false,
-                    "description": "The grading ladder; a tier left out is empty, and at least one rule, fallback entry, or ideal is required"
+                    "description": "Include a rule, fallback or ideal. Omitted tiers reset"
                   },
                   "negotiation": {
                     "type": "object",
@@ -6752,7 +6800,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                       "rationale": {
                         "type": "string",
                         "maxLength": 2000,
-                        "description": "Why the organization holds this position"
+                        "description": "Reason for position"
                       },
                       "talking_points": {
                         "type": "array",
@@ -6786,7 +6834,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
             ]
           },
           "maxItems": 200,
-          "description": "Only the positions to add or change. One with source_id replaces that stored position whole; one without is added. Stored positions not listed are untouched."
+          "description": "Each source_id replaces one whole position. Unlisted positions stay"
         },
         "remove_source_ids": {
           "type": "array",
@@ -15237,7 +15285,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Save playbook can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Save playbook is confined to the private workspace or a bounded computation."
     },
-    "description": "Create a review playbook or change its positions. Omit playbook_id to create (name required); to update, pass it with expected_updated_at. positions is a patch: source_id replaces one position, while no source_id adds one. Invalid entries return in issues; valid entries are saved. The result is a draft for human approval and returns the id, updatedAt for the next update, and written sourceIds.",
+    "description": "Draft a playbook for approval. Create with name; update with playbook_id and expected_updated_at. Entry issues allow partial saves; invalid links block all. Returns id, updatedAt and sourceIds. Use the editor for deterministic checks, manual graded questions and answer types, single-select options, mode changes, reference standards or conversion to rules, reordering and clearing document type or perspective.",
     "annotations": {
       "title": "Save playbook",
       "destructiveHint": true,
@@ -15257,7 +15305,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
         },
         "expected_updated_at": {
           "type": "string",
-          "description": "The playbook's updatedAt, copied from the last list_playbooks read or save_playbook result; required when updating"
+          "description": "On update copy updatedAt from list_playbooks or save_playbook"
         },
         "name": {
           "type": "string",
@@ -15277,7 +15325,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
               "type": "string",
               "minLength": 1,
               "maxLength": 128,
-              "description": "Key read from the document-types.list capability; omit it otherwise, a guessed key is refused"
+              "description": "Only from document-types.list; never guess"
             },
             "perspective": {
               "enum": [
@@ -15286,7 +15334,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                 "neutral"
               ],
               "type": "string",
-              "description": "Side the review takes. Set only for a buyer, seller, or neutral side; a recipient, controller, or customer has none, so omit it. Use an advertised value; case and surrounding whitespace are normalized.",
+              "description": "Omit for other roles such as recipient, controller or customer. Use an advertised value; case and surrounding whitespace are normalized.",
               "x-stella-agent-input": {
                 "kind": "enum"
               }
@@ -15294,7 +15342,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           },
           "required": [],
           "additionalProperties": false,
-          "description": "What the playbook targets; a field left out keeps its stored value"
+          "description": "Omit fields to retain"
         },
         "positions": {
           "type": "array",
@@ -15307,38 +15355,38 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                     "enum": [
                       "extract"
                     ],
-                    "description": "Captures a value from each document; no grading",
+                    "description": "Extract only",
                     "type": "string"
                   },
                   "source_id": {
                     "type": "string",
                     "format": "uuid",
-                    "description": "sourceId of the stored position to replace; omit to add a position"
+                    "description": "Replace this sourceId; omit to append"
                   },
                   "issue": {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 256,
-                    "description": "Short name of the term under review; unique within the playbook"
+                    "description": "Unique term name"
                   },
                   "guidance": {
                     "type": "string",
                     "maxLength": 2000,
-                    "description": "What a reviewer examines in the clause"
+                    "description": "Review focus"
                   },
                   "sources": {
                     "type": "array",
                     "items": {
                       "type": "string",
                       "format": "uuid",
-                      "description": "Document id from list_documents or a search"
+                      "description": "Id from list_documents or search"
                     },
                     "maxItems": 20,
-                    "description": "Documents this position was taken or revised from; never name a document, matter, or counterparty in a text field. Omit on a replace to keep the stored sources"
+                    "description": "Source documents; omit to retain. Never name documents, matters or parties in text"
                   },
                   "enabled": {
                     "type": "boolean",
-                    "description": "false skips the position in runs. Defaults to true; omit on a replace to keep the stored value"
+                    "description": "False skips runs; omit to retain (new: true)"
                   },
                   "ask": {
                     "type": "object",
@@ -15347,7 +15395,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 1000,
-                        "description": "Question answered from each document"
+                        "description": "Question per document"
                       },
                       "answer_type": {
                         "enum": [
@@ -15356,7 +15404,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                           "int"
                         ],
                         "type": "string",
-                        "description": "Defaults to text; omit on a replace to keep the stored type. Use an advertised value; case and surrounding whitespace are normalized.",
+                        "description": "Omit to retain (new: text). Use an advertised value; case and surrounding whitespace are normalized.",
                         "x-stella-agent-input": {
                           "kind": "enum"
                         }
@@ -15382,38 +15430,38 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                     "enum": [
                       "graded"
                     ],
-                    "description": "Grades each document's clause against tiers. Its question is derived from them, so it takes no ask",
+                    "description": "Grade tiers; retain manual questions and checks",
                     "type": "string"
                   },
                   "source_id": {
                     "type": "string",
                     "format": "uuid",
-                    "description": "sourceId of the stored position to replace; omit to add a position"
+                    "description": "Replace this sourceId; omit to append"
                   },
                   "issue": {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 256,
-                    "description": "Short name of the term under review; unique within the playbook"
+                    "description": "Unique term name"
                   },
                   "guidance": {
                     "type": "string",
                     "maxLength": 2000,
-                    "description": "What a reviewer examines in the clause"
+                    "description": "Review focus"
                   },
                   "sources": {
                     "type": "array",
                     "items": {
                       "type": "string",
                       "format": "uuid",
-                      "description": "Document id from list_documents or a search"
+                      "description": "Id from list_documents or search"
                     },
                     "maxItems": 20,
-                    "description": "Documents this position was taken or revised from; never name a document, matter, or counterparty in a text field. Omit on a replace to keep the stored sources"
+                    "description": "Source documents; omit to retain. Never name documents, matters or parties in text"
                   },
                   "enabled": {
                     "type": "boolean",
-                    "description": "false skips the position in runs. Defaults to true; omit on a replace to keep the stored value"
+                    "description": "False skips runs; omit to retain (new: true)"
                   },
                   "severity": {
                     "enum": [
@@ -15423,7 +15471,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                       "low"
                     ],
                     "type": "string",
-                    "description": "Weight of a deviation; blocker is a walk-away term. Use an advertised value; case and surrounding whitespace are normalized.",
+                    "description": "Blocker means walk away. Use an advertised value; case and surrounding whitespace are normalized.",
                     "x-stella-agent-input": {
                       "kind": "enum"
                     }
@@ -15431,7 +15479,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                   "purpose": {
                     "type": "string",
                     "maxLength": 240,
-                    "description": "One sentence on what the term is for, from the reviewing side"
+                    "description": "Reviewing side’s goal"
                   },
                   "tiers": {
                     "type": "object",
@@ -15454,12 +15502,60 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                           "additionalProperties": false
                         },
                         "maxItems": 50,
-                        "description": "What an acceptable clause provides"
+                        "description": "Acceptable terms"
                       },
                       "ideal": {
-                        "type": "string",
-                        "maxLength": 10000,
-                        "description": "Preferred wording, inserted when a document deviates"
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 10000
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "source": {
+                                "enum": [
+                                  "clause"
+                                ],
+                                "description": "Library link",
+                                "type": "string"
+                              },
+                              "clause_id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "description": "Clause id from list_clauses"
+                              },
+                              "clause_version": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 2147483647,
+                                "description": "Pin number; omit for latest"
+                              }
+                            },
+                            "required": [
+                              "source",
+                              "clause_id"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "source": {
+                                "enum": [
+                                  "clear"
+                                ],
+                                "description": "Remove ideal",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "source"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ],
+                        "description": "Wording, link or clear. Omission keeps links only"
                       },
                       "fallback": {
                         "type": "array",
@@ -15509,7 +15605,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                     },
                     "required": [],
                     "additionalProperties": false,
-                    "description": "The grading ladder; a tier left out is empty, and at least one rule, fallback entry, or ideal is required"
+                    "description": "Include a rule, fallback or ideal. Omitted tiers reset"
                   },
                   "negotiation": {
                     "type": "object",
@@ -15517,7 +15613,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                       "rationale": {
                         "type": "string",
                         "maxLength": 2000,
-                        "description": "Why the organization holds this position"
+                        "description": "Reason for position"
                       },
                       "talking_points": {
                         "type": "array",
@@ -15551,7 +15647,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
             ]
           },
           "maxItems": 200,
-          "description": "Only the positions to add or change. One with source_id replaces that stored position whole; one without is added. Stored positions not listed are untouched."
+          "description": "Each source_id replaces one whole position. Unlisted positions stay"
         },
         "remove_source_ids": {
           "type": "array",

@@ -80,13 +80,21 @@ const fallbackEntrySchema = v.object({
 export type FallbackEntry = v.InferOutput<typeof fallbackEntrySchema>;
 
 // ── Ideal language: the acceptable tier's answer key ──
+// clause_versions.version is a positive Postgres integer.
+export const clauseVersionNumberSchema = v.pipe(
+  v.number(),
+  v.integer(),
+  v.minValue(1),
+  v.maxValue(2_147_483_647),
+);
+
 // A clause link (resolved at run time) or inline text. FIX inserts this text
 // when a document deviates; the absence of ideal language is structural.
 const idealLanguageSchema = v.union([
   v.object({
     source: v.literal("clause"),
     clauseId: v.pipe(v.string(), v.uuid()),
-    clauseVersion: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
+    clauseVersion: v.optional(clauseVersionNumberSchema),
   }),
   v.object({
     source: v.literal("inline"),
