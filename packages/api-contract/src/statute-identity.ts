@@ -504,26 +504,21 @@ export type PolishActReading =
 const TITLE_WINDOW_CHARS = 400;
 /** `ustawa z dnia 7 lipca 1994 r. - Prawo budowlane (t.j. `, up to the end. */
 const DATED_TITLE_RE =
-  /(?<![\p{L}\p{N}])ustaw\p{L}{0,3} z(?: dnia)? \d{1,2} \p{L}{4,12} (?<enacted>\d{4})(?: ?r\.?(?!\p{L}))?[ ,:–—-]{1,4}(?<title>\p{L}[\p{L} ,–—-]{0,300})(?:\((?:t\. ?j\. ?)?)?$/iu;
-/** `oraz Prawo wodne`, `i ustawa`: a second act's title after the first. */
-const SECOND_TITLE_RE =
-  /(?:,| i| oraz| lub| albo| a takze) (?:ustaw|prawo(?!\p{L})|kodeks|konstytucj|ordynacj|rozporzadz)/iu;
-/** `pzp`, `kpc`: letters no Polish word is made of, so another act's name. */
-const ABBREVIATION_RE = /(?<!\p{L})[^\P{L}aeiouy]{2,}(?!\p{L})/iu;
-
-const mayNameAnotherAct = (title: string): boolean =>
-  nameMentions(title).length > 0 ||
-  SECOND_TITLE_RE.test(title) ||
-  ABBREVIATION_RE.test(title) ||
-  title
-    .toLowerCase()
-    .split(/[ ,–—-]+/u)
-    .some((word) => CODE_BY_INITIALS.has(word));
+  /(?<![\p{L}\p{N}])ustaw\p{L}{0,3} z(?: dnia)? \d{1,2} \p{L}{4,12} (?<enacted>\d{4})(?: ?r\.?(?!\p{L}))?[ ,:–—-]{1,4}(?<title>\p{L}[\p{L} -]{0,300})(?:\((?:t\. ?j\. ?)?)?$/iu;
+/**
+ * What can join a second act to the first. Many titles hold such a word
+ * themselves (`o prawie autorskim i prawach pokrewnych`); they are searched,
+ * as no list of act names tells the two apart.
+ */
+const TITLE_JOIN_RE = new RegExp(
+  String.raw`(?<!\p{L})(?:${NEUTRAL_SOURCE})(?!\p{L})|(?<!\p{L})-|-(?!\p{L})`,
+  "iu",
+);
 
 /**
  * A dated title directly before a gazette position is part of that citation:
- * the position names the act, whatever the title says. A title that may name
- * another act, or an act later than the position's year, is left unread.
+ * the position names the act, whatever the title says. A title that may join
+ * another act, name a code, or be later than the position's year, is left unread.
  */
 const withTitles = (
   folded: string,
@@ -534,7 +529,8 @@ const withTitles = (
     const title = DATED_TITLE_RE.exec(folded.slice(from, mention.start));
     if (
       title === null ||
-      mayNameAnotherAct(requiredGroup(title, "title")) ||
+      TITLE_JOIN_RE.test(requiredGroup(title, "title")) ||
+      nameMentions(title[0]).length > 0 ||
       Number(requiredGroup(title, "enacted")) > mention.act.year
     ) {
       return mention;

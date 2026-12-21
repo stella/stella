@@ -460,7 +460,11 @@ describe("an act is selected only when all of the text is accounted for", () => 
     ],
     [
       "ustawa z dnia 4 lutego 1994 r. o prawie autorskim i prawach pokrewnych (Dz. U. z 1994 r. Nr 24, poz. 83)",
-      "DU/1994/83",
+      null,
+    ],
+    [
+      "ustawa z dnia 29 września 1994 r. o rachunkowości (Dz. U. z 1994 r. Nr 121, poz. 591)",
+      "DU/1994/591",
     ],
     [
       "ustawa z dnia 7 lipca 1994 r. - Prawo budowlane (Dz. U. z 1964 r. Nr 16, poz. 93)",
@@ -493,18 +497,30 @@ describe("an act is selected only when all of the text is accounted for", () => 
     assertProperty(
       "polish dated title hides no second act",
       fc.property(
-        fc.constantFrom("i", "oraz", "lub", "albo", "a także"),
         fc.constantFrom(
-          ..."kc kpc kk kpk kp ksh kpa kro pzp KC KPA".split(" "),
-          "Prawo wodne",
-          "ustawa o rachunkowości",
-          "Kodeks wyborczy",
-          "Ordynacja podatkowa",
+          " i ",
+          " oraz ",
+          " lub ",
+          " albo ",
+          " a także ",
+          " w związku z ",
+          " - ",
+          " – ",
+          ", ",
+        ),
+        fc.oneof(
+          fc.constantFrom("KC", "pzp", "UPZP", "Prawa wodnego", "ustawa"),
+          fc
+            .array(fc.constantFrom(..."aąbcćdeęfghijklłmnńoóprsśtuwyzźż"), {
+              minLength: 1,
+              maxLength: 12,
+            })
+            .map((letters) => letters.join("")),
         ),
         fc.integer({ min: 1994, max: 2024 }),
         fc.integer({ min: 1, max: 2000 }),
         (join, second, year, position) => {
-          const entry = `art. 28 ustawy z dnia 7 lipca 1994 r. - Prawo budowlane ${join} ${second} (Dz. U. z ${year} r. poz. ${position})`;
+          const entry = `art. 28 ustawy z dnia 7 lipca 1994 r. - Prawo budowlane${join}${second} (Dz. U. z ${year} r. poz. ${position})`;
           expect({ entry, type: readPolishActs(entry).type }).not.toEqual({
             entry,
             type: "one",
