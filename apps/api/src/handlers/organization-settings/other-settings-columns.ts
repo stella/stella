@@ -3,6 +3,7 @@
 export const OTHER_ORGANIZATION_SETTINGS_COLUMNS = [
   "id", // The settings row identity is internal metadata.
   "organizationId", // The active organization scopes this read.
+  "savedDesigns", // Presets are listed in Document design.
   "personalApiKeyPolicy", // API-key policy belongs to general settings.
   "localRunMaxApprovalMode", // Local run policy belongs to general settings.
   "localRunNetworkMode", // Local run policy belongs to general settings.

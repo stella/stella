@@ -522,6 +522,8 @@
   "inspector": {
     "anonymization": {
       "addPlaceholder": "Termo a anonimizar",
+      "blackoutAction": "Baixar PDF com estas páginas ocultas",
+      "blackoutHint": "Não é possível verificar se as imagens ou os desenhos destas páginas contêm texto confidencial. Você pode baixar uma cópia em que todas as páginas indicadas ficam totalmente pretas.",
       "contextMenuAddAction": "Anonimizar seleção",
       "deleteAction": "Excluir termo",
       "detectedHeading": "Detectado neste documento ({count})",
@@ -542,6 +544,7 @@
       "noText": "Este documento não tem texto para anonimizar. Se for uma digitalização, execute primeiro o reconhecimento de texto.",
       "openFullViewHint": "Abra o arquivo em tela cheia para ver os destaques de anonimização e as contagens por documento.",
       "organizationException": "Ignorado em toda a organização",
+      "pagesChanged": "As páginas afetadas mudaram. Inicie o download novamente.",
       "removeDocumentException": "Remover exceção do documento",
       "removeMatterException": "Remover exceção do caso",
       "scanFailed": "A análise falhou. Tente novamente para detectar correspondências.",

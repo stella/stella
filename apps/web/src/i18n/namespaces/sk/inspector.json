@@ -522,6 +522,8 @@
   "inspector": {
     "anonymization": {
       "addPlaceholder": "Výraz na anonymizáciu",
+      "blackoutAction": "Stiahnuť PDF so začiernenými stranami",
+      "blackoutHint": "Na týchto stranách sú obrázky alebo kresby, pri ktorých nemožno overiť, či obsahujú citlivý text. Môžete si stiahnuť kópiu, v ktorej budú všetky uvedené strany úplne začiernené.",
       "contextMenuAddAction": "Anonymizovať výber",
       "deleteAction": "Vymazať výraz",
       "detectedHeading": "Nájdené v dokumente ({count})",
@@ -542,6 +544,7 @@
       "noText": "V tomto dokumente nie je text na anonymizáciu. Ak ide o sken, najprv na ňom spustite rozpoznávanie textu.",
       "openFullViewHint": "Otvorte súbor v plnom zobrazení, aby ste videli anonymizačné zvýraznenie a počty nájdených pojmov v dokumente.",
       "organizationException": "Ignorované v celej organizácii",
+      "pagesChanged": "Zoznam dotknutých strán sa zmenil. Spustite sťahovanie znova.",
       "removeDocumentException": "Odstrániť výnimku pre dokument",
       "removeMatterException": "Odstrániť výnimku pre spis",
       "scanFailed": "Kontrola zlyhala. Skúste ju znova a vyhľadajte zhody.",

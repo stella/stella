@@ -6,6 +6,7 @@ import { ScrollArea } from "@stll/ui/scroll-area";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { pdfPageLocator } from "@/components/pdf/pdf-selection.logic";
 import type { PdfPageSpan } from "@/components/pdf/pdf-selection.logic";
+import type { BlockedExportPages } from "@/lib/pdf/anonymized-export-errors";
 
 /** The export checks each page once in reading order. Keep gaps visible. */
 const pageSpans = (pageNumbers: readonly number[]) => {
@@ -22,26 +23,36 @@ const pageSpans = (pageNumbers: readonly number[]) => {
 };
 
 export const AnonymizedExportNotice = ({
-  pageNumbers,
+  blockedPages,
+  disabledReason,
+  onBlackout,
   pdfTabId,
 }: {
-  pageNumbers: readonly number[];
+  blockedPages: BlockedExportPages | null;
+  disabledReason: string | undefined;
+  onBlackout: (pages: BlockedExportPages) => void;
   pdfTabId: string | null | undefined;
 }) => {
   const t = useTranslations();
-  if (pageNumbers.length === 0) {
+  if (blockedPages === null) {
     return (
       <p className="text-muted-foreground text-xs leading-relaxed text-pretty">
         {t("inspector.anonymization.downloadHint")}
       </p>
     );
   }
+  const { pageNumbers, pageCount } = blockedPages;
+  const mixed = pageNumbers.length < pageCount;
   return (
     <div
       role="alert"
       className="bg-muted/40 text-foreground rounded-md px-3 py-2 text-xs"
     >
-      <p>{t("inspector.anonymization.unsupportedVisualContent")}</p>
+      <p>
+        {mixed
+          ? t("inspector.anonymization.blackoutHint")
+          : t("inspector.anonymization.unsupportedVisualContent")}
+      </p>
       <ScrollArea axis="vertical" className="h-auto max-h-32">
         <ul className="flex flex-wrap items-center gap-1 p-1">
           {pageSpans(pageNumbers).map((span) => {
@@ -74,6 +85,19 @@ export const AnonymizedExportNotice = ({
           })}
         </ul>
       </ScrollArea>
+      {mixed && (
+        <Button
+          className="mt-1 w-full"
+          disabled={disabledReason !== undefined}
+          disabledReason={disabledReason}
+          layout="wrap"
+          onClick={() => onBlackout(blockedPages)}
+          size="sm"
+          variant="outline"
+        >
+          {t("inspector.anonymization.blackoutAction")}
+        </Button>
+      )}
     </div>
   );
 };

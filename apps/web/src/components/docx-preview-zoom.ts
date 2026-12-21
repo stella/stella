@@ -8,6 +8,7 @@ import { useExternalSyncEffect } from "@stll/ui/effects";
 import { useObservedValue } from "@stll/ui/effects-dom";
 
 import { DOCX_PAGE_WIDTH } from "@/components/docx/docx-page.logic";
+import type { ZoomDirection } from "@/components/inspector/zoom-controls";
 
 // Target the typical Word text area (page minus ~1-inch margins on
 // each side at 96 DPI). Fitting to this rather than the full 816px
@@ -145,9 +146,40 @@ export const useDocxFitZoom = ({
   };
 };
 
+const DOCX_ZOOM_STEP = 0.2;
+const stepZoom = (current: number, delta: number) =>
+  Math.round(clampDocxZoom(current + delta) * 100) / 100;
+
+/** Keep manual zoom across document regeneration. Reset follows the current width. */
+export const useDocxPreviewZoom = () => {
+  const { containerRef, fitZoom } = useDocxFitZoom({ fit: { type: "editor" } });
+  const [manualZoom, setManualZoom] = useState<number | null>(null);
+  const targetZoom = manualZoom ?? fitZoom;
+  const adjust = (delta: number) => {
+    setManualZoom((current) => {
+      const next = stepZoom(current ?? fitZoom, delta);
+      return next === fitZoom ? null : next;
+    });
+  };
+  return {
+    containerRef,
+    targetZoom,
+    onWheelZoom: adjust,
+    controls: {
+      level: targetZoom / fitZoom,
+      atMin: targetZoom <= DOCX_MIN_ZOOM,
+      atMax: targetZoom >= DOCX_MAX_ZOOM,
+      onReset: () => setManualZoom(null),
+      onZoom: (direction: ZoomDirection) =>
+        adjust(direction === "in" ? DOCX_ZOOM_STEP : -DOCX_ZOOM_STEP),
+    },
+  };
+};
+
 export const useDocxWheelZoom = (
   containerRef: RefObject<HTMLElement | null>,
   editorRef: RefObject<ZoomableDocxEditor | null>,
+  onWheelZoom?: (delta: number) => void,
 ) => {
   useExternalSyncEffect(() => {
     const container = containerRef.current;
@@ -167,16 +199,16 @@ export const useDocxWheelZoom = (
       }
 
       const delta = -event.deltaY * DOCX_PINCH_SENSITIVITY;
-      const currentZoom = editor.getZoom();
-      const nextZoom =
-        Math.round(clampDocxZoom(currentZoom + delta) * 100) / 100;
-
-      editor.setZoom(nextZoom);
+      if (onWheelZoom) {
+        onWheelZoom(delta);
+      } else {
+        editor.setZoom(stepZoom(editor.getZoom(), delta));
+      }
     };
 
     container.addEventListener("wheel", handleWheel, { passive: false });
     return () => {
       container.removeEventListener("wheel", handleWheel);
     };
-  }, [containerRef, editorRef]);
+  }, [containerRef, editorRef, onWheelZoom]);
 };

@@ -1,10 +1,10 @@
 import { Result } from "better-result";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { classifyFailure } from "@stll/errors";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
-import { organizationSettings } from "@/api/db/schema";
+import { organizationLetterheads, organizationSettings } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -36,15 +36,30 @@ export const readOrganizationLetterhead = async (
 type LoadOrganizationLetterheadOptions = {
   organizationId: SafeId<"organization">;
   safeDb: SafeDb;
+  namedId?: string | undefined;
 };
 
 export const loadOrganizationLetterhead = async ({
   organizationId,
   safeDb,
+  namedId,
 }: LoadOrganizationLetterheadOptions) => {
-  const read = await safeDb(
-    async (tx) => await readOrganizationLetterhead(tx, organizationId),
-  );
+  const read = await safeDb(async (tx) => {
+    if (!namedId) {
+      return await readOrganizationLetterhead(tx, organizationId);
+    }
+    const [row] = await tx
+      .select({ docx: organizationLetterheads.docx })
+      .from(organizationLetterheads)
+      .where(
+        and(
+          eq(organizationLetterheads.organizationId, organizationId),
+          eq(organizationLetterheads.id, namedId),
+        ),
+      )
+      .limit(1);
+    return { docx: row?.docx ?? null };
+  });
   if (Result.isError(read)) {
     return Result.err(
       classifyFailure(

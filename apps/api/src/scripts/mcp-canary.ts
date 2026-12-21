@@ -29,6 +29,7 @@ import {
   DESKTOP_ACCOUNT_POLICY,
   DESKTOP_ACCOUNT_PROTOCOL_HEADER,
 } from "@stll/api-contract/desktop-registry";
+import { REQUEST_ID_HEADER } from "@stll/api-contract/request-id-header";
 import { SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET } from "@stll/api-contract/search";
 import { cliClientMetadataUrl } from "@stll/cli/client-metadata-document";
 import { printError } from "@stll/errors";
@@ -1221,9 +1222,13 @@ export const evaluateAuthorize = ({
       return passed(name, "redirects to the application sign-in bridge");
     }
   }
+  const receipt = response.headers.get(REQUEST_ID_HEADER);
+  const detail = `${String(response.status)} without the application sign-in redirect`;
   return failed(
     name,
-    `${String(response.status)} without the application sign-in redirect`,
+    receipt !== null && /^req_[0-9a-f]{32}$/u.test(receipt)
+      ? `${detail} (request ${receipt})`
+      : detail,
   );
 };
 

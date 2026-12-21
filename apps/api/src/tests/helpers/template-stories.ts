@@ -39,10 +39,13 @@ export const wireTemplateStories = async (zip: ZipArchive) => {
   );
 };
 
-export const letterheadTemplate = async (text: string) => {
+export const letterheadTemplate = async (
+  text: string,
+  page: "first" | "default" = "default",
+) => {
   const zip = await ZipArchive.read(
     await minimalDocx(
-      `<w:p><w:r><w:t>Agreement</w:t></w:r></w:p><w:sectPr xmlns:r="${OOXML_NS.r}"><w:headerReference w:type="default" r:id="rIdBand"/></w:sectPr>`,
+      `<w:p><w:r><w:t>Agreement</w:t></w:r></w:p><w:sectPr xmlns:r="${OOXML_NS.r}"><w:headerReference w:type="${page}" r:id="rIdBand"/>${page === "first" ? "<w:titlePg/>" : ""}</w:sectPr>`,
     ),
   );
   const header = (value: string) =>

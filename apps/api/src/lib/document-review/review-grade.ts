@@ -126,7 +126,7 @@ type GradingOutcome =
 
 /**
  * A tier deviation proposes the position's ideal wording only where the
- * cited paragraphs identify a single edit. A missing clause has no semantically
+ * cited paragraphs identify every edit. A missing clause has no semantically
  * verified insertion anchor, so it stays a finding until a reviewer chooses
  * where it belongs. Ideal language is authored, not generated, so one written
  * in another language than the document's yields a finding without a fix.

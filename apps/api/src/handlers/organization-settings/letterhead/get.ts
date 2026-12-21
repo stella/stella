@@ -4,13 +4,12 @@ import { eq, isNotNull } from "drizzle-orm";
 import { organizationSettings } from "@/api/db/schema";
 import { OTHER_ORGANIZATION_SETTINGS_COLUMNS } from "@/api/handlers/organization-settings/other-settings-columns";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
+import { requireInternalMember } from "@/api/lib/docx-authoring/letterhead-access";
 import { EMPTY_LETTERHEAD_REVISION } from "@/api/lib/docx-authoring/letterhead-storage";
 import type {
   UnbackedProjectionKeys,
   UnprojectedColumns,
 } from "@/api/lib/projection-totality";
-
-import { requireInternalMember } from "./common";
 
 type OrganizationSettingsRow = typeof organizationSettings.$inferSelect;
 const LETTERHEAD_STATUS_COLUMNS = {

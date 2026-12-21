@@ -41,9 +41,13 @@ apps/api/src/lib/document-types/defaults.ts
 apps/api/src/lib/docx-authoring/apply-ai-edits.ts
 apps/api/src/lib/docx-authoring/check-edit-revisions.ts
 apps/api/src/lib/docx-authoring/create-template-buffer.ts
+apps/api/src/lib/docx-authoring/document-design.ts
 apps/api/src/lib/docx-authoring/from-legal-source.ts
+apps/api/src/lib/docx-authoring/letterhead-access.ts
 apps/api/src/lib/docx-authoring/letterhead-storage.ts
 apps/api/src/lib/docx-authoring/organization-letterhead.ts
+apps/api/src/lib/docx-authoring/starter.ts
+apps/api/src/lib/docx-authoring/style-roles.ts
 apps/api/src/lib/email/correspondence/access.ts
 apps/api/src/lib/email/correspondence/create.ts
 apps/api/src/lib/email/correspondence/offboarding.ts

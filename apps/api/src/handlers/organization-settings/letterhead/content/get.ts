@@ -3,11 +3,12 @@ import * as v from "valibot";
 
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { requireInternalMember } from "@/api/lib/docx-authoring/letterhead-access";
 import { readOrganizationLetterhead } from "@/api/lib/docx-authoring/letterhead-storage";
 import { markContentDeliveryIntent } from "@/api/lib/files/content-delivery";
 import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
 
-import { requireInternalMember, revisionSchema } from "../common";
+import { revisionSchema } from "../common";
 
 export default createSafeRootHandler(
   {

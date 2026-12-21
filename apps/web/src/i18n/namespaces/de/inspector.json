@@ -522,6 +522,8 @@
   "inspector": {
     "anonymization": {
       "addPlaceholder": "Zu anonymisierender Begriff",
+      "blackoutAction": "PDF mit geschwärzten Seiten herunterladen",
+      "blackoutHint": "Die Bilder oder Zeichnungen auf diesen Seiten lassen sich nicht auf vertraulichen Text prüfen. Sie können eine Kopie herunterladen, in der alle aufgeführten Seiten vollständig geschwärzt sind.",
       "contextMenuAddAction": "Auswahl anonymisieren",
       "deleteAction": "Begriff löschen",
       "detectedHeading": "In diesem Dokument erkannt ({count})",
@@ -542,6 +544,7 @@
       "noText": "Dieses Dokument enthält keinen Text zum Anonymisieren. Wenn es ein Scan ist, führen Sie zuerst die Texterkennung aus.",
       "openFullViewHint": "Öffnen Sie die Datei in der Vollansicht, um die Anonymisierungs-Markierungen und die Trefferzahlen pro Dokument zu sehen.",
       "organizationException": "In der gesamten Organisation ignoriert",
+      "pagesChanged": "Die betroffenen Seiten haben sich geändert. Starten Sie den Download erneut.",
       "removeDocumentException": "Ausnahme für Dokument entfernen",
       "removeMatterException": "Ausnahme für Akte entfernen",
       "scanFailed": "Die Prüfung ist fehlgeschlagen. Starten Sie sie erneut, um Treffer zu erkennen.",

@@ -1533,7 +1533,6 @@
       "reportExport": {
         "aiSummaries": "Uwzględnij podsumowania AI",
         "completed": "Raport gotowy",
-        "customize": "Dostosuj",
         "customized": "Skopiowano do Twoich szablonów",
         "deliveryLabel": "Dostarczenie",
         "description": "Wygeneruj dokument raportu z tego widoku przy użyciu szablonu raportu.",

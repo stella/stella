@@ -128,6 +128,11 @@ export const knowledgeFixtureResponse = (
       >["data"]
     >);
   }
+  if (pathname === "/v1/organization-settings/document-designs") {
+    return Response.json({
+      configured:false,designs:[],letterheads:[],
+    } satisfies NonNullable<Awaited<ReturnType<(typeof api)["organization-settings"]["document-designs"]["get"]>>["data"]>);
+  }
   if (pathname === "/v1/style-sets") {
     return Response.json({
       items: [],

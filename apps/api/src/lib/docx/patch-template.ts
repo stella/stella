@@ -602,7 +602,7 @@ const isPatchableValue = (value: TemplateDataValue | undefined): boolean => {
 };
 
 type FilledDocumentOptions = Omit<
-  Parameters<typeof prepareAuthoredDocument>[0],
+  Extract<Parameters<typeof prepareAuthoredDocument>[0], { scopedDb: unknown }>,
   "document" | "kind"
 > & {
   file: ScannedFile;

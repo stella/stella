@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { readReviewReplacements } from "@stll/api-contract/review-replacements";
 import { signaturePartyKey } from "@stll/docx-core";
 import type { LegalSignatureParty } from "@stll/docx-core";
 import {
@@ -8,6 +9,11 @@ import {
   parseFolioDocumentOperationBatch,
 } from "@stll/folio-core";
 import type { FolioAIEditOperation } from "@stll/folio-react";
+
+import type {
+  ReviewSuggestion,
+  ReviewSuggestionPreview,
+} from "@/components/ai-suggestions/review-store";
 
 /**
  * An `insertSignatureTable` persisted before a party carried a `signatories`
@@ -66,18 +72,47 @@ const upgradeLegacyPayload = (payload: unknown): unknown => {
     : payload;
 };
 
-/** Validate one opaque persisted operation with Folio's shared contract. */
-export const parsePersistedDocxOperation = (
-  payload: unknown,
-): FolioAIEditOperation | null => {
+const parseOperations = (operations: readonly unknown[]) => {
   const parsed = Result.try(() =>
     parseFolioDocumentOperationBatch({
       version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-      operations: [upgradeLegacyPayload(payload)],
+      operations,
     }),
   );
-  if (Result.isError(parsed)) {
+  return Result.isError(parsed) ? null : parsed.value.operations;
+};
+
+export const parsePersistedDocxOperation = (
+  payload: unknown,
+): FolioAIEditOperation | null =>
+  parseOperations([upgradeLegacyPayload(payload)])?.at(0) ?? null;
+
+export const parsePersistedDocxEdit = (
+  payload: unknown,
+  origin: ReviewSuggestion["origin"],
+) => {
+  const replacements =
+    origin === "review" ? readReviewReplacements(payload) : null;
+  if (replacements === null) {
+    const pendingOperation = parsePersistedDocxOperation(payload);
+    return pendingOperation === null ? null : { pendingOperation };
+  }
+
+  const reviewBatch = parseOperations(replacements);
+  if (reviewBatch === null) {
     return null;
   }
-  return parsed.value.operations.at(0) ?? null;
+  // The reviewer must still see and be able to dismiss the whole proposal
+  // after one of its paragraphs has changed or disappeared.
+  const reviewPreviews = replacements.map(
+    ({ find, replace }) =>
+      ({
+        type: "replaceInBlock",
+        before: find,
+        after: replace,
+        contextBefore: "",
+        contextAfter: "",
+      }) satisfies ReviewSuggestionPreview,
+  );
+  return { pendingOperation: null, reviewBatch, reviewPreviews };
 };

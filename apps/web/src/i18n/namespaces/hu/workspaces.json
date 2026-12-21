@@ -1533,7 +1533,6 @@
       "reportExport": {
         "aiSummaries": "AI-összefoglalók belefoglalása",
         "completed": "A jelentés elkészült",
-        "customize": "Testreszabás",
         "customized": "Másolva a sablonjaiba",
         "deliveryLabel": "Kézbesítés",
         "description": "Készítsen jelentésdokumentumot ebből a nézetből jelentéssablon segítségével.",

@@ -45,6 +45,38 @@ test("reports every image or vector page and refuses the entire export", async (
   ).toEqual([2, 3, 5]);
 });
 
+test("a confirmed copy replaces only the listed pages without rendering them", async ({
+  page,
+}) => {
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  const result = await page.evaluate(
+    async () => await window.runBlackoutCheck(),
+  );
+  expect(result.changed).toBe(true);
+  expect(result.allRefused).toBe(true);
+  expect(result.paints).toEqual([1, 4]);
+  expect(result.text).toBe("");
+  expect(
+    result.pages.map(({ width, height, allBlack }) => [
+      width,
+      height,
+      allBlack,
+    ]),
+  ).toEqual([
+    [800, 320, false],
+    [800, 320, true],
+    [320, 800, true],
+    [800, 320, false],
+    [320, 800, true],
+  ]);
+  for (const retained of result.pages.filter(({ allBlack }) => !allBlack)) {
+    expect(retained.publicInk).toBeGreaterThan(0.01);
+    expect(retained.mask).toBeGreaterThan(0.99);
+  }
+  expect(result.pages.at(0)?.manual).toBe(0);
+  expect(result.pages.at(3)?.manual).toBeGreaterThan(0.99);
+});
+
 test("rejects oversized pages and cumulative document rasters", async ({
   page,
 }) => {

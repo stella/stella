@@ -57,23 +57,30 @@ const authoredDocument = async (
           )
           .where(eq(fields.propertyId, propertyId)),
     );
+  const storedFile = (
+    file: Awaited<ReturnType<typeof documents>>[number]["file"],
+  ) => {
+    ok(file.type === "file");
+    const key = createFileKey({
+      organizationId,
+      workspaceId,
+      fileId: file.id,
+      mimeType: file.mimeType,
+    });
+    const object = store.objects.get(`${envBase.S3_BUCKET}/${key}`);
+    ok(object);
+    return { bytes: object.bytes, storedName: file.fileName };
+  };
+  const readBytes = async (id: string) => {
+    const row = (await documents()).find((doc) => doc.entityId === id);
+    ok(row);
+    return storedFile(row.file).bytes;
+  };
   const read = async () => {
     const result = [];
     for (const { entityId, file } of await documents()) {
-      ok(file.type === "file");
-      const key = createFileKey({
-        organizationId,
-        workspaceId,
-        fileId: file.id,
-        mimeType: file.mimeType,
-      });
-      const object = store.objects.get(`${envBase.S3_BUCKET}/${key}`);
-      ok(object);
-      result.push({
-        entityId,
-        storedName: file.fileName,
-        headers: await readHeaders(object.bytes),
-      });
+      const { bytes, storedName } = storedFile(file);
+      result.push({ entityId, storedName, headers: await readHeaders(bytes) });
     }
     return result;
   };
@@ -94,6 +101,7 @@ const authoredDocument = async (
     workspaceId,
     read,
     readStoredFieldId,
+    readBytes,
     replace,
     seededIds: [target.id, sibling.id],
   };

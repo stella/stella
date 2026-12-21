@@ -50,7 +50,7 @@ export type KnowledgeSection = KnowledgeSectionAccess & {
   titleKey: Extract<
     TranslationKey,
     | "knowledge.sections.templates.title"
-    | "styleSets.title"
+    | "styleSets.compose.library"
     | "knowledge.sections.tools.title"
     | "internalLibrary.title"
     | "common.clauses"
@@ -81,7 +81,7 @@ export const knowledgeSections: readonly KnowledgeSection[] = [
     publicAccess: "account",
     icon: PaletteIcon,
     to: "/knowledge/styles",
-    titleKey: "styleSets.title",
+    titleKey: "styleSets.compose.library",
   },
   {
     key: "clauses",

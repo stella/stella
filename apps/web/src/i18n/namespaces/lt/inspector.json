@@ -522,6 +522,8 @@
   "inspector": {
     "anonymization": {
       "addPlaceholder": "Anonimizuotinas terminas",
+      "blackoutAction": "Atsisiųsti PDF su užjuodintais puslapiais",
+      "blackoutHint": "Šiuose puslapiuose yra vaizdų ar piešinių, kurių negalima patikrinti dėl neskelbtino teksto. Galite atsisiųsti kopiją, kurioje visi išvardyti puslapiai bus visiškai užjuodinti.",
       "contextMenuAddAction": "Anonimizuoti pasirinkimą",
       "deleteAction": "Ištrinti terminą",
       "detectedHeading": "Aptikta šiame dokumente ({count})",
@@ -542,6 +544,7 @@
       "noText": "Šiame dokumente nėra teksto, kurį būtų galima anonimizuoti. Jei tai skenuotas dokumentas, pirmiausia paleiskite teksto atpažinimą.",
       "openFullViewHint": "Atidarykite failą viso ekrano režimu, kad pamatytumėte anonimizavimo paryškinimus ir dokumento atitikmenų skaičius.",
       "organizationException": "Ignoruojama visoje organizacijoje",
+      "pagesChanged": "Pasikeitė paveikti puslapiai. Pradėkite atsisiuntimą iš naujo.",
       "removeDocumentException": "Pašalinti dokumento išimtį",
       "removeMatterException": "Pašalinti bylos išimtį",
       "scanFailed": "Nuskaityti nepavyko. Bandykite dar kartą, kad aptiktumėte atitikmenis.",

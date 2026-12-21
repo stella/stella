@@ -78,6 +78,8 @@ import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import {
   AnonymizedExportNoTextError,
+  AnonymizedExportPagesChangedError,
+  type BlockedExportPages,
   UnsupportedAnonymizedExportError,
 } from "@/lib/pdf/anonymized-export-errors";
 import { queryView } from "@/lib/query-view.logic";
@@ -711,10 +713,8 @@ export const AnonymizationFacet = ({
   const [downloadStatus, setDownloadStatus] = useState<"idle" | "running">(
     "idle",
   );
-  const [blockedPages, setBlockedPages] = useKeyedState<readonly number[]>(
-    activeFieldId,
-    [],
-  );
+  const [blockedPages, setBlockedPages] =
+    useKeyedState<BlockedExportPages | null>(activeFieldId, null);
   const canDownloadAnonymized =
     activeFieldId !== null && matchesReady && downloadStatus === "idle";
 
@@ -727,7 +727,9 @@ export const AnonymizationFacet = ({
       : t("inspector.anonymization.waitForMatches");
   })();
 
-  const handleDownloadAnonymized = async () => {
+  const handleDownloadAnonymized = async (
+    confirmedBlackout?: BlockedExportPages,
+  ) => {
     if (!activeFieldId || !canDownloadAnonymized) {
       return;
     }
@@ -737,7 +739,7 @@ export const AnonymizationFacet = ({
     if (!confirmAnonymizationDetectionCurrent(activeFieldId)) {
       return;
     }
-    setBlockedPages([]);
+    setBlockedPages(null);
     setDownloadStatus("running");
     const download = await Result.tryPromise(async () => {
       const [{ downloadAnonymizedFile }, manualRedaction] = await Promise.all([
@@ -745,6 +747,7 @@ export const AnonymizationFacet = ({
         readManualRedaction(activeFieldId),
       ]);
       return await downloadAnonymizedFile({
+        confirmedBlackout,
         entityId,
         fieldId: activeFieldId,
         manualRedaction,
@@ -758,7 +761,15 @@ export const AnonymizationFacet = ({
       download.isErr() &&
       UnsupportedAnonymizedExportError.is(download.error)
     ) {
-      setBlockedPages(download.error.pageNumbers);
+      const { pageCount, pageNumbers } = download.error;
+      setBlockedPages({ pageCount, pageNumbers });
+      return;
+    }
+    if (
+      download.isErr() &&
+      AnonymizedExportPagesChangedError.is(download.error)
+    ) {
+      notifyUserProblem("expected", t("inspector.anonymization.pagesChanged"));
       return;
     }
     if (download.isErr() && AnonymizedExportNoTextError.is(download.error)) {
@@ -911,8 +922,17 @@ export const AnonymizationFacet = ({
               : t("inspector.anonymization.downloadAction")}
           </Button>
           <AnonymizedExportNotice
-            pageNumbers={blockedPages}
+            blockedPages={blockedPages}
             pdfTabId={pdfTabId}
+            disabledReason={
+              canDownloadAnonymized ? undefined : downloadDisabledReason
+            }
+            onBlackout={(pages) =>
+              detached(
+                handleDownloadAnonymized(pages),
+                "anonymization-facet.download",
+              )
+            }
           />
         </div>
       )}
