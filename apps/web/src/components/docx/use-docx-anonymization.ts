@@ -160,16 +160,7 @@ export const useDocxAnonymizationHighlights = ({
     () =>
       mergeAnonymizationTerms({
         isAnonymizationActive,
-        workspaceTerms:
-          workspaceTermEntries === null
-            ? []
-            : workspaceTermEntries
-                .filter((entry) => entry.enabled)
-                .map((entry) => ({
-                  canonical: entry.canonical,
-                  label: entry.label,
-                  variants: entry.variants,
-                })),
+        workspaceTerms: workspaceTermEntries ?? [],
         detectedTerms: detectedAnonymizationTerms,
         excludedCanonicals: excludedCanonicalsSet,
       }),
