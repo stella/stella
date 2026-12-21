@@ -10,10 +10,7 @@ import { isRecord } from "@/api/lib/type-guards";
 
 import type { StoredDelivery } from "./verify-stored-delivery";
 
-type Subject<Input> = {
-  handler: (input: Input) => unknown;
-  config?: Pick<HandlerConfig, "effect" | "idempotency">;
-};
+type Subject<Input> = { handler: (input: Input) => unknown };
 type Refusal = {
   code: number;
   response: unknown;
@@ -30,6 +27,27 @@ const expectedRefusal = ({ code, response, fault }: Refusal) => {
     "server failure requires an injected fault",
   );
   return { code, value: response };
+};
+
+const receiptHeader = "Idempotency-Key";
+
+const prepareReceipt = (
+  input: unknown,
+  first?: { request: Request; key: string },
+) => {
+  ok(
+    isRecord(input) && input["request"] instanceof Request,
+    "expected a request for receipt replay",
+  );
+  const { request } = input;
+  const supplied = request.headers.get(receiptHeader);
+  const key = supplied ?? first?.key ?? Bun.randomUUIDv7();
+  if (first) {
+    ok(request !== first.request, "replay requires a fresh Request");
+    deepStrictEqual(key, first.key, "replay changed the idempotency key");
+  }
+  request.headers.set(receiptHeader, key);
+  return { request, key };
 };
 
 export const verifyStoredResponse = async (
@@ -122,31 +140,12 @@ const observeAttempt = async <Input>(
   return answer;
 };
 
-const receiptHeader = "Idempotency-Key";
-
-const prepareReceipt = (
-  input: unknown,
-  first?: { request: Request; key: string },
-) => {
-  ok(
-    isRecord(input) && input.request instanceof Request,
-    "expected a request for receipt replay",
-  );
-  const { request } = input;
-  const supplied = request.headers.get(receiptHeader);
-  const key = supplied ?? first?.key ?? Bun.randomUUIDv7();
-  if (first) {
-    ok(request !== first.request, "replay requires a fresh Request");
-    deepStrictEqual(key, first.key, "replay changed the idempotency key");
-  }
-  request.headers.set(receiptHeader, key);
-  return { request, key };
-};
-
 // Keep the oracle outside fixture code. A fixture owns setup and cleanup, but
 // cannot substitute a successful response for an actual call to the handler.
 export const verifyWrite = async <Input>(
-  subject: Subject<Input>,
+  subject: Subject<Input> & {
+    config?: Pick<HandlerConfig, "effect" | "idempotency">;
+  },
   setup: Setup<Input>,
 ) => {
   const run = subject.handler.bind(subject);
@@ -332,13 +331,13 @@ export const verifyWrite = async <Input>(
       );
       if (replay !== undefined) {
         const repeated = retry();
+        if (receipt) {
+          prepareReceipt(repeated, receipt);
+        }
         ok(
           typeof first !== "object" || first === null || repeated !== first,
           "replay requires a fresh request context",
         );
-        if (receipt) {
-          prepareReceipt(repeated, receipt);
-        }
         const answer = await observeAttempt(
           run,
           repeated,

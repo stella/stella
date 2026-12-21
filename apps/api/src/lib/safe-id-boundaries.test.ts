@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { deepStrictEqual } from "node:assert";
 import * as v from "valibot";
 
 import { AUTH_PROVIDER_ID_PATTERN } from "@stll/api-contract/safe-id";
@@ -42,7 +43,7 @@ describe("resource identifiers follow the issuing generator", () => {
     test(`${kind} references preserve opaque identifiers and case`, () => {
       const schema = resourceIdSchema(kind);
       for (const id of [mintAuthProviderIdValue(), UUID_ID.toUpperCase()]) {
-        expect(v.parse(schema, id)).toBe(id);
+        deepStrictEqual(v.parse(schema, id), id);
       }
       for (const malformed of ["", "not/an/id", "a".repeat(129)]) {
         expect(v.safeParse(schema, malformed).success).toBe(false);
@@ -53,7 +54,7 @@ describe("resource identifiers follow the issuing generator", () => {
   test("application identifiers still require and normalize UUIDs", () => {
     const schema = resourceIdSchema("entity");
     expect(v.safeParse(schema, mintAuthProviderIdValue()).success).toBe(false);
-    expect(v.parse(schema, UUID_ID.toUpperCase())).toBe(UUID_ID);
+    deepStrictEqual(v.parse(schema, UUID_ID.toUpperCase()), UUID_ID);
   });
 });
 

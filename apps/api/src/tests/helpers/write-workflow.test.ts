@@ -65,6 +65,18 @@ const scenario = (
   };
 };
 
+test("a handler that promises stored receipts cannot use a single successful write as evidence", async () => {
+  const { subject, input } = scenario("persist");
+  const handler = {
+    ...subject,
+    config: { effect: "write", idempotency: { type: "replay" } },
+  } as const;
+  await rejects(
+    verifyWrite(handler, async (verify) => await verify(input)),
+    /requires stored-response/u,
+  );
+});
+
 const successful = scenario("persist");
 testWriteWorkflow(
   successful.subject,
@@ -166,18 +178,6 @@ test("each server failure must trigger its own fault during the expected attempt
     await rejects(exercise(phase, "early"), /already triggered/u);
     await rejects(exercise(phase, "missed"), /did not trigger/u);
   }
-});
-
-test("a handler that promises stored receipts cannot use a single successful write as evidence", async () => {
-  const { subject, input } = scenario("persist");
-  const handler = {
-    ...subject,
-    config: { effect: "write", idempotency: { type: "replay" } },
-  } as const;
-  await rejects(
-    verifyWrite(handler, async (verify) => await verify(input)),
-    /requires stored-response/u,
-  );
 });
 
 test("a fixture cannot skip the check", async () => {
